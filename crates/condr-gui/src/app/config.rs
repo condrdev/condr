@@ -612,7 +612,7 @@ mod tests {
         .unwrap();
 
         let config = read_config(&path);
-        assert_eq!(config.appearance, Appearance::System);
+        assert_eq!(config.appearance, Appearance::Dark);
         assert!(config.fps_monitor);
         assert!(config.notifications);
         assert!(config.auto_check_updates);
@@ -673,10 +673,10 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(read_config(&path).appearance, Appearance::System);
-        write_client_value(&path, APPEARANCE_KEY, Appearance::Dark.as_str().into()).unwrap();
-
         assert_eq!(read_config(&path).appearance, Appearance::Dark);
+        write_client_value(&path, APPEARANCE_KEY, Appearance::Light.as_str().into()).unwrap();
+
+        assert_eq!(read_config(&path).appearance, Appearance::Light);
         assert_eq!(load_saved_servers(&path).unwrap().len(), 1);
         assert_eq!(
             condr_core::read_config_value(&path, &["server"], "listen")
@@ -687,7 +687,7 @@ mod tests {
         );
 
         write_client_value(&path, APPEARANCE_KEY, toml_edit::value("solarized")).unwrap();
-        assert_eq!(read_config(&path).appearance, Appearance::System);
+        assert_eq!(read_config(&path).appearance, Appearance::Dark);
         fs::remove_dir_all(directory).unwrap();
     }
 

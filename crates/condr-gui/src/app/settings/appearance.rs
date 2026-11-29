@@ -10,11 +10,12 @@ use std::rc::Rc;
 pub(super) const FONT_SAVE_DEBOUNCE: Duration = Duration::from_millis(300);
 
 /// The GUI appearance preference. `System` follows the OS; the other two pin a mode.
+/// Dark is the default: terminals are mostly kept dark, whatever the OS shows.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(in crate::app) enum Appearance {
-    #[default]
     System,
     Light,
+    #[default]
     Dark,
 }
 
@@ -37,7 +38,7 @@ impl Appearance {
         }
     }
 
-    /// Unrecognized values follow the system rather than failing to load.
+    /// Unrecognized values take the default rather than failing to load.
     pub(in crate::app) fn from_str(value: &str) -> Self {
         Self::ALL
             .into_iter()

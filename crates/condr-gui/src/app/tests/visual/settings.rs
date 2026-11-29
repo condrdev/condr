@@ -635,7 +635,10 @@ fn chosen_appearance_persists_and_survives_gui_restart() {
             Root::new(view, window, cx)
         });
         let view = view_holder.borrow_mut().take().unwrap();
-        assert!(!window.update(|_, cx| cx.theme().is_dark()));
+        assert!(
+            window.update(|_, cx| cx.theme().is_dark()),
+            "a fresh config starts dark"
+        );
 
         let config_lock = std::fs::OpenOptions::new()
             .read(true)
@@ -646,7 +649,7 @@ fn chosen_appearance_persists_and_survives_gui_restart() {
             .unwrap();
         config_lock.lock().unwrap();
         // UI callbacks must return while another process owns the config transaction.
-        for appearance in [Appearance::Dark, Appearance::Light, Appearance::Dark] {
+        for appearance in [Appearance::Light, Appearance::Dark, Appearance::Light] {
             window.update(|_, cx| {
                 view.update(cx, |this, cx| this.set_appearance(appearance, cx));
             });
@@ -662,7 +665,7 @@ fn chosen_appearance_persists_and_survives_gui_restart() {
                 )
             });
         });
-        assert!(window.update(|_, cx| cx.theme().is_dark()));
+        assert!(!window.update(|_, cx| cx.theme().is_dark()));
         assert!(
             window.read(|app| view.read(app).last_error.is_none()),
             "saving the appearance must not report a config error"
@@ -674,7 +677,7 @@ fn chosen_appearance_persists_and_survives_gui_restart() {
         assert!(
             std::fs::read_to_string(&config_path)
                 .unwrap()
-                .contains("appearance = \"dark\""),
+                .contains("appearance = \"light\""),
             "the appearance must reach the client config file"
         );
         assert!(
@@ -709,12 +712,12 @@ fn chosen_appearance_persists_and_survives_gui_restart() {
     });
     let view = view_holder.borrow_mut().take().unwrap();
     assert!(
-        window.update(|_, cx| cx.theme().is_dark()),
-        "a restarted GUI must restore the saved appearance"
+        !window.update(|_, cx| cx.theme().is_dark()),
+        "a restarted GUI must restore the saved appearance, not the dark default"
     );
     assert_eq!(
         window.read(|app| view.read(app).appearance),
-        Appearance::Dark
+        Appearance::Light
     );
     drop(server);
 }
@@ -816,32 +819,29 @@ fn the_mode_dropdown_reads_and_writes_the_appearance() {
 
     assert_eq!(
         window.read(|app| selected_appearance(&owner, app)),
-        "system",
-        "the dropdown starts on the stored preference"
+        "dark",
+        "the dropdown starts on the stored preference, the dark default"
     );
 
-    window.update(|_, cx| select_appearance(&owner, "dark", cx));
+    window.update(|_, cx| select_appearance(&owner, "light", cx));
     window.run_until_parked();
     assert_eq!(
         window.read(|app| selected_appearance(&owner, app)),
-        "dark",
+        "light",
         "choosing an option must move the dropdown to it"
     );
-    assert!(window.update(|_, cx| cx.theme().is_dark()));
+    assert!(!window.update(|_, cx| cx.theme().is_dark()));
     assert!(
         std::fs::read_to_string(&config_path)
             .unwrap()
-            .contains("appearance = \"dark\""),
+            .contains("appearance = \"light\""),
         "choosing an option must reach the client config file"
     );
 
     // The dropdown hands back whatever string its option carried, so an option that no
-    // longer matches an Appearance must land on System rather than on nothing.
+    // longer matches an Appearance must land on the default rather than on nothing.
     window.update(|_, cx| select_appearance(&owner, "solarized", cx));
-    assert_eq!(
-        window.read(|app| selected_appearance(&owner, app)),
-        "system"
-    );
+    assert_eq!(window.read(|app| selected_appearance(&owner, app)), "dark");
     drop(server);
 }
 

@@ -1021,9 +1021,9 @@ mod tests {
     }
 
     #[test]
-    fn unknown_appearance_names_follow_the_system() {
-        assert_eq!(Appearance::from_str("solarized"), Appearance::System);
-        assert_eq!(Appearance::from_str(""), Appearance::System);
+    fn unknown_appearance_names_take_the_default_dark() {
+        assert_eq!(Appearance::from_str("solarized"), Appearance::Dark);
+        assert_eq!(Appearance::from_str(""), Appearance::Dark);
     }
 
     #[test]
