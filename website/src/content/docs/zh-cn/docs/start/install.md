@@ -10,10 +10,6 @@ Condr 提供两种部署形态：
 | **桌面应用**（推荐） | 本地日常开发与交互 | GUI 界面 + 内置 Server |
 | **Headless Server** | 远程服务器、云主机、无 GUI 容器/开发机 | 仅 `condr` CLI 与 Server |
 
-:::caution
-Condr 0.1 目前处于公开预览（Public Preview）阶段，功能与配置项可能在后续版本中持续调整。
-:::
-
 ---
 
 ## 桌面应用

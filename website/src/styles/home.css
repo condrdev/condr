@@ -1,387 +1,152 @@
-/* Swiss style: one 12-column grid, flush-left type, light on dark, one blue. */
+/* The site's shell, shared by the home page and the download page: Condr's own terminal theme
+   as the page's material. The ground is the app's night, the four state colours do the only
+   colour work, Doto's dot matrix sets the headlines and Martian Mono everything a terminal
+   would print. The home page's chapters live in index.css. */
+/* Self-hosted, the Latin subsets of both families (public/fonts/OFL.txt). */
+@font-face { font-family: "Doto"; src: url(/fonts/doto-latin.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Martian Mono"; src: url(/fonts/martian-mono-latin.woff2) format("woff2"); font-weight: 100 800; font-stretch: 75% 112.5%; font-display: swap; }
 :root {
   color-scheme: dark;
-  --paper: #080a0f;
-  --ink: #f4f6fb;
-  --grey: #9aa6b8;
-  --line: rgba(255, 255, 255, .14);
-  --accent: #86adff;
+  --bg: #05070a;
+  --surface: #090c10;
+  --raised: #0d1117;
+  --hover: #161b22;
+  --line: #30363d;
+  --line-soft: rgba(240, 246, 252, .1);
+  --ink: #e6edf3;
+  --dim: #8b949e;
+  --faint: #6e7681;
+  /* The app's state colours (crates/condr-gui/src/app/left_sidebar/icon.rs): amber Working,
+     red Blocked and Error, green Done; blue is focus. Red is spent only on what needs a person. */
+  --blue: #58a6ff;
+  --amber: #d29922;
+  --red: #ff7b72;
+  --green: #3fb950;
+  --claude: #d97757;
+  --ease: cubic-bezier(.16, 1, .3, 1);
+  --display: "Doto", ui-monospace, monospace;
+  --mono: "Martian Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --term: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --sys: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   --gap: 24px;
-  /* Motion arrives fast and settles; feedback takes 150ms, a state change 200 to 300ms. */
-  --ease-out: cubic-bezier(.16, 1, .3, 1);
-  --sans: "Archivo", "Helvetica Neue", Helvetica, Arial, sans-serif;
-  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --status: 32px;
 }
 * { box-sizing: border-box; }
-body { margin: 0; min-width: 320px; background: var(--paper); color: var(--ink); font: 400 1.0625rem/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
-a { color: inherit; }
-h1, h2, h3, p, ul, dl, dd, figure { margin: 0; padding: 0; }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-code { font-family: var(--mono); font-size: .875em; }
+html { background: var(--bg); scrollbar-color: var(--line) var(--bg); }
+body { margin: 0; min-width: 320px; background: var(--bg) radial-gradient(rgba(177, 198, 255, .055) .9px, transparent 1.3px) 0 0 / 10px 10px; color: var(--ink); font: 400 15px/1.7 var(--mono); font-stretch: 87.5%; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: .28em; }
+a:hover { color: var(--blue); }
+h1, h2, h3, p, ol, ul, dl, dd, figure { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+button { font: inherit; color: inherit; }
+img { max-width: 100%; }
+code, kbd { font-family: var(--mono); font-size: .9em; font-stretch: 87.5%; }
+::selection { background: var(--blue); color: var(--bg); }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; border-radius: 2px; }
 
-.shell { width: min(1280px, 100% - 64px); margin-inline: auto; }
-.hero, .row, .download, .site-footer .shell { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: var(--gap); }
+.shell { width: min(1320px, 100% - 64px); margin-inline: auto; }
 
-/* Header */
-/* Header: the old site's frosted glass, values unchanged: a translucent blur with a fine dot grid
-   that fades out downward, a hairline and a soft shadow. */
-.nightly-banner { margin: 0; padding: 8px var(--gap); background: var(--accent); color: var(--paper); font-size: 14px; text-align: center; }
+/* Doto with round dots; its weight is the size of each dot. */
+h1, h2, .display { font-family: var(--display); font-variation-settings: "ROND" 100; font-weight: 900; letter-spacing: -.01em; text-wrap: balance; }
+
+/* Header: the brand and three links, on the page's ground, scrolling away with it; the status
+   line at the bottom carries the way around once the page is under way. */
+.nightly-banner { margin: 0; padding: 8px var(--gap); background: var(--blue); color: var(--bg); font-size: 13px; text-align: center; }
 .nightly-banner a { color: inherit; text-decoration: underline; }
-.site-header { position: sticky; top: 0; z-index: 20; isolation: isolate; border-bottom: 1px solid rgba(176, 198, 245, .22); background: rgba(13, 17, 27, .62); -webkit-backdrop-filter: blur(24px) saturate(145%); backdrop-filter: blur(24px) saturate(145%); box-shadow: 0 8px 30px rgba(2, 5, 12, .28); }
-.site-header::before { content: ""; position: absolute; inset: 0; z-index: 0; pointer-events: none; background-image: radial-gradient(rgba(177, 198, 255, .54) 1px, transparent 1px); background-size: 4px 4px; mask-image: linear-gradient(to bottom, #000 0%, rgba(0, 0, 0, .5) 62%, transparent 100%); opacity: .22; }
-.site-header .shell { position: relative; z-index: 1; display: flex; align-items: center; justify-content: space-between; height: 62px; }
-.brand { display: inline-flex; align-items: center; gap: 10px; font-size: 1.25rem; font-weight: 700; letter-spacing: -.03em; text-decoration: none; }
-.brand img { width: 28px; height: 28px; }
-.site-header nav { display: flex; align-items: center; gap: 28px; font-size: .9375rem; font-weight: 500; }
-.site-header nav a { text-decoration: none; transition: color 150ms var(--ease-out); }
-.site-header nav a:hover { color: var(--accent); }
+.site-header { position: relative; z-index: 20; }
+.site-header .shell { display: flex; align-items: center; justify-content: space-between; height: 72px; }
+.brand { display: inline-flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 700; font-stretch: 100%; letter-spacing: -.02em; text-decoration: none; }
+.brand img { width: 26px; height: 26px; border-radius: 5px; }
+.site-header nav { display: flex; align-items: center; gap: 4px; font-size: 13px; }
+.site-header nav a { padding: 6px 12px; border-radius: 4px; color: var(--dim); text-decoration: none; transition: color 150ms var(--ease), background-color 150ms var(--ease); }
+.site-header nav a:hover { color: var(--ink); background: var(--hover); }
+.site-header nav a.nav-get { margin-left: 8px; background: var(--ink); color: var(--bg); font-weight: 600; }
+.site-header nav a.nav-get:hover { background: var(--blue); color: var(--bg); }
 
-/* Buttons and links */
-.button { display: inline-flex; align-items: center; height: 44px; padding: 0 20px; background: var(--ink); color: var(--paper); font-size: .9375rem; font-weight: 600; text-decoration: none; }
-.button:hover { background: var(--accent); color: var(--paper); }
-.button, .download-button, .download-stores a, .download-command button { transition: background-color 150ms var(--ease-out), color 150ms var(--ease-out), box-shadow 150ms var(--ease-out); }
-.button:active, .download-button:active, .download-stores a:active { transform: translateY(1px); }
-.text-link, .download a:not([class]), .methods a, .download-link, .site-footer nav a { transition: color 150ms var(--ease-out); }
-.text-link, .download a:not([class]), .methods a { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
-.text-link:hover, .download a:not([class]):hover, .methods a:hover { color: var(--accent); }
-.badge { display: inline-block; padding: 2px 8px; border-radius: 999px; background: var(--accent); color: var(--paper); font-size: .6875rem; font-weight: 600; letter-spacing: 0; line-height: 1.4; white-space: nowrap; }
+/* Keys: the controls, drawn as a terminal draws a selected item, in inverse video. */
+.key { display: inline-flex; align-items: center; gap: 10px; height: 44px; padding: 0 18px; border: 1px solid var(--line); border-radius: 4px; background: transparent; font: 600 13px/1 var(--mono); font-stretch: 87.5%; text-decoration: none; cursor: pointer; transition: background-color 150ms var(--ease), border-color 150ms var(--ease), color 150ms var(--ease); }
+.key:hover { border-color: var(--ink); color: var(--ink); }
+.key:active { transform: translateY(1px); }
+.key:disabled { opacity: .4; cursor: default; border-color: var(--line); transform: none; }
+.key svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: square; }
+.key kbd { color: var(--faint); font-weight: 400; }
+.key-primary { border-color: var(--ink); background: var(--ink); color: var(--bg); }
+.key-primary:hover { border-color: var(--blue); background: var(--blue); color: var(--bg); }
+.badge { display: inline-block; padding: 1px 8px; border: 1px solid currentColor; border-radius: 3px; color: var(--amber); font-size: 11px; font-weight: 600; line-height: 1.6; white-space: nowrap; vertical-align: .1em; }
 
-/* Hero: the lede and actions fill the space the two short last lines of the headline leave,
-   hanging from the baseline of its second line; the screenshot runs full width below. */
-.hero { --display: clamp(3.5rem, 11.6vw, 10.5rem); padding-top: 72px; }
-.hero h1 { grid-column: 1 / -1; grid-row: 1; font-size: var(--display); font-weight: 700; line-height: .82; letter-spacing: -.045em; }
-/* At this line height the baseline of "never" lies 1.562em below the top of the headline. */
-.hero-side { grid-column: 8 / 13; grid-row: 1; align-self: start; margin-top: calc(var(--display) * 1.562); padding-top: 16px; border-top: 2px solid var(--ink); }
-.hero-lede { font-size: 1.25rem; line-height: 1.4; }
-.hero-meta { margin-top: 12px; color: var(--grey); font-size: .9375rem; }
-.actions { margin-top: 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; }
-/* The dot-matrix logo fills the space the headline's first line leaves on the right, from the hero's top
-   padding to 24px above the lede's rule, which centres the C on that line. */
-.hero-mark { grid-column: 9 / 13; grid-row: 1; width: 100%; height: calc(var(--display) * 1.562 + 32px); margin-top: -56px; }
-/* Two buttons under the hero switch the screenshot between the desktop app and the Companion, three
-   phone screens, cropped under the status bar, side by side a little under life size. Pure CSS, through :has(). */
-.hero-switch { grid-column: 1 / -1; display: flex; justify-content: center; gap: 12px; margin-top: 72px; }
-.hero-switch label { position: relative; cursor: pointer; }
-.hero-switch input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
-/* Quiet tabs: grey words, and a pill with a hairline around the chosen one. */
-.hero-switch span { display: block; padding: 8px 28px; border: 1px solid transparent; border-radius: 999px; color: var(--grey); font-size: 1.0625rem; transition: color 200ms var(--ease-out), background-color 200ms var(--ease-out), border-color 200ms var(--ease-out); }
-.hero-switch label:hover span { color: var(--ink); }
-.hero-switch input:checked + span { background: rgba(255, 255, 255, .07); border-color: rgba(255, 255, 255, .3); color: var(--ink); }
-.hero-switch .badge { display: none; position: absolute; top: -9px; right: -4px; }
-.hero-switch input:checked + span .badge { display: block; }
-.hero-switch input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
-.hero-shot { grid-column: 1 / -1; margin-top: 24px; }
-.hero-shot img { display: block; width: 100%; height: auto; }
-/* The window edge to edge, rounded as macOS draws it. */
-.hero-shot-desktop img { border-radius: 12px; outline: 1px solid var(--line); outline-offset: -1px; }
-.hero-shot-mobile { grid-column: 2 / 12; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: var(--gap); }
-.hero-shot-mobile img { border: 1px solid var(--line); border-radius: 16px; }
-.hero:has(#shot-mobile:checked) .hero-shot-desktop, .hero:has(#shot-desktop:checked) .hero-shot-mobile { display: none; }
-@media (max-width: 1180px) {
-  .hero-side { grid-column: 7 / 13; }
-}
-/* Narrower, the block no longer fits under the first line, so it moves below the headline. */
-@media (max-width: 1000px) {
-  .hero-side { grid-column: 1 / 8; grid-row: 2; align-self: start; margin: 40px 0 0; }
-  .hero-shot-mobile { grid-column: 1 / -1; }
-}
+/* A command to copy: a prompt, the command and a copy button. */
+.cmd { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 8px; min-height: 44px; padding: 0 4px 0 14px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); }
+.cmd-label { grid-column: 1 / -1; margin: 8px 0 -2px; color: var(--faint); font-size: 11px; line-height: 1.2; }
+.cmd code { padding: 10px 0; overflow-wrap: anywhere; font-size: 12.5px; }
+.cmd-prompt { color: var(--faint); user-select: none; }
+.cmd button { display: grid; width: 34px; height: 34px; place-items: center; border: 0; border-radius: 3px; background: none; color: var(--dim); cursor: pointer; transition: background-color 150ms var(--ease), color 150ms var(--ease); }
+.cmd button:hover { background: var(--hover); color: var(--ink); }
+.cmd button[data-copied] { background: var(--green); color: var(--bg); }
+.cmd button svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; }
 
-/* Content rows: a heading on the left half, its copy on the right half. */
-.row { padding-top: 128px; }
-.row > h2 { grid-column: 1 / 7; font-size: clamp(2.25rem, 4.6vw, 4rem); font-weight: 700; line-height: .95; letter-spacing: -.04em; }
-.row-copy { grid-column: 7 / 13; max-width: 36em; font-size: 1.125rem; }
-.row-copy p + .text-link { display: inline-block; margin-top: 20px; }
-
-.row > .row-title { grid-column: 1 / 4; font-size: 1.125rem; letter-spacing: -.01em; line-height: 1.4; padding-top: 12px; border-top: 2px solid var(--ink); }
-.agents { grid-column: 4 / 13; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: var(--gap); list-style: none; }
-.agents li { display: flex; align-items: center; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--line); }
-.agents li:nth-child(-n + 3) { border-top: 2px solid var(--ink); }
-.agents img { width: 18px; height: 18px; object-fit: contain; filter: invert(.9); }
-.agents-more { color: var(--grey); }
-.row:has(.agents) { padding-top: 48px; }
-
-.features { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 48px var(--gap); margin-top: 72px; }
-.features article { padding-top: 16px; border-top: 2px solid var(--ink); }
-.features h3 { margin-bottom: 8px; font-size: 1.25rem; font-weight: 700; letter-spacing: -.02em; }
-.features p { max-width: 30em; color: var(--grey); }
-
-/* Showcases: a feature in words beside the app showing it, alternating sides. Every screenshot is the
-   app's own, framed by a hairline drawn over its edge so it takes no room. */
-.showcase { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: var(--gap); align-items: start; margin-top: 96px; }
-.showcase-text { grid-column: 1 / 5; grid-row: 1; padding-top: 16px; border-top: 2px solid var(--ink); }
-.showcase .shots { grid-column: 6 / 13; grid-row: 1; }
-.showcase-flip .showcase-text { grid-column: 10 / 13; }
-.showcase-flip .shots { grid-column: 1 / 9; }
-.showcase h3 { margin-bottom: 12px; font-size: 1.5rem; font-weight: 700; line-height: 1.2; letter-spacing: -.02em; text-wrap: balance; }
-.showcase p { color: var(--grey); text-wrap: pretty; }
-.showcase strong { color: var(--ink); font-weight: 600; }
-/* The wide showcase: words above, the desk below across the whole grid. */
-.showcase-wide .showcase-text { grid-column: 1 / 6; }
-.showcase-wide .desk { grid-column: 1 / -1; grid-row: 2; margin-top: 48px; }
-
-/* Desk: two displays drawn in CSS, every length in cqw of the desk so the scene scales as one. A
-   display is 44 wide: a 1-wide black glass bezel round a 16:10 screen, a metal rim, a neck and a
-   foot. The Diff Pane's window lives on the right display's screen; in the opening state it sits
-   over the left display, centred, which is 25 to the right of its place. */
-.desk { position: relative; container-type: inline-size; aspect-ratio: 100 / 36.5; }
-.monitor { position: absolute; top: 1cqw; width: 44cqw; }
-.monitor-a { left: 3cqw; }
-.monitor-b { left: 53cqw; }
-.panel { position: relative; padding: 1cqw; border-radius: 1.3cqw; background: #050607; box-shadow: 0 0 0 .12cqw #4b4f58, 0 0 0 .2cqw #1d1f24, 0 1.5cqw 3cqw rgba(0, 0, 0, .45); }
-/* The glass catches a little light across its upper left. */
-.panel::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(118deg, rgba(255, 255, 255, .09), rgba(255, 255, 255, 0) 32%); pointer-events: none; }
-/* An empty screen shows the logo's dot matrix, faintly. */
-.display { position: relative; aspect-ratio: 16 / 10; overflow: hidden; border-radius: .35cqw; background: #0b0d12 radial-gradient(rgba(177, 198, 255, .14) 1px, transparent 1px) 0 0 / 10px 10px; }
-.display img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.neck { width: 6cqw; height: 4.4cqw; margin: 0 auto; background: linear-gradient(90deg, #26292f, #5d616a 45%, #3a3d44 55%, #1f2126); clip-path: polygon(12% 0, 88% 0, 100% 100%, 0 100%); }
-.foot { width: 17cqw; height: 1cqw; margin: 0 auto; border-radius: .5cqw .5cqw .3cqw .3cqw; background: linear-gradient(#6a6e77, #2d3036 70%); box-shadow: 0 .9cqw 1.8cqw rgba(0, 0, 0, .55); }
-.desk .window { position: absolute; top: 2cqw; left: 54cqw; width: 42cqw; height: auto; aspect-ratio: 16 / 10; display: block; border-radius: .35cqw; }
-
-/* The scene, once and again while in view (index.astro sets .playing), 12 seconds round: one display
-   with the Diff Pane in the main window; the Tab lifts out as a window of its own while the main
-   window goes back to its agents; the display moves aside for a second one and the window flies over
-   and lands; it rests, then lifts, flies back and drops into the main window. Exits are quicker
-   than arrivals. Without motion the desk rests on two displays. */
-@media (prefers-reduced-motion: no-preference) {
-  /* Longhands: the build's minifier turns a shorthand without a name into `animation: none`. */
-  .desk .monitor-a, .desk .monitor-b, .desk .window, .desk .shot-before { animation-duration: 12s; animation-iteration-count: infinite; animation-fill-mode: both; animation-play-state: paused; }
-  .desk.playing :is(.monitor-a, .monitor-b, .window, .shot-before) { animation-play-state: running; }
-  .desk .monitor-a { animation-name: desk-a; }
-  .desk .monitor-b { animation-name: desk-b; }
-  .desk .window { animation-name: desk-window; }
-  .desk .shot-before { animation-name: desk-before; }
-  /* The displays never overlap: the first is aside before the second arrives, and the second is gone
-     before the first comes back to the middle. */
-  @keyframes desk-a {
-    0%, 15% { translate: 25cqw 0; animation-timing-function: cubic-bezier(.65, 0, .35, 1); }
-    23%, 72% { translate: 0 0; animation-timing-function: cubic-bezier(.65, 0, .35, 1); }
-    80%, 100% { translate: 25cqw 0; }
-  }
-  @keyframes desk-b {
-    0%, 21% { opacity: 0; translate: 6cqw 0; animation-timing-function: cubic-bezier(.16, 1, .3, 1); }
-    28%, 69% { opacity: 1; translate: 0 0; animation-timing-function: cubic-bezier(.7, 0, .84, 0); }
-    73%, 100% { opacity: 0; translate: 6cqw 0; }
-  }
-  @keyframes desk-window {
-    0%, 10% { opacity: 0; translate: -25cqw 0; scale: 1; box-shadow: none; }
-    12% { opacity: 1; translate: -25cqw 0; scale: 1; box-shadow: none; animation-timing-function: cubic-bezier(.16, 1, .3, 1); }
-    15% { translate: -25cqw -1.5cqw; scale: .84; box-shadow: 0 2cqw 4cqw rgba(0, 0, 0, .6), 0 0 0 .08cqw rgba(255, 255, 255, .14); border-radius: .7cqw; animation-timing-function: cubic-bezier(.65, 0, .35, 1); }
-    25% { translate: 0 -1cqw; scale: .84; box-shadow: 0 2cqw 4cqw rgba(0, 0, 0, .6), 0 0 0 .08cqw rgba(255, 255, 255, .14); border-radius: .7cqw; animation-timing-function: cubic-bezier(.16, 1, .3, 1); }
-    30%, 63.3% { opacity: 1; translate: 0 0; scale: 1; box-shadow: none; border-radius: .35cqw; animation-timing-function: cubic-bezier(.16, 1, .3, 1); }
-    67.5% { translate: 0 -1.5cqw; scale: .84; box-shadow: 0 2cqw 4cqw rgba(0, 0, 0, .6), 0 0 0 .08cqw rgba(255, 255, 255, .14); border-radius: .7cqw; animation-timing-function: cubic-bezier(.65, 0, .35, 1); }
-    77.5% { translate: -25cqw -1cqw; scale: .84; box-shadow: 0 2cqw 4cqw rgba(0, 0, 0, .6), 0 0 0 .08cqw rgba(255, 255, 255, .14); border-radius: .7cqw; animation-timing-function: cubic-bezier(.16, 1, .3, 1); }
-    82.5% { opacity: 1; translate: -25cqw 0; scale: 1; box-shadow: none; border-radius: .35cqw; }
-    84.5%, 100% { opacity: 0; translate: -25cqw 0; scale: 1; box-shadow: none; }
-  }
-  @keyframes desk-before {
-    0%, 10% { opacity: 1; }
-    15%, 82.5% { opacity: 0; }
-    84.5%, 100% { opacity: 1; }
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .desk .shot-before { opacity: 0; }
-}
-
-/* Screenshots side by side at one height: each figure grows by its image's width over its height,
-   times 100, since growth adding up to less than 1 leaves the rest of the row empty. */
-.shots { display: flex; gap: var(--gap); align-items: flex-start; }
-.shots figure { flex: 1 1 0; min-width: 0; }
-.shots img, .review-shot img { display: block; width: 100%; height: auto; border-radius: 8px; outline: 1px solid var(--line); outline-offset: -1px; }
-/* A screenshot shown only down to where its point ends. */
-.shots .crop img { height: 100%; object-fit: cover; object-position: top; }
-.shots figcaption { margin-top: 12px; color: var(--grey); font-size: .9375rem; }
-
-/* Review: three views listed on the left and the chosen one's screenshot on the right. Choosing one
-   draws its rule from the left and unfolds its words; its screenshot fades in over the last one, which
-   stays solid underneath until then, so the shared window never dims. Pure CSS, through :has();
-   without it the last screenshot shows. */
-.review { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: var(--gap); align-items: start; margin-top: 72px; }
-.review-list { grid-column: 1 / 5; grid-row: 1; }
-.review-list label { position: relative; display: block; cursor: pointer; }
-.review-list input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
-.review-item { position: relative; display: block; padding: 17px 0 20px; border-top: 1px solid var(--line); color: var(--grey); }
-.review-item::before { content: ""; position: absolute; inset: -1px 0 auto; height: 2px; background: var(--ink); transform: scaleX(0); transform-origin: left; transition: transform 300ms var(--ease-out); }
-.review-list b { display: block; font-size: 1.25rem; font-weight: 700; letter-spacing: -.02em; transition: color 150ms var(--ease-out); }
-.review-list label:hover b, .review-list input:checked + .review-item b { color: var(--ink); }
-.review-copy { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 300ms var(--ease-out), opacity 200ms var(--ease-out); }
-.review-copy > span { min-height: 0; overflow: hidden; text-wrap: pretty; }
-.review-copy > span::before { content: ""; display: block; height: 8px; }
-.review-list input:checked + .review-item::before { transform: scaleX(1); }
-.review-list input:checked + .review-item .review-copy { grid-template-rows: 1fr; opacity: 1; }
-.review-list input:focus-visible + .review-item b { outline: 2px solid var(--accent); outline-offset: 2px; }
-.review-shots { grid-column: 5 / 13; display: grid; }
-.review-shot { grid-area: 1 / 1; transition: opacity 240ms var(--ease-out); }
-.review:has(#review-diff:checked) .review-shot-diff,
-.review:has(#review-preview:checked) .review-shot-preview,
-.review:has(#review-history:checked) .review-shot-history { z-index: 1; }
-.review:has(#review-diff:not(:checked)) .review-shot-diff,
-.review:has(#review-preview:not(:checked)) .review-shot-preview,
-.review:has(#review-history:not(:checked)) .review-shot-history { opacity: 0; visibility: hidden; transition: opacity 0s 240ms, visibility 0s 240ms; }
-
-.remote-shots { grid-column: 1 / -1; margin-top: 72px; }
-
-.methods { grid-column: 1 / -1; margin-top: 72px; border-bottom: 1px solid var(--line); }
-.methods > div { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: var(--gap); padding: 20px 0; border-top: 1px solid var(--line); }
-.methods > div:first-child { border-top: 2px solid var(--ink); }
-.methods dt { font-size: 1.25rem; font-weight: 700; letter-spacing: -.02em; }
-.methods dd { color: var(--grey); }
-.methods dd code { color: var(--ink); overflow-wrap: anywhere; }
-
-/* Closing: a rule opens it like every group above; the actions start on column 7, where the body text
-   of the sections above starts, centred on the heading. */
-.closing { align-items: center; margin-top: 128px; padding-top: 32px; border-top: 2px solid var(--ink); }
-.closing .actions { grid-column: 7 / 13; margin-top: 0; }
+/* A box drawn as btop draws one: a hairline frame with its title set into the top edge. */
+.frame { position: relative; border: 1px solid var(--line); border-radius: 8px; }
+.frame-title { position: absolute; top: 0; left: 14px; translate: 0 -50%; padding: 0 8px; background: var(--bg); color: var(--dim); font-size: 12px; line-height: 1.4; white-space: nowrap; }
+.frame-title b { color: var(--ink); font-weight: 600; }
 
 /* Footer */
-/* Footer: full width with a hairline like the header, links flush right like the header's. */
-.site-footer { margin-top: 128px; border-top: 1px solid rgba(176, 198, 245, .22); font-size: .9375rem; }
-.site-footer .shell { align-items: center; padding: 24px 0 48px; }
-.site-footer .brand { grid-column: 1 / 4; font-size: 1rem; }
+.site-footer { border-top: 1px solid var(--line); font-size: 13px; }
+.site-footer .shell { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 32px; padding: 28px 0 calc(40px + var(--status)); }
+.site-footer .brand { font-size: 14px; }
 .site-footer .brand img { width: 20px; height: 20px; }
-.site-footer nav { grid-column: 8 / 13; display: flex; justify-content: flex-end; gap: 28px; font-weight: 500; }
+.site-footer nav { display: flex; gap: 24px; color: var(--dim); }
 .site-footer nav a { text-decoration: none; }
-.site-footer nav a:hover { color: var(--accent); }
+.site-footer p { width: 100%; color: var(--faint); font-size: 12px; }
 
-/* Download page */
-/* The release links come after the downloads in the markup, so phones show the downloads first;
-   on wider screens they sit under the headline. */
-.download { --display: clamp(3rem, 7vw, 6rem); grid-template-rows: auto 1fr; padding-top: 72px; }
+/* Download page: the headline on the left, each platform a box on the right. The release links
+   come after the downloads in the markup, so phones show the downloads first. */
+.download { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-template-rows: auto 1fr; column-gap: var(--gap); padding: 48px 0 96px; }
 .download-intro { grid-column: 1 / 6; grid-row: 1; }
-.download h1 { font-size: var(--display); font-weight: 700; line-height: .9; letter-spacing: -.05em; }
-.download-intro p { margin-top: 24px; color: var(--grey); }
-/* Secondary to the downloads: small grey links, no rules. */
-.download-links { grid-column: 1 / 6; grid-row: 2; align-self: start; margin-top: 16px; list-style: none; font-size: .9375rem; }
-.download-links li + li { margin-top: 6px; }
-/* Release notes and the roadmap first, then the release downloads. */
-.download-links li.download-links-break { margin-top: 24px; }
-.download-link { color: var(--grey); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
-.download-link:hover { color: var(--accent); }
-.download-links span { display: block; color: var(--grey); font-size: .8125rem; }
-/* The first rule lines up with the cap height of the headline, .09em below its line box. */
-.download-main { grid-column: 7 / 13; grid-row: 1 / 3; margin-top: calc(var(--display) * .09); }
-.download-platform { padding-top: 16px; border-top: 2px solid var(--ink); scroll-margin-top: 88px; }
-.download-platform + .download-platform { margin-top: 40px; border-top: 1px solid var(--line); }
-.download-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; font-size: 1.25rem; font-weight: 700; letter-spacing: -.02em; }
-/* The two mobile platforms, in the download button's place but inert and grey. */
+.download h1 { font-size: clamp(2.75rem, 6vw, 5.5rem); line-height: .95; }
+.download-intro p { margin-top: 24px; color: var(--dim); }
+.download-links { grid-column: 1 / 6; grid-row: 2; align-self: start; margin-top: 32px; font-size: 13px; }
+.download-links li + li { margin-top: 8px; }
+.download-links li.download-links-break { margin-top: 28px; }
+.download-link { color: var(--ink); }
+.download-links span { display: block; color: var(--faint); font-size: 12px; }
+.download-main { grid-column: 7 / 13; grid-row: 1 / 3; padding-top: 12px; }
+.download-platform + .download-platform { margin-top: 28px; }
+.download-main .cmd { margin-top: 12px; }
+.download-platform { position: relative; padding: 26px 20px 20px; border: 1px solid var(--line); border-radius: 8px; scroll-margin-top: 88px; }
+.download-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; font-size: 15px; font-weight: 600; }
+.download-head > span:first-child { position: absolute; top: 0; left: 14px; translate: 0 -50%; padding: 0 8px; background: var(--bg); font-size: 13px; }
+.download-head > .badge { position: absolute; top: 0; right: 14px; translate: 0 -50%; background: var(--bg); }
 .download-stores { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.download-stores a { display: flex; justify-content: center; align-items: center; height: 52px; box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); font-weight: 600; text-decoration: none; }
-.download-stores a:hover { color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
-.download-choice { display: flex; border: 1px solid var(--line); }
+.download-stores a, .download-button { display: flex; justify-content: center; align-items: center; gap: 8px; height: 48px; border: 1px solid var(--line); border-radius: 4px; font-size: 13px; font-weight: 600; text-decoration: none; transition: background-color 150ms var(--ease), border-color 150ms var(--ease), color 150ms var(--ease); }
+.download-stores a:hover, .download-button:hover { border-color: var(--ink); color: var(--ink); }
+.download-choice { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 4px; }
 .download-choice label { position: relative; cursor: pointer; }
 .download-choice input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
-.download-choice span { display: block; padding: 5px 12px; font-size: .875rem; font-weight: 500; letter-spacing: 0; }
-.download-choice label:hover span { color: var(--accent); }
-.download-choice input:checked + span { background: var(--ink); color: var(--paper); }
-.download-choice input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
-.download-button { display: flex; justify-content: center; align-items: center; gap: 8px; height: 52px; box-shadow: inset 0 0 0 2px var(--ink); font-weight: 600; text-decoration: none; }
-.download-button:hover { color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
-.is-current .download-button { background: var(--ink); color: var(--paper); }
-.is-current .download-button:hover { background: var(--accent); }
-.download-button svg, .download-command svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: square; }
-.download-note { margin-top: 12px; color: var(--grey); font-size: .9375rem; }
-.download hr { margin: 72px 0 16px; border: 0; border-top: 2px solid var(--ink); }
-.download h2 { font-size: 1.25rem; font-weight: 700; letter-spacing: -.02em; }
-.download-command { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 12px; margin-top: 12px; padding: 12px 8px 12px 16px; border: 1px solid var(--line); }
-.download-command small { grid-column: 1 / -1; margin-bottom: 4px; font-size: .8125rem; font-weight: 500; }
-.download-command code { overflow-wrap: anywhere; font-size: .875rem; }
-.download-command button { display: grid; width: 32px; height: 32px; place-items: center; border: 0; background: none; color: var(--grey); cursor: pointer; }
-.download-command button:hover, .download-command button[data-copied] { background: var(--ink); color: var(--paper); }
+.download-choice span { display: block; padding: 3px 10px; border-radius: 2px; color: var(--dim); font-size: 12px; font-weight: 500; }
+.download-choice label:hover span { color: var(--ink); }
+.download-choice input:checked + span { background: var(--ink); color: var(--bg); }
+.download-choice input:focus-visible + span { outline: 2px solid var(--blue); outline-offset: 2px; }
+.download-button svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: square; }
+.is-current { border-color: var(--blue); }
+.is-current .download-button { border-color: var(--ink); background: var(--ink); color: var(--bg); }
+.is-current .download-button:hover { border-color: var(--blue); background: var(--blue); }
+.download-note { margin-top: 12px; color: var(--dim); font-size: 13px; }
+.download hr { margin: 56px 0 28px; border: 0; border-top: 1px solid var(--line); }
+.download h2 { font-size: 28px; line-height: 1.1; }
 
 @media (max-width: 760px) {
   .shell { width: calc(100% - 32px); }
-  .hero, .row, .download { display: block; }
-  .site-header .shell { height: 56px; }
-  .site-header nav { gap: 20px; }
-  .site-header nav a[href="/docs/"], .site-header nav a[href^="https://github"] { display: none; }
-  .hero { padding-top: 40px; }
-  .hero h1 { font-size: clamp(3rem, 16vw, 5.5rem); }
-  .hero-mark { display: none; }
-  .hero-side { margin-top: 40px; }
-  .hero-switch { margin-top: 40px; }
-  /* The phones bleed to the screen's edges and snap one at a time. */
-  .hero-shot-mobile { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 72%; margin-inline: -16px; padding-inline: 16px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scroll-padding-inline: 16px; scrollbar-width: none; }
-  .hero-shot-mobile img { border-radius: 12px; scroll-snap-align: start; }
-  .row { padding-top: 88px; }
-  .row-copy, .agents, .features, .methods { margin-top: 32px; }
-  .showcase, .review { display: block; margin-top: 64px; }
-  .showcase .shots, .review-shots { margin-top: 24px; }
-  .shots { gap: 12px; }
-  .showcase-wide .desk { margin-top: 32px; }
-  .features { margin-top: 64px; }
-  /* Too narrow for the remote pair at one height: the file list goes under the Ports page, smaller. */
-  .remote-shots { display: block; margin-top: 40px; }
-  .remote-shots figure + figure { width: 60%; margin-top: 32px; }
-  .agents, .features, .methods > div { grid-template-columns: minmax(0, 1fr); }
-  .agents { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 16px; }
-  .agents li:nth-child(3) { border-top: 0; }
-  .features { gap: 32px; }
-  .methods dd { margin-top: 6px; }
-  .closing { margin-top: 88px; padding-top: 24px; }
-  .closing .actions { margin-top: 24px; }
-  .site-footer { margin-top: 88px; }
-  .site-footer .shell { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px 24px; }
-  .download { padding-top: 40px; }
+  .site-header .shell { height: 60px; }
+  .site-header nav a:not(.nav-get) { display: none; }
+  .site-header nav a[href="/docs/"] { display: inline; }
+  .download { display: block; padding-top: 24px; }
   .download-main { margin-top: 40px; }
+  .download-links { margin-top: 40px; }
 }
 
-/* Motion */
 @media (prefers-reduced-motion: no-preference) {
   html { scroll-behavior: smooth; }
 }
-/* Switching the hero's screenshots (index.astro): the old one shrinks into the logo's dot matrix and
-   out while the frame takes the new one's size, then the new one grows out of the dots until they
-   merge, as the C does on load; the two never share the frame. A dot every 8px; at 6px a dot covers
-   its cell, corners included. */
-@property --dot { syntax: "<length>"; inherits: false; initial-value: 0px; }
-.hero-shot { view-transition-name: hero-shot; }
-/* Only the screenshots take part: the rest of the page takes its new place at once rather than
-   crossfading as a whole. */
-::view-transition-old(root) { display: none; }
-::view-transition-new(root) { animation: none; }
-::view-transition-group(hero-shot) { animation-duration: 520ms; animation-timing-function: var(--ease-out); }
-::view-transition-old(hero-shot), ::view-transition-new(hero-shot) { mask-image: radial-gradient(circle, #000 var(--dot), transparent calc(var(--dot) + .5px)); mask-size: 8px 8px; mask-position: center; }
-::view-transition-old(hero-shot) { animation: dots-out 200ms cubic-bezier(.65, 0, .35, 1) both; }
-/* Not the usual ease-out: the dots must stay dots long enough to be seen before they merge. */
-::view-transition-new(hero-shot) { animation: dots-in 440ms cubic-bezier(.4, 0, .2, 1) 180ms both; }
-@keyframes dots-out { from { --dot: 6px; } to { --dot: 0px; } }
-@keyframes dots-in { from { --dot: 0px; } to { --dot: 6px; } }
-/* Swiping the phones on a phone: the one in view is full size and bright, its neighbours a step back. */
-@supports (animation-timeline: view()) {
-  @media (max-width: 760px) and (prefers-reduced-motion: no-preference) {
-    /* Longhands: the build's minifier drops the shorthand next to animation-timeline. */
-    .hero-shot-mobile img { animation-name: phone-focus; animation-timing-function: linear; animation-fill-mode: both; animation-timeline: view(inline); }
-    @keyframes phone-focus {
-      entry 0% { opacity: .45; scale: .94; }
-      entry 100%, exit 0% { opacity: 1; scale: 1; }
-      exit 100% { opacity: .45; scale: .94; }
-    }
-  }
-}
-/* Scroll reveal (index.astro). Until a target scrolls in it waits in its starting state, with no
-   transition so leaving its resting state is instant; arriving runs after its --delay. :root raises
-   these over the rules they restyle, such as .methods > div:first-child. */
-:root.reveal-ready [data-reveal]:not(.in), :root.reveal-ready [data-reveal]:not(.in) > * { transition: none; }
-/* Words and list items float up into place. */
-:root.reveal-ready [data-reveal="rise"]:not(.in) { opacity: 0; translate: 0 16px; }
-:root.reveal-ready [data-reveal="rise"].in { transition: opacity 700ms var(--ease-out) var(--delay), translate 900ms var(--ease-out) var(--delay); }
-/* Big headings set in line by line: uncovered from the top down, in reading order, while they lift into
-   place. The clip reaches past the box so descenders and overhangs survive at rest. */
-:root.reveal-ready [data-reveal="type"]:not(.in) { clip-path: inset(-20% -5% 100% -5%); translate: 0 .3em; }
-:root.reveal-ready [data-reveal="type"].in { clip-path: inset(-20% -5% -25% -5%); transition: clip-path 1000ms var(--ease-out) var(--delay), translate 1000ms var(--ease-out) var(--delay); }
-/* A rule draws itself from the left, standing in for the border it hides, and what it heads follows. */
-[data-reveal] { --delay: 0ms; }
-[data-reveal="rule"] { --rule: var(--ink); --rule-width: 2px; }
-.methods > div + div { --rule: var(--line); --rule-width: 1px; }
-:root.reveal-ready [data-reveal="rule"] { border-top-color: transparent; background: linear-gradient(var(--rule), var(--rule)) 0 0 / 0 var(--rule-width) no-repeat border-box; }
-:root.reveal-ready [data-reveal="rule"].in { background-size: 100% var(--rule-width); transition: background-size 900ms var(--ease-out) var(--delay); }
-:root.reveal-ready [data-reveal="rule"]:not(.in) > * { opacity: 0; translate: 0 12px; }
-:root.reveal-ready [data-reveal="rule"].in > * { transition: opacity 600ms var(--ease-out) calc(var(--delay) + 150ms), translate 800ms var(--ease-out) calc(var(--delay) + 150ms); }
-/* Screenshots resolve out of the dot matrix, as the hero's do when switched. */
-:root.reveal-ready [data-reveal="dots"] img { mask-image: radial-gradient(circle, #000 var(--dot), transparent calc(var(--dot) + .5px)); mask-size: 8px 8px; mask-position: center; }
-:root.reveal-ready [data-reveal="dots"].in img { animation-name: dots-in; animation-duration: 800ms; animation-timing-function: cubic-bezier(.4, 0, .2, 1); animation-delay: var(--delay); animation-fill-mode: both; }
-
 @media (prefers-reduced-motion: reduce) {
-  .review-item::before, .review-copy, .review-shot { transition: none; }
-  .button:active, .download-button:active, .download-stores a:active { transform: none; }
+  .key:active { transform: none; }
 }

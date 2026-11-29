@@ -1,0 +1,56 @@
+---
+// The Condr window, rebuilt in HTML so the page can run it: the title bar with its Tabs, the
+// left sidebar, and one Tab split three ways. Its first frame comes from the simulated Session
+// at build time; src/scripts/home.ts keeps it running. Every length is in em of the window's
+// own font size, which follows its width, so the window scales as one object (index.css, "App").
+import { byId, type Session } from "../scripts/session";
+import { footer, paneTitle, screen, sidebar } from "../scripts/render";
+
+interface Props {
+  session: Session;
+}
+const { session: s } = Astro.props;
+const panes = [
+  { a: byId(s, "claude"), cls: "pane-main is-focused" },
+  { a: byId(s, "codex"), cls: "pane-side" },
+  { a: byId(s, "shell"), cls: "pane-side" },
+];
+const tools = `<i class="ico ico-expand"></i><i class="ico ico-more"></i>`;
+---
+
+<div class="app" data-app>
+  <div class="app-bar">
+    <div class="app-bar-side">
+      <span class="lights">
+        <i class="light light-close"></i><i class="light light-min"></i><i class="light light-max"></i>
+      </span>
+      <span class="app-name"><img src="/condr.svg" alt="" width="16" height="16" />Condr</span>
+      <i class="ico ico-sidebar"></i>
+    </div>
+    <div class="app-tabs">
+      <span class="app-tab is-active"><i class="dot dot-working" data-tab-dot></i>1&nbsp; Claude Code</span>
+      <span class="app-tab">2&nbsp; Diff</span>
+      <span class="app-tab">3&nbsp; Preview</span>
+      <i class="ico ico-plus"></i>
+    </div>
+    <div class="app-bar-end"><i class="ico ico-panel"></i></div>
+  </div>
+  <div class="app-body">
+    <aside class="app-sidebar" data-sidebar set:html={sidebar(s, { focus: "condr" })} />
+    <div class="app-panes">
+      {
+        panes.map(({ a, cls }) => (
+          <section class={`pane ${cls}`} data-pane={a.def.id}>
+            <header class="pane-head">
+              <span class="pane-title" data-title set:html={paneTitle(a)} />
+              <span class="pane-tools" set:html={tools} />
+            </header>
+            <pre class="pane-screen" data-screen set:html={screen(a, s.t)} />
+            <div class="pane-foot" set:html={footer(a)} />
+          </section>
+        ))
+      }
+    </div>
+    <nav class="app-strip" aria-hidden="true"><i class="ico ico-files"></i><i class="ico ico-changes"></i><i class="ico ico-history"></i></nav>
+  </div>
+</div>

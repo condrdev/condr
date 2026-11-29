@@ -1,0 +1,159 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-28T17:00:00Z",
+  "title": "Design System: Condr",
+  "extensions": {
+    "colorMeta": {
+      "night": { "role": "neutral", "displayName": "Night", "canonical": "#05070a", "tonalRamp": ["#05070a", "#090c10", "#0d1117", "#161b22", "#21262d", "#30363d", "#484f58", "#6e7681"] },
+      "surface": { "role": "neutral", "displayName": "Surface", "canonical": "#090c10", "tonalRamp": ["#05070a", "#090c10", "#0d1117", "#161b22", "#21262d", "#30363d", "#484f58", "#6e7681"] },
+      "raised": { "role": "neutral", "displayName": "Raised", "canonical": "#0d1117", "tonalRamp": ["#05070a", "#090c10", "#0d1117", "#161b22", "#21262d", "#30363d", "#484f58", "#6e7681"] },
+      "hover": { "role": "neutral", "displayName": "Hover", "canonical": "#161b22", "tonalRamp": ["#05070a", "#090c10", "#0d1117", "#161b22", "#21262d", "#30363d", "#484f58", "#6e7681"] },
+      "line": { "role": "neutral", "displayName": "Hairline", "canonical": "#30363d", "tonalRamp": ["#0d1117", "#161b22", "#21262d", "#30363d", "#484f58", "#6e7681", "#8b949e", "#c9d1d9"] },
+      "line-soft": { "role": "neutral", "displayName": "Soft Hairline", "canonical": "rgba(240, 246, 252, .1)" },
+      "ink": { "role": "neutral", "displayName": "Ink", "canonical": "#e6edf3", "tonalRamp": ["#30363d", "#484f58", "#6e7681", "#8b949e", "#b1bac4", "#c9d1d9", "#e6edf3", "#f0f6fc"] },
+      "dim": { "role": "neutral", "displayName": "Dim", "canonical": "#8b949e", "tonalRamp": ["#30363d", "#484f58", "#6e7681", "#8b949e", "#b1bac4", "#c9d1d9", "#e6edf3", "#f0f6fc"] },
+      "faint": { "role": "neutral", "displayName": "Faint", "canonical": "#6e7681", "tonalRamp": ["#30363d", "#484f58", "#6e7681", "#8b949e", "#b1bac4", "#c9d1d9", "#e6edf3", "#f0f6fc"] },
+      "focus-blue": { "role": "primary", "displayName": "Focus Blue", "canonical": "#58a6ff", "tonalRamp": ["#051d4d", "#0c2d6b", "#1158c7", "#1f6feb", "#388bfd", "#58a6ff", "#79c0ff", "#cae8ff"] },
+      "needs-red": { "role": "secondary", "displayName": "Needs-You Red", "canonical": "#ff7b72", "tonalRamp": ["#1c0806", "#67060c", "#8e1519", "#b62324", "#da3633", "#f85149", "#ff7b72", "#ffdcd7"] },
+      "working-amber": { "role": "secondary", "displayName": "Working Amber", "canonical": "#d29922", "tonalRamp": ["#341a00", "#4b2900", "#693e00", "#9e6a03", "#bb8009", "#d29922", "#e3b341", "#f8e3a1"] },
+      "done-green": { "role": "secondary", "displayName": "Done Green", "canonical": "#3fb950", "tonalRamp": ["#04260f", "#033a16", "#0f5323", "#196c2e", "#238636", "#2ea043", "#3fb950", "#aff5b4"] },
+      "claude-clay": { "role": "tertiary", "displayName": "Claude Clay", "canonical": "#d97757" }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display", "purpose": "The hero headline; the Native chapter's headline is the one other at display scale." },
+      "headline": { "displayName": "Headline", "purpose": "Every chapter headline, lit dot by dot." },
+      "title": { "displayName": "Title", "purpose": "Doto labels on selectable items: methods, review tabs, platform keys, step numbers." },
+      "lede": { "displayName": "Lede", "purpose": "The hero lede only." },
+      "body": { "displayName": "Body", "purpose": "Page default, Martian Mono at 87.5% width." },
+      "body-secondary": { "displayName": "Body secondary", "purpose": "Dim copy beside a chapter headline." },
+      "label": { "displayName": "Label", "purpose": "Command labels, frame titles, captions, meta; never uppercase." },
+      "key": { "displayName": "Key", "purpose": "Text on keys and buttons." },
+      "app-ui": { "displayName": "App UI", "purpose": "Inside the rebuilt Condr window only, scaled with the window." },
+      "app-terminal": { "displayName": "App terminal", "purpose": "Pane screens inside the rebuilt Condr window only." }
+    },
+    "shadows": [
+      { "name": "window-lift", "value": "0 3em 8em -2em rgba(0,0,0,.8), 0 0 0 .08em rgba(255,255,255,.03)", "purpose": "The rebuilt Condr window only." },
+      { "name": "notification", "value": "0 12px 32px rgba(0,0,0,.45)", "purpose": "The system notification drawn over the window." },
+      { "name": "red-field-lift", "value": "0 24px 60px -12px rgba(40,0,0,.55)", "purpose": "Objects on the Needs you field, tinted toward the red." },
+      { "name": "focus-halo", "value": "0 0 0 4px rgba(88,166,255,.12)", "purpose": "The active network node." }
+    ],
+    "motion": [
+      { "name": "ease", "value": "cubic-bezier(.16, 1, .3, 1)", "purpose": "The one easing (ease-out-expo) for state changes, slides and splits." },
+      { "name": "hover", "value": "150ms", "purpose": "Colour and border changes on hover." },
+      { "name": "slide", "value": "300ms to 560ms", "purpose": "Captions, notices, rows sliding into place." },
+      { "name": "split", "value": "520ms to 700ms", "purpose": "Pane splits and layout moves." },
+      { "name": "lit", "value": "700ms, 24ms stagger per letter", "purpose": "Doto headlines growing from weight 120 to 900." },
+      { "name": "resolve", "value": "900ms, 8px dot-matrix mask", "purpose": "Screenshots resolving out of the dot matrix as they scroll in." }
+    ],
+    "breakpoints": [
+      { "name": "wide", "value": "1100px" },
+      { "name": "stage", "value": "960px" },
+      { "name": "phone", "value": "760px" },
+      { "name": "narrow", "value": "600px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Key",
+      "kind": "button",
+      "refersTo": "key-primary",
+      "description": "Inverse-video control for the main action, Download.",
+      "html": "<a class=\"ds-key ds-key-primary\" href=\"#\"><svg viewBox=\"0 0 16 16\" aria-hidden=\"true\"><path d=\"M8 2.5v8m-3.5-3.5L8 10.5l3.5-3.5M3 13.5h10\"/></svg><span>Download for macOS</span></a>",
+      "css": ".ds-key { display: inline-flex; align-items: center; gap: 10px; height: 44px; padding: 0 18px; border: 1px solid var(--line, #30363d); border-radius: 4px; background: transparent; color: var(--ink, #e6edf3); font: 600 13px/1 \"Martian Mono\", ui-monospace, monospace; font-stretch: 87.5%; text-decoration: none; cursor: pointer; transition: background-color 150ms cubic-bezier(.16,1,.3,1), border-color 150ms cubic-bezier(.16,1,.3,1), color 150ms cubic-bezier(.16,1,.3,1); } .ds-key svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: square; } .ds-key-primary { border-color: var(--ink, #e6edf3); background: var(--ink, #e6edf3); color: var(--bg, #05070a); } .ds-key-primary:hover { border-color: var(--blue, #58a6ff); background: var(--blue, #58a6ff); } .ds-key:active { transform: translateY(1px); } .ds-key:focus-visible { outline: 2px solid var(--blue, #58a6ff); outline-offset: 3px; }"
+    },
+    {
+      "name": "Outline Key",
+      "kind": "button",
+      "refersTo": "key",
+      "description": "A secondary control labelled with Condr's real verb and its shortcut.",
+      "html": "<button class=\"ds-key-outline\" type=\"button\">Split Right <kbd>⌘D</kbd></button>",
+      "css": ".ds-key-outline { display: inline-flex; align-items: center; gap: 10px; height: 38px; padding: 0 12px; border: 1px solid var(--line, #30363d); border-radius: 4px; background: transparent; color: var(--ink, #e6edf3); font: 600 12px/1 \"Martian Mono\", ui-monospace, monospace; font-stretch: 87.5%; cursor: pointer; transition: border-color 150ms cubic-bezier(.16,1,.3,1); } .ds-key-outline kbd { color: var(--faint, #6e7681); font: inherit; font-weight: 400; } .ds-key-outline:hover { border-color: var(--ink, #e6edf3); } .ds-key-outline:active { transform: translateY(1px); } .ds-key-outline:focus-visible { outline: 2px solid var(--blue, #58a6ff); outline-offset: 3px; }"
+    },
+    {
+      "name": "Dark Key",
+      "kind": "button",
+      "refersTo": "key-dark",
+      "description": "A platform download on the inverse Install chapter.",
+      "html": "<div style=\"background:#e6edf3;padding:24px\"><a class=\"ds-key-dark\" href=\"#\"><b>macOS</b><span>Apple silicon · .dmg</span></a></div>",
+      "css": ".ds-key-dark { display: inline-flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 6px; width: 220px; height: 88px; padding: 0 18px; border: 1px solid var(--bg, #05070a); border-radius: 4px; background: var(--bg, #05070a); color: var(--ink, #e6edf3); font: 600 13px/1 \"Martian Mono\", ui-monospace, monospace; text-decoration: none; transition: background-color 150ms cubic-bezier(.16,1,.3,1); } .ds-key-dark b { font-family: Doto, ui-monospace, monospace; font-size: 26px; font-variation-settings: \"ROND\" 100; font-weight: 800; line-height: 1; } .ds-key-dark span { color: var(--dim, #8b949e); font-size: 11px; font-weight: 400; } .ds-key-dark:hover { border-color: var(--blue, #58a6ff); background: var(--blue, #58a6ff); color: var(--bg, #05070a); } .ds-key-dark:hover span { color: rgba(5,7,10,.7); } .ds-key-dark:focus-visible { outline: 2px solid var(--bg, #05070a); outline-offset: 3px; }"
+    },
+    {
+      "name": "Command Box",
+      "kind": "input",
+      "refersTo": "command",
+      "description": "A copyable command with its label, prompt and copy button.",
+      "html": "<div class=\"ds-cmd\"><span class=\"ds-cmd-label\">On a server</span><code><span class=\"ds-cmd-prompt\">$</span> curl -fsSL https://condr.dev/install.sh | sh</code><button type=\"button\" aria-label=\"Copy\"><svg viewBox=\"0 0 16 16\" aria-hidden=\"true\"><rect x=\"5.5\" y=\"5.5\" width=\"8\" height=\"8\" rx=\"1\"/><path d=\"M10.5 5.5V3a.5.5 0 0 0-.5-.5H3a.5.5 0 0 0-.5.5v7a.5.5 0 0 0 .5.5h2.5\"/></svg></button></div>",
+      "css": ".ds-cmd { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; column-gap: 8px; max-width: 440px; min-height: 44px; padding: 0 4px 0 14px; border: 1px solid var(--line, #30363d); border-radius: 4px; background: var(--surface, #090c10); color: var(--ink, #e6edf3); font-family: \"Martian Mono\", ui-monospace, monospace; font-stretch: 87.5%; } .ds-cmd-label { grid-column: 1 / -1; margin: 6px 0 -2px; color: var(--faint, #6e7681); font-size: 11px; line-height: 1.2; } .ds-cmd code { padding: 2px 0 8px; font: inherit; font-size: 12.5px; overflow-wrap: anywhere; } .ds-cmd-prompt { color: var(--faint, #6e7681); user-select: none; } .ds-cmd button { display: grid; width: 34px; height: 34px; place-items: center; border: 0; border-radius: 3px; background: none; color: var(--dim, #8b949e); cursor: pointer; transition: background-color 150ms cubic-bezier(.16,1,.3,1), color 150ms cubic-bezier(.16,1,.3,1); } .ds-cmd button svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; } .ds-cmd button:hover { background: var(--hover, #161b22); color: var(--ink, #e6edf3); } .ds-cmd button:active { background: var(--green, #3fb950); color: var(--bg, #05070a); } .ds-cmd button:focus-visible { outline: 2px solid var(--blue, #58a6ff); outline-offset: 3px; }"
+    },
+    {
+      "name": "Frame",
+      "kind": "card",
+      "refersTo": "frame",
+      "description": "A hairline box with its title set into the top edge, as btop titles a box.",
+      "html": "<div class=\"ds-frame\"><p class=\"ds-frame-title\"><b>condr server</b> · keeps running</p><ul><li>every PTY and the program in it</li><li>libghostty-vt terminal state</li><li>agent state, Git, Tasks, the Session</li></ul></div>",
+      "css": ".ds-frame { position: relative; max-width: 360px; margin-top: 12px; padding: 30px 20px 20px; border: 1px solid var(--line, #30363d); border-radius: 8px; color: var(--dim, #8b949e); font: 400 13px/1.7 \"Martian Mono\", ui-monospace, monospace; font-stretch: 87.5%; transition: border-color 150ms cubic-bezier(.16,1,.3,1); } .ds-frame ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; } .ds-frame li::before { content: \"› \"; color: var(--faint, #6e7681); } .ds-frame-title { position: absolute; top: 0; left: 14px; margin: 0; translate: 0 -50%; padding: 0 8px; background: var(--bg, #05070a); color: var(--dim, #8b949e); font-size: 12px; line-height: 1.4; white-space: nowrap; } .ds-frame-title b { color: var(--ink, #e6edf3); font-weight: 600; } .ds-frame:hover { border-color: var(--blue, #58a6ff); } .ds-frame:hover .ds-frame-title b { color: var(--blue, #58a6ff); }"
+    },
+    {
+      "name": "State Dots",
+      "kind": "chip",
+      "refersTo": "state-dot",
+      "description": "The five agent states, each a hue and a shape, with its name.",
+      "html": "<ul class=\"ds-states\"><li><i class=\"ds-dot ds-working\"></i>Working</li><li><i class=\"ds-dot ds-blocked\"></i>Blocked</li><li><i class=\"ds-dot ds-done\"></i>Done</li><li><i class=\"ds-dot ds-error\"></i>Error</li><li><i class=\"ds-dot ds-idle\"></i>Idle</li></ul>",
+      "css": ".ds-states { display: flex; flex-wrap: wrap; gap: 18px; margin: 0; padding: 0; list-style: none; color: var(--ink, #e6edf3); font: 400 13px/1.7 \"Martian Mono\", ui-monospace, monospace; font-stretch: 87.5%; } .ds-states li { display: inline-flex; align-items: center; gap: 8px; } .ds-dot { display: inline-block; width: .62em; height: .62em; border-radius: 50%; } .ds-working { background: var(--amber, #d29922); } .ds-blocked { background: var(--red, #ff7b72); } .ds-done { background: var(--green, #3fb950); } .ds-error { box-shadow: inset 0 0 0 .14em var(--red, #ff7b72); } .ds-idle { box-shadow: inset 0 0 0 .14em var(--faint, #6e7681); }"
+    },
+    {
+      "name": "Badge",
+      "kind": "chip",
+      "refersTo": "badge",
+      "description": "Preview status only.",
+      "html": "<span class=\"ds-badge\">Early preview</span>",
+      "css": ".ds-badge { display: inline-block; padding: 1px 8px; border: 1px solid currentColor; border-radius: 3px; color: var(--amber, #d29922); font: 600 11px/1.6 \"Martian Mono\", ui-monospace, monospace; white-space: nowrap; }"
+    },
+    {
+      "name": "Status Line",
+      "kind": "nav",
+      "refersTo": "status-line",
+      "description": "The Server's tmux-style status line, fixed at the bottom of every screen.",
+      "html": "<nav class=\"ds-status\"><a class=\"ds-status-session\" href=\"#\">condr</a><ol class=\"ds-status-windows\"><li><a href=\"#\"><span>0</span>:hang-up</a></li><li><a href=\"#\" aria-current=\"true\"><span>1</span>:needs-you</a></li><li><a href=\"#\"><span>2</span>:tasks</a></li></ol><p class=\"ds-status-counts\"><span><i class=\"ds-sdot\" style=\"background:#d29922\"></i><b>3</b></span><span><i class=\"ds-sdot\" style=\"background:#ff7b72\"></i><b>2</b></span><span><i class=\"ds-sdot\" style=\"background:#3fb950\"></i><b>1</b></span><time>18:42</time></p><a class=\"ds-status-get\" href=\"#\">Download</a></nav>",
+      "css": ".ds-status { display: flex; align-items: stretch; height: 32px; border-top: 1px solid #21262d; background: #0b0f14; font: 400 11.5px/32px \"Martian Mono\", ui-monospace, monospace; font-stretch: 87.5%; white-space: nowrap; } .ds-status a { text-decoration: none; } .ds-status-session { padding: 0 14px; background: var(--blue, #58a6ff); color: var(--bg, #05070a); font-weight: 700; } .ds-status-session:hover { background: var(--ink, #e6edf3); } .ds-status-windows { display: flex; margin: 0; padding: 0 0 0 4px; list-style: none; } .ds-status-windows a { display: block; padding: 0 8px; color: var(--faint, #6e7681); transition: color 150ms cubic-bezier(.16,1,.3,1); } .ds-status-windows a span { color: var(--dim, #8b949e); } .ds-status-windows a:hover { color: var(--ink, #e6edf3); } .ds-status-windows a[aria-current] { background: var(--hover, #161b22); color: var(--ink, #e6edf3); } .ds-status-windows a[aria-current]::after { content: \"*\"; color: var(--blue, #58a6ff); } .ds-status a:focus-visible { outline: 2px solid var(--blue, #58a6ff); outline-offset: -2px; } .ds-status-counts { display: flex; gap: 14px; align-items: center; margin: 0 0 0 auto; padding: 0 14px; color: var(--dim, #8b949e); } .ds-status-counts span { display: inline-flex; align-items: center; gap: 6px; } .ds-status-counts b { color: var(--ink, #e6edf3); font-weight: 600; } .ds-status-counts time { padding-left: 14px; border-left: 1px solid var(--line, #30363d); } .ds-sdot { width: 7px; height: 7px; border-radius: 50%; } .ds-status-get { padding: 0 16px; background: var(--ink, #e6edf3); color: var(--bg, #05070a); font-weight: 700; } .ds-status-get:hover { background: var(--blue, #58a6ff); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Terminal That Never Hangs Up",
+    "overview": "The page is set as a terminal. The ground is Condr's own night, faintly dotted like a character grid. Type is what a terminal would print: Doto's dot matrix for headlines, Martian Mono (narrowed to 87.5% width) for everything else. Controls are drawn the way a terminal draws a selected item, in inverse video. Boxes are hairline frames with their titles set into the top edge, the way btop titles a box. A tmux-style status line stays fixed at the bottom of every viewport and carries the chapters, the live agent counts and the clock.\n\nThe product runs on the page instead of being pictured. The Condr window is rebuilt in HTML and scales as one object. Inside it, and only inside it, the app keeps its own system sans and system monospace, so the window reads as a real window sitting on the terminal page. Real offscreen screenshots appear where a live recreation isn't worth building. Both are always labelled for what they are.\n\nColour carries meaning, never decoration. Four state colours, the app's own, do all the colour work. Red is the hottest and is spent only on what needs a person. One chapter breaks the night ground: the close (Install) is set in inverse video, ink ground with night type.",
+    "keyCharacteristics": [
+      "Night ground (#05070a) with a 10px dot grid; ink type; hairline frames.",
+      "Doto dot-matrix headlines at weight 900 with round dots; Martian Mono for everything else.",
+      "Inverse-video keys; copyable command boxes with a `$` prompt.",
+      "Four state colours, each paired with a state dot shape; red only for what needs a person.",
+      "One fixed status line; one inverse chapter.",
+      "Motion eases out like ease-out-expo and arrives through the cell grid or the dot matrix."
+    ],
+    "rules": [
+      { "name": "The State Is The Colour Rule", "body": "Amber, red, green and blue mean Working, Needs you, Done and focus, everywhere on the page and in the app. A hue never appears for decoration.", "section": "colors" },
+      { "name": "The One Hot Colour Rule", "body": "Red is spent only on what needs a person, never as decoration.", "section": "colors" },
+      { "name": "The Mark And Hue Rule", "body": "A state is never colour alone. Working, Blocked and Done are filled dots, Error and Idle are rings, and every dot carries its state name as a title or a label beside it.", "section": "colors" },
+      { "name": "The Lit Headline Rule", "body": "A Doto headline arrives by its dots growing: each letter goes from weight 120 in Faint to 900 in Ink, in reading order, 24ms apart.", "section": "typography" },
+      { "name": "The Two Typefaces Rule", "body": "The page uses Doto and Martian Mono only. System faces belong to the recreated app and to the macOS-style notifications drawn inside it.", "section": "typography" },
+      { "name": "The Flat Page Rule", "body": "Frames, keys, command boxes and chapters never cast shadows. Only an object the page draws as hardware or as a window does.", "section": "elevation" }
+    ],
+    "dos": [
+      "**Do** set every headline in Doto at weight 900 with `ROND` 100, end it with a full stop, and light it dot by dot.",
+      "**Do** set all other page text in Martian Mono at `font-stretch: 87.5%`, and keep system faces inside the recreated app.",
+      "**Do** draw controls in inverse video (Ink on Night) with Focus Blue as their hover, and label them with Condr's real verbs.",
+      "**Do** frame grouped content with a 1px Hairline box and its title set into the top edge.",
+      "**Do** pair every state colour with its dot shape and its name.",
+      "**Do** keep the status line fixed and reserve 32px for it at the bottom of every layout.",
+      "**Do** label anything simulated as simulated, and use real screenshots and real CLI commands as proof.",
+      "**Do** give every motion a still resting state under `prefers-reduced-motion: reduce`."
+    ],
+    "donts": [
+      "**Don't** use a hue for decoration. Amber, red, green and blue are states and focus only.",
+      "**Don't** spend Needs-You Red on anything a person doesn't need to act on, and don't drench a second chapter in it.",
+      "**Don't** put shadows on frames, keys, command boxes or chapters. Shadows are for drawn windows and hardware.",
+      "**Don't** set a third typeface on the page, and don't use a system face for a headline.",
+      "**Don't** add small labels above headlines. A chapter opens with its Doto headline.",
+      "**Don't** invent testimonials, counts, logos or benchmarks to fill a chapter."
+    ]
+  }
+}

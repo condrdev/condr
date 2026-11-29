@@ -27,10 +27,11 @@ pnpm preview
 ## 内容
 
 - `src/layouts/Site.astro`：首页和下载页共用的 head、页眉、页脚。
-- `src/pages/index.astro`：官网首页。
+- `src/pages/index.astro`：官网首页，以产品为主，一共五块：标题下的主图区用一排标签切换 App 的各个视图（依次是 Agents、Panes、Tasks、Git Graph、Diff；Agents 是用 HTML 重建、实时运行的 Condr 窗口 `src/components/AppWindow.astro`，Panes 是可交互的分屏演示，其余是真实截图），无人操作时自动轮播；然后是远程连接、移动端、agent 编排，最后是安装。每块一个标题加一句话，技术说明留给文档。底部常驻 tmux 式状态栏，数字键 0–4 跳到各块。
+- `src/scripts/session.ts`：首页演示用的模拟 Session（Device、agent、各自的输出脚本和状态切换），纯数据加步进器。构建时用它渲染首帧，浏览器里 `src/scripts/home.ts` 让它实时跑下去，并存进 localStorage，访客再来时按离开的时长快进。`src/scripts/render.ts` 是两边共用的 HTML 片段。agent 的可执行名和品牌色以 `crates/condr-core/src/agent/<id>.rs` 为准，状态颜色以 `crates/condr-gui/src/app/left_sidebar/icon.rs` 为准。
 - `src/pages/download.astro`：下载页 `/download/`。链接指向最新已发布的 release 的文件（见上），所以 `main` 上先改版本号不会让页面指向还不存在的文件。
-- `src/styles/home.css`：首页和下载页样式。
+- `src/styles/home.css`：共用外壳（设计 token、页眉页脚、按钮）和下载页样式；`src/styles/index.css`：首页各章节。视觉规范见 `DESIGN.md`，产品事实见 `PRODUCT.md`。
 - `src/content/docs/docs/`：英文文档，对应 `/docs/`，按侧栏分组放在 `start/`、`using/`、`reference/`、`help/` 四个子目录里，URL 带上子目录，例如 `/docs/using/workspaces/`。`src/content/docs/zh-cn/docs/` 是同样结构的中文版，对应 `/zh-cn/docs/`，改英文文档时同步改中文；缺中文版的页面由 Starlight 显示英文原文并提示未翻译。官网首页和下载页只有英文，`/zh-cn/` 重定向到 `/zh-cn/docs/`，文档页左上角的标题也链到各自语言的 `/docs/`，由 `src/routeData.ts` 设置。
-- `public/`：只放网站自己的静态文件（目前只有 `_headers`）。`install.sh` / `install.ps1`、`condr.svg`、`agents/*.svg` 由 `prebuild` 从仓库根的 `script/` 和 `assets/` 拷入，已 gitignore；要改就改原件。首页截图从 `../assets/screenshots/` import，由 Astro 优化输出。其中 `phone-*.png` 是手动截的；`hero`、`hero-with-phone`（仓库 README 用，把 `phone-agents.png` 放在主图前）、`needs-you`、`panes`、`diff`、`preview`、`history`、`ports`、`transfers` 由 GUI 离屏渲染生成，在 macOS 上于仓库根目录运行 `CONDR_GUI_WEBSITE_SCREENSHOTS=assets/screenshots cargo run -p condr-gui --features test-support` 重新生成（需要装好 Claude Code、Codex 和 lazygit，前两者要信任本仓库；场景见 `crates/condr-gui/src/app/screenshots/website.rs`）。
+- `public/`：只放网站自己的静态文件（目前只有 `_headers`）。`install.sh` / `install.ps1`、`condr.svg`、`agents/*.svg` 由 `prebuild` 从仓库根的 `script/` 和 `assets/` 拷入，已 gitignore；要改就改原件。首页截图从 `../assets/screenshots/` import，由 Astro 优化输出。首页用到 `tasks`、`git-graph`、`beside` 和 `phone-*`（`needs-you`、`panes`、`diff`、`preview`、`history`、`ports`、`transfers`、`screen-*` 目前没有页面使用）；`hero` 用在文档的总览页，`hero-with-phone` 用在仓库 README（把 `phone-agents.png` 放在主图前）。其中 `phone-*.png` 是手动截的；其余由 GUI 离屏渲染生成，在 macOS 上于仓库根目录运行 `CONDR_GUI_WEBSITE_SCREENSHOTS=assets/screenshots cargo run -p condr-gui --features test-support` 重新生成（需要装好 Claude Code、Codex 和 lazygit，前两者要信任本仓库；场景见 `crates/condr-gui/src/app/screenshots/website.rs`）。
 
 产品文案和资源以仓库根目录的 README 为准。

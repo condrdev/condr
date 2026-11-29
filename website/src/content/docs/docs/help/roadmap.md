@@ -3,7 +3,7 @@ title: Roadmap
 description: What Condr builds next and in what order, what waits for more feedback, the longer-term plans, and the directions it will not take.
 ---
 
-Condr is in Public Preview. This page lists what comes next; the order is the order of work, and no dates are promised. To push an item forward or ask for something new, describe your use case in [GitHub Issues](https://github.com/condrdev/condr/issues).
+This page lists what comes next; the order is the order of work, and no dates are promised. To push an item forward or ask for something new, describe your use case in [GitHub Issues](https://github.com/condrdev/condr/issues).
 
 ---
 

@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <b>Agents that never hang up</b>
+  <b>The workspace for coding agents</b>
   <br />
   One window for every agent, local and remote. Disconnect anytime, pick up where you left off.
 </p>
@@ -50,8 +50,8 @@ Pick what to install for where you'll use it:
 - **A remote server or cloud host**: install the **Headless Server** (command line only, no graphical interface).
 - **Your phone**: install the **Mobile App** and pair it with your computers.
 
-> [!WARNING]
-> Condr 0.1 is a public preview; features and the protocol may change between versions. Keep the Client and the Server on the same version. For the latest features, download the [Nightly](https://github.com/condrdev/condr/releases/tag/nightly) build, published automatically every day.
+> [!TIP]
+> Keep the Client and the Server on the same version. For the latest features, download the [Nightly](https://github.com/condrdev/condr/releases/tag/nightly) build, published automatically every day.
 
 ### Desktop App
 

@@ -7,10 +7,6 @@ Condr is a workbench for managing and orchestrating Agent command-line tools suc
 
 Condr comes in two forms: the **desktop app** and the **Headless Server**.
 
-:::caution
-Condr 0.1 is currently in Public Preview. Features and configuration options may keep changing in later releases.
-:::
-
 ## Desktop app (recommended)
 
 Go to the [download page](/download/) to get the package for your platform, then unpack or install it and launch it.

@@ -8,10 +8,11 @@
 //! [`DEMO`]'s change uncommitted, for Changes, the Diff and Preview Panes and Git History, and
 //! Claude Code, Codex and lazygit run in its Panes, so all three must be installed and the
 //! first two must trust this repository. Two more Servers on loopback stand in for remote
-//! Devices; the Agents listed on them and the transfers in flight are staged. Each picture
-//! is a crop of the 1280 by 800 window, at the display's scale. The hero is the whole window
-//! grown to 1600 by 1000, with the buttons macOS would draw painted in; the README's picture
-//! puts the Companion's `phone-agents.png` in front of it.
+//! Devices; the Agents listed on them and the transfers in flight are staged, and so is the
+//! history of build-box's project, for Git Graph. Each picture is a crop of the 1280 by 800
+//! window, at the display's scale. The hero is the whole window grown to 1600 by 1000, with
+//! the buttons macOS would draw painted in; the README's picture puts the Companion's
+//! `phone-agents.png` in front of it.
 
 use super::super::diff_pane::DiffCommit;
 use super::super::ports::PortsScope;
@@ -22,7 +23,7 @@ use super::*;
 use condr_core::protocol::{
     LayoutCommand, LayoutResult, RelativePathBuf, ServerMessage, SessionEvent,
 };
-use condr_core::{AgentKind, AgentSnapshot, AgentState, PaneId, SplitDirection};
+use condr_core::{AgentKind, AgentSnapshot, AgentState, PaneDirection, PaneId, SplitDirection};
 use condr_core::{TabId, TerminalCommand, WorkspaceId};
 use std::path::Path;
 use std::process::Command;
@@ -115,10 +116,9 @@ pub(crate) fn run(directory: PathBuf) {
         "src/pages/Statistics.tsx",
         "tests/orders.test.ts",
     ];
-    let (dashboard, statistics, _) = workspace(
-        &mut remote,
-        &project(&scratch, "admin-dashboard", &dashboard_files),
-    );
+    let dashboard_root = project(&scratch, "admin-dashboard", &dashboard_files);
+    dashboard_history(&dashboard_root);
+    let (dashboard, statistics, _) = workspace(&mut remote, &dashboard_root);
     let export = split(&mut remote, statistics, SplitDirection::Horizontal);
     title(&mut remote, statistics, "Implement statistics page");
     title(&mut remote, export, "Add CSV export");
@@ -433,6 +433,137 @@ pub(crate) fn run(directory: PathBuf) {
         .to_rgba8();
     save_whole(&with_phone(&hero, &phone), &directory, "hero-with-phone");
 
+    // The newest views, back in a 1280 by 800 window with the left sidebar folded, cropped as
+    // the review pictures are. `stage` moves a connection's event cursor past the Server's,
+    // which then drops the Server's next events, so each scene waits for everything it asked
+    // a Server for before staging; and the Tasks are written before the window opens, so its
+    // Bootstrap carries them.
+    let _ = cx.update_window(window, |_, window, _| window.remove_window());
+    for (server, title) in [
+        (&mut remote, "Add dark mode to the dashboard"),
+        (&mut gpu, "Upgrade the loader to Arrow"),
+    ] {
+        let Ok(Ok(condr_core::TaskResponse::Task(_))) =
+            server.task(condr_core::TaskCommand::Create {
+                title: title.into(),
+                description: String::new(),
+                repository: None,
+            })
+        else {
+            panic!("the Server keeps Tasks");
+        };
+    }
+    let (window, view) = open(&mut cx, (1280., 800.), devices);
+    update(&mut cx, window, &view, |this, window, cx| {
+        this.toggle_sidebar(window, cx);
+        this.diff_pane.unified = true;
+        this.select_workspace(2, dashboard, window, cx);
+    });
+    // Git Graph (ADR 0079) on build-box's project: every branch, a merge selected.
+    wait(&mut cx, "the dashboard's Git snapshot", |app| {
+        view.read(app).serves_git_history(2, dashboard)
+    });
+    update(&mut cx, window, &view, move |this, window, cx| {
+        this.open_git_graph(2, dashboard, window, cx)
+    });
+    let graph = |app: &App| {
+        view.read(app)
+            .connection(2)
+            .and_then(ServerConnection::session)
+            .and_then(|session| session.viewer_pane(dashboard, ViewerKind::GitGraph))
+            .map(|(_, pane)| pane.id())
+    };
+    wait(&mut cx, "the Git Graph Pane", |app| graph(app).is_some());
+    let graph_pane = cx.read(|app| graph(app)).unwrap();
+    update(&mut cx, window, &view, move |this, _, cx| {
+        this.show_every_git_graph_branch(2, graph_pane, cx)
+    });
+    wait(&mut cx, "every commit loaded", |app| {
+        view.read(app).git_graph_subjects(2, graph_pane, app).len() == 13
+    });
+    update(&mut cx, window, &view, move |this, _, cx| {
+        if let Some(table) = this.git_graph_table(2, graph_pane) {
+            table.update(cx, |table, cx| table.set_selected_row(6, cx));
+        }
+    });
+    wait(&mut cx, "the commit's branches", |app| {
+        view.read(app)
+            .connection(2)
+            .is_some_and(|connection| connection.resources.commit_branches.keys().count() > 0)
+    });
+    stage(&mut cx, window, &view, &staged);
+    let image = capture(&mut cx, window);
+    save(&image, &directory, "git-graph", review);
+    // From here this machine's Agents are staged too: Claude Code finished, Codex at work.
+    let mut staged = staged.to_vec();
+    staged.push((1, claude, AgentKind::Claude, AgentState::Done, None));
+    staged.push((1, codex, AgentKind::Codex, AgentState::Working, None));
+
+    // A change beside the Agent that made it: the Diff's Tab dropped onto Claude Code's Pane
+    // (ADR 0078), once Codex and lazygit have Tabs of their own.
+    update(&mut cx, window, &view, |this, window, cx| {
+        this.select_workspace(1, condr, window, cx)
+    });
+    for pane_id in [codex, lazygit] {
+        admin
+            .layout(LayoutCommand::MovePaneToNewTab { pane_id })
+            .unwrap()
+            .unwrap();
+    }
+    let diff_tab = |app: &App| {
+        view.read(app)
+            .connection(1)
+            .and_then(ServerConnection::session)
+            .and_then(|session| session.viewer_pane(condr, ViewerKind::Diff))
+            .map(|(tab, _)| tab.id())
+    };
+    let tab_id = cx
+        .read(|app| diff_tab(app))
+        .expect("the Diff Pane is still open");
+    admin
+        .layout(LayoutCommand::MoveTabInto {
+            tab_id,
+            target_pane_id: claude,
+            side: PaneDirection::Right,
+        })
+        .unwrap()
+        .unwrap();
+    wait(&mut cx, "the Diff beside Claude Code", |app| {
+        diff_tab(app) == Some(condr_tab)
+    });
+    // Claude Code's Pane in focus, so the Tab is named after it.
+    admin
+        .layout(LayoutCommand::FocusPane { pane_id: claude })
+        .unwrap()
+        .unwrap();
+    update(&mut cx, window, &view, |this, window, cx| {
+        this.show_view(1, condr, Some(condr_tab));
+        this.rebuild_dock(window, cx);
+    });
+    settle(&mut cx);
+    stage(&mut cx, window, &view, &staged);
+    let image = capture(&mut cx, window);
+    save(&image, &directory, "beside", review);
+
+    // Tasks mode (ADR 0068): every Agent on every Device in columns by state, a Task written
+    // down in To do on each remote Device, and Codex's card open, its terminal (which fills
+    // its height) under the board.
+    stage(&mut cx, window, &view, &staged);
+    update(&mut cx, window, &view, move |this, window, cx| {
+        // Finished and not looked at yet, so they stand in Done rather than Idle (ADR 0052).
+        for (key, pane_id) in [(1, claude), (3, sweep)] {
+            this.connection_mut(key)
+                .unwrap()
+                .model
+                .apply_agent_unseen(pane_id, true, false);
+        }
+        this.toggle_tasks(window, cx);
+        this.select_task_card(1, codex, false, window, cx);
+    });
+    settle(&mut cx);
+    let image = capture(&mut cx, window);
+    save(&image, &directory, "tasks", review);
+
     let _ = cx.update_window(window, |_, window, _| window.remove_window());
     for server in [local, build_box, gpu_box] {
         server.stop();
@@ -521,6 +652,132 @@ fn project(scratch: &Path, name: &str, files: &[&str]) -> PathBuf {
     }
     assert!(git(&root, &["init", "--quiet", "--initial-branch", "main"]));
     root
+}
+
+/// The history of build-box's project, for Git Graph: two branches merged, a fix merged, a
+/// release tag, a branch still open and origin a commit behind. Authors and dates are made up.
+fn dashboard_history(root: &Path) {
+    let time = std::cell::Cell::new(1_794_900_000u64);
+    let run = |args: &[&str], author: &str| {
+        let date = format!("@{} +0000", time.get());
+        let email = format!(
+            "{}@example.com",
+            author.split(' ').next().unwrap().to_lowercase()
+        );
+        let status = Command::new("git")
+            .arg("-C")
+            .arg(root)
+            .args(args)
+            .env("GIT_AUTHOR_NAME", author)
+            .env("GIT_AUTHOR_EMAIL", &email)
+            .env("GIT_COMMITTER_NAME", author)
+            .env("GIT_COMMITTER_EMAIL", &email)
+            .env("GIT_AUTHOR_DATE", &date)
+            .env("GIT_COMMITTER_DATE", &date)
+            .status();
+        assert!(status.is_ok_and(|status| status.success()), "git {args:?}");
+    };
+    let commit = |file: &str, message: &str, author: &str| {
+        time.set(time.get() + 5_400);
+        let path = root.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, format!("{message}\n")).unwrap();
+        run(&["add", "-A"], author);
+        run(
+            &["commit", "--quiet", "--no-gpg-sign", "-m", message],
+            author,
+        );
+    };
+    let merge = |branch: &str, author: &str| {
+        time.set(time.get() + 5_400);
+        let message = format!("Merge branch '{branch}'");
+        run(
+            &[
+                "merge",
+                "--quiet",
+                "--no-ff",
+                "--no-gpg-sign",
+                "-m",
+                &message,
+                branch,
+            ],
+            author,
+        );
+    };
+    let checkout = |branch: &str, new: bool| {
+        let args: &[&str] = if new {
+            &["checkout", "--quiet", "-b", branch]
+        } else {
+            &["checkout", "--quiet", branch]
+        };
+        run(args, "Mia Chen");
+    };
+    commit("README.md", "Scaffold the dashboard with Vite", "Mia Chen");
+    commit(
+        "src/pages/Orders.tsx",
+        "Orders table with paging",
+        "Mia Chen",
+    );
+    checkout("feat/csv-export", true);
+    commit(
+        "src/lib/export.ts",
+        "Export: stream the orders as CSV",
+        "Sam Rivera",
+    );
+    commit(
+        "src/pages/Orders.tsx",
+        "Export: a button on the orders table",
+        "Sam Rivera",
+    );
+    checkout("main", false);
+    commit("package.json", "Upgrade to React 19", "Jo Park");
+    checkout("feat/statistics", true);
+    commit(
+        "src/api/totals.ts",
+        "Statistics: weekly totals query",
+        "Mia Chen",
+    );
+    checkout("main", false);
+    merge("feat/csv-export", "Sam Rivera");
+    checkout("fix/date-range", true);
+    commit(
+        "src/components/RangePicker.tsx",
+        "Fix the range picker's time zone",
+        "Jo Park",
+    );
+    checkout("main", false);
+    merge("fix/date-range", "Jo Park");
+    commit("CHANGELOG.md", "Release 1.4", "Mia Chen");
+    run(&["tag", "v1.4"], "Mia Chen");
+    checkout("feat/statistics", false);
+    commit(
+        "src/pages/Statistics.tsx",
+        "Statistics: chart with a range picker",
+        "Mia Chen",
+    );
+    commit(
+        "src/api/totals.ts",
+        "Statistics: cache the totals for an hour",
+        "Mia Chen",
+    );
+    checkout("main", false);
+    commit(
+        "src/pages/Orders.tsx",
+        "Orders: remember the page size",
+        "Sam Rivera",
+    );
+    run(
+        &["update-ref", "refs/remotes/origin/main", "main~1"],
+        "Mia Chen",
+    );
+    run(
+        &[
+            "update-ref",
+            "refs/remotes/origin/feat/statistics",
+            "feat/statistics~1",
+        ],
+        "Mia Chen",
+    );
 }
 
 /// Types `line` into a Pane's shell once its prompt shows, and runs it.

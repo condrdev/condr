@@ -3,7 +3,7 @@ title: 路线图
 description: Condr 接下来按顺序开发的功能、等待更多反馈才排期的事项、更长远的计划，以及明确不做的方向。
 ---
 
-Condr 正处于公开预览阶段。本页列出后续准备开发的功能，排列顺序即为开发顺序，不承诺具体交付日期。如果想推动某项进展或提出新需求，请在 [GitHub Issues](https://github.com/condrdev/condr/issues) 中说明你的具体使用场景。
+本页列出后续准备开发的功能，排列顺序即为开发顺序，不承诺具体交付日期。如果想推动某项进展或提出新需求，请在 [GitHub Issues](https://github.com/condrdev/condr/issues) 中说明你的具体使用场景。
 
 ---
 

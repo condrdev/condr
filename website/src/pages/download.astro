@@ -43,7 +43,7 @@ const commands = [
     <section class="download shell">
         <div class="download-intro">
             <h1>Download Condr</h1>
-            <p>Version {version}, public preview.</p>
+            <p>Version {version}.</p>
         </div>
         <div class="download-main">
 
@@ -111,8 +111,8 @@ const commands = [
             <h2>Headless Server</h2>
             <p class="download-note">To run agents on a remote device, run this on it:</p>
             {commands.map((row) => (
-                <div class="download-command">
-                    <small>{row.platform}</small>
+                <div class="cmd">
+                    <span class="cmd-label">{row.platform}</span>
                     <code>{row.command}</code>
                     <button type="button" data-copy={row.command} aria-label={`Copy the ${row.platform} command`}>
                         <svg viewBox="0 0 16 16" aria-hidden="true">

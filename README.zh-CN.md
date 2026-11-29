@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <b>让 Agent 永不挂断</b>
+  <b>编程 Agent 的工作台</b>
   <br />
   一个窗口管理本地与远程所有 Agent。随时断开，随时接续。
 </p>
@@ -49,8 +49,8 @@ Condr 由两部分组成：
 - **远程服务器 / 云主机**：安装 **Headless Server**（仅包含命令行工具，无图形界面）。
 - **你的手机**：安装 **手机端 App**，并与你的电脑配对。
 
-> [!WARNING]
-> Condr 0.1 为公开预览版，功能与协议可能随版本更新调整。请保持客户端（Client）与服务端（Server）版本一致。如需体验最新特性，可下载每天自动构建的 [Nightly](https://github.com/condrdev/condr/releases/tag/nightly) 版本。
+> [!TIP]
+> 请保持客户端（Client）与服务端（Server）版本一致。如需体验最新特性，可下载每天自动构建的 [Nightly](https://github.com/condrdev/condr/releases/tag/nightly) 版本。
 
 ### 桌面应用
 

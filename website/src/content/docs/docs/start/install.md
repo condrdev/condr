@@ -10,10 +10,6 @@ Condr ships in two deployment forms:
 | **Desktop app** (recommended) | Everyday local development and interaction | GUI + bundled Server |
 | **Headless Server** | Remote servers, cloud hosts, GUI-less containers and dev machines | `condr` CLI and Server only |
 
-:::caution
-Condr 0.1 is currently in Public Preview. Features and configuration options may keep changing in later releases.
-:::
-
 ---
 
 ## Desktop app

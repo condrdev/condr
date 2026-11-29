@@ -14,12 +14,12 @@ const github = 'https://github.com/condrdev/condr';
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#05070a" />
     <meta name="description" content={description} />
     <link rel="icon" href="/condr.svg" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap" />
+    <link rel="preload" href="/fonts/doto-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/martian-mono-latin.woff2" as="font" type="font/woff2" crossorigin />
     <title>{title}</title>
     {nightly && <meta name="robots" content="noindex" />}
     <script is:inline>
@@ -50,7 +50,7 @@ const github = 'https://github.com/condrdev/condr';
         <nav aria-label="Main navigation">
           <a href="/docs/">Docs</a>
           <a href={github}>GitHub</a>
-          <a href="/download/">Download</a>
+          <a class="nav-get" href="/download/">Download</a>
         </nav>
       </div>
     </header>
@@ -62,7 +62,8 @@ const github = 'https://github.com/condrdev/condr';
     <footer class="site-footer">
       <div class="shell">
         <a class="brand" href="/" aria-label="Condr home"><img src="/condr.svg" alt="" /><span>Condr</span></a>
-        <nav aria-label="Footer navigation"><a href="/docs/">Docs</a><a href={github}>GitHub</a><a href="/download/">Download</a></nav>
+        <nav aria-label="Footer navigation"><a href="/docs/">Docs</a><a href="/docs/help/roadmap/">Roadmap</a><a href={github}>GitHub</a><a href="/download/">Download</a></nav>
+        <p>Apache-2.0. Agent names and marks belong to their owners.</p>
       </div>
     </footer>
   </body>

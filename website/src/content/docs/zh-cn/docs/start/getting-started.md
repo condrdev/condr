@@ -7,10 +7,6 @@ Condr 是一款用于集中管理与调度 Agent 命令行工具（如 Claude Co
 
 Condr 提供**桌面客户端**与 **Headless Server** 两种运行形态。
 
-:::caution
-Condr 0.1 目前处于公开预览（Public Preview）阶段，功能与配置项可能在后续版本中持续调整。
-:::
-
 ## 桌面端（推荐）
 
 前往[下载页](/download/)获取对应平台的安装包，解压/安装后直接启动。
