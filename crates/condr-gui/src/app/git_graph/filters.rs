@@ -4,10 +4,10 @@
 use super::branches::{RefKind, RefMenu, ref_menus};
 use super::*;
 use crate::app::dialogs::{field_error, open_form_dialog};
-use chrono::{DateTime, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeZone as _};
 use condr_core::LogFilter;
 use gpui_kit::component::calendar::Date;
 use gpui_kit::component::date_picker::{DatePicker, DatePickerState};
+use jiff::{ZonedDateTime, civil};
 use std::borrow::Cow;
 use std::rc::Rc;
 
@@ -24,32 +24,33 @@ pub(super) enum DateFilter {
     LastDay,
     LastWeek,
     /// Whole local days, from the first through the last; an open end runs on.
-    Days(Option<NaiveDate>, Option<NaiveDate>),
+    Days(Option<civil::Date>, Option<civil::Date>),
 }
 
 impl DateFilter {
     /// Its ends in seconds since the Unix epoch, as of `now`, both kept.
-    fn bounds(self, now: DateTime<Local>) -> (Option<i64>, Option<i64>) {
+    fn bounds(self, now: &ZonedDateTime) -> (Option<i64>, Option<i64>) {
         const DAY: i64 = 24 * 60 * 60;
-        let local = |time: NaiveDateTime| {
-            Local
-                .from_local_datetime(&time)
-                .earliest()
-                .map(|time| time.timestamp())
+        let now_seconds = now.timestamp().as_second();
+        let local = |day: civil::Date, time: civil::Time| {
+            day.to_datetime(time)
+                .to_zoned_datetime(now.time_zone().clone())
+                .ok()
+                .map(|time| time.timestamp().as_second())
         };
         match self {
             Self::All => (None, None),
-            Self::LastDay => (Some(now.timestamp() - DAY), None),
-            Self::LastWeek => (Some(now.timestamp() - 7 * DAY), None),
+            Self::LastDay => (Some(now_seconds - DAY), None),
+            Self::LastWeek => (Some(now_seconds - 7 * DAY), None),
             Self::Days(first, last) => (
-                first.and_then(|day| local(day.and_time(NaiveTime::MIN))),
-                last.and_then(|day| local(day.and_hms_opt(23, 59, 59)?)),
+                first.and_then(|day| local(day, civil::Time::MIN)),
+                last.and_then(|day| local(day, civil::time(23, 59, 59, 0))),
             ),
         }
     }
 
     fn label(self) -> Option<String> {
-        let day = |day: NaiveDate| day.format("%Y/%m/%d").to_string();
+        let day = |day: civil::Date| day.strftime("%Y/%m/%d").to_string();
         Some(match self {
             Self::All => return None,
             Self::LastDay => t!("git_graph.date.last_day").into_owned(),
@@ -78,7 +79,7 @@ pub(super) struct AuthorFilter {
 
 /// What a page of `view`'s log keeps.
 pub(super) fn log_filter(view: &GitGraphView) -> LogFilter {
-    let (since, until) = view.date.bounds(Local::now());
+    let (since, until) = view.date.bounds(&ZonedDateTime::now());
     LogFilter {
         text: (!view.text_filter.is_empty()).then(|| view.text_filter.clone()),
         author: view.author.as_ref().map(|author| author.email.clone()),
@@ -495,26 +496,33 @@ impl Condr {
 #[cfg(test)]
 mod tests {
     use super::DateFilter;
-    use chrono::{Local, NaiveDate, TimeZone as _};
+    use jiff::civil::date;
+    use jiff::tz::TimeZone;
 
     #[test]
     fn the_date_filter_keeps_whole_local_days_and_spans_up_to_now() {
-        let now = Local.with_ymd_and_hms(2026, 11, 25, 14, 25, 0).unwrap();
-        assert_eq!(DateFilter::All.bounds(now), (None, None));
+        let local = |day, hour, minute, second| {
+            date(2026, 11, day)
+                .at(hour, minute, second, 0)
+                .to_zoned_datetime(TimeZone::system())
+                .unwrap()
+        };
+        let now = local(25, 14, 25, 0);
+        assert_eq!(DateFilter::All.bounds(&now), (None, None));
         assert_eq!(
-            DateFilter::LastWeek.bounds(now),
-            (Some(now.timestamp() - 7 * 24 * 60 * 60), None)
+            DateFilter::LastWeek.bounds(&now),
+            (Some(now.timestamp().as_second() - 7 * 24 * 60 * 60), None)
         );
-        let day = |d| NaiveDate::from_ymd_opt(2026, 11, d).unwrap();
-        let start = Local.with_ymd_and_hms(2026, 11, 1, 0, 0, 0).unwrap();
-        let end = Local.with_ymd_and_hms(2026, 11, 20, 23, 59, 59).unwrap();
+        let day = |d| date(2026, 11, d);
+        let start = local(1, 0, 0, 0).timestamp().as_second();
+        let end = local(20, 23, 59, 59).timestamp().as_second();
         assert_eq!(
-            DateFilter::Days(Some(day(1)), Some(day(20))).bounds(now),
-            (Some(start.timestamp()), Some(end.timestamp()))
+            DateFilter::Days(Some(day(1)), Some(day(20))).bounds(&now),
+            (Some(start), Some(end))
         );
         assert_eq!(
-            DateFilter::Days(Some(day(1)), None).bounds(now),
-            (Some(start.timestamp()), None)
+            DateFilter::Days(Some(day(1)), None).bounds(&now),
+            (Some(start), None)
         );
     }
 }

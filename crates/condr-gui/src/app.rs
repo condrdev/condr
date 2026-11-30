@@ -286,7 +286,7 @@ struct DraggedSidebar;
 fn default_window_options(state: Option<gui_state::WindowState>, cx: &App) -> WindowOptions {
     WindowOptions {
         window_bounds: Some(state.map_or_else(
-            || WindowBounds::centered(DEFAULT_WINDOW_SIZE, cx),
+            || WindowBounds::centered(None, DEFAULT_WINDOW_SIZE, cx),
             |state| state.window_bounds(DEFAULT_WINDOW_SIZE, cx),
         )),
         // The window draws its own title bar and owns dragging.

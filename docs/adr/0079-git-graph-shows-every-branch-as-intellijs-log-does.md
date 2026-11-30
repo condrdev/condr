@@ -28,7 +28,7 @@ The tree has IDEA's groups, each shown only when it has entries: `HEAD` with the
 
 **Refs are labels**, at the subject's right end: the refs on one commit merge into one label, `origin & main`; a tag shows as its icon alone; `HEAD` is yellow, local branches green, remote ones violet, as in IDEA.
 
-**Dates are the author's**, as IDEA formats them: "N minutes ago" within the hour, "Today 14:25", "Yesterday 14:25", and otherwise `2026/11/25 14:25` in local time, where IDEA uses the system's format. Local time needs a time zone database, so `chrono`, which GPUI Kit already builds with its clock, becomes the GUI's sixth declared dependency on Kit's version.
+**Dates are the author's**, as IDEA formats them: "N minutes ago" within the hour, "Today 14:25", "Yesterday 14:25", and otherwise `2026/11/25 14:25` in local time, where IDEA uses the system's format. Local time needs a time zone database, so `jiff`, which GPUI Kit already builds for its date picker, becomes the GUI's sixth declared dependency on Kit's version.
 
 **The filters**, in IDEA's order above the commits, with Refresh at the far end; each set filter shows its value and a clear button. The Server applies them all as it walks, so pages count matches.
 

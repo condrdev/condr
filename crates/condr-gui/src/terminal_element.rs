@@ -29,11 +29,11 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{
     App, BorderStyle, Bounds, ClipboardItem, ContentMask, CursorStyle, Element, ElementId,
     ElementInputHandler, Entity, FocusHandle, Font, Global, GlobalElementId, Hitbox,
-    HitboxBehavior, Hsla, InputHandler, InspectorElementId, IntoElement, LayoutId,
-    Modifiers as GpuiModifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    PaintQuad, Pixels, Point, RenderImage, ScrollDelta, ScrollEvent, ShapedLine, Size,
-    StrikethroughStyle, Style, TextAlign, TextInputConfiguration, TextRun, TextStyle, TouchPhase,
-    UTF16Selection, UnderlineStyle, Window, fill, outline, point, px, relative, rgb, size,
+    HitboxBehavior, Hsla, InputHandler, InspectorElementId, LayoutId, Modifiers as GpuiModifiers,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point,
+    RenderImage, ScrollDelta, ScrollEvent, ShapedLine, Size, StrikethroughStyle, Style, TextAlign,
+    TextInputConfiguration, TextRun, TextStyle, TouchPhase, UTF16Selection, UnderlineStyle, Window,
+    fill, outline, point, px, relative, rgb, size,
 };
 use input::{
     TerminalInputHandler, accumulated_wheel_steps, pointer_event_hits, terminal_modifiers,
@@ -119,14 +119,6 @@ pub(crate) struct PrepaintState {
 impl TerminalElement {
     pub(crate) fn new(view: Entity<Condr>, props: TerminalElementProps) -> Self {
         Self { view, props }
-    }
-}
-
-impl IntoElement for TerminalElement {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
     }
 }
 

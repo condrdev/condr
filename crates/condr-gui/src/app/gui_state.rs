@@ -167,7 +167,7 @@ impl WindowState {
         let rect: Bounds<Pixels> = if on_a_display(self.rect(), &displays) {
             self.rect().into()
         } else {
-            match WindowBounds::centered(default_size, cx) {
+            match WindowBounds::centered(None, default_size, cx) {
                 WindowBounds::Windowed(bounds)
                 | WindowBounds::Maximized(bounds)
                 | WindowBounds::Fullscreen(bounds) => bounds,

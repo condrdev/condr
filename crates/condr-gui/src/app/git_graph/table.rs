@@ -343,7 +343,7 @@ impl TableDelegate for CommitTable {
                 .into_any_element(),
             2 => div()
                 .truncate()
-                .child(commit_date(commit.time, chrono::Local::now()))
+                .child(commit_date(commit.time, &jiff::ZonedDateTime::now()))
                 .into_any_element(),
             _ => div()
                 .truncate()
@@ -358,7 +358,7 @@ impl TableDelegate for CommitTable {
         Some(match col_ix {
             0 => commit.subject.clone().into(),
             1 => commit.author.clone().into(),
-            2 => commit_date(commit.time, chrono::Local::now()).into(),
+            2 => commit_date(commit.time, &jiff::ZonedDateTime::now()).into(),
             _ => short_id(&commit.id).to_owned().into(),
         })
     }

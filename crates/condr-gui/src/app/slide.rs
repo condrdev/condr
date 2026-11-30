@@ -56,14 +56,6 @@ impl Styled for SlideColumn {
     }
 }
 
-impl IntoElement for SlideColumn {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
 impl Element for SlideColumn {
     type RequestLayoutState = Vec<LayoutId>;
     type PrepaintState = ();
