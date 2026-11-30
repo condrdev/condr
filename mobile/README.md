@@ -115,4 +115,4 @@ JVM 单测只测纯 Kotlin（`Push` 的登记逻辑对假发送器）。模拟�
   -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true
 ```
 
-Agent 的标由 `script/generate-android-agent-marks.py` 从 `assets/agents/` 生成到 `app/src/main/res/drawable/agent_*.xml`，改了标就重跑它。终端字体是 JetBrains Mono（OFL，`res/raw/ofl_jetbrains_mono.txt`）。
+Agent 的标由 `cargo xtask agent-marks` 从 `assets/agents/` 生成到 `app/src/main/res/drawable/agent_*.xml`，改了标就重跑它。终端字体是 JetBrains Mono（OFL，`res/raw/ofl_jetbrains_mono.txt`）。

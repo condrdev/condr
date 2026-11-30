@@ -1,7 +1,7 @@
 //! File-type icons for the Files sidebar and the Preview Pane (ADR 0018): the
 //! JetBrains set (assets/icons/NOTICE-FILE-ICONS). Filename associations come from
 //! native file-type registrations and bundled language definitions, generated alongside
-//! the unmodified light/dark SVGs by `script/generate-file-icons.mjs`.
+//! the unmodified light/dark SVGs by `cargo xtask file-icons`.
 //!
 //! The icons are multi-colour, so they are drawn with `img()`, which rasterizes an SVG
 //! as-is, not with `Icon`, which tints a silhouette in the text colour.

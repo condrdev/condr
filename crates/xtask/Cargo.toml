@@ -1,0 +1,19 @@
+[package]
+name = "xtask"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+# Each is already in the GUI's graph, so the tools add no crate to the lockfile.
+[dependencies]
+image = { workspace = true, features = ["ico"] }
+regex = "1"
+resvg = { version = "0.46", default-features = false }
+roxmltree = "0.21"
+serde_json.workspace = true
+
+[lints]
+workspace = true

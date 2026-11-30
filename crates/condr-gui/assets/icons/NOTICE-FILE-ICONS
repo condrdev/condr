@@ -4,9 +4,10 @@ https://github.com/JetBrains/intellij-community
 Revision: 50461b71767a52e286026538af67b05552d75f6e
 
 Source paths and the imported filename registrations are recorded in
-script/generate-file-icons.mjs. Run it with Node.js to regenerate the assets and
-crates/condr-gui/src/app/file_icons/generated.rs. A missing dark variant uses
-an unchanged copy of the light SVG. No colours, paths or opacity are altered.
+crates/xtask/src/file_icons.rs. Run `cargo xtask file-icons` to regenerate the
+assets and crates/condr-gui/src/app/file_icons/generated.rs. A missing dark
+variant uses an unchanged copy of the light SVG. No colours, paths or opacity
+are altered.
 
 The icons and native file-type registrations are licensed under Apache-2.0.
 The complete Apache License 2.0 is in the repository's LICENSE and the bundled

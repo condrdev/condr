@@ -1,10 +1,11 @@
-//! Run `cargo run -p condr-gui --example generate_icons` after editing the SVG.
-//! Generated assets are committed; normal builds need no image conversion tools.
+//! `cargo xtask icons`: the PNG, ICO and macOS iconset made from assets/brand/condr.svg.
+//! Run after editing the SVG; the generated icons are committed.
 
+use crate::Result;
 use image::ExtendedColorType;
 use image::codecs::ico::{IcoEncoder, IcoFrame};
 use resvg::{tiny_skia, usvg};
-use std::{collections::BTreeMap, error::Error, fs, path::Path};
+use std::{collections::BTreeMap, fs, path::Path};
 
 const LOGO_VIEWBOX: &str = "0 0 128 128";
 const PLATFORM_CORNER_RADIUS: &str = "16";
@@ -26,15 +27,14 @@ fn rounded_platform_svg(source: &str) -> String {
     )
 }
 
-fn main() -> Result<(), Box<dyn Error>> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/brand");
+pub(crate) fn run(repository: &Path) -> Result {
+    let root = repository.join("assets/brand");
     let source = fs::read_to_string(root.join("condr.svg"))?;
     let source_tree = usvg::Tree::from_str(&source, &Default::default())?;
     // The checked-in SVG is the platform-neutral source. Desktop application icon formats
-    // conventionally mask their corners, so rasterize a clipped wrapper for macOS while leaving
-    // the source SVG itself untouched for Linux packaging. PNG and ICO are also used by the GUI
-    // title bar, X11 and Windows Shell, where the unmasked source is the appropriate
-    // representation.
+    // conventionally mask their corners, so rasterize a clipped wrapper for the Windows ICO
+    // and the macOS iconset while leaving the source SVG itself untouched for Linux
+    // packaging. The PNG is the GUI title bar's and X11's, where the square source fits.
     let platform_tree = usvg::Tree::from_str(&rounded_platform_svg(&source), &Default::default())?;
     let mut images = BTreeMap::new();
     for size in [16, 32, 48, 64, 128, 256, 512, 1024] {
@@ -69,13 +69,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         .into_iter()
         .map(|size| {
             IcoFrame::with_encoded(
-                images[&size].as_slice(),
+                platform_images[&size].as_slice(),
                 size,
                 size,
                 ExtendedColorType::Rgba8,
             )
         })
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect::<std::result::Result<Vec<_>, _>>()?;
     IcoEncoder::new(fs::File::create(root.join("condr.ico"))?).encode_images(&frames)?;
 
     // iconutil consumes this standard 1x/2x iconset when packaging on macOS.

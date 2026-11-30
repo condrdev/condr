@@ -1,4 +1,4 @@
-# cargo-about configuration for script/generate-licenses.
+# cargo-about configuration for `cargo xtask licenses`.
 no-clearly-defined = true
 private = { ignore = true }
 # The targets build.yml ships. Crates only other targets pull in (iroh's wasm transport)

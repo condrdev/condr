@@ -20,7 +20,7 @@ import dev.condr.companion.ui.theme.StatusGlyph
 import dev.condr.companion.ui.theme.tint
 import uniffi.condr_mobile.AgentStatus
 
-/** The marks from `assets/agents`, as script/generate-android-agent-marks.py drew them. */
+/** The marks from `assets/agents`, as `cargo xtask agent-marks` drew them. */
 object AgentMarks {
   private val marks =
     mapOf(

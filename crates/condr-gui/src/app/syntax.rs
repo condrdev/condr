@@ -52,7 +52,7 @@ const MAX_LINE_LENGTH: usize = 10_000;
 /// Where a theme Settings offers comes from.
 enum Source {
     Bundled(EmbeddedThemeName),
-    /// A tmTheme `script/generate-code-themes.mjs` vendored.
+    /// A tmTheme `cargo xtask code-themes` vendored.
     Vendored(&'static str),
 }
 

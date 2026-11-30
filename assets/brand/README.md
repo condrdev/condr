@@ -9,7 +9,7 @@ iconset assets; Linux packaging uses the source SVG directly.
 After editing the SVG, regenerate and commit its derived assets:
 
 ```sh
-cargo run --locked -p condr-gui --example generate_icons
+cargo xtask icons
 ```
 
 - `condr.png`: embedded in the GUI title bars and Start Page, supplied to X11, and

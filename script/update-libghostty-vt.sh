@@ -8,7 +8,7 @@
 #
 # Commit the manifest, the bindings and the safe layer's changes together. A function
 # the safe layer starts calling goes into `functions` below first. The crate's NOTICE
-# lists what the built library carries; check it, then rerun script/generate-licenses.
+# lists what the built library carries; check it, then rerun `cargo xtask licenses`.
 set -euo pipefail
 
 commit="${1:?usage: script/update-libghostty-vt.sh <full ghostty commit>}"

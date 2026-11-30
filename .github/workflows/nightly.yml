@@ -64,7 +64,7 @@ jobs:
           pipx run git-cliff==2.14.2 --unreleased --strip header --output changes.md \
             --exclude-path 'mobile/**' --exclude-path 'crates/condr-mobile/**' \
             --exclude-path script/build-mobile.sh \
-            --exclude-path script/generate-android-agent-marks.py \
+            --exclude-path crates/xtask/src/agent_marks.rs \
             --exclude-path 'docs/**' --exclude-path 'website/**' --exclude-path '.github/**' \
             --exclude-path '*.md' --exclude-path .gitignore
       - uses: actions/download-artifact@v8

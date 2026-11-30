@@ -6,6 +6,16 @@ members = [
     "crates/condr-server",
     "crates/condr-gui",
     "crates/condr-mobile",
+    "crates/xtask",
+]
+# `cargo xtask` builds its own crate; plain builds leave its tools out.
+default-members = [
+    "crates/condr-core",
+    "crates/condr-ghostty-vt",
+    "crates/condr-client",
+    "crates/condr-server",
+    "crates/condr-gui",
+    "crates/condr-mobile",
 ]
 resolver = "2"
 

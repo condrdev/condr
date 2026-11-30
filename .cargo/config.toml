@@ -1,3 +1,7 @@
 [env]
 # libghostty-vt is built for macOS 13 and later (ADR 0051), so everything linked with it is.
 MACOSX_DEPLOYMENT_TARGET = "13.0"
+
+[alias]
+# Condr's generators: `cargo xtask` lists them (crates/xtask).
+xtask = "run --quiet --package xtask --"

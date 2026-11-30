@@ -241,7 +241,7 @@ jobs:
             --include-path 'mobile/**' --include-path 'crates/condr-mobile/**' \
             --include-path 'crates/condr-client/**' \
             --include-path script/build-mobile.sh \
-            --include-path script/generate-android-agent-marks.py \
+            --include-path crates/xtask/src/agent_marks.rs \
             --strip header --output release-notes.md
       - uses: actions/download-artifact@v8
         with:
