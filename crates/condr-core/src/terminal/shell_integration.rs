@@ -1,7 +1,7 @@
-//! Shell integration (ADR 0055): small scripts that make zsh, bash and fish mark each
-//! prompt and command for the terminal with OSC 133, injected the way Ghostty and VS Code
-//! inject theirs. The Server writes them under its data directory, and a Pane's shell
-//! loads them through the variable that shell finds its startup files by.
+//! Shell integration (ADR 0055): small scripts that make zsh, bash and fish, and PowerShell
+//! on Windows (ADR 0080), mark each prompt and command for the terminal with OSC 133,
+//! injected the way Ghostty and VS Code inject theirs. The Server writes them under its
+//! data directory, and a Pane's shell loads them through a variable it reads at startup.
 
 use super::shell::shell_name;
 use super::*;
@@ -15,8 +15,16 @@ const SCRIPTS: &[(&str, &str)] = &[
         include_str!("shell_integration/bash/condr.bash"),
     ),
     (
+        "bash/condr-rc.bash",
+        include_str!("shell_integration/bash/condr-rc.bash"),
+    ),
+    (
         "fish/fish/vendor_conf.d/condr-shell-integration.fish",
         include_str!("shell_integration/fish/fish/vendor_conf.d/condr-shell-integration.fish"),
+    ),
+    (
+        "powershell/condr.ps1",
+        include_str!("shell_integration/powershell/condr.ps1"),
     ),
 ];
 
@@ -82,7 +90,16 @@ pub(super) fn apply(command: &mut CommandBuilder, program: &str, directory: &Pat
             command.env("ZDOTDIR", directory.join("zsh"));
         }
         // The rc file `shell_command` wraps bash in sources it after `~/.bashrc`.
+        #[cfg(unix)]
         "bash" => command.env("CONDR_BASH_INTEGRATION", directory.join("bash/condr.bash")),
+        // Git Bash and MSYS2's bash start with Condr's rc file, which reads `~/.bashrc`
+        // first. WSL's `bash.exe` would find no such path and skip `~/.bashrc`.
+        #[cfg(windows)]
+        "bash" if super::shell::is_msys_bash(program) => {
+            command.arg("--rcfile");
+            command.arg(directory.join("bash/condr-rc.bash"));
+            command.arg("-i");
+        }
         // fish loads `vendor_conf.d` from each data directory; Condr's takes itself off.
         "fish" => {
             let data = directory.join("fish");
@@ -100,6 +117,12 @@ pub(super) fn apply(command: &mut CommandBuilder, program: &str, directory: &Pat
             command.env("XDG_DATA_DIRS", dirs);
             command.env("CONDR_FISH_DATA_DIR", data);
         }
+        // The command `shell_command` starts PowerShell with on Windows loads it after the
+        // profile; elsewhere PowerShell starts plain.
+        "pwsh" | "powershell" if cfg!(windows) => command.env(
+            "CONDR_POWERSHELL_INTEGRATION",
+            directory.join("powershell/condr.ps1"),
+        ),
         _ => return false,
     }
     true

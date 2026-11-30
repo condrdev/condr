@@ -21,8 +21,12 @@ pub(crate) const KNOWN_SHELLS: &[&str] = &[
     "cmd",
 ];
 
+/// What PowerShell on Windows runs after its profile: a prompt hook that reports the
+/// directory with OSC 9;9, then the shell integration when the Server turned it on (ADR
+/// 0080), read as text so the execution policy, which governs script files, cannot
+/// stop it.
 #[cfg(any(windows, test))]
-const WINDOWS_POWERSHELL_CWD_HOOK: &str = r"if ($null -eq $global:__CondrOriginalPrompt) { $global:__CondrOriginalPrompt = $function:prompt; function global:prompt { $out = @(& $global:__CondrOriginalPrompt) -join ' '; $loc = $ExecutionContext.SessionState.Path.CurrentLocation; if ($loc.Provider.Name -eq 'FileSystem') { try { [Environment]::CurrentDirectory = $loc.ProviderPath } catch {}; $esc = [string][char]27; $out += $esc + ']9;9;' + $loc.ProviderPath + $esc + '\' }; $out } }";
+const WINDOWS_POWERSHELL_HOOK: &str = r"if ($null -eq $global:__CondrOriginalPrompt) { $global:__CondrOriginalPrompt = $function:prompt; function global:prompt { $out = @(& $global:__CondrOriginalPrompt) -join ' '; $loc = $ExecutionContext.SessionState.Path.CurrentLocation; if ($loc.Provider.Name -eq 'FileSystem') { try { [Environment]::CurrentDirectory = $loc.ProviderPath } catch {}; $esc = [string][char]27; $out += $esc + ']9;9;' + $loc.ProviderPath + $esc + '\' }; $out } }; & { $path = $env:CONDR_POWERSHELL_INTEGRATION; if ($path) { Remove-Item Env:CONDR_POWERSHELL_INTEGRATION; try { . ([scriptblock]::Create([IO.File]::ReadAllText($path))) } catch {} } }";
 
 /// bash's rc file: the user's `~/.bashrc`, an exit trap that reports the last cwd, and
 /// the shell integration when the Server turned it on (ADR 0055), announced before
@@ -190,9 +194,38 @@ fn system_locale() -> Option<String> {
 
 #[cfg(windows)]
 fn is_on_path(file_name: &str) -> bool {
-    std::env::var_os("PATH").is_some_and(|path| {
-        std::env::split_paths(&path).any(|directory| directory.join(file_name).is_file())
-    })
+    find_on_path(file_name).is_some()
+}
+
+#[cfg(windows)]
+fn find_on_path(file_name: &str) -> Option<PathBuf> {
+    std::env::split_paths(&std::env::var_os("PATH")?)
+        .map(|directory| directory.join(file_name))
+        .find(|path| path.is_file())
+}
+
+/// Whether `program`, a path or a name on PATH, is the bash of Git for Windows or MSYS2:
+/// `usr\bin\bash.exe` beside `msys-2.0.dll`, or Git's `bin\bash.exe`, which starts that
+/// one. WSL's `bash.exe` in System32 is neither.
+#[cfg(windows)]
+pub(super) fn is_msys_bash(program: &str) -> bool {
+    let path = Path::new(program);
+    let path = if path
+        .parent()
+        .is_some_and(|parent| !parent.as_os_str().is_empty())
+    {
+        Some(path.to_path_buf())
+    } else if path.extension().is_some() {
+        find_on_path(program)
+    } else {
+        find_on_path(&format!("{program}.exe"))
+    };
+    path.as_deref()
+        .and_then(Path::parent)
+        .is_some_and(|directory| {
+            directory.join("msys-2.0.dll").is_file()
+                || directory.join(r"..\usr\bin\msys-2.0.dll").is_file()
+        })
 }
 
 /// The shell's file name without `.exe`, lower-cased; both separators count so a
@@ -226,12 +259,7 @@ pub(super) fn shell_command(program: &str) -> CommandBuilder {
         #[cfg(windows)]
         "pwsh" | "powershell" => {
             let mut command = CommandBuilder::new(program);
-            command.args([
-                "-NoLogo",
-                "-NoExit",
-                "-Command",
-                WINDOWS_POWERSHELL_CWD_HOOK,
-            ]);
+            command.args(["-NoLogo", "-NoExit", "-Command", WINDOWS_POWERSHELL_HOOK]);
             command
         }
         _ => CommandBuilder::new(program),
@@ -277,7 +305,7 @@ mod shell_tests {
             let command = shell_command(program);
             let argv = command.get_argv();
             assert_eq!(argv[0], program);
-            assert_eq!(argv.last().unwrap(), WINDOWS_POWERSHELL_CWD_HOOK);
+            assert_eq!(argv.last().unwrap(), WINDOWS_POWERSHELL_HOOK);
         }
         assert_eq!(shell_command("cmd.exe").get_argv(), &["cmd.exe"]);
     }
@@ -317,10 +345,10 @@ mod shell_tests {
     }
     #[test]
     fn powershell_cwd_hook_syncs_win32_before_reporting() {
-        let sync = WINDOWS_POWERSHELL_CWD_HOOK
+        let sync = WINDOWS_POWERSHELL_HOOK
             .find("[Environment]::CurrentDirectory = $loc.ProviderPath")
             .unwrap();
-        let report = WINDOWS_POWERSHELL_CWD_HOOK.find("]9;9;").unwrap();
+        let report = WINDOWS_POWERSHELL_HOOK.find("]9;9;").unwrap();
         assert!(sync < report);
     }
 }

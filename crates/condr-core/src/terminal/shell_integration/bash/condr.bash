@@ -21,8 +21,9 @@ if ((BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4))) 
     PS2='\[\e]133;P;k=s\a\]'$PS2'\[\e]133;B\a\]'
     __condr_marked_ps1=$PS1
     # bash redraws only a prompt's last line after a resize. ble.sh keeps track of the
-    # cursor itself, and A's move to a fresh line would throw it off.
-    if [[ -n ${BLE_VERSION-} ]]; then
+    # cursor itself, and A's move to a fresh line would throw it off, as it would the
+    # console behind ConPTY on Windows, which redraws the screen itself.
+    if [[ -n ${BLE_VERSION-} || -n ${__condr_conpty-} ]]; then
       builtin printf '\e]133;P;k=i\a'
     else
       builtin printf '\e]133;A;redraw=last;cl=line;aid=%d\a' "$BASHPID"
@@ -31,7 +32,10 @@ if ((BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4))) 
     # untrusted: printf leaves escapes in an argument alone, and control bytes go.
     if [[ $PWD != "${__condr_pwd-}" ]]; then
       __condr_pwd=$PWD
-      builtin printf '\e]7;kitty-shell-cwd://%s%s\a' "${HOSTNAME//[[:cntrl:]]/}" "${PWD//[[:cntrl:]]/}"
+      # MSYS's /c/Users is C:/Users to the Server, which only MSYS can tell.
+      local pwd=$PWD
+      [[ -n ${__condr_conpty-} ]] && pwd=/$(builtin pwd -W)
+      builtin printf '\e]7;kitty-shell-cwd://%s%s\a' "${HOSTNAME//[[:cntrl:]]/}" "${pwd//[[:cntrl:]]/}"
     fi
   }
   # Last in PROMPT_COMMAND, so the prompt it marks is the one the person's commands set,

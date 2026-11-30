@@ -239,7 +239,7 @@ shell_integration = true
 | Key | Type | Default | Description |
 | --- | --- | --- | --- |
 | `shell` | path | Empty | The executable new Panes start. When empty, Unix-like systems read `$SHELL`, and Windows tries `pwsh.exe`, `powershell.exe` and `%ComSpec%` in that order |
-| `shell_integration` | bool | `true` | Load Condr's [shell integration](/docs/using/preferences/#shell-integration) into zsh, bash and fish. Applies to new Panes |
+| `shell_integration` | bool | `true` | Load Condr's [shell integration](/docs/using/preferences/#shell-integration) into zsh, bash and fish, and PowerShell and Git Bash on Windows. Applies to new Panes |
 
 A shell changed under **Settings › General** applies right away: the next new Pane uses it, with no Server restart.
 

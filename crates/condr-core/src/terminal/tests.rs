@@ -10,6 +10,8 @@ mod resize;
 #[cfg(unix)]
 mod shell_integration;
 mod view;
+#[cfg(windows)]
+mod windows_shell_integration;
 
 use super::*;
 use crate::agent::AgentEventKind;

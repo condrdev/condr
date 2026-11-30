@@ -239,7 +239,7 @@ shell_integration = true
 | 键 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
 | `shell` | path | 空 | 新 Pane 派生进程的可执行路径。缺省状态下，Unix-like 系统读取 `$SHELL`，Windows 依序探测 `pwsh.exe`、`powershell.exe` 与 `%ComSpec%` |
-| `shell_integration` | bool | `true` | 给 zsh、bash 和 fish 加载 Condr 的 [Shell 集成](/zh-cn/docs/using/preferences/#shell-集成)。对之后新建的 Pane 生效 |
+| `shell_integration` | bool | `true` | 给 zsh、bash、fish 以及 Windows 上的 PowerShell 和 Git Bash 加载 Condr 的 [Shell 集成](/zh-cn/docs/using/preferences/#shell-集成)。对之后新建的 Pane 生效 |
 
 若在 **设置 › 通用**（Settings › General）界面中修改 Shell，系统将直接热更新：后续新建的 Pane 立即生效，无须重启 Server。
 
