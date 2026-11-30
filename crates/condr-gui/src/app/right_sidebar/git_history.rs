@@ -113,35 +113,35 @@ impl Condr {
             .collect();
         let current = shown.directory.clone();
         let owner = cx.weak_entity();
-        Some(
-            Button::new(id)
-                .debug_selector(move || id.into())
-                .ghost()
-                .xsmall()
-                .label(t!("git_history.repository_menu", name = label(shown)))
-                .dropdown_caret(true)
-                .dropdown_menu(move |menu, _, _| {
-                    choices.iter().fold(menu, |menu, (directory, label)| {
-                        let owner = owner.clone();
-                        let directory = directory.clone();
-                        menu.item(
-                            PopupMenuItem::new(label.clone())
-                                .checked(directory == current)
-                                .on_click(move |_, _, cx| {
-                                    let _ = owner.update(cx, |this, cx| {
-                                        this.choose_git_history_repository(
-                                            key,
-                                            workspace_id,
-                                            directory.clone(),
-                                            cx,
-                                        );
-                                    });
-                                }),
-                        )
-                    })
+        let menu = Button::new(id)
+            .debug_selector(move || id.into())
+            .ghost()
+            .xsmall()
+            .label(t!("git_history.repository_menu", name = label(shown)))
+            .dropdown_caret(true)
+            .dropdown_menu(move |menu, _, _| {
+                choices.iter().fold(menu, |menu, (directory, label)| {
+                    let owner = owner.clone();
+                    let directory = directory.clone();
+                    menu.item(
+                        PopupMenuItem::new(label.clone())
+                            .checked(directory == current)
+                            .on_click(move |_, _, cx| {
+                                let _ = owner.update(cx, |this, cx| {
+                                    this.choose_git_history_repository(
+                                        key,
+                                        workspace_id,
+                                        directory.clone(),
+                                        cx,
+                                    );
+                                });
+                            }),
+                    )
                 })
-                .into_any_element(),
-        )
+            });
+        // Kit's dropdown never shrinks in a flex row; a block parent caps it at the room
+        // there is, and a long name ends in an ellipsis.
+        Some(div().min_w_0().child(menu).into_any_element())
     }
 
     /// The repository Git History shows: this Client's pick for the Workspace, which it does
