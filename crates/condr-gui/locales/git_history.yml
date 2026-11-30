@@ -1,5 +1,8 @@
 _version: 2
 git_history:
+  repository_menu:
+    en: 'Repository: %{name}'
+    zh-CN: '仓库：%{name}'
   detached:
     en: detached
     zh-CN: 分离 HEAD

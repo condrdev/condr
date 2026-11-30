@@ -87,8 +87,9 @@ impl Condr {
             .into_any_element()
     }
 
-    /// The menu of a Workspace's repositories, each with its branch, that Git History and
-    /// Git Graph show one of (ADR 0073); none for a Workspace in one repository.
+    /// The menu of a Workspace's repositories that Git History and Git Graph show one of
+    /// (ADR 0073), saying Repository so it is not taken for a branch (ADR 0079); none for a
+    /// Workspace in one repository.
     pub(in crate::app) fn git_history_repository_menu(
         &self,
         id: &'static str,
@@ -117,7 +118,7 @@ impl Condr {
                 .debug_selector(move || id.into())
                 .ghost()
                 .xsmall()
-                .label(label(shown))
+                .label(t!("git_history.repository_menu", name = label(shown)))
                 .dropdown_caret(true)
                 .dropdown_menu(move |menu, _, _| {
                     choices.iter().fold(menu, |menu, (directory, label)| {

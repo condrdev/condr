@@ -73,7 +73,7 @@ Opening Git Graph closes the right sidebar. It reloads when `HEAD` or its upstre
 When a Workspace's folder holds repositories directly inside it, such as `api/` and `web/`, Condr shows each of them, beside the folder's own repository if it is one:
 
 - **Changes** lists every repository with changes as a row of its own inside the Conflicts, Tracked and Untracked groups, with how many files it holds there and its branch. A repository without changes is not listed.
-- **Git History** and **Git Graph** show one repository at a time; the menu in Git History's top row, and above Git Graph's branches, names each repository and switches between them.
+- **Git History** and **Git Graph** show one repository at a time; the **Repository** menu in Git History's top row, and above Git Graph's branches, names each repository and switches between them.
 - **Files** grays out what each repository ignores.
 - The Workspace's row in the left sidebar shows the folder's own branch, or, when the folder is no repository, how many repositories it holds. A repository cloned into the folder appears on its own.
 
