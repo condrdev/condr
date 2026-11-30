@@ -1,5 +1,11 @@
-/target
+.idea/
+.vscode/
+
 .claude/settings.local.json
+
 .DS_Store
-# Scratch files for review, never committed.
-/draft
+Thumbs.db
+
+target/
+draft/
+.scratch/
