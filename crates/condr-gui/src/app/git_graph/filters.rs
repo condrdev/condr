@@ -172,8 +172,10 @@ impl Condr {
                 .contains_key(&pane_id)
         });
         column_header(cx)
+            // In a narrow column the field gives way, not Refresh, which would run over the
+            // column beside it.
             .child(
-                div().w(rems(14.)).flex_shrink(1.).min_w(rems(8.)).child(
+                div().w(rems(14.)).flex_shrink(1.).min_w_0().child(
                     Input::new(&view.text)
                         .xsmall()
                         .prefix(Icon::new(IconName::Search).size_3().text_color(muted)),
