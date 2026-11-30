@@ -318,7 +318,7 @@ impl Condr {
                     theme.accent
                 }
             };
-            let close_chip = cx.theme().background.blend(tint);
+            let close_chip = cx.theme().title_bar.blend(tint);
             let close_radius = cx.theme().radius;
             // A Preview Pane with unsaved text marks it where the close button appears, as
             // VS Code does, on the Tab's resting colour; hovering swaps in the close button.
@@ -331,7 +331,7 @@ impl Condr {
             let rest_chip = if tab_id == active_tab {
                 close_chip
             } else {
-                cx.theme().background
+                cx.theme().title_bar
             };
             // The ghost Button's label colour, enabled or not.
             let dot_color = if can_mutate {
@@ -896,7 +896,6 @@ fn workspace_title_bar(
                         })
                         .min_w_0()
                         .h_full()
-                        .bg(theme.background)
                         .children(tab_strip)
                         .children(open_in)
                         .children(bring_back),
