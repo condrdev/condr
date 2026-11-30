@@ -1,5 +1,7 @@
 # Git Graph Shows Every Branch as IntelliJ's Log Does
 
+> ADR 0081 keeps the column widths and the details' height where they were last dragged, and the side columns keep their size as the Pane resizes.
+
 Status: accepted 2026-11-27. Supersedes ADR 0046's exclusion of a commit graph and of branches, tags and remotes other than `HEAD`'s history; renames ADR 0046's History, which ADR 0073 and ADR 0076 also name.
 
 History (ADR 0046) lists `HEAD`'s commits two lines each in a sidebar 400 px wide, with no graph and no other branch. Reviewing what Agents did across branches and Managed Worktrees asks for more: which branch a commit is on, where branches fork and merge, who wrote what and when. IntelliJ IDEA's Git Log answers that with a branch tree, a commit table with a graph, and the selected commit's files and details. It is the reference here: its defaults, as intellij-community's `master` has them in November 2026, are copied unless this decision says otherwise. Condr still only reads: nothing here checks out, resets, reverts, cherry-picks, fetches or creates anything.

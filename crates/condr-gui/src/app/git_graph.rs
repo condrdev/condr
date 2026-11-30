@@ -17,7 +17,7 @@ use branches::{BranchRow, RefKind, branch_rows, short_name};
 use condr_core::{GIT_LOG_PAGE, GitRef, LogStart, Viewer};
 use filters::{AuthorFilter, DateFilter, log_filter};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::resizable::{h_resizable, resizable_panel};
+use gpui_kit::component::resizable::{ResizableState, h_resizable, resizable_panel};
 use gpui_kit::component::table::{DataTable, TableEvent, TableState};
 use lanes::{GraphCommit, head_refs, layout};
 use rust_i18n::t;
@@ -64,10 +64,36 @@ pub(super) fn key_bindings() -> [KeyBinding; 4] {
     ]
 }
 
-/// Each Git Graph Pane's view, which is this Client's own and never remembered.
+/// Each Git Graph Pane's view, which is this Client's own and never remembered, and where
+/// every Git Graph's dividers sit, which is (ADR 0081).
 #[derive(Default)]
 pub(in crate::app) struct GitGraphState {
     views: HashMap<(ConnectionKey, PaneId), GitGraphView>,
+    pub(super) layout: GitGraphLayout,
+}
+
+/// The branch tree's width, the right column's and the details' height under the files,
+/// in logical pixels as the person last dragged them in any Git Graph; `None` is IDEA's.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(in crate::app) struct GitGraphLayout {
+    pub branches_width: Option<f32>,
+    pub commit_width: Option<f32>,
+    pub details_height: Option<f32>,
+}
+
+impl GitGraphState {
+    pub(in crate::app) fn new(layout: GitGraphLayout) -> Self {
+        Self {
+            views: HashMap::new(),
+            layout,
+        }
+    }
+}
+
+impl GitGraphLayout {
+    const BRANCHES_WIDTH: f32 = 180.;
+    const COMMIT_WIDTH: f32 = 300.;
+    const DETAILS_HEIGHT: f32 = 240.;
 }
 
 struct GitGraphView {
@@ -679,6 +705,7 @@ impl Condr {
             .child(div().flex_1().min_h_0().child(commits));
         let branches = self.render_git_graph_branches(view, key, pane_id, git, refs, current, cx);
         let details = self.render_git_graph_commit(view, key, pane_id, refs, current, cx);
+        let layout = self.git_graph.layout;
         div()
             .id(SharedString::from(format!(
                 "git-graph-{}",
@@ -707,13 +734,37 @@ impl Condr {
                 this.show_git_graph_diff(key, pane_id, window, cx);
             }))
             .child(
+                // The side columns keep their widths as the Pane resizes, as IDEA's do, and
+                // the commits take what is left; a drag in any Git Graph is what the next
+                // one opens with.
                 h_resizable(SharedString::from(format!(
                     "git-graph-columns-{}",
                     pane_id.as_u64()
                 )))
-                .child(resizable_panel().size(px(180.)).child(branches))
+                .on_resize(cx.listener(|this, state: &Entity<ResizableState>, _, cx| {
+                    if let [branches, _, commit] = state.read(cx).sizes().as_slice() {
+                        this.git_graph.layout.branches_width = Some((*branches).into());
+                        this.git_graph.layout.commit_width = Some((*commit).into());
+                        this.schedule_state_save(cx);
+                    }
+                }))
+                .child(
+                    resizable_panel()
+                        .size(px(layout
+                            .branches_width
+                            .unwrap_or(GitGraphLayout::BRANCHES_WIDTH)))
+                        .fixed()
+                        .child(branches),
+                )
                 .child(resizable_panel().child(commits))
-                .child(resizable_panel().size(px(300.)).child(details)),
+                .child(
+                    resizable_panel()
+                        .size(px(layout
+                            .commit_width
+                            .unwrap_or(GitGraphLayout::COMMIT_WIDTH)))
+                        .fixed()
+                        .child(details),
+                ),
             )
             .into_any_element()
     }
@@ -751,6 +802,7 @@ impl Condr {
             None => (search.into_any_element(), None),
         };
         v_flex()
+            .debug_selector(|| "git-graph-branches".into())
             .size_full()
             .border_r_1()
             .border_color(cx.theme().border)

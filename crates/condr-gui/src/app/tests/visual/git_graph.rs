@@ -20,6 +20,151 @@ fn double_click(window: &mut VisualTestContext, bounds: Bounds<Pixels>) {
     }
 }
 
+/// A window that read `state` at start, on a fresh Server, showing Git Graph for
+/// `repository` as Git History's header opens it, with its Workspace, Tab and Pane.
+fn open_git_graph<'a>(
+    cx: &'a mut TestAppContext,
+    repository: &std::path::Path,
+    state: gui_state::LoadedState,
+) -> (
+    Entity<Condr>,
+    &'a mut VisualTestContext,
+    TestServer,
+    (WorkspaceId, TabId, PaneId),
+) {
+    cx.update(gpui_kit::init);
+    cx.update(crate::app::startup::bind_keys);
+    let (server, endpoint) = start_server();
+    let (view, window) = connected_condr_at(cx, endpoint, state);
+    assert!(wait_until(window, |window| {
+        window.read(|app| {
+            view.read(app)
+                .connection(1)
+                .is_some_and(ServerConnection::can_mutate)
+        })
+    }));
+    window.update(|window, cx| _ = window.draw(cx));
+    let button = window.debug_bounds("open-project").unwrap();
+    window.simulate_click(button.center(), Modifiers::default());
+    let selected_root = repository.to_path_buf();
+    window.simulate_path_prompt_response(move |_| Some(vec![selected_root]));
+    assert!(wait_until(window, |window| {
+        window.update(|window, cx| _ = window.draw(cx));
+        window.debug_bounds("right-sidebar-git-history").is_some()
+    }));
+    let history = window.debug_bounds("right-sidebar-git-history").unwrap();
+    window.simulate_click(history.center(), Modifiers::default());
+    settle_sidebars(window, &view);
+    let open = window
+        .debug_bounds("right-sidebar-git-graph")
+        .expect("Git History's header opens Git Graph");
+    window.simulate_click(open.center(), Modifiers::default());
+
+    // The Server makes the Pane, in a Tab of its own, and this window shows it.
+    let graph = |window: &mut VisualTestContext| {
+        window.read(|app| {
+            view.read(app).active_session().and_then(|session| {
+                let workspace_id = session.workspaces()[0].id();
+                let (tab, pane) = session.viewer_pane(workspace_id, ViewerKind::GitGraph)?;
+                Some((workspace_id, tab.id(), pane.id()))
+            })
+        })
+    };
+    assert!(wait_until(window, |window| graph(window).is_some()));
+    let graph = graph(window).unwrap();
+    (view, window, server, graph)
+}
+
+/// The side columns open as wide as the GUI state file says, keep their widths as the
+/// window resizes while the commits take the difference, and a drag is what the file
+/// keeps next; the details keep their height under the files (ADR 0081).
+#[test]
+fn git_graph_columns_keep_their_widths_and_remember_a_drag() {
+    let _serial_guard = acquire_visual_test_lock();
+    let directory = TestDirectory::new("gui-git-graph-columns");
+    let repository = directory.0.clone();
+    run_git(&repository, ["init", "-q", "-b", "main"]);
+    run_git(&repository, ["config", "user.email", "condr@example.com"]);
+    run_git(&repository, ["config", "user.name", "Condr"]);
+    run_git(&repository, ["config", "commit.gpgsign", "false"]);
+    std::fs::write(repository.join("notes.txt"), "alpha\n").unwrap();
+    run_git(&repository, ["add", "notes.txt"]);
+    run_git(&repository, ["commit", "-q", "-m", "first"]);
+    let state = gui_state::LoadedState {
+        path: None,
+        state: gui_state::GuiState {
+            git_graph: crate::app::git_graph::GitGraphLayout {
+                branches_width: Some(240.),
+                commit_width: Some(360.),
+                details_height: Some(200.),
+            },
+            ..gui_state::GuiState::default()
+        },
+    };
+
+    let mut cx = TestAppContext::single();
+    let (view, window, _server, (_, _, pane_id)) = open_git_graph(&mut cx, &repository, state);
+    let widths = |window: &mut VisualTestContext| {
+        window.update(|window, cx| _ = window.draw(cx));
+        let graph = window.debug_bounds("git-graph").unwrap();
+        let branches = window.debug_bounds("git-graph-branches").unwrap();
+        let commit = window.debug_bounds("git-graph-commit").unwrap();
+        (
+            f32::from(branches.size.width),
+            f32::from(commit.left() - branches.right()),
+            f32::from(commit.size.width),
+            f32::from(graph.size.width),
+        )
+    };
+    let near = |actual: f32, expected: f32| (actual - expected).abs() <= 2.;
+    assert!(wait_until(window, |window| {
+        let (branches, _, commit, _) = widths(window);
+        near(branches, 240.) && near(commit, 360.)
+    }));
+    let (_, commits, _, graph) = widths(window);
+    assert!(near(commits, graph - 600.), "the commits take the rest");
+
+    let viewport = window.update(|window, _| window.viewport_size());
+    window.simulate_resize(size(viewport.width + px(400.), viewport.height));
+    assert!(wait_until(window, |window| widths(window).3 > graph + 100.));
+    let (branches, commits_wider, commit, graph_wider) = widths(window);
+    assert!(
+        near(branches, 240.) && near(commit, 360.),
+        "{branches} {commit}"
+    );
+    assert!(near(commits_wider - commits, graph_wider - graph));
+
+    // Dragging the right column's edge 100 px to the left widens it, for the next Git Graph.
+    let edge = window.debug_bounds("git-graph-commit").unwrap();
+    let press = point(edge.left(), edge.center().y);
+    let to = point(press.x - px(100.), press.y);
+    window.simulate_mouse_down(press, MouseButton::Left, Modifiers::default());
+    for _ in 0..2 {
+        window.simulate_mouse_move(to, MouseButton::Left, Modifiers::default());
+        window.run_until_parked();
+        window.update(|window, cx| _ = window.draw(cx));
+    }
+    window.simulate_mouse_up(to, MouseButton::Left, Modifiers::default());
+    let saved = window.read(|app| view.read(app).collect_state(app).git_graph);
+    assert!(
+        saved.commit_width.is_some_and(|width| near(width, 460.)),
+        "{saved:?}"
+    );
+    assert!(saved.branches_width.is_some_and(|width| near(width, 240.)));
+
+    // A selected commit shows its details as high as the file said.
+    let table = window
+        .read(|app| view.read(app).git_graph_table(1, pane_id))
+        .unwrap();
+    window.update(|_, cx| table.update(cx, |table, cx| table.set_selected_row(0, cx)));
+    assert!(wait_until(window, |window| {
+        window.update(|window, cx| _ = window.draw(cx));
+        window
+            .debug_bounds("git-graph-details")
+            .is_some_and(|details| near(details.size.height.into(), 200.))
+    }));
+}
+
 /// Git Graph opens from Git History's header as a Tab of its own on `HEAD`'s commits,
 /// filters by a branch double-clicked in its tree, by every branch once that filter is
 /// cleared, and by text on Enter, steps to a
@@ -59,38 +204,8 @@ fn git_graph_lists_every_branch_filters_and_opens_a_commits_file() {
     run_git(&repository, ["tag", "v1"]);
 
     let mut cx = TestAppContext::single();
-    cx.update(gpui_kit::init);
-    cx.update(crate::app::startup::bind_keys);
-    let (view, window, _server) = connected_condr(&mut cx);
-    window.update(|window, cx| _ = window.draw(cx));
-    let button = window.debug_bounds("open-project").unwrap();
-    window.simulate_click(button.center(), Modifiers::default());
-    let selected_root = repository.clone();
-    window.simulate_path_prompt_response(move |_| Some(vec![selected_root]));
-    assert!(wait_until(window, |window| {
-        window.update(|window, cx| _ = window.draw(cx));
-        window.debug_bounds("right-sidebar-git-history").is_some()
-    }));
-    let history = window.debug_bounds("right-sidebar-git-history").unwrap();
-    window.simulate_click(history.center(), Modifiers::default());
-    settle_sidebars(window, &view);
-    let open = window
-        .debug_bounds("right-sidebar-git-graph")
-        .expect("Git History's header opens Git Graph");
-    window.simulate_click(open.center(), Modifiers::default());
-
-    // The Server makes the Pane, in a Tab of its own, and this window shows it.
-    let graph = |window: &mut VisualTestContext| {
-        window.read(|app| {
-            view.read(app).active_session().and_then(|session| {
-                let workspace_id = session.workspaces()[0].id();
-                let (tab, pane) = session.viewer_pane(workspace_id, ViewerKind::GitGraph)?;
-                Some((workspace_id, tab.id(), pane.id()))
-            })
-        })
-    };
-    assert!(wait_until(window, |window| graph(window).is_some()));
-    let (workspace_id, graph_tab, pane_id) = graph(window).unwrap();
+    let (view, window, _server, (workspace_id, graph_tab, pane_id)) =
+        open_git_graph(&mut cx, &repository, gui_state::LoadedState::default());
     let presented_tab = |window: &mut VisualTestContext| {
         window.read(|app| view.read(app).presented().map(|(_, _, _, tab_id)| tab_id))
     };

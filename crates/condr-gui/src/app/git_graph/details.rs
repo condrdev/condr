@@ -77,6 +77,7 @@ impl Condr {
     ) -> AnyElement {
         let column = |header: Option<AnyElement>, body: AnyElement, cx: &App| {
             v_flex()
+                .debug_selector(|| "git-graph-commit".into())
                 .size_full()
                 .border_l_1()
                 .border_color(cx.theme().border)
@@ -132,16 +133,29 @@ impl Condr {
             .child(self.git_graph_fold_button(key, pane_id, details, false, cx))
             .child(self.git_graph_fold_button(key, pane_id, details, true, cx))
             .into_any_element();
+        // The details keep their height as the column resizes; the files take the rest.
+        let height = self.git_graph.layout.details_height;
         let body = v_resizable(SharedString::from(format!(
             "git-graph-commit-{}",
             pane_id.as_u64()
         )))
+        .on_resize(cx.listener(|this, state: &Entity<ResizableState>, _, cx| {
+            if let [_, details] = state.read(cx).sizes().as_slice() {
+                this.git_graph.layout.details_height = Some((*details).into());
+                this.schedule_state_save(cx);
+            }
+        }))
         .child(
             resizable_panel().child(self.render_git_graph_files(view, key, pane_id, details, cx)),
         )
-        .child(resizable_panel().size(px(240.)).child(
-            self.render_git_graph_details(view, key, pane_id, details, refs, current, branches, cx),
-        ))
+        .child(
+            resizable_panel()
+                .size(px(height.unwrap_or(GitGraphLayout::DETAILS_HEIGHT)))
+                .fixed()
+                .child(self.render_git_graph_details(
+                    view, key, pane_id, details, refs, current, branches, cx,
+                )),
+        )
         .into_any_element();
         column(Some(header), body, cx)
     }

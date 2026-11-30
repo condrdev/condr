@@ -41,6 +41,8 @@ pub(super) struct GuiState {
     pub right_sidebar_width: Option<f32>,
     /// Diff Panes show one column rather than two (ADR 0046).
     pub diff_unified: bool,
+    /// Where Git Graph's dividers were last dragged (ADR 0081).
+    pub git_graph: super::git_graph::GitGraphLayout,
     /// The Device whose Workspace the window showed.
     pub active_server: Option<ServerId>,
     /// Keyed by the Server's own id, which outlives connection order, Device renames
@@ -263,6 +265,7 @@ impl GuiState {
 /// `proto/`: nothing else reads it. A value this build does not know is dropped, which
 /// costs a window position or a sidebar choice at most.
 mod wire {
+    use super::super::git_graph::GitGraphLayout;
     use super::super::left_sidebar::AgentsOrder;
     use super::super::tasks::{TasksDensity, TasksLayout, TasksPrefs, TasksScope};
     use super::{
@@ -304,6 +307,19 @@ mod wire {
         agents_by_state: bool,
         #[prost(bool, tag = "14")]
         agents_tree_order: bool,
+        #[prost(message, optional, tag = "15")]
+        git_graph: Option<GitGraph>,
+    }
+
+    /// Git Graph's dividers (ADR 0081), in logical pixels.
+    #[derive(Clone, PartialEq, prost::Message)]
+    struct GitGraph {
+        #[prost(float, optional, tag = "1")]
+        branches_width: Option<f32>,
+        #[prost(float, optional, tag = "2")]
+        commit_width: Option<f32>,
+        #[prost(float, optional, tag = "3")]
+        details_height: Option<f32>,
     }
 
     /// The Tasks window (ADR 0069).
@@ -477,6 +493,11 @@ mod wire {
                 }),
                 right_sidebar_width: state.right_sidebar_width,
                 diff_unified: state.diff_unified,
+                git_graph: Some(GitGraph {
+                    branches_width: state.git_graph.branches_width,
+                    commit_width: state.git_graph.commit_width,
+                    details_height: state.git_graph.details_height,
+                }),
                 active_server: state.active_server.map(|server| server.0),
                 servers: state
                     .servers
@@ -580,6 +601,13 @@ mod wire {
                 }),
                 right_sidebar_width: state.right_sidebar_width,
                 diff_unified: state.diff_unified,
+                git_graph: state
+                    .git_graph
+                    .map_or_else(GitGraphLayout::default, |layout| GitGraphLayout {
+                        branches_width: layout.branches_width,
+                        commit_width: layout.commit_width,
+                        details_height: layout.details_height,
+                    }),
                 active_server: state.active_server.map(ServerId),
                 servers: state
                     .servers
@@ -745,6 +773,7 @@ impl Condr {
                 }),
             right_sidebar_width: Some(self.main_view().right_sidebar_width.into()),
             diff_unified: self.diff_pane.unified,
+            git_graph: self.git_graph.layout,
             // Until the active connection has bootstrapped (a slow first start), the
             // file's answer stands rather than `None`.
             active_server: self
@@ -925,6 +954,11 @@ mod tests {
             }),
             right_sidebar_width: Some(300.),
             diff_unified: true,
+            git_graph: crate::app::git_graph::GitGraphLayout {
+                branches_width: Some(220.),
+                commit_width: None,
+                details_height: Some(320.),
+            },
             active_server: Some(ServerId(7)),
             servers: HashMap::new(),
             detached: [

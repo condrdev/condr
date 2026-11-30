@@ -607,7 +607,7 @@ impl Condr {
                 ..DiffPaneState::default()
             },
             preview_pane: PreviewPaneState::default(),
-            git_graph: GitGraphState::default(),
+            git_graph: GitGraphState::new(restored_state.git_graph),
             directory_browser: None,
             new_workspace: None,
             ports_form: None,
