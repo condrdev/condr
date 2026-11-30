@@ -1233,3 +1233,97 @@ fn a_device_folds_its_workspaces_away_and_remembers_it() {
         assert!(state.servers.values().all(|server| !server.folded));
     });
 }
+
+/// Each Workspace keeps its right sidebar open or shut: going to one whose sidebar differs
+/// from the one shown lays its split out at its own width at once, so neither terminal is
+/// resized off its share and back.
+#[test]
+fn switching_workspaces_leaves_split_panes_their_size_whichever_right_sidebar_is_open() {
+    let _serial_guard = acquire_visual_test_lock();
+    let root_a = TestDirectory::new("switch-sidebar-a");
+    let root_b = TestDirectory::new("switch-sidebar-b");
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    // The sidebar lands at once, so only the switch can move a terminal.
+    window.update(|_, cx| cx.set_reduce_motion(true));
+    let split = |window: &mut VisualTestContext, tab: TabId, pane: PaneId| {
+        window.update(|_, cx| {
+            view.update(cx, |this, _| {
+                this.send_layout(LayoutCommand::SplitPane {
+                    focus: true,
+                    pane_id: pane,
+                    direction: SplitDirection::Horizontal,
+                });
+            });
+        });
+        let panes = |window: &mut VisualTestContext| {
+            window.read(|app| {
+                view.read(app)
+                    .active_session()
+                    .and_then(|session| session.tab(tab))
+                    .map_or(Vec::new(), |tab| {
+                        tab.panes().iter().map(|pane| pane.id()).collect::<Vec<_>>()
+                    })
+            })
+        };
+        assert!(wait_until(window, |window| panes(window).len() == 2));
+        panes(window)
+    };
+    let (a, tab_a, pane_a) = super::dock::create_workspace(window, &view, &root_a);
+    let panes_a = split(window, tab_a, pane_a);
+    let (b, tab_b, pane_b) = super::dock::create_workspace(window, &view, &root_b);
+    let panes_b = split(window, tab_b, pane_b);
+    // What each terminal last asked the Server for, and its columns there.
+    let sizes = |window: &mut VisualTestContext, panes: &[PaneId]| {
+        window.read(|app| {
+            let condr = view.read(app);
+            panes
+                .iter()
+                .map(|&pane| {
+                    (
+                        condr.pending_sizes.get(&(1, pane)).map(|p| p.size.columns),
+                        condr.terminal(1, pane).map(|t| t.view.size.columns),
+                    )
+                })
+                .collect::<Vec<_>>()
+        })
+    };
+    let settled = |window: &mut VisualTestContext, panes: &[PaneId]| {
+        assert!(wait_until(window, |window| {
+            window.update(|window, cx| _ = window.draw(cx));
+            sizes(window, panes)
+                .iter()
+                .all(|size| matches!(size, (None, Some(columns)) if *columns > 0))
+        }));
+        sizes(window, panes)
+    };
+    let shut_b = settled(window, &panes_b);
+    let select = |window: &mut VisualTestContext, workspace| {
+        window.update(|window, cx| {
+            view.update(cx, |this, cx| {
+                this.select_workspace(1, workspace, window, cx)
+            })
+        });
+    };
+    select(window, a);
+    window.update(|_, cx| view.update(cx, |this, cx| this.toggle_right_sidebar(cx)));
+    let open_a = settled(window, &panes_a);
+    assert!(
+        open_a[0].1 < shut_b[0].1,
+        "A's open sidebar narrows its Panes"
+    );
+
+    for (workspace, panes, expected) in [(b, &panes_b, &shut_b), (a, &panes_a, &open_a)] {
+        select(window, workspace);
+        for _ in 0..10 {
+            window.update(|window, cx| _ = window.draw(cx));
+            window.run_until_parked();
+            assert_eq!(
+                &sizes(window, panes),
+                expected,
+                "no terminal is resized on the way"
+            );
+        }
+    }
+}

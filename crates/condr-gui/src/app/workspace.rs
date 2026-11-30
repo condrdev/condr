@@ -1000,7 +1000,9 @@ impl Render for Condr {
             .min_w(px(0.))
             .on_prepaint(move |bounds, window, cx| {
                 let _ = workspace_owner.update(cx, |this, _| {
-                    this.window_view_mut(window).workspace_size = bounds.size;
+                    let view = this.window_view_mut(window);
+                    view.workspace_size = bounds.size;
+                    view.workspace_right_width = right_width;
                 });
             })
             .child(body)

@@ -379,10 +379,27 @@ impl Condr {
             );
             (size.width > px(0.) && size.height > px(0.)).then_some(size)
         };
+        // Both were measured beside the shown Workspace's right sidebar. The one about to
+        // show keeps its own open or shut, and laid out at the other's width its split
+        // would land off its ratio, resizing every terminal in it twice.
+        let beside_own_sidebar = |measured: Size<Pixels>| {
+            let view = self.window_view(window);
+            let own = self
+                .shown_right_sidebar(view)
+                .filter(|shown| shown.open)
+                .map_or(px(0.), |_| view.right_sidebar_width);
+            size(
+                (measured.width + view.workspace_right_width - own).max(px(1.)),
+                measured.height,
+            )
+        };
         let available_size = if shown_surface == Some(surface_key) {
             target_size.or(measured_size).or(active_size)
         } else {
-            active_size.or(measured_size).or(target_size)
+            active_size
+                .or(measured_size)
+                .map(beside_own_sidebar)
+                .or(target_size)
         }
         .unwrap_or_else(|| {
             size(

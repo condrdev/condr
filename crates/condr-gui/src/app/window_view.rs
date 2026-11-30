@@ -75,6 +75,8 @@ pub(super) struct WindowView {
     pub(super) dock_surface: Option<DockSurfaceKey>,
     /// The content area between the sidebars, as last laid out.
     pub(super) workspace_size: Size<Pixels>,
+    /// How wide the right sidebar was drawn when `workspace_size` was measured.
+    pub(super) workspace_right_width: Pixels,
     /// Absolute, as Zed keeps its dock sizes: a window resize never changes it,
     /// only dragging the handle does.
     pub(super) sidebar_width: Pixels,
@@ -159,6 +161,7 @@ impl WindowView {
                 (window.viewport_size().width - INITIAL_SIDEBAR_WIDTH).max(px(0.)),
                 (window.viewport_size().height - WORKSPACE_TITLE_BAR_HEIGHT).max(px(0.)),
             ),
+            workspace_right_width: px(0.),
             sidebar_width: INITIAL_SIDEBAR_WIDTH,
             sidebar_collapsed: false,
             agents_height: None,
