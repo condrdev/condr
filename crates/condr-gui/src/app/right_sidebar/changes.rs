@@ -174,7 +174,7 @@ impl Condr {
                 .into_any_element(),
             Some(branch) => {
                 let owner = cx.weak_entity();
-                button
+                let menu = button
                     .dropdown_caret(true)
                     .dropdown_menu(move |menu, _, _| {
                         [
@@ -200,8 +200,10 @@ impl Condr {
                                     }),
                             )
                         })
-                    })
-                    .into_any_element()
+                    });
+                // Kit's dropdown never shrinks in a flex row; a block parent caps it, and a
+                // long base branch ends in an ellipsis.
+                div().min_w_0().child(menu).into_any_element()
             }
         };
         h_flex()

@@ -371,7 +371,7 @@ impl Condr {
             .map(|(row, name, each)| (row, name.into(), count(each), each))
             .collect();
         let owner = cx.weak_entity();
-        Button::new("tasks-scope")
+        let menu = Button::new("tasks-scope")
             .debug_selector(|| "tasks-scope".into())
             .ghost()
             .small()
@@ -399,7 +399,9 @@ impl Condr {
                         }),
                     )
                 })
-            })
-            .into_any_element()
+            });
+        // Kit's dropdown never shrinks in a flex row; a block parent caps it, and a long
+        // breadcrumb ends in an ellipsis.
+        div().min_w_0().child(menu).into_any_element()
     }
 }

@@ -589,7 +589,8 @@ impl Condr {
                         )
                     })
                 });
-            field(t!("ports.form.device"), button.into_any_element())
+            // A long Device name ends in an ellipsis rather than pushing the ports aside.
+            field(t!("ports.form.device"), button.into_any_element()).min_w_0()
         });
         let owner = cx.weak_entity();
         v_flex()
