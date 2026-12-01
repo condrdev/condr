@@ -474,3 +474,130 @@ pub(super) fn type_pending_run(
     }
     false
 }
+
+/// How long a teardown may run before the removal gives up on it (ADR 0085).
+const TEARDOWN_TIMEOUT: Duration = Duration::from_secs(60);
+/// How much of a failed teardown's output the refusal carries.
+const TEARDOWN_TAIL: usize = 20;
+
+/// Runs the teardown the worktree's `condr.toml` declares, before it is removed (ADR
+/// 0085), as `teardown` says: when approved, or approving it, or not at all. The key to
+/// approve once the removal commits, for a teardown run on the request's word; a failure,
+/// an unapproved teardown the request did not approve, or one that outlasts its minute
+/// refuses the removal with why.
+pub(super) fn tear_down(
+    repository: &Path,
+    worktree: &Path,
+    teardown: condr_core::protocol::WorktreeTeardown,
+    approvals: &std::collections::HashSet<String>,
+    scripts: &Path,
+) -> Result<Option<String>, String> {
+    use condr_core::protocol::WorktreeTeardown;
+    if teardown == WorktreeTeardown::Skip {
+        return Ok(None);
+    }
+    let commands = RepositoryCommands::read(worktree)?;
+    let (Some(command), Some(key)) = (
+        commands.teardown.as_deref(),
+        commands.worktree_approval(repository),
+    ) else {
+        return Ok(None);
+    };
+    let approved = approvals.contains(&key);
+    if !approved && teardown == WorktreeTeardown::IfApproved {
+        return Err(format!(
+            "condr.toml's teardown `{command}` is not approved: run it with --trust, or remove without it with --skip-teardown"
+        ));
+    }
+    let script = write_script(scripts, "teardown", command)
+        .map_err(|error| format!("cannot write the teardown's script: {error}"))?;
+    run_script(&script, worktree, repository, TEARDOWN_TIMEOUT)
+        .map_err(|reason| format!("the teardown failed, so the worktree stays: {reason}"))?;
+    Ok((!approved).then_some(key))
+}
+
+/// Runs `script` in `worktree` with its roots in the environment, without a terminal:
+/// its exit code and output's last lines when it fails or outlasts `timeout`.
+fn run_script(
+    script: &Path,
+    worktree: &Path,
+    repository: &Path,
+    timeout: Duration,
+) -> Result<(), String> {
+    use std::io::Read as _;
+    use std::process::{Command, Stdio};
+    let (program, args) = condr_core::script_program(script.to_string_lossy().into_owned());
+    let mut command = Command::new(program);
+    command
+        .args(args)
+        .current_dir(worktree)
+        .env(PaneEnvironment::WORKSPACE_ROOT, worktree)
+        .env(PaneEnvironment::REPOSITORY_ROOT, repository)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    // The Server runs without a console; a console child would pop up a window.
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    let mut child = command.spawn().map_err(|error| error.to_string())?;
+    let read = |pipe: Option<Box<dyn std::io::Read + Send>>| {
+        thread::spawn(move || {
+            let mut text = String::new();
+            if let Some(mut pipe) = pipe {
+                let _ = pipe.read_to_string(&mut text);
+            }
+            text
+        })
+    };
+    let stdout = read(child.stdout.take().map(|pipe| Box::new(pipe) as _));
+    let stderr = read(child.stderr.take().map(|pipe| Box::new(pipe) as _));
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait().map_err(|error| error.to_string())? {
+            Some(status) => break Some(status),
+            None if Instant::now() >= deadline => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break None;
+            }
+            None => thread::sleep(Duration::from_millis(50)),
+        }
+    };
+    let output = format!(
+        "{}{}",
+        stdout.join().unwrap_or_default(),
+        stderr.join().unwrap_or_default()
+    );
+    let lines: Vec<&str> = output.lines().collect();
+    let tail = lines[lines.len().saturating_sub(TEARDOWN_TAIL)..].join("\n");
+    let reason = match status {
+        Some(status) if status.success() => return Ok(()),
+        Some(status) => match status.code() {
+            Some(code) => format!("it exited with code {code}"),
+            None => "it was stopped by a signal".to_owned(),
+        },
+        None => format!("it ran longer than {} s", timeout.as_secs()),
+    };
+    Err(if tail.is_empty() {
+        reason
+    } else {
+        format!("{reason}:\n{tail}")
+    })
+}
+
+/// Deletes the branch a removed worktree had checked out, after the person asked to (ADR
+/// 0085); a failure leaves it and is logged.
+pub(super) fn delete_removed_branch(parent: &GitRepository, child: &GitRepository) {
+    let (Some(branch), Some(commit)) = (child.branch(), child.head()) else {
+        return;
+    };
+    match condr_core::delete_branch_at(parent, branch, commit) {
+        Ok(true) => tracing::info!("deleted the branch {branch} with its worktree"),
+        Ok(false) => tracing::warn!("the branch {branch} moved, so it stays"),
+        Err(error) => tracing::warn!("cannot delete the branch {branch}: {error}"),
+    }
+}

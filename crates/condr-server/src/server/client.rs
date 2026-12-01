@@ -914,6 +914,52 @@ pub(super) fn handle_client(
                     },
                 )
             }
+            ClientMessage::WorktreeRemoval {
+                server_id,
+                session_id,
+                request_id,
+                workspace_id,
+            } => {
+                // Git status and a file read, off this loop (ADR 0085).
+                let planned = {
+                    let state = state.lock().or_abort();
+                    checked_workspace(&state, server_id, session_id, workspace_id).and_then(
+                        |workspace| {
+                            let association = workspace
+                                .worktree()
+                                .filter(|association| association.is_managed())
+                                .ok_or_else(|| {
+                                    "Condr can only remove worktrees it created".to_string()
+                                })?;
+                            Ok((
+                                workspace.root_directory().to_path_buf(),
+                                association.parent_root_directory().to_path_buf(),
+                                association.base_branch().map(str::to_owned),
+                                state.approvals.clone(),
+                            ))
+                        },
+                    )
+                };
+                let outbound = outbound.clone();
+                thread::spawn(move || {
+                    let result = answer_or_fail(
+                        || {
+                            let (root, parent_root, base, approvals) = planned?;
+                            removal_preview(&root, &parent_root, base.as_deref(), &approvals)
+                        },
+                        Err,
+                    );
+                    queue_message(
+                        &outbound,
+                        ServerMessage::WorktreeRemoval {
+                            request_id,
+                            workspace_id,
+                            result,
+                        },
+                    )
+                });
+                false
+            }
             ClientMessage::RepositoryCommands {
                 server_id,
                 session_id,
@@ -1491,6 +1537,16 @@ fn checked_root(
     session_id: SessionId,
     workspace_id: WorkspaceId,
 ) -> Result<PathBuf, String> {
+    checked_workspace(state, server_id, session_id, workspace_id)
+        .map(|workspace| workspace.root_directory().to_path_buf())
+}
+
+fn checked_workspace(
+    state: &RuntimeState,
+    server_id: ServerId,
+    session_id: SessionId,
+    workspace_id: WorkspaceId,
+) -> Result<&condr_core::Workspace, String> {
     if server_id != state.server_id {
         Err("unknown Server".into())
     } else if session_id != state.session_id {
@@ -1499,7 +1555,6 @@ fn checked_root(
         state
             .session
             .workspace(workspace_id)
-            .map(|workspace| workspace.root_directory().to_path_buf())
             .ok_or_else(|| "unknown Workspace".into())
     }
 }
@@ -1765,4 +1820,40 @@ fn set_server_setting(
         .lock()
         .or_abort()
         .set_settings(settings, Some((client_id, outbound)))
+}
+
+/// The paths a removal preview names before it counts the rest (ADR 0085).
+const REMOVAL_PREVIEW_PATHS: usize = 10;
+
+/// What removing the worktree at `root` would take with it and run first (ADR 0085).
+fn removal_preview(
+    root: &std::path::Path,
+    parent_root: &std::path::Path,
+    base: Option<&str>,
+    approvals: &std::collections::HashSet<String>,
+) -> Result<condr_core::protocol::RemovalPreview, String> {
+    let child = condr_core::discover_repository(root)
+        .map_err(|error| error.to_string())?
+        .ok_or_else(|| "the Workspace is not a Git worktree".to_string())?;
+    let (changes, _) = child.changes(None).map_err(|error| error.to_string())?;
+    let commands = condr_core::RepositoryCommands::read(root)?;
+    let teardown_approved = commands
+        .worktree_approval(parent_root)
+        .is_some_and(|key| approvals.contains(&key));
+    Ok(condr_core::protocol::RemovalPreview {
+        root_directory: root.to_path_buf(),
+        branch: child.branch().map(str::to_owned),
+        unmerged: child
+            .unmerged_commits(base)
+            .map_err(|error| error.to_string())?,
+        changes: changes
+            .entries
+            .iter()
+            .take(REMOVAL_PREVIEW_PATHS)
+            .map(|entry| entry.path.to_string())
+            .collect(),
+        change_count: changes.entries.len() as u32,
+        teardown: commands.teardown,
+        teardown_approved,
+    })
 }

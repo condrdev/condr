@@ -620,6 +620,140 @@ fn worktree_commands_create_from_a_fetched_start_list_open_and_remove() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+/// ADR 0085: a worktree with changes goes only when forced, its branch goes when asked,
+/// and the teardown its condr.toml declares runs first once approved; a failing one keeps
+/// the worktree until skipped.
+#[cfg(unix)]
+#[test]
+fn worktree_remove_forces_deletes_the_branch_and_runs_an_approved_teardown() {
+    let suffix = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let endpoint_path = std::env::temp_dir().join(format!(
+        "condr-removal-{}-{suffix}.sock",
+        std::process::id()
+    ));
+    let root =
+        std::path::absolute(std::env::temp_dir().join(format!("condr-removal-{suffix}"))).unwrap();
+    let repository = root.join("repository");
+    std::fs::create_dir_all(&repository).unwrap();
+    let git = |args: &[&str]| {
+        let output = Command::new("git")
+            .args(args)
+            .current_dir(&repository)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "git {args:?}: {output:?}");
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    };
+    git(&["init", "-q", "--initial-branch", "main"]);
+    git(&["config", "user.name", "Condr Tests"]);
+    git(&["config", "user.email", "condr@example.invalid"]);
+    std::fs::write(repository.join(".gitignore"), "torn-down\n").unwrap();
+    std::fs::write(
+        repository.join("condr.toml"),
+        "[worktree]\nteardown = \"printf down >> \\\"$CONDR_REPOSITORY_ROOT/torn-down\\\"\"\n",
+    )
+    .unwrap();
+    git(&["add", "."]);
+    git(&["commit", "-q", "-m", "initial"]);
+    git(&["checkout", "-q", "-b", "failing"]);
+    std::fs::write(
+        repository.join("condr.toml"),
+        "[worktree]\nteardown = \"echo cannot stop; exit 5\"\n",
+    )
+    .unwrap();
+    git(&["commit", "-q", "-am", "failing teardown"]);
+    git(&["checkout", "-q", "main"]);
+
+    let endpoint = Endpoint::local(&endpoint_path);
+    let server =
+        BoundServer::bind(ServerConfig::ephemeral(endpoint.as_local_path().unwrap())).unwrap();
+    let handle = server.handle();
+    let server_thread = thread::spawn(move || server.run());
+    for _ in 0..100 {
+        if endpoint.connect().is_ok() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+    let parent = ok(
+        &endpoint_path,
+        &["workspace", "create", "--cwd", repository.to_str().unwrap()],
+    )["workspace"]["workspace_id"]
+        .to_string();
+    let create = |branch: &str| {
+        let created = ok(
+            &endpoint_path,
+            &["worktree", "create", branch, "--parent", &parent],
+        );
+        (
+            created["workspace"]["workspace_id"].to_string(),
+            std::path::PathBuf::from(created["workspace"]["root_directory"].as_str().unwrap()),
+        )
+    };
+
+    // Unapproved, the teardown keeps the worktree until trusted.
+    let (first, folder) = create("feat/one");
+    let refused = err(&endpoint_path, &["worktree", "remove", &first]);
+    assert!(
+        refused["message"].as_str().unwrap().contains("--trust"),
+        "{refused}"
+    );
+    std::fs::write(folder.join("scratch.txt"), "unsaved\n").unwrap();
+    // Changes keep it too, until forced; the branch goes when asked.
+    assert_eq!(
+        err(&endpoint_path, &["worktree", "remove", &first, "--trust"])["code"],
+        "rejected"
+    );
+    ok(
+        &endpoint_path,
+        &[
+            "worktree",
+            "remove",
+            &first,
+            "--trust",
+            "--force",
+            "--delete-branch",
+        ],
+    );
+    assert!(!folder.exists());
+    assert_eq!(
+        std::fs::read_to_string(repository.join("torn-down")).unwrap(),
+        "down"
+    );
+    assert!(git(&["branch", "--list", "feat/one"]).trim().is_empty());
+
+    // Approved now: it runs without --trust, and the branch stays by default.
+    let (second, _) = create("feat/two");
+    ok(&endpoint_path, &["worktree", "remove", &second]);
+    assert_eq!(
+        std::fs::read_to_string(repository.join("torn-down")).unwrap(),
+        "downdown"
+    );
+    assert!(!git(&["branch", "--list", "feat/two"]).trim().is_empty());
+
+    // A failing teardown keeps the worktree, with its output; skipping it removes it.
+    let (third, folder) = create("failing");
+    let failed = err(&endpoint_path, &["worktree", "remove", &third, "--trust"]);
+    let message = failed["message"].as_str().unwrap();
+    assert!(
+        message.contains("exit") && message.contains("cannot stop"),
+        "{failed}"
+    );
+    assert!(folder.is_dir());
+    ok(
+        &endpoint_path,
+        &["worktree", "remove", &third, "--skip-teardown"],
+    );
+    assert!(!folder.exists());
+
+    handle.stop();
+    server_thread.join().unwrap().unwrap();
+    let _ = std::fs::remove_dir_all(root);
+}
+
 #[test]
 fn a_missing_server_is_a_json_error() {
     let missing = std::env::temp_dir().join("condr-cli-no-server.sock");

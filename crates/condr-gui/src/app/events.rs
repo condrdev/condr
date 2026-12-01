@@ -615,8 +615,11 @@ impl Condr {
                 {
                     return IncomingEffect::default();
                 }
-                // One refused request, not a state of the connection: a toast.
-                self.report_error(reason, cx);
+                // One refused request, not a state of the connection: a toast, unless a
+                // removal's teardown failed, which offers to go on without it (ADR 0085).
+                if !self.removal_refused(key, request_id, &reason, cx) {
+                    self.report_error(reason, cx);
+                }
                 let mut active_projection_rejected = false;
                 for (surface_key, surface) in &mut self.dock_surfaces {
                     if surface_key.connection_key == key
@@ -842,6 +845,16 @@ impl Condr {
                     copy_failures,
                     cx,
                 );
+                IncomingEffect::default()
+            }
+            ServerMessage::WorktreeRemoval {
+                request_id, result, ..
+            } => IncomingEffect {
+                notify: self.land_worktree_removal(key, request_id, result),
+                ..IncomingEffect::default()
+            },
+            ServerMessage::Notice { message } => {
+                self.report_error(message, cx);
                 IncomingEffect::default()
             }
             // The CLI asks how a setup stands; the GUI never does.

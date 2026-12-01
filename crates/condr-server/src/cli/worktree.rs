@@ -3,7 +3,7 @@
 
 use super::workspace::{caller_workspace, tab_info, workspace_info};
 use super::*;
-use condr_core::protocol::WorktreeSetup;
+use condr_core::protocol::{WorktreeSetup, WorktreeTeardown};
 use std::io::Read as _;
 
 #[derive(Subcommand)]
@@ -51,9 +51,25 @@ pub(crate) enum WorktreeCommand {
         #[arg(long)]
         focus: bool,
     },
-    /// Remove a Managed Worktree and close its Workspace; refuses uncommitted or
-    /// untracked files, and the branch stays
-    Remove { workspace_id: u64 },
+    /// Remove a Managed Worktree and close its Workspace, after the teardown its
+    /// condr.toml declares; refuses uncommitted or untracked files unless forced, and the
+    /// branch stays unless deleted
+    Remove {
+        workspace_id: u64,
+        /// Remove it with its uncommitted and untracked files, which are lost
+        #[arg(long)]
+        force: bool,
+        /// Delete its branch too
+        #[arg(long)]
+        delete_branch: bool,
+        /// Approve and run the teardown condr.toml declares, which otherwise runs only
+        /// once approved
+        #[arg(long, conflicts_with = "skip_teardown")]
+        trust: bool,
+        /// Remove it without running the teardown
+        #[arg(long)]
+        skip_teardown: bool,
+    },
 }
 
 pub(crate) fn run_worktree(device: Option<&str>, command: WorktreeCommand) -> i32 {
@@ -219,12 +235,27 @@ fn worktree(
             let workspace = find_workspace(&session, workspace_id.as_u64())?;
             Ok(json!({ "workspace": workspace_info(workspace) }))
         }
-        WorktreeCommand::Remove { workspace_id } => {
+        WorktreeCommand::Remove {
+            workspace_id,
+            force,
+            delete_branch,
+            trust,
+            skip_teardown,
+        } => {
             find_workspace(&client.session()?, workspace_id)?;
             apply(
                 client,
                 LayoutCommand::RemoveWorktree {
                     workspace_id: WorkspaceId::from_u64(workspace_id),
+                    force,
+                    delete_branch,
+                    teardown: if skip_teardown {
+                        WorktreeTeardown::Skip
+                    } else if trust {
+                        WorktreeTeardown::Run
+                    } else {
+                        WorktreeTeardown::IfApproved
+                    },
                 },
             )?;
             Ok(json!({ "removed": workspace_id }))

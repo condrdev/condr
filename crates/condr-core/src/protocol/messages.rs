@@ -115,6 +115,14 @@ pub enum ClientMessage {
         request_id: u64,
         workspace_id: WorkspaceId,
     },
+    /// What removing the Managed Worktree would do, answered with
+    /// [`ServerMessage::WorktreeRemoval`].
+    WorktreeRemoval {
+        server_id: ServerId,
+        session_id: SessionId,
+        request_id: u64,
+        workspace_id: WorkspaceId,
+    },
     /// The Workspace's `[run]` commands, answered with
     /// [`ServerMessage::RepositoryCommands`].
     RepositoryCommands {
@@ -476,8 +484,13 @@ pub enum LayoutCommand {
         parent_workspace_id: WorkspaceId,
         root_directory: PathBuf,
     },
+    /// ADR 0085: `force` takes uncommitted and untracked files too, `delete_branch` the
+    /// branch, and `teardown` says what the declared teardown does.
     RemoveWorktree {
         workspace_id: WorkspaceId,
+        force: bool,
+        delete_branch: bool,
+        teardown: WorktreeTeardown,
     },
     /// The new Tab's shell starts in `cwd_from`'s directory when that Pane belongs to the
     /// Workspace (the caller's Pane, or the one the client shows), else in the root.
@@ -815,6 +828,31 @@ pub enum WorktreeSetup {
     Skip,
 }
 
+/// What a removal does with a declared teardown (ADR 0085).
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum WorktreeTeardown {
+    /// Run it when approved; else refuse the removal.
+    #[default]
+    IfApproved,
+    /// Approve and run it.
+    Run,
+    Skip,
+}
+
+/// What removing a Managed Worktree would do (ADR 0085).
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct RemovalPreview {
+    pub root_directory: PathBuf,
+    pub branch: Option<String>,
+    /// Commits only the branch has; `None` without a base to compare with.
+    pub unmerged: Option<u32>,
+    /// The first uncommitted or untracked paths, and how many there are.
+    pub changes: Vec<String>,
+    pub change_count: u32,
+    pub teardown: Option<String>,
+    pub teardown_approved: bool,
+}
+
 /// One `[run]` command (ADR 0084).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RunCommandEntry {
@@ -1090,6 +1128,16 @@ pub enum ServerMessage {
         request_id: u64,
         workspace_id: WorkspaceId,
         status: Option<String>,
+    },
+    /// What the Client that asked should hear after its answer (ADR 0085).
+    Notice {
+        message: String,
+    },
+    /// The reply to [`ClientMessage::WorktreeRemoval`].
+    WorktreeRemoval {
+        request_id: u64,
+        workspace_id: WorkspaceId,
+        result: Result<RemovalPreview, String>,
     },
     /// The reply to [`ClientMessage::RepositoryCommands`].
     RepositoryCommands {

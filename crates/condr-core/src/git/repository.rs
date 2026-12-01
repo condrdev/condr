@@ -874,6 +874,20 @@ pub fn open_worktree(
 /// `git worktree remove`: the checkout and its registration go, the branch stays.
 pub fn remove_worktree(parent: &GitRepository, child: &GitRepository) -> Result<(), GitError> {
     validate_worktree_removal(parent, child)?;
+    delete_worktree(child)
+}
+
+/// `git worktree remove --force` (ADR 0085): the checkout goes with its uncommitted and
+/// untracked files, which the person was shown first; a locked one still stays.
+pub fn remove_worktree_forced(
+    parent: &GitRepository,
+    child: &GitRepository,
+) -> Result<(), GitError> {
+    validate_worktree(parent, child)?;
+    delete_worktree(child)
+}
+
+fn delete_worktree(child: &GitRepository) -> Result<(), GitError> {
     let io = |error: std::io::Error| GitError(format!("failed to remove worktree: {error}"));
     fs::remove_dir_all(&child.root).map_err(io)?;
     fs::remove_dir_all(&child.git_directory).map_err(io)?;
@@ -884,6 +898,16 @@ pub fn validate_worktree_removal(
     parent: &GitRepository,
     child: &GitRepository,
 ) -> Result<(), GitError> {
+    validate_worktree(parent, child)?;
+    if is_dirty(&child.open()?)? {
+        return Err(GitError(
+            "worktree has modified or untracked files; clean it before removal".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn validate_worktree(parent: &GitRepository, child: &GitRepository) -> Result<(), GitError> {
     ensure_same_repository(parent, child)?;
     if !child.is_linked_worktree() {
         return Err(GitError("only a linked Git worktree can be removed".into()));
@@ -893,12 +917,37 @@ pub fn validate_worktree_removal(
             "worktree is locked; unlock it before removal".into(),
         ));
     }
-    if is_dirty(&child.open()?)? {
-        return Err(GitError(
-            "worktree has modified or untracked files; clean it before removal".into(),
-        ));
-    }
     Ok(())
+}
+
+impl GitRepository {
+    /// How many commits on `HEAD` neither its base (ADR 0034), `recorded` or the default
+    /// one, nor that branch's upstream has (ADR 0085): 0 once merged into either; `None`
+    /// without a base or on an unborn branch.
+    pub fn unmerged_commits(&self, recorded: Option<&str>) -> Result<Option<u32>, GitError> {
+        let repo = self.open()?;
+        let Ok(head) = repo.head_id() else {
+            return Ok(None);
+        };
+        let head = head.detach();
+        let Some(base) = base_reference(&repo, recorded)? else {
+            return Ok(None);
+        };
+        let name = base.name().to_owned();
+        let tip = base.into_fully_peeled_id().map_err(git_error)?.detach();
+        let mut unmerged = count_commits(&repo, head, tip)?;
+        if unmerged > 0
+            && let Some(Ok(upstream)) =
+                repo.branch_remote_tracking_ref_name(name.as_ref(), gix::remote::Direction::Fetch)
+            && let Some(upstream) = repo
+                .try_find_reference(upstream.as_ref())
+                .map_err(git_error)?
+        {
+            let tip = upstream.into_fully_peeled_id().map_err(git_error)?.detach();
+            unmerged = unmerged.min(count_commits(&repo, head, tip)?);
+        }
+        Ok(Some(unmerged))
+    }
 }
 
 /// `git status --porcelain --untracked-files=all` is non-empty: staged changes against HEAD,

@@ -395,6 +395,7 @@ mod tests {
                         request,
                         PreparedExternalLayout::RemoveWorktree {
                             workspace_id: child,
+                            approve: None,
                         },
                     )
                     .unwrap();

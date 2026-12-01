@@ -316,6 +316,8 @@ fn layout_commands_create_and_remove_a_managed_worktree_without_deleting_its_bra
         LayoutCommand::CreateWorktree {
             parent_workspace_id,
             branch: "feature/server-flow".into(),
+            start: None,
+            setup: condr_core::protocol::WorktreeSetup::Skip,
         },
     );
 
@@ -374,6 +376,9 @@ fn layout_commands_create_and_remove_a_managed_worktree_without_deleting_its_bra
             &mut updates,
             LayoutCommand::RemoveWorktree {
                 workspace_id: child_workspace_id,
+                force: false,
+                delete_branch: false,
+                teardown: condr_core::protocol::WorktreeTeardown::IfApproved,
             },
         ),
         1
@@ -433,6 +438,8 @@ fn failed_managed_worktree_removal_restarts_its_live_terminals() {
         LayoutCommand::CreateWorktree {
             parent_workspace_id,
             branch: "feature/removal-recovery".into(),
+            start: None,
+            setup: condr_core::protocol::WorktreeSetup::Skip,
         },
     );
     let child_workspace_id = state.session.workspaces()[1].id();
@@ -443,6 +450,9 @@ fn failed_managed_worktree_removal_restarts_its_live_terminals() {
 
     let command = LayoutCommand::RemoveWorktree {
         workspace_id: child_workspace_id,
+        force: false,
+        delete_branch: false,
+        teardown: condr_core::protocol::WorktreeTeardown::IfApproved,
     };
     let plan = external_layout_plan(&state, &command).unwrap().unwrap();
     let mut prepared = prepare_external_layout(plan).unwrap();
@@ -488,6 +498,9 @@ fn failed_managed_worktree_removal_restarts_its_live_terminals() {
         &mut updates,
         LayoutCommand::RemoveWorktree {
             workspace_id: child_workspace_id,
+            force: false,
+            delete_branch: false,
+            teardown: condr_core::protocol::WorktreeTeardown::IfApproved,
         },
     );
     apply_for_test(
@@ -530,6 +543,8 @@ fn stopping_server_rolls_back_a_prepared_worktree() {
     let command = LayoutCommand::CreateWorktree {
         parent_workspace_id,
         branch: "feature/cancelled".into(),
+        start: None,
+        setup: condr_core::protocol::WorktreeSetup::Skip,
     };
     let plan = external_layout_plan(&state, &command).unwrap().unwrap();
     let prepared = prepare_external_layout(plan).unwrap();

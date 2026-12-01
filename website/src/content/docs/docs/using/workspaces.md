@@ -46,7 +46,7 @@ Agents working in one folder trip over each other's changes. A Git worktree is a
 
     Commands run with `sh` (PowerShell on Windows), whatever your own shell. The first time, and whenever the commands change, Condr shows them and asks; **Skip setup** leaves the worktree as it is. An Agent started in the worktree waits for the setup, and does not start if it fails; the worktree stays for you to look at.
 - **Run a command**: right-click a Workspace → **Run Command…**, or **Run command** in the Command Palette, lists its `condr.toml` `[run]` commands. One runs in a Tab of its own, after you approve it the first time; picking it again while that Tab is open shows the Tab.
-- **Remove**: right-click the worktree's Workspace → **Remove Worktree**. Its folder goes and its branch stays; Condr refuses while it has uncommitted or untracked files.
+- **Remove**: right-click the worktree's Workspace → **Remove Worktree**. The dialog says what goes: the folder, any files with uncommitted or untracked changes, which are lost if you choose **Remove anyway**, and the branch, deleted when **Delete the branch** stays checked, which it is by default once the branch has nothing its base lacks. A `teardown` in `condr.toml` runs first; if it fails, the worktree stays and Condr offers to remove it without the teardown.
 - **From the command line**: `condr worktree create fix-login --from origin/main --trust --agent claude --prompt "Fix the login redirect"` makes a worktree, runs its setup and starts an Agent in it with that first prompt; without `--trust` a setup you have not approved is skipped; `condr worktree list`, `open` and `remove` do the rest. See the [CLI reference](/docs/reference/cli/#worktrees).
 
 ## Split and organize the terminal view

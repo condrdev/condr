@@ -51,6 +51,12 @@ pub(super) enum ExternalLayoutPlan {
         workspace_id: WorkspaceId,
         parent_root: PathBuf,
         root: PathBuf,
+        /// ADR 0085: what goes with it, and what its declared teardown does.
+        force: bool,
+        delete_branch: bool,
+        teardown: condr_core::protocol::WorktreeTeardown,
+        approvals: std::collections::HashSet<String>,
+        scripts: PathBuf,
     },
 }
 
@@ -101,9 +107,14 @@ pub(super) enum PreparedExternalLayout {
         child: GitRepository,
         restart_specs: Vec<TerminalRestartSpec>,
         stopped_terminals: Vec<(PaneId, TerminalRuntime)>,
+        force: bool,
+        delete_branch: bool,
+        /// A teardown that ran on the strength of this request, approved as it commits.
+        approve: Option<String>,
     },
     RemoveWorktree {
         workspace_id: WorkspaceId,
+        approve: Option<String>,
     },
 }
 
@@ -168,7 +179,12 @@ pub(super) fn external_layout_plan(
                 root: root_directory.clone(),
             }
         }
-        LayoutCommand::RemoveWorktree { workspace_id } => {
+        LayoutCommand::RemoveWorktree {
+            workspace_id,
+            force,
+            delete_branch,
+            teardown,
+        } => {
             let workspace = state
                 .session
                 .workspace(*workspace_id)
@@ -181,6 +197,11 @@ pub(super) fn external_layout_plan(
                 workspace_id: *workspace_id,
                 parent_root: association.parent_root_directory().to_path_buf(),
                 root: workspace.root_directory().to_path_buf(),
+                force: *force,
+                delete_branch: *delete_branch,
+                teardown: *teardown,
+                approvals: state.approvals.clone(),
+                scripts: state.scripts_directory.clone(),
             }
         }
         LayoutCommand::RunCommand {
@@ -317,20 +338,38 @@ pub(super) fn prepare_external_layout(
             workspace_id,
             parent_root,
             root,
+            force,
+            delete_branch,
+            teardown,
+            approvals,
+            scripts,
         } => {
-            let parent = discover_repository(parent_root)
+            let parent = discover_repository(&parent_root)
                 .map_err(|error| error.to_string())?
                 .ok_or_else(|| "parent Workspace is not a Git repository".to_string())?;
-            let child = discover_repository(root)
+            let child = discover_repository(&root)
                 .map_err(|error| error.to_string())?
                 .ok_or_else(|| "Workspace is not a Git worktree".to_string())?;
-            validate_worktree_removal(&parent, &child).map_err(|error| error.to_string())?;
+            if !force {
+                validate_worktree_removal(&parent, &child).map_err(|error| error.to_string())?;
+            }
+            // The teardown runs first, while the Panes still run (ADR 0085).
+            let approve = super::worktree_setup::tear_down(
+                &parent_root,
+                child.root(),
+                teardown,
+                &approvals,
+                &scripts,
+            )?;
             Ok(PreparedExternalLayout::RemoveWorktreeReady {
                 workspace_id,
                 parent,
                 child,
                 restart_specs: Vec::new(),
                 stopped_terminals: Vec::new(),
+                force,
+                delete_branch,
+                approve,
             })
         }
     }
@@ -460,7 +499,9 @@ pub(super) fn finish_external_layout(
             child,
             restart_specs,
             mut stopped_terminals,
-            ..
+            force,
+            delete_branch,
+            approve,
         } => {
             let mut close_errors = Vec::new();
             let mut final_cwds = std::collections::HashMap::new();
@@ -475,7 +516,12 @@ pub(super) fn finish_external_layout(
                 }
             }
             let removal = if close_errors.is_empty() {
-                remove_worktree(&parent, &child).map_err(|error| error.to_string())
+                if force {
+                    condr_core::remove_worktree_forced(&parent, &child)
+                } else {
+                    remove_worktree(&parent, &child)
+                }
+                .map_err(|error| error.to_string())
             } else {
                 Err(format!(
                     "failed to close terminals before removing the worktree: {}",
@@ -483,7 +529,15 @@ pub(super) fn finish_external_layout(
                 ))
             };
             match removal {
-                Ok(()) => Ok(PreparedExternalLayout::RemoveWorktree { workspace_id }),
+                Ok(()) => {
+                    if delete_branch {
+                        super::worktree_setup::delete_removed_branch(&parent, &child);
+                    }
+                    Ok(PreparedExternalLayout::RemoveWorktree {
+                        workspace_id,
+                        approve,
+                    })
+                }
                 Err(mut message) => {
                     let mut restarted = Vec::new();
                     let mut exited = Vec::new();
@@ -1219,7 +1273,13 @@ pub(super) fn apply_prepared_external_layout(
         PreparedExternalLayout::RemoveWorktreeReady { .. } => {
             Err("worktree removal was not finalized".into())
         }
-        PreparedExternalLayout::RemoveWorktree { workspace_id } => {
+        PreparedExternalLayout::RemoveWorktree {
+            workspace_id,
+            approve,
+        } => {
+            if let Some(key) = approve {
+                state.approve(key);
+            }
             let mut candidate = state.session.clone();
             candidate
                 .workspace(workspace_id)

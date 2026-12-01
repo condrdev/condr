@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use condr_core::{
     GitUpstream, Session, create_worktree, discover_repository, open_worktree, remove_worktree,
-    worktree_destination,
+    remove_worktree_forced, worktree_destination,
 };
 
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(1);
@@ -289,6 +289,48 @@ fn a_new_worktree_copies_the_ignored_files_its_include_file_names() {
     // Without the file in the worktree, nothing is copied.
     fs::remove_file(child.root().join(".worktreeinclude")).unwrap();
     assert!(parent.copy_included(child.root()).copied.is_empty());
+}
+
+/// ADR 0085: a branch counts the commits only it has until its base takes them, and a
+/// worktree with uncommitted files goes only when forced.
+#[test]
+fn a_branch_counts_what_only_it_has_and_a_dirty_worktree_goes_when_forced() {
+    let temp = TempDirectory::new("git-worktree-removal");
+    let repository = temp.path().join("repository");
+    fs::create_dir_all(&repository).unwrap();
+    git(&repository, ["init", "--initial-branch", "main"]);
+    git(&repository, ["config", "user.name", "Condr Tests"]);
+    git(
+        &repository,
+        ["config", "user.email", "condr@example.invalid"],
+    );
+    fs::write(repository.join("README.md"), "condr\n").unwrap();
+    git(&repository, ["add", "README.md"]);
+    git(&repository, ["commit", "-m", "initial"]);
+    let parent = discover_repository(&repository).unwrap().unwrap();
+    let (child, base, _) =
+        create_worktree(&parent, "feat/x", None, Some(&temp.path().join("w"))).unwrap();
+    assert_eq!(base.as_deref(), Some("main"));
+    let unmerged = |child: &condr_core::GitRepository| {
+        discover_repository(child.root())
+            .unwrap()
+            .unwrap()
+            .unmerged_commits(base.as_deref())
+            .unwrap()
+    };
+    assert_eq!(unmerged(&child), Some(0));
+    fs::write(child.root().join("x.txt"), "x\n").unwrap();
+    git(child.root(), ["add", "x.txt"]);
+    git(child.root(), ["commit", "-m", "x"]);
+    assert_eq!(unmerged(&child), Some(1));
+    git(&repository, ["merge", "--ff-only", "feat/x"]);
+    assert_eq!(unmerged(&child), Some(0), "merged into its base");
+
+    fs::write(child.root().join("scratch.txt"), "unsaved\n").unwrap();
+    assert!(remove_worktree(&parent, &child).is_err());
+    remove_worktree_forced(&parent, &child).unwrap();
+    assert!(!child.root().exists());
+    assert!(!git_stdout(&repository, ["worktree", "list", "--porcelain"]).contains("feat/x"));
 }
 
 #[test]

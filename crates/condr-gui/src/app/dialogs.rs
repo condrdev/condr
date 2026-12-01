@@ -484,29 +484,6 @@ impl Condr {
         );
     }
 
-    pub(super) fn confirm_remove_worktree_on(
-        &mut self,
-        key: ConnectionKey,
-        workspace_id: WorkspaceId,
-        workspace_name: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        confirm_danger(
-            cx.weak_entity(),
-            DangerConfirm::new(
-                t!("dialogs.remove_worktree.title", workspace = workspace_name),
-                t!("dialogs.remove_worktree.description"),
-                t!("dialogs.remove_worktree.ok"),
-            ),
-            move |this, _, _| {
-                this.send_layout_to(key, LayoutCommand::RemoveWorktree { workspace_id });
-            },
-            window,
-            cx,
-        );
-    }
-
     pub(super) fn prompt_rename_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((key, session, _, tab_id)) = self.presented() else {
             return;

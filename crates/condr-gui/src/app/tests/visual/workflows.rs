@@ -396,27 +396,18 @@ fn worktree_actions_use_the_workspace_context_and_real_server() {
     window.update(|window, cx| _ = window.draw(cx));
     window.simulate_keystrokes("down down down enter");
     window.run_until_parked();
-    confirm_alert_dialog(window);
-    let dirty_rejected = wait_until(window, |window| {
-        window.read(|app| {
-            view.read(app)
-                .last_error
-                .as_deref()
-                .is_some_and(|error| error.contains("modified or untracked"))
-        })
-    });
-    let (sequence, error) = window.read(|app| {
-        let condr = view.read(app);
-        (
-            condr.connection(1).unwrap().model.sequence,
-            condr.last_error.clone(),
-        )
-    });
+    // The dialog names what would be lost before anything goes (ADR 0085); Cancel keeps it.
     assert!(
-        dirty_rejected,
-        "dirty worktree removal did not reach the GUI; checkout exists: {}, client sequence: {sequence}, client error: {error:?}",
-        managed_root.exists(),
+        wait_until(window, |window| {
+            window.update(|window, cx| _ = window.draw(cx));
+            window.debug_bounds("worktree-removal-changes").is_some()
+        }),
+        "the untracked file is named before removal"
     );
+    window.update(|window, cx| {
+        window.dispatch_action(Box::new(gpui_kit::component::dialog::Cancel), cx)
+    });
+    window.run_until_parked();
     assert!(managed_root.exists());
 
     std::fs::remove_file(managed_root.join("untracked.txt")).unwrap();
@@ -441,8 +432,14 @@ fn worktree_actions_use_the_workspace_context_and_real_server() {
             );
         });
     });
-    window.run_until_parked();
-    confirm_alert_dialog(window);
+    // Clean, and its branch has nothing of its own: the branch goes with it by default.
+    assert!(wait_until(window, |window| {
+        window.update(|window, cx| _ = window.draw(cx));
+        window.debug_bounds("worktree-removal-branch").is_some()
+    }));
+    assert!(window.debug_bounds("worktree-removal-changes").is_none());
+    let remove = window.debug_bounds("dialog-primary-action").unwrap();
+    window.simulate_click(remove.center(), Modifiers::default());
     let removed = wait_until(window, |window| {
         window.read(|app| {
             view.read(app)
@@ -471,13 +468,18 @@ fn worktree_actions_use_the_workspace_context_and_real_server() {
         managed_root.exists(),
     );
     assert!(!managed_root.exists());
-    run_git(
-        &repository,
-        [
-            std::ffi::OsString::from("show-ref"),
-            std::ffi::OsString::from("--verify"),
-            std::ffi::OsString::from(format!("refs/heads/{created_branch}")),
-        ],
+    assert!(
+        wait_until(window, |_| {
+            !std::process::Command::new("git")
+                .arg("-C")
+                .arg(&repository)
+                .args(["show-ref", "--verify", "--quiet"])
+                .arg(format!("refs/heads/{created_branch}"))
+                .status()
+                .unwrap()
+                .success()
+        }),
+        "the merged branch went with its worktree"
     );
 
     window.update(|window, cx| _ = window.draw(cx));
@@ -1009,6 +1011,100 @@ fn a_worktree_setup_asks_first_and_run_command_runs_in_a_tab() {
             .and_then(|session| session.workspace(parent))
             .is_some_and(|workspace| workspace.tabs().iter().any(|tab| tab.name() == "hello"))
     }));
+}
+
+/// ADR 0085: Remove Worktree names the files it would lose and forces past them, runs the
+/// teardown first, and when that fails offers to remove the worktree without it.
+#[test]
+fn removing_a_worktree_forces_past_its_changes_and_can_skip_a_failing_teardown() {
+    let _serial_guard = acquire_visual_test_lock();
+    let temp = TestDirectory::new("worktree-removal");
+    let repository = temp.0.join("repository");
+    std::fs::create_dir_all(&repository).unwrap();
+    run_git(&repository, ["init", "--initial-branch", "main"]);
+    run_git(&repository, ["config", "user.name", "Condr Tests"]);
+    run_git(
+        &repository,
+        ["config", "user.email", "condr@example.invalid"],
+    );
+    std::fs::write(
+        repository.join("condr.toml"),
+        "[worktree]\nteardown = \"echo still running; exit 7\"\n",
+    )
+    .unwrap();
+    run_git(&repository, ["add", "."]);
+    run_git(&repository, ["commit", "-m", "initial"]);
+
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    window.update(|_, cx| {
+        view.update(cx, |this, _| {
+            this.send_layout(LayoutCommand::CreateWorkspace {
+                name: None,
+                root_directory: repository.clone(),
+            });
+        });
+    });
+    assert!(wait_until(window, |window| {
+        window.read(|app| view.read(app).presented().is_some())
+    }));
+    let parent = window.read(|app| view.read(app).presented().unwrap().2);
+    window.update(|_, cx| {
+        view.update(cx, |this, _| {
+            this.send_layout(LayoutCommand::CreateWorktree {
+                parent_workspace_id: parent,
+                branch: "feat/gone".into(),
+                start: None,
+                setup: condr_core::protocol::WorktreeSetup::Skip,
+            });
+        });
+    });
+    let mut worktree = None;
+    assert!(wait_until(window, |window| {
+        worktree = window.read(|app| {
+            view.read(app).active_session().and_then(|session| {
+                session
+                    .workspaces()
+                    .iter()
+                    .find(|workspace| workspace.worktree().is_some())
+                    .map(|workspace| (workspace.id(), workspace.root_directory().to_path_buf()))
+            })
+        });
+        worktree.is_some()
+    }));
+    let (workspace_id, folder) = worktree.unwrap();
+    std::fs::write(folder.join("unsaved.txt"), "unsaved\n").unwrap();
+
+    window.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.confirm_remove_worktree_on(1, workspace_id, "feat-gone".into(), window, cx)
+        })
+    });
+    assert!(wait_until(window, |window| {
+        window.update(|window, cx| _ = window.draw(cx));
+        window.debug_bounds("worktree-removal-changes").is_some()
+            && window.debug_bounds("worktree-removal-teardown").is_some()
+    }));
+    let remove = window.debug_bounds("dialog-primary-action").unwrap();
+    window.simulate_click(remove.center(), Modifiers::default());
+    // The teardown fails: its reason, and removing without it.
+    assert!(wait_until(window, |window| {
+        window.update(|window, cx| window.has_active_dialog(cx))
+    }));
+    assert!(folder.is_dir(), "a failed teardown keeps the worktree");
+    confirm_alert_dialog(window);
+    assert!(wait_until(window, |window| {
+        window.read(|app| {
+            view.read(app)
+                .active_session()
+                .is_some_and(|session| session.workspace(workspace_id).is_none())
+        })
+    }));
+    assert!(
+        !folder.exists(),
+        "forced past the unsaved file, without the teardown"
+    );
 }
 
 #[test]

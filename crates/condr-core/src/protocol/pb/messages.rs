@@ -523,6 +523,17 @@ impl TryFrom<&ClientMessage> for super::ClientMessage {
                 request_id: *request_id,
                 workspace_id: workspace_id.as_u64(),
             }),
+            ClientMessage::WorktreeRemoval {
+                server_id,
+                session_id,
+                request_id,
+                workspace_id,
+            } => Message::WorktreeRemoval(super::WorkspaceQuery {
+                server_id: server_id.0,
+                session_id: session_id.0,
+                request_id: *request_id,
+                workspace_id: workspace_id.as_u64(),
+            }),
             ClientMessage::RepositoryCommands {
                 server_id,
                 session_id,
@@ -822,6 +833,12 @@ fn decode_client_message(message: super::ClientMessage) -> WireResult<ClientMess
                 run: answer.run,
             },
             Message::WorktreeSetupStatus(query) => ClientMessage::WorktreeSetupStatus {
+                server_id: ServerId(query.server_id),
+                session_id: SessionId(query.session_id),
+                request_id: query.request_id,
+                workspace_id: workspace(query.workspace_id),
+            },
+            Message::WorktreeRemoval(query) => ClientMessage::WorktreeRemoval {
                 server_id: ServerId(query.server_id),
                 session_id: SessionId(query.session_id),
                 request_id: query.request_id,
@@ -1144,9 +1161,25 @@ impl TryFrom<&LayoutCommand> for super::LayoutCommand {
                 parent_workspace_id: parent_workspace_id.as_u64(),
                 root_directory: path_text(root_directory)?,
             }),
-            LayoutCommand::RemoveWorktree { workspace_id } => {
-                Command::RemoveWorktree(workspace_target(workspace_id))
-            }
+            // An older Server knows only the plain form, which it still gets when it says
+            // all there is to say (ADR 0085).
+            LayoutCommand::RemoveWorktree {
+                workspace_id,
+                force: false,
+                delete_branch: false,
+                teardown: crate::protocol::WorktreeTeardown::IfApproved,
+            } => Command::RemoveWorktree(workspace_target(workspace_id)),
+            LayoutCommand::RemoveWorktree {
+                workspace_id,
+                force,
+                delete_branch,
+                teardown,
+            } => Command::RemoveWorktreeAs(super::RemoveWorktree {
+                workspace_id: workspace_id.as_u64(),
+                force: *force,
+                delete_branch: *delete_branch,
+                teardown: encode_worktree_teardown(*teardown),
+            }),
             LayoutCommand::CreateTab {
                 workspace_id,
                 name,
@@ -1319,8 +1352,17 @@ impl TryFrom<super::LayoutCommand> for LayoutCommand {
                 parent_workspace_id: workspace(open.parent_workspace_id),
                 root_directory: PathBuf::from(open.root_directory),
             },
+            Command::RemoveWorktreeAs(remove) => Self::RemoveWorktree {
+                workspace_id: workspace(remove.workspace_id),
+                force: remove.force,
+                delete_branch: remove.delete_branch,
+                teardown: decode_worktree_teardown(remove.teardown),
+            },
             Command::RemoveWorktree(target) => Self::RemoveWorktree {
                 workspace_id: workspace(target.workspace_id),
+                force: false,
+                delete_branch: false,
+                teardown: crate::protocol::WorktreeTeardown::IfApproved,
             },
             Command::CreateTab(create) => Self::CreateTab {
                 workspace_id: workspace(create.workspace_id),
@@ -2219,6 +2261,27 @@ impl TryFrom<&ServerMessage> for super::ServerMessage {
                 workspace_id: workspace_id.as_u64(),
                 status: status.clone(),
             }),
+            ServerMessage::Notice { message } => Message::Notice(message.clone()),
+            ServerMessage::WorktreeRemoval {
+                request_id,
+                workspace_id,
+                result,
+            } => Message::WorktreeRemoval(super::WorktreeRemovalReply {
+                request_id: *request_id,
+                workspace_id: workspace_id.as_u64(),
+                result: Some(match result {
+                    Ok(preview) => worktree_removal_reply::Result::Ok(super::WorktreeRemoval {
+                        root_directory: preview.root_directory.to_string_lossy().into_owned(),
+                        branch: preview.branch.clone(),
+                        unmerged: preview.unmerged,
+                        changes: preview.changes.clone(),
+                        change_count: preview.change_count,
+                        teardown: preview.teardown.clone(),
+                        teardown_approved: preview.teardown_approved,
+                    }),
+                    Err(error) => worktree_removal_reply::Result::Err(error.clone()),
+                }),
+            }),
             ServerMessage::RepositoryCommands {
                 request_id,
                 workspace_id,
@@ -2531,6 +2594,26 @@ fn decode_server_message(message: server_message::Message) -> WireResult<ServerM
             workspace_id: workspace(status.workspace_id),
             status: status.status,
         },
+        Message::Notice(message) => ServerMessage::Notice { message },
+        Message::WorktreeRemoval(reply) => ServerMessage::WorktreeRemoval {
+            request_id: reply.request_id,
+            workspace_id: workspace(reply.workspace_id),
+            result: match member(reply.result)? {
+                worktree_removal_reply::Result::Ok(preview) => {
+                    bounded(preview.changes.len(), MAX_LOG_REFS, "changes")?;
+                    Ok(crate::protocol::RemovalPreview {
+                        root_directory: PathBuf::from(preview.root_directory),
+                        branch: preview.branch,
+                        unmerged: preview.unmerged,
+                        changes: preview.changes,
+                        change_count: preview.change_count,
+                        teardown: preview.teardown,
+                        teardown_approved: preview.teardown_approved,
+                    })
+                }
+                worktree_removal_reply::Result::Err(error) => Err(error),
+            },
+        },
         Message::RepositoryCommands(reply) => ServerMessage::RepositoryCommands {
             request_id: reply.request_id,
             workspace_id: workspace(reply.workspace_id),
@@ -2662,5 +2745,24 @@ pub(super) fn encode_worktree_setup(setup: crate::protocol::WorktreeSetup) -> i3
         WorktreeSetup::Ask => super::WorktreeSetup::Ask,
         WorktreeSetup::Run => super::WorktreeSetup::Run,
         WorktreeSetup::Skip => super::WorktreeSetup::Skip,
+    }) as i32
+}
+
+/// Unspecified and any value this build does not know are `IfApproved` (ADR 0085).
+pub(super) fn decode_worktree_teardown(raw: i32) -> crate::protocol::WorktreeTeardown {
+    use crate::protocol::WorktreeTeardown;
+    match super::WorktreeTeardown::try_from(raw) {
+        Ok(super::WorktreeTeardown::Run) => WorktreeTeardown::Run,
+        Ok(super::WorktreeTeardown::Skip) => WorktreeTeardown::Skip,
+        _ => WorktreeTeardown::IfApproved,
+    }
+}
+
+pub(super) fn encode_worktree_teardown(teardown: crate::protocol::WorktreeTeardown) -> i32 {
+    use crate::protocol::WorktreeTeardown;
+    (match teardown {
+        WorktreeTeardown::IfApproved => super::WorktreeTeardown::IfApproved,
+        WorktreeTeardown::Run => super::WorktreeTeardown::Run,
+        WorktreeTeardown::Skip => super::WorktreeTeardown::Skip,
     }) as i32
 }

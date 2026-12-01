@@ -786,6 +786,57 @@ fn git_graph(
     wait_for_dialog(cx, window);
     shot(cx, window, directory, "05k-run-command");
     close_dialog(cx, window);
+    // Remove Worktree names what it would take and run first (ADR 0085).
+    std::fs::write(
+        repository.join("condr.toml"),
+        "[worktree]\nteardown = \"docker compose down\"\n",
+    )
+    .unwrap();
+    git(&["add", "condr.toml"], "Grace", time.get());
+    git(
+        &["commit", "-q", "-m", "Declare the teardown"],
+        "Grace",
+        time.get(),
+    );
+    let LayoutResult::WorkspaceCreated {
+        workspace_id: worktree_id,
+        ..
+    } = admin
+        .layout(LayoutCommand::CreateWorktree {
+            parent_workspace_id: workspace_id,
+            branch: "fix/ranking".into(),
+            start: None,
+            setup: condr_core::protocol::WorktreeSetup::Skip,
+        })
+        .unwrap()
+        .unwrap()
+    else {
+        panic!("the worktree opens");
+    };
+    let worktree_root = repository.with_extension("worktrees").join("fix-ranking");
+    std::fs::write(worktree_root.join("notes.md"), "unsaved\n").unwrap();
+    std::fs::write(worktree_root.join("scratch.rs"), "fn main() {}\n").unwrap();
+    update(cx, window, view, move |this, window, cx| {
+        this.confirm_remove_worktree_on(1, worktree_id, "fix-ranking".into(), window, cx)
+    });
+    wait(cx, "the removal previewed", |app| {
+        view.read(app)
+            .worktree_removal
+            .as_ref()
+            .is_some_and(|dialog| dialog.is_previewed())
+    });
+    wait_for_dialog(cx, window);
+    shot(cx, window, directory, "05m-remove-worktree");
+    close_dialog(cx, window);
+    admin
+        .layout(LayoutCommand::RemoveWorktree {
+            workspace_id: worktree_id,
+            force: true,
+            delete_branch: true,
+            teardown: condr_core::protocol::WorktreeTeardown::Skip,
+        })
+        .unwrap()
+        .unwrap();
     admin
         .layout(LayoutCommand::CloseWorkspace { workspace_id })
         .unwrap()

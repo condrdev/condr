@@ -32,6 +32,7 @@ mod preview_pane;
 mod right_sidebar;
 mod run_commands;
 mod worktree_dialogs;
+mod worktree_removal;
 // GPUI renders offscreen on macOS alone.
 #[cfg(all(feature = "test-support", target_os = "macos"))]
 pub(crate) mod screenshots;
@@ -363,6 +364,9 @@ pub(crate) struct Condr {
     branch_source: Option<worktree_dialogs::BranchSource>,
     /// What the open Run Command dialog lists (ADR 0084).
     run_listing: Option<run_commands::RunListing>,
+    /// The open Remove Worktree dialog, and a removal sent from it (ADR 0085).
+    worktree_removal: Option<worktree_removal::RemovalDialog>,
+    pending_removal: Option<worktree_removal::PendingRemoval>,
     /// The open New Workspace chooser or form (ADR 0059); replaced by the next one.
     new_workspace: Option<NewWorkspaceDialog>,
     /// The Ports page's form, made the first time a window opens the page (ADR 0061).
@@ -618,6 +622,8 @@ impl Condr {
             directory_browser: None,
             branch_source: None,
             run_listing: None,
+            worktree_removal: None,
+            pending_removal: None,
             new_workspace: None,
             ports_form: None,
             ports_events: None,

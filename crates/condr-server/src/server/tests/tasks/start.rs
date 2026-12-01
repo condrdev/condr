@@ -695,15 +695,34 @@ fn archiving_closes_the_workspace_and_removes_a_clean_managed_worktree() {
         .root_directory()
         .to_path_buf();
 
-    std::fs::write(folder.join("notes.txt"), "keep me\n").unwrap();
-    assert_eq!(
-        archive(&mut connection, task, true).unwrap_err().code,
-        task_error::WORKTREE_NOT_REMOVABLE
-    );
-    let still = get(&mut connection, task);
-    assert!(!still.archived && still.workspace == Some(workspace));
+    // A worktree with changes stays and its Workspace closes; the Task is archived all the
+    // same (ADR 0085).
+    let kept = new_task(&mut connection, "Fix the logout bug", Some(&repository));
+    let (kept_workspace, _, _) = start_task(
+        &mut connection,
+        kept,
+        Some(StartPlace::NewWorktree {
+            branch: None,
+            start: None,
+        }),
+    )
+    .unwrap();
+    let kept_folder = fixture
+        .session()
+        .workspace(kept_workspace)
+        .unwrap()
+        .root_directory()
+        .to_path_buf();
+    std::fs::write(kept_folder.join("notes.txt"), "keep me\n").unwrap();
+    let Ok(TaskResponse::Task(archived)) = archive(&mut connection, kept, true) else {
+        panic!("archived with its worktree kept")
+    };
+    assert!(archived.archived);
+    wait_for_session(&fixture, |session| {
+        session.workspace(kept_workspace).is_none()
+    });
+    assert!(kept_folder.join("notes.txt").is_file(), "the changes stay");
 
-    std::fs::remove_file(folder.join("notes.txt")).unwrap();
     let Ok(TaskResponse::Task(archived)) = archive(&mut connection, task, true) else {
         panic!("archived")
     };

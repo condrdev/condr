@@ -92,12 +92,47 @@ dialogs:
     title:
       en: 'Remove worktree “%{workspace}”?'
       zh-CN: '移除 Worktree“%{workspace}”？'
-    description:
-      en: The worktree directory will be deleted. Modified or untracked files prevent removal; the branch is kept.
-      zh-CN: Worktree 目录会被删除。有已修改或未跟踪的文件时无法移除；分支会保留。
+    folder:
+      en: 'The folder %{folder} will be deleted.'
+      zh-CN: '文件夹 %{folder} 会被删除。'
+    changes:
+      one:
+        en: '%{count} file with uncommitted or untracked changes will be lost:'
+        zh-CN: '%{count} 个有未提交或未跟踪改动的文件会丢失：'
+      other:
+        en: '%{count} files with uncommitted or untracked changes will be lost:'
+        zh-CN: '%{count} 个有未提交或未跟踪改动的文件会丢失：'
+    more:
+      en: 'and %{count} more'
+      zh-CN: '还有 %{count} 个'
+    teardown:
+      en: "Its condr.toml's teardown runs first:"
+      zh-CN: 先运行 condr.toml 里的 teardown：
+    teardown_new:
+      en: It has not run before; removing approves it.
+      zh-CN: 它之前没有运行过；移除即表示确认运行。
+    delete_branch:
+      en: 'Delete the branch %{branch}'
+      zh-CN: '删除分支 %{branch}'
+    unmerged:
+      one:
+        en: '%{count} commit is on no other branch'
+        zh-CN: '有 %{count} 个提交不在其他分支上'
+      other:
+        en: '%{count} commits are on no other branch'
+        zh-CN: '有 %{count} 个提交不在其他分支上'
     ok:
       en: Remove
       zh-CN: 移除
+    ok_force:
+      en: Remove anyway
+      zh-CN: 仍然移除
+    teardown_failed:
+      en: The teardown failed
+      zh-CN: teardown 运行失败
+    skip_teardown:
+      en: Remove without the teardown
+      zh-CN: 跳过 teardown 移除
   rename_tab:
     en: Rename Tab
     zh-CN: 重命名 Tab

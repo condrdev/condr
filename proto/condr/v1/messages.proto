@@ -45,6 +45,7 @@ message ClientMessage {
     WorktreeSetupAnswer worktree_setup_answer = 32;
     WorkspaceQuery worktree_setup_status = 33;
     WorkspaceQuery repository_commands = 34;
+    WorkspaceQuery worktree_removal = 35;
   }
 }
 
@@ -518,9 +519,30 @@ message LayoutCommand {
     PaneTarget move_pane_to_new_tab = 29;
     MoveTabBeside move_tab_beside = 30;
     RunCommand run_command = 31;
+    RemoveWorktree remove_worktree_as = 32;
   }
   // 0.2's `show_diff` and `show_file`, which `show_viewer` replaced (ADR 0078).
   reserved 24, 25;
+}
+
+// Removes a Managed Worktree (ADR 0085): `force` with its uncommitted and untracked files,
+// `delete_branch` its branch too, after the teardown its `condr.toml` declares. Plain
+// `remove_worktree` is this with every field at its default.
+message RemoveWorktree {
+  uint64 workspace_id = 1;
+  bool force = 2;
+  bool delete_branch = 3;
+  WorktreeTeardown teardown = 4;
+}
+
+// What a removal does with a declared teardown. Unspecified and an unknown value are
+// IF_APPROVED: run it when approved, else refuse the removal.
+enum WorktreeTeardown {
+  WORKTREE_TEARDOWN_UNSPECIFIED = 0;
+  WORKTREE_TEARDOWN_IF_APPROVED = 1;
+  // Approve it and run it.
+  WORKTREE_TEARDOWN_RUN = 2;
+  WORKTREE_TEARDOWN_SKIP = 3;
 }
 
 // Runs `[run] name` of the Workspace's `condr.toml` in a Tab of its own, or shows the Tab
@@ -696,7 +718,33 @@ message ServerMessage {
     WorktreeReady worktree_ready = 37;
     WorktreeSetupStatus worktree_setup_status = 38;
     RepositoryCommandsReply repository_commands = 39;
+    WorktreeRemovalReply worktree_removal = 40;
+    // Something the Client that asked should hear after its answer, which a GUI shows as a
+    // toast: a worktree an archive kept (ADR 0085).
+    string notice = 41;
   }
+}
+
+// What removing a Managed Worktree would do (ADR 0085).
+message WorktreeRemovalReply {
+  uint64 request_id = 1;
+  uint64 workspace_id = 2;
+  oneof result {
+    WorktreeRemoval ok = 3;
+    string err = 4;
+  }
+}
+
+message WorktreeRemoval {
+  string root_directory = 1;
+  optional string branch = 2;
+  // Commits only the branch has; absent without a base to compare with.
+  optional uint32 unmerged = 3;
+  // The first uncommitted or untracked paths, and how many there are.
+  repeated string changes = 4;
+  uint32 change_count = 5;
+  optional string teardown = 6;
+  bool teardown_approved = 7;
 }
 
 // To the Client that asked for a new worktree (ADR 0084): what its include file failed to

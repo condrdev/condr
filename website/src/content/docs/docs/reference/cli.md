@@ -192,9 +192,11 @@ condr worktree list [--parent <id>]
 # Open an existing linked worktree; Condr will not remove a worktree it did not create
 condr worktree open <path> [--parent <id>] [--focus]
 
-# Remove a Managed Worktree and close its Workspace; refuses uncommitted or untracked files,
-# and the branch stays
-condr worktree remove <workspace id>
+# Remove a Managed Worktree and close its Workspace, after the teardown its condr.toml declares,
+# which runs only once approved (--trust approves it, --skip-teardown leaves it out). Uncommitted
+# or untracked files refuse the removal unless --force, which loses them; the branch stays unless
+# --delete-branch
+condr worktree remove <workspace id> [--force] [--delete-branch] [--trust | --skip-teardown]
 ```
 
 Give each Agent a worktree of its own: `condr worktree create fix-login --from origin/main --trust --agent claude --prompt "Fix the login redirect"`. A refused branch or start point is `rejected` with Git's reason. `agent start` in a worktree whose setup is still running waits for it; a failed setup is `setup_failed`.

@@ -769,6 +769,34 @@ fn a_refresh_and_a_full_context_diff_round_trip() {
             request_id: 12,
             workspace_id: crate::WorkspaceId::from_u64(3),
         },
+        ClientMessage::WorktreeRemoval {
+            server_id: crate::protocol::ServerId(1),
+            session_id: crate::protocol::SessionId(2),
+            request_id: 14,
+            workspace_id: crate::WorkspaceId::from_u64(3),
+        },
+        ClientMessage::Layout {
+            server_id: crate::protocol::ServerId(1),
+            session_id: crate::protocol::SessionId(2),
+            request_id: 15,
+            command: crate::protocol::LayoutCommand::RemoveWorktree {
+                workspace_id: crate::WorkspaceId::from_u64(3),
+                force: true,
+                delete_branch: true,
+                teardown: crate::protocol::WorktreeTeardown::Skip,
+            },
+        },
+        ClientMessage::Layout {
+            server_id: crate::protocol::ServerId(1),
+            session_id: crate::protocol::SessionId(2),
+            request_id: 16,
+            command: crate::protocol::LayoutCommand::RemoveWorktree {
+                workspace_id: crate::WorkspaceId::from_u64(3),
+                force: false,
+                delete_branch: false,
+                teardown: crate::protocol::WorktreeTeardown::IfApproved,
+            },
+        },
         ClientMessage::Layout {
             server_id: crate::protocol::ServerId(1),
             session_id: crate::protocol::SessionId(2),
@@ -935,6 +963,22 @@ fn git_log_replies_round_trip() {
             request_id: 11,
             workspace_id: crate::WorkspaceId::from_u64(3),
             status: Some("failed with exit code 1".into()),
+        },
+        crate::protocol::ServerMessage::Notice {
+            message: "The archived Task's worktree stays".into(),
+        },
+        crate::protocol::ServerMessage::WorktreeRemoval {
+            request_id: 14,
+            workspace_id: crate::WorkspaceId::from_u64(3),
+            result: Ok(crate::protocol::RemovalPreview {
+                root_directory: "/src/api.worktrees/fix".into(),
+                branch: Some("worktree/fix".into()),
+                unmerged: Some(2),
+                changes: vec!["src/lib.rs".into()],
+                change_count: 1,
+                teardown: Some("docker compose down".into()),
+                teardown_approved: false,
+            }),
         },
         crate::protocol::ServerMessage::RepositoryCommands {
             request_id: 12,

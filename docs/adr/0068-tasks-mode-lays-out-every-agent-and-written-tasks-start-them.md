@@ -200,3 +200,5 @@ Delivery, each step merged on its own:
 > ADR 0075 drops the selected card's kept column: it moves with its Agent's state at once, and cards slide to their new places.
 
 > ADR 0084 moves a Start's commit point, for a new worktree with a setup, to the setup's start: it waits for the setup, types the Agent after a success or a skip, and answers then.
+
+> ADR 0085 archives a Task whose worktree cannot be removed, changes or a failed teardown, all the same: its Workspace closes, the worktree stays and the GUI says why.

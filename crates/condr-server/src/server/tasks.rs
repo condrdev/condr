@@ -616,7 +616,7 @@ pub(super) fn archive_and_close(
         || archive_for_close(state, id, remove_worktree),
         |message| Err(TaskError::new(task_error::INTERNAL_ERROR, message)),
     );
-    let (task, close, file) = match archived {
+    let (task, close, file, kept) = match archived {
         Ok(archived) => archived,
         Err(error) => {
             reply_task(outbound, request_id, Err(error));
@@ -625,8 +625,23 @@ pub(super) fn archive_and_close(
     };
     remove_task_file(&file);
     reply_task(outbound, request_id, Ok(TaskResponse::Task(task)));
+    // A worktree that cannot go stays, and its Workspace closes all the same (ADR 0085).
+    let mut kept = kept;
     if let Some(command) = close {
-        let closed = answer_or_fail(|| layouts.apply(command), Err);
+        let workspace_id = match &command {
+            LayoutCommand::RemoveWorktree { workspace_id, .. }
+            | LayoutCommand::CloseWorkspace { workspace_id } => Some(*workspace_id),
+            _ => None,
+        };
+        let removing = matches!(command, LayoutCommand::RemoveWorktree { .. });
+        let mut closed = answer_or_fail(|| layouts.apply(command), Err);
+        if removing && let (Err(reason), Some(workspace_id)) = (&closed, workspace_id) {
+            kept = Some(reason.clone());
+            closed = answer_or_fail(
+                || layouts.apply(LayoutCommand::CloseWorkspace { workspace_id }),
+                Err,
+            );
+        }
         if let Err(error) = closed {
             tracing::warn!(
                 task = %id,
@@ -634,15 +649,25 @@ pub(super) fn archive_and_close(
             );
         }
     }
+    if let Some(reason) = kept {
+        queue_message(
+            outbound,
+            ServerMessage::Notice {
+                message: format!("The archived Task's worktree stays: {reason}"),
+            },
+        );
+    }
 }
 
 /// Archives `id` once its worktree, when it is to go, may be removed; returns the Task,
 /// how to close its Workspace, and its file.
+/// A worktree with changes is kept, and why is the last part (ADR 0085).
+#[allow(clippy::type_complexity)]
 fn archive_for_close(
     state: &Arc<Mutex<RuntimeState>>,
     id: TaskId,
     remove_worktree: bool,
-) -> Result<(Task, Option<LayoutCommand>, PathBuf), TaskError> {
+) -> Result<(Task, Option<LayoutCommand>, PathBuf, Option<String>), TaskError> {
     let planned = {
         let mut state = state.lock().or_abort();
         state
@@ -679,8 +704,10 @@ fn archive_for_close(
                 Ok((workspace, removal))
             })
     };
-    let (workspace, removal) = planned?;
-    // A worktree with changes stays, and so does its Task (ADR 0002).
+    let (workspace, mut removal) = planned?;
+    // A worktree with changes stays, never forced, and the Task is archived all the same
+    // (ADR 0085).
+    let mut kept = None;
     if let Some((parent_root, root)) = &removal {
         let checked = discover_repository(parent_root)
             .and_then(|parent| Ok((parent, discover_repository(root)?)))
@@ -691,7 +718,10 @@ fn archive_for_close(
                 }
                 _ => Err("the Workspace is not a Git worktree".into()),
             });
-        checked.map_err(|message| TaskError::new(task_error::WORKTREE_NOT_REMOVABLE, message))?;
+        if let Err(reason) = checked {
+            kept = Some(reason);
+            removal = None;
+        }
     }
     let mut state = state.lock().or_abort();
     if state.task_mut(id)?.starting {
@@ -701,10 +731,15 @@ fn archive_for_close(
     let task = state.archive(id);
     let close = workspace.map(|workspace_id| {
         if removal.is_some() {
-            LayoutCommand::RemoveWorktree { workspace_id }
+            LayoutCommand::RemoveWorktree {
+                workspace_id,
+                force: false,
+                delete_branch: false,
+                teardown: condr_core::protocol::WorktreeTeardown::IfApproved,
+            }
         } else {
             LayoutCommand::CloseWorkspace { workspace_id }
         }
     });
-    Ok((task, close, file))
+    Ok((task, close, file, kept))
 }
