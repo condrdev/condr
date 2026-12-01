@@ -75,10 +75,14 @@ impl ClientLayouts {
                 request.reject("another layout operation is in progress on this connection"),
             );
         }
-        let plan = match external_layout_plan(&state, &command) {
+        let mut plan = match external_layout_plan(&state, &command) {
             Ok(plan) => plan,
             Err(reason) => return queue_message(&self.outbound, request.reject(reason)),
         };
+        // A setup that asks asks this connection (ADR 0084).
+        if let Some(ExternalLayoutPlan::CreateWorktree { requester, .. }) = &mut plan {
+            *requester = Some(self.outbound.clone());
+        }
         let launch = state.shell_launch();
         drop(state);
         if let Some(plan) = plan {

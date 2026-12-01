@@ -13,6 +13,8 @@ When an Agent runs in a Condr terminal Pane, the system automatically injects th
 - `CONDR_PANE_ID`: the id of the current Pane.
 - `CONDR_SOCKET_PATH`: the socket path used to connect to the Condr Server.
 - `CONDR_BIN_PATH`: the absolute path of the `condr` executable.
+- `CONDR_WORKSPACE_ROOT`: the Workspace's root folder.
+- `CONDR_REPOSITORY_ROOT`: in a worktree's Workspace, the root folder of the repository it belongs to, which a setup copies or links from.
 
 Running a `condr` command directly in a Pane (such as `condr pane split`) acts on the current Workspace and Tab by default. Apart from `pane read`, which prints plain text, every command prints a JSON structure by default so that Agents can parse it easily.
 

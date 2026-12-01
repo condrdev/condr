@@ -13,6 +13,8 @@ mod network;
 #[cfg(feature = "runtime")]
 mod paths;
 pub mod protocol;
+#[cfg(feature = "runtime")]
+mod repository_commands;
 mod session;
 mod snapshot;
 mod task;
@@ -57,11 +59,15 @@ pub use git::{
     delete_branch_at, discover_repository, open_worktree, remove_worktree,
     validate_worktree_removal, workspace_repositories, worktree_destination,
 };
+#[cfg(feature = "runtime")]
+pub use git::{INCLUDE_FILE, IncludeReport};
 pub use network::{ProxyMode, ProxySetting, check_proxy_url};
 #[cfg(feature = "runtime")]
 pub use paths::{
     config_directory, data_directory, log_directory, runtime_directory, state_directory,
 };
+#[cfg(feature = "runtime")]
+pub use repository_commands::{COMMANDS_FILE, RepositoryCommands};
 pub use session::{
     CloseOutcome, Pane, PaneContent, PaneDirection, PaneId, PaneLayout, PaneRect, Session,
     SplitDirection, Tab, TabId, Viewer, ViewerKind, Workspace, WorkspaceId, WorktreeAssociation,
@@ -95,7 +101,7 @@ pub use terminal::{
     ShellReadiness, TERMINAL_IDLE_CHECK, TerminalAgentProbe, TerminalCwdProbe, TerminalImage,
     TerminalLaunchProbe, TerminalNoticeBatch, TerminalNoticeProbe, TerminalNotification,
     TerminalRuntime, TerminalViewSource, clone_command, default_shell_program,
-    install_shell_integration,
+    install_shell_integration, script_command, script_program,
 };
 
 pub const APP_NAME: &str = "Condr";

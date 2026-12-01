@@ -18,11 +18,12 @@ name = "condrw"
 path = "src/bin/condrw.rs"
 
 [features]
-default = ["tasks"]
-# The Server's database and its Tasks (ADR 0068): SQLite and its migrations, which the
-# `condr` binary carries and `condr-gui`'s own build leaves out. Without it the Server
-# keeps no Tasks and refuses their requests.
-tasks = ["dep:rusqlite", "dep:refinery"]
+default = ["store"]
+# The Server's database (ADR 0068): SQLite and its migrations, with the Tasks and the
+# approved commands of repositories (ADR 0084) in it, which the `condr` binary carries and
+# `condr-gui`'s own build leaves out. Without it the Server keeps no Tasks and refuses
+# their requests, and approvals last until it stops.
+store = ["dep:rusqlite", "dep:refinery"]
 
 [dependencies]
 atomicwrites.workspace = true

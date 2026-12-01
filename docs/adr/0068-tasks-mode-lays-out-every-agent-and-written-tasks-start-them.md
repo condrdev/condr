@@ -198,3 +198,5 @@ Delivery, each step merged on its own:
 > ADR 0069 opens Tasks in a window of its own beside the main window, with no sidebar; there the interaction area yields to a window that draws the selected Pane's Tab right now.
 
 > ADR 0075 drops the selected card's kept column: it moves with its Agent's state at once, and cards slide to their new places.
+
+> ADR 0084 moves a Start's commit point, for a new worktree with a setup, to the setup's start: it waits for the setup, types the Agent after a success or a skip, and answers then.

@@ -70,6 +70,24 @@ dialogs:
     open_already:
       en: Open
       zh-CN: 已打开
+    copy_failed:
+      en: "The new worktree lacks what its .worktreeinclude names:\n%{failures}"
+      zh-CN: "新 Worktree 缺少 .worktreeinclude 指定的文件：\n%{failures}"
+    run_title:
+      en: Run the repository's commands?
+      zh-CN: 运行仓库里的命令？
+    run_question:
+      en: "%{repository}'s condr.toml asks to run in the new worktree:"
+      zh-CN: '%{repository} 的 condr.toml 要求在新 Worktree 里运行：'
+    run_remembered:
+      en: Condr will not ask again until these commands change.
+      zh-CN: 这些命令改变之前不会再问。
+    run:
+      en: Run
+      zh-CN: 运行
+    skip_setup:
+      en: Skip setup
+      zh-CN: 跳过 setup
   remove_worktree:
     title:
       en: 'Remove worktree “%{workspace}”?'
@@ -83,3 +101,13 @@ dialogs:
   rename_tab:
     en: Rename Tab
     zh-CN: 重命名 Tab
+run:
+  title:
+    en: 'Run a command in %{workspace}'
+    zh-CN: '在 %{workspace} 里运行命令'
+  approve_title:
+    en: 'Run “%{name}” from condr.toml?'
+    zh-CN: '运行 condr.toml 里的“%{name}”？'
+  none:
+    en: This Workspace's condr.toml declares no [run] commands.
+    zh-CN: 这个 Workspace 的 condr.toml 没有声明 [run] 命令。

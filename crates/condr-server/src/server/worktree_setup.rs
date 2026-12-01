@@ -1,0 +1,476 @@
+//! A new Managed Worktree made ready (ADR 0084). The ignored files its include file names
+//! are copied before its Workspace opens; the setup its `condr.toml` declares runs in its
+//! first Pane once the person approved it and the shell is at its prompt, and an Agent
+//! started there waits for it. Nothing about it is in the Snapshot.
+
+use super::*;
+use condr_core::RepositoryCommands;
+use condr_core::protocol::{AgentError, WorktreeSetup};
+use std::path::Path;
+
+/// How long a new shell has to reach its prompt before the Pane gets the command to run
+/// instead, as a clone's (ADR 0059).
+const PROMPT_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// One worktree's setup, kept by its first Pane.
+pub(super) struct SetupRun {
+    pub(super) workspace_id: WorkspaceId,
+    /// The repository and the commands as approving them would record.
+    repository: PathBuf,
+    commands: RepositoryCommands,
+    phase: SetupPhase,
+    /// A failure `agent start` already reported, so the next one proceeds.
+    reported: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum SetupPhase {
+    /// Waiting for the answer of the Client that asked for the worktree.
+    Asking,
+    /// Approved, waiting for the shell's prompt.
+    Queued {
+        deadline: Instant,
+    },
+    /// Typed; done once the shell has said more commands ended than this.
+    Running {
+        ended: u64,
+    },
+    Succeeded,
+    Failed(Option<i32>),
+    Skipped(String),
+}
+
+impl SetupPhase {
+    pub(super) fn settled(&self) -> bool {
+        matches!(self, Self::Succeeded | Self::Failed(_) | Self::Skipped(_))
+    }
+
+    /// What the CLI says about it.
+    pub(super) fn status(&self) -> String {
+        match self {
+            Self::Asking => "asking".into(),
+            Self::Queued { .. } | Self::Running { .. } => "running".into(),
+            Self::Succeeded => "succeeded".into(),
+            Self::Failed(Some(code)) => format!("failed with exit code {code}"),
+            Self::Failed(None) => "failed".into(),
+            Self::Skipped(reason) => format!("skipped: {reason}"),
+        }
+    }
+}
+
+/// What a worktree's creation found to make it ready, prepared off the Session lock.
+pub(super) struct Readiness {
+    pub(super) repository: PathBuf,
+    pub(super) commands: Result<RepositoryCommands, String>,
+    pub(super) copy_failures: Vec<String>,
+    pub(super) setup: WorktreeSetup,
+    /// The connection that asked, which a question goes to.
+    pub(super) requester: Option<ClientWriter>,
+}
+
+impl Readiness {
+    /// Copies what `child`'s include file names from `parent` and reads `child`'s commands.
+    pub(super) fn prepare(
+        parent: &GitRepository,
+        child: &GitRepository,
+        setup: WorktreeSetup,
+        requester: Option<ClientWriter>,
+    ) -> Self {
+        let report = parent.copy_included(child.root());
+        if !report.copied.is_empty() {
+            tracing::info!(
+                "copied {} ignored paths into the worktree {}",
+                report.copied.len(),
+                child.root().display()
+            );
+        }
+        Self {
+            repository: parent.root().to_path_buf(),
+            commands: RepositoryCommands::read(child.root()),
+            copy_failures: report.failures,
+            setup,
+            requester,
+        }
+    }
+}
+
+impl RuntimeState {
+    /// Starts the setup of the worktree `workspace_id` just opened on, in `pane_id`: runs an
+    /// approved one, asks about one that is not, or records why it does not run. What the
+    /// include file could not copy is said in the Pane and to the requester.
+    pub(super) fn begin_worktree_setup(
+        &mut self,
+        workspace_id: WorkspaceId,
+        pane_id: PaneId,
+        readiness: Readiness,
+    ) {
+        let Readiness {
+            repository,
+            commands,
+            copy_failures,
+            setup,
+            requester,
+        } = readiness;
+        for failure in &copy_failures {
+            self.print_in_pane(pane_id, &format!("Condr could not copy {failure}"));
+        }
+        let commands = match commands {
+            Ok(commands) => commands,
+            Err(error) => {
+                self.print_in_pane(pane_id, &format!("Condr ignored {error}"));
+                RepositoryCommands::default()
+            }
+        };
+        let ready = |ask: bool| ServerMessage::WorktreeReady {
+            workspace_id,
+            repository: repository.clone(),
+            setup: commands.setup.clone(),
+            teardown: commands.teardown.clone(),
+            ask,
+            copy_failures: copy_failures.clone(),
+        };
+        let Some(key) = commands.worktree_approval(&repository) else {
+            if let Some(requester) = requester.as_ref().filter(|_| !copy_failures.is_empty()) {
+                queue_message(requester, ready(false));
+            }
+            return;
+        };
+        if commands.setup.is_none() {
+            // A teardown alone is the removal's business.
+            return;
+        }
+        let approved = self.approvals.contains(&key);
+        let phase = match (approved, setup, &requester) {
+            (true, _, _) => SetupPhase::Queued {
+                deadline: Instant::now() + PROMPT_TIMEOUT,
+            },
+            (false, WorktreeSetup::Run, _) => {
+                self.approve(key);
+                SetupPhase::Queued {
+                    deadline: Instant::now() + PROMPT_TIMEOUT,
+                }
+            }
+            (false, WorktreeSetup::Ask, Some(_)) => SetupPhase::Asking,
+            (false, _, _) => SetupPhase::Skipped(
+                "condr.toml's setup is not approved; pass --trust to run it".into(),
+            ),
+        };
+        if let Some(requester) = &requester
+            && (phase == SetupPhase::Asking || !copy_failures.is_empty())
+        {
+            queue_message(requester, ready(phase == SetupPhase::Asking));
+        }
+        if let SetupPhase::Skipped(reason) = &phase {
+            self.print_in_pane(pane_id, &format!("Condr skipped the setup: {reason}"));
+        }
+        self.worktree_setups.insert(
+            pane_id,
+            SetupRun {
+                workspace_id,
+                repository,
+                commands,
+                phase,
+                reported: false,
+            },
+        );
+    }
+
+    /// The person's answer for the worktree `workspace_id`: run its setup, which approves
+    /// it, or skip it. An answer to nothing asked is dropped.
+    pub(super) fn answer_worktree_setup(&mut self, workspace_id: WorkspaceId, run: bool) {
+        let Some(pane_id) = self
+            .worktree_setups
+            .iter()
+            .find(|(_, setup)| {
+                setup.workspace_id == workspace_id && setup.phase == SetupPhase::Asking
+            })
+            .map(|(pane_id, _)| *pane_id)
+        else {
+            return;
+        };
+        let setup = self.worktree_setups.get_mut(&pane_id).expect("found above");
+        if !run {
+            setup.phase = SetupPhase::Skipped("the person skipped it".into());
+            return;
+        }
+        setup.phase = SetupPhase::Queued {
+            deadline: Instant::now() + PROMPT_TIMEOUT,
+        };
+        if let Some(key) = setup.commands.worktree_approval(&setup.repository) {
+            self.approve(key);
+        }
+    }
+
+    /// Whether `pane_id`'s worktree has a setup still to run.
+    pub(super) fn setup_pending(&self, pane_id: PaneId) -> bool {
+        self.worktree_setups
+            .get(&pane_id)
+            .is_some_and(|setup| !setup.phase.settled())
+    }
+
+    /// `None` while `pane_id`'s worktree setup is still to run; then whether an Agent may
+    /// follow it: after a success or a skip, not after a failure or with the Pane gone.
+    pub(super) fn setup_settled(&self, pane_id: PaneId) -> Option<bool> {
+        if !self.terminals.contains_key(&pane_id) {
+            return Some(false);
+        }
+        match self.worktree_setups.get(&pane_id).map(|setup| &setup.phase) {
+            None => Some(true),
+            Some(phase) if !phase.settled() => None,
+            Some(phase) => Some(!matches!(phase, SetupPhase::Failed(_))),
+        }
+    }
+
+    /// Where the setup of the worktree `workspace_id` stands, for the CLI.
+    pub(super) fn worktree_setup_status(&self, workspace_id: WorkspaceId) -> Option<String> {
+        self.worktree_setups
+            .values()
+            .find(|setup| setup.workspace_id == workspace_id)
+            .map(|setup| setup.phase.status())
+    }
+
+    /// Whether an Agent may start in `pane_id` now (ADR 0084): not while its worktree's
+    /// setup is still to run, and not, once, after it failed.
+    pub(super) fn setup_allows_agent(&mut self, pane_id: PaneId) -> Result<(), AgentError> {
+        let Some(setup) = self.worktree_setups.get_mut(&pane_id) else {
+            return Ok(());
+        };
+        match &setup.phase {
+            phase if !phase.settled() => Err(AgentError {
+                code: "setup_running".into(),
+                message: format!("the worktree's setup is {}", phase.status()),
+            }),
+            SetupPhase::Failed(_) if !setup.reported => {
+                setup.reported = true;
+                Err(AgentError {
+                    code: "setup_failed".into(),
+                    message: format!(
+                        "the worktree's setup {}; see the Pane",
+                        setup.phase.status()
+                    ),
+                })
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Records `key` as approved, in the database too when there is one (ADR 0084).
+    pub(super) fn approve(&mut self, key: String) {
+        if let Some(tasks) = self.tasks.as_mut() {
+            tasks.record_approval(&key);
+        }
+        self.approvals.insert(key);
+    }
+
+    pub(super) fn print_in_pane(&self, pane_id: PaneId, message: &str) {
+        tracing::info!("Pane {}: {message}", pane_id.as_u64());
+        if let Some(terminal) = self.terminals.get(&pane_id) {
+            terminal.print_notice(message);
+        }
+    }
+}
+
+/// Moves the setup of `pane_id`'s worktree on, from the Pane's monitor: types an approved
+/// one once its shell is at the prompt, as a clone is (ADR 0059), and notes its end when
+/// the shell says it ended (OSC 133). A shell that marks no command's end, keys the person
+/// typed first or a prompt that never comes leave the command printed for the person.
+/// Whether it still has something to do.
+pub(super) fn drive_worktree_setup(
+    state: &Arc<Mutex<RuntimeState>>,
+    pane_id: PaneId,
+    instance_id: u64,
+) -> bool {
+    let (phase, probe, typed, script) = {
+        let state = state.lock().or_abort();
+        let Some(setup) = state.worktree_setups.get(&pane_id) else {
+            return false;
+        };
+        if setup.phase.settled() {
+            return false;
+        }
+        if setup.phase == SetupPhase::Asking {
+            return true;
+        }
+        if !state.terminal_is_current(pane_id, instance_id) {
+            return false;
+        }
+        let Some(terminal) = state.terminals.get(&pane_id) else {
+            return false;
+        };
+        (
+            setup.phase.clone(),
+            terminal.launch_probe(),
+            terminal.typed(),
+            (
+                state.scripts_directory.clone(),
+                setup.commands.setup.clone().unwrap_or_default(),
+            ),
+        )
+    };
+    let settle = |phase: SetupPhase| {
+        let mut state = state.lock().or_abort();
+        if let Some(setup) = state.worktree_setups.get_mut(&pane_id) {
+            setup.phase = phase;
+        }
+    };
+    match phase {
+        SetupPhase::Running { ended } => {
+            let (now_ended, exit, _) = probe.commands_ended();
+            if now_ended > ended {
+                settle(match exit {
+                    Some(0) => SetupPhase::Succeeded,
+                    exit => SetupPhase::Failed(exit),
+                });
+                return false;
+            }
+            true
+        }
+        SetupPhase::Queued { deadline } => {
+            let file = match write_script(&script.0, "setup", &script.1) {
+                Ok(file) => file,
+                Err(error) => {
+                    settle(SetupPhase::Skipped(format!("cannot write it: {error}")));
+                    return false;
+                }
+            };
+            let plain = plain_command(&file);
+            let (ended, _, announced) = probe.commands_ended();
+            let line = if typed {
+                Err("keys reached the Pane first".to_owned())
+            } else if Instant::now() >= deadline {
+                Err("the shell did not reach its prompt in 30 seconds".to_owned())
+            } else {
+                match probe.readiness() {
+                    ShellReadiness::Ready(shell) if announced => {
+                        condr_core::script_command(&shell, &file).map_err(|error| error.to_string())
+                    }
+                    ShellReadiness::Ready(_) => Err(
+                        "the shell marks no command's end, so Condr cannot wait for it".to_owned(),
+                    ),
+                    ShellReadiness::Starting | ShellReadiness::Busy => return true,
+                }
+            };
+            let mut guard = state.lock().or_abort();
+            if !guard.terminal_is_current(pane_id, instance_id) {
+                return false;
+            }
+            let submitted = line.and_then(|line| {
+                guard.terminals[&pane_id]
+                    .submit(&line)
+                    .map_err(|error| error.to_string())
+            });
+            let phase = match submitted {
+                Ok(()) => SetupPhase::Running { ended },
+                Err(reason) => {
+                    guard.print_in_pane(
+                        pane_id,
+                        &format!("Condr did not run the setup: {reason}. Run: {plain}"),
+                    );
+                    SetupPhase::Skipped(reason)
+                }
+            };
+            let running = matches!(phase, SetupPhase::Running { .. });
+            if let Some(setup) = guard.worktree_setups.get_mut(&pane_id) {
+                setup.phase = phase;
+            }
+            running
+        }
+        _ => false,
+    }
+}
+
+/// A declared command in a file of its own under the Server's data directory, named by its
+/// text, so neither its lines nor its quotes meet the person's shell.
+pub(super) fn write_script(directory: &Path, kind: &str, script: &str) -> io::Result<PathBuf> {
+    use sha2::Digest as _;
+    let hash = format!("{:x}", sha2::Sha256::digest(script.as_bytes()));
+    let extension = if cfg!(windows) { "ps1" } else { "sh" };
+    let file = directory.join(format!("{kind}-{}.{extension}", &hash[..16]));
+    crate::persistence::create_private_directory(directory)?;
+    std::fs::write(&file, script)?;
+    Ok(file)
+}
+
+/// The command as a person would type it, for a Pane Condr could not type into.
+fn plain_command(file: &Path) -> String {
+    let (program, args) = condr_core::script_program(file.to_string_lossy().into_owned());
+    std::iter::once(program)
+        .chain(args.into_iter().map(|arg| {
+            if arg.contains(' ') {
+                format!("\"{arg}\"")
+            } else {
+                arg
+            }
+        }))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// A `[run]` command, until its Tab's shell is at the prompt (ADR 0084).
+#[derive(Clone)]
+pub(super) struct PendingRun {
+    script: PathBuf,
+    deadline: Instant,
+}
+
+impl RuntimeState {
+    pub(super) fn queue_run(&mut self, pane_id: PaneId, script: PathBuf) {
+        self.pending_runs.insert(
+            pane_id,
+            PendingRun {
+                script,
+                deadline: Instant::now() + PROMPT_TIMEOUT,
+            },
+        );
+    }
+}
+
+/// Types the Pane's pending `[run]` command once its shell is at the prompt, as a clone is,
+/// and says whether one is still pending.
+pub(super) fn type_pending_run(
+    state: &Arc<Mutex<RuntimeState>>,
+    pane_id: PaneId,
+    instance_id: u64,
+) -> bool {
+    let (run, probe, typed) = {
+        let state = state.lock().or_abort();
+        let Some(run) = state.pending_runs.get(&pane_id).cloned() else {
+            return false;
+        };
+        if !state.terminal_is_current(pane_id, instance_id) {
+            return false;
+        }
+        let terminal = &state.terminals[&pane_id];
+        (run, terminal.launch_probe(), terminal.typed())
+    };
+    let line = if typed {
+        Err("keys reached the Pane first".to_owned())
+    } else if Instant::now() >= run.deadline {
+        Err("the shell did not reach its prompt in 30 seconds".to_owned())
+    } else {
+        match probe.readiness() {
+            ShellReadiness::Ready(shell) => {
+                condr_core::script_command(&shell, &run.script).map_err(|error| error.to_string())
+            }
+            ShellReadiness::Starting | ShellReadiness::Busy => return true,
+        }
+    };
+    let mut guard = state.lock().or_abort();
+    if !guard.terminal_is_current(pane_id, instance_id)
+        || guard.pending_runs.remove(&pane_id).is_none()
+    {
+        return false;
+    }
+    if let Err(reason) = line.and_then(|line| {
+        guard.terminals[&pane_id]
+            .submit(&line)
+            .map_err(|error| error.to_string())
+    }) {
+        let plain = plain_command(&run.script);
+        guard.print_in_pane(
+            pane_id,
+            &format!("Condr did not run the command: {reason}. Run: {plain}"),
+        );
+    }
+    false
+}

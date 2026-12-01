@@ -1,9 +1,11 @@
 //! `StartTask` (ADR 0068): reserve the Task, prepare its Workspace, write its file, wait
 //! for the shell and type the Agent's command, then link. Typing is the commit point: a
-//! failure before it undoes only what this Start made, and nothing after it is undone.
+//! failure before it undoes only what this Start made, and nothing after it is undone. A
+//! new worktree's setup moves the commit point to its start (ADR 0084).
 
 use super::*;
 use condr_core::agent_discovery::AgentInstallation;
+use condr_core::protocol::WorktreeSetup;
 use condr_core::{
     AgentKind, StartPlace, TabId, TaskError, TaskId, TaskResponse, branch_is_checked_out,
     default_task_branch, delete_branch_at, task_error,
@@ -79,12 +81,13 @@ pub(in crate::server) fn start(
     task: TaskId,
     place: Option<StartPlace>,
     agent: AgentKind,
+    setup: (WorktreeSetup, Option<ClientWriter>),
 ) -> Result<TaskResponse, TaskError> {
     let Some(_operation) = lifecycle.begin_operation() else {
         return Err(error(task_error::SERVER_STOPPING, "the Server is stopping"));
     };
     answer_or_fail(
-        || run(state, lifecycle, task, place, agent),
+        || run(state, lifecycle, task, place, agent, setup),
         |message| Err(error(task_error::INTERNAL_ERROR, message)),
     )
 }
@@ -95,6 +98,7 @@ fn run(
     id: TaskId,
     place: Option<StartPlace>,
     agent: AgentKind,
+    setup: (WorktreeSetup, Option<ClientWriter>),
 ) -> Result<TaskResponse, TaskError> {
     if agent.spec().initial_prompt.args("").is_none() {
         return Err(error(
@@ -145,22 +149,40 @@ fn run(
         &plan,
         &title,
         worktree_root,
+        setup,
         &mut made,
     )
     .map_err(|error| error.at("workspace"))
     .and_then(|(workspace_id, tab_id, pane_id)| {
         write_task_file(&files, &title, &description).map_err(|error| error.at("task_file"))?;
-        type_agent(
-            state,
-            lifecycle,
-            &mut reservation,
-            id,
-            agent,
-            &files,
-            (workspace_id, made.workspace.is_some()),
-            pane_id,
-        )
-        .map_err(|error| error.at("agent"))?;
+        let place = (workspace_id, made.workspace.is_some());
+        if state.lock().or_abort().setup_pending(pane_id) {
+            // A worktree's setup may take minutes and may fail; the Start commits as it
+            // waits, so neither undoes the worktree, and answers once the Agent is typed,
+            // when the 30 seconds an Agent has to appear begin (ADR 0084).
+            {
+                let mut guard = state.lock().or_abort();
+                commit(&mut guard, &mut reservation, id, place, agent);
+            }
+            if wait_for_setup(state, lifecycle, pane_id)
+                && let Err(failure) =
+                    type_agent(state, lifecycle, None, id, agent, &files, place, pane_id)
+            {
+                tracing::info!(task = %id, "the Agent did not start after the setup: {}", failure.message);
+            }
+        } else {
+            type_agent(
+                state,
+                lifecycle,
+                Some(&mut reservation),
+                id,
+                agent,
+                &files,
+                place,
+                pane_id,
+            )
+            .map_err(|error| error.at("agent"))?;
+        }
         Ok(TaskResponse::Started {
             workspace_id,
             tab_id,
@@ -377,6 +399,7 @@ fn commit_layout(
 }
 
 /// The Workspace, its Tab and the Pane the Agent starts in.
+#[allow(clippy::too_many_arguments)]
 fn prepare(
     state: &Arc<Mutex<RuntimeState>>,
     lifecycle: &Arc<ServerLifecycle>,
@@ -384,6 +407,7 @@ fn prepare(
     plan: &Plan,
     title: &str,
     worktree_root: Option<PathBuf>,
+    (setup, requester): (WorktreeSetup, Option<ClientWriter>),
     made: &mut Made,
 ) -> Result<(WorkspaceId, TabId, PaneId), TaskError> {
     let failed = |message: String| error(task_error::WORKSPACE_FAILED, message);
@@ -434,6 +458,7 @@ fn prepare(
                     child,
                     base_branch: base.clone(),
                     created_branch: false,
+                    readiness: None,
                 })
             });
             let prepared = match managed {
@@ -476,6 +501,8 @@ fn prepare(
                 branch: branch.clone(),
                 start: start.clone(),
                 worktree_root,
+                setup,
+                requester,
             })
             .map_err(failed)?;
             if let PreparedExternalLayout::CreateWorktree {
@@ -611,13 +638,61 @@ fn unavailable(agent: AgentKind) -> TaskError {
     )
 }
 
-/// Waits for the Pane's shell, types the Agent's command and, in the same step, links the
-/// Task: the commit point.
+/// Waits until the setup of `pane_id`'s worktree settles; whether an Agent may follow:
+/// not after a failure, nor when the Pane or the Server goes.
+fn wait_for_setup(
+    state: &Arc<Mutex<RuntimeState>>,
+    lifecycle: &ServerLifecycle,
+    pane_id: PaneId,
+) -> bool {
+    loop {
+        if lifecycle.is_stopping() {
+            return false;
+        }
+        // Not in the `match`: its guard would hold the lock through the sleep.
+        let settled = state.lock().or_abort().setup_settled(pane_id);
+        match settled {
+            Some(succeeded) => return succeeded,
+            None => thread::sleep(PROMPT_POLL_INTERVAL),
+        }
+    }
+}
+
+/// Links the Task to the Workspace it started in: from here on nothing is undone.
+fn commit(
+    state: &mut RuntimeState,
+    reservation: &mut Reservation<'_>,
+    id: TaskId,
+    (workspace_id, made_workspace): (WorkspaceId, bool),
+    agent: AgentKind,
+) {
+    reservation.committed = true;
+    let last = state.last_place(workspace_id);
+    let tasks = state.tasks.as_mut().expect("checked by the request");
+    tasks.claims.remove(&id);
+    let task = state
+        .task_mut(id)
+        .expect("a starting Task is never deleted");
+    task.starting = false;
+    task.workspace = Some(workspace_id);
+    task.made_workspace = made_workspace;
+    task.last = last;
+    state.task_changed(id);
+    tracing::info!(
+        task = %id,
+        workspace = workspace_id.as_u64(),
+        agent = agent.id(),
+        "a Task started"
+    );
+}
+
+/// Waits for the Pane's shell and types the Agent's command; with a `reservation`, links
+/// the Task in the same step: the commit point.
 #[allow(clippy::too_many_arguments)]
 fn type_agent(
     state: &Arc<Mutex<RuntimeState>>,
     lifecycle: &ServerLifecycle,
-    reservation: &mut Reservation<'_>,
+    reservation: Option<&mut Reservation<'_>>,
     id: TaskId,
     agent: AgentKind,
     file: &std::path::Path,
@@ -694,25 +769,15 @@ fn type_agent(
             }
             Err(io) => return Err(error(task_error::AGENT_START_FAILED, io.to_string())),
         }
-        // Committed: from here on nothing is undone.
-        reservation.committed = true;
-        let last = state.last_place(workspace_id);
-        let tasks = state.tasks.as_mut().expect("checked by the request");
-        tasks.claims.remove(&id);
-        let task = state
-            .task_mut(id)
-            .expect("a starting Task is never deleted");
-        task.starting = false;
-        task.workspace = Some(workspace_id);
-        task.made_workspace = made_workspace;
-        task.last = last;
-        state.task_changed(id);
-        tracing::info!(
-            task = %id,
-            workspace = workspace_id.as_u64(),
-            agent = agent.id(),
-            "a Task started"
-        );
+        if let Some(reservation) = reservation {
+            commit(
+                &mut state,
+                reservation,
+                id,
+                (workspace_id, made_workspace),
+                agent,
+            );
+        }
         return Ok(());
     }
 }

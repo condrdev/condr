@@ -517,11 +517,13 @@ fn tasks_round_trip_in_records_events_requests_and_replies() {
             task: id,
             place: None,
             agent: crate::AgentKind::Codex,
+            setup: crate::protocol::WorktreeSetup::Skip,
         },
         crate::TaskCommand::Start {
             task: id,
             place: Some(crate::StartPlace::Continue),
             agent: crate::AgentKind::Claude,
+            setup: crate::protocol::WorktreeSetup::Ask,
         },
         crate::TaskCommand::Start {
             task: id,
@@ -529,6 +531,7 @@ fn tasks_round_trip_in_records_events_requests_and_replies() {
                 2,
             ))),
             agent: crate::AgentKind::OpenCode,
+            setup: crate::protocol::WorktreeSetup::Run,
         },
         crate::TaskCommand::Start {
             task: id,
@@ -537,6 +540,7 @@ fn tasks_round_trip_in_records_events_requests_and_replies() {
                 start: Some("origin/main".into()),
             }),
             agent: crate::AgentKind::Copilot,
+            setup: crate::protocol::WorktreeSetup::Ask,
         },
     ] {
         let message = ClientMessage::Task {
@@ -580,6 +584,7 @@ fn a_start_with_an_unknown_agent_is_an_unknown_request() {
                     task: vec![1; 16],
                     place: None,
                     agent: 99,
+                    setup: 0,
                 })),
             }),
         })),
@@ -746,6 +751,35 @@ fn a_refresh_and_a_full_context_diff_round_trip() {
             limit: 100,
             repository: "".into(),
         },
+        ClientMessage::WorktreeSetupAnswer {
+            server_id: crate::protocol::ServerId(1),
+            session_id: crate::protocol::SessionId(2),
+            workspace_id: crate::WorkspaceId::from_u64(3),
+            run: true,
+        },
+        ClientMessage::WorktreeSetupStatus {
+            server_id: crate::protocol::ServerId(1),
+            session_id: crate::protocol::SessionId(2),
+            request_id: 11,
+            workspace_id: crate::WorkspaceId::from_u64(3),
+        },
+        ClientMessage::RepositoryCommands {
+            server_id: crate::protocol::ServerId(1),
+            session_id: crate::protocol::SessionId(2),
+            request_id: 12,
+            workspace_id: crate::WorkspaceId::from_u64(3),
+        },
+        ClientMessage::Layout {
+            server_id: crate::protocol::ServerId(1),
+            session_id: crate::protocol::SessionId(2),
+            request_id: 13,
+            command: crate::protocol::LayoutCommand::RunCommand {
+                workspace_id: crate::WorkspaceId::from_u64(3),
+                name: "dev".into(),
+                command: "pnpm dev".into(),
+                approve: true,
+            },
+        },
         ClientMessage::GitBranches {
             server_id: crate::protocol::ServerId(1),
             session_id: crate::protocol::SessionId(2),
@@ -888,6 +922,28 @@ fn git_log_replies_round_trip() {
                 }],
                 user_email: Some("ada@example.com".into()),
             }),
+        },
+        crate::protocol::ServerMessage::WorktreeReady {
+            workspace_id: crate::WorkspaceId::from_u64(3),
+            repository: "/src/api".into(),
+            setup: Some("pnpm install".into()),
+            teardown: None,
+            ask: true,
+            copy_failures: vec![".env: permission denied".into()],
+        },
+        crate::protocol::ServerMessage::WorktreeSetupStatus {
+            request_id: 11,
+            workspace_id: crate::WorkspaceId::from_u64(3),
+            status: Some("failed with exit code 1".into()),
+        },
+        crate::protocol::ServerMessage::RepositoryCommands {
+            request_id: 12,
+            workspace_id: crate::WorkspaceId::from_u64(3),
+            result: Ok(vec![crate::protocol::RunCommandEntry {
+                name: "dev".into(),
+                command: "pnpm dev".into(),
+                approved: false,
+            }]),
         },
         crate::protocol::ServerMessage::GitBranches {
             request_id: 10,

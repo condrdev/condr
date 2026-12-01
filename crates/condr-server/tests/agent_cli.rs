@@ -1,6 +1,6 @@
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -592,6 +592,160 @@ fn worktree_create_starts_an_agent_named_after_its_branch_on_its_first_prompt() 
         std::fs::read_to_string(server.root.join("args")).unwrap(),
         "fix the login redirect\n"
     );
+}
+
+/// ADR 0084: a new worktree copies the ignored files its include file names, runs the setup
+/// its `condr.toml` declares once approved, with the roots in its environment, before the
+/// Agent, which a failed setup keeps from starting; `[run]` commands run in a Tab of their
+/// own once approved.
+#[cfg(unix)]
+#[test]
+fn a_worktree_is_made_ready_before_its_agent_and_runs_its_declared_commands() {
+    // A shell whose integration marks each command's end, which macOS's bash 3.2 lacks.
+    let shell = if Path::new("/bin/zsh").exists() {
+        "/bin/zsh"
+    } else {
+        "/bin/bash"
+    };
+    let server = Server::start_with(|config, _| {
+        std::fs::write(
+            config.join("config.toml"),
+            format!("[server.terminal]\nshell = '{shell}'\n"),
+        )
+        .unwrap();
+    });
+    let repository = server.root.join("repository");
+    std::fs::create_dir_all(&repository).unwrap();
+    let git = |args: &[&str]| {
+        let output = Command::new("git")
+            .args(args)
+            .current_dir(&repository)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "git {args:?}: {output:?}");
+    };
+    git(&["init", "-q", "--initial-branch", "main"]);
+    git(&["config", "user.name", "Condr Tests"]);
+    git(&["config", "user.email", "condr@example.invalid"]);
+    std::fs::write(repository.join(".gitignore"), ".env\nsetup-ran\nrun-ran\n").unwrap();
+    std::fs::write(repository.join(".worktreeinclude"), ".env\n").unwrap();
+    std::fs::write(
+        repository.join("condr.toml"),
+        "[worktree]\nsetup = \"\"\"\ntest -f .env\nprintf '%s' \"$CONDR_REPOSITORY_ROOT\" > setup-ran\n\"\"\"\n\n[run]\nhello = \"printf hi > run-ran\"\n",
+    )
+    .unwrap();
+    git(&["add", "."]);
+    git(&["commit", "-q", "-m", "initial"]);
+    // A branch whose setup fails.
+    git(&["checkout", "-q", "-b", "failing"]);
+    std::fs::write(
+        repository.join("condr.toml"),
+        "[worktree]\nsetup = \"exit 3\"\n",
+    )
+    .unwrap();
+    git(&["commit", "-q", "-am", "failing setup"]);
+    git(&["checkout", "-q", "main"]);
+    std::fs::write(repository.join(".env"), "SECRET=1\n").unwrap();
+
+    let parent = server.ok(&["workspace", "create", "--cwd", repository.to_str().unwrap()])
+        ["workspace"]["workspace_id"]
+        .to_string();
+    let root =
+        |created: &Value| PathBuf::from(created["workspace"]["root_directory"].as_str().unwrap());
+    let wait_for = |path: PathBuf| {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !path.exists() {
+            assert!(
+                Instant::now() < deadline,
+                "{} never appeared",
+                path.display()
+            );
+            thread::sleep(Duration::from_millis(50));
+        }
+        std::fs::read_to_string(path).unwrap()
+    };
+
+    // Unapproved and not trusted: the files come, the setup does not run.
+    let skipped = server.ok(&["worktree", "create", "feat/skipped", "--parent", &parent]);
+    assert!(
+        skipped["setup"].as_str().unwrap().starts_with("skipped"),
+        "{skipped}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(root(&skipped).join(".env")).unwrap(),
+        "SECRET=1\n"
+    );
+
+    // Trusted: approved, run in the first Pane, and the Agent after it.
+    let trusted = server.ok(&[
+        "worktree",
+        "create",
+        "feat/trusted",
+        "--parent",
+        &parent,
+        "--trust",
+        "--agent",
+        "claude",
+        "--prompt",
+        "go",
+    ]);
+    assert_eq!(trusted["setup"], "running");
+    assert_eq!(
+        std::fs::read_to_string(root(&trusted).join("setup-ran")).unwrap(),
+        repository.to_str().unwrap(),
+        "the setup ran with the repository's root before the Agent started"
+    );
+    assert_eq!(trusted["agent"]["name"], "feat-trusted");
+
+    // Approved once, it runs without --trust from now on.
+    let approved = server.ok(&["worktree", "create", "feat/approved", "--parent", &parent]);
+    assert_eq!(approved["setup"], "running");
+    wait_for(root(&approved).join("setup-ran"));
+
+    // A failed setup keeps its worktree and the Agent from starting.
+    let output = server.run(&[
+        "worktree", "create", "failing", "--parent", &parent, "--trust", "--agent", "claude",
+    ]);
+    assert_eq!(output.status.code(), Some(1));
+    let error: Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(error["error"]["code"], "setup_failed", "{error}");
+    assert!(
+        repository
+            .with_extension("worktrees")
+            .join("failing")
+            .is_dir()
+    );
+
+    // `[run]`: refused until approved, then a Tab of its own, shown again the next time.
+    let mut connection = server.connect();
+    let workspace = condr_core::WorkspaceId::from_u64(parent.parse().unwrap());
+    let run = |connection: &mut ClientConnection, approve: bool| {
+        connection
+            .layout(condr_core::protocol::LayoutCommand::RunCommand {
+                workspace_id: workspace,
+                name: "hello".into(),
+                command: "printf hi > run-ran".into(),
+                approve,
+            })
+            .unwrap()
+    };
+    assert!(
+        run(&mut connection, false)
+            .unwrap_err()
+            .contains("not approved")
+    );
+    let condr_core::protocol::LayoutResult::TabCreated { tab_id, .. } =
+        run(&mut connection, true).unwrap()
+    else {
+        panic!("a Tab for the command");
+    };
+    assert_eq!(wait_for(repository.join("run-ran")), "hi");
+    let condr_core::protocol::LayoutResult::TabCreated { tab_id: again, .. } =
+        run(&mut connection, false).unwrap()
+    else {
+        panic!("the same Tab");
+    };
+    assert_eq!(again, tab_id, "a second run shows the Tab still open");
 }
 
 #[test]

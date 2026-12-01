@@ -824,6 +824,34 @@ impl Condr {
                     ..IncomingEffect::default()
                 }
             }
+            ServerMessage::WorktreeReady {
+                workspace_id,
+                repository,
+                setup,
+                teardown,
+                ask,
+                copy_failures,
+            } => {
+                self.worktree_ready(
+                    key,
+                    workspace_id,
+                    repository,
+                    setup,
+                    teardown,
+                    ask,
+                    copy_failures,
+                    cx,
+                );
+                IncomingEffect::default()
+            }
+            // The CLI asks how a setup stands; the GUI never does.
+            ServerMessage::WorktreeSetupStatus { .. } => IncomingEffect::default(),
+            ServerMessage::RepositoryCommands {
+                request_id, result, ..
+            } => IncomingEffect {
+                notify: self.land_run_commands(key, request_id, result),
+                ..IncomingEffect::default()
+            },
             ServerMessage::GitBranches {
                 request_id, result, ..
             } => IncomingEffect {

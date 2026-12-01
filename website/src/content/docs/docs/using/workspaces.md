@@ -29,8 +29,25 @@ Agents working in one folder trip over each other's changes. A Git worktree is a
 - **Where it goes**: beside the repository, in `<repository>.worktrees/<branch>`, unless `worktree_root` in the Server's configuration says otherwise. It opens as a Workspace of its own, listed under the repository's.
 - **Review**: Changes compares the worktree with the branch it started from and shows how far the two have moved apart, for example `3 ahead · 12 behind`. When it is behind, ask the Agent to merge the base in.
 - **Open an existing one**: right-click the repository's Workspace → **Open Existing Worktree** lists the repository's other checkouts, including ones made with `git worktree add`; **Browse…** picks any folder. Condr never removes a worktree it did not create.
+- **Make it ready**: a new worktree has only committed files. Commit two files to the repository and Condr prepares each new one before its Agent starts:
+  - `.worktreeinclude`, in `.gitignore`'s syntax, names ignored files to copy from the repository's folder, such as `.env*` or `node_modules/`. Only files git ignores are copied, a folder whole, and what the worktree already has stays.
+  - `condr.toml` declares a setup to run in the new worktree's first terminal, its output staying there, and commands to run whenever you like:
+
+    ```toml
+    [worktree]
+    setup = "pnpm install"
+
+    [run]
+    dev = "pnpm dev"
+
+    [windows.worktree]   # on Windows, in place of the one above
+    setup = "pnpm install"
+    ```
+
+    Commands run with `sh` (PowerShell on Windows), whatever your own shell. The first time, and whenever the commands change, Condr shows them and asks; **Skip setup** leaves the worktree as it is. An Agent started in the worktree waits for the setup, and does not start if it fails; the worktree stays for you to look at.
+- **Run a command**: right-click a Workspace → **Run Command…**, or **Run command** in the Command Palette, lists its `condr.toml` `[run]` commands. One runs in a Tab of its own, after you approve it the first time; picking it again while that Tab is open shows the Tab.
 - **Remove**: right-click the worktree's Workspace → **Remove Worktree**. Its folder goes and its branch stays; Condr refuses while it has uncommitted or untracked files.
-- **From the command line**: `condr worktree create fix-login --from origin/main --agent claude --prompt "Fix the login redirect"` makes a worktree and starts an Agent in it with that first prompt; `condr worktree list`, `open` and `remove` do the rest. See the [CLI reference](/docs/reference/cli/#worktrees).
+- **From the command line**: `condr worktree create fix-login --from origin/main --trust --agent claude --prompt "Fix the login redirect"` makes a worktree, runs its setup and starts an Agent in it with that first prompt; without `--trust` a setup you have not approved is skipped; `condr worktree list`, `open` and `remove` do the rest. See the [CLI reference](/docs/reference/cli/#worktrees).
 
 ## Split and organize the terminal view
 

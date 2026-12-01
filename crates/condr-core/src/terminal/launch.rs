@@ -59,6 +59,19 @@ impl TerminalRuntime {
 }
 
 impl TerminalLaunchProbe {
+    /// How many commands the Pane's shell has said ended (OSC 133), the last one's exit
+    /// code, and whether its integration announced itself at all; without it no end is
+    /// ever told (ADR 0084).
+    pub fn commands_ended(&self) -> (u64, Option<i32>, bool) {
+        self.notices.lock().map_or((0, None, false), |notices| {
+            (
+                notices.commands_ended,
+                notices.last_exit,
+                notices.shell_announced,
+            )
+        })
+    }
+
     /// Whether the Pane's shell waits at its prompt and is one Condr can type into.
     pub fn is_ready(&self) -> bool {
         matches!(self.readiness(), ShellReadiness::Ready(shell) if KNOWN_SHELLS.contains(&shell.as_str()))
@@ -255,6 +268,50 @@ pub fn clone_command(shell: &str, url: &str, path: &Path) -> io::Result<String> 
         ));
     }
     Ok(line)
+}
+
+/// The line that runs a script file a repository's `condr.toml` declared (ADR 0084):
+/// `/bin/sh <file>`, or PowerShell, `pwsh` when the machine has it, with `-File` on
+/// Windows, quoted for `shell`. The script stays in its file, so neither its lines nor its
+/// quotes meet the person's shell.
+pub fn script_command(shell: &str, script: &Path) -> io::Result<String> {
+    if !KNOWN_SHELLS.contains(&shell) {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            format!("Condr cannot type into '{shell}'"),
+        ));
+    }
+    let script = script
+        .to_str()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "the path is not UTF-8"))?
+        .to_owned();
+    let (program, args) = script_program(script);
+    shell_command(shell, &program, &args)
+}
+
+/// The program and arguments that run a declared script file, for `script_command` and
+/// for a teardown the Server runs itself.
+pub fn script_program(script: String) -> (String, Vec<String>) {
+    if cfg!(windows) {
+        let found = std::env::var_os("PATH").is_some_and(|path| {
+            std::env::split_paths(&path).any(|directory| directory.join("pwsh.exe").is_file())
+        });
+        let program = if found { "pwsh" } else { "powershell" };
+        let args = [
+            "-NoLogo",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+        ]
+        .into_iter()
+        .map(String::from)
+        .chain([script])
+        .collect();
+        (program.to_owned(), args)
+    } else {
+        ("/bin/sh".to_owned(), vec![script])
+    }
 }
 
 /// The root process by lower-cased name, whatever it is; callers decide whether Condr

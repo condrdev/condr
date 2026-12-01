@@ -501,6 +501,39 @@ impl TryFrom<&ClientMessage> for super::ClientMessage {
                 since: filter.since,
                 until: filter.until,
             }),
+            ClientMessage::WorktreeSetupAnswer {
+                server_id,
+                session_id,
+                workspace_id,
+                run,
+            } => Message::WorktreeSetupAnswer(super::WorktreeSetupAnswer {
+                server_id: server_id.0,
+                session_id: session_id.0,
+                workspace_id: workspace_id.as_u64(),
+                run: *run,
+            }),
+            ClientMessage::WorktreeSetupStatus {
+                server_id,
+                session_id,
+                request_id,
+                workspace_id,
+            } => Message::WorktreeSetupStatus(super::WorkspaceQuery {
+                server_id: server_id.0,
+                session_id: session_id.0,
+                request_id: *request_id,
+                workspace_id: workspace_id.as_u64(),
+            }),
+            ClientMessage::RepositoryCommands {
+                server_id,
+                session_id,
+                request_id,
+                workspace_id,
+            } => Message::RepositoryCommands(super::WorkspaceQuery {
+                server_id: server_id.0,
+                session_id: session_id.0,
+                request_id: *request_id,
+                workspace_id: workspace_id.as_u64(),
+            }),
             ClientMessage::GitBranches {
                 server_id,
                 session_id,
@@ -782,6 +815,24 @@ fn decode_client_message(message: super::ClientMessage) -> WireResult<ClientMess
                     repository: relative_path(request.repository)?,
                 }
             }
+            Message::WorktreeSetupAnswer(answer) => ClientMessage::WorktreeSetupAnswer {
+                server_id: ServerId(answer.server_id),
+                session_id: SessionId(answer.session_id),
+                workspace_id: workspace(answer.workspace_id),
+                run: answer.run,
+            },
+            Message::WorktreeSetupStatus(query) => ClientMessage::WorktreeSetupStatus {
+                server_id: ServerId(query.server_id),
+                session_id: SessionId(query.session_id),
+                request_id: query.request_id,
+                workspace_id: workspace(query.workspace_id),
+            },
+            Message::RepositoryCommands(query) => ClientMessage::RepositoryCommands {
+                server_id: ServerId(query.server_id),
+                session_id: SessionId(query.session_id),
+                request_id: query.request_id,
+                workspace_id: workspace(query.workspace_id),
+            },
             Message::GitBranches(request) => ClientMessage::GitBranches {
                 server_id: ServerId(request.server_id),
                 session_id: SessionId(request.session_id),
@@ -1068,10 +1119,23 @@ impl TryFrom<&LayoutCommand> for super::LayoutCommand {
                 parent_workspace_id,
                 branch,
                 start,
+                setup,
             } => Command::CreateWorktree(super::CreateWorktree {
                 parent_workspace_id: parent_workspace_id.as_u64(),
                 branch: branch.clone(),
                 start: start.clone(),
+                setup: encode_worktree_setup(*setup),
+            }),
+            LayoutCommand::RunCommand {
+                workspace_id,
+                name,
+                command,
+                approve,
+            } => Command::RunCommand(super::RunCommand {
+                workspace_id: workspace_id.as_u64(),
+                name: name.clone(),
+                command: command.clone(),
+                approve: *approve,
             }),
             LayoutCommand::OpenWorktree {
                 parent_workspace_id,
@@ -1243,6 +1307,13 @@ impl TryFrom<super::LayoutCommand> for LayoutCommand {
                 parent_workspace_id: workspace(create.parent_workspace_id),
                 branch: create.branch,
                 start: create.start,
+                setup: decode_worktree_setup(create.setup),
+            },
+            Command::RunCommand(run) => Self::RunCommand {
+                workspace_id: workspace(run.workspace_id),
+                name: run.name,
+                command: run.command,
+                approve: run.approve,
             },
             Command::OpenWorktree(open) => Self::OpenWorktree {
                 parent_workspace_id: workspace(open.parent_workspace_id),
@@ -2124,6 +2195,51 @@ impl TryFrom<&ServerMessage> for super::ServerMessage {
                     Err(error) => git_commit_reply::Result::Err(error.clone()),
                 }),
             }),
+            ServerMessage::WorktreeReady {
+                workspace_id,
+                repository,
+                setup,
+                teardown,
+                ask,
+                copy_failures,
+            } => Message::WorktreeReady(super::WorktreeReady {
+                workspace_id: workspace_id.as_u64(),
+                repository: repository.to_string_lossy().into_owned(),
+                setup: setup.clone(),
+                teardown: teardown.clone(),
+                ask: *ask,
+                copy_failures: copy_failures.clone(),
+            }),
+            ServerMessage::WorktreeSetupStatus {
+                request_id,
+                workspace_id,
+                status,
+            } => Message::WorktreeSetupStatus(super::WorktreeSetupStatus {
+                request_id: *request_id,
+                workspace_id: workspace_id.as_u64(),
+                status: status.clone(),
+            }),
+            ServerMessage::RepositoryCommands {
+                request_id,
+                workspace_id,
+                result,
+            } => Message::RepositoryCommands(super::RepositoryCommandsReply {
+                request_id: *request_id,
+                workspace_id: workspace_id.as_u64(),
+                result: Some(match result {
+                    Ok(commands) => repository_commands_reply::Result::Ok(super::RunCommands {
+                        commands: commands
+                            .iter()
+                            .map(|entry| super::RunCommandEntry {
+                                name: entry.name.clone(),
+                                command: entry.command.clone(),
+                                approved: entry.approved,
+                            })
+                            .collect(),
+                    }),
+                    Err(error) => repository_commands_reply::Result::Err(error.clone()),
+                }),
+            }),
             ServerMessage::GitBranches {
                 request_id,
                 workspace_id,
@@ -2399,6 +2515,41 @@ fn decode_server_message(message: server_message::Message) -> WireResult<ServerM
                 git_commit_reply::Result::Err(error) => Err(error),
             },
         },
+        Message::WorktreeReady(ready) => {
+            bounded(ready.copy_failures.len(), MAX_LOG_REFS, "copy failures")?;
+            ServerMessage::WorktreeReady {
+                workspace_id: workspace(ready.workspace_id),
+                repository: PathBuf::from(ready.repository),
+                setup: ready.setup,
+                teardown: ready.teardown,
+                ask: ready.ask,
+                copy_failures: ready.copy_failures,
+            }
+        }
+        Message::WorktreeSetupStatus(status) => ServerMessage::WorktreeSetupStatus {
+            request_id: status.request_id,
+            workspace_id: workspace(status.workspace_id),
+            status: status.status,
+        },
+        Message::RepositoryCommands(reply) => ServerMessage::RepositoryCommands {
+            request_id: reply.request_id,
+            workspace_id: workspace(reply.workspace_id),
+            result: match member(reply.result)? {
+                repository_commands_reply::Result::Ok(commands) => {
+                    bounded(commands.commands.len(), MAX_LOG_REFS, "commands")?;
+                    Ok(commands
+                        .commands
+                        .into_iter()
+                        .map(|entry| crate::protocol::RunCommandEntry {
+                            name: entry.name,
+                            command: entry.command,
+                            approved: entry.approved,
+                        })
+                        .collect())
+                }
+                repository_commands_reply::Result::Err(error) => Err(error),
+            },
+        },
         Message::GitBranches(reply) => ServerMessage::GitBranches {
             request_id: reply.request_id,
             workspace_id: workspace(reply.workspace_id),
@@ -2492,4 +2643,24 @@ fn decode_server_message(message: server_message::Message) -> WireResult<ServerM
         Message::ServerAdmin(response) => ServerMessage::ServerAdmin(response.try_into()?),
         Message::Error(message) => ServerMessage::Error { message },
     })
+}
+
+/// Unspecified and any value this build does not know are `Skip`: a declared setup never
+/// runs without someone saying so (ADR 0084).
+pub(super) fn decode_worktree_setup(raw: i32) -> crate::protocol::WorktreeSetup {
+    use crate::protocol::WorktreeSetup;
+    match super::WorktreeSetup::try_from(raw) {
+        Ok(super::WorktreeSetup::Ask) => WorktreeSetup::Ask,
+        Ok(super::WorktreeSetup::Run) => WorktreeSetup::Run,
+        _ => WorktreeSetup::Skip,
+    }
+}
+
+pub(super) fn encode_worktree_setup(setup: crate::protocol::WorktreeSetup) -> i32 {
+    use crate::protocol::WorktreeSetup;
+    (match setup {
+        WorktreeSetup::Ask => super::WorktreeSetup::Ask,
+        WorktreeSetup::Run => super::WorktreeSetup::Run,
+        WorktreeSetup::Skip => super::WorktreeSetup::Skip,
+    }) as i32
 }

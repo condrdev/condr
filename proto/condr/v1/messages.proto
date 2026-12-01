@@ -42,6 +42,9 @@ message ClientMessage {
     TaskRequest task = 29;
     GitCommitBranchesRequest git_commit_branches = 30;
     GitBranchesRequest git_branches = 31;
+    WorktreeSetupAnswer worktree_setup_answer = 32;
+    WorkspaceQuery worktree_setup_status = 33;
+    WorkspaceQuery repository_commands = 34;
   }
 }
 
@@ -108,6 +111,36 @@ message TaskStart {
   // Absent: the Server's default.
   StartPlace place = 2;
   AgentKind agent = 3;
+  // What a new worktree's declared setup does (ADR 0084).
+  WorktreeSetup setup = 4;
+}
+
+// What a new worktree's `condr.toml` setup does when the person has not approved it
+// (ADR 0084); an approved one runs whatever this says. Unspecified, which a Client older
+// than ADR 0084 sends, and an unknown value are SKIP.
+enum WorktreeSetup {
+  WORKTREE_SETUP_UNSPECIFIED = 0;
+  // Ask the Client that asked for the worktree, which answers with WorktreeSetupAnswer.
+  WORKTREE_SETUP_ASK = 1;
+  // Approve it and run it.
+  WORKTREE_SETUP_RUN = 2;
+  WORKTREE_SETUP_SKIP = 3;
+}
+
+// A Client's answer to WorktreeReady's question: run the setup, which approves it, or not.
+message WorktreeSetupAnswer {
+  uint64 server_id = 1;
+  uint64 session_id = 2;
+  uint64 workspace_id = 3;
+  bool run = 4;
+}
+
+// A question about one Workspace, answered with the reply of the same name.
+message WorkspaceQuery {
+  uint64 server_id = 1;
+  uint64 session_id = 2;
+  uint64 request_id = 3;
+  uint64 workspace_id = 4;
 }
 
 message StartPlace {
@@ -484,9 +517,20 @@ message LayoutCommand {
     MoveTabInto move_tab_into = 28;
     PaneTarget move_pane_to_new_tab = 29;
     MoveTabBeside move_tab_beside = 30;
+    RunCommand run_command = 31;
   }
   // 0.2's `show_diff` and `show_file`, which `show_viewer` replaced (ADR 0078).
   reserved 24, 25;
+}
+
+// Runs `[run] name` of the Workspace's `condr.toml` in a Tab of its own, or shows the Tab
+// still open from the last time (ADR 0084). `command` is the text the person saw, which
+// `approve` approves; a file that says otherwise by now is refused.
+message RunCommand {
+  uint64 workspace_id = 1;
+  string name = 2;
+  string command = 3;
+  bool approve = 4;
 }
 
 // Retargets the Workspace's one Pane of the viewer's kind, or opens it in a Tab of its
@@ -545,6 +589,7 @@ message CreateWorktree {
   string branch = 2;
   // Where a new branch starts, a local or remote-tracking branch (ADR 0083).
   optional string start = 3;
+  WorktreeSetup setup = 4;
 }
 
 message OpenWorktree {
@@ -648,7 +693,50 @@ message ServerMessage {
     TaskReply task = 34;
     GitCommitBranchesReply git_commit_branches = 35;
     GitBranchesReply git_branches = 36;
+    WorktreeReady worktree_ready = 37;
+    WorktreeSetupStatus worktree_setup_status = 38;
+    RepositoryCommandsReply repository_commands = 39;
   }
+}
+
+// To the Client that asked for a new worktree (ADR 0084): what its include file failed to
+// copy, and, with `ask`, the commands its `condr.toml` declares, which wait for
+// WorktreeSetupAnswer.
+message WorktreeReady {
+  uint64 workspace_id = 1;
+  string repository = 2;
+  optional string setup = 3;
+  optional string teardown = 4;
+  bool ask = 5;
+  repeated string copy_failures = 6;
+}
+
+// Where a worktree's setup stands: `running`, `asking`, `succeeded`, `failed …` or
+// `skipped …`; absent when it has none.
+message WorktreeSetupStatus {
+  uint64 request_id = 1;
+  uint64 workspace_id = 2;
+  optional string status = 3;
+}
+
+message RepositoryCommandsReply {
+  uint64 request_id = 1;
+  uint64 workspace_id = 2;
+  oneof result {
+    RunCommands ok = 3;
+    string err = 4;
+  }
+}
+
+// `[run]`, by name, each with whether the person approved it as it reads now.
+message RunCommands {
+  repeated RunCommandEntry commands = 1;
+}
+
+message RunCommandEntry {
+  string name = 1;
+  string command = 2;
+  bool approved = 3;
 }
 
 message TaskReply {

@@ -16,6 +16,7 @@ mod terminal_monitor;
 mod terminal_state;
 mod terminal_stream;
 mod workspace_git;
+mod worktree_setup;
 
 use crate::ClientConnection;
 use crate::client_writer::{ClientWriteItem, ClientWriter, ReliableSendError};
@@ -552,6 +553,15 @@ struct RuntimeState {
     agent_control: AgentControl,
     /// A Clone Repository's `git clone`, until its Pane's shell is ready (ADR 0059).
     pending_clones: std::collections::HashMap<PaneId, clones::PendingClone>,
+    /// Each new worktree's setup, by its first Pane (ADR 0084).
+    worktree_setups: std::collections::HashMap<PaneId, worktree_setup::SetupRun>,
+    /// A `[run]` command until its Tab's shell is ready, and the Tab each one opened.
+    pending_runs: std::collections::HashMap<PaneId, worktree_setup::PendingRun>,
+    run_tabs: std::collections::HashMap<(WorkspaceId, String), condr_core::TabId>,
+    /// The repository commands the person approved, by key (ADR 0084).
+    approvals: std::collections::HashSet<String>,
+    /// Where declared scripts are written before they run.
+    scripts_directory: PathBuf,
     terminal_titles: std::collections::HashMap<PaneId, String>,
     /// Each Pane's progress, from OSC 9;4 or an OSC 7501 percentage (ADR 0054).
     terminal_progress: std::collections::HashMap<PaneId, TerminalProgress>,
@@ -634,13 +644,32 @@ impl ShellLaunch {
         Some(self.shell.as_str())
     }
 
-    pub(super) fn pane_environment(&self, pane_id: PaneId) -> PaneEnvironment {
+    /// `roots`: the Workspace's Root Directory and, for a worktree, its repository's.
+    pub(super) fn pane_environment(
+        &self,
+        pane_id: PaneId,
+        roots: (Option<PathBuf>, Option<PathBuf>),
+    ) -> PaneEnvironment {
         PaneEnvironment {
             pane_id,
             socket_path: self.socket_path.clone(),
             shell_integration: self.shell_integration.clone(),
+            workspace_root: roots.0,
+            repository_root: roots.1,
         }
     }
+}
+
+/// The roots a Pane of `workspace` learns (ADR 0084).
+pub(super) fn workspace_roots(
+    workspace: Option<&condr_core::Workspace>,
+) -> (Option<PathBuf>, Option<PathBuf>) {
+    (
+        workspace.map(|workspace| workspace.root_directory().to_path_buf()),
+        workspace
+            .and_then(|workspace| workspace.worktree())
+            .map(|worktree| worktree.parent_root_directory().to_path_buf()),
+    )
 }
 
 struct ClientSubscriber {
@@ -758,6 +787,11 @@ impl RuntimeState {
             agents: std::collections::HashMap::new(),
             agent_control: AgentControl::default(),
             pending_clones: std::collections::HashMap::new(),
+            worktree_setups: std::collections::HashMap::new(),
+            pending_runs: std::collections::HashMap::new(),
+            run_tabs: std::collections::HashMap::new(),
+            approvals: std::collections::HashSet::new(),
+            scripts_directory: std::env::temp_dir().join("condr-scripts"),
             terminal_titles: std::collections::HashMap::new(),
             terminal_progress: std::collections::HashMap::new(),
             pending_terminal_bells: std::collections::HashSet::new(),

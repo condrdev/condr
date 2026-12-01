@@ -1068,6 +1068,7 @@ impl Render for Condr {
             .on_action(|_: &ZoomWindow, window, _| window.zoom_window())
             .on_action(|_: &ToggleFullScreen, window, _| window.toggle_fullscreen())
             .on_action(cx.listener(Self::action_rename_workspace))
+            .on_action(cx.listener(Self::action_run_repository_command))
             .on_action(cx.listener(Self::action_rename_tab))
             .on_action(cx.listener(Self::action_close_pane))
             .on_action(cx.listener(Self::action_close_tab))

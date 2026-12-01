@@ -312,6 +312,7 @@ impl Condr {
                             parent_workspace_id,
                             branch,
                             start,
+                            setup: condr_core::protocol::WorktreeSetup::Ask,
                         },
                         window,
                         cx,
@@ -591,4 +592,105 @@ fn render_worktree_list(
         .gap_1()
         .children(rows)
         .into_any_element()
+}
+
+impl Condr {
+    /// What the Server said of a worktree this Client asked for (ADR 0084): what its include
+    /// file failed to copy, and, with `ask`, whether to run the commands its `condr.toml`
+    /// declares; closing the question without Run skips them.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn worktree_ready(
+        &mut self,
+        key: ConnectionKey,
+        workspace_id: WorkspaceId,
+        repository: PathBuf,
+        setup: Option<String>,
+        teardown: Option<String>,
+        ask: bool,
+        copy_failures: Vec<String>,
+        cx: &mut Context<Self>,
+    ) {
+        if !copy_failures.is_empty() {
+            self.report_error(
+                t!(
+                    "dialogs.worktree.copy_failed",
+                    failures = copy_failures.join("\n")
+                ),
+                cx,
+            );
+        }
+        if !ask {
+            return;
+        }
+        let name = repository.file_name().map_or_else(
+            || repository.display().to_string(),
+            |name| name.to_string_lossy().into_owned(),
+        );
+        let mut commands = Vec::new();
+        commands.extend(setup.map(|setup| ("setup", setup)));
+        commands.extend(teardown.map(|teardown| ("teardown", teardown)));
+        let owner = cx.weak_entity();
+        let handle = self.active_view().handle;
+        cx.defer(move |cx| {
+            let _ = handle.update(cx, |_, window, cx| {
+                let answered = Rc::new(std::cell::Cell::new(false));
+                window.open_alert_dialog(cx, move |alert, _, cx| {
+                    let (answer_ok, answer_close) = (owner.clone(), owner.clone());
+                    let (ok_answered, close_answered) = (answered.clone(), answered.clone());
+                    let mono = cx.theme().mono_font_family.clone();
+                    let description = v_flex()
+                        .gap_2()
+                        .child(t!(
+                            "dialogs.worktree.run_question",
+                            repository = name.clone()
+                        ))
+                        .children(commands.iter().map(|(kind, command)| {
+                            h_flex()
+                                .gap_3()
+                                .items_start()
+                                .child(div().w(rems(4.5)).flex_none().child(*kind))
+                                .child(div().font_family(mono.clone()).child(command.clone()))
+                        }))
+                        .child(t!("dialogs.worktree.run_remembered"));
+                    alert
+                        .confirm()
+                        .title(t!("dialogs.worktree.run_title"))
+                        .description(description)
+                        .ok_text(t!("dialogs.worktree.run"))
+                        .cancel_text(t!("dialogs.worktree.skip_setup"))
+                        .on_ok(move |_, _, cx| {
+                            ok_answered.set(true);
+                            let _ = answer_ok.update(cx, |this, _| {
+                                this.answer_worktree_setup(key, workspace_id, true)
+                            });
+                            true
+                        })
+                        .on_close(move |_, _, cx| {
+                            if !close_answered.replace(true) {
+                                let _ = answer_close.update(cx, |this, _| {
+                                    this.answer_worktree_setup(key, workspace_id, false)
+                                });
+                            }
+                        })
+                });
+            });
+        });
+    }
+
+    fn answer_worktree_setup(&mut self, key: ConnectionKey, workspace_id: WorkspaceId, run: bool) {
+        let Some(connection) = self.connection(key) else {
+            return;
+        };
+        let (Some(server_id), Some(session_id)) =
+            (connection.model.server_id, connection.model.session_id)
+        else {
+            return;
+        };
+        connection.send(ClientMessage::WorktreeSetupAnswer {
+            server_id,
+            session_id,
+            workspace_id,
+            run,
+        });
+    }
 }

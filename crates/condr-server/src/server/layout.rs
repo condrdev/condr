@@ -17,6 +17,15 @@ pub(super) enum ExternalLayoutPlan {
         root: PathBuf,
         name: Option<String>,
     },
+    /// `[run] name` of the Workspace's `condr.toml` (ADR 0084), read off the lock.
+    RunCommand {
+        workspace_id: WorkspaceId,
+        root: PathBuf,
+        name: String,
+        command: String,
+        approve: bool,
+        scripts: PathBuf,
+    },
     CreateWorkspaceDirectory {
         parent: PathBuf,
         directory_name: String,
@@ -29,6 +38,9 @@ pub(super) enum ExternalLayoutPlan {
         branch: String,
         start: Option<String>,
         worktree_root: Option<PathBuf>,
+        /// What its declared setup does unapproved, and who is asked (ADR 0084).
+        setup: condr_core::protocol::WorktreeSetup,
+        requester: Option<ClientWriter>,
     },
     OpenWorktree {
         parent_workspace_id: WorkspaceId,
@@ -49,6 +61,14 @@ pub(super) struct TerminalRestartSpec {
 }
 
 pub(super) enum PreparedExternalLayout {
+    RunCommand {
+        workspace_id: WorkspaceId,
+        name: String,
+        /// What approving the command records, and its script, written.
+        key: String,
+        script: PathBuf,
+        approve: bool,
+    },
     CreateWorkspace {
         root: PathBuf,
         git: Vec<GitRepository>,
@@ -67,6 +87,8 @@ pub(super) enum PreparedExternalLayout {
         base_branch: Option<String>,
         /// The branch is new: a Task's failed Start deletes it again (ADR 0068).
         created_branch: bool,
+        /// What makes a checkout Condr just made ready (ADR 0084); `None` for one reopened.
+        readiness: Option<super::worktree_setup::Readiness>,
     },
     OpenWorktree {
         parent_workspace_id: WorkspaceId,
@@ -112,6 +134,7 @@ pub(super) fn external_layout_plan(
             parent_workspace_id,
             branch,
             start,
+            setup,
         } => {
             let parent_root = state
                 .session
@@ -125,6 +148,8 @@ pub(super) fn external_layout_plan(
                 branch: branch.clone(),
                 start: start.clone(),
                 worktree_root: state.worktree_root.clone(),
+                setup: *setup,
+                requester: None,
             }
         }
         LayoutCommand::OpenWorktree {
@@ -158,6 +183,24 @@ pub(super) fn external_layout_plan(
                 root: workspace.root_directory().to_path_buf(),
             }
         }
+        LayoutCommand::RunCommand {
+            workspace_id,
+            name,
+            command,
+            approve,
+        } => ExternalLayoutPlan::RunCommand {
+            workspace_id: *workspace_id,
+            root: state
+                .session
+                .workspace(*workspace_id)
+                .ok_or_else(|| "unknown Workspace".to_string())?
+                .root_directory()
+                .to_path_buf(),
+            name: name.clone(),
+            command: command.clone(),
+            approve: *approve,
+            scripts: state.scripts_directory.clone(),
+        },
         _ => return Ok(None),
     };
     Ok(Some(plan))
@@ -167,6 +210,33 @@ pub(super) fn prepare_external_layout(
     plan: ExternalLayoutPlan,
 ) -> Result<PreparedExternalLayout, String> {
     match plan {
+        ExternalLayoutPlan::RunCommand {
+            workspace_id,
+            root,
+            name,
+            command,
+            approve,
+            scripts,
+        } => {
+            let commands = condr_core::RepositoryCommands::read(&root)?;
+            if commands.run.get(&name) != Some(&command) {
+                return Err(format!(
+                    "condr.toml no longer runs `{command}` as {name}; look at its [run] again"
+                ));
+            }
+            let key = commands
+                .run_approval(&root, &name)
+                .expect("the command is there");
+            let script = super::worktree_setup::write_script(&scripts, "run", &command)
+                .map_err(|error| format!("cannot write the command's script: {error}"))?;
+            Ok(PreparedExternalLayout::RunCommand {
+                workspace_id,
+                name,
+                key,
+                script,
+                approve,
+            })
+        }
         ExternalLayoutPlan::CreateWorkspace { root, name } => {
             validate_root_directory(&root)?;
             Ok(PreparedExternalLayout::CreateWorkspace {
@@ -204,6 +274,8 @@ pub(super) fn prepare_external_layout(
             branch,
             start,
             worktree_root,
+            setup,
+            requester,
         } => {
             let parent = discover_repository(&parent_root)
                 .map_err(|error| error.to_string())?
@@ -211,6 +283,8 @@ pub(super) fn prepare_external_layout(
             let (child, base_branch, created_branch) =
                 create_worktree(&parent, &branch, start.as_deref(), worktree_root.as_deref())
                     .map_err(|error| error.to_string())?;
+            let readiness =
+                super::worktree_setup::Readiness::prepare(&parent, &child, setup, requester);
             // The shell starts in `apply_prepared_external_layout`, once the Pane exists
             // and its id can go into the shell's environment.
             Ok(PreparedExternalLayout::CreateWorktree {
@@ -220,6 +294,7 @@ pub(super) fn prepare_external_layout(
                 child,
                 base_branch,
                 created_branch,
+                readiness: Some(readiness),
             })
         }
         ExternalLayoutPlan::OpenWorktree {
@@ -419,7 +494,13 @@ pub(super) fn finish_external_layout(
                             &cwd,
                             spec.size,
                             launch.shell(),
-                            Some(&launch.pane_environment(spec.pane_id)),
+                            Some(&launch.pane_environment(
+                                spec.pane_id,
+                                (
+                                    Some(child.root().to_path_buf()),
+                                    Some(parent.root().to_path_buf()),
+                                ),
+                            )),
                         ) {
                             Ok(mut runtime) => {
                                 let updates = runtime
@@ -545,6 +626,7 @@ pub(super) fn apply_layout_command(
         LayoutCommand::CreateWorktree { .. }
         | LayoutCommand::OpenWorktree { .. }
         | LayoutCommand::RemoveWorktree { .. }
+        | LayoutCommand::RunCommand { .. }
         | LayoutCommand::CreateWorkspaceDirectory { .. } => {
             return Err("external layout command was not prepared".into());
         }
@@ -790,11 +872,12 @@ pub(super) fn apply_layout_command(
             .and_then(|pane| pane.cwd())
             .ok_or_else(|| "new Pane has no working directory".to_string())?;
         let launch = state.shell_launch();
+        let roots = super::workspace_roots(candidate.workspace_for_pane(pane_id));
         let mut runtime = TerminalRuntime::spawn_shell(
             cwd,
             TerminalSize::new(24, 80),
             launch.shell(),
-            Some(&launch.pane_environment(pane_id)),
+            Some(&launch.pane_environment(pane_id, roots)),
         )
         .map_err(|error| format!("failed to start terminal: {error}"))?;
         let updates = runtime
@@ -912,6 +995,51 @@ pub(super) fn apply_prepared_external_layout(
     prepared: PreparedExternalLayout,
 ) -> Result<LayoutEffect, String> {
     match prepared {
+        PreparedExternalLayout::RunCommand {
+            workspace_id,
+            name,
+            key,
+            script,
+            approve,
+        } => {
+            if !state.approvals.contains(&key) {
+                if !approve {
+                    return Err(format!("[run] {name} is not approved"));
+                }
+                state.approve(key);
+            }
+            // The Tab still open from the last time shows instead of a second run, whose
+            // server would want the same port (ADR 0084).
+            let open = state
+                .run_tabs
+                .get(&(workspace_id, name.clone()))
+                .and_then(|tab_id| state.session.tab(*tab_id))
+                .filter(|tab| {
+                    state
+                        .session
+                        .workspace(workspace_id)
+                        .is_some_and(|workspace| workspace.tab(tab.id()).is_some())
+                })
+                .and_then(|tab| Some((tab.id(), tab.focused_pane()?.id())));
+            if let Some((tab_id, pane_id)) = open {
+                let mut effect = LayoutEffect::activated(workspace_id, Some(tab_id));
+                effect.result = LayoutResult::TabCreated { tab_id, pane_id };
+                return Ok(effect);
+            }
+            let effect = apply_layout_command(
+                state,
+                LayoutCommand::CreateTab {
+                    workspace_id,
+                    name: Some(name.clone()),
+                    cwd_from: None,
+                },
+            )?;
+            if let LayoutResult::TabCreated { tab_id, pane_id } = effect.result {
+                state.run_tabs.insert((workspace_id, name), tab_id);
+                state.queue_run(pane_id, script);
+            }
+            Ok(effect)
+        }
         PreparedExternalLayout::CreateWorkspace {
             root,
             git,
@@ -947,6 +1075,7 @@ pub(super) fn apply_prepared_external_layout(
             child,
             base_branch,
             created_branch: _,
+            readiness,
         } => {
             let mut candidate = state.session.clone();
             if candidate
@@ -981,11 +1110,12 @@ pub(super) fn apply_prepared_external_layout(
             let snapshot = candidate.snapshot();
             validate_persistable_snapshot(&snapshot)?;
             let launch = state.shell_launch();
+            let roots = super::workspace_roots(candidate.workspace(workspace_id));
             let mut runtime = TerminalRuntime::spawn_shell(
                 child.root(),
                 TerminalSize::new(24, 80),
                 launch.shell(),
-                Some(&launch.pane_environment(pane_id)),
+                Some(&launch.pane_environment(pane_id, roots)),
             )
             .map_err(|error| format!("failed to start terminal: {error}"))?;
             let updates = runtime
@@ -999,6 +1129,9 @@ pub(super) fn apply_prepared_external_layout(
                 pane_id,
             };
             set_workspace_git(state, workspace_id, vec![child]);
+            if let Some(readiness) = readiness {
+                state.begin_worktree_setup(workspace_id, pane_id, readiness);
+            }
             Ok(effect)
         }
         PreparedExternalLayout::OpenWorktree {
@@ -1057,11 +1190,12 @@ pub(super) fn apply_prepared_external_layout(
                     .expect("a new Workspace opens on a terminal Tab")
                     .id();
                 let launch = state.shell_launch();
+                let roots = super::workspace_roots(candidate.workspace(workspace_id));
                 let mut runtime = TerminalRuntime::spawn_shell(
                     child.root(),
                     TerminalSize::new(24, 80),
                     launch.shell(),
-                    Some(&launch.pane_environment(pane_id)),
+                    Some(&launch.pane_environment(pane_id, roots)),
                 )
                 .map_err(|error| format!("failed to start terminal: {error}"))?;
                 let updates = runtime

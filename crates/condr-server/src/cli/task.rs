@@ -57,6 +57,10 @@ pub(crate) enum TaskCommand {
         /// `origin/main`, fetched first; defaults to the repository's HEAD
         #[arg(long, value_name = "REF", requires = "worktree")]
         from: Option<String>,
+        /// Approve and run the setup a new worktree's condr.toml declares, before the
+        /// Agent; without it an unapproved setup is skipped
+        #[arg(long)]
+        trust: bool,
         /// Where the Task was last worked
         #[arg(long = "continue")]
         resume: bool,
@@ -254,6 +258,7 @@ fn task(
             workspace,
             worktree,
             from,
+            trust,
             resume,
             focus,
         } => {
@@ -292,7 +297,19 @@ fn task(
                 workspace_id,
                 tab_id,
                 pane_id,
-            } = request(client, Request::Start { task, place, agent })?
+            } = request(
+                client,
+                Request::Start {
+                    task,
+                    place,
+                    agent,
+                    setup: if trust {
+                        condr_core::protocol::WorktreeSetup::Run
+                    } else {
+                        condr_core::protocol::WorktreeSetup::Skip
+                    },
+                },
+            )?
             else {
                 return Err(unexpected());
             };

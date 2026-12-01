@@ -280,7 +280,7 @@ fn new_shells_get_the_shell_integration_only_while_the_setting_has_it_on() {
     assert_eq!(
         state
             .shell_launch()
-            .pane_environment(pane_id)
+            .pane_environment(pane_id, (None, None))
             .shell_integration,
         Some(directory)
     );
@@ -288,7 +288,7 @@ fn new_shells_get_the_shell_integration_only_while_the_setting_has_it_on() {
     assert_eq!(
         state
             .shell_launch()
-            .pane_environment(pane_id)
+            .pane_environment(pane_id, (None, None))
             .shell_integration,
         None
     );

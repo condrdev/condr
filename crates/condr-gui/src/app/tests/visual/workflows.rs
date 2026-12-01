@@ -350,7 +350,7 @@ fn worktree_actions_use_the_workspace_context_and_real_server() {
         Some(workspace),
         "the row a menu acts on keeps a ring while the menu is open"
     );
-    window.simulate_keystrokes("down down enter");
+    window.simulate_keystrokes("down down down enter");
     window.run_until_parked();
     assert!(
         window.update(|window, cx| window.has_active_dialog(cx)),
@@ -394,7 +394,7 @@ fn worktree_actions_use_the_workspace_context_and_real_server() {
     window.simulate_mouse_down(managed.center(), MouseButton::Right, Modifiers::default());
     window.run_until_parked();
     window.update(|window, cx| _ = window.draw(cx));
-    window.simulate_keystrokes("down down enter");
+    window.simulate_keystrokes("down down down enter");
     window.run_until_parked();
     confirm_alert_dialog(window);
     let dirty_rejected = wait_until(window, |window| {
@@ -487,7 +487,7 @@ fn worktree_actions_use_the_workspace_context_and_real_server() {
     window.simulate_mouse_down(workspace.center(), MouseButton::Right, Modifiers::default());
     window.run_until_parked();
     window.update(|window, cx| _ = window.draw(cx));
-    window.simulate_keystrokes("down down down enter");
+    window.simulate_keystrokes("down down down down enter");
     window.run_until_parked();
     // The repository's linked worktrees are listed, git's own among them (ADR 0083).
     let row = leaked_selector(format!("worktree-row-{}", worktree.display()));
@@ -904,6 +904,110 @@ fn worktree_dialogs_offer_what_the_repository_has() {
                 })
             })
         })
+    }));
+}
+
+/// ADR 0084: a new worktree's unapproved setup asks the Client that made it, and Run runs
+/// it; Run Command lists `[run]` and runs one in its own Tab once its text is approved.
+#[test]
+fn a_worktree_setup_asks_first_and_run_command_runs_in_a_tab() {
+    let _serial_guard = acquire_visual_test_lock();
+    let temp = TestDirectory::new("worktree-setup");
+    let repository = temp.0.join("repository");
+    std::fs::create_dir_all(&repository).unwrap();
+    run_git(&repository, ["init", "--initial-branch", "main"]);
+    run_git(&repository, ["config", "user.name", "Condr Tests"]);
+    run_git(
+        &repository,
+        ["config", "user.email", "condr@example.invalid"],
+    );
+    std::fs::write(repository.join(".gitignore"), "setup-ran\nrun-ran\n").unwrap();
+    std::fs::write(
+        repository.join("condr.toml"),
+        "[worktree]\nsetup = \"printf ok > setup-ran\"\n\n[run]\nhello = \"printf hi > run-ran\"\n",
+    )
+    .unwrap();
+    run_git(&repository, ["add", "."]);
+    run_git(&repository, ["commit", "-m", "initial"]);
+
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    window.update(|_, cx| {
+        view.update(cx, |this, _| {
+            this.send_layout(LayoutCommand::CreateWorkspace {
+                name: None,
+                root_directory: repository.clone(),
+            });
+        });
+    });
+    let mut parent = None;
+    assert!(wait_until(window, |window| {
+        window.read(|app| {
+            let condr = view.read(app);
+            parent = condr
+                .presented()
+                .map(|(_, _, workspace_id, _)| workspace_id);
+            parent.is_some()
+                && condr
+                    .connection(1)
+                    .is_some_and(|connection| !connection.model.workspace_git.is_empty())
+        })
+    }));
+    let parent = parent.unwrap();
+
+    window.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.send_presenting_layout_to(
+                1,
+                LayoutCommand::CreateWorktree {
+                    parent_workspace_id: parent,
+                    branch: "feat/setup".into(),
+                    start: None,
+                    setup: condr_core::protocol::WorktreeSetup::Ask,
+                },
+                window,
+                cx,
+            );
+        })
+    });
+    // The question, then Run.
+    assert!(wait_until(window, |window| {
+        window.update(|window, cx| window.has_active_dialog(cx))
+    }));
+    confirm_alert_dialog(window);
+    let worktree = repository.with_extension("worktrees").join("feat-setup");
+    assert!(
+        wait_until(window, |_| worktree.join("setup-ran").is_file()),
+        "the approved setup ran"
+    );
+
+    window.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.open_run_commands(1, parent, "repository".into(), window, cx)
+        })
+    });
+    let row = "run-command-hello";
+    assert!(wait_until(window, |window| {
+        window.update(|window, cx| _ = window.draw(cx));
+        window.debug_bounds(row).is_some()
+    }));
+    let row = window.debug_bounds(row).unwrap();
+    window.simulate_click(row.center(), Modifiers::default());
+    // Not approved yet: the question, then Run.
+    assert!(wait_until(window, |window| {
+        window.update(|window, cx| window.has_active_dialog(cx))
+    }));
+    confirm_alert_dialog(window);
+    assert!(
+        wait_until(window, |_| repository.join("run-ran").is_file()),
+        "the command ran in its Tab"
+    );
+    assert!(window.read(|app| {
+        view.read(app)
+            .active_session()
+            .and_then(|session| session.workspace(parent))
+            .is_some_and(|workspace| workspace.tabs().iter().any(|tab| tab.name() == "hello"))
     }));
 }
 

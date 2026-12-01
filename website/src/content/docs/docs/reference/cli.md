@@ -180,8 +180,10 @@ condr workspace close <id>
 # fetched first with your own git fetch; a failed fetch is listed under .warnings), else from
 # the remote branch of that name, which it tracks, else from the repository's HEAD.
 # --agent starts that Agent in the new Workspace's first Pane, named after the branch, with
-# --prompt as its first prompt (- reads stdin). Returns .workspace, .tab, .root_pane and .agent
-condr worktree create <branch> [--parent <id>] [--from <ref>] [--agent <kind> [--prompt <text|->]] [--focus]
+# --prompt as its first prompt (- reads stdin), after the setup the repository's condr.toml
+# declares. --trust approves and runs that setup; without it an unapproved one is skipped.
+# Returns .workspace, .tab, .root_pane, .setup (running, asking, skipped: …) and .agent
+condr worktree create <branch> [--parent <id>] [--from <ref>] [--trust] [--agent <kind> [--prompt <text|->]] [--focus]
 
 # The repository's linked worktrees, each with the Workspace open on it, and its local and
 # remote branches as the last fetch left them
@@ -195,7 +197,7 @@ condr worktree open <path> [--parent <id>] [--focus]
 condr worktree remove <workspace id>
 ```
 
-Give each Agent a worktree of its own: `condr worktree create fix-login --from origin/main --agent claude --prompt "Fix the login redirect"`. A refused branch or start point is `rejected` with Git's reason.
+Give each Agent a worktree of its own: `condr worktree create fix-login --from origin/main --trust --agent claude --prompt "Fix the login redirect"`. A refused branch or start point is `rejected` with Git's reason. `agent start` in a worktree whose setup is still running waits for it; a failed setup is `setup_failed`.
 
 ---
 
@@ -337,7 +339,7 @@ condr task edit [<id>] [--title <text>] [--description <text> | --description-fi
 # Start an Agent on it, where the GUI would by default, or in a Workspace, a new worktree or where it was last worked
 # Returns .workspace, .tab and .pane; --focus asks every connected GUI to show the Workspace
 # --from <ref> is where the new worktree's branch starts, fetched first when it is a remote one
-condr task start [<id>] --kind <kind> [--workspace <id> | --worktree [<branch>] [--from <ref>] | --continue] [--focus]
+condr task start [<id>] --kind <kind> [--workspace <id> | --worktree [<branch>] [--from <ref>] [--trust] | --continue] [--focus]
 
 # Archive it; its Workspace closes and its worktree goes only when asked (--remove-worktree needs --close-workspace)
 condr task archive [<id>] [--close-workspace] [--remove-worktree]

@@ -30,6 +30,7 @@ mod power;
 mod presentation;
 mod preview_pane;
 mod right_sidebar;
+mod run_commands;
 mod worktree_dialogs;
 // GPUI renders offscreen on macOS alone.
 #[cfg(all(feature = "test-support", target_os = "macos"))]
@@ -196,6 +197,7 @@ actions!(
         NewTab,
         OpenSettings,
         RenameWorkspace,
+        RunRepositoryCommand,
         RenameTab,
         ClosePane,
         CloseTab,
@@ -359,6 +361,8 @@ pub(crate) struct Condr {
     directory_browser: Option<DirectoryBrowser>,
     /// What the open worktree dialog or Task form lists (ADR 0083).
     branch_source: Option<worktree_dialogs::BranchSource>,
+    /// What the open Run Command dialog lists (ADR 0084).
+    run_listing: Option<run_commands::RunListing>,
     /// The open New Workspace chooser or form (ADR 0059); replaced by the next one.
     new_workspace: Option<NewWorkspaceDialog>,
     /// The Ports page's form, made the first time a window opens the page (ADR 0061).
@@ -613,6 +617,7 @@ impl Condr {
             git_graph: GitGraphState::new(restored_state.git_graph),
             directory_browser: None,
             branch_source: None,
+            run_listing: None,
             new_workspace: None,
             ports_form: None,
             ports_events: None,

@@ -881,6 +881,79 @@ pub(super) fn handle_client(
                 });
                 false
             }
+            ClientMessage::WorktreeSetupAnswer {
+                server_id,
+                session_id,
+                workspace_id,
+                run,
+            } => {
+                let mut state = state.lock().or_abort();
+                if state.server_id == server_id && state.session_id == session_id {
+                    state.answer_worktree_setup(workspace_id, run);
+                }
+                false
+            }
+            ClientMessage::WorktreeSetupStatus {
+                server_id,
+                session_id,
+                request_id,
+                workspace_id,
+            } => {
+                let status = {
+                    let state = state.lock().or_abort();
+                    (state.server_id == server_id && state.session_id == session_id)
+                        .then(|| state.worktree_setup_status(workspace_id))
+                        .flatten()
+                };
+                queue_message(
+                    &outbound,
+                    ServerMessage::WorktreeSetupStatus {
+                        request_id,
+                        workspace_id,
+                        status,
+                    },
+                )
+            }
+            ClientMessage::RepositoryCommands {
+                server_id,
+                session_id,
+                request_id,
+                workspace_id,
+            } => {
+                // The file is read off this loop, as a listing is (ADR 0084).
+                let root = workspace_root(&state, server_id, session_id, workspace_id);
+                let (state, outbound) = (Arc::clone(&state), outbound.clone());
+                thread::spawn(move || {
+                    let result = answer_or_fail(
+                        || {
+                            let root = root?;
+                            let commands = condr_core::RepositoryCommands::read(&root)?;
+                            let state = state.lock().or_abort();
+                            Ok(commands
+                                .run
+                                .keys()
+                                .map(|name| condr_core::protocol::RunCommandEntry {
+                                    name: name.clone(),
+                                    command: commands.run[name].clone(),
+                                    approved: commands
+                                        .run_approval(&root, name)
+                                        .is_some_and(|key| state.approvals.contains(&key)),
+                                })
+                                .collect())
+                        },
+                        Err,
+                    );
+                    queue_message(
+                        &outbound,
+                        ServerMessage::RepositoryCommands {
+                            request_id,
+                            workspace_id,
+                            result,
+                        },
+                    )
+                });
+                false
+            }
             ClientMessage::GitBranches {
                 server_id,
                 session_id,

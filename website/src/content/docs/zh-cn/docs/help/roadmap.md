@@ -19,10 +19,6 @@ Workspace 将展示当前分支关联的 GitHub PR、PR 状态及 CI 检查结�
 
 创建、合并及评审 PR 仍交由 Agent 与 `gh` 处理。
 
-### 开箱即用的 worktree
-
-仓库中提交的一份声明会写明要从父仓库复制哪些被忽略的文件（例如 `.env`），以及准备和清理 worktree 的命令；Condr 第一次执行这些命令前，以及命令变化后，都会先征得你的确认。
-
 ### 把 WSL 发行版作为设备
 
 在 Windows 上，WSL 2 发行版可以作为独立的设备连接，其中运行的 Agent 能被识别并上报状态，Git 也在 Linux 一侧照常工作。**连接远程设备**（Connect Remote Device）会列出本机已安装的发行版。

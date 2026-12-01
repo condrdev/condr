@@ -179,8 +179,10 @@ condr workspace close <id>
 # git fetch 获取，获取失败写在 .warnings 里）；没给 --from 时，从同名的远程分支新建并跟踪它；
 # 都没有时从仓库的 HEAD 新建。
 # --agent 在新 Workspace 的第一个 Pane 里启动该 Agent，以分支名命名，--prompt 是它的第一条
-# 提示（- 从 stdin 读取）。返回 .workspace、.tab、.root_pane 和 .agent
-condr worktree create <分支> [--parent <id>] [--from <ref>] [--agent <kind> [--prompt <文本|->]] [--focus]
+# 提示（- 从 stdin 读取），在仓库 condr.toml 声明的 setup 跑完之后启动。--trust 表示确认并运行
+# 这个 setup；不加时，没确认过的 setup 会被跳过。
+# 返回 .workspace、.tab、.root_pane、.setup（running、asking、skipped: …）和 .agent
+condr worktree create <分支> [--parent <id>] [--from <ref>] [--trust] [--agent <kind> [--prompt <文本|->]] [--focus]
 
 # 仓库的 linked worktree 及打开它们的 Workspace，以及上次获取时的本地和远程分支
 condr worktree list [--parent <id>]
@@ -192,7 +194,7 @@ condr worktree open <路径> [--parent <id>] [--focus]
 condr worktree remove <workspace id>
 ```
 
-给每个 Agent 一个自己的 worktree：`condr worktree create fix-login --from origin/main --agent claude --prompt "修复登录跳转"`。分支或起点被拒绝时返回 `rejected`，并附上 Git 给出的原因。
+给每个 Agent 一个自己的 worktree：`condr worktree create fix-login --from origin/main --trust --agent claude --prompt "修复登录跳转"`。分支或起点被拒绝时返回 `rejected`，并附上 Git 给出的原因。在 setup 还没跑完的 worktree 里 `agent start` 会等它；setup 失败时返回 `setup_failed`。
 
 ---
 
@@ -334,7 +336,7 @@ condr task edit [<id>] [--title <文本>] [--description <文本> | --descriptio
 # 为它启动 Agent：默认位置与 GUI 相同，也可以指定 Workspace、新建 worktree，或在上次的地方继续
 # 返回 .workspace、.tab 和 .pane；--focus 请所有已连接的 GUI 显示这个 Workspace
 # --from <ref> 是新 worktree 分支的起点；是远程分支时会先获取
-condr task start [<id>] --kind <kind> [--workspace <id> | --worktree [<分支>] [--from <ref>] | --continue] [--focus]
+condr task start [<id>] --kind <kind> [--workspace <id> | --worktree [<分支>] [--from <ref>] [--trust] | --continue] [--focus]
 
 # 归档；只有明确指定时才关闭它的 Workspace、删除它的 worktree（--remove-worktree 需要同时给 --close-workspace）
 condr task archive [<id>] [--close-workspace] [--remove-worktree]

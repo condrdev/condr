@@ -19,10 +19,6 @@ A Workspace shows the GitHub PR for its current branch, with the PR's state and 
 
 Creating, merging and reviewing PRs stay with the Agent and `gh`.
 
-### Worktrees ready to use
-
-A file committed to the repository names the ignored files to copy from the parent, such as `.env`, and the commands that set the worktree up and tear it down; Condr asks you before running them the first time and whenever they change.
-
 ### WSL distributions as Devices
 
 On Windows, a WSL 2 distribution connects as a Device of its own, so Agents running in it are recognized and report their state, and Git works on the Linux side. **Connect Remote Device** lists the distributions installed on this machine.

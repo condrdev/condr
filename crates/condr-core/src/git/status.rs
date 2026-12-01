@@ -248,7 +248,7 @@ impl GitRepository {
     }
 
     /// Runs `f` with the repository's ignore stack, or `None` when it cannot be built.
-    fn with_excludes<R>(
+    pub(super) fn with_excludes<R>(
         &self,
         f: impl FnOnce(&Path, &mut gix::AttributeStack<'_>) -> R,
     ) -> Option<R> {
@@ -265,7 +265,11 @@ impl GitRepository {
     }
 }
 
-fn is_excluded(excludes: &mut gix::AttributeStack<'_>, path: &Path, is_dir: bool) -> bool {
+pub(super) fn is_excluded(
+    excludes: &mut gix::AttributeStack<'_>,
+    path: &Path,
+    is_dir: bool,
+) -> bool {
     let mode = if is_dir {
         gix::index::entry::Mode::DIR
     } else {

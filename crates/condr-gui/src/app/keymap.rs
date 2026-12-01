@@ -209,6 +209,13 @@ pub(super) const GROUPS: &[(&str, &[Shortcut])] = &[
                 &[],
             ),
             shortcut(
+                "run-command",
+                "keymap.action.run_command",
+                &RunRepositoryCommand,
+                Needs::Change,
+                &[],
+            ),
+            shortcut(
                 "close-workspace",
                 "keymap.action.close_workspace",
                 &CloseWorkspace,

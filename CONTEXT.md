@@ -172,8 +172,16 @@ A conversation owned and stored by a native Agent CLI, identified by that CLI’
 _Avoid_: Session, process snapshot
 
 **Managed Worktree**:
-A linked Git worktree created by Condr and explicitly associated with its parent repository Workspace. Only a Managed Worktree is eligible for the separate Remove Worktree action; opening an existing directory never grants deletion authority. Removal requires a clean checkout and leaves its Git branch intact. Its branch is checked out as it is when it exists, else made from a start point the person picks, a remote branch fetched first with their own `git fetch`, from the remote branch of that name, which it tracks, or from the parent's `HEAD`; where it started is recorded as its Base Branch (ADR 0034, ADR 0083). It lives in `<repo>.worktrees/<branch>` beside the repository, or where `[server] worktree_root` says: absolute or `~` paths group by repository, relative paths resolve against the repository (ADR 0002).
+A linked Git worktree created by Condr and explicitly associated with its parent repository Workspace. Only a Managed Worktree is eligible for the separate Remove Worktree action; opening an existing directory never grants deletion authority. Removal requires a clean checkout and leaves its Git branch intact. Its branch is checked out as it is when it exists, else made from a start point the person picks, a remote branch fetched first with their own `git fetch`, from the remote branch of that name, which it tracks, or from the parent's `HEAD`; where it started is recorded as its Base Branch (ADR 0034, ADR 0083). Before its Workspace opens it gets the ignored files its `.worktreeinclude` names, and before an Agent starts in it, the setup its repository's `condr.toml` declares, once the person approved it (ADR 0084). It lives in `<repo>.worktrees/<branch>` beside the repository, or where `[server] worktree_root` says: absolute or `~` paths group by repository, relative paths resolve against the repository (ADR 0002).
 _Avoid_: Git Workspace, any detected worktree
+
+**Approval**:
+The person's consent to the commands a repository's `condr.toml` declares, a worktree's setup and teardown together or one `[run]` command, kept by the Server for exactly that text in that repository; a changed command asks again (ADR 0084).
+_Avoid_: trust (the CLI's `--trust` gives one), permission (an Agent's)
+
+**Run Command**:
+A named command of a repository's `condr.toml` `[run]`, run in a Tab of its own named after it, which shows again while still open (ADR 0084).
+_Avoid_: script, task (a Task is written work)
 
 **Session Snapshot**:
 A durable description of Session structure and references to Agent Conversations, including an empty Session, used to rebuild the arrangement after a Server restart. It contains neither terminal history nor live processes nor conversation contents; those contents remain owned by the native CLI.

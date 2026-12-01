@@ -217,6 +217,8 @@ pub enum TaskCommand {
         task: TaskId,
         place: Option<StartPlace>,
         agent: AgentKind,
+        /// What a new worktree's declared setup does (ADR 0084).
+        setup: crate::protocol::WorktreeSetup,
     },
 }
 

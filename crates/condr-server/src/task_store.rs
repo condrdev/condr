@@ -1,11 +1,12 @@
-//! The Device's Tasks on disk (ADR 0068): the `tasks` table of the Server's database
-//! (`store`). Tasks live in the Server's state under its lock; this worker writes their
-//! changes off that lock, as the Snapshot worker writes the Session (ADR 0005).
+//! The Device's Tasks on disk (ADR 0068), the `tasks` table of the Server's database
+//! (`store`), and the repository commands the person approved (ADR 0084), its `approvals`
+//! table. Both live in the Server's state under its lock; this worker writes their changes
+//! off that lock, as the Snapshot worker writes the Session (ADR 0005).
 
 use crate::poison::{OrAbort, abort_server};
 use condr_core::{LastPlace, Task, TaskId, WorkspaceId};
 use rusqlite::{Connection, params};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::io;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
@@ -34,6 +35,8 @@ struct Shared {
 #[derive(Default)]
 struct Pending {
     writes: Writes,
+    /// Approval keys to record.
+    approvals: Vec<String>,
     deadline: Option<Instant>,
     stopping: bool,
 }
@@ -43,13 +46,17 @@ pub(crate) struct OpenedTasks {
     pub(crate) store: TaskStore,
     /// Every Task, archived ones included, with its description.
     pub(crate) tasks: Vec<Task>,
+    /// The approval keys recorded so far.
+    pub(crate) approvals: HashSet<String>,
 }
 
 impl TaskStore {
     /// Opens the Server's database at `path` and reads its Tasks; what a database it cannot
     /// read, or one another Server holds, does is `store::open`'s.
     pub(crate) fn open(path: &Path) -> io::Result<OpenedTasks> {
-        let (connection, tasks) = crate::store::open(path, read)?;
+        let (connection, (tasks, approvals)) = crate::store::open(path, |connection| {
+            Ok((read(connection)?, read_approvals(connection)?))
+        })?;
         let shared = Arc::new(Shared {
             state: Mutex::new(Pending::default()),
             wake: Condvar::new(),
@@ -69,7 +76,21 @@ impl TaskStore {
                 worker: Some(worker),
             },
             tasks,
+            approvals,
         })
+    }
+
+    /// Records an approval soon.
+    pub(crate) fn approve(&self, key: String) {
+        let mut state = self.shared.state.lock().or_abort();
+        if state.stopping {
+            return;
+        }
+        state.approvals.push(key);
+        state
+            .deadline
+            .get_or_insert_with(|| Instant::now() + DEBOUNCE);
+        self.shared.wake.notify_one();
     }
 
     /// Writes `task` soon, or deletes `id` when it is `None`; a later change to the same
@@ -152,13 +173,20 @@ fn read(connection: &Connection) -> rusqlite::Result<Vec<Task>> {
     rows.collect()
 }
 
+/// The approval keys in the database.
+fn read_approvals(connection: &Connection) -> rusqlite::Result<HashSet<String>> {
+    let mut statement = connection.prepare("SELECT key FROM approvals")?;
+    let keys = statement.query_map([], |row| row.get(0))?;
+    keys.collect()
+}
+
 fn run_worker(mut connection: Connection, shared: &Shared) -> io::Result<()> {
     let mut shutdown_attempts = 0;
     loop {
-        let Some(writes) = wait_for_writes(shared) else {
+        let Some((writes, approvals)) = wait_for_writes(shared) else {
             return Ok(());
         };
-        let Err(error) = write(&mut connection, &writes) else {
+        let Err(error) = write(&mut connection, &writes, &approvals) else {
             continue;
         };
         let mut state = shared.state.lock().or_abort();
@@ -166,6 +194,7 @@ fn run_worker(mut connection: Connection, shared: &Shared) -> io::Result<()> {
         for (id, task) in writes {
             state.writes.entry(id).or_insert(task);
         }
+        state.approvals.extend(approvals);
         if state.stopping {
             shutdown_attempts += 1;
             if shutdown_attempts >= SHUTDOWN_WRITE_ATTEMPTS {
@@ -180,11 +209,16 @@ fn run_worker(mut connection: Connection, shared: &Shared) -> io::Result<()> {
     }
 }
 
-fn wait_for_writes(shared: &Shared) -> Option<Writes> {
+fn wait_for_writes(shared: &Shared) -> Option<(Writes, Vec<String>)> {
     let mut state = shared.state.lock().or_abort();
     loop {
         if state.stopping {
-            return (!state.writes.is_empty()).then(|| std::mem::take(&mut state.writes));
+            return (!state.writes.is_empty() || !state.approvals.is_empty()).then(|| {
+                (
+                    std::mem::take(&mut state.writes),
+                    std::mem::take(&mut state.approvals),
+                )
+            });
         }
         let Some(deadline) = state.deadline else {
             state = shared.wake.wait(state).or_abort();
@@ -193,18 +227,34 @@ fn wait_for_writes(shared: &Shared) -> Option<Writes> {
         let now = Instant::now();
         if now >= deadline {
             state.deadline = None;
-            return Some(std::mem::take(&mut state.writes));
+            return Some((
+                std::mem::take(&mut state.writes),
+                std::mem::take(&mut state.approvals),
+            ));
         }
         state = shared.wake.wait_timeout(state, deadline - now).or_abort().0;
     }
 }
 
-fn write(connection: &mut Connection, writes: &Writes) -> rusqlite::Result<()> {
+fn write(
+    connection: &mut Connection,
+    writes: &Writes,
+    approvals: &[String],
+) -> rusqlite::Result<()> {
     let text = |path: &Option<PathBuf>| {
         path.as_ref()
             .map(|path| path.to_string_lossy().into_owned())
     };
     let transaction = connection.transaction()?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs() as i64);
+    for key in approvals {
+        transaction.execute(
+            "INSERT OR IGNORE INTO approvals (key, approved_at) VALUES (?1, ?2)",
+            params![key, now],
+        )?;
+    }
     for (id, task) in writes {
         let Some(task) = task else {
             transaction.execute("DELETE FROM tasks WHERE id = ?1", [id.to_string()])?;

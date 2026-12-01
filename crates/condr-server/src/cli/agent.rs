@@ -155,17 +155,21 @@ pub(super) fn agent(
         },
         AgentCommand::Hooks { .. } => unreachable!("handled locally by run_agent"),
     };
-    let retry_until = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    let mut retry_until = std::time::Instant::now() + std::time::Duration::from_secs(2);
     let response = loop {
         let response = client.agent(request.clone())?;
+        let code = response.as_ref().err().map(|error| error.code.as_str());
+        let starting = matches!(request, Request::Start { .. });
+        // A worktree's setup may take minutes: the Agent waits for it however long, and
+        // the shell's own wait starts after it (ADR 0084).
+        if starting && code == Some("setup_running") {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            retry_until = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            continue;
+        }
         // A new shell can still be initializing. Retrying is safe only when the
         // Server explicitly rejected the launch before enqueueing any input.
-        if matches!(request, Request::Start { .. })
-            && response
-                .as_ref()
-                .is_err_and(|error| error.code == "pane_busy")
-            && std::time::Instant::now() < retry_until
-        {
+        if starting && code == Some("pane_busy") && std::time::Instant::now() < retry_until {
             std::thread::sleep(std::time::Duration::from_millis(100));
             continue;
         }

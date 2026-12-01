@@ -482,6 +482,8 @@ impl Condr {
                                     let parent_branch = parent_branch.clone();
                                     let open_name = workspace_name.clone();
                                     let remove_name = workspace_name.clone();
+                                    let run_owner = menu_owner.clone();
+                                    let run_name = workspace_name.clone();
                                     let menu = menu.item(
                                         PopupMenuItem::new(t!("sidebar.workspace_menu.rename"))
                                             .icon(menu_icon(Glyph::Pencil))
@@ -499,6 +501,26 @@ impl Condr {
                                                 });
                                             }),
                                     );
+                                    let menu =
+                                        menu.item(
+                                            PopupMenuItem::new(t!(
+                                                "sidebar.workspace_menu.run_command"
+                                            ))
+                                            .icon(menu_icon(Glyph::SquareTerminal))
+                                            .disabled(!connected)
+                                            .on_click(move |_, window, cx| {
+                                                let name = run_name.clone();
+                                                let _ = run_owner.update(cx, |this, cx| {
+                                                    this.open_run_commands(
+                                                        key,
+                                                        workspace_id,
+                                                        name,
+                                                        window,
+                                                        cx,
+                                                    )
+                                                });
+                                            }),
+                                        );
                                     let menu = if supports_worktrees {
                                         menu.separator()
                                             .item(

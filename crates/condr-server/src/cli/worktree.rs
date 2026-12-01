@@ -3,6 +3,7 @@
 
 use super::workspace::{caller_workspace, tab_info, workspace_info};
 use super::*;
+use condr_core::protocol::WorktreeSetup;
 use std::io::Read as _;
 
 #[derive(Subcommand)]
@@ -24,6 +25,10 @@ pub(crate) enum WorktreeCommand {
         /// The Agent's first prompt; `-` reads it from stdin
         #[arg(long, value_name = "TEXT", requires = "agent")]
         prompt: Option<String>,
+        /// Approve and run the setup the repository's condr.toml declares; without it an
+        /// unapproved setup is skipped
+        #[arg(long)]
+        trust: bool,
         /// Ask every connected GUI to show the new Workspace
         #[arg(long)]
         focus: bool,
@@ -67,6 +72,7 @@ fn worktree(
             from,
             agent,
             prompt,
+            trust,
             focus,
         } => {
             let parent = parent_workspace(client, device, parent)?;
@@ -114,6 +120,11 @@ fn worktree(
                     parent_workspace_id: parent,
                     branch: branch.clone(),
                     start: from,
+                    setup: if trust {
+                        WorktreeSetup::Run
+                    } else {
+                        WorktreeSetup::Skip
+                    },
                 },
             )?
             else {
@@ -135,6 +146,7 @@ fn worktree(
                 "workspace": workspace_info(workspace),
                 "tab": tab_info(workspace, tab),
                 "root_pane": pane.map(|pane| pane_info(client, workspace, tab, pane)),
+                "setup": client.worktree_setup_status(workspace_id)?,
                 "warnings": warnings,
             });
             if let (Some((kind, args)), Some(pane)) = (agent, pane) {

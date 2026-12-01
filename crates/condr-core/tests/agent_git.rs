@@ -229,6 +229,68 @@ fn worktree_start_points_track_remote_branches_and_fetch_moves_the_base() {
     assert!(error.starts_with("git fetch origin failed"), "{error}");
 }
 
+/// ADR 0084: a new worktree copies what git ignores and `.worktreeinclude` names, from the
+/// worktree's own copy of that file, and leaves what is already there.
+#[test]
+fn a_new_worktree_copies_the_ignored_files_its_include_file_names() {
+    let temp = TempDirectory::new("git-worktree-include");
+    let repository = temp.path().join("repository");
+    fs::create_dir_all(&repository).unwrap();
+    git(&repository, ["init", "--initial-branch", "main"]);
+    git(&repository, ["config", "user.name", "Condr Tests"]);
+    git(
+        &repository,
+        ["config", "user.email", "condr@example.invalid"],
+    );
+    let write = |path: &str, text: &str| {
+        let path = repository.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    };
+    write(
+        ".gitignore",
+        ".env*\n!.env.example\nnode_modules/\nbuild/\n",
+    );
+    write(".worktreeinclude", ".env*\nnode_modules/\nbuild/keep.txt\n");
+    write(".env.example", "EXAMPLE=1\n");
+    git(&repository, ["add", "."]);
+    git(&repository, ["commit", "-m", "initial"]);
+    write(".env", "SECRET=1\n");
+    write(".env.local", "LOCAL=1\n");
+    write("apps/web/.env.local", "WEB=1\n");
+    write("node_modules/pkg/index.js", "module.exports = 1\n");
+    write("build/keep.txt", "built\n");
+    write("notes.txt", "untracked but not ignored\n");
+
+    let parent = discover_repository(&repository).unwrap().unwrap();
+    let (child, _, _) =
+        create_worktree(&parent, "feat/include", None, Some(&temp.path().join("w"))).unwrap();
+    fs::write(child.root().join(".env.local"), "MINE=1\n").unwrap();
+    let report = parent.copy_included(child.root());
+    assert!(report.failures.is_empty(), "{:?}", report.failures);
+    let copied: Vec<String> = report
+        .copied
+        .iter()
+        .map(|path| path.to_string_lossy().replace('\\', "/"))
+        .collect();
+    assert_eq!(copied, [".env", "apps/web/.env.local", "node_modules"]);
+    let read = |path: &str| fs::read_to_string(child.root().join(path)).unwrap();
+    assert_eq!(read(".env"), "SECRET=1\n");
+    assert_eq!(read(".env.local"), "MINE=1\n", "what is there stays");
+    assert_eq!(read("node_modules/pkg/index.js"), "module.exports = 1\n");
+    assert!(
+        !child.root().join("notes.txt").exists(),
+        "only ignored files are copied"
+    );
+    assert!(
+        !child.root().join("build/keep.txt").exists(),
+        "an ignored directory nothing matches is not searched"
+    );
+    // Without the file in the worktree, nothing is copied.
+    fs::remove_file(child.root().join(".worktreeinclude")).unwrap();
+    assert!(parent.copy_included(child.root()).copied.is_empty());
+}
+
 #[test]
 fn worktree_association_survives_parent_workspace_close() {
     let mut session = Session::new();

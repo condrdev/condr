@@ -6,6 +6,8 @@
 mod branches;
 mod changes;
 #[cfg(feature = "runtime")]
+mod include;
+#[cfg(feature = "runtime")]
 mod log;
 #[cfg(feature = "runtime")]
 mod repository;
@@ -20,6 +22,8 @@ pub use changes::{
     GitDiffStat, GitLog, GitRef, LinkedWorktree, LogFilter, LogStart, MAX_DIFF_BYTES,
     MAX_GIT_CHANGES, OldFile,
 };
+#[cfg(feature = "runtime")]
+pub use include::{INCLUDE_FILE, IncludeReport};
 #[cfg(feature = "runtime")]
 pub use repository::{
     GitBase, GitError, GitFingerprint, GitRepository, branch_is_checked_out, create_worktree,

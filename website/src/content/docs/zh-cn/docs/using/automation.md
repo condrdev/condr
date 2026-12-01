@@ -13,6 +13,8 @@ description: 安装 Skill、配置环境变量，并利用 condr CLI 实现多 A
 - `CONDR_PANE_ID`：当前窗格的编号。
 - `CONDR_SOCKET_PATH`：连接 Condr 服务端的 Socket 通讯路径。
 - `CONDR_BIN_PATH`：`condr` 可执行文件的绝对路径。
+- `CONDR_WORKSPACE_ROOT`：工作区的根目录。
+- `CONDR_REPOSITORY_ROOT`：在 Worktree 的工作区里，它所属仓库的根目录，setup 可以从这里复制或链接文件。
 
 在窗格中直接运行 `condr` 命令（如 `condr pane split`）会默认作用于当前所在的 Workspace 和 Tab。除 `pane read` 输出纯文本外，其他命令默认输出 JSON 结构，方便 Agent 解析处理。
 

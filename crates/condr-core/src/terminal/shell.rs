@@ -65,6 +65,10 @@ pub struct PaneEnvironment {
     pub socket_path: String,
     /// Where the Server wrote the shell integration, when it is on (ADR 0055).
     pub shell_integration: Option<PathBuf>,
+    /// The Workspace's Root Directory, and a worktree's repository's, which scripts a
+    /// repository declares copy from (ADR 0084).
+    pub workspace_root: Option<PathBuf>,
+    pub repository_root: Option<PathBuf>,
 }
 
 impl PaneEnvironment {
@@ -72,6 +76,8 @@ impl PaneEnvironment {
     pub const PANE_ID: &'static str = "CONDR_PANE_ID";
     pub const SOCKET_PATH: &'static str = "CONDR_SOCKET_PATH";
     pub const BIN_PATH: &'static str = "CONDR_BIN_PATH";
+    pub const WORKSPACE_ROOT: &'static str = "CONDR_WORKSPACE_ROOT";
+    pub const REPOSITORY_ROOT: &'static str = "CONDR_REPOSITORY_ROOT";
 
     /// Sets the `CONDR_*` variables and puts the directory holding this executable in
     /// front of `PATH`, so a portable or `cargo run` build has `condr` on the Pane's PATH
@@ -80,6 +86,12 @@ impl PaneEnvironment {
         command.env(Self::ENV, "1");
         command.env(Self::PANE_ID, self.pane_id.as_u64().to_string());
         command.env(Self::SOCKET_PATH, &self.socket_path);
+        if let Some(root) = &self.workspace_root {
+            command.env(Self::WORKSPACE_ROOT, root);
+        }
+        if let Some(root) = &self.repository_root {
+            command.env(Self::REPOSITORY_ROOT, root);
+        }
         if let Ok(executable) = std::env::current_exe() {
             command.env(Self::BIN_PATH, executable);
         }
@@ -318,9 +330,19 @@ mod shell_tests {
             pane_id: PaneId::from_u64(42),
             socket_path: "/run/condr.sock".into(),
             shell_integration: None,
+            workspace_root: Some("/src/api.worktrees/fix".into()),
+            repository_root: Some("/src/api".into()),
         }
         .apply(&mut command);
         assert_eq!(command.get_env("CONDR_ENV").unwrap(), "1");
+        assert_eq!(
+            command.get_env("CONDR_WORKSPACE_ROOT").unwrap(),
+            "/src/api.worktrees/fix"
+        );
+        assert_eq!(
+            command.get_env("CONDR_REPOSITORY_ROOT").unwrap(),
+            "/src/api"
+        );
         assert_eq!(command.get_env("CONDR_PANE_ID").unwrap(), "42");
         assert_eq!(
             command.get_env("CONDR_SOCKET_PATH").unwrap(),

@@ -14,10 +14,10 @@ pub(crate) mod persistence;
 mod poison;
 mod server;
 pub mod ssh;
-#[cfg(feature = "tasks")]
+#[cfg(feature = "store")]
 pub(crate) mod store;
 pub mod supervisor;
-#[cfg(feature = "tasks")]
+#[cfg(feature = "store")]
 pub(crate) mod task_store;
 #[cfg(test)]
 pub(crate) mod test_support;

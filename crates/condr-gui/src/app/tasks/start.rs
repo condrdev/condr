@@ -387,6 +387,7 @@ impl Condr {
                     task: task_id,
                     place: Some(place),
                     agent,
+                    setup: condr_core::protocol::WorktreeSetup::Ask,
                 },
                 TaskRequest::Start(task_id),
             )

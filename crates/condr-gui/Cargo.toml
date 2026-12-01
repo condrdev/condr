@@ -13,7 +13,7 @@ path = "src/main.rs"
 
 [features]
 # The GUI's tests run a Server in process, Tasks and all (ADR 0068).
-test-support = ["gpui-kit/test-support", "condr-server/tasks"]
+test-support = ["gpui-kit/test-support", "condr-server/store"]
 
 [dependencies]
 async-channel.workspace = true

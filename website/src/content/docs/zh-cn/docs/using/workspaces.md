@@ -29,8 +29,25 @@ Workspace（工作区）是 Condr 管理项目的基本单位。一个工作区�
 - **放在哪**：默认在仓库旁边的 `<仓库名>.worktrees/<分支>`，Server 配置里的 `worktree_root` 可以改。它会作为一个独立的工作区打开，列在仓库下面。
 - **审查**：Changes 会拿 Worktree 和它的起点分支比较，并显示两边各自多出的提交，例如 `领先 3 · 落后 12`。落后时，让 Agent 把基准分支合并进来。
 - **打开已有的**：右键仓库的工作区 → **打开已有 Worktree**（Open Existing Worktree）会列出这个仓库的其他检出，包括用 `git worktree add` 建的；**浏览…** 可以选任意文件夹。Condr 不会删除不是它创建的 Worktree。
+- **准备好再用**：新 Worktree 里只有已提交的文件。在仓库里提交两个文件，Condr 就会在 Agent 启动前把每个新 Worktree 准备好：
+  - `.worktreeinclude`，写法同 `.gitignore`，列出要从仓库文件夹复制过来的被忽略文件，例如 `.env*` 或 `node_modules/`。只复制 git 忽略的文件，文件夹整个复制，Worktree 里已有的文件保留不动。
+  - `condr.toml` 声明在新 Worktree 第一个终端里运行的 setup（输出留在那个终端里），以及随时可以运行的命令：
+
+    ```toml
+    [worktree]
+    setup = "pnpm install"
+
+    [run]
+    dev = "pnpm dev"
+
+    [windows.worktree]   # Windows 上替代上面那条
+    setup = "pnpm install"
+    ```
+
+    这些命令用 `sh` 运行（Windows 上用 PowerShell），和你自己用什么 shell 无关。第一次运行前，以及命令改变后，Condr 会列出命令请你确认；选 **跳过 setup**（Skip setup）就不运行。在 Worktree 里启动的 Agent 会等 setup 跑完，setup 失败时不启动，Worktree 保留下来供你查看。
+- **运行命令**：右键工作区 → **运行命令…**（Run Command…），或在 Command Palette 里选 **运行命令**，会列出它 `condr.toml` 里的 `[run]` 命令。命令在单独的 Tab 里运行，第一次需要你确认；那个 Tab 还开着时再选一次，会切到那个 Tab。
 - **移除**：右键 Worktree 的工作区 → **移除 Worktree**（Remove Worktree）。文件夹会删除，分支保留；有未提交或未跟踪的文件时，Condr 会拒绝。
-- **命令行**：`condr worktree create fix-login --from origin/main --agent claude --prompt "修复登录跳转"` 会建好 Worktree，并在里面启动 Agent、发出第一条提示；`condr worktree list`、`open` 和 `remove` 负责其余操作。参见 [CLI 参考](/zh-cn/docs/reference/cli/#worktrees)。
+- **命令行**：`condr worktree create fix-login --from origin/main --trust --agent claude --prompt "修复登录跳转"` 会建好 Worktree，运行它的 setup，再在里面启动 Agent、发出第一条提示；不加 `--trust` 时，没确认过的 setup 会被跳过；`condr worktree list`、`open` 和 `remove` 负责其余操作。参见 [CLI 参考](/zh-cn/docs/reference/cli/#worktrees)。
 
 ## 划分与整理终端界面
 

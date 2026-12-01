@@ -136,7 +136,12 @@ impl TryFrom<&TaskCommand> for super::TaskCommand {
                 TaskCommand::List { archived } => Command::List(TaskList {
                     archived: *archived,
                 }),
-                TaskCommand::Start { task, place, agent } => Command::Start(TaskStart {
+                TaskCommand::Start {
+                    task,
+                    place,
+                    agent,
+                    setup,
+                } => Command::Start(TaskStart {
                     task: task_id_bytes(task),
                     place: place.as_ref().map(|place| {
                         use start_place::Place;
@@ -156,6 +161,7 @@ impl TryFrom<&TaskCommand> for super::TaskCommand {
                         }
                     }),
                     agent: super::AgentKind::from(*agent) as i32,
+                    setup: super::messages::encode_worktree_setup(*setup),
                 }),
             }),
         })
@@ -216,6 +222,7 @@ impl TryFrom<super::TaskCommand> for TaskCommand {
                     })
                     .transpose()?,
                 agent: command_agent_kind(start.agent)?,
+                setup: super::messages::decode_worktree_setup(start.setup),
             },
         })
     }

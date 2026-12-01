@@ -146,6 +146,7 @@ fn start_task(
             task,
             place,
             agent: AgentKind::Claude,
+            setup: condr_core::protocol::WorktreeSetup::Skip,
         })
         .unwrap()
         .map(|response| match response {
@@ -283,6 +284,71 @@ fn a_task_starts_in_a_new_tab_with_its_file_and_one_sentence() {
         connection.task(TaskCommand::Delete { task }).unwrap(),
         Ok(TaskResponse::Done)
     );
+}
+
+/// ADR 0084: a Start in a new worktree runs its trusted setup before the Agent and answers
+/// once the Agent is typed; a failed setup keeps the worktree and the Task, without an Agent.
+#[test]
+fn a_new_worktree_runs_its_setup_before_the_agent_and_a_failed_one_keeps_it() {
+    let fixture = Fixture::new("setup");
+    let args = fixture.agent(AgentKind::Claude, "claude");
+    let mut connection = fixture.connect();
+    let (repository, _) = fixture.repository(&mut connection);
+    std::fs::write(
+        repository.join("condr.toml"),
+        "[worktree]\nsetup = \"sleep 1; printf ok > setup-done\"\n",
+    )
+    .unwrap();
+    run_git(&repository, &["add", "condr.toml"]);
+    run_git(&repository, &["commit", "-q", "-m", "setup"]);
+    let start = |connection: &mut ClientConnection, task: TaskId| {
+        connection
+            .task(TaskCommand::Start {
+                task,
+                place: Some(StartPlace::NewWorktree {
+                    branch: None,
+                    start: None,
+                }),
+                agent: AgentKind::Claude,
+                setup: condr_core::protocol::WorktreeSetup::Run,
+            })
+            .unwrap()
+    };
+
+    let task = new_task(&mut connection, "Fix the login bug", Some(&repository));
+    let Ok(TaskResponse::Started { workspace_id, .. }) = start(&mut connection, task) else {
+        panic!("the Task starts");
+    };
+    let folder = fixture
+        .session()
+        .workspace(workspace_id)
+        .unwrap()
+        .root_directory()
+        .to_path_buf();
+    assert_eq!(
+        std::fs::read_to_string(folder.join("setup-done")).unwrap(),
+        "ok",
+        "the setup ran before the answer"
+    );
+    agent_args(&args);
+    assert_eq!(get(&mut connection, task).workspace, Some(workspace_id));
+
+    // A setup that fails: the Task holds its worktree, and no Agent starts.
+    std::fs::write(
+        repository.join("condr.toml"),
+        "[worktree]\nsetup = \"exit 4\"\n",
+    )
+    .unwrap();
+    run_git(&repository, &["commit", "-q", "-am", "failing"]);
+    std::fs::remove_file(&args).unwrap();
+    let failing = new_task(&mut connection, "Fix the logout bug", Some(&repository));
+    let Ok(TaskResponse::Started { workspace_id, .. }) = start(&mut connection, failing) else {
+        panic!("a failed setup still starts the Task");
+    };
+    assert!(fixture.session().workspace(workspace_id).is_some());
+    assert_eq!(get(&mut connection, failing).workspace, Some(workspace_id));
+    thread::sleep(Duration::from_millis(500));
+    assert!(!args.exists(), "no Agent after a failed setup");
 }
 
 /// ADR 0068: before the commit point a failed Start closes what it opened, removes the
@@ -501,6 +567,7 @@ fn a_second_start_is_refused_and_a_start_outlives_its_requester() {
                     task,
                     place: None,
                     agent: AgentKind::Claude,
+                    setup: condr_core::protocol::WorktreeSetup::Skip,
                 },
             },
         )
@@ -536,6 +603,7 @@ fn a_second_start_is_refused_and_a_start_outlives_its_requester() {
                 task: later,
                 place: None,
                 agent: AgentKind::Claude,
+                setup: condr_core::protocol::WorktreeSetup::Skip,
             },
         },
     )
@@ -704,6 +772,7 @@ fn a_server_stopped_mid_start_keeps_the_workspace_without_a_task() {
                     start: None,
                 }),
                 agent: AgentKind::Claude,
+                setup: condr_core::protocol::WorktreeSetup::Skip,
             },
         },
     )

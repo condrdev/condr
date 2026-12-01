@@ -23,6 +23,9 @@ sidebar:
     rename:
       en: Rename Workspace
       zh-CN: 重命名 Workspace
+    run_command:
+      en: Run Command…
+      zh-CN: 运行命令…
     create_worktree:
       en: Create Worktree
       zh-CN: 创建 Worktree

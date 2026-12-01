@@ -62,6 +62,9 @@ keymap:
     rename_workspace:
       en: Rename workspace
       zh-CN: 重命名 Workspace
+    run_command:
+      en: Run command
+      zh-CN: 运行命令
     close_workspace:
       en: Close workspace
       zh-CN: 关闭 Workspace

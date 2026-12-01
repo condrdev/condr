@@ -126,6 +126,7 @@ fn start_takes_its_defaults_and_a_successful_start_selects_the_agent() {
                                 start: None,
                             }),
                         agent: AgentKind::Claude,
+                        setup: condr_core::protocol::WorktreeSetup::Ask,
                     },
                 ..
             } if task == task_id

@@ -28,6 +28,10 @@ pub(super) struct TerminalNotices {
     /// The shell command running now, as its shell marked it (ADR 0055).
     pub(super) command: Option<RunningCommand>,
     pub(super) finished_commands: Vec<FinishedCommand>,
+    /// How many commands have ended, however short, and how the last one did, which a
+    /// declared setup waits on (ADR 0084).
+    pub(super) commands_ended: u64,
+    pub(super) last_exit: Option<i32>,
     /// What the agent said since the agent probe last drained them, oldest first.
     pub(super) agent_events: Vec<AgentNotice>,
     pub(super) agent: AgentDetector,
@@ -205,6 +209,8 @@ impl TerminalNotices {
         let Some(command) = self.command.take() else {
             return;
         };
+        self.commands_ended += 1;
+        self.last_exit = exit_code;
         let duration = command.started.elapsed();
         if command.agent || self.agent.agent().is_some() || duration < LONG_COMMAND {
             return;

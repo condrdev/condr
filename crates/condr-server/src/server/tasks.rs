@@ -14,10 +14,12 @@ pub(super) mod start;
 pub(super) struct Tasks {
     /// Every Task, archived ones included, each with its description.
     items: BTreeMap<TaskId, Task>,
-    #[cfg(feature = "tasks")]
+    #[cfg(feature = "store")]
     store: Option<crate::task_store::TaskStore>,
     /// Where each Task's file goes once it starts: `<data directory>/tasks`.
     files: PathBuf,
+    /// The approvals the database held when it opened, until the Server takes them.
+    approvals: std::collections::HashSet<String>,
     /// The Workspace each Start under way has chosen, which no other Start may take.
     pub(super) claims: HashMap<TaskId, WorkspaceId>,
     /// The agents a test starts in place of the ones on PATH.
@@ -30,13 +32,14 @@ pub(super) struct Tasks {
 
 impl Tasks {
     /// Tasks kept in memory only, their files under `files`.
-    #[cfg_attr(not(feature = "tasks"), allow(dead_code))]
+    #[cfg_attr(not(feature = "store"), allow(dead_code))]
     pub(super) fn in_memory(files: PathBuf) -> Self {
         Self {
             items: BTreeMap::new(),
-            #[cfg(feature = "tasks")]
+            #[cfg(feature = "store")]
             store: None,
             files,
+            approvals: std::collections::HashSet::new(),
             claims: HashMap::new(),
             #[cfg(test)]
             agents: None,
@@ -48,12 +51,12 @@ impl Tasks {
     /// The Device's Tasks from the Server's database in `data_directory`, or in memory for a
     /// Server without one; `None` for a build without the task store, which keeps none.
     pub(super) fn open(data_directory: Option<&std::path::Path>, files: PathBuf) -> Option<Self> {
-        #[cfg(not(feature = "tasks"))]
+        #[cfg(not(feature = "store"))]
         {
             let _ = (data_directory, files);
             None
         }
-        #[cfg(feature = "tasks")]
+        #[cfg(feature = "store")]
         {
             let mut tasks = Self::in_memory(files);
             let Some(directory) = data_directory else {
@@ -68,6 +71,7 @@ impl Tasks {
                         .map(|task| (task.id, task))
                         .collect();
                     tasks.store = Some(opened.store);
+                    tasks.approvals = opened.approvals;
                 }
                 Err(error) => tracing::error!(
                     "cannot open the Server database {}: {error}; Tasks are kept in memory until \
@@ -79,9 +83,24 @@ impl Tasks {
         }
     }
 
+    /// The approvals the database held when it opened (ADR 0084).
+    pub(super) fn take_approvals(&mut self) -> std::collections::HashSet<String> {
+        std::mem::take(&mut self.approvals)
+    }
+
+    /// Writes an approval to the database, when there is one (ADR 0084).
+    pub(super) fn record_approval(&self, key: &str) {
+        #[cfg(feature = "store")]
+        if let Some(store) = &self.store {
+            store.approve(key.to_owned());
+        }
+        #[cfg(not(feature = "store"))]
+        let _ = key;
+    }
+
     /// Writes what is pending; the Server calls it on its way out.
     pub(super) fn shutdown(&mut self) -> io::Result<()> {
-        #[cfg(feature = "tasks")]
+        #[cfg(feature = "store")]
         if let Some(store) = &mut self.store {
             return store.shutdown();
         }
@@ -89,11 +108,11 @@ impl Tasks {
     }
 
     fn persist(&self, id: TaskId) {
-        #[cfg(feature = "tasks")]
+        #[cfg(feature = "store")]
         if let Some(store) = &self.store {
             store.schedule(id, self.items.get(&id).cloned());
         }
-        #[cfg(not(feature = "tasks"))]
+        #[cfg(not(feature = "store"))]
         let _ = id;
     }
 
@@ -508,11 +527,17 @@ pub(super) fn handle_task_request(
         }
     }
     match command {
-        TaskCommand::Start { task, place, agent } => {
+        TaskCommand::Start {
+            task,
+            place,
+            agent,
+            setup,
+        } => {
             let (state, lifecycle, outbound) =
                 (Arc::clone(state), Arc::clone(lifecycle), outbound.clone());
             thread::spawn(move || {
-                let result = start::start(&state, &lifecycle, task, place, agent);
+                let asks = Some(outbound.clone());
+                let result = start::start(&state, &lifecycle, task, place, agent, (setup, asks));
                 reply_task(&outbound, request_id, result);
             });
             false

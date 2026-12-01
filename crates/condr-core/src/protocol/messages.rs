@@ -101,6 +101,28 @@ pub enum ClientMessage {
         /// [`RepositoryGitSnapshot::directory`]: which repository (ADR 0073).
         repository: RelativePathBuf,
     },
+    /// The answer to [`ServerMessage::WorktreeReady`]'s question (ADR 0084).
+    WorktreeSetupAnswer {
+        server_id: ServerId,
+        session_id: SessionId,
+        workspace_id: WorkspaceId,
+        run: bool,
+    },
+    /// Where a worktree's setup stands, answered with [`ServerMessage::WorktreeSetupStatus`].
+    WorktreeSetupStatus {
+        server_id: ServerId,
+        session_id: SessionId,
+        request_id: u64,
+        workspace_id: WorkspaceId,
+    },
+    /// The Workspace's `[run]` commands, answered with
+    /// [`ServerMessage::RepositoryCommands`].
+    RepositoryCommands {
+        server_id: ServerId,
+        session_id: SessionId,
+        request_id: u64,
+        workspace_id: WorkspaceId,
+    },
     /// What Create Worktree and Open Existing Worktree offer (ADR 0083); with `fetch`, after
     /// the person's own `git fetch` of the remote `start` names, else of the default one.
     /// Answered with [`ServerMessage::GitBranches`].
@@ -434,11 +456,21 @@ pub enum LayoutCommand {
         name: Option<String>,
         clone_url: Option<String>,
     },
-    /// `start`, a local or remote-tracking branch, is where a new branch starts (ADR 0083).
+    /// `start`, a local or remote-tracking branch, is where a new branch starts (ADR 0083);
+    /// `setup` is what its declared setup does when not approved (ADR 0084).
     CreateWorktree {
         parent_workspace_id: WorkspaceId,
         branch: String,
         start: Option<String>,
+        setup: WorktreeSetup,
+    },
+    /// `[run] name` of the Workspace's `condr.toml` in a Tab of its own, or the Tab still
+    /// open from the last time (ADR 0084); `approve` approves `command`, the text shown.
+    RunCommand {
+        workspace_id: WorkspaceId,
+        name: String,
+        command: String,
+        approve: bool,
     },
     OpenWorktree {
         parent_workspace_id: WorkspaceId,
@@ -771,6 +803,27 @@ pub struct GitBaseChanges {
     pub behind: u32,
 }
 
+/// What a new worktree's declared setup does when the person has not approved it (ADR
+/// 0084); an approved one runs regardless.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum WorktreeSetup {
+    /// Ask the Client that asked for the worktree.
+    Ask,
+    /// Approve and run it.
+    Run,
+    #[default]
+    Skip,
+}
+
+/// One `[run]` command (ADR 0084).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RunCommandEntry {
+    pub name: String,
+    pub command: String,
+    /// Approved as it reads now.
+    pub approved: bool,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum BootstrapRecord {
     Terminal(PaneTerminalSnapshot),
@@ -1020,6 +1073,29 @@ pub enum ServerMessage {
         workspace_id: WorkspaceId,
         commit: String,
         result: Result<crate::CommitDetails, String>,
+    },
+    /// To the Client that asked for a new worktree (ADR 0084): what its include file failed
+    /// to copy and, with `ask`, the commands waiting for its answer.
+    WorktreeReady {
+        workspace_id: WorkspaceId,
+        repository: PathBuf,
+        setup: Option<String>,
+        teardown: Option<String>,
+        ask: bool,
+        copy_failures: Vec<String>,
+    },
+    /// The reply to [`ClientMessage::WorktreeSetupStatus`]: `running`, `asking`,
+    /// `succeeded`, `failed …` or `skipped …`; `None` without a setup.
+    WorktreeSetupStatus {
+        request_id: u64,
+        workspace_id: WorkspaceId,
+        status: Option<String>,
+    },
+    /// The reply to [`ClientMessage::RepositoryCommands`].
+    RepositoryCommands {
+        request_id: u64,
+        workspace_id: WorkspaceId,
+        result: Result<Vec<RunCommandEntry>, String>,
     },
     /// The reply to [`ClientMessage::GitBranches`].
     GitBranches {

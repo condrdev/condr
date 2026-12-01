@@ -30,16 +30,6 @@ ADR 要回答三个问题：
 
 **停在哪**：只做 GitHub，GitLab 和 Gitea 等真实需求。不在 Condr 里创建、合并或评审 PR，这些交给 Agent 和 `gh`。PR 合并后不自动删除 worktree，删除仍是用户的显式操作（ADR 0002）。不做从 Issue、PR 评论或聊天工具触发 Agent，那需要一个面向公网的服务。
 
-### 新建的 worktree 拿来就能用
-
-**为什么**：Managed Worktree 只检出已提交的文件。`.env` 这类被忽略的文件不在，依赖也没装，Agent 一启动就失败，用户得先手工准备。起点和 CLI 已由 ADR 0083 做完。
-
-**做到哪**（落地前先写 ADR）：
-
-1. 初始化：仓库里一份可以提交的声明，写明要从父仓库复制的被忽略文件（考虑沿用 `.worktreeinclude` 的写法）、setup 命令和 teardown 命令，从新 worktree 检出的版本读取。Server 在 `CreateWorktree` 之后复制文件，在新 Workspace 的第一个 Pane 里执行 setup，输出留在终端里；要启动 Agent 的，等 setup 结束再启动。Remove Worktree 之前执行 teardown。这是在执行仓库里写下的命令，所以第一次执行和声明内容变化时都要用户确认，确认记在 Server 这台机器上；Windows 要有 PowerShell 的写法。
-
-**停在哪**：setup 失败不自动删除 worktree，输出留在 Pane 里给人看。不做后台服务的监管、端口分配或反向代理（端口见“探测 Workspace 里的端口”）。不做一个任务在多个仓库各开一个 worktree（见 ADR 0073）。
-
 ### 公开预览收尾，拿到第一批外部用户
 
 **为什么**：摩擦记录和远期表里几乎每一项的启动条件都是外部用户或真实需求。没有外部用户，这些条件不会满足，路线只能靠单人 dogfood 推进。但宣布带来的新用户会按宣布时的样子判断 Condr，所以先做完上面各项再宣布，让他们第一次试用就能走完多 worktree 的完整流程，离开电脑也能在手机上看到 Agent 的状态。

@@ -72,6 +72,8 @@ gpui_kit::assets::icon_assets!(
         SquareArrowUpRight,
         // The sidebars' right-click menus.
         Pencil,
+        // Run Command (ADR 0084).
+        SquareTerminal,
         GitBranchPlus,
         GitBranchMinus,
         FolderGit2,

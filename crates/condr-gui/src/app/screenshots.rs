@@ -767,8 +767,25 @@ fn git_graph(
     });
     cx.simulate_input(window, "f");
     shot(cx, window, directory, "05j-create-worktree");
-    cx.update_window(window, |_, window, cx| window.close_dialog(cx))
-        .expect("the window is open");
+    close_dialog(cx, window);
+    // Run Command lists the `[run]` commands of the Workspace's condr.toml (ADR 0084).
+    std::fs::write(
+        repository.join("condr.toml"),
+        "[run]\ndev = \"pnpm dev\"\ntest = \"pnpm test --watch\"\n",
+    )
+    .unwrap();
+    update(cx, window, view, move |this, window, cx| {
+        this.open_run_commands(1, workspace_id, "condr-graph".into(), window, cx)
+    });
+    wait(cx, "the commands listed", |app| {
+        view.read(app)
+            .run_listing
+            .as_ref()
+            .is_some_and(|listing| listing.is_listed())
+    });
+    wait_for_dialog(cx, window);
+    shot(cx, window, directory, "05k-run-command");
+    close_dialog(cx, window);
     admin
         .layout(LayoutCommand::CloseWorkspace { workspace_id })
         .unwrap()
@@ -779,6 +796,42 @@ fn git_graph(
             .and_then(ServerConnection::session)
             .is_some_and(|session| session.workspace(workspace_id).is_none())
     });
+}
+
+/// Waits until a dialog opened deferred is up and drawn.
+fn wait_for_dialog(cx: &mut VisualTestAppContext, window: AnyWindowHandle) {
+    let deadline = Instant::now() + WAIT;
+    loop {
+        cx.run_until_parked();
+        cx.advance_clock(Duration::from_millis(50));
+        let open = cx
+            .update_window(window, |_, window, cx| window.has_active_dialog(cx))
+            .expect("the window is open");
+        if open {
+            // Its entrance animates in real time.
+            settle(cx, window);
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for the dialog"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Closes the window's dialog, and lets it go, before the next shot is taken.
+fn close_dialog(cx: &mut VisualTestAppContext, window: AnyWindowHandle) {
+    cx.update_window(window, |_, window, cx| window.close_all_dialogs(cx))
+        .expect("the window is open");
+    let deadline = Instant::now() + WAIT;
+    while cx
+        .update_window(window, |_, window, cx| window.has_active_dialog(cx))
+        .expect("the window is open")
+    {
+        assert!(Instant::now() < deadline, "timed out closing the dialog");
+        settle(cx, window);
+    }
 }
 
 fn local_path(root: &std::path::Path, name: &str) -> PathBuf {

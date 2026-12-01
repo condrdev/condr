@@ -535,6 +535,41 @@ impl<S: ServerStream> ClientConnection<S> {
         }
     }
 
+    /// Where the setup of the worktree `workspace_id` stands (ADR 0084); `None` without one.
+    pub fn worktree_setup_status(
+        &mut self,
+        workspace_id: condr_core::WorkspaceId,
+    ) -> io::Result<Option<String>> {
+        let request_id = self.next_request_id;
+        self.next_request_id += 1;
+        condr_core::protocol::write_message(
+            &mut self.stream,
+            &ClientMessage::WorktreeSetupStatus {
+                server_id: self.overview.server_id,
+                session_id: self.overview.session_id,
+                request_id,
+                workspace_id,
+            },
+        )
+        .map_err(|error| io::Error::other(error.to_string()))?;
+        loop {
+            match condr_core::protocol::read_message(&mut self.stream)
+                .map_err(|error| io::Error::other(error.to_string()))?
+            {
+                ServerMessage::WorktreeSetupStatus {
+                    request_id: answered,
+                    status,
+                    ..
+                } if answered == request_id => return Ok(status),
+                ServerMessage::Error { message } => return Err(io::Error::other(message)),
+                ServerMessage::ServerStopping => {
+                    return Err(io::Error::other("Server is stopping"));
+                }
+                _ => {}
+            }
+        }
+    }
+
     /// One request about the Server's Tasks (ADR 0068). A Server that predates Tasks, or
     /// one built without them, answers with an `Err` whose message is
     /// [`condr_core::protocol::UNSUPPORTED_REQUEST`].

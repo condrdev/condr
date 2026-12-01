@@ -107,6 +107,7 @@ impl RuntimeState {
                                 pane.id(),
                                 pane.cwd().map(PathBuf::from),
                                 workspace.root_directory().to_path_buf(),
+                                super::workspace_roots(Some(workspace)),
                             )
                         })
                 })
@@ -115,7 +116,7 @@ impl RuntimeState {
         let mut started_runtimes = Vec::new();
         let mut failed_panes = Vec::new();
         let mut repaired_cwds = 0;
-        for (pane_id, saved_cwd, workspace_root) in launch_specs {
+        for (pane_id, saved_cwd, workspace_root, roots) in launch_specs {
             let requested_cwd = saved_cwd
                 .as_deref()
                 .filter(|cwd| cwd.is_absolute())
@@ -124,7 +125,7 @@ impl RuntimeState {
                 requested_cwd,
                 TerminalSize::new(24, 80),
                 launch.shell(),
-                Some(&launch.pane_environment(pane_id)),
+                Some(&launch.pane_environment(pane_id, roots.clone())),
             ) {
                 Ok(runtime) => Some((runtime, requested_cwd.to_path_buf())),
                 Err(error) if requested_cwd != workspace_root.as_path() => {
@@ -138,7 +139,7 @@ impl RuntimeState {
                         &workspace_root,
                         TerminalSize::new(24, 80),
                         launch.shell(),
-                        Some(&launch.pane_environment(pane_id)),
+                        Some(&launch.pane_environment(pane_id, roots)),
                     ) {
                         Ok(runtime) => Some((runtime, workspace_root)),
                         Err(fallback_error) => {
@@ -189,6 +190,12 @@ impl RuntimeState {
             |directory| directory.join("tasks"),
         );
         state.tasks = tasks::Tasks::open(data_directory.as_deref(), files);
+        if let Some(tasks) = state.tasks.as_mut() {
+            state.approvals = tasks.take_approvals();
+        }
+        if let Some(directory) = &data_directory {
+            state.scripts_directory = directory.join("scripts");
+        }
         state.release_lost_task_workspaces();
         let workspace_roots = state
             .session

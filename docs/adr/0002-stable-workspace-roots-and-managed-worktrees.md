@@ -5,3 +5,5 @@ Condr keeps each Workspace Root Directory stable instead of deriving its identit
 > ADR 0068 lets `StartTask` create a Managed Worktree, and lets a Task's Start open the worktree it made before as a Managed Worktree again, on the strength of the Task's own record, which the Server wrote, when the folder is still a linked worktree of that repository and the repository's Workspace is open.
 
 > ADR 0083 lets Create Worktree start a new branch from a branch the person picks, a remote one fetched first with their own `git fetch`, and track a branch only a remote has; Open Existing Worktree lists the repository's linked worktrees, keeping Browse… for any folder.
+
+> ADR 0084 copies the ignored files a new Managed Worktree's `.worktreeinclude` names and runs the approved setup its `condr.toml` declares before an Agent starts there.

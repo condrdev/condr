@@ -1,5 +1,8 @@
 use super::images::IMAGES;
 use super::*;
+
+/// How often a Pane with something to type looks at its shell.
+const TYPING_POLL_INTERVAL: Duration = Duration::from_millis(100);
 use condr_core::TerminalImageKey;
 use std::panic::{self, AssertUnwindSafe};
 
@@ -289,9 +292,18 @@ fn probe_until_closed(
     let mut resume_pending = true;
     let mut resume_retry_at = Instant::now();
     let mut clone_pending = true;
+    let mut run_pending = true;
+    // Something waits to be typed at the prompt or for a command's end: an idle Pane's
+    // slow probe would miss the moment (ADR 0084).
+    let mut typing_pending = true;
     let mut cwd_scan_due: Option<Instant> = None;
     loop {
-        match activity.recv_timeout(agent_probe.poll_interval()) {
+        let poll = if typing_pending {
+            agent_probe.poll_interval().min(TYPING_POLL_INTERVAL)
+        } else {
+            agent_probe.poll_interval()
+        };
+        match activity.recv_timeout(poll) {
             Ok(()) => {
                 let now = Instant::now();
                 cwd_scan_due = Some(now + CWD_SCAN_INTERVAL);
@@ -315,6 +327,11 @@ fn probe_until_closed(
         if clone_pending {
             clone_pending = clones::type_pending_clone(state, pane_id, instance_id);
         }
+        let setup_pending = worktree_setup::drive_worktree_setup(state, pane_id, instance_id);
+        if run_pending {
+            run_pending = worktree_setup::type_pending_run(state, pane_id, instance_id);
+        }
+        typing_pending = clone_pending || run_pending || setup_pending;
         let agent_update = agent_probe.poll();
         let agent_resume = agent_probe.resume();
         // Debounced behind output: a burst must not turn into a process cwd read per
