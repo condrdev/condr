@@ -342,6 +342,8 @@ impl Condr {
                 Viewer::File { path } => {
                     self.sync_file_view(key, _workspace_id, pane_id, path, window, cx)
                 }
+                // Drawn from the connection's Team log; nothing per Pane to keep.
+                Viewer::TeamLog => {}
                 Viewer::GitGraph => {
                     self.sync_git_graph_view(key, _workspace_id, pane_id, window, cx)
                 }

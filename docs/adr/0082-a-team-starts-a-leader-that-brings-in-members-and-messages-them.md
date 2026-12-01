@@ -1,6 +1,6 @@
 # A Team Starts a Leader That Brings In Members and Messages Them
 
-Status: proposed 2026-12-01, after a survey of agent CLIs, orchestrators and "expert team" products the same day. Builds on ADR 0068, whose Task a Team's Agents work on when its Workspace holds one, whose task file a Brief points to, whose `StartTask` steps starting an Agent follows, and whose `server.sqlite` takes the Team tables; ADR 0078, whose viewer Panes gain the Team log; ADR 0041, whose `WatchTerminals` the Team log's subscription follows; ADR 0035, whose fully supported Agents a Role names; ADR 0044 and 0014, whose reported states decide when a message is delivered; ADR 0061, whose Ports page the Experts page covers the content area as; and ADR 0020 and 0066, whose error and interface-text rules it follows. Keeps the roadmap's line that Condr runs no conversation or tool loop of its own.
+Status: accepted 2026-12-01, after a survey of agent CLIs, orchestrators and "expert team" products the same day. Builds on ADR 0068, whose Task a Team's Agents work on when its Workspace holds one, whose task file a Brief points to, whose `StartTask` steps starting an Agent follows, and whose `server.sqlite` takes the Team tables; ADR 0078, whose viewer Panes gain the Team log; ADR 0041, whose `WatchTerminals` the Team log's subscription follows; ADR 0035, whose fully supported Agents a Role names; ADR 0044 and 0014, whose reported states decide when a message is delivered; ADR 0061, whose Ports page the Experts page covers the content area as; and ADR 0020 and 0066, whose error and interface-text rules it follows. Keeps the roadmap's line that Condr runs no conversation or tool loop of its own.
 
 Several Agents on one piece of work is common: one writes and another reviews, or one splits the work and others each take a part. What costs the person most is not starting them but carrying results between them: reading one Agent's answer and pasting it into another. Every agent CLI that has teams spawns only its own kind (Claude Code's agent teams, Codex's subagents, Copilot's `/fleet`), so a writer from one vendor and a reviewer from another is something only a host of several CLIs can offer. Condr keeps a Team's Roles, starts its Leader, lets the Leader bring in Members by Role, and carries messages between them by typing each into its recipient when it is at its prompt. How the work is split, and when, is decided by the Leader Agent through the `condr` CLI it already has.
 
@@ -36,7 +36,7 @@ A Role holds a name, unique within its Team, a lowercase letter then lowercase l
 
 ## Where Teams live
 
-On each Device's Server, in `server.sqlite` (ADR 0068): `teams` and `team_roles` for Teams, `team_runs`, `team_members` and `team_messages` for Team runs, added by a new refinery migration. A Team has to live where the CLI that starts it runs, and an Agent on a remote Device reaches only that Device's Server; which Agents are installed differs between Devices as well. The store's cargo feature, `tasks` today, is renamed `store`; the GUI's builds still leave it off.
+On each Device's Server, in `server.sqlite` (ADR 0068): a `teams` table and a `team_runs` table, added by a new refinery migration, each row one protobuf record (ADR 0028), the Team with its Roles, or the run with its Members, queues and Team log. A Team's name is unique on its Device by the Server's rule, not the table's, since a batch replacing two rows may pass through a moment where they share one. The store's writer, which wrote the Tasks and the approvals (ADR 0084), writes every row the Server keeps there off its lock, Teams' too. A Team has to live where the CLI that starts it runs, and an Agent on a remote Device reaches only that Device's Server; which Agents are installed differs between Devices as well. It sits behind the `store` cargo feature, with the Tasks and the approvals; the GUI's builds leave it off.
 
 **On the wire**, one request, `TeamRequest`, answered with `TeamReply`, carries every command the CLI has below. Teams are in no Bootstrap and no event and need no Client hint: the Experts page asks for a Device's Teams when it shows that Device. `list` returns Teams without their prompts; `get` adds them; `set` creates or replaces one whole, and the last save wins. A Server that predates Teams answers `UNSUPPORTED_REQUEST`, which the Experts page shows on that Device and the CLI turns into `feature_unavailable`.
 
@@ -79,7 +79,7 @@ Typing the command is the commit point: a failure before it closes the Tab and r
 
 **Delivery**, per recipient, in order:
 
-- When the recipient's Agent is at its prompt (`Idle` or `Done`), every message queued for it is typed in at once, as one prompt: a line per message, `[team · from dev-1 (Pane 13)]` and its text. A message over 4 KiB is written to `team-runs/<run id>/messages/<n>.md` and its line gives that path instead.
+- When the recipient's Agent is at its prompt (`Idle`, `Done` or `Error`, as `agent prompt` has it), every message queued for it is typed in at once, as one prompt: a line per message, `[team · from dev-1 (Pane 13)]` and its text. A message over 4 KiB is written to `team-runs/<run id>/messages/<n>.md` and its line gives that path instead.
 - While the Agent is `Working` or `Blocked`, messages wait; when it reaches its prompt they go.
 - While its Pane has no Agent, they wait for one to start there and reach its prompt.
 - When its Pane closes, they are marked undelivered in the Team log and dropped.
@@ -90,7 +90,7 @@ Typing is `agent prompt`'s: a paste and Enter, with the same check that the Agen
 
 Every message, with its time, sender, recipients, when it was delivered or that it was not, and the run's start, Members joining and leaving, and end. `condr team log` prints it as JSON.
 
-**The viewer.** A viewer Pane of a new kind, Team log (ADR 0078, `team_log` in `PaneSnapshot`, which an older build shows as Unsupported), one per Workspace, showing the Workspace's Team run going or its last one: the Members with their Roles, Agents, states and queued counts, then the messages, newest at the bottom, each message's text folded past a few lines. The Server sends a Team log's entries only to a connection that asks for them, `WatchTeamLog { run }`, while a viewer shows it, as `WatchTerminals` does for terminal frames (ADR 0041).
+**The viewer.** A viewer Pane of a new kind, Team log (ADR 0078, `team_log` in `PaneSnapshot`, which an older build shows as Unsupported), one per Workspace, showing the Workspace's Team run going or its last one: the Members with their Roles, Agents, states and queued counts, then the messages, newest at the bottom, each message's text folded past a few lines. The Server sends a Workspace's Team log only to a connection that asks for it, `WatchTeamLog { workspaces }`, as `WatchTerminals` does for terminal frames (ADR 0041): the GUI watches every Workspace of the Device that has a Team log viewer, again after every Bootstrap, and each watch answers with the whole log, every later change following as it happens. `condr pane list` names the viewer `team-log`.
 
 **Kept** with the run's records in `server.sqlite` and its files under `team-runs/<run id>/`, until its Task is archived or deleted, or, with no Task, until its Workspace closes.
 
@@ -120,7 +120,7 @@ A row **Experts** in the left sidebar under Tasks, and an Experts icon under the
 
 - **The Device**, chosen in the toolbar, defaults to this machine's; each Device in its menu carries ADR 0020's mark, a disconnected one cannot be chosen, and one whose Server predates Teams is greyed with "Update this Device's Server to keep Teams".
 - **The list** is the Device's Teams by name, "+ New team" on top; choosing one fetches it whole.
-- **The form**: Name, Description, Max members, and the Roles, each with its name, its Agent among every fully supported Agent (one not on the Device's PATH marked "not installed"), its Description and Prompt, a radio for the Leader, a handle to drag it to another place and a ✕. Validation sits under each field (ADR 0020). Nothing is kept until **Save**, which has no shortcut, as the Task form's has none; leaving with changes asks Save, Discard or Cancel; **Delete** asks "Delete ‘…’? This can't be undone." and touches no Team run.
+- **The form**: Name, Description, Max members, and the Roles, each with its name, its Agent among every fully supported Agent (one not on the Device's PATH marked "not installed"), its Description and Prompt, a radio for the Leader, Move up and Move down, and a ✕; removing the Leader makes the first Role the Leader. Validation sits under each field (ADR 0020). Nothing is kept until **Save**, which has no shortcut, as the Task form's has none; leaving with changes asks Save, Discard or Cancel; **Delete** asks "Delete ‘…’? This can't be undone." and touches no Team run.
 - **Another Client's change** shows the next time the list is fetched; a Save over it wins.
 
 The page keeps Teams; it starts none. A person starts one with `condr team start`, or asks an Agent to.
@@ -168,7 +168,7 @@ Consequences:
 - **No Team from the GUI yet.** The Experts page keeps Teams, and the Team log shows a run, but starting one is `condr team start`, by the person or an Agent.
 - **A message can land in the person's typing.** Delivery types into the recipient whenever its Agent is at its prompt, after anything left half-typed there.
 - **Every Member notifies as an Agent does**, each `Done` and `Blocked` its own.
-- **Approvals.** In most Agents a Leader's every `condr` asks for approval and shows `Blocked` until the person allows `condr` in that Agent's own settings; the documentation says how for each.
+- **Approvals.** In most Agents a Leader's every `condr` asks for approval and shows `Blocked` until the person allows `condr` in that Agent's own settings; the documentation gives Claude Code's rule and points to each Agent's own approval settings.
 - **Briefs and long messages must be readable without approval**, as ADR 0068's task file must; its per-Agent check, not yet done, covers `team-runs/`.
 - **Shared files.** Members writing the same file at once overwrite each other; the Brief asks the Leader to divide the work.
 - **Cost** is bounded only by `max_members` and the Leader's judgement.
@@ -177,12 +177,12 @@ Consequences:
 Tests:
 
 - **Server**: the Team store creates, replaces, lists and deletes, with each field's rules; the migration recorded. A run: starting and its Brief, refused with one going, from a Member, and with a missing Agent; the commit point and the undo before it; `member add` from the Leader, the person and a Member (refused), at `max_members`, names never reused, the placement filling a Tab to six terminals and opening the next; `remove`; which run each command means; `send` to a name, a Role, `leader` and `requester`, an unknown name refused, delivery at the prompt, several waiting delivered as one prompt, a long message through a file, waiting through `Working`, `Blocked` and an Agent-less Pane, undelivered on close; `stop` and `--close-members`; the Leader's Pane closing; a Server restart keeping Members and dropping the ones not restored; the log and files removed with the Task or the Workspace; an older Server's `UNSUPPORTED_REQUEST`.
-- **GUI**, `visual/experts.rs`: entering and leaving, the Device menu with a disconnected and an older Device, the form's validation, Save, Discard and Delete, a Role dragged; the Team log viewer filling from `WatchTeamLog`, folding a long message, and an older build's Unsupported Pane.
-- **CLI**, `tests/team_cli.rs`: `set` and `get` round-tripping, `start` in a Pane naming its requester, the commands without `--run` inside a Member's Pane, `--run` with `--workspace` refused, and `feature_unavailable`.
+- **GUI**, `visual/experts.rs`: entering and leaving, the Device menu with a disconnected and an older Device, the form's validation, Save, Discard and Delete; the Team log viewer filling from `WatchTeamLog`, folding a long message, and a change replacing its entry.
+- **CLI**, `tests/team_cli.rs`: a whole run from a Pane: `set` and `get` round-tripping, `start` naming its requester and opening the Team log, the Leader's Brief, `member add` by the Leader and refused to a Member and at `max_members`, a message typed into the Leader at its prompt, one to a requester without an Agent left undelivered by `stop --close-members`, which closes the Member and keeps the Leader. A connection outlives its Team requests.
 
 Delivery, each step merged on its own:
 
-1. **The Server's Teams and runs**: the migration, the store and the feature's new name, `TeamRequest`, starting, Members, Briefs, delivery, the log, ending, and their tests.
+1. **The Server's Teams and runs**: the migration, the store, `TeamRequest`, starting, Members, Briefs, delivery, the log, ending, and their tests.
 2. **`condr team`**, the skill's row, `team_cli.rs`.
 3. **The Team log viewer** and `WatchTeamLog`.
 4. **The Experts page.**

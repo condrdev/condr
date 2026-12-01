@@ -136,6 +136,14 @@ impl Condr {
                     title,
                 )
             }
+            PaneContent::Viewer(Viewer::TeamLog) => {
+                let title = SharedString::from(ViewerKind::TeamLog.name());
+                (
+                    titled("team-log-header", Glyph::Users, title.clone(), cx),
+                    self.render_team_log(key, workspace_id, cx),
+                    title,
+                )
+            }
             PaneContent::Unsupported | PaneContent::Terminal { .. } => {
                 let title = SharedString::from("?");
                 (

@@ -355,6 +355,35 @@ A started Task's Agent is given one sentence: read the Task's file in the Server
 
 ---
 
+### `team`
+
+Teams are Roles a Leader Agent brings in, and the messages between them (see [Teams](/docs/using/teams/)). Each Device's Server keeps its own. Run inside a Pane, a run command means the run that Pane is a Member of, else its Workspace's; that Pane is also who starts, sends and brings in. Elsewhere name the run with `--run <id>` or `--workspace <id>`.
+
+```bash
+# The Device's Teams (no prompts in a list); one as JSON, every prompt included
+condr team list
+condr team get <team>
+
+# Create a Team from get's JSON, or replace the one its "team" id names; delete one
+condr team set --file <path|->
+condr team delete <team>
+
+# Start a run: the Leader in a new Tab of the Pane's Workspace, the Team log beside it
+condr team start <team> [<text> | --message-file <path|->] [--workspace <id>]
+
+# In a run: bring in or remove a Member (the Leader, or no Member), send, look, stop
+condr team member add <role> [<text> | --message-file <path|->]   [--run <id> | --workspace <id>]
+condr team member remove <member>                                [--run <id> | --workspace <id>]
+condr team send <to> [<text> | --message-file <path|->]           [--run <id> | --workspace <id>]
+condr team status                                                [--run <id> | --workspace <id>]
+condr team log                                                   [--run <id> | --workspace <id>]
+condr team stop [--close-members]                                [--run <id> | --workspace <id>]
+```
+
+`<to>` is a Member's name (`dev-2`), a Role's name (every Member of it), `leader` or `requester`. `start` and `member add` return `.run`, `.tab` and `.member` with its `.pane`, and `.warnings` when the Agent's hooks are missing. Errors include `team_not_found`, `invalid_team`, `name_taken`, `team_run_going`, `no_team_run`, `team_run_ended`, `not_allowed`, `role_not_found`, `member_not_found`, `team_full`, `agent_unavailable` and `feature_unavailable` (a Server that does not know Teams).
+
+---
+
 ### `port`
 
 ```bash

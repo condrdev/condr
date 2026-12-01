@@ -110,6 +110,14 @@ impl Condr {
                 body: self.render_shown_elsewhere(WindowScope::Tasks, handle, cx),
             };
         }
+        // The Experts page covers it as the Ports page does (ADR 0082).
+        if view.page == ContentPage::Experts {
+            return WorkspaceChrome {
+                tab_strip: Some(self.render_experts_title(cx)),
+                open_in: None,
+                body: self.render_experts_page(cx),
+            };
+        }
         // The Ports page covers the content area, the Tab strip included (ADR 0061).
         if let ContentPage::Ports(scope) = view.page {
             return WorkspaceChrome {
@@ -1097,6 +1105,7 @@ impl Render for Condr {
             .on_action(cx.listener(Self::action_toggle_right_sidebar))
             .on_action(cx.listener(Self::action_open_git_graph))
             .on_action(cx.listener(Self::action_toggle_tasks))
+            .on_action(cx.listener(Self::action_toggle_experts))
             .on_action(cx.listener(Self::action_new_task))
             .on_action(cx.listener(Self::action_next_workspace))
             .on_action(cx.listener(Self::action_previous_workspace))

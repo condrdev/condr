@@ -1,0 +1,58 @@
+_version: 2
+team_log:
+  outside:
+    en: outside Condr
+    zh-CN: Condr 之外
+  pane:
+    en: 'Pane %{pane}'
+    zh-CN: 'Pane %{pane}'
+  no_run:
+    en: No Team has run in this Workspace yet.
+    zh-CN: 这个 Workspace 还没有运行过 Team。
+  ended:
+    en: Ended
+    zh-CN: 已结束
+  go_to_pane:
+    en: Go to its Pane
+    zh-CN: 转到它的 Pane
+  leader:
+    en: Leader
+    zh-CN: Leader
+  waiting:
+    one:
+      en: '%{count} message waiting'
+      zh-CN: '%{count} 条消息待投递'
+    other:
+      en: '%{count} messages waiting'
+      zh-CN: '%{count} 条消息待投递'
+  started:
+    en: '%{team} started'
+    zh-CN: '%{team} 已启动'
+  joined:
+    en: '%{member} joined as %{role} in Pane %{pane}'
+    zh-CN: '%{member} 以 %{role} 身份加入，在 Pane %{pane}'
+  left:
+    en: '%{member} left'
+    zh-CN: '%{member} 已离开'
+  ended_at:
+    en: The run ended
+    zh-CN: 运行已结束
+  fold:
+    en: Show less
+    zh-CN: 收起
+  unfold:
+    en: '%{count} more lines'
+    zh-CN: '还有 %{count} 行'
+  in_file:
+    en: 'The whole message is in %{path}'
+    zh-CN: '完整消息在 %{path}'
+  delivery:
+    waiting:
+      en: waiting
+      zh-CN: 待投递
+    delivered:
+      en: delivered
+      zh-CN: 已投递
+    undelivered:
+      en: undelivered
+      zh-CN: 未送达

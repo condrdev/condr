@@ -510,7 +510,7 @@ impl RuntimeState {
             })
     }
 
-    fn agent_info(&self, pane_id: PaneId) -> Option<AgentInfo> {
+    pub(super) fn agent_info(&self, pane_id: PaneId) -> Option<AgentInfo> {
         self.agent_terminal_instance(pane_id).ok()?;
         let managed = self.agent_control.names.get(&pane_id);
         let kind = self
@@ -647,6 +647,7 @@ impl RuntimeState {
             managed.deadline = None;
         }
         self.complete_agent_waits();
+        self.team_agent_changed(pane_id);
     }
 
     fn agent_wait_result(&self, wait: &AgentWaiter) -> Option<Result<AgentResponse, AgentError>> {

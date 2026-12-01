@@ -209,6 +209,7 @@ pub(super) fn pane_info(
             Some(PaneContent::Viewer(Viewer::Diff { .. })) => "diff",
             Some(PaneContent::Viewer(Viewer::File { .. })) => "preview",
             Some(PaneContent::Viewer(Viewer::GitGraph)) => "git-graph",
+            Some(PaneContent::Viewer(Viewer::TeamLog)) => "team-log",
             Some(PaneContent::Unsupported) => "unsupported",
         },
         focused: tab.focused_pane().is_some_and(|pane| pane.id() == pane_id),

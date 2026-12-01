@@ -352,6 +352,35 @@ condr task delete [<id>]
 
 ---
 
+### `team`
+
+Team 是一组由 Leader Agent 按需拉起的 Role，以及它们之间的消息（见 [Team](/zh-cn/docs/using/teams/)）。每台设备的 Server 各自保存。在 Pane 里运行时，与运行相关的命令指向这个 Pane 所属的 Team run，否则指向它所在 Workspace 的；这个 Pane 也是启动、发消息、拉人的一方。在 Pane 外，用 `--run <id>` 或 `--workspace <id>` 指定。
+
+```bash
+# 设备上的 Team（列表不含提示）；以 JSON 查看一个，含所有提示
+condr team list
+condr team get <team>
+
+# 用 get 输出的 JSON 新建 Team，或替换 "team" id 指向的那个；删除一个
+condr team set --file <path|->
+condr team delete <team>
+
+# 启动一次运行：Leader 在 Pane 所在 Workspace 的新 Tab 里，旁边是 Team log
+condr team start <team> [<text> | --message-file <path|->] [--workspace <id>]
+
+# 运行中：拉起或移除成员（Leader 或非成员），发消息，查看，结束
+condr team member add <role> [<text> | --message-file <path|->]   [--run <id> | --workspace <id>]
+condr team member remove <member>                                [--run <id> | --workspace <id>]
+condr team send <to> [<text> | --message-file <path|->]           [--run <id> | --workspace <id>]
+condr team status                                                [--run <id> | --workspace <id>]
+condr team log                                                   [--run <id> | --workspace <id>]
+condr team stop [--close-members]                                [--run <id> | --workspace <id>]
+```
+
+`<to>` 可以是成员名（`dev-2`）、Role 名（发给它的所有成员）、`leader` 或 `requester`。`start` 和 `member add` 返回 `.run`、`.tab` 和带 `.pane` 的 `.member`，Agent 缺少 hooks 时还有 `.warnings`。错误码包括 `team_not_found`、`invalid_team`、`name_taken`、`team_run_going`、`no_team_run`、`team_run_ended`、`not_allowed`、`role_not_found`、`member_not_found`、`team_full`、`agent_unavailable`，以及 `feature_unavailable`（Server 不认识 Team）。
+
+---
+
 ### `port`
 
 ```bash

@@ -128,7 +128,7 @@ impl Condr {
         // The window that shows it leaves its Ports page (ADR 0061), and stays in Tasks
         // mode, which shows the Workspace again only when left (ADR 0068).
         if let Some(view) = self.windows.iter_mut().find(|view| view.handle == home)
-            && matches!(view.page, ContentPage::Ports(_))
+            && matches!(view.page, ContentPage::Ports(_) | ContentPage::Experts)
         {
             view.page = ContentPage::Workspace;
         }

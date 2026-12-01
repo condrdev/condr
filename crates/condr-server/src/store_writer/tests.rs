@@ -6,7 +6,7 @@ struct TestDirectory(PathBuf);
 
 impl TestDirectory {
     fn new() -> Self {
-        let path = std::env::temp_dir().join(format!("condr-task-store-{}", unique_suffix()));
+        let path = std::env::temp_dir().join(format!("condr-store-{}", unique_suffix()));
         fs::create_dir_all(&path).unwrap();
         Self(path)
     }
@@ -83,14 +83,14 @@ fn sorted(mut tasks: Vec<Task>) -> Vec<Task> {
 #[test]
 fn the_store_keeps_every_change_across_a_restart() {
     let directory = TestDirectory::new();
-    let mut opened = TaskStore::open(&directory.store()).unwrap();
+    let opened = StoreWriter::open(&directory.store()).unwrap();
     assert!(opened.tasks.is_empty());
 
     let mut first = task(1, "Fix the login bug", 0);
     let mut second = task(2, "修复输入法", -1);
     let third = task(3, "Dropped", -2);
     for task in [&first, &second, &third] {
-        opened.store.schedule(task.id, Some(task.clone()));
+        opened.store.schedule_task(task.id, Some(task.clone()));
     }
     // Edited, moved, started and archived, then restored.
     first.title = "Fix the login bug on Safari".into();
@@ -106,14 +106,14 @@ fn the_store_keeps_every_change_across_a_restart() {
     });
     second.archived = true;
     second.repository = None;
-    opened.store.schedule(first.id, Some(first.clone()));
-    opened.store.schedule(second.id, Some(second.clone()));
-    opened.store.schedule(third.id, None);
+    opened.store.schedule_task(first.id, Some(first.clone()));
+    opened.store.schedule_task(second.id, Some(second.clone()));
+    opened.store.schedule_task(third.id, None);
     opened.store.shutdown().unwrap();
     drop(opened);
     assert_eq!(applied(&directory.store()), latest());
 
-    let mut reopened = TaskStore::open(&directory.store()).unwrap();
+    let reopened = StoreWriter::open(&directory.store()).unwrap();
     assert_eq!(
         sorted(reopened.tasks.clone()),
         vec![first.clone(), second.clone()]
@@ -121,10 +121,12 @@ fn the_store_keeps_every_change_across_a_restart() {
     assert!(directory.set_aside().is_empty());
 
     second.archived = false;
-    reopened.store.schedule(second.id, Some(second.clone()));
+    reopened
+        .store
+        .schedule_task(second.id, Some(second.clone()));
     reopened.store.shutdown().unwrap();
     drop(reopened);
-    let restored = TaskStore::open(&directory.store()).unwrap();
+    let restored = StoreWriter::open(&directory.store()).unwrap();
     assert_eq!(sorted(restored.tasks.clone()), vec![first, second]);
 }
 
@@ -139,9 +141,9 @@ fn a_newer_edited_or_unreadable_store_is_set_aside_and_tasks_start_empty() {
         "UPDATE refinery_schema_history SET checksum = '0' WHERE version = 1",
     ] {
         let directory = TestDirectory::new();
-        let mut opened = TaskStore::open(&directory.store()).unwrap();
+        let opened = StoreWriter::open(&directory.store()).unwrap();
         let kept = task(1, "Kept", 0);
-        opened.store.schedule(kept.id, Some(kept));
+        opened.store.schedule_task(kept.id, Some(kept));
         opened.store.shutdown().unwrap();
         drop(opened);
         Connection::open(directory.store())
@@ -149,7 +151,7 @@ fn a_newer_edited_or_unreadable_store_is_set_aside_and_tasks_start_empty() {
             .execute_batch(change)
             .unwrap();
 
-        let opened = TaskStore::open(&directory.store()).unwrap();
+        let opened = StoreWriter::open(&directory.store()).unwrap();
         assert!(opened.tasks.is_empty());
         let aside = directory.set_aside();
         assert_eq!(aside.len(), 1);
@@ -167,7 +169,7 @@ fn a_newer_edited_or_unreadable_store_is_set_aside_and_tasks_start_empty() {
 
     let directory = TestDirectory::new();
     fs::write(directory.store(), b"not a database, just text").unwrap();
-    let opened = TaskStore::open(&directory.store()).unwrap();
+    let opened = StoreWriter::open(&directory.store()).unwrap();
     assert!(opened.tasks.is_empty());
     let aside = directory.set_aside();
     assert_eq!(aside.len(), 1);
@@ -179,25 +181,25 @@ fn a_newer_edited_or_unreadable_store_is_set_aside_and_tasks_start_empty() {
 #[test]
 fn a_store_in_use_or_unavailable_is_left_alone() {
     let directory = TestDirectory::new();
-    let mut first = TaskStore::open(&directory.store()).unwrap();
-    let error = TaskStore::open(&directory.store())
+    let first = StoreWriter::open(&directory.store()).unwrap();
+    let error = StoreWriter::open(&directory.store())
         .err()
         .expect("a second Server cannot open a held store");
     assert!(error.to_string().contains("another Server"), "{error}");
     assert!(directory.set_aside().is_empty(), "nothing is set aside");
     let kept = task(1, "Kept", 0);
-    first.store.schedule(kept.id, Some(kept.clone()));
+    first.store.schedule_task(kept.id, Some(kept.clone()));
     first.store.shutdown().unwrap();
     drop(first);
     assert_eq!(
-        TaskStore::open(&directory.store()).unwrap().tasks,
+        StoreWriter::open(&directory.store()).unwrap().tasks,
         vec![kept]
     );
 
     // A directory where the file should be cannot be opened, and is not a damaged store.
     let directory = TestDirectory::new();
     fs::create_dir(directory.store()).unwrap();
-    assert!(TaskStore::open(&directory.store()).is_err());
+    assert!(StoreWriter::open(&directory.store()).is_err());
     assert!(directory.set_aside().is_empty());
     assert!(directory.store().is_dir());
 }
@@ -208,9 +210,59 @@ fn the_store_is_the_persons_alone() {
     use std::os::unix::fs::PermissionsExt as _;
     let directory = TestDirectory::new();
     let store = directory.0.join("data").join(crate::store::FILE_NAME);
-    let opened = TaskStore::open(&store).unwrap();
+    let opened = StoreWriter::open(&store).unwrap();
     let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode(&store), 0o600);
     assert_eq!(mode(store.parent().unwrap()), 0o700);
     drop(opened);
+}
+
+/// ADR 0082: Teams and their runs come back as they were written, and a deleted one does
+/// not.
+#[test]
+fn teams_and_their_runs_survive_a_restart() {
+    use condr_core::{AgentKind, Role, TabId, TeamRunRecord};
+    let directory = TestDirectory::new();
+    let team = |id: u128, name: &str| Team {
+        id: Some(TeamId::from_u128(id)),
+        name: name.into(),
+        description: "两个人".into(),
+        max_members: 4,
+        roles: vec![Role {
+            name: "lead".into(),
+            agent: AgentKind::Claude,
+            description: "leads".into(),
+            prompt: "You lead.".into(),
+            leader: true,
+        }],
+    };
+    let run = TeamRunRecord {
+        id: TeamRunId::from_u128(9),
+        team: team(1, "pair"),
+        workspace: WorkspaceId::from_u64(3),
+        task: None,
+        requester: None,
+        members: Vec::new(),
+        log: Vec::new(),
+        ended: true,
+        numbers: [("lead".to_owned(), 1)].into(),
+        requester_queue: Vec::new(),
+        tabs: vec![TabId::from_u64(2)],
+    };
+    let opened = StoreWriter::open(&directory.store()).unwrap();
+    opened
+        .store
+        .schedule_team(TeamId::from_u128(1), Some(team(1, "pair")));
+    opened
+        .store
+        .schedule_team(TeamId::from_u128(2), Some(team(2, "gone")));
+    opened.store.schedule_team_run(run.id, Some(run.clone()));
+    opened.store.schedule_team(TeamId::from_u128(2), None);
+    opened.store.shutdown().unwrap();
+    drop(opened);
+
+    let reopened = StoreWriter::open(&directory.store()).unwrap();
+    assert_eq!(reopened.teams, vec![team(1, "pair")]);
+    assert_eq!(reopened.runs, vec![run]);
+    assert!(reopened.tasks.is_empty());
 }

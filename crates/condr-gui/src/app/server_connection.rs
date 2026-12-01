@@ -61,6 +61,9 @@ pub(super) struct ServerConnection {
     /// What this Client asked about the Device's Tasks and Agents, and what came back
     /// beyond the Session model (ADR 0068).
     pub(super) device_tasks: super::tasks::DeviceTasks,
+    /// What this Client asked about the Device's Teams, and the Team logs it watches
+    /// (ADR 0082).
+    pub(super) device_teams: super::teams::DeviceTeams,
     pub(super) listen: Option<String>,
     /// `[server.p2p] enabled` on the Server, as its last `Status` or `P2pSaved` said.
     pub(super) p2p: bool,
@@ -212,6 +215,7 @@ impl ServerConnection {
             hooks: Vec::new(),
             hooks_error: None,
             device_tasks: Default::default(),
+            device_teams: Default::default(),
             listen: None,
             p2p: false,
             running_listen: None,

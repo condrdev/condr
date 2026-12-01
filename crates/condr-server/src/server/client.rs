@@ -1331,6 +1331,20 @@ pub(super) fn handle_client(
             } => tasks::handle_task_request(
                 &state, &lifecycle, &layouts, &outbound, server_id, request_id, command,
             ),
+            ClientMessage::Team {
+                server_id,
+                request_id,
+                command,
+            } => teams::handle_team_request(
+                &state, &lifecycle, &outbound, server_id, request_id, command,
+            ),
+            ClientMessage::WatchTeamLog { workspaces } => {
+                state
+                    .lock()
+                    .or_abort()
+                    .watch_team_logs(client_id, workspaces.into_iter().collect());
+                false
+            }
             ClientMessage::Detach => true,
         };
         if should_close {
@@ -1343,6 +1357,7 @@ pub(super) fn handle_client(
     state.subscribers.remove(&client_id);
     state.watched_terminals.remove(&client_id);
     state.task_clients.remove(&client_id);
+    state.watched_team_logs.remove(&client_id);
     if let Some(staged) = state.staged_images.remove(&client_id) {
         clipboard_image::remove(staged);
     }

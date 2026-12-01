@@ -149,6 +149,7 @@ action_handlers! {
     action_toggle_right_sidebar(ToggleRightSidebar) |this, window, cx| { this.toggle_right_sidebar(cx); }
     action_open_git_graph(OpenGitGraph) |this, window, cx| { this.open_git_graph_action(window, cx); }
     action_toggle_tasks(ToggleTasks) |this, window, cx| { this.toggle_tasks(window, cx); }
+    action_toggle_experts(ToggleExperts) |this, window, cx| { this.toggle_experts(window, cx); }
     action_new_task(NewTask) |this, window, cx| { this.new_task(window, cx); }
     action_next_workspace(NextWorkspace) |this, window, cx| {
         this.cycle_workspace(1, window, cx);

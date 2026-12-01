@@ -4,8 +4,15 @@
 fn main() {
     let proto = concat!(env!("CARGO_MANIFEST_DIR"), "/../../proto");
     println!("cargo:rerun-if-changed={proto}");
-    let files = ["handshake", "session", "terminal", "messages", "stream"]
-        .map(|name| format!("{proto}/condr/v1/{name}.proto"));
+    let files = [
+        "handshake",
+        "session",
+        "terminal",
+        "team",
+        "messages",
+        "stream",
+    ]
+    .map(|name| format!("{proto}/condr/v1/{name}.proto"));
     let descriptors = protox::compile(&files, [proto]).expect("proto/condr/v1 compiles");
     prost_build::Config::new()
         // A frame of empty Workspaces decodes to one struct per two bytes, so the inline

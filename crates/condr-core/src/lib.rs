@@ -18,6 +18,7 @@ mod repository_commands;
 mod session;
 mod snapshot;
 mod task;
+mod team;
 mod terminal;
 pub mod uri;
 
@@ -79,6 +80,13 @@ pub use task::default_task_branch;
 pub use task::{
     LastPlace, MAX_TASK_DESCRIPTION_BYTES, MAX_TASK_TITLE_BYTES, StartPlace, Task, TaskCommand,
     TaskError, TaskId, TaskResponse, TaskStatus, task_error,
+};
+pub use team::{
+    DEFAULT_TEAM_MEMBERS, Delivery, DeliveryState, MAX_ROLE_NAME_BYTES, MAX_ROLE_PROMPT_BYTES,
+    MAX_TEAM_DESCRIPTION_BYTES, MAX_TEAM_MEMBERS, MAX_TEAM_MESSAGE_BYTES, MAX_TEAM_NAME_BYTES,
+    MAX_TEAM_ROLES, MemberRecord, MemberStatus, Role, RunAction, RunTarget, Team, TeamCommand,
+    TeamError, TeamId, TeamLogEntry, TeamLogEvent, TeamLogUpdate, TeamMessage, TeamResponse,
+    TeamRunId, TeamRunRecord, TeamRunStatus, can_join_team, team_error, valid_role_name,
 };
 pub use terminal::{
     CELL_BLINK, CELL_BOLD, CELL_FAINT, CELL_INVERSE, CELL_INVISIBLE, CELL_ITALIC, CELL_OVERLINE,

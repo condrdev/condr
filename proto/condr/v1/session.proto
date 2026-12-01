@@ -61,6 +61,8 @@ message PaneSnapshot {
     ViewerPath diff = 5;
     ViewerPath file = 6;
     Empty git_graph = 7;
+    // A Team run's Team log (ADR 0082).
+    Empty team_log = 8;
   }
 }
 

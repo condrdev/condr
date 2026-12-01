@@ -237,6 +237,8 @@ pub(crate) fn run(directory: PathBuf) {
 
     tasks(&mut cx, window, &view, &mut admin, workspace_id, &directory);
 
+    experts(&mut cx, window, &view, &mut admin, workspace_id, &directory);
+
     update(&mut cx, window, &view, |this, window, cx| {
         this.open_ports(PortsScope::All, window, cx)
     });
@@ -374,6 +376,271 @@ pub(crate) fn run(directory: PathBuf) {
 
 /// Tasks mode with Tasks (ADR 0068): To do, a To do Task's form with Start, a new Task's
 /// form, and a started Task whose Workspace has no Agent.
+/// The Experts page with a Team open, in dark and light, and a Team run's log beside its
+/// Leader (ADR 0082).
+fn experts(
+    cx: &mut VisualTestAppContext,
+    window: AnyWindowHandle,
+    view: &Entity<Condr>,
+    admin: &mut ClientConnection,
+    workspace_id: WorkspaceId,
+    directory: &std::path::Path,
+) {
+    use condr_core::{
+        AgentState, Delivery, DeliveryState, MemberStatus, Role, Team, TeamCommand, TeamLogEntry,
+        TeamLogEvent, TeamLogUpdate, TeamMessage, TeamRunId, TeamRunStatus,
+    };
+    let role = |name: &str, agent, description: &str, prompt: &str, leader| Role {
+        name: name.into(),
+        agent,
+        description: description.into(),
+        prompt: prompt.into(),
+        leader,
+    };
+    let team = Team {
+        id: None,
+        name: "全栈小队".into(),
+        description: "A lead who splits the work, hands for each part, and a reviewer".into(),
+        max_members: 6,
+        roles: vec![
+            role(
+                "lead",
+                AgentKind::Claude,
+                "Splits the task and merges the results",
+                "You lead. Plan the work, bring in a dev per part, then ask review to check \
+                 the diff before you report back.",
+                true,
+            ),
+            role(
+                "dev",
+                AgentKind::Codex,
+                "Implements one clearly bounded change",
+                "Change only the files your assignment names. Report what you changed.",
+                false,
+            ),
+            role(
+                "review",
+                AgentKind::Claude,
+                "Reviews a diff without editing",
+                "Read the diff and list problems by file and line. Do not edit.",
+                false,
+            ),
+        ],
+    };
+    let Ok(Ok(_)) = admin.team(TeamCommand::Set { team }) else {
+        panic!("the Server keeps Teams");
+    };
+    update(cx, window, view, |this, window, cx| {
+        this.open_experts(window, cx)
+    });
+    wait(cx, "the Teams listed", |app| {
+        view.read(app)
+            .connection(1)
+            .and_then(|connection| connection.device_teams.listed.as_ref())
+            .is_some_and(|teams| !teams.is_empty())
+    });
+    update(cx, window, view, |this, window, cx| {
+        this.select_team(experts::Selected::Team("全栈小队".into()), window, cx)
+    });
+    wait(cx, "the Team's form", |app| {
+        view.read(app).experts.form.is_some()
+    });
+    shot(cx, window, directory, "02e-experts");
+    let appearance = cx.read(|app| view.read(app).appearance);
+    cx.update(|cx| apply_appearance(Appearance::Light, None, cx));
+    shot(cx, window, directory, "02f-experts-light");
+    cx.update(|cx| apply_appearance(appearance, None, cx));
+    in_chinese(cx, window, view, |cx| {
+        shot(cx, window, directory, "02i-experts-zh")
+    });
+    update(cx, window, view, |this, window, cx| {
+        this.toggle_sidebar(window, cx)
+    });
+    shot(cx, window, directory, "02j-experts-sidebar-collapsed");
+    update(cx, window, view, |this, window, cx| {
+        this.toggle_sidebar(window, cx)
+    });
+
+    // A run's log beside a terminal, as a Team run opens it.
+    update(cx, window, view, move |this, window, cx| {
+        this.show_page(ContentPage::Workspace, window, cx);
+        this.send_layout(LayoutCommand::ShowViewer {
+            workspace_id,
+            viewer: condr_core::Viewer::TeamLog,
+        });
+    });
+    wait(cx, "the Team log", |app| {
+        view.read(app)
+            .connection(1)
+            .is_some_and(|connection| connection.device_teams.logs.contains_key(&workspace_id))
+    });
+    // Beside the Workspace's terminal, where a run puts it beside its Leader.
+    let beside = |app: &App| {
+        view.read(app)
+            .connection(1)
+            .and_then(ServerConnection::session)
+            .and_then(|session| session.viewer_pane(workspace_id, ViewerKind::TeamLog))
+            .is_some_and(|(tab, _)| tab.panes().iter().any(|pane| pane.is_terminal()))
+    };
+    update(cx, window, view, move |this, _, _| {
+        let session = this.connection(1).and_then(ServerConnection::session);
+        let ids = session.and_then(|session| {
+            let (tab, _) = session.viewer_pane(workspace_id, ViewerKind::TeamLog)?;
+            let terminal = session
+                .workspace(workspace_id)?
+                .tabs()
+                .iter()
+                .flat_map(|tab| tab.panes())
+                .find(|pane| pane.is_terminal())?
+                .id();
+            Some((tab.id(), terminal))
+        });
+        if let Some((tab_id, target_pane_id)) = ids {
+            this.send_layout(LayoutCommand::MoveTabInto {
+                tab_id,
+                target_pane_id,
+                side: condr_core::PaneDirection::Right,
+            });
+        }
+    });
+    wait(cx, "the Team log beside the terminal", beside);
+    let at = 1_764_570_000_000;
+    let member = |name: &str, role: &str, agent, pane, state, queued| MemberStatus {
+        name: name.into(),
+        role: role.into(),
+        agent,
+        pane: PaneId::from_u64(pane),
+        leader: role == "lead",
+        state,
+        queued,
+    };
+    let message = |id, from: &str, to: &str, text: &str, deliveries: Vec<(&str, DeliveryState)>| {
+        TeamLogEntry {
+            id,
+            at: at + id * 60_000,
+            event: TeamLogEvent::Message(TeamMessage {
+                from: from.into(),
+                to: to.into(),
+                text: text.into(),
+                file: None,
+                deliveries: deliveries
+                    .into_iter()
+                    .map(|(recipient, state)| Delivery {
+                        recipient: recipient.into(),
+                        state,
+                    })
+                    .collect(),
+            }),
+        }
+    };
+    let delivered = DeliveryState::Delivered { at };
+    let update_log = TeamLogUpdate {
+        workspace: workspace_id,
+        run: Some(TeamRunStatus {
+            id: TeamRunId::from_u128(1),
+            team: "全栈小队".into(),
+            workspace: workspace_id,
+            task: None,
+            requester: None,
+            members: vec![
+                member("lead-1", "lead", AgentKind::Claude, 2, AgentState::Idle, 1),
+                member("dev-1", "dev", AgentKind::Codex, 3, AgentState::Working, 0),
+                member("dev-2", "dev", AgentKind::Codex, 4, AgentState::Done, 0),
+                member(
+                    "review-1",
+                    "review",
+                    AgentKind::Claude,
+                    5,
+                    AgentState::Blocked,
+                    0,
+                ),
+            ],
+            ended: false,
+        }),
+        entries: vec![
+            TeamLogEntry {
+                id: 1,
+                at,
+                event: TeamLogEvent::Started {
+                    team: "全栈小队".into(),
+                },
+            },
+            message(
+                2,
+                "lead-1",
+                "dev",
+                "dev-1: move the session check into auth/session.rs.\ndev-2: add the expiry \
+                 test in tests/session.rs. Report back when done.",
+                vec![("dev-1", delivered), ("dev-2", delivered)],
+            ),
+            message(
+                3,
+                "dev-2",
+                "leader",
+                "Added tests/session.rs::expired_session_redirects. It fails before dev-1's change \
+                 and passes after.",
+                vec![("lead-1", DeliveryState::Waiting)],
+            ),
+            message(
+                4,
+                "lead-1",
+                "review",
+                "Please review the diff of auth/session.rs and tests/session.rs.",
+                vec![("review-1", delivered)],
+            ),
+        ],
+        reset: true,
+    };
+    update(cx, window, view, move |this, _, cx| {
+        this.team_log_updated(1, update_log);
+        cx.notify();
+    });
+    shot(cx, window, directory, "02g-team-log");
+    cx.update(|cx| apply_appearance(Appearance::Light, None, cx));
+    // Nothing in the Pane changed, so the window draws the new colours only when asked.
+    update(cx, window, view, |_, window, _| window.refresh());
+    shot(cx, window, directory, "02h-team-log-light");
+    cx.update(|cx| apply_appearance(appearance, None, cx));
+    in_chinese(cx, window, view, |cx| {
+        shot(cx, window, directory, "02k-team-log-zh")
+    });
+    // The log's Pane goes, so the shots after see the Workspace as they did.
+    update(cx, window, view, move |this, _, _| {
+        let pane = this
+            .connection(1)
+            .and_then(ServerConnection::session)
+            .and_then(|session| session.viewer_pane(workspace_id, ViewerKind::TeamLog))
+            .map(|(_, pane)| pane.id());
+        if let Some(pane_id) = pane {
+            this.send_layout(LayoutCommand::ClosePane { pane_id });
+        }
+    });
+    wait(cx, "the Team log closed", |app| {
+        view.read(app)
+            .connection(1)
+            .and_then(ServerConnection::session)
+            .is_some_and(|session| {
+                session
+                    .viewer_pane(workspace_id, ViewerKind::TeamLog)
+                    .is_none()
+            })
+    });
+}
+
+/// Takes a shot in the Chinese interface, then goes back to English.
+fn in_chinese(
+    cx: &mut VisualTestAppContext,
+    window: AnyWindowHandle,
+    view: &Entity<Condr>,
+    take: impl FnOnce(&mut VisualTestAppContext),
+) {
+    gpui_kit::component::set_locale("zh-CN");
+    update(cx, window, view, |_, window, _| window.refresh());
+    take(cx);
+    gpui_kit::component::set_locale("en");
+    update(cx, window, view, |_, window, _| window.refresh());
+}
+
 fn tasks(
     cx: &mut VisualTestAppContext,
     window: AnyWindowHandle,

@@ -10,6 +10,7 @@ mod interrupt;
 mod pane;
 mod port;
 mod task;
+mod team;
 mod workspace;
 mod worktree;
 
@@ -34,6 +35,7 @@ pub(crate) use file::{FileCommand, run_file};
 pub(crate) use pane::{PaneCommand, run_pane};
 pub(crate) use port::{PortCommand, run_port};
 pub(crate) use task::{TaskCommand, run_task};
+pub(crate) use team::{TeamCommand, run_team};
 pub(crate) use workspace::{TabCommand, WorkspaceCommand, run_tab, run_workspace};
 pub(crate) use worktree::{WorktreeCommand, run_worktree};
 

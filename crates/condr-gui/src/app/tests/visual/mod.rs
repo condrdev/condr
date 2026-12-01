@@ -4,6 +4,7 @@ mod command_palette;
 mod connection;
 mod connection_lifecycle;
 mod dock;
+mod experts;
 mod files;
 mod git_graph;
 mod layout;

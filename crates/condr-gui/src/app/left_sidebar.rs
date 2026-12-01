@@ -307,8 +307,8 @@ impl Condr {
         }
         let owner = cx.weak_entity();
         // Above everything, in the main window only (ADR 0068).
-        let tasks_entry = (view.scope == WindowScope::Main)
-            .then(|| self.render_tasks_entry(view.page == ContentPage::Tasks, cx));
+        let tasks_entry =
+            (view.scope == WindowScope::Main).then(|| self.render_page_entries(view.page, cx));
         let needs_you = self.needs_you_items(view, cx);
         let agents = self.render_agents_section(view, window, cx);
         // A detached window lists only what it shows (ADR 0043).
@@ -1082,6 +1082,9 @@ impl Condr {
             .border_color(cx.theme().sidebar_border)
             .when(view.scope == WindowScope::Main, |this| {
                 this.child(self.render_collapsed_tasks_entry(view.page == ContentPage::Tasks, cx))
+                    .child(
+                        self.render_collapsed_experts_entry(view.page == ContentPage::Experts, cx),
+                    )
             })
             .children(avatars)
             .into_any_element()

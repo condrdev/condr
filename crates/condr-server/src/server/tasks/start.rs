@@ -3,6 +3,7 @@
 //! failure before it undoes only what this Start made, and nothing after it is undone. A
 //! new worktree's setup moves the commit point to its start (ADR 0084).
 
+use super::launch::{LaunchFailure, commit_layout};
 use super::*;
 use condr_core::agent_discovery::AgentInstallation;
 use condr_core::protocol::WorktreeSetup;
@@ -10,11 +11,6 @@ use condr_core::{
     AgentKind, StartPlace, TabId, TaskError, TaskId, TaskResponse, branch_is_checked_out,
     default_task_branch, delete_branch_at, task_error,
 };
-
-/// How long a new Pane's shell has to reach its prompt.
-const SHELL_READY_TIMEOUT: Duration = Duration::from_secs(30);
-/// What an npm `.cmd` shim refuses in an argument (ADR 0068).
-const SHIM_REFUSES: [char; 10] = ['&', '|', '<', '>', '^', '(', ')', '%', '!', '"'];
 
 /// Where the Start runs, as resolved under the lock.
 enum Plan {
@@ -380,24 +376,6 @@ fn where_required(task: &condr_core::Task) -> TaskError {
     )
 }
 
-/// Commits one layout change under the lock and starts the shells it made.
-fn commit_layout(
-    state: &Arc<Mutex<RuntimeState>>,
-    lifecycle: &Arc<ServerLifecycle>,
-    apply: impl FnOnce(&mut RuntimeState) -> Result<LayoutEffect, String>,
-) -> Result<LayoutResult, String> {
-    let mut guard = state.lock().or_abort();
-    if lifecycle.is_stopping() {
-        return Err("the Server is stopping".into());
-    }
-    let effect = apply(&mut guard)?;
-    guard.publish_background(effect.event);
-    drop(guard);
-    start_monitors(state, lifecycle, effect.started_terminals);
-    drop(effect.removed_terminals);
-    Ok(effect.result)
-}
-
 /// The Workspace, its Tab and the Pane the Agent starts in.
 #[allow(clippy::too_many_arguments)]
 fn prepare(
@@ -581,51 +559,17 @@ pub(in crate::server) fn check_shim(
     installation: &AgentInstallation,
     file: &std::path::Path,
 ) -> Result<(), TaskError> {
-    let batch = installation
-        .executable
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .is_some_and(|extension| {
-            extension.eq_ignore_ascii_case("cmd") || extension.eq_ignore_ascii_case("bat")
-        });
-    let path = file.to_string_lossy();
-    if batch && path.contains(SHIM_REFUSES) {
-        return Err(error(
-            task_error::UNSUPPORTED_PATH,
-            format!(
-                "{} starts through an npm .cmd shim, which refuses the task file's path {path}: \
-                 it holds one of & | < > ^ ( ) % ! \"; set CONDR_DATA_DIR to a directory \
-                 without them",
-                installation.executable.display()
-            ),
-        ));
+    match super::launch::shim_refusal(installation, file) {
+        Some(reason) => Err(error(task_error::UNSUPPORTED_PATH, reason)),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 fn installation(
     state: &Arc<Mutex<RuntimeState>>,
     agent: AgentKind,
 ) -> Result<AgentInstallation, TaskError> {
-    #[cfg(test)]
-    if let Some(agents) = state
-        .lock()
-        .or_abort()
-        .tasks
-        .as_ref()
-        .and_then(|tasks| tasks.agents.clone())
-    {
-        return agents
-            .into_iter()
-            .find(|installation| installation.kind == agent)
-            .ok_or_else(|| unavailable(agent));
-    }
-    #[cfg(not(test))]
-    let _ = state;
-    condr_core::agent_discovery::discover()
-        .into_iter()
-        .find(|installation| installation.kind == agent)
-        .ok_or_else(|| unavailable(agent))
+    super::launch::installation(state, agent).ok_or_else(|| unavailable(agent))
 }
 
 fn unavailable(agent: AgentKind) -> TaskError {
@@ -707,79 +651,33 @@ fn type_agent(
         .initial_prompt
         .args(&initial_prompt(file))
         .expect("checked before reserving");
-    let deadline = Instant::now() + SHELL_READY_TIMEOUT;
-    let gone = || error(task_error::AGENT_START_FAILED, "the Pane closed");
-    loop {
-        if lifecycle.is_stopping() {
-            return Err(error(task_error::SERVER_STOPPING, "the Server is stopping"));
-        }
-        let (instance, probe) = {
-            let state = state.lock().or_abort();
-            let instance = state.terminal_instances.get(&pane_id).copied();
-            let probe = state
-                .terminals
-                .get(&pane_id)
-                .map(TerminalRuntime::launch_probe);
-            instance.zip(probe).ok_or_else(gone)?
-        };
-        // `command` looks at the shell itself: a prompt hook's child still running reads
-        // as busy, which passes like a shell still starting.
-        #[cfg(test)]
-        let busy = state
-            .lock()
-            .or_abort()
-            .tasks
-            .as_ref()
-            .is_some_and(|tasks| tasks.shells_busy);
-        #[cfg(not(test))]
-        let busy = false;
-        let command = if busy {
-            Err(io::Error::from(io::ErrorKind::WouldBlock))
-        } else {
-            probe.command(&installation, &args)
-        };
-        let command = match command {
-            Ok(command) => command,
-            Err(io) if io.kind() == io::ErrorKind::WouldBlock && Instant::now() < deadline => {
-                thread::sleep(PROMPT_POLL_INTERVAL);
-                continue;
+    super::launch::type_command(
+        state,
+        lifecycle,
+        &installation,
+        &args,
+        (workspace_id, pane_id),
+        |state| {
+            if let Some(reservation) = reservation {
+                commit(
+                    state,
+                    reservation,
+                    id,
+                    (workspace_id, made_workspace),
+                    agent,
+                );
             }
-            Err(io) if io.kind() == io::ErrorKind::WouldBlock => {
-                return Err(error(
-                    task_error::SHELL_NOT_READY,
-                    "the shell did not reach its prompt in 30 seconds",
-                ));
-            }
-            Err(io) => return Err(error(task_error::AGENT_START_FAILED, io.to_string())),
-        };
-        let mut state = state.lock().or_abort();
-        if !state.terminal_is_current(pane_id, instance)
-            || state.closing_terminals.contains(&pane_id)
-            || state.session.workspace(workspace_id).is_none()
-        {
-            return Err(gone());
-        }
-        match state.terminals[&pane_id].submit(&command) {
-            Ok(()) => {}
-            // The input queue is full for a moment.
-            Err(io) if io.kind() == io::ErrorKind::WouldBlock && Instant::now() < deadline => {
-                drop(state);
-                thread::sleep(PROMPT_POLL_INTERVAL);
-                continue;
-            }
-            Err(io) => return Err(error(task_error::AGENT_START_FAILED, io.to_string())),
-        }
-        if let Some(reservation) = reservation {
-            commit(
-                &mut state,
-                reservation,
-                id,
-                (workspace_id, made_workspace),
-                agent,
-            );
-        }
-        return Ok(());
-    }
+        },
+    )
+    .map_err(|failure| match failure {
+        LaunchFailure::Stopping => error(task_error::SERVER_STOPPING, "the Server is stopping"),
+        LaunchFailure::ShellNotReady => error(
+            task_error::SHELL_NOT_READY,
+            "the shell did not reach its prompt in 30 seconds",
+        ),
+        LaunchFailure::Gone => error(task_error::AGENT_START_FAILED, "the Pane closed"),
+        LaunchFailure::Failed(reason) => error(task_error::AGENT_START_FAILED, reason),
+    })
 }
 
 /// Undoes what a failed Start made before its commit point: the Workspace or the Tab, then

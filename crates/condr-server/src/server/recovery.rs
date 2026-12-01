@@ -189,7 +189,17 @@ impl RuntimeState {
             || temporary_task_files(socket_path),
             |directory| directory.join("tasks"),
         );
-        state.tasks = tasks::Tasks::open(data_directory.as_deref(), files);
+        let team_files = data_directory.as_ref().map_or_else(
+            || temporary_team_files(socket_path),
+            |directory| directory.join("team-runs"),
+        );
+        let mut stored = stored::open(data_directory.as_deref());
+        state.tasks = stored
+            .as_mut()
+            .map(|stored| tasks::Tasks::open(stored, files));
+        state.teams = stored
+            .as_mut()
+            .map(|stored| teams::Teams::open(stored, team_files));
         if let Some(tasks) = state.tasks.as_mut() {
             state.approvals = tasks.take_approvals();
         }
@@ -197,6 +207,7 @@ impl RuntimeState {
             state.scripts_directory = directory.join("scripts");
         }
         state.release_lost_task_workspaces();
+        state.release_lost_team_panes();
         let workspace_roots = state
             .session
             .workspaces()

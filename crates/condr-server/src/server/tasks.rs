@@ -15,7 +15,7 @@ pub(super) struct Tasks {
     /// Every Task, archived ones included, each with its description.
     items: BTreeMap<TaskId, Task>,
     #[cfg(feature = "store")]
-    store: Option<crate::task_store::TaskStore>,
+    store: Option<Arc<crate::store_writer::StoreWriter>>,
     /// Where each Task's file goes once it starts: `<data directory>/tasks`.
     files: PathBuf,
     /// The approvals the database held when it opened, until the Server takes them.
@@ -48,39 +48,20 @@ impl Tasks {
         }
     }
 
-    /// The Device's Tasks from the Server's database in `data_directory`, or in memory for a
-    /// Server without one; `None` for a build without the task store, which keeps none.
-    pub(super) fn open(data_directory: Option<&std::path::Path>, files: PathBuf) -> Option<Self> {
-        #[cfg(not(feature = "store"))]
-        {
-            let _ = (data_directory, files);
-            None
-        }
+    /// The Device's Tasks as the Server's database keeps them, or in memory for a Server
+    /// without one.
+    pub(super) fn open(stored: &mut super::stored::Stored, files: PathBuf) -> Self {
+        let mut tasks = Self::in_memory(files);
+        tasks.items = std::mem::take(&mut stored.tasks)
+            .into_iter()
+            .map(|task| (task.id, task))
+            .collect();
+        tasks.approvals = std::mem::take(&mut stored.approvals);
         #[cfg(feature = "store")]
         {
-            let mut tasks = Self::in_memory(files);
-            let Some(directory) = data_directory else {
-                return Some(tasks);
-            };
-            let path = directory.join(crate::store::FILE_NAME);
-            match crate::task_store::TaskStore::open(&path) {
-                Ok(opened) => {
-                    tasks.items = opened
-                        .tasks
-                        .into_iter()
-                        .map(|task| (task.id, task))
-                        .collect();
-                    tasks.store = Some(opened.store);
-                    tasks.approvals = opened.approvals;
-                }
-                Err(error) => tracing::error!(
-                    "cannot open the Server database {}: {error}; Tasks are kept in memory until \
-                     the Server restarts",
-                    path.display()
-                ),
-            }
-            Some(tasks)
+            tasks.store = stored.store.clone();
         }
+        tasks
     }
 
     /// The approvals the database held when it opened (ADR 0084).
@@ -98,10 +79,11 @@ impl Tasks {
         let _ = key;
     }
 
-    /// Writes what is pending; the Server calls it on its way out.
+    /// Writes what is pending to the Server's database, Teams' changes included; the
+    /// Server calls it on its way out.
     pub(super) fn shutdown(&mut self) -> io::Result<()> {
         #[cfg(feature = "store")]
-        if let Some(store) = &mut self.store {
+        if let Some(store) = &self.store {
             return store.shutdown();
         }
         Ok(())
@@ -110,7 +92,7 @@ impl Tasks {
     fn persist(&self, id: TaskId) {
         #[cfg(feature = "store")]
         if let Some(store) = &self.store {
-            store.schedule(id, self.items.get(&id).cloned());
+            store.schedule_task(id, self.items.get(&id).cloned());
         }
         #[cfg(not(feature = "store"))]
         let _ = id;
@@ -132,6 +114,10 @@ impl Tasks {
                     .find(|(_, claimed)| **claimed == workspace_id)
                     .map(|(id, _)| *id)
             })
+    }
+
+    pub(super) fn get(&self, id: TaskId) -> Option<&Task> {
+        self.items.get(&id)
     }
 
     /// Above every To do and started Task.
@@ -355,6 +341,7 @@ impl RuntimeState {
                 refuse_busy(task)?;
                 self.tasks_mut().items.remove(&id);
                 self.tasks_mut().persist(id);
+                self.forget_task_team_runs(id);
                 self.publish_background(SessionEvent::TaskRemoved { task: id });
                 Ok(TaskResponse::Done)
             }
@@ -396,6 +383,7 @@ impl RuntimeState {
 
     /// Archives `id`, letting go of its Workspace, which stays open (ADR 0068).
     pub(super) fn archive(&mut self, id: TaskId) -> Task {
+        self.forget_task_team_runs(id);
         let workspace = self.tasks_mut().items[&id].workspace;
         let last = workspace.and_then(|workspace| self.last_place(workspace));
         let task = self

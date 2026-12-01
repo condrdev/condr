@@ -8,6 +8,7 @@ mod diff_pane;
 mod directory_browser;
 mod dock;
 mod events;
+mod experts;
 pub(crate) mod file_icons;
 mod format;
 mod git_graph;
@@ -44,6 +45,8 @@ mod slide;
 mod startup;
 mod syntax;
 mod tasks;
+mod team_log;
+mod teams;
 mod terminal_images;
 mod terminal_input;
 mod terminal_panel;
@@ -225,6 +228,7 @@ actions!(
         ToggleRightSidebar,
         OpenGitGraph,
         ToggleTasks,
+        ToggleExperts,
         NewTask,
         NextWorkspace,
         PreviousWorkspace,
@@ -371,6 +375,12 @@ pub(crate) struct Condr {
     new_workspace: Option<NewWorkspaceDialog>,
     /// The Ports page's form, made the first time a window opens the page (ADR 0061).
     ports_form: Option<ports::PortsForm>,
+    /// The Experts page's Device, selection and form, kept between visits (ADR 0082).
+    experts: experts::ExpertsPage,
+    /// The Team log messages unfolded past their first lines.
+    team_log_unfolded: HashSet<(ConnectionKey, WorkspaceId, u64)>,
+    /// Each Team log's scroll, which follows new messages while it is at the bottom.
+    team_log_scroll: HashMap<(ConnectionKey, WorkspaceId), ScrollHandle>,
     /// Wakes the GUI when a forward or a Stream connection changes.
     ports_events: Option<async_channel::Sender<()>>,
     /// Where the last download was saved this run; the save dialog opens there.
@@ -626,6 +636,9 @@ impl Condr {
             pending_removal: None,
             new_workspace: None,
             ports_form: None,
+            experts: Default::default(),
+            team_log_unfolded: HashSet::new(),
+            team_log_scroll: HashMap::new(),
             ports_events: None,
             last_download_directory: None,
             next_transfer_id: 0,

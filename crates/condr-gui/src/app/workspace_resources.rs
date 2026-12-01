@@ -456,6 +456,10 @@ impl Condr {
     /// What this Client keeps of `key`'s Workspaces and Tabs follows its Session: the
     /// same retention rules handle a closed Workspace and a replaced connection.
     pub(super) fn prune_workspace_views(&mut self, key: ConnectionKey, cx: &mut App) {
+        // A Team log viewer opened or closed: the Team logs watched follow (ADR 0082).
+        if let Some(connection) = self.connection_mut(key) {
+            connection.sync_team_log_watch();
+        }
         let session = self
             .connection(key)
             .and_then(|connection| connection.session());

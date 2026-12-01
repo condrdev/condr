@@ -130,6 +130,8 @@ pub enum Viewer {
     File { path: RelativePathBuf },
     /// The commit graph (ADR 0079).
     GitGraph,
+    /// The Workspace's Team run and its messages (ADR 0082).
+    TeamLog,
 }
 
 /// A viewer's kind, of which a Workspace has at most one Pane (ADR 0078).
@@ -138,6 +140,7 @@ pub enum ViewerKind {
     Diff,
     File,
     GitGraph,
+    TeamLog,
 }
 
 impl Viewer {
@@ -146,6 +149,7 @@ impl Viewer {
             Self::Diff { .. } => ViewerKind::Diff,
             Self::File { .. } => ViewerKind::File,
             Self::GitGraph => ViewerKind::GitGraph,
+            Self::TeamLog => ViewerKind::TeamLog,
         }
     }
 
@@ -153,7 +157,7 @@ impl Viewer {
     pub fn path(&self) -> Option<&RelativePath> {
         match self {
             Self::Diff { path } | Self::File { path } => Some(path),
-            Self::GitGraph => None,
+            Self::GitGraph | Self::TeamLog => None,
         }
     }
 
@@ -170,6 +174,7 @@ impl ViewerKind {
             Self::Diff => "Diff",
             Self::File => "Preview",
             Self::GitGraph => "Git Graph",
+            Self::TeamLog => "Team log",
         }
     }
 }

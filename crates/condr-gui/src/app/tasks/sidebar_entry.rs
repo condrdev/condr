@@ -41,12 +41,7 @@ impl Condr {
             .on_click(move |_, window, cx| {
                 let _ = owner.update(cx, |this, cx| this.toggle_tasks(window, cx));
             });
-        v_flex()
-            .flex_1()
-            .gap_2()
-            .child(row)
-            .child(Separator::horizontal().color(cx.theme().sidebar_border))
-            .into_any_element()
+        row.into_any_element()
     }
 
     /// The Tasks icon heading the collapsed sidebar's avatars.

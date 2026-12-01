@@ -990,7 +990,9 @@ pub(super) fn commit_layout_candidate(
             if let Some(runtime) = state.terminals.remove(pane_id) {
                 removed_terminals.push(runtime);
             }
+            state.team_pane_closed(*pane_id);
         }
+        state.team_workspaces_closed();
     }
     let started_terminals = started
         .map(|(pane_id, runtime, updates)| state.install_terminal(pane_id, runtime, updates));

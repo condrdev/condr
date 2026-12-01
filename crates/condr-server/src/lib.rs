@@ -16,9 +16,9 @@ mod server;
 pub mod ssh;
 #[cfg(feature = "store")]
 pub(crate) mod store;
-pub mod supervisor;
 #[cfg(feature = "store")]
-pub(crate) mod task_store;
+pub(crate) mod store_writer;
+pub mod supervisor;
 #[cfg(test)]
 pub(crate) mod test_support;
 

@@ -7,6 +7,7 @@ package condr.v1;
 
 import "condr/v1/handshake.proto";
 import "condr/v1/session.proto";
+import "condr/v1/team.proto";
 import "condr/v1/terminal.proto";
 
 message ClientMessage {
@@ -46,6 +47,8 @@ message ClientMessage {
     WorkspaceQuery worktree_setup_status = 33;
     WorkspaceQuery repository_commands = 34;
     WorkspaceQuery worktree_removal = 35;
+    TeamRequest team = 36;
+    WatchTeamLog watch_team_log = 37;
   }
 }
 
@@ -563,6 +566,7 @@ message ShowViewer {
     ViewerPath diff = 2;
     ViewerPath file = 3;
     Empty git_graph = 4;
+    Empty team_log = 5;
   }
 }
 
@@ -722,6 +726,8 @@ message ServerMessage {
     // Something the Client that asked should hear after its answer, which a GUI shows as a
     // toast: a worktree an archive kept (ADR 0085).
     string notice = 41;
+    TeamReply team = 42;
+    TeamLogUpdate team_log = 43;
   }
 }
 

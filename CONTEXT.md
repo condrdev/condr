@@ -163,6 +163,36 @@ Tasks mode's column, and group, of Tasks not started, first in its order; a Task
 Ending a Task, finished or dropped, which can be undone with Restore (ADR 0068). Archiving a started Task can close its Workspace and remove its Managed Worktree, and asks first.
 _Avoid_: Close (which ends a Workspace's terminals), Done and 完成 (an Agent's state)
 
+**Team**:
+A named set of Roles kept on a Device's Server, exactly one of them the Leader, and how many Members a run may have at once (ADR 0082). It defines Roles, not head counts: the Leader brings in as many Members of each Role as the work needs. It is kept and edited on the Experts page or with `condr team set`, and started with `condr team start`.
+_Avoid_: crew, squad, preset, and "team" for several people sharing a Server
+
+**Role**:
+What a Member of a Team can be: a name, a fully supported Agent, a description the Leader reads to decide when to bring one in, and a prompt its Members read (ADR 0082).
+
+**Leader**:
+The one Role a Team run starts with, and the Member of it, named `leader` in every run; only it, or someone who is no Member, brings Members in or out and stops the run (ADR 0082).
+
+**Team run**:
+A Team at work in one Workspace: a copy of the Team taken when it started, its Members, the messages waiting for each, and its Team log (ADR 0082). A Workspace has at most one going; its Members are the run's own records, never fields of a Pane.
+_Avoid_: instance, session (a Session is the Server's)
+
+**Member**:
+One Agent's place in a Team run: a name such as `dev-2`, a Role and a Pane (ADR 0082). A Member is its Pane, so an Agent started again there is the same Member. Messages to it wait until its Agent is at its prompt, then are typed in as one prompt.
+
+**Requester**:
+The Pane a Team run was started from, when it was started in one: named in the Briefs, sent to as `requester`, and no Member (ADR 0082).
+
+**Brief**:
+The file a Member's Agent reads first: the Task its Workspace holds, the Team, the Leader and the requester, its assignment and its Role's prompt; the Leader's also lists the Roles and the commands (ADR 0082).
+
+**Team log**:
+Every message of a Team run with who it reached, and its Members joining and leaving; also the viewer Pane that shows it beside the Leader (ADR 0082).
+
+**Experts**:
+The page under the Tasks row in the main window's sidebar where a Device's Teams are kept (ADR 0082). It keeps Teams and starts none.
+_Avoid_: Teams page
+
 **Command Palette**:
 The GUI's one overlay for running a window action or going to a place by typing part of its name, opened by pressing Shift twice (ADR 0064). Its pages are All, Actions and Go to: Actions lists every window action with its current key, greyed where it cannot run in that window; Go to lists every connected Device and its Workspaces, Tabs and Agents, the most urgent Agents first. It searches names, never terminal output or file contents, and is the Client's own: nothing is sent until a choice is made.
 _Avoid_: Search Everywhere, quick open, palette (alone, that word is the Color Scheme's)
@@ -193,7 +223,7 @@ The GUI's Simplified Chinese keeps Condr's own concepts in English, as condr.dev
 
 | English | zh-CN |
 |---|---|
-| Workspace, Tab, Pane, Session, Server, Agent, Worktree, Managed Worktree, Diff Pane, Preview Pane, Git Graph, Needs you, Peer-to-peer, Task, Tasks, To do | unchanged |
+| Workspace, Tab, Pane, Session, Server, Agent, Worktree, Managed Worktree, Diff Pane, Preview Pane, Git Graph, Needs you, Peer-to-peer, Task, Tasks, To do, Team, Role, Leader, Experts | unchanged |
 | Unknown, Idle, Working, Blocked, Done, Error (Agent states), Bell | unchanged |
 | Condr, Condr Cloud, Companion, Shell, agent CLI and editor names, `Local` (this machine's Device name) | unchanged |
 | Device | 设备 |

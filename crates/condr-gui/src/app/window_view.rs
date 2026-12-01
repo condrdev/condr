@@ -61,6 +61,8 @@ pub(super) enum ContentPage {
     Workspace,
     Ports(super::ports::PortsScope),
     Tasks,
+    /// Where a Device's Teams are kept (ADR 0082).
+    Experts,
 }
 
 /// What one of this Client's windows keeps for itself; the connections, the Panes, the

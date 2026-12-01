@@ -21,9 +21,13 @@ mod messages;
 mod session;
 mod stream;
 mod task;
+mod team;
 mod terminal;
 
 pub(crate) use messages::decode_bootstrap_record;
+pub use team::{
+    decode_team_record, decode_team_run_record, encode_team_record, encode_team_run_record,
+};
 
 /// Why a wire value did not become a domain value.
 #[derive(Clone, Debug, Eq, PartialEq)]

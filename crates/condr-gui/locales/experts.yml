@@ -1,0 +1,141 @@
+_version: 2
+experts:
+  title:
+    en: Experts
+    zh-CN: Experts
+  back_to_workspace:
+    en: Back to the Workspace
+    zh-CN: 返回 Workspace
+  update_server:
+    en: "Update %{device}'s Server to keep Teams"
+    zh-CN: '更新 %{device} 的 Server 后才能保存 Team'
+  disconnected:
+    en: '%{device} (not connected)'
+    zh-CN: '%{device}（未连接）'
+  no_device:
+    en: Connect a Device to keep Teams on it.
+    zh-CN: 连接一台设备后才能在上面保存 Team。
+  new_team:
+    en: + New team
+    zh-CN: + 新建 Team
+  loading:
+    en: Loading…
+    zh-CN: 正在加载…
+  no_teams:
+    en: No Teams yet
+    zh-CN: 还没有 Team
+  choose:
+    en: Choose a Team, or make a new one. A Team starts with `condr team start`.
+    zh-CN: 选择一个 Team，或新建一个。用 `condr team start` 启动 Team。
+  not_connected:
+    en: '%{device} is not connected'
+    zh-CN: '%{device} 未连接'
+  request_failed:
+    en: 'The Team request failed: %{error}'
+    zh-CN: 'Team 请求失败：%{error}'
+  form:
+    name:
+      en: Name
+      zh-CN: 名称
+    description:
+      en: Description
+      zh-CN: 描述
+    max_members:
+      en: Max members
+      zh-CN: 成员上限
+    roles:
+      en: Roles
+      zh-CN: Role
+    save:
+      en: Save
+      zh-CN: 保存
+    delete:
+      en: Delete
+      zh-CN: 删除
+    name_placeholder:
+      en: e.g. Full stack
+      zh-CN: 例如 全栈小队
+    description_placeholder:
+      en: What the Team is for
+      zh-CN: 这个 Team 做什么
+    name_required:
+      en: Give the Team a name
+      zh-CN: 请给 Team 起个名字
+    max_members_range:
+      en: 'From 1 to %{max}, the Leader included'
+      zh-CN: '1 到 %{max}，包括 Leader'
+    too_long:
+      en: Too long
+      zh-CN: 太长了
+    one_leader:
+      en: Choose one Role as the Leader
+      zh-CN: 请选一个 Role 作为 Leader
+    new_team:
+      en: New team
+      zh-CN: 新 Team
+  role:
+    name_placeholder:
+      en: e.g. dev
+      zh-CN: 例如 dev
+    description_placeholder:
+      en: When the Leader should bring one in
+      zh-CN: Leader 什么时候该叫它
+    prompt_placeholder:
+      en: What a Member of this Role is told
+      zh-CN: 给这个 Role 的成员的提示
+    description:
+      en: Description, for the Leader
+      zh-CN: 描述（给 Leader 看）
+    prompt:
+      en: Prompt, for its Members
+      zh-CN: 提示（给成员看）
+    leader:
+      en: Leader
+      zh-CN: Leader
+    not_installed:
+      en: '%{agent} (not installed)'
+      zh-CN: '%{agent}（未安装）'
+    move_up:
+      en: Move up
+      zh-CN: 上移
+    move_down:
+      en: Move down
+      zh-CN: 下移
+    remove:
+      en: Remove
+      zh-CN: 移除
+    add:
+      en: Add role
+      zh-CN: 添加 Role
+    name_rule:
+      en: 'A lowercase letter, then lowercase letters, digits and -, not ending in - and digits'
+      zh-CN: '以小写字母开头，只用小写字母、数字和 -，不能以 - 加数字结尾'
+    name_taken:
+      en: 'Another Role is named %{name}'
+      zh-CN: '已有 Role 叫 %{name}'
+  delete:
+    title:
+      en: 'Delete ‘%{name}’?'
+      zh-CN: '删除“%{name}”？'
+    description:
+      en: "This can't be undone. Team runs already going keep their copy."
+      zh-CN: 此操作无法撤销。正在运行的 Team 不受影响。
+    ok:
+      en: Delete
+      zh-CN: 删除
+  unsaved:
+    title:
+      en: 'Save the changes to ‘%{name}’?'
+      zh-CN: '保存对“%{name}”的修改？'
+    description:
+      en: Your changes are lost if you don't save them.
+      zh-CN: 不保存的话，修改会丢失。
+    discard:
+      en: Discard
+      zh-CN: 放弃
+    cancel:
+      en: Cancel
+      zh-CN: 取消
+    save:
+      en: Save
+      zh-CN: 保存

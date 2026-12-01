@@ -57,6 +57,10 @@ enum Command {
     /// Tasks of the Server this Pane belongs to: written work an Agent starts on
     #[command(subcommand)]
     Task(cli::TaskCommand),
+    /// Teams of the Server this Pane belongs to: Roles a Leader Agent brings in, and the
+    /// messages between them
+    #[command(subcommand)]
+    Team(cli::TeamCommand),
     /// Remote Devices saved in config.toml, the targets of `--device`
     #[command(subcommand)]
     Device(cli::DeviceCommand),
@@ -276,6 +280,7 @@ fn main() {
         Command::Pane(command) => cli::run_pane(device, command),
         Command::Agent(command) => cli::run_agent(device, command),
         Command::Task(command) => cli::run_task(device, command),
+        Command::Team(command) => cli::run_team(device, command),
         Command::Device(command) => cli::run_device(device, command),
         Command::Port(command) => cli::run_port(device, command),
         Command::File(command) => cli::run_file(device, command),

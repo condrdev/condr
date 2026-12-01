@@ -18,6 +18,7 @@ mod subscriptions;
 // The Tasks a build without the task store does not keep.
 #[cfg(feature = "store")]
 mod tasks;
+mod teams;
 mod unit;
 mod viewers;
 mod watch;

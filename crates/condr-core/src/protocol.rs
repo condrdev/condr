@@ -42,6 +42,9 @@ pub use messages::{
     TerminalFrameChunk, UnknownMessage, Uptime, WorkspaceGitSnapshot, relative_age, uptime_text,
 };
 pub use messages::{RemovalPreview, RunCommandEntry, WorktreeSetup, WorktreeTeardown};
+pub use pb::{
+    decode_team_record, decode_team_run_record, encode_team_record, encode_team_run_record,
+};
 pub use stream::{
     MAX_STREAM_CHUNK, MAX_STREAM_FRAME_SIZE, MAX_STREAMS, STREAM_WINDOW, StreamClientMessage,
     StreamError, StreamFile, StreamMessage, StreamServerMessage, StreamTarget,

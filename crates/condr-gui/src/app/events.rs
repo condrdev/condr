@@ -89,6 +89,15 @@ impl Condr {
                     // Task and Agent answers too: `tasks_bootstrapped` asks again.
                     self.connections[index].device_tasks.connection_closed();
                 }
+                // The Team logs watched belong to the connection: watch them again, which
+                // resends each whole (ADR 0082).
+                let teams = &mut self.connections[index].device_teams;
+                if application.recovery {
+                    teams.connection_closed();
+                } else {
+                    teams.watched = None;
+                }
+                self.connections[index].sync_team_log_watch();
 
                 let bootstrap_sequence = self.connections[index].model.sequence;
                 let active_projection_resolved =
@@ -651,6 +660,17 @@ impl Condr {
                     ..IncomingEffect::default()
                 }
             }
+            // A Server that predates Teams refusing a Team request: the Experts page says so
+            // on that Device (ADR 0082).
+            ServerMessage::Error { message }
+                if message == condr_core::protocol::UNSUPPORTED_REQUEST
+                    && self.connections[index].device_teams.refused() =>
+            {
+                IncomingEffect {
+                    notify: true,
+                    ..IncomingEffect::default()
+                }
+            }
             ServerMessage::Error { message } => {
                 // A refused or failed command; a pending restart is not happening.
                 self.connections[index].reconnect_deadline = None;
@@ -1014,6 +1034,20 @@ impl Condr {
             }
             ServerMessage::Task { request_id, result } => {
                 self.task_answered(key, request_id, result, cx);
+                IncomingEffect {
+                    notify: true,
+                    ..IncomingEffect::default()
+                }
+            }
+            ServerMessage::Team { request_id, result } => {
+                self.team_answered(key, request_id, result, cx);
+                IncomingEffect {
+                    notify: true,
+                    ..IncomingEffect::default()
+                }
+            }
+            ServerMessage::TeamLog(update) => {
+                self.team_log_updated(key, update);
                 IncomingEffect {
                     notify: true,
                     ..IncomingEffect::default()

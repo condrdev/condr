@@ -184,7 +184,11 @@ fn form_home(window: &mut VisualTestContext, view: &Entity<Condr>) -> Option<(u6
 }
 
 /// A message from the Server, made by hand.
-fn incoming(window: &mut VisualTestContext, view: &Entity<Condr>, message: ServerMessage) {
+pub(super) fn incoming(
+    window: &mut VisualTestContext,
+    view: &Entity<Condr>,
+    message: ServerMessage,
+) {
     window.update(|_, cx| {
         view.update(cx, |this, cx| {
             let generation = this.connection(1).unwrap().connect_generation;
@@ -211,7 +215,7 @@ fn event(window: &mut VisualTestContext, view: &Entity<Condr>, event: SessionEve
 }
 
 /// What the GUI sends from here on, which then never reaches the Server.
-fn capture(
+pub(super) fn capture(
     window: &mut VisualTestContext,
     view: &Entity<Condr>,
 ) -> std::sync::mpsc::Receiver<ClientMessage> {

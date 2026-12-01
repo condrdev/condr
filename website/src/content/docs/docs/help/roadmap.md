@@ -41,7 +41,7 @@ These will happen, but after everything above, and each waits for its own trigge
 
 | Item | Starts when |
 | :--- | :--- |
-| Team collaboration and permissions | Several people really need to share one Server |
+| Multi-person collaboration and permissions | Several people really need to share one Server |
 | An editor | Reviewing changes often calls for quick code edits, and Open in cannot open a remote Device's files in a local editor |
 | A built-in browser | Switching between the system browser and Condr to check forwarded ports is still a frequent annoyance |
 

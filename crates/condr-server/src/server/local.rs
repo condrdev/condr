@@ -51,6 +51,13 @@ pub(super) fn temporary_task_files(socket_path: &Path) -> PathBuf {
         .join(format!("{}-tasks", server_log_stem(socket_path)))
 }
 
+/// Where a Server with no data directory writes its Team runs' Briefs and long messages.
+pub(super) fn temporary_team_files(socket_path: &Path) -> PathBuf {
+    condr_core::runtime_directory()
+        .unwrap_or_else(std::env::temp_dir)
+        .join(format!("{}-team-runs", server_log_stem(socket_path)))
+}
+
 /// The file stem this Server's stderr redirect and its rolling log files share.
 pub(super) fn server_log_stem(socket_path: &Path) -> String {
     format!("condr-server-{:016x}", stable_endpoint_id(socket_path))

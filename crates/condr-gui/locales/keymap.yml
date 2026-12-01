@@ -32,6 +32,9 @@ keymap:
     open_git_graph:
       en: Open Git Graph
       zh-CN: 打开 Git Graph
+    toggle_experts:
+      en: Toggle Experts
+      zh-CN: 切换 Experts
     toggle_tasks:
       en: Toggle Tasks
       zh-CN: 切换 Tasks

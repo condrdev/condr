@@ -129,6 +129,14 @@ pub(super) const GROUPS: &[(&str, &[Shortcut])] = &[
                 Needs::MainWindow,
                 &[],
             ),
+            // No default key: the sidebar's Experts row enters it (ADR 0082).
+            shortcut(
+                "toggle-experts",
+                "keymap.action.toggle_experts",
+                &ToggleExperts,
+                Needs::MainWindow,
+                &[],
+            ),
             // No default key, as New Workspace has none (ADR 0068).
             shortcut(
                 "new-task",

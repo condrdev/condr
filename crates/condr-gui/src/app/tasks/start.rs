@@ -164,7 +164,7 @@ pub(super) fn default_branch(task: &TaskRecord) -> String {
 
 impl Condr {
     /// Asks the Device which Agents can start, and how their hooks stand, unless known.
-    pub(super) fn ask_task_agents(&mut self, key: ConnectionKey) {
+    pub(in crate::app) fn ask_task_agents(&mut self, key: ConnectionKey) {
         let Some(connection) = self.connection_mut(key) else {
             return;
         };

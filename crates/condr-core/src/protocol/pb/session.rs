@@ -181,6 +181,7 @@ impl TryFrom<&PaneSnapshot> for super::PaneSnapshot {
                         path: path.to_string(),
                     }),
                     Viewer::GitGraph => Kind::GitGraph(super::Empty {}),
+                    Viewer::TeamLog => Kind::TeamLog(super::Empty {}),
                 }),
             ),
             // Unset, as it arrived.
@@ -219,6 +220,7 @@ impl TryFrom<super::PaneSnapshot> for PaneSnapshot {
                 path: relative_path(file.path)?,
             }),
             (true, Some(Kind::GitGraph(_))) => PaneContent::Viewer(Viewer::GitGraph),
+            (true, Some(Kind::TeamLog(_))) => PaneContent::Viewer(Viewer::TeamLog),
             (true, None) => PaneContent::Unsupported,
         };
         Ok(Self {

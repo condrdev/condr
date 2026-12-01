@@ -5,13 +5,16 @@ mod clipboard_image;
 mod clones;
 mod config;
 mod images;
+mod launch;
 mod layout;
 mod local;
 mod push;
 mod recovery;
+mod stored;
 mod streams;
 mod subscriptions;
 mod tasks;
+mod teams;
 mod terminal_monitor;
 mod terminal_state;
 mod terminal_stream;
@@ -58,7 +61,7 @@ use layout::*;
 use local::snapshot_path_for_endpoint;
 use local::{
     default_data_directory, default_snapshot_path, runtime_epoch, stable_endpoint_id,
-    temporary_task_files,
+    temporary_task_files, temporary_team_files,
 };
 use recovery::{observe_terminal_cwds, shutdown_cwd};
 use relative_path::RelativePathBuf;
@@ -592,6 +595,11 @@ struct RuntimeState {
     tasks: Option<tasks::Tasks>,
     /// The connections that said `tasks` in `Hello`, which alone receive Tasks (ADR 0068).
     task_clients: std::collections::HashSet<u64>,
+    /// The Device's Teams and their runs (ADR 0082); `None` on a Server built without the
+    /// store.
+    teams: Option<teams::Teams>,
+    /// The Workspaces whose Team log each connection watches (ADR 0082).
+    watched_team_logs: std::collections::HashMap<u64, std::collections::HashSet<WorkspaceId>>,
     /// The Panes each connection limited its terminal frames to (ADR 0041). It is the
     /// connection's, not its subscription's, so it outlives a `SubscriptionRejected`; a
     /// Client absent here gets every Pane.
@@ -758,6 +766,7 @@ impl RuntimeState {
             None,
         );
         state.tasks = Some(tasks::Tasks::in_memory(temporary_task_files(socket_path)));
+        state.teams = Some(teams::Teams::in_memory(temporary_team_files(socket_path)));
         state
     }
 
@@ -807,6 +816,8 @@ impl RuntimeState {
             watched_terminals: std::collections::HashMap::new(),
             tasks: None,
             task_clients: std::collections::HashSet::new(),
+            teams: None,
+            watched_team_logs: std::collections::HashMap::new(),
             terminal_colors: None,
             shell_integration_dir: None,
             tcp_peers: std::collections::HashMap::new(),

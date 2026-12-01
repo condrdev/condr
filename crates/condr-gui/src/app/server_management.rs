@@ -236,6 +236,7 @@ impl Condr {
         connection.io = Some(io);
         connection.resources.connection_closed();
         connection.device_tasks.connection_closed();
+        connection.device_teams.connection_closed();
         connection.reset_sync_state();
         Ok(application)
     }
@@ -525,6 +526,7 @@ impl Condr {
         connection.resources.clear_pending();
         connection.resources.connection_closed();
         connection.device_tasks.connection_closed();
+        connection.device_teams.connection_closed();
         connection.error = Some(message);
         connection.disconnected_at = Some(Instant::now());
         connection.cancellation.cancel();

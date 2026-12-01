@@ -244,6 +244,18 @@ pub enum ClientMessage {
         request_id: u64,
         command: crate::TaskCommand,
     },
+    /// A request about the Device's Teams or a Team run (ADR 0082), answered with
+    /// [`ServerMessage::Team`].
+    Team {
+        server_id: ServerId,
+        request_id: u64,
+        command: crate::TeamCommand,
+    },
+    /// The Workspaces whose Team log this connection wants, replacing any earlier set
+    /// (ADR 0082); each gets [`ServerMessage::TeamLog`] now and on every change.
+    WatchTeamLog {
+        workspaces: Vec<WorkspaceId>,
+    },
     /// A message from a newer Client that this Server does not know. It is answered with
     /// an error and the connection goes on (ADR 0028). Never sent.
     Unknown,
@@ -1193,6 +1205,13 @@ pub enum ServerMessage {
         request_id: u64,
         result: Result<crate::TaskResponse, crate::TaskError>,
     },
+    /// The reply to [`ClientMessage::Team`].
+    Team {
+        request_id: u64,
+        result: Result<crate::TeamResponse, crate::TeamError>,
+    },
+    /// A watched Workspace's Team log changed (ADR 0082).
+    TeamLog(crate::TeamLogUpdate),
     /// A program in the Pane copied text with OSC 52; every subscribed client receives it.
     TerminalClipboard {
         pane_id: PaneId,

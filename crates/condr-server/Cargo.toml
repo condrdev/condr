@@ -19,10 +19,11 @@ path = "src/bin/condrw.rs"
 
 [features]
 default = ["store"]
-# The Server's database (ADR 0068): SQLite and its migrations, with the Tasks and the
-# approved commands of repositories (ADR 0084) in it, which the `condr` binary carries and
-# `condr-gui`'s own build leaves out. Without it the Server keeps no Tasks and refuses
-# their requests, and approvals last until it stops.
+# The Server's database (ADR 0068): SQLite and its migrations, with the Tasks, the
+# approved commands of repositories (ADR 0084) and the Teams (ADR 0082) in it, which
+# the `condr` binary carries and `condr-gui`'s own build leaves out. Without it the
+# Server keeps no Tasks or Teams and refuses their requests, and approvals last until it
+# stops.
 store = ["dep:rusqlite", "dep:refinery"]
 
 [dependencies]
