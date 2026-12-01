@@ -796,8 +796,8 @@ const TITLE_TOGGLE_SLOT: Pixels = px(24.);
 /// one surface and the Panes get the height a separate strip took. The Kit still draws the
 /// window controls and moves the window from empty space.
 ///
-/// `tabs_width` is the Workspace's width below while the right sidebar is open: the header
-/// then takes the rest, window controls included, and its edge meets the sidebar's.
+/// `tabs_width` is the Tab strip's width while the right sidebar is drawn: the header then
+/// takes the rest up to the window controls, and once open its edge meets the sidebar's.
 /// `title_sidebar_width` is the left sidebar's width as drawn, springing or not.
 #[allow(clippy::too_many_arguments)]
 fn workspace_title_bar(
@@ -824,6 +824,7 @@ fn workspace_title_bar(
         IconName::PanelLeftClose
     };
     let toggle_owner = owner.clone();
+    let end_owner = owner.clone();
     // On macOS a collapsed sidebar is narrower than the traffic-light inset, so the
     // segment cannot match it: it sizes to its toggle instead and drops the border that
     // could no longer line up with the sidebar below.
@@ -840,6 +841,11 @@ fn workspace_title_bar(
                 .h_full()
                 .w_full()
                 .min_w_0()
+                .on_prepaint(move |bounds, window, cx| {
+                    let _ = end_owner.update(cx, |this, _| {
+                        this.window_view_mut(window).title_bar_end = Some(bounds.right());
+                    });
+                })
                 .child(
                     h_flex()
                         .debug_selector(|| "title-sidebar".into())
@@ -888,10 +894,12 @@ fn workspace_title_bar(
                 )
                 .child(
                     // The Tab strip yields to the "Open in" control: the control keeps
-                    // its width and the strip truncates.
+                    // its width and the strip truncates. Its width is a basis, not a size:
+                    // a shutting right sidebar's header shrinks below the window controls,
+                    // and a fixed width would push them past the window's edge.
                     h_flex()
                         .map(|this| match tabs_width {
-                            Some(width) => this.flex_none().w(width),
+                            Some(width) => this.flex_basis(width),
                             None => this.flex_1(),
                         })
                         .min_w_0()
@@ -983,9 +991,17 @@ impl Render for Condr {
         let drawn_sidebar = shown_sidebar.as_ref().filter(|_| right_open > 0.);
         let right_header = drawn_sidebar.map(|shown| self.render_right_sidebar_header(shown, cx));
         let right_column = drawn_sidebar.map(|shown| self.render_right_sidebar(view, shown, cx));
+        // The Tab strip's end springs from beside the open sidebar to where it ends with the
+        // sidebar shut, by the same amount open as the column, so the title bar and the column
+        // settle together. Its shut end is short of the column's by the window controls.
         let tabs_width = drawn_sidebar.map(|_| {
-            (window.viewport_size().width - left_width - right_width - RIGHT_SIDEBAR_STRIP_WIDTH)
-                .max(px(0.))
+            let viewport = window.viewport_size().width;
+            let shut = view
+                .title_bar_end
+                .unwrap_or(viewport - RIGHT_SIDEBAR_STRIP_WIDTH)
+                - left_width;
+            let open = viewport - view.right_sidebar_width - RIGHT_SIDEBAR_STRIP_WIDTH - left_width;
+            (shut + (open - shut) * right_open).max(px(0.))
         });
         // The Tasks window draws Tasks alone, as a Tab window draws its Tab (ADR 0069).
         let tab_window = matches!(view.scope, WindowScope::Tab(..) | WindowScope::Tasks);

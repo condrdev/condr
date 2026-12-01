@@ -304,19 +304,12 @@ impl Condr {
         };
         let owner = cx.weak_entity();
         let theme = cx.theme();
-        h_flex()
-            .debug_selector(|| "right-sidebar-header".into())
-            .flex_1()
-            .min_w_0()
-            .h_full()
+        let content = h_flex()
+            .size_full()
             .pl_3()
             .pr_2()
             .gap_2()
             .items_center()
-            .bg(theme.sidebar)
-            .text_color(theme.sidebar_foreground)
-            .border_l_1()
-            .border_color(theme.sidebar_border)
             .child(div().flex_1().min_w_0().truncate().child(title))
             .when(shown.view == RightSidebarView::GitHistory, |this| {
                 let owner = owner.clone();
@@ -357,7 +350,20 @@ impl Condr {
                             this.refresh_workspace(key, workspace_id, cx);
                         });
                     }),
-            )
+            );
+        div()
+            .debug_selector(|| "right-sidebar-header".into())
+            .flex_1()
+            .min_w_0()
+            // Shutting, it narrows to nothing in step with the column: its padding is on
+            // the content inside, which is cut off rather than holding it open.
+            .overflow_hidden()
+            .h_full()
+            .bg(theme.sidebar)
+            .text_color(theme.sidebar_foreground)
+            .border_l_1()
+            .border_color(theme.sidebar_border)
+            .child(content)
             .into_any_element()
     }
 

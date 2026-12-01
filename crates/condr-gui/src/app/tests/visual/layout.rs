@@ -1327,3 +1327,48 @@ fn switching_workspaces_leaves_split_panes_their_size_whichever_right_sidebar_is
         }
     }
 }
+
+/// The right sidebar's header shrinks in the title bar as the sidebar shuts, in step with
+/// the column below, so the two settle together; and nothing pushes the window controls
+/// past the window's edge.
+#[test]
+fn the_right_sidebar_shuts_in_one_motion_inside_the_window() {
+    let _serial_guard = acquire_visual_test_lock();
+    let root = TestDirectory::new("shut-right-sidebar");
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    super::dock::create_workspace(window, &view, &root);
+    window.update(|_, cx| view.update(cx, |this, cx| this.toggle_right_sidebar(cx)));
+    settle_sidebars(window, &view);
+    let header = window.debug_bounds("right-sidebar-header").unwrap();
+    let column = window.debug_bounds("condr-right-sidebar-column").unwrap();
+    // Where the title bar's content ends: the window controls begin there.
+    let end = header.right();
+
+    window.update(|_, cx| view.update(cx, |this, cx| this.toggle_right_sidebar(cx)));
+    let mut frames = 0;
+    while window.update(|window, cx| {
+        _ = window.draw(cx);
+        view.read(cx).sidebars_moving(window)
+    }) {
+        if let (Some(shown), Some(below)) = (
+            window.debug_bounds("right-sidebar-header"),
+            window.debug_bounds("condr-right-sidebar-column"),
+        ) {
+            frames += 1;
+            assert!(
+                shown.right() <= end,
+                "the header {shown:?} stays left of {end:?}"
+            );
+            let header_open = f32::from(shown.size.width) / f32::from(header.size.width);
+            let column_open = f32::from(below.size.width) / f32::from(column.size.width);
+            assert!(
+                (header_open - column_open).abs() < 0.02,
+                "the header is {header_open} open, the column {column_open}"
+            );
+        }
+        std::thread::sleep(Duration::from_millis(4));
+    }
+    assert!(frames > 0, "the header was drawn shutting");
+}

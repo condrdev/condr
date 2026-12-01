@@ -77,6 +77,9 @@ pub(super) struct WindowView {
     pub(super) workspace_size: Size<Pixels>,
     /// How wide the right sidebar was drawn when `workspace_size` was measured.
     pub(super) workspace_right_width: Pixels,
+    /// Where the title bar's content ends, as last laid out: the window controls start
+    /// there. `None` until the title bar is first drawn.
+    pub(super) title_bar_end: Option<Pixels>,
     /// Absolute, as Zed keeps its dock sizes: a window resize never changes it,
     /// only dragging the handle does.
     pub(super) sidebar_width: Pixels,
@@ -162,6 +165,7 @@ impl WindowView {
                 (window.viewport_size().height - WORKSPACE_TITLE_BAR_HEIGHT).max(px(0.)),
             ),
             workspace_right_width: px(0.),
+            title_bar_end: None,
             sidebar_width: INITIAL_SIDEBAR_WIDTH,
             sidebar_collapsed: false,
             agents_height: None,
