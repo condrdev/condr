@@ -126,7 +126,15 @@ fn git_graph_columns_keep_their_widths_and_remember_a_drag() {
 
     let viewport = window.update(|window, _| window.viewport_size());
     window.simulate_resize(size(viewport.width + px(400.), viewport.height));
-    assert!(wait_until(window, |window| widths(window).3 > graph + 100.));
+    // The Dock lays out from the frame before, so the Pane takes a few frames to reach
+    // its width; a drag pressed before then would count the rest of that move.
+    let mut last = None;
+    assert!(wait_until(window, |window| {
+        let now = widths(window);
+        let settled = now.3 > graph + 100. && last == Some(now);
+        last = Some(now);
+        settled
+    }));
     let (branches, commits_wider, commit, graph_wider) = widths(window);
     assert!(
         near(branches, 240.) && near(commit, 360.),
