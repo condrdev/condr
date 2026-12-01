@@ -476,6 +476,150 @@ fn workspace_clone_makes_the_directory_and_types_git_clone_into_its_pane() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+/// ADR 0083: `condr worktree` makes one checkout per Agent, from a remote start point it
+/// fetches first, lists what the repository has, opens and removes.
+#[test]
+fn worktree_commands_create_from_a_fetched_start_list_open_and_remove() {
+    if Command::new("git").arg("--version").output().is_err() {
+        return;
+    }
+    let suffix = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let endpoint_path = std::env::temp_dir().join(format!(
+        "condr-worktree-{}-{suffix}.sock",
+        std::process::id()
+    ));
+    let root =
+        std::path::absolute(std::env::temp_dir().join(format!("condr-worktree-{suffix}"))).unwrap();
+    let git = |cwd: &Path, args: &[&str]| {
+        let output = Command::new("git")
+            .args(args)
+            .current_dir(cwd)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "git {args:?}: {output:?}");
+    };
+    let origin = root.join("origin");
+    std::fs::create_dir_all(&origin).unwrap();
+    git(&origin, &["init", "-q", "--initial-branch", "main"]);
+    git(&origin, &["config", "user.name", "Condr Tests"]);
+    git(&origin, &["config", "user.email", "condr@example.invalid"]);
+    std::fs::write(origin.join("README.md"), "condr\n").unwrap();
+    git(&origin, &["add", "README.md"]);
+    git(&origin, &["commit", "-q", "-m", "initial"]);
+    git(&root, &["clone", "-q", "origin", "repository"]);
+    let repository = root.join("repository");
+    // A commit the clone has not fetched yet: `--from origin/main` must bring it.
+    std::fs::write(origin.join("later.txt"), "later\n").unwrap();
+    git(&origin, &["add", "later.txt"]);
+    git(&origin, &["commit", "-q", "-m", "later"]);
+
+    let endpoint = Endpoint::local(&endpoint_path);
+    let server =
+        BoundServer::bind(ServerConfig::ephemeral(endpoint.as_local_path().unwrap())).unwrap();
+    let handle = server.handle();
+    let server_thread = thread::spawn(move || server.run());
+    for _ in 0..100 {
+        if endpoint.connect().is_ok() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+    let parent = ok(
+        &endpoint_path,
+        &["workspace", "create", "--cwd", repository.to_str().unwrap()],
+    )["workspace"]["workspace_id"]
+        .as_u64()
+        .unwrap()
+        .to_string();
+
+    let created = ok(
+        &endpoint_path,
+        &[
+            "worktree",
+            "create",
+            "feat/one",
+            "--parent",
+            &parent,
+            "--from",
+            "origin/main",
+        ],
+    );
+    assert_eq!(created["warnings"], serde_json::json!([]));
+    let worktree = created["workspace"]["root_directory"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(
+        Path::new(&worktree).join("later.txt").is_file(),
+        "the start was not fetched"
+    );
+    assert_eq!(created["workspace"]["worktree"]["managed"], true);
+    assert!(created["root_pane"]["pane_id"].as_u64().is_some());
+
+    let listed = ok(&endpoint_path, &["worktree", "list", "--parent", &parent]);
+    assert_eq!(listed["worktrees"][0]["root_directory"], worktree.as_str());
+    assert_eq!(listed["worktrees"][0]["branch"], "feat/one");
+    assert_eq!(
+        listed["worktrees"][0]["workspace_id"],
+        created["workspace"]["workspace_id"]
+    );
+    assert_eq!(
+        listed["remote_branches"],
+        serde_json::json!(["origin/main"])
+    );
+
+    // A worktree made outside Condr opens, but is not Condr's to remove.
+    let outside = root.join("outside");
+    git(
+        &repository,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            outside.to_str().unwrap(),
+            "-b",
+            "outside",
+        ],
+    );
+    let opened = ok(
+        &endpoint_path,
+        &[
+            "worktree",
+            "open",
+            outside.to_str().unwrap(),
+            "--parent",
+            &parent,
+        ],
+    );
+    assert_eq!(opened["workspace"]["worktree"]["managed"], false);
+    let opened_id = opened["workspace"]["workspace_id"].to_string();
+    assert_eq!(
+        err(&endpoint_path, &["worktree", "remove", &opened_id])["code"],
+        "rejected"
+    );
+
+    let created_id = created["workspace"]["workspace_id"].to_string();
+    ok(&endpoint_path, &["worktree", "remove", &created_id]);
+    assert!(!Path::new(&worktree).exists());
+    // A start point that does not exist is the Server's refusal.
+    assert_eq!(
+        err(
+            &endpoint_path,
+            &[
+                "worktree", "create", "feat/two", "--parent", &parent, "--from", "nowhere"
+            ]
+        )["code"],
+        "rejected"
+    );
+
+    handle.stop();
+    server_thread.join().unwrap().unwrap();
+    let _ = std::fs::remove_dir_all(root);
+}
+
 #[test]
 fn a_missing_server_is_a_json_error() {
     let missing = std::env::temp_dir().join("condr-cli-no-server.sock");

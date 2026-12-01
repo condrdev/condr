@@ -217,6 +217,7 @@ fn worktree_command_round_trip_preserves_its_target() {
         command: LayoutCommand::CreateWorktree {
             parent_workspace_id,
             branch: "feature/phase-five".into(),
+            start: Some("origin/main".into()),
         },
     };
     let mut bytes = Vec::new();
@@ -376,6 +377,8 @@ fn bootstrap_assembler_reassembles_multiple_record_chunks() {
                 base: Some(condr_core::protocol::GitBaseChanges {
                     branch: "origin/main".into(),
                     changes: Default::default(),
+                    ahead: 3,
+                    behind: 12,
                 }),
                 head: Some(condr_core::protocol::GitHead {
                     commit: Some("8f3c".into()),

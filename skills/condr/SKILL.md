@@ -18,6 +18,7 @@ All commands below start with `condr`.
 | Command | Purpose |
 | --- | --- |
 | `workspace`, `tab` | `list`/`get` inspect; `create` opens a shell; `workspace clone <url> [dir]` makes the directory and types `git clone` into its first Pane once the shell is ready, then returns (read the Pane for the outcome); `focus` asks every GUI to show it; `rename` changes the label; `close` stops all contained terminals. |
+| `worktree` | `create <branch> [--from <ref>] [--agent <kind> [--prompt <text\|->]]` checks a branch out in a new Managed Worktree of the caller's repository (`--parent <id>` names another) and opens a Workspace on it, a remote `--from` such as `origin/main` fetched first; with `--agent` it starts that Agent there, named after the branch, and returns `.agent` beside `.workspace`, `.tab`, `.root_pane`. `list` shows the repository's worktrees and branches; `open <path>`; `remove <workspace id>` deletes the folder and keeps the branch, refusing uncommitted files. |
 | `pane list`, `pane get`, `pane current` | Inspect Panes or identify the caller. |
 | `pane layout` | Inspect splits, dimensions, and neighbors. |
 | `pane split` | Open a sibling shell right or down, inheriting cwd. |
@@ -32,7 +33,7 @@ All commands below start with `condr`.
 | `agent prompt` | Prompt an idle agent; `--wait` awaits its next settled state. |
 | `agent wait` | Await a state without sending input. |
 | `agent hooks` | `install`, `uninstall` or `status` the hooks that report an agent's state; states stay `unknown` until installed. |
-| `task` | Written work an Agent starts on: `list`/`get` inspect (`get` adds the description); `create`/`edit` write one (`--description-file -` reads stdin); `start --kind <agent>` starts the Agent where the GUI would (or `--workspace <id>`, `--worktree [<branch>]`, `--continue`) and returns `.workspace`, `.tab`, `.pane`; `archive` closes the Workspace or removes the worktree only with `--close-workspace`/`--remove-worktree`; `restore`, `delete`. |
+| `task` | Written work an Agent starts on: `list`/`get` inspect (`get` adds the description); `create`/`edit` write one (`--description-file -` reads stdin); `start --kind <agent>` starts the Agent where the GUI would (or `--workspace <id>`, `--worktree [<branch>] [--from <ref>]`, `--continue`) and returns `.workspace`, `.tab`, `.pane`; `archive` closes the Workspace or removes the worktree only with `--close-workspace`/`--remove-worktree`; `restore`, `delete`. |
 | `server start`, `server status`, `server run` | Start a background Server, check it (`status --json`: uptime, Workspace/Tab/Pane/Agent counts, clients, recent errors, autostart), or run it in the foreground. |
 | `server autostart [on\|off]` | Start this machine's Server at login (at boot on Linux), or stop doing so; without `on`/`off`, show which. Only when the user asks. |
 | `server stop`, `server restart` | Stop all terminals; restart restores layout/cwd and resumes saved native conversations in fresh shells. Run restart from outside Condr. |
@@ -56,4 +57,5 @@ All commands below start with `condr`.
 - Kimi Code's state comes only from its own reports: before 2.4 it reports none and stays `unknown`, so `wait` times out; use `pane read` there.
 - Codex reports nothing until its first turn: `agent start --kind codex` returns `unknown` once the process is identified, and the first `agent prompt` is accepted in that state; check `pane read` first if a trust or hooks-review dialog might be showing.
 - Blocked starts return `agent_not_ready` and retain the name. Timeouts leave processes running; startup timeouts release pending names. Inspect `agent list` and `pane read` before retrying; relay approvals or questions requiring the user's decision.
+- Parallel Agents each get a worktree of their own, never one shared folder: `condr worktree create <branch> --from origin/main --agent <kind> --prompt -` per Agent, then `agent wait <name>` with the name it returns. Their changes stay on their branches; merging them is the user's call.
 - Task ids are UUIDs, always given in full; inside a Pane an omitted id is the Task holding its Workspace (`no_task` if none). Started on a Task, read the file the prompt names; `task get` reads the Task again. When the user asks for follow-up work to be recorded, `task create` it. Never `archive` or `delete` a Task unless asked: whether work is finished is the user's call.

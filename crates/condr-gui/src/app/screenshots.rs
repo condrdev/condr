@@ -750,6 +750,25 @@ fn git_graph(
             .any(|viewer| viewer.patch.contains("+Search: rank"))
     });
     shot(cx, window, directory, "05i-git-graph-beside-diff");
+    // Create Worktree on the same repository (ADR 0083): a typed prefix's suggestions over
+    // the start picker, which lists the local and remote branches.
+    update(cx, window, view, move |this, window, cx| {
+        this.prompt_create_worktree_on(
+            1,
+            workspace_id,
+            "condr-graph".into(),
+            Some("main".into()),
+            window,
+            cx,
+        )
+    });
+    wait(cx, "the branches listed", |app| {
+        view.read(app).listed_branches(1, workspace_id).is_some()
+    });
+    cx.simulate_input(window, "f");
+    shot(cx, window, directory, "05j-create-worktree");
+    cx.update_window(window, |_, window, cx| window.close_dialog(cx))
+        .expect("the window is open");
     admin
         .layout(LayoutCommand::CloseWorkspace { workspace_id })
         .unwrap()

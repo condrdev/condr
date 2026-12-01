@@ -27,6 +27,7 @@ pub(super) enum ExternalLayoutPlan {
         parent_workspace_id: WorkspaceId,
         parent_root: PathBuf,
         branch: String,
+        start: Option<String>,
         worktree_root: Option<PathBuf>,
     },
     OpenWorktree {
@@ -110,6 +111,7 @@ pub(super) fn external_layout_plan(
         LayoutCommand::CreateWorktree {
             parent_workspace_id,
             branch,
+            start,
         } => {
             let parent_root = state
                 .session
@@ -121,6 +123,7 @@ pub(super) fn external_layout_plan(
                 parent_workspace_id: *parent_workspace_id,
                 parent_root,
                 branch: branch.clone(),
+                start: start.clone(),
                 worktree_root: state.worktree_root.clone(),
             }
         }
@@ -199,13 +202,14 @@ pub(super) fn prepare_external_layout(
             parent_workspace_id,
             parent_root,
             branch,
+            start,
             worktree_root,
         } => {
             let parent = discover_repository(&parent_root)
                 .map_err(|error| error.to_string())?
                 .ok_or_else(|| "parent Workspace is not a Git repository".to_string())?;
             let (child, base_branch, created_branch) =
-                create_worktree(&parent, &branch, worktree_root.as_deref())
+                create_worktree(&parent, &branch, start.as_deref(), worktree_root.as_deref())
                     .map_err(|error| error.to_string())?;
             // The shell starts in `apply_prepared_external_layout`, once the Pane exists
             // and its id can go into the shell's environment.

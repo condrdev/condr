@@ -6,6 +6,16 @@ changes:
   no_base:
     en: No base branch to compare with
     zh-CN: 没有可供比较的基准分支
+  divergence:
+    ahead:
+      en: '%{ahead} ahead'
+      zh-CN: '领先 %{ahead}'
+    behind:
+      en: '%{behind} behind'
+      zh-CN: '落后 %{behind}'
+    both:
+      en: '%{ahead} ahead · %{behind} behind'
+      zh-CN: '领先 %{ahead} · 落后 %{behind}'
   none:
     en: No changes
     zh-CN: 没有变更

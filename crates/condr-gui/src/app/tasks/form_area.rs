@@ -521,11 +521,21 @@ impl Condr {
                 .child(muted(
                     t!("tasks.start.from", repository = repository).into_owned(),
                 ))
-                .child(
-                    div()
-                        .debug_selector(|| "task-start-branch".into())
-                        .child(Input::new(&form.start.branch).small()),
-                )
+                .child(div().debug_selector(|| "task-start-branch".into()).child(
+                    match &form.start.worktree {
+                        Some((workspace_id, choice)) => {
+                            super::worktree_dialogs::render_worktree_choice(
+                                self.branch_source_for(
+                                    form.home.map_or(form.device, |(key, _)| key),
+                                    *workspace_id,
+                                ),
+                                &choice.borrow(),
+                                cx,
+                            )
+                        }
+                        None => Input::new(&form.start.branch).small().into_any_element(),
+                    },
+                ))
                 .children(super::dialogs::field_error(
                     form.start.branch_error.clone(),
                     cx,

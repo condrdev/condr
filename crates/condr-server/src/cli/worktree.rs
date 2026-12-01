@@ -1,0 +1,286 @@
+//! `condr worktree …`: Managed Worktrees of a repository Workspace (ADR 0002, ADR 0083),
+//! so an orchestrator can give each Agent a checkout of its own.
+
+use super::workspace::{caller_workspace, tab_info, workspace_info};
+use super::*;
+use std::io::Read as _;
+
+#[derive(Subcommand)]
+pub(crate) enum WorktreeCommand {
+    /// Check BRANCH out in a new Managed Worktree and open a Workspace on it; a branch that
+    /// does not exist yet is made, and one only a remote has tracks it
+    Create {
+        branch: String,
+        /// The repository's Workspace; defaults to the calling Pane's
+        #[arg(long, value_name = "ID")]
+        parent: Option<u64>,
+        /// Where a new branch starts: a local branch, or a remote one such as `origin/main`,
+        /// fetched first; defaults to the repository's HEAD
+        #[arg(long, value_name = "REF")]
+        from: Option<String>,
+        /// Start this Agent in the new Workspace's first Pane, named after the branch
+        #[arg(long, value_name = "KIND")]
+        agent: Option<String>,
+        /// The Agent's first prompt; `-` reads it from stdin
+        #[arg(long, value_name = "TEXT", requires = "agent")]
+        prompt: Option<String>,
+        /// Ask every connected GUI to show the new Workspace
+        #[arg(long)]
+        focus: bool,
+    },
+    /// The repository's linked worktrees, each with the Workspace open on it, and its
+    /// local and remote branches as the last fetch left them
+    List {
+        /// The repository's Workspace; defaults to the calling Pane's
+        #[arg(long, value_name = "ID")]
+        parent: Option<u64>,
+    },
+    /// Open an existing linked worktree of the repository in a Workspace; Condr will not
+    /// remove a worktree it did not create
+    Open {
+        path: PathBuf,
+        /// The repository's Workspace; defaults to the calling Pane's
+        #[arg(long, value_name = "ID")]
+        parent: Option<u64>,
+        /// Ask every connected GUI to show the new Workspace
+        #[arg(long)]
+        focus: bool,
+    },
+    /// Remove a Managed Worktree and close its Workspace; refuses uncommitted or
+    /// untracked files, and the branch stays
+    Remove { workspace_id: u64 },
+}
+
+pub(crate) fn run_worktree(device: Option<&str>, command: WorktreeCommand) -> i32 {
+    run(device, |client| worktree(client, device, command))
+}
+
+fn worktree(
+    client: &mut ClientConnection,
+    device: Option<&str>,
+    command: WorktreeCommand,
+) -> Result<Value, CliError> {
+    match command {
+        WorktreeCommand::Create {
+            branch,
+            parent,
+            from,
+            agent,
+            prompt,
+            focus,
+        } => {
+            let parent = parent_workspace(client, device, parent)?;
+            let agent = agent
+                .map(|kind| {
+                    let kind = AgentKind::parse_label(&kind).ok_or_else(|| {
+                        CliError::new("unknown_agent_kind", format!("unknown agent kind {kind}"))
+                    })?;
+                    let args = match prompt {
+                        None => Vec::new(),
+                        Some(prompt) => {
+                            let prompt = if prompt == "-" {
+                                let mut text = String::new();
+                                io::stdin().read_to_string(&mut text)?;
+                                text
+                            } else {
+                                prompt
+                            };
+                            kind.spec().initial_prompt.args(&prompt).ok_or_else(|| {
+                                CliError::new(
+                                    "agent_unsupported",
+                                    format!("{} takes no first prompt", kind.label()),
+                                )
+                            })?
+                        }
+                    };
+                    Ok::<_, CliError>((kind, args))
+                })
+                .transpose()?;
+            let mut warnings = Vec::new();
+            if let Some(start) = &from {
+                // A remote start point is only as fresh as its last fetch.
+                let fetched = client
+                    .git_branches(parent, true, Some(start.clone()))?
+                    .map_err(|reason| CliError::new("rejected", reason))?;
+                warnings.extend(fetched.fetch_error);
+            }
+            let LayoutResult::WorkspaceCreated {
+                workspace_id,
+                tab_id,
+                ..
+            } = apply(
+                client,
+                LayoutCommand::CreateWorktree {
+                    parent_workspace_id: parent,
+                    branch: branch.clone(),
+                    start: from,
+                },
+            )?
+            else {
+                return Err(CliError::new(
+                    "worktree_create_failed",
+                    "the Server returned no created Workspace ID",
+                ));
+            };
+            if focus {
+                apply(client, LayoutCommand::ActivateWorkspace { workspace_id })?;
+            }
+            let session = client.session()?;
+            let workspace = find_workspace(&session, workspace_id.as_u64())?;
+            let tab = workspace
+                .tab(tab_id)
+                .ok_or_else(|| CliError::new("tab_not_found", "the created Tab vanished"))?;
+            let pane = tab.focused_pane().map(|pane| pane.id());
+            let mut output = json!({
+                "workspace": workspace_info(workspace),
+                "tab": tab_info(workspace, tab),
+                "root_pane": pane.map(|pane| pane_info(client, workspace, tab, pane)),
+                "warnings": warnings,
+            });
+            if let (Some((kind, args)), Some(pane)) = (agent, pane) {
+                let started = super::agent::agent(
+                    client,
+                    super::AgentCommand::Start {
+                        name: agent_name(&branch),
+                        kind: kind.id().to_owned(),
+                        pane: pane.as_u64(),
+                        timeout: 30_000,
+                        args,
+                    },
+                )?;
+                output["agent"] = started["agent"].clone();
+            }
+            Ok(output)
+        }
+        WorktreeCommand::List { parent } => {
+            let parent = parent_workspace(client, device, parent)?;
+            let branches = client
+                .git_branches(parent, false, None)?
+                .map_err(|reason| CliError::new("rejected", reason))?;
+            let session = client.session()?;
+            let worktrees: Vec<Value> = branches
+                .worktrees
+                .iter()
+                .map(|worktree| {
+                    json!({
+                        "root_directory": worktree.root,
+                        "branch": worktree.branch,
+                        "workspace_id": session
+                            .workspace_by_root(&worktree.root)
+                            .map(|workspace| workspace.id().as_u64()),
+                    })
+                })
+                .collect();
+            Ok(json!({
+                "worktrees": worktrees,
+                "local_branches": branches.local,
+                "remote_branches": branches.remote,
+            }))
+        }
+        WorktreeCommand::Open {
+            path,
+            parent,
+            focus,
+        } => {
+            let parent = parent_workspace(client, device, parent)?;
+            let root_directory = match device {
+                Some(_) => path,
+                None => std::path::absolute(path)?,
+            };
+            let LayoutResult::WorkspaceCreated { workspace_id, .. } = apply(
+                client,
+                LayoutCommand::OpenWorktree {
+                    parent_workspace_id: parent,
+                    root_directory,
+                },
+            )?
+            else {
+                return Err(CliError::new(
+                    "worktree_open_failed",
+                    "the Server returned no created Workspace ID",
+                ));
+            };
+            if focus {
+                apply(client, LayoutCommand::ActivateWorkspace { workspace_id })?;
+            }
+            let session = client.session()?;
+            let workspace = find_workspace(&session, workspace_id.as_u64())?;
+            Ok(json!({ "workspace": workspace_info(workspace) }))
+        }
+        WorktreeCommand::Remove { workspace_id } => {
+            find_workspace(&client.session()?, workspace_id)?;
+            apply(
+                client,
+                LayoutCommand::RemoveWorktree {
+                    workspace_id: WorkspaceId::from_u64(workspace_id),
+                },
+            )?;
+            Ok(json!({ "removed": workspace_id }))
+        }
+    }
+}
+
+/// An Agent name, `[a-z][a-z0-9_-]{0,31}`, for the branch it works on: `feat/Login` is
+/// `feat-login`.
+fn agent_name(branch: &str) -> String {
+    let mut name = String::new();
+    for character in branch.chars().flat_map(char::to_lowercase) {
+        if character.is_ascii_lowercase() || (!name.is_empty() && character.is_ascii_digit()) {
+            name.push(character);
+        } else if !name.is_empty() && !name.ends_with('-') && character != '_' {
+            name.push('-');
+        } else if !name.is_empty() && character == '_' {
+            name.push('_');
+        }
+    }
+    let name: String = name.trim_end_matches(['-', '_']).chars().take(32).collect();
+    let name = name.trim_end_matches(['-', '_']);
+    if name.is_empty() {
+        "agent".to_owned()
+    } else {
+        name.to_owned()
+    }
+}
+
+/// `--parent`, else the calling Pane's Workspace; a worktree's own Workspace stands for the
+/// repository it came from.
+fn parent_workspace(
+    client: &mut ClientConnection,
+    device: Option<&str>,
+    parent: Option<u64>,
+) -> Result<WorkspaceId, CliError> {
+    let session = client.session()?;
+    let workspace = match parent {
+        Some(id) => find_workspace(&session, id)?,
+        None => caller_workspace(&session, device)
+            .and_then(|id| session.workspace(id))
+            .ok_or_else(|| {
+                CliError::new(
+                    "workspace_not_found",
+                    "not running in a Condr Pane of this Device; pass --parent",
+                )
+            })?,
+    };
+    Ok(workspace
+        .worktree()
+        .map_or(workspace.id(), |worktree| worktree.parent_workspace_id()))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn agent_names_follow_the_branch_within_the_name_rule() {
+        for (branch, name) in [
+            ("feat/Login-2", "feat-login-2"),
+            ("fix_ime", "fix_ime"),
+            ("2026/中文", "agent"),
+            ("--x//y", "x-y"),
+            (
+                "worktree/a-very-long-branch-name-that-goes-on",
+                "worktree-a-very-long-branch-name",
+            ),
+        ] {
+            assert_eq!(super::agent_name(branch), name, "{branch}");
+        }
+    }
+}

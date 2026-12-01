@@ -101,6 +101,17 @@ pub enum ClientMessage {
         /// [`RepositoryGitSnapshot::directory`]: which repository (ADR 0073).
         repository: RelativePathBuf,
     },
+    /// What Create Worktree and Open Existing Worktree offer (ADR 0083); with `fetch`, after
+    /// the person's own `git fetch` of the remote `start` names, else of the default one.
+    /// Answered with [`ServerMessage::GitBranches`].
+    GitBranches {
+        server_id: ServerId,
+        session_id: SessionId,
+        request_id: u64,
+        workspace_id: WorkspaceId,
+        fetch: bool,
+        start: Option<String>,
+    },
     /// The local and remote branches whose tips reach `commit` (ADR 0079), answered with
     /// [`ServerMessage::GitCommitBranches`].
     GitCommitBranches {
@@ -423,9 +434,11 @@ pub enum LayoutCommand {
         name: Option<String>,
         clone_url: Option<String>,
     },
+    /// `start`, a local or remote-tracking branch, is where a new branch starts (ADR 0083).
     CreateWorktree {
         parent_workspace_id: WorkspaceId,
         branch: String,
+        start: Option<String>,
     },
     OpenWorktree {
         parent_workspace_id: WorkspaceId,
@@ -753,6 +766,9 @@ pub struct GitBaseChanges {
     /// The base branch as a person reads it: `main`, `origin/main`.
     pub branch: String,
     pub changes: crate::GitChanges,
+    /// Commits on `HEAD` the base lacks, and on the base `HEAD` lacks (ADR 0083).
+    pub ahead: u32,
+    pub behind: u32,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -1004,6 +1020,12 @@ pub enum ServerMessage {
         workspace_id: WorkspaceId,
         commit: String,
         result: Result<crate::CommitDetails, String>,
+    },
+    /// The reply to [`ClientMessage::GitBranches`].
+    GitBranches {
+        request_id: u64,
+        workspace_id: WorkspaceId,
+        result: Result<crate::GitBranches, String>,
     },
     /// The reply to [`ClientMessage::GitCommitBranches`]: full ref names.
     GitCommitBranches {

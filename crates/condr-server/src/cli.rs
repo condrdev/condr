@@ -1,4 +1,4 @@
-//! `condr workspace …`, `condr tab …`, `condr agent …` and `condr task …`: how a program
+//! `condr workspace …`, `condr worktree …`, `condr tab …`, `condr agent …` and `condr task …`: how a program
 //! in a Pane changes or coordinates the Session it lives in. Shaped after herdr's CLI: JSON on
 //! stdout, a JSON error on stderr with exit 1, and usage errors from clap with exit 2.
 //! Agent targets are numeric Pane ids or names assigned by `agent start`.
@@ -11,6 +11,7 @@ mod pane;
 mod port;
 mod task;
 mod workspace;
+mod worktree;
 
 use clap::{Subcommand, ValueEnum};
 use condr_core::protocol::{LayoutCommand, LayoutResult, Refusal};
@@ -34,6 +35,7 @@ pub(crate) use pane::{PaneCommand, run_pane};
 pub(crate) use port::{PortCommand, run_port};
 pub(crate) use task::{TaskCommand, run_task};
 pub(crate) use workspace::{TabCommand, WorkspaceCommand, run_tab, run_workspace};
+pub(crate) use worktree::{WorktreeCommand, run_worktree};
 
 /// What stderr gets: `{"error":{"code":…,"message":…}}`.
 #[derive(Debug, Serialize)]

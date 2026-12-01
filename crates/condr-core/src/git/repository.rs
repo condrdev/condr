@@ -26,11 +26,22 @@ pub struct GitBase {
     /// common directory.
     reference: PathBuf,
     pub(super) merge_base: gix::ObjectId,
+    /// Commits on `HEAD` the base lacks, and on the base `HEAD` lacks (ADR 0083).
+    ahead: u32,
+    behind: u32,
 }
 
 impl GitBase {
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    pub fn ahead(&self) -> u32 {
+        self.ahead
+    }
+
+    pub fn behind(&self) -> u32 {
+        self.behind
     }
 }
 
@@ -188,10 +199,13 @@ impl GitRepository {
             Err(gix::repository::merge_base::Error::NotFound { .. }) => return Ok(None),
             Err(error) => return Err(git_error(error)),
         };
+        let (head, tip) = (head.detach(), tip.detach());
         Ok(Some(GitBase {
             name,
             reference: full_name,
             merge_base,
+            ahead: count_commits(&repo, head, tip)?,
+            behind: count_commits(&repo, tip, head)?,
         }))
     }
 
@@ -355,7 +369,8 @@ fn upstream_of(
 }
 
 /// The first base candidate that exists, in [`GitRepository::base`]'s order. A remote's
-/// `HEAD` is symbolic; the branch it names is the base.
+/// `HEAD` is symbolic; the branch it names is the base. A recorded name is a local branch
+/// or, for a worktree started from a remote one, a remote-tracking branch (ADR 0083).
 fn base_reference<'repo>(
     repo: &'repo gix::Repository,
     recorded: Option<&str>,
@@ -363,6 +378,7 @@ fn base_reference<'repo>(
     let mut candidates = Vec::new();
     if let Some(recorded) = recorded {
         candidates.push(format!("refs/heads/{recorded}"));
+        candidates.push(format!("refs/remotes/{recorded}"));
     }
     if let Some(remote) = repo.remote_default_name(gix::remote::Direction::Fetch) {
         candidates.push(format!("refs/remotes/{remote}/HEAD"));
@@ -443,15 +459,19 @@ pub fn worktree_destination(parent: &Path, branch: &str, worktree_root: Option<&
     }
 }
 
-/// `git worktree add`: registers the checkout under `<common>/worktrees/<id>`, creates the
-/// branch from HEAD when it does not exist yet, and checks its tree out into
-/// [`worktree_destination`]. Alongside the checkout come the parent's branch when the new
-/// branch was made from it, which is the worktree's base (ADR 0034), since a branch that
-/// already existed says nothing about where it forked; and whether this call made the
-/// branch, which a Task's Start undoes (ADR 0068).
+/// `git worktree add`: registers the checkout under `<common>/worktrees/<id>` and checks
+/// `branch` out into [`worktree_destination`] (ADR 0083). A local branch that exists is
+/// checked out as it is, and `start` must be absent. Otherwise the branch is made: from
+/// `start`, a local or remote-tracking branch, without an upstream; without `start`, from
+/// the remote-tracking branch of that name, which it then tracks as `git worktree add`
+/// does, else from the parent's `HEAD`. Alongside the checkout come the worktree's base
+/// (ADR 0034): `start`, or the parent's branch for a branch made from `HEAD`, since a
+/// branch that already existed says nothing about where it forked; and whether this call
+/// made the branch, which a Task's Start undoes (ADR 0068).
 pub fn create_worktree(
     parent: &GitRepository,
     branch: &str,
+    start: Option<&str>,
     worktree_root: Option<&Path>,
 ) -> Result<(GitRepository, Option<String>, bool), GitError> {
     if parent.is_linked_worktree() {
@@ -464,6 +484,7 @@ pub fn create_worktree(
         return Err(GitError("branch name cannot be empty".into()));
     }
     let reference = branch_ref_name(branch)?;
+    let start = start.map(str::trim).filter(|start| !start.is_empty());
 
     let destination = worktree_destination(&parent.root, branch, worktree_root);
     if destination.exists() {
@@ -475,24 +496,52 @@ pub fn create_worktree(
 
     let repo = parent.open()?;
     ensure_branch_not_checked_out(&repo, reference.as_ref())?;
-    let mut forked_from = None;
-    let created_branch = repo
+    let exists = repo
         .try_find_reference(reference.as_ref())
         .map_err(git_error)?
-        .is_none();
-    if created_branch {
-        forked_from = parent.branch.clone();
-        let head = repo
-            .head_id()
-            .map_err(|_| GitError("cannot create a worktree from an unborn branch".into()))?;
+        .is_some();
+    let mut forked_from = None;
+    let mut tracking = None;
+    if exists {
+        if start.is_some() {
+            return Err(GitError(format!(
+                "branch {branch} already exists; check it out without a start point"
+            )));
+        }
+    } else {
+        let tip = match start {
+            Some(start) => {
+                let (tip, name) = resolve_start(&repo, start)?;
+                forked_from = Some(name);
+                tip
+            }
+            None => match remote_tracking_branch(&repo, branch)? {
+                Some((remote, tip)) => {
+                    tracking = Some(remote);
+                    tip
+                }
+                None => {
+                    forked_from = parent.branch.clone();
+                    repo.head_id()
+                        .map_err(|_| {
+                            GitError("cannot create a worktree from an unborn branch".into())
+                        })?
+                        .detach()
+                }
+            },
+        };
         repo.reference(
             reference.clone(),
-            head.detach(),
+            tip,
             PreviousValue::MustNotExist,
             format!("worktree add: created branch {branch}"),
         )
         .map_err(git_error)?;
+        if let Some(remote) = &tracking {
+            set_upstream(&repo, branch, remote)?;
+        }
     }
+    let created_branch = !exists;
 
     let mut creation = WorktreeCreation::default();
     let result = (|| {
@@ -570,6 +619,83 @@ fn branch_ref_name(branch: &str) -> Result<gix::refs::FullName, GitError> {
     }
     gix::refs::FullName::try_from(format!("refs/heads/{branch}"))
         .map_err(|_| GitError(format!("invalid branch name: {branch}")))
+}
+
+/// A start point as Create Worktree names it, `main` or `origin/main`: a local branch, else
+/// a remote-tracking one, as git resolves a short name. Its commit and its short name.
+fn resolve_start(repo: &gix::Repository, start: &str) -> Result<(gix::ObjectId, String), GitError> {
+    for candidate in [
+        format!("refs/heads/{start}"),
+        format!("refs/remotes/{start}"),
+    ] {
+        let Ok(name) = gix::refs::FullName::try_from(candidate) else {
+            break;
+        };
+        if let Some(mut reference) = repo.try_find_reference(name.as_ref()).map_err(git_error)? {
+            let tip = reference.peel_to_commit().map_err(git_error)?.id;
+            return Ok((tip, start.to_owned()));
+        }
+    }
+    Err(GitError(format!("start point {start} not found")))
+}
+
+/// The remote whose `refs/remotes/<remote>/<branch>` `git worktree add <path> <branch>` would
+/// track, and its commit: the default remote's, else the only one that has it.
+fn remote_tracking_branch(
+    repo: &gix::Repository,
+    branch: &str,
+) -> Result<Option<(String, gix::ObjectId)>, GitError> {
+    let default = repo
+        .remote_default_name(gix::remote::Direction::Fetch)
+        .map(|name| name.to_string());
+    let mut found = Vec::new();
+    for remote in repo.remote_names() {
+        let remote = remote.to_string();
+        let Ok(name) = gix::refs::FullName::try_from(format!("refs/remotes/{remote}/{branch}"))
+        else {
+            continue;
+        };
+        if let Some(mut reference) = repo.try_find_reference(name.as_ref()).map_err(git_error)? {
+            let tip = reference.peel_to_commit().map_err(git_error)?.id;
+            if default.as_deref() == Some(remote.as_str()) {
+                return Ok(Some((remote, tip)));
+            }
+            found.push((remote, tip));
+        }
+    }
+    Ok((found.len() == 1).then(|| found.remove(0)))
+}
+
+/// `branch.<branch>.remote` and `.merge` in the repository's own config, as `git branch
+/// --track` writes them; under git's lock file, so a concurrent `git config` waits or fails.
+fn set_upstream(repo: &gix::Repository, branch: &str, remote: &str) -> Result<(), GitError> {
+    let path = repo.common_dir().join("config");
+    let failed = |error: &dyn fmt::Display| {
+        GitError(format!("cannot set the upstream of {branch}: {error}"))
+    };
+    let mut lock = gix::lock::File::acquire_to_update_resource(
+        &path,
+        gix::lock::acquire::Fail::AfterDurationWithBackoff(std::time::Duration::from_secs(1)),
+        None,
+    )
+    .map_err(|error| failed(&error))?;
+    let mut config = gix::config::File::from_path_no_includes(path, gix::config::Source::Local)
+        .map_err(|error| failed(&error))?;
+    let subsection = gix::bstr::BStr::new(branch.as_bytes());
+    config
+        .set_raw_value_by("branch", Some(subsection), "remote", remote)
+        .map_err(|error| failed(&error))?;
+    config
+        .set_raw_value_by(
+            "branch",
+            Some(subsection),
+            "merge",
+            format!("refs/heads/{branch}").as_str(),
+        )
+        .map_err(|error| failed(&error))?;
+    config.write_to(&mut lock).map_err(|error| failed(&error))?;
+    lock.commit().map_err(|error| failed(&error.error))?;
+    Ok(())
 }
 
 /// git refuses a second checkout of one branch; every worktree's HEAD is a symbolic ref file

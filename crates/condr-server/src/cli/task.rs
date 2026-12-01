@@ -53,6 +53,10 @@ pub(crate) enum TaskCommand {
         /// the title
         #[arg(long, value_name = "BRANCH", num_args = 0..=1, conflicts_with = "resume")]
         worktree: Option<Option<String>>,
+        /// Where the new worktree's branch starts: a local branch, or a remote one such as
+        /// `origin/main`, fetched first; defaults to the repository's HEAD
+        #[arg(long, value_name = "REF", requires = "worktree")]
+        from: Option<String>,
         /// Where the Task was last worked
         #[arg(long = "continue")]
         resume: bool,
@@ -249,19 +253,41 @@ fn task(
             kind,
             workspace,
             worktree,
+            from,
             resume,
             focus,
         } => {
             let agent = AgentKind::parse_label(&kind).ok_or_else(|| {
                 CliError::new("unknown_agent_kind", format!("unknown agent kind {kind}"))
             })?;
+            let task = task_id(client, device, task)?;
+            let mut warnings = Vec::new();
+            if let Some(start) = &from {
+                // A remote start point is only as fresh as its last fetch (ADR 0083).
+                let TaskResponse::Task(record) = request(client, Request::Get { task })? else {
+                    return Err(unexpected());
+                };
+                let session = client.session()?;
+                if let Some(parent) = record
+                    .repository
+                    .as_deref()
+                    .and_then(|root| session.workspace_by_root(root))
+                {
+                    let fetched = client
+                        .git_branches(parent.id(), true, Some(start.clone()))?
+                        .map_err(|reason| CliError::new("rejected", reason))?;
+                    warnings.extend(fetched.fetch_error);
+                }
+            }
             let place = match (workspace, worktree, resume) {
                 (Some(id), _, _) => Some(StartPlace::Workspace(WorkspaceId::from_u64(id))),
-                (_, Some(branch), _) => Some(StartPlace::NewWorktree { branch }),
+                (_, Some(branch), _) => Some(StartPlace::NewWorktree {
+                    branch,
+                    start: from,
+                }),
                 (_, _, true) => Some(StartPlace::Continue),
                 _ => None,
             };
-            let task = task_id(client, device, task)?;
             let TaskResponse::Started {
                 workspace_id,
                 tab_id,
@@ -285,6 +311,7 @@ fn task(
                 "workspace": workspace_info(workspace),
                 "tab": tab_info(workspace, tab),
                 "pane": pane_info(&fresh, workspace, tab, pane_id),
+                "warnings": warnings,
             }))
         }
         TaskCommand::Archive {

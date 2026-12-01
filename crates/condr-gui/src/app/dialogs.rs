@@ -456,40 +456,6 @@ impl Condr {
         );
     }
 
-    pub(super) fn prompt_create_worktree_on(
-        &mut self,
-        key: ConnectionKey,
-        parent_workspace_id: WorkspaceId,
-        workspace_name: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.prompt_text_input(
-            TextPrompt {
-                empty: t!("dialogs.enter_branch").into(),
-                ..TextPrompt::new(
-                    t!("dialogs.create_worktree"),
-                    t!("dialogs.create"),
-                    default_worktree_branch(&workspace_name),
-                )
-            },
-            move |this, branch, window, cx| {
-                this.send_presenting_layout_to(
-                    key,
-                    LayoutCommand::CreateWorktree {
-                        parent_workspace_id,
-                        branch,
-                    },
-                    window,
-                    cx,
-                );
-                Ok(())
-            },
-            window,
-            cx,
-        );
-    }
-
     pub(super) fn choose_worktree_directory_on(
         &mut self,
         key: ConnectionKey,

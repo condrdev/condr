@@ -20,6 +20,11 @@ pub(in crate::app) struct StartChoice {
     pub(in crate::app) place: Option<Where>,
     pub(in crate::app) workspace: Option<WorkspaceId>,
     pub(in crate::app) branch: Entity<InputState>,
+    /// The repository's Workspace and New worktree's fields over `branch` (ADR 0083).
+    pub(in crate::app) worktree: Option<(
+        WorkspaceId,
+        Rc<RefCell<super::worktree_dialogs::WorktreeChoice>>,
+    )>,
     pub(in crate::app) agent: Option<AgentKind>,
     /// The Server's refusal of the branch, shown under its field.
     pub(in crate::app) branch_error: Option<String>,
@@ -308,6 +313,10 @@ impl Condr {
             .is_some_and(|saved| saved.description.is_none());
         let (title, description, branch) =
             form_inputs(title.to_owned(), loading, branch, window, cx);
+        // Only a saved Task starts; a new one has no Start half yet.
+        let worktree = home.and_then(|(key, _)| {
+            self.task_worktree_choice(key, repository.as_deref(), branch.clone(), window, cx)
+        });
         TaskForm {
             home,
             device,
@@ -325,6 +334,7 @@ impl Condr {
                 place: None,
                 workspace: None,
                 branch,
+                worktree,
                 agent: None,
                 branch_error: None,
                 folder_missing: false,
@@ -399,8 +409,17 @@ impl Condr {
         inputs
             .1
             .update(cx, |input, cx| input.set_value(description, window, cx));
+        let home = self.task_form.as_ref().and_then(|form| form.home);
+        let repository = self
+            .task_form
+            .as_ref()
+            .and_then(|form| form.repository.clone());
+        let worktree = home.and_then(|(key, _)| {
+            self.task_worktree_choice(key, repository.as_deref(), inputs.2.clone(), window, cx)
+        });
         let form = self.task_form.as_mut().expect("checked above");
         (form.title, form.description, form.start.branch) = inputs;
+        form.start.worktree = worktree;
     }
 
     /// Ends the Agent selection, so the area can show a form.

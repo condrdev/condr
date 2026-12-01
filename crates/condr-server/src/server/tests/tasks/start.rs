@@ -298,7 +298,10 @@ fn a_start_that_fails_before_typing_undoes_what_it_made() {
     let failed = start_task(
         &mut connection,
         task,
-        Some(StartPlace::NewWorktree { branch: None }),
+        Some(StartPlace::NewWorktree {
+            branch: None,
+            start: None,
+        }),
     )
     .unwrap_err();
     assert_eq!(failed.code, task_error::AGENT_UNAVAILABLE);
@@ -320,6 +323,7 @@ fn a_start_that_fails_before_typing_undoes_what_it_made() {
         task,
         Some(StartPlace::NewWorktree {
             branch: Some("worktree/kept".into()),
+            start: None,
         }),
     )
     .unwrap_err();
@@ -347,7 +351,8 @@ fn a_start_that_fails_before_typing_undoes_what_it_made() {
             &mut connection,
             task,
             Some(StartPlace::NewWorktree {
-                branch: Some("main".into())
+                branch: Some("main".into()),
+                start: None,
             })
         )
         .unwrap_err()
@@ -370,11 +375,16 @@ fn a_new_worktree_start_commits_and_continue_follows_the_record() {
     let task = new_task(&mut connection, "修复输入法", Some(&repository));
     let branch = condr_core::default_task_branch("修复输入法", &repository);
     assert!(branch.starts_with("worktree/api-"), "{branch}");
+    // A start point the person picked is where the branch forks and its base (ADR 0083).
+    run_git(&repository, &["branch", "release"]);
 
     let (workspace, _, _) = start_task(
         &mut connection,
         task,
-        Some(StartPlace::NewWorktree { branch: None }),
+        Some(StartPlace::NewWorktree {
+            branch: None,
+            start: Some("release".into()),
+        }),
     )
     .unwrap();
     agent_args(&args);
@@ -384,6 +394,7 @@ fn a_new_worktree_start_commits_and_continue_follows_the_record() {
     let association = created.worktree().unwrap();
     assert!(association.is_managed());
     assert_eq!(association.parent_workspace_id(), repository_workspace);
+    assert_eq!(association.base_branch(), Some("release"));
     let folder = created.root_directory().to_path_buf();
     assert!(branch_exists(&repository, &branch));
     let started = get(&mut connection, task);
@@ -602,7 +613,10 @@ fn archiving_closes_the_workspace_and_removes_a_clean_managed_worktree() {
     let (workspace, _, _) = start_task(
         &mut connection,
         task,
-        Some(StartPlace::NewWorktree { branch: None }),
+        Some(StartPlace::NewWorktree {
+            branch: None,
+            start: None,
+        }),
     )
     .unwrap();
     agent_args(&args);
@@ -685,7 +699,10 @@ fn a_server_stopped_mid_start_keeps_the_workspace_without_a_task() {
             request_id: 1,
             command: TaskCommand::Start {
                 task,
-                place: Some(StartPlace::NewWorktree { branch: None }),
+                place: Some(StartPlace::NewWorktree {
+                    branch: None,
+                    start: None,
+                }),
                 agent: AgentKind::Claude,
             },
         },

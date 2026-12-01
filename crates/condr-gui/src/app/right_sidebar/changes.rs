@@ -206,6 +206,25 @@ impl Condr {
                 div().min_w_0().child(menu).into_any_element()
             }
         };
+        // How far the branch and its base have moved apart, so it is clear when to bring the
+        // base in (ADR 0083); nothing while neither has moved.
+        let divergence = base.and_then(|base| {
+            let (ahead, behind) = (base.ahead, base.behind);
+            let text = match (ahead, behind) {
+                (0, 0) => return None,
+                (_, 0) => t!("changes.divergence.ahead", ahead = ahead),
+                (0, _) => t!("changes.divergence.behind", behind = behind),
+                _ => t!("changes.divergence.both", ahead = ahead, behind = behind),
+            };
+            Some(
+                div()
+                    .debug_selector(|| "changes-divergence".into())
+                    .flex_none()
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(text),
+            )
+        });
         h_flex()
             .flex_none()
             .w_full()
@@ -216,7 +235,14 @@ impl Condr {
             .gap_2()
             .justify_between()
             .items_center()
-            .child(control)
+            .child(
+                h_flex()
+                    .min_w_0()
+                    .gap_1()
+                    .items_center()
+                    .child(control)
+                    .children(divergence),
+            )
             // The summed `+N −N` of what this comparison shows, the way Zed totals a branch;
             // `pr_2` inside the row's `px_1` lines it up with the rows' own stats.
             .when_some(total, |this, total| {

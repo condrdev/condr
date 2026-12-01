@@ -163,6 +163,27 @@ pub struct GitRef {
     pub commit: String,
 }
 
+/// What Create Worktree and Open Existing Worktree offer for a repository (ADR 0083).
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub struct GitBranches {
+    /// Short names, `main`, by name.
+    pub local: Vec<String>,
+    /// Short names, `origin/main`, by name; no remote's `HEAD`.
+    pub remote: Vec<String>,
+    /// The repository's linked worktrees whose folders exist, by path.
+    pub worktrees: Vec<LinkedWorktree>,
+    /// Why the fetch asked for failed; the branches are then as the last fetch left them.
+    pub fetch_error: Option<String>,
+}
+
+/// One of a repository's linked worktrees.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct LinkedWorktree {
+    pub root: std::path::PathBuf,
+    /// `None` on a detached `HEAD`.
+    pub branch: Option<String>,
+}
+
 /// One page of a log: the commits reachable from `from`, in `git rev-list --date-order`'s
 /// order: no parent before all its children, otherwise newest commit time first.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]

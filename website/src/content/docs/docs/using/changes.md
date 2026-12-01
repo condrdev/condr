@@ -26,7 +26,7 @@ The button above the list names what the changes are compared against, such as `
 - **HEAD**: only what is not committed yet. Once an Agent commits, those files drop off the list.
 - **The base branch**: the menu shows the branch name, such as `main`. The list holds everything this branch changed since it forked, committed or not, and none of the commits the base branch gained since.
 
-When Condr creates a Worktree, it records the branch the parent Workspace was on as the base branch. Other Workspaces use the remote's default branch (such as `origin/main`), then a local `main`, then `master`. When the current branch is the base branch itself or its upstream, only HEAD is available.
+When Condr creates a Worktree with a new branch, it records the branch that branch started from as the base branch: the one chosen under **Start from**, a remote one such as `origin/main` included, which is the branch the parent Workspace was on unless you chose another. Beside the button, Changes shows how many commits each side has that the other lacks, for example `3 ahead · 12 behind`; when the branch is behind, ask the Agent to merge the base branch in. Other Workspaces use the remote's default branch (such as `origin/main`), then a local `main`, then `master`. When the current branch is the base branch itself or its upstream, only HEAD is available.
 
 Each Workspace remembers its own choice.
 

@@ -166,7 +166,11 @@ pub enum StartPlace {
     /// A new Tab, named after the Task, in this Workspace.
     Workspace(WorkspaceId),
     /// A new Managed Worktree of the Task's repository; `None` takes the default branch.
-    NewWorktree { branch: Option<String> },
+    /// `start` is where a new branch starts, else the repository's `HEAD` (ADR 0083).
+    NewWorktree {
+        branch: Option<String>,
+        start: Option<String>,
+    },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

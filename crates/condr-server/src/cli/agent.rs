@@ -109,7 +109,10 @@ fn agent_hooks(action: HooksAction, agent: &str) -> Result<Value, CliError> {
     serde_json::to_value(report).map_err(|error| CliError::new("io", error.to_string()))
 }
 
-fn agent(client: &mut ClientConnection, command: AgentCommand) -> Result<Value, CliError> {
+pub(super) fn agent(
+    client: &mut ClientConnection,
+    command: AgentCommand,
+) -> Result<Value, CliError> {
     use condr_core::protocol::{AgentCommand as Request, AgentResponse};
     let request = match command {
         AgentCommand::Available => Request::Available,

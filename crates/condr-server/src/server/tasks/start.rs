@@ -28,6 +28,7 @@ enum Plan {
         parent_workspace_id: WorkspaceId,
         parent_root: PathBuf,
         branch: String,
+        start: Option<String>,
     },
 }
 
@@ -239,13 +240,17 @@ impl RuntimeState {
                 Some(last) if !last_exists && repository_workspace.is_some() => {
                     StartPlace::NewWorktree {
                         branch: last.branch.clone(),
+                        start: None,
                     }
                 }
                 _ => match (&task.repository, repository_workspace) {
                     (Some(_), Some(workspace)) if !held(workspace.id()) => {
                         StartPlace::Workspace(workspace.id())
                     }
-                    (Some(_), Some(_)) => StartPlace::NewWorktree { branch: None },
+                    (Some(_), Some(_)) => StartPlace::NewWorktree {
+                        branch: None,
+                        start: None,
+                    },
                     (Some(_), None) => return Err(where_required(task)),
                     (None, _) => self
                         .session
@@ -316,7 +321,7 @@ impl RuntimeState {
                 }
                 Ok(Plan::Existing(workspace_id))
             }
-            StartPlace::NewWorktree { branch } => {
+            StartPlace::NewWorktree { branch, start } => {
                 let repository = task.repository.as_deref().ok_or_else(|| {
                     error(
                         task_error::NO_REPOSITORY,
@@ -336,6 +341,7 @@ impl RuntimeState {
                         .map(|branch| branch.trim().to_owned())
                         .filter(|branch| !branch.is_empty())
                         .unwrap_or_else(|| default_task_branch(&task.title, repository)),
+                    start,
                 })
             }
         }
@@ -449,6 +455,7 @@ fn prepare(
             parent_workspace_id,
             parent_root,
             branch,
+            start,
         } => {
             let parent = discover_repository(parent_root)
                 .map_err(|error| failed(error.to_string()))?
@@ -467,6 +474,7 @@ fn prepare(
                 parent_workspace_id: *parent_workspace_id,
                 parent_root: parent_root.clone(),
                 branch: branch.clone(),
+                start: start.clone(),
                 worktree_root,
             })
             .map_err(failed)?;

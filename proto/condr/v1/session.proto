@@ -208,6 +208,9 @@ message GitChangeEntry {
 message GitBaseChanges {
   string branch = 1;
   GitChanges changes = 2;
+  // Commits on HEAD the base lacks, and on the base HEAD lacks (ADR 0083).
+  uint32 ahead = 3;
+  uint32 behind = 4;
 }
 
 message GitChanges {

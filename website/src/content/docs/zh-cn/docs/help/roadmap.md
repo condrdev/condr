@@ -21,7 +21,7 @@ Workspace 将展示当前分支关联的 GitHub PR、PR 状态及 CI 检查结�
 
 ### 开箱即用的 worktree
 
-新建 Managed Worktree 时可以从任意分支开始，包括只存在于远程的分支；`condr workspace create` 也能新建 worktree，并在其中启动 Agent、发出第一条提示。仓库中提交的一份声明会写明要从父仓库复制哪些被忽略的文件（例如 `.env`），以及准备和清理 worktree 的命令；Condr 第一次执行这些命令前，以及命令变化后，都会先征得你的确认。
+仓库中提交的一份声明会写明要从父仓库复制哪些被忽略的文件（例如 `.env`），以及准备和清理 worktree 的命令；Condr 第一次执行这些命令前，以及命令变化后，都会先征得你的确认。
 
 ### 把 WSL 发行版作为设备
 

@@ -881,6 +881,49 @@ pub(super) fn handle_client(
                 });
                 false
             }
+            ClientMessage::GitBranches {
+                server_id,
+                session_id,
+                request_id,
+                workspace_id,
+                fetch,
+                start,
+            } => {
+                // A fetch waits on the network: off this loop (ADR 0083).
+                let repository = workspace_repository(
+                    &state,
+                    server_id,
+                    session_id,
+                    workspace_id,
+                    &RelativePathBuf::new(),
+                );
+                let outbound = outbound.clone();
+                thread::spawn(move || {
+                    let result = answer_or_fail(
+                        || {
+                            let repository = repository?;
+                            let fetch_error = fetch
+                                .then(|| repository.fetch(start.as_deref()).err())
+                                .flatten()
+                                .map(|error| error.to_string());
+                            let mut branches =
+                                repository.branches().map_err(|error| error.to_string())?;
+                            branches.fetch_error = fetch_error;
+                            Ok(branches)
+                        },
+                        Err,
+                    );
+                    queue_message(
+                        &outbound,
+                        ServerMessage::GitBranches {
+                            request_id,
+                            workspace_id,
+                            result,
+                        },
+                    )
+                });
+                false
+            }
             ClientMessage::GitCommitBranches {
                 server_id,
                 session_id,

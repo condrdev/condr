@@ -495,6 +495,46 @@ impl<S: ServerStream> ClientConnection<S> {
         }
     }
 
+    /// A repository Workspace's branches and linked worktrees (ADR 0083); with `fetch`,
+    /// after the person's own `git fetch` of the remote `start` names, else the default one.
+    pub fn git_branches(
+        &mut self,
+        workspace_id: condr_core::WorkspaceId,
+        fetch: bool,
+        start: Option<String>,
+    ) -> io::Result<Result<condr_core::GitBranches, String>> {
+        let request_id = self.next_request_id;
+        self.next_request_id += 1;
+        condr_core::protocol::write_message(
+            &mut self.stream,
+            &ClientMessage::GitBranches {
+                server_id: self.overview.server_id,
+                session_id: self.overview.session_id,
+                request_id,
+                workspace_id,
+                fetch,
+                start,
+            },
+        )
+        .map_err(|error| io::Error::other(error.to_string()))?;
+        loop {
+            match condr_core::protocol::read_message(&mut self.stream)
+                .map_err(|error| io::Error::other(error.to_string()))?
+            {
+                ServerMessage::GitBranches {
+                    request_id: answered,
+                    result,
+                    ..
+                } if answered == request_id => return Ok(result),
+                ServerMessage::Error { message } => return Err(io::Error::other(message)),
+                ServerMessage::ServerStopping => {
+                    return Err(io::Error::other("Server is stopping"));
+                }
+                _ => {}
+            }
+        }
+    }
+
     /// One request about the Server's Tasks (ADR 0068). A Server that predates Tasks, or
     /// one built without them, answers with an `Err` whose message is
     /// [`condr_core::protocol::UNSUPPORTED_REQUEST`].

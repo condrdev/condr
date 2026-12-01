@@ -97,6 +97,8 @@ pub(super) fn workspace_git_snapshot(
                 base: git.base.as_ref().map(|(base, changes)| GitBaseChanges {
                     branch: base.name().to_owned(),
                     changes: changes.clone(),
+                    ahead: base.ahead(),
+                    behind: base.behind(),
                 }),
                 head: Some(GitHead {
                     commit: git.repository.head().map(str::to_owned),

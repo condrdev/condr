@@ -545,6 +545,55 @@ fn discovers_on_server_starts_once_and_prompts_by_name() {
 
 /// The first prompt often makes an agent name its conversation before it reports working;
 /// `--wait` waits for the turn, not for that.
+/// ADR 0083: one worktree per Agent, the Agent started in it on its first prompt and named
+/// after the branch.
+#[cfg(unix)]
+#[test]
+fn worktree_create_starts_an_agent_named_after_its_branch_on_its_first_prompt() {
+    let server = Server::start();
+    let repository = server.root.join("repository");
+    std::fs::create_dir_all(&repository).unwrap();
+    for args in [
+        &["init", "-q", "--initial-branch", "main"][..],
+        &["config", "user.name", "Condr Tests"],
+        &["config", "user.email", "condr@example.invalid"],
+        &["commit", "-q", "--allow-empty", "-m", "initial"],
+    ] {
+        let status = Command::new("git")
+            .args(args)
+            .current_dir(&repository)
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {args:?}");
+    }
+    let parent = server.ok(&["workspace", "create", "--cwd", repository.to_str().unwrap()])
+        ["workspace"]["workspace_id"]
+        .to_string();
+    let created = server.ok(&[
+        "worktree",
+        "create",
+        "feat/One",
+        "--parent",
+        &parent,
+        "--agent",
+        "claude",
+        "--prompt",
+        "fix the login redirect",
+    ]);
+    assert_eq!(created["agent"]["name"], "feat-one");
+    assert_eq!(created["agent"]["pane_id"], created["root_pane"]["pane_id"]);
+    assert!(
+        created["workspace"]["root_directory"]
+            .as_str()
+            .unwrap()
+            .ends_with("feat-One")
+    );
+    assert_eq!(
+        std::fs::read_to_string(server.root.join("args")).unwrap(),
+        "fix the login redirect\n"
+    );
+}
+
 #[test]
 fn prompt_wait_outlasts_a_report_that_only_names_the_conversation() {
     let server = Server::start();

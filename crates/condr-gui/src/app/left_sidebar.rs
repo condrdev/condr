@@ -363,6 +363,7 @@ impl Condr {
                                 let supports_worktrees = own
                                     .is_some_and(|own| !own.linked_worktree)
                                     && workspace.worktree().is_none();
+                                let parent_branch = own.and_then(|own| own.branch.clone());
                                 let managed_worktree = workspace
                                     .worktree()
                                     .is_some_and(|association| association.is_managed());
@@ -478,6 +479,7 @@ impl Condr {
                                     let detach_owner = menu_owner.clone();
                                     let rename_name = workspace_name.clone();
                                     let create_name = workspace_name.clone();
+                                    let parent_branch = parent_branch.clone();
                                     let open_name = workspace_name.clone();
                                     let remove_name = workspace_name.clone();
                                     let menu = menu.item(
@@ -507,11 +509,13 @@ impl Condr {
                                                 .disabled(!connected)
                                                 .on_click(move |_, window, cx| {
                                                     let name = create_name.clone();
+                                                    let branch = parent_branch.clone();
                                                     let _ = create_owner.update(cx, |this, cx| {
                                                         this.prompt_create_worktree_on(
                                                             key,
                                                             workspace_id,
                                                             name,
+                                                            branch,
                                                             window,
                                                             cx,
                                                         )
@@ -527,7 +531,7 @@ impl Condr {
                                                 .on_click(move |_, window, cx| {
                                                     let name = open_name.clone();
                                                     let _ = open_owner.update(cx, |this, cx| {
-                                                        this.choose_worktree_directory_on(
+                                                        this.choose_worktree_on(
                                                             key,
                                                             workspace_id,
                                                             name,

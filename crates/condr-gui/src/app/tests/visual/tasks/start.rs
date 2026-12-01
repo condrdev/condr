@@ -120,7 +120,11 @@ fn start_takes_its_defaults_and_a_successful_start_selects_the_agent() {
                 command:
                     TaskCommand::Start {
                         task,
-                        place: Some(StartPlace::NewWorktree { branch }),
+                        place:
+                            Some(StartPlace::NewWorktree {
+                                branch,
+                                start: None,
+                            }),
                         agent: AgentKind::Claude,
                     },
                 ..

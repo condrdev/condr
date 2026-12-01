@@ -824,6 +824,12 @@ impl Condr {
                     ..IncomingEffect::default()
                 }
             }
+            ServerMessage::GitBranches {
+                request_id, result, ..
+            } => IncomingEffect {
+                notify: self.land_branches(key, request_id, result, cx),
+                ..IncomingEffect::default()
+            },
             ServerMessage::GitCommitBranches {
                 request_id,
                 workspace_id,

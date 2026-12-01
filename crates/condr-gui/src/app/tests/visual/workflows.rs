@@ -489,14 +489,15 @@ fn worktree_actions_use_the_workspace_context_and_real_server() {
     window.update(|window, cx| _ = window.draw(cx));
     window.simulate_keystrokes("down down down enter");
     window.run_until_parked();
-    assert!(window.did_prompt_for_paths());
-    let selected_worktree = worktree.clone();
-    window.simulate_path_prompt_response(move |options| {
-        assert!(!options.files);
-        assert!(options.directories);
-        assert!(!options.multiple);
-        Some(vec![selected_worktree])
-    });
+    // The repository's linked worktrees are listed, git's own among them (ADR 0083).
+    let row = leaked_selector(format!("worktree-row-{}", worktree.display()));
+    assert!(wait_until(window, |window| {
+        window.update(|window, cx| _ = window.draw(cx));
+        window.debug_bounds(row).is_some()
+    }));
+    assert!(!window.did_prompt_for_paths());
+    let row = window.debug_bounds(row).unwrap();
+    window.simulate_click(row.center(), Modifiers::default());
 
     assert!(wait_until(window, |window| {
         window.read(|app| {
@@ -754,6 +755,149 @@ fn tcp_paths_use_server_side_text_dialogs() {
             view.read(app).active_session().is_some_and(|session| {
                 session.workspaces().iter().any(|workspace| {
                     workspace.root_directory() == worktree
+                        && workspace
+                            .worktree()
+                            .is_some_and(|association| !association.is_managed())
+                })
+            })
+        })
+    }));
+}
+
+/// ADR 0083: Create Worktree suggests the branches the Server lists and says what a typed
+/// one means, and Open Existing Worktree lists the repository's checkouts.
+#[test]
+fn worktree_dialogs_offer_what_the_repository_has() {
+    let _serial_guard = acquire_visual_test_lock();
+    let temp = TestDirectory::new("worktree-dialogs");
+    let repository = temp.0.join("repository");
+    let outside = temp.0.join("outside");
+    std::fs::create_dir_all(&repository).unwrap();
+    run_git(&repository, ["init", "--initial-branch", "main"]);
+    run_git(&repository, ["config", "user.name", "Condr Tests"]);
+    run_git(
+        &repository,
+        ["config", "user.email", "condr@example.invalid"],
+    );
+    std::fs::write(repository.join("README.md"), "condr\n").unwrap();
+    run_git(&repository, ["add", "README.md"]);
+    run_git(&repository, ["commit", "-m", "initial"]);
+    run_git(&repository, ["branch", "existing"]);
+    run_git(
+        &repository,
+        [
+            std::ffi::OsString::from("worktree"),
+            std::ffi::OsString::from("add"),
+            std::ffi::OsString::from("-b"),
+            std::ffi::OsString::from("outside"),
+            outside.as_os_str().to_os_string(),
+        ],
+    );
+
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    window.update(|_, cx| {
+        view.update(cx, |this, _| {
+            this.send_layout(LayoutCommand::CreateWorkspace {
+                name: None,
+                root_directory: repository.clone(),
+            });
+        });
+    });
+    let mut parent = None;
+    assert!(wait_until(window, |window| {
+        window.read(|app| {
+            let condr = view.read(app);
+            parent = condr
+                .presented()
+                .map(|(_, _, workspace_id, _)| workspace_id);
+            parent.is_some()
+                && condr
+                    .connection(1)
+                    .is_some_and(|connection| !connection.model.workspace_git.is_empty())
+        })
+    }));
+    let parent = parent.unwrap();
+
+    window.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.prompt_create_worktree_on(
+                1,
+                parent,
+                "repository".into(),
+                Some("main".into()),
+                window,
+                cx,
+            )
+        });
+    });
+    assert!(wait_until(window, |window| {
+        window.read(|app| view.read(app).listed_branches(1, parent).is_some())
+    }));
+    // The field opens on its default, all selected: typing replaces it.
+    window.simulate_input("exi");
+    window.update(|window, cx| _ = window.draw(cx));
+    let suggestion = window
+        .debug_bounds("worktree-branch-existing")
+        .expect("a typed prefix suggests the branch it matches");
+    window.simulate_click(suggestion.center(), Modifiers::default());
+    window.update(|window, cx| _ = window.draw(cx));
+    assert!(
+        window.debug_bounds("worktree-start").is_none(),
+        "an existing branch is checked out as it is, from no start point"
+    );
+    window.update(|window, cx| {
+        window.dispatch_action(Box::new(gpui_kit::component::input::SelectAll), cx)
+    });
+    window.simulate_input("feature/new");
+    window.update(|window, cx| _ = window.draw(cx));
+    assert!(window.debug_bounds("worktree-start").is_some());
+    window.update(|window, cx| window.dispatch_action(Box::new(Confirm { secondary: false }), cx));
+    assert!(wait_until(window, |window| {
+        window.read(|app| {
+            view.read(app).active_session().is_some_and(|session| {
+                session.workspaces().iter().any(|workspace| {
+                    workspace.root_directory().ends_with("feature-new")
+                        && workspace.worktree().is_some_and(|worktree| {
+                            worktree.is_managed() && worktree.base_branch() == Some("main")
+                        })
+                })
+            })
+        })
+    }));
+
+    window.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.choose_worktree_on(1, parent, "repository".into(), window, cx)
+        });
+    });
+    assert!(wait_until(window, |window| {
+        window.update(|window, cx| _ = window.draw(cx));
+        window.debug_bounds("worktree-list").is_some()
+    }));
+    // As the Server spells it, symlinks resolved.
+    let outside = window.read(|app| {
+        let condr = view.read(app);
+        let listed = condr.listed_branches(1, parent).unwrap();
+        listed
+            .worktrees
+            .iter()
+            .find(|worktree| worktree.branch.as_deref() == Some("outside"))
+            .unwrap()
+            .root
+            .clone()
+    });
+    let row = leaked_selector(format!("worktree-row-{}", outside.display()));
+    let row = window
+        .debug_bounds(row)
+        .expect("the checkout git made is listed");
+    window.simulate_click(row.center(), Modifiers::default());
+    assert!(wait_until(window, |window| {
+        window.read(|app| {
+            view.read(app).active_session().is_some_and(|session| {
+                session.workspaces().iter().any(|workspace| {
+                    workspace.root_directory() == outside
                         && workspace
                             .worktree()
                             .is_some_and(|association| !association.is_managed())

@@ -32,13 +32,11 @@ ADR 要回答三个问题：
 
 ### 新建的 worktree 拿来就能用
 
-**为什么**：Managed Worktree 只检出已提交的文件。`.env` 这类被忽略的文件不在，依赖也没装，Agent 一启动就失败，用户得先手工准备。新建时只能从父 Workspace 的 HEAD 分叉，选不了 base 分支或远程分支；分支只以 `origin/x` 存在时，`create_worktree` 会从 HEAD 新建一个与远程无关的 `x`，而 `git worktree add` 这时会建一个跟踪 `origin/x` 的分支。`agent start|prompt|wait` 能在 CLI 里编排多个 Agent，CLI 却建不了 worktree，派出去的 Agent 只能共用一个目录。
+**为什么**：Managed Worktree 只检出已提交的文件。`.env` 这类被忽略的文件不在，依赖也没装，Agent 一启动就失败，用户得先手工准备。起点和 CLI 已由 ADR 0083 做完。
 
-**做到哪**（按顺序，落地前先写 ADR）：
+**做到哪**（落地前先写 ADR）：
 
-1. 起点：分支只以 `origin/x` 存在时，像 git 一样建一个跟踪它的本地分支。新建时可以选 base 分支或远程分支，`CreateWorktree` 增加起点字段，GUI 的分支选择列出远程分支。ADR 补充 Base Branch（ADR 0034）在选定起点时记什么。
-2. CLI：`condr workspace create` 能新建 Managed Worktree，同样可选起点，并可在新 Workspace 的第一个 Pane 里启动 Agent、发出第一条提示；JSON 返回新的 Workspace 与 Pane。内嵌 Skill 写上“一个 Agent 一个 worktree”的编排方式。
-3. 初始化：仓库里一份可以提交的声明，写明要从父仓库复制的被忽略文件（考虑沿用 `.worktreeinclude` 的写法）、setup 命令和 teardown 命令，从父仓库已提交的版本读取。Server 在 `CreateWorktree` 之后复制文件，在新 Workspace 的第一个 Pane 里执行 setup，输出留在终端里；要启动 Agent 的，等 setup 结束再启动。Remove Worktree 之前执行 teardown。这是在执行仓库里写下的命令，所以第一次执行和声明内容变化时都要用户确认，确认记在 Server 这台机器上；Windows 要有 PowerShell 的写法。
+1. 初始化：仓库里一份可以提交的声明，写明要从父仓库复制的被忽略文件（考虑沿用 `.worktreeinclude` 的写法）、setup 命令和 teardown 命令，从新 worktree 检出的版本读取。Server 在 `CreateWorktree` 之后复制文件，在新 Workspace 的第一个 Pane 里执行 setup，输出留在终端里；要启动 Agent 的，等 setup 结束再启动。Remove Worktree 之前执行 teardown。这是在执行仓库里写下的命令，所以第一次执行和声明内容变化时都要用户确认，确认记在 Server 这台机器上；Windows 要有 PowerShell 的写法。
 
 **停在哪**：setup 失败不自动删除 worktree，输出留在 Pane 里给人看。不做后台服务的监管、端口分配或反向代理（端口见“探测 Workspace 里的端口”）。不做一个任务在多个仓库各开一个 worktree（见 ADR 0073）。
 

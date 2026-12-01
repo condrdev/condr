@@ -254,6 +254,8 @@ fn encode_git(git: &WorkspaceGitSnapshot) -> super::WorkspaceGitSnapshot {
     let encode_base = |base: &GitBaseChanges| super::GitBaseChanges {
         branch: base.branch.clone(),
         changes: Some((&base.changes).into()),
+        ahead: base.ahead,
+        behind: base.behind,
     };
     let encode_head = |head: &GitHead| super::GitHead {
         commit: head.commit.clone(),
@@ -287,6 +289,8 @@ fn decode_git(git: super::WorkspaceGitSnapshot) -> WireResult<WorkspaceGitSnapsh
             Ok::<_, WireError>(GitBaseChanges {
                 branch: base.branch,
                 changes: required(base.changes, "base changes")?.try_into()?,
+                ahead: base.ahead,
+                behind: base.behind,
             })
         })
         .transpose()
@@ -496,6 +500,21 @@ impl TryFrom<&ClientMessage> for super::ClientMessage {
                 author: filter.author.clone(),
                 since: filter.since,
                 until: filter.until,
+            }),
+            ClientMessage::GitBranches {
+                server_id,
+                session_id,
+                request_id,
+                workspace_id,
+                fetch,
+                start,
+            } => Message::GitBranches(super::GitBranchesRequest {
+                server_id: server_id.0,
+                session_id: session_id.0,
+                request_id: *request_id,
+                workspace_id: workspace_id.as_u64(),
+                fetch: *fetch,
+                start: start.clone(),
             }),
             ClientMessage::GitCommitBranches {
                 server_id,
@@ -763,6 +782,14 @@ fn decode_client_message(message: super::ClientMessage) -> WireResult<ClientMess
                     repository: relative_path(request.repository)?,
                 }
             }
+            Message::GitBranches(request) => ClientMessage::GitBranches {
+                server_id: ServerId(request.server_id),
+                session_id: SessionId(request.session_id),
+                request_id: request.request_id,
+                workspace_id: workspace(request.workspace_id),
+                fetch: request.fetch,
+                start: request.start,
+            },
             Message::GitCommitBranches(request) => ClientMessage::GitCommitBranches {
                 server_id: ServerId(request.server_id),
                 session_id: SessionId(request.session_id),
@@ -1040,9 +1067,11 @@ impl TryFrom<&LayoutCommand> for super::LayoutCommand {
             LayoutCommand::CreateWorktree {
                 parent_workspace_id,
                 branch,
+                start,
             } => Command::CreateWorktree(super::CreateWorktree {
                 parent_workspace_id: parent_workspace_id.as_u64(),
                 branch: branch.clone(),
+                start: start.clone(),
             }),
             LayoutCommand::OpenWorktree {
                 parent_workspace_id,
@@ -1213,6 +1242,7 @@ impl TryFrom<super::LayoutCommand> for LayoutCommand {
             Command::CreateWorktree(create) => Self::CreateWorktree {
                 parent_workspace_id: workspace(create.parent_workspace_id),
                 branch: create.branch,
+                start: create.start,
             },
             Command::OpenWorktree(open) => Self::OpenWorktree {
                 parent_workspace_id: workspace(open.parent_workspace_id),
@@ -2094,6 +2124,30 @@ impl TryFrom<&ServerMessage> for super::ServerMessage {
                     Err(error) => git_commit_reply::Result::Err(error.clone()),
                 }),
             }),
+            ServerMessage::GitBranches {
+                request_id,
+                workspace_id,
+                result,
+            } => Message::GitBranches(super::GitBranchesReply {
+                request_id: *request_id,
+                workspace_id: workspace_id.as_u64(),
+                result: Some(match result {
+                    Ok(branches) => git_branches_reply::Result::Ok(super::GitBranches {
+                        local: branches.local.clone(),
+                        remote: branches.remote.clone(),
+                        worktrees: branches
+                            .worktrees
+                            .iter()
+                            .map(|worktree| super::LinkedWorktree {
+                                root_directory: worktree.root.to_string_lossy().into_owned(),
+                                branch: worktree.branch.clone(),
+                            })
+                            .collect(),
+                        fetch_error: branches.fetch_error.clone(),
+                    }),
+                    Err(error) => git_branches_reply::Result::Err(error.clone()),
+                }),
+            }),
             ServerMessage::GitCommitBranches {
                 request_id,
                 workspace_id,
@@ -2343,6 +2397,31 @@ fn decode_server_message(message: server_message::Message) -> WireResult<ServerM
             result: match member(reply.result)? {
                 git_commit_reply::Result::Ok(details) => Ok(CommitDetails::try_from(details)?),
                 git_commit_reply::Result::Err(error) => Err(error),
+            },
+        },
+        Message::GitBranches(reply) => ServerMessage::GitBranches {
+            request_id: reply.request_id,
+            workspace_id: workspace(reply.workspace_id),
+            result: match member(reply.result)? {
+                git_branches_reply::Result::Ok(branches) => {
+                    bounded(branches.local.len(), MAX_LOG_REFS, "local branches")?;
+                    bounded(branches.remote.len(), MAX_LOG_REFS, "remote branches")?;
+                    bounded(branches.worktrees.len(), MAX_LOG_REFS, "worktrees")?;
+                    Ok(crate::GitBranches {
+                        local: branches.local,
+                        remote: branches.remote,
+                        worktrees: branches
+                            .worktrees
+                            .into_iter()
+                            .map(|worktree| crate::LinkedWorktree {
+                                root: PathBuf::from(worktree.root_directory),
+                                branch: worktree.branch,
+                            })
+                            .collect(),
+                        fetch_error: branches.fetch_error,
+                    })
+                }
+                git_branches_reply::Result::Err(error) => Err(error),
             },
         },
         Message::GitCommitBranches(reply) => ServerMessage::GitCommitBranches {

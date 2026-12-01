@@ -170,6 +170,32 @@ condr workspace close <id>
 
 ---
 
+### `worktree`
+
+```bash
+# 在仓库工作区的一个新 Managed Worktree 里检出 <分支>，并为它打开一个 Workspace。
+# --parent 默认是当前 Pane 所在的 Workspace；在 worktree 里调用时，是它所属的仓库。
+# 分支不存在时：从 --from 新建（本地分支，或 origin/main 这样的远程分支，会先用你自己的
+# git fetch 获取，获取失败写在 .warnings 里）；没给 --from 时，从同名的远程分支新建并跟踪它；
+# 都没有时从仓库的 HEAD 新建。
+# --agent 在新 Workspace 的第一个 Pane 里启动该 Agent，以分支名命名，--prompt 是它的第一条
+# 提示（- 从 stdin 读取）。返回 .workspace、.tab、.root_pane 和 .agent
+condr worktree create <分支> [--parent <id>] [--from <ref>] [--agent <kind> [--prompt <文本|->]] [--focus]
+
+# 仓库的 linked worktree 及打开它们的 Workspace，以及上次获取时的本地和远程分支
+condr worktree list [--parent <id>]
+
+# 打开一个已有的 linked worktree；不是 Condr 创建的 worktree，Condr 不会删除
+condr worktree open <路径> [--parent <id>] [--focus]
+
+# 移除一个 Managed Worktree 并关闭它的 Workspace；有未提交或未跟踪的文件时拒绝，分支保留
+condr worktree remove <workspace id>
+```
+
+给每个 Agent 一个自己的 worktree：`condr worktree create fix-login --from origin/main --agent claude --prompt "修复登录跳转"`。分支或起点被拒绝时返回 `rejected`，并附上 Git 给出的原因。
+
+---
+
 ### `tab`
 
 ```bash
@@ -307,7 +333,8 @@ condr task edit [<id>] [--title <文本>] [--description <文本> | --descriptio
 
 # 为它启动 Agent：默认位置与 GUI 相同，也可以指定 Workspace、新建 worktree，或在上次的地方继续
 # 返回 .workspace、.tab 和 .pane；--focus 请所有已连接的 GUI 显示这个 Workspace
-condr task start [<id>] --kind <kind> [--workspace <id> | --worktree [<分支>] | --continue] [--focus]
+# --from <ref> 是新 worktree 分支的起点；是远程分支时会先获取
+condr task start [<id>] --kind <kind> [--workspace <id> | --worktree [<分支>] [--from <ref>] | --continue] [--focus]
 
 # 归档；只有明确指定时才关闭它的 Workspace、删除它的 worktree（--remove-worktree 需要同时给 --close-workspace）
 condr task archive [<id>] [--close-workspace] [--remove-worktree]

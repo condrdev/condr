@@ -534,6 +534,7 @@ fn tasks_round_trip_in_records_events_requests_and_replies() {
             task: id,
             place: Some(crate::StartPlace::NewWorktree {
                 branch: Some("worktree/x".into()),
+                start: Some("origin/main".into()),
             }),
             agent: crate::AgentKind::Copilot,
         },
@@ -745,6 +746,14 @@ fn a_refresh_and_a_full_context_diff_round_trip() {
             limit: 100,
             repository: "".into(),
         },
+        ClientMessage::GitBranches {
+            server_id: crate::protocol::ServerId(1),
+            session_id: crate::protocol::SessionId(2),
+            request_id: 10,
+            workspace_id: crate::WorkspaceId::from_u64(3),
+            fetch: true,
+            start: Some("upstream/main".into()),
+        },
         ClientMessage::GitCommitBranches {
             server_id: crate::protocol::ServerId(1),
             session_id: crate::protocol::SessionId(2),
@@ -879,6 +888,24 @@ fn git_log_replies_round_trip() {
                 }],
                 user_email: Some("ada@example.com".into()),
             }),
+        },
+        crate::protocol::ServerMessage::GitBranches {
+            request_id: 10,
+            workspace_id: crate::WorkspaceId::from_u64(3),
+            result: Ok(crate::GitBranches {
+                local: vec!["main".into()],
+                remote: vec!["origin/main".into()],
+                worktrees: vec![crate::LinkedWorktree {
+                    root: "/src/api.worktrees/fix".into(),
+                    branch: Some("worktree/fix".into()),
+                }],
+                fetch_error: Some("git fetch origin failed: offline".into()),
+            }),
+        },
+        crate::protocol::ServerMessage::GitBranches {
+            request_id: 11,
+            workspace_id: crate::WorkspaceId::from_u64(3),
+            result: Err("not a repository".into()),
         },
         crate::protocol::ServerMessage::GitCommitBranches {
             request_id: 9,

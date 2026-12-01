@@ -146,9 +146,10 @@ impl TryFrom<&TaskCommand> for super::TaskCommand {
                                 StartPlace::Workspace(workspace) => {
                                     Place::Workspace(workspace.as_u64())
                                 }
-                                StartPlace::NewWorktree { branch } => {
+                                StartPlace::NewWorktree { branch, start } => {
                                     Place::NewWorktree(NewWorktree {
                                         branch: branch.clone(),
+                                        start: start.clone(),
                                     })
                                 }
                             }),
@@ -209,6 +210,7 @@ impl TryFrom<super::TaskCommand> for TaskCommand {
                             }
                             Place::NewWorktree(worktree) => StartPlace::NewWorktree {
                                 branch: worktree.branch,
+                                start: worktree.start,
                             },
                         })
                     })

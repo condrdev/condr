@@ -21,7 +21,7 @@ Creating, merging and reviewing PRs stay with the Agent and `gh`.
 
 ### Worktrees ready to use
 
-A new Managed Worktree can start from any branch, including one that exists only on the remote, and `condr workspace create` can make one and start an Agent in it with a first prompt. A file committed to the repository names the ignored files to copy from the parent, such as `.env`, and the commands that set the worktree up and tear it down; Condr asks you before running them the first time and whenever they change.
+A file committed to the repository names the ignored files to copy from the parent, such as `.env`, and the commands that set the worktree up and tear it down; Condr asks you before running them the first time and whenever they change.
 
 ### WSL distributions as Devices
 

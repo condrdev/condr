@@ -61,7 +61,8 @@ fn git_worktree_lifecycle_preserves_branches_and_refuses_dirty_removal() {
     assert!(!parent.is_linked_worktree());
 
     // Without a configured root the checkout lands beside the repository, on the same volume.
-    let (beside, forked_from, created) = create_worktree(&parent, "feature/beside", None).unwrap();
+    let (beside, forked_from, created) =
+        create_worktree(&parent, "feature/beside", None, None).unwrap();
     // A branch Condr made remembers where it forked (ADR 0034).
     assert_eq!(forked_from.as_deref(), Some("main"));
     assert!(created, "it made the branch");
@@ -75,7 +76,7 @@ fn git_worktree_lifecycle_preserves_branches_and_refuses_dirty_removal() {
 
     let worktree_root = temp.path().join("worktrees");
     let (existing, forked_from, created_existing) =
-        create_worktree(&parent, "existing", Some(&worktree_root)).unwrap();
+        create_worktree(&parent, "existing", None, Some(&worktree_root)).unwrap();
     assert_eq!(
         forked_from, None,
         "a branch that existed says nothing about its fork"
@@ -96,7 +97,7 @@ fn git_worktree_lifecycle_preserves_branches_and_refuses_dirty_removal() {
     );
     assert!(git_stdout(existing.root(), ["status", "--porcelain"]).is_empty());
     assert!(existing.root().join("README.md").is_file());
-    let duplicate = create_worktree(&parent, "existing", None);
+    let duplicate = create_worktree(&parent, "existing", None, None);
     assert!(
         duplicate
             .unwrap_err()
@@ -111,7 +112,8 @@ fn git_worktree_lifecycle_preserves_branches_and_refuses_dirty_removal() {
         ["show-ref", "--verify", "refs/heads/existing"]
     ));
 
-    let (dirty, _, _) = create_worktree(&parent, "feature/dirty", Some(&worktree_root)).unwrap();
+    let (dirty, _, _) =
+        create_worktree(&parent, "feature/dirty", None, Some(&worktree_root)).unwrap();
     fs::write(dirty.root().join("untracked.txt"), "keep me\n").unwrap();
     let error = remove_worktree(&parent, &dirty).unwrap_err();
     assert!(error.to_string().contains("modified or untracked"));
@@ -122,6 +124,109 @@ fn git_worktree_lifecycle_preserves_branches_and_refuses_dirty_removal() {
         &repository,
         ["show-ref", "--verify", "refs/heads/feature/dirty"]
     ));
+}
+
+/// ADR 0083: a start point, a branch only a remote has, the base they record, and the one
+/// fetch Condr runs, against a remote that is a local repository.
+#[test]
+fn worktree_start_points_track_remote_branches_and_fetch_moves_the_base() {
+    let temp = TempDirectory::new("git-worktree-starts");
+    let origin = temp.path().join("origin");
+    fs::create_dir_all(&origin).unwrap();
+    git(&origin, ["init", "--initial-branch", "main"]);
+    git(&origin, ["config", "user.name", "Condr Tests"]);
+    git(&origin, ["config", "user.email", "condr@example.invalid"]);
+    fs::write(origin.join("README.md"), "condr\n").unwrap();
+    git(&origin, ["add", "README.md"]);
+    git(&origin, ["commit", "-m", "initial"]);
+    git(&origin, ["branch", "feat/remote-only"]);
+    git(temp.path(), ["clone", "--quiet", "origin", "repository"]);
+    let repository = temp.path().join("repository");
+    git(&repository, ["config", "user.name", "Condr Tests"]);
+    git(
+        &repository,
+        ["config", "user.email", "condr@example.invalid"],
+    );
+    let parent = discover_repository(&repository).unwrap().unwrap();
+    let worktree_root = temp.path().join("worktrees");
+
+    // Only `origin/feat/remote-only` exists: the local branch is made from it and tracks it.
+    let (tracked, base, created) =
+        create_worktree(&parent, "feat/remote-only", None, Some(&worktree_root)).unwrap();
+    assert_eq!(
+        base, None,
+        "a branch someone pushed says nothing about its fork"
+    );
+    assert!(created);
+    assert_eq!(
+        git_stdout(tracked.root(), ["rev-parse", "--abbrev-ref", "@{upstream}"]).trim(),
+        "origin/feat/remote-only"
+    );
+
+    // From a remote start point: a new branch without an upstream, based on the start.
+    let (fresh, base, created) = create_worktree(
+        &parent,
+        "feat/fresh",
+        Some("origin/main"),
+        Some(&worktree_root),
+    )
+    .unwrap();
+    assert_eq!(base.as_deref(), Some("origin/main"));
+    assert!(created);
+    assert!(!git_status(
+        &repository,
+        ["config", "--get", "branch.feat/fresh.remote"]
+    ));
+
+    // A branch that exists is checked out as it is, so it takes no start point.
+    git(&repository, ["branch", "existing"]);
+    let error = create_worktree(&parent, "existing", Some("main"), Some(&worktree_root));
+    assert!(error.unwrap_err().to_string().contains("already exists"));
+    let error = create_worktree(&parent, "other", Some("nowhere"), Some(&worktree_root));
+    assert!(error.unwrap_err().to_string().contains("not found"));
+
+    // One commit on each side; the fetch brings the remote's, and the base counts both.
+    fs::write(fresh.root().join("fresh.txt"), "fresh\n").unwrap();
+    git(fresh.root(), ["add", "fresh.txt"]);
+    git(fresh.root(), ["commit", "-m", "fresh"]);
+    fs::write(origin.join("upstream.txt"), "upstream\n").unwrap();
+    git(&origin, ["add", "upstream.txt"]);
+    git(&origin, ["commit", "-m", "upstream"]);
+    parent.fetch(Some("origin/main")).unwrap();
+    let fresh = discover_repository(fresh.root()).unwrap().unwrap();
+    let base = fresh.base(Some("origin/main")).unwrap().unwrap();
+    assert_eq!(base.name(), "origin/main");
+    assert_eq!((base.ahead(), base.behind()), (1, 1));
+
+    let branches = parent.branches().unwrap();
+    assert_eq!(
+        branches.local,
+        ["existing", "feat/fresh", "feat/remote-only", "main"]
+    );
+    assert_eq!(branches.remote, ["origin/feat/remote-only", "origin/main"]);
+    let listed: Vec<_> = branches
+        .worktrees
+        .iter()
+        .map(|worktree| (worktree.root.clone(), worktree.branch.clone()))
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            (fresh.root().to_path_buf(), Some("feat/fresh".into())),
+            (
+                tracked.root().to_path_buf(),
+                Some("feat/remote-only".into())
+            ),
+        ]
+    );
+
+    // A remote that cannot be reached is a failure to report, not a hang.
+    git(
+        &repository,
+        ["remote", "set-url", "origin", "/nonexistent/condr"],
+    );
+    let error = parent.fetch(None).unwrap_err().to_string();
+    assert!(error.starts_with("git fetch origin failed"), "{error}");
 }
 
 #[test]
@@ -188,7 +293,7 @@ fn empty_repository(path: &Path, tree: Option<gix::ObjectId>) -> condr_core::Git
 fn failed_worktree_registration_removes_only_its_own_directories() {
     let temp = TempDirectory::new("worktree-registration-failure");
     let parent = empty_repository(&temp.path().join("repository"), None);
-    let (previous, _, _) = create_worktree(&parent, "existing", None).unwrap();
+    let (previous, _, _) = create_worktree(&parent, "existing", None, None).unwrap();
     let root = temp.path().join("blocked");
     fs::write(&root, "existing file").unwrap();
     let registrations = parent.git_directory().join("worktrees");
@@ -197,7 +302,7 @@ fn failed_worktree_registration_removes_only_its_own_directories() {
 
     // Repeating the failure must not accumulate partially registered worktrees.
     for _ in 0..2 {
-        let error = create_worktree(&parent, "new-branch", Some(&root)).unwrap_err();
+        let error = create_worktree(&parent, "new-branch", None, Some(&root)).unwrap_err();
         assert!(error.to_string().contains("failed to register worktree"));
         assert_eq!(fs::read_to_string(&root).unwrap(), "existing file");
         let entries = fs::read_dir(&registrations)
@@ -221,7 +326,7 @@ fn failed_worktree_checkout_removes_its_registration_and_destination() {
         gix::ObjectId::from_hex(b"1111111111111111111111111111111111111111").unwrap();
     let parent = empty_repository(&temp.path().join("repository"), Some(missing_tree));
     let root = temp.path().join("worktrees");
-    let error = create_worktree(&parent, "new-branch", Some(&root)).unwrap_err();
+    let error = create_worktree(&parent, "new-branch", None, Some(&root)).unwrap_err();
     assert!(
         error.to_string().contains(&missing_tree.to_string()),
         "{error}"

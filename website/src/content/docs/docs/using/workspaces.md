@@ -21,6 +21,17 @@ The project list in the sidebar shows each project's status directly:
 - **Git status**: the second line shows the current branch and how many commits it is ahead of and behind its upstream, for example `main ↑1 ↓2`. Outside a Git repository it shows `no git`.
 - **Fold a device**: hover a device's heading and click the arrow before its name to hide its projects. A folded device counts its Agents by state beside its name, stays folded after a restart, and lights up while the project you are looking at is inside it.
 
+## Give each Agent its own worktree
+
+Agents working in one folder trip over each other's changes. A Git worktree is a second checkout of the same repository on a branch of its own, so each Agent can work in one while the repository's folder stays as it is.
+
+- **Create**: right-click a repository's Workspace → **Create Worktree**. Type a new branch name, or pick an existing branch from the suggestions under the field. **Start from** chooses where a new branch begins: the branch the repository is on, another local branch, or a remote one such as `origin/main`. While the dialog is open, Condr runs your own `git fetch` in the background, with your keys, credentials and proxy, so remote branches are current; if it fails, the reason shows under the list and the branches are as your last fetch left them. An existing branch is checked out as it is; one that only the remote has is created tracking it.
+- **Where it goes**: beside the repository, in `<repository>.worktrees/<branch>`, unless `worktree_root` in the Server's configuration says otherwise. It opens as a Workspace of its own, listed under the repository's.
+- **Review**: Changes compares the worktree with the branch it started from and shows how far the two have moved apart, for example `3 ahead · 12 behind`. When it is behind, ask the Agent to merge the base in.
+- **Open an existing one**: right-click the repository's Workspace → **Open Existing Worktree** lists the repository's other checkouts, including ones made with `git worktree add`; **Browse…** picks any folder. Condr never removes a worktree it did not create.
+- **Remove**: right-click the worktree's Workspace → **Remove Worktree**. Its folder goes and its branch stays; Condr refuses while it has uncommitted or untracked files.
+- **From the command line**: `condr worktree create fix-login --from origin/main --agent claude --prompt "Fix the login redirect"` makes a worktree and starts an Agent in it with that first prompt; `condr worktree list`, `open` and `remove` do the rest. See the [CLI reference](/docs/reference/cli/#worktrees).
+
 ## Split and organize the terminal view
 
 ### Tabs

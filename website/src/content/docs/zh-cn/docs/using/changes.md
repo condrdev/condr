@@ -26,7 +26,7 @@ description: 在 Condr 中快速查看 Agent 修改的文件、对比代码差�
 - **HEAD**：只列出尚未提交的改动。Agent 提交之后，这些文件就会从列表中消失。
 - **base 分支**：菜单里显示分支名，例如 `main`。列表包含这条分支从分叉点以来的全部改动，已提交和未提交的都在内，base 分支后来新增的提交不会列入。
 
-Condr 新建 Worktree 时，会把父 Workspace 当时所在的分支记为 base 分支。其他 Workspace 依次使用远端的默认分支（例如 `origin/main`）、本地的 `main` 和 `master`。当前分支本身就是 base 分支或它的上游时，只能对比 HEAD。
+Condr 新建 Worktree 并新建分支时，会把这条分支的起点记为 base 分支：也就是 **起点**（Start from）里选的分支，可以是 `origin/main` 这样的远程分支；没改的话就是父 Workspace 当时所在的分支。按钮旁边会显示两边各自多出的提交数，例如 `领先 3 · 落后 12`；落后时，让 Agent 把 base 分支合并进来。其他 Workspace 依次使用远端的默认分支（例如 `origin/main`）、本地的 `main` 和 `master`。当前分支本身就是 base 分支或它的上游时，只能对比 HEAD。
 
 每个 Workspace 分别记住自己的选择。
 

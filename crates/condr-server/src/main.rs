@@ -42,6 +42,9 @@ enum Command {
     /// Workspaces of the Server this Pane belongs to
     #[command(subcommand)]
     Workspace(cli::WorkspaceCommand),
+    /// Managed Worktrees of a repository Workspace: one checkout per Agent
+    #[command(subcommand)]
+    Worktree(cli::WorktreeCommand),
     /// Tabs of the Server this Pane belongs to
     #[command(subcommand)]
     Tab(cli::TabCommand),
@@ -268,6 +271,7 @@ fn main() {
     std::process::exit(match command {
         Command::Server(command) => dispatch(command),
         Command::Workspace(command) => cli::run_workspace(device, command),
+        Command::Worktree(command) => cli::run_worktree(device, command),
         Command::Tab(command) => cli::run_tab(device, command),
         Command::Pane(command) => cli::run_pane(device, command),
         Command::Agent(command) => cli::run_agent(device, command),

@@ -21,6 +21,17 @@ Workspace（工作区）是 Condr 管理项目的基本单位。一个工作区�
 - **Git 状态**：第二行显示当前分支，以及相对上游领先和落后的提交数，例如 `main ↑1 ↓2`。不在 Git 仓库里时显示 `no git`。
 - **折叠设备**：鼠标移到设备标题上，点名字前面的箭头，就能收起它下面的项目。折叠后，名字旁会按状态统计其中的 Agent；重启后仍然保持折叠；当前正在看的项目在它里面时，标题会高亮。
 
+## 给每个 Agent 一个自己的 Worktree
+
+几个 Agent 在同一个文件夹里干活，会互相踩到对方的改动。Git Worktree 是同一个仓库的另一份检出，用自己的分支，每个 Agent 各用一份，仓库自己的文件夹保持原样。
+
+- **新建**：右键仓库的工作区 → **创建 Worktree**（Create Worktree）。输入新的分支名，或者从输入框下面的提示里选一个已有分支。**起点**（Start from）决定新分支从哪里开始：仓库当前所在的分支、其他本地分支，或者 `origin/main` 这样的远程分支。对话框打开时，Condr 会在后台用你自己的 `git fetch` 获取远程分支，用的是你自己的密钥、凭据和代理；获取失败时，列表下方会写出原因，远程分支停留在你上次获取的状态。已有的分支直接检出；只在远程存在的分支会新建一个跟踪它的本地分支。
+- **放在哪**：默认在仓库旁边的 `<仓库名>.worktrees/<分支>`，Server 配置里的 `worktree_root` 可以改。它会作为一个独立的工作区打开，列在仓库下面。
+- **审查**：Changes 会拿 Worktree 和它的起点分支比较，并显示两边各自多出的提交，例如 `领先 3 · 落后 12`。落后时，让 Agent 把基准分支合并进来。
+- **打开已有的**：右键仓库的工作区 → **打开已有 Worktree**（Open Existing Worktree）会列出这个仓库的其他检出，包括用 `git worktree add` 建的；**浏览…** 可以选任意文件夹。Condr 不会删除不是它创建的 Worktree。
+- **移除**：右键 Worktree 的工作区 → **移除 Worktree**（Remove Worktree）。文件夹会删除，分支保留；有未提交或未跟踪的文件时，Condr 会拒绝。
+- **命令行**：`condr worktree create fix-login --from origin/main --agent claude --prompt "修复登录跳转"` 会建好 Worktree，并在里面启动 Agent、发出第一条提示；`condr worktree list`、`open` 和 `remove` 负责其余操作。参见 [CLI 参考](/zh-cn/docs/reference/cli/#worktrees)。
+
 ## 划分与整理终端界面
 
 ### 多标签页（Tabs）

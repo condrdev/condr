@@ -369,6 +369,15 @@ impl Condr {
             Where::NewWorktree => StartPlace::NewWorktree {
                 branch: Some(form.start.branch.read(cx).value().trim().to_owned())
                     .filter(|branch| !branch.is_empty()),
+                start: form
+                    .start
+                    .worktree
+                    .as_ref()
+                    .and_then(|(workspace_id, choice)| {
+                        choice
+                            .borrow()
+                            .start(self.listed_branches(key, *workspace_id), cx)
+                    }),
             },
         };
         self.last_task_agent = Some(agent);

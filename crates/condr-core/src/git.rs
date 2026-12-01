@@ -1,7 +1,9 @@
 //! Git through gitoxide: repository facts for the sidebar and the linked-worktree lifecycle.
-//! Nothing here spawns `git` and nothing contacts a remote; the upstream numbers come from
-//! the remote-tracking ref as the user's last fetch left it.
+//! The one exception is [`GitRepository::fetch`], which runs the person's own `git fetch`
+//! (ADR 0083); everything else reads refs as the last fetch left them.
 
+#[cfg(feature = "runtime")]
+mod branches;
 mod changes;
 #[cfg(feature = "runtime")]
 mod log;
@@ -14,8 +16,9 @@ use serde::{Deserialize, Serialize};
 
 pub use changes::{
     CommitDetails, CommitPerson, CommitSummary, DiffHunk, DiffLine, DiffLineKind, FileDiff,
-    FileDiffContent, GIT_LOG_PAGE, GitChangeEntry, GitChangeStatus, GitChanges, GitDiffStat,
-    GitLog, GitRef, LogFilter, LogStart, MAX_DIFF_BYTES, MAX_GIT_CHANGES, OldFile,
+    FileDiffContent, GIT_LOG_PAGE, GitBranches, GitChangeEntry, GitChangeStatus, GitChanges,
+    GitDiffStat, GitLog, GitRef, LinkedWorktree, LogFilter, LogStart, MAX_DIFF_BYTES,
+    MAX_GIT_CHANGES, OldFile,
 };
 #[cfg(feature = "runtime")]
 pub use repository::{

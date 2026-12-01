@@ -41,6 +41,7 @@ message ClientMessage {
     GitOldFileRequest git_old_file = 28;
     TaskRequest task = 29;
     GitCommitBranchesRequest git_commit_branches = 30;
+    GitBranchesRequest git_branches = 31;
   }
 }
 
@@ -120,6 +121,9 @@ message StartPlace {
 message NewWorktree {
   // Absent: the default branch.
   optional string branch = 1;
+  // Where a new branch starts, a local or remote-tracking branch; absent: the repository's
+  // HEAD (ADR 0083).
+  optional string start = 2;
 }
 
 // A Task (ADR 0068). The Bootstrap, events and lists carry it without its description.
@@ -195,6 +199,18 @@ message GitCommitBranchesRequest {
   string commit = 5;
   // As `GitLogRequest.repository`.
   string repository = 6;
+}
+
+// What Create Worktree and Open Existing Worktree offer for a repository Workspace (ADR
+// 0083). With `fetch`, after the person's own `git fetch` of the remote `start` names,
+// `origin/main`, else of the default remote.
+message GitBranchesRequest {
+  uint64 server_id = 1;
+  uint64 session_id = 2;
+  uint64 request_id = 3;
+  uint64 workspace_id = 4;
+  bool fetch = 5;
+  optional string start = 6;
 }
 
 // One commit's message and files (ADR 0046).
@@ -527,6 +543,8 @@ message CreateWorkspaceDirectory {
 message CreateWorktree {
   uint64 parent_workspace_id = 1;
   string branch = 2;
+  // Where a new branch starts, a local or remote-tracking branch (ADR 0083).
+  optional string start = 3;
 }
 
 message OpenWorktree {
@@ -629,6 +647,7 @@ message ServerMessage {
     GitOldFileReply git_old_file = 33;
     TaskReply task = 34;
     GitCommitBranchesReply git_commit_branches = 35;
+    GitBranchesReply git_branches = 36;
   }
 }
 
@@ -1045,6 +1064,30 @@ message GitCommitBranchesReply {
     BranchNames ok = 4;
     string err = 5;
   }
+}
+
+message GitBranchesReply {
+  uint64 request_id = 1;
+  uint64 workspace_id = 2;
+  oneof result {
+    GitBranches ok = 3;
+    string err = 4;
+  }
+}
+
+// Short names, by name; the linked worktrees whose folders exist, by path.
+message GitBranches {
+  repeated string local = 1;
+  repeated string remote = 2;
+  repeated LinkedWorktree worktrees = 3;
+  // Why the fetch asked for failed; the branches are as the last fetch left them.
+  optional string fetch_error = 4;
+}
+
+message LinkedWorktree {
+  string root_directory = 1;
+  // Absent on a detached HEAD.
+  optional string branch = 2;
 }
 
 // Full ref names.
