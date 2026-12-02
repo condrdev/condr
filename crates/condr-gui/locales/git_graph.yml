@@ -42,8 +42,8 @@ git_graph:
       en: Last 7 days
       zh-CN: 最近 7 天
     select:
-      en: Select…
-      zh-CN: 选择…
+      en: Select
+      zh-CN: 选择
     days:
       en: '%{first} – %{last}'
       zh-CN: '%{first} – %{last}'

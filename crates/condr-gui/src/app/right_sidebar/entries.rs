@@ -424,7 +424,7 @@ impl Condr {
         );
     }
 
-    /// New File… and New Folder…, created in `parent`.
+    /// New File and New Folder, created in `parent`.
     pub(in crate::app) fn create_items(
         menu: PopupMenu,
         key: ConnectionKey,
@@ -465,7 +465,7 @@ impl Condr {
         })
     }
 
-    /// Rename… and Delete…, last in a row's menu; a row Changes shows as deleted cannot
+    /// Rename and Delete, last in a row's menu; a row Changes shows as deleted cannot
     /// take them.
     pub(in crate::app) fn rename_delete_items(
         menu: PopupMenu,

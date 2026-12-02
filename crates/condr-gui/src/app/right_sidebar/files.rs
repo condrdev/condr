@@ -752,7 +752,7 @@ pub(in crate::app) fn truncated_note(cx: &App) -> AnyElement {
     .into_any_element()
 }
 
-/// Upload Files… on a directory or the space below the tree (ADR 0061).
+/// Upload Files on a directory or the space below the tree (ADR 0061).
 fn upload_item(
     menu: PopupMenu,
     key: ConnectionKey,

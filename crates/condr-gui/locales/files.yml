@@ -23,8 +23,8 @@ files:
       en: Show File
       zh-CN: 显示文件
     download:
-      en: Download…
-      zh-CN: 下载…
+      en: Download
+      zh-CN: 下载
     open_in_editor:
       en: Open in Editor
       zh-CN: 在编辑器中打开
@@ -38,20 +38,20 @@ files:
       en: Copy Path
       zh-CN: 复制路径
     upload:
-      en: Upload Files…
-      zh-CN: 上传文件…
+      en: Upload Files
+      zh-CN: 上传文件
     new_file:
-      en: New File…
-      zh-CN: 新建文件…
+      en: New File
+      zh-CN: 新建文件
     new_folder:
-      en: New Folder…
-      zh-CN: 新建文件夹…
+      en: New Folder
+      zh-CN: 新建文件夹
     rename:
-      en: Rename…
-      zh-CN: 重命名…
+      en: Rename
+      zh-CN: 重命名
     delete:
-      en: Delete…
-      zh-CN: 删除…
+      en: Delete
+      zh-CN: 删除
     reveal:
       macos:
         en: Reveal in Finder

@@ -11,8 +11,8 @@ workspace:
       en: Open in New Window
       zh-CN: 在新窗口中打开
     download:
-      en: Download…
-      zh-CN: 下载…
+      en: Download
+      zh-CN: 下载
   new_tab:
     en: New Tab
     zh-CN: 新建 Tab

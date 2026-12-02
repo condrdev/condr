@@ -1,5 +1,5 @@
-//! Downloads and uploads in the GUI (ADR 0061): Download… on a file in Files, Changes and
-//! a Preview Pane's menu, Upload by a drop or Upload Files… on a directory, at most four
+//! Downloads and uploads in the GUI (ADR 0061): Download on a file in Files, Changes and
+//! a Preview Pane's menu, Upload by a drop or Upload Files on a directory, at most four
 //! at once to a Device, and their progress in a strip at the bottom of the right sidebar.
 //! They ride the Device's Stream connection, the one its forwards use.
 
@@ -86,7 +86,7 @@ impl Condr {
         .detach();
     }
 
-    /// Upload Files… on a directory or the space below the tree.
+    /// Upload Files on a directory or the space below the tree.
     pub(super) fn pick_uploads(
         &mut self,
         key: ConnectionKey,

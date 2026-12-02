@@ -61,7 +61,7 @@ Click the graph button in Git History's header, or choose **Open Git Graph** in 
   - **Text or hash**: press Enter to keep only the commits whose message holds the text, or whose ID starts with a hash of seven digits or more.
   - **Branch** starts at `HEAD`, your current branch, and follows it when you check out another. Pick All, `HEAD` or any branch or tag from its menu, or clear it to see every branch.
   - **User** keeps one author: you (**me**) or anyone in the commits loaded so far.
-  - **Date** keeps the last 24 hours, the last 7 days, or the days you **Select…** in a calendar.
+  - **Date** keeps the last 24 hours, the last 7 days, or the days you **Select** in a calendar.
   - **Refresh** at the far end reloads the commits and branches.
 - **The selected commit** on the right: the files it changed, with **Expand All** and **Collapse All** above them, then its message, its author and when, who committed it if someone else did, its branches and tags, and every branch it is on. Double-click a file to open it in the Diff Pane as that commit changed it.
 - **Keys**: Up and Down move through the commits, Right goes to the parent and Left to the child, `Cmd + L` (`Ctrl + L`) jumps to the text filter, and `Cmd + D` (`Ctrl + D`) opens the selected file's diff. A commit's right-click menu copies its ID and goes to its parent or child.
@@ -105,8 +105,8 @@ Right-click a file in the Changes or Files list to choose one of these common ac
 - **Insert Path into Terminal**: paste the file's relative path into the most recently used terminal Pane, ready to pass to a command-line tool.
 - **Copy Relative Path / Copy Path**: copy the file's relative or absolute path in one click.
 - **Reveal in Finder / Reveal in File Explorer / Open Containing Folder**: show the file or folder in the system file manager (local Devices only).
-- **New File… / New Folder…**: create an entry in the Files view: inside a folder, beside a file or at the project root from the empty area below the tree. A new file opens in the Preview Pane, ready to type.
-- **Rename…**: rename a file or folder within its folder. A name that is already taken is refused.
-- **Delete…**: delete a file or a folder with everything in it, after you confirm. Deletion is permanent and skips the system trash.
+- **New File / New Folder**: create an entry in the Files view: inside a folder, beside a file or at the project root from the empty area below the tree. A new file opens in the Preview Pane, ready to type.
+- **Rename**: rename a file or folder within its folder. A name that is already taken is refused.
+- **Delete**: delete a file or a folder with everything in it, after you confirm. Deletion is permanent and skips the system trash.
 
 Condr never changes anything inside `.git`.

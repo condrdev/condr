@@ -45,7 +45,7 @@ Workspace（工作区）是 Condr 管理项目的基本单位。一个工作区�
     ```
 
     这些命令用 `sh` 运行（Windows 上用 PowerShell），和你自己用什么 shell 无关。第一次运行前，以及命令改变后，Condr 会列出命令请你确认；选 **跳过 setup**（Skip setup）就不运行。在 Worktree 里启动的 Agent 会等 setup 跑完，setup 失败时不启动，Worktree 保留下来供你查看。
-- **运行命令**：右键工作区 → **运行命令…**（Run Command…），或在 Command Palette 里选 **运行命令**，会列出它 `condr.toml` 里的 `[run]` 命令。命令在单独的 Tab 里运行，第一次需要你确认；那个 Tab 还开着时再选一次，会切到那个 Tab。
+- **运行命令**：右键工作区 → **运行命令**（Run Command），或在 Command Palette 里选 **运行命令**，会列出它 `condr.toml` 里的 `[run]` 命令。命令在单独的 Tab 里运行，第一次需要你确认；那个 Tab 还开着时再选一次，会切到那个 Tab。
 - **移除**：右键 Worktree 的工作区 → **移除 Worktree**（Remove Worktree）。对话框会写清要删掉什么：文件夹、有未提交或未跟踪改动的文件（选 **仍然移除** 时这些改动会丢失），以及分支——勾着 **删除分支** 就会一起删掉；分支里没有基准分支缺少的提交时，默认是勾上的。`condr.toml` 里的 `teardown` 会先运行；运行失败时 Worktree 保留，Condr 会提供跳过 teardown 再移除的选项。
 - **命令行**：`condr worktree create fix-login --from origin/main --trust --agent claude --prompt "修复登录跳转"` 会建好 Worktree，运行它的 setup，再在里面启动 Agent、发出第一条提示；不加 `--trust` 时，没确认过的 setup 会被跳过；`condr worktree list`、`open` 和 `remove` 负责其余操作。参见 [CLI 参考](/zh-cn/docs/reference/cli/#worktrees)。
 
@@ -73,7 +73,7 @@ Workspace（工作区）是 Condr 管理项目的基本单位。一个工作区�
 
 ### 在终端中搜索
 
-按 `Cmd + F`（Windows 和 Linux 上是 `Ctrl + Shift + F`），或在 Pane 的菜单中选择 **搜索…**。Pane 右上角会出现搜索框，输入的内容会在这个 Pane 的全部历史中查找，早已滚出屏幕的内容也包括在内：
+按 `Cmd + F`（Windows 和 Linux 上是 `Ctrl + Shift + F`），或在 Pane 的菜单中选择 **搜索**。Pane 右上角会出现搜索框，输入的内容会在这个 Pane 的全部历史中查找，早已滚出屏幕的内容也包括在内：
 
 - **高亮**：每个匹配都铺上一层略亮的底色，选中的那个以强调色打底、文字加粗；两者都跟随配色和深浅色。搜索框显示匹配数，选中某个匹配后显示为 `3/17`，仍在搜索时末尾带 `+`。
 - **在匹配之间移动**：`Enter` 跳到上一个匹配，往历史里走；`Shift + Enter` 往回走。匹配不在屏幕上时才会滚动。
