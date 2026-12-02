@@ -10,6 +10,16 @@ use serde::{Deserialize, Serialize};
 /// The file at a repository's root that declares its commands.
 pub const COMMANDS_FILE: &str = "condr.toml";
 
+/// Where the `condr.toml` and `.worktreeinclude` a Workspace on `root` follows are, and
+/// the path approvals are kept under: the root of the repository `root` is in, else `root`
+/// itself (ADR 0086).
+pub fn commands_root(root: &Path) -> std::path::PathBuf {
+    crate::discover_repository(root).ok().flatten().map_or_else(
+        || root.to_path_buf(),
+        |repository| repository.root().to_path_buf(),
+    )
+}
+
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 pub struct RepositoryCommands {
     /// `[worktree] setup`: run in a new worktree's first Pane before any Agent.
@@ -29,6 +39,72 @@ impl RepositoryCommands {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
             Err(error) => Err(format!("cannot read {COMMANDS_FILE}: {error}")),
         }
+    }
+
+    /// What `root`'s `condr.toml` says as written, without its Windows overrides, and
+    /// whether it has any: what Repository Settings edits (ADR 0086).
+    pub fn read_declared(root: &Path) -> Result<(Self, bool), String> {
+        let text = match std::fs::read_to_string(root.join(COMMANDS_FILE)) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok((Self::default(), false));
+            }
+            Err(error) => return Err(format!("cannot read {COMMANDS_FILE}: {error}")),
+        };
+        let overrides = text
+            .parse::<toml::Table>()
+            .is_ok_and(|table| table.contains_key("windows"));
+        Ok((Self::parse(&text, false)?, overrides))
+    }
+
+    /// Writes `[worktree] setup` and `teardown` into `root`'s `condr.toml`, an empty one
+    /// removing its key, and keeps everything else as written: comments, order, `[run]` and
+    /// the Windows overrides (ADR 0086). A file left with nothing in it is removed, and none
+    /// is made for nothing.
+    pub fn write_worktree(
+        root: &Path,
+        setup: Option<&str>,
+        teardown: Option<&str>,
+    ) -> Result<(), String> {
+        let path = root.join(COMMANDS_FILE);
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => Some(text),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => return Err(format!("cannot read {COMMANDS_FILE}: {error}")),
+        };
+        let mut document: toml_edit::DocumentMut = text
+            .as_deref()
+            .unwrap_or_default()
+            .parse()
+            .map_err(|error| format!("{COMMANDS_FILE}: {error}"))?;
+        let worktree = document
+            .entry("worktree")
+            .or_insert(toml_edit::table())
+            .as_table_like_mut()
+            .ok_or_else(|| format!("{COMMANDS_FILE}: worktree must be a table"))?;
+        for (key, command) in [("setup", setup), ("teardown", teardown)] {
+            match command.filter(|command| !command.trim().is_empty()) {
+                Some(command) => {
+                    worktree.insert(key, toml_edit::value(command));
+                }
+                None => {
+                    worktree.remove(key);
+                }
+            }
+        }
+        if worktree.is_empty() {
+            document.remove("worktree");
+        }
+        let written = document.to_string();
+        if written.trim().is_empty() {
+            return match text {
+                Some(_) => std::fs::remove_file(&path)
+                    .map_err(|error| format!("cannot remove {COMMANDS_FILE}: {error}")),
+                None => Ok(()),
+            };
+        }
+        std::fs::write(&path, written)
+            .map_err(|error| format!("cannot write {COMMANDS_FILE}: {error}"))
     }
 
     pub fn parse(text: &str, windows: bool) -> Result<Self, String> {
@@ -178,5 +254,66 @@ dev = "pnpm run dev:win"
 
         let error = RepositoryCommands::parse("[worktree]\nsetup = 1\n", false).unwrap_err();
         assert!(error.contains("worktree.setup must be a string"), "{error}");
+    }
+
+    /// ADR 0086: Repository Settings writes the worktree's commands and leaves the rest of
+    /// the file as written; a file with nothing left goes, and nothing makes no file.
+    #[test]
+    fn writing_the_worktree_commands_keeps_the_rest_of_the_file() {
+        let root = std::env::temp_dir().join(format!(
+            "condr-repository-commands-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let file = root.join(COMMANDS_FILE);
+        let _ = std::fs::remove_file(&file);
+
+        RepositoryCommands::write_worktree(&root, Some("  "), None).unwrap();
+        assert!(!file.exists(), "nothing makes no file");
+
+        std::fs::write(
+            &file,
+            "# Shared with the team.\n[run]\ndev = \"pnpm dev\" # the server\n\n[windows.worktree]\nsetup = \"pnpm i\"\n",
+        )
+        .unwrap();
+        RepositoryCommands::write_worktree(
+            &root,
+            Some("pnpm install\ncp \"$CONDR_REPOSITORY_ROOT/.env\" ."),
+            Some("docker compose down"),
+        )
+        .unwrap();
+        let written = std::fs::read_to_string(&file).unwrap();
+        assert!(
+            written
+                .starts_with("# Shared with the team.\n[run]\ndev = \"pnpm dev\" # the server\n"),
+            "{written}"
+        );
+        let (declared, overrides) = RepositoryCommands::read_declared(&root).unwrap();
+        assert!(overrides);
+        assert_eq!(
+            declared.setup.as_deref(),
+            Some("pnpm install\ncp \"$CONDR_REPOSITORY_ROOT/.env\" .")
+        );
+        assert_eq!(declared.teardown.as_deref(), Some("docker compose down"));
+        assert_eq!(declared.run["dev"], "pnpm dev");
+        assert_eq!(
+            RepositoryCommands::parse(&written, true)
+                .unwrap()
+                .setup
+                .as_deref(),
+            Some("pnpm i"),
+            "the Windows override stays"
+        );
+
+        RepositoryCommands::write_worktree(&root, None, Some("make stop")).unwrap();
+        let (declared, _) = RepositoryCommands::read_declared(&root).unwrap();
+        assert_eq!(declared.setup, None);
+        assert_eq!(declared.teardown.as_deref(), Some("make stop"));
+
+        std::fs::write(&file, "[worktree]\nsetup = \"x\"\n").unwrap();
+        RepositoryCommands::write_worktree(&root, None, None).unwrap();
+        assert!(!file.exists(), "a file left with nothing goes");
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }

@@ -202,12 +202,16 @@ A conversation owned and stored by a native Agent CLI, identified by that CLI’
 _Avoid_: Session, process snapshot
 
 **Managed Worktree**:
-A linked Git worktree created by Condr and explicitly associated with its parent repository Workspace. Only a Managed Worktree is eligible for the separate Remove Worktree action; opening an existing directory never grants deletion authority. Removal names the files with changes it would lose and goes past them only when the person says so, runs its repository's teardown first, and deletes the branch only when asked, a merged one by default (ADR 0085). Its branch is checked out as it is when it exists, else made from a start point the person picks, a remote branch fetched first with their own `git fetch`, from the remote branch of that name, which it tracks, or from the parent's `HEAD`; where it started is recorded as its Base Branch (ADR 0034, ADR 0083). Before its Workspace opens it gets the ignored files its `.worktreeinclude` names, and before an Agent starts in it, the setup its repository's `condr.toml` declares, once the person approved it (ADR 0084). It lives in `<repo>.worktrees/<branch>` beside the repository, or where `[server] worktree_root` says: absolute or `~` paths group by repository, relative paths resolve against the repository (ADR 0002).
+A linked Git worktree created by Condr and explicitly associated with its parent repository Workspace. Only a Managed Worktree is eligible for the separate Remove Worktree action; opening an existing directory never grants deletion authority. Removal names the files with changes it would lose and goes past them only when the person says so, runs its repository's teardown first, and deletes the branch only when asked, a merged one by default (ADR 0085). Its branch is checked out as it is when it exists, else made from a start point the person picks, a remote branch fetched first with their own `git fetch`, from the remote branch of that name, which it tracks, or from the parent's `HEAD`; where it started is recorded as its Base Branch (ADR 0034, ADR 0083). Before its Workspace opens it gets the ignored files its repository's `.worktreeinclude` names, and before an Agent starts in it, the setup its repository's `condr.toml` declares, once the person approved it (ADR 0084); both files are read from the repository's working tree as they are, which Repository Settings edits (ADR 0086). It lives in `<repo>.worktrees/<branch>` beside the repository, or where `[server] worktree_root` says: absolute or `~` paths group by repository, relative paths resolve against the repository (ADR 0002).
 _Avoid_: Git Workspace, any detected worktree
 
 **Approval**:
-The person's consent to the commands a repository's `condr.toml` declares, a worktree's setup and teardown together or one `[run]` command, kept by the Server for exactly that text in that repository; a changed command asks again (ADR 0084).
+The person's consent to the commands a repository's `condr.toml` declares, a worktree's setup and teardown together or one `[run]` command, kept by the Server for exactly that text in that repository; a changed command asks again (ADR 0084). Saving them in Repository Settings gives it (ADR 0086).
 _Avoid_: trust (the CLI's `--trust` gives one), permission (an Agent's)
+
+**Repository Settings**:
+The Settings page, Repositories, that edits what a repository's own files declare for its worktrees: the ignored files to copy (`.worktreeinclude`), the setup and the teardown (`condr.toml`'s `[worktree]`), one group per repository that is the Root of an open Workspace on the selected Device. A Workspace's menu opens it on its repository, a worktree's on its parent's (ADR 0086).
+_Avoid_: project settings, worktree config
 
 **Run Command**:
 A named command of a repository's `condr.toml` `[run]`, run in a Tab of its own named after it, which shows again while still open (ADR 0084).
@@ -243,6 +247,7 @@ The GUI's Simplified Chinese keeps Condr's own concepts in English, as condr.dev
 | Shell Integration | Shell 集成 |
 | Root Directory | 根目录 |
 | Base Branch | 基准分支 |
+| Repository Settings, Repositories | 仓库设置、仓库 |
 | Changes, Files, Git History | 变更、文件、Git 历史 |
 | Start Condr at login (Autostart) | 登录时启动 Condr |
 | Update Channel | 更新通道 |

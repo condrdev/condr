@@ -69,7 +69,8 @@ pub(super) struct Readiness {
 }
 
 impl Readiness {
-    /// Copies what `child`'s include file names from `parent` and reads `child`'s commands.
+    /// Copies what `parent`'s include file names into `child` and reads `parent`'s commands:
+    /// the repository's files as they are on disk, which Repository Settings edits (ADR 0086).
     pub(super) fn prepare(
         parent: &GitRepository,
         child: &GitRepository,
@@ -86,7 +87,7 @@ impl Readiness {
         }
         Self {
             repository: parent.root().to_path_buf(),
-            commands: RepositoryCommands::read(child.root()),
+            commands: RepositoryCommands::read(parent.root()),
             copy_failures: report.failures,
             setup,
             requester,
@@ -480,8 +481,8 @@ const TEARDOWN_TIMEOUT: Duration = Duration::from_secs(60);
 /// How much of a failed teardown's output the refusal carries.
 const TEARDOWN_TAIL: usize = 20;
 
-/// Runs the teardown the worktree's `condr.toml` declares, before it is removed (ADR
-/// 0085), as `teardown` says: when approved, or approving it, or not at all. The key to
+/// Runs the teardown its repository's `condr.toml` declares in the worktree, before it is
+/// removed (ADR 0085, ADR 0086), as `teardown` says: when approved, or approving it, or not at all. The key to
 /// approve once the removal commits, for a teardown run on the request's word; a failure,
 /// an unapproved teardown the request did not approve, or one that outlasts its minute
 /// refuses the removal with why.
@@ -496,7 +497,7 @@ pub(super) fn tear_down(
     if teardown == WorktreeTeardown::Skip {
         return Ok(None);
     }
-    let commands = RepositoryCommands::read(worktree)?;
+    let commands = RepositoryCommands::read(repository)?;
     let (Some(command), Some(key)) = (
         commands.teardown.as_deref(),
         commands.worktree_approval(repository),

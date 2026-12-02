@@ -79,6 +79,8 @@ gpui_kit::assets::icon_assets!(
         GitBranchPlus,
         GitBranchMinus,
         FolderGit2,
+        // Repository Settings (ADR 0086).
+        FolderCog,
         Plug,
         PlugZap,
         Unplug,

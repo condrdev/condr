@@ -597,7 +597,7 @@ fn worktree_create_starts_an_agent_named_after_its_branch_on_its_first_prompt() 
 /// ADR 0084: a new worktree copies the ignored files its include file names, runs the setup
 /// its `condr.toml` declares once approved, with the roots in its environment, before the
 /// Agent, which a failed setup keeps from starting; `[run]` commands run in a Tab of their
-/// own once approved.
+/// own once approved. ADR 0086: both files are the repository's own, as they are on disk.
 #[cfg(unix)]
 #[test]
 fn a_worktree_is_made_ready_before_its_agent_and_runs_its_declared_commands() {
@@ -634,17 +634,8 @@ fn a_worktree_is_made_ready_before_its_agent_and_runs_its_declared_commands() {
         "[worktree]\nsetup = \"\"\"\ntest -f .env\nprintf '%s' \"$CONDR_REPOSITORY_ROOT\" > setup-ran\n\"\"\"\n\n[run]\nhello = \"printf hi > run-ran\"\n",
     )
     .unwrap();
-    git(&["add", "."]);
+    git(&["add", ".gitignore"]);
     git(&["commit", "-q", "-m", "initial"]);
-    // A branch whose setup fails.
-    git(&["checkout", "-q", "-b", "failing"]);
-    std::fs::write(
-        repository.join("condr.toml"),
-        "[worktree]\nsetup = \"exit 3\"\n",
-    )
-    .unwrap();
-    git(&["commit", "-q", "-am", "failing setup"]);
-    git(&["checkout", "-q", "main"]);
     std::fs::write(repository.join(".env"), "SECRET=1\n").unwrap();
 
     let parent = server.ok(&["workspace", "create", "--cwd", repository.to_str().unwrap()])
@@ -702,7 +693,13 @@ fn a_worktree_is_made_ready_before_its_agent_and_runs_its_declared_commands() {
     assert_eq!(approved["setup"], "running");
     wait_for(root(&approved).join("setup-ran"));
 
-    // A failed setup keeps its worktree and the Agent from starting.
+    // A failed setup, as the file now says uncommitted, keeps its worktree and the Agent
+    // from starting.
+    std::fs::write(
+        repository.join("condr.toml"),
+        "[worktree]\nsetup = \"exit 3\"\n\n[run]\nhello = \"printf hi > run-ran\"\n",
+    )
+    .unwrap();
     let output = server.run(&[
         "worktree", "create", "failing", "--parent", &parent, "--trust", "--agent", "claude",
     ]);
@@ -746,6 +743,41 @@ fn a_worktree_is_made_ready_before_its_agent_and_runs_its_declared_commands() {
         panic!("the same Tab");
     };
     assert_eq!(again, tab_id, "a second run shows the Tab still open");
+
+    // ADR 0086: Repository Settings reads the repository's files from a worktree too, and
+    // what it saves is approved, so the next worktree runs it without --trust.
+    let worktree =
+        condr_core::WorkspaceId::from_u64(approved["workspace"]["workspace_id"].as_u64().unwrap());
+    let settings = connection
+        .repository_settings(worktree, None)
+        .unwrap()
+        .unwrap();
+    assert!(settings.repository.ends_with("repository"), "{settings:?}");
+    assert_eq!(settings.setup.as_deref(), Some("exit 3"));
+    assert_eq!(settings.include.as_deref(), Some(".env\n"));
+    assert_eq!(settings.run[0].name, "hello");
+    assert!(settings.run[0].approved);
+    assert!(
+        settings.worktree_approved,
+        "the failing setup ran with --trust"
+    );
+    let saved = connection
+        .repository_settings(
+            worktree,
+            Some([Some("printf saved > setup-ran".into()), None, None]),
+        )
+        .unwrap()
+        .unwrap();
+    assert!(saved.worktree_approved, "{saved:?}");
+    assert_eq!(saved.include, None, "a blank include file goes");
+    assert!(!repository.join(".worktreeinclude").exists());
+    assert_eq!(
+        std::fs::read_to_string(repository.join("condr.toml")).unwrap(),
+        "[worktree]\nsetup = \"printf saved > setup-ran\"\n\n[run]\nhello = \"printf hi > run-ran\"\n"
+    );
+    let next = server.ok(&["worktree", "create", "feat/saved", "--parent", &parent]);
+    assert_eq!(next["setup"], "running", "{next}");
+    assert_eq!(wait_for(root(&next).join("setup-ran")), "saved");
 }
 
 #[test]

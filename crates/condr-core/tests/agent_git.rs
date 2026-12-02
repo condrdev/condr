@@ -229,8 +229,8 @@ fn worktree_start_points_track_remote_branches_and_fetch_moves_the_base() {
     assert!(error.starts_with("git fetch origin failed"), "{error}");
 }
 
-/// ADR 0084: a new worktree copies what git ignores and `.worktreeinclude` names, from the
-/// worktree's own copy of that file, and leaves what is already there.
+/// ADR 0084: a new worktree copies what git ignores and `.worktreeinclude` names, and
+/// leaves what is already there. ADR 0086: the file is the repository's own on disk.
 #[test]
 fn a_new_worktree_copies_the_ignored_files_its_include_file_names() {
     let temp = TempDirectory::new("git-worktree-include");
@@ -286,8 +286,9 @@ fn a_new_worktree_copies_the_ignored_files_its_include_file_names() {
         !child.root().join("build/keep.txt").exists(),
         "an ignored directory nothing matches is not searched"
     );
-    // Without the file in the worktree, nothing is copied.
-    fs::remove_file(child.root().join(".worktreeinclude")).unwrap();
+    // Without the repository's file, nothing is copied, whatever the worktree has.
+    fs::remove_file(repository.join(".worktreeinclude")).unwrap();
+    fs::remove_file(child.root().join(".env")).unwrap();
     assert!(parent.copy_included(child.root()).copied.is_empty());
 }
 

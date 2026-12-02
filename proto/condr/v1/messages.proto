@@ -45,11 +45,28 @@ message ClientMessage {
     GitBranchesRequest git_branches = 31;
     WorktreeSetupAnswer worktree_setup_answer = 32;
     WorkspaceQuery worktree_setup_status = 33;
-    WorkspaceQuery repository_commands = 34;
+    // What Repository Settings shows for the repository the Workspace follows (ADR 0086),
+    // answered with RepositorySettingsReply.
+    WorkspaceQuery repository_settings = 34;
     WorkspaceQuery worktree_removal = 35;
     TeamRequest team = 36;
     WatchTeamLog watch_team_log = 37;
+    SaveRepositorySettings save_repository_settings = 38;
   }
+}
+
+// Writes what Repository Settings edits into the repository the Workspace follows (ADR
+// 0086): `[worktree]` of its `condr.toml`, kept otherwise as written, and its
+// `.worktreeinclude`. An absent or blank field removes its key or the file. The commands
+// it writes are approved. Answered with RepositorySettingsReply.
+message SaveRepositorySettings {
+  uint64 server_id = 1;
+  uint64 session_id = 2;
+  uint64 request_id = 3;
+  uint64 workspace_id = 4;
+  optional string setup = 5;
+  optional string teardown = 6;
+  optional string include = 7;
 }
 
 // A request about the Server's Tasks (ADR 0068), answered with TaskReply. Any Client may
@@ -721,7 +738,7 @@ message ServerMessage {
     GitBranchesReply git_branches = 36;
     WorktreeReady worktree_ready = 37;
     WorktreeSetupStatus worktree_setup_status = 38;
-    RepositoryCommandsReply repository_commands = 39;
+    RepositorySettingsReply repository_settings = 39;
     WorktreeRemovalReply worktree_removal = 40;
     // Something the Client that asked should hear after its answer, which a GUI shows as a
     // toast: a worktree an archive kept (ADR 0085).
@@ -773,18 +790,30 @@ message WorktreeSetupStatus {
   optional string status = 3;
 }
 
-message RepositoryCommandsReply {
+message RepositorySettingsReply {
   uint64 request_id = 1;
   uint64 workspace_id = 2;
   oneof result {
-    RunCommands ok = 3;
+    RepositorySettings ok = 3;
     string err = 4;
   }
 }
 
-// `[run]`, by name, each with whether the person approved it as it reads now.
-message RunCommands {
-  repeated RunCommandEntry commands = 1;
+// A repository's `condr.toml` and `.worktreeinclude` as written (ADR 0086).
+message RepositorySettings {
+  // The repository's root, where the files are.
+  string repository = 1;
+  // `[worktree]` without its Windows overrides.
+  optional string setup = 2;
+  optional string teardown = 3;
+  // The include file's text; absent without the file.
+  optional string include = 4;
+  // `[run]`, each with whether the person approved it as it reads now.
+  repeated RunCommandEntry run = 5;
+  // The file has a `[windows]` table, whose commands stand in for these on Windows.
+  bool windows_overrides = 6;
+  // The setup and teardown this Server would run are approved.
+  bool worktree_approved = 7;
 }
 
 message RunCommandEntry {

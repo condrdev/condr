@@ -362,6 +362,16 @@ impl Workspace {
         self.worktree.as_ref()
     }
 
+    /// Where the `condr.toml` and `.worktreeinclude` this Workspace follows are: its
+    /// repository's root for a worktree, else its own (ADR 0086).
+    pub fn repository_root(&self) -> &Path {
+        self.worktree
+            .as_ref()
+            .map_or(&self.root_directory, |worktree| {
+                &worktree.parent_root_directory
+            })
+    }
+
     pub fn tabs(&self) -> &[Tab] {
         &self.tabs
     }

@@ -61,14 +61,14 @@ pub use git::{
     validate_worktree_removal, workspace_repositories, worktree_destination,
 };
 #[cfg(feature = "runtime")]
-pub use git::{INCLUDE_FILE, IncludeReport};
+pub use git::{INCLUDE_FILE, IncludeReport, read_include_file, write_include_file};
 pub use network::{ProxyMode, ProxySetting, check_proxy_url};
 #[cfg(feature = "runtime")]
 pub use paths::{
     config_directory, data_directory, log_directory, runtime_directory, state_directory,
 };
 #[cfg(feature = "runtime")]
-pub use repository_commands::{COMMANDS_FILE, RepositoryCommands};
+pub use repository_commands::{COMMANDS_FILE, RepositoryCommands, commands_root};
 pub use session::{
     CloseOutcome, Pane, PaneContent, PaneDirection, PaneId, PaneLayout, PaneRect, Session,
     SplitDirection, Tab, TabId, Viewer, ViewerKind, Workspace, WorkspaceId, WorktreeAssociation,

@@ -26,6 +26,9 @@ sidebar:
     run_command:
       en: Run Command
       zh-CN: 运行命令
+    repository_settings:
+      en: Repository Settings
+      zh-CN: 仓库设置
     create_worktree:
       en: Create Worktree
       zh-CN: 创建 Worktree

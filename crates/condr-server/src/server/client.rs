@@ -960,38 +960,60 @@ pub(super) fn handle_client(
                 });
                 false
             }
-            ClientMessage::RepositoryCommands {
+            ClientMessage::RepositorySettings {
                 server_id,
                 session_id,
                 request_id,
                 workspace_id,
             } => {
-                // The file is read off this loop, as a listing is (ADR 0084).
-                let root = workspace_root(&state, server_id, session_id, workspace_id);
+                // The files are read off this loop, as a listing is (ADR 0084).
+                let root = repository_root(&state, server_id, session_id, workspace_id);
+                let (state, outbound) = (Arc::clone(&state), outbound.clone());
+                thread::spawn(move || {
+                    let result = answer_or_fail(
+                        || repository_settings(&state, &condr_core::commands_root(&root?)),
+                        Err,
+                    );
+                    queue_message(
+                        &outbound,
+                        ServerMessage::RepositorySettings {
+                            request_id,
+                            workspace_id,
+                            result,
+                        },
+                    )
+                });
+                false
+            }
+            ClientMessage::SaveRepositorySettings {
+                server_id,
+                session_id,
+                request_id,
+                workspace_id,
+                setup,
+                teardown,
+                include,
+            } => {
+                let root = repository_root(&state, server_id, session_id, workspace_id);
                 let (state, outbound) = (Arc::clone(&state), outbound.clone());
                 thread::spawn(move || {
                     let result = answer_or_fail(
                         || {
-                            let root = root?;
-                            let commands = condr_core::RepositoryCommands::read(&root)?;
-                            let state = state.lock().or_abort();
-                            Ok(commands
-                                .run
-                                .keys()
-                                .map(|name| condr_core::protocol::RunCommandEntry {
-                                    name: name.clone(),
-                                    command: commands.run[name].clone(),
-                                    approved: commands
-                                        .run_approval(&root, name)
-                                        .is_some_and(|key| state.approvals.contains(&key)),
-                                })
-                                .collect())
+                            let root = condr_core::commands_root(&root?);
+                            save_repository_settings(
+                                &state,
+                                &root,
+                                setup.as_deref(),
+                                teardown.as_deref(),
+                                include.as_deref().unwrap_or_default(),
+                            )?;
+                            repository_settings(&state, &root)
                         },
                         Err,
                     );
                     queue_message(
                         &outbound,
-                        ServerMessage::RepositoryCommands {
+                        ServerMessage::RepositorySettings {
                             request_id,
                             workspace_id,
                             result,
@@ -1546,6 +1568,77 @@ fn workspace_root(
     )
 }
 
+/// The root of the Workspace whose repository the Workspace follows (ADR 0086), which
+/// [`condr_core::commands_root`] takes to the repository's.
+fn repository_root(
+    state: &Arc<Mutex<RuntimeState>>,
+    server_id: ServerId,
+    session_id: SessionId,
+    workspace_id: WorkspaceId,
+) -> Result<PathBuf, String> {
+    checked_workspace(
+        &state.lock().or_abort(),
+        server_id,
+        session_id,
+        workspace_id,
+    )
+    .map(|workspace| workspace.repository_root().to_path_buf())
+}
+
+/// What Repository Settings shows for the repository at `root` (ADR 0086).
+fn repository_settings(
+    state: &Arc<Mutex<RuntimeState>>,
+    root: &std::path::Path,
+) -> Result<condr_core::protocol::RepositorySettings, String> {
+    let (declared, windows_overrides) = condr_core::RepositoryCommands::read_declared(root)?;
+    let effective = condr_core::RepositoryCommands::read(root)?;
+    let include = condr_core::read_include_file(root)
+        .map_err(|error| format!("cannot read {}: {error}", condr_core::INCLUDE_FILE))?;
+    let state = state.lock().or_abort();
+    let approved = |key: Option<String>| key.is_some_and(|key| state.approvals.contains(&key));
+    Ok(condr_core::protocol::RepositorySettings {
+        repository: root.to_path_buf(),
+        run: declared
+            .run
+            .iter()
+            .map(|(name, command)| condr_core::protocol::RunCommandEntry {
+                name: name.clone(),
+                command: command.clone(),
+                approved: approved(declared.run_approval(root, name)),
+            })
+            .collect(),
+        setup: declared.setup,
+        teardown: declared.teardown,
+        include,
+        windows_overrides,
+        worktree_approved: approved(effective.worktree_approval(root)),
+    })
+}
+
+/// Writes Repository Settings' fields into the repository at `root` and approves the
+/// setup and teardown as written; not when a Windows override runs instead here, which
+/// the person did not see (ADR 0086).
+fn save_repository_settings(
+    state: &Arc<Mutex<RuntimeState>>,
+    root: &std::path::Path,
+    setup: Option<&str>,
+    teardown: Option<&str>,
+    include: &str,
+) -> Result<(), String> {
+    condr_core::RepositoryCommands::write_worktree(root, setup, teardown)?;
+    condr_core::write_include_file(root, include)
+        .map_err(|error| format!("cannot write {}: {error}", condr_core::INCLUDE_FILE))?;
+    let (declared, _) = condr_core::RepositoryCommands::read_declared(root)?;
+    let effective = condr_core::RepositoryCommands::read(root)?;
+    if declared.setup == effective.setup
+        && declared.teardown == effective.teardown
+        && let Some(key) = effective.worktree_approval(root)
+    {
+        state.lock().or_abort().approve(key);
+    }
+    Ok(())
+}
+
 fn checked_root(
     state: &RuntimeState,
     server_id: ServerId,
@@ -1851,9 +1944,10 @@ fn removal_preview(
         .map_err(|error| error.to_string())?
         .ok_or_else(|| "the Workspace is not a Git worktree".to_string())?;
     let (changes, _) = child.changes(None).map_err(|error| error.to_string())?;
-    let commands = condr_core::RepositoryCommands::read(root)?;
+    let parent_root = condr_core::commands_root(parent_root);
+    let commands = condr_core::RepositoryCommands::read(&parent_root)?;
     let teardown_approved = commands
-        .worktree_approval(parent_root)
+        .worktree_approval(&parent_root)
         .is_some_and(|key| approvals.contains(&key));
     Ok(condr_core::protocol::RemovalPreview {
         root_directory: root.to_path_buf(),

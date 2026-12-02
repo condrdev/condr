@@ -9,3 +9,5 @@ Condr keeps each Workspace Root Directory stable instead of deriving its identit
 > ADR 0084 copies the ignored files a new Managed Worktree's `.worktreeinclude` names and runs the approved setup its `condr.toml` declares before an Agent starts there.
 
 > ADR 0085 removes a Managed Worktree with its changes once the person saw them, deletes its branch when asked, merged ones by default, and runs the teardown its `condr.toml` declares first.
+
+> ADR 0086 edits a repository's `condr.toml` worktree commands and `.worktreeinclude` in Settings > Repositories, and reads them from the repository's Root rather than the new worktree's commit.

@@ -123,13 +123,25 @@ pub enum ClientMessage {
         request_id: u64,
         workspace_id: WorkspaceId,
     },
-    /// The Workspace's `[run]` commands, answered with
-    /// [`ServerMessage::RepositoryCommands`].
-    RepositoryCommands {
+    /// What Repository Settings shows for the repository the Workspace follows (ADR
+    /// 0086), answered with [`ServerMessage::RepositorySettings`].
+    RepositorySettings {
         server_id: ServerId,
         session_id: SessionId,
         request_id: u64,
         workspace_id: WorkspaceId,
+    },
+    /// Writes Repository Settings' fields into that repository and approves the commands
+    /// (ADR 0086); a blank field removes its key or file. Answered with
+    /// [`ServerMessage::RepositorySettings`].
+    SaveRepositorySettings {
+        server_id: ServerId,
+        session_id: SessionId,
+        request_id: u64,
+        workspace_id: WorkspaceId,
+        setup: Option<String>,
+        teardown: Option<String>,
+        include: Option<String>,
     },
     /// What Create Worktree and Open Existing Worktree offer (ADR 0083); with `fetch`, after
     /// the person's own `git fetch` of the remote `start` names, else of the default one.
@@ -865,6 +877,23 @@ pub struct RemovalPreview {
     pub teardown_approved: bool,
 }
 
+/// A repository's `condr.toml` and `.worktreeinclude` as written (ADR 0086).
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct RepositorySettings {
+    /// The repository's root, where the files are.
+    pub repository: PathBuf,
+    /// `[worktree]` without its Windows overrides.
+    pub setup: Option<String>,
+    pub teardown: Option<String>,
+    /// The include file's text; `None` without the file.
+    pub include: Option<String>,
+    pub run: Vec<RunCommandEntry>,
+    /// The file has a `[windows]` table, whose commands stand in for these on Windows.
+    pub windows_overrides: bool,
+    /// The setup and teardown this Server would run are approved.
+    pub worktree_approved: bool,
+}
+
 /// One `[run]` command (ADR 0084).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RunCommandEntry {
@@ -1151,11 +1180,12 @@ pub enum ServerMessage {
         workspace_id: WorkspaceId,
         result: Result<RemovalPreview, String>,
     },
-    /// The reply to [`ClientMessage::RepositoryCommands`].
-    RepositoryCommands {
+    /// The reply to [`ClientMessage::RepositorySettings`] and
+    /// [`ClientMessage::SaveRepositorySettings`].
+    RepositorySettings {
         request_id: u64,
         workspace_id: WorkspaceId,
-        result: Result<Vec<RunCommandEntry>, String>,
+        result: Result<RepositorySettings, String>,
     },
     /// The reply to [`ClientMessage::GitBranches`].
     GitBranches {

@@ -417,6 +417,8 @@ pub(crate) struct Condr {
     workspace_editors: BTreeMap<PathBuf, String>,
     settings_window: Option<WindowHandle<Root>>,
     settings_view: Option<WeakEntity<SettingsWindow>>,
+    /// The repository Settings is to show next, from a Workspace's Repository Settings.
+    settings_reveal: Option<(ConnectionKey, WorkspaceId)>,
     _settings_window_closed: Option<Subscription>,
     /// The pending debounced font save; replacing it cancels the previous one.
     _font_save: Option<Task<()>>,
@@ -661,6 +663,7 @@ impl Condr {
             workspace_editors,
             settings_window: None,
             settings_view: None,
+            settings_reveal: None,
             _settings_window_closed: None,
             _font_save: None,
             _code_font_save: None,

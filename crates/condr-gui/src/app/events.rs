@@ -879,10 +879,12 @@ impl Condr {
             }
             // The CLI asks how a setup stands; the GUI never does.
             ServerMessage::WorktreeSetupStatus { .. } => IncomingEffect::default(),
-            ServerMessage::RepositoryCommands {
-                request_id, result, ..
+            ServerMessage::RepositorySettings {
+                request_id,
+                workspace_id,
+                result,
             } => IncomingEffect {
-                notify: self.land_run_commands(key, request_id, result),
+                notify: self.land_repository_settings(key, request_id, workspace_id, result, cx),
                 ..IncomingEffect::default()
             },
             ServerMessage::GitBranches {

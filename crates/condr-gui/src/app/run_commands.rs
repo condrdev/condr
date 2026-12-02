@@ -48,7 +48,7 @@ impl Condr {
     ) {
         let request_id = self
             .send_request(key, |server_id, session_id, request_id| {
-                ClientMessage::RepositoryCommands {
+                ClientMessage::RepositorySettings {
                     server_id,
                     session_id,
                     request_id,
@@ -85,6 +85,13 @@ impl Condr {
     }
 
     /// The answer the open dialog waits on.
+    /// Whether the open Run Command dialog waits for `request_id`'s answer.
+    pub(super) fn run_listing_waits_for(&self, key: ConnectionKey, request_id: u64) -> bool {
+        self.run_listing
+            .as_ref()
+            .is_some_and(|listing| listing.key == key && listing.request_id == request_id)
+    }
+
     pub(super) fn land_run_commands(
         &mut self,
         key: ConnectionKey,

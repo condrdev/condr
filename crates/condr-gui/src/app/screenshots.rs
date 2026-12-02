@@ -1095,6 +1095,51 @@ fn git_graph(
     wait_for_dialog(cx, window);
     shot(cx, window, directory, "05m-remove-worktree");
     close_dialog(cx, window);
+    // Settings > Repositories, from the worktree's menu, on its repository (ADR 0086).
+    std::fs::write(
+        repository.join("condr.toml"),
+        "[worktree]\nsetup = \"\"\"\npnpm install --frozen-lockfile\ncp \"$CONDR_REPOSITORY_ROOT/.env\" .\n\"\"\"\nteardown = \"docker compose down\"\n\n[run]\ndev = \"pnpm dev\"\ntest = \"pnpm test --watch\"\n",
+    )
+    .unwrap();
+    std::fs::write(repository.join(".worktreeinclude"), ".env\n.env.local\n").unwrap();
+    update(cx, window, view, move |this, window, cx| {
+        this.open_repository_settings(1, worktree_id, window, cx)
+    });
+    wait(cx, "the repository's settings read", |app| {
+        view.read(app)
+            .connection(1)
+            .and_then(|connection| connection.resources.repository_settings.get(&workspace_id))
+            .is_some()
+    });
+    let settings_window: AnyWindowHandle = cx
+        .read(|app| view.read(app).settings_window)
+        .expect("Settings opened")
+        .into();
+    // An edit not saved yet, so the header's Revert and Save are live.
+    let settings_view = cx
+        .read(|app| view.read(app).settings_view.clone())
+        .and_then(|view| view.upgrade())
+        .expect("Settings view");
+    cx.update_window(settings_window, |_, window, cx| {
+        settings_view.update(cx, |this, cx| {
+            if let Some(form) = this.repository_forms.get(&(1, workspace_id)) {
+                form.setup.update(cx, |state, cx| {
+                    state.set_value(
+                        "pnpm install --frozen-lockfile\ncp \"$CONDR_REPOSITORY_ROOT/.env\" .\npnpm db:migrate",
+                        window,
+                        cx,
+                    )
+                });
+            }
+            cx.notify();
+        })
+    })
+    .unwrap();
+    cx.run_until_parked();
+    shot(cx, settings_window, directory, "05n-repository-settings");
+    cx.update_window(settings_window, |_, window, _| window.remove_window())
+        .unwrap();
+    cx.run_until_parked();
     admin
         .layout(LayoutCommand::RemoveWorktree {
             workspace_id: worktree_id,

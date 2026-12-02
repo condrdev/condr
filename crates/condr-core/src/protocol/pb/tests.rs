@@ -763,11 +763,20 @@ fn a_refresh_and_a_full_context_diff_round_trip() {
             request_id: 11,
             workspace_id: crate::WorkspaceId::from_u64(3),
         },
-        ClientMessage::RepositoryCommands {
+        ClientMessage::RepositorySettings {
             server_id: crate::protocol::ServerId(1),
             session_id: crate::protocol::SessionId(2),
             request_id: 12,
             workspace_id: crate::WorkspaceId::from_u64(3),
+        },
+        ClientMessage::SaveRepositorySettings {
+            server_id: crate::protocol::ServerId(1),
+            session_id: crate::protocol::SessionId(2),
+            request_id: 13,
+            workspace_id: crate::WorkspaceId::from_u64(3),
+            setup: Some("pnpm install".into()),
+            teardown: None,
+            include: Some(".env\n".into()),
         },
         ClientMessage::WorktreeRemoval {
             server_id: crate::protocol::ServerId(1),
@@ -980,14 +989,22 @@ fn git_log_replies_round_trip() {
                 teardown_approved: false,
             }),
         },
-        crate::protocol::ServerMessage::RepositoryCommands {
+        crate::protocol::ServerMessage::RepositorySettings {
             request_id: 12,
             workspace_id: crate::WorkspaceId::from_u64(3),
-            result: Ok(vec![crate::protocol::RunCommandEntry {
-                name: "dev".into(),
-                command: "pnpm dev".into(),
-                approved: false,
-            }]),
+            result: Ok(crate::protocol::RepositorySettings {
+                repository: "/src/api".into(),
+                setup: Some("pnpm install".into()),
+                teardown: None,
+                include: Some(".env\n".into()),
+                run: vec![crate::protocol::RunCommandEntry {
+                    name: "dev".into(),
+                    command: "pnpm dev".into(),
+                    approved: false,
+                }],
+                windows_overrides: true,
+                worktree_approved: false,
+            }),
         },
         crate::protocol::ServerMessage::GitBranches {
             request_id: 10,

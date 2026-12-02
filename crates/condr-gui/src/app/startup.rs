@@ -24,6 +24,11 @@ pub(super) fn bind_keys(cx: &mut App) {
         KeyBinding::new("tab", TerminalTab, Some("CondrTerminal")),
         KeyBinding::new("shift-tab", TerminalBackTab, Some("CondrTerminal")),
         KeyBinding::new(secondary!("s"), SaveFile, Some("CondrPreview")),
+        KeyBinding::new(
+            secondary!("s"),
+            super::settings::SaveRepositories,
+            Some(super::settings::SETTINGS_CONTEXT),
+        ),
     ]);
     cx.bind_keys(super::directory_browser::key_bindings());
     cx.bind_keys(super::new_workspace::key_bindings());

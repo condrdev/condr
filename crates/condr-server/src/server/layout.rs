@@ -17,7 +17,8 @@ pub(super) enum ExternalLayoutPlan {
         root: PathBuf,
         name: Option<String>,
     },
-    /// `[run] name` of the Workspace's `condr.toml` (ADR 0084), read off the lock.
+    /// `[run] name` of the `condr.toml` the Workspace follows (ADR 0084, ADR 0086), read off
+    /// the lock: its repository's for a worktree.
     RunCommand {
         workspace_id: WorkspaceId,
         root: PathBuf,
@@ -215,7 +216,7 @@ pub(super) fn external_layout_plan(
                 .session
                 .workspace(*workspace_id)
                 .ok_or_else(|| "unknown Workspace".to_string())?
-                .root_directory()
+                .repository_root()
                 .to_path_buf(),
             name: name.clone(),
             command: command.clone(),
@@ -239,6 +240,7 @@ pub(super) fn prepare_external_layout(
             approve,
             scripts,
         } => {
+            let root = condr_core::commands_root(&root);
             let commands = condr_core::RepositoryCommands::read(&root)?;
             if commands.run.get(&name) != Some(&command) {
                 return Err(format!(
@@ -355,7 +357,7 @@ pub(super) fn prepare_external_layout(
             }
             // The teardown runs first, while the Panes still run (ADR 0085).
             let approve = super::worktree_setup::tear_down(
-                &parent_root,
+                parent.root(),
                 child.root(),
                 teardown,
                 &approvals,

@@ -527,3 +527,55 @@ settings:
     uninstall:
       en: Uninstall
       zh-CN: 卸载
+  repositories:
+    title:
+      en: Repositories
+      zh-CN: 仓库
+    loading:
+      en: Reading the repository's files…
+      zh-CN: 正在读取仓库的文件…
+    read_failed:
+      en: 'Cannot read this repository''s settings: %{error}'
+      zh-CN: 无法读取这个仓库的设置：%{error}
+    save_failed:
+      en: 'Cannot save the repository''s settings: %{error}'
+      zh-CN: 无法保存仓库设置：%{error}
+    include:
+      en: Copy ignored files
+      zh-CN: 复制被忽略的文件
+    include_description:
+      en: Copied into each new worktree, one .gitignore pattern per line · .worktreeinclude
+      zh-CN: 复制到每个新 Worktree，每行一个 .gitignore 模式 · .worktreeinclude
+    setup:
+      en: Setup
+      zh-CN: Setup
+    setup_description:
+      en: Runs in a new worktree before its Agent starts · condr.toml
+      zh-CN: 在新 Worktree 中、Agent 启动前运行 · condr.toml
+    teardown:
+      en: Teardown
+      zh-CN: Teardown
+    teardown_description:
+      en: Runs in a worktree before it is removed · condr.toml
+      zh-CN: 移除 Worktree 前在其中运行 · condr.toml
+    windows_overrides:
+      en: condr.toml also has [windows] commands, which run instead of these on Windows.
+      zh-CN: condr.toml 里还有 [windows] 命令，在 Windows 上会替代这里的命令运行。
+    run:
+      en: Run commands
+      zh-CN: 运行命令
+    run_description:
+      en: Declared in condr.toml's [run]
+      zh-CN: 在 condr.toml 的 [run] 中声明
+    run_none:
+      en: None
+      zh-CN: 无
+    revert:
+      en: Revert
+      zh-CN: 还原
+    save:
+      en: Save
+      zh-CN: 保存
+    saved:
+      en: Saved %{name}
+      zh-CN: 已保存 %{name}

@@ -621,8 +621,9 @@ fn worktree_commands_create_from_a_fetched_start_list_open_and_remove() {
 }
 
 /// ADR 0085: a worktree with changes goes only when forced, its branch goes when asked,
-/// and the teardown its condr.toml declares runs first once approved; a failing one keeps
-/// the worktree until skipped.
+/// and the teardown its repository's condr.toml declares runs first once approved; a
+/// failing one keeps the worktree until skipped. ADR 0086: the file is read as it is on
+/// disk when the worktree goes.
 #[cfg(unix)]
 #[test]
 fn worktree_remove_forces_deletes_the_branch_and_runs_an_approved_teardown() {
@@ -656,16 +657,8 @@ fn worktree_remove_forces_deletes_the_branch_and_runs_an_approved_teardown() {
         "[worktree]\nteardown = \"printf down >> \\\"$CONDR_REPOSITORY_ROOT/torn-down\\\"\"\n",
     )
     .unwrap();
-    git(&["add", "."]);
+    git(&["add", ".gitignore"]);
     git(&["commit", "-q", "-m", "initial"]);
-    git(&["checkout", "-q", "-b", "failing"]);
-    std::fs::write(
-        repository.join("condr.toml"),
-        "[worktree]\nteardown = \"echo cannot stop; exit 5\"\n",
-    )
-    .unwrap();
-    git(&["commit", "-q", "-am", "failing teardown"]);
-    git(&["checkout", "-q", "main"]);
 
     let endpoint = Endpoint::local(&endpoint_path);
     let server =
@@ -736,6 +729,11 @@ fn worktree_remove_forces_deletes_the_branch_and_runs_an_approved_teardown() {
 
     // A failing teardown keeps the worktree, with its output; skipping it removes it.
     let (third, folder) = create("failing");
+    std::fs::write(
+        repository.join("condr.toml"),
+        "[worktree]\nteardown = \"echo cannot stop; exit 5\"\n",
+    )
+    .unwrap();
     let failed = err(&endpoint_path, &["worktree", "remove", &third, "--trust"]);
     let message = failed["message"].as_str().unwrap();
     assert!(

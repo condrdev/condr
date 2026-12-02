@@ -570,6 +570,53 @@ impl<S: ServerStream> ClientConnection<S> {
         }
     }
 
+    /// What Repository Settings shows for the repository `workspace_id` follows (ADR 0086);
+    /// with `save`, its setup, teardown and include file written first, approved.
+    pub fn repository_settings(
+        &mut self,
+        workspace_id: condr_core::WorkspaceId,
+        save: Option<[Option<String>; 3]>,
+    ) -> io::Result<Result<condr_core::protocol::RepositorySettings, String>> {
+        let request_id = self.next_request_id;
+        self.next_request_id += 1;
+        let (server_id, session_id) = (self.overview.server_id, self.overview.session_id);
+        let message = match save {
+            Some([setup, teardown, include]) => ClientMessage::SaveRepositorySettings {
+                server_id,
+                session_id,
+                request_id,
+                workspace_id,
+                setup,
+                teardown,
+                include,
+            },
+            None => ClientMessage::RepositorySettings {
+                server_id,
+                session_id,
+                request_id,
+                workspace_id,
+            },
+        };
+        condr_core::protocol::write_message(&mut self.stream, &message)
+            .map_err(|error| io::Error::other(error.to_string()))?;
+        loop {
+            match condr_core::protocol::read_message(&mut self.stream)
+                .map_err(|error| io::Error::other(error.to_string()))?
+            {
+                ServerMessage::RepositorySettings {
+                    request_id: answered,
+                    result,
+                    ..
+                } if answered == request_id => return Ok(result),
+                ServerMessage::Error { message } => return Err(io::Error::other(message)),
+                ServerMessage::ServerStopping => {
+                    return Err(io::Error::other("Server is stopping"));
+                }
+                _ => {}
+            }
+        }
+    }
+
     /// One request about the Server's Tasks (ADR 0068). A Server that predates Tasks, or
     /// one built without them, answers with an `Err` whose message is
     /// [`condr_core::protocol::UNSUPPORTED_REQUEST`].

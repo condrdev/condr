@@ -1,5 +1,6 @@
 //! `.worktreeinclude` (ADR 0084): the ignored files a new worktree copies from its
-//! repository, `.env` and its like, which a checkout of committed files lacks.
+//! repository, `.env` and its like, which a checkout of committed files lacks. The file is
+//! the repository's own, as it is on disk, which Repository Settings edits (ADR 0086).
 
 use std::fs;
 use std::io;
@@ -8,8 +9,33 @@ use std::path::{Path, PathBuf};
 use super::repository::GitRepository;
 use gix::bstr::ByteSlice as _;
 
-/// The file in a new worktree that names what to copy, in `.gitignore`'s syntax.
+/// The file at a repository's root that names what to copy, in `.gitignore`'s syntax.
 pub const INCLUDE_FILE: &str = ".worktreeinclude";
+
+/// The text of `root`'s include file; `None` without one.
+pub fn read_include_file(root: &Path) -> io::Result<Option<String>> {
+    match fs::read_to_string(root.join(INCLUDE_FILE)) {
+        Ok(text) => Ok(Some(text)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// Writes `root`'s include file; text with nothing in it removes the file, or makes none.
+pub fn write_include_file(root: &Path, text: &str) -> io::Result<()> {
+    let path = root.join(INCLUDE_FILE);
+    if !text.trim().is_empty() {
+        let mut text = text.to_owned();
+        if !text.ends_with('\n') {
+            text.push('\n');
+        }
+        return fs::write(path, text);
+    }
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
 
 /// What a copy did: the paths it copied, a directory counting once, and those it could not.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -20,11 +46,11 @@ pub struct IncludeReport {
 
 impl GitRepository {
     /// Copies into `worktree` every path of this work tree that git ignores and that the
-    /// patterns in `worktree`'s own `.worktreeinclude` match, a directory whole; a path
+    /// patterns in this work tree's `.worktreeinclude` match, a directory whole; a path
     /// already there is left alone. A failure is reported and the rest still copied.
     pub fn copy_included(&self, worktree: &Path) -> IncludeReport {
         let mut report = IncludeReport::default();
-        let source = worktree.join(INCLUDE_FILE);
+        let source = self.root().join(INCLUDE_FILE);
         let Ok(patterns) = fs::read(&source) else {
             return report;
         };

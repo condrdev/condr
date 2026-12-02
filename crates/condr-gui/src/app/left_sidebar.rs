@@ -367,6 +367,7 @@ impl Condr {
                                 let managed_worktree = workspace
                                     .worktree()
                                     .is_some_and(|association| association.is_managed());
+                                let in_worktree = workspace.worktree().is_some();
                                 let agents = workspace
                                     .tabs()
                                     .iter()
@@ -484,6 +485,7 @@ impl Condr {
                                     let remove_name = workspace_name.clone();
                                     let run_owner = menu_owner.clone();
                                     let run_name = workspace_name.clone();
+                                    let settings_owner = menu_owner.clone();
                                     let menu = menu.item(
                                         PopupMenuItem::new(t!("sidebar.workspace_menu.rename"))
                                             .icon(menu_icon(Glyph::Pencil))
@@ -521,6 +523,29 @@ impl Condr {
                                                 });
                                             }),
                                         );
+                                    // A repository's own Workspace and its worktrees'
+                                    // (ADR 0086).
+                                    let menu = if supports_worktrees || in_worktree {
+                                        menu.item(
+                                            PopupMenuItem::new(t!(
+                                                "sidebar.workspace_menu.repository_settings"
+                                            ))
+                                            .icon(menu_icon(Glyph::FolderCog))
+                                            .disabled(!connected)
+                                            .on_click(move |_, window, cx| {
+                                                let _ = settings_owner.update(cx, |this, cx| {
+                                                    this.open_repository_settings(
+                                                        key,
+                                                        workspace_id,
+                                                        window,
+                                                        cx,
+                                                    )
+                                                });
+                                            }),
+                                        )
+                                    } else {
+                                        menu
+                                    };
                                     let menu = if supports_worktrees {
                                         menu.separator()
                                             .item(

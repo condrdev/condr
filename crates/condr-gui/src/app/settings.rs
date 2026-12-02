@@ -1,5 +1,6 @@
 mod appearance;
 mod qr;
+mod repositories;
 mod server;
 mod shortcuts;
 mod text_field;
@@ -11,6 +12,7 @@ use shortcuts::shortcuts_page;
 use std::borrow::Cow;
 
 pub(super) use appearance::*;
+pub(super) use repositories::*;
 pub(super) use server::*;
 pub(super) use text_field::*;
 
@@ -178,6 +180,13 @@ pub(super) struct SettingsWindow {
     pub(super) refusal: Option<(usize, SharedString)>,
     /// Takes keys before any binding while a row records.
     _recorder: Subscription,
+    /// Each repository's fields on the Repositories page, by Device and the Workspace
+    /// asked about (ADR 0086).
+    pub(super) repository_forms: HashMap<(ConnectionKey, WorkspaceId), RepositoryForm>,
+    /// The repository whose group the Repositories page opens on, and how many times one
+    /// was asked for, which makes the page open there again.
+    pub(super) reveal: Option<WorkspaceId>,
+    pub(super) reveal_generation: u64,
 }
 
 /// How often the General page's health figures are refreshed while Settings is open.
@@ -394,6 +403,9 @@ impl SettingsWindow {
             recording: None,
             refusal: None,
             _recorder: shortcuts::key_recorder(window, cx),
+            repository_forms: HashMap::new(),
+            reveal: None,
+            reveal_generation: 0,
             _status_refresh: cx.spawn(async move |this, cx| {
                 loop {
                     // Every second while a code shows: its countdown ticks, and a device
@@ -537,6 +549,7 @@ fn licenses_page(licenses: &Entity<EditorState>) -> SettingPage {
 
 impl Render for SettingsWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.take_repository_reveal(cx);
         self.refresh_server_choices(window, cx);
         self.follow_server_values(cx);
         let settings = cx.entity();
@@ -576,6 +589,16 @@ impl Render for SettingsWindow {
                 agents_page(&settings, self.connection_hooks(cx)),
             ]);
         }
+        let mut revealed = None;
+        if connected && let Some((page, group)) = repositories_page(self, &settings, window, cx) {
+            if let Some(group_ix) = group {
+                revealed = Some(SelectIndex {
+                    page_ix: pages.len(),
+                    group_ix: Some(group_ix),
+                });
+            }
+            pages.push(page);
+        }
         if local {
             pages.extend([
                 developer_page(&self.owner),
@@ -583,7 +606,9 @@ impl Render for SettingsWindow {
                 about_page(&self.owner, self.open_on_update, cx),
             ]);
         }
-        let initial = if local && self.open_on_update {
+        let initial = if let Some(revealed) = revealed {
+            revealed
+        } else if local && self.open_on_update {
             // About is the last page and Updates its second group.
             SelectIndex {
                 page_ix: pages.len() - 1,
@@ -604,8 +629,8 @@ impl Render for SettingsWindow {
             // Kit keeps the selection per id, so each Device, connected or not, and each
             // initial page keeps its own.
             Settings::new(SharedString::from(format!(
-                "condr-settings-{}-{connected}-{}",
-                self.selected_server, initial.page_ix
+                "condr-settings-{}-{connected}-{}-{}",
+                self.selected_server, initial.page_ix, self.reveal_generation
             )))
             .sidebar_width(SETTINGS_SIDEBAR_WIDTH)
             .with_group_variant(gpui_kit::component::group_box::GroupBoxVariant::Outline)
@@ -623,7 +648,11 @@ impl Render for SettingsWindow {
             v_flex()
                 .id("condr-settings-window")
                 .debug_selector(|| "settings-content".into())
+                .key_context(SETTINGS_CONTEXT)
                 .track_focus(&self.focus_handle)
+                .on_action(
+                    cx.listener(|this, _: &SaveRepositories, _, cx| this.save_repositories(cx)),
+                )
                 .size_full()
                 .bg(cx.theme().background)
                 .text_color(cx.theme().foreground)

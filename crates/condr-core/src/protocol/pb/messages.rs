@@ -537,16 +537,33 @@ impl TryFrom<&ClientMessage> for super::ClientMessage {
                 request_id: *request_id,
                 workspace_id: workspace_id.as_u64(),
             }),
-            ClientMessage::RepositoryCommands {
+            ClientMessage::RepositorySettings {
                 server_id,
                 session_id,
                 request_id,
                 workspace_id,
-            } => Message::RepositoryCommands(super::WorkspaceQuery {
+            } => Message::RepositorySettings(super::WorkspaceQuery {
                 server_id: server_id.0,
                 session_id: session_id.0,
                 request_id: *request_id,
                 workspace_id: workspace_id.as_u64(),
+            }),
+            ClientMessage::SaveRepositorySettings {
+                server_id,
+                session_id,
+                request_id,
+                workspace_id,
+                setup,
+                teardown,
+                include,
+            } => Message::SaveRepositorySettings(super::SaveRepositorySettings {
+                server_id: server_id.0,
+                session_id: session_id.0,
+                request_id: *request_id,
+                workspace_id: workspace_id.as_u64(),
+                setup: setup.clone(),
+                teardown: teardown.clone(),
+                include: include.clone(),
             }),
             ClientMessage::GitBranches {
                 server_id,
@@ -861,11 +878,20 @@ fn decode_client_message(message: super::ClientMessage) -> WireResult<ClientMess
                 request_id: query.request_id,
                 workspace_id: workspace(query.workspace_id),
             },
-            Message::RepositoryCommands(query) => ClientMessage::RepositoryCommands {
+            Message::RepositorySettings(query) => ClientMessage::RepositorySettings {
                 server_id: ServerId(query.server_id),
                 session_id: SessionId(query.session_id),
                 request_id: query.request_id,
                 workspace_id: workspace(query.workspace_id),
+            },
+            Message::SaveRepositorySettings(save) => ClientMessage::SaveRepositorySettings {
+                server_id: ServerId(save.server_id),
+                session_id: SessionId(save.session_id),
+                request_id: save.request_id,
+                workspace_id: workspace(save.workspace_id),
+                setup: save.setup,
+                teardown: save.teardown,
+                include: save.include,
             },
             Message::GitBranches(request) => ClientMessage::GitBranches {
                 server_id: ServerId(request.server_id),
@@ -2320,25 +2346,34 @@ impl TryFrom<&ServerMessage> for super::ServerMessage {
                     Err(error) => worktree_removal_reply::Result::Err(error.clone()),
                 }),
             }),
-            ServerMessage::RepositoryCommands {
+            ServerMessage::RepositorySettings {
                 request_id,
                 workspace_id,
                 result,
-            } => Message::RepositoryCommands(super::RepositoryCommandsReply {
+            } => Message::RepositorySettings(super::RepositorySettingsReply {
                 request_id: *request_id,
                 workspace_id: workspace_id.as_u64(),
                 result: Some(match result {
-                    Ok(commands) => repository_commands_reply::Result::Ok(super::RunCommands {
-                        commands: commands
-                            .iter()
-                            .map(|entry| super::RunCommandEntry {
-                                name: entry.name.clone(),
-                                command: entry.command.clone(),
-                                approved: entry.approved,
-                            })
-                            .collect(),
-                    }),
-                    Err(error) => repository_commands_reply::Result::Err(error.clone()),
+                    Ok(settings) => {
+                        repository_settings_reply::Result::Ok(super::RepositorySettings {
+                            repository: settings.repository.to_string_lossy().into_owned(),
+                            setup: settings.setup.clone(),
+                            teardown: settings.teardown.clone(),
+                            include: settings.include.clone(),
+                            run: settings
+                                .run
+                                .iter()
+                                .map(|entry| super::RunCommandEntry {
+                                    name: entry.name.clone(),
+                                    command: entry.command.clone(),
+                                    approved: entry.approved,
+                                })
+                                .collect(),
+                            windows_overrides: settings.windows_overrides,
+                            worktree_approved: settings.worktree_approved,
+                        })
+                    }
+                    Err(error) => repository_settings_reply::Result::Err(error.clone()),
                 }),
             }),
             ServerMessage::GitBranches {
@@ -2656,23 +2691,31 @@ fn decode_server_message(message: server_message::Message) -> WireResult<ServerM
                 worktree_removal_reply::Result::Err(error) => Err(error),
             },
         },
-        Message::RepositoryCommands(reply) => ServerMessage::RepositoryCommands {
+        Message::RepositorySettings(reply) => ServerMessage::RepositorySettings {
             request_id: reply.request_id,
             workspace_id: workspace(reply.workspace_id),
             result: match member(reply.result)? {
-                repository_commands_reply::Result::Ok(commands) => {
-                    bounded(commands.commands.len(), MAX_LOG_REFS, "commands")?;
-                    Ok(commands
-                        .commands
-                        .into_iter()
-                        .map(|entry| crate::protocol::RunCommandEntry {
-                            name: entry.name,
-                            command: entry.command,
-                            approved: entry.approved,
-                        })
-                        .collect())
+                repository_settings_reply::Result::Ok(settings) => {
+                    bounded(settings.run.len(), MAX_LOG_REFS, "run commands")?;
+                    Ok(crate::protocol::RepositorySettings {
+                        repository: settings.repository.into(),
+                        setup: settings.setup,
+                        teardown: settings.teardown,
+                        include: settings.include,
+                        run: settings
+                            .run
+                            .into_iter()
+                            .map(|entry| crate::protocol::RunCommandEntry {
+                                name: entry.name,
+                                command: entry.command,
+                                approved: entry.approved,
+                            })
+                            .collect(),
+                        windows_overrides: settings.windows_overrides,
+                        worktree_approved: settings.worktree_approved,
+                    })
                 }
-                repository_commands_reply::Result::Err(error) => Err(error),
+                repository_settings_reply::Result::Err(error) => Err(error),
             },
         },
         Message::GitBranches(reply) => ServerMessage::GitBranches {

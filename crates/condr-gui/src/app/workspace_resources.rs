@@ -1,7 +1,7 @@
 //! Server answers and their current requests share one lifecycle per connection.
 use super::*;
 use condr_core::OldFile;
-use condr_core::protocol::DiffBase;
+use condr_core::protocol::{DiffBase, RepositorySettings};
 
 type ResourcePath = (WorkspaceId, RelativePathBuf);
 
@@ -46,6 +46,12 @@ impl<K: Eq + std::hash::Hash, V> Fetched<K, V> {
         }
         self.pending.remove(key);
         true
+    }
+
+    /// Takes `answer` as `key`'s, whatever it waited on.
+    pub(super) fn replace(&mut self, key: K, answer: V) {
+        self.pending.remove(&key);
+        self.answers.insert(key, answer);
     }
 
     /// Keeps `answer` when it answers the request `key` waits on.
@@ -105,6 +111,10 @@ pub(super) struct WorkspaceResources {
     pub(super) pending_graph_logs: HashMap<PaneId, (u64, u32)>,
     /// Moves on with every page that lands, so a table knows to take its rows again.
     pub(super) graph_generation: u64,
+    /// What Repository Settings shows for the repository each Workspace follows (ADR 0086).
+    pub(super) repository_settings: Fetched<WorkspaceId, Result<RepositorySettings, String>>,
+    /// Repository Settings saves on their way, by request, for the Workspace each names.
+    pub(super) repository_saves: HashMap<u64, WorkspaceId>,
     /// The branches that reach a commit, which Git Graph's details list (ADR 0079).
     pub(super) commit_branches: Fetched<(WorkspaceId, String), Result<Vec<String>, String>>,
     /// Unfolded commits; a commit never changes, so only a reset drops them.
@@ -140,6 +150,8 @@ impl WorkspaceResources {
         self.pending_logs.clear();
         self.pending_graph_logs.clear();
         self.commit_branches.clear_pending();
+        self.repository_settings.clear_pending();
+        self.repository_saves.clear();
         self.commits.clear_pending();
         self.pending_commit_diffs.clear();
         self.old_files.clear_pending();
@@ -162,6 +174,7 @@ impl WorkspaceResources {
         self.graph_logs.clear();
         self.graph_generation += 1;
         self.commit_branches.clear();
+        self.repository_settings.clear();
         self.commits.clear();
         self.commit_diffs.clear();
         self.old_files.clear();
@@ -176,6 +189,7 @@ impl WorkspaceResources {
         self.pending_logs.retain(|id, _| live.contains(id));
         self.commits.retain(|(id, _)| live.contains(id));
         self.commit_branches.retain(|(id, _)| live.contains(id));
+        self.repository_settings.retain(|id| live.contains(id));
         self.commit_diffs.retain(|(id, _, _), _| live.contains(id));
         self.pending_commit_diffs
             .retain(|_, (id, _, _)| live.contains(id));

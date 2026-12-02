@@ -23,7 +23,7 @@ pub use changes::{
     MAX_GIT_CHANGES, OldFile,
 };
 #[cfg(feature = "runtime")]
-pub use include::{INCLUDE_FILE, IncludeReport};
+pub use include::{INCLUDE_FILE, IncludeReport, read_include_file, write_include_file};
 #[cfg(feature = "runtime")]
 pub use repository::{
     GitBase, GitError, GitFingerprint, GitRepository, branch_is_checked_out, create_worktree,

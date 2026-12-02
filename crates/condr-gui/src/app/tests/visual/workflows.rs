@@ -350,7 +350,7 @@ fn worktree_actions_use_the_workspace_context_and_real_server() {
         Some(workspace),
         "the row a menu acts on keeps a ring while the menu is open"
     );
-    window.simulate_keystrokes("down down down enter");
+    window.simulate_keystrokes("down down down down enter");
     window.run_until_parked();
     assert!(
         window.update(|window, cx| window.has_active_dialog(cx)),
@@ -394,7 +394,7 @@ fn worktree_actions_use_the_workspace_context_and_real_server() {
     window.simulate_mouse_down(managed.center(), MouseButton::Right, Modifiers::default());
     window.run_until_parked();
     window.update(|window, cx| _ = window.draw(cx));
-    window.simulate_keystrokes("down down down enter");
+    window.simulate_keystrokes("down down down down enter");
     window.run_until_parked();
     // The dialog names what would be lost before anything goes (ADR 0085); Cancel keeps it.
     assert!(
@@ -489,7 +489,7 @@ fn worktree_actions_use_the_workspace_context_and_real_server() {
     window.simulate_mouse_down(workspace.center(), MouseButton::Right, Modifiers::default());
     window.run_until_parked();
     window.update(|window, cx| _ = window.draw(cx));
-    window.simulate_keystrokes("down down down down enter");
+    window.simulate_keystrokes("down down down down down enter");
     window.run_until_parked();
     // The repository's linked worktrees are listed, git's own among them (ADR 0083), as the
     // Server spells the folder.
@@ -1068,6 +1068,121 @@ fn a_worktree_setup_asks_first_and_run_command_runs_in_a_tab() {
             .and_then(|session| session.workspace(parent))
             .is_some_and(|workspace| workspace.tabs().iter().any(|tab| tab.name() == "hello"))
     }));
+}
+
+/// ADR 0086: a Workspace's Repository Settings opens Settings on its repository, whose
+/// fields show the repository's files; Save writes them, keeping the rest of condr.toml,
+/// and approves the setup.
+#[test]
+fn repository_settings_saves_the_repositorys_files_and_approves_them() {
+    let _serial_guard = acquire_visual_test_lock();
+    let temp = TestDirectory::new("repository-settings");
+    let repository = temp.0.join("repository");
+    std::fs::create_dir_all(&repository).unwrap();
+    run_git(&repository, ["init", "--initial-branch", "main"]);
+    std::fs::write(
+        repository.join("condr.toml"),
+        "# Ours.\n[run]\nhello = \"printf hi\"\n",
+    )
+    .unwrap();
+
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let main_window = window.update(|window, _| window.window_handle());
+    window.update(|_, cx| {
+        view.update(cx, |this, _| {
+            this.send_layout(LayoutCommand::CreateWorkspace {
+                name: None,
+                root_directory: repository.clone(),
+            });
+        });
+    });
+    let mut parent = None;
+    assert!(wait_until(window, |window| {
+        window.read(|app| {
+            let condr = view.read(app);
+            parent = condr
+                .presented()
+                .map(|(_, _, workspace_id, _)| workspace_id);
+            parent.is_some_and(|parent| {
+                condr
+                    .connection(1)
+                    .is_some_and(|connection| connection.model.workspace_git.contains_key(&parent))
+            })
+        })
+    }));
+    let parent = parent.unwrap();
+    window.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.open_repository_settings(1, parent, window, cx)
+        })
+    });
+    window.run_until_parked();
+    let settings_handle = window
+        .windows()
+        .into_iter()
+        .find(|handle| *handle != main_window)
+        .expect("Settings opened");
+    let settings = VisualTestContext::from_window(settings_handle, window).into_mut();
+    let settings_view = settings.read(|app| {
+        view.read(app)
+            .settings_view
+            .as_ref()
+            .and_then(|view| view.upgrade())
+            .unwrap()
+    });
+    assert!(
+        wait_until(settings, |settings| {
+            settings.update(|window, cx| _ = window.draw(cx));
+            settings.debug_bounds("repository-setup").is_some()
+        }),
+        "Settings opened on the repository's group"
+    );
+    let setup = settings.read(|app| {
+        settings_view.read(app).repository_forms[&(1, parent)]
+            .setup
+            .clone()
+    });
+    settings.update(|window, cx| {
+        setup.update(cx, |state, cx| {
+            state.set_value("printf ok > setup-ran", window, cx)
+        });
+        // Typing notifies the page through the field's change; setting the text does not.
+        settings_view.update(cx, |_, cx| cx.notify());
+    });
+    settings.update(|window, cx| _ = window.draw(cx));
+    assert!(
+        settings.debug_bounds("repository-save").is_some(),
+        "Save sits in the page's header"
+    );
+    // Cmd/Ctrl+S from the field saves, as the header's Save does.
+    settings.update(|window, cx| setup.update(cx, |state, cx| state.focus(window, cx)));
+    settings.update(|_, cx| crate::app::startup::bind_keys(cx));
+    settings.simulate_keystrokes(&format!("{SECONDARY}-s"));
+    assert!(
+        wait_until(settings, |settings| {
+            settings.read(|app| {
+                view.read(app)
+                    .connection(1)
+                    .and_then(|connection| connection.resources.repository_settings.get(&parent))
+                    .is_some_and(|answer| {
+                        answer
+                            .as_ref()
+                            .is_ok_and(|settings| settings.worktree_approved)
+                    })
+            })
+        }),
+        "the save came back approved"
+    );
+    assert_eq!(
+        std::fs::read_to_string(repository.join("condr.toml")).unwrap(),
+        "# Ours.\n[run]\nhello = \"printf hi\"\n\n[worktree]\nsetup = \"printf ok > setup-ran\"\n"
+    );
+    assert!(
+        !repository.join(".worktreeinclude").exists(),
+        "an empty field makes no file"
+    );
 }
 
 /// ADR 0085: Remove Worktree names the files it would lose and forces past them, runs the
