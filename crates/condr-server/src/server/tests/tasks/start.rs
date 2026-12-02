@@ -28,6 +28,31 @@ impl Fixture {
         }
     }
 
+    /// One whose shells mark each command's end, which a worktree's setup waits on (ADR
+    /// 0084): zsh on macOS, whose bash 3.2 marks none, bash elsewhere.
+    fn marking_commands(name: &str) -> Self {
+        let root = temp(name);
+        let config = root.join("config.toml");
+        let shell = if cfg!(target_os = "macos") {
+            "/bin/zsh"
+        } else {
+            "/bin/bash"
+        };
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(&config, format!("[server.terminal]\nshell = '{shell}'\n")).unwrap();
+        let (handle, endpoint, thread) = start_with(
+            ServerConfig::ephemeral(test_endpoint().as_local_path().unwrap())
+                .with_data_directory(root.join("data"))
+                .with_config_path(config),
+        );
+        Self {
+            root,
+            handle,
+            endpoint,
+            thread: Some(thread),
+        }
+    }
+
     fn connect(&self) -> ClientConnection {
         ClientConnection::connect(&self.endpoint, hinted()).unwrap()
     }
@@ -290,7 +315,7 @@ fn a_task_starts_in_a_new_tab_with_its_file_and_one_sentence() {
 /// once the Agent is typed; a failed setup keeps the worktree and the Task, without an Agent.
 #[test]
 fn a_new_worktree_runs_its_setup_before_the_agent_and_a_failed_one_keeps_it() {
-    let fixture = Fixture::new("setup");
+    let fixture = Fixture::marking_commands("setup");
     let args = fixture.agent(AgentKind::Claude, "claude");
     let mut connection = fixture.connect();
     let (repository, _) = fixture.repository(&mut connection);

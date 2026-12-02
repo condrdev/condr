@@ -926,15 +926,42 @@ fn a_worktree_setup_asks_first_and_run_command_runs_in_a_tab() {
     std::fs::write(repository.join(".gitignore"), "setup-ran\nrun-ran\n").unwrap();
     std::fs::write(
         repository.join("condr.toml"),
-        "[worktree]\nsetup = \"printf ok > setup-ran\"\n\n[run]\nhello = \"printf hi > run-ran\"\n",
+        "[worktree]\nsetup = \"printf ok > setup-ran\"\n\n[run]\nhello = \"printf hi > run-ran\"\n\n\
+         [windows.worktree]\nsetup = \"Set-Content -NoNewline setup-ran ok\"\n\n\
+         [windows.run]\nhello = \"Set-Content -NoNewline run-ran hi\"\n",
     )
     .unwrap();
     run_git(&repository, ["add", "."]);
     run_git(&repository, ["commit", "-m", "initial"]);
 
+    // A shell that marks each command's end, which the setup waits on: zsh on macOS, whose
+    // bash 3.2 marks none, bash on Linux; Windows keeps its PowerShell.
+    let config = temp.0.join("config.toml");
+    let shell = if cfg!(target_os = "macos") {
+        Some("/bin/zsh")
+    } else if cfg!(windows) {
+        None
+    } else {
+        Some("/bin/bash")
+    };
+    std::fs::write(
+        &config,
+        shell.map_or_else(String::new, |shell| {
+            format!("[server.terminal]\nshell = '{shell}'\n")
+        }),
+    )
+    .unwrap();
+    let endpoint = Endpoint::local(std::env::temp_dir().join(format!(
+        "condr-{}-{}.sock",
+        std::process::id(),
+        NEXT_TEST_SERVER_ID.fetch_add(1, Ordering::Relaxed),
+    )));
+    let server = start_server_with_config(
+        ServerConfig::ephemeral(endpoint.as_local_path().unwrap()).with_config_path(config),
+    );
     let mut cx = TestAppContext::single();
     cx.update(gpui_kit::init);
-    let (view, window, _server) = connected_condr(&mut cx);
+    let (view, window, _server) = connected_condr_with(&mut cx, server, endpoint);
     window.update(|_, cx| {
         view.update(cx, |this, _| {
             this.send_layout(LayoutCommand::CreateWorkspace {

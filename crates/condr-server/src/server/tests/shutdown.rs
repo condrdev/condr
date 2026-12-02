@@ -255,6 +255,8 @@ fn inflight_worktree() -> InflightWorktree {
             command: LayoutCommand::CreateWorktree {
                 parent_workspace_id,
                 branch: "feature/stopping".into(),
+                start: None,
+                setup: condr_core::protocol::WorktreeSetup::Skip,
             },
         },
     )
@@ -388,6 +390,8 @@ fn inflight_worktree_keeps_input_and_ping_responsive_and_rejects_more_layout() {
             LayoutCommand::CreateWorktree {
                 parent_workspace_id: test.parent_workspace_id,
                 branch: "feature/rejected".into(),
+                start: None,
+                setup: condr_core::protocol::WorktreeSetup::Skip,
             },
         ),
     ] {
