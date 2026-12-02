@@ -1,12 +1,9 @@
 use super::*;
 
 /// Writes the shell integration into Condr's data directory, private to the person and
-/// never cleaned up behind the Server's back, and says where; `None` on Windows, where
-/// no shell gets one yet, or when writing failed (ADR 0055).
+/// never cleaned up behind the Server's back, and says where; `None` when writing failed
+/// (ADR 0055, ADR 0080).
 fn install_shell_integration() -> Option<PathBuf> {
-    if cfg!(windows) {
-        return None;
-    }
     let root = condr_core::data_directory()?;
     match condr_core::install_shell_integration(&root) {
         Ok(directory) => Some(directory),
