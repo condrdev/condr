@@ -88,6 +88,15 @@ fn terminal_frame_chunks_survive_metadata_and_activation_interleaving_until_comp
             server_id: ServerId(1),
             session_id: SessionId(1),
             sequence: 1,
+            event: SessionEvent::CommandRunningChanged {
+                pane_id,
+                running: true,
+            },
+        },
+        ServerMessage::Event {
+            server_id: ServerId(1),
+            session_id: SessionId(1),
+            sequence: 1,
             event: SessionEvent::Activated {
                 workspace_id,
                 tab_id: Some(tab_id),

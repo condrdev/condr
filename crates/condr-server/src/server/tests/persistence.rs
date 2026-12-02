@@ -495,23 +495,30 @@ fn server_restart_restores_structure_with_fresh_terminal_state() {
             == Some(workspace_cwd.as_path())
         {
             // A cwd change is durable state, not an event; only the shell's own title
-            // reports (and bells) and the watcher's first scan, which adds the base view
-            // (ADR 0034), may have been published meanwhile.
-            assert!(
-                state
-                    .events
-                    .iter()
-                    .filter(|event| event.sequence > sequence_after_layout)
-                    .all(|event| matches!(
+            // reports (and bells), its command marks (ADR 0088) and the watcher's first
+            // scan, which adds the base view (ADR 0034), may have been published meanwhile.
+            let only_terminal_state = state
+                .events
+                .iter()
+                .filter(|event| event.sequence > sequence_after_layout)
+                .all(|event| {
+                    matches!(
                         event.event,
                         SessionEvent::TerminalTitleChanged { .. }
                             | SessionEvent::WorkspaceGitChanged { .. }
                             | SessionEvent::WorkspaceFilesChanged { .. }
                             | SessionEvent::TerminalAttentionChanged { .. }
-                    )),
+                            | SessionEvent::CommandRunningChanged { .. }
+                    )
+                });
+            let snapshot = state.session.snapshot();
+            // Asserted unlocked: a panic holding the Server's lock aborts every test.
+            drop(state);
+            assert!(
+                only_terminal_state,
                 "cwd observation published a layout event"
             );
-            break state.session.snapshot();
+            break snapshot;
         }
         drop(state);
         assert!(
@@ -595,6 +602,7 @@ fn server_restart_restores_structure_with_fresh_terminal_state() {
                     | SessionEvent::WorkspaceGitChanged { .. }
                     | SessionEvent::WorkspaceFilesChanged { .. }
                     | SessionEvent::TerminalAttentionChanged { .. }
+                    | SessionEvent::CommandRunningChanged { .. }
             ))
     );
     assert_eq!(bootstrap.snapshot, expected);

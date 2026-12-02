@@ -269,6 +269,7 @@ pub fn enforce_terminal_chunk_reliable_fence(
                         | SessionEvent::WorkspaceFilesChanged { .. }
                         | SessionEvent::TerminalTitleChanged { .. }
                         | SessionEvent::TerminalAttentionChanged { .. }
+                        | SessionEvent::CommandRunningChanged { .. }
                         | SessionEvent::AgentUnseenChanged { .. },
                     ..
                 }
