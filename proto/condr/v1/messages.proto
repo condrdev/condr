@@ -15,6 +15,8 @@ message ClientMessage {
   reserved 5, 6;
   // The CLI's own device messages, which `server_admin` replaced (ADR 0011).
   reserved 17, 18;
+  // The answer to a new worktree's setup question, which ADR 0087 removed.
+  reserved 32;
   oneof message {
     SessionRequest snapshot_request = 1;
     SessionRequest overview_request = 2;
@@ -732,6 +734,8 @@ message ServerMessage {
   reserved 12, 13, 14;
   // The replies to the CLI's own device messages, which `server_admin` replaced (ADR 0011).
   reserved 25, 26;
+  // The Run Command dialog's list, which Repository Settings replaced (ADR 0086).
+  reserved 39;
   oneof message {
     BootstrapHeader bootstrap = 1;
     SessionOverview overview = 2;
@@ -766,7 +770,7 @@ message ServerMessage {
     GitBranchesReply git_branches = 36;
     WorktreeReady worktree_ready = 37;
     WorktreeSetupStatus worktree_setup_status = 38;
-    RepositorySettingsReply repository_settings = 39;
+    RepositorySettingsReply repository_settings = 44;
     WorktreeRemovalReply worktree_removal = 40;
     // Something the Client that asked should hear after its answer, which a GUI shows as a
     // toast: a worktree an archive kept (ADR 0085).
@@ -801,8 +805,10 @@ message WorktreeRemoval {
 // To the Client that asked for a new worktree (ADR 0084): what its include file failed to
 // copy.
 message WorktreeReady {
+  // The setup question's repository and commands, which ADR 0087 removed.
+  reserved 2, 3, 4, 5;
   uint64 workspace_id = 1;
-  repeated string copy_failures = 2;
+  repeated string copy_failures = 6;
 }
 
 // Where a worktree's setup stands: `running`, `succeeded`, `failed …` or
