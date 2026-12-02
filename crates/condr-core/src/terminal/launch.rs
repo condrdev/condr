@@ -286,6 +286,14 @@ pub fn script_command(shell: &str, script: &Path) -> io::Result<String> {
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "the path is not UTF-8"))?
         .to_owned();
     let (program, args) = script_program(script);
+    // `&`, not `shell_command`'s `Start-Process`, which hides the exit code a setup's end is
+    // judged by; the arguments are flags and a path, which no argument mode mangles.
+    if cfg!(windows) && matches!(shell, "pwsh" | "powershell") {
+        return Ok(std::iter::once(format!("& {}", powershell_quote(&program)))
+            .chain(args.iter().map(|arg| powershell_quote(arg)))
+            .collect::<Vec<_>>()
+            .join(" "));
+    }
     shell_command(shell, &program, &args)
 }
 
@@ -574,6 +582,34 @@ mod tests {
             windows_command("codex.ps1", &["\u{2019};calc".into()]).unwrap(),
             "& codex.ps1 '\u{2019}\u{2019};calc'"
         );
+    }
+
+    #[test]
+    fn a_declared_script_keeps_its_exit_code_in_every_shell() {
+        let script = if cfg!(windows) {
+            Path::new(r"C:\data dir\scripts\setup-1.ps1")
+        } else {
+            Path::new("/data dir/scripts/setup-1.sh")
+        };
+        for shell in ["zsh", "bash", "fish", "pwsh", "powershell"] {
+            let line = script_command(shell, script).unwrap();
+            assert!(!line.contains("Start-Process"), "{shell}: {line}");
+            assert!(line.contains("setup-1."), "{shell}: {line}");
+        }
+        if cfg!(windows) {
+            let line = script_command("pwsh", script).unwrap();
+            assert!(line.starts_with("& "), "{line}");
+            assert!(
+                line.ends_with(r"'-File' 'C:\data dir\scripts\setup-1.ps1'"),
+                "{line}"
+            );
+        } else {
+            assert_eq!(
+                script_command("zsh", script).unwrap(),
+                "/bin/sh '/data dir/scripts/setup-1.sh'"
+            );
+        }
+        assert!(script_command("tmux", script).is_err());
     }
 
     #[test]

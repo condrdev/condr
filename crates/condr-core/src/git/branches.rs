@@ -37,6 +37,8 @@ impl GitRepository {
             if !root.is_dir() {
                 continue;
             }
+            // As discovery spells it: git writes `/` on Windows too.
+            let root = gix::path::realpath(&root).unwrap_or(root);
             let branch = proxy
                 .into_repo_with_possibly_inaccessible_worktree()
                 .ok()
