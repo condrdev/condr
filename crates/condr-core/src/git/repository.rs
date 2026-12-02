@@ -212,6 +212,16 @@ impl GitRepository {
     pub(super) fn open(&self) -> Result<gix::Repository, GitError> {
         gix::open(&self.git_directory).map_err(git_error)
     }
+
+    /// The repository to write refs in. A reflog needs a committer, which gix does not make
+    /// up as git does, so a person who never set `user.name` and `user.email` gets gix's
+    /// generic one rather than a refused branch.
+    fn open_for_writing(&self) -> Result<gix::Repository, GitError> {
+        let mut repo = self.open()?;
+        repo.committer_or_set_generic_fallback()
+            .map_err(git_error)?;
+        Ok(repo)
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -494,7 +504,7 @@ pub fn create_worktree(
         )));
     }
 
-    let repo = parent.open()?;
+    let repo = parent.open_for_writing()?;
     ensure_branch_not_checked_out(&repo, reference.as_ref())?;
     let exists = repo
         .try_find_reference(reference.as_ref())
@@ -599,7 +609,7 @@ pub fn delete_branch_at(
         return Ok(false);
     }
     repository
-        .open()?
+        .open_for_writing()?
         .edit_reference(RefEdit {
             change: Change::Delete {
                 expected: PreviousValue::MustExistAndMatch(gix::refs::Target::Object(commit)),
