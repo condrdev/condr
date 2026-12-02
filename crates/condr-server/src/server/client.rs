@@ -958,6 +958,7 @@ pub(super) fn handle_client(
                 let root = repository_root(&state, server_id, session_id, workspace_id);
                 let (state, outbound) = (Arc::clone(&state), outbound.clone());
                 thread::spawn(move || {
+                    let _files = REPOSITORY_FILES.lock().or_abort();
                     let result = answer_or_fail(
                         || repository_settings(&state, &condr_core::commands_root(&root?)),
                         Err,
@@ -985,6 +986,7 @@ pub(super) fn handle_client(
                 let root = repository_root(&state, server_id, session_id, workspace_id);
                 let (state, outbound) = (Arc::clone(&state), outbound.clone());
                 thread::spawn(move || {
+                    let _files = REPOSITORY_FILES.lock().or_abort();
                     let result = answer_or_fail(
                         || {
                             let root = condr_core::commands_root(&root?);
@@ -1021,6 +1023,7 @@ pub(super) fn handle_client(
                 let root = repository_root(&state, server_id, session_id, workspace_id);
                 let (state, outbound) = (Arc::clone(&state), outbound.clone());
                 thread::spawn(move || {
+                    let _files = REPOSITORY_FILES.lock().or_abort();
                     let result = answer_or_fail(
                         || {
                             let root = condr_core::commands_root(&root?);
@@ -1602,6 +1605,11 @@ fn repository_root(
     )
     .map(|workspace| workspace.repository_root().to_path_buf())
 }
+
+/// A repository's settings are read or written, and answered, one request at a time, so
+/// the answer a Client gets last has read every write before it, whichever thread ran
+/// first; two saves from one Save and a read a file change asked for race otherwise.
+static REPOSITORY_FILES: Mutex<()> = Mutex::new(());
 
 /// What Repository Settings shows for the repository at `root` (ADR 0086).
 fn repository_settings(
