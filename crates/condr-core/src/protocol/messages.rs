@@ -913,6 +913,17 @@ pub struct RepositorySettings {
     pub runs_teardown: Option<String>,
 }
 
+/// One run configuration (ADR 0088): `dev = "pnpm dev"`, or
+/// `dev = { command = "pnpm dev", parallel = true }` when several may run at once.
+#[derive(Clone, Debug, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct RunConfiguration {
+    pub name: String,
+    pub command: String,
+    /// Allow multiple instances: running it again opens another Tab rather than
+    /// stopping the one that runs.
+    pub parallel: bool,
+}
+
 /// One run configuration (ADR 0088) as written, with what runs on the Server.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RunEntry {

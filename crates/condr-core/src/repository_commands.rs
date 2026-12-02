@@ -4,6 +4,8 @@
 
 use std::path::Path;
 
+use crate::RunConfiguration;
+
 use serde::{Deserialize, Serialize};
 
 /// The file at a repository's root that declares its commands.
@@ -27,17 +29,6 @@ pub struct RepositoryCommands {
     pub teardown: Option<String>,
     /// `[run]`, in the file's order.
     pub run: Vec<RunConfiguration>,
-}
-
-/// One run configuration (ADR 0088): `dev = "pnpm dev"`, or
-/// `dev = { command = "pnpm dev", parallel = true }` when several may run at once.
-#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
-pub struct RunConfiguration {
-    pub name: String,
-    pub command: String,
-    /// Allow multiple instances: running it again opens another Tab rather than
-    /// stopping the one that runs.
-    pub parallel: bool,
 }
 
 impl RepositoryCommands {
