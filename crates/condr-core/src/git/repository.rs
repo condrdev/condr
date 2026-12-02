@@ -484,6 +484,24 @@ pub fn create_worktree(
     start: Option<&str>,
     worktree_root: Option<&Path>,
 ) -> Result<(GitRepository, Option<String>, bool), GitError> {
+    let destination = worktree_destination(&parent.root, branch.trim(), worktree_root);
+    create_worktree_at(parent, branch, start, &destination)
+}
+
+/// [`create_worktree`] into `destination`, the folder the person chose (ADR 0087), which
+/// must not exist yet.
+pub fn create_worktree_at(
+    parent: &GitRepository,
+    branch: &str,
+    start: Option<&str>,
+    destination: &Path,
+) -> Result<(GitRepository, Option<String>, bool), GitError> {
+    if !destination.is_absolute() {
+        return Err(GitError(format!(
+            "worktree folder must be an absolute path: {}",
+            destination.display()
+        )));
+    }
     if parent.is_linked_worktree() {
         return Err(GitError(
             "create a worktree from the main repository Workspace".into(),
@@ -496,7 +514,6 @@ pub fn create_worktree(
     let reference = branch_ref_name(branch)?;
     let start = start.map(str::trim).filter(|start| !start.is_empty());
 
-    let destination = worktree_destination(&parent.root, branch, worktree_root);
     if destination.exists() {
         return Err(GitError(format!(
             "worktree destination already exists: {}",
@@ -555,9 +572,9 @@ pub fn create_worktree(
 
     let mut creation = WorktreeCreation::default();
     let result = (|| {
-        creation.register(&repo, &destination, reference.as_ref())?;
-        checkout_worktree(&destination)?;
-        let child = discover_repository(&destination)?
+        creation.register(&repo, destination, reference.as_ref())?;
+        checkout_worktree(destination)?;
+        let child = discover_repository(destination)?
             .ok_or_else(|| GitError("created worktree is not a Git checkout".into()))?;
         ensure_same_repository(parent, &child)?;
         Ok((child, forked_from, created_branch))
@@ -989,6 +1006,11 @@ fn ensure_same_repository(parent: &GitRepository, child: &GitRepository) -> Resu
             parent.common_directory.display()
         )))
     }
+}
+
+/// The folder a worktree of `branch` is named, as New Worktree suggests it (ADR 0087).
+pub fn worktree_folder_name(branch: &str) -> String {
+    branch_slug(branch)
 }
 
 fn branch_slug(branch: &str) -> String {

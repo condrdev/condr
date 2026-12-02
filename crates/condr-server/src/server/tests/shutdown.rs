@@ -256,7 +256,9 @@ fn inflight_worktree() -> InflightWorktree {
                 parent_workspace_id,
                 branch: "feature/stopping".into(),
                 start: None,
-                setup: condr_core::protocol::WorktreeSetup::Skip,
+                setup: condr_core::protocol::WorktreeSetup::IfApproved,
+                root_directory: None,
+                copy_include: true,
             },
         },
     )
@@ -391,7 +393,9 @@ fn inflight_worktree_keeps_input_and_ping_responsive_and_rejects_more_layout() {
                 parent_workspace_id: test.parent_workspace_id,
                 branch: "feature/rejected".into(),
                 start: None,
-                setup: condr_core::protocol::WorktreeSetup::Skip,
+                setup: condr_core::protocol::WorktreeSetup::IfApproved,
+                root_directory: None,
+                copy_include: true,
             },
         ),
     ] {

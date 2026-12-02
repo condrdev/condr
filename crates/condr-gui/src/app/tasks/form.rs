@@ -20,11 +20,9 @@ pub(in crate::app) struct StartChoice {
     pub(in crate::app) place: Option<Where>,
     pub(in crate::app) workspace: Option<WorkspaceId>,
     pub(in crate::app) branch: Entity<InputState>,
-    /// The repository's Workspace and New worktree's fields over `branch` (ADR 0083).
-    pub(in crate::app) worktree: Option<(
-        WorkspaceId,
-        Rc<RefCell<super::worktree_dialogs::WorktreeChoice>>,
-    )>,
+    /// New worktree's form when the repository's Workspace is open, else `branch` alone
+    /// (ADR 0087).
+    pub(in crate::app) worktree: Option<Rc<RefCell<super::new_worktree::NewWorktreeForm>>>,
     pub(in crate::app) agent: Option<AgentKind>,
     /// The Server's refusal of the branch, shown under its field.
     pub(in crate::app) branch_error: Option<String>,
@@ -315,7 +313,8 @@ impl Condr {
             form_inputs(title.to_owned(), loading, branch, window, cx);
         // Only a saved Task starts; a new one has no Start half yet.
         let worktree = home.and_then(|(key, _)| {
-            self.task_worktree_choice(key, repository.as_deref(), branch.clone(), window, cx)
+            let branch = branch.read(cx).value().to_string();
+            self.task_worktree_form(key, repository.as_deref(), branch, window, cx)
         });
         TaskForm {
             home,
@@ -415,7 +414,8 @@ impl Condr {
             .as_ref()
             .and_then(|form| form.repository.clone());
         let worktree = home.and_then(|(key, _)| {
-            self.task_worktree_choice(key, repository.as_deref(), inputs.2.clone(), window, cx)
+            let branch = inputs.2.read(cx).value().to_string();
+            self.task_worktree_form(key, repository.as_deref(), branch, window, cx)
         });
         let form = self.task_form.as_mut().expect("checked above");
         (form.title, form.description, form.start.branch) = inputs;

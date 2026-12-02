@@ -23,6 +23,7 @@ mod list_row;
 mod login_environment;
 mod navigation;
 mod new_workspace;
+mod new_worktree;
 mod notifications;
 mod open_in;
 mod placeholders;
@@ -187,7 +188,7 @@ use terminal_input::{
 use terminal_panel::TerminalPanel;
 use updates::{UpdateChannel, UpdateCheck, UpdateState};
 use window_view::{ContentPage, WindowScope, WindowView, workspace_of_tab};
-use workspace::{default_worktree_branch, title_bar};
+use workspace::title_bar;
 use workspace_resources::WorkspaceResources;
 
 pub(crate) use startup::run;
@@ -366,6 +367,8 @@ pub(crate) struct Condr {
     directory_browser: Option<DirectoryBrowser>,
     /// What the open worktree dialog or Task form lists (ADR 0083).
     branch_source: Option<worktree_dialogs::BranchSource>,
+    /// The New Worktree form open in its dialog or a Task's Start (ADR 0087).
+    new_worktree: Option<Rc<RefCell<new_worktree::NewWorktreeForm>>>,
     /// What the open Run Command dialog lists (ADR 0084).
     run_listing: Option<run_commands::RunListing>,
     /// The open Remove Worktree dialog, and a removal sent from it (ADR 0085).
@@ -633,6 +636,7 @@ impl Condr {
             git_graph: GitGraphState::new(restored_state.git_graph),
             directory_browser: None,
             branch_source: None,
+            new_worktree: None,
             run_listing: None,
             worktree_removal: None,
             pending_removal: None,

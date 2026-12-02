@@ -881,18 +881,6 @@ pub(super) fn handle_client(
                 });
                 false
             }
-            ClientMessage::WorktreeSetupAnswer {
-                server_id,
-                session_id,
-                workspace_id,
-                run,
-            } => {
-                let mut state = state.lock().or_abort();
-                if state.server_id == server_id && state.session_id == session_id {
-                    state.answer_worktree_setup(workspace_id, run);
-                }
-                false
-            }
             ClientMessage::WorktreeSetupStatus {
                 server_id,
                 session_id,
@@ -1612,6 +1600,16 @@ fn repository_settings(
         include,
         windows_overrides,
         worktree_approved: approved(effective.worktree_approval(root)),
+        // The folder the Server's rule picks for a branch, less the branch's own.
+        worktree_location: condr_core::worktree_destination(
+            root,
+            "worktree",
+            state.worktree_root.as_deref(),
+        )
+        .parent()
+        .map_or_else(|| root.to_path_buf(), std::path::Path::to_path_buf),
+        runs_setup: effective.setup,
+        runs_teardown: effective.teardown,
     })
 }
 

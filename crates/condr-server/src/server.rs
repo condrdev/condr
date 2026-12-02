@@ -49,8 +49,8 @@ use condr_core::{
     Session, ShellReadiness, TerminalAgentProbe, TerminalColors, TerminalCommand, TerminalCwdProbe,
     TerminalHyperlinkBudget, TerminalNoticeBatch, TerminalNoticeProbe, TerminalProgress,
     TerminalRuntime, TerminalSize, TerminalUpdate, TerminalView, TerminalViewFrame,
-    TerminalViewSource, WorkspaceId, create_worktree, discover_repository, open_worktree,
-    remove_worktree, validate_worktree_removal, workspace_repositories,
+    TerminalViewSource, WorkspaceId, create_worktree_at, discover_repository, open_worktree,
+    remove_worktree, validate_worktree_removal, workspace_repositories, worktree_destination,
 };
 use config::{
     load_shell, load_shell_integration, load_worktree_root, save_proxy, save_shell,

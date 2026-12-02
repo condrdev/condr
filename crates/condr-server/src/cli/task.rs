@@ -289,6 +289,8 @@ fn task(
                 (_, Some(branch), _) => Some(StartPlace::NewWorktree {
                     branch,
                     start: from,
+                    root_directory: None,
+                    copy_include: true,
                 }),
                 (_, _, true) => Some(StartPlace::Continue),
                 _ => None,
@@ -306,7 +308,7 @@ fn task(
                     setup: if trust {
                         condr_core::protocol::WorktreeSetup::Run
                     } else {
-                        condr_core::protocol::WorktreeSetup::Skip
+                        condr_core::protocol::WorktreeSetup::IfApproved
                     },
                 },
             )?

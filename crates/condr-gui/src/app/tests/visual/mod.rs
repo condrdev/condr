@@ -448,6 +448,29 @@ fn submit_text_dialog(window: &mut VisualTestContext, value: &str) {
     window.simulate_click(primary.center(), Modifiers::default());
 }
 
+/// Types a new branch into the open New Worktree dialog, whose branch field takes the
+/// typing, and creates it once the form holds: its location arrives from the Server.
+fn submit_new_worktree(window: &mut VisualTestContext, view: &Entity<Condr>, branch: &str) {
+    window.run_until_parked();
+    assert!(window.update(|window, cx| window.has_active_dialog(cx)));
+    assert!(window.update(|window, cx| window.has_focused_input(cx)));
+    window.simulate_input(branch);
+    assert!(
+        wait_until(window, |window| window.read(|app| {
+            let view = view.read(app);
+            view.new_worktree
+                .as_ref()
+                .is_some_and(|form| view.check_new_worktree(&form.borrow(), app).is_ok())
+        })),
+        "the New Worktree form holds"
+    );
+    window.update(|window, cx| _ = window.draw(cx));
+    let create = window
+        .debug_bounds("dialog-primary-action")
+        .expect("New Worktree renders Create");
+    window.simulate_click(create.center(), Modifiers::default());
+}
+
 fn confirm_alert_dialog(window: &mut VisualTestContext) {
     window.run_until_parked();
     window.update(|window, cx| _ = window.draw(cx));

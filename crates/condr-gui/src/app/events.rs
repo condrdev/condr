@@ -847,24 +847,8 @@ impl Condr {
                     ..IncomingEffect::default()
                 }
             }
-            ServerMessage::WorktreeReady {
-                workspace_id,
-                repository,
-                setup,
-                teardown,
-                ask,
-                copy_failures,
-            } => {
-                self.worktree_ready(
-                    key,
-                    workspace_id,
-                    repository,
-                    setup,
-                    teardown,
-                    ask,
-                    copy_failures,
-                    cx,
-                );
+            ServerMessage::WorktreeReady { copy_failures, .. } => {
+                self.worktree_ready(copy_failures, cx);
                 IncomingEffect::default()
             }
             ServerMessage::WorktreeRemoval {
@@ -883,10 +867,26 @@ impl Condr {
                 request_id,
                 workspace_id,
                 result,
-            } => IncomingEffect {
-                notify: self.land_repository_settings(key, request_id, workspace_id, result, cx),
-                ..IncomingEffect::default()
-            },
+            } => {
+                let notify =
+                    self.land_repository_settings(key, request_id, workspace_id, result, cx);
+                self.follow_worktree_location(key, workspace_id);
+                // A form opened from a worktree keys its settings by that Workspace, which a
+                // save in Settings under the repository's own does not replace.
+                if let Some(parent) = self
+                    .new_worktree
+                    .as_ref()
+                    .map(|form| (form.borrow().key, form.borrow().parent))
+                    .filter(|&(form_key, parent)| form_key == key && parent != workspace_id)
+                    .map(|(_, parent)| parent)
+                {
+                    self.request_repository_settings(key, parent);
+                }
+                IncomingEffect {
+                    notify,
+                    ..IncomingEffect::default()
+                }
+            }
             ServerMessage::GitBranches {
                 request_id, result, ..
             } => IncomingEffect {
@@ -973,7 +973,9 @@ impl Condr {
                 }
             }
             ServerMessage::BrowsedDirectory { request_id, result } => {
-                if !self.apply_new_workspace_lookup(key, request_id, &result, cx) {
+                if !self.apply_new_workspace_lookup(key, request_id, &result, cx)
+                    && !self.apply_worktree_location_lookup(key, request_id, &result)
+                {
                     self.apply_browsed_directory(key, request_id, result, cx);
                 }
                 IncomingEffect {

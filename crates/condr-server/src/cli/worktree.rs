@@ -139,8 +139,10 @@ fn worktree(
                     setup: if trust {
                         WorktreeSetup::Run
                     } else {
-                        WorktreeSetup::Skip
+                        WorktreeSetup::IfApproved
                     },
+                    root_directory: None,
+                    copy_include: true,
                 },
             )?
             else {

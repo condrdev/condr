@@ -11,7 +11,7 @@ mod table;
 use super::right_sidebar::sidebar_list;
 use super::*;
 use crate::app::git_marks::short_id;
-use crate::app::list_row::{RowKind, tree_row};
+use crate::app::list_row::{RowKind, row_menu, tree_row};
 use crate::app::placeholders::{empty_state, failed_state};
 use branches::{BranchRow, RefKind, branch_rows, short_name};
 use condr_core::{GIT_LOG_PAGE, GitRef, LogStart, Viewer};
@@ -882,7 +882,20 @@ impl Condr {
                 } else {
                     label
                 };
-                tree_row(
+                // A branch of the Workspace's own repository starts a worktree (ADR 0087).
+                let worktree_from = (matches!(kind, RefKind::Local | RefKind::Remote)
+                    && self
+                        .git_history_directory(key, view.workspace_id)
+                        .as_str()
+                        .is_empty())
+                .then(|| {
+                    (
+                        short_name(&name).to_owned(),
+                        owner.clone(),
+                        view.workspace_id,
+                    )
+                });
+                let row = tree_row(
                     format!("git-graph-ref-{name}").into(),
                     depth,
                     RowKind::File { selected },
@@ -901,7 +914,36 @@ impl Condr {
                             cx.notify();
                         }
                     });
-                })
+                });
+                let Some((branch, owner, workspace_id)) = worktree_from else {
+                    return row.into_any_element();
+                };
+                row_menu(
+                    row,
+                    selected,
+                    move |menu, _, _| {
+                        let (owner, branch) = (owner.clone(), branch.clone());
+                        menu.item(
+                            PopupMenuItem::new(t!(
+                                "git_graph.new_worktree_from",
+                                branch = branch.clone()
+                            ))
+                            .icon(menu_icon(Glyph::GitBranchPlus))
+                            .on_click(move |_, window, cx| {
+                                let _ = owner.update(cx, |this, cx| {
+                                    this.prompt_create_worktree_on(
+                                        key,
+                                        workspace_id,
+                                        Some(branch.clone()),
+                                        window,
+                                        cx,
+                                    )
+                                });
+                            }),
+                        )
+                    },
+                    cx,
+                )
                 .into_any_element()
             }
         }

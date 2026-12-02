@@ -279,6 +279,78 @@ fn layout_commands_keep_structure_zoom_and_terminals_in_sync() {
     assert!(state.session.tab(tab_one).is_none());
 }
 
+/// ADR 0087: a worktree goes in the folder the person chose, and the include file's
+/// copies come only when asked for.
+#[test]
+fn a_worktree_goes_where_it_was_told_and_copies_ignored_files_only_when_asked() {
+    let temp = std::env::temp_dir().join(format!(
+        "condr-server-worktree-place-{}-{}",
+        std::process::id(),
+        unique_suffix()
+    ));
+    let repository = temp.join("repository");
+    std::fs::create_dir_all(&repository).unwrap();
+    run_git(&repository, &["init"]);
+    run_git(&repository, &["config", "user.name", "Condr Tests"]);
+    run_git(
+        &repository,
+        &["config", "user.email", "condr@example.invalid"],
+    );
+    std::fs::write(repository.join(".gitignore"), ".env\n").unwrap();
+    run_git(&repository, &["add", ".gitignore"]);
+    run_git(&repository, &["commit", "-m", "initial"]);
+    std::fs::write(repository.join(".worktreeinclude"), ".env\n").unwrap();
+    std::fs::write(repository.join(".env"), "SECRET=1\n").unwrap();
+
+    let mut state = RuntimeState::new(test_endpoint().as_local_path().unwrap());
+    state.worktree_root = Some(temp.join("worktrees"));
+    let mut updates = Vec::new();
+    apply_for_test(
+        &mut state,
+        &mut updates,
+        LayoutCommand::CreateWorkspace {
+            name: None,
+            root_directory: repository.clone(),
+        },
+    );
+    let parent_workspace_id = state.session.workspaces()[0].id();
+    let create = |branch: &str, root_directory: Option<PathBuf>, copy_include| {
+        LayoutCommand::CreateWorktree {
+            parent_workspace_id,
+            branch: branch.into(),
+            start: None,
+            setup: condr_core::protocol::WorktreeSetup::Skip,
+            root_directory,
+            copy_include,
+        }
+    };
+    let chosen = temp.join("elsewhere").join("my-folder");
+    apply_for_test(
+        &mut state,
+        &mut updates,
+        create("chosen", Some(chosen.clone()), false),
+    );
+    let root = state.session.workspaces()[1].root_directory().to_path_buf();
+    assert_eq!(root.canonicalize().unwrap(), chosen.canonicalize().unwrap());
+    assert!(!root.join(".env").exists(), "nothing copied when not asked");
+
+    apply_for_test(&mut state, &mut updates, create("copied", None, true));
+    let root = state.session.workspaces()[2].root_directory().to_path_buf();
+    assert!(
+        root.canonicalize()
+            .unwrap()
+            .starts_with(temp.join("worktrees").canonicalize().unwrap()),
+        "the Server's rule places one the person did not"
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join(".env")).unwrap(),
+        "SECRET=1\n"
+    );
+    drop(state);
+    drop(updates);
+    let _ = std::fs::remove_dir_all(temp);
+}
+
 #[test]
 fn layout_commands_create_and_remove_a_managed_worktree_without_deleting_its_branch() {
     let temp = std::env::temp_dir().join(format!(
@@ -317,7 +389,9 @@ fn layout_commands_create_and_remove_a_managed_worktree_without_deleting_its_bra
             parent_workspace_id,
             branch: "feature/server-flow".into(),
             start: None,
-            setup: condr_core::protocol::WorktreeSetup::Skip,
+            setup: condr_core::protocol::WorktreeSetup::IfApproved,
+            root_directory: None,
+            copy_include: true,
         },
     );
 
@@ -439,7 +513,9 @@ fn failed_managed_worktree_removal_restarts_its_live_terminals() {
             parent_workspace_id,
             branch: "feature/removal-recovery".into(),
             start: None,
-            setup: condr_core::protocol::WorktreeSetup::Skip,
+            setup: condr_core::protocol::WorktreeSetup::IfApproved,
+            root_directory: None,
+            copy_include: true,
         },
     );
     let child_workspace_id = state.session.workspaces()[1].id();
@@ -544,7 +620,9 @@ fn stopping_server_rolls_back_a_prepared_worktree() {
         parent_workspace_id,
         branch: "feature/cancelled".into(),
         start: None,
-        setup: condr_core::protocol::WorktreeSetup::Skip,
+        setup: condr_core::protocol::WorktreeSetup::IfApproved,
+        root_directory: None,
+        copy_include: true,
     };
     let plan = external_layout_plan(&state, &command).unwrap().unwrap();
     let prepared = prepare_external_layout(plan).unwrap();

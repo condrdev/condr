@@ -523,7 +523,7 @@ fn tasks_round_trip_in_records_events_requests_and_replies() {
             task: id,
             place: Some(crate::StartPlace::Continue),
             agent: crate::AgentKind::Claude,
-            setup: crate::protocol::WorktreeSetup::Ask,
+            setup: crate::protocol::WorktreeSetup::IfApproved,
         },
         crate::TaskCommand::Start {
             task: id,
@@ -538,9 +538,22 @@ fn tasks_round_trip_in_records_events_requests_and_replies() {
             place: Some(crate::StartPlace::NewWorktree {
                 branch: Some("worktree/x".into()),
                 start: Some("origin/main".into()),
+                root_directory: Some("/src/api.worktrees/x".into()),
+                copy_include: false,
             }),
             agent: crate::AgentKind::Copilot,
-            setup: crate::protocol::WorktreeSetup::Ask,
+            setup: crate::protocol::WorktreeSetup::Skip,
+        },
+        crate::TaskCommand::Start {
+            task: id,
+            place: Some(crate::StartPlace::NewWorktree {
+                branch: None,
+                start: None,
+                root_directory: None,
+                copy_include: true,
+            }),
+            agent: crate::AgentKind::Copilot,
+            setup: crate::protocol::WorktreeSetup::Run,
         },
     ] {
         let message = ClientMessage::Task {
@@ -751,12 +764,6 @@ fn a_refresh_and_a_full_context_diff_round_trip() {
             limit: 100,
             repository: "".into(),
         },
-        ClientMessage::WorktreeSetupAnswer {
-            server_id: crate::protocol::ServerId(1),
-            session_id: crate::protocol::SessionId(2),
-            workspace_id: crate::WorkspaceId::from_u64(3),
-            run: true,
-        },
         ClientMessage::WorktreeSetupStatus {
             server_id: crate::protocol::ServerId(1),
             session_id: crate::protocol::SessionId(2),
@@ -962,10 +969,6 @@ fn git_log_replies_round_trip() {
         },
         crate::protocol::ServerMessage::WorktreeReady {
             workspace_id: crate::WorkspaceId::from_u64(3),
-            repository: "/src/api".into(),
-            setup: Some("pnpm install".into()),
-            teardown: None,
-            ask: true,
             copy_failures: vec![".env: permission denied".into()],
         },
         crate::protocol::ServerMessage::WorktreeSetupStatus {
@@ -1004,6 +1007,9 @@ fn git_log_replies_round_trip() {
                 }],
                 windows_overrides: true,
                 worktree_approved: false,
+                worktree_location: "/src/api.worktrees".into(),
+                runs_setup: Some("pnpm install --frozen-lockfile".into()),
+                runs_teardown: None,
             }),
         },
         crate::protocol::ServerMessage::GitBranches {

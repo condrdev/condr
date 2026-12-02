@@ -371,7 +371,8 @@ fn a_stopping_server_undoes_only_a_worktree_no_workspace_was_made_for() {
     )));
     let made = |branch: &str, workspace: bool| {
         let (child, _, created) =
-            create_worktree(&parent, branch, None, Some(&root.join("worktrees"))).unwrap();
+            condr_core::create_worktree(&parent, branch, None, Some(&root.join("worktrees")))
+                .unwrap();
         assert!(created);
         let workspace = workspace.then(|| {
             state

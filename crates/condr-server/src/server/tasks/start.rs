@@ -27,6 +27,8 @@ enum Plan {
         parent_root: PathBuf,
         branch: String,
         start: Option<String>,
+        root_directory: Option<PathBuf>,
+        copy_include: bool,
     },
 }
 
@@ -259,6 +261,8 @@ impl RuntimeState {
                     StartPlace::NewWorktree {
                         branch: last.branch.clone(),
                         start: None,
+                        root_directory: None,
+                        copy_include: true,
                     }
                 }
                 _ => match (&task.repository, repository_workspace) {
@@ -268,6 +272,8 @@ impl RuntimeState {
                     (Some(_), Some(_)) => StartPlace::NewWorktree {
                         branch: None,
                         start: None,
+                        root_directory: None,
+                        copy_include: true,
                     },
                     (Some(_), None) => return Err(where_required(task)),
                     (None, _) => self
@@ -339,7 +345,12 @@ impl RuntimeState {
                 }
                 Ok(Plan::Existing(workspace_id))
             }
-            StartPlace::NewWorktree { branch, start } => {
+            StartPlace::NewWorktree {
+                branch,
+                start,
+                root_directory,
+                copy_include,
+            } => {
                 let repository = task.repository.as_deref().ok_or_else(|| {
                     error(
                         task_error::NO_REPOSITORY,
@@ -360,6 +371,8 @@ impl RuntimeState {
                         .filter(|branch| !branch.is_empty())
                         .unwrap_or_else(|| default_task_branch(&task.title, repository)),
                     start,
+                    root_directory,
+                    copy_include,
                 })
             }
         }
@@ -459,6 +472,8 @@ fn prepare(
             parent_root,
             branch,
             start,
+            root_directory,
+            copy_include,
         } => {
             let parent = discover_repository(parent_root)
                 .map_err(|error| failed(error.to_string()))?
@@ -479,7 +494,9 @@ fn prepare(
                 branch: branch.clone(),
                 start: start.clone(),
                 worktree_root,
+                root_directory: root_directory.clone(),
                 setup,
+                copy_include: *copy_include,
                 requester,
             })
             .map_err(failed)?;

@@ -18,6 +18,9 @@ git_graph:
   all:
     en: All
     zh-CN: 全部
+  new_worktree_from:
+    en: "New Worktree from '%{branch}'"
+    zh-CN: "从“%{branch}”新建 Worktree"
   clear_branch:
     en: Show every branch
     zh-CN: 显示全部分支

@@ -360,24 +360,37 @@ impl Condr {
         else {
             return;
         };
+        let worktree = form.start.worktree.clone();
+        let typed = form.start.branch.read(cx).value().trim().to_owned();
+        let mut setup = condr_core::protocol::WorktreeSetup::IfApproved;
         let place = match place {
             Where::Continue => StartPlace::Continue,
             Where::Existing => match workspace {
                 Some(workspace) => StartPlace::Workspace(workspace),
                 None => return,
             },
-            Where::NewWorktree => StartPlace::NewWorktree {
-                branch: Some(form.start.branch.read(cx).value().trim().to_owned())
-                    .filter(|branch| !branch.is_empty()),
-                start: form
-                    .start
-                    .worktree
-                    .as_ref()
-                    .and_then(|(workspace_id, choice)| {
-                        choice
-                            .borrow()
-                            .start(self.listed_branches(key, *workspace_id), cx)
-                    }),
+            // The New Worktree form when the repository's Workspace is open, which holds
+            // every field before a Start (ADR 0087); else the branch alone.
+            Where::NewWorktree => match worktree {
+                Some(worktree) => {
+                    let Ok(created) = self.check_new_worktree(&worktree.borrow(), cx) else {
+                        return;
+                    };
+                    self.remember_worktree_location(&worktree.borrow(), &created, cx);
+                    setup = created.setup;
+                    StartPlace::NewWorktree {
+                        branch: Some(created.branch),
+                        start: created.start,
+                        root_directory: Some(created.root_directory),
+                        copy_include: created.copy_include,
+                    }
+                }
+                None => StartPlace::NewWorktree {
+                    branch: Some(typed).filter(|branch| !branch.is_empty()),
+                    start: None,
+                    root_directory: None,
+                    copy_include: true,
+                },
             },
         };
         self.last_task_agent = Some(agent);
@@ -387,7 +400,7 @@ impl Condr {
                     task: task_id,
                     place: Some(place),
                     agent,
-                    setup: condr_core::protocol::WorktreeSetup::Ask,
+                    setup,
                 },
                 TaskRequest::Start(task_id),
             )

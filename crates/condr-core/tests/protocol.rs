@@ -218,7 +218,9 @@ fn worktree_command_round_trip_preserves_its_target() {
             parent_workspace_id,
             branch: "feature/phase-five".into(),
             start: Some("origin/main".into()),
-            setup: condr_core::protocol::WorktreeSetup::Ask,
+            setup: condr_core::protocol::WorktreeSetup::Run,
+            root_directory: None,
+            copy_include: true,
         },
     };
     let mut bytes = Vec::new();

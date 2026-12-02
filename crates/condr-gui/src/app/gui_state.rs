@@ -89,6 +89,9 @@ pub(super) struct ServerState {
     pub workspaces: HashMap<WorkspaceId, WorkspaceState>,
     /// Folded in the left sidebar, its Workspaces hidden.
     pub folded: bool,
+    /// Where New Worktree last put a repository's worktree, by the repository's Root
+    /// (ADR 0087).
+    pub worktree_locations: HashMap<PathBuf, PathBuf>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -423,6 +426,8 @@ mod wire {
         workspaces: HashMap<u64, Workspace>,
         #[prost(bool, tag = "3")]
         folded: bool,
+        #[prost(map = "string, string", tag = "4")]
+        worktree_locations: HashMap<String, String>,
     }
 
     /// `right_sidebar_view` 1 Changes, 2 Files, 3 Git History.
@@ -527,6 +532,16 @@ mod wire {
                             view_workspace: state.view_workspace.map(WorkspaceId::as_u64),
                             workspaces,
                             folded: state.folded,
+                            worktree_locations: state
+                                .worktree_locations
+                                .iter()
+                                .map(|(repository, location)| {
+                                    (
+                                        repository.to_string_lossy().into_owned(),
+                                        location.to_string_lossy().into_owned(),
+                                    )
+                                })
+                                .collect(),
                         };
                         (server.0, server_state)
                     })
@@ -638,6 +653,16 @@ mod wire {
                             view_workspace: state.view_workspace.map(WorkspaceId::from_u64),
                             workspaces,
                             folded: state.folded,
+                            worktree_locations: state
+                                .worktree_locations
+                                .into_iter()
+                                .map(|(repository, location)| {
+                                    (
+                                        std::path::PathBuf::from(repository),
+                                        std::path::PathBuf::from(location),
+                                    )
+                                })
+                                .collect(),
                         };
                         (ServerId(server), server_state)
                     })
@@ -751,6 +776,12 @@ impl Condr {
                     view_workspace: connection.view_workspace,
                     workspaces,
                     folded: self.sidebar_folded_devices.contains(&key),
+                    worktree_locations: self
+                        .restored_state
+                        .servers
+                        .get(&server_id)
+                        .map(|saved| saved.worktree_locations.clone())
+                        .unwrap_or_default(),
                 },
             );
         }
@@ -998,6 +1029,10 @@ mod tests {
                 view_workspace: Some(WorkspaceId::from_u64(3)),
                 workspaces,
                 folded: true,
+                worktree_locations: HashMap::from([(
+                    std::path::PathBuf::from("/src/api"),
+                    std::path::PathBuf::from("/src/worktrees"),
+                )]),
             },
         );
         let bytes = state.to_bytes().unwrap();

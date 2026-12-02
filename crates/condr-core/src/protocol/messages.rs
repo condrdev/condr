@@ -101,13 +101,6 @@ pub enum ClientMessage {
         /// [`RepositoryGitSnapshot::directory`]: which repository (ADR 0073).
         repository: RelativePathBuf,
     },
-    /// The answer to [`ServerMessage::WorktreeReady`]'s question (ADR 0084).
-    WorktreeSetupAnswer {
-        server_id: ServerId,
-        session_id: SessionId,
-        workspace_id: WorkspaceId,
-        run: bool,
-    },
     /// Where a worktree's setup stands, answered with [`ServerMessage::WorktreeSetupStatus`].
     WorktreeSetupStatus {
         server_id: ServerId,
@@ -489,12 +482,16 @@ pub enum LayoutCommand {
         clone_url: Option<String>,
     },
     /// `start`, a local or remote-tracking branch, is where a new branch starts (ADR 0083);
-    /// `setup` is what its declared setup does when not approved (ADR 0084).
+    /// `setup` is what its declared setup does (ADR 0084). `root_directory` is the new
+    /// worktree's folder, else the Server's rule, and `copy_include` copies what
+    /// `.worktreeinclude` names (ADR 0087).
     CreateWorktree {
         parent_workspace_id: WorkspaceId,
         branch: String,
         start: Option<String>,
         setup: WorktreeSetup,
+        root_directory: Option<PathBuf>,
+        copy_include: bool,
     },
     /// `[run] name` of the Workspace's `condr.toml` in a Tab of its own, or the Tab still
     /// open from the last time (ADR 0084); `approve` approves `command`, the text shown.
@@ -840,15 +837,15 @@ pub struct GitBaseChanges {
     pub behind: u32,
 }
 
-/// What a new worktree's declared setup does when the person has not approved it (ADR
-/// 0084); an approved one runs regardless.
+/// What a new worktree's declared setup does (ADR 0084, ADR 0087).
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum WorktreeSetup {
-    /// Ask the Client that asked for the worktree.
-    Ask,
-    /// Approve and run it.
-    Run,
+    /// Run it when approved as it reads now; else say why not.
     #[default]
+    IfApproved,
+    /// Approve and run it: Run setup ticked, or `--trust`.
+    Run,
+    /// Do not run it, approved or not: Run setup left unticked.
     Skip,
 }
 
@@ -892,6 +889,12 @@ pub struct RepositorySettings {
     pub windows_overrides: bool,
     /// The setup and teardown this Server would run are approved.
     pub worktree_approved: bool,
+    /// Where a new worktree's folder goes by the Server's rule (ADR 0087).
+    pub worktree_location: PathBuf,
+    /// The setup and teardown a new worktree runs on this Server, the Windows overrides
+    /// standing in on Windows: what New Worktree shows (ADR 0087).
+    pub runs_setup: Option<String>,
+    pub runs_teardown: Option<String>,
 }
 
 /// One `[run]` command (ADR 0084).
@@ -1154,17 +1157,13 @@ pub enum ServerMessage {
         result: Result<crate::CommitDetails, String>,
     },
     /// To the Client that asked for a new worktree (ADR 0084): what its include file failed
-    /// to copy and, with `ask`, the commands waiting for its answer.
+    /// to copy.
     WorktreeReady {
         workspace_id: WorkspaceId,
-        repository: PathBuf,
-        setup: Option<String>,
-        teardown: Option<String>,
-        ask: bool,
         copy_failures: Vec<String>,
     },
-    /// The reply to [`ClientMessage::WorktreeSetupStatus`]: `running`, `asking`,
-    /// `succeeded`, `failed …` or `skipped …`; `None` without a setup.
+    /// The reply to [`ClientMessage::WorktreeSetupStatus`]: `running`, `succeeded`,
+    /// `failed …` or `skipped …`; `None` without a setup.
     WorktreeSetupStatus {
         request_id: u64,
         workspace_id: WorkspaceId,

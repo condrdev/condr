@@ -504,17 +504,6 @@ impl TryFrom<&ClientMessage> for super::ClientMessage {
                 since: filter.since,
                 until: filter.until,
             }),
-            ClientMessage::WorktreeSetupAnswer {
-                server_id,
-                session_id,
-                workspace_id,
-                run,
-            } => Message::WorktreeSetupAnswer(super::WorktreeSetupAnswer {
-                server_id: server_id.0,
-                session_id: session_id.0,
-                workspace_id: workspace_id.as_u64(),
-                run: *run,
-            }),
             ClientMessage::WorktreeSetupStatus {
                 server_id,
                 session_id,
@@ -860,12 +849,6 @@ fn decode_client_message(message: super::ClientMessage) -> WireResult<ClientMess
                     repository: relative_path(request.repository)?,
                 }
             }
-            Message::WorktreeSetupAnswer(answer) => ClientMessage::WorktreeSetupAnswer {
-                server_id: ServerId(answer.server_id),
-                session_id: SessionId(answer.session_id),
-                workspace_id: workspace(answer.workspace_id),
-                run: answer.run,
-            },
             Message::WorktreeSetupStatus(query) => ClientMessage::WorktreeSetupStatus {
                 server_id: ServerId(query.server_id),
                 session_id: SessionId(query.session_id),
@@ -1199,11 +1182,17 @@ impl TryFrom<&LayoutCommand> for super::LayoutCommand {
                 branch,
                 start,
                 setup,
+                root_directory,
+                copy_include,
             } => Command::CreateWorktree(super::CreateWorktree {
                 parent_workspace_id: parent_workspace_id.as_u64(),
                 branch: branch.clone(),
                 start: start.clone(),
                 setup: encode_worktree_setup(*setup),
+                root_directory: root_directory
+                    .as_ref()
+                    .map(|root| root.to_string_lossy().into_owned()),
+                skip_include: !copy_include,
             }),
             LayoutCommand::RunCommand {
                 workspace_id,
@@ -1404,6 +1393,8 @@ impl TryFrom<super::LayoutCommand> for LayoutCommand {
                 branch: create.branch,
                 start: create.start,
                 setup: decode_worktree_setup(create.setup),
+                root_directory: create.root_directory.map(PathBuf::from),
+                copy_include: !create.skip_include,
             },
             Command::RunCommand(run) => Self::RunCommand {
                 workspace_id: workspace(run.workspace_id),
@@ -2303,17 +2294,9 @@ impl TryFrom<&ServerMessage> for super::ServerMessage {
             }),
             ServerMessage::WorktreeReady {
                 workspace_id,
-                repository,
-                setup,
-                teardown,
-                ask,
                 copy_failures,
             } => Message::WorktreeReady(super::WorktreeReady {
                 workspace_id: workspace_id.as_u64(),
-                repository: repository.to_string_lossy().into_owned(),
-                setup: setup.clone(),
-                teardown: teardown.clone(),
-                ask: *ask,
                 copy_failures: copy_failures.clone(),
             }),
             ServerMessage::WorktreeSetupStatus {
@@ -2371,6 +2354,12 @@ impl TryFrom<&ServerMessage> for super::ServerMessage {
                                 .collect(),
                             windows_overrides: settings.windows_overrides,
                             worktree_approved: settings.worktree_approved,
+                            worktree_location: settings
+                                .worktree_location
+                                .to_string_lossy()
+                                .into_owned(),
+                            runs_setup: settings.runs_setup.clone(),
+                            runs_teardown: settings.runs_teardown.clone(),
                         })
                     }
                     Err(error) => repository_settings_reply::Result::Err(error.clone()),
@@ -2659,10 +2648,6 @@ fn decode_server_message(message: server_message::Message) -> WireResult<ServerM
             bounded(ready.copy_failures.len(), MAX_LOG_REFS, "copy failures")?;
             ServerMessage::WorktreeReady {
                 workspace_id: workspace(ready.workspace_id),
-                repository: PathBuf::from(ready.repository),
-                setup: ready.setup,
-                teardown: ready.teardown,
-                ask: ready.ask,
                 copy_failures: ready.copy_failures,
             }
         }
@@ -2713,6 +2698,9 @@ fn decode_server_message(message: server_message::Message) -> WireResult<ServerM
                             .collect(),
                         windows_overrides: settings.windows_overrides,
                         worktree_approved: settings.worktree_approved,
+                        worktree_location: PathBuf::from(settings.worktree_location),
+                        runs_setup: settings.runs_setup,
+                        runs_teardown: settings.runs_teardown,
                     })
                 }
                 repository_settings_reply::Result::Err(error) => Err(error),
@@ -2818,21 +2806,21 @@ fn decode_server_message(message: server_message::Message) -> WireResult<ServerM
     })
 }
 
-/// Unspecified and any value this build does not know are `Skip`: a declared setup never
-/// runs without someone saying so (ADR 0084).
+/// Unspecified and any value this build does not know are `IfApproved`: a declared setup
+/// never runs without the person's approval (ADR 0084).
 pub(super) fn decode_worktree_setup(raw: i32) -> crate::protocol::WorktreeSetup {
     use crate::protocol::WorktreeSetup;
     match super::WorktreeSetup::try_from(raw) {
-        Ok(super::WorktreeSetup::Ask) => WorktreeSetup::Ask,
         Ok(super::WorktreeSetup::Run) => WorktreeSetup::Run,
-        _ => WorktreeSetup::Skip,
+        Ok(super::WorktreeSetup::Skip) => WorktreeSetup::Skip,
+        _ => WorktreeSetup::IfApproved,
     }
 }
 
 pub(super) fn encode_worktree_setup(setup: crate::protocol::WorktreeSetup) -> i32 {
     use crate::protocol::WorktreeSetup;
     (match setup {
-        WorktreeSetup::Ask => super::WorktreeSetup::Ask,
+        WorktreeSetup::IfApproved => super::WorktreeSetup::IfApproved,
         WorktreeSetup::Run => super::WorktreeSetup::Run,
         WorktreeSetup::Skip => super::WorktreeSetup::Skip,
     }) as i32

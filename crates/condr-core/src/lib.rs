@@ -57,8 +57,9 @@ pub use git::{
 #[cfg(feature = "runtime")]
 pub use git::{
     GitBase, GitError, GitFingerprint, GitRepository, branch_is_checked_out, create_worktree,
-    delete_branch_at, discover_repository, open_worktree, remove_worktree, remove_worktree_forced,
-    validate_worktree_removal, workspace_repositories, worktree_destination,
+    create_worktree_at, delete_branch_at, discover_repository, open_worktree, remove_worktree,
+    remove_worktree_forced, validate_worktree_removal, workspace_repositories,
+    worktree_destination, worktree_folder_name,
 };
 #[cfg(feature = "runtime")]
 pub use git::{INCLUDE_FILE, IncludeReport, read_include_file, write_include_file};

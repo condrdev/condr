@@ -27,9 +27,6 @@ dialogs:
   save:
     en: Save
     zh-CN: 保存
-  enter_branch:
-    en: Enter a branch name
-    zh-CN: 请输入分支名
   create_worktree:
     en: Create Worktree
     zh-CN: 创建 Worktree
@@ -46,18 +43,6 @@ dialogs:
     en: Browse…
     zh-CN: 浏览…
   worktree:
-    branch:
-      en: Branch
-      zh-CN: 分支
-    start:
-      en: Start from
-      zh-CN: 起点
-    check_out:
-      en: 'Checks out the existing %{branch}'
-      zh-CN: '检出已有的 %{branch}'
-    track:
-      en: 'Creates %{branch} tracking %{remote}'
-      zh-CN: '新建 %{branch}，跟踪 %{remote}'
     fetching:
       en: Fetching remote branches…
       zh-CN: 正在获取远程分支…
@@ -73,21 +58,73 @@ dialogs:
     copy_failed:
       en: "The new worktree lacks what its .worktreeinclude names:\n%{failures}"
       zh-CN: "新 Worktree 缺少 .worktreeinclude 指定的文件：\n%{failures}"
-    run_title:
-      en: Run the repository's commands?
-      zh-CN: 运行仓库里的命令？
-    run_question:
-      en: "%{repository}'s condr.toml asks to run in the new worktree:"
-      zh-CN: '%{repository} 的 condr.toml 要求在新 Worktree 里运行：'
     run_remembered:
       en: Condr will not ask again until these commands change.
       zh-CN: 这些命令改变之前不会再问。
     run:
       en: Run
       zh-CN: 运行
-    skip_setup:
-      en: Skip setup
-      zh-CN: 跳过 setup
+  new_worktree:
+    from:
+      en: From
+      zh-CN: 起点
+    new_branch:
+      en: New branch
+      zh-CN: 新分支
+    branch_placeholder:
+      en: Branch name
+      zh-CN: 分支名
+    name:
+      en: Name
+      zh-CN: 名称
+    location:
+      en: Location
+      zh-CN: 位置
+    change:
+      en: Change
+      zh-CN: 更改
+    choose_location:
+      en: 'Where new worktrees of %{repository} go'
+      zh-CN: '%{repository} 的新 Worktree 放在哪里'
+    choose:
+      en: Choose
+      zh-CN: 选择
+    submit:
+      en: Create and Open Worktree
+      zh-CN: 创建并打开 Worktree
+    from_missing:
+      en: This repository has no branch to start from yet.
+      zh-CN: 这个仓库还没有可作起点的分支。
+    branch_exists:
+      en: 'A branch named %{branch} already exists.'
+      zh-CN: '已有名为 %{branch} 的分支。'
+    checked_out:
+      en: '%{branch} is checked out in %{folder}; tick New branch to start one from it.'
+      zh-CN: '%{branch} 已在 %{folder} 中检出；勾选“新分支”从它新建一个。'
+    name_taken:
+      en: '%{name} already exists in this location.'
+      zh-CN: '这个位置已有 %{name}。'
+    setup_section:
+      en: Copy local project setup
+      zh-CN: 复制本地项目配置
+    copy_include:
+      en: Copy ignored files (.worktreeinclude)
+      zh-CN: 复制被忽略的文件（.worktreeinclude）
+    run_setup:
+      en: Run setup
+      zh-CN: 运行 Setup
+    setup_none:
+      en: None
+      zh-CN: 无
+    setup_unapproved:
+      en: Not approved yet; running it approves these commands for later worktrees.
+      zh-CN: 尚未批准；运行一次即批准这些命令，以后的 Worktree 也会运行。
+    edit:
+      en: Edit
+      zh-CN: 编辑
+    configure:
+      en: Configure
+      zh-CN: 配置
   remove_worktree:
     title:
       en: 'Remove worktree “%{workspace}”?'

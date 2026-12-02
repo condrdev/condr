@@ -363,7 +363,6 @@ impl Condr {
                                 let supports_worktrees = own
                                     .is_some_and(|own| !own.linked_worktree)
                                     && workspace.worktree().is_none();
-                                let parent_branch = own.and_then(|own| own.branch.clone());
                                 let managed_worktree = workspace
                                     .worktree()
                                     .is_some_and(|association| association.is_managed());
@@ -479,8 +478,6 @@ impl Condr {
                                     let close_owner = menu_owner.clone();
                                     let detach_owner = menu_owner.clone();
                                     let rename_name = workspace_name.clone();
-                                    let create_name = workspace_name.clone();
-                                    let parent_branch = parent_branch.clone();
                                     let open_name = workspace_name.clone();
                                     let remove_name = workspace_name.clone();
                                     let run_owner = menu_owner.clone();
@@ -555,14 +552,11 @@ impl Condr {
                                                 .icon(menu_icon(Glyph::GitBranchPlus))
                                                 .disabled(!connected)
                                                 .on_click(move |_, window, cx| {
-                                                    let name = create_name.clone();
-                                                    let branch = parent_branch.clone();
                                                     let _ = create_owner.update(cx, |this, cx| {
                                                         this.prompt_create_worktree_on(
                                                             key,
                                                             workspace_id,
-                                                            name,
-                                                            branch,
+                                                            None,
                                                             window,
                                                             cx,
                                                         )

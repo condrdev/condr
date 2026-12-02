@@ -6,7 +6,13 @@ use super::*;
 fn start_takes_its_defaults_and_a_successful_start_selects_the_agent() {
     let _serial_guard = acquire_visual_test_lock();
     let repository = TestDirectory::new("tasks-start");
-    run_git(&repository.0, ["init"]);
+    run_git(&repository.0, ["init", "--initial-branch", "main"]);
+    run_git(&repository.0, ["config", "user.name", "Condr Tests"]);
+    run_git(
+        &repository.0,
+        ["config", "user.email", "condr@example.invalid"],
+    );
+    run_git(&repository.0, ["commit", "--allow-empty", "-m", "initial"]);
     let mut cx = TestAppContext::single();
     let (view, window, _server, mut cli) = tasks_gui(&mut cx);
     let other_root = std::env::temp_dir().join("condr-tasks-start-other");
@@ -109,7 +115,20 @@ fn start_takes_its_defaults_and_a_successful_start_selects_the_agent() {
     assert_eq!(held[0].holder.as_deref(), Some("Another task"));
     assert_eq!(held[1].holder, None);
 
-    // A branch checked out elsewhere is refused under its field.
+    // A branch checked out elsewhere is refused under its field, once the form has its
+    // branches and location.
+    assert!(wait_until(window, |window| window.read(|app| {
+        let view = view.read(app);
+        let form = view
+            .task_form
+            .as_ref()
+            .unwrap()
+            .start
+            .worktree
+            .clone()
+            .unwrap();
+        view.check_new_worktree(&form.borrow(), app).is_ok()
+    })));
     let sent = capture(window, &view);
     click(window, "task-start-button");
     let request_id = sent
@@ -123,14 +142,17 @@ fn start_takes_its_defaults_and_a_successful_start_selects_the_agent() {
                         place:
                             Some(StartPlace::NewWorktree {
                                 branch,
-                                start: None,
+                                start,
+                                root_directory: Some(_),
+                                copy_include: false,
                             }),
                         agent: AgentKind::Claude,
-                        setup: condr_core::protocol::WorktreeSetup::Ask,
+                        setup: condr_core::protocol::WorktreeSetup::Skip,
                     },
                 ..
             } if task == task_id
-                && branch.as_deref() == Some("worktree/fix-the-login-redirect") =>
+                && branch.as_deref() == Some("worktree/fix-the-login-redirect")
+                && start.as_deref() == Some("main") =>
             {
                 Some(request_id)
             }

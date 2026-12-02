@@ -43,7 +43,6 @@ message ClientMessage {
     TaskRequest task = 29;
     GitCommitBranchesRequest git_commit_branches = 30;
     GitBranchesRequest git_branches = 31;
-    WorktreeSetupAnswer worktree_setup_answer = 32;
     WorkspaceQuery worktree_setup_status = 33;
     // What Repository Settings shows for the repository the Workspace follows (ADR 0086),
     // answered with RepositorySettingsReply.
@@ -136,24 +135,16 @@ message TaskStart {
   WorktreeSetup setup = 4;
 }
 
-// What a new worktree's `condr.toml` setup does when the person has not approved it
-// (ADR 0084); an approved one runs whatever this says. Unspecified, which a Client older
-// than ADR 0084 sends, and an unknown value are SKIP.
+// What a new worktree's `condr.toml` setup does (ADR 0084, ADR 0087). Unspecified, which a
+// Client older than ADR 0084 sends, and an unknown value are IF_APPROVED.
 enum WorktreeSetup {
   WORKTREE_SETUP_UNSPECIFIED = 0;
-  // Ask the Client that asked for the worktree, which answers with WorktreeSetupAnswer.
-  WORKTREE_SETUP_ASK = 1;
-  // Approve it and run it.
+  // Run it when the person approved it as it reads now; else say why not.
+  WORKTREE_SETUP_IF_APPROVED = 1;
+  // Approve it and run it: the person ticked Run setup, or passed --trust.
   WORKTREE_SETUP_RUN = 2;
+  // Do not run it, approved or not: the person left Run setup unticked.
   WORKTREE_SETUP_SKIP = 3;
-}
-
-// A Client's answer to WorktreeReady's question: run the setup, which approves it, or not.
-message WorktreeSetupAnswer {
-  uint64 server_id = 1;
-  uint64 session_id = 2;
-  uint64 workspace_id = 3;
-  bool run = 4;
 }
 
 // A question about one Workspace, answered with the reply of the same name.
@@ -178,6 +169,10 @@ message NewWorktree {
   // Where a new branch starts, a local or remote-tracking branch; absent: the repository's
   // HEAD (ADR 0083).
   optional string start = 2;
+  // The new worktree's folder; absent: the Server's rule (ADR 0087).
+  optional string root_directory = 3;
+  // Not copying what `.worktreeinclude` names (ADR 0087).
+  bool skip_include = 4;
 }
 
 // A Task (ADR 0068). The Bootstrap, events and lists carry it without its description.
@@ -633,6 +628,10 @@ message CreateWorktree {
   // Where a new branch starts, a local or remote-tracking branch (ADR 0083).
   optional string start = 3;
   WorktreeSetup setup = 4;
+  // The new worktree's folder; absent: the Server's rule (ADR 0087).
+  optional string root_directory = 5;
+  // Not copying what `.worktreeinclude` names (ADR 0087).
+  bool skip_include = 6;
 }
 
 message OpenWorktree {
@@ -771,18 +770,13 @@ message WorktreeRemoval {
 }
 
 // To the Client that asked for a new worktree (ADR 0084): what its include file failed to
-// copy, and, with `ask`, the commands its `condr.toml` declares, which wait for
-// WorktreeSetupAnswer.
+// copy.
 message WorktreeReady {
   uint64 workspace_id = 1;
-  string repository = 2;
-  optional string setup = 3;
-  optional string teardown = 4;
-  bool ask = 5;
-  repeated string copy_failures = 6;
+  repeated string copy_failures = 2;
 }
 
-// Where a worktree's setup stands: `running`, `asking`, `succeeded`, `failed …` or
+// Where a worktree's setup stands: `running`, `succeeded`, `failed …` or
 // `skipped …`; absent when it has none.
 message WorktreeSetupStatus {
   uint64 request_id = 1;
@@ -814,6 +808,12 @@ message RepositorySettings {
   bool windows_overrides = 6;
   // The setup and teardown this Server would run are approved.
   bool worktree_approved = 7;
+  // Where a new worktree's folder goes by the Server's rule (ADR 0087).
+  string worktree_location = 8;
+  // The setup and teardown a new worktree runs on this Server, the Windows overrides
+  // standing in on Windows (ADR 0087).
+  optional string runs_setup = 9;
+  optional string runs_teardown = 10;
 }
 
 message RunCommandEntry {

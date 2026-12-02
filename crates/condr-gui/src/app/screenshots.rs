@@ -1017,22 +1017,41 @@ fn git_graph(
             .any(|viewer| viewer.patch.contains("+Search: rank"))
     });
     shot(cx, window, directory, "05i-git-graph-beside-diff");
-    // Create Worktree on the same repository (ADR 0083): a typed prefix's suggestions over
-    // the start picker, which lists the local and remote branches.
+    // New Worktree on the same repository (ADR 0087): a new branch from `main`, and the
+    // repository's own setup, its include file copied and its unapproved setup not run.
+    std::fs::write(
+        repository.join("condr.toml"),
+        "[worktree]\nsetup = \"pnpm install --frozen-lockfile\"\n",
+    )
+    .unwrap();
+    std::fs::write(repository.join(".worktreeinclude"), ".env\n").unwrap();
     update(cx, window, view, move |this, window, cx| {
-        this.prompt_create_worktree_on(
-            1,
-            workspace_id,
-            "condr-graph".into(),
-            Some("main".into()),
-            window,
-            cx,
-        )
+        this.prompt_create_worktree_on(1, workspace_id, None, window, cx)
     });
-    wait(cx, "the branches listed", |app| {
-        view.read(app).listed_branches(1, workspace_id).is_some()
+    wait(cx, "the branches and settings listed", |app| {
+        let condr = view.read(app);
+        condr.listed_branches(1, workspace_id).is_some()
+            && condr.connection(1).is_some_and(|connection| {
+                connection
+                    .resources
+                    .repository_settings
+                    .get(&workspace_id)
+                    .is_some()
+            })
     });
-    cx.simulate_input(window, "f");
+    cx.update_window(window, |_, window, cx| {
+        let form = view
+            .read(cx)
+            .new_worktree
+            .clone()
+            .expect("the form is open");
+        form.borrow_mut().setup_open = true;
+        let branch = form.borrow().branch.clone();
+        branch.update(cx, |input, cx| input.focus(window, cx));
+    })
+    .unwrap();
+    cx.simulate_input(window, "fix/search-ranking");
+    cx.run_until_parked();
     shot(cx, window, directory, "05j-create-worktree");
     close_dialog(cx, window);
     // Run Command lists the `[run]` commands of the Workspace's condr.toml (ADR 0084).
@@ -1073,7 +1092,9 @@ fn git_graph(
             parent_workspace_id: workspace_id,
             branch: "fix/ranking".into(),
             start: None,
-            setup: condr_core::protocol::WorktreeSetup::Skip,
+            setup: condr_core::protocol::WorktreeSetup::IfApproved,
+            root_directory: None,
+            copy_include: true,
         })
         .unwrap()
         .unwrap()

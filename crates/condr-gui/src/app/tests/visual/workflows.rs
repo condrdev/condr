@@ -361,7 +361,7 @@ fn worktree_actions_use_the_workspace_context_and_real_server() {
         window.debug_bounds("row-menu-ring").is_none(),
         "the ring goes with the menu"
     );
-    submit_text_dialog(window, &created_branch);
+    submit_new_worktree(window, &view, &created_branch);
 
     let mut managed_workspace = None;
     assert!(wait_until(window, |window| {
@@ -780,8 +780,9 @@ fn tcp_paths_use_server_side_text_dialogs() {
     }));
 }
 
-/// ADR 0083: Create Worktree suggests the branches the Server lists and says what a typed
-/// one means, and Open Existing Worktree lists the repository's checkouts.
+/// ADR 0087: New Worktree starts a new branch from the repository's own or checks out a
+/// free one, named and placed as IDEA's dialog does; ADR 0083: Open Existing Worktree lists
+/// the repository's checkouts.
 #[test]
 fn worktree_dialogs_offer_what_the_repository_has() {
     let _serial_guard = acquire_visual_test_lock();
@@ -836,39 +837,35 @@ fn worktree_dialogs_offer_what_the_repository_has() {
     }));
     let parent = parent.unwrap();
 
+    // Create Worktree opens From on the repository's branch, which its Root has checked
+    // out: New branch is ticked and takes the typing, and a blank one only keeps Create off.
     window.update(|window, cx| {
         view.update(cx, |this, cx| {
-            this.prompt_create_worktree_on(
-                1,
-                parent,
-                "repository".into(),
-                Some("main".into()),
-                window,
-                cx,
-            )
+            this.prompt_create_worktree_on(1, parent, None, window, cx)
         });
     });
-    assert!(wait_until(window, |window| {
-        window.read(|app| view.read(app).listed_branches(1, parent).is_some())
-    }));
-    // The field opens on its default, all selected: typing replaces it.
-    window.simulate_input("exi");
+    window.run_until_parked();
+    let form = window.read(|app| view.read(app).new_worktree.clone().unwrap());
+    let created = |window: &mut VisualTestContext, form: &Rc<RefCell<_>>| {
+        window.read(|app| {
+            let view = view.read(app);
+            view.check_new_worktree(&form.borrow(), app).ok()
+        })
+    };
+    assert!(form.borrow().new_branch);
+    assert!(created(window, &form).is_none());
     window.update(|window, cx| _ = window.draw(cx));
-    let suggestion = window
-        .debug_bounds("worktree-branch-existing")
-        .expect("a typed prefix suggests the branch it matches");
-    window.simulate_click(suggestion.center(), Modifiers::default());
-    window.update(|window, cx| _ = window.draw(cx));
-    assert!(
-        window.debug_bounds("worktree-start").is_none(),
-        "an existing branch is checked out as it is, from no start point"
-    );
-    window.update(|window, cx| {
-        window.dispatch_action(Box::new(gpui_kit::component::input::SelectAll), cx)
-    });
+    assert!(window.debug_bounds("field-error").is_none());
+    assert!(window.update(|window, cx| window.has_focused_input(cx)));
+    // The name follows the branch; the location is where the Server puts worktrees.
     window.simulate_input("feature/new");
-    window.update(|window, cx| _ = window.draw(cx));
-    assert!(window.debug_bounds("worktree-start").is_some());
+    assert!(wait_until(window, |window| created(window, &form).is_some()));
+    let new = created(window, &form).unwrap();
+    assert_eq!(
+        (new.branch.as_str(), new.start.as_deref()),
+        ("feature/new", Some("main"))
+    );
+    assert!(new.root_directory.ends_with("feature-new"));
     window.update(|window, cx| window.dispatch_action(Box::new(Confirm { secondary: false }), cx));
     assert!(wait_until(window, |window| {
         window.read(|app| {
@@ -878,6 +875,65 @@ fn worktree_dialogs_offer_what_the_repository_has() {
                         && workspace.worktree().is_some_and(|worktree| {
                             worktree.is_managed() && worktree.base_branch() == Some("main")
                         })
+                })
+            })
+        })
+    }));
+    // Where it went is where the repository's next one goes.
+    let remembered = window.read(|app| {
+        view.read(app)
+            .restored_state
+            .servers
+            .values()
+            .find_map(|server| server.worktree_locations.get(&repository).cloned())
+    });
+    assert_eq!(remembered.as_deref(), new.root_directory.parent());
+
+    // Git Graph's New Worktree from a branch opens on it: one another worktree has checked
+    // out is refused under From, a free one is checked out as it is.
+    window.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.prompt_create_worktree_on(1, parent, Some("outside".into()), window, cx)
+        });
+    });
+    window.run_until_parked();
+    let form = window.read(|app| view.read(app).new_worktree.clone().unwrap());
+    assert!(!form.borrow().new_branch);
+    assert!(
+        wait_until(window, |window| {
+            window.update(|window, cx| _ = window.draw(cx));
+            window.debug_bounds("field-error").is_some()
+        }),
+        "a branch checked out elsewhere says where"
+    );
+    assert!(created(window, &form).is_none());
+    window.update(|window, cx| {
+        window.dispatch_action(Box::new(gpui_kit::component::dialog::Cancel), cx)
+    });
+    window.run_until_parked();
+    window.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.prompt_create_worktree_on(1, parent, Some("existing".into()), window, cx)
+        });
+    });
+    window.run_until_parked();
+    let form = window.read(|app| view.read(app).new_worktree.clone().unwrap());
+    assert!(wait_until(window, |window| created(window, &form).is_some()));
+    let existing = created(window, &form).unwrap();
+    assert_eq!(
+        (existing.branch.as_str(), existing.start.as_deref()),
+        ("existing", None)
+    );
+    assert!(existing.root_directory.ends_with("existing"));
+    window.update(|window, cx| window.dispatch_action(Box::new(Confirm { secondary: false }), cx));
+    assert!(wait_until(window, |window| {
+        window.read(|app| {
+            view.read(app).active_session().is_some_and(|session| {
+                session.workspaces().iter().any(|workspace| {
+                    workspace.root_directory().ends_with("existing")
+                        && workspace
+                            .worktree()
+                            .is_some_and(|worktree| worktree.is_managed())
                 })
             })
         })
@@ -923,10 +979,10 @@ fn worktree_dialogs_offer_what_the_repository_has() {
     }));
 }
 
-/// ADR 0084: a new worktree's unapproved setup asks the Client that made it, and Run runs
-/// it; Run Command lists `[run]` and runs one in its own Tab once its text is approved.
+/// ADR 0087: New Worktree shows a setup not yet approved unticked, and ticking it runs it;
+/// ADR 0084: Run Command lists `[run]` and runs one in its own Tab once its text is approved.
 #[test]
-fn a_worktree_setup_asks_first_and_run_command_runs_in_a_tab() {
+fn a_worktree_setup_runs_when_ticked_and_run_command_runs_in_a_tab() {
     let _serial_guard = acquire_visual_test_lock();
     let temp = TestDirectory::new("worktree-setup");
     let repository = temp.0.join("repository");
@@ -999,26 +1055,41 @@ fn a_worktree_setup_asks_first_and_run_command_runs_in_a_tab() {
     }));
     let parent = parent.unwrap();
 
+    // New Worktree shows the setup it would run, off until approved; ticking it runs it.
     window.update(|window, cx| {
         view.update(cx, |this, cx| {
-            this.send_presenting_layout_to(
-                1,
-                LayoutCommand::CreateWorktree {
-                    parent_workspace_id: parent,
-                    branch: "feat/setup".into(),
-                    start: None,
-                    setup: condr_core::protocol::WorktreeSetup::Ask,
-                },
-                window,
-                cx,
-            );
-        })
+            this.prompt_create_worktree_on(1, parent, None, window, cx)
+        });
     });
-    // The question, then Run.
+    window.run_until_parked();
+    let form = window.read(|app| view.read(app).new_worktree.clone().unwrap());
+    let created = |window: &mut VisualTestContext| {
+        window.read(|app| {
+            let view = view.read(app);
+            view.check_new_worktree(&form.borrow(), app).ok()
+        })
+    };
+    window.simulate_input("feat/setup");
+    assert!(wait_until(window, |window| created(window).is_some()));
+    assert_eq!(
+        created(window).unwrap().setup,
+        condr_core::protocol::WorktreeSetup::Skip,
+        "a setup not yet approved is off"
+    );
+    window.update(|window, cx| _ = window.draw(cx));
+    let toggle = window.debug_bounds("new-worktree-setup-toggle").unwrap();
+    window.simulate_click(toggle.center(), Modifiers::default());
     assert!(wait_until(window, |window| {
-        window.update(|window, cx| window.has_active_dialog(cx))
+        window.update(|window, cx| _ = window.draw(cx));
+        window.debug_bounds("new-worktree-run-setup").is_some()
     }));
-    confirm_alert_dialog(window);
+    let run = window.debug_bounds("new-worktree-run-setup").unwrap();
+    window.simulate_click(run.origin + point(px(8.), px(8.)), Modifiers::default());
+    assert_eq!(
+        created(window).unwrap().setup,
+        condr_core::protocol::WorktreeSetup::Run
+    );
+    window.update(|window, cx| window.dispatch_action(Box::new(Confirm { secondary: false }), cx));
     // A PowerShell started twice on a Windows runner can outlast one wait; a setup the
     // Server gives up on says why in its Pane, after 30 seconds at the latest.
     let ran = repository
@@ -1228,7 +1299,9 @@ fn removing_a_worktree_forces_past_its_changes_and_can_skip_a_failing_teardown()
                 parent_workspace_id: parent,
                 branch: "feat/gone".into(),
                 start: None,
-                setup: condr_core::protocol::WorktreeSetup::Skip,
+                setup: condr_core::protocol::WorktreeSetup::IfApproved,
+                root_directory: None,
+                copy_include: true,
             });
         });
     });

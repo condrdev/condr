@@ -1370,18 +1370,3 @@ impl Condr {
             .into_any_element()
     }
 }
-
-pub(super) fn default_worktree_branch(workspace_name: &str) -> String {
-    let slug = workspace_name
-        .chars()
-        .map(|character| {
-            if character.is_ascii_alphanumeric() || matches!(character, '-' | '_') {
-                character.to_ascii_lowercase()
-            } else {
-                '-'
-            }
-        })
-        .collect::<String>();
-    let slug = slug.trim_matches('-');
-    format!("worktree/{}", if slug.is_empty() { "change" } else { slug })
-}

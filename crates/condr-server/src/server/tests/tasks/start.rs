@@ -171,7 +171,7 @@ fn start_task(
             task,
             place,
             agent: AgentKind::Claude,
-            setup: condr_core::protocol::WorktreeSetup::Skip,
+            setup: condr_core::protocol::WorktreeSetup::IfApproved,
         })
         .unwrap()
         .map(|response| match response {
@@ -333,6 +333,8 @@ fn a_new_worktree_runs_its_setup_before_the_agent_and_a_failed_one_keeps_it() {
                 place: Some(StartPlace::NewWorktree {
                     branch: None,
                     start: None,
+                    root_directory: None,
+                    copy_include: true,
                 }),
                 agent: AgentKind::Claude,
                 setup: condr_core::protocol::WorktreeSetup::Run,
@@ -392,6 +394,8 @@ fn a_start_that_fails_before_typing_undoes_what_it_made() {
         Some(StartPlace::NewWorktree {
             branch: None,
             start: None,
+            root_directory: None,
+            copy_include: true,
         }),
     )
     .unwrap_err();
@@ -415,6 +419,8 @@ fn a_start_that_fails_before_typing_undoes_what_it_made() {
         Some(StartPlace::NewWorktree {
             branch: Some("worktree/kept".into()),
             start: None,
+            root_directory: None,
+            copy_include: true,
         }),
     )
     .unwrap_err();
@@ -444,6 +450,8 @@ fn a_start_that_fails_before_typing_undoes_what_it_made() {
             Some(StartPlace::NewWorktree {
                 branch: Some("main".into()),
                 start: None,
+                root_directory: None,
+                copy_include: true,
             })
         )
         .unwrap_err()
@@ -475,6 +483,8 @@ fn a_new_worktree_start_commits_and_continue_follows_the_record() {
         Some(StartPlace::NewWorktree {
             branch: None,
             start: Some("release".into()),
+            root_directory: None,
+            copy_include: true,
         }),
     )
     .unwrap();
@@ -592,7 +602,7 @@ fn a_second_start_is_refused_and_a_start_outlives_its_requester() {
                     task,
                     place: None,
                     agent: AgentKind::Claude,
-                    setup: condr_core::protocol::WorktreeSetup::Skip,
+                    setup: condr_core::protocol::WorktreeSetup::IfApproved,
                 },
             },
         )
@@ -628,7 +638,7 @@ fn a_second_start_is_refused_and_a_start_outlives_its_requester() {
                 task: later,
                 place: None,
                 agent: AgentKind::Claude,
-                setup: condr_core::protocol::WorktreeSetup::Skip,
+                setup: condr_core::protocol::WorktreeSetup::IfApproved,
             },
         },
     )
@@ -709,6 +719,8 @@ fn archiving_closes_the_workspace_and_removes_a_clean_managed_worktree() {
         Some(StartPlace::NewWorktree {
             branch: None,
             start: None,
+            root_directory: None,
+            copy_include: true,
         }),
     )
     .unwrap();
@@ -729,6 +741,8 @@ fn archiving_closes_the_workspace_and_removes_a_clean_managed_worktree() {
         Some(StartPlace::NewWorktree {
             branch: None,
             start: None,
+            root_directory: None,
+            copy_include: true,
         }),
     )
     .unwrap();
@@ -814,9 +828,11 @@ fn a_server_stopped_mid_start_keeps_the_workspace_without_a_task() {
                 place: Some(StartPlace::NewWorktree {
                     branch: None,
                     start: None,
+                    root_directory: None,
+                    copy_include: true,
                 }),
                 agent: AgentKind::Claude,
-                setup: condr_core::protocol::WorktreeSetup::Skip,
+                setup: condr_core::protocol::WorktreeSetup::IfApproved,
             },
         },
     )

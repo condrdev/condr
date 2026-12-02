@@ -202,3 +202,5 @@ Delivery, each step merged on its own:
 > ADR 0084 moves a Start's commit point, for a new worktree with a setup, to the setup's start: it waits for the setup, types the Agent after a success or a skip, and answers then.
 
 > ADR 0085 archives a Task whose worktree cannot be removed, changes or a failed teardown, all the same: its Workspace closes, the worktree stays and the GUI says why.
+
+> ADR 0087 gives a Task's New worktree the New Worktree dialog's fields: the branch it starts from, the folder and where it goes, and the repository's own setup.

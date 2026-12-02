@@ -15,8 +15,6 @@ const PROMPT_TIMEOUT: Duration = Duration::from_secs(30);
 /// One worktree's setup, kept by its first Pane.
 pub(super) struct SetupRun {
     pub(super) workspace_id: WorkspaceId,
-    /// The repository and the commands as approving them would record.
-    repository: PathBuf,
     commands: RepositoryCommands,
     phase: SetupPhase,
     /// A failure `agent start` already reported, so the next one proceeds.
@@ -25,8 +23,6 @@ pub(super) struct SetupRun {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum SetupPhase {
-    /// Waiting for the answer of the Client that asked for the worktree.
-    Asking,
     /// Approved, waiting for the shell's prompt.
     Queued {
         deadline: Instant,
@@ -48,7 +44,6 @@ impl SetupPhase {
     /// What the CLI says about it.
     pub(super) fn status(&self) -> String {
         match self {
-            Self::Asking => "asking".into(),
             Self::Queued { .. } | Self::Running { .. } => "running".into(),
             Self::Succeeded => "succeeded".into(),
             Self::Failed(Some(code)) => format!("failed with exit code {code}"),
@@ -64,20 +59,26 @@ pub(super) struct Readiness {
     pub(super) commands: Result<RepositoryCommands, String>,
     pub(super) copy_failures: Vec<String>,
     pub(super) setup: WorktreeSetup,
-    /// The connection that asked, which a question goes to.
+    /// The connection that asked, which hears what failed to copy.
     pub(super) requester: Option<ClientWriter>,
 }
 
 impl Readiness {
-    /// Copies what `parent`'s include file names into `child` and reads `parent`'s commands:
-    /// the repository's files as they are on disk, which Repository Settings edits (ADR 0086).
+    /// Copies what `parent`'s include file names into `child`, unless the person left that
+    /// unticked (ADR 0087), and reads `parent`'s commands: the repository's files as they
+    /// are on disk, which Repository Settings edits (ADR 0086).
     pub(super) fn prepare(
         parent: &GitRepository,
         child: &GitRepository,
         setup: WorktreeSetup,
+        copy_include: bool,
         requester: Option<ClientWriter>,
     ) -> Self {
-        let report = parent.copy_included(child.root());
+        let report = if copy_include {
+            parent.copy_included(child.root())
+        } else {
+            condr_core::IncludeReport::default()
+        };
         if !report.copied.is_empty() {
             tracing::info!(
                 "copied {} ignored paths into the worktree {}",
@@ -96,9 +97,9 @@ impl Readiness {
 }
 
 impl RuntimeState {
-    /// Starts the setup of the worktree `workspace_id` just opened on, in `pane_id`: runs an
-    /// approved one, asks about one that is not, or records why it does not run. What the
-    /// include file could not copy is said in the Pane and to the requester.
+    /// Starts the setup of the worktree `workspace_id` just opened on, in `pane_id`: runs it
+    /// as `setup` says, or records why it does not run. What the include file could not
+    /// copy is said in the Pane and to the requester.
     pub(super) fn begin_worktree_setup(
         &mut self,
         workspace_id: WorkspaceId,
@@ -122,18 +123,16 @@ impl RuntimeState {
                 RepositoryCommands::default()
             }
         };
-        let ready = |ask: bool| ServerMessage::WorktreeReady {
-            workspace_id,
-            repository: repository.clone(),
-            setup: commands.setup.clone(),
-            teardown: commands.teardown.clone(),
-            ask,
-            copy_failures: copy_failures.clone(),
-        };
+        if let Some(requester) = requester.as_ref().filter(|_| !copy_failures.is_empty()) {
+            queue_message(
+                requester,
+                ServerMessage::WorktreeReady {
+                    workspace_id,
+                    copy_failures: copy_failures.clone(),
+                },
+            );
+        }
         let Some(key) = commands.worktree_approval(&repository) else {
-            if let Some(requester) = requester.as_ref().filter(|_| !copy_failures.is_empty()) {
-                queue_message(requester, ready(false));
-            }
             return;
         };
         if commands.setup.is_none() {
@@ -141,26 +140,20 @@ impl RuntimeState {
             return;
         }
         let approved = self.approvals.contains(&key);
-        let phase = match (approved, setup, &requester) {
-            (true, _, _) => SetupPhase::Queued {
-                deadline: Instant::now() + PROMPT_TIMEOUT,
-            },
-            (false, WorktreeSetup::Run, _) => {
+        let queued = || SetupPhase::Queued {
+            deadline: Instant::now() + PROMPT_TIMEOUT,
+        };
+        let phase = match (setup, approved) {
+            (WorktreeSetup::Skip, _) => SetupPhase::Skipped("Run setup was not ticked".into()),
+            (WorktreeSetup::Run, false) => {
                 self.approve(key);
-                SetupPhase::Queued {
-                    deadline: Instant::now() + PROMPT_TIMEOUT,
-                }
+                queued()
             }
-            (false, WorktreeSetup::Ask, Some(_)) => SetupPhase::Asking,
-            (false, _, _) => SetupPhase::Skipped(
+            (_, true) => queued(),
+            (WorktreeSetup::IfApproved, false) => SetupPhase::Skipped(
                 "condr.toml's setup is not approved; pass --trust to run it".into(),
             ),
         };
-        if let Some(requester) = &requester
-            && (phase == SetupPhase::Asking || !copy_failures.is_empty())
-        {
-            queue_message(requester, ready(phase == SetupPhase::Asking));
-        }
         if let SetupPhase::Skipped(reason) = &phase {
             self.print_in_pane(pane_id, &format!("Condr skipped the setup: {reason}"));
         }
@@ -168,38 +161,11 @@ impl RuntimeState {
             pane_id,
             SetupRun {
                 workspace_id,
-                repository,
                 commands,
                 phase,
                 reported: false,
             },
         );
-    }
-
-    /// The person's answer for the worktree `workspace_id`: run its setup, which approves
-    /// it, or skip it. An answer to nothing asked is dropped.
-    pub(super) fn answer_worktree_setup(&mut self, workspace_id: WorkspaceId, run: bool) {
-        let Some(pane_id) = self
-            .worktree_setups
-            .iter()
-            .find(|(_, setup)| {
-                setup.workspace_id == workspace_id && setup.phase == SetupPhase::Asking
-            })
-            .map(|(pane_id, _)| *pane_id)
-        else {
-            return;
-        };
-        let setup = self.worktree_setups.get_mut(&pane_id).expect("found above");
-        if !run {
-            setup.phase = SetupPhase::Skipped("the person skipped it".into());
-            return;
-        }
-        setup.phase = SetupPhase::Queued {
-            deadline: Instant::now() + PROMPT_TIMEOUT,
-        };
-        if let Some(key) = setup.commands.worktree_approval(&setup.repository) {
-            self.approve(key);
-        }
     }
 
     /// Whether `pane_id`'s worktree has a setup still to run.
@@ -288,9 +254,6 @@ pub(super) fn drive_worktree_setup(
         };
         if setup.phase.settled() {
             return false;
-        }
-        if setup.phase == SetupPhase::Asking {
-            return true;
         }
         if !state.terminal_is_current(pane_id, instance_id) {
             return false;

@@ -39,8 +39,12 @@ pub(super) enum ExternalLayoutPlan {
         branch: String,
         start: Option<String>,
         worktree_root: Option<PathBuf>,
-        /// What its declared setup does unapproved, and who is asked (ADR 0084).
+        /// The folder the person chose, else the Server's rule (ADR 0087).
+        root_directory: Option<PathBuf>,
+        /// What its declared setup does (ADR 0084), whether the include file is copied
+        /// (ADR 0087), and who hears what failed to copy.
         setup: condr_core::protocol::WorktreeSetup,
+        copy_include: bool,
         requester: Option<ClientWriter>,
     },
     OpenWorktree {
@@ -147,6 +151,8 @@ pub(super) fn external_layout_plan(
             branch,
             start,
             setup,
+            root_directory,
+            copy_include,
         } => {
             let parent_root = state
                 .session
@@ -160,7 +166,9 @@ pub(super) fn external_layout_plan(
                 branch: branch.clone(),
                 start: start.clone(),
                 worktree_root: state.worktree_root.clone(),
+                root_directory: root_directory.clone(),
                 setup: *setup,
+                copy_include: *copy_include,
                 requester: None,
             }
         }
@@ -297,17 +305,27 @@ pub(super) fn prepare_external_layout(
             branch,
             start,
             worktree_root,
+            root_directory,
             setup,
+            copy_include,
             requester,
         } => {
             let parent = discover_repository(&parent_root)
                 .map_err(|error| error.to_string())?
                 .ok_or_else(|| "parent Workspace is not a Git repository".to_string())?;
+            let destination = root_directory.unwrap_or_else(|| {
+                worktree_destination(parent.root(), branch.trim(), worktree_root.as_deref())
+            });
             let (child, base_branch, created_branch) =
-                create_worktree(&parent, &branch, start.as_deref(), worktree_root.as_deref())
+                create_worktree_at(&parent, &branch, start.as_deref(), &destination)
                     .map_err(|error| error.to_string())?;
-            let readiness =
-                super::worktree_setup::Readiness::prepare(&parent, &child, setup, requester);
+            let readiness = super::worktree_setup::Readiness::prepare(
+                &parent,
+                &child,
+                setup,
+                copy_include,
+                requester,
+            );
             // The shell starts in `apply_prepared_external_layout`, once the Pane exists
             // and its id can go into the shell's environment.
             Ok(PreparedExternalLayout::CreateWorktree {
