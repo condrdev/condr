@@ -1,6 +1,6 @@
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Child, Command, Output, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -602,7 +602,7 @@ fn worktree_create_starts_an_agent_named_after_its_branch_on_its_first_prompt() 
 #[test]
 fn a_worktree_is_made_ready_before_its_agent_and_runs_its_declared_commands() {
     // A shell whose integration marks each command's end, which macOS's bash 3.2 lacks.
-    let shell = if Path::new("/bin/zsh").exists() {
+    let shell = if std::path::Path::new("/bin/zsh").exists() {
         "/bin/zsh"
     } else {
         "/bin/bash"

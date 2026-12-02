@@ -491,7 +491,21 @@ fn worktree_actions_use_the_workspace_context_and_real_server() {
     window.update(|window, cx| _ = window.draw(cx));
     window.simulate_keystrokes("down down down down enter");
     window.run_until_parked();
-    // The repository's linked worktrees are listed, git's own among them (ADR 0083).
+    // The repository's linked worktrees are listed, git's own among them (ADR 0083), as the
+    // Server spells the folder.
+    let mut listed = None;
+    assert!(wait_until(window, |window| {
+        listed = window.read(|app| {
+            view.read(app)
+                .listed_branches(1, parent_workspace_id.unwrap())?
+                .worktrees
+                .iter()
+                .find(|listed| listed.branch.as_deref() == Some("feature/ui"))
+                .map(|listed| listed.root.clone())
+        });
+        listed.is_some()
+    }));
+    let worktree = listed.unwrap();
     let row = leaked_selector(format!("worktree-row-{}", worktree.display()));
     assert!(wait_until(window, |window| {
         window.update(|window, cx| _ = window.draw(cx));
