@@ -23,9 +23,6 @@ sidebar:
     rename:
       en: Rename Workspace
       zh-CN: 重命名 Workspace
-    run_command:
-      en: Run Command
-      zh-CN: 运行命令
     repository_settings:
       en: Repository Settings
       zh-CN: 仓库设置

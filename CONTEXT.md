@@ -206,16 +206,16 @@ A linked Git worktree created by Condr and explicitly associated with its parent
 _Avoid_: Git Workspace, any detected worktree
 
 **Approval**:
-The person's consent to the commands a repository's `condr.toml` declares, a worktree's setup and teardown together or one `[run]` command, kept by the Server for exactly that text in that repository; a changed command asks again (ADR 0084). Saving them in Repository Settings gives it (ADR 0086), and so does ticking Run setup in the New Worktree dialog (ADR 0087).
+The person's consent to the commands a repository's `condr.toml` declares, a worktree's setup and teardown together or one Run Configuration, kept by the Server for exactly that text in that repository; a changed command asks again (ADR 0084). Saving them in Repository Settings or the Run Configurations dialog gives it (ADR 0086, ADR 0088), and so does ticking Run setup in the New Worktree dialog (ADR 0087).
 _Avoid_: trust (the CLI's `--trust` gives one), permission (an Agent's)
 
 **Repository Settings**:
 The Settings page, Repositories, that edits what a repository's own files declare for its worktrees: the ignored files to copy (`.worktreeinclude`), the setup and the teardown (`condr.toml`'s `[worktree]`), one group per repository that is the Root of an open Workspace on the selected Device. A Workspace's menu opens it on its repository, a worktree's on its parent's (ADR 0086).
 _Avoid_: project settings, worktree config
 
-**Run Command**:
-A named command of a repository's `condr.toml` `[run]`, run in a Tab of its own named after it, which shows again while still open (ADR 0084).
-_Avoid_: script, task (a Task is written work)
+**Run Configuration**:
+A named command of a repository's `condr.toml` `[run]`, picked and run from the Run widget in the title bar, each run in a Tab of its own named after it, which runs it again once its command ended; while it runs, running it again stops it first unless it allows multiple instances (ADR 0084, ADR 0088). The Run Configurations dialog and Repository Settings edit them with one editor.
+_Avoid_: Run Command, script, task (a Task is written work)
 
 **Session Snapshot**:
 A durable description of Session structure and references to Agent Conversations, including an empty Session, used to rebuild the arrangement after a Server restart. It contains neither terminal history nor live processes nor conversation contents; those contents remain owned by the native CLI.
@@ -248,6 +248,7 @@ The GUI's Simplified Chinese keeps Condr's own concepts in English, as condr.dev
 | Root Directory | 根目录 |
 | Base Branch | 基准分支 |
 | Repository Settings, Repositories | 仓库设置、仓库 |
+| Run Configuration, Run, Stop | 运行配置、运行、停止 |
 | Changes, Files, Git History | 变更、文件、Git 历史 |
 | Start Condr at login (Autostart) | 登录时启动 Condr |
 | Update Channel | 更新通道 |

@@ -769,6 +769,7 @@ fn wire_projected_hyperlinks_are_committed_as_the_client_baseline() {
             title: None,
             attention: false,
             progress: None,
+            command_running: false,
         })],
     )
     .unwrap();
@@ -1250,6 +1251,7 @@ fn bootstrap_dynamic_records_are_split_and_reassembled() {
                 title: None,
                 attention: false,
                 progress: None,
+                command_running: false,
             },
             PaneTerminalSnapshot {
                 pane_id: second_pane,
@@ -1258,6 +1260,7 @@ fn bootstrap_dynamic_records_are_split_and_reassembled() {
                 title: None,
                 attention: false,
                 progress: None,
+                command_running: false,
             },
         ],
         agents: Vec::new(),

@@ -136,6 +136,17 @@ pub enum ClientMessage {
         teardown: Option<String>,
         include: Option<String>,
     },
+    /// Writes the run configurations into that repository's `condr.toml` in this order and
+    /// approves them (ADR 0088); `renamed` is each (old, new) name. Answered with
+    /// [`ServerMessage::RepositorySettings`].
+    SaveRunConfigurations {
+        server_id: ServerId,
+        session_id: SessionId,
+        request_id: u64,
+        workspace_id: WorkspaceId,
+        configurations: Vec<crate::RunConfiguration>,
+        renamed: Vec<(String, String)>,
+    },
     /// What Create Worktree and Open Existing Worktree offer (ADR 0083); with `fetch`, after
     /// the person's own `git fetch` of the remote `start` names, else of the default one.
     /// Answered with [`ServerMessage::GitBranches`].
@@ -493,13 +504,16 @@ pub enum LayoutCommand {
         root_directory: Option<PathBuf>,
         copy_include: bool,
     },
-    /// `[run] name` of the Workspace's `condr.toml` in a Tab of its own, or the Tab still
-    /// open from the last time (ADR 0084); `approve` approves `command`, the text shown.
+    /// The run configuration `name` of the Workspace's `condr.toml` in its Tab (ADR 0084,
+    /// ADR 0088): again at that Tab's prompt, else in a new Tab; one that only runs alone
+    /// and runs shows its Tab, or with `restart` is stopped and run again. `approve`
+    /// approves `command`, the text shown.
     RunCommand {
         workspace_id: WorkspaceId,
         name: String,
         command: String,
         approve: bool,
+        restart: bool,
     },
     OpenWorktree {
         parent_workspace_id: WorkspaceId,
@@ -768,6 +782,8 @@ pub struct PaneTerminalSnapshot {
     pub attention: bool,
     /// The program's progress, from OSC 9;4 or an OSC 7501 percentage (ADR 0054).
     pub progress: Option<TerminalProgress>,
+    /// A shell command runs, as its shell marked it (ADR 0088).
+    pub command_running: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -884,7 +900,7 @@ pub struct RepositorySettings {
     pub teardown: Option<String>,
     /// The include file's text; `None` without the file.
     pub include: Option<String>,
-    pub run: Vec<RunCommandEntry>,
+    pub run: Vec<RunEntry>,
     /// The file has a `[windows]` table, whose commands stand in for these on Windows.
     pub windows_overrides: bool,
     /// The setup and teardown this Server would run are approved.
@@ -897,13 +913,28 @@ pub struct RepositorySettings {
     pub runs_teardown: Option<String>,
 }
 
-/// One `[run]` command (ADR 0084).
+/// One run configuration (ADR 0088) as written, with what runs on the Server.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct RunCommandEntry {
+pub struct RunEntry {
     pub name: String,
+    /// As written, without its Windows override.
     pub command: String,
-    /// Approved as it reads now.
+    pub parallel: bool,
+    /// What runs on the Server, its Windows override standing in on Windows.
+    pub runs: String,
+    /// `runs` is approved as it reads now.
     pub approved: bool,
+}
+
+impl RunEntry {
+    /// The configuration as written, which Run Configurations edits.
+    pub fn configuration(&self) -> crate::RunConfiguration {
+        crate::RunConfiguration {
+            name: self.name.clone(),
+            command: self.command.clone(),
+            parallel: self.parallel,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -991,6 +1022,11 @@ pub enum SessionEvent {
         pane_id: PaneId,
         exit_code: Option<i32>,
         duration_secs: u64,
+    },
+    /// A shell command started or ended, as the Pane's shell marked it (ADR 0088).
+    CommandRunningChanged {
+        pane_id: PaneId,
+        running: bool,
     },
     /// The ordered, coalesced BEL attention state for this Pane (ADR 0036).
     TerminalAttentionChanged {

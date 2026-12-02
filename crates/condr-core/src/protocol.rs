@@ -41,9 +41,7 @@ pub use messages::{
     ServerSettings, SessionBootstrap, SessionEvent, SessionId, SessionOverview, TerminalFrameBatch,
     TerminalFrameChunk, UnknownMessage, Uptime, WorkspaceGitSnapshot, relative_age, uptime_text,
 };
-pub use messages::{
-    RemovalPreview, RepositorySettings, RunCommandEntry, WorktreeSetup, WorktreeTeardown,
-};
+pub use messages::{RemovalPreview, RepositorySettings, RunEntry, WorktreeSetup, WorktreeTeardown};
 pub use pb::{
     decode_team_record, decode_team_run_record, encode_team_record, encode_team_run_record,
 };

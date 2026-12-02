@@ -38,6 +38,8 @@ pub struct SessionModel {
     pub agent_unseen: HashSet<PaneId>,
     /// Panes that rang BEL while no Client had them focused.
     pub attention: HashSet<PaneId>,
+    /// Panes whose shell runs a command, between its OSC 133 C and D (ADR 0088).
+    pub running_commands: HashSet<PaneId>,
     pub workspace_git: HashMap<WorkspaceId, WorkspaceGitSnapshot>,
     pub zoomed_panes: HashSet<PaneId>,
     /// Server-owned preferences from the Bootstrap, kept current by events.
@@ -91,6 +93,11 @@ impl SessionModel {
             .terminals
             .iter()
             .filter_map(|terminal| terminal.attention.then_some(terminal.pane_id))
+            .collect();
+        self.running_commands = bootstrap
+            .terminals
+            .iter()
+            .filter_map(|terminal| terminal.command_running.then_some(terminal.pane_id))
             .collect();
         self.terminals.clear();
         self.exited.clear();
@@ -185,6 +192,8 @@ impl SessionModel {
         self.agents.retain(|pane_id, _| live.contains(pane_id));
         self.agent_unseen.retain(|pane_id| live.contains(pane_id));
         self.attention.retain(|pane_id| live.contains(pane_id));
+        self.running_commands
+            .retain(|pane_id| live.contains(pane_id));
         self.workspace_git
             .retain(|workspace_id, _| live_workspaces.contains(workspace_id));
         Ok(previous)
@@ -237,6 +246,15 @@ impl SessionModel {
             Some(progress) => self.terminal_progress.insert(pane_id, progress),
             None => self.terminal_progress.remove(&pane_id),
         };
+    }
+
+    /// Records a `CommandRunningChanged` (ADR 0088).
+    pub fn apply_command_running(&mut self, pane_id: PaneId, running: bool) {
+        if running {
+            self.running_commands.insert(pane_id);
+        } else {
+            self.running_commands.remove(&pane_id);
+        }
     }
 
     /// Applies an `AgentChanged`.
@@ -467,6 +485,7 @@ mod tests {
             title: Some("build".into()),
             attention: true,
             progress: None,
+            command_running: false,
         };
         let mut model = SessionModel::default();
         model.watch_terminals(HashSet::new());

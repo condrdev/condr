@@ -333,6 +333,7 @@ impl Session {
             Tab {
                 id: tab_id,
                 name: String::new(),
+                run: None,
                 layout: TabLayout::single(pane),
             },
         );

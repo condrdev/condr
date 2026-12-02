@@ -554,6 +554,34 @@ impl TryFrom<&ClientMessage> for super::ClientMessage {
                 teardown: teardown.clone(),
                 include: include.clone(),
             }),
+            ClientMessage::SaveRunConfigurations {
+                server_id,
+                session_id,
+                request_id,
+                workspace_id,
+                configurations,
+                renamed,
+            } => Message::SaveRunConfigurations(super::SaveRunConfigurations {
+                server_id: server_id.0,
+                session_id: session_id.0,
+                request_id: *request_id,
+                workspace_id: workspace_id.as_u64(),
+                configurations: configurations
+                    .iter()
+                    .map(|configuration| super::RunConfiguration {
+                        name: configuration.name.clone(),
+                        command: configuration.command.clone(),
+                        parallel: configuration.parallel,
+                    })
+                    .collect(),
+                renamed: renamed
+                    .iter()
+                    .map(|(from, to)| super::RunRename {
+                        from: from.clone(),
+                        to: to.clone(),
+                    })
+                    .collect(),
+            }),
             ClientMessage::GitBranches {
                 server_id,
                 session_id,
@@ -876,6 +904,38 @@ fn decode_client_message(message: super::ClientMessage) -> WireResult<ClientMess
                 teardown: save.teardown,
                 include: save.include,
             },
+            Message::SaveRunConfigurations(save) => {
+                bounded(
+                    save.configurations.len(),
+                    MAX_LOG_REFS,
+                    "run configurations",
+                )?;
+                bounded(
+                    save.renamed.len(),
+                    MAX_LOG_REFS,
+                    "renamed run configurations",
+                )?;
+                ClientMessage::SaveRunConfigurations {
+                    server_id: ServerId(save.server_id),
+                    session_id: SessionId(save.session_id),
+                    request_id: save.request_id,
+                    workspace_id: workspace(save.workspace_id),
+                    configurations: save
+                        .configurations
+                        .into_iter()
+                        .map(|configuration| crate::RunConfiguration {
+                            name: configuration.name,
+                            command: configuration.command,
+                            parallel: configuration.parallel,
+                        })
+                        .collect(),
+                    renamed: save
+                        .renamed
+                        .into_iter()
+                        .map(|rename| (rename.from, rename.to))
+                        .collect(),
+                }
+            }
             Message::GitBranches(request) => ClientMessage::GitBranches {
                 server_id: ServerId(request.server_id),
                 session_id: SessionId(request.session_id),
@@ -1199,11 +1259,13 @@ impl TryFrom<&LayoutCommand> for super::LayoutCommand {
                 name,
                 command,
                 approve,
+                restart,
             } => Command::RunCommand(super::RunCommand {
                 workspace_id: workspace_id.as_u64(),
                 name: name.clone(),
                 command: command.clone(),
                 approve: *approve,
+                restart: *restart,
             }),
             LayoutCommand::OpenWorktree {
                 parent_workspace_id,
@@ -1401,6 +1463,7 @@ impl TryFrom<super::LayoutCommand> for LayoutCommand {
                 name: run.name,
                 command: run.command,
                 approve: run.approve,
+                restart: run.restart,
             },
             Command::OpenWorktree(open) => Self::OpenWorktree {
                 parent_workspace_id: workspace(open.parent_workspace_id),
@@ -1676,6 +1739,7 @@ impl TryFrom<&BootstrapRecord> for super::BootstrapRecord {
                         title: terminal.title.clone(),
                         attention: terminal.attention,
                         progress: terminal.progress.map(encode_progress),
+                        command_running: terminal.command_running,
                     })
                 }
                 BootstrapRecord::Agent(agent) => Record::Agent(encode_pane_agent(agent)),
@@ -1703,6 +1767,7 @@ pub(crate) fn decode_bootstrap_record(
             title: terminal.title,
             attention: terminal.attention,
             progress: terminal.progress.map(decode_progress).transpose()?,
+            command_running: terminal.command_running,
         }),
         Record::Agent(agent) => BootstrapRecord::Agent(decode_pane_agent(agent)?),
         Record::WorkspaceGit(git) => BootstrapRecord::WorkspaceGit(decode_git(git)?),
@@ -1794,6 +1859,12 @@ impl TryFrom<&SessionEvent> for super::SessionEvent {
                 exit_code: *exit_code,
                 duration_secs: *duration_secs,
             }),
+            SessionEvent::CommandRunningChanged { pane_id, running } => {
+                Event::CommandRunningChanged(super::CommandRunningChanged {
+                    pane_id: pane_id.as_u64(),
+                    running: *running,
+                })
+            }
             SessionEvent::TerminalAttentionChanged { pane_id, attention } => {
                 Event::TerminalAttentionChanged(super::TerminalAttentionChanged {
                     pane_id: pane_id.as_u64(),
@@ -1869,6 +1940,10 @@ impl TryFrom<super::SessionEvent> for SessionEvent {
             Event::TerminalAttentionChanged(changed) => Self::TerminalAttentionChanged {
                 pane_id: pane(changed.pane_id),
                 attention: changed.attention,
+            },
+            Event::CommandRunningChanged(changed) => Self::CommandRunningChanged {
+                pane_id: pane(changed.pane_id),
+                running: changed.running,
             },
             Event::AgentUnseenChanged(changed) => Self::AgentUnseenChanged {
                 pane_id: pane(changed.pane_id),
@@ -2346,10 +2421,12 @@ impl TryFrom<&ServerMessage> for super::ServerMessage {
                             run: settings
                                 .run
                                 .iter()
-                                .map(|entry| super::RunCommandEntry {
+                                .map(|entry| super::RunEntry {
                                     name: entry.name.clone(),
                                     command: entry.command.clone(),
                                     approved: entry.approved,
+                                    parallel: entry.parallel,
+                                    runs: entry.runs.clone(),
                                 })
                                 .collect(),
                             windows_overrides: settings.windows_overrides,
@@ -2690,10 +2767,12 @@ fn decode_server_message(message: server_message::Message) -> WireResult<ServerM
                         run: settings
                             .run
                             .into_iter()
-                            .map(|entry| crate::protocol::RunCommandEntry {
+                            .map(|entry| crate::protocol::RunEntry {
                                 name: entry.name,
                                 command: entry.command,
                                 approved: entry.approved,
+                                parallel: entry.parallel,
+                                runs: entry.runs,
                             })
                             .collect(),
                         windows_overrides: settings.windows_overrides,

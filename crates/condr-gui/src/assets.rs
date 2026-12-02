@@ -74,7 +74,7 @@ gpui_kit::assets::icon_assets!(
         SquareArrowUpRight,
         // The sidebars' right-click menus.
         Pencil,
-        // Run Command (ADR 0084).
+        // The Run widget and its configurations (ADR 0088).
         SquareTerminal,
         GitBranchPlus,
         GitBranchMinus,

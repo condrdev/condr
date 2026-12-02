@@ -37,3 +37,5 @@ Tests: in `condr-core`, `condr.toml` with its Windows overrides and the approval
 > ADR 0086 reads the setup, the teardown, `.worktreeinclude` and `[run]` from the repository's Root on disk, not from the worktree's commit, and edits them in Settings > Repositories, whose Save approves them.
 
 > ADR 0087 shows the include file and the setup in the New Worktree dialog, where ticking Run setup approves it; `ask`, `WorktreeSetupAnswer` and the question after Create go, and `if_approved` is the CLI's default.
+
+> ADR 0088 replaces Run Command with IntelliJ IDEA's Run widget in the title bar and its Run Configurations dialog: a configuration's Tab runs it again once its command ended, one that allows multiple instances opens another Tab, and the Server tracks whether each runs from its shell's OSC 133 marks.

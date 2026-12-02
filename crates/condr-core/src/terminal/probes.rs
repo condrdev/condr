@@ -64,6 +64,8 @@ pub struct TerminalNoticeBatch {
     pub notifications: Vec<TerminalNotification>,
     /// Commands that ran [`LONG_COMMAND`] or longer, oldest first (ADR 0055).
     pub finished_commands: Vec<FinishedCommand>,
+    /// Whether a shell command runs now, when that changed (ADR 0088).
+    pub command_running: Option<bool>,
 }
 
 /// A shell command that ran at least [`LONG_COMMAND`] without an Agent in it, as its
@@ -92,6 +94,7 @@ impl TerminalNoticeBatch {
             && self.progress.is_none()
             && self.notifications.is_empty()
             && self.finished_commands.is_empty()
+            && self.command_running.is_none()
     }
 }
 
@@ -107,6 +110,8 @@ impl TerminalNoticeProbe {
             progress: notices.take_progress(),
             notifications: std::mem::take(&mut notices.notifications),
             finished_commands: std::mem::take(&mut notices.finished_commands),
+            command_running: std::mem::take(&mut notices.command_changed)
+                .then(|| notices.command.is_some()),
         }
     }
 

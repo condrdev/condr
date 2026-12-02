@@ -558,9 +558,10 @@ struct RuntimeState {
     pending_clones: std::collections::HashMap<PaneId, clones::PendingClone>,
     /// Each new worktree's setup, by its first Pane (ADR 0084).
     worktree_setups: std::collections::HashMap<PaneId, worktree_setup::SetupRun>,
-    /// A `[run]` command until its Tab's shell is ready, and the Tab each one opened.
+    /// A run configuration's command until its Tab's shell is ready (ADR 0088).
     pending_runs: std::collections::HashMap<PaneId, worktree_setup::PendingRun>,
-    run_tabs: std::collections::HashMap<(WorkspaceId, String), condr_core::TabId>,
+    /// Panes whose shell runs a command, as it marked it (ADR 0088).
+    running_commands: std::collections::HashSet<PaneId>,
     /// The repository commands the person approved, by key (ADR 0084).
     approvals: std::collections::HashSet<String>,
     /// Where declared scripts are written before they run.
@@ -712,6 +713,7 @@ struct BootstrapTerminalCapture {
     title: Option<String>,
     attention: bool,
     progress: Option<TerminalProgress>,
+    command_running: bool,
 }
 
 impl BootstrapCapture {
@@ -733,6 +735,7 @@ impl BootstrapCapture {
                     title: terminal.title,
                     attention: terminal.attention,
                     progress: terminal.progress,
+                    command_running: terminal.command_running,
                 })
                 .collect(),
             agents: self.agents,
@@ -798,7 +801,7 @@ impl RuntimeState {
             pending_clones: std::collections::HashMap::new(),
             worktree_setups: std::collections::HashMap::new(),
             pending_runs: std::collections::HashMap::new(),
-            run_tabs: std::collections::HashMap::new(),
+            running_commands: std::collections::HashSet::new(),
             approvals: std::collections::HashSet::new(),
             scripts_directory: std::env::temp_dir().join("condr-scripts"),
             terminal_titles: std::collections::HashMap::new(),

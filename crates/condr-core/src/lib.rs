@@ -69,7 +69,7 @@ pub use paths::{
     config_directory, data_directory, log_directory, runtime_directory, state_directory,
 };
 #[cfg(feature = "runtime")]
-pub use repository_commands::{COMMANDS_FILE, RepositoryCommands, commands_root};
+pub use repository_commands::{COMMANDS_FILE, RepositoryCommands, RunConfiguration, commands_root};
 pub use session::{
     CloseOutcome, Pane, PaneContent, PaneDirection, PaneId, PaneLayout, PaneRect, Session,
     SplitDirection, Tab, TabId, Viewer, ViewerKind, Workspace, WorkspaceId, WorktreeAssociation,

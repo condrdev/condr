@@ -627,7 +627,11 @@ fn a_worktree_is_made_ready_before_its_agent_and_runs_its_declared_commands() {
     git(&["init", "-q", "--initial-branch", "main"]);
     git(&["config", "user.name", "Condr Tests"]);
     git(&["config", "user.email", "condr@example.invalid"]);
-    std::fs::write(repository.join(".gitignore"), ".env\nsetup-ran\nrun-ran\n").unwrap();
+    std::fs::write(
+        repository.join(".gitignore"),
+        ".env\nsetup-ran\nrun-ran\nserved\nstubborn\n",
+    )
+    .unwrap();
     std::fs::write(repository.join(".worktreeinclude"), ".env\n").unwrap();
     std::fs::write(
         repository.join("condr.toml"),
@@ -713,7 +717,8 @@ fn a_worktree_is_made_ready_before_its_agent_and_runs_its_declared_commands() {
             .is_dir()
     );
 
-    // `[run]`: refused until approved, then a Tab of its own, shown again the next time.
+    // `[run]`: refused until approved, then a Tab of its own, where it runs again once it
+    // ended (ADR 0088).
     let mut connection = server.connect();
     let workspace = condr_core::WorkspaceId::from_u64(parent.parse().unwrap());
     let run = |connection: &mut ClientConnection, approve: bool| {
@@ -723,6 +728,7 @@ fn a_worktree_is_made_ready_before_its_agent_and_runs_its_declared_commands() {
                 name: "hello".into(),
                 command: "printf hi > run-ran".into(),
                 approve,
+                restart: false,
             })
             .unwrap()
     };
@@ -737,12 +743,19 @@ fn a_worktree_is_made_ready_before_its_agent_and_runs_its_declared_commands() {
         panic!("a Tab for the command");
     };
     assert_eq!(wait_for(repository.join("run-ran")), "hi");
-    let condr_core::protocol::LayoutResult::TabCreated { tab_id: again, .. } =
-        run(&mut connection, false).unwrap()
-    else {
-        panic!("the same Tab");
-    };
-    assert_eq!(again, tab_id, "a second run shows the Tab still open");
+    std::fs::remove_file(repository.join("run-ran")).unwrap();
+    // Until the shell says the command ended, Run only shows its Tab.
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !repository.join("run-ran").exists() {
+        assert!(Instant::now() < deadline, "the command never ran again");
+        let condr_core::protocol::LayoutResult::TabCreated { tab_id: again, .. } =
+            run(&mut connection, false).unwrap()
+        else {
+            panic!("the same Tab");
+        };
+        assert_eq!(again, tab_id, "a second run uses the Tab it ran in");
+        thread::sleep(Duration::from_millis(500));
+    }
 
     // ADR 0086: Repository Settings reads the repository's files from a worktree too, and
     // what it saves is approved, so the next worktree runs it without --trust.
@@ -778,7 +791,86 @@ fn a_worktree_is_made_ready_before_its_agent_and_runs_its_declared_commands() {
     let next = server.ok(&["worktree", "create", "feat/saved", "--parent", &parent]);
     assert_eq!(next["setup"], "running", "{next}");
     assert_eq!(wait_for(root(&next).join("setup-ran")), "saved");
+
+    // ADR 0088: run configurations saved in order and approved; one that still runs is
+    // stopped and run again when asked to, and one that may run several times gets a
+    // second Tab.
+    let configuration = |name: &str, command: &str, parallel| condr_core::RunConfiguration {
+        name: name.into(),
+        command: command.into(),
+        parallel,
+    };
+    let saved = connection
+        .save_run_configurations(
+            workspace,
+            vec![
+                configuration("greet", "printf hi > run-ran", false),
+                configuration("serve", SERVE, false),
+                configuration("tick", "sleep 60", true),
+                configuration("stubborn", STUBBORN, false),
+            ],
+            vec![("hello".into(), "greet".into())],
+        )
+        .unwrap()
+        .unwrap();
+    let names: Vec<_> = saved.run.iter().map(|run| run.name.as_str()).collect();
+    assert_eq!(names, ["greet", "serve", "tick", "stubborn"]);
+    assert!(saved.run.iter().all(|run| run.approved), "{saved:?}");
+    assert!(saved.run[2].parallel);
+    let start =
+        |connection: &mut ClientConnection, name: &str, command: &str, restart| match connection
+            .layout(condr_core::protocol::LayoutCommand::RunCommand {
+                workspace_id: workspace,
+                name: name.into(),
+                command: command.into(),
+                approve: false,
+                restart,
+            })
+            .unwrap()
+            .unwrap()
+        {
+            condr_core::protocol::LayoutResult::TabCreated { tab_id, .. } => tab_id,
+            other => panic!("{other:?}"),
+        };
+    let served = repository.join("served");
+    let serve = start(&mut connection, "serve", SERVE, false);
+    assert_eq!(wait_for(served.clone()), "x");
+    assert_eq!(
+        start(&mut connection, "serve", SERVE, false),
+        serve,
+        "a running command only shows"
+    );
+    assert_eq!(
+        start(&mut connection, "serve", SERVE, true),
+        serve,
+        "Rerun stops it in its own Tab"
+    );
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while std::fs::read_to_string(&served).unwrap() != "xx" {
+        assert!(Instant::now() < deadline, "Rerun never ran it again");
+        thread::sleep(Duration::from_millis(50));
+    }
+    let tick = start(&mut connection, "tick", "sleep 60", false);
+    let second = start(&mut connection, "tick", "sleep 60", false);
+    assert_ne!(tick, second, "several may run at once");
+
+    // One that ignores Ctrl+C has its Tab closed and runs in a new one.
+    let stubborn = repository.join("stubborn");
+    start(&mut connection, "stubborn", STUBBORN, false);
+    assert_eq!(wait_for(stubborn.clone()), "y");
+    start(&mut connection, "stubborn", STUBBORN, true);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while std::fs::read_to_string(&stubborn).unwrap() != "yy" {
+        assert!(Instant::now() < deadline, "Rerun never replaced its Tab");
+        thread::sleep(Duration::from_millis(50));
+    }
 }
+
+// Each writes its file a second after it started, when the Server has seen the shell say so.
+#[cfg(unix)]
+const SERVE: &str = "sleep 1; printf x >> served; sleep 60";
+#[cfg(unix)]
+const STUBBORN: &str = "trap '' INT; sleep 1; printf y >> stubborn; sleep 60";
 
 #[test]
 fn prompt_wait_outlasts_a_report_that_only_names_the_conversation() {

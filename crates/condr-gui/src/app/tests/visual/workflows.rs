@@ -350,7 +350,7 @@ fn worktree_actions_use_the_workspace_context_and_real_server() {
         Some(workspace),
         "the row a menu acts on keeps a ring while the menu is open"
     );
-    window.simulate_keystrokes("down down down down enter");
+    window.simulate_keystrokes("down down down enter");
     window.run_until_parked();
     assert!(
         window.update(|window, cx| window.has_active_dialog(cx)),
@@ -394,7 +394,7 @@ fn worktree_actions_use_the_workspace_context_and_real_server() {
     window.simulate_mouse_down(managed.center(), MouseButton::Right, Modifiers::default());
     window.run_until_parked();
     window.update(|window, cx| _ = window.draw(cx));
-    window.simulate_keystrokes("down down down down enter");
+    window.simulate_keystrokes("down down down enter");
     window.run_until_parked();
     // The dialog names what would be lost before anything goes (ADR 0085); Cancel keeps it.
     assert!(
@@ -489,7 +489,7 @@ fn worktree_actions_use_the_workspace_context_and_real_server() {
     window.simulate_mouse_down(workspace.center(), MouseButton::Right, Modifiers::default());
     window.run_until_parked();
     window.update(|window, cx| _ = window.draw(cx));
-    window.simulate_keystrokes("down down down down down enter");
+    window.simulate_keystrokes("down down down down enter");
     window.run_until_parked();
     // The repository's linked worktrees are listed, git's own among them (ADR 0083), as the
     // Server spells the folder.
@@ -980,9 +980,10 @@ fn worktree_dialogs_offer_what_the_repository_has() {
 }
 
 /// ADR 0087: New Worktree shows a setup not yet approved unticked, and ticking it runs it;
-/// ADR 0084: Run Command lists `[run]` and runs one in its own Tab once its text is approved.
+/// ADR 0088: the Run widget runs the picked configuration in its own Tab once its text is
+/// approved, and Run Configurations adds one that it then runs.
 #[test]
-fn a_worktree_setup_runs_when_ticked_and_run_command_runs_in_a_tab() {
+fn a_worktree_setup_runs_when_ticked_and_the_run_widget_runs_a_configuration() {
     let _serial_guard = acquire_visual_test_lock();
     let temp = TestDirectory::new("worktree-setup");
     let repository = temp.0.join("repository");
@@ -993,7 +994,11 @@ fn a_worktree_setup_runs_when_ticked_and_run_command_runs_in_a_tab() {
         &repository,
         ["config", "user.email", "condr@example.invalid"],
     );
-    std::fs::write(repository.join(".gitignore"), "setup-ran\nrun-ran\n").unwrap();
+    std::fs::write(
+        repository.join(".gitignore"),
+        "setup-ran\nrun-ran\ntwo-ran\n",
+    )
+    .unwrap();
     std::fs::write(
         repository.join("condr.toml"),
         "[worktree]\nsetup = \"printf ok > setup-ran\"\n\n[run]\nhello = \"printf hi > run-ran\"\n\n\
@@ -1106,19 +1111,17 @@ fn a_worktree_setup_runs_when_ticked_and_run_command_runs_in_a_tab() {
         terminal_screens(window, &view)
     );
 
+    // The widget shows on the repository's Workspace; its first run asks, then runs.
     window.update(|window, cx| {
-        view.update(cx, |this, cx| {
-            this.open_run_commands(1, parent, "repository".into(), window, cx)
-        })
+        view.update(cx, |this, cx| this.select_workspace(1, parent, window, cx))
     });
-    let row = "run-command-hello";
-    assert!(wait_until(window, |window| {
+    let shown = |window: &mut VisualTestContext, selector: &'static str| {
         window.update(|window, cx| _ = window.draw(cx));
-        window.debug_bounds(row).is_some()
-    }));
-    let row = window.debug_bounds(row).unwrap();
-    window.simulate_click(row.center(), Modifiers::default());
-    // Not approved yet: the question, then Run.
+        window.debug_bounds(selector)
+    };
+    assert!(wait_until(window, |window| shown(window, "run-start").is_some()));
+    let start = shown(window, "run-start").unwrap();
+    window.simulate_click(start.center(), Modifiers::default());
     assert!(wait_until(window, |window| {
         window.update(|window, cx| window.has_active_dialog(cx))
     }));
@@ -1130,14 +1133,97 @@ fn a_worktree_setup_runs_when_ticked_and_run_command_runs_in_a_tab() {
     let _ = (0..3).any(|_| wait_until(window, &mut settled));
     assert!(
         ran.is_file(),
-        "the command ran in its Tab; the Panes show:\n{}",
+        "the configuration ran in its Tab; the Panes show:\n{}",
         terminal_screens(window, &view)
     );
     assert!(window.read(|app| {
         view.read(app)
             .active_session()
             .and_then(|session| session.workspace(parent))
-            .is_some_and(|workspace| workspace.tabs().iter().any(|tab| tab.name() == "hello"))
+            .is_some_and(|workspace| {
+                workspace
+                    .tabs()
+                    .iter()
+                    .any(|tab| tab.name() == "hello" && tab.run() == Some("hello"))
+            })
+    }));
+
+    // Run Configurations: + adds one, OK writes it approved and picks it, and ▶ runs it.
+    window.update(|window, cx| {
+        view.update(cx, |this, cx| this.prompt_run_configurations(window, cx))
+    });
+    assert!(wait_until(window, |window| {
+        shown(window, "run-configurations-add").is_some()
+    }));
+    let add = shown(window, "run-configurations-add").unwrap();
+    window.simulate_click(add.center(), Modifiers::default());
+    window.simulate_input("second");
+    assert!(
+        window.read(|app| {
+            let editor = view
+                .read(app)
+                .run_configurations
+                .as_ref()
+                .unwrap()
+                .editor
+                .clone();
+            editor.read(app).error(app).is_some()
+        }),
+        "a configuration without a command keeps OK off"
+    );
+    let command = shown(window, "run-configuration-command").unwrap();
+    window.simulate_click(command.center(), Modifiers::default());
+    window.simulate_input("echo two > two-ran; sleep 30");
+    window.update(|window, cx| window.dispatch_action(Box::new(Confirm { secondary: false }), cx));
+    let saved = |window: &mut VisualTestContext| {
+        window.read(|app| {
+            let condr = view.read(app);
+            condr.run_configurations.is_none()
+                && condr.run_settings(1, parent).is_some_and(|settings| {
+                    settings
+                        .run
+                        .iter()
+                        .any(|entry| entry.name == "second" && entry.approved)
+                })
+        })
+    };
+    assert!(wait_until(window, saved), "OK saved and closed");
+    let written = std::fs::read_to_string(repository.join("condr.toml")).unwrap();
+    assert!(
+        written.contains("second = \"echo two > two-ran; sleep 30\""),
+        "{written}"
+    );
+    assert!(
+        written.contains("[windows.run]\nhello = "),
+        "the Windows override stays: {written}"
+    );
+    let start = shown(window, "run-start").unwrap();
+    window.simulate_click(start.center(), Modifiers::default());
+    let ran = repository.join("two-ran");
+    let mut settled = |window: &mut VisualTestContext| {
+        ran.is_file() || terminal_screens(window, &view).contains("Condr did not run")
+    };
+    let _ = (0..3).any(|_| wait_until(window, &mut settled));
+    assert!(
+        ran.is_file(),
+        "the configuration OK picked ran; the Panes show:\n{}",
+        terminal_screens(window, &view)
+    );
+
+    // While it runs, ■ shows; it sends Ctrl+C, which ends the command and keeps its Tab.
+    assert!(wait_until(window, |window| shown(window, "run-stop").is_some()));
+    let stop = shown(window, "run-stop").unwrap();
+    window.simulate_click(stop.center(), Modifiers::default());
+    assert!(
+        wait_until(window, |window| shown(window, "run-stop").is_none()),
+        "Ctrl+C ended it; the Panes show:\n{}",
+        terminal_screens(window, &view)
+    );
+    assert!(window.read(|app| {
+        view.read(app)
+            .run_tabs(1, parent)
+            .iter()
+            .any(|(name, tab)| name == "second" && !tab.running)
     }));
 }
 
@@ -1222,6 +1308,19 @@ fn repository_settings_saves_the_repositorys_files_and_approves_them() {
         // Typing notifies the page through the field's change; setting the text does not.
         settings_view.update(cx, |_, cx| cx.notify());
     });
+    // ADR 0088: the run configurations are the dialog's editor.
+    settings.update(|window, cx| _ = window.draw(cx));
+    assert!(settings.debug_bounds("repository-run").is_some());
+    let run = settings.read(|app| {
+        settings_view.read(app).repository_forms[&(1, parent)]
+            .run
+            .clone()
+    });
+    let hello = settings.read(|app| run.read(app).command_input(0));
+    settings.update(|window, cx| {
+        hello.update(cx, |state, cx| state.set_value("printf hello", window, cx));
+        settings_view.update(cx, |_, cx| cx.notify());
+    });
     settings.update(|window, cx| _ = window.draw(cx));
     assert!(
         settings.debug_bounds("repository-save").is_some(),
@@ -1238,17 +1337,19 @@ fn repository_settings_saves_the_repositorys_files_and_approves_them() {
                     .connection(1)
                     .and_then(|connection| connection.resources.repository_settings.get(&parent))
                     .is_some_and(|answer| {
-                        answer
-                            .as_ref()
-                            .is_ok_and(|settings| settings.worktree_approved)
+                        answer.as_ref().is_ok_and(|settings| {
+                            settings.worktree_approved
+                                && settings.run[0].command == "printf hello"
+                                && settings.run[0].approved
+                        })
                     })
             })
         }),
-        "the save came back approved"
+        "both saves came back approved"
     );
     assert_eq!(
         std::fs::read_to_string(repository.join("condr.toml")).unwrap(),
-        "# Ours.\n[run]\nhello = \"printf hi\"\n\n[worktree]\nsetup = \"printf ok > setup-ran\"\n"
+        "# Ours.\n[run]\nhello = \"printf hello\"\n\n[worktree]\nsetup = \"printf ok > setup-ran\"\n"
     );
     assert!(
         !repository.join(".worktreeinclude").exists(),

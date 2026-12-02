@@ -32,7 +32,7 @@ mod power;
 mod presentation;
 mod preview_pane;
 mod right_sidebar;
-mod run_commands;
+mod run;
 mod worktree_dialogs;
 mod worktree_removal;
 // GPUI renders offscreen on macOS alone.
@@ -202,7 +202,8 @@ actions!(
         NewTab,
         OpenSettings,
         RenameWorkspace,
-        RunRepositoryCommand,
+        Run,
+        EditRunConfigurations,
         RenameTab,
         ClosePane,
         CloseTab,
@@ -369,8 +370,12 @@ pub(crate) struct Condr {
     branch_source: Option<worktree_dialogs::BranchSource>,
     /// The New Worktree form open in its dialog or a Task's Start (ADR 0087).
     new_worktree: Option<Rc<RefCell<new_worktree::NewWorktreeForm>>>,
-    /// What the open Run Command dialog lists (ADR 0084).
-    run_listing: Option<run_commands::RunListing>,
+    /// The Workspace whose Run widget shows its dropdown (ADR 0088).
+    run_menu: Option<(ConnectionKey, WorkspaceId)>,
+    /// Run Tabs ■ sent Ctrl+C to, whose next ■ closes them while they still run.
+    run_stopping: HashSet<(ConnectionKey, PaneId)>,
+    /// The open Run Configurations dialog.
+    run_configurations: Option<run::RunConfigurationsDialog>,
     /// The open Remove Worktree dialog, and a removal sent from it (ADR 0085).
     worktree_removal: Option<worktree_removal::RemovalDialog>,
     pending_removal: Option<worktree_removal::PendingRemoval>,
@@ -637,7 +642,9 @@ impl Condr {
             directory_browser: None,
             branch_source: None,
             new_worktree: None,
-            run_listing: None,
+            run_menu: None,
+            run_stopping: HashSet::new(),
+            run_configurations: None,
             worktree_removal: None,
             pending_removal: None,
             new_workspace: None,

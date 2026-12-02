@@ -3,6 +3,9 @@ dialogs:
   cancel:
     en: Cancel
     zh-CN: 取消
+  ok:
+    en: OK
+    zh-CN: 确定
   enter_name:
     en: Enter a name
     zh-CN: 请输入名称
@@ -174,12 +177,91 @@ dialogs:
     en: Rename Tab
     zh-CN: 重命名 Tab
 run:
-  title:
-    en: 'Run a command in %{workspace}'
-    zh-CN: '在 %{workspace} 里运行命令'
   approve_title:
     en: 'Run “%{name}” from condr.toml?'
     zh-CN: '运行 condr.toml 里的“%{name}”？'
-  none:
-    en: This Workspace's condr.toml declares no [run] commands.
-    zh-CN: 这个 Workspace 的 condr.toml 没有声明 [run] 命令。
+  widget:
+    choose:
+      en: Run configurations
+      zh-CN: 运行配置
+    run:
+      en: 'Run “%{name}”'
+      zh-CN: '运行“%{name}”'
+    rerun:
+      en: 'Rerun “%{name}”'
+      zh-CN: '重新运行“%{name}”'
+    stop:
+      en: 'Stop “%{name}”'
+      zh-CN: '停止“%{name}”'
+    stop_several:
+      en: 'Stop one of %{count} runs'
+      zh-CN: '停止 %{count} 个运行中的一个'
+    stop_all:
+      en: Stop All
+      zh-CN: 全部停止
+    edit:
+      en: Edit Configurations
+      zh-CN: 编辑配置
+  running:
+    title:
+      en: 'Process “%{name}” Is Running'
+      zh-CN: '进程“%{name}”正在运行'
+    description:
+      en: '“%{name}” is not allowed to run in parallel. Stop the running one and run it again?'
+      zh-CN: '“%{name}”不允许并行运行。要停止正在运行的进程并重新运行吗？'
+    do_not_ask:
+      en: Do not ask again
+      zh-CN: 不再询问
+    stop_and_rerun:
+      en: Stop and Rerun
+      zh-CN: 停止并重新运行
+  configurations:
+    title:
+      en: Run Configurations
+      zh-CN: 运行配置
+    add:
+      en: Add Configuration
+      zh-CN: 添加配置
+    remove:
+      en: Remove Configuration
+      zh-CN: 移除配置
+    copy:
+      en: Copy Configuration
+      zh-CN: 复制配置
+    up:
+      en: Move Up
+      zh-CN: 上移
+    down:
+      en: Move Down
+      zh-CN: 下移
+    none:
+      en: No run configurations added.
+      zh-CN: 还没有添加运行配置。
+    unnamed:
+      en: Unnamed
+      zh-CN: 未命名
+    name:
+      en: Name
+      zh-CN: 名称
+    parallel:
+      en: Allow multiple instances
+      zh-CN: 允许多个实例
+    command:
+      en: Command
+      zh-CN: 命令
+    command_description:
+      en: Runs in the Workspace's root, in a Tab named after the configuration. Saved in condr.toml's [run], and approved by saving.
+      zh-CN: 在 Workspace 的根目录中、以配置命名的 Tab 里运行。保存在 condr.toml 的 [run] 中，保存即批准。
+    save_failed:
+      en: 'Could not save the run configurations: %{error}'
+      zh-CN: '无法保存运行配置：%{error}'
+    error:
+      no_name:
+        en: Every configuration needs a name.
+        zh-CN: 每个配置都需要名称。
+      twice:
+        en: 'Two configurations are named “%{name}”.'
+        zh-CN: '有两个配置都叫“%{name}”。'
+      no_command:
+        en: '“%{name}” has no command.'
+        zh-CN: '“%{name}”没有命令。'

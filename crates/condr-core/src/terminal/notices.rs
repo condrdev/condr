@@ -27,6 +27,8 @@ pub(super) struct TerminalNotices {
     pub(super) notifications: Vec<TerminalNotification>,
     /// The shell command running now, as its shell marked it (ADR 0055).
     pub(super) command: Option<RunningCommand>,
+    /// A command started or ended since the monitor last took the notices (ADR 0088).
+    pub(super) command_changed: bool,
     pub(super) finished_commands: Vec<FinishedCommand>,
     /// How many commands have ended, however short, and how the last one did, which a
     /// declared setup waits on (ADR 0084).
@@ -199,6 +201,7 @@ impl TerminalNotices {
     }
 
     fn record_command_start(&mut self) {
+        self.command_changed |= self.command.is_none();
         self.command = Some(RunningCommand {
             started: Instant::now(),
             agent: self.agent.agent().is_some(),
@@ -209,6 +212,7 @@ impl TerminalNotices {
         let Some(command) = self.command.take() else {
             return;
         };
+        self.command_changed = true;
         self.commands_ended += 1;
         self.last_exit = exit_code;
         let duration = command.started.elapsed();
@@ -327,7 +331,7 @@ pub(super) fn apply_terminal_events(
                 notices.record_title(None);
                 notices.record_progress(None);
                 notices.progress_from_status = false;
-                notices.command = None;
+                notices.command_changed |= notices.command.take().is_some();
                 if notices.agent.reports_program_status() {
                     notices.record_agent_event(AgentNotice::Reset);
                 }

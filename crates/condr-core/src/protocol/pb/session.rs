@@ -115,6 +115,7 @@ impl TryFrom<&TabSnapshot> for super::TabSnapshot {
         Ok(Self {
             id: tab.id.as_u64(),
             name: tab.name.clone(),
+            run: tab.run.clone(),
             layout: Some(TabLayoutSnapshot {
                 panes: tab
                     .panes
@@ -143,6 +144,7 @@ impl TryFrom<super::TabSnapshot> for TabSnapshot {
         Ok(Self {
             id: TabId::from_u64(tab.id),
             name: tab.name,
+            run: tab.run,
             panes: layout
                 .panes
                 .into_iter()

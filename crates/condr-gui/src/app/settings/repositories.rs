@@ -1,11 +1,12 @@
 //! Settings > Repositories (ADR 0086): what a repository's own files declare for its
 //! worktrees, `.worktreeinclude` and `condr.toml`'s `[worktree]`, edited without writing
-//! the files by hand, and the `[run]` commands it declares. One group per repository that
-//! is the Root of an open Workspace on the selected Device; saving writes the files and
-//! approves the commands.
+//! the files by hand, and its run configurations, in the editor the Run Configurations
+//! dialog shows (ADR 0088). One group per repository that is the Root of an open Workspace
+//! on the selected Device; saving writes the files and approves the commands.
 
 use super::*;
-use condr_core::protocol::RepositorySettings;
+use crate::app::run::{RunEditor, RunEditorEvent};
+use condr_core::protocol::{RepositorySettings, RunEntry};
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 
 actions!(repository_settings, [SaveRepositories]);
@@ -18,10 +19,11 @@ pub(in crate::app) struct RepositoryForm {
     pub(in crate::app) include: Entity<TextareaState>,
     pub(in crate::app) setup: Entity<TextareaState>,
     pub(in crate::app) teardown: Entity<TextareaState>,
+    pub(in crate::app) run: Entity<RunEditor>,
     /// What the fields were last filled from, which Revert restores and an edit differs
     /// from; `None` until the Server answered.
     base: Option<[String; 3]>,
-    _changes: [Subscription; 3],
+    _changes: [Subscription; 4],
 }
 
 impl RepositoryForm {
@@ -46,13 +48,29 @@ impl RepositoryForm {
         let (include, include_changes) = field(2, ".env\n.env.local", window, cx);
         let (setup, setup_changes) = field(2, "pnpm install", window, cx);
         let (teardown, teardown_changes) = field(1, "docker compose down", window, cx);
+        let run = cx.new(|_| RunEditor::new());
+        let run_changes = cx.subscribe(&run, |_, _, _: &RunEditorEvent, cx| cx.notify());
         Self {
             include,
             setup,
             teardown,
+            run,
             base: None,
-            _changes: [include_changes, setup_changes, teardown_changes],
+            _changes: [
+                include_changes,
+                setup_changes,
+                teardown_changes,
+                run_changes,
+            ],
         }
+    }
+
+    /// Whether the worktree's fields differ from the files; the run configurations say
+    /// their own.
+    fn worktree_dirty(&self, cx: &App) -> bool {
+        self.base
+            .as_ref()
+            .is_some_and(|base| *base != self.values(cx))
     }
 
     fn values(&self, cx: &App) -> [String; 3] {
@@ -60,9 +78,7 @@ impl RepositoryForm {
     }
 
     fn dirty(&self, cx: &App) -> bool {
-        self.base
-            .as_ref()
-            .is_some_and(|base| *base != self.values(cx))
+        self.worktree_dirty(cx) || self.run.read(cx).dirty(cx)
     }
 
     fn fill(&mut self, values: [String; 3], window: &mut Window, cx: &mut Context<SettingsWindow>) {
@@ -83,6 +99,9 @@ impl RepositoryForm {
         window: &mut Window,
         cx: &mut Context<SettingsWindow>,
     ) {
+        let configurations = settings.run.iter().map(RunEntry::configuration).collect();
+        self.run
+            .update(cx, |run, cx| run.follow(configurations, None, window, cx));
         let values = [
             settings.include.clone().unwrap_or_default(),
             settings.setup.clone().unwrap_or_default(),
@@ -91,7 +110,7 @@ impl RepositoryForm {
         if self.base.as_ref() == Some(&values) {
             return;
         }
-        if self.dirty(cx) {
+        if self.worktree_dirty(cx) {
             self.base = Some(values);
         } else {
             self.fill(values, window, cx);
@@ -193,18 +212,52 @@ impl Condr {
         }
     }
 
-    /// An answer about a repository's settings: what Run Command asked for, a save, or what
-    /// Repositories asked for. A save says so in Settings, where it was made.
+    /// Writes the run configurations Settings edited; the answer lands as a save does.
+    fn save_run_configurations(
+        &mut self,
+        key: ConnectionKey,
+        workspace_id: WorkspaceId,
+        configurations: Vec<condr_core::RunConfiguration>,
+        renamed: Vec<(String, String)>,
+    ) {
+        let Some(connection) = self.connection_mut(key) else {
+            return;
+        };
+        if let Some(request_id) = connection.send_request(|server_id, session_id, request_id| {
+            ClientMessage::SaveRunConfigurations {
+                server_id,
+                session_id,
+                request_id,
+                workspace_id,
+                configurations,
+                renamed,
+            }
+        }) {
+            connection
+                .resources
+                .repository_saves
+                .insert(request_id, workspace_id);
+        }
+    }
+
+    /// An answer about a repository's settings: a save from Run Configurations or from
+    /// Settings, or what a page, dialog or Run widget asked for. A save in Settings says
+    /// so there, where it was made.
     pub(in crate::app) fn land_repository_settings(
         &mut self,
         key: ConnectionKey,
         request_id: u64,
         workspace_id: WorkspaceId,
         result: Result<RepositorySettings, String>,
-        cx: &mut App,
+        cx: &mut Context<Self>,
     ) -> bool {
-        if self.run_listing_waits_for(key, request_id) {
-            return self.land_run_commands(key, request_id, result.map(|settings| settings.run));
+        if self
+            .run_configurations
+            .as_ref()
+            .is_some_and(|dialog| dialog.waits_for(key, request_id))
+        {
+            self.land_run_configurations_save(result, cx);
+            return true;
         }
         let settings_window = self.settings_window;
         let Some(connection) = self.connection_mut(key) else {
@@ -219,9 +272,11 @@ impl Condr {
         match result {
             Ok(settings) => {
                 let name = repository_name(&settings.repository);
+                let repository = settings.repository.clone();
                 resources
                     .repository_settings
                     .replace(workspace_id, Ok(settings));
+                self.ask_repository_again(key, workspace_id, &repository);
                 // As the window's own, not its Root, which the notification takes.
                 if let Some(handle) = settings_window.map(AnyWindowHandle::from) {
                     let note =
@@ -238,6 +293,35 @@ impl Condr {
             }
         }
         true
+    }
+
+    /// What a save wrote, the other Workspaces of the repository, its worktrees, read too:
+    /// they ask again.
+    pub(in crate::app) fn ask_repository_again(
+        &mut self,
+        key: ConnectionKey,
+        saved: WorkspaceId,
+        repository: &std::path::Path,
+    ) {
+        let Some(connection) = self.connection(key) else {
+            return;
+        };
+        let cached = &connection.resources.repository_settings;
+        let others: Vec<WorkspaceId> = cached
+            .keys()
+            .filter(|other| {
+                **other != saved
+                    && cached.get(other).is_some_and(|answer| {
+                        answer
+                            .as_ref()
+                            .is_ok_and(|settings| settings.repository == repository)
+                    })
+            })
+            .copied()
+            .collect();
+        for other in others {
+            self.request_repository_settings(key, other);
+        }
     }
 
     /// Opens Settings on the Repositories group of the repository `workspace_id` follows.
@@ -281,12 +365,22 @@ impl SettingsWindow {
             .into_iter()
             .filter_map(|workspace_id| {
                 let form = self.repository_forms.get(&(key, workspace_id))?;
-                Some((workspace_id, form.values(cx)))
+                let run = form.run.read(cx);
+                Some((
+                    workspace_id,
+                    form.worktree_dirty(cx).then(|| form.values(cx)),
+                    run.dirty(cx).then(|| run.to_save(cx)),
+                ))
             })
             .collect();
         let _ = self.owner.update(cx, |owner, _| {
-            for (workspace_id, values) in saves {
-                owner.save_repository_settings(key, workspace_id, values);
+            for (workspace_id, values, run) in saves {
+                if let Some(values) = values {
+                    owner.save_repository_settings(key, workspace_id, values);
+                }
+                if let Some((configurations, renamed)) = run {
+                    owner.save_run_configurations(key, workspace_id, configurations, renamed);
+                }
             }
         });
         cx.notify();
@@ -296,10 +390,11 @@ impl SettingsWindow {
     fn revert_repositories(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let key = self.selected_server;
         for workspace_id in self.edited_repositories(cx) {
-            if let Some(form) = self.repository_forms.get_mut(&(key, workspace_id))
-                && let Some(base) = form.base.clone()
-            {
-                form.fill(base, window, cx);
+            if let Some(form) = self.repository_forms.get_mut(&(key, workspace_id)) {
+                if let Some(base) = form.base.clone() {
+                    form.fill(base, window, cx);
+                }
+                form.run.update(cx, |run, cx| run.revert(window, cx));
             }
         }
         cx.notify();
@@ -515,40 +610,19 @@ fn repository_group(
             false,
         ));
     }
-    let run = settings.run;
+    let run = form.run.clone();
     group.item(
         SettingItem::new(
             t!("settings.repositories.run"),
-            SettingField::render(move |_, _, cx| {
-                let theme = cx.theme();
-                v_flex()
+            SettingField::render(move |_, _, _| {
+                div()
                     .w_full()
-                    .gap_1()
-                    .text_sm()
-                    .when(run.is_empty(), |list| {
-                        list.child(
-                            div()
-                                .text_color(theme.muted_foreground)
-                                .child(t!("settings.repositories.run_none")),
-                        )
-                    })
-                    .children(run.iter().map(|entry| {
-                        h_flex()
-                            .gap_3()
-                            .child(div().flex_none().child(entry.name.clone()))
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .truncate()
-                                    .font_family(theme.mono_font_family.clone())
-                                    .text_color(theme.muted_foreground)
-                                    .child(entry.command.clone()),
-                            )
-                    }))
+                    .debug_selector(|| "repository-run".into())
+                    .child(run.clone())
             }),
         )
         .description(t!("settings.repositories.run_description").to_string())
         .layout(Axis::Vertical)
-        .keywords(["run", "command", "condr.toml"]),
+        .keywords(["run", "configuration", "command", "condr.toml"]),
     )
 }

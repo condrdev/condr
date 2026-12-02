@@ -32,6 +32,7 @@ pub(crate) struct WorkspaceSnapshot {
 pub(crate) struct TabSnapshot {
     pub(crate) id: TabId,
     pub(crate) name: String,
+    pub(crate) run: Option<String>,
     pub(crate) panes: Vec<PaneSnapshot>,
     pub(crate) focused_pane: PaneId,
     pub(crate) focus_history: Vec<PaneId>,

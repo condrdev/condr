@@ -45,7 +45,7 @@ Workspace（工作区）是 Condr 管理项目的基本单位。一个工作区�
     ```
 
     Condr 直接读取仓库文件夹里这两个文件的当前内容，所以改动不用提交就会用到下一个 Worktree；提交它们可以和团队共享。这些命令用 `sh` 运行（Windows 上用 PowerShell），和你自己用什么 shell 无关。创建 Worktree 底部折叠的 **复制本地项目配置**（Copy local project setup）会列出新 Worktree 会得到什么：**复制被忽略的文件**，以及 **运行 Setup** 和它要运行的命令，确认过的命令默认勾上。在仓库设置里保存就等于确认了这些命令；命令以其他方式改变时（比如 pull 之后），运行 Setup 默认不勾，勾上即确认。在 Worktree 里启动的 Agent 会等 setup 跑完，setup 失败时不启动，Worktree 保留下来供你查看。
-- **运行命令**：右键工作区 → **运行命令**（Run Command），或在 Command Palette 里选 **运行命令**，会列出它 `condr.toml` 里的 `[run]` 命令。命令在单独的 Tab 里运行，第一次需要你确认；那个 Tab 还开着时再选一次，会切到那个 Tab。
+- **运行配置**：常用的命令（比如开发服务器）放在标题栏 **Open in** 左边：从列表里选一个，**▶** 会在以它命名的 Tab 里运行，第一次需要你确认。运行中时 **⟳** 重新运行，**■** 用 Ctrl+C 停止它；再点一次 ■ 会关掉它的 Tab。运行中再次运行会先问你要不要停掉正在运行的那个，除非勾了 **允许多个实例**（Allow multiple instances），那样会再开一个 Tab。列表底部的 **编辑配置**、Command Palette 里的 **运行** 和 **编辑运行配置**，以及设置里的仓库页，都可以添加和修改运行配置。它们保存在仓库的 `condr.toml` 里，写在 `[run]` 下，例如 `dev = "pnpm dev"`；可以同时运行多个的写成 `dev = { command = "pnpm dev", parallel = true }`。Worktree 运行的是它所属仓库的配置。是否还在运行来自 shell 集成，没有 shell 集成的 shell 只会切到那个 Tab。
 - **移除**：右键 Worktree 的工作区 → **移除 Worktree**（Remove Worktree）。对话框会写清要删掉什么：文件夹、有未提交或未跟踪改动的文件（选 **仍然移除** 时这些改动会丢失），以及分支——勾着 **删除分支** 就会一起删掉；分支里没有基准分支缺少的提交时，默认是勾上的。仓库的 teardown 会先运行；运行失败时 Worktree 保留，Condr 会提供跳过 teardown 再移除的选项。
 - **命令行**：`condr worktree create fix-login --from origin/main --trust --agent claude --prompt "修复登录跳转"` 会建好 Worktree，运行它的 setup，再在里面启动 Agent、发出第一条提示；不加 `--trust` 时，没确认过的 setup 会被跳过；`condr worktree list`、`open` 和 `remove` 负责其余操作。参见 [CLI 参考](/zh-cn/docs/reference/cli/#worktrees)。
 

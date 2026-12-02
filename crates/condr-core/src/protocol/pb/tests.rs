@@ -120,6 +120,7 @@ fn unknown_enum_values_decode_to_their_fallback() {
                 title: None,
                 attention: false,
                 progress: None,
+                command_running: false,
             },
         )),
     };
@@ -299,6 +300,10 @@ fn an_unknown_bootstrap_record_is_skipped_and_an_omitted_event_round_trips() {
             exit_code: Some(-1),
             duration_secs: 42,
         },
+        SessionEvent::CommandRunningChanged {
+            pane_id: crate::PaneId::from_u64(3),
+            running: true,
+        },
     ] {
         let encoded = super::SessionEvent::try_from(&event).unwrap();
         assert_eq!(SessionEvent::try_from(encoded).unwrap(), event);
@@ -427,6 +432,7 @@ fn a_watched_set_and_a_terminal_record_without_a_view_round_trip() {
             state: crate::TerminalProgressState::Paused,
             percent: Some(40),
         }),
+        command_running: true,
     });
     assert_eq!(
         decode_bootstrap_record((&record).try_into().unwrap()).unwrap(),
@@ -785,6 +791,18 @@ fn a_refresh_and_a_full_context_diff_round_trip() {
             teardown: None,
             include: Some(".env\n".into()),
         },
+        ClientMessage::SaveRunConfigurations {
+            server_id: crate::protocol::ServerId(1),
+            session_id: crate::protocol::SessionId(2),
+            request_id: 13,
+            workspace_id: crate::WorkspaceId::from_u64(3),
+            configurations: vec![crate::RunConfiguration {
+                name: "web".into(),
+                command: "pnpm dev".into(),
+                parallel: true,
+            }],
+            renamed: vec![("dev".into(), "web".into())],
+        },
         ClientMessage::WorktreeRemoval {
             server_id: crate::protocol::ServerId(1),
             session_id: crate::protocol::SessionId(2),
@@ -822,6 +840,7 @@ fn a_refresh_and_a_full_context_diff_round_trip() {
                 name: "dev".into(),
                 command: "pnpm dev".into(),
                 approve: true,
+                restart: true,
             },
         },
         ClientMessage::GitBranches {
@@ -1000,9 +1019,11 @@ fn git_log_replies_round_trip() {
                 setup: Some("pnpm install".into()),
                 teardown: None,
                 include: Some(".env\n".into()),
-                run: vec![crate::protocol::RunCommandEntry {
+                run: vec![crate::protocol::RunEntry {
                     name: "dev".into(),
                     command: "pnpm dev".into(),
+                    parallel: true,
+                    runs: "pnpm dev:win".into(),
                     approved: false,
                 }],
                 windows_overrides: true,

@@ -1163,6 +1163,10 @@ fn apply_message(
                 SessionEvent::TerminalProgressChanged { pane_id, progress } => {
                     model.apply_progress(pane_id, progress);
                 }
+                // The run widget is the desktop's (ADR 0088).
+                SessionEvent::CommandRunningChanged { pane_id, running } => {
+                    model.apply_command_running(pane_id, running);
+                }
                 SessionEvent::TerminalAttentionChanged { pane_id, attention } => {
                     if attention {
                         model.attention.insert(pane_id);

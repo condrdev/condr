@@ -306,6 +306,7 @@ fn ordinary_runtime_bootstrap_keeps_subscription_baseline_and_attention() {
                 title: None,
                 attention: true,
                 progress: None,
+                command_running: false,
             }],
             agents: Vec::new(),
             workspace_git: Vec::new(),
@@ -355,6 +356,7 @@ fn incomplete_bootstrap_batches_never_produce_a_partial_snapshot() {
         title: None,
         attention: false,
         progress: None,
+        command_running: false,
     };
     let payload = encode_bootstrap_record(&BootstrapRecord::Terminal(terminal.clone())).unwrap();
     let midpoint = payload.len() / 2;

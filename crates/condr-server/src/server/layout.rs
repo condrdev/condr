@@ -17,14 +17,15 @@ pub(super) enum ExternalLayoutPlan {
         root: PathBuf,
         name: Option<String>,
     },
-    /// `[run] name` of the `condr.toml` the Workspace follows (ADR 0084, ADR 0086), read off
-    /// the lock: its repository's for a worktree.
+    /// The run configuration `name` of the `condr.toml` the Workspace follows (ADR 0084,
+    /// ADR 0086, ADR 0088), read off the lock: its repository's for a worktree.
     RunCommand {
         workspace_id: WorkspaceId,
         root: PathBuf,
         name: String,
         command: String,
         approve: bool,
+        restart: bool,
         scripts: PathBuf,
     },
     CreateWorkspaceDirectory {
@@ -79,6 +80,8 @@ pub(super) enum PreparedExternalLayout {
         key: String,
         script: PathBuf,
         approve: bool,
+        restart: bool,
+        parallel: bool,
     },
     CreateWorkspace {
         root: PathBuf,
@@ -218,6 +221,7 @@ pub(super) fn external_layout_plan(
             name,
             command,
             approve,
+            restart,
         } => ExternalLayoutPlan::RunCommand {
             workspace_id: *workspace_id,
             root: state
@@ -229,6 +233,7 @@ pub(super) fn external_layout_plan(
             name: name.clone(),
             command: command.clone(),
             approve: *approve,
+            restart: *restart,
             scripts: state.scripts_directory.clone(),
         },
         _ => return Ok(None),
@@ -246,15 +251,20 @@ pub(super) fn prepare_external_layout(
             name,
             command,
             approve,
+            restart,
             scripts,
         } => {
             let root = condr_core::commands_root(&root);
             let commands = condr_core::RepositoryCommands::read(&root)?;
-            if commands.run.get(&name) != Some(&command) {
+            let Some(parallel) = commands
+                .run_configuration(&name)
+                .filter(|run| run.command == command)
+                .map(|run| run.parallel)
+            else {
                 return Err(format!(
                     "condr.toml no longer runs `{command}` as {name}; look at its [run] again"
                 ));
-            }
+            };
             let key = commands
                 .run_approval(&root, &name)
                 .expect("the command is there");
@@ -266,6 +276,8 @@ pub(super) fn prepare_external_layout(
                 key,
                 script,
                 approve,
+                restart,
+                parallel,
             })
         }
         ExternalLayoutPlan::CreateWorkspace { root, name } => {
@@ -1003,6 +1015,7 @@ pub(super) fn commit_layout_candidate(
             state.forget_agent_control(*pane_id);
             state.terminal_titles.remove(pane_id);
             state.terminal_progress.remove(pane_id);
+            state.running_commands.remove(pane_id);
             state.pending_terminal_bells.remove(pane_id);
             state.agent_unseen.remove(pane_id);
             state.terminal_views.remove(pane_id);
@@ -1025,6 +1038,45 @@ pub(super) fn commit_layout_candidate(
         started_terminals: started_terminals.into_iter().collect(),
         removed_terminals,
     })
+}
+
+/// A new Tab for the run configuration `name`, named after it, `dev (2)` beside another
+/// one, where its command runs once the shell is at its prompt (ADR 0088).
+pub(super) fn open_run_tab(
+    state: &mut RuntimeState,
+    workspace_id: WorkspaceId,
+    name: String,
+    script: PathBuf,
+) -> Result<LayoutEffect, String> {
+    let taken: Vec<String> = state
+        .session
+        .workspace(workspace_id)
+        .ok_or_else(|| "unknown Workspace".to_string())?
+        .tabs()
+        .iter()
+        .map(|tab| tab.name().to_owned())
+        .collect();
+    let title = std::iter::once(name.clone())
+        .chain((2..).map(|instance| format!("{name} ({instance})")))
+        .find(|title| !taken.contains(title))
+        .expect("an unbounded sequence has a free name");
+    let mut effect = apply_layout_command(
+        state,
+        LayoutCommand::CreateTab {
+            workspace_id,
+            name: Some(title),
+            cwd_from: None,
+        },
+    )?;
+    if let LayoutResult::TabCreated { tab_id, pane_id } = effect.result {
+        // The Tab's configuration is part of its structure: Clients and the Snapshot hear
+        // of the Tab with it.
+        state.session.set_tab_run(tab_id, Some(name));
+        state.schedule_snapshot(state.session.snapshot());
+        effect.event = state.layout_changed_event();
+        state.queue_run(pane_id, script);
+    }
+    Ok(effect)
 }
 
 /// Starts the monitors of the terminals a layout change started.
@@ -1077,6 +1129,8 @@ pub(super) fn apply_prepared_external_layout(
             key,
             script,
             approve,
+            restart,
+            parallel,
         } => {
             if !state.approvals.contains(&key) {
                 if !approve {
@@ -1084,37 +1138,45 @@ pub(super) fn apply_prepared_external_layout(
                 }
                 state.approve(key);
             }
-            // The Tab still open from the last time shows instead of a second run, whose
-            // server would want the same port (ADR 0084).
-            let open = state
-                .run_tabs
-                .get(&(workspace_id, name.clone()))
-                .and_then(|tab_id| state.session.tab(*tab_id))
-                .filter(|tab| {
-                    state
-                        .session
-                        .workspace(workspace_id)
-                        .is_some_and(|workspace| workspace.tab(tab.id()).is_some())
-                })
-                .and_then(|tab| Some((tab.id(), tab.focused_pane()?.id())));
-            if let Some((tab_id, pane_id)) = open {
+            let tabs: Vec<(condr_core::TabId, PaneId)> = state
+                .session
+                .workspace(workspace_id)
+                .ok_or_else(|| "unknown Workspace".to_string())?
+                .tabs()
+                .iter()
+                .filter(|tab| tab.run() == Some(name.as_str()))
+                .filter_map(|tab| Some((tab.id(), tab.focused_pane()?.id())))
+                .collect();
+            let shown = |tab_id, pane_id| {
                 let mut effect = LayoutEffect::activated(workspace_id, Some(tab_id));
                 effect.result = LayoutResult::TabCreated { tab_id, pane_id };
-                return Ok(effect);
+                effect
+            };
+            // A Tab of its own whose command ended runs it again (ADR 0088); one that runs,
+            // or is about to, shows, or is stopped first, unless several may run at once.
+            if let Some(&(tab_id, pane_id)) = tabs.iter().find(|(_, pane_id)| {
+                !state.running_commands.contains(pane_id)
+                    && !state.pending_runs.contains_key(pane_id)
+            }) {
+                state.queue_run_again(pane_id, script, None);
+                return Ok(shown(tab_id, pane_id));
             }
-            let effect = apply_layout_command(
-                state,
-                LayoutCommand::CreateTab {
-                    workspace_id,
-                    name: Some(name.clone()),
-                    cwd_from: None,
-                },
-            )?;
-            if let LayoutResult::TabCreated { tab_id, pane_id } = effect.result {
-                state.run_tabs.insert((workspace_id, name), tab_id);
-                state.queue_run(pane_id, script);
+            if !parallel && let Some(&(tab_id, pane_id)) = tabs.first() {
+                if restart {
+                    state.interrupt(pane_id);
+                    state.queue_run_again(
+                        pane_id,
+                        script,
+                        Some(super::worktree_setup::RunRestart {
+                            workspace_id,
+                            tab_id,
+                            name,
+                        }),
+                    );
+                }
+                return Ok(shown(tab_id, pane_id));
             }
-            Ok(effect)
+            open_run_tab(state, workspace_id, name, script)
         }
         PreparedExternalLayout::CreateWorkspace {
             root,

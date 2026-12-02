@@ -118,6 +118,8 @@ pub struct Workspace {
 pub struct Tab {
     id: TabId,
     name: String,
+    /// The run configuration it was opened for (ADR 0088), which runs again here.
+    run: Option<String>,
     layout: TabLayout,
 }
 
@@ -390,6 +392,11 @@ impl Tab {
     /// comes from its current position in the Workspace, not its stable ID.
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// The run configuration it runs (ADR 0088).
+    pub fn run(&self) -> Option<&str> {
+        self.run.as_deref()
     }
 
     pub fn panes(&self) -> &[Pane] {

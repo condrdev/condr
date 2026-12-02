@@ -1054,24 +1054,75 @@ fn git_graph(
     cx.run_until_parked();
     shot(cx, window, directory, "05j-create-worktree");
     close_dialog(cx, window);
-    // Run Command lists the `[run]` commands of the Workspace's condr.toml (ADR 0084).
+    // The Run widget (ADR 0088): one configuration running in its Tab, ⟳ and ■ beside the
+    // picked one, and the dropdown open over them.
     std::fs::write(
         repository.join("condr.toml"),
-        "[run]\ndev = \"pnpm dev\"\ntest = \"pnpm test --watch\"\n",
+        "[run]\ndev = \"pnpm dev\"\ntest = \"pnpm test --watch\"\nlogs = \"tail -F build.log\"\n",
     )
     .unwrap();
-    update(cx, window, view, move |this, window, cx| {
-        this.open_run_commands(1, workspace_id, "condr-graph".into(), window, cx)
+    let LayoutResult::TabCreated {
+        tab_id: logs_tab, ..
+    } = admin
+        .layout(LayoutCommand::RunCommand {
+            workspace_id,
+            name: "logs".into(),
+            command: "tail -F build.log".into(),
+            approve: true,
+            restart: false,
+        })
+        .unwrap()
+        .unwrap()
+    else {
+        panic!("the configuration runs in a Tab");
+    };
+    update(cx, window, view, move |this, _, cx| {
+        this.request_repository_settings(1, workspace_id);
+        cx.notify();
     });
-    wait(cx, "the commands listed", |app| {
+    wait(cx, "the configuration runs", |app| {
+        let condr = view.read(app);
+        condr
+            .run_settings(1, workspace_id)
+            .is_some_and(|settings| settings.run.len() == 3)
+            && condr
+                .run_tabs(1, workspace_id)
+                .iter()
+                .any(|(_, tab)| tab.running)
+    });
+    update(cx, window, view, move |this, window, cx| {
+        let picked = this
+            .run_settings(1, workspace_id)
+            .unwrap()
+            .repository
+            .clone();
+        this.select_run(1, picked, "logs".into(), cx);
+        this.prompt_run(window, cx);
+    });
+    shot(cx, window, directory, "05k-run-widget");
+    // Run Configurations, IDEA's dialog, on the picked one.
+    update(cx, window, view, move |this, window, cx| {
+        let picked = this
+            .run_settings(1, workspace_id)
+            .unwrap()
+            .repository
+            .clone();
+        this.select_run(1, picked, "dev".into(), cx);
+        this.open_run_configurations(1, workspace_id, window, cx)
+    });
+    wait(cx, "the configurations listed", |app| {
         view.read(app)
-            .run_listing
+            .run_configurations
             .as_ref()
-            .is_some_and(|listing| listing.is_listed())
+            .is_some_and(|dialog| dialog.editor.read(app).is_loaded())
     });
     wait_for_dialog(cx, window);
-    shot(cx, window, directory, "05k-run-command");
+    shot(cx, window, directory, "05l-run-configurations");
     close_dialog(cx, window);
+    admin
+        .layout(LayoutCommand::CloseTab { tab_id: logs_tab })
+        .unwrap()
+        .unwrap();
     // Remove Worktree names what it would take and run first (ADR 0085).
     std::fs::write(
         repository.join("condr.toml"),
@@ -1158,6 +1209,24 @@ fn git_graph(
     .unwrap();
     cx.run_until_parked();
     shot(cx, settings_window, directory, "05n-repository-settings");
+    // Its run configurations, the Run Configurations dialog's editor (ADR 0088).
+    for _ in 0..4 {
+        cx.simulate_event(
+            settings_window,
+            ScrollEvent {
+                position: point(px(600.), px(400.)),
+                delta: ScrollDelta::Pixels(point(px(0.), px(-400.))),
+                ..ScrollEvent::default()
+            },
+        );
+        cx.run_until_parked();
+    }
+    shot(
+        cx,
+        settings_window,
+        directory,
+        "05o-repository-run-configurations",
+    );
     cx.update_window(settings_window, |_, window, _| window.remove_window())
         .unwrap();
     cx.run_until_parked();
@@ -1180,6 +1249,10 @@ fn git_graph(
             .and_then(ServerConnection::session)
             .is_some_and(|session| session.workspace(workspace_id).is_none())
     });
+    // Settings asked this Server, which keeps no paired devices, for them; its refusal
+    // is not what the later shots show.
+    cx.update_window(window, |_, window, cx| window.clear_notifications(cx))
+        .unwrap();
 }
 
 /// Waits until a dialog opened deferred is up and drawn.
@@ -1268,10 +1341,18 @@ fn settle(cx: &mut VisualTestAppContext, window: AnyWindowHandle) {
 
 fn capture(cx: &mut VisualTestAppContext, window: AnyWindowHandle) -> RgbaImage {
     // Let the repaint the change asked for land, and a frame or two of layout settle.
+    // An offscreen window never answers an animation frame request on its own, and the
+    // capture rasterizes the last frame drawn: draw one each round, or a dialog stays on
+    // its entrance's first, transparent frame.
     for _ in 0..3 {
         cx.run_until_parked();
         cx.advance_clock(Duration::from_millis(120));
         std::thread::sleep(Duration::from_millis(30));
+        cx.update_window(window, |_, window, cx| {
+            window.refresh();
+            _ = window.draw(cx);
+        })
+        .expect("the window is open");
     }
     cx.capture_screenshot(window)
         .expect("the window renders offscreen")

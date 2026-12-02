@@ -28,6 +28,7 @@ pub(super) fn monitor_terminal(monitor: TerminalMonitor) {
         agent_probe,
         cwd_probe.clone(),
         Arc::clone(&state),
+        Arc::clone(&lifecycle),
     );
     thread::spawn(move || {
         // The other span ADR 0019 allows; this thread owns the Pane's terminal runtime.
@@ -249,6 +250,7 @@ fn probe_terminal(
     agent_probe: TerminalAgentProbe,
     cwd_probe: TerminalCwdProbe,
     state: Arc<Mutex<RuntimeState>>,
+    lifecycle: Arc<ServerLifecycle>,
 ) {
     let probing = Arc::clone(&state);
     thread::spawn(move || {
@@ -262,6 +264,7 @@ fn probe_terminal(
                 agent_probe,
                 &cwd_probe,
                 &state,
+                &lifecycle,
             )
         }));
         if probed.is_err() {
@@ -288,11 +291,11 @@ fn probe_until_closed(
     mut agent_probe: TerminalAgentProbe,
     cwd_probe: &TerminalCwdProbe,
     state: &Arc<Mutex<RuntimeState>>,
+    lifecycle: &Arc<ServerLifecycle>,
 ) {
     let mut resume_pending = true;
     let mut resume_retry_at = Instant::now();
     let mut clone_pending = true;
-    let mut run_pending = true;
     // Something waits to be typed at the prompt or for a command's end: an idle Pane's
     // slow probe would miss the moment (ADR 0084).
     let mut typing_pending = true;
@@ -328,9 +331,8 @@ fn probe_until_closed(
             clone_pending = clones::type_pending_clone(state, pane_id, instance_id);
         }
         let setup_pending = worktree_setup::drive_worktree_setup(state, pane_id, instance_id);
-        if run_pending {
-            run_pending = worktree_setup::type_pending_run(state, pane_id, instance_id);
-        }
+        // A run configuration's Run queues its command at any time (ADR 0088).
+        let run_pending = worktree_setup::type_pending_run(state, lifecycle, pane_id, instance_id);
         typing_pending = clone_pending || run_pending || setup_pending;
         let agent_update = agent_probe.poll();
         let agent_resume = agent_probe.resume();
@@ -536,6 +538,16 @@ pub(super) fn apply_terminal_notices(
             exit_code: command.exit_code,
             duration_secs: command.duration.as_secs(),
         });
+    }
+    if let Some(running) = notices.command_running {
+        let changed = if running {
+            state.running_commands.insert(pane_id)
+        } else {
+            state.running_commands.remove(&pane_id)
+        };
+        if changed {
+            state.publish_background(SessionEvent::CommandRunningChanged { pane_id, running });
+        }
     }
     if let Some(progress) = notices.progress {
         let previous = match progress {

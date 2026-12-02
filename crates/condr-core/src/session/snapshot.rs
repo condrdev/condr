@@ -18,6 +18,7 @@ impl Session {
                         .map(|tab| TabSnapshot {
                             id: tab.id,
                             name: tab.name.clone(),
+                            run: tab.run.clone(),
                             panes: tab
                                 .layout
                                 .panes
@@ -47,6 +48,7 @@ impl Session {
                 tabs.push(Tab {
                     id: tab.id,
                     name: tab.name,
+                    run: tab.run,
                     layout: TabLayout {
                         panes: tab
                             .panes

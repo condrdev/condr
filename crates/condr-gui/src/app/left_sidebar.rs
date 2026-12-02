@@ -480,8 +480,6 @@ impl Condr {
                                     let rename_name = workspace_name.clone();
                                     let open_name = workspace_name.clone();
                                     let remove_name = workspace_name.clone();
-                                    let run_owner = menu_owner.clone();
-                                    let run_name = workspace_name.clone();
                                     let settings_owner = menu_owner.clone();
                                     let menu = menu.item(
                                         PopupMenuItem::new(t!("sidebar.workspace_menu.rename"))
@@ -500,26 +498,6 @@ impl Condr {
                                                 });
                                             }),
                                     );
-                                    let menu =
-                                        menu.item(
-                                            PopupMenuItem::new(t!(
-                                                "sidebar.workspace_menu.run_command"
-                                            ))
-                                            .icon(menu_icon(Glyph::SquareTerminal))
-                                            .disabled(!connected)
-                                            .on_click(move |_, window, cx| {
-                                                let name = run_name.clone();
-                                                let _ = run_owner.update(cx, |this, cx| {
-                                                    this.open_run_commands(
-                                                        key,
-                                                        workspace_id,
-                                                        name,
-                                                        window,
-                                                        cx,
-                                                    )
-                                                });
-                                            }),
-                                        );
                                     // A repository's own Workspace and its worktrees'
                                     // (ADR 0086).
                                     let menu = if supports_worktrees || in_worktree {

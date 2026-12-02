@@ -49,6 +49,7 @@ impl Session {
             tabs: vec![Tab {
                 id: tab_id,
                 name: String::new(),
+                run: None,
                 layout: TabLayout::single(Pane::terminal(pane_id, root_directory)),
             }],
         };
@@ -90,6 +91,7 @@ impl Session {
         workspace.tabs.push(Tab {
             id: tab_id,
             name: String::new(),
+            run: None,
             layout: TabLayout::single(Pane::terminal(pane_id, cwd)),
         });
         Some(tab_id)
@@ -134,6 +136,7 @@ impl Session {
         self.workspaces[workspace_ix].tabs.push(Tab {
             id: tab_id,
             name: String::new(),
+            run: None,
             layout: TabLayout::single(Pane {
                 id: pane_id,
                 content: PaneContent::Viewer(viewer),
@@ -320,6 +323,17 @@ impl Session {
         };
         workspace.name = name.to_owned();
         true
+    }
+
+    /// Marks `tab_id` as the Tab its run configuration `run` runs in (ADR 0088).
+    pub fn set_tab_run(&mut self, tab_id: TabId, run: Option<String>) -> bool {
+        for workspace in &mut self.workspaces {
+            if let Some(tab) = workspace.tabs.iter_mut().find(|tab| tab.id == tab_id) {
+                tab.run = run;
+                return true;
+            }
+        }
+        false
     }
 
     pub fn rename_tab(&mut self, tab_id: TabId, name: impl Into<String>) -> bool {

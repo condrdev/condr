@@ -577,10 +577,7 @@ impl<S: ServerStream> ClientConnection<S> {
         workspace_id: condr_core::WorkspaceId,
         save: Option<[Option<String>; 3]>,
     ) -> io::Result<Result<condr_core::protocol::RepositorySettings, String>> {
-        let request_id = self.next_request_id;
-        self.next_request_id += 1;
-        let (server_id, session_id) = (self.overview.server_id, self.overview.session_id);
-        let message = match save {
+        self.settings_request(|server_id, session_id, request_id| match save {
             Some([setup, teardown, include]) => ClientMessage::SaveRepositorySettings {
                 server_id,
                 session_id,
@@ -596,7 +593,44 @@ impl<S: ServerStream> ClientConnection<S> {
                 request_id,
                 workspace_id,
             },
-        };
+        })
+    }
+
+    /// Writes the run configurations of the repository `workspace_id` follows, in order,
+    /// and answers its settings as they now are (ADR 0088).
+    pub fn save_run_configurations(
+        &mut self,
+        workspace_id: condr_core::WorkspaceId,
+        configurations: Vec<condr_core::RunConfiguration>,
+        renamed: Vec<(String, String)>,
+    ) -> io::Result<Result<condr_core::protocol::RepositorySettings, String>> {
+        self.settings_request(|server_id, session_id, request_id| {
+            ClientMessage::SaveRunConfigurations {
+                server_id,
+                session_id,
+                request_id,
+                workspace_id,
+                configurations,
+                renamed,
+            }
+        })
+    }
+
+    fn settings_request(
+        &mut self,
+        message: impl FnOnce(
+            condr_core::protocol::ServerId,
+            condr_core::protocol::SessionId,
+            u64,
+        ) -> ClientMessage,
+    ) -> io::Result<Result<condr_core::protocol::RepositorySettings, String>> {
+        let request_id = self.next_request_id;
+        self.next_request_id += 1;
+        let message = message(
+            self.overview.server_id,
+            self.overview.session_id,
+            request_id,
+        );
         condr_core::protocol::write_message(&mut self.stream, &message)
             .map_err(|error| io::Error::other(error.to_string()))?;
         loop {

@@ -51,7 +51,33 @@ message ClientMessage {
     TeamRequest team = 36;
     WatchTeamLog watch_team_log = 37;
     SaveRepositorySettings save_repository_settings = 38;
+    SaveRunConfigurations save_run_configurations = 39;
   }
+}
+
+// Writes the run configurations of the repository the Workspace follows into its
+// `condr.toml`, in this order, kept otherwise as written (ADR 0088). `renamed` names each
+// configuration that had another name, whose comments and Windows namesake follow it. The
+// commands it writes are approved. Answered with RepositorySettingsReply.
+message SaveRunConfigurations {
+  uint64 server_id = 1;
+  uint64 session_id = 2;
+  uint64 request_id = 3;
+  uint64 workspace_id = 4;
+  repeated RunConfiguration configurations = 5;
+  repeated RunRename renamed = 6;
+}
+
+message RunConfiguration {
+  string name = 1;
+  string command = 2;
+  // Allow multiple instances.
+  bool parallel = 3;
+}
+
+message RunRename {
+  string from = 1;
+  string to = 2;
 }
 
 // Writes what Repository Settings edits into the repository the Workspace follows (ADR
@@ -560,14 +586,17 @@ enum WorktreeTeardown {
   WORKTREE_TEARDOWN_SKIP = 3;
 }
 
-// Runs `[run] name` of the Workspace's `condr.toml` in a Tab of its own, or shows the Tab
-// still open from the last time (ADR 0084). `command` is the text the person saw, which
-// `approve` approves; a file that says otherwise by now is refused.
+// Runs the run configuration `name` of the Workspace's `condr.toml` in its Tab (ADR 0084,
+// ADR 0088): again in the Tab at its prompt, else in a new one; one that only runs alone
+// and runs shows its Tab, or with `restart` is stopped and run again. `command` is the
+// text the person saw, which `approve` approves; a file that says otherwise by now is
+// refused.
 message RunCommand {
   uint64 workspace_id = 1;
   string name = 2;
   string command = 3;
   bool approve = 4;
+  bool restart = 5;
 }
 
 // Retargets the Workspace's one Pane of the viewer's kind, or opens it in a Tab of its
@@ -802,8 +831,9 @@ message RepositorySettings {
   optional string teardown = 3;
   // The include file's text; absent without the file.
   optional string include = 4;
-  // `[run]`, each with whether the person approved it as it reads now.
-  repeated RunCommandEntry run = 5;
+  // `[run]` as written, in its order, each with what runs on this Server and whether the
+  // person approved that.
+  repeated RunEntry run = 5;
   // The file has a `[windows]` table, whose commands stand in for these on Windows.
   bool windows_overrides = 6;
   // The setup and teardown this Server would run are approved.
@@ -816,10 +846,14 @@ message RepositorySettings {
   optional string runs_teardown = 10;
 }
 
-message RunCommandEntry {
+message RunEntry {
   string name = 1;
+  // As written, without its Windows override.
   string command = 2;
   bool approved = 3;
+  bool parallel = 4;
+  // What runs on this Server, the Windows override standing in on Windows.
+  string runs = 5;
 }
 
 message TaskReply {
@@ -955,6 +989,8 @@ message PaneTerminalSnapshot {
   // The program's progress, from OSC 9;4 or an OSC 7501 percentage (ADR 0054);
   // absent for none.
   TerminalProgress progress = 6;
+  // A shell command runs, as its shell marked it with OSC 133 (ADR 0088).
+  bool command_running = 7;
 }
 
 // A program's progress (ADR 0054).
@@ -1062,7 +1098,14 @@ message SessionEvent {
     Task task_changed = 15;
     // A Task was deleted, by its id. Sent like `task_changed`.
     bytes task_removed = 16;
+    CommandRunningChanged command_running_changed = 17;
   }
+}
+
+// A shell command started or ended, as the Pane's shell marked it with OSC 133 (ADR 0088).
+message CommandRunningChanged {
+  uint64 pane_id = 1;
+  bool running = 2;
 }
 
 message LayoutChanged {

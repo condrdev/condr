@@ -1,8 +1,7 @@
 //! The commands a repository declares in `condr.toml` at its root (ADR 0084): its
-//! worktrees' setup and teardown, and the named commands it runs. Condr runs them only
-//! once the person approved exactly these commands for this repository.
+//! worktrees' setup and teardown, and its run configurations (ADR 0088). Condr runs them
+//! only once the person approved exactly these commands for this repository.
 
-use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -26,8 +25,19 @@ pub struct RepositoryCommands {
     pub setup: Option<String>,
     /// `[worktree] teardown`: run before a worktree is removed.
     pub teardown: Option<String>,
-    /// `[run]`, by name.
-    pub run: BTreeMap<String, String>,
+    /// `[run]`, in the file's order.
+    pub run: Vec<RunConfiguration>,
+}
+
+/// One run configuration (ADR 0088): `dev = "pnpm dev"`, or
+/// `dev = { command = "pnpm dev", parallel = true }` when several may run at once.
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub struct RunConfiguration {
+    pub name: String,
+    pub command: String,
+    /// Allow multiple instances: running it again opens another Tab rather than
+    /// stopping the one that runs.
+    pub parallel: bool,
 }
 
 impl RepositoryCommands {
@@ -66,17 +76,8 @@ impl RepositoryCommands {
         setup: Option<&str>,
         teardown: Option<&str>,
     ) -> Result<(), String> {
-        let path = root.join(COMMANDS_FILE);
-        let text = match std::fs::read_to_string(&path) {
-            Ok(text) => Some(text),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-            Err(error) => return Err(format!("cannot read {COMMANDS_FILE}: {error}")),
-        };
-        let mut document: toml_edit::DocumentMut = text
-            .as_deref()
-            .unwrap_or_default()
-            .parse()
-            .map_err(|error| format!("{COMMANDS_FILE}: {error}"))?;
+        let _editing = editing();
+        let (mut document, existed) = load_document(root)?;
         let worktree = document
             .entry("worktree")
             .or_insert(toml_edit::table())
@@ -95,49 +96,145 @@ impl RepositoryCommands {
         if worktree.is_empty() {
             document.remove("worktree");
         }
-        let written = document.to_string();
-        if written.trim().is_empty() {
-            return match text {
-                Some(_) => std::fs::remove_file(&path)
-                    .map_err(|error| format!("cannot remove {COMMANDS_FILE}: {error}")),
-                None => Ok(()),
-            };
+        save_document(root, &document, existed)
+    }
+
+    /// Writes `[run]` as `configurations` in their order, a configuration that only runs
+    /// alone as a string and one that may run beside itself as an inline table, so the
+    /// order holds (ADR 0088). A kept or `renamed` (old, new) one keeps its comments, a
+    /// `[windows.run]` namesake follows its rename or removal, and the rest of the file
+    /// stays as written; a file left with nothing in it goes.
+    pub fn write_run(
+        root: &Path,
+        configurations: &[RunConfiguration],
+        renamed: &[(String, String)],
+    ) -> Result<(), String> {
+        let _editing = editing();
+        let (mut document, existed) = load_document(root)?;
+        let mut run = match document.remove("run") {
+            None => toml_edit::Table::new(),
+            Some(item) => item
+                .into_table()
+                .map_err(|_| format!("{COMMANDS_FILE}: run must be a table"))?,
+        };
+        let previous_name = |name: &str| -> String {
+            renamed
+                .iter()
+                .find(|(_, new)| new == name)
+                .map_or(name, |(old, _)| old.as_str())
+                .to_owned()
+        };
+        let mut old = Vec::new();
+        let old_names: Vec<String> = run.iter().map(|(name, _)| name.to_owned()).collect();
+        for name in old_names.clone() {
+            if let Some(entry) = run.remove_entry(&name) {
+                old.push(entry);
+            }
         }
-        std::fs::write(&path, written)
-            .map_err(|error| format!("cannot write {COMMANDS_FILE}: {error}"))
+        for configuration in configurations {
+            let previous = previous_name(&configuration.name);
+            let kept = old
+                .iter()
+                .position(|(key, _)| key.get() == previous)
+                .map(|index| old.remove(index));
+            let mut key = toml_edit::Key::new(configuration.name.as_str());
+            let mut value = if configuration.parallel {
+                let mut entry = toml_edit::InlineTable::new();
+                entry.insert("command", configuration.command.as_str().into());
+                entry.insert("parallel", true.into());
+                toml_edit::Value::InlineTable(entry)
+            } else {
+                configuration.command.as_str().into()
+            };
+            if let Some((old_key, old_item)) = kept {
+                *key.leaf_decor_mut() = old_key.leaf_decor().clone();
+                if let Some(old_value) = old_item.as_value() {
+                    *value.decor_mut() = old_value.decor().clone();
+                }
+            }
+            run.insert_formatted(&key, toml_edit::Item::Value(value));
+        }
+        if !run.is_empty() {
+            document.insert("run", toml_edit::Item::Table(run));
+        }
+        // What runs on Windows in place of a renamed or removed one follows it; one only
+        // Windows has stays.
+        let kept: Vec<String> = configurations
+            .iter()
+            .map(|configuration| previous_name(&configuration.name))
+            .collect();
+        if let Some(windows_run) = document
+            .get_mut("windows")
+            .and_then(|windows| windows.get_mut("run"))
+            .and_then(toml_edit::Item::as_table_like_mut)
+        {
+            let names: Vec<String> = windows_run
+                .iter()
+                .map(|(name, _)| name.to_owned())
+                .collect();
+            for name in names {
+                let Some(item) = windows_run.remove(&name) else {
+                    continue;
+                };
+                if old_names.contains(&name) && !kept.contains(&name) {
+                    continue;
+                }
+                let new = renamed
+                    .iter()
+                    .find(|(old, _)| *old == name)
+                    .map_or(name.as_str(), |(_, new)| new.as_str());
+                windows_run.insert(new, item);
+            }
+        }
+        let windows_left = document.get_mut("windows").and_then(|windows| {
+            if windows
+                .get("run")
+                .and_then(toml_edit::Item::as_table_like)
+                .is_some_and(|run| run.is_empty())
+            {
+                windows.as_table_like_mut()?.remove("run");
+            }
+            Some(windows.as_table_like()?.is_empty())
+        });
+        if windows_left == Some(true) {
+            document.remove("windows");
+        }
+        save_document(root, &document, existed)
     }
 
     pub fn parse(text: &str, windows: bool) -> Result<Self, String> {
-        let table: toml::Table = text
+        let document: toml_edit::DocumentMut = text
             .parse()
             .map_err(|error| format!("{COMMANDS_FILE}: {error}"))?;
         let mut commands = Self::default();
-        commands.apply(&table, "")?;
-        if windows && let Some(overrides) = table.get("windows") {
+        commands.apply(document.as_table(), "")?;
+        if windows && let Some(overrides) = document.get("windows") {
             let overrides = overrides
-                .as_table()
+                .as_table_like()
                 .ok_or_else(|| format!("{COMMANDS_FILE}: windows must be a table"))?;
             commands.apply(overrides, "windows.")?;
         }
         Ok(commands)
     }
 
-    fn apply(&mut self, table: &toml::Table, prefix: &str) -> Result<(), String> {
-        let section = |name: &str| -> Result<Option<&toml::Table>, String> {
+    fn apply(&mut self, table: &dyn toml_edit::TableLike, prefix: &str) -> Result<(), String> {
+        let section = |name: &str| -> Result<Option<&dyn toml_edit::TableLike>, String> {
             table
                 .get(name)
-                .map(|value| {
-                    value
-                        .as_table()
+                .map(|item| {
+                    item.as_table_like()
                         .ok_or_else(|| format!("{COMMANDS_FILE}: {prefix}{name} must be a table"))
                 })
                 .transpose()
         };
-        let text = |table: &toml::Table, key: &str, name: &str| -> Result<Option<String>, String> {
+        let text = |table: &dyn toml_edit::TableLike,
+                    key: &str,
+                    name: &str|
+         -> Result<Option<String>, String> {
             table
                 .get(key)
-                .map(|value| {
-                    value.as_str().map(str::to_owned).ok_or_else(|| {
+                .map(|item| {
+                    item.as_str().map(str::to_owned).ok_or_else(|| {
                         format!("{COMMANDS_FILE}: {prefix}{name}.{key} must be a string")
                     })
                 })
@@ -152,12 +249,47 @@ impl RepositoryCommands {
             }
         }
         if let Some(run) = section("run")? {
-            for name in run.keys() {
-                let command = text(run, name, "run")?.unwrap_or_default();
-                self.run.insert(name.clone(), command);
+            for (name, item) in run.iter() {
+                let (command, parallel) = match item.as_table_like() {
+                    None => (text(run, name, "run")?.unwrap_or_default(), None),
+                    Some(entry) => {
+                        let parallel = entry
+                            .get("parallel")
+                            .map(|item| {
+                                item.as_bool().ok_or_else(|| {
+                                    format!(
+                                        "{COMMANDS_FILE}: {prefix}run.{name}.parallel must be true or false"
+                                    )
+                                })
+                            })
+                            .transpose()?;
+                        let command =
+                            text(entry, "command", &format!("run.{name}"))?.ok_or_else(|| {
+                                format!("{COMMANDS_FILE}: {prefix}run.{name} needs a command")
+                            })?;
+                        (command, parallel)
+                    }
+                };
+                // A Windows override stands in for its namesake's command, in its place.
+                match self.run.iter_mut().find(|run| run.name == name) {
+                    Some(run) => {
+                        run.command = command;
+                        run.parallel = parallel.unwrap_or(run.parallel);
+                    }
+                    None => self.run.push(RunConfiguration {
+                        name: name.to_owned(),
+                        command,
+                        parallel: parallel.unwrap_or_default(),
+                    }),
+                }
             }
         }
         Ok(())
+    }
+
+    /// The run configuration named `name`.
+    pub fn run_configuration(&self, name: &str) -> Option<&RunConfiguration> {
+        self.run.iter().find(|run| run.name == name)
     }
 
     /// What approving the worktree commands means: this repository running exactly this
@@ -177,12 +309,56 @@ impl RepositoryCommands {
 
     /// What approving `[run] name` means: this repository running exactly that command.
     pub fn run_approval(&self, repository: &Path, name: &str) -> Option<String> {
-        let command = self.run.get(name)?;
+        let command = &self.run_configuration(name)?.command;
         Some(approval_key(
             repository,
             &[("run", name), ("command", command)],
         ))
     }
+}
+
+/// One edit of a `condr.toml` at a time: Settings saves its worktree commands and its run
+/// configurations at once, each reading the file before writing it back.
+fn editing() -> std::sync::MutexGuard<'static, ()> {
+    static EDITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    EDITING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// `root`'s `condr.toml` to edit, empty when there is none, and whether there is one.
+fn load_document(root: &Path) -> Result<(toml_edit::DocumentMut, bool), String> {
+    let text = match std::fs::read_to_string(root.join(COMMANDS_FILE)) {
+        Ok(text) => Some(text),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => return Err(format!("cannot read {COMMANDS_FILE}: {error}")),
+    };
+    let document = text
+        .as_deref()
+        .unwrap_or_default()
+        .parse()
+        .map_err(|error| format!("{COMMANDS_FILE}: {error}"))?;
+    Ok((document, text.is_some()))
+}
+
+/// Writes `document` back; one left with nothing in it removes the file, and none is made
+/// for nothing.
+fn save_document(
+    root: &Path,
+    document: &toml_edit::DocumentMut,
+    existed: bool,
+) -> Result<(), String> {
+    let path = root.join(COMMANDS_FILE);
+    let written = document.to_string();
+    if written.trim().is_empty() {
+        return if existed {
+            std::fs::remove_file(&path)
+                .map_err(|error| format!("cannot remove {COMMANDS_FILE}: {error}"))
+        } else {
+            Ok(())
+        };
+    }
+    std::fs::write(&path, written).map_err(|error| format!("cannot write {COMMANDS_FILE}: {error}"))
 }
 
 /// The SHA-256 of a repository's path and the commands approved there, as hex: the key an
@@ -224,15 +400,21 @@ dev = "pnpm run dev:win"
         let unix = RepositoryCommands::parse(text, false).unwrap();
         assert_eq!(unix.setup.as_deref(), Some("pnpm install"));
         assert_eq!(unix.teardown.as_deref(), Some("docker compose down"));
-        assert_eq!(unix.run["dev"], "pnpm dev");
+        assert_eq!(unix.run_configuration("dev").unwrap().command, "pnpm dev");
         let windows = RepositoryCommands::parse(text, true).unwrap();
         assert_eq!(
             windows.setup.as_deref(),
             Some("pnpm install --frozen-lockfile")
         );
         assert_eq!(windows.teardown.as_deref(), Some("docker compose down"));
-        assert_eq!(windows.run["dev"], "pnpm run dev:win");
-        assert_eq!(windows.run["test"], "pnpm test --watch");
+        assert_eq!(
+            windows.run_configuration("dev").unwrap().command,
+            "pnpm run dev:win"
+        );
+        assert_eq!(
+            windows.run_configuration("test").unwrap().command,
+            "pnpm test --watch"
+        );
 
         let repository = Path::new("/src/api");
         let key = unix.worktree_approval(repository).unwrap();
@@ -296,7 +478,10 @@ dev = "pnpm run dev:win"
             Some("pnpm install\ncp \"$CONDR_REPOSITORY_ROOT/.env\" .")
         );
         assert_eq!(declared.teardown.as_deref(), Some("docker compose down"));
-        assert_eq!(declared.run["dev"], "pnpm dev");
+        assert_eq!(
+            declared.run_configuration("dev").unwrap().command,
+            "pnpm dev"
+        );
         assert_eq!(
             RepositoryCommands::parse(&written, true)
                 .unwrap()
@@ -313,6 +498,89 @@ dev = "pnpm run dev:win"
 
         std::fs::write(&file, "[worktree]\nsetup = \"x\"\n").unwrap();
         RepositoryCommands::write_worktree(&root, None, None).unwrap();
+        assert!(!file.exists(), "a file left with nothing goes");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// ADR 0088: `[run]` reads both forms in the file's order, and writing it keeps that
+    /// order, each kept one's comments and the Windows namesakes of renamed ones.
+    #[test]
+    fn run_configurations_keep_their_order_comments_and_windows_namesakes() {
+        let root = std::env::temp_dir().join(format!(
+            "condr-run-configurations-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let file = root.join(COMMANDS_FILE);
+        std::fs::write(
+            &file,
+            "# Ours.\n[run]\n# The web server.\nweb = \"pnpm dev\"\nstorybook = { command = \"pnpm sb\", parallel = true }\n\n\
+             [run.test]\ncommand = \"pnpm test\"\n\n[windows.run]\nweb = \"pnpm dev:win\"\nlint = \"pnpm lint\"\n",
+        )
+        .unwrap();
+        let commands =
+            RepositoryCommands::parse(&std::fs::read_to_string(&file).unwrap(), false).unwrap();
+        let run = |name: &str, command: &str, parallel| RunConfiguration {
+            name: name.into(),
+            command: command.into(),
+            parallel,
+        };
+        assert_eq!(
+            commands.run,
+            [
+                run("web", "pnpm dev", false),
+                run("storybook", "pnpm sb", true),
+                run("test", "pnpm test", false),
+            ]
+        );
+        let windows =
+            RepositoryCommands::parse(&std::fs::read_to_string(&file).unwrap(), true).unwrap();
+        assert_eq!(windows.run[0], run("web", "pnpm dev:win", false));
+        assert_eq!(windows.run[3], run("lint", "pnpm lint", false));
+
+        // Reordered, one renamed and made parallel, one removed, one added.
+        RepositoryCommands::write_run(
+            &root,
+            &[
+                run("test", "pnpm test --watch", false),
+                run("app", "pnpm dev\npnpm open", true),
+                run("docs", "pnpm docs", false),
+            ],
+            &[("web".into(), "app".into())],
+        )
+        .unwrap();
+        let written = std::fs::read_to_string(&file).unwrap();
+        assert!(written.starts_with("# Ours.\n[run]\n"), "{written}");
+        assert!(written.contains("# The web server.\napp = "), "{written}");
+        let (declared, _) = RepositoryCommands::read_declared(&root).unwrap();
+        assert_eq!(
+            declared.run,
+            [
+                run("test", "pnpm test --watch", false),
+                run("app", "pnpm dev\npnpm open", true),
+                run("docs", "pnpm docs", false),
+            ]
+        );
+        let windows = RepositoryCommands::parse(&written, true).unwrap();
+        assert_eq!(
+            windows.run_configuration("app").unwrap().command,
+            "pnpm dev:win",
+            "the Windows override follows its rename"
+        );
+        assert_eq!(
+            windows.run_configuration("lint").unwrap().command,
+            "pnpm lint",
+            "one only Windows has stays"
+        );
+        assert!(!written.contains("pnpm sb"), "a removed one goes");
+
+        std::fs::write(
+            &file,
+            "[run]\nweb = \"pnpm dev\"\n\n[windows.run]\nweb = \"x\"\n",
+        )
+        .unwrap();
+        RepositoryCommands::write_run(&root, &[], &[]).unwrap();
         assert!(!file.exists(), "a file left with nothing goes");
         std::fs::remove_dir_all(&root).unwrap();
     }

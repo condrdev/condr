@@ -321,6 +321,7 @@ impl RuntimeState {
                             title: self.terminal_titles.get(&pane.id()).cloned(),
                             attention: self.pending_terminal_bells.contains(&pane.id()),
                             progress: self.terminal_progress.get(&pane.id()).copied(),
+                            command_running: self.running_commands.contains(&pane.id()),
                         });
                     }
                 }

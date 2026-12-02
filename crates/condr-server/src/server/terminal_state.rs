@@ -105,6 +105,12 @@ impl RuntimeState {
                 progress: None,
             });
         }
+        if self.running_commands.remove(&pane_id) {
+            self.publish_background(SessionEvent::CommandRunningChanged {
+                pane_id,
+                running: false,
+            });
+        }
     }
 
     /// Records a Client's focus report and says whether the Pane should hear it. Focus

@@ -45,6 +45,7 @@ fn title_and_bell_notices_are_recorded_once_per_change_and_counted() {
             progress: None,
             notifications: Vec::new(),
             finished_commands: Vec::new(),
+            command_running: None,
         }
     );
     assert!(probe.take().is_empty());
@@ -99,6 +100,7 @@ fn terminal_reply_to_a_stopped_writer_ends_the_reader_cleanly_and_keeps_tail_not
             progress: None,
             notifications: Vec::new(),
             finished_commands: Vec::new(),
+            command_running: None,
         }
     );
 }
@@ -252,6 +254,29 @@ fn a_long_shell_command_is_reported_when_it_ends_unless_an_agent_ran_in_it() {
 
     feed(&mut vt, &notices, b"\x1b]133;D;0\x07");
     assert!(probe.take().is_empty(), "an end without a start");
+}
+
+/// ADR 0088: whether a command runs is told when it changes, which a run configuration's
+/// Tab shows.
+#[test]
+fn a_commands_start_and_end_are_told_once_each() {
+    let mut vt = Vt::new(TerminalSize::new(4, 12)).unwrap();
+    let notices = SharedTerminalNotices::default();
+    let probe = TerminalNoticeProbe {
+        notices: Arc::clone(&notices),
+    };
+    feed(&mut vt, &notices, b"\x1b]133;A\x07\x1b]133;C\x07");
+    assert_eq!(probe.take().command_running, Some(true));
+    feed(&mut vt, &notices, b"output\r\n");
+    assert!(probe.take().is_empty(), "still running");
+    feed(&mut vt, &notices, b"\x1b]133;D;130\x07");
+    assert_eq!(probe.take().command_running, Some(false));
+    feed(&mut vt, &notices, b"\x1b]133;C\x07\x1bc");
+    assert_eq!(
+        probe.take().command_running,
+        Some(false),
+        "a reset ends it, within the same batch"
+    );
 }
 
 #[test]

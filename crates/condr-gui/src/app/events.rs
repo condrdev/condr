@@ -354,6 +354,7 @@ impl Condr {
                     SessionEvent::WorkspaceFilesChanged { workspace_id } => {
                         // Listings and previews keep showing while fresh ones are fetched.
                         self.refresh_workspace_files(key, workspace_id);
+                        self.refresh_run_settings(key, workspace_id);
                         // A refresh the user asked for has landed; it refetches the shown
                         // diff too, which a scan that found no change would leave (ADR 0046).
                         if self
@@ -400,6 +401,15 @@ impl Condr {
                         self.connections[index]
                             .model
                             .apply_progress(pane_id, progress);
+                        notify = true;
+                    }
+                    SessionEvent::CommandRunningChanged { pane_id, running } => {
+                        self.connections[index]
+                            .model
+                            .apply_command_running(pane_id, running);
+                        if !running {
+                            self.run_stopping.remove(&(key, pane_id));
+                        }
                         notify = true;
                     }
                     SessionEvent::TerminalAttentionChanged { pane_id, attention } => {

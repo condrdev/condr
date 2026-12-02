@@ -658,6 +658,7 @@ fn terminal_snapshot(pane_id: PaneId, text: String) -> PaneTerminalSnapshot {
         title: None,
         attention: false,
         progress: None,
+        command_running: false,
     }
 }
 

@@ -56,6 +56,9 @@ pub(super) struct GuiState {
     pub tasks: super::tasks::TasksPrefs,
     /// The Tasks window, opened again after the main window (ADR 0069).
     pub tasks_window: Option<TasksWindowState>,
+    /// "Process Is Running" said not to ask again: running a configuration that runs
+    /// stops it first (ADR 0088).
+    pub rerun_without_asking: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -92,6 +95,9 @@ pub(super) struct ServerState {
     /// Where New Worktree last put a repository's worktree, by the repository's Root
     /// (ADR 0087).
     pub worktree_locations: HashMap<PathBuf, PathBuf>,
+    /// The run configuration the Run widget last picked, by the repository's Root
+    /// (ADR 0088).
+    pub run_selections: HashMap<PathBuf, String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -312,6 +318,8 @@ mod wire {
         agents_tree_order: bool,
         #[prost(message, optional, tag = "15")]
         git_graph: Option<GitGraph>,
+        #[prost(bool, tag = "16")]
+        rerun_without_asking: bool,
     }
 
     /// Git Graph's dividers (ADR 0081), in logical pixels.
@@ -428,6 +436,8 @@ mod wire {
         folded: bool,
         #[prost(map = "string, string", tag = "4")]
         worktree_locations: HashMap<String, String>,
+        #[prost(map = "string, string", tag = "5")]
+        run_selections: HashMap<String, String>,
     }
 
     /// `right_sidebar_view` 1 Changes, 2 Files, 3 Git History.
@@ -504,6 +514,7 @@ mod wire {
                     details_height: state.git_graph.details_height,
                 }),
                 active_server: state.active_server.map(|server| server.0),
+                rerun_without_asking: state.rerun_without_asking,
                 servers: state
                     .servers
                     .iter()
@@ -540,6 +551,13 @@ mod wire {
                                         repository.to_string_lossy().into_owned(),
                                         location.to_string_lossy().into_owned(),
                                     )
+                                })
+                                .collect(),
+                            run_selections: state
+                                .run_selections
+                                .iter()
+                                .map(|(repository, name)| {
+                                    (repository.to_string_lossy().into_owned(), name.clone())
                                 })
                                 .collect(),
                         };
@@ -624,6 +642,7 @@ mod wire {
                         details_height: layout.details_height,
                     }),
                 active_server: state.active_server.map(ServerId),
+                rerun_without_asking: state.rerun_without_asking,
                 servers: state
                     .servers
                     .into_iter()
@@ -661,6 +680,13 @@ mod wire {
                                         std::path::PathBuf::from(repository),
                                         std::path::PathBuf::from(location),
                                     )
+                                })
+                                .collect(),
+                            run_selections: state
+                                .run_selections
+                                .into_iter()
+                                .map(|(repository, name)| {
+                                    (std::path::PathBuf::from(repository), name)
                                 })
                                 .collect(),
                         };
@@ -782,6 +808,12 @@ impl Condr {
                         .get(&server_id)
                         .map(|saved| saved.worktree_locations.clone())
                         .unwrap_or_default(),
+                    run_selections: self
+                        .restored_state
+                        .servers
+                        .get(&server_id)
+                        .map(|saved| saved.run_selections.clone())
+                        .unwrap_or_default(),
                 },
             );
         }
@@ -813,6 +845,7 @@ impl Condr {
                 .or(self.restored_state.active_server),
             servers,
             detached,
+            rerun_without_asking: self.restored_state.rerun_without_asking,
         }
     }
 
@@ -956,6 +989,7 @@ mod tests {
             })),
             sidebar_width: Some(240.),
             sidebar_collapsed: true,
+            rerun_without_asking: true,
             agents_height: Some(180.),
             agents_collapsed: true,
             agents_order: AgentsOrder {
@@ -1032,6 +1066,10 @@ mod tests {
                 worktree_locations: HashMap::from([(
                     std::path::PathBuf::from("/src/api"),
                     std::path::PathBuf::from("/src/worktrees"),
+                )]),
+                run_selections: HashMap::from([(
+                    std::path::PathBuf::from("/src/api"),
+                    "dev".to_owned(),
                 )]),
             },
         );

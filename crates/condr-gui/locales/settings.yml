@@ -562,14 +562,11 @@ settings:
       en: condr.toml also has [windows] commands, which run instead of these on Windows.
       zh-CN: condr.toml 里还有 [windows] 命令，在 Windows 上会替代这里的命令运行。
     run:
-      en: Run commands
-      zh-CN: 运行命令
+      en: Run configurations
+      zh-CN: 运行配置
     run_description:
-      en: Declared in condr.toml's [run]
-      zh-CN: 在 condr.toml 的 [run] 中声明
-    run_none:
-      en: None
-      zh-CN: 无
+      en: Saved in condr.toml's [run] and run from the title bar
+      zh-CN: 保存在 condr.toml 的 [run] 中，从标题栏运行
     revert:
       en: Revert
       zh-CN: 还原

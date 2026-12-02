@@ -108,8 +108,9 @@ action_handlers! {
     action_rename_workspace(RenameWorkspace) |this, window, cx| {
         this.prompt_rename_workspace(window, cx);
     }
-    action_run_repository_command(RunRepositoryCommand) |this, window, cx| {
-        this.prompt_run_command(window, cx);
+    action_run(Run) |this, window, cx| { this.prompt_run(window, cx); }
+    action_edit_run_configurations(EditRunConfigurations) |this, window, cx| {
+        this.prompt_run_configurations(window, cx);
     }
     action_rename_tab(RenameTab) |this, window, cx| { this.prompt_rename_tab(window, cx); }
     action_close_pane(ClosePane) |this, window, cx| { this.close_pane(window, cx); }

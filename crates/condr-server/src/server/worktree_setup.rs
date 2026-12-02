@@ -370,11 +370,29 @@ fn plain_command(file: &Path) -> String {
         .join(" ")
 }
 
-/// A `[run]` command, until its Tab's shell is at the prompt (ADR 0084).
+/// How long a command Rerun stopped with Ctrl+C has to end before its Tab is closed and the
+/// command runs in a new one (ADR 0088).
+const RESTART_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// A run configuration's command, until its Tab's shell is at the prompt (ADR 0084,
+/// ADR 0088).
 #[derive(Clone)]
 pub(super) struct PendingRun {
     script: PathBuf,
     deadline: Instant,
+    /// Into the Tab where it ran before: keys typed there since do not stop it, but a
+    /// shell that marks no command's end does, since Condr could not tell it ended.
+    again: bool,
+    restart: Option<RunRestart>,
+}
+
+/// The run configuration's Tab, closed for a new one when the command Rerun stopped with
+/// Ctrl+C still runs at the deadline.
+#[derive(Clone)]
+pub(super) struct RunRestart {
+    pub(super) workspace_id: WorkspaceId,
+    pub(super) tab_id: condr_core::TabId,
+    pub(super) name: String,
 }
 
 impl RuntimeState {
@@ -384,15 +402,60 @@ impl RuntimeState {
             PendingRun {
                 script,
                 deadline: Instant::now() + PROMPT_TIMEOUT,
+                again: false,
+                restart: None,
             },
         );
     }
+
+    /// Runs the command again in the Tab it ran in, once the shell is back at its prompt.
+    pub(super) fn queue_run_again(
+        &mut self,
+        pane_id: PaneId,
+        script: PathBuf,
+        restart: Option<RunRestart>,
+    ) {
+        let wait = if restart.is_some() {
+            RESTART_TIMEOUT
+        } else {
+            PROMPT_TIMEOUT
+        };
+        self.pending_runs.insert(
+            pane_id,
+            PendingRun {
+                script,
+                deadline: Instant::now() + wait,
+                again: true,
+                restart,
+            },
+        );
+    }
+
+    /// Ctrl+C to the program in the Pane, as the person would press it.
+    pub(super) fn interrupt(&self, pane_id: PaneId) {
+        let Some(terminal) = self.terminals.get(&pane_id) else {
+            return;
+        };
+        let control = condr_core::TerminalModifiers {
+            control: true,
+            ..Default::default()
+        };
+        if let Err(error) = terminal.execute(TerminalCommand::Key {
+            key: condr_core::TerminalKey::Character("c".into()),
+            modifiers: control,
+            kind: condr_core::TerminalKeyEventKind::Press,
+        }) {
+            tracing::warn!(%error, "could not interrupt the run configuration's command");
+        }
+    }
 }
 
-/// Types the Pane's pending `[run]` command once its shell is at the prompt, as a clone is,
-/// and says whether one is still pending.
+/// Types the Pane's pending run configuration command once its shell is at the prompt, as
+/// a clone is, and says whether one is still pending. A restart whose command outlasts its
+/// Ctrl+C closes the Tab and runs the command in a new one.
 pub(super) fn type_pending_run(
     state: &Arc<Mutex<RuntimeState>>,
+    lifecycle: &Arc<ServerLifecycle>,
     pane_id: PaneId,
     instance_id: u64,
 ) -> bool {
@@ -407,9 +470,19 @@ pub(super) fn type_pending_run(
         let terminal = &state.terminals[&pane_id];
         (run, terminal.launch_probe(), terminal.typed())
     };
-    let line = if typed {
+    let (_, _, announced) = probe.commands_ended();
+    let line = if run.again && !announced {
+        // Condr cannot tell the command ended: showing its Tab is all Run does.
+        state.lock().or_abort().pending_runs.remove(&pane_id);
+        return false;
+    } else if typed && !run.again {
         Err("keys reached the Pane first".to_owned())
     } else if Instant::now() >= run.deadline {
+        if let Some(restart) = run.restart {
+            state.lock().or_abort().pending_runs.remove(&pane_id);
+            restart_in_new_tab(state, lifecycle, restart, run.script);
+            return false;
+        }
         Err("the shell did not reach its prompt in 30 seconds".to_owned())
     } else {
         match probe.readiness() {
@@ -437,6 +510,32 @@ pub(super) fn type_pending_run(
         );
     }
     false
+}
+
+/// Closes the Tab whose command would not stop and runs it in a new one, as IDEA's Rerun
+/// ends a process its stop request did not.
+fn restart_in_new_tab(
+    state: &Arc<Mutex<RuntimeState>>,
+    lifecycle: &Arc<ServerLifecycle>,
+    restart: RunRestart,
+    script: PathBuf,
+) {
+    let RunRestart {
+        workspace_id,
+        tab_id,
+        name,
+    } = restart;
+    let restarted = launch::commit_layout(state, lifecycle, |state| {
+        apply_layout_command(state, LayoutCommand::CloseTab { tab_id })
+    })
+    .and_then(|_| {
+        launch::commit_layout(state, lifecycle, |state| {
+            open_run_tab(state, workspace_id, name, script)
+        })
+    });
+    if let Err(error) = restarted {
+        tracing::warn!(%error, "could not restart the run configuration in a new Tab");
+    }
 }
 
 /// How long a teardown may run before the removal gives up on it (ADR 0085).

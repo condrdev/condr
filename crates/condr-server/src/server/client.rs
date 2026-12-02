@@ -1010,6 +1010,36 @@ pub(super) fn handle_client(
                 });
                 false
             }
+            ClientMessage::SaveRunConfigurations {
+                server_id,
+                session_id,
+                request_id,
+                workspace_id,
+                configurations,
+                renamed,
+            } => {
+                let root = repository_root(&state, server_id, session_id, workspace_id);
+                let (state, outbound) = (Arc::clone(&state), outbound.clone());
+                thread::spawn(move || {
+                    let result = answer_or_fail(
+                        || {
+                            let root = condr_core::commands_root(&root?);
+                            save_run_configurations(&state, &root, &configurations, &renamed)?;
+                            repository_settings(&state, &root)
+                        },
+                        Err,
+                    );
+                    queue_message(
+                        &outbound,
+                        ServerMessage::RepositorySettings {
+                            request_id,
+                            workspace_id,
+                            result,
+                        },
+                    )
+                });
+                false
+            }
             ClientMessage::GitBranches {
                 server_id,
                 session_id,
@@ -1589,10 +1619,17 @@ fn repository_settings(
         run: declared
             .run
             .iter()
-            .map(|(name, command)| condr_core::protocol::RunCommandEntry {
-                name: name.clone(),
-                command: command.clone(),
-                approved: approved(declared.run_approval(root, name)),
+            .map(|run| {
+                let runs = effective
+                    .run_configuration(&run.name)
+                    .map_or_else(|| run.command.clone(), |runs| runs.command.clone());
+                condr_core::protocol::RunEntry {
+                    name: run.name.clone(),
+                    command: run.command.clone(),
+                    parallel: run.parallel,
+                    approved: approved(effective.run_approval(root, &run.name)),
+                    runs,
+                }
             })
             .collect(),
         setup: declared.setup,
@@ -1633,6 +1670,42 @@ fn save_repository_settings(
         && let Some(key) = effective.worktree_approval(root)
     {
         state.lock().or_abort().approve(key);
+    }
+    Ok(())
+}
+
+/// Writes the run configurations into the repository at `root` and approves each as
+/// written; not one a Windows override runs instead of here, which the person did not
+/// see (ADR 0088).
+fn save_run_configurations(
+    state: &Arc<Mutex<RuntimeState>>,
+    root: &std::path::Path,
+    configurations: &[condr_core::RunConfiguration],
+    renamed: &[(String, String)],
+) -> Result<(), String> {
+    let mut names = std::collections::HashSet::new();
+    for configuration in configurations {
+        if configuration.name.trim().is_empty() || configuration.command.trim().is_empty() {
+            return Err("a run configuration needs a name and a command".into());
+        }
+        if !names.insert(configuration.name.as_str()) {
+            return Err(format!(
+                "two run configurations are named {}",
+                configuration.name
+            ));
+        }
+    }
+    condr_core::RepositoryCommands::write_run(root, configurations, renamed)?;
+    let effective = condr_core::RepositoryCommands::read(root)?;
+    let mut state = state.lock().or_abort();
+    for configuration in configurations {
+        if effective
+            .run_configuration(&configuration.name)
+            .is_some_and(|runs| runs.command == configuration.command)
+            && let Some(key) = effective.run_approval(root, &configuration.name)
+        {
+            state.approve(key);
+        }
     }
     Ok(())
 }

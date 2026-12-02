@@ -106,7 +106,7 @@ impl Condr {
         {
             return WorkspaceChrome {
                 tab_strip: Some(self.render_tasks_title(false, cx)),
-                open_in: None,
+                actions: None,
                 body: self.render_shown_elsewhere(WindowScope::Tasks, handle, cx),
             };
         }
@@ -114,7 +114,7 @@ impl Condr {
         if view.page == ContentPage::Experts {
             return WorkspaceChrome {
                 tab_strip: Some(self.render_experts_title(cx)),
-                open_in: None,
+                actions: None,
                 body: self.render_experts_page(cx),
             };
         }
@@ -122,7 +122,7 @@ impl Condr {
         if let ContentPage::Ports(scope) = view.page {
             return WorkspaceChrome {
                 tab_strip: Some(self.render_ports_title(cx)),
-                open_in: None,
+                actions: None,
                 body: self.render_ports_page(view, scope, cx),
             };
         }
@@ -187,7 +187,18 @@ impl Condr {
             .into_any_element();
         WorkspaceChrome {
             tab_strip: Some(strip),
-            open_in: self.render_open_in(connection, workspace, cx),
+            actions: {
+                let run = self.render_run_widget(connection, workspace, cx);
+                let open_in = self.render_open_in(connection, workspace, cx);
+                (run.is_some() || open_in.is_some()).then(|| {
+                    h_flex()
+                        .flex_none()
+                        .h_full()
+                        .children(run)
+                        .children(open_in)
+                        .into_any_element()
+                })
+            },
             body,
         }
     }
@@ -621,11 +632,11 @@ impl Condr {
     }
 }
 
-/// What `render_workspace` hands the window: the title bar's Tab strip and "Open in"
-/// control, and the body under them.
+/// What `render_workspace` hands the window: the title bar's Tab strip, its actions, the
+/// Run widget (ADR 0088) and "Open in", and the body under them.
 pub(super) struct WorkspaceChrome {
     pub(super) tab_strip: Option<AnyElement>,
-    pub(super) open_in: Option<AnyElement>,
+    pub(super) actions: Option<AnyElement>,
     pub(super) body: AnyElement,
 }
 
@@ -633,7 +644,7 @@ impl WorkspaceChrome {
     fn body(body: AnyElement) -> Self {
         Self {
             tab_strip: None,
-            open_in: None,
+            actions: None,
             body,
         }
     }
@@ -813,7 +824,7 @@ fn workspace_title_bar(
     title_sidebar_width: Pixels,
     sidebar_collapsed: bool,
     tab_strip: Option<AnyElement>,
-    open_in: Option<AnyElement>,
+    actions: Option<AnyElement>,
     bring_back: Option<AnyElement>,
     tabs_width: Option<Pixels>,
     right_header: Option<AnyElement>,
@@ -901,8 +912,8 @@ fn workspace_title_bar(
                         ),
                 )
                 .child(
-                    // The Tab strip yields to the "Open in" control: the control keeps
-                    // its width and the strip truncates. Its width is a basis, not a size:
+                    // The Tab strip yields to the actions, Run and "Open in": they keep
+                    // their width and the strip truncates. Its width is a basis, not a size:
                     // a shutting right sidebar's header shrinks below the window controls,
                     // and a fixed width would push them past the window's edge.
                     h_flex()
@@ -913,7 +924,7 @@ fn workspace_title_bar(
                         .min_w_0()
                         .h_full()
                         .children(tab_strip)
-                        .children(open_in)
+                        .children(actions)
                         .children(bring_back),
                 )
                 .children(right_header),
@@ -927,6 +938,7 @@ impl Render for Condr {
             return div().into_any_element();
         }
         self.ask_file_prompts(window, cx);
+        self.ask_run_settings(window);
         let owner = cx.entity();
         let sidebar = self
             .window_view_mut(window)
@@ -945,14 +957,14 @@ impl Render for Condr {
         let sidebar_toggle_owner = cx.weak_entity();
         let WorkspaceChrome {
             tab_strip,
-            open_in,
+            actions,
             body,
         } = match tasks_board {
             // Tasks mode covers the content area as the Ports page does, the sidebar
             // beside it and the right sidebar under it (ADR 0068).
             Some(board) => WorkspaceChrome {
                 tab_strip: Some(self.render_tasks_title(view.scope == WindowScope::Main, cx)),
-                open_in: None,
+                actions: None,
                 body: div()
                     .debug_selector(|| "tasks-mode".into())
                     .size_full()
@@ -1076,7 +1088,8 @@ impl Render for Condr {
             .on_action(|_: &ZoomWindow, window, _| window.zoom_window())
             .on_action(|_: &ToggleFullScreen, window, _| window.toggle_fullscreen())
             .on_action(cx.listener(Self::action_rename_workspace))
-            .on_action(cx.listener(Self::action_run_repository_command))
+            .on_action(cx.listener(Self::action_run))
+            .on_action(cx.listener(Self::action_edit_run_configurations))
             .on_action(cx.listener(Self::action_rename_tab))
             .on_action(cx.listener(Self::action_close_pane))
             .on_action(cx.listener(Self::action_close_tab))
@@ -1130,7 +1143,7 @@ impl Render for Condr {
                     left_width,
                     view.sidebar_collapsed,
                     tab_strip,
-                    open_in,
+                    actions,
                     bring_back,
                     tabs_width,
                     right_header,

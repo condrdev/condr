@@ -124,17 +124,20 @@ fn two_gui_clients_keep_independent_views_until_explicit_activation() {
             .unwrap()
             .next_layout_request_id
     });
+    second_window.update(|window, cx| {
+        second.update(cx, |this, cx| {
+            this.select_workspace(1, second_workspace, window, cx);
+        });
+    });
+    // Shown for the first time, the Workspace's run configurations are asked once
+    // (ADR 0088): a read, not a command.
+    second_window.update(|window, cx| _ = window.draw(cx));
     let second_requests = second_window.read(|app| {
         second
             .read(app)
             .connection(1)
             .unwrap()
             .next_layout_request_id
-    });
-    second_window.update(|window, cx| {
-        second.update(cx, |this, cx| {
-            this.select_workspace(1, second_workspace, window, cx);
-        });
     });
     assert_eq!(
         presented(second_window, &second),
