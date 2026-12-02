@@ -941,8 +941,8 @@ fn a_worktree_setup_asks_first_and_run_command_runs_in_a_tab() {
     std::fs::write(
         repository.join("condr.toml"),
         "[worktree]\nsetup = \"printf ok > setup-ran\"\n\n[run]\nhello = \"printf hi > run-ran\"\n\n\
-         [windows.worktree]\nsetup = \"Set-Content -NoNewline setup-ran ok\"\n\n\
-         [windows.run]\nhello = \"Set-Content -NoNewline run-ran hi\"\n",
+         [windows.worktree]\nsetup = \"Set-Content -Path setup-ran -Value ok -NoNewline\"\n\n\
+         [windows.run]\nhello = \"Set-Content -Path run-ran -Value hi -NoNewline\"\n",
     )
     .unwrap();
     run_git(&repository, ["add", "."]);
@@ -1019,10 +1019,20 @@ fn a_worktree_setup_asks_first_and_run_command_runs_in_a_tab() {
         window.update(|window, cx| window.has_active_dialog(cx))
     }));
     confirm_alert_dialog(window);
-    let worktree = repository.with_extension("worktrees").join("feat-setup");
+    // A PowerShell started twice on a Windows runner can outlast one wait; a setup the
+    // Server gives up on says why in its Pane, after 30 seconds at the latest.
+    let ran = repository
+        .with_extension("worktrees")
+        .join("feat-setup")
+        .join("setup-ran");
+    let mut settled = |window: &mut VisualTestContext| {
+        ran.is_file() || terminal_screens(window, &view).contains("Condr did not run")
+    };
+    let _ = (0..3).any(|_| wait_until(window, &mut settled));
     assert!(
-        wait_until(window, |_| worktree.join("setup-ran").is_file()),
-        "the approved setup ran"
+        ran.is_file(),
+        "the approved setup ran; the Panes show:\n{}",
+        terminal_screens(window, &view)
     );
 
     window.update(|window, cx| {
@@ -1042,9 +1052,15 @@ fn a_worktree_setup_asks_first_and_run_command_runs_in_a_tab() {
         window.update(|window, cx| window.has_active_dialog(cx))
     }));
     confirm_alert_dialog(window);
+    let ran = repository.join("run-ran");
+    let mut settled = |window: &mut VisualTestContext| {
+        ran.is_file() || terminal_screens(window, &view).contains("Condr did not run")
+    };
+    let _ = (0..3).any(|_| wait_until(window, &mut settled));
     assert!(
-        wait_until(window, |_| repository.join("run-ran").is_file()),
-        "the command ran in its Tab"
+        ran.is_file(),
+        "the command ran in its Tab; the Panes show:\n{}",
+        terminal_screens(window, &view)
     );
     assert!(window.read(|app| {
         view.read(app)

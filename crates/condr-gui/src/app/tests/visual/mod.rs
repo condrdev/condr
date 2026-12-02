@@ -246,6 +246,39 @@ fn terminal_contains(
     })
 }
 
+/// Every screen the first Device's Panes show, row by row, for a failure message.
+fn terminal_screens(window: &mut VisualTestContext, view: &Entity<Condr>) -> String {
+    window.read(|app| {
+        let Some(connection) = view.read(app).connection(1) else {
+            return "no connection".to_owned();
+        };
+        connection
+            .model
+            .terminals
+            .iter()
+            .map(|(pane_id, terminal)| {
+                let screen = &terminal.view;
+                let rows = (0..screen.size.rows)
+                    .map(|row| {
+                        (0..screen.size.columns)
+                            .filter_map(|column| screen.cell(row, column))
+                            .map(|cell| cell.text.as_str())
+                            .collect::<String>()
+                            .trim_end()
+                            .to_owned()
+                    })
+                    .collect::<Vec<_>>();
+                format!(
+                    "--- Pane {}\n{}",
+                    pane_id.as_u64(),
+                    rows.join("\n").trim_end()
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    })
+}
+
 /// Titles every Pane of the first Device the way a shell titles itself at its first prompt
 /// (bash does on Ubuntu, PowerShell on Windows), so each unnamed Tab is already as wide as
 /// it gets when a test measures it: a real title landing later cannot move what was measured.
