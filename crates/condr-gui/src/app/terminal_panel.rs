@@ -307,7 +307,7 @@ impl Render for TerminalPanel {
             })
             .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                 let accepted = click_owner
-                    .update(cx, |app, cx| app.select_pane(key, pane_id, window, cx))
+                    .update(cx, |app, cx| app.press_pane(key, pane_id, window, cx))
                     .unwrap_or(false);
                 if accepted {
                     focus.focus(window, cx);
@@ -439,7 +439,7 @@ impl Render for TerminalPanel {
                         let focus = self.focus_handle.clone();
                         move |_, window, cx| {
                             let accepted = owner
-                                .update(cx, |app, cx| app.select_pane(key, pane_id, window, cx))
+                                .update(cx, |app, cx| app.press_pane(key, pane_id, window, cx))
                                 .unwrap_or(false);
                             if accepted {
                                 focus.focus(window, cx);

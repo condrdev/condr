@@ -1,5 +1,5 @@
 //! Tasks mode's title and the toolbar over its cards: the scope's menu on the left,
-//! Layout and the way back on the right (ADR 0068).
+//! Layout on the right (ADR 0068, ADR 0092).
 
 use super::*;
 use gpui_kit::component::button::ButtonGroup;
@@ -145,17 +145,13 @@ impl Condr {
             .into_any_element()
     }
 
-    /// Over the cards and the interaction area: the scope on the left, Layout and, in the
-    /// main window, the way back to the Workspace on the right, as the Ports page closes.
-    /// The Tasks window has no way back: it shows Tasks alone (ADR 0069).
+    /// Over the cards and the interaction area: the scope on the left, Layout on the right.
+    /// Only the sidebar's Tasks row leaves Tasks (ADR 0092).
     pub(super) fn tasks_toolbar(
         &self,
         prefs: TasksPrefs,
-        closable: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let close_owner = cx.weak_entity();
-        let back = t!("tasks.back");
         h_flex()
             .debug_selector(|| "tasks-toolbar".into())
             .flex_none()
@@ -169,20 +165,6 @@ impl Condr {
             .child(self.render_scope_menu(prefs.scope, cx))
             .child(div().flex_1())
             .child(self.render_layout_popover(cx))
-            .when(closable, |this| {
-                this.child(
-                    Button::new("tasks-close")
-                        .debug_selector(|| "tasks-close".into())
-                        .ghost()
-                        .small()
-                        .icon(IconName::Close)
-                        .tooltip_with_action(back, &ToggleTasks, Some(SHORTCUT_CONTEXT))
-                        .on_click(move |_, window, cx| {
-                            let _ =
-                                close_owner.update(cx, |this, cx| this.toggle_tasks(window, cx));
-                        }),
-                )
-            })
     }
 
     /// Layout: List or Board, and whether the Board's cards are compact; the List's rows

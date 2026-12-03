@@ -52,7 +52,8 @@ impl Condr {
                 )
             });
         let view = self.tasks_view_mut();
-        // A notification's Agent outside the scope widens it to All first.
+        // An Agent outside the scope, such as a Task's just started elsewhere, widens it
+        // to All first.
         if !shown {
             view.tasks.scope = TasksScope::All;
         }
@@ -229,22 +230,11 @@ impl Condr {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(selected) = self.tasks_view().tasks_selection else {
-            return;
-        };
-        if self.window_view(window).scope == WindowScope::Tasks {
-            // The main window shows it, and the area, keeping its card, yields to it
-            // (ADR 0069).
-            self.in_window(self.main_window(), cx, move |this, window, cx| {
-                this.leave_tasks_mode(window, cx);
-                this.select_pane(selected.key, selected.pane_id, window, cx);
-                window.activate_window();
-            });
-            return;
+        // As its row in the sidebar does; from the Tasks window, in the main window
+        // (ADR 0092).
+        if let Some(selected) = self.tasks_view().tasks_selection {
+            self.select_pane(selected.key, selected.pane_id, window, cx);
         }
-        self.tasks_view_mut().tasks_selection = None;
-        self.leave_tasks_mode(window, cx);
-        self.select_pane(selected.key, selected.pane_id, window, cx);
     }
 
     /// The other window that draws the selected Pane's Tab right now, if one does.
@@ -327,7 +317,7 @@ impl Condr {
     ) -> AnyElement {
         v_flex()
             .size_full()
-            .child(self.tasks_toolbar(view.tasks, view.scope != WindowScope::Tasks, cx))
+            .child(self.tasks_toolbar(view.tasks, cx))
             .child(
                 div()
                     .flex_1()

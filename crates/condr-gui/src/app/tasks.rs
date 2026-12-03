@@ -320,20 +320,6 @@ impl Condr {
 
 /// The interaction area: selecting, the single-Pane Dock, the keyboard and the split.
 impl Condr {
-    /// Leaves the main window's Tasks mode, or the page saying Tasks is in its own window,
-    /// for Go to's places and Open in Workspace.
-    pub(super) fn leave_tasks_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.main_view().page == ContentPage::Tasks {
-            self.main_view_mut().page = ContentPage::Workspace;
-            self.main_view_mut().tasks_dock = None;
-            if self.is_main(window) {
-                self.rebuild_window_dock(window, cx);
-            }
-            self.schedule_state_save(cx);
-            cx.notify();
-        }
-    }
-
     /// The Pane the keyboard goes to while Tasks shows: the selected card's, while its
     /// terminal holds the keyboard rather than the card area (ADR 0068).
     pub(super) fn tasks_keyboard_pane(&self) -> Option<(ConnectionKey, PaneId)> {

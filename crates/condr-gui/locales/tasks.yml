@@ -10,9 +10,6 @@ tasks:
     all:
       en: All
       zh-CN: 全部
-  back:
-    en: Back to the Workspace
-    zh-CN: 返回 Workspace
   layout:
     button:
       en: Layout

@@ -72,3 +72,5 @@ Tests, in `visual/tasks.rs` with two windows:
 ## Delivery
 
 One change: this decision, the scope and the moving state, the title bar buttons and the page, the area's rule, the routing, the state file, the messages in English and Simplified Chinese, the tests above, and the website's page on Tasks mode. It is accepted once the acceptance on Windows with two screens has passed: the Tasks window's area and the main window's terminal both under a Codex stream, selecting by drag, typing, stepping cards with `Alt+]` and switching windows at display cadence with no backlog; then checked by hand on macOS.
+
+> ADR 0092 sends Go to's Agents and a notification's click from the Tasks window to the Pane in the main window, which comes forward; the Tasks window keeps its selection.

@@ -126,6 +126,7 @@ impl Condr {
             .tasks_selection
             .is_some_and(|selected| (selected.key, selected.pane_id) == (card_key, card_pane));
         let on_click = cx.listener(move |this, _: &ClickEvent, window, cx| {
+            cx.stop_propagation();
             this.click_task_card(card_key, card_pane, None, window, cx)
         });
         let theme = cx.theme();
@@ -208,6 +209,7 @@ impl Condr {
             .tasks_selection
             .is_some_and(|selected| (selected.key, selected.pane_id) == (card_key, card_pane));
         let on_click = cx.listener(move |this, _: &ClickEvent, window, cx| {
+            cx.stop_propagation();
             this.click_task_card(card_key, card_pane, None, window, cx)
         });
         let theme = cx.theme();
@@ -263,6 +265,7 @@ impl Condr {
             .tasks_selection
             .is_some_and(|selected| (selected.key, selected.pane_id) == (card_key, card_pane));
         let on_click = cx.listener(move |this, _: &ClickEvent, window, cx| {
+            cx.stop_propagation();
             this.click_task_card(card_key, card_pane, None, window, cx)
         });
         let theme = cx.theme();

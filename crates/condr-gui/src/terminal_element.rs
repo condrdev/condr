@@ -772,7 +772,7 @@ impl Element for TerminalElement {
                 view.set_pressed_terminal_link(connection_key, pane_id, None)
             });
             let accepted = view.update(cx, |view, cx| {
-                view.select_pane(connection_key, pane_id, window, cx)
+                view.press_pane(connection_key, pane_id, window, cx)
             });
             if !accepted {
                 return;

@@ -147,8 +147,25 @@ impl Condr {
         true
     }
 
-    /// Shows a Pane's Tab and targets the Pane. Pane focus inside a Tab is Session
-    /// structure, so a connection that may mutate also tells the Server.
+    /// A press inside a Pane. In Tasks it is the shown card's, and the press gives its
+    /// terminal the keyboard (ADR 0068); anywhere else it selects the Pane.
+    pub(crate) fn press_pane(
+        &mut self,
+        key: ConnectionKey,
+        pane_id: PaneId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.in_tasks_mode(self.window_view(window)) {
+            self.select_task_card(key, pane_id, true, window, cx);
+            return true;
+        }
+        self.select_pane(key, pane_id, window, cx)
+    }
+
+    /// Shows a Pane's Tab and targets the Pane, whatever page covered it, Tasks included
+    /// (ADR 0092). Pane focus inside a Tab is Session structure, so a connection that may
+    /// mutate also tells the Server.
     pub(crate) fn select_pane(
         &mut self,
         key: ConnectionKey,
@@ -156,10 +173,11 @@ impl Condr {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        // In Tasks mode, or in the Tasks window, going to an Agent selects its card,
-        // keyboard and all (ADR 0068, ADR 0069).
-        if self.in_tasks_mode(self.window_view(window)) {
-            self.select_task_card(key, pane_id, true, window, cx);
+        // The Tasks window shows Tasks alone: a Pane shows in the main window (ADR 0092).
+        if self.window_view(window).scope == WindowScope::Tasks {
+            self.in_window(self.main_window(), cx, move |this, window, cx| {
+                this.select_pane(key, pane_id, window, cx);
+            });
             return true;
         }
         let Some((workspace_id, tab_id, server_focused, can_mutate)) =

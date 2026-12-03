@@ -47,6 +47,7 @@ impl Condr {
         .cursor_pointer()
         .hover(move |this| this.bg(hover))
         .on_click(move |_, window, cx| {
+            cx.stop_propagation();
             let _ = owner.update(cx, |this, cx| this.new_task(window, cx));
         })
         .into_any_element()
@@ -130,6 +131,7 @@ impl Condr {
         let selected = self.todo_selected(key, id);
         let (place, last) = self.todo_place(key, task);
         let on_click = cx.listener(move |this, _: &ClickEvent, window, cx| {
+            cx.stop_propagation();
             this.click_todo_card(key, id, window, cx)
         });
         let theme = cx.theme().clone();
@@ -219,6 +221,7 @@ impl Condr {
         let id = task.id;
         let selected = self.todo_selected(key, id);
         let on_click = cx.listener(move |this, _: &ClickEvent, window, cx| {
+            cx.stop_propagation();
             this.click_todo_card(key, id, window, cx)
         });
         let theme = cx.theme().clone();
@@ -284,6 +287,7 @@ impl Condr {
             )
             .child(t!("tasks.todo.archived").into_owned())
             .on_click(move |_, _, cx| {
+                cx.stop_propagation();
                 let _ = owner.update(cx, |this, cx| this.toggle_archived_tasks(cx));
             });
         let mut rows = Vec::new();
@@ -420,6 +424,7 @@ impl Condr {
         let selected = self.task_card_selected(card, task);
         let (key, pane_id) = (card.key, card.pane_id);
         let on_click = cx.listener(move |this, _: &ClickEvent, window, cx| {
+            cx.stop_propagation();
             this.click_task_card(key, pane_id, Some(task), window, cx)
         });
         let theme = cx.theme().clone();
@@ -515,6 +520,7 @@ impl Condr {
         let selected = self.task_card_selected(card, task);
         let (key, pane_id) = (card.key, card.pane_id);
         let on_click = cx.listener(move |this, _: &ClickEvent, window, cx| {
+            cx.stop_propagation();
             this.click_task_card(key, pane_id, Some(task), window, cx)
         });
         let theme = cx.theme().clone();

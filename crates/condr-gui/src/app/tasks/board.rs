@@ -129,6 +129,7 @@ impl Condr {
             }
         };
         v_flex()
+            .id("tasks-cards")
             .debug_selector(|| "tasks-cards".into())
             .size_full()
             .track_focus(&view.tasks_focus)
@@ -137,6 +138,20 @@ impl Condr {
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| this.focus_task_cards(window, cx)),
             )
+            // A click on the background closes an Agent's terminal; a form stays (ADR 0092).
+            // Every card, row and heading in here claims its own click.
+            .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
+                let ClickEvent::Mouse(click) = event else {
+                    return;
+                };
+                let moved = (click.up.position - click.down.position).magnitude();
+                if moved <= 2.
+                    && this.task_form.is_none()
+                    && this.tasks_view().tasks_selection.is_some()
+                {
+                    this.close_task_area(window, cx);
+                }
+            }))
             .child(cards)
             .into_any_element()
     }
@@ -291,6 +306,7 @@ impl Condr {
                 strip_label(&column.label(), &theme.font_family).text_color(theme.muted_foreground),
             )
             .on_click(move |_, _, cx| {
+                cx.stop_propagation();
                 let _ = owner.update(cx, |this, cx| this.toggle_tasks_column(column, cx));
             })
             .into_any_element()
@@ -324,6 +340,7 @@ impl Condr {
             .child(column.label())
             .child(count_pill(count, theme))
             .on_click(move |_, _, cx| {
+                cx.stop_propagation();
                 let _ = owner.update(cx, |this, cx| this.toggle_tasks_column(column, cx));
             })
     }

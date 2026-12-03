@@ -154,13 +154,12 @@ fn closing_the_tasks_window_keeps_the_main_window_and_the_unsaved_form() {
 }
 
 #[test]
-fn from_the_tasks_window_a_notification_and_open_in_workspace_go_where_the_agent_is_drawn() {
+fn a_notification_and_open_in_workspace_show_the_pane_in_the_main_window() {
     let _serial_guard = acquire_visual_test_lock();
     let mut cx = TestAppContext::single();
     let (view, window, _server, pane_id) = tasks_mode_with_an_agent(&mut cx);
     let mut tasks = open_tasks_window(window, &view);
     let main = window.update(|window, _| window.window_handle());
-    let tasks_handle = tasks_window(window, &view).unwrap();
     let notify = |window: &mut VisualTestContext| {
         window.update(|window, cx| {
             view.update(cx, |this, cx| {
@@ -175,32 +174,36 @@ fn from_the_tasks_window_a_notification_and_open_in_workspace_go_where_the_agent
             })
         });
         window.run_until_parked();
+        draw(window);
     };
     let active = |window: &mut VisualTestContext| window.read(|app| app.active_window());
 
-    // The main window draws the Agent's Tab: the card is selected in the Tasks window, and
-    // the main window, where the terminal is, comes forward.
-    notify(window);
-    assert_eq!(selected(window, &view), Some(pane_id));
-    assert_eq!(active(window), Some(main));
-
-    // With the main window on its Tasks page, the Tasks window comes forward instead.
+    // A notification shows the Pane in the main window, even over its Tasks page, and
+    // selects no card (ADR 0092).
     window.update(|window, cx| view.update(cx, |this, cx| this.toggle_tasks(window, cx)));
     window.run_until_parked();
     notify(window);
-    assert_eq!(active(window), Some(tasks_handle));
-    tasks.run_until_parked();
-    draw(&mut tasks);
-    assert!(inside(&mut tasks, terminal_selector(pane_id), "tasks-area"));
+    assert_eq!(active(window), Some(main));
+    assert!(window.debug_bounds("shown-elsewhere").is_none());
+    assert!(window.debug_bounds(terminal_selector(pane_id)).is_some());
+    assert_eq!(selected(window, &view), None);
 
     // Open in Workspace shows the Pane in the main window, which comes forward; the card
     // stays selected and the area yields to it.
+    click(
+        &mut tasks,
+        leaked_selector(format!("tasks-card-1-{}", pane_id.as_u64())),
+    );
+    window.update(|window, cx| view.update(cx, |this, cx| this.toggle_tasks(window, cx)));
+    window.run_until_parked();
+    tasks.run_until_parked();
+    draw(&mut tasks);
     click(&mut tasks, "tasks-open-in-workspace");
     window.run_until_parked();
     draw(window);
     draw(&mut tasks);
     assert_eq!(active(window), Some(main));
-    assert!(window.debug_bounds("tasks-mode").is_none());
+    assert!(window.debug_bounds("shown-elsewhere").is_none());
     assert!(window.debug_bounds(terminal_selector(pane_id)).is_some());
     assert_eq!(selected(window, &view), Some(pane_id));
     assert!(inside(&mut tasks, "shown-elsewhere", "tasks-area"));

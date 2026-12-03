@@ -521,8 +521,8 @@ impl Condr {
             });
             return;
         }
-        // A place is not an Agent: Go to leaves Tasks mode for it (ADR 0068), and Settings.
-        self.leave_tasks_mode(window, cx);
+        // A place shows whatever page covered it, Tasks included (ADR 0092), and Settings.
+        self.show_page(ContentPage::Workspace, window, cx);
         let home = self.home_window(key, Some(workspace_id), tab_id);
         self.leave_settings_for(home, window, cx);
         let pane_id = self.connection(key).and_then(|connection| {
@@ -547,7 +547,7 @@ impl Condr {
             });
             return;
         }
-        self.leave_tasks_mode(window, cx);
+        self.show_page(ContentPage::Workspace, window, cx);
         let home = self.home_window(key, None, None);
         if home == self.main_window() && self.active_connection != key {
             self.active_connection = key;

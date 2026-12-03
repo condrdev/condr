@@ -130,6 +130,58 @@ fn arrows_preview_without_the_keyboard_and_enter_hands_it_over() {
 }
 
 #[test]
+fn a_click_on_the_cards_background_closes_the_terminal_and_a_drag_does_not() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    let (_view, window, _server, pane_id) = tasks_mode_with_an_agent(&mut cx);
+    let card = leaked_selector(format!("tasks-card-1-{}", pane_id.as_u64()));
+    let open = |window: &mut VisualTestContext| {
+        let bounds = window.debug_bounds(card).unwrap();
+        window.simulate_click(bounds.center(), Modifiers::default());
+        window.run_until_parked();
+        draw(window);
+        assert!(window.debug_bounds("tasks-area").is_some());
+    };
+    // Inside the Board's padding, beside every card and heading.
+    let blank = |window: &mut VisualTestContext| {
+        let board = window.debug_bounds("tasks-board").unwrap();
+        board.origin + point(px(4.), px(4.))
+    };
+
+    open(window);
+    let from = blank(window);
+    window.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
+    window.simulate_mouse_move(
+        from + point(px(40.), px(0.)),
+        MouseButton::Left,
+        Modifiers::default(),
+    );
+    window.simulate_mouse_up(
+        from + point(px(40.), px(0.)),
+        MouseButton::Left,
+        Modifiers::default(),
+    );
+    window.run_until_parked();
+    draw(window);
+    assert!(
+        window.debug_bounds("tasks-area").is_some(),
+        "a drag is no click"
+    );
+
+    let at = blank(window);
+    window.simulate_click(at, Modifiers::default());
+    window.run_until_parked();
+    draw(window);
+    assert!(
+        window.debug_bounds("tasks-area").is_none(),
+        "a click on the background closes it (ADR 0092)"
+    );
+
+    // A click on a card is the card's: it opens the area again rather than closing it.
+    open(window);
+}
+
+#[test]
 fn next_agent_selects_a_card_and_an_exited_agent_keeps_its_pane_until_open_in_workspace() {
     let _serial_guard = acquire_visual_test_lock();
     let mut cx = TestAppContext::single();
@@ -157,7 +209,7 @@ fn next_agent_selects_a_card_and_an_exited_agent_keeps_its_pane_until_open_in_wo
 }
 
 #[test]
-fn going_to_an_agent_outside_the_scope_widens_it_and_selects_its_card() {
+fn selecting_a_card_outside_the_scope_widens_it_and_going_to_its_agent_leaves_tasks() {
     let _serial_guard = acquire_visual_test_lock();
     let mut cx = TestAppContext::single();
     let (view, window, _server, pane_id) = tasks_mode_with_workspaces(&mut cx, 2);
@@ -186,10 +238,10 @@ fn going_to_an_agent_outside_the_scope_widens_it_and_selects_its_card() {
         window.debug_bounds(card).is_none(),
         "the other Workspace's scope hides it"
     );
-    // As a notification's click does.
+    // Tasks' own selection, as a Task just started elsewhere has, widens the scope.
     window.update(|window, cx| {
         view.update(cx, |this, cx| {
-            this.select_pane(1, pane_id, window, cx);
+            this.select_task_card(1, pane_id, true, window, cx);
         })
     });
     window.run_until_parked();
@@ -198,12 +250,21 @@ fn going_to_an_agent_outside_the_scope_widens_it_and_selects_its_card() {
         window.read(|app| view.read(app).main_view().tasks.scope),
         TasksScope::All
     );
-    assert!(
-        window.debug_bounds("tasks-mode").is_some(),
-        "the person stays in Tasks mode"
-    );
     assert!(window.debug_bounds(card).is_some());
     assert!(window.debug_bounds("tasks-area").is_some());
+
+    // Going to the Agent, as a notification's click or Go to does, shows its Pane
+    // (ADR 0092).
+    window.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.select_pane(1, pane_id, window, cx);
+        })
+    });
+    window.run_until_parked();
+    draw(window);
+    assert!(window.debug_bounds("tasks-mode").is_none());
+    assert!(window.debug_bounds(terminal_selector(pane_id)).is_some());
+    assert_eq!(target(window, &view), Some((1, pane_id)));
 }
 
 /// The area's Pane keeps its header but offers no zoom or Pane menu, whose actions do

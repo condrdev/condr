@@ -141,7 +141,9 @@ fn tasks_mode_takes_the_window_sorts_agents_into_columns_and_leaves_the_view() {
         "the state file keeps the mode, the layout and the density"
     );
 
-    click(window, "tasks-close");
+    // Only the sidebar's Tasks row leaves it (ADR 0092).
+    assert!(window.debug_bounds("tasks-close").is_none());
+    click(window, "sidebar-tasks");
     assert!(window.debug_bounds("tasks-mode").is_none());
     assert!(window.debug_bounds("condr-sidebar").is_some());
     assert_eq!(
@@ -194,7 +196,7 @@ fn the_sidebar_enters_tasks_mode_where_layout_actions_do_nothing() {
     );
 
     // Back in normal mode, the collapsed sidebar's icon enters it too.
-    click(window, "tasks-close");
+    click(window, "sidebar-tasks");
     window.update(|window, cx| {
         view.update(cx, |this, cx| this.toggle_sidebar(window, cx));
     });
@@ -380,12 +382,13 @@ fn a_disconnected_device_veils_its_open_pane_and_keeps_its_sidebar_mark() {
 }
 
 /// Tasks mode covers the content area as the Ports page does: toggle-sidebar works
-/// beside it, and a Workspace chosen in the sidebar, or the Ports page, leaves it.
+/// beside it, and a Workspace or an Agent chosen in the sidebar, or the Ports page, leaves
+/// it (ADR 0092).
 #[test]
-fn the_sidebar_beside_tasks_mode_leaves_it_for_a_workspace() {
+fn the_sidebar_beside_tasks_mode_leaves_it_for_a_workspace_or_an_agent() {
     let _serial_guard = acquire_visual_test_lock();
     let mut cx = TestAppContext::single();
-    let (view, window, _server, _pane_id) = tasks_mode_with_workspaces(&mut cx, 2);
+    let (view, window, _server, pane_id) = tasks_mode_with_workspaces(&mut cx, 2);
     assert!(window.debug_bounds("tasks-mode").is_some());
     let collapsed = |window: &mut VisualTestContext| {
         window.read(|app| view.read(app).main_view().sidebar_collapsed)
@@ -418,6 +421,17 @@ fn the_sidebar_beside_tasks_mode_leaves_it_for_a_workspace() {
         presented(window, &view).map(|(workspace, _)| workspace),
         Some(second)
     );
+
+    // An Agent's row goes to its Pane, as it does outside Tasks.
+    click(window, "sidebar-tasks");
+    assert!(window.debug_bounds("tasks-mode").is_some());
+    click(
+        window,
+        leaked_selector(format!("agents-row-1-{}", pane_id.as_u64())),
+    );
+    assert!(window.debug_bounds("tasks-mode").is_none());
+    assert!(window.debug_bounds(terminal_selector(pane_id)).is_some());
+    assert_eq!(target(window, &view), Some((1, pane_id)));
 
     click(window, "sidebar-tasks");
     assert!(window.debug_bounds("tasks-mode").is_some());
