@@ -69,6 +69,8 @@ pub(crate) use view::{
 pub use cursor_settle::CURSOR_POSITION_SETTLE;
 #[cfg(feature = "runtime")]
 pub use image::TerminalImage;
+#[cfg(all(feature = "runtime", windows))]
+pub(crate) use job::Job;
 #[cfg(feature = "runtime")]
 pub use launch::{
     ShellReadiness, TerminalLaunchProbe, clone_command, script_command, script_program,

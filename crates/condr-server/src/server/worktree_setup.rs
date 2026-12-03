@@ -357,8 +357,21 @@ pub(super) fn write_script(directory: &Path, kind: &str, script: &str) -> io::Re
     let extension = if cfg!(windows) { "ps1" } else { "sh" };
     let file = directory.join(format!("{kind}-{}.{extension}", &hash[..16]));
     crate::persistence::create_private_directory(directory)?;
-    std::fs::write(&file, script)?;
+    std::fs::write(&file, script_text(script, cfg!(windows)))?;
     Ok(file)
+}
+
+/// The file's text: a PowerShell script starts with a BOM, without which Windows PowerShell
+/// reads it in the ANSI code page, and ends as `sh` does, with its last command's failure,
+/// where `-File` would exit 0.
+fn script_text(script: &str, powershell: bool) -> String {
+    if powershell {
+        format!(
+            "\u{feff}{script}\nif (-not $?) {{ exit $(if ($LASTEXITCODE) {{ $LASTEXITCODE }} else {{ 1 }}) }}\n"
+        )
+    } else {
+        script.to_owned()
+    }
 }
 
 /// The command as a person would type it, for a Pane Condr could not type into.
@@ -629,7 +642,11 @@ fn run_script(
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         command.creation_flags(CREATE_NO_WINDOW);
     }
-    let mut child = command.spawn().map_err(|error| error.to_string())?;
+    // The tree: a teardown stopped at its deadline takes what it started along, which
+    // would otherwise hold its output open and the removal with it.
+    let mut tree =
+        condr_core::ProcessTree::spawn(&mut command).map_err(|error| error.to_string())?;
+    let child = tree.child();
     let read = |pipe: Option<Box<dyn std::io::Read + Send>>| {
         thread::spawn(move || {
             let mut text = String::new();
@@ -643,11 +660,10 @@ fn run_script(
     let stderr = read(child.stderr.take().map(|pipe| Box::new(pipe) as _));
     let deadline = Instant::now() + timeout;
     let status = loop {
-        match child.try_wait().map_err(|error| error.to_string())? {
+        match tree.child().try_wait().map_err(|error| error.to_string())? {
             Some(status) => break Some(status),
             None if Instant::now() >= deadline => {
-                let _ = child.kill();
-                let _ = child.wait();
+                tree.kill();
                 break None;
             }
             None => thread::sleep(Duration::from_millis(50)),
@@ -685,5 +701,49 @@ pub(super) fn delete_removed_branch(parent: &GitRepository, child: &GitRepositor
         Ok(true) => tracing::info!("deleted the branch {branch} with its worktree"),
         Ok(false) => tracing::warn!("the branch {branch} moved, so it stays"),
         Err(error) => tracing::warn!("cannot delete the branch {branch}: {error}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A teardown that outlasts its deadline ends with what it started, which would
+    /// otherwise hold its output, and the removal, open.
+    #[test]
+    fn a_teardown_past_its_deadline_ends_with_what_it_started() {
+        let directory = std::env::temp_dir().join(format!(
+            "condr-teardown-tree-{}-{}",
+            std::process::id(),
+            uuid::Uuid::now_v7()
+        ));
+        std::fs::create_dir_all(&directory).unwrap();
+        // A child of the script's shell that inherits its output and runs for 30 s.
+        let script = if cfg!(windows) {
+            "Write-Output stopping\nping -n 30 127.0.0.1\n"
+        } else {
+            "echo stopping\nsleep 30\n"
+        };
+        let script = write_script(&directory, "teardown", script).unwrap();
+        let started = Instant::now();
+        let reason =
+            run_script(&script, &directory, &directory, Duration::from_secs(5)).unwrap_err();
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "{:?}",
+            started.elapsed()
+        );
+        assert!(reason.contains("ran longer"), "{reason}");
+        // PowerShell holds its output until it exits, so a killed one says nothing.
+        assert!(cfg!(windows) || reason.contains("stopping"), "{reason}");
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn a_powershell_script_has_a_bom_and_ends_with_its_last_failure() {
+        let text = script_text("npm ci", true);
+        assert!(text.starts_with("\u{feff}npm ci\n"));
+        assert!(text.ends_with("exit $(if ($LASTEXITCODE) { $LASTEXITCODE } else { 1 }) }\n"));
+        assert_eq!(script_text("npm ci", false), "npm ci");
     }
 }

@@ -1,0 +1,60 @@
+//! A child process that, stopped, takes what it started with it: its own process group on
+//! Unix, a Job on Windows. A shell killed alone leaves its children running, holding its
+//! output open, as a teardown's `docker compose` or a fetch's `ssh` would.
+
+use std::io;
+use std::process::{Child, Command};
+
+pub struct ProcessTree {
+    child: Child,
+    /// Closing it ends whatever is still in it, so on Windows nothing the child left
+    /// running outlives this.
+    #[cfg(windows)]
+    job: Option<crate::terminal::Job>,
+}
+
+impl ProcessTree {
+    pub fn spawn(command: &mut Command) -> io::Result<Self> {
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt as _;
+            command.process_group(0);
+        }
+        let child = command.spawn()?;
+        // shortcut: a process the child starts before it joins the Job escapes it; spawn
+        // suspended if a script that forks at once ever outlives its kill.
+        #[cfg(windows)]
+        let job = {
+            use std::os::windows::io::AsRawHandle as _;
+            crate::terminal::Job::new()
+                .and_then(|job| job.assign(child.as_raw_handle()).map(|()| job))
+                .inspect_err(|error| tracing::warn!("cannot put a child in a Job: {error}"))
+                .ok()
+        };
+        Ok(Self {
+            child,
+            #[cfg(windows)]
+            job,
+        })
+    }
+
+    pub fn child(&mut self) -> &mut Child {
+        &mut self.child
+    }
+
+    /// Ends the child and what it started, then reaps it.
+    pub fn kill(&mut self) {
+        #[cfg(unix)]
+        {
+            use nix::sys::signal::{Signal, killpg};
+            use nix::unistd::Pid;
+            let _ = killpg(Pid::from_raw(self.child.id() as i32), Signal::SIGKILL);
+        }
+        #[cfg(windows)]
+        if let Some(job) = &self.job {
+            let _ = job.terminate();
+        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}

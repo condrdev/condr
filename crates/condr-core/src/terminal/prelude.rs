@@ -4,8 +4,6 @@
 pub(super) use super::cursor_settle::{CURSOR_POSITION_SETTLE_ENABLED, CursorSettle};
 pub(super) use super::encode::{encode_key, encode_legacy_key};
 pub(super) use super::input_queue::*;
-#[cfg(windows)]
-pub(super) use super::job::Job;
 pub(super) use super::notices::*;
 pub(super) use super::osc::*;
 pub(super) use super::process::*;

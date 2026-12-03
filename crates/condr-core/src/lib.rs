@@ -12,6 +12,8 @@ mod git;
 mod network;
 #[cfg(feature = "runtime")]
 mod paths;
+#[cfg(feature = "runtime")]
+mod process_tree;
 pub mod protocol;
 #[cfg(feature = "runtime")]
 mod repository_commands;
@@ -68,6 +70,8 @@ pub use network::{ProxyMode, ProxySetting, check_proxy_url};
 pub use paths::{
     config_directory, data_directory, log_directory, runtime_directory, state_directory,
 };
+#[cfg(feature = "runtime")]
+pub use process_tree::ProcessTree;
 pub use protocol::RunConfiguration;
 #[cfg(feature = "runtime")]
 pub use repository_commands::{COMMANDS_FILE, RepositoryCommands, commands_root};

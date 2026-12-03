@@ -15,14 +15,14 @@ use windows_sys::Win32::System::JobObjects::{
     TerminateJobObject,
 };
 
-pub(super) struct Job(OwnedHandle);
+pub(crate) struct Job(OwnedHandle);
 
 impl Job {
     /// Its handle is not inheritable, so no process in it can keep it open. Closing the
     /// last handle, however the Server ends, ends everything still in it; a process may
     /// leave on purpose with `CREATE_BREAKAWAY_FROM_JOB`. No UI restrictions: a Job with
     /// them cannot nest inside one the Server already runs in.
-    pub(super) fn new() -> io::Result<Self> {
+    pub(crate) fn new() -> io::Result<Self> {
         // SAFETY: null attributes and name create an anonymous, non-inheritable Job.
         let handle = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
         if handle.is_null() {
@@ -47,14 +47,14 @@ impl Job {
     }
 
     /// `process` must stay open for the call.
-    pub(super) fn assign(&self, process: RawHandle) -> io::Result<()> {
+    pub(crate) fn assign(&self, process: RawHandle) -> io::Result<()> {
         // SAFETY: the Job handle is open and the caller keeps `process` open.
         check(unsafe { AssignProcessToJobObject(self.handle(), process as HANDLE) })
     }
 
     /// Ends every process in the Job; the processes are gone only once
     /// [`Self::active_processes`] reaches zero.
-    pub(super) fn terminate(&self) -> io::Result<()> {
+    pub(crate) fn terminate(&self) -> io::Result<()> {
         // SAFETY: the Job handle is open.
         check(unsafe { TerminateJobObject(self.handle(), 1) })
     }

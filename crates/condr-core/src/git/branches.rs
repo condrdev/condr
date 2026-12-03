@@ -105,13 +105,15 @@ fn run_fetch(root: &Path, remote: &str, batch_ssh: bool) -> Result<(), GitError>
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         command.creation_flags(CREATE_NO_WINDOW);
     }
-    let mut child = command.spawn().map_err(|error| {
+    // The tree: a fetch stopped at its deadline takes its `ssh` or `git-remote-https` along.
+    let mut tree = crate::ProcessTree::spawn(&mut command).map_err(|error| {
         if error.kind() == std::io::ErrorKind::NotFound {
             GitError("git is not installed".into())
         } else {
             GitError(format!("cannot run git fetch: {error}"))
         }
     })?;
+    let child = tree.child();
     let mut stderr = child.stderr.take().expect("piped");
     let reader = std::thread::spawn(move || {
         let mut text = String::new();
@@ -120,11 +122,10 @@ fn run_fetch(root: &Path, remote: &str, batch_ssh: bool) -> Result<(), GitError>
     });
     let deadline = Instant::now() + FETCH_TIMEOUT;
     let status = loop {
-        match child.try_wait().map_err(git_error)? {
+        match tree.child().try_wait().map_err(git_error)? {
             Some(status) => break status,
             None if Instant::now() >= deadline => {
-                let _ = child.kill();
-                let _ = child.wait();
+                tree.kill();
                 return Err(GitError(format!(
                     "git fetch {remote} took longer than {} s",
                     FETCH_TIMEOUT.as_secs()
