@@ -41,7 +41,7 @@ keymap:
     new_task:
       en: New Task
       zh-CN: 新建 Task
-    command_palette:
+    search_actions:
       en: 'Command Palette: Actions'
       zh-CN: '命令面板：操作'
     go_to:

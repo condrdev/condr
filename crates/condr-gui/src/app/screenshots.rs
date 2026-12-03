@@ -8,7 +8,7 @@
 //! ```
 //!
 //! It starts a TCP Server with one Workspace, opens Condr against it, and saves one PNG
-//! per state: the Workspace, a Pane's find bar, the Command Palette's pages, Tasks mode with Tasks and with an
+//! per state: the Workspace, a Pane's find bar, Search's pages, Tasks mode with Tasks and with an
 //! Agent in every column and with columns folded, the same Agents in the sidebar's Agents
 //! section by Workspace, by state and in the tree's order, the Ports page empty, with forwards, for one Device, the right
 //! sidebar's transfer strip, Git Graph on a repository with branches in dark and light and
@@ -217,16 +217,16 @@ pub(crate) fn run(directory: PathBuf) {
         cx.notify();
     });
 
-    // The Command Palette (ADR 0064): each page as it opens, and All with a query.
-    use super::command_palette::{OpenCommandPalette, Page};
+    // Search (ADR 0064): each page as it opens, and All with a query.
+    use super::search::{OpenSearch, Page};
     for (page, name, query) in [
-        (Page::All, "01c-palette-all", None),
-        (Page::All, "01d-palette-query", Some("split")),
-        (Page::Actions, "01e-palette-actions", None),
-        (Page::GoTo, "01f-palette-go-to", None),
+        (Page::All, "01c-search-all", None),
+        (Page::All, "01d-search-query", Some("split")),
+        (Page::Actions, "01e-search-actions", None),
+        (Page::GoTo, "01f-search-go-to", None),
     ] {
         update(&mut cx, window, &view, |this, window, cx| {
-            this.action_open_command_palette(&OpenCommandPalette { page }, window, cx)
+            this.action_open_search(&OpenSearch { page }, window, cx)
         });
         if let Some(query) = query {
             cx.simulate_input(window, query);

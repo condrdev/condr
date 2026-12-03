@@ -7,7 +7,7 @@ use gpui_kit::component::popover::{Popover, PopoverState};
 
 impl Condr {
     /// Nothing for a repository whose `condr.toml` names no run configuration: Edit Run
-    /// Configurations, on the Command Palette and in Repository Settings, adds the first.
+    /// Configurations, on Search and in Repository Settings, adds the first.
     pub(in crate::app) fn render_run_widget(
         &self,
         connection: &ServerConnection,
@@ -207,7 +207,7 @@ impl Condr {
         )
     }
 
-    /// The Command Palette's Run: the widget's dropdown, or the dialog for a repository
+    /// Search's Run: the widget's dropdown, or the dialog for a repository
     /// with nothing to run yet.
     pub(in crate::app) fn prompt_run(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((key, _, workspace_id, _)) = self.presented() else {

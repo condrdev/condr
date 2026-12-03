@@ -1,5 +1,4 @@
 mod actions;
-mod command_palette;
 mod config;
 mod connection;
 mod connection_status;
@@ -33,6 +32,7 @@ mod presentation;
 mod preview_pane;
 mod right_sidebar;
 mod run;
+mod search;
 mod worktree_dialogs;
 mod worktree_removal;
 // GPUI renders offscreen on macOS alone.
@@ -403,7 +403,7 @@ pub(crate) struct Condr {
     /// `[client.keybindings]` as last read or written; `keymap` is what it comes to.
     keybindings: toml::Table,
     keymap: keymap::Keymap,
-    /// The window actions last chosen in the Command Palette, latest first, by their place
+    /// The window actions last chosen in Search, latest first, by their place
     /// in `keymap::all()`; kept until the GUI quits (ADR 0064).
     recent_actions: Vec<usize>,
     option_as_meta: OptionAsMeta,

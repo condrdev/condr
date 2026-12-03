@@ -17,10 +17,10 @@ fn to_do_heads_tasks_mode_newest_first_with_its_count_and_drags_to_reorder() {
     );
     assert_eq!(window.read(|app| view.read(app).todo_count()), 2);
 
-    // The Command Palette's New Task enters Tasks mode with the form; an empty one's
+    // Search's New Task enters Tasks mode with the form; an empty one's
     // Cancel asks nothing.
     window.update(|window, cx| {
-        // From the window's focus, as the palette runs it.
+        // From the window's focus, as Search runs it.
         let focus = view.read(cx).main_view().focus_handle.clone();
         focus.focus(window, cx);
         window.dispatch_action(Box::new(crate::app::NewTask), cx)

@@ -1,4 +1,4 @@
-//! The Command Palette (ADR 0064): its keys, its pages, and what choosing a row does.
+//! Search (ADR 0064): its keys, its pages, and what choosing a row does.
 
 use super::layout::agent_changed;
 use super::*;
@@ -12,9 +12,9 @@ fn press_shift_twice(window: &mut VisualTestContext) {
     window.update(|window, cx| _ = window.draw(cx));
 }
 
-fn palette_open(window: &mut VisualTestContext) -> bool {
+fn search_open(window: &mut VisualTestContext) -> bool {
     window.update(|window, cx| _ = window.draw(cx));
-    window.debug_bounds("command-palette").is_some()
+    window.debug_bounds("search").is_some()
 }
 
 /// Puts the keyboard in the main window, where the window's keys are bound.
@@ -33,7 +33,7 @@ fn type_and_draw(window: &mut VisualTestContext, text: &str) {
 }
 
 #[test]
-fn double_shift_opens_the_palette_and_enter_runs_the_chosen_action() {
+fn double_shift_opens_search_and_enter_runs_the_chosen_action() {
     let _serial_guard = acquire_visual_test_lock();
     let mut cx = TestAppContext::single();
     cx.update(|cx| {
@@ -51,36 +51,30 @@ fn double_shift_opens_the_palette_and_enter_runs_the_chosen_action() {
     window.simulate_modifiers_change(Modifiers::default());
     window.run_until_parked();
     assert!(
-        !palette_open(window),
+        !search_open(window),
         "Shift, a key, Shift is no double Shift"
     );
 
     press_shift_twice(window);
-    assert!(palette_open(window), "Shift twice opens the palette");
+    assert!(search_open(window), "Shift twice opens Search");
     // All lists the most urgent Agents and the recent actions; there are neither yet.
-    assert!(
-        window
-            .debug_bounds("command-palette-action-split-right")
-            .is_none()
-    );
+    assert!(window.debug_bounds("search-action-split-right").is_none());
 
     type_and_draw(window, "toggle sidebar");
     assert!(
         window
-            .debug_bounds("command-palette-action-toggle-sidebar")
+            .debug_bounds("search-action-toggle-sidebar")
             .is_some()
     );
     assert!(
-        window
-            .debug_bounds("command-palette-action-go-to-tab-1")
-            .is_none(),
+        window.debug_bounds("search-action-go-to-tab-1").is_none(),
         "Go to tab N is left to Go to"
     );
     window.simulate_keystrokes("enter");
     assert!(wait_until(window, |window| {
         window.read(|app| view.read(app).main_view().sidebar_collapsed)
     }));
-    assert!(!palette_open(window), "choosing closes the palette");
+    assert!(!search_open(window), "choosing closes Search");
     let toggle_sidebar = crate::app::keymap::all()
         .position(|shortcut| shortcut.name == "toggle-sidebar")
         .unwrap();
@@ -93,35 +87,35 @@ fn double_shift_opens_the_palette_and_enter_runs_the_chosen_action() {
     focus_window(window, &view);
     window.simulate_keystrokes(&format!("{SECONDARY}-shift-p"));
     window.run_until_parked();
-    assert!(palette_open(window));
+    assert!(search_open(window));
     let recent = window
-        .debug_bounds("command-palette-action-toggle-sidebar")
+        .debug_bounds("search-action-toggle-sidebar")
         .expect("the recent action is listed");
     let settings = window
-        .debug_bounds("command-palette-action-open-settings")
+        .debug_bounds("search-action-open-settings")
         .expect("Actions lists the actions by group");
     assert!(recent.top() < settings.top(), "the recent action leads");
     window.simulate_keystrokes(&format!("{SECONDARY}-shift-p"));
     window.run_until_parked();
-    assert!(!palette_open(window), "the palette's key closes it");
+    assert!(!search_open(window), "its key closes it");
 
     // Tab turns the page: All shows the recent action alone, Actions every one.
     press_shift_twice(window);
     let shown = |window: &mut VisualTestContext, selector| window.debug_bounds(selector).is_some();
-    assert!(shown(window, "command-palette-action-toggle-sidebar"));
-    assert!(!shown(window, "command-palette-action-open-settings"));
+    assert!(shown(window, "search-action-toggle-sidebar"));
+    assert!(!shown(window, "search-action-open-settings"));
     window.simulate_keystrokes("tab");
     window.run_until_parked();
     window.update(|window, cx| _ = window.draw(cx));
-    assert!(shown(window, "command-palette-action-open-settings"));
+    assert!(shown(window, "search-action-open-settings"));
     press_shift_twice(window);
-    assert!(!palette_open(window), "Shift twice closes it too");
+    assert!(!search_open(window), "Shift twice closes it too");
 }
 
 #[test]
 fn go_to_reaches_a_tab_and_lists_agents_most_urgent_first() {
     let _serial_guard = acquire_visual_test_lock();
-    let directory = TestDirectory::new("palette-go-to");
+    let directory = TestDirectory::new("search-go-to");
     let mut session = Session::new();
     let workspace_id = session.create_workspace(directory.0.clone()).unwrap();
     let first_tab = session.workspace(workspace_id).unwrap().tabs()[0].id();
@@ -182,11 +176,11 @@ fn go_to_reaches_a_tab_and_lists_agents_most_urgent_first() {
     };
     window.simulate_keystrokes(go_to);
     window.run_until_parked();
-    assert!(palette_open(window));
+    assert!(search_open(window));
     let row = |window: &mut VisualTestContext, pane_id: PaneId| {
         window
             .debug_bounds(leaked_selector(format!(
-                "command-palette-agent-1-{}",
+                "search-agent-1-{}",
                 pane_id.as_u64()
             )))
             .expect("Go to lists every Agent")
@@ -196,14 +190,14 @@ fn go_to_reaches_a_tab_and_lists_agents_most_urgent_first() {
         "the Blocked Agent comes before the Working one"
     );
     assert!(
-        window.debug_bounds("command-palette-device-1").is_some(),
+        window.debug_bounds("search-device-1").is_some(),
         "and the Device is a place too"
     );
 
     type_and_draw(window, "palette target");
-    let target = leaked_selector(format!("command-palette-tab-1-{}", second_tab.as_u64()));
+    let target = leaked_selector(format!("search-tab-1-{}", second_tab.as_u64()));
     assert!(window.debug_bounds(target).is_some());
     window.simulate_keystrokes("enter");
     assert!(wait_until(window, |window| presented_tab(window) == Some(second_tab)));
-    assert!(!palette_open(window));
+    assert!(!search_open(window));
 }

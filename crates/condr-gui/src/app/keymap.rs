@@ -1,7 +1,7 @@
 //! The window shortcuts (ADR 0063): each action's keys on this platform, what
 //! `[client.keybindings]` changes about them, and the keymap that results.
 
-use super::command_palette::{self, OpenCommandPalette, Page};
+use super::search::{self, OpenSearch, Page};
 use super::*;
 use rust_i18n::t;
 
@@ -11,7 +11,7 @@ pub(super) struct Shortcut {
     /// The message key of its label, which `t!` turns into text.
     pub label: &'static str,
     pub action: &'static dyn Action,
-    /// What it acts on, for the Command Palette to grey it out without (ADR 0064).
+    /// What it acts on, for Search to grey it out without (ADR 0064).
     pub needs: Needs,
     /// Its keys on this platform while nothing overrides them; tooltips show the first.
     /// Some actions have none until someone gives them one.
@@ -19,7 +19,7 @@ pub(super) struct Shortcut {
 }
 
 /// What a window action needs to do anything. Its handler checks for itself; this only
-/// lets the Command Palette say so beforehand (ADR 0064).
+/// lets Search say so beforehand (ADR 0064).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Needs {
     Nothing,
@@ -83,7 +83,7 @@ const fn shortcut(
     }
 }
 
-/// Every window action, grouped as the Shortcuts page and the Command Palette show them,
+/// Every window action, grouped as the Shortcuts page and Search show them,
 /// each group and label by its message key. The order is also the precedence when two entries of `[client.keybindings]` name the
 /// same key.
 pub(super) const GROUPS: &[(&str, &[Shortcut])] = &[
@@ -149,8 +149,8 @@ pub(super) const GROUPS: &[(&str, &[Shortcut])] = &[
             // herdr-app takes Ctrl+Shift+K for its Go to.
             shortcut(
                 "command-palette",
-                "keymap.action.command_palette",
-                &OpenCommandPalette {
+                "keymap.action.search_actions",
+                &OpenSearch {
                     page: Page::Actions,
                 },
                 Needs::Nothing,
@@ -159,7 +159,7 @@ pub(super) const GROUPS: &[(&str, &[Shortcut])] = &[
             shortcut(
                 "go-to",
                 "keymap.action.go_to",
-                &OpenCommandPalette { page: Page::GoTo },
+                &OpenSearch { page: Page::GoTo },
                 Needs::Nothing,
                 on(&["cmd-p"], &["ctrl-shift-k"]),
             ),
@@ -700,7 +700,7 @@ pub(super) fn install(keymap: &Keymap, cx: &mut App) {
             KeyBindingContextPredicate::parse(name).expect("a valid key context"),
         ))
     };
-    let (window, palette) = (context(SHORTCUT_CONTEXT), context(command_palette::CONTEXT));
+    let (window, search) = (context(SHORTCUT_CONTEXT), context(search::CONTEXT));
     // The last binding added for an action is the one tooltips and the menu show.
     let window_bindings = all()
         .zip(&keymap.keys)
@@ -710,11 +710,11 @@ pub(super) fn install(keymap: &Keymap, cx: &mut App) {
                 .iter()
                 .map(|(key, action)| ((*key).to_owned(), *action)),
         )
-        // The open Command Palette sits outside the window's context, and its own keys
+        // Search, while open, sits outside the window's context, and its own keys
         // close it there (ADR 0064).
         .flat_map(|(key, action)| {
-            let in_palette = action.as_any().is::<OpenCommandPalette>();
-            [Some(window.clone()), in_palette.then(|| palette.clone())]
+            let in_search = action.as_any().is::<OpenSearch>();
+            [Some(window.clone()), in_search.then(|| search.clone())]
                 .into_iter()
                 .flatten()
                 .map(move |context| (key.clone(), action, context))

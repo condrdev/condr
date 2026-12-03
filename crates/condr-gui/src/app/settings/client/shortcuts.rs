@@ -65,7 +65,7 @@ pub(in crate::app) fn shortcuts_page(
         }
         if *title == "keymap.group.application" {
             // No key `[client.keybindings]` can write, so it only shows (ADR 0064).
-            group = group.item(fixed_row("shortcuts.command_palette", &["shift", "shift"]));
+            group = group.item(fixed_row("shortcuts.search", &["shift", "shift"]));
         }
         page = page.group(group);
     }

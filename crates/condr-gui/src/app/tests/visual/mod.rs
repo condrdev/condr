@@ -1,6 +1,5 @@
 mod agents;
 mod changes;
-mod command_palette;
 mod connection;
 mod connection_lifecycle;
 mod dock;
@@ -10,6 +9,7 @@ mod git_graph;
 mod layout;
 mod ports;
 mod rendering;
+mod search;
 mod session_model;
 mod settings;
 mod tasks;

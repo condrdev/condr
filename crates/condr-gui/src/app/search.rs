@@ -1,4 +1,4 @@
-//! The Command Palette (ADR 0064): every window action and every place Go to reaches, in
+//! Search (ADR 0064): every window action and every place Go to reaches, in
 //! one dialog over the window it opened in.
 
 use super::keymap::{self, Needs};
@@ -15,13 +15,13 @@ use rust_i18n::t;
 use std::borrow::Cow;
 use std::cmp::Reverse;
 
-/// The key context around the open palette, which sits outside the window's own.
-pub(super) const CONTEXT: &str = "CommandPalette";
+/// The key context around Search while it is open, outside the window's own.
+pub(super) const CONTEXT: &str = "Search";
 
-/// How many actions the palette remembers, and how many rows each section of All shows.
+/// How many actions Search remembers, and how many rows each section of All shows.
 const SHORT_LIST: usize = 5;
 
-actions!(command_palette, [NextPage, PreviousPage]);
+actions!(search, [NextPage, PreviousPage]);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Page {
@@ -36,9 +36,9 @@ impl Page {
 
     fn label(self) -> Cow<'static, str> {
         match self {
-            Self::All => t!("palette.page.all"),
-            Self::Actions => t!("palette.page.actions"),
-            Self::GoTo => t!("palette.page.go_to"),
+            Self::All => t!("search.page.all"),
+            Self::Actions => t!("search.page.actions"),
+            Self::GoTo => t!("search.page.go_to"),
         }
     }
 
@@ -48,18 +48,18 @@ impl Page {
     }
 }
 
-/// Opens the Command Palette on `page`; pressed in the open palette, it closes it.
+/// Opens Search on `page`; pressed while Search is open, it closes it.
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = condr, no_json)]
-pub(super) struct OpenCommandPalette {
+pub(super) struct OpenSearch {
     pub(super) page: Page,
 }
 
 pub(super) fn key_bindings() -> [KeyBinding; 4] {
     // GPUI makes a Shift pressed and let go alone a keystroke of its own, and binds two
     // of them within its one-second wait for the rest of a sequence.
-    let all = || OpenCommandPalette { page: Page::All };
-    let input = Some("CommandPalette > Input");
+    let all = || OpenSearch { page: Page::All };
+    let input = Some("Search > Input");
     [
         KeyBinding::new("shift shift", all(), Some(SHORTCUT_CONTEXT)),
         KeyBinding::new("shift shift", all(), Some(CONTEXT)),
@@ -68,7 +68,7 @@ pub(super) fn key_bindings() -> [KeyBinding; 4] {
     ]
 }
 
-/// What a row of the palette leads to.
+/// What a row of Search leads to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Target {
     /// A window action, by its place in `keymap::all()`.
@@ -187,9 +187,9 @@ fn byte_ranges(text: &str, mut indices: Vec<u32>) -> Vec<Range<usize>> {
 }
 
 impl Condr {
-    pub(super) fn action_open_command_palette(
+    pub(super) fn action_open_search(
         &mut self,
-        action: &OpenCommandPalette,
+        action: &OpenSearch,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -197,8 +197,8 @@ impl Condr {
             return;
         }
         let owner = cx.weak_entity();
-        let palette = cx.new(|cx| CommandPalette::new(owner, action.page, window, cx));
-        let content = palette.clone();
+        let search = cx.new(|cx| Search::new(owner, action.page, window, cx));
+        let content = search.clone();
         window.open_modal(cx, move |dialog, window, _| {
             let content = content.clone();
             dialog
@@ -208,7 +208,7 @@ impl Condr {
                 .entrance(gpui_kit::component::dialog::DialogEntrance::None)
                 .content(move |body, _, _| body.child(content.clone()))
         });
-        let command = palette.read(cx).command.clone();
+        let command = search.read(cx).command.clone();
         window.defer(cx, move |window, cx| {
             command.update(cx, |command, cx| command.focus(window, cx));
         });
@@ -242,7 +242,7 @@ impl Condr {
     }
 
     /// The window actions, the last chosen first when `recent_first`. Go to tab N is left
-    /// to Go to, and the palette's own keys to the palette.
+    /// to Go to, and Search's own keys to Search.
     fn action_entries(&self, recent_first: bool) -> Vec<Entry> {
         let mut entries = keymap::GROUPS
             .iter()
@@ -250,7 +250,7 @@ impl Condr {
             .enumerate()
             .filter(|(_, (_, shortcut))| {
                 let action = shortcut.action.as_any();
-                !action.is::<ActivateTab>() && !action.is::<OpenCommandPalette>()
+                !action.is::<ActivateTab>() && !action.is::<OpenSearch>()
             })
             .map(|(index, (group, shortcut))| {
                 let (label, group) = (t!(shortcut.label), t!(group));
@@ -303,9 +303,9 @@ impl Condr {
                 also: connection.label.clone(),
                 english: None,
                 detail: match connection.status {
-                    ConnectionStatus::Connected => t!("palette.device.connected"),
-                    ConnectionStatus::Connecting => t!("palette.device.connecting"),
-                    ConnectionStatus::Disconnected => t!("palette.device.not_connected"),
+                    ConnectionStatus::Connected => t!("search.device.connected"),
+                    ConnectionStatus::Connecting => t!("search.device.connecting"),
+                    ConnectionStatus::Disconnected => t!("search.device.not_connected"),
                 }
                 .into_owned(),
                 enabled: true,
@@ -399,8 +399,8 @@ impl Condr {
             .collect()
     }
 
-    /// Takes the palette's choice in `window`, which it has just left.
-    pub(super) fn run_palette_target(
+    /// Takes Search's choice in `window`, which it has just left.
+    pub(super) fn run_search_target(
         &mut self,
         target: Target,
         window: &mut Window,
@@ -495,8 +495,8 @@ impl Condr {
     }
 }
 
-/// The open palette: which page it shows and what each row of the last list stands for.
-pub(super) struct CommandPalette {
+/// Search while open: which page it shows and what each row of the last list stands for.
+pub(super) struct Search {
     owner: WeakEntity<Condr>,
     page: Page,
     pub(super) command: Entity<CommandState>,
@@ -504,7 +504,7 @@ pub(super) struct CommandPalette {
     targets: Vec<Vec<Target>>,
 }
 
-impl CommandPalette {
+impl Search {
     fn new(
         owner: WeakEntity<Condr>,
         page: Page,
@@ -536,7 +536,7 @@ impl CommandPalette {
         window.close_dialog(cx);
         let _ = self
             .owner
-            .update(cx, |condr, cx| condr.run_palette_target(target, window, cx));
+            .update(cx, |condr, cx| condr.run_search_target(target, window, cx));
     }
 
     /// The page's sections for `query`, each a heading and its rows.
@@ -587,7 +587,7 @@ impl CommandPalette {
                 };
                 let mut sections = Vec::new();
                 if !recent.is_empty() {
-                    sections.push((Some(t!("palette.recent")), rows(recent.iter().collect())));
+                    sections.push((Some(t!("search.recent")), rows(recent.iter().collect())));
                 }
                 for (group, _) in keymap::GROUPS {
                     let group = t!(*group);
@@ -605,7 +605,7 @@ impl CommandPalette {
     }
 }
 
-impl Render for CommandPalette {
+impl Render for Search {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let query = self.command.read(cx).query(cx);
         let grouped = self.page == Page::Actions && query.trim().is_empty();
@@ -640,8 +640,8 @@ impl Render for CommandPalette {
             .items_center()
             .children(Page::ALL.map(|page| {
                 let owner = this.clone();
-                Button::new(SharedString::from(format!("command-palette-page-{page:?}")))
-                    .debug_selector(move || format!("command-palette-page-{page:?}"))
+                Button::new(SharedString::from(format!("search-page-{page:?}")))
+                    .debug_selector(move || format!("search-page-{page:?}"))
                     .label(page.label())
                     .ghost()
                     .xsmall()
@@ -665,24 +665,24 @@ impl Render for CommandPalette {
                     .text_xs()
                     .text_color(theme.muted_foreground)
                     .child(Kbd::new(Keystroke::parse("tab").expect("a key")))
-                    .child(t!("palette.next_page")),
+                    .child(t!("search.next_page")),
             );
         let page = self.page;
         v_flex()
-            .debug_selector(|| "command-palette".into())
+            .debug_selector(|| "search".into())
             .key_context(CONTEXT)
             .on_action(cx.listener(|this, _: &NextPage, _, cx| this.turn_page(1, cx)))
             .on_action(cx.listener(|this, _: &PreviousPage, _, cx| this.turn_page(-1, cx)))
-            .on_action(|_: &OpenCommandPalette, window, cx| window.close_dialog(cx))
+            .on_action(|_: &OpenSearch, window, cx| window.close_dialog(cx))
             .child(tabs)
             .child(
                 Command::new(&self.command)
                     .filterable(false)
                     .max_h(rems(24.))
                     .placeholder(match page {
-                        Page::All => t!("palette.placeholder.all"),
-                        Page::Actions => t!("palette.placeholder.actions"),
-                        Page::GoTo => t!("palette.placeholder.go_to"),
+                        Page::All => t!("search.placeholder.all"),
+                        Page::Actions => t!("search.placeholder.actions"),
+                        Page::GoTo => t!("search.placeholder.go_to"),
                     })
                     .on_query(move |_, _, cx| {
                         let _ = query_owner.update(cx, |_, cx| cx.notify());
@@ -694,9 +694,9 @@ impl Render for CommandPalette {
                     .empty(|state, _, cx| {
                         let query = state.query(cx);
                         let text = if query.trim().is_empty() {
-                            t!("palette.empty.start")
+                            t!("search.empty.start")
                         } else {
-                            t!("palette.empty.no_match", query = query.trim())
+                            t!("search.empty.no_match", query = query.trim())
                         };
                         div()
                             .py_6()
@@ -728,17 +728,17 @@ fn render_row(entry: &Entry, ranges: &[Range<usize>], grouped: bool, cx: &mut Ap
     }));
     let selector = match entry.target {
         Target::Action(index) => format!(
-            "command-palette-action-{}",
+            "search-action-{}",
             keymap::all()
                 .nth(index)
                 .map_or("", |shortcut| shortcut.name)
         ),
-        Target::Agent(key, pane_id) => format!("command-palette-agent-{key}-{}", pane_id.as_u64()),
-        Target::Tab(key, _, tab_id) => format!("command-palette-tab-{key}-{}", tab_id.as_u64()),
+        Target::Agent(key, pane_id) => format!("search-agent-{key}-{}", pane_id.as_u64()),
+        Target::Tab(key, _, tab_id) => format!("search-tab-{key}-{}", tab_id.as_u64()),
         Target::Workspace(key, workspace_id) => {
-            format!("command-palette-workspace-{key}-{}", workspace_id.as_u64())
+            format!("search-workspace-{key}-{}", workspace_id.as_u64())
         }
-        Target::Device(key) => format!("command-palette-device-{key}"),
+        Target::Device(key) => format!("search-device-{key}"),
     };
     let mark: Option<AnyElement> = match &entry.look {
         Look::Action(_) => None,

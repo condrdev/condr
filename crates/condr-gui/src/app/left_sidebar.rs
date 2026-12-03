@@ -833,7 +833,7 @@ impl Condr {
         let add_owner = cx.weak_entity();
         let settings_owner = cx.weak_entity();
         let keep_awake_owner = cx.weak_entity();
-        let palette_owner = cx.weak_entity();
+        let search_owner = cx.weak_entity();
         Sidebar::new("condr-sidebar")
             .collapsible(SidebarCollapsible::None)
             .w_full()
@@ -868,14 +868,14 @@ impl Condr {
                             // Shift twice is no key binding for `tooltip_with_action` to find, so
                             // the tooltip draws the pair as Settings' tooltip draws its key.
                             div()
-                                .id("command-palette-tooltip")
+                                .id("search-tooltip")
                                 .tooltip(|window, cx| {
                                     Tooltip::element(|_, cx| {
                                         let shift = || {
                                             Kbd::new(Keystroke::parse("shift").expect("a key"))
                                                 .appearance(false)
                                         };
-                                        h_flex().gap_3().child(t!("sidebar.command_palette")).child(
+                                        h_flex().gap_3().child(t!("sidebar.search")).child(
                                             h_flex()
                                                 .gap_1()
                                                 .text_xs()
@@ -887,18 +887,18 @@ impl Condr {
                                     .build(window, cx)
                                 })
                                 .child(
-                                    Button::new("command-palette")
-                                        .debug_selector(|| "command-palette-button".into())
+                                    Button::new("search")
+                                        .debug_selector(|| "search-button".into())
                                         .ghost()
                                         .small()
                                         .icon(Glyph::Command)
-                                        .accessibility_label(t!("sidebar.command_palette"))
+                                        .accessibility_label(t!("sidebar.search"))
                                         .on_click(move |_, window, cx| {
-                                            let _ = palette_owner.update(cx, |this, cx| {
-                                                let all = command_palette::OpenCommandPalette {
-                                                    page: command_palette::Page::All,
+                                            let _ = search_owner.update(cx, |this, cx| {
+                                                let all = search::OpenSearch {
+                                                    page: search::Page::All,
                                                 };
-                                                this.action_open_command_palette(&all, window, cx)
+                                                this.action_open_search(&all, window, cx)
                                             });
                                         }),
                                 ),

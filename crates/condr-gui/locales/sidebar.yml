@@ -91,7 +91,7 @@ sidebar:
     sidebar:
       en: Sidebar Order
       zh-CN: 侧栏顺序
-  command_palette:
+  search:
     en: Command Palette
     zh-CN: 命令面板
   connect_remote_device:

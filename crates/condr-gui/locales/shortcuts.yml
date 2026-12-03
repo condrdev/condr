@@ -6,7 +6,7 @@ shortcuts:
   unknown:
     en: '[client.keybindings] names no shortcut: %{names}.'
     zh-CN: '[client.keybindings] 中这些名称不是快捷键：%{names}。'
-  command_palette:
+  search:
     en: Command Palette
     zh-CN: 命令面板
   keyboard:

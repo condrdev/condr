@@ -200,7 +200,7 @@ impl Condr {
         );
     }
 
-    /// The Command Palette's New Task and To do's "+ New task": Tasks mode with an empty
+    /// Search's New Task and To do's "+ New task": Tasks mode with an empty
     /// form on the scope's Device, else this machine's.
     pub(in crate::app) fn new_task(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let tasks = self.tasks_view().handle;
