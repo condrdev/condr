@@ -42,11 +42,11 @@ keymap:
       en: New Task
       zh-CN: 新建 Task
     search_actions:
-      en: 'Command Palette: Actions'
-      zh-CN: '命令面板：操作'
+      en: 'Search: Actions'
+      zh-CN: '搜索：操作'
     go_to:
-      en: 'Command Palette: Go to'
-      zh-CN: '命令面板：前往'
+      en: 'Search: Go to'
+      zh-CN: '搜索：前往'
     connect_remote_device:
       en: Connect remote device
       zh-CN: 连接远程设备
@@ -124,7 +124,7 @@ keymap:
       zh-CN: 前往 Tab 9
     find:
       en: Find in terminal
-      zh-CN: 在终端中搜索
+      zh-CN: 在终端中查找
     split_right:
       en: Split right
       zh-CN: 向右拆分

@@ -145,38 +145,45 @@ impl Condr {
         });
     }
 
-    /// The main window's sidebar rows above everything: Tasks, then Experts.
+    /// The sidebar rows above everything: Search, then in the main window Tasks and
+    /// Experts (ADR 0091).
     pub(in crate::app) fn render_page_entries(
         &self,
         page: ContentPage,
+        main: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let owner = cx.weak_entity();
-        let experts = h_flex()
-            .id("sidebar-experts")
-            .debug_selector(|| "sidebar-experts".into())
-            .h_8()
-            .w_full()
-            .px_2()
-            .gap_2()
-            .items_center()
-            .rounded(cx.theme().radius)
-            .text_sm()
-            .font_semibold()
-            .map(|this| super::list_row::row_highlight(this, page == ContentPage::Experts, cx))
-            .child(Icon::new(Glyph::Users).size_4())
-            .child(div().flex_1().child(t!("experts.title").into_owned()))
-            .on_click(move |_, window, cx| {
-                let _ = owner.update(cx, |this, cx| this.toggle_experts(window, cx));
-            });
+        let experts = main.then(|| {
+            h_flex()
+                .id("sidebar-experts")
+                .debug_selector(|| "sidebar-experts".into())
+                .h_8()
+                .w_full()
+                .px_2()
+                .gap_2()
+                .items_center()
+                .rounded(cx.theme().radius)
+                .text_sm()
+                .font_semibold()
+                .map(|this| super::list_row::row_highlight(this, page == ContentPage::Experts, cx))
+                .child(Icon::new(Glyph::Users).size_4())
+                .child(div().flex_1().child(t!("experts.title").into_owned()))
+                .on_click(move |_, window, cx| {
+                    let _ = owner.update(cx, |this, cx| this.toggle_experts(window, cx));
+                })
+        });
         v_flex()
             .flex_1()
             .gap_2()
             .child(
                 v_flex()
                     .gap_px()
-                    .child(self.render_tasks_entry(page == ContentPage::Tasks, cx))
-                    .child(experts),
+                    .child(self.render_search_entry(cx))
+                    .when(main, |this| {
+                        this.child(self.render_tasks_entry(page == ContentPage::Tasks, cx))
+                    })
+                    .children(experts),
             )
             .child(Separator::horizontal().color(cx.theme().sidebar_border))
             .into_any_element()

@@ -148,7 +148,7 @@ pub(super) const GROUPS: &[(&str, &[Shortcut])] = &[
             // VS Code's Command Palette and Go to File; Ctrl+P stays the terminal's, and
             // herdr-app takes Ctrl+Shift+K for its Go to.
             shortcut(
-                "command-palette",
+                "search-actions",
                 "keymap.action.search_actions",
                 &OpenSearch {
                     page: Page::Actions,

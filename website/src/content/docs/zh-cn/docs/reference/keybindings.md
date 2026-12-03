@@ -22,15 +22,15 @@ Condr 的快捷键分为两层逻辑：
 | 切换左侧栏显示状态 | `Cmd + B` | `Ctrl + Shift + B` |
 | 切换右侧栏（打开上次显示的视图） | `Cmd + Option + B` | `Ctrl + Alt + B` |
 
-* **Tasks 模式**、**New Task** 和 **打开 Git Graph** 没有默认快捷键，可以在命令面板里找到，或者用 `toggle-tasks`、`new-task` 和 `open-git-graph` [自己绑一个](#修改快捷键)。
+* **Tasks 模式**、**New Task** 和 **打开 Git Graph** 没有默认快捷键，可以在搜索里找到，或者用 `toggle-tasks`、`new-task` 和 `open-git-graph` [自己绑一个](#修改快捷键)。
 
 ---
 
-## 命令面板
+## 搜索
 
 | 操作 | macOS | Windows / Linux |
 | :--- | :--- | :--- |
-| 打开命令面板 | 连按两次 `Shift` | 连按两次 `Shift` |
+| 打开搜索 | 连按两次 `Shift` | 连按两次 `Shift` |
 | 打开到操作（Actions）页 | `Cmd + Shift + P` | `Ctrl + Shift + P` |
 | 打开到前往（Go to）页 | `Cmd + P` | `Ctrl + Shift + K` |
 | 下一页 / 上一页 | `Tab` / `Shift + Tab` | `Tab` / `Shift + Tab` |
@@ -40,7 +40,7 @@ Condr 的快捷键分为两层逻辑：
 * **三页**：**全部**（All）列出匹配的地点和动作，各最多五条；**操作**（Actions）列出全部窗口动作及其快捷键，在当前窗口无法执行的显示为灰色；**前往**（Go to）列出每个已连接的设备及其 Workspace、Tab 和 Agent，需要你处理的 Agent 排在最前。
 * **匹配**：按顺序输入名字里的字母即可，不必连续；用空格分开的几个词都要匹配。只搜名字，不搜终端输出和文件内容。
 * **连按两次 `Shift`**：一秒内按下并松开 `Shift` 两次，中间不按别的键。它不能修改，另外两个可以。
-* 左侧栏底部的放大镜按钮也能打开它。
+* 左侧栏顶部的 **搜索** 行也能打开它，侧栏折叠时是最上面的放大镜图标。
 
 ---
 
@@ -102,7 +102,7 @@ Condr 的快捷键分为两层逻辑：
 
 | 操作 | macOS | Windows / Linux |
 | :--- | :--- | :--- |
-| 在 Pane 的历史中搜索 | `Cmd + F` | `Ctrl + Shift + F` |
+| 在 Pane 的历史中查找 | `Cmd + F` | `Ctrl + Shift + F` |
 | 水平拆分（向右新建） | `Cmd + D` | `Alt + Shift + =` |
 | 垂直拆分（向下新建） | `Cmd + Shift + D` | `Alt + Shift + -` |
 | 关闭当前 Pane | `Cmd + W` | `Ctrl + Shift + W` |
@@ -162,8 +162,8 @@ Condr 的快捷键分为两层逻辑：
 | 跳到上一个 / 下一个 Shell 提示符 | `Cmd + ↑` / `Cmd + ↓` | `Ctrl + ↑` / `Ctrl + ↓` |
 | 逐行滚动 | 鼠标滚轮 | 鼠标滚轮 |
 
-* **滚动条**：滚进历史内容、正在搜索，或鼠标移到 Pane 右边缘时，右侧出现滚动条，拖动即可在历史中移动。
-* **搜索**：`Cmd + F`（Windows 和 Linux 上是 `Ctrl + Shift + F`）在整个历史中搜索，详见[在终端中搜索](/zh-cn/docs/using/workspaces/#在终端中搜索)。
+* **滚动条**：滚进历史内容、正在查找，或鼠标移到 Pane 右边缘时，右侧出现滚动条，拖动即可在历史中移动。
+* **查找**：`Cmd + F`（Windows 和 Linux 上是 `Ctrl + Shift + F`）在整个历史中查找，详见[在终端中查找](/zh-cn/docs/using/workspaces/#在终端中查找)。
 * **自动沉底**：浏览历史缓冲区时，向终端输入任意按键均会立即复位滚动条至最新行。
 * **提示符跳转**：仅在 Shell 停在提示符时生效，需要开启 [Shell 集成](/zh-cn/docs/using/preferences/#shell-集成)。其他情况下（例如在 vim 里）按键照常交给程序。
 * **Alt Screen 模式（vim / less 等）**：`Shift + PageUp / PageDown` 透传至 TUI 程序内部处理；鼠标滚轮将自动转义为 `↑` / `↓` 方向键事件分发。
@@ -182,7 +182,7 @@ Condr 的快捷键分为两层逻辑：
 
 ## 修改快捷键
 
-上面 Window、命令面板、Workspace、Agent、Tab 与 Pane 各表中的快捷键都可以改绑或删除，连按两次 `Shift` 除外。没有默认按键的动作，如关闭 Tab、重命名 Workspace 或交换 Pane，也可以绑定按键。终端自身的按键（复制粘贴、图片投递、跳转 prompt 与鼠标）保持不变。
+上面 Window、搜索、Workspace、Agent、Tab 与 Pane 各表中的快捷键都可以改绑或删除，连按两次 `Shift` 除外。没有默认按键的动作，如关闭 Tab、重命名 Workspace 或交换 Pane，也可以绑定按键。终端自身的按键（复制粘贴、图片投递、跳转 prompt 与鼠标）保持不变。
 
 * **在设置（Settings）中**：打开 **快捷键**（Shortcuts），点击动作旁的 **+** 后按下新按键，按 `Esc` 取消。**×** 删除一个按键，重置按钮恢复默认。修改立即生效。
 * **在 `config.toml` 中**：[`[client.keybindings]`](/zh-cn/docs/reference/configuration/#clientkeybindings-窗口快捷键) 列出了每个动作的名称。手动编辑后需重启 Condr。

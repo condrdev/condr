@@ -45,7 +45,7 @@ Workspace（工作区）是 Condr 管理项目的基本单位。一个工作区�
     ```
 
     Condr 直接读取仓库文件夹里这两个文件的当前内容，所以改动不用提交就会用到下一个 Worktree；提交它们可以和团队共享。这些命令用 `sh` 运行（Windows 上用 PowerShell），和你自己用什么 shell 无关。创建 Worktree 底部折叠的 **复制本地项目配置**（Copy local project setup）会列出新 Worktree 会得到什么：**复制 .worktreeinclude 中列出的文件**，以及 **运行 Setup** 和它要运行的完整 setup，确认过的默认勾上。在设置里保存就等于确认了这些命令；setup 以其他方式改变时（比如 pull 之后），运行 Setup 默认不勾，勾上即确认显示的这段 setup。teardown 单独确认，在删除 Worktree 的对话框显示它时确认。对话框显示之后文件又变了，setup 会被跳过，删除会被拒绝。在 Worktree 里启动的 Agent 会等 setup 跑完，setup 失败时不启动，Worktree 保留下来供你查看。Condr 靠 [shell 集成](/zh-cn/docs/using/preferences/#shell-集成) 知道 setup 何时结束：关掉了它，或者用的 shell 它不支持时，setup 不会运行，终端里会显示要你自己运行的命令。
-- **运行配置**：常用的命令（比如开发服务器）放在标题栏 **Open in** 左边：从列表里选一个，**▶** 会在以它命名的 Tab 里运行，第一次需要你确认，命令启动前按钮会转圈。运行中时 **⟳** 重新运行，**■** 用 Ctrl+C 停止它；再点一次 ■ 会关掉它的 Tab。运行中再次运行会先问你要不要停掉正在运行的那个，除非勾了 **允许多个实例**（Allow multiple instances），那样会再开一个 Tab。列表底部的 **编辑配置**、Command Palette 里的 **运行** 和 **编辑运行配置**，以及 **设置 → Workspace**，都可以添加和修改运行配置。它们保存在仓库的 `condr.toml` 里，写在 `[run]` 下，例如 `dev = "pnpm dev"`；可以同时运行多个的写成 `dev = { command = "pnpm dev", parallel = true }`。Worktree 运行的是它所属仓库的配置。是否还在运行来自 shell 集成，没有 shell 集成的 shell 只会切到那个 Tab。
+- **运行配置**：常用的命令（比如开发服务器）放在标题栏 **Open in** 左边：从列表里选一个，**▶** 会在以它命名的 Tab 里运行，第一次需要你确认，命令启动前按钮会转圈。运行中时 **⟳** 重新运行，**■** 用 Ctrl+C 停止它；再点一次 ■ 会关掉它的 Tab。运行中再次运行会先问你要不要停掉正在运行的那个，除非勾了 **允许多个实例**（Allow multiple instances），那样会再开一个 Tab。列表底部的 **编辑配置**、搜索里的 **运行** 和 **编辑运行配置**，以及 **设置 → Workspace**，都可以添加和修改运行配置。它们保存在仓库的 `condr.toml` 里，写在 `[run]` 下，例如 `dev = "pnpm dev"`；可以同时运行多个的写成 `dev = { command = "pnpm dev", parallel = true }`。Worktree 运行的是它所属仓库的配置。是否还在运行来自 shell 集成，没有 shell 集成的 shell 只会切到那个 Tab。
 - **移除**：右键 Worktree 的工作区 → **移除 Worktree**（Remove Worktree）。对话框会写清要删掉什么：文件夹、有未提交或未跟踪改动的文件（选 **仍然移除** 时这些改动会丢失），以及分支——勾着 **删除分支** 就会一起删掉；分支里没有基准分支缺少的提交时，默认是勾上的；删不掉的分支会保留，并提示原因。仓库的 teardown 会先运行；运行失败时 Worktree 保留，Condr 会提供跳过 teardown 再移除的选项。
 - **命令行**：`condr worktree create fix-login --from origin/main --trust --agent claude --prompt "修复登录跳转"` 会建好 Worktree，运行它的 setup，再在里面启动 Agent、发出第一条提示；不加 `--trust` 时，没确认过的 setup 会被跳过；`condr worktree list`、`open` 和 `remove` 负责其余操作。参见 [CLI 参考](/zh-cn/docs/reference/cli/#worktrees)。
 
@@ -71,16 +71,16 @@ Workspace（工作区）是 Condr 管理项目的基本单位。一个工作区�
 
 ## 高效使用技巧
 
-### 在终端中搜索
+### 在终端中查找
 
-按 `Cmd + F`（Windows 和 Linux 上是 `Ctrl + Shift + F`），或在 Pane 的菜单中选择 **搜索**。Pane 右上角会出现搜索框，输入的内容会在这个 Pane 的全部历史中查找，早已滚出屏幕的内容也包括在内：
+按 `Cmd + F`（Windows 和 Linux 上是 `Ctrl + Shift + F`），或在 Pane 的菜单中选择 **查找**。Pane 右上角会出现查找框，输入的内容会在这个 Pane 的全部历史中查找，早已滚出屏幕的内容也包括在内：
 
-- **高亮**：每个匹配都铺上一层略亮的底色，选中的那个以强调色打底、文字加粗；两者都跟随配色和深浅色。搜索框显示匹配数，选中某个匹配后显示为 `3/17`，仍在搜索时末尾带 `+`。
+- **高亮**：每个匹配都铺上一层略亮的底色，选中的那个以强调色打底、文字加粗；两者都跟随配色和深浅色。查找框显示匹配数，选中某个匹配后显示为 `3/17`，仍在查找时末尾带 `+`。
 - **在匹配之间移动**：`Enter` 跳到上一个匹配，往历史里走；`Shift + Enter` 往回走。匹配不在屏幕上时才会滚动。
-- **关闭**：`Esc` 或 **×** 结束搜索，键盘回到终端。
+- **关闭**：`Esc` 或 **×** 结束查找，键盘回到终端。
 - **匹配方式**：按纯文本匹配，英文字母不分大小写。需要正则表达式时，可以在命令行读出历史再筛选：`condr pane read <pane> --lines 5000 | grep -E '…'`。
 
-搜索属于 Pane，和它的滚动位置一样：另一个窗口显示同一个 Pane 时，看到的是同一个搜索；在匹配之间移动会让这个 Pane 在所有显示它的地方一起滚动，手机 App 也一样。
+查找属于 Pane，和它的滚动位置一样：另一个窗口显示同一个 Pane 时，看到的是同一个查找；在匹配之间移动会让这个 Pane 在所有显示它的地方一起滚动，手机 App 也一样。
 
 ### 向远程 Agent 发送截图
 

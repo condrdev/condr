@@ -52,3 +52,5 @@ A row whose highlighted text does not match tries its matched-only text, which r
 Kit's `Command` in a Kit Dialog, with `filterable(false)` and `on_query` for the matching above, and each row drawn through `.child()` with the sidebar's Agent icon and state badge. Kit's own confirm dispatches from the dialog's focus, which sits outside the Condr view and never reaches its handlers; hence close, refocus, dispatch.
 
 Not done: terminal output (in-terminal search), file contents, opening files by name, commands from plugins, recency that survives a restart, a switch for Double Shift, and the Pane menu's Title Case labels, which stay as they are.
+
+> ADR 0091 names the Command Palette Search and moves its way in from the sidebar's bottom to a row at its top, with Shift twice at the row's right; `command-palette` becomes `search-actions`.

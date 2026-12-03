@@ -22,15 +22,15 @@ Every key combination not declared on this page passes through to the child proc
 | Toggle the left sidebar | `Cmd + B` | `Ctrl + Shift + B` |
 | Toggle the right sidebar, on the view it last showed | `Cmd + Option + B` | `Ctrl + Alt + B` |
 
-* **Tasks mode**, **New Task** and **Open Git Graph** have no default key; find them in the Command Palette or [give them one](#change-a-shortcut) as `toggle-tasks`, `new-task` and `open-git-graph`.
+* **Tasks mode**, **New Task** and **Open Git Graph** have no default key; find them in Search or [give them one](#change-a-shortcut) as `toggle-tasks`, `new-task` and `open-git-graph`.
 
 ---
 
-## Command Palette
+## Search
 
 | Action | macOS | Windows / Linux |
 | :--- | :--- | :--- |
-| Open the Command Palette | `Shift` twice | `Shift` twice |
+| Open Search | `Shift` twice | `Shift` twice |
 | Open it on Actions | `Cmd + Shift + P` | `Ctrl + Shift + P` |
 | Open it on Go to | `Cmd + P` | `Ctrl + Shift + K` |
 | Next / previous page | `Tab` / `Shift + Tab` | `Tab` / `Shift + Tab` |
@@ -40,7 +40,7 @@ Every key combination not declared on this page passes through to the child proc
 * **Pages**: **All** shows up to five places and five actions that match; **Actions** lists every window action with its key, greyed where it cannot run in this window; **Go to** lists every connected Device and its Workspaces, Tabs and Agents, the Agents that need you first.
 * **Matching**: type letters of a name in order, not necessarily together; separate words must all match. It finds names, not terminal output or file contents.
 * **`Shift` twice**: press and release `Shift` twice within a second, with no other key between. It cannot be changed; the other two can.
-* The magnifier at the bottom of the left sidebar opens it too.
+* The **Search** row at the top of the left sidebar opens it too, as does the magnifier at the top of the collapsed sidebar.
 
 ## Workspaces
 
@@ -180,7 +180,7 @@ These work while the [Git Graph](/docs/using/changes/#every-branch-at-once-git-g
 
 ## Change a shortcut
 
-Every shortcut in the Window, Command Palette, Workspace, Agent, Tab and Pane tables above can be rebound or removed, except `Shift` twice. The actions without a default key, such as Close tab, Rename workspace or the Pane swaps, can be given one. The terminal's own keys (copy and paste, image paste, prompt jumps and the mouse) stay as they are.
+Every shortcut in the Window, Search, Workspace, Agent, Tab and Pane tables above can be rebound or removed, except `Shift` twice. The actions without a default key, such as Close tab, Rename workspace or the Pane swaps, can be given one. The terminal's own keys (copy and paste, image paste, prompt jumps and the mouse) stay as they are.
 
 * **In Settings**: open **Shortcuts**. Click the pencil beside an action and press the new key, or `Esc` to cancel; it replaces the action's keys. The reset button brings back the defaults. A change applies at once.
 * **In `config.toml`**: [`[client.keybindings]`](/docs/reference/configuration/#clientkeybindings-window-shortcuts) lists each action's name. Restart Condr after a hand edit.

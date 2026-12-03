@@ -201,3 +201,42 @@ fn go_to_reaches_a_tab_and_lists_agents_most_urgent_first() {
     assert!(wait_until(window, |window| presented_tab(window) == Some(second_tab)));
     assert!(!search_open(window));
 }
+
+#[test]
+fn the_sidebar_search_row_and_its_collapsed_icon_open_search() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        super::super::super::startup::bind_keys(cx);
+    });
+    let (view, window, _server) = connected_condr(&mut cx);
+    window.update(|window, cx| _ = window.draw(cx));
+
+    // It tops the sidebar, above Tasks (ADR 0091).
+    let search = window
+        .debug_bounds("sidebar-search")
+        .expect("the Search row");
+    let tasks = window.debug_bounds("sidebar-tasks").expect("the Tasks row");
+    assert!(search.bottom() <= tasks.top());
+    window.simulate_click(search.center(), Modifiers::default());
+    window.run_until_parked();
+    assert!(search_open(window), "the row opens Search");
+    window.update(|window, cx| window.close_dialog(cx));
+    window.run_until_parked();
+
+    window.update(|window, cx| {
+        view.update(cx, |this, cx| this.toggle_sidebar(window, cx));
+    });
+    window.update(|window, cx| _ = window.draw(cx));
+    let icon = window
+        .debug_bounds("collapsed-search")
+        .expect("the collapsed sidebar's Search icon");
+    let tasks = window
+        .debug_bounds("collapsed-tasks")
+        .expect("the Tasks icon");
+    assert!(icon.bottom() <= tasks.top());
+    window.simulate_click(icon.center(), Modifiers::default());
+    window.run_until_parked();
+    assert!(search_open(window), "the collapsed icon opens Search");
+}

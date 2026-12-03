@@ -214,6 +214,76 @@ impl Condr {
         });
     }
 
+    /// The Search row topping every window's sidebar, with Shift twice at its right
+    /// (ADR 0091).
+    pub(super) fn render_search_entry(&self, cx: &mut Context<Self>) -> AnyElement {
+        let owner = cx.weak_entity();
+        h_flex()
+            .id("sidebar-search")
+            .debug_selector(|| "sidebar-search".into())
+            .h_8()
+            .w_full()
+            .px_2()
+            .gap_2()
+            .items_center()
+            .rounded(cx.theme().radius)
+            .text_sm()
+            .font_semibold()
+            .map(|this| super::list_row::row_highlight(this, false, cx))
+            .child(Icon::new(IconName::Search).size_4())
+            .child(div().flex_1().child(t!("sidebar.search").into_owned()))
+            .child(double_shift(cx))
+            .on_click(move |_, window, cx| open_all(&owner, window, cx))
+            .into_any_element()
+    }
+
+    /// The Search icon heading the collapsed sidebar.
+    pub(super) fn render_collapsed_search_entry(&self, cx: &mut Context<Self>) -> AnyElement {
+        let owner = cx.weak_entity();
+        // Shift twice is no key binding for `tooltip_with_action` to find.
+        div()
+            .id("collapsed-search-tooltip")
+            .tooltip(|window, cx| {
+                Tooltip::element(|_, cx| {
+                    h_flex()
+                        .gap_3()
+                        .child(t!("sidebar.search"))
+                        .child(double_shift(cx))
+                })
+                .build(window, cx)
+            })
+            .child(
+                Button::new("collapsed-search")
+                    .debug_selector(|| "collapsed-search".into())
+                    .ghost()
+                    .small()
+                    .icon(Icon::new(IconName::Search))
+                    .accessibility_label(t!("sidebar.search"))
+                    .on_click(move |_, window, cx| open_all(&owner, window, cx)),
+            )
+            .into_any_element()
+    }
+}
+
+fn open_all(owner: &WeakEntity<Condr>, window: &mut Window, cx: &mut App) {
+    let _ = owner.update(cx, |this, cx| {
+        this.action_open_search(&OpenSearch { page: Page::All }, window, cx)
+    });
+}
+
+/// ⇧ ⇧, as Settings' tooltip draws its key.
+fn double_shift(cx: &App) -> impl IntoElement {
+    let shift = || Kbd::new(Keystroke::parse("shift").expect("a key")).appearance(false);
+    h_flex()
+        .gap_1()
+        .text_xs()
+        .font_normal()
+        .text_color(cx.theme().muted_foreground)
+        .child(shift())
+        .child(shift())
+}
+
+impl Condr {
     /// Whether an action needing `needs` would do anything in the active window.
     pub(super) fn can_run(&self, needs: Needs) -> bool {
         let can_change = self

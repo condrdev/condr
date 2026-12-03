@@ -7,8 +7,8 @@ shortcuts:
     en: '[client.keybindings] names no shortcut: %{names}.'
     zh-CN: '[client.keybindings] 中这些名称不是快捷键：%{names}。'
   search:
-    en: Command Palette
-    zh-CN: 命令面板
+    en: Search
+    zh-CN: 搜索
   keyboard:
     en: Keyboard
     zh-CN: 键盘

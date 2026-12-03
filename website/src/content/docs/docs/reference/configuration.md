@@ -123,14 +123,14 @@ Each entry replaces one action's default keys on this platform; `[]` leaves it n
 
 | Group | Names |
 | --- | --- |
-| Application | `open-settings`, `toggle-sidebar`, `toggle-right-sidebar`, `open-git-graph`, `command-palette`, `go-to` |
+| Application | `open-settings`, `toggle-sidebar`, `toggle-right-sidebar`, `open-git-graph`, `search-actions`, `go-to` |
 | Devices | `connect-remote-device`, `reconnect-device` |
 | Workspaces | `next-workspace`, `previous-workspace`, `new-workspace`, `rename-workspace`, `close-workspace` |
 | Agents | `next-agent`, `previous-agent` |
 | Tabs | `new-tab`, `next-tab`, `previous-tab`, `rename-tab`, `close-tab`, `go-to-tab-1` … `go-to-tab-9` |
 | Panes | `find`, `split-right`, `split-down`, `close-pane`, `toggle-zoom`, `focus-left`, `focus-right`, `focus-up`, `focus-down`, `resize-left`, `resize-right`, `resize-up`, `resize-down`, `swap-left`, `swap-right`, `swap-up`, `swap-down` |
 
-The Devices group, Rename and Close for Workspaces and Tabs, New workspace and the Pane swaps have no key until you give them one. `Shift` pressed twice, which opens the [Command Palette](/docs/reference/keybindings/#command-palette), is not in this table and cannot be changed.
+The Devices group, Rename and Close for Workspaces and Tabs, New workspace and the Pane swaps have no key until you give them one. `Shift` pressed twice, which opens [Search](/docs/reference/keybindings/#search), is not in this table and cannot be changed.
 
 ### `[client.updates]` software updates
 

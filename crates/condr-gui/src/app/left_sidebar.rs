@@ -5,7 +5,6 @@ mod item;
 
 use super::icons::CondrIconName;
 use super::*;
-use gpui_kit::component::kbd::Kbd;
 use item::*;
 use rust_i18n::t;
 
@@ -306,9 +305,9 @@ impl Condr {
             return self.render_collapsed_sidebar(view, cx);
         }
         let owner = cx.weak_entity();
-        // Above everything, in the main window only (ADR 0068).
-        let tasks_entry =
-            (view.scope == WindowScope::Main).then(|| self.render_page_entries(view.page, cx));
+        // Above everything: Search, then Tasks and Experts in the main window only
+        // (ADR 0068, ADR 0091).
+        let page_entries = self.render_page_entries(view.page, view.scope == WindowScope::Main, cx);
         let needs_you = self.needs_you_items(view, cx);
         let agents = self.render_agents_section(view, window, cx);
         // A detached window lists only what it shows (ADR 0043).
@@ -833,11 +832,10 @@ impl Condr {
         let add_owner = cx.weak_entity();
         let settings_owner = cx.weak_entity();
         let keep_awake_owner = cx.weak_entity();
-        let search_owner = cx.weak_entity();
         Sidebar::new("condr-sidebar")
             .collapsible(SidebarCollapsible::None)
             .w_full()
-            .when_some(tasks_entry, |this, entry| this.header(entry))
+            .header(page_entries)
             // Every Blocked agent on every Device, first (ADR 0024); absent when none.
             .children((!needs_you.is_empty()).then(|| {
                 CondrSidebarSection::new(
@@ -864,45 +862,6 @@ impl Condr {
                             cx,
                         ))
                         .child(div().flex_1())
-                        .child(
-                            // Shift twice is no key binding for `tooltip_with_action` to find, so
-                            // the tooltip draws the pair as Settings' tooltip draws its key.
-                            div()
-                                .id("search-tooltip")
-                                .tooltip(|window, cx| {
-                                    Tooltip::element(|_, cx| {
-                                        let shift = || {
-                                            Kbd::new(Keystroke::parse("shift").expect("a key"))
-                                                .appearance(false)
-                                        };
-                                        h_flex().gap_3().child(t!("sidebar.search")).child(
-                                            h_flex()
-                                                .gap_1()
-                                                .text_xs()
-                                                .text_color(cx.theme().muted_foreground)
-                                                .child(shift())
-                                                .child(shift()),
-                                        )
-                                    })
-                                    .build(window, cx)
-                                })
-                                .child(
-                                    Button::new("search")
-                                        .debug_selector(|| "search-button".into())
-                                        .ghost()
-                                        .small()
-                                        .icon(Glyph::Command)
-                                        .accessibility_label(t!("sidebar.search"))
-                                        .on_click(move |_, window, cx| {
-                                            let _ = search_owner.update(cx, |this, cx| {
-                                                let all = search::OpenSearch {
-                                                    page: search::Page::All,
-                                                };
-                                                this.action_open_search(&all, window, cx)
-                                            });
-                                        }),
-                                ),
-                        )
                         .child(self.render_ports_button(view, cx))
                         .child(
                             Button::new("add-server")
@@ -1077,6 +1036,7 @@ impl Condr {
             .text_color(cx.theme().sidebar_foreground)
             .border_r_1()
             .border_color(cx.theme().sidebar_border)
+            .child(self.render_collapsed_search_entry(cx))
             .when(view.scope == WindowScope::Main, |this| {
                 this.child(self.render_collapsed_tasks_entry(view.page == ContentPage::Tasks, cx))
                     .child(

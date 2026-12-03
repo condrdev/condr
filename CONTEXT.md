@@ -119,7 +119,7 @@ The third view of the right sidebar, for a Workspace inside a repository or abov
 _Avoid_: History, Log, commit list
 
 **Git Graph**:
-The viewer Pane that shows a Workspace's commits on every branch and tag as IntelliJ's log does (ADR 0079): the branch tree, the commits with their graph, ref labels, author, date and id under text, branch (`HEAD` until another is picked), user and date filters, and the selected commit's files above its details. Opened from Git History's header or the Command Palette; at most one per Workspace. The Session holds only that it exists; its filters and selection are each Client's own. It only reads.
+The viewer Pane that shows a Workspace's commits on every branch and tag as IntelliJ's log does (ADR 0079): the branch tree, the commits with their graph, ref labels, author, date and id under text, branch (`HEAD` until another is picked), user and date filters, and the selected commit's files above its details. Opened from Git History's header or Search; at most one per Workspace. The Session holds only that it exists; its filters and selection are each Client's own. It only reads.
 _Avoid_: Log, History Tab, Git Graph Tab
 
 **Unsupported Pane**:
@@ -193,9 +193,9 @@ Every message of a Team run with who it reached, and its Members joining and lea
 The page under the Tasks row in the main window's sidebar where a Device's Teams are kept (ADR 0082). It keeps Teams and starts none.
 _Avoid_: Teams page
 
-**Command Palette**:
-The GUI's one overlay for running a window action or going to a place by typing part of its name, opened by pressing Shift twice (ADR 0064). Its pages are All, Actions and Go to: Actions lists every window action with its current key, greyed where it cannot run in that window; Go to lists every connected Device and its Workspaces, Tabs and Agents, the most urgent Agents first. It searches names, never terminal output or file contents, and is the Client's own: nothing is sent until a choice is made.
-_Avoid_: Search Everywhere, quick open, palette (alone, that word is the Color Scheme's)
+**Search**:
+The GUI's one overlay for running a window action or going to a place by typing part of its name, opened by pressing Shift twice or from the Search row at the top of every window's sidebar (ADR 0064, ADR 0091). Its pages are All, Actions and Go to: Actions lists every window action with its current key, greyed where it cannot run in that window; Go to lists every connected Device and its Workspaces, Tabs and Agents, the most urgent Agents first. It searches names, never terminal output or file contents, and is the Client's own: nothing is sent until a choice is made. A Pane's own search of its scrollback is Find (查找).
+_Avoid_: Command Palette, 命令面板, Search Everywhere, quick open, palette (alone, that word is the Color Scheme's)
 
 **Agent Conversation**:
 A conversation owned and stored by a native Agent CLI, identified by that CLI’s session ID. A Pane retains a reference to its running Agent Conversation so a replacement Server can reopen it.
@@ -241,7 +241,8 @@ The GUI's Simplified Chinese keeps Condr's own concepts in English, as condr.dev
 | Settings | 设置 |
 | Appearance | 外观 |
 | Color Scheme | 配色方案 |
-| Command Palette | 命令面板 |
+| Search | 搜索 |
+| Find (a Pane's) | 查找 |
 | Start Page | 起始页 |
 | Terminal | 终端 |
 | Shell Integration | Shell 集成 |
