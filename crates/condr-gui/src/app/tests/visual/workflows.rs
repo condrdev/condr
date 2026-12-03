@@ -897,6 +897,7 @@ fn worktree_dialogs_offer_what_the_repository_has() {
         });
     });
     window.run_until_parked();
+    fetched(window, &view, parent);
     let form = window.read(|app| view.read(app).new_worktree.clone().unwrap());
     assert!(!form.borrow().new_branch);
     assert!(
@@ -1087,6 +1088,7 @@ fn a_worktree_setup_runs_when_ticked_and_the_run_widget_runs_a_configuration() {
         });
     });
     window.run_until_parked();
+    fetched(window, &view, parent);
     let form = window.read(|app| view.read(app).new_worktree.clone().unwrap());
     let created = |window: &mut VisualTestContext| {
         window.read(|app| {
@@ -1279,6 +1281,7 @@ fn a_worktree_setup_runs_when_ticked_and_the_run_widget_runs_a_configuration() {
         });
     });
     window.run_until_parked();
+    fetched(window, &view, parent);
     let toggle = shown(window, "new-worktree-setup-toggle").unwrap();
     window.simulate_click(toggle.center(), Modifiers::default());
     assert!(wait_until(window, |window| {
@@ -2335,4 +2338,14 @@ fn new_workspace_chooses_a_way_and_makes_a_directory_on_the_server() {
     );
     assert!(fresh.is_dir());
     let _ = std::fs::remove_dir_all(parent);
+}
+
+/// Waits out New Worktree's fetch, whose note under From moves every row below it as the
+/// fetch ends, so a click aimed before it lands elsewhere.
+fn fetched(window: &mut VisualTestContext, view: &Entity<Condr>, parent: WorkspaceId) {
+    assert!(wait_until(window, |window| window.read(|app| {
+        view.read(app)
+            .branch_source_for(1, parent)
+            .is_some_and(|source| source.fetching.is_none() && source.listed.is_some())
+    })));
 }
