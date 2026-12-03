@@ -123,6 +123,8 @@ pub(super) enum PreparedExternalLayout {
     RemoveWorktree {
         workspace_id: WorkspaceId,
         approve: Option<String>,
+        /// Why the branch asked to go with it stays, which the requester hears.
+        kept_branch: Option<String>,
     },
 }
 
@@ -612,12 +614,13 @@ pub(super) fn finish_external_layout(
             };
             match removal {
                 Ok(()) => {
-                    if delete_branch {
-                        super::worktree_setup::delete_removed_branch(&parent, &child);
-                    }
+                    let kept_branch = delete_branch
+                        .then(|| super::worktree_setup::delete_removed_branch(&parent, &child))
+                        .flatten();
                     Ok(PreparedExternalLayout::RemoveWorktree {
                         workspace_id,
                         approve,
+                        kept_branch,
                     })
                 }
                 Err(mut message) => {
@@ -1410,6 +1413,7 @@ pub(super) fn apply_prepared_external_layout(
         PreparedExternalLayout::RemoveWorktree {
             workspace_id,
             approve,
+            ..
         } => {
             if let Some(key) = approve {
                 state.approve(key);

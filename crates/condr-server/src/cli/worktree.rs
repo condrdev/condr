@@ -261,7 +261,12 @@ fn worktree(
                     },
                 },
             )?;
-            Ok(json!({ "removed": workspace_id }))
+            let mut output = json!({ "removed": workspace_id });
+            let notices = client.take_notices();
+            if !notices.is_empty() {
+                output["notices"] = json!(notices);
+            }
+            Ok(output)
         }
     }
 }

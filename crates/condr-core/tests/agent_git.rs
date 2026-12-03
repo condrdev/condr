@@ -286,6 +286,26 @@ fn a_new_worktree_copies_the_ignored_files_its_include_file_names() {
         !child.root().join("build/keep.txt").exists(),
         "an ignored directory nothing matches is not searched"
     );
+    // A folder the worktree's checkout made a link is not followed out of it, and a pipe
+    // is refused rather than read.
+    #[cfg(unix)]
+    {
+        let outside = temp.path().join("outside");
+        fs::create_dir_all(&outside).unwrap();
+        fs::remove_dir_all(child.root().join("apps")).unwrap();
+        std::os::unix::fs::symlink(&outside, child.root().join("apps")).unwrap();
+        let pipe = repository.join(".env.pipe");
+        let made = std::process::Command::new("mkfifo")
+            .arg(&pipe)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let report = parent.copy_included(child.root());
+        fs::remove_file(pipe).unwrap();
+        assert!(report.copied.is_empty(), "{:?}", report.copied);
+        assert_eq!(report.failures.len(), 2, "{:?}", report.failures);
+        assert!(!outside.join("web").exists(), "nothing lands outside");
+    }
     // Without the repository's file, nothing is copied, whatever the worktree has.
     fs::remove_file(repository.join(".worktreeinclude")).unwrap();
     fs::remove_file(child.root().join(".env")).unwrap();
@@ -437,6 +457,32 @@ fn a_worktree_deleted_by_hand_is_pruned_unless_locked() {
             .to_string()
             .contains("already checked out")
     );
+}
+
+/// Two Clients creating a worktree of one branch at once: one gets it, the other is told
+/// it is checked out, rather than both checking it out.
+#[test]
+fn concurrent_creations_check_a_branch_out_once() {
+    let temp = TempDirectory::new("worktree-concurrent");
+    let parent = empty_repository(&temp.path().join("repository"), None);
+    let start = std::sync::Barrier::new(2);
+    let made: Vec<bool> = std::thread::scope(|scope| {
+        let creations: Vec<_> = ["a", "b"]
+            .map(|folder| {
+                let (parent, start, temp) = (&parent, &start, &temp);
+                scope.spawn(move || {
+                    start.wait();
+                    condr_core::create_worktree_at(parent, "same", None, &temp.path().join(folder))
+                        .is_ok()
+                })
+            })
+            .into();
+        creations
+            .into_iter()
+            .map(|creation| creation.join().unwrap())
+            .collect()
+    });
+    assert_eq!(made.iter().filter(|made| **made).count(), 1, "{made:?}");
 }
 
 /// A removal stopped half way keeps the checkout's `.git`, so another one finishes it.

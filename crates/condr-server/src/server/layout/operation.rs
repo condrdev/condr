@@ -191,7 +191,16 @@ impl ClientLayouts {
             Ok(prepared) => prepared,
             Err(failure) => return Err(self.restore_failed_removal(failure).into()),
         };
-        Ok(self.commit_prepared(request, prepared)?)
+        let kept_branch = match &prepared {
+            PreparedExternalLayout::RemoveWorktree { kept_branch, .. } => kept_branch.clone(),
+            _ => None,
+        };
+        let applied = self.commit_prepared(request, prepared)?;
+        // Ahead of the answer, which a CLI stops reading at.
+        if let Some(message) = kept_branch {
+            queue_message(&self.outbound, ServerMessage::Notice { message });
+        }
+        Ok(applied)
     }
 
     fn commit_prepared(
@@ -400,6 +409,7 @@ mod tests {
                         PreparedExternalLayout::RemoveWorktree {
                             workspace_id: child,
                             approve: None,
+                            kept_branch: None,
                         },
                     )
                     .unwrap();

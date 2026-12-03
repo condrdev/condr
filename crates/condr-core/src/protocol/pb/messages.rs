@@ -1276,8 +1276,9 @@ impl TryFrom<&LayoutCommand> for super::LayoutCommand {
                 parent_workspace_id: parent_workspace_id.as_u64(),
                 root_directory: path_text(root_directory)?,
             }),
-            // An older Server knows only the plain form, which it still gets when it says
-            // all there is to say (ADR 0085).
+            // compat(0.3.0): a 0.3.0 Server knows only the plain form, which it still gets
+            // when it says all there is to say (ADR 0085). Delete this arm, always sending
+            // `remove_worktree_as`, once 0.3.0 no longer updates in place.
             LayoutCommand::RemoveWorktree {
                 workspace_id,
                 force: false,
@@ -1481,6 +1482,8 @@ impl TryFrom<super::LayoutCommand> for LayoutCommand {
                 delete_branch: remove.delete_branch,
                 teardown: decode_worktree_teardown(remove.teardown, remove.teardown_command),
             },
+            // compat(0.3.0): what a 0.3.0 Client sends; delete it, and reserve the field,
+            // with the plain encoding above (ADR 0085).
             Command::RemoveWorktree(target) => Self::RemoveWorktree {
                 workspace_id: workspace(target.workspace_id),
                 force: false,

@@ -195,7 +195,7 @@ condr worktree open <path> [--parent <id>] [--focus]
 # Remove a Managed Worktree and close its Workspace, after the teardown its condr.toml declares,
 # which runs only once approved (--trust approves it, --skip-teardown leaves it out). Uncommitted
 # or untracked files refuse the removal unless --force, which loses them; the branch stays unless
-# --delete-branch
+# --delete-branch, and one that cannot be deleted stays with why under `notices`
 condr worktree remove <workspace id> [--force] [--delete-branch] [--trust | --skip-teardown]
 ```
 

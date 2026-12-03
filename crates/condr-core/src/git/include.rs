@@ -117,7 +117,12 @@ fn walk(
             if fs::symlink_metadata(&target).is_ok() {
                 continue;
             }
-            match copy(&root.join(&path), &target) {
+            let copied = if through_link(worktree, &path) {
+                Err(io::Error::other("a link in the worktree leads out of it"))
+            } else {
+                copy(&root.join(&path), &target)
+            };
+            match copied {
                 Ok(()) => report.copied.push(path),
                 Err(error) => report.failures.push(format!("{}: {error}", path.display())),
             }
@@ -132,7 +137,19 @@ fn walk(
     }
 }
 
-/// `source` to `target`, a directory with everything in it, links as links.
+/// Whether a folder on the way to `path` in `worktree` is a link, which the checkout of
+/// another branch can make: a copy through it would land outside the worktree.
+fn through_link(worktree: &Path, path: &Path) -> bool {
+    path.ancestors()
+        .skip(1)
+        .filter(|folder| !folder.as_os_str().is_empty())
+        .any(|folder| {
+            fs::symlink_metadata(worktree.join(folder)).is_ok_and(|found| !found.is_dir())
+        })
+}
+
+/// `source` to `target`, a directory with everything in it, links as links; a pipe, socket
+/// or device is refused, as reading one could wait forever.
 fn copy(source: &Path, target: &Path) -> io::Result<()> {
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent)?;
@@ -156,6 +173,9 @@ fn copy(source: &Path, target: &Path) -> io::Result<()> {
             copy(&entry.path(), &target.join(entry.file_name()))?;
         }
         return Ok(());
+    }
+    if !kind.is_file() {
+        return Err(io::Error::other("not a regular file"));
     }
     fs::copy(source, target).map(|_| ())
 }

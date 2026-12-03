@@ -692,16 +692,24 @@ fn run_script(
 }
 
 /// Deletes the branch a removed worktree had checked out, after the person asked to (ADR
-/// 0085); a failure leaves it and is logged.
-pub(super) fn delete_removed_branch(parent: &GitRepository, child: &GitRepository) {
+/// 0085); a failure leaves it, and why is what the person who asked hears.
+pub(super) fn delete_removed_branch(
+    parent: &GitRepository,
+    child: &GitRepository,
+) -> Option<String> {
     let (Some(branch), Some(commit)) = (child.branch(), child.head()) else {
-        return;
+        return None;
     };
-    match condr_core::delete_branch_at(parent, branch, commit) {
-        Ok(true) => tracing::info!("deleted the branch {branch} with its worktree"),
-        Ok(false) => tracing::warn!("the branch {branch} moved, so it stays"),
-        Err(error) => tracing::warn!("cannot delete the branch {branch}: {error}"),
-    }
+    let kept = match condr_core::delete_branch_at(parent, branch, commit) {
+        Ok(true) => {
+            tracing::info!("deleted the branch {branch} with its worktree");
+            return None;
+        }
+        Ok(false) => format!("The worktree is removed, but its branch {branch} moved, so it stays"),
+        Err(error) => format!("The worktree is removed, but its branch {branch} stays: {error}"),
+    };
+    tracing::warn!("{kept}");
+    Some(kept)
 }
 
 #[cfg(test)]

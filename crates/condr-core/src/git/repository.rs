@@ -1,7 +1,9 @@
+use std::collections::HashMap;
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::SystemTime;
 
 use super::GitUpstream;
@@ -535,6 +537,8 @@ pub fn create_worktree_at(
         )));
     }
 
+    let changes = worktree_changes(&parent.common_directory);
+    let _one_at_a_time = changes.lock().unwrap_or_else(PoisonError::into_inner);
     let repo = parent.open_for_writing()?;
     prune_worktrees(&repo);
     ensure_branch_not_checked_out(&repo, reference.as_ref())?;
@@ -974,6 +978,8 @@ pub fn open_worktree(
 
 /// `git worktree remove`: the checkout and its registration go, the branch stays.
 pub fn remove_worktree(parent: &GitRepository, child: &GitRepository) -> Result<(), GitError> {
+    let changes = worktree_changes(&parent.common_directory);
+    let _one_at_a_time = changes.lock().unwrap_or_else(PoisonError::into_inner);
     validate_worktree_removal(parent, child)?;
     delete_worktree(child)
 }
@@ -984,8 +990,24 @@ pub fn remove_worktree_forced(
     parent: &GitRepository,
     child: &GitRepository,
 ) -> Result<(), GitError> {
+    let changes = worktree_changes(&parent.common_directory);
+    let _one_at_a_time = changes.lock().unwrap_or_else(PoisonError::into_inner);
     validate_worktree(parent, child)?;
     delete_worktree(child)
+}
+
+/// One repository's worktrees change one at a time in this process, whichever Client asks:
+/// two creations at once could check one branch out twice. The lock guards no data, so a
+/// panic that poisoned it leaves nothing to distrust.
+fn worktree_changes(common_directory: &Path) -> Arc<Mutex<()>> {
+    static CHANGES: LazyLock<Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>> =
+        LazyLock::new(Mutex::default);
+    CHANGES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .entry(common_directory.to_owned())
+        .or_default()
+        .clone()
 }
 
 /// The checkout's `.git` goes last, so a removal stopped half way, by a file in use,

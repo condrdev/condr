@@ -189,6 +189,8 @@ pub struct ClientConnection<S> {
     /// The Server's machine name, from its `Welcome`; empty from an older Server.
     server_device_name: String,
     next_request_id: u64,
+    /// What the Server said the asker should hear while answering (ADR 0085), until taken.
+    notices: Vec<String>,
 }
 
 impl<S: ServerStream> ClientConnection<S> {
@@ -342,6 +344,7 @@ impl<S: ServerStream> ClientConnection<S> {
             server_build,
             server_device_name,
             next_request_id: 1,
+            notices: Vec::new(),
         })
     }
 
@@ -489,10 +492,16 @@ impl<S: ServerStream> ClientConnection<S> {
                     reason,
                     ..
                 } if rejected == request_id => return Ok(Err(reason)),
+                ServerMessage::Notice { message } => self.notices.push(message),
                 ServerMessage::Error { message } => return Err(io::Error::other(message)),
                 _ => {}
             }
         }
+    }
+
+    /// The notices heard since last taken, such as a branch a removal kept.
+    pub fn take_notices(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.notices)
     }
 
     /// A repository Workspace's branches and linked worktrees (ADR 0083); with `fetch`,

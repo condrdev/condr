@@ -675,9 +675,11 @@ pub(super) fn workspace_roots(
 ) -> (Option<PathBuf>, Option<PathBuf>) {
     (
         workspace.map(|workspace| workspace.root_directory().to_path_buf()),
+        // The repository's own root, as its setup and teardown have it, though the
+        // Workspace it came from may be a folder inside it.
         workspace
             .and_then(|workspace| workspace.worktree())
-            .map(|worktree| worktree.parent_root_directory().to_path_buf()),
+            .map(|worktree| condr_core::commands_root(worktree.parent_root_directory())),
     )
 }
 

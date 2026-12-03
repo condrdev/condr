@@ -762,6 +762,26 @@ fn worktree_remove_forces_deletes_the_branch_and_runs_an_approved_teardown() {
     );
     assert!(!folder.exists());
 
+    // A branch that cannot be deleted stays, and the removal says so.
+    let (fourth, folder) = create("feat/locked");
+    let lock = repository.join(".git/refs/heads/feat/locked.lock");
+    std::fs::write(&lock, "").unwrap();
+    let removed = ok(
+        &endpoint_path,
+        &[
+            "worktree",
+            "remove",
+            &fourth,
+            "--skip-teardown",
+            "--delete-branch",
+        ],
+    );
+    std::fs::remove_file(lock).unwrap();
+    assert!(!folder.exists());
+    assert!(!git(&["branch", "--list", "feat/locked"]).trim().is_empty());
+    let notices = removed["notices"].to_string();
+    assert!(notices.contains("feat/locked stays"), "{removed}");
+
     handle.stop();
     server_thread.join().unwrap().unwrap();
     let _ = std::fs::remove_dir_all(root);

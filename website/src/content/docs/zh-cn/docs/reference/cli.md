@@ -192,7 +192,7 @@ condr worktree open <路径> [--parent <id>] [--focus]
 
 # 移除一个 Managed Worktree 并关闭它的 Workspace，之前先运行 condr.toml 声明的 teardown，
 # 它确认过才会运行（--trust 表示确认，--skip-teardown 表示跳过）。有未提交或未跟踪的文件时拒绝，
-# 除非加 --force（这些改动会丢失）；分支保留，除非加 --delete-branch
+# 除非加 --force（这些改动会丢失）；分支保留，除非加 --delete-branch，删不掉的分支会保留，原因写在 `notices` 里
 condr worktree remove <workspace id> [--force] [--delete-branch] [--trust | --skip-teardown]
 ```
 
