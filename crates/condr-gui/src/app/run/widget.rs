@@ -50,6 +50,9 @@ impl Condr {
         };
         let selector = Popover::new("run-menu")
             .anchor(Anchor::TopRight)
+            // A menu's padding, as Open in's beside it.
+            .p_1()
+            .trigger_style(StyleRefinement::default().h_full())
             .open(open)
             .on_open_change({
                 let owner = owner.clone();
@@ -65,6 +68,7 @@ impl Condr {
                     .debug_selector(|| "run-selector".into())
                     .ghost()
                     .small()
+                    .h_full()
                     .tooltip(t!("run.widget.choose"))
                     .child(
                         h_flex()
@@ -80,13 +84,15 @@ impl Condr {
                                     .max_w(rems(10.))
                                     .truncate()
                                     .child(selected.name.clone()),
-                            )
-                            .child(Icon::new(Glyph::ChevronDown).xsmall().text_color(muted)),
-                    ),
+                            ),
+                    )
+                    // Kit's caret, the one Open in's split button draws.
+                    .dropdown_caret(true),
             )
             .content(menu);
 
         let rerun = selected_runs && !selected.parallel;
+        let starting = self.run_is_starting(key, workspace_id, &selected.name);
         let run_label = if rerun {
             t!("run.widget.rerun", name = selected.name.clone())
         } else {
@@ -99,10 +105,12 @@ impl Condr {
                 .debug_selector(|| "run-start".into())
                 .ghost()
                 .small()
+                .h_full()
                 .icon(Icon::new(if rerun { Glyph::RotateCw } else { Glyph::Play }))
                 .text_color(success)
                 .tooltip(run_label.clone())
                 .accessibility_label(run_label)
+                .loading(starting)
                 .disabled(!can_mutate)
                 .on_click(move |_, window, cx| {
                     let entry = entry.clone();
@@ -122,6 +130,7 @@ impl Condr {
                 .debug_selector(|| "run-stop".into())
                 .ghost()
                 .small()
+                .h_full()
                 .icon(Icon::new(Glyph::Square))
                 .text_color(danger)
                 .tooltip(label.clone())
@@ -169,20 +178,31 @@ impl Condr {
             }
         });
 
+        // One bordered control, as Open in's split button beside it: the configuration,
+        // then what runs or stops it.
+        let theme = cx.theme();
+        let control = h_flex()
+            .h_6()
+            .items_center()
+            .rounded(theme.radius)
+            .border_1()
+            .border_color(theme.input)
+            .bg(theme.button)
+            .child(selector)
+            .child(div().w_px().h_full().bg(theme.input))
+            .child(run)
+            .children(stop);
         Some(
             h_flex()
                 .debug_selector(|| "run-widget".into())
                 .flex_none()
                 .h_full()
                 .items_center()
-                .gap_0p5()
                 .pl_2()
                 // Inside the title bar an unclaimed press starts a window move on
                 // Windows, and the move swallows the click.
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(selector)
-                .child(run)
-                .children(stop)
+                .child(control)
                 .into_any_element(),
         )
     }

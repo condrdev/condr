@@ -1147,6 +1147,11 @@ fn a_worktree_setup_runs_when_ticked_and_the_run_widget_runs_a_configuration() {
                     .any(|tab| tab.name() == "hello" && tab.run() == Some("hello"))
             })
     }));
+    // ▶ spins from the click until its command is seen; one that ended stops it too.
+    let starting = |window: &mut VisualTestContext, name: &str| {
+        window.read(|app| view.read(app).run_is_starting(1, parent, name))
+    };
+    assert!(wait_until(window, |window| !starting(window, "hello")));
 
     // Run Configurations: + adds one, OK writes it approved and picks it, and ▶ runs it.
     window.update(|window, cx| {
@@ -1199,6 +1204,7 @@ fn a_worktree_setup_runs_when_ticked_and_the_run_widget_runs_a_configuration() {
     );
     let start = shown(window, "run-start").unwrap();
     window.simulate_click(start.center(), Modifiers::default());
+    assert!(starting(window, "second"), "▶ spins once sent");
     let ran = repository.join("two-ran");
     let mut settled = |window: &mut VisualTestContext| {
         ran.is_file() || terminal_screens(window, &view).contains("Condr did not run")
@@ -1212,6 +1218,7 @@ fn a_worktree_setup_runs_when_ticked_and_the_run_widget_runs_a_configuration() {
 
     // While it runs, ■ shows; it sends Ctrl+C, which ends the command and keeps its Tab.
     assert!(wait_until(window, |window| shown(window, "run-stop").is_some()));
+    assert!(!starting(window, "second"), "running, ▶ spins no more");
     let stop = shown(window, "run-stop").unwrap();
     window.simulate_click(stop.center(), Modifiers::default());
     assert!(

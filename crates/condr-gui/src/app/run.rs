@@ -13,6 +13,9 @@ use condr_core::protocol::{RepositorySettings, RunEntry};
 use gpui_kit::component::checkbox::Checkbox;
 use rust_i18n::t;
 
+/// How long ▶ spins at most: a shell without integration never says its command started.
+const RUN_START_LIMIT: Duration = Duration::from_secs(10);
+
 /// A run configuration's Tab: the Pane its command runs in, and whether it still runs,
 /// as the shell said (OSC 133).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -191,7 +194,7 @@ impl Condr {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.send_presenting_layout_to(
+        let Some(request_id) = self.send_presenting_layout_to(
             key,
             LayoutCommand::RunCommand {
                 workspace_id,
@@ -202,7 +205,66 @@ impl Condr {
             },
             window,
             cx,
-        );
+        ) else {
+            return;
+        };
+        // One that runs already shows ⟳ and ■.
+        if restart {
+            return;
+        }
+        let starting = (key, workspace_id, entry.name.clone());
+        self.run_starting.insert(starting.clone(), request_id);
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(RUN_START_LIMIT).await;
+            let _ = this.update(cx, |this, cx| {
+                if this.run_starting.get(&starting) == Some(&request_id) {
+                    this.run_starting.remove(&starting);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Whether ▶ was sent for `name` and its command has not been seen yet.
+    pub(super) fn run_is_starting(
+        &self,
+        key: ConnectionKey,
+        workspace_id: WorkspaceId,
+        name: &str,
+    ) -> bool {
+        self.run_starting
+            .contains_key(&(key, workspace_id, name.to_owned()))
+    }
+
+    /// A command started or ended in `pane_id`: the configuration whose Tab it is has
+    /// stopped starting.
+    pub(super) fn run_seen(&mut self, key: ConnectionKey, pane_id: PaneId, cx: &mut Context<Self>) {
+        let Some(starting) = self
+            .connection(key)
+            .and_then(ServerConnection::session)
+            .and_then(|session| {
+                session.workspaces().iter().find_map(|workspace| {
+                    workspace.tabs().iter().find_map(|tab| {
+                        let name = tab.run().filter(|_| {
+                            tab.focused_pane().is_some_and(|pane| pane.id() == pane_id)
+                        })?;
+                        Some((key, workspace.id(), name.to_owned()))
+                    })
+                })
+            })
+        else {
+            return;
+        };
+        if self.run_starting.remove(&starting).is_some() {
+            cx.notify();
+        }
+    }
+
+    /// The Server refused `request_id`: ▶ stops spinning for what it sent.
+    pub(super) fn run_refused(&mut self, key: ConnectionKey, request_id: u64) {
+        self.run_starting
+            .retain(|(starting_key, _, _), sent| (*starting_key, *sent) != (key, request_id));
     }
 
     /// The command as it runs, the first time or since it changed: running it approves it.

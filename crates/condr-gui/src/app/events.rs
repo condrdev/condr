@@ -394,6 +394,7 @@ impl Condr {
                         exit_code,
                         duration_secs,
                     } => {
+                        self.run_seen(key, pane_id, cx);
                         self.notify_command(key, pane_id, exit_code, duration_secs, cx);
                         notify = false;
                     }
@@ -407,7 +408,9 @@ impl Condr {
                         self.connections[index]
                             .model
                             .apply_command_running(pane_id, running);
-                        if !running {
+                        if running {
+                            self.run_seen(key, pane_id, cx);
+                        } else {
                             self.run_stopping.remove(&(key, pane_id));
                         }
                         notify = true;
@@ -634,6 +637,7 @@ impl Condr {
                 {
                     return IncomingEffect::default();
                 }
+                self.run_refused(key, request_id);
                 // One refused request, not a state of the connection: a toast, unless a
                 // removal's teardown failed, which offers to go on without it (ADR 0085).
                 if !self.removal_refused(key, request_id, &reason, cx) {

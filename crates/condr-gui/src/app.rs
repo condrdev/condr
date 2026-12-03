@@ -370,6 +370,9 @@ pub(crate) struct Condr {
     run_menu: Option<(ConnectionKey, WorkspaceId)>,
     /// Run Tabs ■ sent Ctrl+C to, whose next ■ closes them while they still run.
     run_stopping: HashSet<(ConnectionKey, PaneId)>,
+    /// Configurations ▶ sent that have not been seen running or ending yet, with the
+    /// request that sent each: the widget's ▶ spins meanwhile.
+    run_starting: HashMap<(ConnectionKey, WorkspaceId, String), u64>,
     /// The open Run Configurations dialog.
     run_configurations: Option<run::RunConfigurationsDialog>,
     /// The open Remove Worktree dialog, and a removal sent from it (ADR 0085).
@@ -640,6 +643,7 @@ impl Condr {
             new_worktree: None,
             run_menu: None,
             run_stopping: HashSet::new(),
+            run_starting: HashMap::new(),
             run_configurations: None,
             worktree_removal: None,
             pending_removal: None,
