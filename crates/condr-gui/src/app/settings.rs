@@ -280,11 +280,6 @@ pub(super) struct SettingsView {
     /// picked repository's group or About's Updates.
     reveal: Option<Reveal>,
     scroll: ScrollHandle,
-    /// The Device picker at the top. Its items mirror `device_keys` by index, refreshed
-    /// on render when the connection list changes.
-    device_select: Entity<DeviceSelect>,
-    device_keys: Vec<ConnectionKey>,
-    device_labels: Vec<SharedString>,
     /// The Licenses page text, in a read-only editor because it is far too long
     /// for a plain text element.
     licenses: Entity<EditorState>,
@@ -317,12 +312,9 @@ const STATUS_REFRESH: Duration = Duration::from_secs(5);
 /// How often they are while a pairing code shows.
 const PAIRING_REFRESH: Duration = Duration::from_secs(1);
 
-pub(super) type DeviceSelect = SelectState<SearchableVec<SharedString>>;
-
-/// Connection keys and labels in sidebar order, for the Server picker.
-/// The picker identifies a Server by its label, so two Servers sharing a name get the
-/// endpoint appended to stay distinguishable.
-fn device_choices(owner: &WeakEntity<Condr>, cx: &App) -> (Vec<ConnectionKey>, Vec<SharedString>) {
+/// Connection keys and labels in sidebar order, for the Device picker; two Devices sharing
+/// a name get the endpoint appended to stay distinguishable.
+fn device_choices(owner: &WeakEntity<Condr>, cx: &App) -> Vec<(ConnectionKey, SharedString)> {
     owner
         .upgrade()
         .map(|owner| {
@@ -342,7 +334,7 @@ fn device_choices(owner: &WeakEntity<Condr>, cx: &App) -> (Vec<ConnectionKey>, V
                     };
                     (connection.key, SharedString::from(label))
                 })
-                .unzip()
+                .collect()
         })
         .unwrap_or_default()
 }
@@ -458,37 +450,6 @@ impl SettingsView {
                 connection.just_paired = None;
             }
         });
-        let (device_keys, device_labels) = device_choices(&owner, cx);
-        let selected = device_keys
-            .iter()
-            .position(|key| *key == selected_device)
-            .map(IndexPath::new);
-        let device_select = cx.new(|cx| {
-            SelectState::new(
-                SearchableVec::new(device_labels.clone()),
-                selected,
-                window,
-                cx,
-            )
-        });
-        cx.subscribe(
-            &device_select,
-            |this, _, event: &SelectEvent<SearchableVec<SharedString>>, cx| {
-                let SelectEvent::Confirm(Some(label)) = event else {
-                    return;
-                };
-                // ponytail: first label match; two Servers with one name pick the first.
-                if let Some(key) = this
-                    .device_labels
-                    .iter()
-                    .position(|candidate| candidate == label)
-                    .and_then(|index| this.device_keys.get(index).copied())
-                {
-                    this.select_device(key, cx);
-                }
-            },
-        )
-        .detach();
         Self {
             owner,
             focus_handle: cx.focus_handle(),
@@ -514,9 +475,6 @@ impl SettingsView {
             repository: None,
             reveal: None,
             scroll: ScrollHandle::new(),
-            device_select,
-            device_keys,
-            device_labels,
             licenses,
             autostart: autostart_registered(),
             recording: None,
@@ -599,29 +557,14 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// Keeps the picker's items in step with the connections, which can change while
-    /// Settings is open.
-    fn refresh_device_choices(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (keys, labels) = device_choices(&self.owner, cx);
-        if labels == self.device_labels && keys == self.device_keys {
-            return;
-        }
-        // A removed Server falls back to the first one, shell draft included.
-        if !keys.contains(&self.selected_device)
-            && let Some(&first) = keys.first()
+    /// A removed Device falls back to the first one, drafts included.
+    fn follow_removed_device(&mut self, cx: &mut Context<Self>) {
+        let choices = device_choices(&self.owner, cx);
+        if !choices.iter().any(|(key, _)| *key == self.selected_device)
+            && let Some(&(first, _)) = choices.first()
         {
             self.select_device(first, cx);
         }
-        let selected = keys
-            .iter()
-            .position(|key| *key == self.selected_device)
-            .map(IndexPath::new);
-        self.device_keys = keys;
-        self.device_labels = labels.clone();
-        self.device_select.update(cx, |select, cx| {
-            select.set_items(SearchableVec::new(labels), window, cx);
-            select.set_selected_index(selected, window, cx);
-        });
     }
 
     /// Pushes the draft to `Condr`, which normalizes and applies it.
@@ -696,7 +639,7 @@ impl SettingsView {
 
 impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.refresh_device_choices(window, cx);
+        self.follow_removed_device(cx);
         self.follow_device_values(cx);
         let settings = cx.entity();
         let page = self.build_page(&settings, window, cx);
@@ -750,34 +693,43 @@ impl Render for SettingsView {
                             .children(page.actions)
                             .into_any_element(),
                     ));
-                // The groups are the scrolled element's own children, so a group's index
-                // is what the scroll handle reveals.
-                let groups = div()
-                    .id("settings-page")
-                    .size_full()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.scroll)
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .py_4()
-                    .gap_6()
-                    .children(
-                        page.groups
-                            .into_iter()
-                            .map(|group| column(group.into_any_element())),
-                    );
+                let body = if let Some(fill) = page.fill {
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .flex()
+                        .justify_center()
+                        .py_4()
+                        .child(column(fill).h_full())
+                } else {
+                    // The groups are the scrolled element's own children, so a group's index
+                    // is what the scroll handle reveals.
+                    let groups = div()
+                        .id("settings-page")
+                        .size_full()
+                        .overflow_y_scroll()
+                        .track_scroll(&self.scroll)
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .py_4()
+                        .gap_6()
+                        .children(
+                            page.groups
+                                .into_iter()
+                                .map(|group| column(group.into_any_element())),
+                        );
+                    div()
+                        .relative()
+                        .flex_1()
+                        .min_h_0()
+                        .child(groups)
+                        .vertical_scrollbar(&self.scroll)
+                };
                 v_flex()
                     .size_full()
                     .child(header)
-                    .child(
-                        div()
-                            .relative()
-                            .flex_1()
-                            .min_h_0()
-                            .child(groups)
-                            .vertical_scrollbar(&self.scroll),
-                    )
+                    .child(body)
                     .into_any_element()
             }
         };

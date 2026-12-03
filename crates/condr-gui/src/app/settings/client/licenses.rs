@@ -8,18 +8,27 @@ pub(in crate::app) const LICENSES: &str = include_str!("../../../../assets/licen
 
 pub(in crate::app) fn licenses_page(licenses: &Entity<EditorState>) -> SettingsPage {
     let licenses = licenses.clone();
-    SettingsPage::new(t!("settings.licenses.title")).group(SettingsGroup::new().item(lazy(
-        move |_, cx| {
-            // Plain text: no border, background or line numbers. It stays an
-            // Editor only because a 900 KB text needs virtualized rendering.
-            // Prose, not code: the UI font rather than the terminal font.
-            Editor::new(&licenses)
-                .readonly(true)
-                .appearance(false)
-                .bordered(false)
-                .font_family(cx.theme().font_family.clone())
-                .text_size(cx.theme().font_size)
-                .h(rems(26.))
-        },
-    )))
+    // The whole page: the text is far longer than any window.
+    SettingsPage::new(t!("settings.licenses.title")).fill(lazy(move |_, cx| {
+        let theme = cx.theme();
+        div()
+            .debug_selector(|| "settings-licenses".into())
+            .size_full()
+            .p_4()
+            .border_1()
+            .border_color(theme.border)
+            .rounded(theme.radius)
+            .child(
+                // Plain text: no border, background or line numbers. It stays an
+                // Editor only because a 900 KB text needs virtualized rendering.
+                // Prose, not code: the UI font rather than the terminal font.
+                Editor::new(&licenses)
+                    .readonly(true)
+                    .appearance(false)
+                    .bordered(false)
+                    .font_family(theme.font_family.clone())
+                    .text_size(theme.font_size)
+                    .h_full(),
+            )
+    }))
 }

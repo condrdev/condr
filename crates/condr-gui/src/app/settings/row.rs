@@ -12,11 +12,13 @@ use std::rc::Rc;
 type Make = Box<dyn FnOnce(&mut Window, &mut App) -> AnyElement>;
 type Action = Box<dyn Fn(&mut Window, &mut App)>;
 
-/// What a page shows: its title, the actions beside it, and its groups top to bottom.
+/// What a page shows: its title, the actions beside it, and its groups top to bottom, or
+/// one element that fills the page and scrolls itself.
 pub(in crate::app) struct SettingsPage {
     pub(in crate::app) title: SharedString,
     pub(in crate::app) actions: Option<AnyElement>,
     pub(in crate::app) groups: Vec<SettingsGroup>,
+    pub(in crate::app) fill: Option<AnyElement>,
 }
 
 impl SettingsPage {
@@ -25,7 +27,13 @@ impl SettingsPage {
             title: title.into(),
             actions: None,
             groups: Vec::new(),
+            fill: None,
         }
+    }
+
+    pub(in crate::app) fn fill(mut self, body: impl IntoElement) -> Self {
+        self.fill = Some(body.into_any_element());
+        self
     }
 
     pub(in crate::app) fn actions(mut self, actions: impl IntoElement) -> Self {

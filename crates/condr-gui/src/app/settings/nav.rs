@@ -1,5 +1,5 @@
 //! Settings' navigation (ADR 0089): ← Back in the title bar, then the App section and the
-//! Device section, whose heading is the Device picker.
+//! Device section, which opens with the Device picker.
 
 use super::*;
 use crate::app::workspace::{SIDEBAR_CONTENT_GUTTER, TITLE_BAR_LEFT_PADDING};
@@ -96,8 +96,8 @@ pub(in crate::app) enum SettingsTarget {
     Updates,
 }
 
-/// The title bar while Settings shows: ← Back and its name over the navigation, the rest
-/// empty to drag the window by.
+/// The title bar while Settings shows: ← Back over the navigation, the rest empty to drag
+/// the window by.
 pub(in crate::app) fn settings_title_bar(
     nav_width: Pixels,
     owner: WeakEntity<Condr>,
@@ -113,7 +113,6 @@ pub(in crate::app) fn settings_title_bar(
                 .h_full()
                 .w(nav_width - TITLE_BAR_LEFT_PADDING)
                 .pr(SIDEBAR_CONTENT_GUTTER)
-                .gap_2()
                 .items_center()
                 .border_r_1()
                 .border_color(theme.sidebar_border)
@@ -135,13 +134,6 @@ pub(in crate::app) fn settings_title_bar(
                         .on_click(move |_, window, cx| {
                             let _ = owner.update(cx, |this, cx| this.close_settings(window, cx));
                         }),
-                )
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .text_color(theme.muted_foreground)
-                        .child(t!("settings.title")),
                 ),
         )
 }
@@ -202,42 +194,115 @@ impl SettingsView {
                     ))
                 }),
         );
-        let picker = self.device_select.clone();
-        let status = self.device_status(cx);
+        let picker = DevicePicker {
+            view: cx.weak_entity(),
+            devices: device_choices(&self.owner, cx),
+            selected: self.selected_device,
+            status: self.device_status(cx),
+        };
         Sidebar::new("settings-nav")
             .w(width)
             .collapsible(false)
             .collapsed(false)
-            .child(SidebarGroup::new(t!("settings.section.app")).child(app))
+            .child(
+                SidebarGroup::new(t!("settings.section.app")).child(NavItem::Menu(Box::new(app))),
+            )
             .child(
                 SidebarGroup::new(t!("settings.section.device"))
-                    .suffix(move |_, _| device_picker(&picker, status.clone()))
-                    .child(device),
+                    .child(NavItem::Device(picker))
+                    .child(NavItem::Menu(Box::new(device))),
             )
     }
 }
 
-/// The Device picker and, before it, the Device's connection as a dot, with the word and
-/// the route this window takes to it on hover.
-fn device_picker(select: &Entity<DeviceSelect>, (color, state): (Hsla, SharedString)) -> Div {
-    h_flex()
-        .gap_1p5()
-        .items_center()
-        .child(
-            div()
-                .id("settings-device-status")
-                .debug_selector(|| "settings-server-status".into())
-                .tooltip(move |window, cx| Tooltip::new(state.clone()).build(window, cx))
+/// A row of the navigation: Kit's menu, or the Device picker, which Kit's groups hold no
+/// other element for.
+#[derive(Clone)]
+enum NavItem {
+    Menu(Box<SidebarMenu>),
+    Device(DevicePicker),
+}
+
+impl Collapsible for NavItem {
+    fn collapsed(self, _: bool) -> Self {
+        self
+    }
+
+    fn is_collapsed(&self) -> bool {
+        false
+    }
+}
+
+impl SidebarItem for NavItem {
+    fn render(
+        self,
+        id: impl Into<ElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> impl IntoElement {
+        match self {
+            Self::Menu(menu) => (*menu).render(id, window, cx).into_any_element(),
+            Self::Device(picker) => picker.render().into_any_element(),
+        }
+    }
+}
+
+/// The Device the section's pages belong to, picked from a menu as the Tasks form picks
+/// one; its connection shows as a dot, with the word and route on hover.
+#[derive(Clone)]
+struct DevicePicker {
+    view: WeakEntity<SettingsView>,
+    devices: Vec<(ConnectionKey, SharedString)>,
+    selected: ConnectionKey,
+    status: (Hsla, SharedString),
+}
+
+impl DevicePicker {
+    fn render(self) -> impl IntoElement {
+        let Self {
+            view,
+            devices,
+            selected,
+            status: (color, state),
+        } = self;
+        let label = devices
+            .iter()
+            .find(|(key, _)| *key == selected)
+            .map(|(_, label)| label.clone())
+            .unwrap_or_default();
+        // Kit's group stacks its children without a gap; the pages start below this one.
+        div().pb_2().child(
+            Button::new("settings-device")
+                .debug_selector(|| "settings-device".into())
+                .outline()
+                .small()
+                .w_full()
+                .tooltip(state)
                 .child(
-                    Icon::new(crate::app::icons::CondrIconName::CircleFilled)
-                        .size_2()
-                        .text_color(color),
-                ),
+                    h_flex()
+                        .min_w_0()
+                        .gap_2()
+                        .child(
+                            Icon::new(crate::app::icons::CondrIconName::CircleFilled)
+                                .size_2()
+                                .flex_shrink_0()
+                                .text_color(color),
+                        )
+                        .child(div().min_w_0().truncate().child(label)),
+                )
+                .dropdown_caret(true)
+                .dropdown_menu(move |menu, _, _| {
+                    devices.iter().fold(menu, |menu, (key, label)| {
+                        let (view, key) = (view.clone(), *key);
+                        menu.item(
+                            PopupMenuItem::new(label.clone())
+                                .checked(key == selected)
+                                .on_click(move |_, _, cx| {
+                                    let _ = view.update(cx, |this, cx| this.select_device(key, cx));
+                                }),
+                        )
+                    })
+                }),
         )
-        .child(
-            div()
-                .debug_selector(|| "settings-server".into())
-                .w(rems(8.5))
-                .child(Select::new(select).xsmall()),
-        )
+    }
 }

@@ -1,8 +1,5 @@
 _version: 2
 settings:
-  title:
-    en: Settings
-    zh-CN: 设置
   back:
     en: Back
     zh-CN: 返回

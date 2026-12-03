@@ -120,16 +120,33 @@ fn settings_pages_follow_the_device_and_the_proxy_reaches_only_this_machines_cli
         "Settings opens on Appearance"
     );
 
-    // The Device section follows the picker; App's pages stay what they are.
-    window.update(|_, cx| {
-        select_settings_device(&settings_view, 2, cx);
-        select_settings_page(&settings_view, SettingsPageId::Agents, cx);
-    });
+    // The Device section follows the picker, a row of its own across the navigation;
+    // App's pages stay what they are.
+    let picker = window.debug_bounds("settings-device").unwrap();
+    assert!(picker.size.width > px(200.), "{picker:?}");
+    window.simulate_click(picker.center(), Modifiers::default());
+    window.run_until_parked();
+    window.simulate_keystrokes("down down enter");
+    window.run_until_parked();
+    assert_eq!(
+        window.read(|app| settings_view.read(app).selected_device),
+        2
+    );
+    window.update(|_, cx| select_settings_page(&settings_view, SettingsPageId::Agents, cx));
     window.update(|window, cx| _ = window.draw(cx));
     assert!(window.debug_bounds("agent-hooks-claude-state").is_some());
     window.update(|_, cx| select_settings_page(&settings_view, SettingsPageId::Appearance, cx));
     window.update(|window, cx| _ = window.draw(cx));
     assert!(window.debug_bounds("dark-color-scheme").is_some());
+    // Licenses fills the page rather than a box of its own height.
+    window.update(|_, cx| select_settings_page(&settings_view, SettingsPageId::Licenses, cx));
+    window.update(|window, cx| _ = window.draw(cx));
+    let licenses = window.debug_bounds("settings-licenses").unwrap();
+    let height = window.update(|window, _| window.viewport_size().height);
+    assert!(
+        licenses.bottom() > height * 0.9,
+        "{licenses:?} in {height:?}"
+    );
     window.update(|_, cx| {
         select_settings_page(&settings_view, SettingsPageId::Agents, cx);
         view.update(cx, |this, _| {
