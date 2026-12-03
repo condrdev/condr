@@ -19,12 +19,14 @@ struct LayoutRequest {
 }
 
 impl LayoutRequest {
-    fn reject(self, reason: impl Into<String>) -> ServerMessage {
+    fn reject(self, refusal: impl Into<Refusal>) -> ServerMessage {
+        let Refusal { reason, kind } = refusal.into();
         ServerMessage::LayoutRejected {
             server_id: self.server_id,
             session_id: self.session_id,
             request_id: self.request_id,
-            reason: reason.into(),
+            reason,
+            kind,
         }
     }
 
@@ -95,9 +97,11 @@ impl ClientLayouts {
             thread::spawn(move || {
                 let _span = span.enter();
                 let _operation = operation;
-                let response =
-                    answer_or_fail(|| client.execute_external(request, plan, &launch), Err)
-                        .unwrap_or_else(|reason| request.reject(reason));
+                let response = answer_or_fail(
+                    || client.execute_external(request, plan, &launch),
+                    |reason| Err(reason.into()),
+                )
+                .unwrap_or_else(|reason| request.reject(reason));
                 // A Client may send its next Layout as soon as it reads this response.
                 // Queue it and release the slot under one lock, after all resource work.
                 let mut running = client.external_running.lock().or_abort();
@@ -178,16 +182,16 @@ impl ClientLayouts {
         request: LayoutRequest,
         plan: ExternalLayoutPlan,
         launch: &ShellLaunch,
-    ) -> Result<ServerMessage, String> {
+    ) -> Result<ServerMessage, Refusal> {
         let mut prepared = prepare_external_layout(plan)?;
         if let Err(reason) = self.approve_prepared(request, &mut prepared) {
-            return Err(cancel_with_reason(prepared, reason));
+            return Err(cancel_with_reason(prepared, reason).into());
         }
         let prepared = match finish_external_layout(prepared, launch) {
             Ok(prepared) => prepared,
-            Err(failure) => return Err(self.restore_failed_removal(failure)),
+            Err(failure) => return Err(self.restore_failed_removal(failure).into()),
         };
-        self.commit_prepared(request, prepared)
+        Ok(self.commit_prepared(request, prepared)?)
     }
 
     fn commit_prepared(

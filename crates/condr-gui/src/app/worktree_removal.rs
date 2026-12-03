@@ -4,7 +4,7 @@
 //! worktree and offers to remove it without the teardown.
 
 use super::*;
-use condr_core::protocol::{RemovalPreview, WorktreeTeardown};
+use condr_core::protocol::{LayoutRejection, RemovalPreview, WorktreeTeardown};
 use gpui_kit::component::checkbox::Checkbox;
 use rust_i18n::t;
 
@@ -165,13 +165,15 @@ impl Condr {
         cx.notify();
     }
 
-    /// A refused removal that ran a teardown: its reason, and Remove anyway without it.
-    /// `false` for any other refusal, which is a toast.
+    /// A removal refused because its teardown failed: the reason, and Remove anyway
+    /// without it. `false` for any other refusal, changes found since the preview
+    /// included, which is a toast.
     pub(super) fn removal_refused(
         &mut self,
         key: ConnectionKey,
         request_id: u64,
         reason: &str,
+        kind: LayoutRejection,
         cx: &mut Context<Self>,
     ) -> bool {
         let Some(pending) = self
@@ -180,6 +182,9 @@ impl Condr {
         else {
             return false;
         };
+        if kind != LayoutRejection::TeardownFailed {
+            return false;
+        }
         let LayoutCommand::RemoveWorktree {
             workspace_id,
             force,

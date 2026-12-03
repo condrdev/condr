@@ -1179,11 +1179,20 @@ message Pong {
   uint64 sequence = 3;
 }
 
+// What a Client may do about a refused Layout request beyond showing `reason`. A value this
+// build does not know reads as unspecified.
+enum LayoutRejection {
+  LAYOUT_REJECTION_UNSPECIFIED = 0;
+  // A Managed Worktree's teardown ran and failed or ran out of time (ADR 0085).
+  LAYOUT_REJECTION_TEARDOWN_FAILED = 1;
+}
+
 message LayoutRejected {
   uint64 server_id = 1;
   uint64 session_id = 2;
   uint64 request_id = 3;
   string reason = 4;
+  LayoutRejection kind = 5;
 }
 
 message LayoutApplied {

@@ -181,17 +181,10 @@ impl GitRepository {
         let Ok(head) = repo.head_id() else {
             return Ok(None);
         };
-        let Some(reference) = base_reference(&repo, recorded)? else {
+        let Some(reference) = self.foreign_base(&repo, recorded)? else {
             return Ok(None);
         };
         let full_name = PathBuf::from(reference.name().as_bstr().to_str_lossy().as_ref());
-        let current = self
-            .branch
-            .as_ref()
-            .map(|branch| PathBuf::from(format!("refs/heads/{branch}")));
-        if current.as_ref() == Some(&full_name) || self.upstream_ref.as_ref() == Some(&full_name) {
-            return Ok(None);
-        }
         let name = reference.name().shorten().to_str_lossy().into_owned();
         let tip = reference.into_fully_peeled_id().map_err(git_error)?;
         let merge_base = match repo.merge_base(head, tip) {
@@ -207,6 +200,27 @@ impl GitRepository {
             ahead: count_commits(&repo, head, tip)?,
             behind: count_commits(&repo, tip, head)?,
         }))
+    }
+
+    /// The base reference, unless it is the current branch or its upstream, which a
+    /// branch cannot be measured against.
+    fn foreign_base<'repo>(
+        &self,
+        repo: &'repo gix::Repository,
+        recorded: Option<&str>,
+    ) -> Result<Option<gix::Reference<'repo>>, GitError> {
+        let Some(reference) = base_reference(repo, recorded)? else {
+            return Ok(None);
+        };
+        let full_name = PathBuf::from(reference.name().as_bstr().to_str_lossy().as_ref());
+        let current = self
+            .branch
+            .as_ref()
+            .map(|branch| PathBuf::from(format!("refs/heads/{branch}")));
+        if current.as_ref() == Some(&full_name) || self.upstream_ref.as_ref() == Some(&full_name) {
+            return Ok(None);
+        }
+        Ok(Some(reference))
     }
 
     pub(super) fn open(&self) -> Result<gix::Repository, GitError> {
@@ -950,14 +964,15 @@ fn validate_worktree(parent: &GitRepository, child: &GitRepository) -> Result<()
 impl GitRepository {
     /// How many commits on `HEAD` neither its base (ADR 0034), `recorded` or the default
     /// one, nor that branch's upstream has (ADR 0085): 0 once merged into either; `None`
-    /// without a base or on an unborn branch.
+    /// without a base, when the base is the branch itself or its upstream, or on an
+    /// unborn branch.
     pub fn unmerged_commits(&self, recorded: Option<&str>) -> Result<Option<u32>, GitError> {
         let repo = self.open()?;
         let Ok(head) = repo.head_id() else {
             return Ok(None);
         };
         let head = head.detach();
-        let Some(base) = base_reference(&repo, recorded)? else {
+        let Some(base) = self.foreign_base(&repo, recorded)? else {
             return Ok(None);
         };
         let name = base.name().to_owned();

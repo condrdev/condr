@@ -631,6 +631,7 @@ impl Condr {
                 session_id,
                 request_id,
                 reason,
+                kind,
             } => {
                 if self.connections[index].model.server_id != Some(server_id)
                     || self.connections[index].model.session_id != Some(session_id)
@@ -640,7 +641,7 @@ impl Condr {
                 self.run_refused(key, request_id);
                 // One refused request, not a state of the connection: a toast, unless a
                 // removal's teardown failed, which offers to go on without it (ADR 0085).
-                if !self.removal_refused(key, request_id, &reason, cx) {
+                if !self.removal_refused(key, request_id, &reason, kind, cx) {
                     self.report_error(reason, cx);
                 }
                 let mut active_projection_rejected = false;

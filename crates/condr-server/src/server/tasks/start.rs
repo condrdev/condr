@@ -458,7 +458,7 @@ fn prepare(
                     root: path.clone(),
                     name: None,
                 })
-                .map_err(failed)?,
+                .map_err(|refusal| failed(refusal.into()))?,
             };
             let result = commit_layout(state, lifecycle, |state| {
                 let effect = apply_prepared_external_layout(state, prepared);
@@ -499,7 +499,7 @@ fn prepare(
                 copy_include: *copy_include,
                 requester,
             })
-            .map_err(failed)?;
+            .map_err(|refusal| failed(refusal.into()))?;
             if let PreparedExternalLayout::CreateWorktree {
                 parent,
                 child,

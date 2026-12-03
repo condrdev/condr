@@ -332,6 +332,16 @@ fn a_branch_counts_what_only_it_has_and_a_dirty_worktree_goes_when_forced() {
     remove_worktree_forced(&parent, &child).unwrap();
     assert!(!child.root().exists());
     assert!(!git_stdout(&repository, ["worktree", "list", "--porcelain"]).contains("feat/x"));
+
+    // A worktree on `main` itself, with no remote: the default base is the branch it
+    // would delete, so nothing says it is merged (and Remove keeps it by default).
+    git(&repository, ["switch", "-c", "dev"]);
+    let parent = discover_repository(&repository).unwrap().unwrap();
+    let (main, base, _) =
+        create_worktree(&parent, "main", None, Some(&temp.path().join("m"))).unwrap();
+    assert_eq!(base, None);
+    let main = discover_repository(main.root()).unwrap().unwrap();
+    assert_eq!(main.unmerged_commits(None).unwrap(), None);
 }
 
 #[test]

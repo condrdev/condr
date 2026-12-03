@@ -2282,11 +2282,13 @@ impl TryFrom<&ServerMessage> for super::ServerMessage {
                 session_id,
                 request_id,
                 reason,
+                kind,
             } => Message::LayoutRejected(super::LayoutRejected {
                 server_id: server_id.0,
                 session_id: session_id.0,
                 request_id: *request_id,
                 reason: reason.clone(),
+                kind: encode_layout_rejection(*kind),
             }),
             ServerMessage::LayoutApplied {
                 server_id,
@@ -2668,6 +2670,7 @@ fn decode_server_message(message: server_message::Message) -> WireResult<ServerM
             session_id: SessionId(rejected.session_id),
             request_id: rejected.request_id,
             reason: rejected.reason,
+            kind: decode_layout_rejection(rejected.kind),
         },
         Message::LayoutApplied(applied) => ServerMessage::LayoutApplied {
             server_id: ServerId(applied.server_id),
@@ -2921,5 +2924,22 @@ pub(super) fn encode_worktree_teardown(teardown: crate::protocol::WorktreeTeardo
         WorktreeTeardown::IfApproved => super::WorktreeTeardown::IfApproved,
         WorktreeTeardown::Run => super::WorktreeTeardown::Run,
         WorktreeTeardown::Skip => super::WorktreeTeardown::Skip,
+    }) as i32
+}
+
+/// Unspecified and any value this build does not know are `Other`.
+pub(super) fn decode_layout_rejection(raw: i32) -> crate::protocol::LayoutRejection {
+    match super::LayoutRejection::try_from(raw) {
+        Ok(super::LayoutRejection::TeardownFailed) => {
+            crate::protocol::LayoutRejection::TeardownFailed
+        }
+        _ => crate::protocol::LayoutRejection::Other,
+    }
+}
+
+pub(super) fn encode_layout_rejection(kind: crate::protocol::LayoutRejection) -> i32 {
+    (match kind {
+        crate::protocol::LayoutRejection::Other => super::LayoutRejection::Unspecified,
+        crate::protocol::LayoutRejection::TeardownFailed => super::LayoutRejection::TeardownFailed,
     }) as i32
 }

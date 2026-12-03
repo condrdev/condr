@@ -865,6 +865,16 @@ pub enum WorktreeSetup {
     Skip,
 }
 
+/// What a Client may do about a refused Layout request beyond showing its reason.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum LayoutRejection {
+    #[default]
+    Other,
+    /// A Managed Worktree's teardown ran and failed or ran out of time, so a removal
+    /// may go on without it (ADR 0085).
+    TeardownFailed,
+}
+
 /// What a removal does with a declared teardown (ADR 0085).
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum WorktreeTeardown {
@@ -1156,6 +1166,7 @@ pub enum ServerMessage {
         session_id: SessionId,
         request_id: u64,
         reason: String,
+        kind: LayoutRejection,
     },
     LayoutApplied {
         server_id: ServerId,

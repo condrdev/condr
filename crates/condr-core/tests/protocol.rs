@@ -268,6 +268,7 @@ fn layout_rejection_round_trip_keeps_request_correlation() {
         session_id: SessionId(7),
         request_id: 11,
         reason: "unknown Workspace".into(),
+        kind: condr_core::protocol::LayoutRejection::TeardownFailed,
     };
     let mut bytes = Vec::new();
     write_message(&mut bytes, &message).unwrap();

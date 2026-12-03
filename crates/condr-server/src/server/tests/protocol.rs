@@ -251,6 +251,7 @@ fn invalid_workspace_roots_preserve_authoritative_layout_focus_and_terminals() {
             session_id: rejected_session,
             request_id: rejected_request,
             reason,
+            kind,
         } = rejection
         else {
             unreachable!("predicate only accepts LayoutRejected");
@@ -258,6 +259,7 @@ fn invalid_workspace_roots_preserve_authoritative_layout_focus_and_terminals() {
         assert_eq!(rejected_server, server_id);
         assert_eq!(rejected_session, session_id);
         assert_eq!(rejected_request, request_id);
+        assert_eq!(kind, condr_core::protocol::LayoutRejection::Other);
         assert!(
             reason.contains(expected_reason),
             "unexpected rejection reason: {reason}"

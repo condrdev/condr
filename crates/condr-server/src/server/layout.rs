@@ -241,9 +241,38 @@ pub(super) fn external_layout_plan(
     Ok(Some(plan))
 }
 
+/// A refused Layout request: its reason, and what a Client may do about it beyond
+/// showing it. Any `String` error is one of kind `Other`.
+#[derive(Debug)]
+pub(super) struct Refusal {
+    pub(super) reason: String,
+    pub(super) kind: condr_core::protocol::LayoutRejection,
+}
+
+impl From<String> for Refusal {
+    fn from(reason: String) -> Self {
+        Self {
+            reason,
+            kind: condr_core::protocol::LayoutRejection::Other,
+        }
+    }
+}
+
+impl From<&str> for Refusal {
+    fn from(reason: &str) -> Self {
+        reason.to_owned().into()
+    }
+}
+
+impl From<Refusal> for String {
+    fn from(refusal: Refusal) -> Self {
+        refusal.reason
+    }
+}
+
 pub(super) fn prepare_external_layout(
     plan: ExternalLayoutPlan,
-) -> Result<PreparedExternalLayout, String> {
+) -> Result<PreparedExternalLayout, Refusal> {
     match plan {
         ExternalLayoutPlan::RunCommand {
             workspace_id,
@@ -263,7 +292,8 @@ pub(super) fn prepare_external_layout(
             else {
                 return Err(format!(
                     "condr.toml no longer runs `{command}` as {name}; look at its [run] again"
-                ));
+                )
+                .into());
             };
             let key = commands
                 .run_approval(&root, &name)

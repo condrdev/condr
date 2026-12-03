@@ -554,8 +554,8 @@ pub(super) fn tear_down(
     teardown: condr_core::protocol::WorktreeTeardown,
     approvals: &std::collections::HashSet<String>,
     scripts: &Path,
-) -> Result<Option<String>, String> {
-    use condr_core::protocol::WorktreeTeardown;
+) -> Result<Option<String>, super::layout::Refusal> {
+    use condr_core::protocol::{LayoutRejection, WorktreeTeardown};
     if teardown == WorktreeTeardown::Skip {
         return Ok(None);
     }
@@ -570,12 +570,16 @@ pub(super) fn tear_down(
     if !approved && teardown == WorktreeTeardown::IfApproved {
         return Err(format!(
             "condr.toml's teardown `{command}` is not approved: run it with --trust, or remove without it with --skip-teardown"
-        ));
+        ).into());
     }
     let script = write_script(scripts, "teardown", command)
         .map_err(|error| format!("cannot write the teardown's script: {error}"))?;
-    run_script(&script, worktree, repository, TEARDOWN_TIMEOUT)
-        .map_err(|reason| format!("the teardown failed, so the worktree stays: {reason}"))?;
+    run_script(&script, worktree, repository, TEARDOWN_TIMEOUT).map_err(|reason| {
+        super::layout::Refusal {
+            reason: format!("the teardown failed, so the worktree stays: {reason}"),
+            kind: LayoutRejection::TeardownFailed,
+        }
+    })?;
     Ok((!approved).then_some(key))
 }
 

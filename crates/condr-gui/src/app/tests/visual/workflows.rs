@@ -1527,7 +1527,26 @@ fn removing_a_worktree_forces_past_its_changes_and_can_skip_a_failing_teardown()
         worktree.is_some()
     }));
     let (workspace_id, folder) = worktree.unwrap();
+
+    // A file written after the preview refuses the removal before the teardown runs: a
+    // toast, and nothing offers to go on without a teardown that never ran.
+    window.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.confirm_remove_worktree_on(1, workspace_id, "feat-gone".into(), window, cx)
+        })
+    });
+    assert!(wait_until(window, |window| {
+        window.update(|window, cx| _ = window.draw(cx));
+        window.debug_bounds("worktree-removal-teardown").is_some()
+    }));
     std::fs::write(folder.join("unsaved.txt"), "unsaved\n").unwrap();
+    let remove = window.debug_bounds("dialog-primary-action").unwrap();
+    window.simulate_click(remove.center(), Modifiers::default());
+    assert!(wait_until(window, |window| {
+        window.read(|app| view.read(app).last_error.is_some())
+    }));
+    assert!(!window.update(|window, cx| window.has_active_dialog(cx)));
+    assert!(folder.is_dir());
 
     window.update(|window, cx| {
         view.update(cx, |this, cx| {
