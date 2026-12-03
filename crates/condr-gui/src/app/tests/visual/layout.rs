@@ -180,10 +180,10 @@ fn unsynchronized_dock_resize_restores_the_authoritative_projection() {
     window.update(|window, cx| _ = window.draw(cx));
     window.run_until_parked();
 
-    let (next_request_id, rebuilds) = window.read(|app| {
+    let (layout_commands, rebuilds) = window.read(|app| {
         let condr = view.read(app);
         (
-            condr.connection(1).unwrap().next_layout_request_id,
+            condr.connection(1).unwrap().layout_commands_sent,
             condr.dock_rebuild_count,
         )
     });
@@ -220,8 +220,8 @@ fn unsynchronized_dock_resize_restores_the_authoritative_projection() {
         )
     });
     assert_eq!(
-        window.read(|app| view.read(app).connection(1).unwrap().next_layout_request_id),
-        next_request_id,
+        window.read(|app| view.read(app).connection(1).unwrap().layout_commands_sent),
+        layout_commands,
         "an unsynchronized Dock resize must not send a Layout command"
     );
     assert_eq!(

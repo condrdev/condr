@@ -109,6 +109,9 @@ pub(super) struct ServerConnection {
     /// When the Ping sent after the machine woke left, until a Pong answers it.
     pub(super) wake_probe: Option<Instant>,
     pub(super) next_layout_request_id: u64,
+    /// The Layout commands sent; the request id counts reads too.
+    #[cfg(feature = "test-support")]
+    pub(super) layout_commands_sent: usize,
 }
 
 pub(super) struct BootstrapApplication {
@@ -241,6 +244,8 @@ impl ServerConnection {
             disconnected_at: None,
             wake_probe: None,
             next_layout_request_id: 1,
+            #[cfg(feature = "test-support")]
+            layout_commands_sent: 0,
         }
     }
 

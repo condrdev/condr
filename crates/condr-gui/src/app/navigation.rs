@@ -294,12 +294,18 @@ impl Condr {
         if !connection.can_mutate() {
             return None;
         }
-        connection.send_request(|server_id, session_id, request_id| ClientMessage::Layout {
-            server_id,
-            session_id,
-            request_id,
-            command,
-        })
+        let request_id =
+            connection.send_request(|server_id, session_id, request_id| ClientMessage::Layout {
+                server_id,
+                session_id,
+                request_id,
+                command,
+            })?;
+        #[cfg(feature = "test-support")]
+        {
+            connection.layout_commands_sent += 1;
+        }
+        Some(request_id)
     }
 
     pub(super) fn terminal_command(

@@ -117,28 +117,15 @@ fn two_gui_clients_keep_independent_views_until_explicit_activation() {
         Some((1, first_workspace, first_tab))
     );
 
-    let first_requests = first_window.read(|app| {
-        first
-            .read(app)
-            .connection(1)
-            .unwrap()
-            .next_layout_request_id
-    });
+    let first_requests =
+        first_window.read(|app| first.read(app).connection(1).unwrap().layout_commands_sent);
     second_window.update(|window, cx| {
         second.update(cx, |this, cx| {
             this.select_workspace(1, second_workspace, window, cx);
         });
     });
-    // Shown for the first time, the Workspace's run configurations are asked once
-    // (ADR 0088): a read, not a command.
-    second_window.update(|window, cx| _ = window.draw(cx));
-    let second_requests = second_window.read(|app| {
-        second
-            .read(app)
-            .connection(1)
-            .unwrap()
-            .next_layout_request_id
-    });
+    let second_requests =
+        second_window.read(|app| second.read(app).connection(1).unwrap().layout_commands_sent);
     assert_eq!(
         presented(second_window, &second),
         Some((1, second_workspace, second_tab))
@@ -160,19 +147,11 @@ fn two_gui_clients_keep_independent_views_until_explicit_activation() {
         });
     });
     assert_eq!(
-        first_window.read(|app| first
-            .read(app)
-            .connection(1)
-            .unwrap()
-            .next_layout_request_id),
+        first_window.read(|app| first.read(app).connection(1).unwrap().layout_commands_sent),
         first_requests
     );
     assert_eq!(
-        second_window.read(|app| second
-            .read(app)
-            .connection(1)
-            .unwrap()
-            .next_layout_request_id),
+        second_window.read(|app| second.read(app).connection(1).unwrap().layout_commands_sent),
         second_requests
     );
 
@@ -257,12 +236,12 @@ fn the_view_is_local_follows_activation_and_survives_a_closed_tab() {
 
     // Selecting a Workspace or Tab is this Client's own business: no Layout command
     // leaves, and going back to a Tab whose Dock exists replaces nothing.
-    let request_id = |window: &mut VisualTestContext| {
-        window.read(|app| view.read(app).connection(1).unwrap().next_layout_request_id)
+    let layout_commands = |window: &mut VisualTestContext| {
+        window.read(|app| view.read(app).connection(1).unwrap().layout_commands_sent)
     };
     let rebuilds =
         |window: &mut VisualTestContext| window.read(|app| view.read(app).dock_rebuild_count);
-    let (requests_before, rebuilds_before) = (request_id(window), rebuilds(window));
+    let (commands_before, rebuilds_before) = (layout_commands(window), rebuilds(window));
     window.update(|window, cx| {
         view.update(cx, |this, cx| {
             this.select_workspace(1, first_workspace, window, cx)
@@ -281,8 +260,8 @@ fn the_view_is_local_follows_activation_and_survives_a_closed_tab() {
         })
     );
     assert_eq!(
-        request_id(window),
-        requests_before,
+        layout_commands(window),
+        commands_before,
         "a view change is not a Layout command"
     );
     assert_eq!(
@@ -333,7 +312,7 @@ fn the_view_is_local_follows_activation_and_survives_a_closed_tab() {
     }));
     let split_pane = split_pane.unwrap();
     assert_ne!(split_pane, first_pane);
-    let requests_before = request_id(window);
+    let commands_before = layout_commands(window);
     window.update(|window, cx| {
         view.update(cx, |this, cx| {
             assert!(this.select_pane(1, first_pane, window, cx))
@@ -344,8 +323,8 @@ fn the_view_is_local_follows_activation_and_survives_a_closed_tab() {
         Some((1, first_pane))
     );
     assert_eq!(
-        request_id(window),
-        requests_before + 1,
+        layout_commands(window),
+        commands_before + 1,
         "Pane focus goes to the Server"
     );
     assert!(wait_until(window, |window| {
@@ -599,7 +578,7 @@ fn dragging_a_pane_header_moves_it_beside_or_swaps_it_with_the_target() {
 
     // Dropping a Pane on itself is not a rearrangement.
     let before = layout(window);
-    let requests = window.read(|app| view.read(app).connection(1).unwrap().next_layout_request_id);
+    let requests = window.read(|app| view.read(app).connection(1).unwrap().layout_commands_sent);
     let target = body(window, first);
     drag(
         window,
@@ -609,7 +588,7 @@ fn dragging_a_pane_header_moves_it_beside_or_swaps_it_with_the_target() {
     window.run_until_parked();
     assert_eq!(layout(window), before);
     assert_eq!(
-        window.read(|app| view.read(app).connection(1).unwrap().next_layout_request_id),
+        window.read(|app| view.read(app).connection(1).unwrap().layout_commands_sent),
         requests,
         "no Layout command leaves for a self drop"
     );
