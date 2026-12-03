@@ -1232,6 +1232,32 @@ fn a_worktree_setup_runs_when_ticked_and_the_run_widget_runs_a_configuration() {
             .iter()
             .any(|(name, tab)| name == "second" && !tab.running)
     }));
+
+    // The dialog's link to Settings closes the dialog, which Settings' focus would leave
+    // unable to cancel.
+    window.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.prompt_create_worktree_on(1, parent, None, window, cx)
+        });
+    });
+    window.run_until_parked();
+    let toggle = shown(window, "new-worktree-setup-toggle").unwrap();
+    window.simulate_click(toggle.center(), Modifiers::default());
+    assert!(wait_until(window, |window| {
+        shown(window, "new-worktree-include-create").is_some()
+    }));
+    let create = shown(window, "new-worktree-include-create").unwrap();
+    window.simulate_click(create.center(), Modifiers::default());
+    window.run_until_parked();
+    assert!(!window.update(|window, cx| window.has_active_dialog(cx)));
+    assert!(window.read(|app| {
+        let condr = view.read(app);
+        condr.new_worktree.is_none()
+            && condr
+                .settings
+                .as_ref()
+                .is_some_and(|settings| settings.read(app).repository == Some(parent))
+    }));
 }
 
 /// ADR 0086: a Workspace's Repository Settings opens Settings on its repository, whose

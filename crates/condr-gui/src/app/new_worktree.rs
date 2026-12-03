@@ -883,8 +883,9 @@ pub(super) fn render_new_worktree(
         .into_any_element()
 }
 
-/// Copy local project setup: folded to what is on, as IDEA's; its links open Repository
-/// Settings, after which the form reads the repository again.
+/// Copy local project setup: folded to what is on, as IDEA's; its links open Settings on
+/// the repository, closing the dialog first; a Task's Start stays and reads the repository
+/// again.
 fn render_setup_section(
     owner: &WeakEntity<Condr>,
     form: &Rc<RefCell<NewWorktreeForm>>,
@@ -929,14 +930,28 @@ fn render_setup_section(
     }
     let (key, parent) = (state.key, state.parent);
     let open_settings = |id: &'static str, label: SharedString| {
-        let owner = owner.clone();
+        let (owner, form) = (owner.clone(), form.clone());
         Button::new(id)
             .debug_selector(move || id.into())
             .label(label)
             .link()
             .small()
             .on_click(move |_, window, cx| {
+                // Settings takes the focus, which would leave the dialog unable to cancel.
+                let in_dialog = window.has_active_dialog(cx);
+                if in_dialog {
+                    window.close_dialog(cx);
+                }
                 let _ = owner.update(cx, |this, cx| {
+                    // `close_dialog` skips the dialog's own `on_close`.
+                    if in_dialog
+                        && this
+                            .new_worktree
+                            .as_ref()
+                            .is_some_and(|open| Rc::ptr_eq(open, &form))
+                    {
+                        this.new_worktree = None;
+                    }
                     this.open_repository_settings(key, parent, window, cx)
                 });
             })
