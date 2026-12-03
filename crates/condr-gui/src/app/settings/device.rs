@@ -9,7 +9,6 @@ mod repositories;
 
 use super::*;
 use crate::app::dialogs::{DangerConfirm, confirm_danger};
-use gpui_kit::component::setting::RenderOptions;
 use rust_i18n::t;
 use std::borrow::Cow;
 
@@ -25,27 +24,18 @@ pub(in crate::app) fn reachability_locked() -> SharedString {
     t!("settings.reachability_locked").into()
 }
 
-/// `field` while this window may change how other devices reach the Device; otherwise
-/// `locked`, the same control greyed out with why on hover, since Kit's setting fields
-/// take no tooltip.
-fn reachability_item<F, E>(
+/// `control` while this window may change how other devices reach the Device; otherwise
+/// `locked`, the same control greyed out with why on hover.
+fn reachability_item<E: IntoElement, L: IntoElement>(
     title: Cow<'static, str>,
     allowed: bool,
-    field: F,
-    locked: impl Fn(&RenderOptions) -> E + 'static,
-) -> SettingItem
-where
-    F: gpui_kit::component::setting::AnySettingField + 'static,
-    E: IntoElement + 'static,
-{
+    control: impl FnOnce(&mut Window, &mut App) -> E + 'static,
+    locked: impl FnOnce() -> L + 'static,
+) -> SettingRow {
     if allowed {
-        SettingItem::new(title, field)
+        SettingRow::new(title, control)
     } else {
-        SettingItem::new(
-            title,
-            SettingField::render(move |options, _, _| locked(options)),
-        )
-        .disabled(true)
+        SettingRow::new(title, move |_, _| locked()).disabled(true)
     }
 }
 
@@ -99,63 +89,37 @@ fn selected_connection<T>(
     settings.read(cx).selected_connection(cx, read)
 }
 
-/// The strip under the title bar that says which Device the pages describe: the picker,
-/// then how this window reaches it and whether it is connected, as a dot and a word like
-/// the Device's mark in the sidebar. This machine needs no route; another Device names
-/// its transport, since the address mostly repeats the name and the Edit dialog has it.
-pub(in crate::app) fn device_header(
-    this: &SettingsView,
-    select: &Entity<DeviceSelect>,
-    cx: &App,
-) -> impl IntoElement {
-    let (status, route) = this
-        .selected_connection(cx, |c| {
-            let route = match &c.endpoint {
-                Endpoint::Local(_) => None,
-                Endpoint::Ssh(_) => Some(t!("settings.header.over_ssh")),
-                Endpoint::Tcp(_) => Some(t!("settings.header.over_tcp")),
-                Endpoint::P2p(_) => Some(t!("settings.header.over_p2p")),
-            };
-            (c.status, route)
-        })
-        .unwrap_or((ConnectionStatus::Disconnected, None));
-    let (color, state) = match status {
-        ConnectionStatus::Connected => (cx.theme().success, t!("settings.connected")),
-        ConnectionStatus::Connecting => (cx.theme().warning, t!("settings.header.connecting")),
-        ConnectionStatus::Disconnected => (
-            cx.theme().muted_foreground,
-            t!("settings.header.disconnected"),
-        ),
-    };
-    h_flex()
-        .gap_3()
-        .items_center()
-        .px_3()
-        .py_2()
-        .border_b_1()
-        .border_color(cx.theme().border)
-        .child(
-            div()
-                .debug_selector(|| "settings-server".into())
-                .flex_none()
-                .w(rems(14.))
-                .child(Select::new(select).small()),
-        )
-        .child(
-            h_flex()
-                .debug_selector(|| "settings-server-status".into())
-                .gap_1p5()
-                .items_center()
-                .text_sm()
-                .text_color(cx.theme().muted_foreground)
-                .child(
-                    Icon::new(super::icons::CondrIconName::CircleFilled)
-                        .size_2()
-                        .text_color(color),
-                )
-                .child(state)
-                .children(route),
-        )
+impl SettingsView {
+    /// The picked Device's connection, for the dot beside the picker: its color, and the
+    /// word with how this window reaches it for the dot's tooltip. This machine needs no
+    /// route; another Device names its transport, since the address mostly repeats the
+    /// name and the Edit dialog has it.
+    pub(in crate::app) fn device_status(&self, cx: &App) -> (Hsla, SharedString) {
+        let (status, route) = self
+            .selected_connection(cx, |c| {
+                let route = match &c.endpoint {
+                    Endpoint::Local(_) => None,
+                    Endpoint::Ssh(_) => Some(t!("settings.header.over_ssh")),
+                    Endpoint::Tcp(_) => Some(t!("settings.header.over_tcp")),
+                    Endpoint::P2p(_) => Some(t!("settings.header.over_p2p")),
+                };
+                (c.status, route)
+            })
+            .unwrap_or((ConnectionStatus::Disconnected, None));
+        let (color, state) = match status {
+            ConnectionStatus::Connected => (cx.theme().success, t!("settings.connected")),
+            ConnectionStatus::Connecting => (cx.theme().warning, t!("settings.header.connecting")),
+            ConnectionStatus::Disconnected => (
+                cx.theme().muted_foreground,
+                t!("settings.header.disconnected"),
+            ),
+        };
+        let text = match route {
+            Some(route) => format!("{state} · {route}"),
+            None => state.into_owned(),
+        };
+        (color, text.into())
+    }
 }
 
 /// The saved TCP listener, Peer-to-peer or proxy setting differs from what the Server
@@ -191,51 +155,48 @@ fn confirm_restart(settings: &Entity<SettingsView>, window: &mut Window, cx: &mu
     );
 }
 
-fn restart_row(this: &SettingsView, settings: &Entity<SettingsView>, cx: &App) -> SettingItem {
+fn restart_row(this: &SettingsView, settings: &Entity<SettingsView>, cx: &App) -> SettingRow {
     let restart = settings.clone();
     let pending = restart_pending(this, cx);
-    SettingItem::new(
-        t!("settings.restart.row"),
-        SettingField::render(move |_, _, cx| {
-            let settings = restart.clone();
-            let allowed = reach_allowed(settings.read(cx), cx);
-            let restarting = selected_connection(&settings, cx, |c| c.reconnect_deadline.is_some())
-                .unwrap_or_default();
-            h_flex()
-                .gap_3()
-                .items_center()
-                .when(restarting, |row| {
-                    row.child(
-                        div()
-                            .text_sm()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(t!("settings.restart.waiting")),
-                    )
-                })
-                .child(
-                    Button::new("server-restart")
-                        .debug_selector(|| "server-restart".into())
-                        .label(if restarting {
-                            t!("settings.restart.restarting")
-                        } else if pending {
-                            t!("settings.restart.to_apply")
-                        } else {
-                            t!("settings.restart.button")
-                        })
-                        .small()
-                        .map(|button| {
-                            if pending {
-                                button.primary()
-                            } else {
-                                button.outline()
-                            }
-                        })
-                        .disabled(!allowed || restarting)
-                        .when(!allowed, |button| button.tooltip(reachability_locked()))
-                        .on_click(move |_, window, cx| confirm_restart(&settings, window, cx)),
+    SettingRow::new(t!("settings.restart.row"), move |_, cx| {
+        let settings = restart.clone();
+        let allowed = reach_allowed(settings.read(cx), cx);
+        let restarting = selected_connection(&settings, cx, |c| c.reconnect_deadline.is_some())
+            .unwrap_or_default();
+        h_flex()
+            .gap_3()
+            .items_center()
+            .when(restarting, |row| {
+                row.child(
+                    div()
+                        .text_sm()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(t!("settings.restart.waiting")),
                 )
-        }),
-    )
+            })
+            .child(
+                Button::new("server-restart")
+                    .debug_selector(|| "server-restart".into())
+                    .label(if restarting {
+                        t!("settings.restart.restarting")
+                    } else if pending {
+                        t!("settings.restart.to_apply")
+                    } else {
+                        t!("settings.restart.button")
+                    })
+                    .small()
+                    .map(|button| {
+                        if pending {
+                            button.primary()
+                        } else {
+                            button.outline()
+                        }
+                    })
+                    .disabled(!allowed || restarting)
+                    .when(!allowed, |button| button.tooltip(reachability_locked()))
+                    .on_click(move |_, window, cx| confirm_restart(&settings, window, cx)),
+            )
+    })
     .description(
         if pending {
             t!("settings.restart.pending_description")
@@ -244,7 +205,6 @@ fn restart_row(this: &SettingsView, settings: &Entity<SettingsView>, cx: &App) -
         }
         .to_string(),
     )
-    .keywords(["restart", "apply"])
 }
 
 impl Condr {

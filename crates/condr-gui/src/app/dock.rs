@@ -236,6 +236,8 @@ impl Condr {
             let should_focus = owner
                 .update(cx, |this, _| {
                     this.owns_window(window)
+                        // Settings keeps the keyboard while it covers the window (ADR 0089).
+                        && this.window_view(window).page != ContentPage::Settings
                         && this.window_view(window).dock_surface == Some(surface_key)
                         && (this.last_active != window.window_handle()
                             || this.terminal_input.target == Some((key, pane_id)))

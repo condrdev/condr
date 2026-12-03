@@ -4,7 +4,6 @@
 use super::*;
 use crate::app::format::relative_age;
 use crate::app::icons::CondrIconName;
-use gpui_kit::component::setting::RenderOptions;
 use gpui_kit::component::switch::Switch;
 use rust_i18n::t;
 use std::borrow::Cow;
@@ -14,17 +13,14 @@ use std::borrow::Cow;
 /// connects (ADR 0011).
 const DEFAULT_LISTEN: &str = "0.0.0.0:2637";
 
-/// How other devices reach this Server: the TCP listener and Peer-to-peer, and the
-/// restart that applies them.
 /// Everything about other devices reaching this one, in the order a person needs it: the
 /// card a new device pairs from, the devices already paired, then how they connect.
 pub(in crate::app) fn paired_page(
     this: &SettingsView,
     settings: &Entity<SettingsView>,
     cx: &App,
-) -> SettingPage {
-    SettingPage::new(t!("settings.paired.title"))
-        .icon(IconName::Network)
+) -> SettingsPage {
+    SettingsPage::new(t!("settings.paired.title"))
         .group(pairing_group(this, settings, cx))
         .group(devices_group(this, settings, cx))
         .group(connections_group(this, settings, cx))
@@ -37,70 +33,71 @@ fn connections_group(
     this: &SettingsView,
     settings: &Entity<SettingsView>,
     cx: &App,
-) -> SettingGroup {
+) -> SettingsGroup {
     let allowed = reach_allowed(this, cx);
     let (listening, p2p) = this
         .selected_connection(cx, |c| (c.listen.is_some(), c.p2p))
         .unwrap_or_default();
     let locked_switch = |id: &'static str, checked: bool| {
-        move |options: &RenderOptions| {
+        move || {
             Switch::new(id)
                 .checked(checked)
-                .with_size(options.size())
+                .small()
                 .disabled(true)
                 .tooltip(reachability_locked())
         }
     };
     // No reset to defaults here: it would cut every device off at once.
-    let mut group = SettingGroup::new()
+    let mut group = SettingsGroup::new()
         .title(t!("settings.connections.title"))
         .item(
             reachability_item(
                 t!("settings.connections.p2p"),
                 allowed,
-                SettingField::switch(
-                    {
-                        let settings = settings.clone();
-                        move |cx| server_p2p_enabled(&settings, cx)
-                    },
-                    {
-                        let settings = settings.clone();
-                        move |enabled, cx| set_server_p2p_enabled(&settings, enabled, cx)
-                    },
-                ),
+                {
+                    let settings = settings.clone();
+                    move |_, cx| {
+                        switch(
+                            "p2p",
+                            t!("settings.connections.p2p"),
+                            server_p2p_enabled(&settings, cx),
+                            move |enabled, cx| set_server_p2p_enabled(&settings, enabled, cx),
+                        )
+                    }
+                },
                 locked_switch("p2p", p2p),
             )
-            .description(t!("settings.connections.p2p_description").to_string())
-            .keywords(["p2p", "peer-to-peer", "relay", "remote access"]),
+            .description(t!("settings.connections.p2p_description").to_string()),
         )
         .item(
             reachability_item(
                 "TCP".into(),
                 allowed,
-                SettingField::switch(
-                    {
-                        let settings = settings.clone();
-                        move |cx| server_listen_enabled(&settings, cx)
-                    },
-                    {
-                        let settings = settings.clone();
-                        move |enabled, cx| set_server_listen_enabled(&settings, enabled, cx)
-                    },
-                ),
+                {
+                    let settings = settings.clone();
+                    move |_, cx| {
+                        switch(
+                            "tcp-listener",
+                            "TCP",
+                            server_listen_enabled(&settings, cx),
+                            move |enabled, cx| set_server_listen_enabled(&settings, enabled, cx),
+                        )
+                    }
+                },
                 locked_switch("tcp-listener", listening),
             )
-            .description(t!("settings.connections.tcp_description").to_string())
-            .keywords(["tcp", "listener", "lan", "remote access"]),
+            .description(t!("settings.connections.tcp_description").to_string()),
         );
     if listening {
         group = group.item(
-            SettingItem::new(
+            SettingRow::text_field(
                 t!("settings.connections.listen"),
-                text_field_row(settings, TextFieldId::Listen, None),
+                settings,
+                TextFieldId::Listen,
+                None,
+                !allowed,
             )
-            .description(t!("settings.connections.listen_description").to_string())
-            .disabled(!allowed)
-            .keywords(["listen", "address", "port", "tcp"]),
+            .description(t!("settings.connections.listen_description").to_string()),
         );
     }
     if restart_pending(this, cx) {
@@ -167,13 +164,14 @@ const PAIRING_CODE_SIDE: Rems = rems(12.);
 
 /// The card a new device pairs from: one code to scan and its link to copy, or the one
 /// step that comes before them.
-fn pairing_group(this: &SettingsView, settings: &Entity<SettingsView>, cx: &App) -> SettingGroup {
+fn pairing_group(this: &SettingsView, settings: &Entity<SettingsView>, cx: &App) -> SettingsGroup {
     let state = pairing_state(this, cx);
     let settings = settings.clone();
-    SettingGroup::new().title(t!("settings.pair.title")).item(
-        SettingItem::render(move |_, window, cx| pairing_card(&state, &settings, window, cx))
-            .keywords(["invite", "pair", "qr", "code", "phone", "link"]),
-    )
+    SettingsGroup::new()
+        .title(t!("settings.pair.title"))
+        .item(lazy(move |window, cx| {
+            pairing_card(&state, &settings, window, cx)
+        }))
 }
 
 fn pairing_card(
@@ -558,7 +556,7 @@ fn invite_host_field(
 /// One row per paired device, connected ones first: its name over whether it is
 /// connected or when it was last seen, the start of its fingerprint (the one `condr
 /// server clients` prints) to tell two of a name apart, and Revoke.
-fn devices_group(this: &SettingsView, settings: &Entity<SettingsView>, cx: &App) -> SettingGroup {
+fn devices_group(this: &SettingsView, settings: &Entity<SettingsView>, cx: &App) -> SettingsGroup {
     // Over TCP or Peer-to-peer this window is one of the rows, and revoking it would cut
     // this very connection (ADR 0038).
     let this_device = (!reach_allowed(this, cx))
@@ -571,17 +569,14 @@ fn devices_group(this: &SettingsView, settings: &Entity<SettingsView>, cx: &App)
     let (mut clients, connected) = this
         .selected_connection(cx, |c| (c.clients.clone(), c.connected_devices.clone()))
         .unwrap_or_default();
-    let mut group = SettingGroup::new().title(t!("settings.devices.title"));
+    let mut group = SettingsGroup::new().title(t!("settings.devices.title"));
     if clients.is_empty() {
-        return group.item(
-            SettingItem::render(|_, _, cx| {
-                div()
-                    .text_sm()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(t!("settings.devices.empty"))
-            })
-            .keywords(["clients", "devices"]),
-        );
+        return group.item(lazy(|_, cx| {
+            div()
+                .text_sm()
+                .text_color(cx.theme().muted_foreground)
+                .child(t!("settings.devices.empty"))
+        }));
     }
     // Connected devices first; the Server's order (pairing order) otherwise.
     clients.sort_by_key(|client| !connected.contains(&client.fingerprint));
@@ -589,61 +584,57 @@ fn devices_group(this: &SettingsView, settings: &Entity<SettingsView>, cx: &App)
         let is_connected = connected.contains(&client.fingerprint);
         let is_this_device = this_device.as_ref() == Some(&client.fingerprint);
         let settings = settings.clone();
-        let keywords = [SharedString::from(client.name.clone()), "revoke".into()];
-        group = group.item(
-            SettingItem::render(move |_, _, cx| {
-                let muted = cx.theme().muted_foreground;
-                let seen: AnyElement = if is_connected {
-                    h_flex()
-                        .gap_1()
-                        .items_center()
-                        .child(
-                            Icon::new(super::icons::CondrIconName::CircleFilled)
-                                .size_2()
-                                .text_color(cx.theme().success),
-                        )
-                        .child(t!("settings.connected"))
-                        .into_any_element()
-                } else {
-                    div()
-                        .child(relative_age(client.last_seen))
-                        .into_any_element()
-                };
-                let short: String = client.fingerprint.chars().take(8).collect();
+        group = group.item(lazy(move |_, cx| {
+            let muted = cx.theme().muted_foreground;
+            let seen: AnyElement = if is_connected {
                 h_flex()
-                    .w_full()
-                    .gap_4()
+                    .gap_1()
                     .items_center()
                     .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_0p5()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_medium()
-                                    .truncate()
-                                    .child(client.name.clone()),
-                            )
-                            .child(
-                                h_flex()
-                                    .gap_2()
-                                    .items_center()
-                                    .text_xs()
-                                    .text_color(muted)
-                                    .child(seen)
-                                    .child("·")
-                                    .child(div().font_family("monospace").child(short))
-                                    .when(is_this_device, |row| {
-                                        row.child("·").child(t!("settings.devices.this_window"))
-                                    }),
-                            ),
+                        Icon::new(super::icons::CondrIconName::CircleFilled)
+                            .size_2()
+                            .text_color(cx.theme().success),
                     )
-                    .child(revoke_button(&settings, &client, is_this_device))
-            })
-            .keywords(keywords),
-        );
+                    .child(t!("settings.connected"))
+                    .into_any_element()
+            } else {
+                div()
+                    .child(relative_age(client.last_seen))
+                    .into_any_element()
+            };
+            let short: String = client.fingerprint.chars().take(8).collect();
+            h_flex()
+                .w_full()
+                .gap_4()
+                .items_center()
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_0p5()
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_medium()
+                                .truncate()
+                                .child(client.name.clone()),
+                        )
+                        .child(
+                            h_flex()
+                                .gap_2()
+                                .items_center()
+                                .text_xs()
+                                .text_color(muted)
+                                .child(seen)
+                                .child("·")
+                                .child(div().font_family("monospace").child(short))
+                                .when(is_this_device, |row| {
+                                    row.child("·").child(t!("settings.devices.this_window"))
+                                }),
+                        ),
+                )
+                .child(revoke_button(&settings, &client, is_this_device))
+        }));
     }
     group
 }

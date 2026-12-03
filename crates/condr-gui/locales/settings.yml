@@ -1,11 +1,28 @@
 _version: 2
 settings:
-  window_title:
-    en: Condr — Settings
-    zh-CN: Condr — 设置
-  open_failed:
-    en: 'Failed to open Settings: %{error}'
-    zh-CN: '无法打开设置：%{error}'
+  title:
+    en: Settings
+    zh-CN: 设置
+  back:
+    en: Back
+    zh-CN: 返回
+  section:
+    app:
+      en: App
+      zh-CN: 应用
+    device:
+      en: Device
+      zh-CN: 设备
+  reset:
+    en: Reset to default
+    zh-CN: 恢复默认值
+  leave:
+    title:
+      en: Save changes to repository settings?
+      zh-CN: 要保存对仓库设置的更改吗？
+    description:
+      en: 'Your changes are lost if you don''t save them.'
+      zh-CN: 如果不保存，你的更改将会丢失。
   device_offline:
     en: This device's settings appear once it connects.
     zh-CN: 待设备连接后显示它的设置。

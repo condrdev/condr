@@ -131,9 +131,6 @@ use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMen
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectState};
 use gpui_kit::component::separator::Separator;
-use gpui_kit::component::setting::{
-    SelectIndex, SettingField, SettingGroup, SettingItem, SettingPage, Settings,
-};
 use gpui_kit::component::sidebar::{Sidebar, SidebarCollapsible, SidebarItem};
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::theme::{Theme, ThemeMode};
@@ -163,11 +160,11 @@ use settings::{
 #[cfg(all(test, feature = "test-support"))]
 use settings::{
     code_font_size, code_theme_is_dirty, color_scheme_is_dirty, reset_code_theme,
-    reset_color_scheme, select_appearance, select_code_theme, select_server_shell,
-    select_settings_device, select_settings_page, select_terminal_font_family,
-    select_terminal_font_size, selected_appearance, selected_code_theme, server_listen,
-    server_shell, set_proxy_mode, set_proxy_url, set_server_listen, step_code_font_size,
-    step_terminal_font_size, terminal_font_family, terminal_font_size,
+    select_appearance, select_code_theme, select_server_shell, select_settings_device,
+    select_settings_page, select_terminal_font_family, select_terminal_font_size,
+    selected_appearance, selected_code_theme, server_listen, server_shell, set_proxy_mode,
+    set_proxy_url, set_server_listen, step_code_font_size, step_terminal_font_size,
+    terminal_font_family, terminal_font_size,
 };
 use startup::connect_to_server;
 #[cfg(test)]
@@ -188,7 +185,6 @@ use terminal_input::{
 use terminal_panel::TerminalPanel;
 use updates::{UpdateChannel, UpdateCheck, UpdateState};
 use window_view::{ContentPage, WindowScope, WindowView, workspace_of_tab};
-use workspace::title_bar;
 use workspace_resources::WorkspaceResources;
 
 pub(crate) use startup::run;
@@ -423,11 +419,11 @@ pub(crate) struct Condr {
     custom_editors: Vec<open_in::CustomEditor>,
     /// Each project's "Open in" choice, keyed by its repository root.
     workspace_editors: BTreeMap<PathBuf, String>,
-    settings_window: Option<WindowHandle<Root>>,
-    settings_view: Option<WeakEntity<SettingsView>>,
-    /// The repository Settings is to show next, from a Workspace's Repository Settings.
-    settings_reveal: Option<(ConnectionKey, WorkspaceId)>,
-    _settings_window_closed: Option<Subscription>,
+    /// Settings while the main window shows it (ADR 0089), and what it showed before.
+    settings: Option<Entity<SettingsView>>,
+    settings_return: ContentPage,
+    /// Where Settings goes once the repository saves its leave prompt sent come back saved.
+    settings_leave: Option<ContentPage>,
     /// The pending debounced font save; replacing it cancels the previous one.
     _font_save: Option<Task<()>>,
     /// The same for the Preview and Diff font size.
@@ -672,10 +668,9 @@ impl Condr {
             default_editor,
             custom_editors,
             workspace_editors,
-            settings_window: None,
-            settings_view: None,
-            settings_reveal: None,
-            _settings_window_closed: None,
+            settings: None,
+            settings_return: ContentPage::Workspace,
+            settings_leave: None,
             _font_save: None,
             _code_font_save: None,
             drop_target: None,

@@ -7,10 +7,10 @@ Settings and keyboard shortcuts let you fit Condr to the way you work.
 
 ## Open Settings
 
-- **Shortcut**: press `Cmd + ,` on macOS, or `Ctrl + ,` on Windows and Linux.
-- **The two tabs**:
-  - **Application**: this window's settings, such as the theme, terminal font size, system notifications and the shortcuts.
-  - **Device**: one Device's Server settings, such as the default shell, connection status and Agent integrations.
+- **Shortcut**: press `Cmd + ,` on macOS, or `Ctrl + ,` on Windows and Linux, or click the Settings button in the sidebar. Settings covers the main window; **Back**, `Esc` or the shortcut again return to where you were.
+- **The two sections**:
+  - **App**: this machine's settings, such as the theme, terminal font, system notifications and the shortcuts.
+  - **Device**: the settings of the Device picked at the section's top, such as the default shell, pairing, Agent integrations and repositories.
 
 ## Interface language
 

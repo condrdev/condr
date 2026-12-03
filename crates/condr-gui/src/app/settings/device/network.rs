@@ -10,7 +10,7 @@ pub(in crate::app) fn network_page(
     this: &SettingsView,
     settings: &Entity<SettingsView>,
     cx: &App,
-) -> SettingPage {
+) -> SettingsPage {
     let allowed = reach_allowed(this, cx);
     let (current, pending) = this
         .selected_connection(cx, |c| {
@@ -22,61 +22,59 @@ pub(in crate::app) fn network_page(
             )
         })
         .unwrap_or_default();
-    let mode = SettingField::dropdown(
-        ProxyMode::ALL
-            .into_iter()
-            .map(|mode| (mode.as_str().into(), proxy_mode_label(mode).into()))
-            .collect(),
-        {
-            let settings = settings.clone();
-            move |cx| {
-                selected_connection(&settings, cx, |c| c.model.settings.proxy.mode)
-                    .unwrap_or_default()
-                    .as_str()
-                    .into()
-            }
-        },
-        {
-            let settings = settings.clone();
-            move |mode, cx| set_proxy_mode(&settings, ProxyMode::parse(&mode), cx)
-        },
-    )
-    .default_value(ProxyMode::System.as_str());
-    let mut group = SettingGroup::new().item(
-        reachability_item(
+    let mode = if allowed {
+        SettingRow::dropdown(
+            "proxy-mode",
             t!("settings.network.proxy"),
-            allowed,
-            mode,
-            move |options| {
-                Button::new("proxy-mode")
-                    .label(proxy_mode_label(current))
-                    .dropdown_caret(true)
-                    .outline()
-                    .with_size(options.size())
-                    .disabled(true)
-                    .tooltip(reachability_locked())
+            ProxyMode::ALL
+                .into_iter()
+                .map(|mode| (mode.as_str().into(), proxy_mode_label(mode).into()))
+                .collect(),
+            {
+                let settings = settings.clone();
+                move |cx| {
+                    selected_connection(&settings, cx, |c| c.model.settings.proxy.mode)
+                        .unwrap_or_default()
+                        .as_str()
+                        .into()
+                }
             },
+            {
+                let settings = settings.clone();
+                move |mode, cx| set_proxy_mode(&settings, ProxyMode::parse(&mode), cx)
+            },
+            Some(ProxyMode::System.as_str()),
         )
-        .description(t!("settings.network.proxy_description").to_string())
-        .keywords(["proxy", "https_proxy", "network"]),
-    );
+    } else {
+        SettingRow::new(t!("settings.network.proxy"), move |_, _| {
+            Button::new("proxy-mode")
+                .label(proxy_mode_label(current))
+                .dropdown_caret(true)
+                .outline()
+                .small()
+                .disabled(true)
+                .tooltip(reachability_locked())
+        })
+        .disabled(true)
+    };
+    let mut group = SettingsGroup::new()
+        .item(mode.description(t!("settings.network.proxy_description").to_string()));
     if current == ProxyMode::Manual {
         group = group.item(
-            SettingItem::new(
+            SettingRow::text_field(
                 t!("settings.network.proxy_url"),
-                text_field_row(settings, TextFieldId::ProxyUrl, Some("".into())),
+                settings,
+                TextFieldId::ProxyUrl,
+                Some("".into()),
+                !allowed,
             )
-            .description(t!("settings.network.proxy_url_description").to_string())
-            .disabled(!allowed)
-            .keywords(["proxy"]),
+            .description(t!("settings.network.proxy_url_description").to_string()),
         );
     }
     if pending {
         group = group.item(restart_row(this, settings, cx));
     }
-    SettingPage::new(t!("settings.network.title"))
-        .icon(IconName::Globe)
-        .group(group)
+    SettingsPage::new(t!("settings.network.title")).group(group)
 }
 
 fn proxy_mode_label(mode: ProxyMode) -> Cow<'static, str> {

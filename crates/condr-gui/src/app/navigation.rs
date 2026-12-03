@@ -185,6 +185,7 @@ impl Condr {
         self.show_view(key, workspace_id, Some(tab_id));
         // A Pane another window draws is shown there, and that window comes forward.
         let home = self.home_window(key, Some(workspace_id), Some(tab_id));
+        self.leave_settings_for(home, window, cx);
         self.activate_window(home, cx);
         self.terminal_input.target = Some((key, pane_id));
         self.mark_pane_seen(key, pane_id);

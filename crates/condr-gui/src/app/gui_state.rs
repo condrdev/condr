@@ -824,7 +824,11 @@ impl Condr {
             agents_height: self.main_view().agents_height.map(Into::into),
             agents_collapsed: self.main_view().agents_collapsed,
             agents_order: self.main_view().agents_order,
-            tasks_open: self.main_view().page == ContentPage::Tasks,
+            // Settings is not kept, but Tasks under it is (ADR 0089).
+            tasks_open: match self.main_view().page {
+                ContentPage::Settings => self.settings_return == ContentPage::Tasks,
+                page => page == ContentPage::Tasks,
+            },
             tasks: self.tasks_view().tasks,
             tasks_window: self
                 .windows

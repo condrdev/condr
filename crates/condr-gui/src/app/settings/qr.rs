@@ -50,7 +50,7 @@ impl QrMatrix {
     }
 }
 
-/// The codes last drawn, so a Settings window redrawn for every change elsewhere does
+/// The codes last drawn, so a Settings page redrawn for every change elsewhere does
 /// not encode its invite again each time.
 fn matrix(text: &str) -> Option<Rc<QrMatrix>> {
     thread_local! {

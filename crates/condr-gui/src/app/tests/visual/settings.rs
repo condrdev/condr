@@ -1,4 +1,7 @@
+use super::dock::create_workspace;
 use super::*;
+use crate::app::settings::{SettingsPageId, SettingsTarget};
+use crate::app::window_view::{ContentPage, WindowScope};
 use gpui_kit::component::theme::ThemeMode;
 
 #[test]
@@ -17,7 +20,6 @@ fn a_settings_draft_survives_failed_send_and_saved_feedback_stays_on_its_device(
             .outgoing
             .clone()
     });
-    let main_window = window.update(|window, _| window.window_handle());
     window.update(|window, cx| {
         view.update(cx, |this, cx| {
             let mut other = ServerConnection::new(
@@ -32,22 +34,10 @@ fn a_settings_draft_survives_failed_send_and_saved_feedback_stays_on_its_device(
         });
     });
     window.run_until_parked();
-    let settings_handle = window
-        .windows()
-        .into_iter()
-        .find(|handle| *handle != main_window)
-        .unwrap();
-    let settings = VisualTestContext::from_window(settings_handle, window).into_mut();
-    let settings_view = settings.read(|app| {
-        view.read(app)
-            .settings_view
-            .as_ref()
-            .and_then(|view| view.upgrade())
-            .unwrap()
-    });
-    settings.update(|_, cx| {
+    let settings_view = window.read(|app| view.read(app).settings.clone().unwrap());
+    window.update(|_, cx| {
         // General, the first page of every connected Device.
-        select_settings_page(&settings_view, 0, cx);
+        select_settings_page(&settings_view, SettingsPageId::General, cx);
         view.update(cx, |this, _| {
             let (outgoing, receiver) = std::sync::mpsc::channel();
             drop(receiver);
@@ -60,13 +50,13 @@ fn a_settings_draft_survives_failed_send_and_saved_feedback_stays_on_its_device(
         });
         select_server_shell(&settings_view, "nu".into(), cx);
     });
-    settings.update(|window, cx| _ = window.draw(cx));
-    assert_eq!(settings.read(|cx| server_shell(&settings_view, cx)), "nu");
-    assert!(settings.debug_bounds("settings-save-Shell").is_some());
-    assert!(settings.debug_bounds("settings-saved-Shell").is_none());
+    window.update(|window, cx| _ = window.draw(cx));
+    assert_eq!(window.read(|cx| server_shell(&settings_view, cx)), "nu");
+    assert!(window.debug_bounds("settings-save-Shell").is_some());
+    assert!(window.debug_bounds("settings-saved-Shell").is_none());
 
     let (outgoing, receiver) = std::sync::mpsc::channel();
-    settings.update(|_, cx| {
+    window.update(|_, cx| {
         view.update(cx, |this, _| {
             this.connection_mut(1)
                 .unwrap()
@@ -82,24 +72,23 @@ fn a_settings_draft_survives_failed_send_and_saved_feedback_stays_on_its_device(
         Ok(ClientMessage::SetServerSettings { setting: ServerSetting::Shell(shell), .. })
             if shell == "nu"
     ));
-    settings.update(|window, cx| _ = window.draw(cx));
-    assert!(settings.debug_bounds("settings-save-Shell").is_none());
-    assert!(settings.debug_bounds("settings-saved-Shell").is_some());
+    window.update(|window, cx| _ = window.draw(cx));
+    assert!(window.debug_bounds("settings-save-Shell").is_none());
+    assert!(window.debug_bounds("settings-saved-Shell").is_some());
 
-    settings.update(|_, cx| select_settings_device(&settings_view, 2, cx));
-    settings.update(|window, cx| _ = window.draw(cx));
-    assert_eq!(settings.read(|cx| server_shell(&settings_view, cx)), "");
-    assert!(settings.debug_bounds("settings-saved-Shell").is_none());
-    settings.update(|_, cx| select_server_shell(&settings_view, "fish".into(), cx));
-    settings.update(|window, cx| _ = window.draw(cx));
-    assert!(settings.debug_bounds("settings-save-Shell").is_some());
-    assert!(settings.debug_bounds("settings-saved-Shell").is_none());
+    window.update(|_, cx| select_settings_device(&settings_view, 2, cx));
+    window.update(|window, cx| _ = window.draw(cx));
+    assert_eq!(window.read(|cx| server_shell(&settings_view, cx)), "");
+    assert!(window.debug_bounds("settings-saved-Shell").is_none());
+    window.update(|_, cx| select_server_shell(&settings_view, "fish".into(), cx));
+    window.update(|window, cx| _ = window.draw(cx));
+    assert!(window.debug_bounds("settings-save-Shell").is_some());
+    assert!(window.debug_bounds("settings-saved-Shell").is_none());
 }
 
-/// Settings shows one Device at a time (ADR 0038): General first, this machine's GUI
-/// pages around its other Device pages, a remote Device's own pages only, and none for a
-/// Device that is not connected. The Proxy URL shows only under Manual, and only this
-/// machine's proxy reaches the GUI's HTTP client.
+/// The Device section shows one Device at a time, under the picker, and none of a Device
+/// that is not connected, while App's pages stay (ADR 0089). The Proxy URL shows only
+/// under Manual, and only this machine's proxy reaches the GUI's HTTP client.
 #[test]
 fn settings_pages_follow_the_device_and_the_proxy_reaches_only_this_machines_client() {
     use crate::app::updates::HttpProxy;
@@ -107,7 +96,6 @@ fn settings_pages_follow_the_device_and_the_proxy_reaches_only_this_machines_cli
     let mut cx = TestAppContext::single();
     cx.update(gpui_kit::init);
     let (view, window, _server) = connected_condr(&mut cx);
-    let main_window = window.update(|window, _| window.window_handle());
     window.update(|window, cx| {
         view.update(cx, |this, cx| {
             let mut remote = ServerConnection::new(
@@ -121,65 +109,50 @@ fn settings_pages_follow_the_device_and_the_proxy_reaches_only_this_machines_cli
         });
     });
     window.run_until_parked();
-    let settings_handle = window
-        .windows()
-        .into_iter()
-        .find(|handle| *handle != main_window)
-        .unwrap();
-    let settings = VisualTestContext::from_window(settings_handle, window).into_mut();
-    let settings_view = settings.read(|app| {
-        view.read(app)
-            .settings_view
-            .as_ref()
-            .and_then(|view| view.upgrade())
-            .unwrap()
-    });
-    settings.update(|window, cx| _ = window.draw(cx));
+    let settings_view = window.read(|app| view.read(app).settings.clone().unwrap());
+    window.update(|window, cx| _ = window.draw(cx));
     assert_eq!(
-        settings.read(|app| settings_view.read(app).selected_device),
+        window.read(|app| settings_view.read(app).selected_device),
         1
     );
     assert!(
-        settings.debug_bounds("dark-color-scheme").is_none(),
-        "this machine opens on General"
-    );
-    settings.update(|_, cx| select_settings_page(&settings_view, 1, cx));
-    settings.update(|window, cx| _ = window.draw(cx));
-    assert!(
-        settings.debug_bounds("dark-color-scheme").is_some(),
-        "Appearance comes next"
+        window.debug_bounds("dark-color-scheme").is_some(),
+        "Settings opens on Appearance"
     );
 
-    // A remote Device has its own pages only, Agent integrations the fourth.
-    settings.update(|_, cx| {
+    // The Device section follows the picker; App's pages stay what they are.
+    window.update(|_, cx| {
         select_settings_device(&settings_view, 2, cx);
-        select_settings_page(&settings_view, 3, cx);
+        select_settings_page(&settings_view, SettingsPageId::Agents, cx);
     });
-    settings.update(|window, cx| _ = window.draw(cx));
-    assert!(settings.debug_bounds("agent-hooks-claude-state").is_some());
-    assert!(settings.debug_bounds("dark-color-scheme").is_none());
-    settings.update(|_, cx| {
+    window.update(|window, cx| _ = window.draw(cx));
+    assert!(window.debug_bounds("agent-hooks-claude-state").is_some());
+    window.update(|_, cx| select_settings_page(&settings_view, SettingsPageId::Appearance, cx));
+    window.update(|window, cx| _ = window.draw(cx));
+    assert!(window.debug_bounds("dark-color-scheme").is_some());
+    window.update(|_, cx| {
+        select_settings_page(&settings_view, SettingsPageId::Agents, cx);
         view.update(cx, |this, _| {
             this.connection_mut(2).unwrap().status = ConnectionStatus::Disconnected;
         });
     });
-    settings.update(|window, cx| _ = window.draw(cx));
-    assert!(settings.debug_bounds("settings-device-offline").is_some());
-    assert!(settings.debug_bounds("agent-hooks-claude-state").is_none());
+    window.update(|window, cx| _ = window.draw(cx));
+    assert!(window.debug_bounds("settings-device-offline").is_some());
+    assert!(window.debug_bounds("agent-hooks-claude-state").is_none());
 
     // This machine's Network page: a refused URL waits, and its field shows under Manual.
-    settings.update(|_, cx| {
+    window.update(|_, cx| {
         select_settings_device(&settings_view, 1, cx);
-        select_settings_page(&settings_view, 5, cx);
+        select_settings_page(&settings_view, SettingsPageId::Network, cx);
         set_proxy_url(&settings_view, "socks5://proxy:1080".into(), cx);
     });
-    settings.update(|window, cx| _ = window.draw(cx));
-    assert!(settings.read(|app| settings_view.read(app).proxy_url_refused.is_some()));
+    window.update(|window, cx| _ = window.draw(cx));
+    assert!(window.read(|app| settings_view.read(app).proxy_url_refused.is_some()));
     assert!(
-        settings.debug_bounds("settings-save-ProxyUrl").is_none(),
+        window.debug_bounds("settings-save-ProxyUrl").is_none(),
         "no URL field under System"
     );
-    settings.update(|_, cx| set_proxy_mode(&settings_view, ProxyMode::Manual, cx));
+    window.update(|_, cx| set_proxy_mode(&settings_view, ProxyMode::Manual, cx));
     assert!(wait_until_event_driven(window, |window| {
         window.read(|app| {
             view.read(app)
@@ -187,9 +160,9 @@ fn settings_pages_follow_the_device_and_the_proxy_reaches_only_this_machines_cli
                 .is_some_and(|c| c.model.settings.proxy.mode == ProxyMode::Manual)
         })
     }));
-    settings.update(|window, cx| _ = window.draw(cx));
-    assert!(settings.debug_bounds("settings-save-ProxyUrl").is_some());
-    settings.update(|_, cx| set_proxy_url(&settings_view, " http://proxy:8080 ".into(), cx));
+    window.update(|window, cx| _ = window.draw(cx));
+    assert!(window.debug_bounds("settings-save-ProxyUrl").is_some());
+    window.update(|_, cx| set_proxy_url(&settings_view, " http://proxy:8080 ".into(), cx));
     assert!(wait_until_event_driven(window, |window| {
         window.read(|app| {
             view.read(app)
@@ -236,27 +209,14 @@ fn listen_submission_distinguishes_invalid_unavailable_and_staged_addresses() {
             .outgoing
             .clone()
     });
-    let main_window = window.update(|window, _| window.window_handle());
     window.update(|window, cx| view.update(cx, |this, cx| this.open_settings(window, cx)));
     window.run_until_parked();
-    let settings_handle = window
-        .windows()
-        .into_iter()
-        .find(|handle| *handle != main_window)
-        .unwrap();
-    let settings = VisualTestContext::from_window(settings_handle, window).into_mut();
-    let settings_view = settings.read(|app| {
-        view.read(app)
-            .settings_view
-            .as_ref()
-            .and_then(|view| view.upgrade())
-            .unwrap()
-    });
+    let settings_view = window.read(|app| view.read(app).settings.clone().unwrap());
     // Paired devices: its Connections group, where the Address is, comes last, so the
     // window is tall enough to draw it.
-    settings.simulate_resize(size(px(900.), px(1400.)));
-    settings.update(|_, cx| {
-        select_settings_page(&settings_view, 6, cx);
+    window.simulate_resize(size(px(900.), px(1400.)));
+    window.update(|_, cx| {
+        select_settings_page(&settings_view, SettingsPageId::Paired, cx);
         view.update(cx, |this, _| {
             let connection = this.connection_mut(1).unwrap();
             connection.listen = Some("127.0.0.1:2637".into());
@@ -265,24 +225,24 @@ fn listen_submission_distinguishes_invalid_unavailable_and_staged_addresses() {
             connection.io.as_mut().unwrap().outgoing = outgoing;
         });
     });
-    settings.update(|window, cx| _ = window.draw(cx));
+    window.update(|window, cx| _ = window.draw(cx));
     assert_eq!(
-        settings.read(|cx| server_listen(&settings_view, cx)),
+        window.read(|cx| server_listen(&settings_view, cx)),
         "127.0.0.1:2637",
         "an untouched field takes the address the Server reports after Settings opened"
     );
-    settings.update(|_, cx| set_server_listen(&settings_view, "127.0.0.1:2638".into(), cx));
-    settings.update(|window, cx| _ = window.draw(cx));
-    assert!(settings.debug_bounds("settings-save-Listen").is_some());
-    assert!(settings.debug_bounds("settings-saved-Listen").is_none());
+    window.update(|_, cx| set_server_listen(&settings_view, "127.0.0.1:2638".into(), cx));
+    window.update(|window, cx| _ = window.draw(cx));
+    assert!(window.debug_bounds("settings-save-Listen").is_some());
+    assert!(window.debug_bounds("settings-saved-Listen").is_none());
 
-    settings.update(|_, cx| set_server_listen(&settings_view, "127.0.0.1:".into(), cx));
-    settings.update(|window, cx| _ = window.draw(cx));
-    assert!(settings.read(|cx| settings_view.read(cx).listen_refused));
-    assert!(settings.debug_bounds("settings-save-Listen").is_some());
+    window.update(|_, cx| set_server_listen(&settings_view, "127.0.0.1:".into(), cx));
+    window.update(|window, cx| _ = window.draw(cx));
+    assert!(window.read(|cx| settings_view.read(cx).listen_refused));
+    assert!(window.debug_bounds("settings-save-Listen").is_some());
 
     let (outgoing, receiver) = std::sync::mpsc::channel();
-    settings.update(|_, cx| {
+    window.update(|_, cx| {
         view.update(cx, |this, _| {
             let connection = this.connection_mut(1).unwrap();
             connection.listen = None;
@@ -290,22 +250,32 @@ fn listen_submission_distinguishes_invalid_unavailable_and_staged_addresses() {
         });
         set_server_listen(&settings_view, "127.0.0.1:2639".into(), cx);
     });
-    settings.update(|window, cx| _ = window.draw(cx));
+    window.update(|window, cx| _ = window.draw(cx));
     assert_eq!(
-        settings.read(|cx| server_listen(&settings_view, cx)),
+        window.read(|cx| server_listen(&settings_view, cx)),
         "127.0.0.1:2639"
     );
-    assert!(!settings.read(|cx| settings_view.read(cx).listen_refused));
-    assert!(settings.debug_bounds("settings-save-Listen").is_none());
-    assert!(settings.debug_bounds("settings-saved-Listen").is_none());
+    assert!(!window.read(|cx| settings_view.read(cx).listen_refused));
+    assert!(window.debug_bounds("settings-save-Listen").is_none());
+    assert!(window.debug_bounds("settings-saved-Listen").is_none());
     assert!(matches!(
         receiver.try_recv(),
         Err(std::sync::mpsc::TryRecvError::Empty)
     ));
 }
 
+/// The keys that open Settings, and leave it again (ADR 0089).
+const SETTINGS_KEYS: &str = if cfg!(target_os = "macos") {
+    "cmd-,"
+} else {
+    "ctrl-,"
+};
+
+/// Settings covers the main window, with neither sidebar nor the Tab strip, and ← Back,
+/// Escape and the Settings keys each return to what it showed; a theme change keeps it
+/// showing (ADR 0089).
 #[test]
-fn the_settings_button_opens_a_separate_window_that_applies_a_theme_mode() {
+fn settings_covers_the_main_window_and_each_way_back_returns_to_what_it_showed() {
     let _serial_guard = acquire_visual_test_lock();
     let mut cx = TestAppContext::single();
     cx.update(|cx| {
@@ -313,59 +283,164 @@ fn the_settings_button_opens_a_separate_window_that_applies_a_theme_mode() {
         super::super::super::startup::bind_keys(cx);
     });
     let (view, window, _server) = connected_condr(&mut cx);
-    let main_window = window.update(|window, _| window.window_handle());
+    let root = TestDirectory::new("settings-takeover");
+    create_workspace(window, &view, &root);
+    let showing = |window: &mut VisualTestContext| {
+        window.update(|window, cx| _ = window.draw(cx));
+        window.debug_bounds("settings-content").is_some()
+    };
+    let shown_tab = |window: &mut VisualTestContext| {
+        window.read(|app| {
+            let this = view.read(app);
+            let connection = this.connection(1).unwrap();
+            let workspace_id = connection.view_workspace.unwrap();
+            connection.viewed_tab_id(connection.session().unwrap(), workspace_id)
+        })
+    };
+    let tab = shown_tab(window);
+    assert!(tab.is_some());
 
     let settings_button = window
         .debug_bounds("open-settings")
         .expect("the sidebar should render a Settings button");
     window.simulate_click(settings_button.center(), Modifiers::default());
     window.run_until_parked();
-    let settings_handle = window
-        .windows()
-        .into_iter()
-        .find(|handle| *handle != main_window)
-        .expect("the Settings button should open a second window");
-    let settings = VisualTestContext::from_window(settings_handle, window).into_mut();
-    settings.update(|window, cx| _ = window.draw(cx));
-    assert!(
-        settings.debug_bounds("settings-content").is_some(),
-        "the Settings window should render its content"
-    );
-
-    // Opening again re-activates the existing window instead of adding another.
-    window.simulate_click(settings_button.center(), Modifiers::default());
-    window.run_until_parked();
-    assert_eq!(window.windows().len(), 2);
+    assert!(showing(window));
+    assert_eq!(window.windows().len(), 1, "Settings opens no window");
+    for chrome in ["condr-sidebar", "workspace-tabs", "title-sidebar"] {
+        assert!(
+            window.debug_bounds(chrome).is_none(),
+            "{chrome} gives way to Settings"
+        );
+    }
+    assert!(window.debug_bounds("settings-back").is_some());
 
     window.update(|window, cx| {
         view.update(cx, |this, cx| this.set_appearance(Appearance::Dark, cx));
         _ = window.draw(cx);
     });
     window.run_until_parked();
-    assert!(
-        window.update(|_, cx| cx.theme().is_dark()),
-        "choosing Dark should switch the theme mode"
+    assert!(window.update(|_, cx| cx.theme().is_dark()));
+    assert!(showing(window), "a theme change keeps Settings showing");
+
+    let back = window.debug_bounds("settings-back").unwrap();
+    window.simulate_click(back.center(), Modifiers::default());
+    window.run_until_parked();
+    assert!(!showing(window));
+    assert!(window.debug_bounds("condr-sidebar").is_some());
+    assert!(window.read(|app| view.read(app).settings.is_none()));
+    assert_eq!(shown_tab(window), tab, "Back returns to the same Tab");
+
+    window.simulate_keystrokes(SETTINGS_KEYS);
+    window.run_until_parked();
+    assert!(showing(window));
+    // Escape in a field leaves the field, and only then Settings.
+    let field = window.read(|app| {
+        let settings = view.read(app).settings.clone().unwrap();
+        settings.read(app).font_family.input.clone()
+    });
+    window.update(|window, cx| field.update(cx, |state, cx| state.focus(window, cx)));
+    window.simulate_keystrokes("escape");
+    window.run_until_parked();
+    assert!(showing(window), "Escape in a field leaves the field");
+    window.simulate_keystrokes("escape");
+    window.run_until_parked();
+    assert!(!showing(window), "Escape leaves Settings");
+
+    // From Tasks mode, Settings returns to Tasks mode.
+    window.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.show_page(ContentPage::Tasks, window, cx)
+        });
+    });
+    window.simulate_keystrokes(SETTINGS_KEYS);
+    window.run_until_parked();
+    assert!(showing(window));
+    window.simulate_keystrokes(SETTINGS_KEYS);
+    window.run_until_parked();
+    assert!(!showing(window), "the Settings keys leave it again");
+    assert_eq!(
+        window.read(|app| view.read(app).main_view().page),
+        ContentPage::Tasks
+    );
+}
+
+/// From a detached window, Settings shows in the main window and brings it forward; a
+/// repository's link picks its Device and its group, also while Settings already shows,
+/// and a Device that is not connected shows its line while App's pages still work.
+#[test]
+fn settings_opens_in_the_main_window_from_anywhere_and_links_pick_their_device() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let main_window = window.update(|window, _| window.window_handle());
+    let root = TestDirectory::new("settings-from-detached");
+    let (workspace_id, _, _) = create_workspace(window, &view, &root);
+    let scope = WindowScope::Workspace(1, workspace_id);
+    window.update(|window, cx| {
+        view.update(cx, |this, cx| this.open_in_new_window(scope, window, cx));
+    });
+    window.run_until_parked();
+    let detached_handle = window
+        .read(|app| view.read(app).window_for(scope))
+        .expect("the Workspace opens in a window of its own");
+    let detached = VisualTestContext::from_window(detached_handle, window).into_mut();
+    detached.update(|window, cx| {
+        view.update(cx, |this, cx| this.open_settings(window, cx));
+    });
+    detached.run_until_parked();
+    window.update(|window, cx| _ = window.draw(cx));
+    assert!(window.debug_bounds("settings-content").is_some());
+    assert_eq!(
+        window.read(|app| view.read(app).main_view().page),
+        ContentPage::Settings
     );
     assert_eq!(
-        window.windows().len(),
-        2,
-        "switching the theme must keep the Settings window open"
+        window.read(|app| app.active_window()),
+        Some(main_window),
+        "the main window comes forward"
+    );
+    let settings_view = window.read(|app| view.read(app).settings.clone().unwrap());
+    assert_eq!(
+        window.read(|app| settings_view.read(app).page),
+        SettingsPageId::Appearance
     );
 
-    settings.update(|window, _| window.remove_window());
+    // Another Device, picked by a repository's link while Settings shows.
+    window.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            let mut other = ServerConnection::new(
+                2,
+                "Other device".into(),
+                Endpoint::local(std::env::temp_dir().join("condr-settings-link.sock")),
+            );
+            other.status = ConnectionStatus::Disconnected;
+            this.connections.push(other);
+            this.open_settings_at(
+                Some(SettingsTarget::Repository(2, workspace_id)),
+                window,
+                cx,
+            );
+        });
+    });
     window.run_until_parked();
-    assert_eq!(window.windows().len(), 1);
-
-    // Closing the main window takes a reopened Settings window with it.
-    window.simulate_click(settings_button.center(), Modifiers::default());
-    window.run_until_parked();
-    assert_eq!(window.windows().len(), 2);
-    window.update(|window, _| window.remove_window());
-    window.run_until_parked();
+    window.update(|window, cx| _ = window.draw(cx));
+    let (device, page, repository) = window.read(|app| {
+        let this = settings_view.read(app);
+        (this.selected_device, this.page, this.repository)
+    });
+    assert_eq!(device, 2);
+    assert_eq!(page, SettingsPageId::Repositories);
+    assert_eq!(repository, Some(workspace_id));
     assert!(
-        cx.windows().is_empty(),
-        "closing the main window must close Settings too"
+        window.debug_bounds("settings-device-offline").is_some(),
+        "a Device that is not connected shows the line in place of its pages"
     );
+    window.update(|_, cx| select_settings_page(&settings_view, SettingsPageId::Appearance, cx));
+    window.update(|window, cx| _ = window.draw(cx));
+    assert!(window.debug_bounds("settings-device-offline").is_none());
+    assert!(window.debug_bounds("dark-color-scheme").is_some());
 }
 
 #[test]
@@ -378,30 +453,17 @@ fn the_terminal_settings_controls_drive_the_preferences_and_reset() {
     });
     let (view, window, _server) = connected_condr(&mut cx);
     let owner = view.downgrade();
-    let main_window = window.update(|window, _| window.window_handle());
 
     let settings_button = window.debug_bounds("open-settings").unwrap();
     window.simulate_click(settings_button.center(), Modifiers::default());
     window.run_until_parked();
-    let settings_handle = window
-        .windows()
-        .into_iter()
-        .find(|handle| *handle != main_window)
-        .expect("Settings should open in its own window");
-    let settings = VisualTestContext::from_window(settings_handle, window).into_mut();
-    settings.update(|window, cx| _ = window.draw(cx));
-    let settings_view = settings.read(|app| {
-        view.read(app)
-            .settings_view
-            .as_ref()
-            .and_then(|view| view.upgrade())
-            .expect("the Settings window view is recorded")
-    });
-    // Appearance, after this machine's General, tall enough to show the whole page.
-    settings.simulate_resize(size(px(864.), px(900.)));
-    settings.update(|_, cx| select_settings_page(&settings_view, 1, cx));
-    settings.update(|window, cx| _ = window.draw(cx));
-    let select_state = settings.read(|app| settings_view.read(app).dark_color_scheme.clone());
+    window.update(|window, cx| _ = window.draw(cx));
+    let settings_view = window.read(|app| view.read(app).settings.clone().unwrap());
+    // Appearance, the first page, tall enough to show the whole page.
+    window.simulate_resize(size(px(1100.), px(1000.)));
+    window.update(|_, cx| select_settings_page(&settings_view, SettingsPageId::Appearance, cx));
+    window.update(|window, cx| _ = window.draw(cx));
+    let select_state = window.read(|app| settings_view.read(app).dark_color_scheme.clone());
     let palette = |window: &mut VisualTestContext| {
         window.read(|app| app.global::<TerminalPalette>().background)
     };
@@ -412,25 +474,23 @@ fn the_terminal_settings_controls_drive_the_preferences_and_reset() {
     set_mode(window, "dark");
 
     // Dark colors: the real Select, opened by click, filtered by typing, confirmed by Enter.
-    let select = settings
+    let select = window
         .debug_bounds("dark-color-scheme")
         .expect("the Dark colors select should render");
     // Both Selects stay inside the page, ending where the Font size stepper does.
-    let stepper = settings
-        .debug_bounds("terminal-font-size-increase")
-        .unwrap();
+    let stepper = window.debug_bounds("terminal-font-size-increase").unwrap();
     for selector in ["dark-color-scheme", "light-color-scheme"] {
-        let field = settings.debug_bounds(selector).unwrap();
+        let field = window.debug_bounds(selector).unwrap();
         assert!(
             field.right() <= stepper.right() + px(1.),
             "{selector} overflows the page: {field:?} past {stepper:?}"
         );
     }
-    settings.simulate_click(select.center(), Modifiers::default());
-    settings.run_until_parked();
-    settings.simulate_input("Kanagawa Dragon");
-    settings.simulate_keystrokes("enter");
-    settings.run_until_parked();
+    window.simulate_click(select.center(), Modifiers::default());
+    window.run_until_parked();
+    window.simulate_input("Kanagawa Dragon");
+    window.simulate_keystrokes("enter");
+    window.run_until_parked();
     assert_eq!(
         window.read(|app| view.read(app).dark_color_scheme.clone()),
         "Kanagawa Dragon",
@@ -455,11 +515,25 @@ fn the_terminal_settings_controls_drive_the_preferences_and_reset() {
     let light_default = crate::color_scheme::palette("GitHub Light Default").unwrap();
     assert_eq!(palette(window), light_default.background);
 
-    // Reset All for Dark colors: preference and widget both return to Default.
-    settings.update(|window, cx| {
-        reset_color_scheme(&owner, ThemeMode::Dark, &select_state, window, cx)
-    });
-    settings.run_until_parked();
+    // Dark colors' reset button shows only while it differs from its default, and puts
+    // the preference and the widget both back to Default (ADR 0089).
+    window.update(|window, cx| _ = window.draw(cx));
+    assert!(
+        window
+            .debug_bounds("setting-reset-light-color-scheme")
+            .is_none()
+    );
+    let reset = window
+        .debug_bounds("setting-reset-dark-color-scheme")
+        .expect("a changed value shows its reset button");
+    window.simulate_click(reset.center(), Modifiers::default());
+    window.run_until_parked();
+    window.update(|window, cx| _ = window.draw(cx));
+    assert!(
+        window
+            .debug_bounds("setting-reset-dark-color-scheme")
+            .is_none()
+    );
     assert_eq!(
         window.read(|app| view.read(app).dark_color_scheme.clone()),
         ""
@@ -475,15 +549,15 @@ fn the_terminal_settings_controls_drive_the_preferences_and_reset() {
     set_mode(window, "system");
 
     // The Preview and Diff Colors: a Select of the same kind, reset back to Default.
-    let code_select = settings.read(|app| settings_view.read(app).code_theme.clone());
+    let code_select = window.read(|app| settings_view.read(app).code_theme.clone());
     assert!(
-        settings.debug_bounds("code-theme").is_some(),
+        window.debug_bounds("code-theme").is_some(),
         "the code theme Select should render"
     );
     window.update(|_, cx| select_code_theme(&owner, "Dracula".into(), cx));
     assert!(window.read(code_theme_is_dirty));
-    settings.update(|window, cx| reset_code_theme(&owner, &code_select, window, cx));
-    settings.run_until_parked();
+    window.update(|window, cx| reset_code_theme(&owner, &code_select, window, cx));
+    window.run_until_parked();
     assert_eq!(window.read(selected_code_theme), "");
     assert!(!window.read(code_theme_is_dirty));
     assert_eq!(
@@ -550,12 +624,12 @@ fn the_terminal_settings_controls_drive_the_preferences_and_reset() {
 
     // Font size: the real stepper buttons, one pixel per click, clamped to the bounds.
     let default_size = f64::from(TerminalFont::default().size);
-    settings.update(|window, cx| _ = window.draw(cx));
-    let decrease = settings
+    window.update(|window, cx| _ = window.draw(cx));
+    let decrease = window
         .debug_bounds("terminal-font-size-decrease")
         .expect("the Font size stepper should render");
-    settings.simulate_click(decrease.center(), Modifiers::default());
-    settings.run_until_parked();
+    window.simulate_click(decrease.center(), Modifiers::default());
+    window.run_until_parked();
     assert_eq!(
         window.read(|app| terminal_font_size(&settings_view, app)),
         default_size - 1.
@@ -564,13 +638,11 @@ fn the_terminal_settings_controls_drive_the_preferences_and_reset() {
         window.read(|app| app.theme().mono_font_size),
         px(TerminalFont::default().size - 1.)
     );
-    settings.update(|window, cx| _ = window.draw(cx));
-    let increase = settings
-        .debug_bounds("terminal-font-size-increase")
-        .unwrap();
-    settings.simulate_click(increase.center(), Modifiers::default());
-    settings.simulate_click(increase.center(), Modifiers::default());
-    settings.run_until_parked();
+    window.update(|window, cx| _ = window.draw(cx));
+    let increase = window.debug_bounds("terminal-font-size-increase").unwrap();
+    window.simulate_click(increase.center(), Modifiers::default());
+    window.simulate_click(increase.center(), Modifiers::default());
+    window.run_until_parked();
     assert_eq!(
         window.read(|app| app.theme().mono_font_size),
         px(TerminalFont::default().size + 1.)
@@ -600,12 +672,10 @@ fn the_terminal_settings_controls_drive_the_preferences_and_reset() {
         }),
         "every agent's hooks state must arrive from the Server"
     );
-    window.update(|_, cx| select_settings_page(&settings_view, 7, cx));
-    settings.update(|window, cx| _ = window.draw(cx));
-    settings.run_until_parked();
-
-    settings.update(|window, _| window.remove_window());
+    window.update(|_, cx| select_settings_page(&settings_view, SettingsPageId::Agents, cx));
+    window.update(|window, cx| _ = window.draw(cx));
     window.run_until_parked();
+    assert!(window.debug_bounds("agent-hooks-claude-state").is_some());
 }
 #[test]
 fn chosen_appearance_persists_and_survives_gui_restart() {
@@ -1032,29 +1102,15 @@ fn the_agent_integrations_page_shows_each_agents_hooks_state() {
             }
         });
     });
-    let main_window = window.update(|window, _| window.window_handle());
     let settings_button = window.debug_bounds("open-settings").unwrap();
     window.simulate_click(settings_button.center(), Modifiers::default());
     window.run_until_parked();
-    let settings_handle = window
-        .windows()
-        .into_iter()
-        .find(|handle| *handle != main_window)
-        .unwrap();
-    let settings = VisualTestContext::from_window(settings_handle, window).into_mut();
-    settings.update(|window, cx| _ = window.draw(cx));
-    let settings_view = settings.read(|app| {
-        view.read(app)
-            .settings_view
-            .as_ref()
-            .and_then(|view| view.upgrade())
-            .unwrap()
-    });
-    // Agent integrations is this machine's eighth page.
-    settings.update(|_, cx| select_settings_page(&settings_view, 7, cx));
-    settings.update(|window, cx| _ = window.draw(cx));
-    assert!(settings.debug_bounds("agent-hooks-kimi-state").is_some());
-    assert!(settings.debug_bounds("agent-hooks-claude-state").is_some());
+    window.update(|window, cx| _ = window.draw(cx));
+    let settings_view = window.read(|app| view.read(app).settings.clone().unwrap());
+    window.update(|_, cx| select_settings_page(&settings_view, SettingsPageId::Agents, cx));
+    window.update(|window, cx| _ = window.draw(cx));
+    assert!(window.debug_bounds("agent-hooks-kimi-state").is_some());
+    assert!(window.debug_bounds("agent-hooks-claude-state").is_some());
 }
 
 #[test]
@@ -1067,24 +1123,11 @@ fn the_pairing_card_shows_one_code_and_follows_the_route_the_host_and_the_device
         super::super::super::startup::bind_keys(cx);
     });
     let (view, window, _server) = connected_condr(&mut cx);
-    let main_window = window.update(|window, _| window.window_handle());
     let settings_button = window.debug_bounds("open-settings").unwrap();
     window.simulate_click(settings_button.center(), Modifiers::default());
     window.run_until_parked();
-    let settings_handle = window
-        .windows()
-        .into_iter()
-        .find(|handle| *handle != main_window)
-        .unwrap();
-    let settings = VisualTestContext::from_window(settings_handle, window).into_mut();
-    settings.update(|window, cx| _ = window.draw(cx));
-    let settings_view = settings.read(|app| {
-        view.read(app)
-            .settings_view
-            .as_ref()
-            .and_then(|view| view.upgrade())
-            .unwrap()
-    });
+    window.update(|window, cx| _ = window.draw(cx));
+    let settings_view = window.read(|app| view.read(app).settings.clone().unwrap());
     assert!(
         wait_until_event_driven(window, |window| {
             window.read(|app| view.read(app).connection(1).unwrap().health.is_some())
@@ -1093,23 +1136,23 @@ fn the_pairing_card_shows_one_code_and_follows_the_route_the_host_and_the_device
     );
 
     // A partial address stays in the field and never reaches the Server.
-    let before = settings.read(|app| view.read(app).connection(1).unwrap().listen.clone());
-    settings.update(|_, cx| set_server_listen(&settings_view, "127.0.0.1:".into(), cx));
+    let before = window.read(|app| view.read(app).connection(1).unwrap().listen.clone());
+    window.update(|_, cx| set_server_listen(&settings_view, "127.0.0.1:".into(), cx));
     assert_eq!(
-        settings.read(|app| server_listen(&settings_view, app)),
+        window.read(|app| server_listen(&settings_view, app)),
         "127.0.0.1:"
     );
-    settings.update(|_, cx| set_server_listen(&settings_view, "not an address".into(), cx));
-    settings.run_until_parked();
+    window.update(|_, cx| set_server_listen(&settings_view, "not an address".into(), cx));
+    window.run_until_parked();
     assert_eq!(
-        settings.read(|app| view.read(app).connection(1).unwrap().listen.clone()),
+        window.read(|app| view.read(app).connection(1).unwrap().listen.clone()),
         before,
         "an incomplete address is not saved"
     );
 
     // Nothing reaches this Device yet: the card offers to let devices in.
-    let reach = |settings: &mut VisualTestContext, listen: bool, p2p: bool| {
-        settings.update(|_, cx| {
+    let reach = |window: &mut VisualTestContext, listen: bool, p2p: bool| {
+        window.update(|_, cx| {
             view.update(cx, |this, _| {
                 let connection = this.connection_mut(1).unwrap();
                 connection.running_listen = listen.then(|| "0.0.0.0:2637".into());
@@ -1118,14 +1161,14 @@ fn the_pairing_card_shows_one_code_and_follows_the_route_the_host_and_the_device
                 connection.p2p = p2p;
             });
         });
-        settings.update(|window, cx| _ = window.draw(cx));
+        window.update(|window, cx| _ = window.draw(cx));
     };
-    settings.update(|_, cx| select_settings_page(&settings_view, 6, cx));
-    reach(settings, false, false);
-    assert!(settings.debug_bounds("pairing-allow").is_some());
-    assert!(settings.debug_bounds("pairing-show-code").is_none());
-    reach(settings, true, true);
-    assert!(settings.debug_bounds("pairing-show-code").is_some());
+    window.update(|_, cx| select_settings_page(&settings_view, SettingsPageId::Paired, cx));
+    reach(window, false, false);
+    assert!(window.debug_bounds("pairing-allow").is_some());
+    assert!(window.debug_bounds("pairing-show-code").is_none());
+    reach(window, true, true);
+    assert!(window.debug_bounds("pairing-show-code").is_some());
 
     let invite =
         |this: &mut Condr, tcp: bool, p2p: bool, secs: u64, cx: &mut gpui_kit::Context<Condr>| {
@@ -1142,46 +1185,46 @@ fn the_pairing_card_shows_one_code_and_follows_the_route_the_host_and_the_device
                 cx,
             );
         };
-    settings.update(|_, cx| view.update(cx, |this, cx| invite(this, true, true, 600, cx)));
-    settings.update(|window, cx| _ = window.draw(cx));
+    window.update(|_, cx| view.update(cx, |this, cx| invite(this, true, true, 600, cx)));
+    window.update(|window, cx| _ = window.draw(cx));
     assert_eq!(
-        settings.read_from_clipboard().and_then(|item| item.text()),
+        window.read_from_clipboard().and_then(|item| item.text()),
         None,
         "a new code is shown, not copied behind the person's back"
     );
     // One code, the Peer-to-peer one, and a choice because both are on.
-    let code = settings.debug_bounds("pairing-code").expect("the code");
+    let code = window.debug_bounds("pairing-code").expect("the code");
     assert!(
         code.size.width == code.size.height && code.size.width >= px(160.),
         "{code:?}"
     );
-    assert!(settings.debug_bounds("pairing-route").is_some());
+    assert!(window.debug_bounds("pairing-route").is_some());
     assert!(
-        settings.debug_bounds("server-invite-host").is_none(),
+        window.debug_bounds("server-invite-host").is_none(),
         "the Peer-to-peer link needs no address"
     );
-    let copy = settings.debug_bounds("pairing-copy").unwrap();
-    settings.simulate_click(copy.center(), Modifiers::default());
-    settings.run_until_parked();
+    let copy = window.debug_bounds("pairing-copy").unwrap();
+    window.simulate_click(copy.center(), Modifiers::default());
+    window.run_until_parked();
     assert_eq!(
-        settings
+        window
             .read_from_clipboard()
             .and_then(|item| item.text())
             .as_deref(),
         Some("p2p://key.secret")
     );
-    assert!(settings.read(|app| settings_view.read(app).invite_copied));
+    assert!(window.read(|app| settings_view.read(app).invite_copied));
 
     // The TCP link names an address, the likeliest first.
-    let tcp = settings.debug_bounds("pairing-route-tcp").unwrap();
-    settings.simulate_click(tcp.center(), Modifiers::default());
-    settings.run_until_parked();
-    settings.update(|window, cx| _ = window.draw(cx));
-    assert!(settings.read(|app| settings_view.read(app).invite_tcp));
-    assert!(settings.debug_bounds("server-invite-host").is_some());
-    assert!(settings.debug_bounds("server-invite-hosts").is_some());
-    let shown = |settings: &mut VisualTestContext| {
-        settings.read(|app| {
+    let tcp = window.debug_bounds("pairing-route-tcp").unwrap();
+    window.simulate_click(tcp.center(), Modifiers::default());
+    window.run_until_parked();
+    window.update(|window, cx| _ = window.draw(cx));
+    assert!(window.read(|app| settings_view.read(app).invite_tcp));
+    assert!(window.debug_bounds("server-invite-host").is_some());
+    assert!(window.debug_bounds("server-invite-hosts").is_some());
+    let shown = |window: &mut VisualTestContext| {
+        window.read(|app| {
             let tcp = settings_view.read(app).invite_tcp;
             view.read(app)
                 .connection(1)
@@ -1193,24 +1236,24 @@ fn the_pairing_card_shows_one_code_and_follows_the_route_the_host_and_the_device
         })
     };
     assert_eq!(
-        shown(settings).as_deref(),
+        shown(window).as_deref(),
         Some("tcp://key.secret@192.168.1.20:2637")
     );
-    settings.update(|_, cx| {
+    window.update(|_, cx| {
         view.update(cx, |this, cx| {
             if this.set_invite_host(1, "fd00::5".into()) {
                 cx.notify();
             }
         })
     });
-    settings.update(|window, cx| _ = window.draw(cx));
+    window.update(|window, cx| _ = window.draw(cx));
     assert_eq!(
-        shown(settings).as_deref(),
+        shown(window).as_deref(),
         Some("tcp://key.secret@[fd00::5]:2637"),
         "an IPv6 address goes in brackets"
     );
     assert_eq!(
-        settings.read(|app| settings_view
+        window.read(|app| settings_view
             .read(app)
             .invite_host
             .read(app)
@@ -1221,30 +1264,30 @@ fn the_pairing_card_shows_one_code_and_follows_the_route_the_host_and_the_device
     );
 
     // Any name typed fills the link; an empty field leaves nothing to scan or copy.
-    settings.update(|window, cx| {
+    window.update(|window, cx| {
         let input = settings_view.read(cx).invite_host.clone();
         input.update(cx, |input, cx| input.focus(window, cx));
     });
-    settings.simulate_keystrokes("secondary-a backspace");
-    settings.simulate_input("studio.lan");
-    settings.run_until_parked();
-    settings.update(|window, cx| _ = window.draw(cx));
+    window.simulate_keystrokes("secondary-a backspace");
+    window.simulate_input("studio.lan");
+    window.run_until_parked();
+    window.update(|window, cx| _ = window.draw(cx));
     assert_eq!(
-        shown(settings).as_deref(),
+        shown(window).as_deref(),
         Some("tcp://key.secret@studio.lan:2637")
     );
-    settings.simulate_keystrokes("secondary-a backspace");
-    settings.run_until_parked();
-    settings.update(|window, cx| _ = window.draw(cx));
-    assert_eq!(shown(settings), None);
+    window.simulate_keystrokes("secondary-a backspace");
+    window.run_until_parked();
+    window.update(|window, cx| _ = window.draw(cx));
+    assert_eq!(shown(window), None);
     assert!(
-        settings.debug_bounds("pairing-code").is_none()
-            && settings.debug_bounds("pairing-copy").is_none(),
+        window.debug_bounds("pairing-code").is_none()
+            && window.debug_bounds("pairing-copy").is_none(),
         "no code and no Copy without an address"
     );
 
     // A device the list did not know paired while the code showed: the card names it.
-    settings.update(|_, cx| {
+    window.update(|_, cx| {
         view.update(cx, |this, cx| {
             let generation = this.connection(1).unwrap().connect_generation;
             let mut clients = this.connection(1).unwrap().clients.clone();
@@ -1267,17 +1310,17 @@ fn the_pairing_card_shows_one_code_and_follows_the_route_the_host_and_the_device
             assert_eq!(connection.invite, None, "the code is spent");
         });
     });
-    settings.update(|window, cx| _ = window.draw(cx));
-    assert!(settings.debug_bounds("pairing-show-code").is_some());
-    assert!(settings.debug_bounds("pairing-code").is_none());
+    window.update(|window, cx| _ = window.draw(cx));
+    assert!(window.debug_bounds("pairing-show-code").is_some());
+    assert!(window.debug_bounds("pairing-code").is_none());
 
     // An expired code asks for a new one; a Peer-to-peer change voids the shown one.
-    settings.update(|_, cx| view.update(cx, |this, cx| invite(this, false, true, 0, cx)));
-    settings.update(|window, cx| _ = window.draw(cx));
-    assert!(settings.read(|app| view.read(app).connection(1).unwrap().just_paired.is_none()));
-    assert!(settings.debug_bounds("pairing-code").is_none());
-    assert!(settings.debug_bounds("pairing-show-code").is_some());
-    settings.update(|_, cx| {
+    window.update(|_, cx| view.update(cx, |this, cx| invite(this, false, true, 0, cx)));
+    window.update(|window, cx| _ = window.draw(cx));
+    assert!(window.read(|app| view.read(app).connection(1).unwrap().just_paired.is_none()));
+    assert!(window.debug_bounds("pairing-code").is_none());
+    assert!(window.debug_bounds("pairing-show-code").is_some());
+    window.update(|_, cx| {
         view.update(cx, |this, cx| {
             invite(this, true, true, 600, cx);
             let generation = this.connection(1).unwrap().connect_generation;
@@ -1310,9 +1353,9 @@ fn the_pairing_card_shows_one_code_and_follows_the_route_the_host_and_the_device
             assert_eq!(connection.invite, None, "a new port voids the old invite");
         });
     });
-    settings.update(|window, cx| _ = window.draw(cx));
-    assert!(settings.debug_bounds("pairing-code").is_none());
-    assert!(settings.debug_bounds("pairing-show-code").is_some());
+    window.update(|window, cx| _ = window.draw(cx));
+    assert!(window.debug_bounds("pairing-code").is_none());
+    assert!(window.debug_bounds("pairing-show-code").is_some());
 }
 
 #[test]
@@ -1324,52 +1367,38 @@ fn the_settings_window_draws_its_confirm_dialogs() {
         super::super::super::startup::bind_keys(cx);
     });
     let (view, window, _server) = connected_condr(&mut cx);
-    let main_window = window.update(|window, _| window.window_handle());
     let settings_button = window.debug_bounds("open-settings").unwrap();
     window.simulate_click(settings_button.center(), Modifiers::default());
     window.run_until_parked();
-    let settings_handle = window
-        .windows()
-        .into_iter()
-        .find(|handle| *handle != main_window)
-        .unwrap();
-    let settings = VisualTestContext::from_window(settings_handle, window).into_mut();
-    let settings_view = settings.read(|app| {
-        view.read(app)
-            .settings_view
-            .as_ref()
-            .and_then(|view| view.upgrade())
-            .unwrap()
-    });
+    let settings_view = window.read(|app| view.read(app).settings.clone().unwrap());
     // Paired devices, where Restart shows while a change waits for it.
-    settings.update(|_, cx| select_settings_page(&settings_view, 6, cx));
-    settings.update(|window, cx| _ = window.draw(cx));
+    window.update(|_, cx| select_settings_page(&settings_view, SettingsPageId::Paired, cx));
+    window.update(|window, cx| _ = window.draw(cx));
 
-    // The same confirm the Restart and Revoke buttons open; Root does not draw dialogs
-    // on its own, so the window must mount the layer or the click looks ignored.
-    settings.update(|window, cx| {
+    // The same confirm the Restart and Revoke buttons open.
+    window.update(|window, cx| {
         window.open_alert_dialog(cx, |alert, _, _| alert.confirm().title("Restart Server?"));
     });
-    settings.run_until_parked();
-    settings.update(|window, cx| _ = window.draw(cx));
-    assert!(settings.update(|window, cx| window.has_active_dialog(cx)));
-    // Escape reaches the dialog only if it is drawn and focused; otherwise the window's
-    // own Escape handler closes Settings instead. (Confirming for real would restart the
+    window.run_until_parked();
+    window.update(|window, cx| _ = window.draw(cx));
+    assert!(window.update(|window, cx| window.has_active_dialog(cx)));
+    // Escape reaches the dialog only if it is drawn and focused; otherwise Settings' own
+    // Escape leaves it instead. (Confirming for real would restart the
     // in-process test Server through the test binary.)
-    settings.simulate_keystrokes("escape");
-    settings.run_until_parked();
+    window.simulate_keystrokes("escape");
+    window.run_until_parked();
     assert_eq!(
-        window.windows().len(),
-        2,
+        window.read(|app| view.read(app).main_view().page),
+        ContentPage::Settings,
         "Escape closed the dialog, not Settings"
     );
-    assert!(!settings.update(|window, cx| window.has_active_dialog(cx)));
+    assert!(!window.update(|window, cx| window.has_active_dialog(cx)));
 
     // Once asked, the page says so until the Server is back.
-    settings.update(|_, cx| {
+    window.update(|_, cx| {
         view.update(cx, |this, cx| this.restart_server(1, cx));
     });
-    assert!(settings.read(|app| {
+    assert!(window.read(|app| {
         view.read(app)
             .connection(1)
             .unwrap()
@@ -1448,7 +1477,6 @@ fn a_found_update_opens_settings_on_about_once() {
         super::super::super::startup::bind_keys(cx);
     });
     let (view, window, _server) = connected_condr(&mut cx);
-    let main_window = window.update(|window, _| window.window_handle());
     window.update(|_, cx| {
         cx.set_http_client(FakeHttpClient::create(|_| async {
             Ok(Response::builder()
@@ -1463,24 +1491,19 @@ fn a_found_update_opens_settings_on_about_once() {
         let button = window.debug_bounds("open-settings").unwrap();
         window.simulate_click(button.center(), Modifiers::default());
         window.run_until_parked();
-        let handle = window
-            .windows()
-            .into_iter()
-            .find(|handle| *handle != main_window)
-            .expect("the Settings button should open a second window");
-        let settings = VisualTestContext::from_window(handle, window).into_mut();
-        settings.update(|window, cx| _ = window.draw(cx));
-        settings
+        window.update(|window, cx| _ = window.draw(cx));
     };
-    let close = |settings: &mut VisualTestContext| {
-        settings.update(|window, _| window.remove_window());
-        settings.run_until_parked();
+    let close = |window: &mut VisualTestContext| {
+        let back = window.debug_bounds("settings-back").unwrap();
+        window.simulate_click(back.center(), Modifiers::default());
+        window.run_until_parked();
+        window.update(|window, cx| _ = window.draw(cx));
     };
 
     // Without an update, Settings opens on its first page.
-    let settings = open_settings(window);
-    assert!(settings.debug_bounds("about-view-update").is_none());
-    close(settings);
+    open_settings(window);
+    assert!(window.debug_bounds("about-view-update").is_none());
+    close(window);
 
     window.update(|_, cx| view.update(cx, |this, cx| this.check_for_updates_now(cx)));
     window.run_until_parked();
@@ -1491,34 +1514,32 @@ fn a_found_update_opens_settings_on_about_once() {
     assert!(pending(window), "a found update shows the dot");
     window.update(|window, cx| _ = window.draw(cx));
 
-    let settings = open_settings(window);
-    let row = settings
+    open_settings(window);
+    let row = window
         .debug_bounds("about-view-update")
         .expect("Settings should open on the update");
-    let viewport = settings.update(|window, _| window.viewport_size());
+    let viewport = window.update(|window, _| window.viewport_size());
     assert!(
         row.bottom() <= viewport.height && row.right() <= viewport.width,
         "the update row should be in view: {row:?} in {viewport:?}"
     );
     assert!(!pending(window), "opening Settings clears the dot");
-    close(settings);
+    close(window);
 
     // Until a check finds it again, Settings opens as usual.
-    let settings = open_settings(window);
-    assert!(settings.debug_bounds("about-view-update").is_none());
-    close(settings);
+    open_settings(window);
+    assert!(window.debug_bounds("about-view-update").is_none());
+    close(window);
 
     window.executor().advance_clock(CHECK_INTERVAL);
     window.run_until_parked();
     assert!(pending(window), "the next check brings the dot back");
 }
 
-/// Settings renders `Condr` too, so GPUI took it for `Condr`'s window, and closing Settings
-/// left `Condr` with no window until the main one drew again. A Server message landing
-/// then stopped the task that applies them for good: the terminal froze while keys still
-/// went out.
+/// Leaving Settings gives the keyboard back to the Pane it left, and the terminal still
+/// takes Server output that lands before the main window draws again (ADR 0089).
 #[test]
-fn closing_settings_leaves_the_terminal_taking_server_output() {
+fn leaving_settings_gives_the_keyboard_back_to_the_terminal_taking_output() {
     let _serial_guard = acquire_visual_test_lock();
     let mut cx = TestAppContext::single();
     cx.update(|cx| {
@@ -1552,19 +1573,19 @@ fn closing_settings_leaves_the_terminal_taking_server_output() {
     let pane_id = pane_id.unwrap();
     window.update(|window, cx| _ = window.draw(cx));
 
-    let main_window = window.update(|window, _| window.window_handle());
     let settings_button = window.debug_bounds("open-settings").unwrap();
     window.simulate_click(settings_button.center(), Modifiers::default());
     window.run_until_parked();
-    let settings_handle = window
-        .windows()
-        .into_iter()
-        .find(|handle| *handle != main_window)
-        .unwrap();
-    let settings = VisualTestContext::from_window(settings_handle, window).into_mut();
-    settings.update(|window, cx| _ = window.draw(cx));
-    settings.update(|window, _| window.remove_window());
-    settings.run_until_parked();
+    window.update(|window, cx| _ = window.draw(cx));
+    let back = window.debug_bounds("settings-back").unwrap();
+    window.simulate_click(back.center(), Modifiers::default());
+    window.run_until_parked();
+    assert!(window.update(|window, cx| {
+        view.read(cx).panels[&(1, pane_id)]
+            .read(cx)
+            .focus_handle
+            .is_focused(window)
+    }));
 
     // The main window does not draw again before the output arrives.
     let marker = if cfg!(windows) {
@@ -1599,7 +1620,6 @@ fn a_recorded_shortcut_drives_the_main_window_and_is_saved() {
         super::super::super::startup::bind_keys(cx);
     });
     let (view, window, _server) = connected_condr(&mut cx);
-    let main_window = window.update(|window, _| window.window_handle());
     let (old_key, new_key) = if cfg!(target_os = "macos") {
         ("cmd-b", "cmd-k")
     } else {
@@ -1615,62 +1635,80 @@ fn a_recorded_shortcut_drives_the_main_window_and_is_saved() {
         });
     });
     window.run_until_parked();
-    let settings_handle = window
-        .windows()
-        .into_iter()
-        .find(|handle| *handle != main_window)
-        .unwrap();
-    let settings = VisualTestContext::from_window(settings_handle, window).into_mut();
-    let settings_view = settings.read(|app| {
-        view.read(app)
-            .settings_view
-            .as_ref()
-            .and_then(|view| view.upgrade())
-            .unwrap()
-    });
-    // General, Appearance, Notifications, Power, then Shortcuts.
-    settings.update(|_, cx| select_settings_page(&settings_view, 4, cx));
-    settings.update(|window, cx| _ = window.draw(cx));
-    let edit = settings
+    let settings_view = window.read(|app| view.read(app).settings.clone().unwrap());
+    window.update(|_, cx| select_settings_page(&settings_view, SettingsPageId::Shortcuts, cx));
+    window.update(|window, cx| _ = window.draw(cx));
+    let edit = window
         .debug_bounds("shortcut-toggle-sidebar-edit")
         .expect("the Shortcuts page lists Toggle sidebar");
-    settings.simulate_click(edit.center(), Modifiers::default());
+    window.simulate_click(edit.center(), Modifiers::default());
     assert_eq!(
-        settings.read(|app| settings_view.read(app).recording),
+        window.read(|app| settings_view.read(app).recording),
         Some(index)
     );
 
     // Tapping a modifier alone is not a key: the row keeps waiting, with nothing to say.
-    settings.simulate_modifiers_change(Modifiers {
+    window.simulate_modifiers_change(Modifiers {
         control: true,
         ..Modifiers::default()
     });
-    settings.simulate_modifiers_change(Modifiers::default());
+    window.simulate_modifiers_change(Modifiers::default());
     assert_eq!(
-        settings.read(|app| settings_view.read(app).recording),
+        window.read(|app| settings_view.read(app).recording),
         Some(index)
     );
-    assert!(settings.read(|app| settings_view.read(app).refusal.is_none()));
+    assert!(window.read(|app| settings_view.read(app).refusal.is_none()));
 
-    settings.simulate_keystrokes("k");
-    let refused = settings.read(|app| settings_view.read(app).refusal.clone());
+    window.simulate_keystrokes("k");
+    let refused = window.read(|app| settings_view.read(app).refusal.clone());
     assert!(
         refused.is_some_and(|(row, why)| row == index && why.starts_with("k needs")),
         "a bare letter is refused under its row"
     );
     assert_eq!(
-        settings.read(|app| settings_view.read(app).recording),
+        window.read(|app| settings_view.read(app).recording),
         Some(index),
         "the row keeps waiting"
     );
-    settings.simulate_keystrokes("escape");
-    assert_eq!(settings.read(|app| settings_view.read(app).recording), None);
-    assert_eq!(window.windows().len(), 2, "Escape cancels, not closes");
+    let showing = |window: &mut VisualTestContext| {
+        window.update(|window, cx| _ = window.draw(cx));
+        window.debug_bounds("settings-content").is_some()
+    };
+    window.simulate_keystrokes("escape");
+    assert_eq!(window.read(|app| settings_view.read(app).recording), None);
+    assert!(
+        showing(window),
+        "Escape cancels the recording, not Settings"
+    );
 
-    settings.update(|window, cx| _ = window.draw(cx));
-    settings.simulate_click(edit.center(), Modifiers::default());
-    settings.simulate_keystrokes(new_key);
-    assert_eq!(settings.read(|app| settings_view.read(app).recording), None);
+    // The Settings keys are a key like any other while a row records (ADR 0089).
+    window.simulate_click(edit.center(), Modifiers::default());
+    window.simulate_keystrokes(SETTINGS_KEYS);
+    assert_eq!(window.read(|app| settings_view.read(app).recording), None);
+    assert!(showing(window), "the recording took the Settings keys");
+    assert_eq!(
+        window.read(|app| view.read(app).keymap.keys[index].clone()),
+        vec![gpui_kit::Keystroke::parse(SETTINGS_KEYS).unwrap()]
+    );
+    let open_settings = crate::app::keymap::all()
+        .position(|shortcut| shortcut.name == "open-settings")
+        .unwrap();
+    window.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            this.reset_shortcut(index, cx);
+            this.reset_shortcut(open_settings, cx);
+        })
+    });
+
+    window.update(|window, cx| _ = window.draw(cx));
+    window.simulate_click(edit.center(), Modifiers::default());
+    window.simulate_keystrokes(new_key);
+    assert_eq!(window.read(|app| settings_view.read(app).recording), None);
+    // Back to the Workspace, whose keys the recorded one now drives.
+    window.update(|window, cx| _ = window.draw(cx));
+    let back = window.debug_bounds("settings-back").unwrap();
+    window.simulate_click(back.center(), Modifiers::default());
+    window.run_until_parked();
     let collapsed = |window: &mut VisualTestContext| {
         window.read(|app| view.read(app).main_view().sidebar_collapsed)
     };
@@ -1702,7 +1740,4 @@ fn a_recorded_shortcut_drives_the_main_window_and_is_saved() {
     assert!(wait_until(window, |_| {
         std::fs::read_to_string(&config_path).is_ok_and(|config| !config.contains("toggle-sidebar"))
     }));
-
-    settings.update(|window, _| window.remove_window());
-    window.run_until_parked();
 }

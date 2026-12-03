@@ -789,7 +789,7 @@ impl Condr {
                         });
                     }
                 }
-                if let Some(settings) = self.settings_view.as_ref().and_then(WeakEntity::upgrade) {
+                if let Some(settings) = &self.settings {
                     settings.update(cx, |_, cx| cx.notify());
                 }
                 IncomingEffect {
@@ -1037,8 +1037,8 @@ impl Condr {
                     Ok(_) => return IncomingEffect::default(),
                     Err(error) => connection.hooks_error = Some(error.message),
                 }
-                // Settings is its own window; notifying this entity repaints only the main one.
-                if let Some(settings) = self.settings_view.as_ref().and_then(WeakEntity::upgrade) {
+                // Settings is a view of its own; notifying this entity does not repaint it.
+                if let Some(settings) = &self.settings {
                     settings.update(cx, |_, cx| cx.notify());
                 }
                 IncomingEffect {

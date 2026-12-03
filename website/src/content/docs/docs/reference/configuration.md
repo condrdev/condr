@@ -12,26 +12,27 @@ All settings are stored in `config.toml`, which you can modify in the graphical 
 
 ---
 
-## Settings window
+## Settings
 
-* **Shortcut**: `Cmd + ,` on macOS, `Ctrl + ,` on Windows and Linux.
-* **Auto-save**: changes are written to `config.toml` immediately. A text field writes when it loses focus, when you press Enter or when you click **Save**.
+* **Shortcut**: `Cmd + ,` on macOS, `Ctrl + ,` on Windows and Linux, from any window. Settings covers the main window; **Back**, `Esc` or the same shortcut return to what it showed.
+* **Auto-save**: changes are written to `config.toml` immediately. A text field writes when it loses focus, when you press Enter or when you click **Save**. A setting that differs from its default has a reset button beside it.
 
-The Settings window configures one Device at a time. Use the picker at the top to switch Devices (defaults to the local machine), which also displays connection type and status. The local machine shows all pages; remote Devices only show the pages marked **Device** below; disconnected Devices show no pages until connected.
+The navigation has two sections. **App** holds this machine's own pages, the same whichever Device is picked. **Device** holds one Device's pages, picked at its top (this machine whenever Settings opens); the dot beside the picker shows the connection and, on hover, how this machine reaches it. A Device that is not connected shows no pages until it connects.
 
-| Page | Applies to | Description |
+| Page | Section | Description |
 | :--- | :--- | :--- |
+| **Appearance** | App | Theme (follow system, light or dark), terminal fonts, the terminal colors for dark and for light mode, which the whole interface takes its colors from, and syntax highlighting and font sizes for Preview and Diff |
+| **Notifications** | App | System notification toggle and test notification button |
+| **Power** | App | Keep display awake (mirrors the coffee cup icon in the sidebar footer) |
+| **Shortcuts** | App | Rebind or remove the window shortcuts, choose **Option as Meta** on macOS, and the terminal's own keys (read-only) |
+| **Developer** | App | Frame rate display toggle and quick-access buttons for application, config, data, state and log directories |
+| **Licenses** | App | Open-source dependencies and license details |
+| **About** | App | Version details, update channel selection, manual update check and automatic check toggle |
 | **General** | Device | **Status**: version, uptime, session metrics (Workspace and Pane counts) and recent errors. **Terminal**: default shell for new Panes (defaults to the system environment if left blank) and the **Shell integration** switch. **Restart Condr** below them |
-| **Appearance** | This machine | Theme (follow system, light or dark), terminal fonts, the terminal colors for dark and for light mode, which the whole interface takes its colors from, and syntax highlighting and font sizes for Preview and Diff |
-| **Notifications** | This machine | System notification toggle and test notification button |
-| **Power** | This machine | Keep display awake (mirrors the coffee cup icon in the sidebar footer) |
-| **Shortcuts** | This machine | Rebind or remove the window shortcuts, choose **Option as Meta** on macOS, and the terminal's own keys (read-only) |
 | **Network** | Device | Proxy settings for Peer-to-peer connections and update checks: **System**, **None** or **Manual** with a custom URL |
 | **Paired devices** | Device | **Pair**: click **Show pairing code** for a one-time code that Condr on a phone scans, with **Copy link** for another computer; the code expires after 10 minutes and the card names the device once it pairs. With both Peer-to-peer and TCP on, choose which the code uses; the TCP code uses an address this computer offers, picked from the field's list or typed. **Devices**: paired Devices with online ones first, each with **Revoke**. **Connections**: the **Peer-to-peer** and **TCP** switches, TCP's listen address, and **Restart Condr** while a change waits for a restart |
 | **Agent integrations** | Device | View hook status for each Agent, with one-click options to install, update or remove them |
-| **Developer** | This machine | Frame rate display toggle and quick-access buttons for application, config, data, state and log directories |
-| **Licenses** | This machine | Open-source dependencies and license details |
-| **About** | This machine | Version details, update channel selection, manual update check and automatic check toggle |
+| **Repositories** | Device | Each repository open on the Device, listed under the page: the ignored files a new worktree copies (`.worktreeinclude`), its setup and teardown (`condr.toml`), and its run configurations. **Save** (`Cmd/Ctrl + S`) writes them and approves the commands; leaving Settings with unsaved edits asks first |
 
 > **Access restriction**: when connected over TCP or P2P, settings that affect how other Devices connect to that Device (the proxy under `Network` and everything under **Connections** on `Paired devices`, including **Restart Condr**) are disabled to prevent accidental disconnection. Hover over any disabled option to view details. Change them on the Device itself or over SSH. All other settings remain editable, including **Show pairing code** and **Remove** (for any Device except the one currently in use).
 

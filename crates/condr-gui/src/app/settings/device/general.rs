@@ -33,53 +33,52 @@ pub(in crate::app) fn general_page(
     this: &SettingsView,
     settings: &Entity<SettingsView>,
     cx: &App,
-) -> SettingPage {
-    SettingPage::new(t!("settings.general.title"))
-        .icon(IconName::Settings2)
-        .default_open(true)
+) -> SettingsPage {
+    SettingsPage::new(t!("settings.general.title"))
         .group(status_group(this, cx))
         .group(
-            SettingGroup::new()
+            SettingsGroup::new()
                 .title(t!("settings.terminal"))
                 .item(
-                    SettingItem::new(
+                    SettingRow::text_field(
                         "Shell",
-                        text_field_row(settings, TextFieldId::Shell, Some("".into())),
+                        settings,
+                        TextFieldId::Shell,
+                        Some("".into()),
+                        false,
                     )
                     .description(t!("settings.general.shell_description").to_string()),
                 )
                 .item(
-                    SettingItem::new(
+                    SettingRow::switch(
+                        "shell-integration",
                         t!("settings.general.shell_integration"),
-                        SettingField::switch(
-                            {
-                                let settings = settings.clone();
-                                move |cx| {
-                                    selected_connection(&settings, cx, |c| {
-                                        c.model.settings.shell_integration
-                                    })
-                                    .unwrap_or_default()
-                                }
-                            },
-                            {
-                                let settings = settings.clone();
-                                move |on, cx| set_shell_integration(&settings, on, cx)
-                            },
-                        ),
+                        {
+                            let settings = settings.clone();
+                            move |cx| {
+                                selected_connection(&settings, cx, |c| {
+                                    c.model.settings.shell_integration
+                                })
+                                .unwrap_or_default()
+                            }
+                        },
+                        {
+                            let settings = settings.clone();
+                            move |on, cx| set_shell_integration(&settings, on, cx)
+                        },
                     )
-                    .description(t!("settings.general.shell_integration_description").to_string())
-                    .keywords(["prompt", "osc 133", "zsh", "bash", "fish"]),
+                    .description(t!("settings.general.shell_integration_description").to_string()),
                 ),
         )
         .group(
-            SettingGroup::new()
+            SettingsGroup::new()
                 .title(t!("settings.general.startup"))
                 .item(autostart_item(this, settings, cx)),
         )
         // Restart is the Device's own lifecycle, so it lives here for good, apart from
         // the read-only Status; Connections repeats it only while a change waits for it.
         .group(
-            SettingGroup::new()
+            SettingsGroup::new()
                 .title(t!("settings.restart.title"))
                 .item(restart_row(this, settings, cx)),
         )
@@ -101,44 +100,32 @@ pub(in crate::app) fn autostart_registered() -> bool {
 
 /// The switch for this machine's Autostart. Another Device's is its own login item,
 /// which no message reaches, so its page says how to change it there.
-fn autostart_item(this: &SettingsView, settings: &Entity<SettingsView>, cx: &App) -> SettingItem {
+fn autostart_item(this: &SettingsView, settings: &Entity<SettingsView>, cx: &App) -> SettingRow {
     let local = this
         .selected_connection(cx, |c| matches!(c.endpoint, Endpoint::Local(_)))
         .unwrap_or(false);
     if !local {
-        return SettingItem::new(
-            autostart_title(),
-            SettingField::render(|_, _, cx| {
-                div()
-                    .text_sm()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(t!("settings.general.autostart_remote"))
-            }),
-        )
+        return SettingRow::new(autostart_title(), |_, cx| {
+            div()
+                .text_sm()
+                .text_color(cx.theme().muted_foreground)
+                .child(t!("settings.general.autostart_remote"))
+        })
         .disabled(true);
     }
-    SettingItem::new(
+    SettingRow::switch(
+        "autostart",
         autostart_title(),
-        SettingField::switch(
-            {
-                let settings = settings.clone();
-                move |cx| settings.read(cx).autostart
-            },
-            {
-                let settings = settings.clone();
-                move |on, cx| set_autostart(&settings, on, cx)
-            },
-        ),
+        {
+            let settings = settings.clone();
+            move |cx| settings.read(cx).autostart
+        },
+        {
+            let settings = settings.clone();
+            move |on, cx| set_autostart(&settings, on, cx)
+        },
     )
     .description(t!("settings.general.autostart_description").to_string())
-    .keywords([
-        "autostart",
-        "login",
-        "boot",
-        "startup",
-        "launch agent",
-        "systemd",
-    ])
 }
 
 /// What flipping the Autostart switch does. Registering runs `loginctl` and `systemctl`
@@ -205,32 +192,27 @@ pub(in crate::app) fn set_shell_integration(
 /// What the Server last reported about itself: version, uptime, Session counts and the
 /// `warn`/`error` records it kept. Refreshed every `STATUS_REFRESH` while Settings is
 /// open.
-fn status_group(this: &SettingsView, cx: &App) -> SettingGroup {
-    let group = SettingGroup::new().title(t!("settings.status.title"));
+fn status_group(this: &SettingsView, cx: &App) -> SettingsGroup {
+    let group = SettingsGroup::new().title(t!("settings.status.title"));
     let health = this.selected_connection(cx, |c| c.health.clone()).flatten();
     let Some(health) = health else {
-        return group.item(SettingItem::render(|_, _, cx| {
+        return group.item(lazy(|_, cx| {
             div()
                 .text_sm()
                 .text_color(cx.theme().muted_foreground)
                 .child(t!("settings.status.waiting"))
         }));
     };
-    let value =
-        |text: String| SettingField::render(move |_, _, _| div().text_sm().child(text.clone()));
+    let value = |text: String| move |_: &mut Window, _: &mut App| div().text_sm().child(text);
     let this_version = condr_core::build_identity();
     let mismatch = health.version != this_version;
     let version = health.version.clone();
-    let version = SettingItem::new(
-        t!("settings.status.version"),
-        SettingField::render(move |_, _, cx| {
-            div()
-                .text_sm()
-                .when(mismatch, |this| this.text_color(cx.theme().warning))
-                .child(version.clone())
-        }),
-    )
-    .keywords(["version"]);
+    let version = SettingRow::new(t!("settings.status.version"), move |_, cx| {
+        div()
+            .text_sm()
+            .when(mismatch, |this| this.text_color(cx.theme().warning))
+            .child(version.clone())
+    });
     let version = if mismatch {
         version
             .description(t!("settings.status.version_differs", version = this_version).to_string())
@@ -241,52 +223,46 @@ fn status_group(this: &SettingsView, cx: &App) -> SettingGroup {
     let errors = health.recent_errors;
     let mut group = group
         .item(version)
-        .item(
-            SettingItem::new(
-                t!("settings.status.uptime"),
-                value(uptime_text(health.uptime_secs).into_owned()),
-            )
-            .keywords(["uptime"]),
-        )
-        .item(SettingItem::new("Session", value(session)).keywords(["workspaces", "panes"]));
+        .item(SettingRow::new(
+            t!("settings.status.uptime"),
+            value(uptime_text(health.uptime_secs).into_owned()),
+        ))
+        .item(SettingRow::new("Session", value(session)));
     if !errors.is_empty() {
         group = group.item(
-            SettingItem::new(
-                t!("settings.status.recent_errors"),
-                SettingField::render(move |_, _, cx| {
-                    let muted = cx.theme().muted_foreground;
-                    // Newest first, a repeat folded into its latest line.
-                    let mut lines: Vec<(&ServerLogRecord, usize)> = Vec::new();
-                    for record in errors.iter().rev() {
-                        match lines.iter_mut().find(|(seen, _)| {
-                            seen.level == record.level && seen.message == record.message
-                        }) {
-                            Some((_, repeats)) => *repeats += 1,
-                            None => lines.push((record, 1)),
-                        }
+            SettingRow::new(t!("settings.status.recent_errors"), move |_, cx| {
+                let muted = cx.theme().muted_foreground;
+                // Newest first, a repeat folded into its latest line.
+                let mut lines: Vec<(&ServerLogRecord, usize)> = Vec::new();
+                for record in errors.iter().rev() {
+                    match lines.iter_mut().find(|(seen, _)| {
+                        seen.level == record.level && seen.message == record.message
+                    }) {
+                        Some((_, repeats)) => *repeats += 1,
+                        None => lines.push((record, 1)),
                     }
-                    v_flex().gap_1().text_sm().children(lines.into_iter().map(
-                        |(record, repeats)| {
-                            let color = if record.level == "ERROR" {
-                                cx.theme().danger
-                            } else {
-                                cx.theme().warning
-                            };
-                            h_flex()
-                                .gap_2()
-                                .items_start()
-                                .child(div().text_color(color).child(record.level.clone()))
-                                .child(div().text_color(muted).child(relative_age(record.at)))
-                                .child(div().flex_1().min_w_0().child(record.message.clone()))
-                                .when(repeats > 1, |line| {
-                                    line.child(div().text_color(muted).child(format!("×{repeats}")))
-                                })
-                        },
-                    ))
-                }),
-            )
-            .layout(Axis::Vertical)
-            .keywords(["errors", "health"]),
+                }
+                v_flex()
+                    .gap_1()
+                    .text_sm()
+                    .children(lines.into_iter().map(|(record, repeats)| {
+                        let color = if record.level == "ERROR" {
+                            cx.theme().danger
+                        } else {
+                            cx.theme().warning
+                        };
+                        h_flex()
+                            .gap_2()
+                            .items_start()
+                            .child(div().text_color(color).child(record.level.clone()))
+                            .child(div().text_color(muted).child(relative_age(record.at)))
+                            .child(div().flex_1().min_w_0().child(record.message.clone()))
+                            .when(repeats > 1, |line| {
+                                line.child(div().text_color(muted).child(format!("×{repeats}")))
+                            })
+                    }))
+            })
+            .vertical(),
         );
     }
     group

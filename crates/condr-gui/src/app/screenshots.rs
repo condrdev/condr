@@ -13,13 +13,16 @@
 //! section by Workspace, by state and in the tree's order, the Ports page empty, with forwards, for one Device, the right
 //! sidebar's transfer strip, Git Graph on a repository with branches in dark and light and
 //! with a commit's Diff Pane beside it, the
-//! left sidebar with its Device folded, and a finished download's toast. The website's screenshots come from the same window, in `website`.
+//! left sidebar with its Device folded, Settings over the main window on a repository, on
+//! Appearance and asking before it is left, in dark and light, and a finished download's
+//! toast. The website's screenshots come from the same window, in `website`.
 
 mod website;
 
 pub(crate) use website::run as website;
 
 use super::ports::PortsScope;
+use super::settings::{SettingsPageId, SettingsTarget};
 use super::*;
 use crate::assets::CondrAssets;
 use condr_core::protocol::{LayoutCommand, LayoutResult, RelativePathBuf};
@@ -1183,16 +1186,15 @@ fn git_graph(
             .and_then(|connection| connection.resources.repository_settings.get(&workspace_id))
             .is_some()
     });
-    let settings_window: AnyWindowHandle = cx
-        .read(|app| view.read(app).settings_window)
-        .expect("Settings opened")
-        .into();
-    // An edit not saved yet, so the header's Revert and Save are live.
+    // Settings covers the main window (ADR 0089), its Device a remote one over TCP. It asked
+    // this Server, which keeps no paired devices, for them; its refusal is not the shot.
+    cx.update_window(window, |_, window, cx| window.clear_notifications(cx))
+        .unwrap();
     let settings_view = cx
-        .read(|app| view.read(app).settings_view.clone())
-        .and_then(|view| view.upgrade())
-        .expect("Settings view");
-    cx.update_window(settings_window, |_, window, cx| {
+        .read(|app| view.read(app).settings.clone())
+        .expect("Settings opened");
+    // An edit not saved yet, so the header's Revert and Save are live.
+    cx.update_window(window, |_, window, cx| {
         settings_view.update(cx, |this, cx| {
             if let Some(form) = this.repository_forms.get(&(1, workspace_id)) {
                 form.setup.update(cx, |state, cx| {
@@ -1208,28 +1210,50 @@ fn git_graph(
     })
     .unwrap();
     cx.run_until_parked();
-    shot(cx, settings_window, directory, "05n-repository-settings");
+    shot(cx, window, directory, "05n-repository-settings");
+    let appearance = cx.read(|app| view.read(app).appearance);
+    cx.update(|cx| apply_appearance(Appearance::Light, None, cx));
+    shot(cx, window, directory, "05n-repository-settings-light");
+    cx.update(|cx| apply_appearance(appearance, None, cx));
     // Its run configurations, the Run Configurations dialog's editor (ADR 0088).
     for _ in 0..4 {
         cx.simulate_event(
-            settings_window,
+            window,
             ScrollEvent {
-                position: point(px(600.), px(400.)),
+                position: point(px(900.), px(400.)),
                 delta: ScrollDelta::Pixels(point(px(0.), px(-400.))),
                 ..ScrollEvent::default()
             },
         );
         cx.run_until_parked();
     }
-    shot(
-        cx,
-        settings_window,
-        directory,
-        "05o-repository-run-configurations",
-    );
-    cx.update_window(settings_window, |_, window, _| window.remove_window())
-        .unwrap();
+    shot(cx, window, directory, "05o-repository-run-configurations");
+    // Leaving with that edit asks first.
+    update(cx, window, view, |this, window, cx| {
+        this.close_settings(window, cx)
+    });
+    wait_for_dialog(cx, window);
+    shot(cx, window, directory, "05p-settings-leave");
+    cx.update(|cx| apply_appearance(Appearance::Light, None, cx));
+    shot(cx, window, directory, "05p-settings-leave-light");
+    cx.update(|cx| apply_appearance(appearance, None, cx));
+    close_dialog(cx, window);
+    // An App page, the same whichever Device is picked.
+    cx.update_window(window, |_, _, cx| {
+        settings_view.update(cx, |this, cx| {
+            this.go_to(SettingsTarget::Page(SettingsPageId::Appearance), cx)
+        })
+    })
+    .unwrap();
     cx.run_until_parked();
+    shot(cx, window, directory, "05q-settings-appearance");
+    cx.update(|cx| apply_appearance(Appearance::Light, None, cx));
+    shot(cx, window, directory, "05q-settings-appearance-light");
+    cx.update(|cx| apply_appearance(appearance, None, cx));
+    update(cx, window, view, |this, window, cx| {
+        this.settings = None;
+        this.show_page(ContentPage::Workspace, window, cx)
+    });
     admin
         .layout(LayoutCommand::RemoveWorktree {
             workspace_id: worktree_id,

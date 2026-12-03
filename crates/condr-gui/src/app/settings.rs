@@ -1,117 +1,241 @@
 mod client;
 mod device;
+mod nav;
 mod qr;
+mod row;
 mod text_field;
 
 use super::*;
 use gpui_kit::component::kbd::Kbd;
+use gpui_kit::component::scroll::ScrollableElement as _;
+use gpui_kit::component::switch::Switch;
 use rust_i18n::t;
 
 pub(super) use client::*;
 pub(super) use device::*;
+pub(super) use nav::*;
+pub(super) use row::*;
 pub(super) use text_field::*;
 
-// Sized in rems so the window zooms with the base font, resolved against the main
-// window's rem size when it opens.
-const SETTINGS_WINDOW_WIDTH: Rems = rems(54.);
-const SETTINGS_WINDOW_HEIGHT: Rems = rems(34.);
-/// The page list on the left; two short page names need less than the default.
-const SETTINGS_SIDEBAR_WIDTH: Pixels = px(200.);
-// Wide enough for the page sidebar plus a label beside the Colors select.
-const SETTINGS_WINDOW_MIN_WIDTH: Rems = rems(40.);
-const SETTINGS_WINDOW_MIN_HEIGHT: Rems = rems(20.);
+actions!(settings, [CloseSettings]);
 
-/// Centered over the main window and kept inside that window's display, minus the
-/// taskbar or Dock: a main window on a secondary screen gets its Settings there, and
-/// a small screen gets a smaller Settings window rather than one hanging off the edge.
-fn settings_window_bounds(window: &Window, size: Size<Pixels>, cx: &App) -> Bounds<Pixels> {
-    let main = window.bounds();
-    let screen = window.display(cx).map(|display| display.visible_bounds());
-    let size = match &screen {
-        Some(screen) => gpui_kit::size(
-            size.width.min(screen.size.width),
-            size.height.min(screen.size.height),
-        ),
-        None => size,
-    };
-    let mut origin = point(
-        main.origin.x + (main.size.width - size.width) / 2.,
-        main.origin.y + (main.size.height - size.height) / 2.,
-    );
-    if let Some(screen) = screen {
-        origin.x = origin.x.min(screen.right() - size.width).max(screen.left());
-        origin.y = origin
-            .y
-            .min(screen.bottom() - size.height)
-            .max(screen.top());
-    }
-    Bounds::new(origin, size)
-}
+/// The key context of Settings, where Escape leaves it and Cmd/Ctrl+S saves the edited
+/// repositories.
+pub(in crate::app) const SETTINGS_CONTEXT: &str = "CondrSettings";
+
+/// The widest the page's column grows, centred in what the navigation leaves.
+const SETTINGS_PAGE_MAX_WIDTH: Rems = rems(52.);
 
 impl Condr {
-    /// Settings opens in its own window, as Zed does, so it can be moved aside while
-    /// the real Panes behind it show every change live. A second open re-activates it.
+    /// Cmd/Ctrl+, and the Settings button: Settings, or back from it when the main window
+    /// shows it and asks.
     pub(super) fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(existing) = self.settings_window
-            && existing
-                .update(cx, |_, window, _| window.activate_window())
-                .is_ok()
+        if self.is_main(window) && self.main_view().page == ContentPage::Settings {
+            self.close_settings(window, cx);
+        } else {
+            self.open_settings_at(None, window, cx);
+        }
+    }
+
+    /// Shows Settings over the whole main window, from whichever window asked, and
+    /// activates it (ADR 0089); `target`, or About's Updates while the update dot shows, or
+    /// the first page. Settings already showing goes to `target` in place.
+    pub(in crate::app) fn open_settings_at(
+        &mut self,
+        target: Option<SettingsTarget>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.main_view().page == ContentPage::Settings
+            && let Some(view) = self.settings.clone()
         {
+            // Going to another Device's repository reads `Condr`, which is on the stack.
+            if let Some(target) = target {
+                cx.defer(move |cx| view.update(cx, |view, cx| view.go_to(target, cx)));
+            }
+            if !self.is_main(window) {
+                let main = self.main_window();
+                self.activate_window(main, cx);
+            }
             return;
         }
-        let rem = window.rem_size();
-        let window_size = size(
-            SETTINGS_WINDOW_WIDTH.to_pixels(rem),
-            SETTINGS_WINDOW_HEIGHT.to_pixels(rem),
-        );
-        let min_size = size(
-            SETTINGS_WINDOW_MIN_WIDTH.to_pixels(rem),
-            SETTINGS_WINDOW_MIN_HEIGHT.to_pixels(rem),
-        );
-        let bounds = settings_window_bounds(window, window_size, cx);
-        // The bounds are in this display's coordinates; without the id, Windows
-        // would place them on the primary monitor.
-        let display_id = window.display(cx).map(|display| display.id());
-        let main_window = self.main_window();
+        let target = target.unwrap_or(if self.updates.pending() {
+            SettingsTarget::Updates
+        } else {
+            SettingsTarget::Page(SettingsPageId::APP[0])
+        });
+        // The view reads `Condr` as it is made, so it is made with neither on the stack:
+        // inside the main window's update, which leases its root, not this entity.
+        let handle = self.main_window();
         let owner = cx.weak_entity();
-        // Opening a window needs the App without this entity on the stack.
         cx.defer(move |cx| {
-            let options = WindowOptions {
-                display_id,
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                window_min_size: Some(min_size),
-                ..crate::assets::window_options()
-            };
-            let view_owner = owner.clone();
-            let opened = cx.open_window(options, |window, cx| {
-                window.set_window_title(&t!("settings.window_title"));
-                let view = cx.new(|cx| SettingsView::new(view_owner.clone(), window, cx));
-                view.read(cx).focus_handle.clone().focus(window, cx);
-                let _ =
-                    view_owner.update(cx, |this, _| this.settings_view = Some(view.downgrade()));
-                cx.new(|cx| Root::new(view, window, cx))
-            });
-            let _ = owner.update(cx, |this, cx| match opened {
-                Ok(handle) => {
-                    this.settings_window = Some(handle);
-                    // The window opened on the update; the dot has done its job.
-                    this.updates.mark_seen();
-                    // Closing the main window closes Settings too; otherwise it would
-                    // keep the process alive with nothing left to configure.
-                    this._settings_window_closed = Some(cx.on_window_closed(move |cx, _| {
-                        if !cx.windows().contains(&main_window) {
-                            let _ = handle.update(cx, |_, window, _| window.remove_window());
-                        }
-                    }));
-                }
-                Err(error) => this.report_error(t!("settings.open_failed", error = error), cx),
+            let _ = handle.update(cx, |_, window, cx| {
+                let view = cx.new(|cx| SettingsView::new(owner.clone(), window, cx));
+                view.update(cx, |view, cx| view.go_to(target, cx));
+                let _ = owner.update(cx, |this, cx| this.show_settings(view, window, cx));
+                window.activate_window();
             });
         });
     }
+
+    fn show_settings(
+        &mut self,
+        view: Entity<SettingsView>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let shown = self.main_view().page;
+        if shown != ContentPage::Settings {
+            self.settings_return = shown;
+        }
+        let focus = view.read(cx).focus_handle.clone();
+        self.settings = Some(view);
+        // Settings opened on the update; the dot has done its job.
+        self.updates.mark_seen();
+        self.show_page(ContentPage::Settings, window, cx);
+        // After whatever focus leaving Tasks mode deferred.
+        window.defer(cx, move |window, cx| focus.focus(window, cx));
+    }
+
+    /// ← Back, Escape and Cmd/Ctrl+, again: what the main window showed before Settings.
+    pub(in crate::app) fn close_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.is_main(window) {
+            let main = self.main_window();
+            self.in_window(main, cx, |this, window, cx| this.close_settings(window, cx));
+            return;
+        }
+        if self.main_view().page == ContentPage::Settings {
+            self.show_page(self.settings_return, window, cx);
+        }
+    }
+
+    pub(super) fn action_close_settings(
+        &mut self,
+        _: &CloseSettings,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.close_settings(window, cx);
+    }
+
+    /// Whether Settings may give way to `page` now. With a repository edited it asks to
+    /// save first, and shows `page` once answered (ADR 0089); otherwise it lets Settings go.
+    pub(in crate::app) fn leave_settings(
+        &mut self,
+        page: ContentPage,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(view) = self.settings.clone() else {
+            return true;
+        };
+        let edited = view.read(cx).edited_repositories(cx);
+        if edited.is_empty() {
+            self.settings = None;
+            self.settings_leave = None;
+            return true;
+        }
+        // Asking already, or another question is open: Settings stays until it is answered.
+        if window.has_active_dialog(cx) {
+            return false;
+        }
+        self.open_choice(
+            t!("settings.leave.title").into(),
+            t!("settings.leave.description").into(),
+            vec![
+                Choice::new(
+                    "cancel",
+                    t!("files.choice.cancel"),
+                    ChoiceStyle::Plain,
+                    true,
+                    |_, _, _| {},
+                ),
+                Choice::new(
+                    "dont-save",
+                    t!("files.choice.dont_save"),
+                    ChoiceStyle::Plain,
+                    true,
+                    move |this, window, cx| {
+                        this.settings = None;
+                        this.show_page(page, window, cx);
+                    },
+                ),
+                Choice::new(
+                    "save",
+                    t!("files.choice.save"),
+                    ChoiceStyle::Primary,
+                    true,
+                    move |this, _, cx| {
+                        let saves = view.read(cx).repository_saves(&edited, cx);
+                        if this.send_repository_saves(saves) {
+                            // Leaves once every answer came back saved; a refusal stays.
+                            this.settings_leave = Some(page);
+                        }
+                    },
+                ),
+            ],
+            window,
+            cx,
+        );
+        false
+    }
+
+    /// Going to a place `home` draws leaves Settings when that is the main window, as
+    /// going anywhere does (ADR 0089).
+    pub(in crate::app) fn leave_settings_for(
+        &mut self,
+        home: AnyWindowHandle,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if home != self.main_window() || self.main_view().page != ContentPage::Settings {
+            return;
+        }
+        if self.is_main(window) {
+            self.show_page(ContentPage::Workspace, window, cx);
+        } else {
+            self.in_window(home, cx, |this, window, cx| {
+                this.show_page(ContentPage::Workspace, window, cx)
+            });
+        }
+    }
+
+    /// Every repository save Settings waited on has landed saved: it leaves as asked.
+    pub(in crate::app) fn finish_settings_leave(&mut self, cx: &mut Context<Self>) {
+        let waiting = self
+            .connections
+            .iter()
+            .any(|connection| !connection.resources.repository_saves.is_empty());
+        if waiting {
+            return;
+        }
+        if let Some(page) = self.settings_leave.take() {
+            self.settings = None;
+            let main = self.main_window();
+            self.in_window(main, cx, move |this, window, cx| {
+                this.show_page(page, window, cx)
+            });
+        }
+    }
+
+    /// The title bar and the page while Settings shows: neither sidebar, no Tab strip.
+    pub(super) fn render_settings(
+        &self,
+        view: Entity<SettingsView>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let nav_width = SETTINGS_NAV_WIDTH.to_pixels(window.rem_size());
+        v_flex()
+            .size_full()
+            .child(settings_title_bar(nav_width, cx.weak_entity(), cx))
+            .child(div().flex_1().min_h_0().child(view))
+    }
 }
 
-/// The Settings window owns drafts, submission feedback and widget state. Applied
-/// preferences and Server reports live on `Condr`.
+/// Settings while it shows over the main window (ADR 0089): the page and Device picked,
+/// drafts, submission feedback and widget state. Applied preferences and Server reports
+/// live on `Condr`; leaving Settings drops this.
 pub(super) struct SettingsView {
     owner: WeakEntity<Condr>,
     focus_handle: FocusHandle,
@@ -123,7 +247,7 @@ pub(super) struct SettingsView {
     /// normalized form, so a half-edited value never reaches the theme or the config
     /// file, and reopening Settings starts from what is actually in use.
     pub(super) font_draft: TerminalFont,
-    /// Which Device the window shows; starts at this machine (ADR 0038).
+    /// The Device the Device section shows; this machine whenever Settings opens.
     pub(super) selected_device: ConnectionKey,
     /// The free-text fields; see `TextField` for how they commit.
     pub(super) font_family: TextField,
@@ -149,12 +273,13 @@ pub(super) struct SettingsView {
     /// The Copy button says "Copied" for a moment after a click.
     pub(super) invite_copied: bool,
     pub(super) _invite_copied_reset: Option<Task<()>>,
-    /// The page a Device's pages open on when first drawn; Kit keeps the selection from
-    /// then on. Tests point it at a page they need to see.
-    pub(super) initial_page: SelectIndex,
-    /// The window opened while the sidebar's dot showed a newer build: this machine's
-    /// pages first draw About's Updates group, where the dot was pointing.
-    open_on_update: bool,
+    /// The page shown, and on Repositories the repository picked in the navigation.
+    pub(super) page: SettingsPageId,
+    pub(super) repository: Option<WorkspaceId>,
+    /// Where the page scrolls on its next render: to its top on another page, or to the
+    /// picked repository's group or About's Updates.
+    reveal: Option<Reveal>,
+    scroll: ScrollHandle,
     /// The Device picker at the top. Its items mirror `device_keys` by index, refreshed
     /// on render when the connection list changes.
     device_select: Entity<DeviceSelect>,
@@ -178,10 +303,13 @@ pub(super) struct SettingsView {
     /// Each repository's fields on the Repositories page, by Device and the Workspace
     /// asked about (ADR 0086).
     pub(super) repository_forms: HashMap<(ConnectionKey, WorkspaceId), RepositoryForm>,
-    /// The repository whose group the Repositories page opens on, and how many times one
-    /// was asked for, which makes the page open there again.
-    pub(super) reveal: Option<WorkspaceId>,
-    pub(super) reveal_generation: u64,
+}
+
+#[derive(Clone, Copy)]
+enum Reveal {
+    Top,
+    Repository,
+    Updates,
 }
 
 /// How often the General page's health figures are refreshed while Settings is open.
@@ -221,9 +349,6 @@ fn device_choices(owner: &WeakEntity<Condr>, cx: &App) -> (Vec<ConnectionKey>, V
 
 impl SettingsView {
     fn new(owner: WeakEntity<Condr>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let open_on_update = owner
-            .upgrade()
-            .is_some_and(|owner| owner.read(cx).updates.pending());
         let [dark_color_scheme, light_color_scheme] =
             [ThemeMode::Dark, ThemeMode::Light].map(|mode| {
                 let current = owner
@@ -272,7 +397,7 @@ impl SettingsView {
             .upgrade()
             .map(|owner| owner.read(cx).terminal_font.clone())
             .unwrap_or_default();
-        // This machine has the most pages, and the About page the update dot points at.
+        // This machine, every time Settings opens (ADR 0089).
         let selected_device = owner
             .upgrade()
             .map(|owner| {
@@ -328,7 +453,7 @@ impl SettingsView {
             cx.observe(&owner, |_, _, cx| cx.notify()).detach();
         }
         let _ = owner.update(cx, |owner, _| {
-            // A pairing reported in an earlier Settings window is old news.
+            // A pairing reported while Settings last showed is old news.
             for connection in &mut owner.connections {
                 connection.just_paired = None;
             }
@@ -385,8 +510,10 @@ impl SettingsView {
             _saved_clear: None,
             listen_refused: false,
             proxy_url_refused: None,
-            initial_page: SelectIndex::default(),
-            open_on_update,
+            page: SettingsPageId::APP[0],
+            repository: None,
+            reveal: None,
+            scroll: ScrollHandle::new(),
             device_select,
             device_keys,
             device_labels,
@@ -396,8 +523,6 @@ impl SettingsView {
             refusal: None,
             _recorder: key_recorder(window, cx),
             repository_forms: HashMap::new(),
-            reveal: None,
-            reveal_generation: 0,
             _status_refresh: cx.spawn(async move |this, cx| {
                 loop {
                     // Every second while a code shows: its countdown ticks, and a device
@@ -508,152 +633,203 @@ impl SettingsView {
     }
 }
 
+impl SettingsView {
+    /// Shows `target`: its page, its Device for a repository, and where the page scrolls.
+    pub(in crate::app) fn go_to(&mut self, target: SettingsTarget, cx: &mut Context<Self>) {
+        let (page, repository, reveal) = match target {
+            SettingsTarget::Page(page) => (page, None, Reveal::Top),
+            SettingsTarget::Repository(key, workspace_id) => {
+                if key != self.selected_device {
+                    self.select_device(key, cx);
+                }
+                (
+                    SettingsPageId::Repositories,
+                    Some(workspace_id),
+                    Reveal::Repository,
+                )
+            }
+            SettingsTarget::Updates => (SettingsPageId::About, None, Reveal::Updates),
+        };
+        self.page = page;
+        self.repository = repository;
+        self.reveal = Some(reveal);
+        cx.notify();
+    }
+
+    /// The page shown, and the index of the group to reveal on Repositories; `None` for a
+    /// Device page while the Device is not connected, or Repositories with none open.
+    fn build_page(
+        &mut self,
+        settings: &Entity<Self>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<(SettingsPage, Option<usize>)> {
+        let connected = self
+            .selected_connection(cx, |c| c.status == ConnectionStatus::Connected)
+            .unwrap_or(false);
+        if self.page.is_device() && !connected {
+            return None;
+        }
+        let page = match self.page {
+            SettingsPageId::Appearance => appearance_page(
+                &self.owner,
+                settings,
+                &self.dark_color_scheme,
+                &self.light_color_scheme,
+                &self.code_theme,
+            ),
+            SettingsPageId::Notifications => notifications_page(&self.owner),
+            SettingsPageId::Power => power_page(&self.owner),
+            SettingsPageId::Shortcuts => shortcuts_page(&self.owner, settings, cx),
+            SettingsPageId::Developer => developer_page(&self.owner),
+            SettingsPageId::Licenses => licenses_page(&self.licenses),
+            SettingsPageId::About => about_page(&self.owner, cx),
+            SettingsPageId::General => general_page(self, settings, cx),
+            SettingsPageId::Network => network_page(self, settings, cx),
+            SettingsPageId::Paired => paired_page(self, settings, cx),
+            SettingsPageId::Agents => agents_page(settings, self.connection_hooks(cx)),
+            SettingsPageId::Repositories => return repositories_page(self, settings, window, cx),
+        };
+        Some((page, None))
+    }
+}
+
 impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.take_repository_reveal(cx);
         self.refresh_device_choices(window, cx);
         self.follow_device_values(cx);
         let settings = cx.entity();
-        let (local, connected) = self
-            .selected_connection(cx, |c| {
-                (
-                    matches!(c.endpoint, Endpoint::Local(_)),
-                    c.status == ConnectionStatus::Connected,
-                )
-            })
-            .unwrap_or((true, false));
-        // Pages by topic, whichever process reads them (ADR 0038): every connected Device
-        // opens on General, this machine adds the GUI's pages around the other Device
-        // pages, and a Device that is not connected has no Device pages.
-        let mut pages = Vec::new();
-        if connected {
-            pages.push(general_page(self, &settings, cx));
-        }
-        if local {
-            pages.extend([
-                appearance_page(
-                    &self.owner,
-                    &settings,
-                    &self.dark_color_scheme,
-                    &self.light_color_scheme,
-                    &self.code_theme,
-                ),
-                notifications_page(&self.owner),
-                power_page(&self.owner),
-                shortcuts_page(&self.owner, &settings, cx),
-            ]);
-        }
-        if connected {
-            pages.extend([
-                network_page(self, &settings, cx),
-                paired_page(self, &settings, cx),
-                agents_page(&settings, self.connection_hooks(cx)),
-            ]);
-        }
-        let mut revealed = None;
-        if connected && let Some((page, group)) = repositories_page(self, &settings, window, cx) {
-            if let Some(group_ix) = group {
-                revealed = Some(SelectIndex {
-                    page_ix: pages.len(),
-                    group_ix: Some(group_ix),
-                });
-            }
-            pages.push(page);
-        }
-        if local {
-            pages.extend([
-                developer_page(&self.owner),
-                licenses_page(&self.licenses),
-                about_page(&self.owner, self.open_on_update, cx),
-            ]);
-        }
-        let initial = if let Some(revealed) = revealed {
-            revealed
-        } else if local && self.open_on_update {
-            // About is the last page and Updates its second group.
-            SelectIndex {
-                page_ix: pages.len() - 1,
-                group_ix: Some(1),
-            }
-        } else {
-            self.initial_page
-        };
-        let content = if pages.is_empty() {
+        let page = self.build_page(&settings, window, cx);
+        let theme = cx.theme();
+        let column = |element: AnyElement| {
             div()
-                .debug_selector(|| "settings-device-offline".into())
-                .p_4()
-                .text_sm()
-                .text_color(cx.theme().muted_foreground)
-                .child(t!("settings.device_offline"))
-                .into_any_element()
-        } else {
-            // Kit keeps the selection per id, so each Device, connected or not, and each
-            // initial page keeps its own.
-            Settings::new(SharedString::from(format!(
-                "condr-settings-{}-{connected}-{}-{}",
-                self.selected_device, initial.page_ix, self.reveal_generation
-            )))
-            .sidebar_width(SETTINGS_SIDEBAR_WIDTH)
-            .with_group_variant(gpui_kit::component::group_box::GroupBoxVariant::Outline)
-            .default_selected_index(initial)
-            // Kit draws the page title at body size, level with the group titles.
-            .pages(pages.into_iter().map(|page| {
-                page.header_style(&StyleRefinement::default().text_lg().font_semibold())
-            }))
-            .into_any_element()
+                .w_full()
+                .max_w(SETTINGS_PAGE_MAX_WIDTH)
+                .px_6()
+                .child(element)
         };
-        let header = device_header(self, &self.device_select, cx);
-        // The dialog layer sits beside the page, not inside it, so Escape in a dialog
-        // closes the dialog and not the window.
-        div().size_full().relative().child(
-            v_flex()
-                .id("condr-settings-window")
-                .debug_selector(|| "settings-content".into())
-                .key_context(SETTINGS_CONTEXT)
-                .track_focus(&self.focus_handle)
-                .on_action(
-                    cx.listener(|this, _: &SaveRepositories, _, cx| this.save_repositories(cx)),
-                )
-                .size_full()
-                .bg(cx.theme().background)
-                .text_color(cx.theme().foreground)
-                .on_key_down(|event, window, _| {
-                    if event.keystroke.key == "escape" {
-                        window.remove_window();
-                    }
-                })
-                .child(title_bar(t!("settings.window_title"), cx))
-                .child(header)
-                .child(div().flex_1().min_h_0().child(content)),
-        )
+        let content = match page {
+            None => div()
+                .debug_selector(|| "settings-device-offline".into())
+                .p_6()
+                .text_sm()
+                .text_color(theme.muted_foreground)
+                .child(t!("settings.device_offline"))
+                .into_any_element(),
+            Some((page, repository_ix)) => {
+                match self.reveal.take() {
+                    Some(Reveal::Top) => self.scroll.set_offset(point(px(0.), px(0.))),
+                    Some(Reveal::Repository) => match repository_ix {
+                        Some(ix) => self.scroll.scroll_to_top_of_item(ix),
+                        None => self.scroll.set_offset(point(px(0.), px(0.))),
+                    },
+                    // About's second group.
+                    Some(Reveal::Updates) => self.scroll.scroll_to_top_of_item(1),
+                    None => {}
+                }
+                // The header does not scroll, so Revert and Save stay in reach (ADR 0086).
+                let header = h_flex()
+                    .w_full()
+                    .justify_center()
+                    .border_b_1()
+                    .border_color(theme.border)
+                    .child(column(
+                        // Actions beside the title, clear of the toasts in the corner.
+                        h_flex()
+                            .w_full()
+                            .py_3()
+                            .gap_3()
+                            .items_center()
+                            .child(
+                                div()
+                                    .debug_selector(|| "settings-page-title".into())
+                                    .text_lg()
+                                    .font_semibold()
+                                    .child(page.title),
+                            )
+                            .children(page.actions)
+                            .into_any_element(),
+                    ));
+                // The groups are the scrolled element's own children, so a group's index
+                // is what the scroll handle reveals.
+                let groups = div()
+                    .id("settings-page")
+                    .size_full()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .py_4()
+                    .gap_6()
+                    .children(
+                        page.groups
+                            .into_iter()
+                            .map(|group| column(group.into_any_element())),
+                    );
+                v_flex()
+                    .size_full()
+                    .child(header)
+                    .child(
+                        div()
+                            .relative()
+                            .flex_1()
+                            .min_h_0()
+                            .child(groups)
+                            .vertical_scrollbar(&self.scroll),
+                    )
+                    .into_any_element()
+            }
+        };
+        let nav_width = SETTINGS_NAV_WIDTH.to_pixels(window.rem_size());
+        h_flex()
+            .id("condr-settings")
+            .debug_selector(|| "settings-content".into())
+            .key_context(SETTINGS_CONTEXT)
+            .track_focus(&self.focus_handle)
+            .on_action(cx.listener(|this, _: &SaveRepositories, _, cx| this.save_repositories(cx)))
+            // Escape in a field leaves the field, which commits it; Escape again leaves
+            // Settings (ADR 0089).
+            .on_action(cx.listener(|this, _: &CloseSettings, window, cx| {
+                if this.focus_handle.is_focused(window) {
+                    cx.propagate();
+                } else {
+                    this.focus_handle.focus(window, cx);
+                }
+            }))
+            .size_full()
+            .bg(cx.theme().background)
+            .text_color(cx.theme().foreground)
+            .child(self.render_nav(nav_width, cx))
+            .child(div().flex_1().min_w_0().h_full().child(content))
     }
 }
 
 /// A switch bound to one of Condr's own settings; without the main window it shows
-/// `default`.
+/// `default`. `title` is its accessible name.
 fn condr_switch(
     owner: &WeakEntity<Condr>,
+    id: &'static str,
+    title: impl Into<SharedString>,
     default: bool,
     get: fn(&Condr) -> bool,
     set: fn(&mut Condr, bool, &mut Context<Condr>),
-) -> SettingField<bool> {
-    let (value_owner, set_owner) = (owner.clone(), owner.clone());
-    SettingField::switch(
-        move |cx| {
-            value_owner
-                .upgrade()
-                .map_or(default, |owner| get(owner.read(cx)))
-        },
-        move |enabled, cx| {
-            let _ = set_owner.update(cx, |owner, cx| set(owner, enabled, cx));
-        },
-    )
-    .default_value(default)
+) -> impl FnOnce(&mut Window, &mut App) -> Switch + 'static {
+    let owner = owner.clone();
+    let title = title.into();
+    move |_, cx| {
+        let checked = owner.upgrade().map_or(default, |owner| get(owner.read(cx)));
+        switch(id, title, checked, move |enabled, cx| {
+            let _ = owner.update(cx, |owner, cx| set(owner, enabled, cx));
+        })
+    }
 }
 
-/// A setting whose control is a small outlined button, made anew on every render.
-fn button_field(button: impl Fn() -> Button + 'static) -> SettingField<SharedString> {
-    SettingField::render(move |_, _, _| button().small().outline())
+/// A setting whose control is a small outlined button.
+fn button_field(
+    button: impl FnOnce() -> Button + 'static,
+) -> impl FnOnce(&mut Window, &mut App) -> Button + 'static {
+    move |_, _| button().small().outline()
 }
 
 impl SettingsView {
@@ -668,21 +844,14 @@ impl SettingsView {
     }
 }
 
-/// Shows the Device's page `page_ix`; tests call it without the sidebar. A new initial
-/// page starts a fresh Kit selection, so it works after the window has drawn.
+/// Shows `page`; tests call it without the navigation.
 #[cfg(all(test, feature = "test-support"))]
 pub(in crate::app) fn select_settings_page(
     settings: &Entity<SettingsView>,
-    page_ix: usize,
+    page: SettingsPageId,
     cx: &mut App,
 ) {
-    settings.update(cx, |this, cx| {
-        this.initial_page = SelectIndex {
-            page_ix,
-            group_ix: None,
-        };
-        cx.notify();
-    });
+    settings.update(cx, |this, cx| this.go_to(SettingsTarget::Page(page), cx));
 }
 
 #[cfg(test)]

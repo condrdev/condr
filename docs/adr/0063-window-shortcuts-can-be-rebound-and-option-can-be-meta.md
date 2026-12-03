@@ -2,6 +2,8 @@
 
 Status: accepted 2026-11-12.
 
+> ADR 0089 records in the main window, which Settings now covers: Escape there cancels the recording rather than leaving Settings, and Cmd/Ctrl+, is recorded. A row that differs from the defaults has Condr's own reset button, Kit's `Settings` being gone.
+
 Every window shortcut was fixed per platform, and on macOS Option always typed the character macOS composes, so Option+B gave `∫` and a shell's word movement had no key. Both came up together on the roadmap, and both are this machine's GUI preferences in `[client]`.
 
 ## Rebinding

@@ -63,6 +63,8 @@ pub(super) enum ContentPage {
     Tasks,
     /// Where a Device's Teams are kept (ADR 0082).
     Experts,
+    /// The main window's alone, over the whole window (ADR 0089).
+    Settings,
 }
 
 /// What one of this Client's windows keeps for itself; the connections, the Panes, the
@@ -214,15 +216,18 @@ impl Condr {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let view = self.window_view_mut(window);
+        let view = self.window_view(window);
+        let shown = view.page;
         // The Tasks window shows Tasks and nothing else (ADR 0069).
-        if view.scope == WindowScope::Tasks {
+        if view.scope == WindowScope::Tasks || shown == page {
             return;
         }
-        let shown = std::mem::replace(&mut view.page, page);
-        if shown == page {
+        // Edited repositories are asked about first (ADR 0089).
+        if shown == ContentPage::Settings && !self.leave_settings(page, window, cx) {
             return;
         }
+        let view = self.window_view_mut(window);
+        view.page = page;
         if (shown == ContentPage::Tasks) != (page == ContentPage::Tasks) {
             if page != ContentPage::Tasks {
                 view.tasks_dock = None;
@@ -230,6 +235,15 @@ impl Condr {
             self.rebuild_window_dock(window, cx);
             self.sync_terminal_focus(window, cx);
             self.schedule_state_save(cx);
+        } else if shown == ContentPage::Settings {
+            // The keyboard goes back to the Pane it left (ADR 0089).
+            let view = self.window_view(window);
+            match (view.dock_surface, self.view_focused_pane(view)) {
+                (Some(surface), Some(pane_id)) => {
+                    self.focus_pane_panel(surface, pane_id, window, cx)
+                }
+                _ => view.focus_handle.clone().focus(window, cx),
+            }
         }
         cx.notify();
     }
@@ -568,8 +582,14 @@ impl Condr {
                     return;
                 }
                 let main = self.main_view_mut();
-                main.page = ContentPage::Workspace;
+                // Settings stays, and gives way to the Workspace instead (ADR 0089).
+                if main.page != ContentPage::Settings {
+                    main.page = ContentPage::Workspace;
+                }
                 main.tasks_dock = None;
+                if self.settings_return == ContentPage::Tasks {
+                    self.settings_return = ContentPage::Workspace;
+                }
             }
             WindowScope::Device(key) => {
                 if from_main {

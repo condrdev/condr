@@ -3,17 +3,18 @@
 use super::*;
 use rust_i18n::t;
 
-pub(in crate::app) fn developer_page(owner: &WeakEntity<Condr>) -> SettingPage {
-    SettingPage::new(t!("settings.developer.title"))
-        .icon(IconName::Inspector)
+pub(in crate::app) fn developer_page(owner: &WeakEntity<Condr>) -> SettingsPage {
+    SettingsPage::new(t!("settings.developer.title"))
         .group(
-            SettingGroup::new()
+            SettingsGroup::new()
                 .title(t!("settings.developer.diagnostics"))
                 .item(
-                    SettingItem::new(
+                    SettingRow::new(
                         t!("settings.developer.fps_monitor"),
                         condr_switch(
                             owner,
+                            "fps-monitor",
+                            t!("settings.developer.fps_monitor"),
                             false,
                             |condr| condr.fps_monitor,
                             |condr, enabled, cx| condr.set_fps_monitor(enabled, cx),
@@ -23,7 +24,7 @@ pub(in crate::app) fn developer_page(owner: &WeakEntity<Condr>) -> SettingPage {
                 ),
         )
         .group(
-            SettingGroup::new()
+            SettingsGroup::new()
                 .title(t!("settings.developer.locations"))
                 .item(location_row(
                     owner,
@@ -59,19 +60,15 @@ pub(in crate::app) fn developer_page(owner: &WeakEntity<Condr>) -> SettingPage {
 /// button that shows it in the file manager. A directory the platform cannot name
 /// has no button. Only this machine: the protocol carries no Server paths. `key` names
 /// the label's message and the button.
-fn location_row(
-    owner: &WeakEntity<Condr>,
-    key: &'static str,
-    path: Option<PathBuf>,
-) -> SettingItem {
+fn location_row(owner: &WeakEntity<Condr>, key: &'static str, path: Option<PathBuf>) -> SettingRow {
     let label = t!(key);
     let Some(path) = path else {
-        return SettingItem::new(label, SettingField::render(|_, _, _| div()))
+        return SettingRow::new(label, |_, _| div())
             .description(t!("settings.developer.unavailable").to_string());
     };
     let description = SharedString::from(path.display().to_string());
     let owner = owner.clone();
-    SettingItem::new(
+    SettingRow::new(
         label.clone(),
         button_field(move || {
             let owner = owner.clone();
@@ -94,5 +91,4 @@ fn location_row(
         }),
     )
     .description(description)
-    .keywords(["directory", "folder", "path"])
 }

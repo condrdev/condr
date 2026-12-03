@@ -5,16 +5,11 @@ use rust_i18n::t;
 use std::borrow::Cow;
 
 /// Built on every render like the other pages, so a found update or a changed channel
-/// shows as soon as the owner notifies. `open_on_update` unfolds its Updates entry in
-/// the page list, where the window's first draw selects it.
-pub(in crate::app) fn about_page(
-    owner: &WeakEntity<Condr>,
-    open_on_update: bool,
-    cx: &App,
-) -> SettingPage {
+/// shows as soon as the owner notifies.
+pub(in crate::app) fn about_page(owner: &WeakEntity<Condr>, cx: &App) -> SettingsPage {
     let link_row =
         |label: Cow<'static, str>, id: &'static str, button: SharedString, url: &'static str| {
-            SettingItem::new(
+            SettingRow::new(
                 label,
                 button_field(move || {
                     Button::new(SharedString::from(format!("about-{id}")))
@@ -24,56 +19,45 @@ pub(in crate::app) fn about_page(
             )
             .description(url)
         };
-    SettingPage::new(t!("settings.about.title"))
-        .icon(IconName::Info)
-        .default_open(open_on_update)
+    SettingsPage::new(t!("settings.about.title"))
         .group(
-            SettingGroup::new()
-                .item(
-                    SettingItem::render(|_, _, cx| {
-                        h_flex()
-                            .gap_3()
-                            .items_center()
-                            .child(img(APP_LOGO).size_8())
-                            .child(
-                                v_flex().child(condr_core::APP_NAME).child(
-                                    div()
-                                        .text_sm()
-                                        .text_color(cx.theme().muted_foreground)
-                                        .child(t!(
-                                            "settings.about.version",
-                                            version = condr_core::build_identity()
-                                        )),
-                                ),
-                            )
-                    })
-                    .keywords(["about", "version"]),
-                )
-                .item(
-                    link_row(
-                        t!("settings.about.source_code"),
-                        "GitHub",
-                        "GitHub".into(),
-                        REPOSITORY_URL,
-                    )
-                    .keywords(["github", "repository"]),
-                )
-                .item(
-                    link_row(
-                        t!("settings.about.documentation"),
-                        "Docs",
-                        t!("settings.about.docs").into(),
-                        DOCS_URL,
-                    )
-                    .keywords(["docs", "website", "help"]),
-                ),
+            SettingsGroup::new()
+                .item(lazy(|_, cx| {
+                    h_flex()
+                        .gap_3()
+                        .items_center()
+                        .child(img(APP_LOGO).size_8())
+                        .child(
+                            v_flex().child(condr_core::APP_NAME).child(
+                                div()
+                                    .text_sm()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(t!(
+                                        "settings.about.version",
+                                        version = condr_core::build_identity()
+                                    )),
+                            ),
+                        )
+                }))
+                .item(link_row(
+                    t!("settings.about.source_code"),
+                    "GitHub",
+                    "GitHub".into(),
+                    REPOSITORY_URL,
+                ))
+                .item(link_row(
+                    t!("settings.about.documentation"),
+                    "Docs",
+                    t!("settings.about.docs").into(),
+                    DOCS_URL,
+                )),
         )
         .group(updates_group(owner, cx))
 }
 
 /// The update check: the newer build it found, if any, its switch, its channel and the
 /// Check button (ADR 0029).
-fn updates_group(owner: &WeakEntity<Condr>, cx: &App) -> SettingGroup {
+fn updates_group(owner: &WeakEntity<Condr>, cx: &App) -> SettingsGroup {
     let (state, checking) = owner
         .upgrade()
         .map(|owner| {
@@ -95,11 +79,11 @@ fn updates_group(owner: &WeakEntity<Condr>, cx: &App) -> SettingGroup {
         UpdateState::Available(update) => Some(update),
         UpdateState::Unknown | UpdateState::UpToDate => None,
     };
-    SettingGroup::new()
+    SettingsGroup::new()
         .title(t!("settings.updates.title"))
         .items(available.map(|update| {
             let url = update.url.clone();
-            SettingItem::new(
+            SettingRow::new(
                 t!("settings.updates.available", name = update.name),
                 button_field(move || {
                     let url = url.clone();
@@ -110,48 +94,46 @@ fn updates_group(owner: &WeakEntity<Condr>, cx: &App) -> SettingGroup {
                 }),
             )
             .description(update.url)
-            .keywords(["update", "release", "download"])
         }))
         .item(
-            SettingItem::new(
+            SettingRow::new(
                 t!("settings.updates.automatic"),
                 condr_switch(
                     owner,
+                    "auto-check-updates",
+                    t!("settings.updates.automatic"),
                     true,
                     |condr| condr.updates.automatic(),
                     |condr, enabled, cx| condr.set_auto_check_updates(enabled, cx),
                 ),
             )
-            .description(t!("settings.updates.automatic_description").to_string())
-            .keywords(["update", "version"]),
+            .description(t!("settings.updates.automatic_description").to_string()),
         )
         .item(
-            SettingItem::new(
+            SettingRow::dropdown(
+                "update-channel",
                 t!("settings.updates.channel"),
-                SettingField::dropdown(
-                    options,
-                    move |cx| {
-                        selected_owner
-                            .upgrade()
-                            .map_or_else(UpdateChannel::of_this_build, |owner| {
-                                owner.read(cx).updates.channel()
-                            })
-                            .as_str()
-                            .into()
-                    },
-                    move |value: SharedString, cx| {
-                        let channel = UpdateChannel::from_str(&value);
-                        let _ = select_owner
-                            .update(cx, |owner, cx| owner.set_update_channel(channel, cx));
-                    },
-                )
-                .default_value(UpdateChannel::of_this_build().as_str()),
+                options,
+                move |cx| {
+                    selected_owner
+                        .upgrade()
+                        .map_or_else(UpdateChannel::of_this_build, |owner| {
+                            owner.read(cx).updates.channel()
+                        })
+                        .as_str()
+                        .into()
+                },
+                move |value: SharedString, cx| {
+                    let channel = UpdateChannel::from_str(&value);
+                    let _ =
+                        select_owner.update(cx, |owner, cx| owner.set_update_channel(channel, cx));
+                },
+                Some(UpdateChannel::of_this_build().as_str()),
             )
-            .description(t!("settings.updates.channel_description").to_string())
-            .keywords(["update", "nightly", "stable", "version"]),
+            .description(t!("settings.updates.channel_description").to_string()),
         )
         .item(
-            SettingItem::new(
+            SettingRow::new(
                 t!("settings.updates.check_now"),
                 button_field(move || {
                     let owner = check_now_owner.clone();
@@ -164,7 +146,6 @@ fn updates_group(owner: &WeakEntity<Condr>, cx: &App) -> SettingGroup {
                         })
                 }),
             )
-            .description(check_now_status.to_string())
-            .keywords(["update", "version"]),
+            .description(check_now_status.to_string()),
         )
 }

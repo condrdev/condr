@@ -784,28 +784,16 @@ impl Condr {
     }
 }
 
-/// The drawn title bar every Condr window uses: logo, title, and the theme's flat
-/// title-bar color rather than the Kit's default gradient.
-pub(super) fn title_bar(title: impl Into<SharedString>, cx: &App) -> TitleBar {
-    TitleBar::new().bg(cx.theme().title_bar).child(
-        h_flex()
-            .gap_2()
-            .items_center()
-            .child(img(APP_LOGO).size_4().flex_shrink_0())
-            .child(title.into()),
-    )
-}
-
 /// The Kit's own inset before the title bar's content: room for macOS traffic lights,
 /// a small margin elsewhere. Private to the Kit, so mirrored here to line the sidebar
 /// segment up with the sidebar below it.
 #[cfg(target_os = "macos")]
-const TITLE_BAR_LEFT_PADDING: Pixels = px(80.);
+pub(super) const TITLE_BAR_LEFT_PADDING: Pixels = px(80.);
 #[cfg(not(target_os = "macos"))]
-const TITLE_BAR_LEFT_PADDING: Pixels = px(12.);
+pub(super) const TITLE_BAR_LEFT_PADDING: Pixels = px(12.);
 /// The Kit Sidebar pads its content by this much, so the title segment ends its own
 /// content on the same line and the buttons down the right edge line up.
-const SIDEBAR_CONTENT_GUTTER: Pixels = px(12.);
+pub(super) const SIDEBAR_CONTENT_GUTTER: Pixels = px(12.);
 /// A small icon-only Kit button: the least the title segment must hold for its toggle.
 const TITLE_TOGGLE_SLOT: Pixels = px(24.);
 
@@ -939,6 +927,11 @@ impl Render for Condr {
         }
         self.ask_file_prompts(window, cx);
         self.ask_run_settings(window);
+        if self.window_view(window).page == ContentPage::Settings
+            && let Some(settings) = self.settings.clone()
+        {
+            return self.render_settings_window(settings, window, cx);
+        }
         let owner = cx.entity();
         let sidebar = self
             .window_view_mut(window)
@@ -1278,6 +1271,38 @@ impl Render for Condr {
                     this.child(title_bar).child(columns.children(strip))
                 }
             })
+            .when(self.fps_monitor, |this| this.child(fps_monitor(window, cx)))
+            .into_any_element()
+    }
+}
+
+impl Condr {
+    /// The main window while Settings covers it (ADR 0089): its title bar and page, with the
+    /// window's keys and the actions that still apply.
+    fn render_settings_window(
+        &mut self,
+        settings: Entity<SettingsView>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let view = self.window_view(window);
+        div()
+            .key_context(SHORTCUT_CONTEXT)
+            .track_focus(&view.focus_handle)
+            .on_key_down(cx.listener(Self::key_down))
+            .on_key_up(cx.listener(Self::key_up))
+            .on_action(cx.listener(Self::action_open_settings))
+            .on_action(cx.listener(Self::action_close_settings))
+            .on_action(cx.listener(Self::action_open_command_palette))
+            .on_action(cx.listener(Self::action_add_server))
+            .on_action(cx.listener(Self::action_quit_app))
+            .on_action(|_: &MinimizeWindow, window, _| window.minimize_window())
+            .on_action(|_: &ZoomWindow, window, _| window.zoom_window())
+            .on_action(|_: &ToggleFullScreen, window, _| window.toggle_fullscreen())
+            .size_full()
+            .bg(cx.theme().background)
+            .text_color(cx.theme().foreground)
+            .child(self.render_settings(settings, window, cx))
             .when(self.fps_monitor, |this| this.child(fps_monitor(window, cx)))
             .into_any_element()
     }

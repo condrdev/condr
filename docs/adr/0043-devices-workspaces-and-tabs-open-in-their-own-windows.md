@@ -2,6 +2,8 @@
 
 Status: proposed 2026-10-14. Revised 2026-10-28 against ADR 0045 and ADR 0046: the right sidebar stays with its Workspace, a click that retargets a viewer Tab activates no window, detached windows gain Bring back, and the left sidebar lists only the window's scope. Built 2026-10-28, every change below included; it is accepted once the acceptance on Windows with two screens that Delivery names has passed. When accepted, it amends ADR 0020 (a third kind of page in the content area), ADR 0021 (a View also says which window shows what), ADR 0023 (the state file gains a list of windows), ADR 0036 and ADR 0041 (one Client with several windows).
 
+> ADR 0089 makes Settings a page of the main window rather than a window of its own; Cmd/Ctrl+, from any window shows it there and brings the main window forward.
+
 A person developing with two screens has one Condr window, and every mainstream tool is a single-window application. A Device, a Workspace or a Tab can be opened in a window of its own, moved to the other screen, and brought back. This is the GUI's own affair: the protocol, the Server, the Session and the Companion do not change, and the `condr` CLI gains no surface.
 
 ## Windows

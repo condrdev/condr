@@ -453,8 +453,10 @@ impl Condr {
             });
             return;
         }
-        // A place is not an Agent: Go to leaves Tasks mode for it (ADR 0068).
+        // A place is not an Agent: Go to leaves Tasks mode for it (ADR 0068), and Settings.
         self.leave_tasks_mode(window, cx);
+        let home = self.home_window(key, Some(workspace_id), tab_id);
+        self.leave_settings_for(home, window, cx);
         let pane_id = self.connection(key).and_then(|connection| {
             let session = connection.session()?;
             let tab_id = tab_id.or_else(|| connection.viewed_tab_id(session, workspace_id))?;
@@ -483,7 +485,10 @@ impl Condr {
             self.active_connection = key;
             self.refresh_target_pane(key);
         }
-        if let Some(view) = self.windows.iter_mut().find(|view| view.handle == home) {
+        self.leave_settings_for(home, window, cx);
+        if let Some(view) = self.windows.iter_mut().find(|view| view.handle == home)
+            && view.page != ContentPage::Settings
+        {
             view.page = ContentPage::Workspace;
         }
         self.activate_window(home, cx);

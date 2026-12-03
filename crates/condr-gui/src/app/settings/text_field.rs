@@ -10,7 +10,7 @@ const SAVED_HINT: Duration = Duration::from_secs(2);
 /// the user. `committed` is the last accepted draft (including a staged Listen address),
 /// not the normalized value that came back.
 pub(in crate::app) struct TextField {
-    pub(super) input: Entity<InputState>,
+    pub(in crate::app) input: Entity<InputState>,
     pub(super) draft: SharedString,
     pub(super) committed: SharedString,
     /// The Server's value when the field last took one: a different one, from the first
@@ -50,6 +50,18 @@ pub(in crate::app) enum TextFieldId {
     Shell,
     Listen,
     ProxyUrl,
+}
+
+impl TextFieldId {
+    /// Its reset button's id, `setting-reset-{id}` to tests.
+    fn reset_id(self) -> &'static str {
+        match self {
+            Self::FontFamily => "font-family",
+            Self::Shell => "shell",
+            Self::Listen => "listen",
+            Self::ProxyUrl => "proxy-url",
+        }
+    }
 }
 
 /// A commit may validate a local draft without sending it, or fail before it queues.
@@ -171,86 +183,89 @@ impl SettingsView {
     }
 }
 
-/// The field with, to its left, Save while the draft is unsent and "Saved" for a moment
-/// after; the input itself stays put. Reset All returns the field to `default`.
-pub(super) fn text_field_row(
-    settings: &Entity<SettingsView>,
-    id: TextFieldId,
-    default: Option<SharedString>,
-) -> SettingField<SharedString> {
-    let render = settings.clone();
-    let dirty = settings.clone();
-    let reset = settings.clone();
-    let reset_to = default.clone();
-    SettingField::render(move |options, window, cx| {
-        let (input, draft, unsent, saved, refusal) = {
-            let this = render.read(cx);
-            let field = this.field(id);
-            (
-                field.input.clone(),
-                field.draft.clone(),
-                field.dirty(),
-                this.saved == Some(id),
-                this.refusal(id),
-            )
-        };
-        if input.read(cx).value() != draft {
-            input.update(cx, |input, cx| input.set_value(draft, window, cx));
-        }
-        let settings = render.clone();
-        h_flex()
-            .gap_2()
-            .items_center()
-            .when_some(refusal, |row, refusal| {
-                row.child(div().text_sm().text_color(cx.theme().danger).child(refusal))
-            })
-            .when(unsent, |row| {
-                row.child(
-                    Button::new(format!("save-{id:?}"))
-                        .debug_selector(move || format!("settings-save-{id:?}"))
-                        .label(t!("settings.text_field.save"))
-                        .small()
-                        .outline()
-                        .on_click(move |_, _, cx| {
-                            settings.update(cx, |this, cx| this.commit(id, cx));
-                        }),
+impl SettingRow {
+    /// A free-text setting: the field with, to its left, Save while the draft is unsent
+    /// and "Saved" for a moment after; the input itself stays put. With a `default`, a
+    /// reset button while the committed value differs. Only a field for how other devices
+    /// reach a Device is ever `locked`, so a locked one says why on hover.
+    pub(super) fn text_field(
+        title: impl Into<SharedString>,
+        settings: &Entity<SettingsView>,
+        id: TextFieldId,
+        default: Option<SharedString>,
+        locked: bool,
+    ) -> Self {
+        let render = settings.clone();
+        let row = Self::new(title, move |window, cx| {
+            let (input, draft, unsent, saved, refusal) = {
+                let this = render.read(cx);
+                let field = this.field(id);
+                (
+                    field.input.clone(),
+                    field.draft.clone(),
+                    field.dirty(),
+                    this.saved == Some(id),
+                    this.refusal(id),
                 )
-            })
-            .when(saved && !unsent, |row| {
-                row.child(
-                    div()
-                        .debug_selector(move || format!("settings-saved-{id:?}"))
-                        .text_sm()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(t!("settings.text_field.saved")),
-                )
-            })
-            .child(
-                // Only a field for how other devices reach a Device is ever disabled.
-                div()
-                    .id("text-field")
-                    .when(options.is_disabled(), |field| {
-                        field.tooltip(|window, cx| {
-                            Tooltip::new(reachability_locked()).build(window, cx)
-                        })
-                    })
-                    .child(Input::new(&input).w_64().disabled(options.is_disabled())),
-            )
-    })
-    .on_reset(
-        move |cx| {
-            default
-                .as_ref()
-                .is_some_and(|default| dirty.read(cx).field(id).committed != *default)
-        },
-        move |_, cx| {
-            let Some(default) = reset_to.clone() else {
-                return;
             };
-            reset.update(cx, |this, cx| {
-                this.field_mut(id).draft = default;
-                this.commit(id, cx);
-            });
-        },
-    )
+            if input.read(cx).value() != draft {
+                input.update(cx, |input, cx| input.set_value(draft, window, cx));
+            }
+            let settings = render.clone();
+            h_flex()
+                .gap_2()
+                .items_center()
+                .when_some(refusal, |row, refusal| {
+                    row.child(div().text_sm().text_color(cx.theme().danger).child(refusal))
+                })
+                .when(unsent, |row| {
+                    row.child(
+                        Button::new(format!("save-{id:?}"))
+                            .debug_selector(move || format!("settings-save-{id:?}"))
+                            .label(t!("settings.text_field.save"))
+                            .small()
+                            .outline()
+                            .on_click(move |_, _, cx| {
+                                settings.update(cx, |this, cx| this.commit(id, cx));
+                            }),
+                    )
+                })
+                .when(saved && !unsent, |row| {
+                    row.child(
+                        div()
+                            .debug_selector(move || format!("settings-saved-{id:?}"))
+                            .text_sm()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(t!("settings.text_field.saved")),
+                    )
+                })
+                .child(
+                    div()
+                        .id(SharedString::from(format!("text-field-{id:?}")))
+                        .when(locked, |field| {
+                            field.tooltip(|window, cx| {
+                                Tooltip::new(reachability_locked()).build(window, cx)
+                            })
+                        })
+                        .child(Input::new(&input).w_64().disabled(locked)),
+                )
+        })
+        .disabled(locked);
+        let Some(default) = default else {
+            return row;
+        };
+        let (dirty, reset) = (settings.clone(), settings.clone());
+        let reset_to = default.clone();
+        row.reset(
+            id.reset_id(),
+            move |cx| dirty.read(cx).field(id).committed != default,
+            move |_, cx| {
+                let default = reset_to.clone();
+                reset.update(cx, |this, cx| {
+                    this.field_mut(id).draft = default;
+                    this.commit(id, cx);
+                });
+            },
+        )
+    }
 }

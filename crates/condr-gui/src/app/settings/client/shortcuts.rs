@@ -38,8 +38,8 @@ pub(in crate::app) fn shortcuts_page(
     owner: &WeakEntity<Condr>,
     settings: &Entity<SettingsView>,
     cx: &App,
-) -> SettingPage {
-    let mut page = SettingPage::new(t!("shortcuts.title")).icon(IconName::LayoutDashboard);
+) -> SettingsPage {
+    let mut page = SettingsPage::new(t!("shortcuts.title"));
     if cfg!(target_os = "macos") {
         page = page.group(option_group(owner));
     }
@@ -48,19 +48,17 @@ pub(in crate::app) fn shortcuts_page(
         .map(|owner| owner.read(cx).keymap.unknown.clone())
         .unwrap_or_default();
     if !unknown.is_empty() {
-        page = page.group(
-            SettingGroup::new().item(SettingItem::render(move |_, _, cx| {
-                div()
-                    .debug_selector(|| "shortcuts-unknown".into())
-                    .text_sm()
-                    .text_color(cx.theme().danger)
-                    .child(t!("shortcuts.unknown", names = unknown.join(", ")))
-            })),
-        );
+        page = page.group(SettingsGroup::new().item(lazy(move |_, cx| {
+            div()
+                .debug_selector(|| "shortcuts-unknown".into())
+                .text_sm()
+                .text_color(cx.theme().danger)
+                .child(t!("shortcuts.unknown", names = unknown.join(", ")))
+        })));
     }
     let mut index = 0;
     for (title, shortcuts) in keymap::GROUPS {
-        let mut group = SettingGroup::new().title(t!(*title));
+        let mut group = SettingsGroup::new().title(t!(*title));
         for shortcut in *shortcuts {
             group = group.item(shortcut_row(index, shortcut, owner, settings));
             index += 1;
@@ -74,30 +72,29 @@ pub(in crate::app) fn shortcuts_page(
     page.group(terminal_group())
 }
 
-fn option_group(owner: &WeakEntity<Condr>) -> SettingGroup {
+fn option_group(owner: &WeakEntity<Condr>) -> SettingsGroup {
     let (get_owner, set_owner) = (owner.clone(), owner.clone());
     let options = OptionAsMeta::ALL
         .map(|option| (option.as_str().into(), option.label().into()))
         .to_vec();
-    SettingGroup::new().title(t!("shortcuts.keyboard")).item(
-        SettingItem::new(
+    SettingsGroup::new().title(t!("shortcuts.keyboard")).item(
+        SettingRow::dropdown(
+            "option-as-meta",
             t!("shortcuts.option_as_meta.title"),
-            SettingField::dropdown(
-                options,
-                move |cx| {
-                    get_owner
-                        .upgrade()
-                        .map(|owner| owner.read(cx).option_as_meta)
-                        .unwrap_or_default()
-                        .as_str()
-                        .into()
-                },
-                move |value: SharedString, cx| {
-                    let option = OptionAsMeta::from_str(&value);
-                    let _ = set_owner.update(cx, |owner, cx| owner.set_option_as_meta(option, cx));
-                },
-            )
-            .default_value(OptionAsMeta::default().as_str()),
+            options,
+            move |cx| {
+                get_owner
+                    .upgrade()
+                    .map(|owner| owner.read(cx).option_as_meta)
+                    .unwrap_or_default()
+                    .as_str()
+                    .into()
+            },
+            move |value: SharedString, cx| {
+                let option = OptionAsMeta::from_str(&value);
+                let _ = set_owner.update(cx, |owner, cx| owner.set_option_as_meta(option, cx));
+            },
+            Some(OptionAsMeta::default().as_str()),
         )
         .description(t!("shortcuts.option_as_meta.description").into_owned()),
     )
@@ -110,24 +107,22 @@ fn shortcut_row(
     shortcut: &'static Shortcut,
     owner: &WeakEntity<Condr>,
     settings: &Entity<SettingsView>,
-) -> SettingItem {
+) -> SettingRow {
     let (field_owner, dirty_owner, reset_owner) = (owner.clone(), owner.clone(), owner.clone());
     let settings = settings.clone();
-    SettingItem::new(
-        t!(shortcut.label),
-        SettingField::render(move |_, _, cx| {
-            shortcut_keys(index, shortcut.name, &field_owner, &settings, cx)
-        })
-        .on_reset(
-            move |cx| {
-                dirty_owner
-                    .upgrade()
-                    .is_some_and(|owner| owner.read(cx).keybindings.contains_key(shortcut.name))
-            },
-            move |_, cx| {
-                let _ = reset_owner.update(cx, |owner, cx| owner.reset_shortcut(index, cx));
-            },
-        ),
+    SettingRow::new(t!(shortcut.label), move |_, cx| {
+        shortcut_keys(index, shortcut.name, &field_owner, &settings, cx)
+    })
+    .reset(
+        shortcut.name,
+        move |cx| {
+            dirty_owner
+                .upgrade()
+                .is_some_and(|owner| owner.read(cx).keybindings.contains_key(shortcut.name))
+        },
+        move |_, cx| {
+            let _ = reset_owner.update(cx, |owner, cx| owner.reset_shortcut(index, cx));
+        },
     )
 }
 
@@ -197,8 +192,9 @@ fn shortcut_keys(
     )
 }
 
-/// Takes the next key pressed in the Settings window for the row that records, before
-/// any binding or key listener can act on it: Escape there cancels, not closes.
+/// Takes the next key pressed in the main window for the row that records, before any
+/// binding or key listener can act on it: Escape there cancels rather than leaving
+/// Settings, and Cmd/Ctrl+, is recorded (ADR 0089).
 pub(in crate::app) fn key_recorder(
     window: &Window,
     cx: &mut Context<SettingsView>,
@@ -254,7 +250,7 @@ impl SettingsView {
 
 /// The terminal's clipboard keys, every key that does each, the image paste that only a
 /// remote Pane takes (ADR 0012), and the prompt jumps.
-fn terminal_group() -> SettingGroup {
+fn terminal_group() -> SettingsGroup {
     let rows: [(&str, &'static [&'static str]); 5] = [
         ("shortcuts.terminal.copy_selection", TERMINAL_COPY_KEYS),
         ("shortcuts.terminal.paste_text", TERMINAL_PASTE_KEYS),
@@ -266,21 +262,17 @@ fn terminal_group() -> SettingGroup {
         ("shortcuts.terminal.next_prompt", NEXT_PROMPT_KEYS),
     ];
     rows.into_iter().fold(
-        SettingGroup::new().title(t!("shortcuts.terminal.title")),
+        SettingsGroup::new().title(t!("shortcuts.terminal.title")),
         |group, (label, keys)| group.item(fixed_row(label, keys)),
     )
 }
 
 /// A row whose keys stay as they are, which the page only shows; `label` is a message key.
-fn fixed_row(label: &'static str, keys: &'static [&'static str]) -> SettingItem {
-    SettingItem::new(
-        t!(label),
-        SettingField::render(move |_, _, _| {
-            h_flex().gap_1().children(
-                keys.iter().map(|key| {
-                    Kbd::new(Keystroke::parse(key).expect("a valid keystroke")).outline()
-                }),
-            )
-        }),
-    )
+fn fixed_row(label: &'static str, keys: &'static [&'static str]) -> SettingRow {
+    SettingRow::new(t!(label), move |_, _| {
+        h_flex().gap_1().children(
+            keys.iter()
+                .map(|key| Kbd::new(Keystroke::parse(key).expect("a valid keystroke")).outline()),
+        )
+    })
 }

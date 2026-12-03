@@ -291,7 +291,7 @@ pub(in crate::app) fn step_terminal_font_size(
     });
 }
 
-/// Whether Reset All has anything to do for `mode`'s colors.
+/// Whether `mode`'s colors are not their default, so their reset button shows.
 pub(in crate::app) fn color_scheme_is_dirty(
     owner: &WeakEntity<Condr>,
     mode: ThemeMode,
@@ -302,7 +302,7 @@ pub(in crate::app) fn color_scheme_is_dirty(
         .is_some_and(|owner| !owner.read(cx).color_scheme(mode).is_empty())
 }
 
-/// What Reset All does for `mode`'s colors: back to its default, in both the preference
+/// What `mode`'s colors' reset button does: back to its default, in both the preference
 /// and the select widget.
 pub(in crate::app) fn reset_color_scheme(
     owner: &WeakEntity<Condr>,
@@ -326,7 +326,7 @@ pub(in crate::app) fn appearance_page(
     dark_color_scheme: &Entity<ColorSchemeSelect>,
     light_color_scheme: &Entity<ColorSchemeSelect>,
     code_theme: &Entity<ColorSchemeSelect>,
-) -> SettingPage {
+) -> SettingsPage {
     let selected_owner = owner.clone();
     let select_owner = owner.clone();
     let options = Appearance::ALL
@@ -348,70 +348,61 @@ pub(in crate::app) fn appearance_page(
     let size_set = settings.clone();
     let size_dirty = settings.clone();
     let default_size = default_font.size;
-    SettingPage::new(t!("settings.appearance.title"))
-        .icon(IconName::Palette)
+    SettingsPage::new(t!("settings.appearance.title"))
         .group(
-            SettingGroup::new().item(
-                SettingItem::new(
+            SettingsGroup::new().item(
+                SettingRow::dropdown(
+                    "language",
                     t!("settings.appearance.language"),
-                    SettingField::dropdown(
-                        languages,
-                        move |cx| selected_language(&language_get, cx),
-                        move |value: SharedString, cx| select_language(&language_set, &value, cx),
-                    )
-                    .default_value(SYSTEM_LANGUAGE),
+                    languages,
+                    move |cx| selected_language(&language_get, cx),
+                    move |value: SharedString, cx| select_language(&language_set, &value, cx),
+                    Some(SYSTEM_LANGUAGE),
                 )
-                .description(t!("settings.appearance.language_description").to_string())
-                .keywords(["language", "locale", "English", "Chinese"]),
+                .description(t!("settings.appearance.language_description").to_string()),
             ),
         )
         .group(
-            SettingGroup::new().item(
-                SettingItem::new(
+            SettingsGroup::new().item(
+                SettingRow::dropdown(
+                    "appearance",
                     t!("settings.appearance.theme"),
-                    SettingField::dropdown(
-                        options,
-                        move |cx| selected_appearance(&selected_owner, cx),
-                        move |value: SharedString, cx| select_appearance(&select_owner, &value, cx),
-                    )
-                    .default_value(Appearance::default().as_str()),
+                    options,
+                    move |cx| selected_appearance(&selected_owner, cx),
+                    move |value: SharedString, cx| select_appearance(&select_owner, &value, cx),
+                    Some(Appearance::default().as_str()),
                 )
                 .description(t!("settings.appearance.theme_description").to_string()),
             ),
         )
         .group(
-            SettingGroup::new()
+            SettingsGroup::new()
                 .title(t!("settings.terminal"))
                 .item(
-                    SettingItem::new(
+                    SettingRow::text_field(
                         t!("settings.appearance.font"),
-                        text_field_row(
-                            settings,
-                            TextFieldId::FontFamily,
-                            Some(default_font.family.clone()),
-                        ),
+                        settings,
+                        TextFieldId::FontFamily,
+                        Some(default_font.family.clone()),
+                        false,
                     )
                     .description(t!("settings.appearance.font_description").to_string()),
                 )
                 .item(
-                    SettingItem::new(
-                        t!("settings.appearance.font_size"),
-                        SettingField::render(move |_, _, cx| {
-                            let settings = size_get.clone();
-                            font_size_stepper(
-                                "terminal-font-size",
-                                terminal_font_size(&size_get, cx) as f32,
-                                move |delta, cx| step_terminal_font_size(&settings, delta, cx),
-                            )
-                        })
-                        .on_reset(
-                            move |cx| {
-                                terminal_font_size(&size_dirty, cx) != f64::from(default_size)
-                            },
-                            move |_, cx| {
-                                select_terminal_font_size(&size_set, f64::from(default_size), cx)
-                            },
-                        ),
+                    SettingRow::new(t!("settings.appearance.font_size"), move |_, cx| {
+                        let settings = size_get.clone();
+                        font_size_stepper(
+                            "terminal-font-size",
+                            terminal_font_size(&size_get, cx) as f32,
+                            move |delta, cx| step_terminal_font_size(&settings, delta, cx),
+                        )
+                    })
+                    .reset(
+                        "terminal-font-size",
+                        move |cx| terminal_font_size(&size_dirty, cx) != f64::from(default_size),
+                        move |_, cx| {
+                            select_terminal_font_size(&size_set, f64::from(default_size), cx)
+                        },
                     )
                     .description(t!("settings.appearance.font_size_description").to_string()),
                 )
@@ -423,7 +414,7 @@ pub(in crate::app) fn appearance_page(
                 )),
         )
         .group(
-            SettingGroup::new()
+            SettingsGroup::new()
                 .title(t!("settings.appearance.syntax"))
                 .item(code_font_size_item(owner))
                 .item(code_theme_item(owner, code_theme)),
@@ -483,27 +474,25 @@ fn font_size_stepper(
 
 /// The Preview Pane's font size, apart from the terminal's; both start at the
 /// theme's mono font size.
-fn code_font_size_item(owner: &WeakEntity<Condr>) -> SettingItem {
+fn code_font_size_item(owner: &WeakEntity<Condr>) -> SettingRow {
     let get = owner.clone();
     let dirty = owner.clone();
     let reset = owner.clone();
     let default_size = TerminalFont::default().size;
-    SettingItem::new(
-        t!("settings.appearance.font_size"),
-        SettingField::render(move |_, _, cx| {
-            let owner = get.clone();
-            font_size_stepper(
-                "code-font-size",
-                code_font_size(&get, cx),
-                move |delta, cx| step_code_font_size(&owner, delta, cx),
-            )
-        })
-        .on_reset(
-            move |cx| code_font_size(&dirty, cx) != default_size,
-            move |_, cx| {
-                let _ = reset.update(cx, |this, cx| this.set_code_font_size(default_size, cx));
-            },
-        ),
+    SettingRow::new(t!("settings.appearance.font_size"), move |_, cx| {
+        let owner = get.clone();
+        font_size_stepper(
+            "code-font-size",
+            code_font_size(&get, cx),
+            move |delta, cx| step_code_font_size(&owner, delta, cx),
+        )
+    })
+    .reset(
+        "code-font-size",
+        move |cx| code_font_size(&dirty, cx) != default_size,
+        move |_, cx| {
+            let _ = reset.update(cx, |this, cx| this.set_code_font_size(default_size, cx));
+        },
     )
     .description(t!("settings.appearance.font_size_description").to_string())
 }
@@ -579,13 +568,13 @@ impl Condr {
             });
             // The other mode has its own scheme, which programs asking hear about.
             let _ = owner.update(cx, |this, cx| this.send_terminal_colors(None, cx));
-            // The Settings window shows the new mode too.
+            // Settings shows the new mode too.
             cx.refresh_windows();
         });
     }
 
     /// Stores the normalized font, so this value, the theme and the config file
-    /// never disagree; the half-typed state lives in the Settings window. Saving is
+    /// never disagree; the half-typed state lives in Settings. Saving is
     /// debounced so a burst of keystrokes rewrites the file once.
     pub(in crate::app) fn set_terminal_font(&mut self, font: TerminalFont, cx: &mut Context<Self>) {
         let font = font.normalized();
@@ -658,7 +647,7 @@ impl Condr {
         }
         self.code_font_size = size;
         cx.notify();
-        // The Settings window shows the new size too.
+        // Settings shows the new size too.
         cx.refresh_windows();
         self._code_font_save = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(FONT_SAVE_DEBOUNCE).await;
@@ -685,13 +674,11 @@ fn color_scheme_item(
     owner: &WeakEntity<Condr>,
     mode: ThemeMode,
     select: &Entity<ColorSchemeSelect>,
-) -> SettingItem {
+) -> SettingRow {
     let shown = select.clone();
     let reset_select = select.clone();
     let dirty_owner = owner.clone();
     let reset_owner = owner.clone();
-    // Short enough to keep the Select inside the page: Kit's label column never narrows
-    // below its text's width.
     let (label, selector, description) = if mode.is_dark() {
         (
             t!("settings.appearance.dark_colors"),
@@ -705,14 +692,13 @@ fn color_scheme_item(
             t!("settings.appearance.light_colors_description"),
         )
     };
-    SettingItem::new(
-        label,
-        SettingField::render(move |_, _, _| scheme_select_field(selector, &shown)).on_reset(
+    SettingRow::new(label, move |_, _| scheme_select_field(selector, &shown))
+        .reset(
+            selector,
             move |cx| color_scheme_is_dirty(&dirty_owner, mode, cx),
             move |window, cx| reset_color_scheme(&reset_owner, mode, &reset_select, window, cx),
-        ),
-    )
-    .description(description.to_string())
+        )
+        .description(description.to_string())
 }
 
 /// A searchable Select, as a scheme list needs filtering, which opens scrolled to the
@@ -731,27 +717,26 @@ fn scheme_select_field(selector: &'static str, select: &Entity<ColorSchemeSelect
 
 /// The code themes. Default, stored as an empty name, is GitHub Light in a light GUI and
 /// GitHub Dark in a dark one; a named theme holds in both.
-fn code_theme_item(owner: &WeakEntity<Condr>, select: &Entity<ColorSchemeSelect>) -> SettingItem {
+fn code_theme_item(owner: &WeakEntity<Condr>, select: &Entity<ColorSchemeSelect>) -> SettingRow {
     let shown = select.clone();
     let reset_select = select.clone();
     let reset_owner = owner.clone();
-    SettingItem::new(
-        t!("settings.appearance.highlight_theme"),
-        SettingField::render(move |_, _, _| scheme_select_field("code-theme", &shown))
-            .on_reset(code_theme_is_dirty, move |window, cx| {
-                reset_code_theme(&reset_owner, &reset_select, window, cx)
-            }),
-    )
+    SettingRow::new(t!("settings.appearance.highlight_theme"), move |_, _| {
+        scheme_select_field("code-theme", &shown)
+    })
+    .reset("code-theme", code_theme_is_dirty, move |window, cx| {
+        reset_code_theme(&reset_owner, &reset_select, window, cx)
+    })
     .description(t!("settings.appearance.highlight_theme_description").to_string())
 }
 
-/// Whether Reset All has anything to do for the code theme.
+/// Whether the code theme is not Default, so its reset button shows.
 pub(in crate::app) fn code_theme_is_dirty(cx: &App) -> bool {
     !selected_code_theme(cx).is_empty()
 }
 
-/// What Reset All does for the code theme: back to Default, in both the preference
-/// and the Select.
+/// What the code theme's reset button does: back to Default, in both the preference and
+/// the Select.
 pub(in crate::app) fn reset_code_theme(
     owner: &WeakEntity<Condr>,
     select: &Entity<ColorSchemeSelect>,

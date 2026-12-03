@@ -11,8 +11,14 @@ use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 
 actions!(repository_settings, [SaveRepositories]);
 
-/// The key context of the Settings window, where Cmd/Ctrl+S saves the edited repositories.
-pub(in crate::app) const SETTINGS_CONTEXT: &str = "CondrSettings";
+/// What saving one edited repository sends: its worktree fields and its run
+/// configurations with their renames, each only when edited.
+type RepositorySave = (
+    ConnectionKey,
+    WorkspaceId,
+    Option<[String; 3]>,
+    Option<(Vec<condr_core::RunConfiguration>, Vec<(String, String)>)>,
+);
 
 /// The fields of one repository's group, kept while Settings is open.
 pub(in crate::app) struct RepositoryForm {
@@ -157,6 +163,29 @@ pub(in crate::app) fn repository_workspaces(
         .collect()
 }
 
+/// A listed repository's Workspace, that Workspace's name, and the Server's last answer.
+type ListedRepository = (
+    WorkspaceId,
+    String,
+    Option<Result<RepositorySettings, String>>,
+);
+
+/// The repositories Repositories lists on a Device, each with what its Server last
+/// answered: one per repository, the first Workspace of each, since two Workspaces in one
+/// repository share its files.
+fn listed_repositories(connection: &ServerConnection) -> Vec<ListedRepository> {
+    let cached = &connection.resources.repository_settings;
+    let mut shown = HashSet::new();
+    repository_workspaces(connection)
+        .into_iter()
+        .map(|(id, name)| (id, name, cached.get(&id).cloned()))
+        .filter(|(_, _, answer)| match answer {
+            Some(Ok(settings)) => shown.insert(settings.repository.clone()),
+            _ => true,
+        })
+        .collect()
+}
+
 impl Condr {
     /// Asks what Repository Settings shows for the repository `workspace_id` follows.
     pub(in crate::app) fn request_repository_settings(
@@ -259,7 +288,8 @@ impl Condr {
             self.land_run_configurations_save(result, cx);
             return true;
         }
-        let settings_window = self.settings_window;
+        let settings_shown = self.settings.is_some();
+        let main = self.main_window();
         let Some(connection) = self.connection_mut(key) else {
             return false;
         };
@@ -277,22 +307,45 @@ impl Condr {
                     .repository_settings
                     .replace(workspace_id, Ok(settings));
                 self.ask_repository_again(key, workspace_id, &repository);
-                // As the window's own, not its Root, which the notification takes.
-                if let Some(handle) = settings_window.map(AnyWindowHandle::from) {
+                if settings_shown {
                     let note =
                         Notification::success(t!("settings.repositories.saved", name = name))
                             .id1::<RepositorySaved>(name);
                     cx.defer(move |cx| {
-                        let _ =
-                            handle.update(cx, |_, window, cx| window.push_notification(note, cx));
+                        let _ = main.update(cx, |_, window, cx| window.push_notification(note, cx));
                     });
                 }
+                self.finish_settings_leave(cx);
             }
             Err(error) => {
+                // A refused save keeps Settings, and its edits, in view (ADR 0089).
+                self.settings_leave = None;
                 self.report_error(t!("settings.repositories.save_failed", error = error), cx);
             }
         }
         true
+    }
+
+    /// Sends `saves`; whether any went out, so an answer will come back.
+    pub(in crate::app) fn send_repository_saves(&mut self, saves: Vec<RepositorySave>) -> bool {
+        let before = self.repository_saves_waiting();
+        for (key, workspace_id, values, run) in saves {
+            if let Some(values) = values {
+                self.save_repository_settings(key, workspace_id, values);
+            }
+            if let Some((configurations, renamed)) = run {
+                self.save_run_configurations(key, workspace_id, configurations, renamed);
+            }
+        }
+        self.repository_saves_waiting() > before
+    }
+
+    /// The repository saves still waiting for their answer, on every Device.
+    pub(in crate::app) fn repository_saves_waiting(&self) -> usize {
+        self.connections
+            .iter()
+            .map(|connection| connection.resources.repository_saves.len())
+            .sum()
     }
 
     /// What a save wrote, the other Workspaces of the repository, its worktrees, read too:
@@ -338,58 +391,83 @@ impl Condr {
             .and_then(|session| session.workspace(workspace_id))
             .and_then(|workspace| workspace.worktree())
             .map_or(workspace_id, |worktree| worktree.parent_workspace_id());
-        self.settings_reveal = Some((key, workspace_id));
-        self.open_settings(window, cx);
-        if let Some(view) = self.settings_view.as_ref().and_then(WeakEntity::upgrade) {
-            view.update(cx, |_, cx| cx.notify());
-        }
+        self.open_settings_at(
+            Some(SettingsTarget::Repository(key, workspace_id)),
+            window,
+            cx,
+        );
     }
 }
 
 impl SettingsView {
-    /// The selected Device's repositories whose fields differ from their files.
-    fn edited_repositories(&self, cx: &App) -> Vec<WorkspaceId> {
+    /// The repositories whose fields differ from their files, on every Device: leaving
+    /// Settings asks about them all (ADR 0089).
+    pub(in crate::app) fn edited_repositories(
+        &self,
+        cx: &App,
+    ) -> Vec<(ConnectionKey, WorkspaceId)> {
         self.repository_forms
             .iter()
-            .filter(|((key, _), form)| *key == self.selected_device && form.dirty(cx))
-            .map(|((_, workspace_id), _)| *workspace_id)
+            .filter(|(_, form)| form.dirty(cx))
+            .map(|(id, _)| *id)
             .collect()
     }
 
-    /// Save, on the page or with Cmd/Ctrl+S: every edited repository's fields go to the
-    /// Server, as IDEA's Apply takes every changed page.
-    pub(in crate::app) fn save_repositories(&mut self, cx: &mut Context<Self>) {
-        let key = self.selected_device;
-        let saves: Vec<_> = self
-            .edited_repositories(cx)
-            .into_iter()
-            .filter_map(|workspace_id| {
+    /// What saving `edited` sends.
+    pub(in crate::app) fn repository_saves(
+        &self,
+        edited: &[(ConnectionKey, WorkspaceId)],
+        cx: &App,
+    ) -> Vec<RepositorySave> {
+        edited
+            .iter()
+            .filter_map(|&(key, workspace_id)| {
                 let form = self.repository_forms.get(&(key, workspace_id))?;
                 let run = form.run.read(cx);
                 Some((
+                    key,
                     workspace_id,
                     form.worktree_dirty(cx).then(|| form.values(cx)),
                     run.dirty(cx).then(|| run.to_save(cx)),
                 ))
             })
-            .collect();
-        let _ = self.owner.update(cx, |owner, _| {
-            for (workspace_id, values, run) in saves {
-                if let Some(values) = values {
-                    owner.save_repository_settings(key, workspace_id, values);
-                }
-                if let Some((configurations, renamed)) = run {
-                    owner.save_run_configurations(key, workspace_id, configurations, renamed);
-                }
-            }
-        });
+            .collect()
+    }
+
+    /// The selected Device's edited repositories, which its page's Revert and Save take.
+    fn edited_here(&self, cx: &App) -> Vec<(ConnectionKey, WorkspaceId)> {
+        let mut edited = self.edited_repositories(cx);
+        edited.retain(|(key, _)| *key == self.selected_device);
+        edited
+    }
+
+    /// Save, on the page or with Cmd/Ctrl+S: every edited repository of the selected
+    /// Device goes to its Server, as IDEA's Apply takes every changed page.
+    pub(in crate::app) fn save_repositories(&mut self, cx: &mut Context<Self>) {
+        let saves = self.repository_saves(&self.edited_here(cx), cx);
+        let _ = self
+            .owner
+            .update(cx, |owner, _| owner.send_repository_saves(saves));
         cx.notify();
+    }
+
+    /// The selected Device's repositories for the navigation, named as their groups are.
+    pub(in crate::app) fn repository_entries(&self, cx: &App) -> Vec<(WorkspaceId, String)> {
+        self.selected_connection(cx, |connection| {
+            listed_repositories(connection)
+                .into_iter()
+                .map(|(id, name, answer)| match answer {
+                    Some(Ok(settings)) => (id, repository_name(&settings.repository)),
+                    _ => (id, name),
+                })
+                .collect()
+        })
+        .unwrap_or_default()
     }
 
     /// Revert: every edited repository's fields go back to its files.
     fn revert_repositories(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let key = self.selected_device;
-        for workspace_id in self.edited_repositories(cx) {
+        for (key, workspace_id) in self.edited_here(cx) {
             if let Some(form) = self.repository_forms.get_mut(&(key, workspace_id)) {
                 if let Some(base) = form.base.clone() {
                     form.fill(base, window, cx);
@@ -399,52 +477,29 @@ impl SettingsView {
         }
         cx.notify();
     }
-
-    /// Takes a reveal Repository Settings asked for: shows its Device, and its group once
-    /// the page is drawn.
-    pub(in crate::app) fn take_repository_reveal(&mut self, cx: &mut Context<Self>) {
-        let Some((key, workspace_id)) = self
-            .owner
-            .update(cx, |owner, _| owner.settings_reveal.take())
-            .ok()
-            .flatten()
-        else {
-            return;
-        };
-        if key != self.selected_device {
-            self.select_device(key, cx);
-        }
-        self.reveal = Some(workspace_id);
-        self.reveal_generation += 1;
-    }
 }
 
 /// The Repositories page for the selected Device, its forms made or refreshed as answers
-/// arrive; `None` when it has no repository open. Each repository is a group, so several
-/// are listed under the page in the sidebar, and Revert and Save sit in the page's header,
-/// taking every edited repository at once, as IDEA's Settings do. The group of `reveal`,
-/// when shown, is where the page opens.
+/// arrive; `None` when it has no repository open. Each repository is a group, listed
+/// under the page in the navigation, and Revert and Save sit in the page's header, taking
+/// every edited repository at once, as IDEA's Settings do. With the index of the group
+/// picked in the navigation, where the page scrolls.
 pub(in crate::app) fn repositories_page(
     this: &mut SettingsView,
     settings: &Entity<SettingsView>,
     window: &mut Window,
     cx: &mut Context<SettingsView>,
-) -> Option<(SettingPage, Option<usize>)> {
+) -> Option<(SettingsPage, Option<usize>)> {
     let key = this.selected_device;
-    let (workspaces, (answers, wanted, saving)) = this.selected_connection(cx, |connection| {
-        let workspaces = repository_workspaces(connection);
+    let (listed, wanted, saving) = this.selected_connection(cx, |connection| {
         let resources = &connection.resources;
-        let answers: Vec<_> = workspaces
-            .iter()
-            .map(|(id, _)| resources.repository_settings.get(id).cloned())
-            .collect();
-        let wanted: Vec<_> = workspaces
-            .iter()
+        let wanted: Vec<_> = repository_workspaces(connection)
+            .into_iter()
             .filter(|(id, _)| resources.repository_settings.wants(id))
-            .map(|(id, _)| *id)
+            .map(|(id, _)| id)
             .collect();
         let saving = !resources.repository_saves.is_empty();
-        (workspaces, (answers, wanted, saving))
+        (listed_repositories(connection), wanted, saving)
     })?;
     if !wanted.is_empty() {
         let _ = this.owner.update(cx, |owner, _| {
@@ -453,68 +508,54 @@ pub(in crate::app) fn repositories_page(
             }
         });
     }
-    if workspaces.is_empty() {
+    if listed.is_empty() {
         return None;
     }
-    let mut groups = Vec::new();
-    let mut shown = HashSet::new();
-    let mut reveal = None;
-    for ((workspace_id, name), answer) in workspaces.into_iter().zip(answers) {
-        if let Some(Ok(settings)) = &answer
-            && !shown.insert(settings.repository.clone())
-        {
-            continue;
-        }
-        if this.reveal == Some(workspace_id) {
-            reveal = Some(groups.len());
-        }
-        let form = this
-            .repository_forms
-            .entry((key, workspace_id))
-            .or_insert_with(|| RepositoryForm::new(window, cx));
-        if let Some(Ok(settings)) = &answer {
-            form.follow(settings, window, cx);
-        }
-        groups.push(repository_group(name, answer, form));
-    }
-    let edited = !this.edited_repositories(cx).is_empty();
-    let (revert, save) = (settings.downgrade(), settings.downgrade());
-    let page = SettingPage::new(t!("settings.repositories.title"))
-        .icon(Glyph::FolderGit2)
-        // Kit's own reset puts a page back to its defaults; this one has no defaults.
-        .resettable(false)
-        .title_suffix(move |_, _| {
-            let (revert, save) = (revert.clone(), save.clone());
-            h_flex()
-                .ml_2()
-                .gap_2()
-                .text_sm()
-                .font_normal()
-                .child(
-                    Button::new("repositories-revert")
-                        .label(t!("settings.repositories.revert"))
-                        .xsmall()
-                        .outline()
-                        .disabled(!edited || saving)
-                        .on_click(move |_, window, cx| {
-                            let _ =
-                                revert.update(cx, |this, cx| this.revert_repositories(window, cx));
-                        }),
-                )
-                .child(
-                    div().debug_selector(|| "repository-save".into()).child(
-                        Button::new("repositories-save")
-                            .label(t!("settings.repositories.save"))
-                            .xsmall()
-                            .primary()
-                            .loading(saving)
-                            .disabled(!edited || saving)
-                            .on_click(move |_, _, cx| {
-                                let _ = save.update(cx, |this, cx| this.save_repositories(cx));
-                            }),
-                    ),
-                )
+    let reveal = listed
+        .iter()
+        .position(|(id, _, _)| this.repository == Some(*id));
+    let groups: Vec<_> = listed
+        .into_iter()
+        .map(|(workspace_id, name, answer)| {
+            let form = this
+                .repository_forms
+                .entry((key, workspace_id))
+                .or_insert_with(|| RepositoryForm::new(window, cx));
+            if let Some(Ok(settings)) = &answer {
+                form.follow(settings, window, cx);
+            }
+            repository_group(name, answer, form)
         })
+        .collect();
+    let edited = !this.edited_here(cx).is_empty();
+    let (revert, save) = (settings.downgrade(), settings.downgrade());
+    let actions = h_flex()
+        .gap_2()
+        .child(
+            Button::new("repositories-revert")
+                .label(t!("settings.repositories.revert"))
+                .small()
+                .outline()
+                .disabled(!edited || saving)
+                .on_click(move |_, window, cx| {
+                    let _ = revert.update(cx, |this, cx| this.revert_repositories(window, cx));
+                }),
+        )
+        .child(
+            div().debug_selector(|| "repository-save".into()).child(
+                Button::new("repositories-save")
+                    .label(t!("settings.repositories.save"))
+                    .small()
+                    .primary()
+                    .loading(saving)
+                    .disabled(!edited || saving)
+                    .on_click(move |_, _, cx| {
+                        let _ = save.update(cx, |this, cx| this.save_repositories(cx));
+                    }),
+            ),
+        );
+    let page = SettingsPage::new(t!("settings.repositories.title"))
+        .actions(actions)
         .groups(groups);
     Some((page, reveal))
 }
@@ -525,9 +566,9 @@ fn repository_group(
     name: String,
     answer: Option<Result<RepositorySettings, String>>,
     form: &RepositoryForm,
-) -> SettingGroup {
+) -> SettingsGroup {
     let message = |text: SharedString, danger: bool| {
-        SettingItem::render(move |_, _, cx| {
+        lazy(move |_, cx| {
             div()
                 .text_sm()
                 .text_color(if danger {
@@ -540,12 +581,12 @@ fn repository_group(
     };
     let settings = match answer {
         None => {
-            return SettingGroup::new()
+            return SettingsGroup::new()
                 .title(name)
                 .item(message(t!("settings.repositories.loading").into(), false));
         }
         Some(Err(error)) => {
-            return SettingGroup::new().title(name).item(message(
+            return SettingsGroup::new().title(name).item(message(
                 t!("settings.repositories.read_failed", error = error).into(),
                 true,
             ));
@@ -554,7 +595,7 @@ fn repository_group(
     };
     let text = |state: &Entity<TextareaState>, selector: &'static str| {
         let state = state.clone();
-        SettingField::render(move |_, _, cx| {
+        move |_: &mut Window, cx: &mut App| {
             div()
                 .w_full()
                 .debug_selector(move || selector.into())
@@ -564,46 +605,37 @@ fn repository_group(
                         .text_sm()
                         .font_family(cx.theme().mono_font_family.clone()),
                 )
-        })
+        }
     };
     let field = |title: SharedString,
                  description: SharedString,
                  state: &Entity<TextareaState>,
                  selector: &'static str| {
-        SettingItem::new(title, text(state, selector))
+        SettingRow::new(title, text(state, selector))
             .description(description.to_string())
-            .layout(Axis::Vertical)
+            .vertical()
     };
-    let mut group = SettingGroup::new()
+    let mut group = SettingsGroup::new()
         .title(repository_name(&settings.repository))
         .description(settings.repository.to_string_lossy().into_owned())
-        .item(
-            field(
-                t!("settings.repositories.include").into(),
-                t!("settings.repositories.include_description").into(),
-                &form.include,
-                "repository-include",
-            )
-            .keywords(["worktreeinclude", "worktree", "env", "copy"]),
-        )
-        .item(
-            field(
-                t!("settings.repositories.setup").into(),
-                t!("settings.repositories.setup_description").into(),
-                &form.setup,
-                "repository-setup",
-            )
-            .keywords(["setup", "worktree", "install", "condr.toml"]),
-        )
-        .item(
-            field(
-                t!("settings.repositories.teardown").into(),
-                t!("settings.repositories.teardown_description").into(),
-                &form.teardown,
-                "repository-teardown",
-            )
-            .keywords(["teardown", "worktree", "condr.toml"]),
-        );
+        .item(field(
+            t!("settings.repositories.include").into(),
+            t!("settings.repositories.include_description").into(),
+            &form.include,
+            "repository-include",
+        ))
+        .item(field(
+            t!("settings.repositories.setup").into(),
+            t!("settings.repositories.setup_description").into(),
+            &form.setup,
+            "repository-setup",
+        ))
+        .item(field(
+            t!("settings.repositories.teardown").into(),
+            t!("settings.repositories.teardown_description").into(),
+            &form.teardown,
+            "repository-teardown",
+        ));
     if settings.windows_overrides {
         group = group.item(message(
             t!("settings.repositories.windows_overrides").into(),
@@ -612,17 +644,13 @@ fn repository_group(
     }
     let run = form.run.clone();
     group.item(
-        SettingItem::new(
-            t!("settings.repositories.run"),
-            SettingField::render(move |_, _, _| {
-                div()
-                    .w_full()
-                    .debug_selector(|| "repository-run".into())
-                    .child(run.clone())
-            }),
-        )
+        SettingRow::new(t!("settings.repositories.run"), move |_, _| {
+            div()
+                .w_full()
+                .debug_selector(|| "repository-run".into())
+                .child(run.clone())
+        })
         .description(t!("settings.repositories.run_description").to_string())
-        .layout(Axis::Vertical)
-        .keywords(["run", "configuration", "command", "condr.toml"]),
+        .vertical(),
     )
 }

@@ -1,0 +1,334 @@
+//! Settings' pages, groups and rows, drawn by Condr itself (ADR 0089). A row's control and
+//! a group's own content are made when the page is laid out, after `SettingsView` rendered,
+//! so they can read the view and the main window's state through their handles.
+
+use super::*;
+use gpui_kit::component::group_box::{GroupBox, GroupBoxVariants as _};
+use gpui_kit::component::label::Label;
+use gpui_kit::component::switch::Switch;
+use rust_i18n::t;
+use std::rc::Rc;
+
+type Make = Box<dyn FnOnce(&mut Window, &mut App) -> AnyElement>;
+type Action = Box<dyn Fn(&mut Window, &mut App)>;
+
+/// What a page shows: its title, the actions beside it, and its groups top to bottom.
+pub(in crate::app) struct SettingsPage {
+    pub(in crate::app) title: SharedString,
+    pub(in crate::app) actions: Option<AnyElement>,
+    pub(in crate::app) groups: Vec<SettingsGroup>,
+}
+
+impl SettingsPage {
+    pub(in crate::app) fn new(title: impl Into<SharedString>) -> Self {
+        Self {
+            title: title.into(),
+            actions: None,
+            groups: Vec::new(),
+        }
+    }
+
+    pub(in crate::app) fn actions(mut self, actions: impl IntoElement) -> Self {
+        self.actions = Some(actions.into_any_element());
+        self
+    }
+
+    pub(in crate::app) fn group(mut self, group: SettingsGroup) -> Self {
+        self.groups.push(group);
+        self
+    }
+
+    pub(in crate::app) fn groups(
+        mut self,
+        groups: impl IntoIterator<Item = SettingsGroup>,
+    ) -> Self {
+        self.groups.extend(groups);
+        self
+    }
+}
+
+/// A box of rows under an optional title.
+#[derive(IntoElement)]
+pub(in crate::app) struct SettingsGroup {
+    title: Option<SharedString>,
+    description: Option<SharedString>,
+    items: Vec<AnyElement>,
+}
+
+impl SettingsGroup {
+    pub(in crate::app) fn new() -> Self {
+        Self {
+            title: None,
+            description: None,
+            items: Vec::new(),
+        }
+    }
+
+    pub(in crate::app) fn title(mut self, title: impl Into<SharedString>) -> Self {
+        self.title = Some(title.into());
+        self
+    }
+
+    pub(in crate::app) fn description(mut self, description: impl Into<SharedString>) -> Self {
+        self.description = Some(description.into());
+        self
+    }
+
+    pub(in crate::app) fn item(mut self, item: impl IntoElement) -> Self {
+        self.items.push(item.into_any_element());
+        self
+    }
+
+    pub(in crate::app) fn items<E: IntoElement>(
+        mut self,
+        items: impl IntoIterator<Item = E>,
+    ) -> Self {
+        self.items
+            .extend(items.into_iter().map(IntoElement::into_any_element));
+        self
+    }
+}
+
+impl RenderOnce for SettingsGroup {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let muted = cx.theme().muted_foreground;
+        let description = self.description;
+        GroupBox::new()
+            .outline()
+            .when_some(self.title, |group, title| {
+                group.title(v_flex().gap_1().child(title).when_some(
+                    description,
+                    |title, description| {
+                        title.child(Label::new(description).text_sm().text_color(muted))
+                    },
+                ))
+            })
+            .gap_4()
+            .children(self.items)
+    }
+}
+
+/// An element made when the page is laid out rather than when it is built.
+#[derive(IntoElement)]
+pub(in crate::app) struct Lazy(Make);
+
+pub(in crate::app) fn lazy<E: IntoElement>(
+    make: impl FnOnce(&mut Window, &mut App) -> E + 'static,
+) -> Lazy {
+    Lazy(Box::new(move |window, cx| {
+        make(window, cx).into_any_element()
+    }))
+}
+
+impl RenderOnce for Lazy {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        (self.0)(window, cx)
+    }
+}
+
+/// One setting: its title and description, its control beside them or, for a tall one,
+/// under them, and a reset button while it differs from its default.
+#[derive(IntoElement)]
+pub(in crate::app) struct SettingRow {
+    title: SharedString,
+    description: Option<SharedString>,
+    control: Make,
+    reset: Option<Reset>,
+    disabled: bool,
+    vertical: bool,
+}
+
+struct Reset {
+    id: &'static str,
+    dirty: Box<dyn FnOnce(&App) -> bool>,
+    reset: Action,
+}
+
+impl SettingRow {
+    pub(in crate::app) fn new<E: IntoElement>(
+        title: impl Into<SharedString>,
+        control: impl FnOnce(&mut Window, &mut App) -> E + 'static,
+    ) -> Self {
+        Self {
+            title: title.into(),
+            description: None,
+            control: Box::new(move |window, cx| control(window, cx).into_any_element()),
+            reset: None,
+            disabled: false,
+            vertical: false,
+        }
+    }
+
+    pub(in crate::app) fn description(mut self, description: impl Into<SharedString>) -> Self {
+        self.description = Some(description.into());
+        self
+    }
+
+    /// Dimmed; the control disables itself, since only it knows how.
+    pub(in crate::app) fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    /// The control under the title, at the page's width.
+    pub(in crate::app) fn vertical(mut self) -> Self {
+        self.vertical = true;
+        self
+    }
+
+    /// A reset button before the control while `dirty` says the value is not its default;
+    /// `id` names it and its debug selector, `setting-reset-{id}`.
+    pub(in crate::app) fn reset(
+        mut self,
+        id: &'static str,
+        dirty: impl FnOnce(&App) -> bool + 'static,
+        reset: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.reset = Some(Reset {
+            id,
+            dirty: Box::new(dirty),
+            reset: Box::new(reset),
+        });
+        self
+    }
+}
+
+impl RenderOnce for SettingRow {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let muted = cx.theme().muted_foreground;
+        let vertical = self.vertical;
+        // Before the control, so a control keeps its place as the button comes and goes.
+        let reset = self.reset.and_then(|reset| {
+            (reset.dirty)(cx).then(|| {
+                let id = reset.id;
+                let action = reset.reset;
+                Button::new(SharedString::from(format!("setting-reset-{id}")))
+                    .debug_selector(move || format!("setting-reset-{id}"))
+                    .icon(IconName::Undo2)
+                    .ghost()
+                    .xsmall()
+                    .tooltip(t!("settings.reset"))
+                    .accessibility_label(t!("settings.reset"))
+                    .disabled(self.disabled)
+                    .on_click(move |_, window, cx| action(window, cx))
+            })
+        });
+        let label = v_flex()
+            .map(|label| {
+                if vertical {
+                    label.w_full()
+                } else {
+                    label.flex_1().max_w_3_5()
+                }
+            })
+            .child(Label::new(self.title).text_sm())
+            .when_some(self.description, |label, description| {
+                label.child(div().text_sm().text_color(muted).child(description))
+            });
+        let control = h_flex()
+            .gap_1()
+            .items_center()
+            .when(vertical, |control| control.w_full())
+            .children(reset)
+            .child((self.control)(window, cx));
+        div()
+            .w_full()
+            .when(self.disabled, |row| row.opacity(0.5))
+            .map(|row| {
+                if vertical {
+                    row.v_flex()
+                } else {
+                    row.h_flex().justify_between().items_center()
+                }
+            })
+            .gap_3()
+            .child(label)
+            .child(control)
+    }
+}
+
+impl SettingRow {
+    /// A switch showing what `get` reads.
+    pub(in crate::app) fn switch(
+        id: &'static str,
+        title: impl Into<SharedString>,
+        get: impl FnOnce(&App) -> bool + 'static,
+        set: impl Fn(bool, &mut App) + 'static,
+    ) -> Self {
+        let title = title.into();
+        Self::new(title.clone(), move |_, cx| switch(id, title, get(cx), set))
+    }
+
+    /// A dropdown over `options`, each a stored value and its label, showing what `get`
+    /// reads; with a `default`, a reset button while the value differs from it.
+    pub(in crate::app) fn dropdown(
+        id: &'static str,
+        title: impl Into<SharedString>,
+        options: Vec<(SharedString, SharedString)>,
+        get: impl Fn(&App) -> SharedString + 'static,
+        set: impl Fn(SharedString, &mut App) + 'static,
+        default: Option<&'static str>,
+    ) -> Self {
+        let title = title.into();
+        let (get, set) = (Rc::new(get), Rc::new(set));
+        let row = Self::new(title.clone(), {
+            let (get, set) = (get.clone(), set.clone());
+            move |_, cx| dropdown(id, title, options, get(cx), move |value, cx| set(value, cx))
+        });
+        match default {
+            Some(default) => row.reset(
+                id,
+                move |cx| get(cx) != default,
+                move |_, cx| set(default.into(), cx),
+            ),
+            None => row,
+        }
+    }
+}
+
+/// A switch for a setting; `title` is its accessible name.
+pub(in crate::app) fn switch(
+    id: impl Into<ElementId>,
+    title: impl Into<SharedString>,
+    checked: bool,
+    set: impl Fn(bool, &mut App) + 'static,
+) -> Switch {
+    Switch::new(id)
+        .accessibility_label(title.into())
+        .checked(checked)
+        .small()
+        .on_click(move |checked: &bool, _, cx| set(*checked, cx))
+}
+
+/// A button showing the chosen option's label that opens the options as a menu, as Kit's
+/// setting dropdown did; `options` pairs each stored value with its label.
+pub(in crate::app) fn dropdown(
+    id: impl Into<ElementId>,
+    title: impl Into<SharedString>,
+    options: Vec<(SharedString, SharedString)>,
+    value: SharedString,
+    set: impl Fn(SharedString, &mut App) + 'static,
+) -> impl IntoElement {
+    let label = options
+        .iter()
+        .find(|(option, _)| *option == value)
+        .map_or_else(|| value.clone(), |(_, label)| label.clone());
+    let set = Rc::new(set);
+    Button::new(id)
+        .accessibility_label(format!("{}: {label}", title.into()))
+        .label(label)
+        .dropdown_caret(true)
+        .outline()
+        .small()
+        .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
+            options.iter().fold(menu, |menu, (option, label)| {
+                let set = set.clone();
+                let option = option.clone();
+                menu.item(
+                    PopupMenuItem::new(label.clone())
+                        .checked(option == value)
+                        .on_click(move |_, _, cx| set(option.clone(), cx)),
+                )
+            })
+        })
+}

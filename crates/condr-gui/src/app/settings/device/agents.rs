@@ -26,46 +26,38 @@ pub(in crate::app) fn run_agent_hooks(
 pub(in crate::app) fn agents_page(
     settings: &Entity<SettingsView>,
     (reports, error): (Vec<HooksReport>, Option<String>),
-) -> SettingPage {
-    let mut group = SettingGroup::new();
+) -> SettingsPage {
+    let mut group = SettingsGroup::new();
     if let Some(error) = error {
-        group = group.item(
-            SettingItem::render(move |_, _, cx| {
-                div()
-                    .text_color(cx.theme().danger)
-                    .child(t!("settings.agents.hooks_failed", error = error))
-            })
-            .keywords(["hooks", "error"]),
-        );
+        group = group.item(lazy(move |_, cx| {
+            div()
+                .text_color(cx.theme().danger)
+                .child(t!("settings.agents.hooks_failed", error = error))
+        }));
     }
     for agent in AgentKind::ALL {
         let report = reports.iter().find(|report| report.agent == agent).cloned();
         let settings = settings.clone();
-        // A custom row rather than `SettingItem::new`: the title carries the agent's
+        // A custom row rather than `SettingRow::new`: the title carries the agent's
         // mark, which the standard title slot cannot.
-        group = group.item(
-            SettingItem::render(move |_, _, cx| {
-                h_flex()
-                    .w_full()
-                    .items_center()
-                    .gap_4()
-                    .child(
-                        h_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_2()
-                            .items_center()
-                            .child(super::icons::agent_mark(agent, cx.theme().foreground).small())
-                            .child(agent.label()),
-                    )
-                    .child(agent_hooks_field(&settings, agent, report.as_ref(), cx))
-            })
-            .keywords([agent.label(), "hooks"]),
-        );
+        group = group.item(lazy(move |_, cx| {
+            h_flex()
+                .w_full()
+                .items_center()
+                .gap_4()
+                .child(
+                    h_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_2()
+                        .items_center()
+                        .child(super::icons::agent_mark(agent, cx.theme().foreground).small())
+                        .child(agent.label()),
+                )
+                .child(agent_hooks_field(&settings, agent, report.as_ref(), cx))
+        }));
     }
-    SettingPage::new(t!("settings.agents.title"))
-        .icon(IconName::Bot)
-        .group(group)
+    SettingsPage::new(t!("settings.agents.title")).group(group)
 }
 
 /// One row's field: the state as a word, then the one or two actions that change it.
