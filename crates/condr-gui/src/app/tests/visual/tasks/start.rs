@@ -143,7 +143,7 @@ fn start_takes_its_defaults_and_a_successful_start_selects_the_agent() {
                             Some(StartPlace::NewWorktree {
                                 branch,
                                 start,
-                                root_directory: Some(_),
+                                folder: Some(_),
                                 copy_include: false,
                             }),
                         agent: AgentKind::Claude,

@@ -289,7 +289,7 @@ fn task(
                 (_, Some(branch), _) => Some(StartPlace::NewWorktree {
                     branch,
                     start: from,
-                    root_directory: None,
+                    folder: None,
                     copy_include: true,
                 }),
                 (_, _, true) => Some(StartPlace::Continue),

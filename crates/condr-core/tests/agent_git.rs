@@ -404,6 +404,66 @@ fn empty_repository(path: &Path, tree: Option<gix::ObjectId>) -> condr_core::Git
     discover_repository(path).unwrap().unwrap()
 }
 
+/// A worktree folder deleted by hand frees its branch for the next one, as `git worktree
+/// prune` would; a locked one keeps it.
+#[test]
+fn a_worktree_deleted_by_hand_is_pruned_unless_locked() {
+    let temp = TempDirectory::new("worktree-prune");
+    let parent = empty_repository(&temp.path().join("repository"), None);
+    let root = temp.path().join("worktrees");
+    let (gone, _, _) = create_worktree(&parent, "gone", None, Some(&root)).unwrap();
+    let (locked, _, _) = create_worktree(&parent, "locked", None, Some(&root)).unwrap();
+    assert!(
+        !locked.git_directory().join("locked").exists(),
+        "unlocked once made"
+    );
+    fs::write(
+        locked.git_directory().join("locked"),
+        "on a removable drive\n",
+    )
+    .unwrap();
+    fs::remove_dir_all(gone.root()).unwrap();
+    fs::remove_dir_all(locked.root()).unwrap();
+
+    assert!(parent.branches().unwrap().worktrees.is_empty());
+    assert!(!gone.git_directory().exists(), "pruned");
+    assert!(locked.git_directory().exists(), "a locked one stays");
+    let (again, _, created) = create_worktree(&parent, "gone", None, Some(&root)).unwrap();
+    assert!(!created, "the branch it held is checked out again");
+    assert_eq!(again.branch(), Some("gone"));
+    assert!(
+        create_worktree(&parent, "locked", None, Some(&root))
+            .unwrap_err()
+            .to_string()
+            .contains("already checked out")
+    );
+}
+
+/// A removal stopped half way keeps the checkout's `.git`, so another one finishes it.
+#[cfg(unix)]
+#[test]
+fn a_removal_stopped_half_way_can_be_finished() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let temp = TempDirectory::new("worktree-partial-removal");
+    let parent = empty_repository(&temp.path().join("repository"), None);
+    let (child, _, _) =
+        create_worktree(&parent, "stuck", None, Some(&temp.path().join("worktrees"))).unwrap();
+    let held = child.root().join("held");
+    fs::create_dir(&held).unwrap();
+    fs::write(held.join("file"), "in use\n").unwrap();
+    fs::set_permissions(&held, fs::Permissions::from_mode(0o555)).unwrap();
+
+    assert!(remove_worktree_forced(&parent, &child).is_err());
+    assert!(child.root().join(".git").exists());
+    let child = discover_repository(child.root()).unwrap().unwrap();
+    assert!(child.is_linked_worktree());
+
+    fs::set_permissions(&held, fs::Permissions::from_mode(0o755)).unwrap();
+    remove_worktree_forced(&parent, &child).unwrap();
+    assert!(!child.root().exists());
+    assert!(!child.git_directory().exists());
+}
+
 #[test]
 fn failed_worktree_registration_removes_only_its_own_directories() {
     let temp = TempDirectory::new("worktree-registration-failure");
@@ -425,6 +485,14 @@ fn failed_worktree_registration_removes_only_its_own_directories() {
             .map(|entry| entry.unwrap().path())
             .collect::<Vec<_>>();
         assert_eq!(entries, vec![existing.clone()]);
+        assert!(
+            gix::open(parent.root())
+                .unwrap()
+                .try_find_reference("refs/heads/new-branch")
+                .unwrap()
+                .is_none(),
+            "the branch made for it goes with it"
+        );
         assert!(previous.root().exists());
         assert_eq!(
             fs::read_to_string(existing.join("keep")).unwrap(),
@@ -458,7 +526,8 @@ fn failed_worktree_checkout_removes_its_registration_and_destination() {
             .unwrap()
             .try_find_reference("refs/heads/new-branch")
             .unwrap()
-            .is_some()
+            .is_none(),
+        "the branch made for it goes with it"
     );
 }
 

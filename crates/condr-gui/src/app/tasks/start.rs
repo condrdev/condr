@@ -381,14 +381,14 @@ impl Condr {
                     StartPlace::NewWorktree {
                         branch: Some(created.branch),
                         start: created.start,
-                        root_directory: Some(created.root_directory),
+                        folder: Some(created.folder),
                         copy_include: created.copy_include,
                     }
                 }
                 None => StartPlace::NewWorktree {
                     branch: Some(typed).filter(|branch| !branch.is_empty()),
                     start: None,
-                    root_directory: None,
+                    folder: None,
                     copy_include: true,
                 },
             },

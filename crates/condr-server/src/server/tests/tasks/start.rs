@@ -333,7 +333,7 @@ fn a_new_worktree_runs_its_setup_before_the_agent_and_a_failed_one_keeps_it() {
                 place: Some(StartPlace::NewWorktree {
                     branch: None,
                     start: None,
-                    root_directory: None,
+                    folder: None,
                     copy_include: true,
                 }),
                 agent: AgentKind::Claude,
@@ -394,7 +394,7 @@ fn a_start_that_fails_before_typing_undoes_what_it_made() {
         Some(StartPlace::NewWorktree {
             branch: None,
             start: None,
-            root_directory: None,
+            folder: None,
             copy_include: true,
         }),
     )
@@ -419,7 +419,7 @@ fn a_start_that_fails_before_typing_undoes_what_it_made() {
         Some(StartPlace::NewWorktree {
             branch: Some("worktree/kept".into()),
             start: None,
-            root_directory: None,
+            folder: None,
             copy_include: true,
         }),
     )
@@ -450,7 +450,7 @@ fn a_start_that_fails_before_typing_undoes_what_it_made() {
             Some(StartPlace::NewWorktree {
                 branch: Some("main".into()),
                 start: None,
-                root_directory: None,
+                folder: None,
                 copy_include: true,
             })
         )
@@ -483,7 +483,7 @@ fn a_new_worktree_start_commits_and_continue_follows_the_record() {
         Some(StartPlace::NewWorktree {
             branch: None,
             start: Some("release".into()),
-            root_directory: None,
+            folder: None,
             copy_include: true,
         }),
     )
@@ -719,7 +719,7 @@ fn archiving_closes_the_workspace_and_removes_a_clean_managed_worktree() {
         Some(StartPlace::NewWorktree {
             branch: None,
             start: None,
-            root_directory: None,
+            folder: None,
             copy_include: true,
         }),
     )
@@ -741,7 +741,7 @@ fn archiving_closes_the_workspace_and_removes_a_clean_managed_worktree() {
         Some(StartPlace::NewWorktree {
             branch: None,
             start: None,
-            root_directory: None,
+            folder: None,
             copy_include: true,
         }),
     )
@@ -828,7 +828,7 @@ fn a_server_stopped_mid_start_keeps_the_workspace_without_a_task() {
                 place: Some(StartPlace::NewWorktree {
                     branch: None,
                     start: None,
-                    root_directory: None,
+                    folder: None,
                     copy_include: true,
                 }),
                 agent: AgentKind::Claude,

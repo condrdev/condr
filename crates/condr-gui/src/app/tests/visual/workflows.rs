@@ -865,7 +865,7 @@ fn worktree_dialogs_offer_what_the_repository_has() {
         (new.branch.as_str(), new.start.as_deref()),
         ("feature/new", Some("main"))
     );
-    assert!(new.root_directory.ends_with("feature-new"));
+    assert_eq!(new.folder.name, "feature-new");
     window.update(|window, cx| window.dispatch_action(Box::new(Confirm { secondary: false }), cx));
     assert!(wait_until(window, |window| {
         window.read(|app| {
@@ -887,7 +887,7 @@ fn worktree_dialogs_offer_what_the_repository_has() {
             .values()
             .find_map(|server| server.worktree_locations.get(&repository).cloned())
     });
-    assert_eq!(remembered.as_deref(), new.root_directory.parent());
+    assert_eq!(remembered, Some(new.folder.location.clone()));
 
     // Git Graph's New Worktree from a branch opens on it: one another worktree has checked
     // out is refused under From, a free one is checked out as it is.
@@ -924,7 +924,7 @@ fn worktree_dialogs_offer_what_the_repository_has() {
         (existing.branch.as_str(), existing.start.as_deref()),
         ("existing", None)
     );
-    assert!(existing.root_directory.ends_with("existing"));
+    assert_eq!(existing.folder.name, "existing");
     window.update(|window, cx| window.dispatch_action(Box::new(Confirm { secondary: false }), cx));
     assert!(wait_until(window, |window| {
         window.read(|app| {
@@ -1511,7 +1511,7 @@ fn removing_a_worktree_forces_past_its_changes_and_can_skip_a_failing_teardown()
                 branch: "feat/gone".into(),
                 start: None,
                 setup: condr_core::protocol::WorktreeSetup::IfApproved,
-                root_directory: None,
+                folder: None,
                 copy_include: true,
             });
         });

@@ -1147,7 +1147,7 @@ fn git_graph(
             branch: "fix/ranking".into(),
             start: None,
             setup: condr_core::protocol::WorktreeSetup::IfApproved,
-            root_directory: None,
+            folder: None,
             copy_include: true,
         })
         .unwrap()

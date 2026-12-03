@@ -6,7 +6,7 @@
 use super::dialogs::field_error;
 use super::*;
 use condr_core::GitBranches;
-use condr_core::protocol::{RepositorySettings, WorktreeSetup};
+use condr_core::protocol::{RepositorySettings, WorktreeFolder, WorktreeSetup};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectItem, SelectState};
 use rust_i18n::t;
@@ -76,7 +76,8 @@ pub(super) struct NewWorktreeForm {
 pub(super) struct NewWorktree {
     pub(super) branch: String,
     pub(super) start: Option<String>,
-    pub(super) root_directory: PathBuf,
+    /// The Server joins the name to the Location with its own separator.
+    pub(super) folder: WorktreeFolder,
     pub(super) copy_include: bool,
     pub(super) setup: WorktreeSetup,
 }
@@ -168,10 +169,13 @@ impl NewWorktreeForm {
     fn check(
         &self,
         branches: Option<&GitBranches>,
-        settings: Option<&RepositorySettings>,
+        settings: Option<Result<&RepositorySettings, &String>>,
         cx: &App,
     ) -> Result<NewWorktree, FieldErrors> {
         let mut errors = FieldErrors::default();
+        // Until they come, what Create would copy and run is not known.
+        errors.blank |= settings.is_none();
+        let settings = settings.and_then(Result::ok);
         let from = self.selected_from(cx);
         let branch = self.target_branch(branches, cx);
         match (&from, &branch) {
@@ -229,7 +233,10 @@ impl NewWorktreeForm {
         Ok(NewWorktree {
             start: self.new_branch.then_some(from),
             branch,
-            root_directory: location.join(name),
+            folder: WorktreeFolder {
+                location: location.clone(),
+                name,
+            },
             copy_include: self.copies_include(settings),
             // The setup as shown: the Server skips one the file changed since.
             setup: match settings.and_then(|settings| settings.runs_setup.clone()) {
@@ -564,13 +571,18 @@ impl Condr {
         form.check(branches, settings, cx).map_err(|_| ())
     }
 
-    fn worktree_form_settings(&self, form: &NewWorktreeForm) -> Option<&RepositorySettings> {
-        self.connection(form.key)?
-            .resources
-            .repository_settings
-            .get(&form.parent)?
-            .as_ref()
-            .ok()
+    /// The repository's settings: `None` until they come, then what reading them said.
+    fn worktree_form_settings(
+        &self,
+        form: &NewWorktreeForm,
+    ) -> Option<Result<&RepositorySettings, &String>> {
+        Some(
+            self.connection(form.key)?
+                .resources
+                .repository_settings
+                .get(&form.parent)?
+                .as_ref(),
+        )
     }
 
     /// Keeps where this worktree went as where the repository's next one goes.
@@ -586,15 +598,12 @@ impl Condr {
         else {
             return;
         };
-        let Some(location) = created.root_directory.parent() else {
-            return;
-        };
         self.restored_state
             .servers
             .entry(server)
             .or_default()
             .worktree_locations
-            .insert(form.parent_root.clone(), location.to_path_buf());
+            .insert(form.parent_root.clone(), created.folder.location.clone());
         self.schedule_state_save(cx);
     }
 
@@ -724,7 +733,7 @@ impl Condr {
                 branch: created.branch,
                 start: created.start,
                 setup: created.setup,
-                root_directory: Some(created.root_directory),
+                folder: Some(created.folder),
                 copy_include: created.copy_include,
             },
             window,
@@ -890,12 +899,13 @@ fn render_setup_section(
     owner: &WeakEntity<Condr>,
     form: &Rc<RefCell<NewWorktreeForm>>,
     state: &NewWorktreeForm,
-    settings: Option<&RepositorySettings>,
+    settings: Option<Result<&RepositorySettings, &String>>,
     cx: &App,
 ) -> AnyElement {
     let theme = cx.theme();
-    let copies = state.copies_include(settings);
-    let runs = state.runs_setup(settings);
+    let read = settings.and_then(Result::ok);
+    let copies = state.copies_include(read);
+    let runs = state.runs_setup(read);
     let on = usize::from(copies) + usize::from(runs);
     let header = {
         let form = form.clone();
@@ -956,18 +966,25 @@ fn render_setup_section(
                 });
             })
     };
-    let Some(settings) = settings else {
-        return v_flex()
-            .gap_2()
-            .child(header)
-            .child(
-                div()
-                    .pl_5()
-                    .text_sm()
-                    .text_color(theme.muted_foreground)
-                    .child(t!("settings.repositories.loading")),
-            )
-            .into_any_element();
+    let settings = match settings {
+        Some(Ok(settings)) => settings,
+        // Unread, Create copies and runs nothing; the reason is the Server's own.
+        unread => {
+            return v_flex()
+                .gap_2()
+                .child(header)
+                .child(
+                    div()
+                        .pl_5()
+                        .text_sm()
+                        .text_color(theme.muted_foreground)
+                        .child(match unread {
+                            Some(Err(error)) => SharedString::from(error.clone()),
+                            _ => t!("settings.repositories.loading").into(),
+                        }),
+                )
+                .into_any_element();
+        }
     };
     let include_exists = settings.include.is_some();
     let include = {

@@ -200,10 +200,18 @@ message NewWorktree {
   // Where a new branch starts, a local or remote-tracking branch; absent: the repository's
   // HEAD (ADR 0083).
   optional string start = 2;
-  // The new worktree's folder; absent: the Server's rule (ADR 0087).
-  optional string root_directory = 3;
+  reserved 3;
   // Not copying what `.worktreeinclude` names (ADR 0087).
   bool skip_include = 4;
+  // The new worktree's folder; absent: the Server's rule (ADR 0087).
+  optional WorktreeFolder folder = 5;
+}
+
+// A new worktree's folder, `name` in `location`, which the Server joins with its own
+// separator, one a Client on another platform does not share (ADR 0087).
+message WorktreeFolder {
+  string location = 1;
+  string name = 2;
 }
 
 // A Task (ADR 0068). The Bootstrap, events and lists carry it without its description.
@@ -665,13 +673,14 @@ message CreateWorktree {
   // Where a new branch starts, a local or remote-tracking branch (ADR 0083).
   optional string start = 3;
   WorktreeSetup setup = 4;
-  // The new worktree's folder; absent: the Server's rule (ADR 0087).
-  optional string root_directory = 5;
+  reserved 5;
   // Not copying what `.worktreeinclude` names (ADR 0087).
   bool skip_include = 6;
   // With RUN: the setup the person saw, which the Server holds the file to; absent: what
   // the file says (ADR 0084).
   optional string setup_command = 7;
+  // The new worktree's folder; absent: the Server's rule (ADR 0087).
+  optional WorktreeFolder folder = 8;
 }
 
 message OpenWorktree {

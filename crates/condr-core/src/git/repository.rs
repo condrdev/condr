@@ -536,6 +536,7 @@ pub fn create_worktree_at(
     }
 
     let repo = parent.open_for_writing()?;
+    prune_worktrees(&repo);
     ensure_branch_not_checked_out(&repo, reference.as_ref())?;
     let exists = repo
         .try_find_reference(reference.as_ref())
@@ -543,6 +544,8 @@ pub fn create_worktree_at(
         .is_some();
     let mut forked_from = None;
     let mut tracking = None;
+    // The commit a branch this call makes starts at, so a failure can take it back.
+    let mut made_at = None;
     if exists {
         if start.is_some() {
             return Err(GitError(format!(
@@ -578,19 +581,21 @@ pub fn create_worktree_at(
             format!("worktree add: created branch {branch}"),
         )
         .map_err(git_error)?;
-        if let Some(remote) = &tracking {
-            set_upstream(&repo, branch, remote)?;
-        }
+        made_at = Some(tip);
     }
     let created_branch = !exists;
 
     let mut creation = WorktreeCreation::default();
     let result = (|| {
+        if let Some(remote) = &tracking {
+            set_upstream(&repo, branch, remote)?;
+        }
         creation.register(&repo, destination, reference.as_ref())?;
         checkout_worktree(destination)?;
         let child = discover_repository(destination)?
             .ok_or_else(|| GitError("created worktree is not a Git checkout".into()))?;
         ensure_same_repository(parent, &child)?;
+        creation.unlock()?;
         Ok((child, forked_from, created_branch))
     })();
     match result {
@@ -598,10 +603,25 @@ pub fn create_worktree_at(
             creation.commit();
             Ok(created)
         }
-        Err(error) => match creation.rollback() {
-            Ok(()) => Err(error),
-            Err(cleanup) => Err(GitError(format!("{error}; {cleanup}"))),
-        },
+        Err(error) => {
+            let mut cleanup: Vec<String> = creation
+                .rollback()
+                .err()
+                .map(|cleanup| cleanup.to_string())
+                .into_iter()
+                .collect();
+            // A branch made for nothing goes too, unless something moved it since.
+            if let Some(tip) = made_at
+                && let Err(kept) = delete_branch_at(parent, branch, &tip.to_string())
+            {
+                cleanup.push(format!("cannot delete the branch {branch}: {kept}"));
+            }
+            if cleanup.is_empty() {
+                Err(error)
+            } else {
+                Err(GitError(format!("{error}; {}", cleanup.join("; "))))
+            }
+        }
     }
 }
 
@@ -609,7 +629,9 @@ pub fn create_worktree_at(
 /// Worktree would refuse it.
 pub fn branch_is_checked_out(repository: &GitRepository, branch: &str) -> Result<bool, GitError> {
     let reference = branch_ref_name(branch.trim())?;
-    Ok(ensure_branch_not_checked_out(&repository.open()?, reference.as_ref()).is_err())
+    let repo = repository.open()?;
+    prune_worktrees(&repo);
+    Ok(ensure_branch_not_checked_out(&repo, reference.as_ref()).is_err())
 }
 
 /// The commit `branch` points at, as hex, or `None` when it does not exist.
@@ -739,6 +761,32 @@ fn set_upstream(repo: &gix::Repository, branch: &str, remote: &str) -> Result<()
     Ok(())
 }
 
+/// What `git worktree prune` drops: the registration of a linked worktree whose checkout
+/// is gone, deleted without `git worktree remove`, so the branch it held is free again. A
+/// locked one stays, as one on a drive not mounted, or one being made, does; so does one
+/// whose `gitdir` cannot be read. What cannot go is logged.
+pub(super) fn prune_worktrees(repo: &gix::Repository) {
+    let Ok(worktrees) = repo.worktrees() else {
+        return;
+    };
+    for proxy in worktrees {
+        if proxy.is_locked() {
+            continue;
+        }
+        let Ok(root) = proxy.base() else { continue };
+        if root.join(".git").exists() {
+            continue;
+        }
+        match fs::remove_dir_all(proxy.git_dir()) {
+            Ok(()) => tracing::info!("pruned the worktree registration of {}", root.display()),
+            Err(error) => tracing::warn!(
+                "cannot prune the worktree registration {}: {error}",
+                proxy.git_dir().display()
+            ),
+        }
+    }
+}
+
 /// git refuses a second checkout of one branch; every worktree's HEAD is a symbolic ref file
 /// that names it.
 fn ensure_branch_not_checked_out(
@@ -805,6 +853,9 @@ impl WorktreeCreation {
             }
         };
         self.admin_directory = Some(admin_directory.clone());
+        // Locked until checked out, as `git worktree add` does, so a prune that runs
+        // meanwhile keeps it.
+        fs::write(admin_directory.join("locked"), "initializing\n").map_err(io)?;
         if let Some(parent) = destination.parent() {
             fs::create_dir_all(parent).map_err(io)?;
         }
@@ -825,6 +876,15 @@ impl WorktreeCreation {
         .map_err(io)?;
         fs::write(dot_git, format!("gitdir: {}\n", git_path(&admin_directory))).map_err(io)?;
         Ok(())
+    }
+
+    /// The checkout is whole: the lock `register` took goes.
+    fn unlock(&self) -> Result<(), GitError> {
+        let Some(admin_directory) = &self.admin_directory else {
+            return Ok(());
+        };
+        fs::remove_file(admin_directory.join("locked"))
+            .map_err(|error| GitError(format!("failed to unlock the new worktree: {error}")))
     }
 
     fn commit(mut self) {
@@ -928,8 +988,30 @@ pub fn remove_worktree_forced(
     delete_worktree(child)
 }
 
+/// The checkout's `.git` goes last, so a removal stopped half way, by a file in use,
+/// leaves a worktree another removal finishes; a registration left behind is pruned.
 fn delete_worktree(child: &GitRepository) -> Result<(), GitError> {
     let io = |error: std::io::Error| GitError(format!("failed to remove worktree: {error}"));
+    for entry in fs::read_dir(&child.root).map_err(io)? {
+        let entry = entry.map_err(io)?;
+        if entry.file_name() == ".git" {
+            continue;
+        }
+        let (path, kind) = (entry.path(), entry.file_type().map_err(io)?);
+        if kind.is_dir() {
+            fs::remove_dir_all(&path)
+        } else {
+            // A link to a directory is one on Windows.
+            fs::remove_file(&path).or_else(|error| {
+                if kind.is_symlink() {
+                    fs::remove_dir(&path)
+                } else {
+                    Err(error)
+                }
+            })
+        }
+        .map_err(io)?;
+    }
     fs::remove_dir_all(&child.root).map_err(io)?;
     fs::remove_dir_all(&child.git_directory).map_err(io)?;
     Ok(())

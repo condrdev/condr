@@ -142,7 +142,7 @@ fn worktree(
                     } else {
                         WorktreeSetup::IfApproved
                     },
-                    root_directory: None,
+                    folder: None,
                     copy_include: true,
                 },
             )?

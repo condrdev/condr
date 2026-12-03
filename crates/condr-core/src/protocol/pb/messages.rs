@@ -1242,7 +1242,7 @@ impl TryFrom<&LayoutCommand> for super::LayoutCommand {
                 branch,
                 start,
                 setup,
-                root_directory,
+                folder,
                 copy_include,
             } => {
                 let (setup, setup_command) = encode_worktree_setup(setup);
@@ -1251,9 +1251,7 @@ impl TryFrom<&LayoutCommand> for super::LayoutCommand {
                     branch: branch.clone(),
                     start: start.clone(),
                     setup,
-                    root_directory: root_directory
-                        .as_ref()
-                        .map(|root| root.to_string_lossy().into_owned()),
+                    folder: folder.as_ref().map(encode_worktree_folder),
                     skip_include: !copy_include,
                     setup_command,
                 })
@@ -1463,7 +1461,7 @@ impl TryFrom<super::LayoutCommand> for LayoutCommand {
                 branch: create.branch,
                 start: create.start,
                 setup: decode_worktree_setup(create.setup, create.setup_command),
-                root_directory: create.root_directory.map(PathBuf::from),
+                folder: create.folder.map(decode_worktree_folder),
                 copy_include: !create.skip_include,
             },
             Command::RunCommand(run) => Self::RunCommand {
@@ -2905,6 +2903,24 @@ pub(super) fn decode_worktree_setup(
         Ok(super::WorktreeSetup::Run) => WorktreeSetup::Run(command),
         Ok(super::WorktreeSetup::Skip) => WorktreeSetup::Skip,
         _ => WorktreeSetup::IfApproved,
+    }
+}
+
+pub(super) fn encode_worktree_folder(
+    folder: &crate::protocol::WorktreeFolder,
+) -> super::WorktreeFolder {
+    super::WorktreeFolder {
+        location: folder.location.to_string_lossy().into_owned(),
+        name: folder.name.clone(),
+    }
+}
+
+pub(super) fn decode_worktree_folder(
+    folder: super::WorktreeFolder,
+) -> crate::protocol::WorktreeFolder {
+    crate::protocol::WorktreeFolder {
+        location: PathBuf::from(folder.location),
+        name: folder.name,
     }
 }
 

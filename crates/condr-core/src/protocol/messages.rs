@@ -493,15 +493,15 @@ pub enum LayoutCommand {
         clone_url: Option<String>,
     },
     /// `start`, a local or remote-tracking branch, is where a new branch starts (ADR 0083);
-    /// `setup` is what its declared setup does (ADR 0084). `root_directory` is the new
-    /// worktree's folder, else the Server's rule, and `copy_include` copies what
-    /// `.worktreeinclude` names (ADR 0087).
+    /// `setup` is what its declared setup does (ADR 0084). `folder` is the new worktree's
+    /// folder, else the Server's rule, and `copy_include` copies what `.worktreeinclude`
+    /// names (ADR 0087).
     CreateWorktree {
         parent_workspace_id: WorkspaceId,
         branch: String,
         start: Option<String>,
         setup: WorktreeSetup,
-        root_directory: Option<PathBuf>,
+        folder: Option<WorktreeFolder>,
         copy_include: bool,
     },
     /// The run configuration `name` of the Workspace's `condr.toml` in its Tab (ADR 0084,
@@ -851,6 +851,14 @@ pub struct GitBaseChanges {
     /// Commits on `HEAD` the base lacks, and on the base `HEAD` lacks (ADR 0083).
     pub ahead: u32,
     pub behind: u32,
+}
+
+/// A new worktree's folder, `name` in `location`: the Server joins them, since a Client on
+/// another platform would join them with its own separator (ADR 0087).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct WorktreeFolder {
+    pub location: PathBuf,
+    pub name: String,
 }
 
 /// What a new worktree's declared setup does (ADR 0084, ADR 0087).

@@ -13,9 +13,11 @@ use gix::bstr::ByteSlice as _;
 const FETCH_TIMEOUT: Duration = Duration::from_secs(30);
 
 impl GitRepository {
-    /// Every local and remote-tracking branch and every linked worktree whose folder exists.
+    /// Every local and remote-tracking branch and every linked worktree whose folder exists,
+    /// once the registrations of those deleted by hand are pruned.
     pub fn branches(&self) -> Result<GitBranches, GitError> {
         let repo = self.open()?;
+        super::repository::prune_worktrees(&repo);
         let mut branches = GitBranches::default();
         let platform = repo.references().map_err(git_error)?;
         for reference in platform.all().map_err(git_error)? {

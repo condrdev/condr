@@ -544,7 +544,10 @@ fn tasks_round_trip_in_records_events_requests_and_replies() {
             place: Some(crate::StartPlace::NewWorktree {
                 branch: Some("worktree/x".into()),
                 start: Some("origin/main".into()),
-                root_directory: Some("/src/api.worktrees/x".into()),
+                folder: Some(crate::protocol::WorktreeFolder {
+                    location: "/src/api.worktrees".into(),
+                    name: "x".into(),
+                }),
                 copy_include: false,
             }),
             agent: crate::AgentKind::Copilot,
@@ -555,7 +558,7 @@ fn tasks_round_trip_in_records_events_requests_and_replies() {
             place: Some(crate::StartPlace::NewWorktree {
                 branch: None,
                 start: None,
-                root_directory: None,
+                folder: None,
                 copy_include: true,
             }),
             agent: crate::AgentKind::Copilot,

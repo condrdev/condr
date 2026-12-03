@@ -42,8 +42,8 @@ pub use messages::{
     TerminalFrameChunk, UnknownMessage, Uptime, WorkspaceGitSnapshot, relative_age, uptime_text,
 };
 pub use messages::{
-    LayoutRejection, RemovalPreview, RepositorySettings, RunConfiguration, RunEntry, WorktreeSetup,
-    WorktreeTeardown,
+    LayoutRejection, RemovalPreview, RepositorySettings, RunConfiguration, RunEntry,
+    WorktreeFolder, WorktreeSetup, WorktreeTeardown,
 };
 pub use pb::{
     decode_team_record, decode_team_run_record, encode_team_record, encode_team_run_record,

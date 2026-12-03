@@ -219,7 +219,10 @@ fn worktree_command_round_trip_preserves_its_target() {
             branch: "feature/phase-five".into(),
             start: Some("origin/main".into()),
             setup: condr_core::protocol::WorktreeSetup::Run(Some("pnpm install".into())),
-            root_directory: None,
+            folder: Some(condr_core::protocol::WorktreeFolder {
+                location: "C:\\src\\condr.worktrees".into(),
+                name: "phase-five".into(),
+            }),
             copy_include: true,
         },
     };

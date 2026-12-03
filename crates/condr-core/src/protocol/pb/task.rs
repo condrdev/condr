@@ -154,14 +154,14 @@ impl TryFrom<&TaskCommand> for super::TaskCommand {
                                 StartPlace::NewWorktree {
                                     branch,
                                     start,
-                                    root_directory,
+                                    folder,
                                     copy_include,
                                 } => Place::NewWorktree(NewWorktree {
                                     branch: branch.clone(),
                                     start: start.clone(),
-                                    root_directory: root_directory
+                                    folder: folder
                                         .as_ref()
-                                        .map(|root| root.to_string_lossy().into_owned()),
+                                        .map(super::messages::encode_worktree_folder),
                                     skip_include: !copy_include,
                                 }),
                             }),
@@ -225,7 +225,9 @@ impl TryFrom<super::TaskCommand> for TaskCommand {
                             Place::NewWorktree(worktree) => StartPlace::NewWorktree {
                                 branch: worktree.branch,
                                 start: worktree.start,
-                                root_directory: worktree.root_directory.map(PathBuf::from),
+                                folder: worktree
+                                    .folder
+                                    .map(super::messages::decode_worktree_folder),
                                 copy_include: !worktree.skip_include,
                             },
                         })

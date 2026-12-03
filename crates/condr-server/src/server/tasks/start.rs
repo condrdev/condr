@@ -261,7 +261,7 @@ impl RuntimeState {
                     StartPlace::NewWorktree {
                         branch: last.branch.clone(),
                         start: None,
-                        root_directory: None,
+                        folder: None,
                         copy_include: true,
                     }
                 }
@@ -272,7 +272,7 @@ impl RuntimeState {
                     (Some(_), Some(_)) => StartPlace::NewWorktree {
                         branch: None,
                         start: None,
-                        root_directory: None,
+                        folder: None,
                         copy_include: true,
                     },
                     (Some(_), None) => return Err(where_required(task)),
@@ -348,9 +348,14 @@ impl RuntimeState {
             StartPlace::NewWorktree {
                 branch,
                 start,
-                root_directory,
+                folder,
                 copy_include,
             } => {
+                let root_directory = folder
+                    .as_ref()
+                    .map(super::super::layout::worktree_folder)
+                    .transpose()
+                    .map_err(|reason| error(task_error::UNSUPPORTED_PATH, reason))?;
                 let repository = task.repository.as_deref().ok_or_else(|| {
                     error(
                         task_error::NO_REPOSITORY,

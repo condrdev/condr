@@ -705,7 +705,7 @@ fn a_worktree_is_made_ready_before_its_agent_and_runs_its_declared_commands() {
             branch: "feat/shown".into(),
             start: Some("main".into()),
             setup: condr_core::protocol::WorktreeSetup::Run(Some("printf other".into())),
-            root_directory: None,
+            folder: None,
             copy_include: true,
         })
         .unwrap()

@@ -154,9 +154,10 @@ pub(super) fn external_layout_plan(
             branch,
             start,
             setup,
-            root_directory,
+            folder,
             copy_include,
         } => {
+            let root_directory = folder.as_ref().map(worktree_folder).transpose()?;
             let parent_root = state
                 .session
                 .workspace(*parent_workspace_id)
@@ -169,7 +170,7 @@ pub(super) fn external_layout_plan(
                 branch: branch.clone(),
                 start: start.clone(),
                 worktree_root: state.worktree_root.clone(),
-                root_directory: root_directory.clone(),
+                root_directory,
                 setup: setup.clone(),
                 copy_include: *copy_include,
                 requester: None,
@@ -437,10 +438,29 @@ pub(super) fn prepare_external_layout(
     }
 }
 
-/// `parent/name`, where `name` is one plain component: `PathBuf::join` would put a
-/// drive-relative `C:foo` outside the parent on Windows (ADR 0059).
+/// `parent/name` for a new Workspace's folder, in a folder that exists (ADR 0059).
 fn workspace_directory(parent: &std::path::Path, name: &str) -> Result<PathBuf, String> {
     validate_root_directory(parent)?;
+    directory_in(parent, name)
+}
+
+/// A new worktree's folder, joined here with this Server's separator; git makes its
+/// location when it does not exist yet (ADR 0087).
+pub(super) fn worktree_folder(
+    folder: &condr_core::protocol::WorktreeFolder,
+) -> Result<PathBuf, String> {
+    if !folder.location.is_absolute() {
+        return Err(format!(
+            "the location must be an absolute path: {}",
+            folder.location.display()
+        ));
+    }
+    directory_in(&folder.location, &folder.name)
+}
+
+/// `parent/name`, where `name` is one plain component: `PathBuf::join` would put a
+/// drive-relative `C:foo` outside the parent on Windows (ADR 0059).
+fn directory_in(parent: &std::path::Path, name: &str) -> Result<PathBuf, String> {
     condr_core::validate_directory_name(name)?;
     let mut components = std::path::Path::new(name).components();
     if !matches!(

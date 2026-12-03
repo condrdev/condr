@@ -314,21 +314,30 @@ fn a_worktree_goes_where_it_was_told_and_copies_ignored_files_only_when_asked() 
         },
     );
     let parent_workspace_id = state.session.workspaces()[0].id();
-    let create = |branch: &str, root_directory: Option<PathBuf>, copy_include| {
-        LayoutCommand::CreateWorktree {
-            parent_workspace_id,
-            branch: branch.into(),
-            start: None,
-            setup: condr_core::protocol::WorktreeSetup::Skip,
-            root_directory,
-            copy_include,
-        }
+    let folder = |name: &str| condr_core::protocol::WorktreeFolder {
+        location: temp.join("elsewhere"),
+        name: name.into(),
     };
+    let create = |branch: &str, folder, copy_include| LayoutCommand::CreateWorktree {
+        parent_workspace_id,
+        branch: branch.into(),
+        start: None,
+        setup: condr_core::protocol::WorktreeSetup::Skip,
+        folder,
+        copy_include,
+    };
+    // The Server joins the name, one plain component, to the location.
+    for refused in ["", "..", "a/b", r"a\b", "C:foo"] {
+        assert!(
+            external_layout_plan(&state, &create("refused", Some(folder(refused)), false)).is_err(),
+            "{refused:?}"
+        );
+    }
     let chosen = temp.join("elsewhere").join("my-folder");
     apply_for_test(
         &mut state,
         &mut updates,
-        create("chosen", Some(chosen.clone()), false),
+        create("chosen", Some(folder("my-folder")), false),
     );
     let root = state.session.workspaces()[1].root_directory().to_path_buf();
     assert_eq!(root.canonicalize().unwrap(), chosen.canonicalize().unwrap());
@@ -390,7 +399,7 @@ fn layout_commands_create_and_remove_a_managed_worktree_without_deleting_its_bra
             branch: "feature/server-flow".into(),
             start: None,
             setup: condr_core::protocol::WorktreeSetup::IfApproved,
-            root_directory: None,
+            folder: None,
             copy_include: true,
         },
     );
@@ -514,7 +523,7 @@ fn failed_managed_worktree_removal_restarts_its_live_terminals() {
             branch: "feature/removal-recovery".into(),
             start: None,
             setup: condr_core::protocol::WorktreeSetup::IfApproved,
-            root_directory: None,
+            folder: None,
             copy_include: true,
         },
     );
@@ -621,7 +630,7 @@ fn stopping_server_rolls_back_a_prepared_worktree() {
         branch: "feature/cancelled".into(),
         start: None,
         setup: condr_core::protocol::WorktreeSetup::IfApproved,
-        root_directory: None,
+        folder: None,
         copy_include: true,
     };
     let plan = external_layout_plan(&state, &command).unwrap().unwrap();
