@@ -1,14 +1,13 @@
 //! The Server's database, opened once as the Server starts for the Tasks (ADR 0068), the
 //! approved repository commands (ADR 0084) and the Teams (ADR 0082) it keeps.
 
-use super::*;
 use condr_core::{Task, Team, TeamRunRecord};
 
 /// What the database held when the Server started, and the writer that keeps it.
 #[derive(Default)]
 pub(super) struct Stored {
     #[cfg(feature = "store")]
-    pub(super) store: Option<Arc<crate::store_writer::StoreWriter>>,
+    pub(super) store: Option<std::sync::Arc<crate::store_writer::StoreWriter>>,
     pub(super) tasks: Vec<Task>,
     pub(super) approvals: std::collections::HashSet<String>,
     pub(super) teams: Vec<Team>,
@@ -32,7 +31,7 @@ pub(super) fn open(data_directory: Option<&std::path::Path>) -> Option<Stored> {
         let path = directory.join(crate::store::FILE_NAME);
         Some(match crate::store_writer::StoreWriter::open(&path) {
             Ok(opened) => Stored {
-                store: Some(Arc::new(opened.store)),
+                store: Some(std::sync::Arc::new(opened.store)),
                 tasks: opened.tasks,
                 approvals: opened.approvals,
                 teams: opened.teams,
