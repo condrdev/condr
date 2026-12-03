@@ -111,6 +111,7 @@ use condr_server::{
     ClientConnection, ConnectionCancellation, DeviceKey, Endpoint, ServerConfig, TcpEndpoint,
 };
 use connection::*;
+use dialogs::ModalDialogs as _;
 #[cfg(test)]
 use dialogs::accepted_text_input;
 use diff_pane::*;

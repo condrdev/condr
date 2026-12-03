@@ -199,12 +199,10 @@ impl Condr {
         let owner = cx.weak_entity();
         let palette = cx.new(|cx| CommandPalette::new(owner, action.page, window, cx));
         let content = palette.clone();
-        window.open_dialog(cx, move |dialog, window, cx| {
+        window.open_modal(cx, move |dialog, window, _| {
             let content = content.clone();
             dialog
                 .w(rems(40.).to_pixels(window.rem_size()))
-                // One surface: the list's own colour, not the dialog's darker one around it.
-                .bg(cx.theme().popover)
                 .close_button(false)
                 // Summoned by the keyboard, it is there at once for the typing that follows.
                 .entrance(gpui_kit::component::dialog::DialogEntrance::None)

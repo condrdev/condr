@@ -154,7 +154,7 @@ impl Condr {
         let owner = cx.weak_entity();
         let choices = Rc::new(choices);
         window.defer(cx, move |window, cx| {
-            window.open_dialog(cx, move |dialog, _, _| {
+            window.open_modal(cx, move |dialog, _, _| {
                 let mut footer = DialogFooter::new();
                 for (index, choice) in choices.iter().enumerate() {
                     let owner = owner.clone();

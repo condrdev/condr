@@ -122,7 +122,7 @@ impl Condr {
         )
         .into();
         window.defer(cx, move |window, cx| {
-            window.open_dialog(cx, move |dialog, _, _| {
+            window.open_modal(cx, move |dialog, _, _| {
                 let (owner, browse_owner) = (owner.clone(), owner.clone());
                 let workspace_name = workspace_name.clone();
                 dialog

@@ -68,7 +68,7 @@ impl Condr {
         let title: SharedString =
             t!("dialogs.remove_worktree.title", workspace = workspace_name).into();
         window.defer(cx, move |window, cx| {
-            window.open_dialog(cx, move |dialog, _, cx| {
+            window.open_modal(cx, move |dialog, _, cx| {
                 let (body_owner, remove_owner) = (owner.clone(), owner.clone());
                 let forced = owner.upgrade().is_some_and(|condr| {
                     matches!(
@@ -194,7 +194,7 @@ impl Condr {
         let reason: SharedString = reason.to_owned().into();
         cx.defer(move |cx| {
             let _ = handle.update(cx, |_, window, cx| {
-                window.open_alert_dialog(cx, move |alert, _, cx| {
+                window.open_alert(cx, move |alert, _, cx| {
                     let owner = owner.clone();
                     let mono = cx.theme().mono_font_family.clone();
                     alert

@@ -280,7 +280,7 @@ impl Condr {
         let owner = cx.weak_entity();
         let entry = Rc::new(entry);
         window.defer(cx, move |window, cx| {
-            window.open_alert_dialog(cx, move |alert, _, cx| {
+            window.open_alert(cx, move |alert, _, cx| {
                 let (owner, entry) = (owner.clone(), entry.clone());
                 let mono = cx.theme().mono_font_family.clone();
                 alert
@@ -318,7 +318,7 @@ impl Condr {
         let entry = Rc::new(entry);
         let quiet = Rc::new(Cell::new(false));
         window.defer(cx, move |window, cx| {
-            window.open_alert_dialog(cx, move |alert, _, _| {
+            window.open_alert(cx, move |alert, _, _| {
                 let (owner, entry, ok_quiet) = (owner.clone(), entry.clone(), quiet.clone());
                 let toggle = quiet.clone();
                 alert

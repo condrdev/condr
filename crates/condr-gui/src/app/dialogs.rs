@@ -1,4 +1,5 @@
 use super::*;
+use gpui_kit::component::dialog::{AlertDialog, Dialog};
 use rust_i18n::t;
 
 /// What the Host field lets you type: host-name and IP characters, at most 253 of them.
@@ -14,6 +15,46 @@ pub(super) fn host_text_is_plausible(text: &str) -> bool {
 /// standard parser already refuses signs, letters, spaces and anything past 65535.
 pub(super) fn port_text_is_plausible(text: &str) -> bool {
     text.is_empty() || text.parse::<u16>().is_ok()
+}
+
+/// Every modal dialog Condr opens goes through these rather than Kit's `open_dialog` and
+/// `open_alert_dialog`: on the menus' `popover` surface, not Kit's pane colour, so it stands
+/// off the window its scrim dims (ADR 0090).
+pub(in crate::app) trait ModalDialogs {
+    fn open_modal(
+        &mut self,
+        cx: &mut App,
+        build: impl Fn(Dialog, &mut Window, &mut App) -> Dialog + 'static,
+    );
+    fn open_alert(
+        &mut self,
+        cx: &mut App,
+        build: impl Fn(AlertDialog, &mut Window, &mut App) -> AlertDialog + 'static,
+    );
+}
+
+impl ModalDialogs for Window {
+    fn open_modal(
+        &mut self,
+        cx: &mut App,
+        build: impl Fn(Dialog, &mut Window, &mut App) -> Dialog + 'static,
+    ) {
+        self.open_dialog(cx, move |dialog, window, cx| {
+            let surface = cx.theme().popover;
+            build(dialog.bg(surface), window, cx)
+        });
+    }
+
+    fn open_alert(
+        &mut self,
+        cx: &mut App,
+        build: impl Fn(AlertDialog, &mut Window, &mut App) -> AlertDialog + 'static,
+    ) {
+        self.open_alert_dialog(cx, move |alert, window, cx| {
+            let surface = cx.theme().popover;
+            build(alert.bg(surface), window, cx)
+        });
+    }
 }
 
 /// What a confirmation before an action that cannot be undone says. A name in the title
@@ -52,7 +93,7 @@ pub(in crate::app) fn confirm_danger(
 ) {
     let on_ok = Rc::new(on_ok);
     window.defer(cx, move |window, cx| {
-        window.open_alert_dialog(cx, move |alert, _, _| {
+        window.open_alert(cx, move |alert, _, _| {
             let owner = owner.clone();
             let on_ok = on_ok.clone();
             alert
@@ -128,7 +169,7 @@ pub(in crate::app) fn open_form_dialog<E: 'static>(
 ) {
     let content = Rc::new(content);
     let submit = Rc::new(submit);
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.open_modal(cx, move |dialog, _, _| {
         let (content, submit, error) = (content.clone(), submit.clone(), error.clone());
         let ok_text = ok_text.clone();
         dialog

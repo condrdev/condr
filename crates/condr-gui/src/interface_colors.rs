@@ -46,10 +46,12 @@ pub(crate) fn theme_config(name: &str, palette: &TerminalPalette) -> ThemeConfig
         // own white, divided by lines, keep the panes the page.
         (background, background, mix(background, 0, 0.035))
     } else {
+        // Menus and dialogs a step above the panes so they stand off them, and secondary
+        // surfaces (buttons, keys) a step above those, or they vanish inside a dialog.
         (
             mix(background, 0, 0.32),
-            mix(background, 0xffffff, 0.06),
-            mix(background, 0xffffff, 0.09),
+            mix(background, 0xffffff, 0.10),
+            mix(background, 0xffffff, 0.13),
         )
     };
     let (hover, selected, border, input) = if light {
@@ -88,6 +90,9 @@ pub(crate) fn theme_config(name: &str, palette: &TerminalPalette) -> ThemeConfig
             "muted.foreground": hex(muted),
             "popover.background": hex(popover),
             "popover.foreground": hex(foreground),
+            // The scrim under a modal dialog. Kit's 20% (5% light) left a terminal's text
+            // competing with the dialog over it.
+            "overlay": if light { "#0000004d" } else { "#0000008c" },
             "primary.background": hex(accent),
             "primary.foreground": hex(on_accent),
             "secondary.background": hex(raised),
@@ -298,6 +303,20 @@ mod tests {
         let colors = applied(&palette);
         assert_eq!(rgb_value(colors.sidebar), 0xffffff);
         assert_eq!(rgb_value(colors.title_bar), 0xffffff);
+    }
+
+    #[test]
+    fn a_dialog_stands_off_the_window_it_dims_and_its_buttons_off_the_dialog() {
+        let dark = applied(&TerminalPalette::default());
+        let light = applied(&crate::color_scheme::palette("GitHub Light Default").unwrap());
+        let lum = |color| luminance(rgb_value(color));
+        assert!(lum(dark.background) < lum(dark.popover));
+        assert!(
+            lum(dark.popover) < lum(dark.secondary),
+            "a secondary button shows inside a dialog"
+        );
+        assert!(lum(light.secondary) < lum(light.popover));
+        assert!(dark.overlay.a > 0.5 && light.overlay.a > 0.25);
     }
 
     #[test]

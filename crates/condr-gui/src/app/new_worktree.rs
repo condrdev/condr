@@ -633,7 +633,7 @@ impl Condr {
         // Typing names a new branch, as in IDEA; From keeps its choice.
         let focus = form.borrow().branch.clone();
         window.defer(cx, move |window, cx| {
-            window.open_dialog(cx, move |dialog, _, cx| {
+            window.open_modal(cx, move |dialog, _, cx| {
                 let (content_owner, footer_owner, ok_owner, close_owner) =
                     (owner.clone(), owner.clone(), owner.clone(), owner.clone());
                 let (content_form, footer_form, ok_form, close_form) =

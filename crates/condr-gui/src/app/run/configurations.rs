@@ -599,7 +599,7 @@ impl Condr {
         self.follow_run_configurations(window, cx);
         let owner = cx.weak_entity();
         window.defer(cx, move |window, cx| {
-            window.open_dialog(cx, move |dialog, window, cx| {
+            window.open_modal(cx, move |dialog, window, cx| {
                 let _ = owner.update(cx, |this, cx| this.follow_run_configurations(window, cx));
                 let state = editor.read(cx);
                 let valid = state.is_loaded() && state.error(cx).is_none();

@@ -414,7 +414,7 @@ impl Condr {
 }
 
 fn open_new_workspace_dialog(owner: WeakEntity<Condr>, window: &mut Window, cx: &mut App) {
-    window.open_dialog(cx, move |dialog, _, cx| {
+    window.open_modal(cx, move |dialog, _, cx| {
         let Some(condr) = owner.upgrade() else {
             return dialog;
         };
