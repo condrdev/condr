@@ -111,8 +111,8 @@ dialogs:
       en: Copy local project setup
       zh-CN: 复制本地项目配置
     copy_include:
-      en: Copy ignored files (.worktreeinclude)
-      zh-CN: 复制被忽略的文件（.worktreeinclude）
+      en: Copy files listed in .worktreeinclude
+      zh-CN: 复制 .worktreeinclude 中列出的文件
     run_setup:
       en: Run setup
       zh-CN: 运行 Setup

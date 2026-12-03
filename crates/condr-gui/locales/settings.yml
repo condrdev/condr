@@ -558,8 +558,11 @@ settings:
       en: 'Cannot save the repository''s settings: %{error}'
       zh-CN: 无法保存仓库设置：%{error}
     include:
-      en: Copy ignored files
-      zh-CN: 复制被忽略的文件
+      en: Files to copy into new worktrees
+      zh-CN: 复制到新 Worktree 的文件
+    include_description:
+      en: Files Git ignores, such as .env. Saved as .worktreeinclude.
+      zh-CN: Git 忽略的文件，如 .env，保存为 .worktreeinclude。
     setup:
       en: Setup
       zh-CN: Setup

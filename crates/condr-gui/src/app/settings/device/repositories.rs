@@ -663,11 +663,14 @@ fn repository_group(
         SettingRow::new(title, text(state, selector)).vertical()
     };
     let mut group = SettingsGroup::new()
-        .item(field(
-            t!("settings.repositories.include").into(),
-            &form.include,
-            "repository-include",
-        ))
+        .item(
+            field(
+                t!("settings.repositories.include").into(),
+                &form.include,
+                "repository-include",
+            )
+            .description(t!("settings.repositories.include_description")),
+        )
         .item(field(
             t!("settings.repositories.setup").into(),
             &form.setup,
