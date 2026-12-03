@@ -129,15 +129,25 @@ impl Condr {
         let Some(view) = self.settings.clone() else {
             return true;
         };
-        let edited = view.read(cx).edited_repositories(cx);
-        if edited.is_empty() {
+        if !view.read(cx).repository_edited(cx) {
             self.settings = None;
             self.settings_leave = None;
             return true;
         }
+        self.ask_to_save_repository(SettingsLeave::Page(page), window, cx);
+        false
+    }
+
+    /// Save, Don't Save or Cancel for the repository being edited, then `leave` (ADR 0086).
+    pub(in crate::app) fn ask_to_save_repository(
+        &mut self,
+        leave: SettingsLeave,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         // Asking already, or another question is open: Settings stays until it is answered.
         if window.has_active_dialog(cx) {
-            return false;
+            return;
         }
         self.open_choice(
             t!("settings.leave.title").into(),
@@ -155,10 +165,7 @@ impl Condr {
                     t!("files.choice.dont_save"),
                     ChoiceStyle::Plain,
                     true,
-                    move |this, window, cx| {
-                        this.settings = None;
-                        this.show_page(page, window, cx);
-                    },
+                    move |this, window, cx| this.settings_go(leave, window, cx),
                 ),
                 Choice::new(
                     "save",
@@ -166,10 +173,13 @@ impl Condr {
                     ChoiceStyle::Primary,
                     true,
                     move |this, _, cx| {
-                        let saves = view.read(cx).repository_saves(&edited, cx);
-                        if this.send_repository_saves(saves) {
-                            // Leaves once every answer came back saved; a refusal stays.
-                            this.settings_leave = Some(page);
+                        let save = this
+                            .settings
+                            .as_ref()
+                            .and_then(|view| view.read(cx).repository_save(cx));
+                        if save.is_some_and(|save| this.send_repository_save(save)) {
+                            // Goes once every answer came back saved; a refusal stays.
+                            this.settings_leave = Some(leave);
                         }
                     },
                 ),
@@ -177,7 +187,22 @@ impl Condr {
             window,
             cx,
         );
-        false
+    }
+
+    /// Goes where `leave` says, the edits it was asked about dropped with the editor.
+    fn settings_go(&mut self, leave: SettingsLeave, window: &mut Window, cx: &mut Context<Self>) {
+        match leave {
+            SettingsLeave::Page(page) => {
+                self.settings = None;
+                self.show_page(page, window, cx);
+            }
+            SettingsLeave::Target(target) => {
+                if let Some(view) = self.settings.clone() {
+                    // Another Device's pages read `Condr`, which is on the stack.
+                    cx.defer(move |cx| view.update(cx, |view, cx| view.go_to(target, cx)));
+                }
+            }
+        }
     }
 
     /// Going to a place `home` draws leaves Settings when that is the main window, as
@@ -209,11 +234,10 @@ impl Condr {
         if waiting {
             return;
         }
-        if let Some(page) = self.settings_leave.take() {
-            self.settings = None;
+        if let Some(leave) = self.settings_leave.take() {
             let main = self.main_window();
             self.in_window(main, cx, move |this, window, cx| {
-                this.show_page(page, window, cx)
+                this.settings_go(leave, window, cx)
             });
         }
     }
@@ -231,6 +255,14 @@ impl Condr {
             .child(settings_title_bar(nav_width, cx.weak_entity(), cx))
             .child(div().flex_1().min_h_0().child(view))
     }
+}
+
+/// Where Settings goes once the repository being edited is saved or its edits dropped:
+/// another page of the main window, or another place in Settings (ADR 0086).
+#[derive(Clone, Copy)]
+pub(in crate::app) enum SettingsLeave {
+    Page(ContentPage),
+    Target(SettingsTarget),
 }
 
 /// Settings while it shows over the main window (ADR 0089): the page and Device picked,
@@ -273,11 +305,11 @@ pub(super) struct SettingsView {
     /// The Copy button says "Copied" for a moment after a click.
     pub(super) invite_copied: bool,
     pub(super) _invite_copied_reset: Option<Task<()>>,
-    /// The page shown, and on Repositories the repository picked in the navigation.
+    /// The page shown, and on Repositories the repository whose editor shows.
     pub(super) page: SettingsPageId,
     pub(super) repository: Option<WorkspaceId>,
-    /// Where the page scrolls on its next render: to its top on another page, or to the
-    /// picked repository's group or About's Updates.
+    /// Where the page scrolls on its next render: to its top on another page, or to
+    /// About's Updates.
     reveal: Option<Reveal>,
     scroll: ScrollHandle,
     /// The Licenses page text, in a read-only editor because it is far too long
@@ -295,15 +327,14 @@ pub(super) struct SettingsView {
     pub(super) refusal: Option<(usize, SharedString)>,
     /// Takes keys before any binding while a row records.
     _recorder: Subscription,
-    /// Each repository's fields on the Repositories page, by Device and the Workspace
-    /// asked about (ADR 0086).
-    pub(super) repository_forms: HashMap<(ConnectionKey, WorkspaceId), RepositoryForm>,
+    /// The fields of the repository `repository` names while its editor shows; leaving
+    /// the editor drops them (ADR 0086).
+    pub(super) repository_form: Option<RepositoryForm>,
 }
 
 #[derive(Clone, Copy)]
 enum Reveal {
     Top,
-    Repository,
     Updates,
 }
 
@@ -480,7 +511,7 @@ impl SettingsView {
             recording: None,
             refusal: None,
             _recorder: key_recorder(window, cx),
-            repository_forms: HashMap::new(),
+            repository_form: None,
             _status_refresh: cx.spawn(async move |this, cx| {
                 loop {
                     // Every second while a code shows: its countdown ticks, and a device
@@ -547,6 +578,8 @@ impl SettingsView {
         self.saved = None;
         self._saved_clear = None;
         self.selected_device = key;
+        self.repository = None;
+        self.repository_form = None;
         self.shell.reset(connection_shell(&self.owner, key, cx));
         self.listen.reset(connection_listen(&self.owner, key, cx));
         self.proxy_url
@@ -577,7 +610,8 @@ impl SettingsView {
 }
 
 impl SettingsView {
-    /// Shows `target`: its page, its Device for a repository, and where the page scrolls.
+    /// Shows `target`: its page, its Device, and where the page scrolls. Leaving the
+    /// repository being edited drops its edits; [`Self::navigate`] asks first.
     pub(in crate::app) fn go_to(&mut self, target: SettingsTarget, cx: &mut Context<Self>) {
         let (page, repository, reveal) = match target {
             SettingsTarget::Page(page) => (page, None, Reveal::Top),
@@ -588,25 +622,57 @@ impl SettingsView {
                 (
                     SettingsPageId::Repositories,
                     Some(workspace_id),
-                    Reveal::Repository,
+                    Reveal::Top,
                 )
+            }
+            SettingsTarget::Device(key) => {
+                self.select_device(key, cx);
+                (self.page, None, Reveal::Top)
             }
             SettingsTarget::Updates => (SettingsPageId::About, None, Reveal::Updates),
         };
+        if repository != self.repository {
+            self.repository_form = None;
+        }
         self.page = page;
         self.repository = repository;
         self.reveal = Some(reveal);
         cx.notify();
     }
 
-    /// The page shown, and the index of the group to reveal on Repositories; `None` for a
-    /// Device page while the Device is not connected, or Repositories with none open.
+    /// Goes to `target`, asking to save first when that leaves an edited repository.
+    pub(in crate::app) fn navigate(
+        &mut self,
+        target: SettingsTarget,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let stays = match target {
+            SettingsTarget::Repository(key, workspace_id) => {
+                key == self.selected_device && Some(workspace_id) == self.repository
+            }
+            SettingsTarget::Device(key) => key == self.selected_device,
+            _ => false,
+        };
+        if stays {
+            return;
+        }
+        if !self.repository_edited(cx) {
+            self.go_to(target, cx);
+            return;
+        }
+        let _ = self.owner.update(cx, |owner, cx| {
+            owner.ask_to_save_repository(SettingsLeave::Target(target), window, cx)
+        });
+    }
+
+    /// The page shown; `None` for a Device page while the Device is not connected.
     fn build_page(
         &mut self,
         settings: &Entity<Self>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<(SettingsPage, Option<usize>)> {
+    ) -> Option<SettingsPage> {
         let connected = self
             .selected_connection(cx, |c| c.status == ConnectionStatus::Connected)
             .unwrap_or(false);
@@ -633,7 +699,7 @@ impl SettingsView {
             SettingsPageId::Agents => agents_page(settings, self.connection_hooks(cx)),
             SettingsPageId::Repositories => return repositories_page(self, settings, window, cx),
         };
-        Some((page, None))
+        Some(page)
     }
 }
 
@@ -659,40 +725,75 @@ impl Render for SettingsView {
                 .text_color(theme.muted_foreground)
                 .child(t!("settings.device_offline"))
                 .into_any_element(),
-            Some((page, repository_ix)) => {
+            Some(page) => {
                 match self.reveal.take() {
                     Some(Reveal::Top) => self.scroll.set_offset(point(px(0.), px(0.))),
-                    Some(Reveal::Repository) => match repository_ix {
-                        Some(ix) => self.scroll.scroll_to_top_of_item(ix),
-                        None => self.scroll.set_offset(point(px(0.), px(0.))),
-                    },
                     // About's second group.
                     Some(Reveal::Updates) => self.scroll.scroll_to_top_of_item(1),
                     None => {}
                 }
-                // The header does not scroll, so Revert and Save stay in reach (ADR 0086).
+                // The header and the footer do not scroll, so the way back and Save stay in
+                // reach (ADR 0086).
+                let muted = theme.muted_foreground;
+                let title = h_flex()
+                    .gap_2()
+                    .text_lg()
+                    .when_some(page.parent, |title, (parent, back)| {
+                        title
+                            .child(
+                                div()
+                                    .id("settings-page-parent")
+                                    .debug_selector(|| "settings-page-parent".into())
+                                    .text_color(muted)
+                                    .cursor_pointer()
+                                    .hover(|parent| parent.text_color(theme.foreground))
+                                    .on_click(move |_, window, cx| back(window, cx))
+                                    .child(parent),
+                            )
+                            .child(div().text_color(muted).child("/"))
+                    })
+                    .child(
+                        div()
+                            .debug_selector(|| "settings-page-title".into())
+                            .font_semibold()
+                            .child(page.title),
+                    );
                 let header = h_flex()
                     .w_full()
                     .justify_center()
                     .border_b_1()
                     .border_color(theme.border)
                     .child(column(
-                        // Actions beside the title, clear of the toasts in the corner.
-                        h_flex()
+                        v_flex()
                             .w_full()
                             .py_3()
-                            .gap_3()
-                            .items_center()
-                            .child(
-                                div()
-                                    .debug_selector(|| "settings-page-title".into())
-                                    .text_lg()
-                                    .font_semibold()
-                                    .child(page.title),
-                            )
-                            .children(page.actions)
+                            .child(title)
+                            .when_some(page.description, |header, description| {
+                                header.child(
+                                    div()
+                                        .text_sm()
+                                        .text_color(muted)
+                                        .truncate()
+                                        .child(description),
+                                )
+                            })
                             .into_any_element(),
                     ));
+                let footer = page.footer.map(|footer| {
+                    h_flex()
+                        .w_full()
+                        .justify_center()
+                        .border_t_1()
+                        .border_color(theme.border)
+                        .child(column(
+                            h_flex()
+                                .w_full()
+                                .py_3()
+                                .justify_end()
+                                .child(footer)
+                                .into_any_element(),
+                        ))
+                });
                 let body = if let Some(fill) = page.fill {
                     div()
                         .flex_1()
@@ -730,6 +831,7 @@ impl Render for SettingsView {
                     .size_full()
                     .child(header)
                     .child(body)
+                    .children(footer)
                     .into_any_element()
             }
         };
@@ -739,14 +841,17 @@ impl Render for SettingsView {
             .debug_selector(|| "settings-content".into())
             .key_context(SETTINGS_CONTEXT)
             .track_focus(&self.focus_handle)
-            .on_action(cx.listener(|this, _: &SaveRepositories, _, cx| this.save_repositories(cx)))
-            // Escape in a field leaves the field, which commits it; Escape again leaves
-            // Settings (ADR 0089).
+            .on_action(cx.listener(|this, _: &SaveRepositories, _, cx| this.save_repository(cx)))
+            // Escape in a field leaves the field, which commits it; Escape again leaves a
+            // repository's editor for the list (ADR 0086), and then Settings (ADR 0089).
             .on_action(cx.listener(|this, _: &CloseSettings, window, cx| {
-                if this.focus_handle.is_focused(window) {
-                    cx.propagate();
-                } else {
+                if !this.focus_handle.is_focused(window) {
                     this.focus_handle.focus(window, cx);
+                } else if this.repository.is_some() {
+                    let list = SettingsTarget::Page(SettingsPageId::Repositories);
+                    this.navigate(list, window, cx);
+                } else {
+                    cx.propagate();
                 }
             }))
             .size_full()

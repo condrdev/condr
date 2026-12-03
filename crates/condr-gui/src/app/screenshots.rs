@@ -1193,10 +1193,26 @@ fn git_graph(
     let settings_view = cx
         .read(|app| view.read(app).settings.clone())
         .expect("Settings opened");
-    // An edit not saved yet, so the header's Revert and Save are live.
+    // The list of the Device's repositories, then the one the menu opened (ADR 0086).
+    cx.update(|cx| {
+        settings_view.update(cx, |this, cx| {
+            this.go_to(SettingsTarget::Page(SettingsPageId::Repositories), cx)
+        })
+    });
+    cx.run_until_parked();
+    shot(cx, window, directory, "05n-repositories");
+    cx.update(|cx| {
+        settings_view.update(cx, |this, cx| {
+            this.go_to(SettingsTarget::Repository(1, workspace_id), cx)
+        })
+    });
+    wait(cx, "the repository's editor shows", |app| {
+        settings_view.read(app).repository_form.is_some()
+    });
+    // An edit not saved yet, so Save under it is live.
     cx.update_window(window, |_, window, cx| {
         settings_view.update(cx, |this, cx| {
-            if let Some(form) = this.repository_forms.get(&(1, workspace_id)) {
+            if let Some(form) = &this.repository_form {
                 form.setup.update(cx, |state, cx| {
                     state.set_value(
                         "pnpm install --frozen-lockfile\ncp \"$CONDR_REPOSITORY_ROOT/.env\" .\npnpm db:migrate",

@@ -581,9 +581,12 @@ settings:
     run_description:
       en: Saved in condr.toml's [run] and run from the title bar
       zh-CN: 保存在 condr.toml 的 [run] 中，从标题栏运行
-    revert:
-      en: Revert
-      zh-CN: 还原
+    empty:
+      en: No repository is open on this Device.
+      zh-CN: 这台设备上没有打开的仓库。
+    cancel:
+      en: Cancel
+      zh-CN: 取消
     save:
       en: Save
       zh-CN: 保存

@@ -87,12 +87,13 @@ impl SettingsPageId {
     }
 }
 
-/// Where opening Settings goes: a page, a repository's group on Repositories, or About's
-/// Updates, where the update dot points.
+/// Where Settings goes: a page, a repository's editor, another Device on the same page,
+/// or About's Updates, where the update dot points.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::app) enum SettingsTarget {
     Page(SettingsPageId),
     Repository(ConnectionKey, WorkspaceId),
+    Device(ConnectionKey),
     Updates,
 }
 
@@ -140,24 +141,19 @@ pub(in crate::app) fn settings_title_bar(
 
 impl SettingsView {
     /// The App section, then the Device section under the picker: its pages while the
-    /// Device is connected, and Repositories' repositories under it.
+    /// Device is connected.
     pub(in crate::app) fn render_nav(&self, width: Pixels, cx: &Context<Self>) -> impl IntoElement {
         let connected = self
             .selected_connection(cx, |c| c.status == ConnectionStatus::Connected)
             .unwrap_or(false);
-        let repositories = if connected {
-            self.repository_entries(cx)
-        } else {
-            Vec::new()
-        };
         let item = |page: SettingsPageId, cx: &Context<Self>| {
             let view = cx.weak_entity();
             SidebarMenuItem::new(page.title())
                 .icon(page.icon())
-                .active(self.page == page && self.repository.is_none())
-                .on_click(move |_, _, cx| {
+                .active(self.page == page)
+                .on_click(move |_, window, cx| {
                     let _ = view.update(cx, |this, cx| {
-                        this.go_to(SettingsTarget::Page(page), cx);
+                        this.navigate(SettingsTarget::Page(page), window, cx);
                     });
                 })
         };
@@ -166,33 +162,7 @@ impl SettingsView {
             SettingsPageId::DEVICE
                 .into_iter()
                 .filter(|_| connected)
-                .filter(|page| *page != SettingsPageId::Repositories || !repositories.is_empty())
-                .map(|page| {
-                    let row = item(page, cx);
-                    if page != SettingsPageId::Repositories {
-                        return row;
-                    }
-                    let key = self.selected_device;
-                    row.default_open(true).children(repositories.iter().map(
-                        |(workspace_id, name)| {
-                            let workspace_id = *workspace_id;
-                            let view = cx.weak_entity();
-                            SidebarMenuItem::new(name.clone())
-                                .active(
-                                    self.page == SettingsPageId::Repositories
-                                        && self.repository == Some(workspace_id),
-                                )
-                                .on_click(move |_, _, cx| {
-                                    let _ = view.update(cx, |this, cx| {
-                                        this.go_to(
-                                            SettingsTarget::Repository(key, workspace_id),
-                                            cx,
-                                        );
-                                    });
-                                })
-                        },
-                    ))
-                }),
+                .map(|page| item(page, cx)),
         );
         let picker = DevicePicker {
             view: cx.weak_entity(),
@@ -297,8 +267,10 @@ impl DevicePicker {
                         menu.item(
                             PopupMenuItem::new(label.clone())
                                 .checked(key == selected)
-                                .on_click(move |_, _, cx| {
-                                    let _ = view.update(cx, |this, cx| this.select_device(key, cx));
+                                .on_click(move |_, window, cx| {
+                                    let _ = view.update(cx, |this, cx| {
+                                        this.navigate(SettingsTarget::Device(key), window, cx)
+                                    });
                                 }),
                         )
                     })

@@ -12,7 +12,7 @@ ADR 0084's Run Command was an item on a Workspace's menu that opened a list: not
 
 **The dialog.** Run Configurations is IDEA's: the list on the left, under + − ⧉ ↑ ↓, a new one named Unnamed; Name, Allow multiple instances and the Command in the monospace font on the right; a message at the bottom for a missing name, a name twice, or a missing command, which keeps OK off. Edits move freely between rows until OK, which saves them, approves the commands as saved, and leaves the highlighted one picked in the widget; Cancel drops them without asking. IDEA's Run and Apply are left out to keep the dialog small: the widget runs, and OK saves.
 
-**One editor in two places.** Settings > Repositories shows the same list and form in each repository's group in place of ADR 0086's read-only list, and its header's Revert and Save take them with the rest of the page.
+**One editor in two places.** Settings > Repositories shows the same list and form in each repository's editor in place of ADR 0086's read-only list, and its Save takes them with the rest of the editor.
 
 **In `condr.toml`.** A configuration is `dev = "pnpm dev"` under `[run]`, or `dev = { command = "pnpm dev", parallel = true }` when it allows multiple instances; `[run.dev]` with `command` and `parallel` reads too. Saving writes them in the dialog's order with `toml_edit`, keeping comments and the rest of the file, and a renamed or removed one takes its `[windows.run]` namesake along. Nothing is kept outside the repository: committing the file shares the configurations.
 

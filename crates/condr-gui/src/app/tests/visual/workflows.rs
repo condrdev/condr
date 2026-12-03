@@ -1,5 +1,4 @@
 use super::*;
-use crate::app::settings::SettingsPageId;
 
 #[test]
 fn numbered_tab_shortcuts_follow_order_and_stay_out_of_terminal_input() {
@@ -1230,10 +1229,11 @@ fn a_worktree_setup_runs_when_ticked_and_the_run_widget_runs_a_configuration() {
 
 /// ADR 0086: a Workspace's Repository Settings opens Settings on its repository, whose
 /// fields show the repository's files; Save writes them, keeping the rest of condr.toml,
-/// and approves the setup. ADR 0089: an edit survives moving between pages, and leaving
-/// with one asks first: Cancel stays, Don't Save drops it, Save saves and leaves.
+/// and approves the setup. That is the repository's editor, which Save keeps and Cancel
+/// leaves for the list; leaving it otherwise with an edit asks first: Cancel
+/// stays, Don't Save drops it, Save saves and goes.
 #[test]
-fn repository_settings_saves_the_repositorys_files_and_asks_before_leaving_an_edit() {
+fn repository_settings_edits_one_repository_from_the_list_and_asks_before_leaving_an_edit() {
     let _serial_guard = acquire_visual_test_lock();
     let temp = TestDirectory::new("repository-settings");
     let repository = temp.0.join("repository");
@@ -1283,13 +1283,17 @@ fn repository_settings_saves_the_repositorys_files_and_asks_before_leaving_an_ed
             window.update(|window, cx| _ = window.draw(cx));
             window.debug_bounds("repository-setup").is_some()
         }),
-        "Settings opened on the repository's group"
+        "Settings opened on the repository's editor"
     );
-    let setup = window.read(|app| {
-        settings_view.read(app).repository_forms[&(1, parent)]
-            .setup
-            .clone()
-    });
+    let form = |window: &mut VisualTestContext| {
+        window.read(|app| {
+            let settings = view.read(app).settings.clone().unwrap();
+            let settings = settings.read(app);
+            let form = settings.repository_form.as_ref().expect("the editor shows");
+            (form.setup.clone(), form.run.clone())
+        })
+    };
+    let (setup, run) = form(window);
     window.update(|window, cx| {
         setup.update(cx, |state, cx| {
             state.set_value("printf ok > setup-ran", window, cx)
@@ -1300,22 +1304,23 @@ fn repository_settings_saves_the_repositorys_files_and_asks_before_leaving_an_ed
     // ADR 0088: the run configurations are the dialog's editor.
     window.update(|window, cx| _ = window.draw(cx));
     assert!(window.debug_bounds("repository-run").is_some());
-    let run = window.read(|app| {
-        settings_view.read(app).repository_forms[&(1, parent)]
-            .run
-            .clone()
-    });
     let hello = window.read(|app| run.read(app).command_input(0));
     window.update(|window, cx| {
         hello.update(cx, |state, cx| state.set_value("printf hello", window, cx));
         settings_view.update(cx, |_, cx| cx.notify());
     });
     window.update(|window, cx| _ = window.draw(cx));
-    assert!(
-        window.debug_bounds("repository-save").is_some(),
-        "Save sits in the page's header"
-    );
-    // Cmd/Ctrl+S from the field saves, as the header's Save does.
+    for selector in [
+        "settings-page-parent",
+        "repository-cancel",
+        "repository-save",
+    ] {
+        assert!(
+            window.debug_bounds(selector).is_some(),
+            "{selector}: the editor sits under Repositories / its name, Cancel and Save below"
+        );
+    }
+    // Cmd/Ctrl+S from the field saves, as Save does, and the editor stays (ADR 0086).
     window.update(|window, cx| setup.update(cx, |state, cx| state.focus(window, cx)));
     window.update(|_, cx| crate::app::startup::bind_keys(cx));
     window.simulate_keystrokes(&format!("{SECONDARY}-s"));
@@ -1344,30 +1349,20 @@ fn repository_settings_saves_the_repositorys_files_and_asks_before_leaving_an_ed
         !repository.join(".worktreeinclude").exists(),
         "an empty field makes no file"
     );
+    window.update(|window, cx| _ = window.draw(cx));
+    assert!(window.debug_bounds("repository-setup").is_some());
     let saved = std::fs::read_to_string(repository.join("condr.toml")).unwrap();
 
-    // An edit stays while another page shows.
     let edit = |window: &mut VisualTestContext, text: &'static str| {
-        let setup = window.read(|app| {
-            let settings = view.read(app).settings.clone().unwrap();
-            settings.read(app).repository_forms[&(1, parent)]
-                .setup
-                .clone()
-        });
+        let (setup, _) = form(window);
         window.update(|window, cx| {
             setup.update(cx, |state, cx| state.set_value(text, window, cx));
         });
         window.run_until_parked();
     };
     let setup_text = |window: &mut VisualTestContext| {
-        window.read(|app| {
-            let settings = view.read(app).settings.clone().unwrap();
-            settings.read(app).repository_forms[&(1, parent)]
-                .setup
-                .read(app)
-                .value()
-                .to_string()
-        })
+        let (setup, _) = form(window);
+        window.read(|app| setup.read(app).value().to_string())
     };
     let click = |window: &mut VisualTestContext, selector: &'static str| {
         window.update(|window, cx| _ = window.draw(cx));
@@ -1377,42 +1372,51 @@ fn repository_settings_saves_the_repositorys_files_and_asks_before_leaving_an_ed
         window.simulate_click(bounds.center(), Modifiers::default());
         window.run_until_parked();
     };
+    // Debug selectors are looked up by `&'static str`.
+    let row: &'static str = format!("settings-repository-{}", parent.as_u64()).leak();
+    let listed = |window: &mut VisualTestContext| {
+        window.update(|window, cx| _ = window.draw(cx));
+        window.read(|app| {
+            let settings = view.read(app).settings.clone().unwrap();
+            settings.read(app).repository.is_none()
+        }) && window.debug_bounds(row).is_some()
+    };
     let showing =
         |window: &mut VisualTestContext| window.read(|app| view.read(app).settings.is_some());
-    edit(window, "printf dropped");
-    window.update(|_, cx| select_settings_page(&settings_view, SettingsPageId::Appearance, cx));
-    window.update(|window, cx| _ = window.draw(cx));
-    window.update(|_, cx| select_settings_page(&settings_view, SettingsPageId::Repositories, cx));
-    window.update(|window, cx| _ = window.draw(cx));
-    assert_eq!(setup_text(window), "printf dropped");
 
-    // Cancel stays, edit and all.
-    click(window, "settings-back");
+    // Leaving the editor with an edit asks; Cancel stays, edit and all.
+    edit(window, "printf dropped");
+    click(window, "settings-page-parent");
     assert!(window.update(|window, cx| window.has_active_dialog(cx)));
     click(window, "file-choice-cancel");
-    assert!(showing(window));
     assert_eq!(setup_text(window), "printf dropped");
 
-    // Don't Save leaves, and the edit goes with Settings.
-    click(window, "settings-back");
+    // Escape leaves the field, then the editor; Don't Save drops the edit for the list.
+    let (setup, _) = form(window);
+    window.update(|window, cx| setup.update(cx, |state, cx| state.focus(window, cx)));
+    window.simulate_keystrokes("escape escape");
+    window.run_until_parked();
     click(window, "file-choice-dont-save");
-    assert!(!showing(window));
-    assert_eq!(
-        window.read(|app| view.read(app).main_view().page),
-        ContentPage::Workspace
-    );
+    assert!(listed(window), "Don't Save went to the list");
     assert_eq!(
         std::fs::read_to_string(repository.join("condr.toml")).unwrap(),
         saved
     );
 
-    // Save saves, then leaves.
-    window.update(|window, cx| {
-        view.update(cx, |this, cx| {
-            this.open_repository_settings(1, parent, window, cx)
-        })
-    });
-    window.run_until_parked();
+    // The list's row opens the editor again; its Cancel drops an edit without asking.
+    click(window, row);
+    assert!(wait_until(window, |window| {
+        window.update(|window, cx| _ = window.draw(cx));
+        window.debug_bounds("repository-setup").is_some()
+    }));
+    assert_eq!(setup_text(window), "printf ok > setup-ran");
+    edit(window, "printf cancelled");
+    click(window, "repository-cancel");
+    assert!(!window.update(|window, cx| window.has_active_dialog(cx)));
+    assert!(listed(window), "Cancel went to the list");
+
+    // Leaving Settings with an edit asks too; Save saves, then leaves.
+    click(window, row);
     assert!(wait_until(window, |window| {
         window.update(|window, cx| _ = window.draw(cx));
         window.debug_bounds("repository-setup").is_some()

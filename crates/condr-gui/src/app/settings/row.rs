@@ -12,23 +12,48 @@ use std::rc::Rc;
 type Make = Box<dyn FnOnce(&mut Window, &mut App) -> AnyElement>;
 type Action = Box<dyn Fn(&mut Window, &mut App)>;
 
-/// What a page shows: its title, the actions beside it, and its groups top to bottom, or
-/// one element that fills the page and scrolls itself.
+/// What a page shows: its title, after the page it was opened from, and a line under it;
+/// its groups top to bottom, or one element that fills the page and scrolls itself; and
+/// a footer that stays below them.
 pub(in crate::app) struct SettingsPage {
     pub(in crate::app) title: SharedString,
-    pub(in crate::app) actions: Option<AnyElement>,
+    pub(in crate::app) parent: Option<(SharedString, Action)>,
+    pub(in crate::app) description: Option<SharedString>,
     pub(in crate::app) groups: Vec<SettingsGroup>,
     pub(in crate::app) fill: Option<AnyElement>,
+    pub(in crate::app) footer: Option<AnyElement>,
 }
 
 impl SettingsPage {
     pub(in crate::app) fn new(title: impl Into<SharedString>) -> Self {
         Self {
             title: title.into(),
-            actions: None,
+            parent: None,
+            description: None,
             groups: Vec::new(),
             fill: None,
+            footer: None,
         }
+    }
+
+    /// The page this one was opened from, which its title names first and goes back to.
+    pub(in crate::app) fn parent(
+        mut self,
+        title: impl Into<SharedString>,
+        back: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.parent = Some((title.into(), Box::new(back)));
+        self
+    }
+
+    pub(in crate::app) fn description(mut self, description: impl Into<SharedString>) -> Self {
+        self.description = Some(description.into());
+        self
+    }
+
+    pub(in crate::app) fn footer(mut self, footer: impl IntoElement) -> Self {
+        self.footer = Some(footer.into_any_element());
+        self
     }
 
     pub(in crate::app) fn fill(mut self, body: impl IntoElement) -> Self {
@@ -36,21 +61,8 @@ impl SettingsPage {
         self
     }
 
-    pub(in crate::app) fn actions(mut self, actions: impl IntoElement) -> Self {
-        self.actions = Some(actions.into_any_element());
-        self
-    }
-
     pub(in crate::app) fn group(mut self, group: SettingsGroup) -> Self {
         self.groups.push(group);
-        self
-    }
-
-    pub(in crate::app) fn groups(
-        mut self,
-        groups: impl IntoIterator<Item = SettingsGroup>,
-    ) -> Self {
-        self.groups.extend(groups);
         self
     }
 }
@@ -59,26 +71,27 @@ impl SettingsPage {
 #[derive(IntoElement)]
 pub(in crate::app) struct SettingsGroup {
     title: Option<SharedString>,
-    description: Option<SharedString>,
     items: Vec<AnyElement>,
+    flush: bool,
 }
 
 impl SettingsGroup {
     pub(in crate::app) fn new() -> Self {
         Self {
             title: None,
-            description: None,
             items: Vec::new(),
+            flush: false,
         }
+    }
+
+    /// Rows that reach the box's border and draw their own dividers, as a list's do.
+    pub(in crate::app) fn flush(mut self) -> Self {
+        self.flush = true;
+        self
     }
 
     pub(in crate::app) fn title(mut self, title: impl Into<SharedString>) -> Self {
         self.title = Some(title.into());
-        self
-    }
-
-    pub(in crate::app) fn description(mut self, description: impl Into<SharedString>) -> Self {
-        self.description = Some(description.into());
         self
     }
 
@@ -98,20 +111,14 @@ impl SettingsGroup {
 }
 
 impl RenderOnce for SettingsGroup {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let muted = cx.theme().muted_foreground;
-        let description = self.description;
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         GroupBox::new()
             .outline()
-            .when_some(self.title, |group, title| {
-                group.title(v_flex().gap_1().child(title).when_some(
-                    description,
-                    |title, description| {
-                        title.child(Label::new(description).text_sm().text_color(muted))
-                    },
-                ))
-            })
+            .when_some(self.title, |group, title| group.title(title))
             .gap_4()
+            .when(self.flush, |group| {
+                group.content_style(StyleRefinement::default().p_0().gap_0())
+            })
             .children(self.items)
     }
 }

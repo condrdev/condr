@@ -210,7 +210,7 @@ The person's consent to the commands a repository's `condr.toml` declares, a wor
 _Avoid_: trust (the CLI's `--trust` gives one), permission (an Agent's)
 
 **Repository Settings**:
-The Settings page, Repositories, that edits what a repository's own files declare for its worktrees: the ignored files to copy (`.worktreeinclude`), the setup and the teardown (`condr.toml`'s `[worktree]`), one group per repository that is the Root of an open Workspace on the selected Device. A Workspace's menu opens it on its repository, a worktree's on its parent's (ADR 0086).
+The Settings page, Repositories, that edits what a repository's own files declare for its worktrees: the ignored files to copy (`.worktreeinclude`), the setup and the teardown (`condr.toml`'s `[worktree]`), and its run configurations (ADR 0088). It lists each repository that is the Root of an open Workspace on the selected Device, and a row opens that repository's editor, with Cancel and Save under it; leaving the editor with an edit asks to save first. A Workspace's menu opens its repository's editor, a worktree's its parent's (ADR 0086).
 _Avoid_: project settings, worktree config
 
 **Run Configuration**:

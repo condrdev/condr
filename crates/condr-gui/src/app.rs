@@ -423,7 +423,7 @@ pub(crate) struct Condr {
     settings: Option<Entity<SettingsView>>,
     settings_return: ContentPage,
     /// Where Settings goes once the repository saves its leave prompt sent come back saved.
-    settings_leave: Option<ContentPage>,
+    settings_leave: Option<settings::SettingsLeave>,
     /// The pending debounced font save; replacing it cancels the previous one.
     _font_save: Option<Task<()>>,
     /// The same for the Preview and Diff font size.

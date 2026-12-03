@@ -221,12 +221,6 @@ impl RunEditor {
         self.drafts[index].command.clone()
     }
 
-    pub(in crate::app) fn revert(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(base) = self.base.clone() {
-            self.fill(base, window, cx);
-        }
-    }
-
     /// `name`, or `name (2)` and on when the list has it.
     fn unused_name(&self, name: &str, cx: &App) -> String {
         let taken: HashSet<String> = self
