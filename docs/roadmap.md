@@ -26,7 +26,7 @@ ADR 要回答三个问题：
 
 - 认证从哪来：复用 `gh` 的登录，还是读 `GITHUB_TOKEN`。无论哪种，token 只留在 Server 所在的机器上。
 - 多久查一次。只查有 Workspace 打开的分支，并按 GitHub API 的限额安排。
-- 检出 PR 要先 fetch，gix 的 fetch 和凭据处理够不够用。
+- 检出 PR 要先 fetch：gix 的 fetch 拿不到用户的凭据助手，ADR 0083 已改为运行用户自己的 `git fetch`，PR 的 ref 照此获取。
 
 **停在哪**：只做 GitHub，GitLab 和 Gitea 等真实需求。不在 Condr 里创建、合并或评审 PR，这些交给 Agent 和 `gh`。PR 合并后不自动删除 worktree，删除仍是用户的显式操作（ADR 0002）。不做从 Issue、PR 评论或聊天工具触发 Agent，那需要一个面向公网的服务。
 

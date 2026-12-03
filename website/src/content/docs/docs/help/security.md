@@ -137,6 +137,12 @@ So pair only your own Devices with the Server. Read-only and control permissions
 
 ---
 
+## Commands a repository declares
+
+A repository's `condr.toml` declares a worktree setup, a teardown and run configurations, which anyone who can commit to it can write. Condr runs one only once you approved its exact text on this Server: saving it in Settings, ticking **Run setup** in Create Worktree, **Remove** in Remove Worktree and **Run** in the question a configuration's first **▶** asks approve what they show, the setup and the teardown each on its own. When the text changes, after a pull say, it waits for your approval again, and one that changed after a dialog showed it is not run. The CLI's `--trust` approves what the file says. Approvals are kept in the Server's database, by repository folder and command text.
+
+---
+
 ## File permissions
 
 | File | Linux and macOS | Windows |

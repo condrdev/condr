@@ -94,7 +94,7 @@ Done 是 Agent 自己在一轮结束后报告的状态。Server 再加一位所�
 | `gpui-kit` | GPUI 框架集成、UI 组件、Dock 布局引擎与资源管理 |
 | `libghostty-vt` | Ghostty 的终端内核：终端仿真、VT 序列解析与 kitty 键盘编码。用 Zig 从源码构建 |
 | `portable-pty` | 跨平台 PTY（Unix pty 与 Windows ConPTY） |
-| `gix` | 处理所有 Git 查询以及 Worktree 的创建与清理。不依赖外部 `git` 命令，不链接 libgit2 |
+| `gix` | 处理所有 Git 查询以及 Worktree 的创建与清理，不链接 libgit2。只有两处会用到 `git` 命令：从远程分支新建 Worktree 前运行你自己的 `git fetch`，以及克隆仓库时在终端里输入的 `git clone` |
 | `snow` | TCP 连接层 Noise 握手协议实现 |
 | `iroh` | P2P QUIC 传输与打洞支持 |
 | `syntect` 与 `two-face` | Preview 和 Diff 视图的语法高亮引擎 |

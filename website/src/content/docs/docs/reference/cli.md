@@ -182,7 +182,8 @@ condr workspace close <id>
 # --agent starts that Agent in the new Workspace's first Pane, named after the branch, with
 # --prompt as its first prompt (- reads stdin), after the setup the repository's condr.toml
 # declares. --trust approves and runs that setup; without it an unapproved one is skipped.
-# Returns .workspace, .tab, .root_pane, .setup (running, skipped: …) and .agent
+# Returns .workspace, .tab, .root_pane, .setup (null without one; running, succeeded, failed …
+# or skipped: …) and .agent
 condr worktree create <branch> [--parent <id>] [--from <ref>] [--trust] [--agent <kind> [--prompt <text|->]] [--focus]
 
 # The repository's linked worktrees, each with the Workspace open on it, and its local and

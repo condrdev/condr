@@ -137,6 +137,12 @@ Server 通过 Condr Cloud（`push.condr.dev`，一个 Cloudflare Worker）向每
 
 ---
 
+## 仓库声明的命令
+
+仓库的 `condr.toml` 可以声明 Worktree 的 setup、teardown 和运行配置，能向仓库提交的人都能写。Condr 只运行你在这台 Server 上确认过原文的命令：在设置里保存、在创建 Worktree 里勾上 **运行 Setup**、在移除 Worktree 里点 **移除**，以及第一次点运行配置的 **▶** 时在询问里点 **运行**，都会确认当时显示的命令；setup 和 teardown 各自确认。命令文本变了（比如 pull 之后），要重新确认；对话框显示之后又变了的不会运行。CLI 的 `--trust` 确认文件里写的命令。确认记录保存在 Server 的数据库里，按仓库文件夹和命令文本区分。
+
+---
+
 ## 文件权限
 
 | 文件名 | Linux 与 macOS 权限模型 | Windows 权限模型 |

@@ -34,7 +34,7 @@ Declined: per-worktree port allocation and a reverse proxy, which Paseo and Cond
 
 Tests: in `condr-core`, `condr.toml` with its Windows overrides and the approval keys; the include file copying what git ignores and it names, a directory whole, leaving what is there, not searching an ignored directory nothing matches, and nothing without the file; the Pane's roots in its environment. On the wire, every new message both ways. Against a real Server through the CLI: an unapproved setup skipped while the files come, a trusted one run with the repository's root in its environment before the Agent, an approval remembered, a failed setup keeping the worktree and refusing the Agent with `setup_failed`, and a `[run]` command refused until approved, then a Tab, shown again the next time. A Task started in a new worktree runs its setup before its Agent; a failed setup starts the Task without one. In the GUI, a new worktree's setup asks and runs on Run, and Run Command lists, asks and runs in a Tab.
 
-> ADR 0086 reads the setup, the teardown, `.worktreeinclude` and `[run]` from the repository's Root on disk, not from the worktree's commit, and edits them in Settings > Repositories, whose Save approves them.
+> ADR 0086 reads the setup, the teardown, `.worktreeinclude` and `[run]` from the repository's Root on disk, not from the worktree's commit, and edits them in Settings > Workspaces, whose Save approves them.
 
 > ADR 0087 shows the include file and the setup in the New Worktree dialog, where ticking Run setup approves it; `ask`, `WorktreeSetupAnswer` and the question after Create go, and `if_approved` is the CLI's default.
 

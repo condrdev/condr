@@ -53,7 +53,7 @@ Keep the **Condr Session** (the window and split topology the server maintains) 
 ### Managed Worktree (isolated branches)
 When several Agents change the same project at once, code and Git conflicts are almost inevitable:
 - Condr can create a **Managed Worktree** for a repository, checking out a new branch in a separate `<repo>.worktrees/<branch>` directory and opening it as its own Workspace.
-- Removing that Workspace requires a clean state, cleans up only the separate worktree directory, and keeps the Git branch and its commits.
+- Removing it says first what goes: the folder, and with it any uncommitted changes only when you choose to lose them, and the branch only when you ask. The repository's teardown runs before it.
 
 ### Independent Client views and multi-device collaboration
 - **Independent views**: each connected Client keeps its own record of which Workspace and Tab it is viewing. When several devices connect to the same Server, switching views on one does not affect the others.

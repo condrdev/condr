@@ -94,7 +94,7 @@ Done is the Agent's own state after a finished turn. The Server adds whether any
 | `gpui-kit` | GPUI, UI components, the Dock layout and assets |
 | `libghostty-vt` | Ghostty's terminal core: terminal emulation, VT sequence parsing and kitty keyboard encoding. Built from source with Zig |
 | `portable-pty` | Cross-platform PTYs (Unix pty and Windows ConPTY) |
-| `gix` | Every Git query, plus creating and removing worktrees. Never calls the `git` command and does not link libgit2 |
+| `gix` | Every Git query, plus creating and removing worktrees, without linking libgit2. The `git` command runs only as your own `git fetch` before a worktree starts from a remote branch, and as the `git clone` Clone Repository types into a terminal |
 | `snow` | The Noise handshake for TCP connections |
 | `iroh` | P2P QUIC transport and hole punching |
 | `syntect` and `two-face` | Syntax highlighting in the Preview and Diff views |

@@ -218,6 +218,8 @@ How `worktree_root` is written decides where worktrees go on disk:
 
 *Note: characters in the branch name other than letters, digits, `.`, `_` and `-` become `-`. With the example above, branch `feat/login` of repository `my-app` maps to `~/worktrees/my-app/feat-login`.*
 
+This is where `condr worktree create` puts a worktree, and where Create Worktree's **Location** starts; after that the GUI remembers where you last put each repository's worktrees.
+
 ### `[server.p2p]` peer-to-peer connections
 
 ```toml

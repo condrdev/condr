@@ -53,7 +53,7 @@ Device（物理机/虚拟机，持有唯一 Ed25519 密钥）
 ### Managed Worktree（隔离分支）
 多 Agent 并发修改同一项目时极易产生代码与 Git 冲突：
 - Condr 允许为仓库创建 **Managed Worktree**，在独立的 `<repo>.worktrees/<branch>` 目录检出新分支并作为独立 Workspace 打开。
-- 移除工作区时强制校验 Clean 状态，仅安全清理独立工作树目录，保留 Git 分支与提交。
+- 移除前会先说清要删掉什么：文件夹；未提交的改动只有你选择放弃时才一起删；分支只有你要求时才删。仓库的 teardown 会在移除前运行。
 
 ### Client 独立视图与多端协作
 - **视图独立**：每个连入的 Client 独立记录自己正在查看的 Workspace 与 Tab。多设备接入同一 Server 时，切换视角互不干扰。

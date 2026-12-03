@@ -218,6 +218,8 @@ worktree_root = "~/worktrees"
 
 *注：分支路径中除字母、数字、`.`、`_`、`-` 外的特殊字符统一转义为 `-`。例如按上方示例配置，仓库 `my-app` 的分支 `feat/login` 将映射至 `~/worktrees/my-app/feat-login`。*
 
+`condr worktree create` 按这条规则放置 Worktree，创建 Worktree 对话框的 **位置** 也从这里开始；之后 GUI 会记住你上次给每个仓库选的位置。
+
 ### `[server.p2p]` 点对点连接
 
 ```toml

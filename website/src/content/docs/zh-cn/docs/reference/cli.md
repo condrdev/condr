@@ -181,7 +181,8 @@ condr workspace close <id>
 # --agent 在新 Workspace 的第一个 Pane 里启动该 Agent，以分支名命名，--prompt 是它的第一条
 # 提示（- 从 stdin 读取），在仓库 condr.toml 声明的 setup 跑完之后启动。--trust 表示确认并运行
 # 这个 setup；不加时，没确认过的 setup 会被跳过。
-# 返回 .workspace、.tab、.root_pane、.setup（running、skipped: …）和 .agent
+# 返回 .workspace、.tab、.root_pane、.setup（没有 setup 时为 null；否则是 running、succeeded、
+# failed … 或 skipped: …）和 .agent
 condr worktree create <分支> [--parent <id>] [--from <ref>] [--trust] [--agent <kind> [--prompt <文本|->]] [--focus]
 
 # 仓库的 linked worktree 及打开它们的 Workspace，以及上次获取时的本地和远程分支
