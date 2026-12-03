@@ -205,6 +205,20 @@ pub(in crate::app) fn open_form_dialog<E: 'static>(
     });
 }
 
+/// Why a typed folder name does not hold, in the interface's language; the Server's
+/// refusal of one stays in its own words.
+pub(in crate::app) fn directory_name_error(error: condr_core::DirectoryNameError) -> String {
+    use condr_core::DirectoryNameError;
+    match error {
+        DirectoryNameError::Empty => t!("dialogs.enter_name"),
+        DirectoryNameError::Dots => t!("dialogs.directory_name.dots"),
+        DirectoryNameError::Characters => t!("dialogs.directory_name.characters"),
+        DirectoryNameError::TrailingDotOrSpace => t!("dialogs.directory_name.trailing"),
+        DirectoryNameError::Reserved(name) => t!("dialogs.directory_name.reserved", name = name),
+    }
+    .into_owned()
+}
+
 /// A form's refusal, in red under the field it is about.
 pub(in crate::app) fn field_error(error: Option<String>, cx: &App) -> Option<Div> {
     error.map(|error| {

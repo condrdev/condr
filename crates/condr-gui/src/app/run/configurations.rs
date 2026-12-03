@@ -615,7 +615,7 @@ impl Condr {
                 let content = editor.clone();
                 dialog
                     .title(t!("run.configurations.title"))
-                    .w(px(760.))
+                    .w(rems(47.5).to_pixels(window.rem_size()))
                     .content(move |body, _, _| body.child(content.clone()))
                     .footer(
                         DialogFooter::new()

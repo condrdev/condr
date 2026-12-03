@@ -882,8 +882,22 @@ impl Condr {
                 } else {
                     label
                 };
-                // A branch of the Workspace's own repository starts a worktree (ADR 0087).
+                // A branch of the Workspace's own repository starts a worktree (ADR 0087),
+                // as the sidebar offers it: not from a worktree, which the Server refuses.
+                let main_checkout = self.connection(key).is_some_and(|connection| {
+                    let own = connection
+                        .model
+                        .workspace_git
+                        .get(&view.workspace_id)
+                        .and_then(|git| git.root_repository());
+                    let workspace = connection
+                        .session()
+                        .and_then(|session| session.workspace(view.workspace_id));
+                    own.is_some_and(|own| !own.linked_worktree)
+                        && workspace.is_some_and(|workspace| workspace.worktree().is_none())
+                });
                 let worktree_from = (matches!(kind, RefKind::Local | RefKind::Remote)
+                    && main_checkout
                     && self
                         .git_history_directory(key, view.workspace_id)
                         .as_str()

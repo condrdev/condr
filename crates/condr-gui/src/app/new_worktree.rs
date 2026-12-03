@@ -57,7 +57,7 @@ pub(super) struct NewWorktreeForm {
     from: Entity<SelectState<SearchableVec<BranchItem>>>,
     pub(super) new_branch: bool,
     pub(super) branch: Entity<InputState>,
-    name: Entity<InputState>,
+    pub(super) name: Entity<InputState>,
     /// The name the branch last suggested; a name that differs is the person's own.
     derived_name: String,
     location: Option<PathBuf>,
@@ -214,7 +214,7 @@ impl NewWorktreeForm {
         if name.is_empty() {
             errors.blank = true;
         } else if let Err(reason) = condr_core::validate_directory_name(&name) {
-            errors.name = Some(reason);
+            errors.name = Some(super::dialogs::directory_name_error(reason));
         } else if self
             .taken
             .as_ref()
@@ -345,39 +345,6 @@ impl Condr {
                 .default_value(branch.unwrap_or_default())
         });
         let name = cx.new(|cx| InputState::new(window, cx));
-        let subscriptions = vec![
-            cx.subscribe_in(
-                &from_state,
-                window,
-                |this, _, _: &SelectEvent<SearchableVec<BranchItem>>, window, cx| {
-                    this.new_worktree_changed(window, cx);
-                },
-            ),
-            cx.subscribe_in(
-                &branch,
-                window,
-                |this, input, event: &InputEvent, window, cx| {
-                    if !matches!(event, InputEvent::Change) {
-                        return;
-                    }
-                    let typed = input.read(cx).value().to_string();
-                    let cleaned = clean_branch(&typed);
-                    if cleaned != typed {
-                        input.update(cx, |input, cx| input.set_value(cleaned.clone(), window, cx));
-                    }
-                    if let Some(form) = this.new_worktree.clone() {
-                        // Typing a name means a new branch; clearing it, the one From names.
-                        form.borrow_mut().new_branch = !cleaned.trim().is_empty();
-                    }
-                    this.new_worktree_changed(window, cx);
-                },
-            ),
-            cx.subscribe(&name, |_, _, event: &InputEvent, cx| {
-                if matches!(event, InputEvent::Change) {
-                    cx.notify();
-                }
-            }),
-        ];
         let form = Rc::new(RefCell::new(NewWorktreeForm {
             key,
             parent,
@@ -395,9 +362,50 @@ impl Condr {
             setup_open: false,
             copy_include: None,
             run_setup: None,
-            _subscriptions: subscriptions,
+            _subscriptions: Vec::new(),
         }));
-        self.new_worktree = Some(form.clone());
+        // Each holds its own form: the dialog's and a Task's can be open together.
+        let own = Rc::downgrade(&form);
+        let typed = own.clone();
+        let subscriptions = vec![
+            cx.subscribe_in(
+                &form.borrow().from.clone(),
+                window,
+                move |this, _, _: &SelectEvent<SearchableVec<BranchItem>>, window, cx| {
+                    if let Some(form) = own.upgrade() {
+                        this.new_worktree_changed(&form, window, cx);
+                    }
+                },
+            ),
+            cx.subscribe_in(
+                &form.borrow().branch.clone(),
+                window,
+                move |this, input, event: &InputEvent, window, cx| {
+                    let Some(form) = typed
+                        .upgrade()
+                        .filter(|_| matches!(event, InputEvent::Change))
+                    else {
+                        return;
+                    };
+                    let typed = input.read(cx).value().to_string();
+                    let cleaned = clean_branch(&typed);
+                    if cleaned != typed {
+                        input.update(cx, |input, cx| input.set_value(cleaned.clone(), window, cx));
+                    }
+                    // New branch alone enables the field: clearing it to retype keeps it ticked.
+                    this.new_worktree_changed(&form, window, cx);
+                },
+            ),
+            cx.subscribe(
+                &form.borrow().name.clone(),
+                |_, _, event: &InputEvent, cx| {
+                    if matches!(event, InputEvent::Change) {
+                        cx.notify();
+                    }
+                },
+            ),
+        ];
+        form.borrow_mut()._subscriptions = subscriptions;
         if let Some(Ok(branches)) = self
             .branch_source_for(key, parent)
             .and_then(|source| source.listed.clone())
@@ -406,27 +414,42 @@ impl Condr {
         }
         form.borrow_mut().follow_name(None, window, cx);
         match remembered {
-            Some(location) => self.set_new_worktree_location(location),
-            None => self.follow_worktree_location(key, parent),
+            Some(location) => self.set_new_worktree_location(&form, location),
+            None => self.follow_worktree_location_of(&form),
         }
         Some(form)
     }
 
-    /// The form for `key`'s `parent`, when it is the one open.
-    pub(super) fn new_worktree_for(
+    /// The open forms: Create Worktree's and the Task page's New worktree.
+    fn worktree_forms(&self) -> Vec<Rc<RefCell<NewWorktreeForm>>> {
+        self.new_worktree
+            .iter()
+            .chain(
+                self.task_form
+                    .as_ref()
+                    .and_then(|form| form.start.worktree.as_ref()),
+            )
+            .cloned()
+            .collect()
+    }
+
+    /// The open forms for `key`'s `parent`.
+    fn new_worktree_for(
         &self,
         key: ConnectionKey,
         parent: WorkspaceId,
-    ) -> Option<Rc<RefCell<NewWorktreeForm>>> {
-        self.new_worktree
-            .clone()
-            .filter(|form| form.borrow().key == key && form.borrow().parent == parent)
+    ) -> Vec<Rc<RefCell<NewWorktreeForm>>> {
+        let mut forms = self.worktree_forms();
+        forms.retain(|form| form.borrow().key == key && form.borrow().parent == parent);
+        forms
     }
 
-    fn new_worktree_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(form) = self.new_worktree.clone() else {
-            return;
-        };
+    fn new_worktree_changed(
+        &mut self,
+        form: &Rc<RefCell<NewWorktreeForm>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let (key, parent) = (form.borrow().key, form.borrow().parent);
         let branches = self.listed_branches(key, parent).cloned();
         form.borrow_mut().follow_name(branches.as_ref(), window, cx);
@@ -441,23 +464,27 @@ impl Condr {
         branches: GitBranches,
         cx: &mut App,
     ) {
-        let Some(form) = self.new_worktree_for(key, parent) else {
-            return;
-        };
-        let window = form.borrow().window;
-        cx.defer(move |cx| {
-            let _ = window.update(cx, |_, window, cx| {
-                form.borrow().sync_from(&branches, window, cx);
+        for form in self.new_worktree_for(key, parent) {
+            let window = form.borrow().window;
+            let branches = branches.clone();
+            cx.defer(move |cx| {
+                let _ = window.update(cx, |_, window, cx| {
+                    form.borrow().sync_from(&branches, window, cx);
+                });
             });
-        });
+        }
     }
 
-    /// Settings for the open form's repository arrived: a form with no location yet takes
+    /// Settings for the open forms' repository arrived: a form with no location yet takes
     /// the Server's.
     pub(super) fn follow_worktree_location(&mut self, key: ConnectionKey, parent: WorkspaceId) {
-        let Some(form) = self.new_worktree_for(key, parent) else {
-            return;
-        };
+        for form in self.new_worktree_for(key, parent) {
+            self.follow_worktree_location_of(&form);
+        }
+    }
+
+    fn follow_worktree_location_of(&mut self, form: &Rc<RefCell<NewWorktreeForm>>) {
+        let (key, parent) = (form.borrow().key, form.borrow().parent);
         if form.borrow().location.is_some() {
             return;
         }
@@ -467,14 +494,15 @@ impl Condr {
             .and_then(|answer| answer.as_ref().ok())
             .map(|settings| settings.worktree_location.clone());
         if let Some(location) = location {
-            self.set_new_worktree_location(location);
+            self.set_new_worktree_location(form, location);
         }
     }
 
-    fn set_new_worktree_location(&mut self, location: PathBuf) {
-        let Some(form) = self.new_worktree.clone() else {
-            return;
-        };
+    fn set_new_worktree_location(
+        &mut self,
+        form: &Rc<RefCell<NewWorktreeForm>>,
+        location: PathBuf,
+    ) {
         let key = form.borrow().key;
         {
             let mut form = form.borrow_mut();
@@ -506,9 +534,9 @@ impl Condr {
         result: &Result<BrowsedDirectory, String>,
     ) -> bool {
         let Some(form) = self
-            .new_worktree
-            .clone()
-            .filter(|form| form.borrow().key == key && form.borrow().lookup == Some(request_id))
+            .worktree_forms()
+            .into_iter()
+            .find(|form| form.borrow().key == key && form.borrow().lookup == Some(request_id))
         else {
             return false;
         };
@@ -526,11 +554,14 @@ impl Condr {
         true
     }
 
-    fn change_new_worktree_location(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(form) = self.new_worktree.clone() else {
-            return;
-        };
+    fn change_new_worktree_location(
+        &mut self,
+        form: &Rc<RefCell<NewWorktreeForm>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let key = form.borrow().key;
+        let chosen = Rc::downgrade(form);
         let repository = form
             .borrow()
             .parent_root
@@ -546,12 +577,14 @@ impl Condr {
             .into_owned(),
             t!("dialogs.new_worktree.choose"),
             move |this, location, _, cx| {
-                if this
-                    .new_worktree
-                    .as_ref()
-                    .is_some_and(|form| form.borrow().key == key)
+                // Still open: a form closed meanwhile is gone.
+                if let Some(form) = chosen.upgrade()
+                    && this
+                        .worktree_forms()
+                        .iter()
+                        .any(|open| Rc::ptr_eq(open, &form))
                 {
-                    this.set_new_worktree_location(location);
+                    this.set_new_worktree_location(&form, location);
                     cx.notify();
                 }
             },
@@ -638,11 +671,12 @@ impl Condr {
         let Some(form) = self.new_worktree_form(key, parent, from, None, window, cx) else {
             return;
         };
+        self.new_worktree = Some(form.clone());
         let owner = cx.weak_entity();
         // Typing names a new branch, as in IDEA; From keeps its choice.
         let focus = form.borrow().branch.clone();
         window.defer(cx, move |window, cx| {
-            window.open_modal(cx, move |dialog, _, cx| {
+            window.open_modal(cx, move |dialog, window, cx| {
                 let (content_owner, footer_owner, ok_owner, close_owner) =
                     (owner.clone(), owner.clone(), owner.clone(), owner.clone());
                 let (content_form, footer_form, ok_form, close_form) =
@@ -655,7 +689,8 @@ impl Condr {
                 });
                 dialog
                     .title(t!("dialogs.create_worktree"))
-                    .w(px(560.))
+                    // Its rows are text: the width follows the interface font.
+                    .w(rems(35.).to_pixels(window.rem_size()))
                     .content(move |body, _, cx| {
                         let Some(condr) = content_owner.upgrade() else {
                             return body;
@@ -806,16 +841,22 @@ pub(super) fn render_new_worktree(
         .children(fetch_note)
         .into_any_element();
     let new_branch_toggle = {
-        let form = form.clone();
-        Checkbox::new("new-worktree-new-branch")
-            .label(SharedString::from(
-                t!("dialogs.new_worktree.new_branch").into_owned(),
-            ))
-            .checked(state.new_branch)
-            .on_click(move |checked, _, cx| {
-                form.borrow_mut().new_branch = *checked;
-                cx.refresh_windows();
-            })
+        let (owner, form) = (owner.clone(), form.clone());
+        div()
+            .debug_selector(|| "new-worktree-new-branch".into())
+            .child(
+                Checkbox::new("new-worktree-new-branch")
+                    .label(SharedString::from(
+                        t!("dialogs.new_worktree.new_branch").into_owned(),
+                    ))
+                    .checked(state.new_branch)
+                    .on_click(move |checked, window, cx| {
+                        form.borrow_mut().new_branch = *checked;
+                        // The branch it makes is now another: the Name follows it.
+                        let _ = owner
+                            .update(cx, |this, cx| this.new_worktree_changed(&form, window, cx));
+                    }),
+            )
             .into_any_element()
     };
     let branch = div()
@@ -831,7 +872,7 @@ pub(super) fn render_new_worktree(
         .child(Input::new(&state.name).small())
         .into_any_element();
     let location = {
-        let owner = owner.clone();
+        let (owner, form) = (owner.clone(), form.clone());
         h_flex()
             .gap_2()
             .child(
@@ -855,8 +896,9 @@ pub(super) fn render_new_worktree(
                     .small()
                     .outline()
                     .on_click(move |_, window, cx| {
-                        let _ = owner
-                            .update(cx, |this, cx| this.change_new_worktree_location(window, cx));
+                        let _ = owner.update(cx, |this, cx| {
+                            this.change_new_worktree_location(&form, window, cx)
+                        });
                     }),
             )
             .into_any_element()

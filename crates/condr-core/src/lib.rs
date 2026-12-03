@@ -33,7 +33,8 @@ pub use agent::{
 #[cfg(feature = "runtime")]
 pub use agent::{ProcessInfo, identify_agent_among, identify_agent_process};
 pub use clone::{
-    MAX_CLONE_URL_BYTES, clone_directory_name, validate_clone_url, validate_directory_name,
+    DirectoryNameError, MAX_CLONE_URL_BYTES, clone_directory_name, validate_clone_url,
+    validate_directory_name,
 };
 #[cfg(feature = "runtime")]
 pub use condr_ghostty_vt::codepoint_width;

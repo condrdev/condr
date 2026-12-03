@@ -56,23 +56,56 @@ fn is_absolute_path(path: &str) -> bool {
         || (has_drive_prefix(path) && matches!(path.as_bytes().get(2), Some(b'/' | b'\\')))
 }
 
+/// Why a name cannot be a directory: its English words are what the Server says; a form
+/// says them in its own language.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum DirectoryNameError {
+    Empty,
+    Dots,
+    Characters,
+    TrailingDotOrSpace,
+    /// A device name on Windows, as written.
+    Reserved(String),
+}
+
+impl std::fmt::Display for DirectoryNameError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Empty => formatter.write_str("Enter a name"),
+            Self::Dots => formatter.write_str("The name cannot be . or .."),
+            Self::Characters => formatter
+                .write_str("The name cannot contain / \\ < > : \" | ? * or control characters"),
+            Self::TrailingDotOrSpace => {
+                formatter.write_str("The name cannot end in a dot or a space")
+            }
+            Self::Reserved(name) => write!(formatter, "{name} is a reserved name on Windows"),
+        }
+    }
+}
+
+impl From<DirectoryNameError> for String {
+    fn from(error: DirectoryNameError) -> Self {
+        error.to_string()
+    }
+}
+
 /// Why `name` cannot be the one directory the Server makes under the parent. The rules
 /// are Windows' as well everywhere, so a form can check them without knowing the
 /// Server's platform.
-pub fn validate_directory_name(name: &str) -> Result<(), String> {
+pub fn validate_directory_name(name: &str) -> Result<(), DirectoryNameError> {
     if name.is_empty() {
-        return Err("Enter a name".into());
+        return Err(DirectoryNameError::Empty);
     }
     if name == "." || name == ".." {
-        return Err("The name cannot be . or ..".into());
+        return Err(DirectoryNameError::Dots);
     }
     if name.chars().any(|ch| {
         ch.is_control() || matches!(ch, '/' | '\\' | '<' | '>' | ':' | '"' | '|' | '?' | '*')
     }) {
-        return Err("The name cannot contain / \\ < > : \" | ? * or control characters".into());
+        return Err(DirectoryNameError::Characters);
     }
     if name.ends_with(['.', ' ']) {
-        return Err("The name cannot end in a dot or a space".into());
+        return Err(DirectoryNameError::TrailingDotOrSpace);
     }
     let stem = name.split('.').next().unwrap_or(name).trim_end();
     let reserved = ["CON", "PRN", "AUX", "NUL"]
@@ -85,7 +118,7 @@ pub fn validate_directory_name(name: &str) -> Result<(), String> {
                 && matches!(stem.as_bytes()[3], b'1'..=b'9')
         });
     if reserved {
-        return Err(format!("{name} is a reserved name on Windows"));
+        return Err(DirectoryNameError::Reserved(name.to_owned()));
     }
     Ok(())
 }

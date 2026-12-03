@@ -362,12 +362,14 @@ impl Condr {
             })
             .transpose();
         let name = dialog.name.read(cx).value().trim().to_owned();
-        let named = condr_core::validate_directory_name(&name).and_then(|()| match &dialog.taken {
-            Some(taken) if taken.contains(&name) => {
-                Err(t!("new_workspace.name_taken").into_owned())
-            }
-            _ => Ok(()),
-        });
+        let named = condr_core::validate_directory_name(&name)
+            .map_err(super::dialogs::directory_name_error)
+            .and_then(|()| match &dialog.taken {
+                Some(taken) if taken.contains(&name) => {
+                    Err(t!("new_workspace.name_taken").into_owned())
+                }
+                _ => Ok(()),
+            });
         if let Err(reason) = &named {
             dialog.name_error = Some(reason.clone());
         }

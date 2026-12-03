@@ -656,7 +656,7 @@ impl Condr {
                             .primary()
                             .small()
                             .label(label)
-                            .disabled(blocked.is_some() || plan.agent.is_none())
+                            .disabled(blocked.is_some() || plan.agent.is_none() || plan.unready)
                             .on_click(move |_, _, cx| {
                                 let _ = start_owner.update(cx, |this, cx| this.start_task(cx));
                             }),

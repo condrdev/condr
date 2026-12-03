@@ -151,6 +151,8 @@ pub(in crate::app) struct StartPlan {
     pub(in crate::app) available: Option<Vec<AgentKind>>,
     pub(in crate::app) agent: Option<AgentKind>,
     pub(in crate::app) blocked: Option<String>,
+    /// New worktree's fields do not hold yet; they say why under themselves (ADR 0087).
+    pub(in crate::app) unready: bool,
 }
 
 /// The branch New worktree offers: the Server's rule for the title, or for a Task worked
@@ -453,19 +455,29 @@ impl Condr {
                 form.start.request = None;
                 form.start.folder_missing = true;
                 form.start.place = None;
+                let worktree = form
+                    .start
+                    .worktree
+                    .as_ref()
+                    .map(|worktree| worktree.borrow().parent);
+                let input = form.start.branch.clone();
                 let branch = self
                     .connection(key)
                     .and_then(|connection| connection.model.tasks.as_ref()?.get(&task_id))
                     .and_then(|task| task.last.as_ref()?.branch.clone());
                 if let Some(branch) = branch {
-                    let input = self
-                        .task_form
-                        .as_ref()
-                        .map(|form| form.start.branch.clone());
-                    self.in_tasks_window(cx, move |_, window, cx| {
-                        if let Some(input) = input {
-                            input.update(cx, |input, cx| input.set_value(branch, window, cx));
+                    // Into the field New worktree shows: the form's From, which checks the
+                    // branch out again, or the branch alone.
+                    self.in_tasks_window(cx, move |this, window, cx| match worktree {
+                        Some(parent) => {
+                            let worktree =
+                                this.new_worktree_form(key, parent, Some(branch), None, window, cx);
+                            if let Some(form) = this.task_form.as_mut() {
+                                form.start.worktree = worktree;
+                            }
+                            cx.notify();
                         }
+                        None => input.update(cx, |input, cx| input.set_value(branch, window, cx)),
                     });
                 }
             }
@@ -555,6 +567,11 @@ impl Condr {
         } else {
             None
         };
+        let unready =
+            place == Some(Where::NewWorktree)
+                && form.start.worktree.as_ref().is_some_and(|worktree| {
+                    self.check_new_worktree(&worktree.borrow(), cx).is_err()
+                });
         Some(StartPlan {
             options,
             place: place.unwrap_or(Where::Existing),
@@ -562,6 +579,7 @@ impl Condr {
             available,
             agent,
             blocked,
+            unready,
         })
     }
 }

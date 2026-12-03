@@ -221,12 +221,12 @@ fn render_worktree_list(
                 v_flex()
                     .flex_1()
                     .min_w_0()
-                    .child(
-                        div()
-                            .text_sm()
-                            .truncate()
-                            .child(worktree.branch.clone().unwrap_or_else(|| "HEAD".into())),
-                    )
+                    .child(div().text_sm().truncate().child(
+                        worktree.branch.clone().unwrap_or_else(|| {
+                            // No branch: as the sidebar says a detached HEAD.
+                            t!("sidebar.detached").into_owned()
+                        }),
+                    ))
                     .child(
                         div()
                             .text_xs()

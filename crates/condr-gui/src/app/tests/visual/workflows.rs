@@ -907,6 +907,26 @@ fn worktree_dialogs_offer_what_the_repository_has() {
         "a branch checked out elsewhere says where"
     );
     assert!(created(window, &form).is_none());
+    // Ticking New branch takes a name for it, which Name follows; unticking it goes back
+    // to the branch From names.
+    let click = |window: &mut VisualTestContext, selector| {
+        window.update(|window, cx| _ = window.draw(cx));
+        let bounds = window.debug_bounds(selector).unwrap();
+        window.simulate_click(bounds.center(), Modifiers::default());
+        window.run_until_parked();
+    };
+    click(window, "new-worktree-new-branch");
+    click(window, "new-worktree-branch");
+    window.simulate_input("spin/off");
+    assert!(wait_until(window, |window| created(window, &form).is_some()));
+    assert_eq!(created(window, &form).unwrap().folder.name, "spin-off");
+    click(window, "new-worktree-new-branch");
+    let name = form.borrow().name.clone();
+    assert_eq!(
+        window.read(|app| name.read(app).value().to_string()),
+        "outside"
+    );
+    assert!(created(window, &form).is_none());
     window.update(|window, cx| {
         window.dispatch_action(Box::new(gpui_kit::component::dialog::Cancel), cx)
     });

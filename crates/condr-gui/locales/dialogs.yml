@@ -9,6 +9,19 @@ dialogs:
   enter_name:
     en: Enter a name
     zh-CN: 请输入名称
+  directory_name:
+    dots:
+      en: The name cannot be . or ..
+      zh-CN: 名称不能是 . 或 ..
+    characters:
+      en: 'The name cannot contain / \ < > : " | ? * or control characters'
+      zh-CN: '名称不能包含 / \ < > : " | ? * 或控制字符'
+    trailing:
+      en: The name cannot end in a dot or a space
+      zh-CN: 名称不能以句点或空格结尾
+    reserved:
+      en: '%{name} is a reserved name on Windows'
+      zh-CN: '%{name} 是 Windows 的保留名称'
   copy:
     en: Copy
     zh-CN: 复制

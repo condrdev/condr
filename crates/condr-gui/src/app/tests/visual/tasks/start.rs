@@ -173,6 +173,61 @@ fn start_takes_its_defaults_and_a_successful_start_selects_the_agent() {
     assert!(inside(window, "field-error", "task-start"));
     assert!(window.read(|app| view.read(app).last_error.is_none()));
 
+    // Create Worktree opened and closed beside it leaves the Task's form its own: typing
+    // its branch still names its folder, and Start waits while a field does not hold.
+    let task_worktree = window.read(|app| {
+        view.read(app)
+            .task_form
+            .as_ref()
+            .unwrap()
+            .start
+            .worktree
+            .clone()
+            .unwrap()
+    });
+    window.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.prompt_create_worktree_on(1, repository_workspace, None, window, cx)
+        })
+    });
+    window.run_until_parked();
+    assert!(window.read(|app| {
+        view.read(app)
+            .new_worktree
+            .as_ref()
+            .is_some_and(|dialog| !std::rc::Rc::ptr_eq(dialog, &task_worktree))
+    }));
+    window.update(|window, cx| {
+        window.dispatch_action(Box::new(gpui_kit::component::dialog::Cancel), cx)
+    });
+    window.run_until_parked();
+    let task_branch = task_worktree.borrow().branch.clone();
+    window.update(|window, cx| task_branch.update(cx, |input, cx| input.focus(window, cx)));
+    let retype = |window: &mut VisualTestContext, branch: &str| {
+        window.simulate_keystrokes(&format!("{SECONDARY}-a backspace"));
+        window.simulate_input(branch);
+        draw(window);
+    };
+    // Clearing the branch to retype it keeps New branch, and so the field, on.
+    retype(window, "");
+    assert!(window.read(|app| {
+        let view = view.read(app);
+        view.start_plan(view.task_form.as_ref().unwrap(), app)
+            .unwrap()
+            .unready
+    }));
+    retype(window, "fix/again");
+    let created = window.read(|app| {
+        view.read(app)
+            .check_new_worktree(&task_worktree.borrow(), app)
+            .unwrap()
+    });
+    assert_eq!(
+        (created.branch.as_str(), created.folder.name.as_str()),
+        ("fix/again", "fix-again")
+    );
+    retype(window, "worktree/fix-the-login-redirect");
+
     // The other Workspace instead; with nothing free, Start says where to open one.
     window.update(|_, cx| {
         view.update(cx, |this, cx| {
