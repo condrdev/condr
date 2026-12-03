@@ -210,7 +210,7 @@ The person's consent to the commands a repository's `condr.toml` declares, a wor
 _Avoid_: trust (the CLI's `--trust` gives one), permission (an Agent's)
 
 **Repository Settings**:
-The Settings page, Repositories, that edits what a repository's own files declare for its worktrees: the ignored files to copy (`.worktreeinclude`), the setup and the teardown (`condr.toml`'s `[worktree]`), and its run configurations (ADR 0088). It lists each repository that is the Root of an open Workspace on the selected Device, and a row opens that repository's editor, with Cancel and Save under it; leaving the editor with an edit asks to save first. A Workspace's menu opens its repository's editor, a worktree's its parent's (ADR 0086).
+The Settings page, Workspaces, that edits what a repository's own files declare for its worktrees: the ignored files to copy (`.worktreeinclude`), the setup and the teardown (`condr.toml`'s `[worktree]`), and its run configurations (ADR 0088). It lists each open Workspace on the selected Device whose Root is a repository's, and a row opens that repository's editor, with Cancel and Save under it; leaving the editor with an edit asks to save first. A Workspace's menu, Open Settings, opens its repository's editor, a worktree's its parent's (ADR 0086).
 _Avoid_: project settings, worktree config
 
 **Run Configuration**:
@@ -247,7 +247,7 @@ The GUI's Simplified Chinese keeps Condr's own concepts in English, as condr.dev
 | Shell Integration | Shell 集成 |
 | Root Directory | 根目录 |
 | Base Branch | 基准分支 |
-| Repository Settings, Repositories | 仓库设置、仓库 |
+| Repository Settings, Open Settings | 仓库设置、打开设置 |
 | Run Configuration, Run, Stop | 运行配置、运行、停止 |
 | Changes, Files, Git History | 变更、文件、Git 历史 |
 | Start Condr at login (Autostart) | 登录时启动 Condr |

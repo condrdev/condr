@@ -32,7 +32,7 @@ Condr 采用分层配置架构：
 | **网络**（Network） | 设备 | 该设备用于 Peer-to-peer 连接和检查更新的代理：**系统**（System）、**不使用**（None），或选择 **手动**（Manual）并填写 URL |
 | **已配对设备**（Paired devices） | 设备 | **配对**（Pair）：点击 **显示配对码**（Show pairing code）显示一次性配对码，用手机上的 Condr 扫描；另一台电脑可点击 **复制链接**（Copy link）复制链接。配对码 10 分钟后过期，设备配对成功后卡片会显示它的名字。同时开启 Peer-to-peer 和 TCP 时，可选择配对码使用哪一种；TCP 配对码使用这台电脑提供的地址，可从输入框的列表中选择，也可以自行输入。**设备**（Devices）：已配对设备，在线设备排在前面，每行都有 **取消配对**（Revoke）。**连接方式**（Connections）：**Peer-to-peer** 和 **TCP** 两个开关，以及 TCP 的监听地址；有修改等待重启时会出现 **重启 Condr**（Restart Condr） |
 | **Agent 集成**（Agent integrations） | 设备 | 查看各 Agent 的 Hook 状态，支持一键安装、更新或卸载 |
-| **仓库**（Repositories） | 设备 | 列出该设备上打开的仓库；点进一个仓库，编辑新 Worktree 要复制的被忽略文件（`.worktreeinclude`）、Setup 与 Teardown（`condr.toml`），以及运行配置。下方的**保存**（Save，`Cmd/Ctrl + S`）写入这些文件并确认其中的命令，**取消**（Cancel）丢弃修改；有未保存的修改时离开这个仓库会先询问 |
+| **Workspace**（Workspaces） | 设备 | 列出该设备上属于 Git 仓库的工作区；点进一个，编辑新 Worktree 要复制的被忽略文件（`.worktreeinclude`）、Setup 与 Teardown（`condr.toml`），以及运行配置。下方的**保存**（Save，`Cmd/Ctrl + S`）写入这些文件并确认其中的命令，**取消**（Cancel）丢弃修改；有未保存的修改时离开会先询问 |
 
 > **权限限制**：通过 TCP 或 P2P 连接时，决定其他设备如何连入这台设备的设置（`网络`（Network）中的代理，以及 `已配对设备`（Paired devices）页 **连接方式**（Connections）中的所有项，包括 **重启 Condr**（Restart Condr））会置灰禁用，以防止改动导致当前连接中断；悬停可查看说明。如需修改，请在该设备上操作或通过 SSH 连接修改。其余设置均可正常调整，包括 **显示配对码**（Show pairing code），以及对当前所用设备之外的任意设备执行 **Remove**。
 

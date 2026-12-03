@@ -1310,14 +1310,10 @@ fn repository_settings_edits_one_repository_from_the_list_and_asks_before_leavin
         settings_view.update(cx, |_, cx| cx.notify());
     });
     window.update(|window, cx| _ = window.draw(cx));
-    for selector in [
-        "settings-page-parent",
-        "repository-cancel",
-        "repository-save",
-    ] {
+    for selector in ["settings-page-back", "repository-cancel", "repository-save"] {
         assert!(
             window.debug_bounds(selector).is_some(),
-            "{selector}: the editor sits under Repositories / its name, Cancel and Save below"
+            "{selector}: the editor has a way back to the list, Cancel and Save below"
         );
     }
     // Cmd/Ctrl+S from the field saves, as Save does, and the editor stays (ADR 0086).
@@ -1386,7 +1382,7 @@ fn repository_settings_edits_one_repository_from_the_list_and_asks_before_leavin
 
     // Leaving the editor with an edit asks; Cancel stays, edit and all.
     edit(window, "printf dropped");
-    click(window, "settings-page-parent");
+    click(window, "settings-page-back");
     assert!(window.update(|window, cx| window.has_active_dialog(cx)));
     click(window, "file-choice-cancel");
     assert_eq!(setup_text(window), "printf dropped");

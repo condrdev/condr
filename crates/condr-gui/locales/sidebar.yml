@@ -21,11 +21,11 @@ sidebar:
       zh-CN: '%{count} 个仓库'
   workspace_menu:
     rename:
-      en: Rename Workspace
-      zh-CN: 重命名 Workspace
-    repository_settings:
-      en: Repository Settings
-      zh-CN: 仓库设置
+      en: Rename
+      zh-CN: 重命名
+    open_settings:
+      en: Open Settings
+      zh-CN: 打开设置
     create_worktree:
       en: Create Worktree
       zh-CN: 创建 Worktree

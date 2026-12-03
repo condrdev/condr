@@ -17,7 +17,7 @@ Workspace（工作区）是 Condr 管理项目的基本单位。一个工作区�
 
 侧边栏的项目列表会直接显示状态：
 
-- **项目名称**：默认显示文件夹名字，右键 → **重命名 Workspace**（Rename Workspace）可重命名。
+- **项目名称**：默认显示文件夹名字，右键 → **重命名**（Rename）可重命名。
 - **Git 状态**：第二行显示当前分支，以及相对上游领先和落后的提交数，例如 `main ↑1 ↓2`。不在 Git 仓库里时显示 `no git`。
 - **折叠设备**：鼠标移到设备标题上，点名字前面的箭头，就能收起它下面的项目。折叠后，名字旁会按状态统计其中的 Agent；重启后仍然保持折叠；当前正在看的项目在它里面时，标题会高亮。
 
@@ -29,7 +29,7 @@ Workspace（工作区）是 Condr 管理项目的基本单位。一个工作区�
 - **放在哪**：**名称** 是 Worktree 的文件夹名，默认是把分支名里的 `/` 换成 `-`，你也可以自己改；**位置** 是它所在的文件夹：默认在仓库旁边的 `<仓库名>.worktrees`，Server 配置里的 `worktree_root` 可以改；之后会记住你上次给这个仓库选的位置。它会作为一个独立的工作区打开，列在仓库下面。
 - **审查**：Changes 会拿 Worktree 和它的起点分支比较，并显示两边各自多出的提交，例如 `领先 3 · 落后 12`。落后时，让 Agent 把基准分支合并进来。
 - **打开已有的**：右键仓库的工作区 → **打开已有 Worktree**（Open Existing Worktree）会列出这个仓库的其他检出，包括用 `git worktree add` 建的；**浏览…** 可以选任意文件夹。Condr 不会删除不是它创建的 Worktree。
-- **准备好再用**：新 Worktree 里只有已提交的文件。右键仓库的工作区（或它的某个 Worktree）→ **仓库设置**（Repository Settings），设定 Condr 在 Agent 启动前为每个新 Worktree 做的准备。同一页也在 **设置 → 仓库** 里：
+- **准备好再用**：新 Worktree 里只有已提交的文件。右键仓库的工作区（或它的某个 Worktree）→ **打开设置**（Open Settings），设定 Condr 在 Agent 启动前为每个新 Worktree 做的准备。同一页也在 **设置 → Workspace** 里：
   - **复制被忽略的文件**：列出要从仓库文件夹复制过来的被忽略文件，每行一个模式，写法同 `.gitignore`，例如 `.env*` 或 `node_modules/`。只复制 git 忽略的文件，文件夹整个复制，Worktree 里已有的文件保留不动。保存为 `.worktreeinclude`。
   - **Setup** 在新 Worktree 的第一个终端里运行（输出留在那个终端里）；**Teardown** 在 Condr 移除 Worktree 前运行。两者都保存在仓库的 `condr.toml` 里，这个文件还声明随时可以运行的命令，也可以手写：
 
@@ -44,7 +44,7 @@ Workspace（工作区）是 Condr 管理项目的基本单位。一个工作区�
     setup = "pnpm install"
     ```
 
-    Condr 直接读取仓库文件夹里这两个文件的当前内容，所以改动不用提交就会用到下一个 Worktree；提交它们可以和团队共享。这些命令用 `sh` 运行（Windows 上用 PowerShell），和你自己用什么 shell 无关。创建 Worktree 底部折叠的 **复制本地项目配置**（Copy local project setup）会列出新 Worktree 会得到什么：**复制被忽略的文件**，以及 **运行 Setup** 和它要运行的命令，确认过的命令默认勾上。在仓库设置里保存就等于确认了这些命令；命令以其他方式改变时（比如 pull 之后），运行 Setup 默认不勾，勾上即确认。在 Worktree 里启动的 Agent 会等 setup 跑完，setup 失败时不启动，Worktree 保留下来供你查看。
+    Condr 直接读取仓库文件夹里这两个文件的当前内容，所以改动不用提交就会用到下一个 Worktree；提交它们可以和团队共享。这些命令用 `sh` 运行（Windows 上用 PowerShell），和你自己用什么 shell 无关。创建 Worktree 底部折叠的 **复制本地项目配置**（Copy local project setup）会列出新 Worktree 会得到什么：**复制被忽略的文件**，以及 **运行 Setup** 和它要运行的命令，确认过的命令默认勾上。在设置里保存就等于确认了这些命令；命令以其他方式改变时（比如 pull 之后），运行 Setup 默认不勾，勾上即确认。在 Worktree 里启动的 Agent 会等 setup 跑完，setup 失败时不启动，Worktree 保留下来供你查看。
 - **运行配置**：常用的命令（比如开发服务器）放在标题栏 **Open in** 左边：从列表里选一个，**▶** 会在以它命名的 Tab 里运行，第一次需要你确认。运行中时 **⟳** 重新运行，**■** 用 Ctrl+C 停止它；再点一次 ■ 会关掉它的 Tab。运行中再次运行会先问你要不要停掉正在运行的那个，除非勾了 **允许多个实例**（Allow multiple instances），那样会再开一个 Tab。列表底部的 **编辑配置**、Command Palette 里的 **运行** 和 **编辑运行配置**，以及设置里的仓库页，都可以添加和修改运行配置。它们保存在仓库的 `condr.toml` 里，写在 `[run]` 下，例如 `dev = "pnpm dev"`；可以同时运行多个的写成 `dev = { command = "pnpm dev", parallel = true }`。Worktree 运行的是它所属仓库的配置。是否还在运行来自 shell 集成，没有 shell 集成的 shell 只会切到那个 Tab。
 - **移除**：右键 Worktree 的工作区 → **移除 Worktree**（Remove Worktree）。对话框会写清要删掉什么：文件夹、有未提交或未跟踪改动的文件（选 **仍然移除** 时这些改动会丢失），以及分支——勾着 **删除分支** 就会一起删掉；分支里没有基准分支缺少的提交时，默认是勾上的。仓库的 teardown 会先运行；运行失败时 Worktree 保留，Condr 会提供跳过 teardown 再移除的选项。
 - **命令行**：`condr worktree create fix-login --from origin/main --trust --agent claude --prompt "修复登录跳转"` 会建好 Worktree，运行它的 setup，再在里面启动 Agent、发出第一条提示；不加 `--trust` 时，没确认过的 setup 会被跳过；`condr worktree list`、`open` 和 `remove` 负责其余操作。参见 [CLI 参考](/zh-cn/docs/reference/cli/#worktrees)。

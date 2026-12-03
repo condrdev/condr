@@ -12,13 +12,12 @@ use std::rc::Rc;
 type Make = Box<dyn FnOnce(&mut Window, &mut App) -> AnyElement>;
 type Action = Box<dyn Fn(&mut Window, &mut App)>;
 
-/// What a page shows: its title, after the page it was opened from, and a line under it;
-/// its groups top to bottom, or one element that fills the page and scrolls itself; and
-/// a footer that stays below them.
+/// What a page shows: its title, after a button back to the page it was opened from; its
+/// groups top to bottom, or one element that fills the page and scrolls itself; and a
+/// footer that stays below them.
 pub(in crate::app) struct SettingsPage {
     pub(in crate::app) title: SharedString,
-    pub(in crate::app) parent: Option<(SharedString, Action)>,
-    pub(in crate::app) description: Option<SharedString>,
+    pub(in crate::app) back: Option<(SharedString, Action)>,
     pub(in crate::app) groups: Vec<SettingsGroup>,
     pub(in crate::app) fill: Option<AnyElement>,
     pub(in crate::app) footer: Option<AnyElement>,
@@ -28,26 +27,21 @@ impl SettingsPage {
     pub(in crate::app) fn new(title: impl Into<SharedString>) -> Self {
         Self {
             title: title.into(),
-            parent: None,
-            description: None,
+            back: None,
             groups: Vec::new(),
             fill: None,
             footer: None,
         }
     }
 
-    /// The page this one was opened from, which its title names first and goes back to.
-    pub(in crate::app) fn parent(
+    /// A button before the title that goes back to the page this one was opened from,
+    /// named by its tooltip.
+    pub(in crate::app) fn back(
         mut self,
-        title: impl Into<SharedString>,
+        tooltip: impl Into<SharedString>,
         back: impl Fn(&mut Window, &mut App) + 'static,
     ) -> Self {
-        self.parent = Some((title.into(), Box::new(back)));
-        self
-    }
-
-    pub(in crate::app) fn description(mut self, description: impl Into<SharedString>) -> Self {
-        self.description = Some(description.into());
+        self.back = Some((tooltip.into(), Box::new(back)));
         self
     }
 

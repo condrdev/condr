@@ -503,7 +503,7 @@ impl Condr {
                                     let menu = if supports_worktrees || in_worktree {
                                         menu.item(
                                             PopupMenuItem::new(t!(
-                                                "sidebar.workspace_menu.repository_settings"
+                                                "sidebar.workspace_menu.open_settings"
                                             ))
                                             .icon(menu_icon(Glyph::FolderCog))
                                             .disabled(!connected)

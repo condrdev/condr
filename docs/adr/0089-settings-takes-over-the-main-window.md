@@ -10,7 +10,7 @@ The IDEs keep Settings out of the editor area, since a Tab belongs to a project:
 
 **Leaving.** ← Back, Escape when no menu, dialog, field or repository's editor takes it (ADR 0086), and Cmd+, again leave Settings for what the main window showed before: the same Workspace and Tab, or the Tasks, Ports or Experts page. Going anywhere else, by the Command Palette's Go to, a notification's click or a link, leaves it too. Recording a shortcut still takes the next key before anything else (ADR 0063), so Escape there cancels the recording and Cmd+, is recorded.
 
-**Two sections.** The navigation has two sections. App holds Appearance, Notifications, Power, Shortcuts, Developer, Licenses and About, which are this Client's and never change with a Device. Device opens with the Device picker, a row of its own under the heading, and holds General, Network, Paired devices, Agent integrations and Repositories, whose list opens each repository's editor (ADR 0086). The picker opens on this machine every time Settings opens, one place to start from; a link to a Device's page, Repository Settings among them, picks that Device. It shows with a single Device too, since it carries the Device's connection state (ADR 0020). A Device that is not connected keeps its heading and shows ADR 0038's line in place of its pages, and App is untouched. ADR 0038's tiers stand: a machine-wide setting's description still says it reaches the whole machine, and each setting is written where it was.
+**Two sections.** The navigation has two sections. App holds Appearance, Notifications, Power, Shortcuts, Developer, Licenses and About, which are this Client's and never change with a Device. Device opens with the Device picker, a row of its own under the heading, and holds General, Network, Paired devices, Agent integrations and Workspaces, whose list opens each repository's editor (ADR 0086). The picker opens on this machine every time Settings opens, one place to start from; a link to a Device's page, a Workspace's Open Settings among them, picks that Device. It shows with a single Device too, since it carries the Device's connection state (ADR 0020). A Device that is not connected keeps its heading and shows ADR 0038's line in place of its pages, and App is untouched. ADR 0038's tiers stand: a machine-wide setting's description still says it reaches the whole machine, and each setting is written where it was.
 
 **What joins Settings.** The preferences and configuration files of this Client, of a Device, or of a repository. What a person works with stays where the work is, with at most a link from Settings: the Run Configurations dialog (ADR 0088), Experts (ADR 0082), and Connect and Edit Remote Device.
 
@@ -40,7 +40,7 @@ Tests:
   - Device picker:
     - App's pages stay while the picker changes Device, and Device's pages follow it.
     - A disconnected Device shows the line while App still works.
-    - Repository Settings opens its repository's editor with its Device picked, also while Settings already shows.
+    - A Workspace's Open Settings opens its repository's editor with its Device picked, also while Settings already shows.
   - Unsaved repository settings:
     - Leaving with an edited repository asks first; Save saves and leaves, Don't Save drops the edits, and Cancel stays.
     - Leaving the editor inside Settings with an edit asks too (ADR 0086).

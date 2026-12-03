@@ -1,7 +1,7 @@
 //! Run configurations (ADR 0088): the commands a repository's `condr.toml` names under
 //! `[run]`, picked and run from the Run widget in the title bar, each in a Tab of its own
 //! named after it, and edited by one editor that the Run Configurations dialog and
-//! Settings > Repositories both show.
+//! Settings > Workspaces both show.
 
 mod configurations;
 mod widget;

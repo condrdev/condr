@@ -37,14 +37,11 @@ pub(in crate::app) struct RepositoryForm {
 
 impl RepositoryForm {
     fn new(window: &mut Window, cx: &mut Context<SettingsView>) -> Self {
-        let field = |rows: usize,
-                     placeholder: &str,
-                     window: &mut Window,
-                     cx: &mut Context<SettingsView>| {
+        let field = |placeholder: &str, window: &mut Window, cx: &mut Context<SettingsView>| {
             let placeholder = SharedString::from(placeholder.to_owned());
             let state = cx.new(|cx| {
                 TextareaState::new(window, cx)
-                    .auto_grow(rows, 12)
+                    .auto_grow(3, 12)
                     .placeholder(placeholder)
             });
             let changes = cx.subscribe(&state, |_, _, event: &InputEvent, cx| {
@@ -54,9 +51,9 @@ impl RepositoryForm {
             });
             (state, changes)
         };
-        let (include, include_changes) = field(2, ".env\n.env.local", window, cx);
-        let (setup, setup_changes) = field(2, "pnpm install", window, cx);
-        let (teardown, teardown_changes) = field(1, "docker compose down", window, cx);
+        let (include, include_changes) = field(".env\n.env.local", window, cx);
+        let (setup, setup_changes) = field("pnpm install", window, cx);
+        let (teardown, teardown_changes) = field("docker compose down", window, cx);
         let run = cx.new(|_| RunEditor::new());
         let run_changes = cx.subscribe(&run, |_, _, _: &RunEditorEvent, cx| cx.notify());
         Self {
@@ -491,8 +488,8 @@ pub(in crate::app) fn repositories_page(
     }
 }
 
-/// The list: each repository's avatar, as the sidebar draws its Workspace, its name over
-/// its path, and a chevron into its editor.
+/// The list: each Workspace's avatar and name, as the sidebar draws it, over its
+/// repository's path, and a chevron into its editor.
 fn list_page(
     settings: &Entity<SettingsView>,
     key: ConnectionKey,
@@ -514,12 +511,9 @@ fn list_page(
         .enumerate()
         .map(|(index, (workspace_id, name, root, answer))| {
             let settings = settings.downgrade();
-            let (name, path) = match &answer {
-                Some(Ok(answered)) => (
-                    repository_name(&answered.repository),
-                    answered.repository.to_string_lossy().into_owned(),
-                ),
-                _ => (name, root.to_string_lossy().into_owned()),
+            let path = match &answer {
+                Some(Ok(answered)) => answered.repository.to_string_lossy().into_owned(),
+                _ => root.to_string_lossy().into_owned(),
             };
             lazy(move |_, cx| {
                 let theme = cx.theme();
@@ -566,7 +560,8 @@ fn list_page(
 }
 
 /// One repository's editor: what each new worktree copies and runs and the commands it
-/// declares, under Repositories / its name, with Cancel and Save below.
+/// declares, under its Workspace's name and a button back to the list, with Cancel and
+/// Save below.
 fn repository_page(
     this: &mut SettingsView,
     settings: &Entity<SettingsView>,
@@ -583,13 +578,6 @@ fn repository_page(
         form.follow(answered, window, cx);
     }
     let edited = form.dirty(cx);
-    let (title, path) = match &answer {
-        Some(Ok(answered)) => (
-            repository_name(&answered.repository),
-            Some(answered.repository.to_string_lossy().into_owned()),
-        ),
-        _ => (name, None),
-    };
     let group = repository_group(answer, form);
     let (list, cancel, save) = (
         settings.downgrade(),
@@ -602,7 +590,6 @@ fn repository_page(
             Button::new("repository-cancel")
                 .debug_selector(|| "repository-cancel".into())
                 .label(t!("settings.repositories.cancel"))
-                .small()
                 .outline()
                 .on_click(move |_, _, cx| {
                     // Cancel drops the edits without asking.
@@ -615,7 +602,6 @@ fn repository_page(
             div().debug_selector(|| "repository-save".into()).child(
                 Button::new("repository-save")
                     .label(t!("settings.repositories.save"))
-                    .small()
                     .primary()
                     .loading(saving)
                     .disabled(!edited || saving)
@@ -624,8 +610,9 @@ fn repository_page(
                     }),
             ),
         );
-    let mut page = SettingsPage::new(title)
-        .parent(t!("settings.repositories.title"), move |window, cx| {
+    let back = t!("settings.back_to", page = t!("settings.repositories.title"));
+    SettingsPage::new(name)
+        .back(back, move |window, cx| {
             let _ = list.update(cx, |this, cx| {
                 this.navigate(
                     SettingsTarget::Page(SettingsPageId::Repositories),
@@ -635,11 +622,7 @@ fn repository_page(
             });
         })
         .group(group)
-        .footer(footer);
-    if let Some(path) = path {
-        page = page.description(path);
-    }
-    page
+        .footer(footer)
 }
 
 /// The editor's fields: what each new worktree copies and runs, and the commands the
@@ -687,30 +670,22 @@ fn repository_group(
                 )
         }
     };
-    let field = |title: SharedString,
-                 description: SharedString,
-                 state: &Entity<TextareaState>,
-                 selector: &'static str| {
-        SettingRow::new(title, text(state, selector))
-            .description(description.to_string())
-            .vertical()
+    let field = |title: SharedString, state: &Entity<TextareaState>, selector: &'static str| {
+        SettingRow::new(title, text(state, selector)).vertical()
     };
     let mut group = SettingsGroup::new()
         .item(field(
             t!("settings.repositories.include").into(),
-            t!("settings.repositories.include_description").into(),
             &form.include,
             "repository-include",
         ))
         .item(field(
             t!("settings.repositories.setup").into(),
-            t!("settings.repositories.setup_description").into(),
             &form.setup,
             "repository-setup",
         ))
         .item(field(
             t!("settings.repositories.teardown").into(),
-            t!("settings.repositories.teardown_description").into(),
             &form.teardown,
             "repository-teardown",
         ));
@@ -728,7 +703,6 @@ fn repository_group(
                 .debug_selector(|| "repository-run".into())
                 .child(run.clone())
         })
-        .description(t!("settings.repositories.run_description").to_string())
         .vertical(),
     )
 }

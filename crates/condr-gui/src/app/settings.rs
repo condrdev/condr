@@ -734,49 +734,39 @@ impl Render for SettingsView {
                 }
                 // The header and the footer do not scroll, so the way back and Save stay in
                 // reach (ADR 0086).
-                let muted = theme.muted_foreground;
-                let title = h_flex()
-                    .gap_2()
+                let title = div()
+                    .debug_selector(|| "settings-page-title".into())
+                    .min_w_0()
+                    .truncate()
                     .text_lg()
-                    .when_some(page.parent, |title, (parent, back)| {
-                        title
-                            .child(
-                                div()
-                                    .id("settings-page-parent")
-                                    .debug_selector(|| "settings-page-parent".into())
-                                    .text_color(muted)
-                                    .cursor_pointer()
-                                    .hover(|parent| parent.text_color(theme.foreground))
-                                    .on_click(move |_, window, cx| back(window, cx))
-                                    .child(parent),
-                            )
-                            .child(div().text_color(muted).child("/"))
-                    })
-                    .child(
-                        div()
-                            .debug_selector(|| "settings-page-title".into())
-                            .font_semibold()
-                            .child(page.title),
-                    );
+                    .font_semibold()
+                    .child(page.title);
                 let header = h_flex()
                     .w_full()
                     .justify_center()
                     .border_b_1()
                     .border_color(theme.border)
                     .child(column(
-                        v_flex()
+                        h_flex()
                             .w_full()
                             .py_3()
-                            .child(title)
-                            .when_some(page.description, |header, description| {
+                            .gap_2()
+                            // The title bar's Back leaves Settings; this one leaves the page.
+                            .when_some(page.back, |header, (tooltip, back)| {
                                 header.child(
-                                    div()
-                                        .text_sm()
-                                        .text_color(muted)
-                                        .truncate()
-                                        .child(description),
+                                    Button::new("settings-page-back")
+                                        .debug_selector(|| "settings-page-back".into())
+                                        .ghost()
+                                        .icon(IconName::ChevronLeft)
+                                        .tooltip_with_action(
+                                            tooltip,
+                                            &CloseSettings,
+                                            Some(SETTINGS_CONTEXT),
+                                        )
+                                        .on_click(move |_, window, cx| back(window, cx)),
                                 )
                             })
+                            .child(title)
                             .into_any_element(),
                     ));
                 let footer = page.footer.map(|footer| {

@@ -1,7 +1,7 @@
 //! Run Configurations (ADR 0088), as IntelliJ IDEA's dialog of that name: the list with
 //! its toolbar on the left, the picked configuration's Name, Allow multiple instances and
 //! Command on the right, and what stops a save at the bottom. The editor is one view,
-//! shown by the dialog and by Settings > Repositories alike; each keeps its own.
+//! shown by the dialog and by Settings > Workspaces alike; each keeps its own.
 
 use super::super::dialogs::field_error;
 use super::*;
