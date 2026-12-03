@@ -337,7 +337,7 @@ fn a_new_worktree_runs_its_setup_before_the_agent_and_a_failed_one_keeps_it() {
                     copy_include: true,
                 }),
                 agent: AgentKind::Claude,
-                setup: condr_core::protocol::WorktreeSetup::Run,
+                setup: condr_core::protocol::WorktreeSetup::Run(None),
             })
             .unwrap()
     };

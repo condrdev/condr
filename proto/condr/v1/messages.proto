@@ -161,6 +161,9 @@ message TaskStart {
   AgentKind agent = 3;
   // What a new worktree's declared setup does (ADR 0084).
   WorktreeSetup setup = 4;
+  // With RUN: the setup the person saw, which the Server holds the file to; absent: what
+  // the file says (ADR 0084).
+  optional string setup_command = 5;
 }
 
 // What a new worktree's `condr.toml` setup does (ADR 0084, ADR 0087). Unspecified, which a
@@ -576,6 +579,9 @@ message RemoveWorktree {
   bool force = 2;
   bool delete_branch = 3;
   WorktreeTeardown teardown = 4;
+  // With RUN: the teardown the person saw, which the Server holds the file to; absent:
+  // what the file says (ADR 0085).
+  optional string teardown_command = 5;
 }
 
 // What a removal does with a declared teardown. Unspecified and an unknown value are
@@ -663,6 +669,9 @@ message CreateWorktree {
   optional string root_directory = 5;
   // Not copying what `.worktreeinclude` names (ADR 0087).
   bool skip_include = 6;
+  // With RUN: the setup the person saw, which the Server holds the file to; absent: what
+  // the file says (ADR 0084).
+  optional string setup_command = 7;
 }
 
 message OpenWorktree {
@@ -842,14 +851,15 @@ message RepositorySettings {
   repeated RunEntry run = 5;
   // The file has a `[windows]` table, whose commands stand in for these on Windows.
   bool windows_overrides = 6;
-  // The setup and teardown this Server would run are approved.
-  bool worktree_approved = 7;
+  // The setup this Server would run is approved; the teardown is approved on its own,
+  // when a removal shows it.
+  bool setup_approved = 7;
   // Where a new worktree's folder goes by the Server's rule (ADR 0087).
   string worktree_location = 8;
-  // The setup and teardown a new worktree runs on this Server, the Windows overrides
-  // standing in on Windows (ADR 0087).
+  // The setup a new worktree runs on this Server, the Windows override standing in on
+  // Windows (ADR 0087).
   optional string runs_setup = 9;
-  optional string runs_teardown = 10;
+  reserved 10;
 }
 
 message RunEntry {

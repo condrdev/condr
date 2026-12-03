@@ -537,7 +537,7 @@ fn tasks_round_trip_in_records_events_requests_and_replies() {
                 2,
             ))),
             agent: crate::AgentKind::OpenCode,
-            setup: crate::protocol::WorktreeSetup::Run,
+            setup: crate::protocol::WorktreeSetup::Run(None),
         },
         crate::TaskCommand::Start {
             task: id,
@@ -559,7 +559,7 @@ fn tasks_round_trip_in_records_events_requests_and_replies() {
                 copy_include: true,
             }),
             agent: crate::AgentKind::Copilot,
-            setup: crate::protocol::WorktreeSetup::Run,
+            setup: crate::protocol::WorktreeSetup::Run(Some("pnpm install\nmake".into())),
         },
     ] {
         let message = ClientMessage::Task {
@@ -604,6 +604,7 @@ fn a_start_with_an_unknown_agent_is_an_unknown_request() {
                     place: None,
                     agent: 99,
                     setup: 0,
+                    setup_command: None,
                 })),
             }),
         })),
@@ -834,6 +835,19 @@ fn a_refresh_and_a_full_context_diff_round_trip() {
         ClientMessage::Layout {
             server_id: crate::protocol::ServerId(1),
             session_id: crate::protocol::SessionId(2),
+            request_id: 17,
+            command: crate::protocol::LayoutCommand::RemoveWorktree {
+                workspace_id: crate::WorkspaceId::from_u64(3),
+                force: false,
+                delete_branch: false,
+                teardown: crate::protocol::WorktreeTeardown::Run(Some(
+                    "docker compose down".into(),
+                )),
+            },
+        },
+        ClientMessage::Layout {
+            server_id: crate::protocol::ServerId(1),
+            session_id: crate::protocol::SessionId(2),
             request_id: 13,
             command: crate::protocol::LayoutCommand::RunCommand {
                 workspace_id: crate::WorkspaceId::from_u64(3),
@@ -1027,10 +1041,9 @@ fn git_log_replies_round_trip() {
                     approved: false,
                 }],
                 windows_overrides: true,
-                worktree_approved: false,
+                setup_approved: false,
                 worktree_location: "/src/api.worktrees".into(),
                 runs_setup: Some("pnpm install --frozen-lockfile".into()),
-                runs_teardown: None,
             }),
         },
         crate::protocol::ServerMessage::GitBranches {

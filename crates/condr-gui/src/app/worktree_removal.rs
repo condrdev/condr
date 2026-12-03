@@ -143,11 +143,11 @@ impl Condr {
             workspace_id: dialog.workspace_id,
             force: preview.change_count > 0,
             delete_branch: preview.branch.is_some() && dialog.delete_branch(),
-            // The dialog showed it: removing approves it.
-            teardown: if preview.teardown.is_some() {
-                WorktreeTeardown::Run
-            } else {
-                WorktreeTeardown::IfApproved
+            // The dialog showed it: removing approves it as shown, and the Server refuses
+            // when the file says otherwise by now.
+            teardown: match &preview.teardown {
+                Some(command) => WorktreeTeardown::Run(Some(command.clone())),
+                None => WorktreeTeardown::IfApproved,
             },
         };
         self.send_removal(dialog.key, command, cx);
@@ -189,7 +189,7 @@ impl Condr {
             workspace_id,
             force,
             delete_branch,
-            teardown: WorktreeTeardown::Run | WorktreeTeardown::IfApproved,
+            teardown: WorktreeTeardown::Run(_) | WorktreeTeardown::IfApproved,
         } = pending.command
         else {
             return false;

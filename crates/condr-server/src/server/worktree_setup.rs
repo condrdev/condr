@@ -132,25 +132,31 @@ impl RuntimeState {
                 },
             );
         }
-        let Some(key) = commands.worktree_approval(&repository) else {
+        // A teardown alone is the removal's business.
+        let (Some(command), Some(key)) = (
+            commands.setup.as_deref(),
+            commands.setup_approval(&repository),
+        ) else {
             return;
         };
-        if commands.setup.is_none() {
-            // A teardown alone is the removal's business.
-            return;
-        }
         let approved = self.approvals.contains(&key);
         let queued = || SetupPhase::Queued {
             deadline: Instant::now() + PROMPT_TIMEOUT,
         };
-        let phase = match (setup, approved) {
-            (WorktreeSetup::Skip, _) => SetupPhase::Skipped("Run setup was not ticked".into()),
-            (WorktreeSetup::Run, false) => {
-                self.approve(key);
+        let phase = match setup {
+            WorktreeSetup::Skip => SetupPhase::Skipped("Run setup was not ticked".into()),
+            // The person ticked what they were shown, not what the file says now.
+            WorktreeSetup::Run(Some(shown)) if shown != command => SetupPhase::Skipped(
+                "condr.toml's setup changed after it was shown; run it from the file once you have read it".into(),
+            ),
+            WorktreeSetup::Run(_) => {
+                if !approved {
+                    self.approve(key);
+                }
                 queued()
             }
-            (_, true) => queued(),
-            (WorktreeSetup::IfApproved, false) => SetupPhase::Skipped(
+            WorktreeSetup::IfApproved if approved => queued(),
+            WorktreeSetup::IfApproved => SetupPhase::Skipped(
                 "condr.toml's setup is not approved; pass --trust to run it".into(),
             ),
         };
@@ -544,10 +550,11 @@ const TEARDOWN_TIMEOUT: Duration = Duration::from_secs(60);
 const TEARDOWN_TAIL: usize = 20;
 
 /// Runs the teardown its repository's `condr.toml` declares in the worktree, before it is
-/// removed (ADR 0085, ADR 0086), as `teardown` says: when approved, or approving it, or not at all. The key to
-/// approve once the removal commits, for a teardown run on the request's word; a failure,
-/// an unapproved teardown the request did not approve, or one that outlasts its minute
-/// refuses the removal with why.
+/// removed (ADR 0085, ADR 0086), as `teardown` says: when approved, or approving the one
+/// the request names, or not at all. The key to approve once the removal commits, for a
+/// teardown run on the request's word; a failure, an unapproved teardown the request did
+/// not approve, a file that no longer says what the request approved, or a teardown that
+/// outlasts its minute refuses the removal with why.
 pub(super) fn tear_down(
     repository: &Path,
     worktree: &Path,
@@ -560,9 +567,21 @@ pub(super) fn tear_down(
         return Ok(None);
     }
     let commands = RepositoryCommands::read(repository)?;
+    if let WorktreeTeardown::Run(Some(shown)) = &teardown
+        && commands.teardown.as_deref() != Some(shown.as_str())
+    {
+        // Removing approved what the dialog showed, not what the file says now.
+        return Err(match &commands.teardown {
+            Some(command) => format!(
+                "condr.toml's teardown changed after the dialog showed it and now runs `{command}`; the worktree stays"
+            ),
+            None => "condr.toml no longer declares the teardown the dialog showed; the worktree stays".into(),
+        }
+        .into());
+    }
     let (Some(command), Some(key)) = (
         commands.teardown.as_deref(),
-        commands.worktree_approval(repository),
+        commands.teardown_approval(repository),
     ) else {
         return Ok(None);
     };

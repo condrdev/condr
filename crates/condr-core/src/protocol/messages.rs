@@ -854,13 +854,14 @@ pub struct GitBaseChanges {
 }
 
 /// What a new worktree's declared setup does (ADR 0084, ADR 0087).
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub enum WorktreeSetup {
     /// Run it when approved as it reads now; else say why not.
     #[default]
     IfApproved,
-    /// Approve and run it: Run setup ticked, or `--trust`.
-    Run,
+    /// Approve and run it: Run setup ticked, with the setup the dialog showed, which the
+    /// file must still say; or `--trust`, `None`, whatever the file says.
+    Run(Option<String>),
     /// Do not run it, approved or not: Run setup left unticked.
     Skip,
 }
@@ -876,13 +877,14 @@ pub enum LayoutRejection {
 }
 
 /// What a removal does with a declared teardown (ADR 0085).
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub enum WorktreeTeardown {
     /// Run it when approved; else refuse the removal.
     #[default]
     IfApproved,
-    /// Approve and run it.
-    Run,
+    /// Approve and run it: Remove with the teardown the dialog showed, which the file must
+    /// still say; or `--trust`, `None`, whatever the file says.
+    Run(Option<String>),
     Skip,
 }
 
@@ -913,14 +915,14 @@ pub struct RepositorySettings {
     pub run: Vec<RunEntry>,
     /// The file has a `[windows]` table, whose commands stand in for these on Windows.
     pub windows_overrides: bool,
-    /// The setup and teardown this Server would run are approved.
-    pub worktree_approved: bool,
+    /// The setup this Server would run is approved; a teardown is approved when a removal
+    /// shows it (ADR 0085).
+    pub setup_approved: bool,
     /// Where a new worktree's folder goes by the Server's rule (ADR 0087).
     pub worktree_location: PathBuf,
-    /// The setup and teardown a new worktree runs on this Server, the Windows overrides
-    /// standing in on Windows: what New Worktree shows (ADR 0087).
+    /// The setup a new worktree runs on this Server, the Windows override standing in on
+    /// Windows: what New Worktree shows (ADR 0087).
     pub runs_setup: Option<String>,
-    pub runs_teardown: Option<String>,
 }
 
 /// One run configuration (ADR 0088): `dev = "pnpm dev"`, or

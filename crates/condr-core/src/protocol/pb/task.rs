@@ -168,7 +168,8 @@ impl TryFrom<&TaskCommand> for super::TaskCommand {
                         }
                     }),
                     agent: super::AgentKind::from(*agent) as i32,
-                    setup: super::messages::encode_worktree_setup(*setup),
+                    setup: super::messages::encode_worktree_setup(setup).0,
+                    setup_command: super::messages::encode_worktree_setup(setup).1,
                 }),
             }),
         })
@@ -231,7 +232,7 @@ impl TryFrom<super::TaskCommand> for TaskCommand {
                     })
                     .transpose()?,
                 agent: command_agent_kind(start.agent)?,
-                setup: super::messages::decode_worktree_setup(start.setup),
+                setup: super::messages::decode_worktree_setup(start.setup, start.setup_command),
             },
         })
     }

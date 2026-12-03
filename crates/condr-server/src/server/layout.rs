@@ -170,7 +170,7 @@ pub(super) fn external_layout_plan(
                 start: start.clone(),
                 worktree_root: state.worktree_root.clone(),
                 root_directory: root_directory.clone(),
-                setup: *setup,
+                setup: setup.clone(),
                 copy_include: *copy_include,
                 requester: None,
             }
@@ -211,7 +211,7 @@ pub(super) fn external_layout_plan(
                 root: workspace.root_directory().to_path_buf(),
                 force: *force,
                 delete_branch: *delete_branch,
-                teardown: *teardown,
+                teardown: teardown.clone(),
                 approvals: state.approvals.clone(),
                 scripts: state.scripts_directory.clone(),
             }

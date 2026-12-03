@@ -1244,16 +1244,20 @@ impl TryFrom<&LayoutCommand> for super::LayoutCommand {
                 setup,
                 root_directory,
                 copy_include,
-            } => Command::CreateWorktree(super::CreateWorktree {
-                parent_workspace_id: parent_workspace_id.as_u64(),
-                branch: branch.clone(),
-                start: start.clone(),
-                setup: encode_worktree_setup(*setup),
-                root_directory: root_directory
-                    .as_ref()
-                    .map(|root| root.to_string_lossy().into_owned()),
-                skip_include: !copy_include,
-            }),
+            } => {
+                let (setup, setup_command) = encode_worktree_setup(setup);
+                Command::CreateWorktree(super::CreateWorktree {
+                    parent_workspace_id: parent_workspace_id.as_u64(),
+                    branch: branch.clone(),
+                    start: start.clone(),
+                    setup,
+                    root_directory: root_directory
+                        .as_ref()
+                        .map(|root| root.to_string_lossy().into_owned()),
+                    skip_include: !copy_include,
+                    setup_command,
+                })
+            }
             LayoutCommand::RunCommand {
                 workspace_id,
                 name,
@@ -1287,12 +1291,16 @@ impl TryFrom<&LayoutCommand> for super::LayoutCommand {
                 force,
                 delete_branch,
                 teardown,
-            } => Command::RemoveWorktreeAs(super::RemoveWorktree {
-                workspace_id: workspace_id.as_u64(),
-                force: *force,
-                delete_branch: *delete_branch,
-                teardown: encode_worktree_teardown(*teardown),
-            }),
+            } => {
+                let (teardown, teardown_command) = encode_worktree_teardown(teardown);
+                Command::RemoveWorktreeAs(super::RemoveWorktree {
+                    workspace_id: workspace_id.as_u64(),
+                    force: *force,
+                    delete_branch: *delete_branch,
+                    teardown,
+                    teardown_command,
+                })
+            }
             LayoutCommand::CreateTab {
                 workspace_id,
                 name,
@@ -1454,7 +1462,7 @@ impl TryFrom<super::LayoutCommand> for LayoutCommand {
                 parent_workspace_id: workspace(create.parent_workspace_id),
                 branch: create.branch,
                 start: create.start,
-                setup: decode_worktree_setup(create.setup),
+                setup: decode_worktree_setup(create.setup, create.setup_command),
                 root_directory: create.root_directory.map(PathBuf::from),
                 copy_include: !create.skip_include,
             },
@@ -1473,7 +1481,7 @@ impl TryFrom<super::LayoutCommand> for LayoutCommand {
                 workspace_id: workspace(remove.workspace_id),
                 force: remove.force,
                 delete_branch: remove.delete_branch,
-                teardown: decode_worktree_teardown(remove.teardown),
+                teardown: decode_worktree_teardown(remove.teardown, remove.teardown_command),
             },
             Command::RemoveWorktree(target) => Self::RemoveWorktree {
                 workspace_id: workspace(target.workspace_id),
@@ -2432,13 +2440,12 @@ impl TryFrom<&ServerMessage> for super::ServerMessage {
                                 })
                                 .collect(),
                             windows_overrides: settings.windows_overrides,
-                            worktree_approved: settings.worktree_approved,
+                            setup_approved: settings.setup_approved,
                             worktree_location: settings
                                 .worktree_location
                                 .to_string_lossy()
                                 .into_owned(),
                             runs_setup: settings.runs_setup.clone(),
-                            runs_teardown: settings.runs_teardown.clone(),
                         })
                     }
                     Err(error) => repository_settings_reply::Result::Err(error.clone()),
@@ -2779,10 +2786,9 @@ fn decode_server_message(message: server_message::Message) -> WireResult<ServerM
                             })
                             .collect(),
                         windows_overrides: settings.windows_overrides,
-                        worktree_approved: settings.worktree_approved,
+                        setup_approved: settings.setup_approved,
                         worktree_location: PathBuf::from(settings.worktree_location),
                         runs_setup: settings.runs_setup,
-                        runs_teardown: settings.runs_teardown,
                     })
                 }
                 repository_settings_reply::Result::Err(error) => Err(error),
@@ -2889,42 +2895,57 @@ fn decode_server_message(message: server_message::Message) -> WireResult<ServerM
 }
 
 /// Unspecified and any value this build does not know are `IfApproved`: a declared setup
-/// never runs without the person's approval (ADR 0084).
-pub(super) fn decode_worktree_setup(raw: i32) -> crate::protocol::WorktreeSetup {
+/// never runs without the person's approval (ADR 0084). `command` is what the person saw.
+pub(super) fn decode_worktree_setup(
+    raw: i32,
+    command: Option<String>,
+) -> crate::protocol::WorktreeSetup {
     use crate::protocol::WorktreeSetup;
     match super::WorktreeSetup::try_from(raw) {
-        Ok(super::WorktreeSetup::Run) => WorktreeSetup::Run,
+        Ok(super::WorktreeSetup::Run) => WorktreeSetup::Run(command),
         Ok(super::WorktreeSetup::Skip) => WorktreeSetup::Skip,
         _ => WorktreeSetup::IfApproved,
     }
 }
 
-pub(super) fn encode_worktree_setup(setup: crate::protocol::WorktreeSetup) -> i32 {
+/// The setup's wire value and, for `Run`, the setup the person saw.
+pub(super) fn encode_worktree_setup(
+    setup: &crate::protocol::WorktreeSetup,
+) -> (i32, Option<String>) {
     use crate::protocol::WorktreeSetup;
-    (match setup {
-        WorktreeSetup::IfApproved => super::WorktreeSetup::IfApproved,
-        WorktreeSetup::Run => super::WorktreeSetup::Run,
-        WorktreeSetup::Skip => super::WorktreeSetup::Skip,
-    }) as i32
+    let (value, command) = match setup {
+        WorktreeSetup::IfApproved => (super::WorktreeSetup::IfApproved, None),
+        WorktreeSetup::Run(command) => (super::WorktreeSetup::Run, command.clone()),
+        WorktreeSetup::Skip => (super::WorktreeSetup::Skip, None),
+    };
+    (value as i32, command)
 }
 
 /// Unspecified and any value this build does not know are `IfApproved` (ADR 0085).
-pub(super) fn decode_worktree_teardown(raw: i32) -> crate::protocol::WorktreeTeardown {
+/// `command` is what the person saw.
+pub(super) fn decode_worktree_teardown(
+    raw: i32,
+    command: Option<String>,
+) -> crate::protocol::WorktreeTeardown {
     use crate::protocol::WorktreeTeardown;
     match super::WorktreeTeardown::try_from(raw) {
-        Ok(super::WorktreeTeardown::Run) => WorktreeTeardown::Run,
+        Ok(super::WorktreeTeardown::Run) => WorktreeTeardown::Run(command),
         Ok(super::WorktreeTeardown::Skip) => WorktreeTeardown::Skip,
         _ => WorktreeTeardown::IfApproved,
     }
 }
 
-pub(super) fn encode_worktree_teardown(teardown: crate::protocol::WorktreeTeardown) -> i32 {
+/// The teardown's wire value and, for `Run`, the teardown the person saw.
+pub(super) fn encode_worktree_teardown(
+    teardown: &crate::protocol::WorktreeTeardown,
+) -> (i32, Option<String>) {
     use crate::protocol::WorktreeTeardown;
-    (match teardown {
-        WorktreeTeardown::IfApproved => super::WorktreeTeardown::IfApproved,
-        WorktreeTeardown::Run => super::WorktreeTeardown::Run,
-        WorktreeTeardown::Skip => super::WorktreeTeardown::Skip,
-    }) as i32
+    let (value, command) = match teardown {
+        WorktreeTeardown::IfApproved => (super::WorktreeTeardown::IfApproved, None),
+        WorktreeTeardown::Run(command) => (super::WorktreeTeardown::Run, command.clone()),
+        WorktreeTeardown::Skip => (super::WorktreeTeardown::Skip, None),
+    };
+    (value as i32, command)
 }
 
 /// Unspecified and any value this build does not know are `Other`.

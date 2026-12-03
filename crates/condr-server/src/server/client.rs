@@ -1644,7 +1644,7 @@ fn repository_settings(
         teardown: declared.teardown,
         include,
         windows_overrides,
-        worktree_approved: approved(effective.worktree_approval(root)),
+        setup_approved: approved(effective.setup_approval(root)),
         // The folder the Server's rule picks for a branch, less the branch's own.
         worktree_location: condr_core::worktree_destination(
             root,
@@ -1654,13 +1654,12 @@ fn repository_settings(
         .parent()
         .map_or_else(|| root.to_path_buf(), std::path::Path::to_path_buf),
         runs_setup: effective.setup,
-        runs_teardown: effective.teardown,
     })
 }
 
 /// Writes Repository Settings' fields into the repository at `root` and approves the
-/// setup and teardown as written; not when a Windows override runs instead here, which
-/// the person did not see (ADR 0086).
+/// setup and the teardown as written, each on its own; not one a Windows override runs
+/// instead of here, which the person did not see (ADR 0086).
 fn save_repository_settings(
     state: &Arc<Mutex<RuntimeState>>,
     root: &std::path::Path,
@@ -1673,11 +1672,16 @@ fn save_repository_settings(
         .map_err(|error| format!("cannot write {}: {error}", condr_core::INCLUDE_FILE))?;
     let (declared, _) = condr_core::RepositoryCommands::read_declared(root)?;
     let effective = condr_core::RepositoryCommands::read(root)?;
+    let mut state = state.lock().or_abort();
     if declared.setup == effective.setup
-        && declared.teardown == effective.teardown
-        && let Some(key) = effective.worktree_approval(root)
+        && let Some(key) = effective.setup_approval(root)
     {
-        state.lock().or_abort().approve(key);
+        state.approve(key);
+    }
+    if declared.teardown == effective.teardown
+        && let Some(key) = effective.teardown_approval(root)
+    {
+        state.approve(key);
     }
     Ok(())
 }
@@ -2026,7 +2030,7 @@ fn removal_preview(
     let parent_root = condr_core::commands_root(parent_root);
     let commands = condr_core::RepositoryCommands::read(&parent_root)?;
     let teardown_approved = commands
-        .worktree_approval(&parent_root)
+        .teardown_approval(&parent_root)
         .is_some_and(|key| approvals.contains(&key));
     Ok(condr_core::protocol::RemovalPreview {
         root_directory: root.to_path_buf(),

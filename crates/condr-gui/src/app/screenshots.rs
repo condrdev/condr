@@ -1021,10 +1021,10 @@ fn git_graph(
     });
     shot(cx, window, directory, "05i-git-graph-beside-diff");
     // New Worktree on the same repository (ADR 0087): a new branch from `main`, and the
-    // repository's own setup, its include file copied and its unapproved setup not run.
+    // repository's own setup, its include file copied and its unapproved setup, every line of it, not run.
     std::fs::write(
         repository.join("condr.toml"),
-        "[worktree]\nsetup = \"pnpm install --frozen-lockfile\"\n",
+        "[worktree]\nsetup = \"\"\"\npnpm install --frozen-lockfile\npnpm db:migrate\n\"\"\"\n",
     )
     .unwrap();
     std::fs::write(repository.join(".worktreeinclude"), ".env\n").unwrap();

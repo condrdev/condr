@@ -137,7 +137,8 @@ fn worktree(
                     branch: branch.clone(),
                     start: from,
                     setup: if trust {
-                        WorktreeSetup::Run
+                        // --trust approves whatever the file says.
+                        WorktreeSetup::Run(None)
                     } else {
                         WorktreeSetup::IfApproved
                     },
@@ -254,7 +255,7 @@ fn worktree(
                     teardown: if skip_teardown {
                         WorktreeTeardown::Skip
                     } else if trust {
-                        WorktreeTeardown::Run
+                        WorktreeTeardown::Run(None)
                     } else {
                         WorktreeTeardown::IfApproved
                     },

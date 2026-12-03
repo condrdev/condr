@@ -161,7 +161,7 @@ impl NewWorktreeForm {
         let Some(settings) = settings.filter(|settings| settings.runs_setup.is_some()) else {
             return false;
         };
-        self.run_setup.unwrap_or(settings.worktree_approved)
+        self.run_setup.unwrap_or(settings.setup_approved)
     }
 
     /// What Create sends, or why a field does not hold.
@@ -231,10 +231,10 @@ impl NewWorktreeForm {
             branch,
             root_directory: location.join(name),
             copy_include: self.copies_include(settings),
-            setup: if self.runs_setup(settings) {
-                WorktreeSetup::Run
-            } else {
-                WorktreeSetup::Skip
+            // The setup as shown: the Server skips one the file changed since.
+            setup: match settings.and_then(|settings| settings.runs_setup.clone()) {
+                Some(command) if self.runs_setup(settings) => WorktreeSetup::Run(Some(command)),
+                _ => WorktreeSetup::Skip,
             },
         })
     }
@@ -995,26 +995,6 @@ fn render_setup_section(
                 open_settings("new-worktree-include-create", t!("dialogs.create").into())
             })
     };
-    let mono = theme.mono_font_family.clone();
-    let command_line = |kind: SharedString, command: &str| {
-        h_flex()
-            .gap_2()
-            .text_xs()
-            .child(
-                div()
-                    .w(rems(4.5))
-                    .flex_none()
-                    .text_color(theme.muted_foreground)
-                    .child(kind),
-            )
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .font_family(mono.clone())
-                    .child(command.lines().next().unwrap_or_default().to_owned()),
-            )
-    };
     let setup = match settings.runs_setup.as_deref() {
         None => h_flex()
             .gap_2()
@@ -1057,14 +1037,15 @@ fn render_setup_section(
                     v_flex()
                         .pl_6()
                         .gap_0p5()
-                        .child(command_line(
-                            t!("settings.repositories.setup").into(),
-                            command,
-                        ))
-                        .children(settings.runs_teardown.as_deref().map(|teardown| {
-                            command_line(t!("settings.repositories.teardown").into(), teardown)
-                        }))
-                        .when(!settings.worktree_approved, |lines| {
+                        // All of it: ticking approves what is shown (ADR 0084).
+                        .child(
+                            div()
+                                .debug_selector(|| "new-worktree-setup-command".into())
+                                .text_xs()
+                                .font_family(theme.mono_font_family.clone())
+                                .child(command.trim_end().to_owned()),
+                        )
+                        .when(!settings.setup_approved, |lines| {
                             lines.child(
                                 div()
                                     .text_xs()

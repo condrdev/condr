@@ -694,6 +694,21 @@ fn worktree_remove_forces_deletes_the_branch_and_runs_an_approved_teardown() {
         refused["message"].as_str().unwrap().contains("--trust"),
         "{refused}"
     );
+    // A removal approves the teardown it was shown, not one the file says since.
+    let mut connection =
+        condr_server::ClientConnection::connect_overview(&endpoint, "removal-test").unwrap();
+    let refused = connection
+        .layout(condr_core::protocol::LayoutCommand::RemoveWorktree {
+            workspace_id: condr_core::WorkspaceId::from_u64(first.parse().unwrap()),
+            force: false,
+            delete_branch: false,
+            teardown: condr_core::protocol::WorktreeTeardown::Run(Some("true".into())),
+        })
+        .unwrap()
+        .unwrap_err();
+    assert!(refused.contains("changed after the dialog"), "{refused}");
+    assert!(folder.is_dir());
+    assert!(!repository.join("torn-down").exists());
     std::fs::write(folder.join("scratch.txt"), "unsaved\n").unwrap();
     // Changes keep it too, until forced; the branch goes when asked.
     assert_eq!(

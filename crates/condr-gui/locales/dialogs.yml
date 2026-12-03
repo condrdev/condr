@@ -120,8 +120,8 @@ dialogs:
       en: None
       zh-CN: 无
     setup_unapproved:
-      en: Not approved yet; running it approves these commands for later worktrees.
-      zh-CN: 尚未批准；运行一次即批准这些命令，以后的 Worktree 也会运行。
+      en: Not approved yet; running it approves this setup for later worktrees.
+      zh-CN: 尚未批准；运行一次即批准这段 Setup，以后的 Worktree 也会运行。
     edit:
       en: Edit
       zh-CN: 编辑

@@ -1090,9 +1090,12 @@ fn a_worktree_setup_runs_when_ticked_and_the_run_widget_runs_a_configuration() {
     }));
     let run = window.debug_bounds("new-worktree-run-setup").unwrap();
     window.simulate_click(run.origin + point(px(8.), px(8.)), Modifiers::default());
-    assert_eq!(
-        created(window).unwrap().setup,
-        condr_core::protocol::WorktreeSetup::Run
+    assert!(
+        matches!(
+            created(window).unwrap().setup,
+            condr_core::protocol::WorktreeSetup::Run(Some(shown)) if shown.contains("setup-ran"),
+        ),
+        "Create carries the setup it showed"
     );
     window.update(|window, cx| window.dispatch_action(Box::new(Confirm { secondary: false }), cx));
     // A PowerShell started twice on a Windows runner can outlast one wait; a setup the
@@ -1361,7 +1364,7 @@ fn repository_settings_edits_one_repository_from_the_list_and_asks_before_leavin
                     .and_then(|connection| connection.resources.repository_settings.get(&parent))
                     .is_some_and(|answer| {
                         answer.as_ref().is_ok_and(|settings| {
-                            settings.worktree_approved
+                            settings.setup_approved
                                 && settings.run[0].command == "printf hello"
                                 && settings.run[0].approved
                         })

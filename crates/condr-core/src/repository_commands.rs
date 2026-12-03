@@ -283,19 +283,19 @@ impl RepositoryCommands {
         self.run.iter().find(|run| run.name == name)
     }
 
-    /// What approving the worktree commands means: this repository running exactly this
-    /// setup and teardown; `None` when it declares neither.
-    pub fn worktree_approval(&self, repository: &Path) -> Option<String> {
-        if self.setup.is_none() && self.teardown.is_none() {
-            return None;
-        }
-        Some(approval_key(
-            repository,
-            &[
-                ("setup", self.setup.as_deref().unwrap_or_default()),
-                ("teardown", self.teardown.as_deref().unwrap_or_default()),
-            ],
-        ))
+    /// What approving the setup means: this repository running exactly this setup when
+    /// it makes a worktree; `None` when it declares none. The teardown is approved on its
+    /// own, where it is shown (ADR 0084, ADR 0085).
+    pub fn setup_approval(&self, repository: &Path) -> Option<String> {
+        let setup = self.setup.as_deref()?;
+        Some(approval_key(repository, &[("setup", setup)]))
+    }
+
+    /// What approving the teardown means: this repository running exactly this teardown
+    /// before it removes a worktree; `None` when it declares none.
+    pub fn teardown_approval(&self, repository: &Path) -> Option<String> {
+        let teardown = self.teardown.as_deref()?;
+        Some(approval_key(repository, &[("teardown", teardown)]))
     }
 
     /// What approving `[run] name` means: this repository running exactly that command.
@@ -408,20 +408,34 @@ dev = "pnpm run dev:win"
         );
 
         let repository = Path::new("/src/api");
-        let key = unix.worktree_approval(repository).unwrap();
+        let key = unix.setup_approval(repository).unwrap();
         assert_eq!(key.len(), 64);
-        assert_ne!(Some(key.clone()), windows.worktree_approval(repository));
+        assert_ne!(Some(key.clone()), windows.setup_approval(repository));
+        assert_ne!(
+            Some(key.clone()),
+            unix.setup_approval(Path::new("/src/web")),
+            "another repository asks again"
+        );
         assert_ne!(
             Some(key),
-            unix.worktree_approval(Path::new("/src/web")),
-            "another repository asks again"
+            unix.teardown_approval(repository),
+            "the setup and the teardown are approved apart"
+        );
+        assert_eq!(
+            unix.teardown_approval(repository),
+            windows.teardown_approval(repository),
+            "a teardown without an override is the same everywhere"
         );
         assert_ne!(
             unix.run_approval(repository, "dev"),
             windows.run_approval(repository, "dev")
         );
         assert_eq!(
-            RepositoryCommands::default().worktree_approval(repository),
+            RepositoryCommands::default().setup_approval(repository),
+            None
+        );
+        assert_eq!(
+            RepositoryCommands::default().teardown_approval(repository),
             None
         );
 

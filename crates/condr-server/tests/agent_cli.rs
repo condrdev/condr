@@ -697,6 +697,28 @@ fn a_worktree_is_made_ready_before_its_agent_and_runs_its_declared_commands() {
     assert_eq!(approved["setup"], "running");
     wait_for(root(&approved).join("setup-ran"));
 
+    // Create runs the setup it showed, not one the file says since.
+    let mut connection = server.connect();
+    let condr_core::protocol::LayoutResult::WorkspaceCreated { workspace_id, .. } = connection
+        .layout(condr_core::protocol::LayoutCommand::CreateWorktree {
+            parent_workspace_id: condr_core::WorkspaceId::from_u64(parent.parse().unwrap()),
+            branch: "feat/shown".into(),
+            start: Some("main".into()),
+            setup: condr_core::protocol::WorktreeSetup::Run(Some("printf other".into())),
+            root_directory: None,
+            copy_include: true,
+        })
+        .unwrap()
+        .unwrap()
+    else {
+        panic!("a created worktree");
+    };
+    let status = connection
+        .worktree_setup_status(workspace_id)
+        .unwrap()
+        .unwrap();
+    assert!(status.contains("changed after it was shown"), "{status}");
+
     // A failed setup, as the file now says uncommitted, keeps its worktree and the Agent
     // from starting.
     std::fs::write(
@@ -771,7 +793,7 @@ fn a_worktree_is_made_ready_before_its_agent_and_runs_its_declared_commands() {
     assert_eq!(settings.run[0].name, "hello");
     assert!(settings.run[0].approved);
     assert!(
-        settings.worktree_approved,
+        settings.setup_approved,
         "the failing setup ran with --trust"
     );
     let saved = connection
@@ -781,7 +803,7 @@ fn a_worktree_is_made_ready_before_its_agent_and_runs_its_declared_commands() {
         )
         .unwrap()
         .unwrap();
-    assert!(saved.worktree_approved, "{saved:?}");
+    assert!(saved.setup_approved, "{saved:?}");
     assert_eq!(saved.include, None, "a blank include file goes");
     assert!(!repository.join(".worktreeinclude").exists());
     assert_eq!(
