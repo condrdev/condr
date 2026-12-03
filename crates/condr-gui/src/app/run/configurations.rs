@@ -79,13 +79,14 @@ impl RunEditor {
         }
     }
 
-    /// The configurations as edited, in order.
+    /// The configurations as edited, in order, trimmed as a save writes them: blanks
+    /// around a name or command alone are no change.
     pub(in crate::app) fn configurations(&self, cx: &App) -> Vec<RunConfiguration> {
         self.drafts
             .iter()
             .map(|draft| RunConfiguration {
-                name: draft.name.read(cx).value().to_string(),
-                command: draft.command.read(cx).value().to_string(),
+                name: draft.name.read(cx).value().trim().to_owned(),
+                command: draft.command.read(cx).value().trim().to_owned(),
                 parallel: draft.parallel,
             })
             .collect()
@@ -101,21 +102,12 @@ impl RunEditor {
             .is_some_and(|base| *base != self.configurations(cx))
     }
 
-    /// What a save writes: the configurations with their names and commands trimmed, and
-    /// the (old, new) names of the renamed ones.
+    /// What a save writes: the configurations, and the (old, new) names of the renamed ones.
     pub(in crate::app) fn to_save(
         &self,
         cx: &App,
     ) -> (Vec<RunConfiguration>, Vec<(String, String)>) {
-        let configurations: Vec<RunConfiguration> = self
-            .configurations(cx)
-            .into_iter()
-            .map(|configuration| RunConfiguration {
-                name: configuration.name.trim().to_owned(),
-                command: configuration.command.trim().to_owned(),
-                parallel: configuration.parallel,
-            })
-            .collect();
+        let configurations = self.configurations(cx);
         let renamed = self
             .drafts
             .iter()
@@ -226,7 +218,7 @@ impl RunEditor {
         let taken: HashSet<String> = self
             .configurations(cx)
             .into_iter()
-            .map(|configuration| configuration.name.trim().to_owned())
+            .map(|configuration| configuration.name)
             .collect();
         std::iter::once(name.to_owned())
             .chain((2..).map(|instance| format!("{name} ({instance})")))
@@ -276,7 +268,7 @@ impl RunEditor {
         else {
             return;
         };
-        configuration.name = self.unused_name(configuration.name.trim(), cx);
+        configuration.name = self.unused_name(&configuration.name, cx);
         self.insert(configuration, window, cx);
     }
 
@@ -548,6 +540,13 @@ pub(in crate::app) struct RunConfigurationsDialog {
 impl RunConfigurationsDialog {
     pub(in crate::app) fn waits_for(&self, key: ConnectionKey, request_id: u64) -> bool {
         self.key == key && self.saving == Some(request_id)
+    }
+
+    /// `key`'s answers were dropped: OK's save waits no more.
+    pub(in crate::app) fn forget_save(&mut self, key: ConnectionKey) {
+        if self.key == key {
+            self.saving = None;
+        }
     }
 }
 

@@ -115,7 +115,7 @@ impl Condr {
                 .on_click(move |_, window, cx| {
                     let entry = entry.clone();
                     let _ = owner.update(cx, |this, cx| {
-                        this.run_configuration(key, workspace_id, entry, rerun, window, cx)
+                        this.run_configuration(key, workspace_id, entry, window, cx)
                     });
                 })
         };
@@ -275,7 +275,7 @@ fn render_run_menu(
                     let _ = owner.update(cx, |this, cx| {
                         close(this);
                         this.select_run(key, repository.clone(), entry.name.clone(), cx);
-                        this.run_configuration(key, workspace_id, entry, restart, window, cx);
+                        this.run_configuration(key, workspace_id, entry, window, cx);
                     });
                 },
             )

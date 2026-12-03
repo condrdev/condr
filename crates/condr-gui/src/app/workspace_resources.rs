@@ -462,8 +462,17 @@ impl Condr {
     /// cache they would have filled. Without this a listing or file stays "pending" and
     /// is never asked for again.
     pub(super) fn clear_pending_requests(&mut self, key: ConnectionKey) {
-        if let Some(connection) = self.connection_mut(key) {
-            connection.resources.clear_pending();
+        let Some(connection) = self.connection_mut(key) else {
+            return;
+        };
+        connection.resources.clear_pending();
+        // A save's answer will not come either: Settings stays and Run Configurations takes
+        // OK again, as after a refusal, and both show what the Server answers when asked anew.
+        if self.repository_saves_waiting() == 0 {
+            self.settings_leave = None;
+        }
+        if let Some(dialog) = self.run_configurations.as_mut() {
+            dialog.forget_save(key);
         }
     }
 

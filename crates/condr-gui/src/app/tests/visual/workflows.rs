@@ -1242,6 +1242,21 @@ fn a_worktree_setup_runs_when_ticked_and_the_run_widget_runs_a_configuration() {
     // While it runs, ■ shows; it sends Ctrl+C, which ends the command and keeps its Tab.
     assert!(wait_until(window, |window| shown(window, "run-stop").is_some()));
     assert!(!starting(window, "second"), "running, ▶ spins no more");
+    // ⟳ asks as ▶ does, IDEA's Process Is Running, and Cancel leaves it running.
+    let rerun = shown(window, "run-start").unwrap();
+    window.simulate_click(rerun.center(), Modifiers::default());
+    assert!(wait_until(window, |window| {
+        window.update(|window, cx| window.has_active_dialog(cx))
+    }));
+    window.update(|window, cx| {
+        window.dispatch_action(Box::new(gpui_kit::component::dialog::Cancel), cx)
+    });
+    window.run_until_parked();
+    assert!(!window.update(|window, cx| window.has_active_dialog(cx)));
+    assert!(
+        shown(window, "run-stop").is_some(),
+        "Cancel leaves it running"
+    );
     let stop = shown(window, "run-stop").unwrap();
     window.simulate_click(stop.center(), Modifiers::default());
     assert!(
@@ -1397,6 +1412,15 @@ fn repository_settings_edits_one_repository_from_the_list_and_asks_before_leavin
         std::fs::read_to_string(repository.join("condr.toml")).unwrap(),
         "# Ours.\n[run]\nhello = \"printf hello\"\n\n[worktree]\nsetup = \"printf ok > setup-ran\"\n"
     );
+    // Blanks around a command are no edit, as a save would write it the same.
+    let blanks = |window: &mut VisualTestContext, command: &'static str| {
+        window.update(|window, cx| {
+            hello.update(cx, |state, cx| state.set_value(command, window, cx))
+        });
+        window.read(|app| run.read(app).dirty(app))
+    };
+    assert!(!blanks(window, "printf hello  "));
+    assert!(!blanks(window, "printf hello"));
     assert!(
         !repository.join(".worktreeinclude").exists(),
         "an empty field makes no file"

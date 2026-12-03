@@ -71,6 +71,9 @@ impl Condr {
                 // The Bootstrap replaced every listing, file and diff cache; answers to
                 // requests sent before it were dropped with the old connection.
                 self.clear_pending_requests(key);
+                // A ■ sent before it is not known to have landed: the next one asks again.
+                self.run_stopping
+                    .retain(|(stopping_key, _)| *stopping_key != key);
                 self.sync_local_settings(key, cx);
                 // A recovery Bootstrap from the same Server keeps the colours this Client
                 // sent; repeating them would take them back from another desktop.

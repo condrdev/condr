@@ -159,13 +159,12 @@ impl Condr {
     }
 
     /// Runs `entry` in `workspace_id`: asks first when its command is not approved, and,
-    /// unless `restart` says to stop it, when it already runs and may not run twice.
+    /// as IDEA's ▶ and ⟳ both do, when it already runs and may not run twice.
     pub(super) fn run_configuration(
         &mut self,
         key: ConnectionKey,
         workspace_id: WorkspaceId,
         entry: RunEntry,
-        restart: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -176,7 +175,7 @@ impl Condr {
                 .any(|(name, tab)| *name == entry.name && tab.running);
         if !entry.approved {
             self.confirm_run_approval(key, workspace_id, entry, running, window, cx);
-        } else if running && !restart && !self.restored_state.rerun_without_asking {
+        } else if running && !self.restored_state.rerun_without_asking {
             self.confirm_rerun(key, workspace_id, entry, window, cx);
         } else {
             self.send_run(key, workspace_id, &entry, false, running, window, cx);

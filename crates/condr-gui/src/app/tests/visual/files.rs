@@ -438,6 +438,15 @@ fn files_sidebar_lists_the_root_unfolds_a_directory_and_opens_one_preview_pane()
                 .resources
                 .directories
                 .asked((workspace_id, relative_path::RelativePathBuf::new()), 42);
+            // A repository save Settings waits on to leave: it waits no more.
+            this.connection_mut(1)
+                .unwrap()
+                .resources
+                .repository_saves
+                .insert(43, workspace_id);
+            this.settings_leave = Some(crate::app::settings::SettingsLeave::Page(
+                crate::app::window_view::ContentPage::Tasks,
+            ));
             let connection = this.connection(1).unwrap();
             let bootstrap = SessionBootstrap {
                 server_id: connection.model.server_id.unwrap(),
@@ -459,6 +468,10 @@ fn files_sidebar_lists_the_root_unfolds_a_directory_and_opens_one_preview_pane()
                 resources.directories.pending_keys().next().is_none()
                     && resources.files.pending_keys().next().is_none(),
                 "a request from before the Bootstrap must be forgotten with it"
+            );
+            assert!(
+                resources.repository_saves.is_empty() && this.settings_leave.is_none(),
+                "Settings stays, as after a refused save"
             );
             assert!(
                 this.connection(1).unwrap().resources.directories.is_empty(),
