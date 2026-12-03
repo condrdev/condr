@@ -86,7 +86,7 @@ fn a_settings_draft_survives_failed_send_and_saved_feedback_stays_on_its_device(
     assert!(settings.debug_bounds("settings-save-Shell").is_none());
     assert!(settings.debug_bounds("settings-saved-Shell").is_some());
 
-    settings.update(|_, cx| select_settings_server(&settings_view, 2, cx));
+    settings.update(|_, cx| select_settings_device(&settings_view, 2, cx));
     settings.update(|window, cx| _ = window.draw(cx));
     assert_eq!(settings.read(|cx| server_shell(&settings_view, cx)), "");
     assert!(settings.debug_bounds("settings-saved-Shell").is_none());
@@ -136,7 +136,7 @@ fn settings_pages_follow_the_device_and_the_proxy_reaches_only_this_machines_cli
     });
     settings.update(|window, cx| _ = window.draw(cx));
     assert_eq!(
-        settings.read(|app| settings_view.read(app).selected_server),
+        settings.read(|app| settings_view.read(app).selected_device),
         1
     );
     assert!(
@@ -152,7 +152,7 @@ fn settings_pages_follow_the_device_and_the_proxy_reaches_only_this_machines_cli
 
     // A remote Device has its own pages only, Agent integrations the fourth.
     settings.update(|_, cx| {
-        select_settings_server(&settings_view, 2, cx);
+        select_settings_device(&settings_view, 2, cx);
         select_settings_page(&settings_view, 3, cx);
     });
     settings.update(|window, cx| _ = window.draw(cx));
@@ -169,7 +169,7 @@ fn settings_pages_follow_the_device_and_the_proxy_reaches_only_this_machines_cli
 
     // This machine's Network page: a refused URL waits, and its field shows under Manual.
     settings.update(|_, cx| {
-        select_settings_server(&settings_view, 1, cx);
+        select_settings_device(&settings_view, 1, cx);
         select_settings_page(&settings_view, 5, cx);
         set_proxy_url(&settings_view, "socks5://proxy:1080".into(), cx);
     });
@@ -517,11 +517,11 @@ fn the_terminal_settings_controls_drive_the_preferences_and_reset() {
     // Shell: the General page edits the selected Device; the Server stores the value and
     // reports it back, so the connection's settings follow the field.
     assert_eq!(
-        window.read(|app| settings_view.read(app).selected_server),
+        window.read(|app| settings_view.read(app).selected_device),
         1,
         "Settings starts on this machine"
     );
-    window.update(|_, cx| select_settings_server(&settings_view, 1, cx));
+    window.update(|_, cx| select_settings_device(&settings_view, 1, cx));
     assert_eq!(window.read(|app| server_shell(&settings_view, app)), "");
     window.update(|_, cx| select_server_shell(&settings_view, " nu ".into(), cx));
     assert_eq!(

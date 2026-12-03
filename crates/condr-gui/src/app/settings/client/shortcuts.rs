@@ -4,14 +4,14 @@ use rust_i18n::t;
 
 /// The keys a focused terminal takes for the clipboard before any action sees them, so
 /// the keymap cannot show them; a test holds them to `terminal_clipboard_shortcut`.
-pub(super) const TERMINAL_COPY_KEYS: &[&str] = if cfg!(target_os = "macos") {
+pub(in crate::app) const TERMINAL_COPY_KEYS: &[&str] = if cfg!(target_os = "macos") {
     &["cmd-c", "ctrl-insert"]
 } else if cfg!(windows) {
     &["ctrl-c", "ctrl-shift-c", "ctrl-insert"]
 } else {
     &["ctrl-shift-c", "ctrl-insert"]
 };
-pub(super) const TERMINAL_PASTE_KEYS: &[&str] = if cfg!(target_os = "macos") {
+pub(in crate::app) const TERMINAL_PASTE_KEYS: &[&str] = if cfg!(target_os = "macos") {
     &["cmd-v", "shift-insert"]
 } else if cfg!(windows) {
     &["ctrl-v", "ctrl-shift-v", "shift-insert"]
@@ -34,9 +34,9 @@ const NEXT_PROMPT_KEYS: &[&str] = if cfg!(target_os = "macos") {
 
 /// The window shortcuts, each row editing its keys (ADR 0063); on macOS the Option key
 /// first; and the Terminal's own keys, which the page only shows.
-pub(super) fn shortcuts_page(
+pub(in crate::app) fn shortcuts_page(
     owner: &WeakEntity<Condr>,
-    settings: &Entity<SettingsWindow>,
+    settings: &Entity<SettingsView>,
     cx: &App,
 ) -> SettingPage {
     let mut page = SettingPage::new(t!("shortcuts.title")).icon(IconName::LayoutDashboard);
@@ -109,7 +109,7 @@ fn shortcut_row(
     index: usize,
     shortcut: &'static Shortcut,
     owner: &WeakEntity<Condr>,
-    settings: &Entity<SettingsWindow>,
+    settings: &Entity<SettingsView>,
 ) -> SettingItem {
     let (field_owner, dirty_owner, reset_owner) = (owner.clone(), owner.clone(), owner.clone());
     let settings = settings.clone();
@@ -135,7 +135,7 @@ fn shortcut_keys(
     index: usize,
     name: &'static str,
     owner: &WeakEntity<Condr>,
-    settings: &Entity<SettingsWindow>,
+    settings: &Entity<SettingsView>,
     cx: &App,
 ) -> impl IntoElement + use<> {
     let (keys, mut errors) = owner
@@ -199,7 +199,10 @@ fn shortcut_keys(
 
 /// Takes the next key pressed in the Settings window for the row that records, before
 /// any binding or key listener can act on it: Escape there cancels, not closes.
-pub(super) fn key_recorder(window: &Window, cx: &mut Context<SettingsWindow>) -> Subscription {
+pub(in crate::app) fn key_recorder(
+    window: &Window,
+    cx: &mut Context<SettingsView>,
+) -> Subscription {
     let this = cx.weak_entity();
     let handle = window.window_handle();
     cx.intercept_keystrokes(move |event, window, cx| {
@@ -215,9 +218,9 @@ pub(super) fn key_recorder(window: &Window, cx: &mut Context<SettingsWindow>) ->
     })
 }
 
-impl SettingsWindow {
+impl SettingsView {
     /// Whether a row was recording, and so took the key.
-    pub(super) fn record(&mut self, stroke: &Keystroke, cx: &mut Context<Self>) -> bool {
+    pub(in crate::app) fn record(&mut self, stroke: &Keystroke, cx: &mut Context<Self>) -> bool {
         let Some(index) = self.recording else {
             return false;
         };

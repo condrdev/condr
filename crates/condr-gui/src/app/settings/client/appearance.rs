@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 /// How long after the last font change the config file is written, so a run of
 /// stepper clicks rewrites it once.
-pub(super) const FONT_SAVE_DEBOUNCE: Duration = Duration::from_millis(300);
+pub(in crate::app) const FONT_SAVE_DEBOUNCE: Duration = Duration::from_millis(300);
 
 /// The GUI appearance preference. `System` follows the OS; the other two pin a mode.
 /// Dark is the default: terminals are mostly kept dark, whatever the OS shows.
@@ -186,11 +186,11 @@ pub(in crate::app) fn sync_theme_with_system(window: &mut Window, cx: &mut App) 
 }
 
 /// The Colors entry standing for the built-in palette, stored as an empty name.
-pub(super) fn default_color_scheme_label() -> SharedString {
+pub(in crate::app) fn default_color_scheme_label() -> SharedString {
     t!("settings.appearance.default_scheme").into()
 }
 
-pub(super) fn color_scheme_name(label: &SharedString) -> SharedString {
+pub(in crate::app) fn color_scheme_name(label: &SharedString) -> SharedString {
     // A list made before the language changed still says Default in the old one.
     let default = crate::i18n::LANGUAGES
         .iter()
@@ -202,7 +202,7 @@ pub(super) fn color_scheme_name(label: &SharedString) -> SharedString {
     }
 }
 
-pub(super) type ColorSchemeSelect = SelectState<SearchableVec<SharedString>>;
+pub(in crate::app) type ColorSchemeSelect = SelectState<SearchableVec<SharedString>>;
 
 /// What the Mode dropdown shows. Its getter only ever sees an `&App`.
 // The field callbacks below are named so tests can drive them the way the widgets
@@ -243,7 +243,7 @@ pub(in crate::app) fn select_appearance(owner: &WeakEntity<Condr>, value: &str, 
 /// What the Font field shows; tests read it without the widget.
 #[cfg(all(test, feature = "test-support"))]
 pub(in crate::app) fn terminal_font_family(
-    settings: &Entity<SettingsWindow>,
+    settings: &Entity<SettingsView>,
     cx: &App,
 ) -> SharedString {
     settings.read(cx).font_family.draft.clone()
@@ -252,7 +252,7 @@ pub(in crate::app) fn terminal_font_family(
 /// What typing a family and leaving the Font field does; tests call it without the widget.
 #[cfg(all(test, feature = "test-support"))]
 pub(in crate::app) fn select_terminal_font_family(
-    settings: &Entity<SettingsWindow>,
+    settings: &Entity<SettingsView>,
     family: SharedString,
     cx: &mut App,
 ) {
@@ -263,13 +263,13 @@ pub(in crate::app) fn select_terminal_font_family(
 }
 
 /// What the Font size field shows.
-pub(in crate::app) fn terminal_font_size(settings: &Entity<SettingsWindow>, cx: &App) -> f64 {
+pub(in crate::app) fn terminal_font_size(settings: &Entity<SettingsView>, cx: &App) -> f64 {
     f64::from(settings.read(cx).font_draft.size)
 }
 
 /// What the Font size field does on every change.
 pub(in crate::app) fn select_terminal_font_size(
-    settings: &Entity<SettingsWindow>,
+    settings: &Entity<SettingsView>,
     size: f64,
     cx: &mut App,
 ) {
@@ -281,7 +281,7 @@ pub(in crate::app) fn select_terminal_font_size(
 
 /// What the Font size stepper buttons do: one pixel at a time, within bounds.
 pub(in crate::app) fn step_terminal_font_size(
-    settings: &Entity<SettingsWindow>,
+    settings: &Entity<SettingsView>,
     delta: f32,
     cx: &mut App,
 ) {
@@ -320,9 +320,9 @@ pub(in crate::app) fn reset_color_scheme(
 }
 
 /// This Client's appearance and terminal rendering preferences.
-pub(super) fn appearance_page(
+pub(in crate::app) fn appearance_page(
     owner: &WeakEntity<Condr>,
-    settings: &Entity<SettingsWindow>,
+    settings: &Entity<SettingsView>,
     dark_color_scheme: &Entity<ColorSchemeSelect>,
     light_color_scheme: &Entity<ColorSchemeSelect>,
     code_theme: &Entity<ColorSchemeSelect>,
@@ -778,4 +778,21 @@ pub(in crate::app) fn select_code_theme(
     cx: &mut App,
 ) {
     let _ = owner.update(cx, |this, cx| this.set_code_theme(value, cx));
+}
+
+/// A searchable Select over Default and `names`, open on `current` (empty for Default).
+pub(in crate::app) fn scheme_select<'a>(
+    names: impl Iterator<Item = &'a str>,
+    current: &SharedString,
+    window: &mut Window,
+    cx: &mut Context<SettingsView>,
+) -> Entity<ColorSchemeSelect> {
+    let labels = std::iter::once(default_color_scheme_label())
+        .chain(names.map(|name| SharedString::from(name.to_owned())))
+        .collect::<Vec<SharedString>>();
+    let selected = labels
+        .iter()
+        .position(|label| color_scheme_name(label) == *current)
+        .map(IndexPath::new);
+    cx.new(|cx| SelectState::new(SearchableVec::new(labels), selected, window, cx).searchable(true))
 }

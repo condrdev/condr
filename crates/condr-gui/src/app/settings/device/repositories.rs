@@ -27,11 +27,11 @@ pub(in crate::app) struct RepositoryForm {
 }
 
 impl RepositoryForm {
-    fn new(window: &mut Window, cx: &mut Context<SettingsWindow>) -> Self {
+    fn new(window: &mut Window, cx: &mut Context<SettingsView>) -> Self {
         let field = |rows: usize,
                      placeholder: &str,
                      window: &mut Window,
-                     cx: &mut Context<SettingsWindow>| {
+                     cx: &mut Context<SettingsView>| {
             let placeholder = SharedString::from(placeholder.to_owned());
             let state = cx.new(|cx| {
                 TextareaState::new(window, cx)
@@ -81,7 +81,7 @@ impl RepositoryForm {
         self.worktree_dirty(cx) || self.run.read(cx).dirty(cx)
     }
 
-    fn fill(&mut self, values: [String; 3], window: &mut Window, cx: &mut Context<SettingsWindow>) {
+    fn fill(&mut self, values: [String; 3], window: &mut Window, cx: &mut Context<SettingsView>) {
         for (state, value) in [&self.include, &self.setup, &self.teardown]
             .into_iter()
             .zip(values.clone())
@@ -97,7 +97,7 @@ impl RepositoryForm {
         &mut self,
         settings: &RepositorySettings,
         window: &mut Window,
-        cx: &mut Context<SettingsWindow>,
+        cx: &mut Context<SettingsView>,
     ) {
         let configurations = settings.run.iter().map(RunEntry::configuration).collect();
         self.run
@@ -346,12 +346,12 @@ impl Condr {
     }
 }
 
-impl SettingsWindow {
+impl SettingsView {
     /// The selected Device's repositories whose fields differ from their files.
     fn edited_repositories(&self, cx: &App) -> Vec<WorkspaceId> {
         self.repository_forms
             .iter()
-            .filter(|((key, _), form)| *key == self.selected_server && form.dirty(cx))
+            .filter(|((key, _), form)| *key == self.selected_device && form.dirty(cx))
             .map(|((_, workspace_id), _)| *workspace_id)
             .collect()
     }
@@ -359,7 +359,7 @@ impl SettingsWindow {
     /// Save, on the page or with Cmd/Ctrl+S: every edited repository's fields go to the
     /// Server, as IDEA's Apply takes every changed page.
     pub(in crate::app) fn save_repositories(&mut self, cx: &mut Context<Self>) {
-        let key = self.selected_server;
+        let key = self.selected_device;
         let saves: Vec<_> = self
             .edited_repositories(cx)
             .into_iter()
@@ -388,7 +388,7 @@ impl SettingsWindow {
 
     /// Revert: every edited repository's fields go back to its files.
     fn revert_repositories(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let key = self.selected_server;
+        let key = self.selected_device;
         for workspace_id in self.edited_repositories(cx) {
             if let Some(form) = self.repository_forms.get_mut(&(key, workspace_id)) {
                 if let Some(base) = form.base.clone() {
@@ -402,7 +402,7 @@ impl SettingsWindow {
 
     /// Takes a reveal Repository Settings asked for: shows its Device, and its group once
     /// the page is drawn.
-    pub(super) fn take_repository_reveal(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::app) fn take_repository_reveal(&mut self, cx: &mut Context<Self>) {
         let Some((key, workspace_id)) = self
             .owner
             .update(cx, |owner, _| owner.settings_reveal.take())
@@ -411,8 +411,8 @@ impl SettingsWindow {
         else {
             return;
         };
-        if key != self.selected_server {
-            self.select_server(key, cx);
+        if key != self.selected_device {
+            self.select_device(key, cx);
         }
         self.reveal = Some(workspace_id);
         self.reveal_generation += 1;
@@ -424,13 +424,13 @@ impl SettingsWindow {
 /// are listed under the page in the sidebar, and Revert and Save sit in the page's header,
 /// taking every edited repository at once, as IDEA's Settings do. The group of `reveal`,
 /// when shown, is where the page opens.
-pub(super) fn repositories_page(
-    this: &mut SettingsWindow,
-    settings: &Entity<SettingsWindow>,
+pub(in crate::app) fn repositories_page(
+    this: &mut SettingsView,
+    settings: &Entity<SettingsView>,
     window: &mut Window,
-    cx: &mut Context<SettingsWindow>,
+    cx: &mut Context<SettingsView>,
 ) -> Option<(SettingPage, Option<usize>)> {
-    let key = this.selected_server;
+    let key = this.selected_device;
     let (workspaces, (answers, wanted, saving)) = this.selected_connection(cx, |connection| {
         let workspaces = repository_workspaces(connection);
         let resources = &connection.resources;

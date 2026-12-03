@@ -70,7 +70,7 @@ impl CommitOutcome {
     }
 }
 
-impl SettingsWindow {
+impl SettingsView {
     pub(super) fn text_field(
         id: TextFieldId,
         initial: SharedString,
@@ -137,7 +137,7 @@ impl SettingsWindow {
                 CommitOutcome::from_queued(self.commit_font(cx))
             }
             TextFieldId::Shell => {
-                let key = self.selected_server;
+                let key = self.selected_device;
                 let setting = ServerSetting::Shell(draft.to_string());
                 let queued = self
                     .owner
@@ -174,7 +174,7 @@ impl SettingsWindow {
 /// The field with, to its left, Save while the draft is unsent and "Saved" for a moment
 /// after; the input itself stays put. Reset All returns the field to `default`.
 pub(super) fn text_field_row(
-    settings: &Entity<SettingsWindow>,
+    settings: &Entity<SettingsView>,
     id: TextFieldId,
     default: Option<SharedString>,
 ) -> SettingField<SharedString> {
@@ -231,7 +231,7 @@ pub(super) fn text_field_row(
                     .id("text-field")
                     .when(options.is_disabled(), |field| {
                         field.tooltip(|window, cx| {
-                            Tooltip::new(super::server::reachability_locked()).build(window, cx)
+                            Tooltip::new(reachability_locked()).build(window, cx)
                         })
                     })
                     .child(Input::new(&input).w_64().disabled(options.is_disabled())),

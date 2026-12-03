@@ -157,14 +157,14 @@ use relative_path::{RelativePath, RelativePathBuf};
 use right_sidebar::*;
 use server_connection::*;
 use settings::{
-    Appearance, SettingsWindow, TerminalFont, apply_appearance, apply_color_schemes,
+    Appearance, SettingsView, TerminalFont, apply_appearance, apply_color_schemes,
     apply_terminal_font, sync_theme_with_system,
 };
 #[cfg(all(test, feature = "test-support"))]
 use settings::{
     code_font_size, code_theme_is_dirty, color_scheme_is_dirty, reset_code_theme,
     reset_color_scheme, select_appearance, select_code_theme, select_server_shell,
-    select_settings_page, select_settings_server, select_terminal_font_family,
+    select_settings_device, select_settings_page, select_terminal_font_family,
     select_terminal_font_size, selected_appearance, selected_code_theme, server_listen,
     server_shell, set_proxy_mode, set_proxy_url, set_server_listen, step_code_font_size,
     step_terminal_font_size, terminal_font_family, terminal_font_size,
@@ -424,7 +424,7 @@ pub(crate) struct Condr {
     /// Each project's "Open in" choice, keyed by its repository root.
     workspace_editors: BTreeMap<PathBuf, String>,
     settings_window: Option<WindowHandle<Root>>,
-    settings_view: Option<WeakEntity<SettingsWindow>>,
+    settings_view: Option<WeakEntity<SettingsView>>,
     /// The repository Settings is to show next, from a Workspace's Repository Settings.
     settings_reveal: Option<(ConnectionKey, WorkspaceId)>,
     _settings_window_closed: Option<Subscription>,
