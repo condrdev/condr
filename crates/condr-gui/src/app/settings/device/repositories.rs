@@ -488,8 +488,8 @@ pub(in crate::app) fn repositories_page(
     }
 }
 
-/// The list: each Workspace's avatar and name, as the sidebar draws it, over its
-/// repository's path, and a chevron into its editor.
+/// The list: each Workspace's avatar and name, as the sidebar draws it, and a chevron
+/// into its editor.
 fn list_page(
     settings: &Entity<SettingsView>,
     key: ConnectionKey,
@@ -509,12 +509,8 @@ fn list_page(
     let rows = listed
         .into_iter()
         .enumerate()
-        .map(|(index, (workspace_id, name, root, answer))| {
+        .map(|(index, (workspace_id, name, root, _))| {
             let settings = settings.downgrade();
-            let path = match &answer {
-                Some(Ok(answered)) => answered.repository.to_string_lossy().into_owned(),
-                _ => root.to_string_lossy().into_owned(),
-            };
             lazy(move |_, cx| {
                 let theme = cx.theme();
                 let (muted, border, radius) = (theme.muted_foreground, theme.border, theme.radius);
@@ -535,18 +531,11 @@ fn list_page(
                         row.border_b_1().border_color(border)
                     })
                     .child(
-                        h_flex().gap_3().items_center().child(avatar).child(
-                            v_flex()
-                                .min_w_0()
-                                .child(div().truncate().child(name.clone()))
-                                .child(
-                                    div()
-                                        .truncate()
-                                        .text_sm()
-                                        .text_color(muted)
-                                        .child(path.clone()),
-                                ),
-                        ),
+                        h_flex()
+                            .gap_3()
+                            .items_center()
+                            .child(avatar)
+                            .child(div().min_w_0().truncate().child(name.clone())),
                     )
                     .suffix(move |_, _| Icon::new(IconName::ChevronRight).small().text_color(muted))
                     .on_click(move |_, window, cx| {
