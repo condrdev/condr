@@ -1,5 +1,5 @@
 //! The Experts page's form (ADR 0082): a Team's name, description and Member limit, and its
-//! Roles, one of them the Leader. Nothing is kept until Save; leaving with changes asks.
+//! Roles, the Leader first. Nothing is kept until Save; Cancel and leaving with changes ask.
 
 use super::super::{Choice, ChoiceStyle, Continuation, shared};
 use super::*;
@@ -8,7 +8,7 @@ use condr_core::{
     MAX_TEAM_NAME_BYTES, MAX_TEAM_ROLES, Role, Team, TeamCommand, TeamId, can_join_team,
     valid_role_name,
 };
-use gpui_kit::component::input::{Textarea, TextareaState};
+use gpui_kit::component::input::{NumberInput, Textarea, TextareaState};
 use rust_i18n::t;
 use std::borrow::Cow;
 
@@ -35,18 +35,34 @@ pub(in crate::app) struct TeamForm {
     pub(in crate::app) key: ConnectionKey,
     /// Its id once kept; `None` for a new Team.
     pub(in crate::app) id: Option<TeamId>,
-    /// What it held when fetched or last saved; changes are told against it.
+    /// What it held when fetched, or what a new one started from; changes are told
+    /// against it.
     pub(in crate::app) saved: Team,
     pub(in crate::app) name: Entity<InputState>,
     pub(in crate::app) description: Entity<InputState>,
     pub(in crate::app) max_members: Entity<InputState>,
+    /// The Leader first.
     pub(in crate::app) roles: Vec<RoleForm>,
     pub(in crate::app) saving: bool,
     pub(in crate::app) error: Option<(TeamField, String)>,
 }
 
-/// The Team a new form starts from: one Leader Role.
-fn template() -> Team {
+/// The Agent a new Role starts with: the first the Agent menu offers that the Device
+/// has installed, else the menu's first while the Device has not said.
+pub(in crate::app) fn first_agent(available: Option<&[AgentKind]>) -> AgentKind {
+    let offered = || {
+        AgentKind::ALL
+            .into_iter()
+            .filter(|agent| can_join_team(*agent))
+    };
+    offered()
+        .find(|agent| available.is_some_and(|kinds| kinds.contains(agent)))
+        .or_else(|| offered().next())
+        .unwrap_or(AgentKind::Claude)
+}
+
+/// The Team a blank form starts from: one Leader Role on `agent`.
+pub(in crate::app) fn blank(agent: AgentKind) -> Team {
     Team {
         id: None,
         name: String::new(),
@@ -54,7 +70,7 @@ fn template() -> Team {
         max_members: DEFAULT_TEAM_MEMBERS,
         roles: vec![Role {
             name: "lead".into(),
-            agent: AgentKind::Claude,
+            agent,
             description: String::new(),
             prompt: String::new(),
             leader: true,
@@ -81,10 +97,13 @@ impl RoleForm {
                     .placeholder(t!("experts.role.description_placeholder"))
             }),
             prompt: cx.new(|cx| {
-                TextareaState::new(window, cx)
-                    .auto_grow(3, 10)
+                let mut prompt = TextareaState::new(window, cx)
                     .default_value(role.prompt.clone())
-                    .placeholder(t!("experts.role.prompt_placeholder"))
+                    .placeholder(t!("experts.role.prompt_placeholder"));
+                // A fixed height: auto_grow measures after the first frame, so a
+                // longer prompt opened short and then jumped.
+                prompt.set_rows(5, cx);
+                prompt
             }),
             leader: role.leader,
         }
@@ -102,14 +121,19 @@ impl RoleForm {
 }
 
 impl TeamForm {
-    /// The form of `team`, or of a new Team.
+    /// The form of `team`: a kept one, the template, or a blank one.
     pub(in crate::app) fn new(
         key: ConnectionKey,
-        team: Option<&Team>,
+        team: &Team,
         window: &mut Window,
         cx: &mut Context<Condr>,
     ) -> Self {
-        let saved = team.cloned().unwrap_or_else(template);
+        let mut saved = team.clone();
+        // The Leader shows first; a Team kept by the CLI may hold it anywhere.
+        if let Some(at) = saved.roles.iter().position(|role| role.leader) {
+            let leader = saved.roles.remove(at);
+            saved.roles.insert(0, leader);
+        }
         let mut input = |value: String, placeholder: Cow<'static, str>, cx: &mut Context<Condr>| {
             cx.new(|cx| {
                 InputState::new(window, cx)
@@ -123,7 +147,13 @@ impl TeamForm {
             t!("experts.form.description_placeholder"),
             cx,
         );
-        let max_members = input(saved.max_members.to_string(), Cow::Borrowed(""), cx);
+        let max_members = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value(saved.max_members.to_string())
+                .step(1.)
+                .min(1.)
+                .max(f64::from(MAX_TEAM_MEMBERS))
+        });
         let roles = saved
             .roles
             .iter()
@@ -203,6 +233,14 @@ impl TeamForm {
         }
         None
     }
+
+    /// The name the form's dialogs call it by.
+    fn display_name(&self, cx: &App) -> String {
+        match text(&self.name, cx).trim() {
+            "" => t!("experts.form.new_team").into_owned(),
+            name => name.to_owned(),
+        }
+    }
 }
 
 impl Condr {
@@ -220,6 +258,10 @@ impl Condr {
         let sent = self.connection_mut(key).and_then(|connection| {
             connection.send_team(TeamCommand::Set { team }, TeamRequest::Save)
         });
+        let device = self
+            .connection(key)
+            .map(|connection| connection.label.clone())
+            .unwrap_or_default();
         let form = self.experts.form.as_mut().expect("checked");
         match sent {
             Some(_) => {
@@ -227,11 +269,6 @@ impl Condr {
                 form.error = None;
             }
             None => {
-                let device = self
-                    .connection(key)
-                    .map(|c| c.label.clone())
-                    .unwrap_or_default();
-                let form = self.experts.form.as_mut().expect("checked");
                 form.error = Some((
                     TeamField::Form,
                     t!("experts.not_connected", device = device).into(),
@@ -241,18 +278,23 @@ impl Condr {
         cx.notify();
     }
 
+    /// Saved: the form gives way to the Team as kept.
     pub(in crate::app) fn team_saved(
         &mut self,
         key: ConnectionKey,
         team: Team,
         cx: &mut Context<Self>,
     ) {
-        if let Some(form) = self.experts.form.as_mut().filter(|form| form.key == key) {
-            form.saving = false;
-            form.error = None;
-            form.id = team.id;
-            form.saved = team.clone();
-            self.experts.selected = Some(Selected::Team(team.name));
+        if self
+            .experts
+            .form
+            .as_ref()
+            .is_some_and(|form| form.key == key && form.saving)
+        {
+            self.experts.form = None;
+            self.experts.unfolded.clear();
+            self.experts.shown = Some(Shown::Team(team.name.clone()));
+            self.experts.team = Some(team);
         }
         self.list_teams(key);
         cx.notify();
@@ -273,25 +315,34 @@ impl Condr {
         cx.notify();
     }
 
-    pub(in crate::app) fn team_deleted(&mut self, key: ConnectionKey, cx: &mut Context<Self>) {
-        if self
-            .experts
-            .form
-            .as_ref()
-            .is_some_and(|form| form.key == key)
+    /// `name` is gone: when the page showed it, it shows the cards.
+    pub(in crate::app) fn team_deleted(
+        &mut self,
+        key: ConnectionKey,
+        name: &str,
+        cx: &mut Context<Self>,
+    ) {
+        if self.experts.device == Some(key)
+            && self.experts.shown == Some(Shown::Team(name.to_owned()))
         {
+            self.experts.shown = None;
+            self.experts.team = None;
             self.experts.form = None;
-            self.experts.selected = None;
         }
         self.list_teams(key);
         cx.notify();
     }
 
-    pub(in crate::app) fn delete_team_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(form) = &self.experts.form else {
+    /// Delete on a Team: asks, then deletes it from the page's Device.
+    pub(in crate::app) fn delete_team(
+        &mut self,
+        name: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(key) = self.experts.device else {
             return;
         };
-        let (key, name) = (form.key, form.saved.name.clone());
         super::super::dialogs::confirm_danger(
             cx.weak_entity(),
             super::super::dialogs::DangerConfirm::new(
@@ -302,10 +353,42 @@ impl Condr {
             move |this, _, cx| {
                 let name = name.clone();
                 if let Some(connection) = this.connection_mut(key) {
-                    connection.send_team(TeamCommand::Delete { team: name }, TeamRequest::Delete);
+                    connection.send_team(
+                        TeamCommand::Delete { team: name.clone() },
+                        TeamRequest::Delete(name),
+                    );
                 }
                 cx.notify();
             },
+            window,
+            cx,
+        );
+    }
+
+    /// Cancel: the form goes, after asking when it was changed; a new Team's form goes back
+    /// to the cards, a kept one's to the Team.
+    pub(in crate::app) fn cancel_team_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(form) = &self.experts.form else {
+            return;
+        };
+        let close = |this: &mut Condr, cx: &mut Context<Condr>| {
+            this.experts.form = None;
+            if this.experts.shown == Some(Shown::New) {
+                this.experts.shown = None;
+            }
+            cx.notify();
+        };
+        if !form.changed(cx) {
+            return close(self, cx);
+        }
+        super::super::dialogs::confirm_danger(
+            cx.weak_entity(),
+            super::super::dialogs::DangerConfirm::new(
+                t!("experts.discard.title", name = form.display_name(cx)),
+                t!("experts.discard.description"),
+                t!("experts.discard.ok"),
+            ),
+            move |this, _, cx| close(this, cx),
             window,
             cx,
         );
@@ -325,10 +408,7 @@ impl Condr {
         if !form.changed(cx) {
             return then(self, window, cx);
         }
-        let name = match text(&form.name, cx).trim() {
-            "" => t!("experts.form.new_team").into_owned(),
-            name => name.to_owned(),
-        };
+        let name = form.display_name(cx);
         let discard = shared(then);
         self.open_choice(
             t!("experts.unsaved.title", name = name).into_owned(),
@@ -368,15 +448,19 @@ impl Condr {
     }
 
     pub(in crate::app) fn add_team_role(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(form) = &mut self.experts.form else {
+        let Some(form) = &self.experts.form else {
             return;
         };
         if form.roles.len() >= MAX_TEAM_ROLES {
             return;
         }
+        let agent = first_agent(
+            self.connection(form.key)
+                .and_then(|connection| connection.device_tasks.available.as_deref()),
+        );
         let role = Role {
             name: String::new(),
-            agent: AgentKind::Codex,
+            agent,
             description: String::new(),
             prompt: String::new(),
             leader: false,
@@ -403,8 +487,127 @@ impl Condr {
         }
     }
 
-    /// The Role form's fields, in its place in the list.
-    pub(in crate::app) fn render_role_form(
+    /// The form in place of the Team: its fields, its Roles, and Cancel and Save under them.
+    pub(in crate::app) fn render_team_form(
+        &self,
+        form: &TeamForm,
+        connection: &ServerConnection,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let label =
+            |text: Cow<'static, str>| div().text_sm().font_semibold().child(text.into_owned());
+        let available = connection.device_tasks.available.as_deref();
+        let roles = (0..form.roles.len())
+            .map(|index| self.render_role_form(form, index, available, cx))
+            .collect::<Vec<_>>();
+        let field_error = |field| super::super::dialogs::field_error(form.error_for(field), cx);
+        let (add_owner, cancel_owner, save_owner) =
+            (cx.weak_entity(), cx.weak_entity(), cx.weak_entity());
+        let can_save = !form.saving && (form.id.is_none() || form.changed(cx));
+        let fields = v_flex()
+            .debug_selector(|| "team-form".into())
+            .w_full()
+            .py_6()
+            .gap_5()
+            .child(
+                v_flex()
+                    .gap_1()
+                    .child(label(t!("experts.form.name")))
+                    .child(
+                        div()
+                            .debug_selector(|| "team-form-name".into())
+                            .child(Input::new(&form.name)),
+                    )
+                    .children(field_error(TeamField::Name)),
+            )
+            .child(
+                v_flex()
+                    .gap_1()
+                    .child(label(t!("experts.form.description")))
+                    .child(Input::new(&form.description)),
+            )
+            .child(
+                v_flex()
+                    .gap_1()
+                    .child(label(t!("experts.form.max_members")))
+                    .child(
+                        div()
+                            .debug_selector(|| "team-form-max-members".into())
+                            .w(rems(9.))
+                            .child(NumberInput::new(&form.max_members)),
+                    )
+                    .children(field_error(TeamField::MaxMembers)),
+            )
+            .child(
+                v_flex()
+                    .gap_3()
+                    .child(label(t!("experts.form.roles")))
+                    .children(roles)
+                    .child(
+                        Button::new("team-role-add")
+                            .debug_selector(|| "team-role-add".into())
+                            .outline()
+                            .w_full()
+                            .icon(IconName::Plus)
+                            .label(t!("experts.role.add"))
+                            .disabled(form.roles.len() >= MAX_TEAM_ROLES)
+                            .on_click(move |_, window, cx| {
+                                let _ =
+                                    add_owner.update(cx, |this, cx| this.add_team_role(window, cx));
+                            }),
+                    )
+                    .children(field_error(TeamField::Form)),
+            );
+        let buttons = h_flex()
+            .debug_selector(|| "team-form-buttons".into())
+            .w_full()
+            .gap_2()
+            .child(div().flex_1())
+            .child(
+                Button::new("team-form-cancel")
+                    .debug_selector(|| "team-form-cancel".into())
+                    .outline()
+                    .label(t!("dialogs.cancel"))
+                    .on_click(move |_, window, cx| {
+                        let _ =
+                            cancel_owner.update(cx, |this, cx| this.cancel_team_form(window, cx));
+                    }),
+            )
+            .child(
+                Button::new("team-form-save")
+                    .debug_selector(|| "team-form-save".into())
+                    .primary()
+                    .label(t!("experts.form.save"))
+                    .loading(form.saving)
+                    .disabled(!can_save)
+                    .on_click(move |_, _, cx| {
+                        let _ = save_owner.update(cx, |this, cx| this.save_team_form(cx));
+                    }),
+            );
+        v_flex()
+            .flex_1()
+            .min_h_0()
+            .child(
+                div()
+                    .id("team-form-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(centered(PAGE_WIDTH, fields)),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .py_3()
+                    .border_t_1()
+                    .border_color(cx.theme().border)
+                    .child(centered(PAGE_WIDTH, buttons)),
+            )
+            .into_any_element()
+    }
+
+    /// A Role's fields: its name, Agent and ⋯ on one line, then its description and prompt.
+    fn render_role_form(
         &self,
         form: &TeamForm,
         index: usize,
@@ -415,17 +618,17 @@ impl Condr {
         let owner = cx.weak_entity();
         let count = form.roles.len();
         let muted = cx.theme().muted_foreground;
-        let agent_owner = owner.clone();
         let chosen = role.agent;
         let agents: Vec<(AgentKind, bool)> = AgentKind::ALL
             .into_iter()
             .filter(|agent| can_join_team(*agent))
             .map(|agent| (agent, available.is_none_or(|kinds| kinds.contains(&agent))))
             .collect();
+        let agent_owner = owner.clone();
         let agent = Button::new(("team-role-agent", index))
             .debug_selector(move || format!("team-role-agent-{index}"))
             .outline()
-            .small()
+            .icon(super::super::icons::agent_mark(chosen, muted))
             .label(chosen.label())
             .dropdown_caret(true)
             .dropdown_menu(move |menu, _, _| {
@@ -436,102 +639,77 @@ impl Condr {
                     } else {
                         t!("experts.role.not_installed", agent = agent.label()).into_owned()
                     };
-                    menu.item(PopupMenuItem::new(label).checked(agent == chosen).on_click(
-                        move |_, _, cx| {
-                            let _ = owner.update(cx, |this, cx| {
-                                this.edit_team_role(index, |roles| roles[index].agent = agent, cx)
-                            });
-                        },
-                    ))
+                    menu.item(
+                        PopupMenuItem::new(label)
+                            .icon(super::super::icons::agent_mark(agent, muted))
+                            .checked(agent == chosen)
+                            .on_click(move |_, _, cx| {
+                                let _ = owner.update(cx, |this, cx| {
+                                    this.edit_team_role(
+                                        index,
+                                        |roles| roles[index].agent = agent,
+                                        cx,
+                                    )
+                                });
+                            }),
+                    )
                 })
             });
-        let leader_owner = owner.clone();
-        let leader = div()
-            .debug_selector(move || format!("team-role-leader-{index}"))
-            .child(
-                Radio::new(("team-role-leader", index))
-                    .small()
-                    .label(t!("experts.role.leader").into_owned())
-                    .checked(role.leader)
-                    .on_click(move |_, _, cx| {
-                        let _ = leader_owner.update(cx, |this, cx| {
-                            this.edit_team_role(
-                                index,
-                                |roles| {
-                                    for (at, role) in roles.iter_mut().enumerate() {
-                                        role.leader = at == index;
-                                    }
-                                },
-                                cx,
-                            )
-                        });
-                    }),
-            );
-        let button =
-            |id: &'static str, icon: IconName, tooltip: Cow<'static, str>, enabled: bool| {
-                Button::new((id, index))
-                    .debug_selector(move || format!("{id}-{index}"))
-                    .ghost()
-                    .xsmall()
-                    .icon(icon)
-                    .tooltip(tooltip)
-                    .disabled(!enabled)
-            };
-        let (up, down, remove) = (owner.clone(), owner.clone(), owner);
-        let controls = h_flex()
-            .gap_1()
-            .child(
-                button(
-                    "team-role-up",
-                    IconName::ArrowUp,
-                    t!("experts.role.move_up"),
-                    index > 0,
+        let leader = role.leader;
+        let more = Button::new(("team-role-more", index))
+            .debug_selector(move || format!("team-role-more-{index}"))
+            .ghost()
+            .icon(Icon::new(Glyph::Ellipsis))
+            .tooltip(t!("experts.more"))
+            .dropdown_menu(move |menu, _, _| {
+                let (make_leader, remove) = (owner.clone(), owner.clone());
+                menu.item(
+                    PopupMenuItem::new(t!("experts.role.make_leader"))
+                        .disabled(leader)
+                        .on_click(move |_, _, cx| {
+                            let _ = make_leader.update(cx, |this, cx| {
+                                this.edit_team_role(
+                                    index,
+                                    |roles| {
+                                        // The Leader shows first.
+                                        let mut role = roles.remove(index);
+                                        for other in roles.iter_mut() {
+                                            other.leader = false;
+                                        }
+                                        role.leader = true;
+                                        roles.insert(0, role);
+                                    },
+                                    cx,
+                                )
+                            });
+                        }),
                 )
-                .on_click(move |_, _, cx| {
-                    let _ = up.update(cx, |this, cx| {
-                        this.edit_team_role(index, |roles| roles.swap(index, index - 1), cx)
-                    });
-                }),
-            )
-            .child(
-                button(
-                    "team-role-down",
-                    IconName::ArrowDown,
-                    t!("experts.role.move_down"),
-                    index + 1 < count,
+                .separator()
+                .item(
+                    PopupMenuItem::new(t!("experts.role.remove"))
+                        .disabled(count < 2)
+                        .on_click(move |_, _, cx| {
+                            let _ = remove.update(cx, |this, cx| {
+                                this.edit_team_role(
+                                    index,
+                                    |roles| {
+                                        let leader = roles.remove(index).leader;
+                                        // The Team keeps a Leader: the first Role takes over.
+                                        if leader && let Some(first) = roles.first_mut() {
+                                            first.leader = true;
+                                        }
+                                    },
+                                    cx,
+                                )
+                            });
+                        }),
                 )
-                .on_click(move |_, _, cx| {
-                    let _ = down.update(cx, |this, cx| {
-                        this.edit_team_role(index, |roles| roles.swap(index, index + 1), cx)
-                    });
-                }),
-            )
-            .child(
-                button(
-                    "team-role-remove",
-                    IconName::Close,
-                    t!("experts.role.remove"),
-                    count > 1,
-                )
-                .on_click(move |_, _, cx| {
-                    let _ = remove.update(cx, |this, cx| {
-                        this.edit_team_role(
-                            index,
-                            |roles| {
-                                let leader = roles.remove(index).leader;
-                                // The Team keeps a Leader: the first Role takes over.
-                                if leader && let Some(first) = roles.first_mut() {
-                                    first.leader = true;
-                                }
-                            },
-                            cx,
-                        )
-                    });
-                }),
-            );
+            });
+        let sublabel =
+            |text: Cow<'static, str>| div().text_xs().text_color(muted).child(text.into_owned());
         v_flex()
             .debug_selector(move || format!("team-role-{index}"))
-            .gap_2()
+            .gap_3()
             .p_3()
             .rounded(cx.theme().radius)
             .border_1()
@@ -540,35 +718,35 @@ impl Condr {
                 h_flex()
                     .gap_2()
                     .items_center()
+                    // Marks where each Role starts.
+                    .child(Icon::new(Glyph::UserRound).size_5().text_color(muted))
                     .child(
                         div()
                             .debug_selector(move || format!("team-role-name-{index}"))
                             .w(rems(10.))
-                            .child(Input::new(&role.name).small()),
+                            .child(Input::new(&role.name)),
                     )
                     .child(agent)
-                    .child(leader)
                     .child(div().flex_1())
-                    .child(controls),
+                    .when(role.leader, |this| this.child(leader_badge(cx)))
+                    .child(more),
             )
             .children(super::super::dialogs::field_error(
                 form.error_for(TeamField::Role(index)),
                 cx,
             ))
             .child(
-                div()
-                    .text_xs()
-                    .text_color(muted)
-                    .child(t!("experts.role.description")),
+                v_flex()
+                    .gap_1()
+                    .child(sublabel(t!("experts.role.description")))
+                    .child(Input::new(&role.description)),
             )
-            .child(Input::new(&role.description).small())
             .child(
-                div()
-                    .text_xs()
-                    .text_color(muted)
-                    .child(t!("experts.role.prompt")),
+                v_flex()
+                    .gap_1()
+                    .child(sublabel(t!("experts.role.prompt")))
+                    .child(Textarea::new(&role.prompt)),
             )
-            .child(Textarea::new(&role.prompt))
             .into_any_element()
     }
 }

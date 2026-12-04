@@ -1,27 +1,31 @@
-//! The Experts page (ADR 0082): where a Device's Teams are kept. Its row sits under the
-//! Tasks row in the main window's sidebar; the page covers the content area as the Ports
-//! page does, with the Device in its toolbar, the Teams on the left and a Team's form on
-//! the right. It keeps Teams and starts none.
+//! The Experts page (ADR 0082): where a Device's Teams are kept and started. Its row sits
+//! under the Tasks row in the main window's sidebar; the page covers the content area as
+//! the Ports page does. It opens on the Device's Teams as cards above the templates; a card
+//! shows its Team read-only, with Start, and Edit turns the same page into its form.
 
 use super::teams::TeamRequest;
 use super::*;
-use condr_core::{Team, TeamCommand};
-use form::TeamField;
-use gpui_kit::component::radio::Radio;
+use condr_core::{Role, Team, TeamCommand};
 use rust_i18n::t;
 use std::borrow::Cow;
 
 /// The form of a Team and its Roles.
 pub(super) mod form;
+/// Start: the Workspace a Team starts in.
+mod start;
 
 pub(in crate::app) use form::TeamForm;
+pub(in crate::app) use start::StartForm;
 
-/// What the list has selected.
+/// What the page shows in place of its cards.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(in crate::app) enum Selected {
-    New,
+pub(in crate::app) enum Shown {
     /// A kept Team, by name.
     Team(String),
+    /// The template, read-only.
+    Template,
+    /// A Team not kept yet, in its form.
+    New,
 }
 
 /// What the page keeps between visits: leaving it drops nothing typed.
@@ -29,14 +33,196 @@ pub(in crate::app) enum Selected {
 pub(in crate::app) struct ExpertsPage {
     /// The Device whose Teams show; this machine's until another is chosen.
     pub(in crate::app) device: Option<ConnectionKey>,
-    pub(in crate::app) selected: Option<Selected>,
+    /// `None`: the cards.
+    pub(in crate::app) shown: Option<Shown>,
+    /// The shown Team whole, prompts included; `None` while it is fetched.
+    pub(in crate::app) team: Option<Team>,
+    /// The form, while the shown Team is edited or a new one made.
     pub(in crate::app) form: Option<TeamForm>,
+    /// The Roles whose prompt shows whole.
+    pub(in crate::app) unfolded: HashSet<String>,
+    /// Start's dialog, while it is open.
+    pub(in crate::app) start: Option<StartForm>,
+    /// A card's Edit: the shown Team opens in its form once it arrives.
+    pub(in crate::app) edit_when_fetched: bool,
 }
 
-/// The list's width beside the form.
-const LIST_WIDTH: Rems = rems(14.);
-/// The form's widest, so its lines stay readable on a wide window.
-const FORM_WIDTH: Rems = rems(48.);
+/// The cards' page at its widest, three cards to a row.
+const HOME_WIDTH: Rems = rems(78.);
+/// A Team's widest, read-only or in its form, so its toolbar stays put between them.
+const PAGE_WIDTH: Rems = rems(56.);
+/// The space either side of the page's column, which the toolbar's ✕ sits in.
+const PAGE_INSET: Rems = rems(3.5);
+/// A prompt longer than this, or than three lines, folds.
+const FOLDED_PROMPT_BYTES: usize = 240;
+
+/// The Team the template makes: a lead who splits the work, and devs, a reviewer and a
+/// tester it brings in, the writers and the checkers on different Agents.
+pub(in crate::app) fn template() -> Team {
+    let role = |name: &str, agent, description: Cow<str>, prompt: Cow<str>, leader| Role {
+        name: name.into(),
+        agent,
+        description: description.into_owned(),
+        prompt: prompt.into_owned(),
+        leader,
+    };
+    Team {
+        id: None,
+        name: t!("experts.template.name").into_owned(),
+        description: t!("experts.template.description").into_owned(),
+        max_members: condr_core::DEFAULT_TEAM_MEMBERS,
+        roles: vec![
+            role(
+                "lead",
+                AgentKind::Claude,
+                t!("experts.template.lead.description"),
+                t!("experts.template.lead.prompt"),
+                true,
+            ),
+            role(
+                "dev",
+                AgentKind::Codex,
+                t!("experts.template.dev.description"),
+                t!("experts.template.dev.prompt"),
+                false,
+            ),
+            role(
+                "review",
+                AgentKind::Claude,
+                t!("experts.template.review.description"),
+                t!("experts.template.review.prompt"),
+                false,
+            ),
+            role(
+                "test",
+                AgentKind::Codex,
+                t!("experts.template.test.description"),
+                t!("experts.template.test.prompt"),
+                false,
+            ),
+        ],
+    }
+}
+
+/// A press that a card's own button takes, so the card under it is not clicked too.
+fn stop(_: &MouseDownEvent, _: &mut Window, cx: &mut App) {
+    cx.stop_propagation();
+}
+
+/// The Leader first, then the other Roles in their order.
+fn leader_first(team: &Team) -> impl Iterator<Item = &Role> {
+    let roles = || team.roles.iter();
+    roles()
+        .filter(|role| role.leader)
+        .chain(roles().filter(|role| !role.leader))
+}
+
+/// The crown and "Leader" beside the Leader Role.
+fn leader_badge(cx: &App) -> Div {
+    h_flex()
+        .flex_none()
+        .gap_1()
+        .items_center()
+        .text_xs()
+        .text_color(cx.theme().muted_foreground)
+        .child(Icon::new(Glyph::Crown).size_3())
+        .child(t!("experts.role.leader").into_owned())
+}
+
+/// A row across the page with `content` in a column of `width` at its centre.
+fn centered(width: Rems, content: impl IntoElement) -> Div {
+    h_flex()
+        .w_full()
+        .justify_center()
+        .px(PAGE_INSET)
+        .child(div().w_full().max_w(width).child(content))
+}
+
+/// The cards, three to a row, each row as tall as its tallest.
+fn card_grid() -> Div {
+    div().w_full().grid().grid_cols(3).gap_4()
+}
+
+/// A Role on a card: its Agent's mark and its name, the Leader's with a crown.
+fn role_pill(role: &Role, cx: &App) -> Div {
+    let theme = cx.theme();
+    h_flex()
+        .flex_none()
+        .gap_1()
+        .items_center()
+        .px_2()
+        .py_0p5()
+        .rounded_full()
+        .bg(theme.secondary)
+        .text_xs()
+        .text_color(theme.secondary_foreground)
+        .child(super::icons::agent_mark(role.agent, theme.muted_foreground).size_3p5())
+        .child(role.name.clone())
+        .when(role.leader, |this| {
+            this.child(
+                Icon::new(Glyph::Crown)
+                    .size_3()
+                    .text_color(theme.muted_foreground),
+            )
+        })
+}
+
+/// What stands for a Team on its card, in the toolbar and over its Team log.
+pub(in crate::app) enum TeamAvatar<'a> {
+    /// Its name's initial on a color its name picks, as a Workspace's avatar is; a run
+    /// knows only the name, so the card and the log agree.
+    Team(&'a str),
+    Template,
+    New,
+}
+
+impl TeamAvatar<'_> {
+    pub(in crate::app) fn render(self, large: bool, cx: &App) -> Div {
+        let theme = cx.theme();
+        let tile = div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(theme.radius)
+            .map(|this| {
+                if large {
+                    this.size_10().text_lg()
+                } else {
+                    this.size_7().text_sm()
+                }
+            });
+        match self {
+            Self::Team(name) => tile
+                .bg(super::left_sidebar::identity_color(name))
+                .text_color(gpui_kit::white())
+                .font_semibold()
+                .child(super::left_sidebar::avatar_initial(name)),
+            Self::Template | Self::New => {
+                let glyph = match self {
+                    Self::Template => Glyph::Sparkles,
+                    _ => Glyph::Users,
+                };
+                tile.bg(theme.secondary)
+                    .text_color(theme.secondary_foreground)
+                    .child(
+                        Icon::new(glyph)
+                            .map(|icon| if large { icon.size_5() } else { icon.size_4() }),
+                    )
+            }
+        }
+    }
+}
+
+/// A line of muted text where the page has nothing else to show.
+fn note(text: Cow<'static, str>, cx: &App) -> AnyElement {
+    div()
+        .p_5()
+        .text_sm()
+        .text_color(cx.theme().muted_foreground)
+        .child(text.into_owned())
+        .into_any_element()
+}
 
 impl Condr {
     pub(in crate::app) fn toggle_experts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -80,7 +266,8 @@ impl Condr {
         self.leave_team_form(
             Box::new(move |this, _, cx| {
                 this.experts.device = Some(key);
-                this.experts.selected = None;
+                this.experts.shown = None;
+                this.experts.team = None;
                 this.experts.form = None;
                 this.list_teams(key);
                 this.ask_task_agents(key);
@@ -91,23 +278,23 @@ impl Condr {
         );
     }
 
-    pub(in crate::app) fn select_team(
+    /// Shows the cards (`None`), a Team or the template, once the open form may go.
+    pub(in crate::app) fn show_experts(
         &mut self,
-        selected: Selected,
+        shown: Option<Shown>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.experts.selected.as_ref() == Some(&selected) && self.experts.form.is_some() {
-            return;
-        }
         self.leave_team_form(
-            Box::new(move |this, window, cx| {
+            Box::new(move |this, _, cx| {
                 let Some(key) = this.experts.device else {
                     return;
                 };
-                this.experts.form = match &selected {
-                    Selected::New => Some(TeamForm::new(key, None, window, cx)),
-                    Selected::Team(name) => {
+                this.experts.form = None;
+                this.experts.unfolded.clear();
+                this.experts.edit_when_fetched = false;
+                this.experts.team = match &shown {
+                    Some(Shown::Team(name)) => {
                         if let Some(connection) = this.connection_mut(key) {
                             connection.send_team(
                                 TeamCommand::Get { team: name.clone() },
@@ -116,8 +303,10 @@ impl Condr {
                         }
                         None
                     }
+                    Some(Shown::Template) => Some(template()),
+                    Some(Shown::New) | None => None,
                 };
-                this.experts.selected = Some(selected);
+                this.experts.shown = shown;
                 cx.notify();
             }),
             window,
@@ -125,7 +314,54 @@ impl Condr {
         );
     }
 
-    /// The Team the list selected arrived whole: its form opens in the main window.
+    /// A new Team's form, blank or filled from the template.
+    pub(in crate::app) fn new_team(
+        &mut self,
+        from_template: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.leave_team_form(
+            Box::new(move |this, window, cx| {
+                let Some(key) = this.experts.device else {
+                    return;
+                };
+                let team = if from_template {
+                    template()
+                } else {
+                    form::blank(form::first_agent(this.connection(key).and_then(
+                        |connection| connection.device_tasks.available.as_deref(),
+                    )))
+                };
+                this.experts.form = Some(TeamForm::new(key, &team, window, cx));
+                this.experts.team = None;
+                this.experts.shown = Some(Shown::New);
+                cx.notify();
+            }),
+            window,
+            cx,
+        );
+    }
+
+    /// A card's Edit: the Team, in its form as soon as it arrives whole.
+    fn edit_team_named(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_experts(Some(Shown::Team(name.clone())), window, cx);
+        // Shown at once unless the open form asked first; Edit is then forgotten.
+        if self.experts.shown == Some(Shown::Team(name)) && self.experts.form.is_none() {
+            self.experts.edit_when_fetched = true;
+        }
+    }
+
+    /// Edit: the shown Team's form in place of it.
+    pub(in crate::app) fn edit_team(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(key), Some(team)) = (self.experts.device, self.experts.team.clone()) else {
+            return;
+        };
+        self.experts.form = Some(TeamForm::new(key, &team, window, cx));
+        cx.notify();
+    }
+
+    /// The Team the page shows arrived whole.
     pub(in crate::app) fn team_fetched(
         &mut self,
         key: ConnectionKey,
@@ -134,15 +370,36 @@ impl Condr {
         cx: &mut Context<Self>,
     ) {
         if self.experts.device != Some(key)
-            || self.experts.selected != Some(Selected::Team(name.to_owned()))
-            || self.experts.form.is_some()
+            || self.experts.shown != Some(Shown::Team(name.to_owned()))
+            || self.experts.team.is_some()
         {
             return;
         }
-        self.in_window(self.main_window(), cx, move |this, window, cx| {
-            this.experts.form = Some(TeamForm::new(key, Some(&team), window, cx));
-            cx.notify();
-        });
+        self.experts.team = Some(team);
+        if std::mem::take(&mut self.experts.edit_when_fetched) {
+            self.in_window(self.main_window(), cx, |this, window, cx| {
+                this.edit_team(window, cx)
+            });
+        }
+        cx.notify();
+    }
+
+    /// The Team the page asked for is gone, deleted from another Client: back to the cards.
+    pub(in crate::app) fn team_missing(
+        &mut self,
+        key: ConnectionKey,
+        name: &str,
+        error: condr_core::TeamError,
+        cx: &mut Context<Self>,
+    ) {
+        if self.experts.device == Some(key)
+            && self.experts.shown == Some(Shown::Team(name.to_owned()))
+        {
+            self.experts.shown = None;
+            self.list_teams(key);
+        }
+        self.report_error(t!("experts.request_failed", error = error.message), cx);
+        cx.notify();
     }
 
     /// The sidebar rows above everything: Search, then in the main window Tasks and
@@ -222,9 +479,214 @@ impl Condr {
     }
 
     pub(in crate::app) fn render_experts_page(&self, cx: &mut Context<Self>) -> AnyElement {
-        let muted = cx.theme().muted_foreground;
-        let owner = cx.weak_entity();
         let device = self.experts.device.and_then(|key| self.connection(key));
+        let body = match device {
+            Some(connection) if connection.device_teams.unsupported => note(
+                t!("experts.update_server", device = connection.label.clone()),
+                cx,
+            ),
+            Some(connection) => match (&self.experts.form, &self.experts.shown) {
+                (Some(form), _) if form.key == connection.key => {
+                    self.render_team_form(form, connection, cx)
+                }
+                (_, Some(Shown::Team(_) | Shown::Template)) => self.render_team_detail(cx),
+                _ => self.render_experts_home(connection, cx),
+            },
+            None => note(t!("experts.no_device"), cx),
+        };
+        v_flex()
+            .debug_selector(|| "experts-page".into())
+            .size_full()
+            .child(self.render_experts_header(device, cx))
+            .child(body)
+            .into_any_element()
+    }
+
+    /// The page's toolbar: back to the cards, what it shows, the Device on the cards when
+    /// there is more than one, and the actions on what it shows.
+    fn render_experts_header(
+        &self,
+        device: Option<&ServerConnection>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let owner = cx.weak_entity();
+        let shown = self.experts.shown.clone();
+        let editing = self.experts.form.is_some();
+        let title = match &shown {
+            None => t!("experts.title").into_owned(),
+            Some(Shown::New) => t!("experts.form.new_team").into_owned(),
+            Some(Shown::Template) => t!("experts.template.name").into_owned(),
+            Some(Shown::Team(name)) => name.clone(),
+        };
+        let back = shown.is_some().then(|| {
+            let owner = owner.clone();
+            Button::new("experts-back")
+                .debug_selector(|| "experts-back".into())
+                .ghost()
+                .icon(Icon::new(Glyph::ArrowLeft))
+                .tooltip(t!("experts.back"))
+                .on_click(move |_, window, cx| {
+                    let _ = owner.update(cx, |this, cx| this.show_experts(None, window, cx));
+                })
+        });
+        let device_menu = (shown.is_none() && self.connections.len() > 1)
+            .then(|| self.render_experts_device_menu(device, cx));
+        let actions: Vec<AnyElement> = match (&shown, editing) {
+            (None, _) => {
+                let owner = owner.clone();
+                vec![
+                    Button::new("team-new")
+                        .debug_selector(|| "team-new".into())
+                        .primary()
+                        .icon(IconName::Plus)
+                        .label(t!("experts.new_team"))
+                        .disabled(device.is_none_or(|device| device.device_teams.unsupported))
+                        .on_click(move |_, window, cx| {
+                            let _ = owner.update(cx, |this, cx| this.new_team(false, window, cx));
+                        })
+                        .into_any_element(),
+                ]
+            }
+            (Some(Shown::Team(name)), false) => {
+                let loaded = self.experts.team.is_some();
+                let (start, edit, delete) = (owner.clone(), owner.clone(), owner.clone());
+                let (name, delete_name) = (name.clone(), name.clone());
+                vec![
+                    Button::new("experts-start")
+                        .debug_selector(|| "experts-start".into())
+                        .primary()
+                        .icon(Icon::new(Glyph::Play))
+                        .label(t!("experts.start.button"))
+                        .on_click(move |_, window, cx| {
+                            let name = name.clone();
+                            let _ =
+                                start.update(cx, |this, cx| this.open_start_team(name, window, cx));
+                        })
+                        .into_any_element(),
+                    Button::new("experts-edit")
+                        .debug_selector(|| "experts-edit".into())
+                        .outline()
+                        .label(t!("experts.edit"))
+                        .disabled(!loaded)
+                        .on_click(move |_, window, cx| {
+                            let _ = edit.update(cx, |this, cx| this.edit_team(window, cx));
+                        })
+                        .into_any_element(),
+                    Button::new("experts-more")
+                        .debug_selector(|| "experts-more".into())
+                        .ghost()
+                        .icon(Icon::new(Glyph::Ellipsis))
+                        .tooltip(t!("experts.more"))
+                        .dropdown_menu(move |menu, _, _| {
+                            let (delete, name) = (delete.clone(), delete_name.clone());
+                            menu.item(PopupMenuItem::new(t!("experts.form.delete")).on_click(
+                                move |_, window, cx| {
+                                    let name = name.clone();
+                                    let _ = delete
+                                        .update(cx, |this, cx| this.delete_team(name, window, cx));
+                                },
+                            ))
+                        })
+                        .into_any_element(),
+                ]
+            }
+            (Some(Shown::Template), false) => {
+                let owner = owner.clone();
+                vec![
+                    Button::new("experts-use-template")
+                        .debug_selector(|| "experts-use-template".into())
+                        .primary()
+                        .label(t!("experts.template.use"))
+                        .on_click(move |_, window, cx| {
+                            let _ = owner.update(cx, |this, cx| this.new_team(true, window, cx));
+                        })
+                        .into_any_element(),
+                ]
+            }
+            _ => Vec::new(),
+        };
+        let close = owner;
+        let heading = match &shown {
+            None => h_flex().child(div().text_xl().font_semibold().child(title)),
+            Some(shown) => {
+                let avatar = match shown {
+                    Shown::Team(_) => self
+                        .experts
+                        .team
+                        .as_ref()
+                        .map(|team| TeamAvatar::Team(&team.name)),
+                    Shown::Template => Some(TeamAvatar::Template),
+                    Shown::New => Some(TeamAvatar::New),
+                };
+                h_flex()
+                    .min_w_0()
+                    .gap_2()
+                    .items_center()
+                    .children(avatar.map(|avatar| avatar.render(false, cx)))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_lg()
+                            .font_semibold()
+                            .child(title),
+                    )
+            }
+        };
+        let width = if shown.is_none() {
+            HOME_WIDTH
+        } else {
+            PAGE_WIDTH
+        };
+        div()
+            .relative()
+            .w_full()
+            .flex_none()
+            .py_4()
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .child(centered(
+                width,
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .gap_2()
+                    .children(back)
+                    .child(heading)
+                    .children(device_menu)
+                    .child(div().flex_1())
+                    .children(actions),
+            ))
+            .child(
+                // The page's ✕ keeps the window's edge, outside the column.
+                h_flex()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .right_3()
+                    .items_center()
+                    .child(
+                        Button::new("close-experts")
+                            .debug_selector(|| "close-experts".into())
+                            .ghost()
+                            .icon(IconName::Close)
+                            .tooltip(t!("experts.back_to_workspace"))
+                            .on_click(move |_, window, cx| {
+                                let _ = close.update(cx, |this, cx| {
+                                    this.show_page(ContentPage::Workspace, window, cx)
+                                });
+                            }),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    fn render_experts_device_menu(
+        &self,
+        device: Option<&ServerConnection>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let owner = cx.weak_entity();
         let devices: Vec<(ConnectionKey, String, bool, bool)> = self
             .connections
             .iter()
@@ -238,11 +700,9 @@ impl Condr {
             })
             .collect();
         let chosen = self.experts.device;
-        let device_owner = owner.clone();
-        let device_menu = Button::new("experts-device")
+        Button::new("experts-device")
             .debug_selector(|| "experts-device".into())
             .outline()
-            .small()
             .label(
                 device
                     .map(|connection| connection.label.clone())
@@ -253,7 +713,7 @@ impl Condr {
                 devices
                     .iter()
                     .fold(menu, |menu, (key, label, connected, unsupported)| {
-                        let (owner, key) = (device_owner.clone(), *key);
+                        let (owner, key) = (owner.clone(), *key);
                         let label = if *unsupported {
                             t!("experts.update_server", device = label).into_owned()
                         } else if !connected {
@@ -272,281 +732,344 @@ impl Condr {
                                 }),
                         )
                     })
-            });
-        let close_owner = owner.clone();
-        let header = h_flex()
-            .w_full()
-            .items_center()
-            .gap_3()
-            .px_5()
-            .py_3()
-            .child(div().text_lg().child(t!("experts.title")))
-            .child(device_menu)
-            .child(div().flex_1())
-            .child(
-                Button::new("close-experts")
-                    .debug_selector(|| "close-experts".into())
-                    .ghost()
-                    .small()
-                    .icon(IconName::Close)
-                    .tooltip(t!("experts.back_to_workspace"))
-                    .on_click(move |_, window, cx| {
-                        let _ = close_owner.update(cx, |this, cx| {
-                            this.show_page(ContentPage::Workspace, window, cx)
-                        });
-                    }),
-            );
-        let body = match device {
-            Some(connection) if connection.device_teams.unsupported => div()
-                .p_5()
-                .text_sm()
-                .text_color(muted)
-                .child(t!(
-                    "experts.update_server",
-                    device = connection.label.clone()
-                ))
-                .into_any_element(),
-            Some(connection) => h_flex()
-                .flex_1()
-                .min_h_0()
-                .items_start()
-                .border_t_1()
-                .border_color(cx.theme().border)
-                .child(self.render_team_list(connection, cx))
-                .child(self.render_team_detail(connection, cx))
-                .into_any_element(),
-            None => div()
-                .p_5()
-                .text_sm()
-                .text_color(muted)
-                .child(t!("experts.no_device"))
-                .into_any_element(),
-        };
-        v_flex()
-            .debug_selector(|| "experts-page".into())
-            .size_full()
-            .child(header)
-            .child(body)
+            })
             .into_any_element()
     }
 
-    fn render_team_list(
+    /// The Device's Teams as cards, then the templates.
+    fn render_experts_home(
         &self,
         connection: &ServerConnection,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let muted = cx.theme().muted_foreground;
-        let row = |id: SharedString,
-                   label: String,
-                   agents: Vec<AgentKind>,
-                   selected: Selected,
-                   cx: &mut Context<Self>| {
-            let owner = cx.weak_entity();
-            let active = self.experts.selected.as_ref() == Some(&selected);
-            let marks = h_flex().flex_none().gap_0p5().children(
-                agents
-                    .into_iter()
-                    .map(|agent| super::icons::agent_mark(agent, muted).size_3p5()),
-            );
-            h_flex()
-                .id(id.clone())
-                .debug_selector(move || id.to_string())
-                .h_8()
-                .w_full()
-                .px_2()
-                .items_center()
-                .rounded(cx.theme().radius)
+        let section = |title: Cow<'static, str>| {
+            div()
                 .text_sm()
-                .map(|this| super::list_row::row_highlight(this, active, cx))
-                .gap_2()
-                .child(div().flex_1().min_w_0().truncate().child(label))
-                .child(marks)
-                .on_click(move |_, window, cx| {
-                    let selected = selected.clone();
-                    let _ = owner.update(cx, |this, cx| this.select_team(selected, window, cx));
-                })
+                .font_semibold()
+                .text_color(muted)
+                .child(title)
         };
-        let mut list = v_flex()
-            .id("team-list")
-            .w(LIST_WIDTH)
-            .flex_none()
-            .h_full()
-            .overflow_y_scroll()
-            .gap_1()
-            .p_2()
-            .child(row(
-                "team-new".into(),
-                t!("experts.new_team").into_owned(),
-                Vec::new(),
-                Selected::New,
-                cx,
-            ))
-            .child(Separator::horizontal().color(cx.theme().border));
-        match &connection.device_teams.listed {
-            None => {
-                list = list.child(
-                    div()
-                        .p_2()
-                        .text_sm()
-                        .text_color(muted)
-                        .child(t!("experts.loading")),
-                )
-            }
-            Some(teams) if teams.is_empty() => {
-                list = list.child(
-                    div()
-                        .p_2()
-                        .text_sm()
-                        .text_color(muted)
-                        .child(t!("experts.no_teams")),
-                )
-            }
-            Some(teams) => {
-                for team in teams {
-                    // Each Agent the Team's Roles name, once, the Leader's first.
-                    let mut agents = Vec::new();
-                    for role in team
-                        .roles
+        let teams = match &connection.device_teams.listed {
+            None => div()
+                .text_sm()
+                .text_color(muted)
+                .child(t!("experts.loading"))
+                .into_any_element(),
+            Some(teams) if teams.is_empty() => div()
+                .debug_selector(|| "experts-empty".into())
+                .text_sm()
+                .text_color(muted)
+                .child(t!("experts.no_teams"))
+                .into_any_element(),
+            Some(teams) => card_grid()
+                .children(
+                    teams
                         .iter()
-                        .filter(|role| role.leader)
-                        .chain(team.roles.iter().filter(|role| !role.leader))
-                    {
-                        if !agents.contains(&role.agent) {
-                            agents.push(role.agent);
-                        }
-                    }
-                    list = list.child(row(
-                        format!("team-{}", team.name).into(),
-                        team.name.clone(),
-                        agents,
-                        Selected::Team(team.name.clone()),
-                        cx,
-                    ));
-                }
-            }
-        }
-        list.into_any_element()
+                        .map(|team| self.render_team_card(team, false, cx)),
+                )
+                .into_any_element(),
+        };
+        div()
+            .id("experts-home")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .child(centered(
+                HOME_WIDTH,
+                v_flex()
+                    .w_full()
+                    .py_6()
+                    .gap_8()
+                    .child(
+                        v_flex()
+                            .gap_3()
+                            .child(section(t!("experts.mine")))
+                            .child(teams),
+                    )
+                    .child(
+                        v_flex()
+                            .gap_3()
+                            .child(section(t!("experts.templates")))
+                            .child(card_grid().child(self.render_team_card(&template(), true, cx))),
+                    ),
+            ))
+            .into_any_element()
     }
 
-    fn render_team_detail(
+    /// A Team's card, or the template's: its name, description and Roles, and what it
+    /// does; the card itself shows the Team.
+    fn render_team_card(
         &self,
-        connection: &ServerConnection,
+        team: &Team,
+        is_template: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let muted = cx.theme().muted_foreground;
-        let detail = v_flex().flex_1().min_w_0().h_full();
-        let Some(form) = self
-            .experts
-            .form
-            .as_ref()
-            .filter(|form| form.key == connection.key)
-        else {
-            let hint = match self.experts.selected {
-                Some(Selected::Team(_)) => t!("experts.loading"),
-                _ => t!("experts.choose"),
-            };
-            return detail
-                .child(div().p_4().text_sm().text_color(muted).child(hint))
-                .into_any_element();
-        };
-        let label =
-            |text: Cow<'static, str>| div().text_xs().font_semibold().child(text.into_owned());
-        let available = connection.device_tasks.available.as_deref();
-        let roles = (0..form.roles.len())
-            .map(|index| self.render_role_form(form, index, available, cx))
-            .collect::<Vec<_>>();
-        let save_owner = cx.weak_entity();
-        let delete_owner = cx.weak_entity();
-        let add_owner = cx.weak_entity();
-        let changed = form.changed(cx);
-        let field_error = |field| super::dialogs::field_error(form.error_for(field), cx);
-        let buttons = h_flex()
-            .debug_selector(|| "team-form-buttons".into())
-            .flex_none()
-            .w_full()
-            .max_w(FORM_WIDTH)
-            .gap_2()
-            .items_center()
-            .px_4()
-            .py_3()
-            .child(
-                Button::new("team-form-save")
-                    .debug_selector(|| "team-form-save".into())
-                    .primary()
-                    .small()
-                    .label(t!("experts.form.save"))
-                    .disabled(form.saving || !changed)
-                    .on_click(move |_, _, cx| {
-                        let _ = save_owner.update(cx, |this, cx| this.save_team_form(cx));
-                    }),
+        let owner = cx.weak_entity();
+        let theme = cx.theme();
+        let muted = theme.muted_foreground;
+        let (id, shown): (SharedString, _) = if is_template {
+            ("template-card".into(), Shown::Template)
+        } else {
+            (
+                format!("team-{}", team.name).into(),
+                Shown::Team(team.name.clone()),
             )
-            .child(div().flex_1())
-            .when(form.id.is_some(), |this| {
-                this.child(
-                    Button::new("team-form-delete")
-                        .debug_selector(|| "team-form-delete".into())
-                        .danger()
-                        .small()
-                        .label(t!("experts.form.delete"))
-                        .on_click(move |_, window, cx| {
-                            let _ = delete_owner
-                                .update(cx, |this, cx| this.delete_team_form(window, cx));
-                        }),
-                )
-            });
-        let fields = v_flex()
-            .debug_selector(|| "team-form".into())
-            .w_full()
-            .max_w(FORM_WIDTH)
+        };
+        let roles = h_flex()
+            .flex_wrap()
+            .gap_1p5()
+            .children(leader_first(team).map(|role| role_pill(role, cx)));
+        let (more, actions) = if is_template {
+            let owner = owner.clone();
+            let use_template = h_flex().child(
+                Button::new("template-use")
+                    .debug_selector(|| "template-use".into())
+                    .outline()
+                    .label(t!("experts.template.use"))
+                    .on_click(move |_, window, cx| {
+                        let _ = owner.update(cx, |this, cx| this.new_team(true, window, cx));
+                    }),
+            );
+            (None, use_template)
+        } else {
+            let more_id = format!("team-more-{}", team.name);
+            let start_id = format!("team-start-{}", team.name);
+            let (menu_owner, start_owner) = (owner.clone(), owner.clone());
+            let (menu_name, start_name) = (team.name.clone(), team.name.clone());
+            let more = Button::new(SharedString::from(more_id.clone()))
+                .debug_selector(move || more_id.clone())
+                .ghost()
+                .icon(Icon::new(Glyph::Ellipsis))
+                .tooltip(t!("experts.more"))
+                .dropdown_menu(move |menu, _, _| {
+                    let (edit, delete) = (menu_owner.clone(), menu_owner.clone());
+                    let (edit_name, delete_name) = (menu_name.clone(), menu_name.clone());
+                    menu.item(PopupMenuItem::new(t!("experts.edit")).on_click(
+                        move |_, window, cx| {
+                            let name = edit_name.clone();
+                            let _ =
+                                edit.update(cx, |this, cx| this.edit_team_named(name, window, cx));
+                        },
+                    ))
+                    .separator()
+                    .item(
+                        PopupMenuItem::new(t!("experts.form.delete")).on_click(
+                            move |_, window, cx| {
+                                let name = delete_name.clone();
+                                let _ = delete
+                                    .update(cx, |this, cx| this.delete_team(name, window, cx));
+                            },
+                        ),
+                    )
+                });
+            let start = Button::new(SharedString::from(start_id.clone()))
+                .debug_selector(move || start_id.clone())
+                .outline()
+                .icon(Icon::new(Glyph::Play))
+                .label(t!("experts.start.button"))
+                .on_click(move |_, window, cx| {
+                    let name = start_name.clone();
+                    let _ =
+                        start_owner.update(cx, |this, cx| this.open_start_team(name, window, cx));
+                });
+            (Some(more), h_flex().child(start))
+        };
+        // A Team without a description says what its Leader does.
+        let description = match team.leader() {
+            Some(leader) if team.description.is_empty() => leader.description.clone(),
+            _ => team.description.clone(),
+        };
+        let avatar = if is_template {
+            TeamAvatar::Template
+        } else {
+            TeamAvatar::Team(&team.name)
+        };
+        let (hover, group_box) = (theme.input, theme.group_box);
+        let debug = id.to_string();
+        v_flex()
+            .id(id)
+            .debug_selector(move || debug.clone())
+            .min_w_0()
             .gap_3()
             .p_4()
-            .child(label(t!("experts.form.name")))
+            .rounded(theme.radius_lg)
+            .border_1()
+            .border_color(theme.border)
+            .bg(group_box)
+            .hover(move |this| this.border_color(hover))
+            .cursor_pointer()
+            .on_click(move |_, window, cx| {
+                let shown = shown.clone();
+                let _ = owner.update(cx, |this, cx| this.show_experts(Some(shown), window, cx));
+            })
             .child(
-                div()
-                    .debug_selector(|| "team-form-name".into())
-                    .child(Input::new(&form.name).small()),
+                h_flex()
+                    .gap_3()
+                    .items_center()
+                    .child(avatar.render(true, cx))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_base()
+                            .font_semibold()
+                            .child(team.name.clone()),
+                    )
+                    // The card's own buttons do not show the Team as well.
+                    .children(
+                        more.map(|more| div().on_mouse_down(MouseButton::Left, stop).child(more)),
+                    ),
             )
-            .children(field_error(TeamField::Name))
-            .child(label(t!("experts.form.description")))
-            .child(Input::new(&form.description).small())
-            .child(label(t!("experts.form.max_members")))
             .child(
+                // Two lines kept even when shorter, so the cards' Roles line up.
                 div()
-                    .debug_selector(|| "team-form-max-members".into())
-                    .w(rems(6.))
-                    .child(Input::new(&form.max_members).small()),
+                    .w_full()
+                    .h(rems(2.5))
+                    .text_sm()
+                    .text_color(muted)
+                    .line_clamp(2)
+                    .text_ellipsis()
+                    .child(description),
             )
-            .children(field_error(TeamField::MaxMembers))
-            .child(label(t!("experts.form.roles")))
-            .children(roles)
+            .child(roles)
+            .child(div().flex_1())
             .child(
-                Button::new("team-role-add")
-                    .debug_selector(|| "team-role-add".into())
-                    .ghost()
-                    .small()
-                    .icon(IconName::Plus)
-                    .label(t!("experts.role.add"))
-                    .disabled(form.roles.len() >= condr_core::MAX_TEAM_ROLES)
-                    .on_click(move |_, window, cx| {
-                        let _ = add_owner.update(cx, |this, cx| this.add_team_role(window, cx));
+                h_flex()
+                    .justify_end()
+                    .child(actions.on_mouse_down(MouseButton::Left, stop)),
+            )
+            .into_any_element()
+    }
+
+    /// The shown Team, read-only: its Leader, then the Roles it brings in.
+    fn render_team_detail(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(team) = &self.experts.team else {
+            return note(t!("experts.loading"), cx);
+        };
+        let muted = cx.theme().muted_foreground;
+        let members: Vec<&Role> = team.roles.iter().filter(|role| !role.leader).collect();
+        div()
+            .id("team-detail-scroll")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .child(centered(
+                PAGE_WIDTH,
+                v_flex()
+                    .debug_selector(|| "team-detail".into())
+                    .w_full()
+                    .py_6()
+                    .gap_4()
+                    .when(!team.description.is_empty(), |this| {
+                        this.child(
+                            div()
+                                .text_sm()
+                                .text_color(muted)
+                                .child(team.description.clone()),
+                        )
+                    })
+                    .children(team.leader().map(|role| self.render_role_card(role, cx)))
+                    .when(!members.is_empty(), |this| {
+                        this.child(
+                            div()
+                                .text_xs()
+                                .text_color(muted)
+                                .child(t!("experts.members", count = team.max_members)),
+                        )
+                        .child(
+                            div().grid().grid_cols(2).gap_3().children(
+                                members
+                                    .into_iter()
+                                    .map(|role| self.render_role_card(role, cx)),
+                            ),
+                        )
                     }),
-            )
-            .children(field_error(TeamField::Form));
-        detail
+            ))
+            .into_any_element()
+    }
+
+    /// A Role read-only: its Agent, its description, and its prompt folded when long.
+    fn render_role_card(&self, role: &Role, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme();
+        let muted = theme.muted_foreground;
+        let unfolded = self.experts.unfolded.contains(&role.name);
+        let lines: Vec<&str> = role.prompt.lines().collect();
+        let long = lines.len() > 3 || role.prompt.len() > FOLDED_PROMPT_BYTES;
+        // A clamp counts wrapped lines, not line breaks: folded, past the third is cut here.
+        let prompt = if unfolded || lines.len() <= 3 {
+            role.prompt.clone()
+        } else {
+            format!("{}…", lines[..3].join("\n"))
+        };
+        let name = role.name.clone();
+        let owner = cx.weak_entity();
+        let fold = long.then(|| {
+            Button::new(SharedString::from(format!("team-role-fold-{name}")))
+                .debug_selector({
+                    let name = name.clone();
+                    move || format!("team-role-fold-{name}")
+                })
+                .ghost()
+                .xsmall()
+                .label(if unfolded {
+                    t!("experts.role.show_less")
+                } else {
+                    t!("experts.role.show_all")
+                })
+                .on_click(move |_, _, cx| {
+                    let name = name.clone();
+                    let _ = owner.update(cx, |this, cx| {
+                        if !this.experts.unfolded.remove(&name) {
+                            this.experts.unfolded.insert(name);
+                        }
+                        cx.notify();
+                    });
+                })
+        });
+        let debug = format!("team-role-{}", role.name);
+        v_flex()
+            .debug_selector(move || debug.clone())
+            .gap_2()
+            .p_4()
+            .rounded(theme.radius_lg)
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.group_box)
             .child(
-                div()
-                    .id("team-detail")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .child(fields),
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .child(super::icons::agent_mark(role.agent, muted).size_4())
+                    .child(div().text_sm().font_semibold().child(role.name.clone()))
+                    .child(div().text_xs().text_color(muted).child(role.agent.label()))
+                    .child(div().flex_1())
+                    .when(role.leader, |this| this.child(leader_badge(cx))),
             )
-            .child(
-                div()
-                    .border_t_1()
-                    .border_color(cx.theme().border)
-                    .child(buttons),
-            )
+            .when(!role.description.is_empty(), |this| {
+                this.child(div().text_sm().child(role.description.clone()))
+            })
+            .when(!role.prompt.is_empty(), |this| {
+                this.child(
+                    v_flex()
+                        .gap_1()
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(muted)
+                                .child(t!("experts.role.prompt")),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(muted)
+                                .when(!unfolded, |this| this.line_clamp(3).text_ellipsis())
+                                .child(prompt),
+                        )
+                        .children(fold.map(|fold| h_flex().child(fold))),
+                )
+            })
             .into_any_element()
     }
 }

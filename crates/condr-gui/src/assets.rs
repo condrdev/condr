@@ -69,8 +69,13 @@ gpui_kit::assets::icon_assets!(
         Link,
         // Bring Back, and Open in New Window in the sidebars' menus and Tasks mode's title.
         SquareArrowDownLeft,
-        // The Experts row and page, and the Team log (ADR 0082).
+        // The Experts row and page, its Leader mark, and the Team log (ADR 0082).
         Users,
+        Crown,
+        Sparkles,
+        UserRound,
+        // A Team log message still waiting for its recipient.
+        Clock,
         SquareArrowUpRight,
         // The sidebars' right-click menus.
         Pencil,

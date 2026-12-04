@@ -168,7 +168,7 @@ Ending a Task, finished or dropped, which can be undone with Restore (ADR 0068).
 _Avoid_: Close (which ends a Workspace's terminals), Done and 完成 (an Agent's state)
 
 **Team**:
-A named set of Roles kept on a Device's Server, exactly one of them the Leader, and how many Members a run may have at once (ADR 0082). It defines Roles, not head counts: the Leader brings in as many Members of each Role as the work needs. It is kept and edited on the Experts page or with `condr team set`, and started with `condr team start`.
+A named set of Roles kept on a Device's Server, exactly one of them the Leader, and how many Members a run may have at once (ADR 0082). It defines Roles, not head counts: the Leader brings in as many Members of each Role as the work needs. It is kept and edited on the Experts page or with `condr team set`, and started there with Start or with `condr team start`.
 _Avoid_: crew, squad, preset, and "team" for several people sharing a Server
 
 **Role**:
@@ -194,7 +194,7 @@ The file a Member's Agent reads first: the Task its Workspace holds, the Team, t
 Every message of a Team run with who it reached, and its Members joining and leaving; also the viewer Pane that shows it beside the Leader (ADR 0082).
 
 **Experts**:
-The page under the Tasks row in the main window's sidebar where a Device's Teams are kept (ADR 0082). It keeps Teams and starts none.
+The page under the Tasks row in the main window's sidebar where a Device's Teams are kept and started (ADR 0082): their cards above the templates, a Team read-only with Start, and its form.
 _Avoid_: Teams page
 
 **Search**:

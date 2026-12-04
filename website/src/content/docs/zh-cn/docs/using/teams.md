@@ -9,22 +9,26 @@ Condr 只负责启动 Agent、传递消息和显示。谁做什么、什么时�
 
 ## 保存 Team
 
-打开侧栏顶部 **Tasks** 下面的 **Experts**。在工具栏里选设备：每台设备的 Server 各自保存自己的 Team，因为它的 Agent 跑在那里。选一个 Team 或 **+ 新建 Team**，然后填写：
+打开侧栏顶部 **Tasks** 下面的 **Experts**。你的 Team 以卡片列出，下面是**全栈小队**模板：Claude Code 领队，按需拉入 Codex 开发、Claude Code 审查和 Codex 测试。连了多台设备时，在工具栏里选设备：每台设备的 Server 各自保存自己的 Team，因为它的 Agent 跑在那里。
+
+点卡片会以只读方式打开这个 Team。点**编辑**进入表单；**新建 Team** 和模板的**使用模板**会打开一个新 Team 的表单：
 
 - **名称**和**描述**。
 - **成员上限**：一次运行同时最多几个成员，包括 Leader，1 到 16。
-- **Role**：最多八个。每个有名字（小写字母、数字和 `-`，比如 `dev`、`review`）、一个 Agent、给 Leader 看的**描述**（什么时候该叫它），以及给成员看的**提示**。其中一个 Role 是 **Leader**。
+- **Role**：最多八个。每个有名字（小写字母、数字和 `-`，比如 `dev`、`review`）、一个 Agent、给 Leader 看的**描述**（什么时候该叫它），以及给成员看的 **Prompt**。其中一个 Role 是 **Leader**，排在最前；每个 Role 的 **⋯** 里有**设为 Leader**。
 
-点**保存**之前什么都不会保存；带着修改离开会先问你。在 CLI 里，同一个 Team 是一段 JSON：
+点**保存**之前什么都不会保存；带着修改点**取消**或离开都会先问你。在 CLI 里，同一个 Team 是一段 JSON：
 
 ```bash
-condr team get "全栈小队" > team.json   # 含所有 Role 和提示
+condr team get "全栈小队" > team.json   # 含所有 Role 和 Prompt
 condr team set --file team.json          # 新建，或替换 "team" id 指向的那个
 ```
 
 ## 启动一次运行
 
-运行从命令行启动，可以是你，也可以是一个 Agent：
+在 Team 的卡片或页面上点**启动**，选 Workspace，写下要做什么；留空时 Leader 就做这个 Workspace 关联的任务。Leader 启动后，Condr 会切到这次运行新开的 Tab。
+
+也可以从命令行启动，可以是你，也可以是一个 Agent：
 
 ```bash
 condr team start "全栈小队" "修复 session 过期后的跳转"
@@ -44,7 +48,7 @@ condr team member remove dev-1                  # 关掉它的 Pane
 condr team stop [--close-members]               # 结束运行；Pane 默认保留
 ```
 
-每个成员在自己的 Pane 里打开，排在其他成员旁边，一个 Tab 最多六个终端。成员读的是自己的简报：分派给它的活、它所属 Role 的提示，以及怎么汇报（`condr team send leader "…"`）。只有 Leader，或者不在这次运行里的你，才能拉人、减人。
+每个成员在自己的 Pane 里打开，排在其他成员旁边，一个 Tab 最多六个终端。成员读的是自己的简报：分派给它的活、它所属 Role 的 Prompt，以及怎么汇报（`condr team send leader "…"`）。只有 Leader，或者不在这次运行里的你，才能拉人、减人。
 
 **消息**不会让发送方等待：`send` 立刻返回。收件人的 Agent 回到输入状态时，Condr 把所有待投递的消息合成一个 prompt 输入进去，每行以 `[team · from dev-1 (Pane 13)]` 开头；它还在干活时，消息先排队。很长的消息会写进文件，那一行只给路径。
 
@@ -52,7 +56,7 @@ condr team stop [--close-members]               # 结束运行；Pane 默认保�
 
 ## Team log
 
-Team log viewer 显示这次运行的成员、各自 Agent 的状态和待投递消息数，下面是每条消息以及送达情况：已投递、待投递，或者收件人的 Pane 关闭、运行结束导致的未送达。`condr team log` 输出同样的内容。Team log 一直保留到 Workspace 的任务被归档或删除；没有任务的话，保留到 Workspace 关闭。
+Team log viewer 像一个群聊。顶部是 Team 和它的成员，每个成员一个标签，显示 Agent、状态和待投递消息数，点一下就转到它的 Pane。下面每条消息排在发送者名下，开头用 @ 标出发给谁；时间旁的标记表示送达情况：送达是 ✓，排队中是时钟，收件人的 Pane 关闭或运行结束导致未送达是警告，悬停可以看每个收件人的情况。发给 requester 或由 requester 发出的消息，左侧有一条竖线。`condr team log` 输出同样的内容。Team log 一直保留到 Workspace 的任务被归档或删除；没有任务的话，保留到 Workspace 关闭。
 
 ## 放行 `condr`
 

@@ -9,13 +9,15 @@ Condr only starts the Agents, carries the messages and shows them. Who does what
 
 ## Keeping a Team
 
-Open **Experts**, under **Tasks** at the top of the sidebar. Choose the Device in the toolbar: each Device's Server keeps its own Teams, since its Agents run there. Pick a Team or **+ New team**, then fill in:
+Open **Experts**, under **Tasks** at the top of the sidebar. It shows your Teams as cards, and under them the **Full stack** template: a Claude Code lead that brings in Codex devs, a Claude Code reviewer and a Codex tester. With more than one Device, choose the Device in the toolbar: each Device's Server keeps its own Teams, since its Agents run there.
+
+A card shows its Team read-only. **Edit** turns it into a form, as **New team** and the template's **Use template** do for a new one:
 
 - **Name** and **Description**.
 - **Max members**: how many Members a run may have at once, the Leader included, 1 to 16.
-- **Roles**: up to eight. Each has a name (lowercase letters, digits and `-`, such as `dev` or `review`), an Agent, a **Description** the Leader reads to decide when to bring one in, and a **Prompt** its Members read. One Role is the **Leader**.
+- **Roles**: up to eight. Each has a name (lowercase letters, digits and `-`, such as `dev` or `review`), an Agent, a **Description** the Leader reads to decide when to bring one in, and a **Prompt** its Members read. One Role is the **Leader**, first in the list; **Make Leader** is in each Role's **⋯**.
 
-Nothing is kept until **Save**; leaving with changes asks first. The same Team is JSON in the CLI:
+Nothing is kept until **Save**; **Cancel** and leaving with changes ask first. The same Team is JSON in the CLI:
 
 ```bash
 condr team get "full stack" > team.json   # every Role and prompt
@@ -24,7 +26,9 @@ condr team set --file team.json            # create, or replace the one its "tea
 
 ## Starting a run
 
-A run starts from the command line, by you or by an Agent:
+Choose **Start** on a Team's card or page, pick the Workspace, and say what to do, or leave it empty for the Task the Workspace holds. Condr switches to the run's new Tab once the Leader starts.
+
+A run also starts from the command line, by you or by an Agent:
 
 ```bash
 condr team start "full stack" "Fix the session expiry redirect"
@@ -52,7 +56,7 @@ Members share the Workspace's files. Give each its own part, and keep reviewers 
 
 ## The Team log
 
-The Team log viewer shows the run's Members with their Agents' states and how many messages wait for each, then every message with whom it reached: delivered, waiting, or undelivered when its recipient's Pane closed or the run stopped. `condr team log` prints the same. It is kept until the Workspace's Task is archived or deleted, or, without a Task, until the Workspace closes.
+The Team log viewer reads like a group chat. On top are the Team and its Members, a chip each with its Agent, state and how many messages wait for it; click one to go to its Pane. Below, every message sits under its sender, starting with an @ for whom it was sent to, and a mark by its time says how delivery went: a tick once delivered, a clock while waiting, a warning when its recipient's Pane closed or the run stopped; hover it for each recipient. Messages to or from the requester have a line down their side. `condr team log` prints the same. It is kept until the Workspace's Task is archived or deleted, or, without a Task, until the Workspace closes.
 
 ## Allowing `condr`
 

@@ -1,8 +1,5 @@
 _version: 2
 team_log:
-  outside:
-    en: outside Condr
-    zh-CN: Condr 之外
   pane:
     en: 'Pane %{pane}'
     zh-CN: 'Pane %{pane}'
@@ -12,12 +9,12 @@ team_log:
   ended:
     en: Ended
     zh-CN: 已结束
-  go_to_pane:
-    en: Go to its Pane
-    zh-CN: 转到它的 Pane
-  leader:
-    en: Leader
-    zh-CN: Leader
+  running:
+    en: Running
+    zh-CN: 进行中
+  started_at:
+    en: 'started %{time}'
+    zh-CN: '%{time} 开始'
   waiting:
     one:
       en: '%{count} message waiting'
@@ -27,10 +24,13 @@ team_log:
       zh-CN: '%{count} 条消息待投递'
   started:
     en: '%{team} started'
-    zh-CN: '%{team} 已启动'
+    zh-CN: '%{team} 开始'
   joined:
-    en: '%{member} joined as %{role} in Pane %{pane}'
-    zh-CN: '%{member} 以 %{role} 身份加入，在 Pane %{pane}'
+    en: '%{member} joined (%{role} · %{agent})'
+    zh-CN: '%{member} 加入（%{role} · %{agent}）'
+  joined_role:
+    en: '%{member} joined (%{role})'
+    zh-CN: '%{member} 加入（%{role}）'
   left:
     en: '%{member} left'
     zh-CN: '%{member} 已离开'

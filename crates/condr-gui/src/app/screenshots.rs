@@ -379,8 +379,8 @@ pub(crate) fn run(directory: PathBuf) {
 
 /// Tasks mode with Tasks (ADR 0068): To do, a To do Task's form with Start, a new Task's
 /// form, and a started Task whose Workspace has no Agent.
-/// The Experts page with a Team open, in dark and light, and a Team run's log beside its
-/// Leader (ADR 0082).
+/// The Experts page's cards, a Team read-only in dark, light and Chinese, and a Team run's
+/// log beside its Leader (ADR 0082).
 fn experts(
     cx: &mut VisualTestAppContext,
     window: AnyWindowHandle,
@@ -442,13 +442,19 @@ fn experts(
             .and_then(|connection| connection.device_teams.listed.as_ref())
             .is_some_and(|teams| !teams.is_empty())
     });
-    update(cx, window, view, |this, window, cx| {
-        this.select_team(experts::Selected::Team("全栈小队".into()), window, cx)
-    });
-    wait(cx, "the Team's form", |app| {
-        view.read(app).experts.form.is_some()
-    });
     shot(cx, window, directory, "02e-experts");
+    update(cx, window, view, |this, window, cx| {
+        this.toggle_sidebar(window, cx)
+    });
+    shot(cx, window, directory, "02j-experts-sidebar-collapsed");
+    update(cx, window, view, |this, window, cx| {
+        this.toggle_sidebar(window, cx)
+    });
+    update(cx, window, view, |this, window, cx| {
+        this.show_experts(Some(experts::Shown::Team("全栈小队".into())), window, cx)
+    });
+    wait(cx, "the Team", |app| view.read(app).experts.team.is_some());
+    shot(cx, window, directory, "02l-experts-team");
     let appearance = cx.read(|app| view.read(app).appearance);
     cx.update(|cx| apply_appearance(Appearance::Light, None, cx));
     shot(cx, window, directory, "02f-experts-light");
@@ -457,11 +463,11 @@ fn experts(
         shot(cx, window, directory, "02i-experts-zh")
     });
     update(cx, window, view, |this, window, cx| {
-        this.toggle_sidebar(window, cx)
+        this.edit_team(window, cx)
     });
-    shot(cx, window, directory, "02j-experts-sidebar-collapsed");
+    shot(cx, window, directory, "02m-experts-edit");
     update(cx, window, view, |this, window, cx| {
-        this.toggle_sidebar(window, cx)
+        this.cancel_team_form(window, cx)
     });
 
     // A run's log beside a terminal, as a Team run opens it.

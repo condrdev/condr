@@ -3,6 +3,9 @@ experts:
   title:
     en: Experts
     zh-CN: Experts
+  back:
+    en: All Teams
+    zh-CN: 全部 Team
   back_to_workspace:
     en: Back to the Workspace
     zh-CN: 返回 Workspace
@@ -16,23 +19,35 @@ experts:
     en: Connect a Device to keep Teams on it.
     zh-CN: 连接一台设备后才能在上面保存 Team。
   new_team:
-    en: + New team
-    zh-CN: + 新建 Team
+    en: New team
+    zh-CN: 新建 Team
+  mine:
+    en: Your Teams
+    zh-CN: 我的 Team
+  templates:
+    en: Templates
+    zh-CN: 模板
   loading:
     en: Loading…
     zh-CN: 正在加载…
   no_teams:
-    en: No Teams yet
-    zh-CN: 还没有 Team
-  choose:
-    en: Choose a Team, or make a new one. A Team starts with `condr team start`.
-    zh-CN: 选择一个 Team，或新建一个。用 `condr team start` 启动 Team。
+    en: No Teams yet. Make one with New team, or start from a template below.
+    zh-CN: 还没有 Team。点「新建 Team」从空白开始，或使用下面的模板。
   not_connected:
     en: '%{device} is not connected'
     zh-CN: '%{device} 未连接'
   request_failed:
     en: 'The Team request failed: %{error}'
     zh-CN: 'Team 请求失败：%{error}'
+  more:
+    en: More
+    zh-CN: 更多
+  edit:
+    en: Edit
+    zh-CN: 编辑
+  members:
+    en: 'The Leader brings these in as the work needs, at most %{count} at once, the Leader included'
+    zh-CN: 'Leader 按需拉入下面的成员，同时最多 %{count} 人（含 Leader）'
   form:
     name:
       en: Name
@@ -82,37 +97,103 @@ experts:
       zh-CN: Leader 什么时候该叫它
     prompt_placeholder:
       en: What a Member of this Role is told
-      zh-CN: 给这个 Role 的成员的提示
+      zh-CN: 这个 Role 的成员收到的 Prompt
     description:
-      en: Description, for the Leader
-      zh-CN: 描述（给 Leader 看）
+      en: Description
+      zh-CN: 描述
     prompt:
-      en: Prompt, for its Members
-      zh-CN: 提示（给成员看）
+      en: Prompt
+      zh-CN: Prompt
     leader:
       en: Leader
       zh-CN: Leader
+    make_leader:
+      en: Make Leader
+      zh-CN: 设为 Leader
     not_installed:
       en: '%{agent} (not installed)'
       zh-CN: '%{agent}（未安装）'
-    move_up:
-      en: Move up
-      zh-CN: 上移
-    move_down:
-      en: Move down
-      zh-CN: 下移
     remove:
       en: Remove
       zh-CN: 移除
     add:
       en: Add role
       zh-CN: 添加 Role
+    show_all:
+      en: Show all
+      zh-CN: 展开
+    show_less:
+      en: Show less
+      zh-CN: 收起
     name_rule:
       en: 'A lowercase letter, then lowercase letters, digits and -, not ending in - and digits'
       zh-CN: '以小写字母开头，只用小写字母、数字和 -，不能以 - 加数字结尾'
     name_taken:
       en: 'Another Role is named %{name}'
       zh-CN: '已有 Role 叫 %{name}'
+  start:
+    button:
+      en: Start
+      zh-CN: 启动
+    title:
+      en: 'Start ‘%{name}’'
+      zh-CN: '启动“%{name}”'
+    workspace:
+      en: Workspace
+      zh-CN: Workspace
+    no_workspaces:
+      en: This Device has no Workspace to start in.
+      zh-CN: 这台设备上还没有 Workspace。
+    message:
+      en: What to do
+      zh-CN: 要做什么
+    message_placeholder:
+      en: e.g. Add a dark mode switch to Settings
+      zh-CN: 例如：给设置页加一个深色模式开关
+    message_hint:
+      en: "Optional. Left empty, the Leader works from its Brief: the Workspace's Task when it holds one."
+      zh-CN: 可以不填。留空时 Leader 按 Brief 工作：Workspace 带 Task 时就做那个 Task。
+    submit:
+      en: Start
+      zh-CN: 启动
+  template:
+    use:
+      en: Use template
+      zh-CN: 使用模板
+    name:
+      en: Full stack
+      zh-CN: 全栈小队
+    description:
+      en: A lead who splits the work, devs who build it, a reviewer and a tester who check it
+      zh-CN: 一个领队拆分任务，开发负责实现，审查和测试负责把关
+    lead:
+      description:
+        en: Splits the task, brings in the others, and merges their results
+        zh-CN: 拆分任务，拉入其他成员，汇总他们的结果
+      prompt:
+        en: "You lead this team. Split the task into parts that touch different files and bring in a dev for each. When a dev reports a change, ask review to check it and test to cover it. Report back once every part is reviewed and its tests pass."
+        zh-CN: 你是这个 Team 的领队。把任务拆成互不改同一批文件的几部分，每部分拉一个 dev。dev 报告改动后，让 review 审查、让 test 补测试。每部分都审查通过、测试通过后再汇报。
+    dev:
+      description:
+        en: Implements one clearly bounded change
+        zh-CN: 实现一个边界清楚的改动
+      prompt:
+        en: Change only the files your assignment names. When you are done, tell the leader what you changed and how you checked it.
+        zh-CN: 只改分派给你的文件。完成后告诉 leader 你改了什么、怎么验证的。
+    review:
+      description:
+        en: Reviews a change without editing it
+        zh-CN: 审查改动，不动代码
+      prompt:
+        en: Read the change you are pointed to and list its problems by file and line, the most serious first. Do not edit files. Send your findings to the leader.
+        zh-CN: 阅读指给你的改动，按文件和行号列出问题，严重的排前面。不要修改文件。把结论发给 leader。
+    test:
+      description:
+        en: Writes and runs the tests for a change
+        zh-CN: 为改动编写并运行测试
+      prompt:
+        en: Write or update the tests for the change you are given and run them. Change only test files. Tell the leader which pass and which fail.
+        zh-CN: 为交给你的改动编写或更新测试并运行。只改测试文件。告诉 leader 哪些通过、哪些失败。
   delete:
     title:
       en: 'Delete ‘%{name}’?'
@@ -123,6 +204,16 @@ experts:
     ok:
       en: Delete
       zh-CN: 删除
+  discard:
+    title:
+      en: 'Discard the changes to ‘%{name}’?'
+      zh-CN: '放弃对“%{name}”的修改？'
+    description:
+      en: "They can't be recovered."
+      zh-CN: 放弃后无法找回。
+    ok:
+      en: Discard changes
+      zh-CN: 放弃修改
   unsaved:
     title:
       en: 'Save the changes to ‘%{name}’?'

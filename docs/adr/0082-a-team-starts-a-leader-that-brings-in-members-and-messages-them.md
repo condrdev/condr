@@ -14,7 +14,7 @@ Terms:
 - The **requester** is the Pane a Team run was started from, when an Agent started it. It is not a Member; it can receive messages.
 - A **Brief** is the file a Member's Agent reads first.
 - The **Team log** is every message of a Team run, and the viewer Pane that shows it.
-- **Experts** is the page where a Device's Teams are kept. The interface calls it Experts.
+- **Experts** is the page where a Device's Teams are kept and started. The interface calls it Experts.
 
 By ADR 0066, Experts, Team, Role and Leader keep their English names in the Chinese interface, as Tasks and Task do; the actions translate.
 
@@ -50,7 +50,7 @@ Members are kept in the run's own records, Member name to Pane id; no Pane, Sess
 
 ## Starting a Team run
 
-`condr team start <team> [<text> | --message-file <path|->] [--workspace <id>]`, in the calling Pane's Workspace by default; outside a Pane, `--workspace` is required. It is refused when that Workspace has a Team run going, when the caller is a Member, and when the Leader's Agent is not on the Device's PATH. Run from a Pane, that Pane is the requester and the text is its message to the Leader.
+`condr team start <team> [<text> | --message-file <path|->] [--workspace <id>]`, in the calling Pane's Workspace by default; outside a Pane, `--workspace` is required. It is refused when that Workspace has a Team run going, when the caller is a Member, and when the Leader's Agent is not on the Device's PATH. Run from a Pane, that Pane is the requester and the text is its message to the Leader. The Experts page's Start sends the same request with the Workspace chosen and no requester.
 
 The Server, following `StartTask`'s steps (ADR 0068):
 
@@ -90,7 +90,7 @@ Typing is `agent prompt`'s: a paste and Enter, with the same check that the Agen
 
 Every message, with its time, sender, recipients, when it was delivered or that it was not, and the run's start, Members joining and leaving, and end. `condr team log` prints it as JSON.
 
-**The viewer.** A viewer Pane of a new kind, Team log (ADR 0078, `team_log` in `PaneSnapshot`, which an older build shows as Unsupported), one per Workspace, showing the Workspace's Team run going or its last one: the Members with their Roles, Agents, states and queued counts, then the messages, newest at the bottom, each message's text folded past a few lines. The Server sends a Workspace's Team log only to a connection that asks for it, `WatchTeamLog { workspaces }`, as `WatchTerminals` does for terminal frames (ADR 0041): the GUI watches every Workspace of the Device that has a Team log viewer, again after every Bootstrap, and each watch answers with the whole log, every later change following as it happens. `condr pane list` names the viewer `team-log`.
+**The viewer.** A viewer Pane of a new kind, Team log (ADR 0078, `team_log` in `PaneSnapshot`, which an older build shows as Unsupported), one per Workspace, showing the Workspace's Team run going or its last one, read as a group chat: the Team's avatar, name, whether it is running and when it started; a chip per Member with its Agent, state and queued count, its Role on hover, that goes to its Pane; then the messages, newest at the bottom, each under its sender's Agent mark and name, none for one from outside any Pane, the GUI's Start among them, its recipient an @ at its start as the sender wrote it, a tick, clock or warning by its time for how delivery went with each recipient's on hover, its text folded past a few lines, and a line down the side of one to or from the requester. The run's start and end are rules across the log, and Members joining and leaving quiet lines; a Pane's number is not shown, the chip being the way to it. The Server sends a Workspace's Team log only to a connection that asks for it, `WatchTeamLog { workspaces }`, as `WatchTerminals` does for terminal frames (ADR 0041): the GUI watches every Workspace of the Device that has a Team log viewer, again after every Bootstrap, and each watch answers with the whole log, every later change following as it happens. `condr pane list` names the viewer `team-log`.
 
 **Kept** with the run's records in `server.sqlite` and its files under `team-runs/<run id>/`, until its Task is archived or deleted, or, with no Task, until its Workspace closes.
 
@@ -100,30 +100,46 @@ Every message, with its time, sender, recipients, when it was delivered or that 
 
 ## The Experts page
 
-A row **Experts** in the left sidebar under Tasks, and an Experts icon under the Tasks icon while the sidebar is collapsed to its avatars. It shows the Experts page over the content area as the Ports page does (ADR 0061), a `ContentPage::Experts`, left by choosing a place in the sidebar or its ✕; only the main window has it. A `toggle-experts` action, without a default key, enters and leaves it, and the Command Palette lists it.
+A row **Experts** in the left sidebar under Tasks, and an Experts icon under the Tasks icon while the sidebar is collapsed to its avatars. It shows the Experts page over the content area as the Ports page does (ADR 0061), a `ContentPage::Experts`, left by choosing a place in the sidebar or its ✕; only the main window has it. A `toggle-experts` action, without a default key, enters and leaves it, and the Command Palette lists it. Its three states, the cards, a Team and its form, live in the page: none of them is a place of ADR 0093's Go Back, as Settings' sections are not.
+
+As WorkBuddy's expert centre has it, the page opens on cards, a card shows its Team read-only with the action that uses it, and editing is a step of its own:
 
 ```
-┌ Experts   MacBook ▾ ──────────────────────────────────────────── ✕ ┐
-│ + New team    │ Name         [全栈小队                          ]  │
-│ ───────────── │ Description  [一个领队，按需拉开发和审查        ]  │
-│ ● 全栈小队     │ Max members  [ 8 ]                                │
-│   实现 + 审查  │ Roles                                             │
-│               │ ◉ lead    [Claude Code ▾]  Leader                 │
-│               │   Description [拆解任务、分派、合并结果           ] │
-│               │   Prompt      [……                                ] │
-│               │ ○ dev     [Codex       ▾]                         │
-│               │   Description [实现一个边界清楚的改动             ] │
-│               │   Prompt      [……                                ] │
-│               │ + Add role                       [Delete]  [Save] │
-└───────────────┴───────────────────────────────────────────────────┘
+┌ Experts   MacBook ▾ ─────────────────────────────── [+ New team]  ✕ ┐
+│ Your Teams                                                          │
+│ ┌ 全栈小队 ───────────────┐ ┌ review ────────────────┐               │
+│ │ 一个领队拆分任务……       │ │                        │               │
+│ │ ✳ lead ♛  ◎ dev          │ │ ✳ reviewer ♛           │               │
+│ │ ✳ review  ◎ test         │ │                        │               │
+│ │          [⋯] [▶ Start]   │ │      [⋯] [▶ Start]     │               │
+│ └──────────────────────────┘ └────────────────────────┘               │
+│ Templates                                                           │
+│ ┌ Full stack ─────────────┐                                         │
+│ │ …          [Use template]│                                         │
+│ └──────────────────────────┘                                         │
+└─────────────────────────────────────────────────────────────────────┘
+
+┌ ← 全栈小队 ─────────────────────────────── [▶ Start]  [Edit] [⋯]  ✕ ┐
+│ 一个领队拆分任务，开发负责实现，审查和测试负责把关                  │
+│ ┌ ✳ lead  Claude Code ───────────────────────────────── ♛ Leader ┐ │
+│ │ 拆分任务，拉入其他成员，汇总他们的结果                          │ │
+│ │ Prompt: 你是这个 Team 的领队……                    [Show all]    │ │
+│ └─────────────────────────────────────────────────────────────────┘ │
+│ The Leader brings these in as the work needs, at most 8 at once     │
+│ ┌ ◎ dev  Codex ──────────────┐ ┌ ✳ review  Claude Code ──────────┐ │
+│ │ 实现一个边界清楚的改动      │ │ 审查改动，不动代码               │ │
+│ └─────────────────────────────┘ └──────────────────────────────────┘ │
+└─────────────────────────────────────────────────────────────────────┘
 ```
 
-- **The Device**, chosen in the toolbar, defaults to this machine's; each Device in its menu carries ADR 0020's mark, a disconnected one cannot be chosen, and one whose Server predates Teams is greyed with "Update this Device's Server to keep Teams".
-- **The list** is the Device's Teams by name, "+ New team" on top; choosing one fetches it whole.
-- **The form**: Name, Description, Max members, and the Roles, each with its name, its Agent among every fully supported Agent (one not on the Device's PATH marked "not installed"), its Description and Prompt, a radio for the Leader, Move up and Move down, and a ✕; removing the Leader makes the first Role the Leader. Validation sits under each field (ADR 0020). Nothing is kept until **Save**, which has no shortcut, as the Task form's has none; leaving with changes asks Save, Discard or Cancel; **Delete** asks "Delete ‘…’? This can't be undone." and touches no Team run.
-- **Another Client's change** shows the next time the list is fetched; a Save over it wins.
+- **The Device**, chosen in the toolbar over the cards, defaults to this machine's; the menu shows only while the window has more than one Device. Each Device in it carries ADR 0020's mark, a disconnected one cannot be chosen, and one whose Server predates Teams is greyed with "Update this Device's Server to keep Teams", which the page also says in place of the cards.
+- **The cards** are the Device's Teams, then under **Templates** the one template Condr offers, Full stack: a lead on Claude Code who splits the work, and dev, review and test Roles it brings in, the writers on Codex and the checkers on Claude Code, so that a writer is checked by another vendor's Agent. A card shows the name, two lines of the description and each Role's Agent mark and name, the Leader first with a crown; a Team's card has Start and a ⋯ with Edit and Delete, the template's has Use template. With no Team the section says to make one or to start from a template. **New team** opens a blank Team's form, its one Role the Leader; a new Role, and that Leader, start on the first Agent the menu offers that the Device has installed.
+- **A Team**, which a card shows, is fetched whole and read-only: its description, the Leader's card, then "the Leader brings these in as the work needs, at most N at once" over the other Roles in two columns. A Role's card has its Agent, its description and its prompt folded to three lines, with Show all. The toolbar has Start, Edit and a ⋯ with Delete; the template's has Use template, which opens a new Team's form filled from it and keeps nothing until Save.
+- **The form**, which Edit, New team and Use template open in the Team's place: Name, Description, Max members with a stepper, and the Roles, the Leader first, each with its name, its Agent among every fully supported Agent (one not on the Device's PATH marked "not installed"), a Leader mark, a ⋯ with Make Leader and Remove, its Description and Prompt. Make Leader moves that Role first; removing the Leader makes the first Role the Leader. Add role sits under them. Validation sits under each field (ADR 0020). Cancel and **Save** stay under the form; nothing is kept until Save, which has no shortcut, as the Task form's has none, and which shows the Team as kept. Cancel with changes asks "Discard the changes to ‘…’?", and back to the cards or another Device with changes asks Save, Discard or Cancel; leaving the page keeps the form as it is. **Delete** asks "Delete ‘…’? This can't be undone." and touches no Team run.
+- **Start** opens a dialog: the Workspace, among the Device's, the one the main window shows when it is on that Device, and What to do, which may stay empty, the Leader then working from its Brief and the Task its Workspace holds. Start sends `team start` with that Workspace and no requester and keeps the dialog until the Server answers: a refusal, such as a Team run already going there, sits under the Workspace; a start closes it and shows the new Tab's Leader, and each warning of the answer, such as missing hooks, is a toast. Start is only on a Team as kept, so it never starts edits not saved.
+- **Another Client's change** shows the next time the list is fetched; a Save over it wins, and a card whose Team another Client deleted takes the page back to the cards.
 
-The page keeps Teams; it starts none. A person starts one with `condr team start`, or asks an Agent to.
+The page keeps Teams and starts them; it shows no run, which the Team log viewer beside its Leader does.
 
 ## The CLI
 
@@ -161,11 +177,10 @@ condr team stop [--close-members]            [--run … | --workspace …]
 
 ## Not in this decision
 
-Starting a Team from a Task, in Start's picker or with `task start --team`; quieter notifications for a Team run's Members; holding a message while the person is typing in its recipient; a Member's Role on its card or Pane header; a Member bringing in others; per-Role Agent arguments, a model for instance; Teams built in, shared, or copied to another Device; a GUI to send a message; the Companion's view of Teams.
+Starting a Team from a Task, in Start's picker or with `task start --team`; quieter notifications for a Team run's Members; holding a message while the person is typing in its recipient; a Member's Role on its card or Pane header; a Member bringing in others; per-Role Agent arguments, a model for instance; Teams shared or copied to another Device, and templates beyond Full stack; a Team written by an Agent the person talks to, as WorkBuddy's are; the person as a sender and requester: a run started or a message sent from the GUI comes from outside any Pane, so its log shows no sender and a Leader's report to `requester` reaches no one; a GUI to send a message; the Companion's view of Teams.
 
 Consequences:
 
-- **No Team from the GUI yet.** The Experts page keeps Teams, and the Team log shows a run, but starting one is `condr team start`, by the person or an Agent.
 - **A message can land in the person's typing.** Delivery types into the recipient whenever its Agent is at its prompt, after anything left half-typed there.
 - **Every Member notifies as an Agent does**, each `Done` and `Blocked` its own.
 - **Approvals.** In most Agents a Leader's every `condr` asks for approval and shows `Blocked` until the person allows `condr` in that Agent's own settings; the documentation gives Claude Code's rule and points to each Agent's own approval settings.
@@ -177,7 +192,7 @@ Consequences:
 Tests:
 
 - **Server**: the Team store creates, replaces, lists and deletes, with each field's rules; the migration recorded. A run: starting and its Brief, refused with one going, from a Member, and with a missing Agent; the commit point and the undo before it; `member add` from the Leader, the person and a Member (refused), at `max_members`, names never reused, the placement filling a Tab to six terminals and opening the next; `remove`; which run each command means; `send` to a name, a Role, `leader` and `requester`, an unknown name refused, delivery at the prompt, several waiting delivered as one prompt, a long message through a file, waiting through `Working`, `Blocked` and an Agent-less Pane, undelivered on close; `stop` and `--close-members`; the Leader's Pane closing; a Server restart keeping Members and dropping the ones not restored; the log and files removed with the Task or the Workspace; an older Server's `UNSUPPORTED_REQUEST`.
-- **GUI**, `visual/experts.rs`: entering and leaving, the Device menu with a disconnected and an older Device, the form's validation, Save, Discard and Delete; the Team log viewer filling from `WatchTeamLog`, folding a long message, and a change replacing its entry.
+- **GUI**, `visual/experts.rs`: entering and leaving, the cards, a Team read-only, Edit and Save, the form's validation, Cancel and leaving with changes, Delete, the template made into a Team, Start sending its Workspace and message, keeping a refusal and showing the Leader, and an older Device; the Team log viewer filling from `WatchTeamLog`, folding a long message, and a change replacing its entry.
 - **CLI**, `tests/team_cli.rs`: a whole run from a Pane: `set` and `get` round-tripping, `start` naming its requester and opening the Team log, the Leader's Brief, `member add` by the Leader and refused to a Member and at `max_members`, a message typed into the Leader at its prompt, one to a requester without an Agent left undelivered by `stop --close-members`, which closes the Member and keeps the Leader. A connection outlives its Team requests.
 
 Delivery, each step merged on its own:

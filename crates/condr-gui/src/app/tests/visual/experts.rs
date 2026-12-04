@@ -1,11 +1,12 @@
-//! The Experts page and the Team log viewer (ADR 0082): keeping a Device's Teams, the
-//! form's rules, leaving it with changes, an older Server, and a Team run's log.
+//! The Experts page and the Team log viewer (ADR 0082): a Device's Teams as cards, a Team
+//! read-only and in its form, the template, Start, an older Server, and a Team run's log.
 
 use super::tasks::{capture, incoming};
 use super::*;
+use crate::app::experts::Shown;
 use condr_core::{
-    Delivery, DeliveryState, MemberStatus, Role, Team, TeamCommand, TeamLogEntry, TeamLogEvent,
-    TeamLogUpdate, TeamMessage, TeamResponse, TeamRunId, TeamRunStatus, Viewer,
+    Delivery, DeliveryState, MemberStatus, Role, Team, TeamCommand, TeamError, TeamLogEntry,
+    TeamLogEvent, TeamLogUpdate, TeamMessage, TeamResponse, TeamRunId, TeamRunStatus, Viewer,
 };
 
 fn experts_gui(
@@ -39,8 +40,32 @@ fn click(window: &mut VisualTestContext, selector: &'static str) {
     draw(window);
 }
 
+/// Waits for `selector` to be drawn, then clicks it.
+fn click_when_drawn(window: &mut VisualTestContext, selector: &'static str) {
+    assert!(
+        wait_until(window, |window| {
+            draw(window);
+            window.debug_bounds(selector).is_some()
+        }),
+        "{selector} is drawn"
+    );
+    click(window, selector);
+}
+
 fn page(window: &mut VisualTestContext, view: &Entity<Condr>) -> ContentPage {
     window.read(|app| view.read(app).main_view().page)
+}
+
+fn shown(window: &mut VisualTestContext, view: &Entity<Condr>) -> Option<Shown> {
+    window.read(|app| view.read(app).experts.shown.clone())
+}
+
+fn editing(window: &mut VisualTestContext, view: &Entity<Condr>) -> bool {
+    window.read(|app| view.read(app).experts.form.is_some())
+}
+
+fn has_dialog(window: &mut VisualTestContext) -> bool {
+    window.update(|window, cx| window.has_active_dialog(cx))
 }
 
 fn pair() -> Team {
@@ -78,9 +103,10 @@ fn count_kept(cli: &mut ClientConnection) -> usize {
     }
 }
 
-/// ADR 0082: the sidebar's Experts row shows the Device's Teams; a Team opens in the form,
-/// a change saves, a new Team breaking a rule says so under its field and is not kept,
-/// leaving with changes asks, and Delete asks first.
+/// ADR 0082: the sidebar's Experts row shows the Device's Teams as cards; a card shows its
+/// Team read-only, Edit turns it into the form and Save back, a new Team breaking a rule
+/// says so under its field and is not kept, leaving or cancelling with changes asks, and
+/// Delete asks first.
 #[test]
 fn the_experts_page_keeps_a_devices_teams() {
     let _serial_guard = acquire_visual_test_lock();
@@ -94,34 +120,40 @@ fn the_experts_page_keeps_a_devices_teams() {
     click(window, "sidebar-experts");
     assert_eq!(page(window, &view), ContentPage::Experts);
     assert!(window.debug_bounds("experts-page").is_some());
-    assert!(wait_until(window, |window| {
-        draw(window);
-        window.debug_bounds("team-pair").is_some()
-    }));
+    assert!(
+        window.debug_bounds("experts-device").is_none(),
+        "one Device needs no Device menu"
+    );
+    assert!(window.debug_bounds("template-card").is_some());
 
-    click(window, "team-pair");
+    // A card shows its Team read-only: the Leader, then the Roles it brings in.
+    click_when_drawn(window, "team-pair");
+    assert_eq!(shown(window, &view), Some(Shown::Team("pair".into())));
     assert!(wait_until(window, |window| {
         draw(window);
-        window.debug_bounds("team-form").is_some()
+        window.debug_bounds("team-role-dev").is_some()
     }));
+    assert!(window.debug_bounds("team-role-lead").is_some());
+    assert!(window.debug_bounds("team-form").is_none());
+
+    // Edit, then Save: the Team shows again as kept.
+    click(window, "experts-edit");
+    assert!(window.debug_bounds("team-form").is_some());
     click(window, "team-form-name");
     window.simulate_input("!");
     click(window, "team-form-save");
     assert!(wait_until(window, |window| {
         draw(window);
-        window.read(|app| {
-            view.read(app)
-                .experts
-                .form
-                .as_ref()
-                .is_some_and(|form| !form.saving && form.saved.name == "pair!")
-        })
+        shown(window, &view) == Some(Shown::Team("pair!".into())) && !editing(window, &view)
     }));
     let renamed = kept(&mut cli, "pair!").expect("the change is kept");
     assert_eq!(renamed.roles, pair().roles, "prompts survive the form");
 
     // A new Team with a nameless Role says so under it, and nothing is kept.
+    click(window, "experts-back");
+    assert_eq!(shown(window, &view), None);
     click(window, "team-new");
+    assert_eq!(shown(window, &view), Some(Shown::New));
     click(window, "team-form-name");
     window.simulate_input("review");
     click(window, "team-role-add");
@@ -133,56 +165,218 @@ fn the_experts_page_keeps_a_devices_teams() {
     click(window, "team-form-save");
     assert!(wait_until(window, |_| kept(&mut cli, "review").is_some()));
     let review = kept(&mut cli, "review").unwrap();
+    // Each new Role, the blank Team's Leader too, starts on the first Agent installed.
+    let first = window.read(|app| {
+        let condr = view.read(app);
+        let key = condr.experts.device.expect("the page's Device");
+        crate::app::experts::form::first_agent(
+            condr
+                .connection(key)
+                .and_then(|connection| connection.device_tasks.available.as_deref()),
+        )
+    });
     assert_eq!(
         review
             .roles
             .iter()
             .map(|role| (role.name.as_str(), role.agent, role.leader))
             .collect::<Vec<_>>(),
-        [
-            ("lead", AgentKind::Claude, true),
-            ("checker", AgentKind::Codex, false)
-        ]
+        [("lead", first, true), ("checker", first, false)]
     );
+    assert!(wait_until(window, |window| {
+        shown(window, &view) == Some(Shown::Team("review".into())) && !editing(window, &view)
+    }));
 
-    // Leaving with changes asks: Cancel stays, Discard goes.
+    // Cancel with changes asks, and Discard changes goes back to the Team.
+    assert!(wait_until(window, |window| {
+        draw(window);
+        window.debug_bounds("team-role-checker").is_some()
+    }));
+    click(window, "experts-edit");
     click(window, "team-form-name");
     window.simulate_input(" two");
-    assert!(wait_until(window, |window| {
-        draw(window);
-        window.debug_bounds("team-pair!").is_some()
-    }));
-    click(window, "team-pair!");
-    assert!(window.update(|window, cx| window.has_active_dialog(cx)));
+    click(window, "team-form-cancel");
+    confirm_alert_dialog(window);
+    assert!(!editing(window, &view));
+    assert_eq!(shown(window, &view), Some(Shown::Team("review".into())));
+
+    // Leaving with changes asks: Cancel stays, Discard goes.
+    click(window, "experts-edit");
+    click(window, "team-form-name");
+    window.simulate_input(" two");
+    click(window, "experts-back");
+    assert!(has_dialog(window));
     click(window, "file-choice-cancel");
-    assert!(window.read(|app| {
-        view.read(app)
-            .experts
-            .form
-            .as_ref()
-            .is_some_and(|form| form.saved.name == "review")
-    }));
-    click(window, "team-pair!");
+    assert!(editing(window, &view));
+    click(window, "experts-back");
     click(window, "file-choice-discard");
-    assert!(wait_until(window, |window| {
-        draw(window);
-        window.read(|app| {
-            view.read(app)
-                .experts
-                .form
-                .as_ref()
-                .is_some_and(|form| form.saved.name == "pair!")
-        })
-    }));
+    assert_eq!(shown(window, &view), None);
+    assert!(!editing(window, &view));
     assert!(kept(&mut cli, "review two").is_none());
 
-    click(window, "team-form-delete");
+    // Delete asks, and the page shows the cards once the Team it showed is gone.
+    click_when_drawn(window, "team-pair!");
+    window.update(|window, cx| {
+        view.update(cx, |this, cx| this.delete_team("pair!".into(), window, cx))
+    });
     confirm_alert_dialog(window);
     assert!(wait_until(window, |_| kept(&mut cli, "pair!").is_none()));
+    assert!(wait_until(window, |window| shown(window, &view).is_none()));
     assert_eq!(count_kept(&mut cli), 1);
 
     click(window, "close-experts");
     assert_eq!(page(window, &view), ContentPage::Workspace);
+}
+
+/// The template shows read-only, and Use template fills a new Team's form with it: a
+/// Leader and three Roles, kept only on Save.
+#[test]
+fn the_template_makes_a_new_team() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    let (view, window, _server, mut cli) = experts_gui(&mut cx);
+    draw(window);
+    click(window, "sidebar-experts");
+    assert!(wait_until(window, |window| {
+        draw(window);
+        window.debug_bounds("experts-empty").is_some()
+    }));
+
+    click(window, "template-card");
+    assert_eq!(shown(window, &view), Some(Shown::Template));
+    assert!(window.debug_bounds("team-role-review").is_some());
+    click(window, "experts-use-template");
+    assert_eq!(shown(window, &view), Some(Shown::New));
+    assert_eq!(count_kept(&mut cli), 0, "Use template keeps nothing yet");
+    click(window, "team-form-save");
+    let name = crate::app::experts::template().name;
+    assert!(wait_until(window, |_| kept(&mut cli, &name).is_some()));
+    let team = kept(&mut cli, &name).unwrap();
+    assert_eq!(
+        team.roles
+            .iter()
+            .map(|role| (role.name.as_str(), role.agent, role.leader))
+            .collect::<Vec<_>>(),
+        [
+            ("lead", AgentKind::Claude, true),
+            ("dev", AgentKind::Codex, false),
+            ("review", AgentKind::Claude, false),
+            ("test", AgentKind::Codex, false),
+        ]
+    );
+}
+
+/// Start asks the Server to start the Team in the Workspace the window shows, with what
+/// was typed; a refusal stays under the Workspace, and a start shows the Leader's Tab.
+#[test]
+fn start_starts_a_team_in_a_workspace() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    let (view, window, _server, mut cli) = experts_gui(&mut cx);
+    let Ok(Ok(TeamResponse::Team(_))) = cli.team(TeamCommand::Set { team: pair() }) else {
+        panic!("the Server keeps Teams");
+    };
+    window.update(|_, cx| {
+        view.update(cx, |this, _| {
+            this.send_layout(LayoutCommand::CreateWorkspace {
+                name: None,
+                root_directory: empty_root(),
+            });
+        });
+    });
+    assert!(wait_until(window, |window| {
+        window.read(|app| view.read(app).presented().is_some())
+    }));
+    let (workspace, tab) = window.read(|app| {
+        let (_, _, workspace, tab) = view.read(app).presented().unwrap();
+        (workspace, tab)
+    });
+    let pane = window.read(|app| {
+        view.read(app)
+            .connection(1)
+            .and_then(ServerConnection::session)
+            .and_then(|session| session.workspace(workspace))
+            .and_then(|workspace| workspace.tab(tab))
+            .map(|tab| tab.panes()[0].id())
+            .unwrap()
+    });
+
+    click(window, "sidebar-experts");
+    click_when_drawn(window, "team-start-pair");
+    assert!(has_dialog(window));
+    assert_eq!(
+        shown(window, &view),
+        None,
+        "a card's Start leaves the cards shown"
+    );
+    assert!(window.debug_bounds("team-start").is_some());
+    let sent = capture(window, &view);
+    click(window, "team-start-message");
+    window.simulate_input("Fix the login page");
+    click(window, "dialog-primary-action");
+    let request_id = sent
+        .try_iter()
+        .find_map(|message| match message {
+            ClientMessage::Team {
+                request_id,
+                command:
+                    TeamCommand::Start {
+                        team,
+                        workspace: chosen,
+                        message,
+                        caller,
+                    },
+                ..
+            } => {
+                assert_eq!(team, "pair");
+                assert_eq!(chosen, Some(workspace), "the Workspace the window shows");
+                assert_eq!(message.as_deref(), Some("Fix the login page"));
+                assert_eq!(caller, None);
+                Some(request_id)
+            }
+            _ => None,
+        })
+        .expect("Start asks the Server");
+    assert!(has_dialog(window), "the answer closes it");
+
+    incoming(
+        window,
+        &view,
+        ServerMessage::Team {
+            request_id,
+            result: Err(TeamError::new(
+                condr_core::team_error::TEAM_RUN_GOING,
+                "a Team run is going",
+            )),
+        },
+    );
+    assert!(has_dialog(window));
+    assert!(window.debug_bounds("field-error").is_some());
+
+    click(window, "dialog-primary-action");
+    let request_id = sent
+        .try_iter()
+        .find_map(|message| match message {
+            ClientMessage::Team { request_id, .. } => Some(request_id),
+            _ => None,
+        })
+        .expect("Start asks again");
+    incoming(
+        window,
+        &view,
+        ServerMessage::Team {
+            request_id,
+            result: Ok(TeamResponse::Member {
+                run: TeamRunId::from_u128(1),
+                tab,
+                member: member("lead-1", "lead", pane.as_u64(), AgentState::Idle, 0),
+                warnings: Vec::new(),
+            }),
+        },
+    );
+    assert!(wait_until(window, |window| {
+        !has_dialog(window) && page(window, &view) == ContentPage::Workspace
+    }));
 }
 
 /// ADR 0082: a Server that predates Teams refuses the list, and the page says to update
@@ -218,7 +412,7 @@ fn an_older_server_says_to_update_it() {
             .device_teams
             .unsupported
     }));
-    assert!(window.debug_bounds("team-list").is_none());
+    assert!(window.debug_bounds("template-card").is_none());
 }
 
 fn member(name: &str, role: &str, pane: u64, state: AgentState, queued: u32) -> MemberStatus {
@@ -355,6 +549,7 @@ fn the_team_log_viewer_follows_its_workspaces_run() {
         "team-log-member-lead-1",
         "team-log-member-dev-1",
         "team-log-message-3",
+        "team-log-delivery-3",
         "team-log-fold-3",
     ] {
         assert!(window.debug_bounds(drawn).is_some(), "{drawn}");

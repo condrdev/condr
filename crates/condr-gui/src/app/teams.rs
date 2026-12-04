@@ -11,10 +11,13 @@ use rust_i18n::t;
 /// What a Team request was for, so its answer lands where it belongs.
 pub(in crate::app) enum TeamRequest {
     List,
-    /// The Team the Experts page's form opens, by name.
+    /// The Team the Experts page shows, by name.
     Get(String),
     Save,
-    Delete,
+    /// The Team deleted, by name.
+    Delete(String),
+    /// Start on the Experts page.
+    Start,
 }
 
 /// A watched Workspace's current or last Team run.
@@ -174,11 +177,17 @@ impl Condr {
             (TeamRequest::Save, Ok(TeamResponse::Team(team))) => {
                 self.team_saved(key, team, cx);
             }
-            (TeamRequest::Delete, Ok(_)) => {
-                self.team_deleted(key, cx);
+            (TeamRequest::Delete(name), Ok(_)) => {
+                self.team_deleted(key, &name, cx);
             }
-            (TeamRequest::Save | TeamRequest::Delete, Err(error)) => {
+            (TeamRequest::Save, Err(error)) => {
                 self.team_form_refused(key, error, cx);
+            }
+            (TeamRequest::Get(name), Err(error)) => {
+                self.team_missing(key, &name, error, cx);
+            }
+            (TeamRequest::Start, result) => {
+                self.team_started(key, result, cx);
             }
             (_, Err(error)) => {
                 self.report_error(t!("experts.request_failed", error = error.message), cx);
