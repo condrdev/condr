@@ -149,21 +149,33 @@ impl Condr {
                 .iter()
                 .map(|entry| self.team_log_entry(key, workspace_id, run, entry, cx)),
         );
+        // The heading and members stay put; only the messages scroll.
         v_flex()
-            .id(("team-log", workspace_id.as_u64()))
             .debug_selector(|| "team-log".into())
             .size_full()
-            .overflow_y_scroll()
-            .when_some(
-                self.team_log_scroll.get(&(key, workspace_id)),
-                |this, scroll| this.track_scroll(scroll),
+            .child(
+                v_flex()
+                    .flex_none()
+                    .gap_3()
+                    .p_3()
+                    .border_b_1()
+                    .border_color(cx.theme().border)
+                    .child(heading)
+                    .child(members),
             )
-            .gap_3()
-            .p_3()
-            .child(heading)
-            .child(members)
-            .child(Separator::horizontal().color(cx.theme().border))
-            .child(messages)
+            .child(
+                div()
+                    .id(("team-log", workspace_id.as_u64()))
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .when_some(
+                        self.team_log_scroll.get(&(key, workspace_id)),
+                        |this, scroll| this.track_scroll(scroll),
+                    )
+                    .p_3()
+                    .child(messages),
+            )
             .into_any_element()
     }
 
@@ -260,22 +272,20 @@ impl Condr {
                 format!("{} · {time}", t!("team_log.started", team = team)),
                 cx,
             ),
-            TeamLogEvent::Joined { member, role, .. } => {
+            // A member is named after its Role ("review-1"), so the line names only its Agent.
+            TeamLogEvent::Joined { member, .. } => {
                 let agent = run
                     .members
                     .iter()
                     .find(|status| &status.name == member)
                     .map(|status| status.agent.label());
-                line(match agent {
-                    Some(agent) => t!(
-                        "team_log.joined",
-                        member = member,
-                        role = role,
-                        agent = agent
-                    )
+                line(
+                    match agent {
+                        Some(agent) => t!("team_log.joined", member = member, agent = agent),
+                        None => t!("team_log.joined_bare", member = member),
+                    }
                     .into_owned(),
-                    None => t!("team_log.joined_role", member = member, role = role).into_owned(),
-                })
+                )
             }
             TeamLogEvent::Left { member } => line(t!("team_log.left", member = member).into()),
             TeamLogEvent::Ended => divider(format!("{} · {time}", t!("team_log.ended_at")), cx),

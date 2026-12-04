@@ -26,11 +26,11 @@ team_log:
     en: '%{team} started'
     zh-CN: '%{team} 开始'
   joined:
-    en: '%{member} joined (%{role} · %{agent})'
-    zh-CN: '%{member} 加入（%{role} · %{agent}）'
-  joined_role:
-    en: '%{member} joined (%{role})'
-    zh-CN: '%{member} 加入（%{role}）'
+    en: '%{member} joined (%{agent})'
+    zh-CN: '%{member} 加入（%{agent}）'
+  joined_bare:
+    en: '%{member} joined'
+    zh-CN: '%{member} 加入'
   left:
     en: '%{member} left'
     zh-CN: '%{member} 已离开'

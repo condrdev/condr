@@ -139,7 +139,7 @@ impl Condr {
             PaneContent::Viewer(Viewer::TeamLog) => {
                 let title = SharedString::from(ViewerKind::TeamLog.name());
                 (
-                    titled("team-log-header", Glyph::Users, title.clone(), cx),
+                    titled("team-log-header", Glyph::UserRoundGroup, title.clone(), cx),
                     self.render_team_log(key, workspace_id, cx),
                     title,
                 )

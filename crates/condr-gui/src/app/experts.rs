@@ -201,7 +201,7 @@ impl TeamAvatar<'_> {
             Self::Template | Self::New => {
                 let glyph = match self {
                     Self::Template => Glyph::Sparkles,
-                    _ => Glyph::Users,
+                    _ => Glyph::UserRoundGroup,
                 };
                 tile.bg(theme.secondary)
                     .text_color(theme.secondary_foreground)
@@ -424,7 +424,7 @@ impl Condr {
                 .text_sm()
                 .font_semibold()
                 .map(|this| super::list_row::row_highlight(this, page == ContentPage::Experts, cx))
-                .child(Icon::new(Glyph::Users).size_4())
+                .child(Icon::new(Glyph::UserRoundGroup).size_4())
                 .child(div().flex_1().child(t!("experts.title").into_owned()))
                 .on_click(move |_, window, cx| {
                     let _ = owner.update(cx, |this, cx| this.toggle_experts(window, cx));
@@ -457,7 +457,7 @@ impl Condr {
             .debug_selector(|| "collapsed-experts".into())
             .ghost()
             .small()
-            .icon(Icon::new(Glyph::Users))
+            .icon(Icon::new(Glyph::UserRoundGroup))
             .selected(active)
             .tooltip_with_action(t!("experts.title"), &ToggleExperts, Some(SHORTCUT_CONTEXT))
             .on_click(move |_, window, cx| {
@@ -472,7 +472,7 @@ impl Condr {
             .gap_2()
             .items_center()
             .px_2()
-            .child(Icon::new(Glyph::Users).size_4())
+            .child(Icon::new(Glyph::UserRoundGroup).size_4())
             .child(div().text_sm().child(t!("experts.title")))
             .text_color(cx.theme().foreground)
             .into_any_element()
