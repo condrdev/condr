@@ -3,6 +3,9 @@ team_log:
   pane:
     en: 'Pane %{pane}'
     zh-CN: 'Pane %{pane}'
+  you:
+    en: You
+    zh-CN: 你
   no_run:
     en: No Team has run in this Workspace yet.
     zh-CN: 这个 Workspace 还没有运行过 Team。

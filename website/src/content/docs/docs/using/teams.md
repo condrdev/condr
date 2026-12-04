@@ -34,7 +34,7 @@ A run also starts from the command line, by you or by an Agent:
 condr team start "full stack" "Fix the session expiry redirect"
 ```
 
-Run inside a Pane, the run starts in that Pane's Workspace and the Pane becomes the **requester**, which Members can report back to; outside one, add `--workspace <id>`. Condr opens a Tab named after the Team with the Leader's terminal and the **Team log** beside it, and starts the Leader on its **Brief**: the Task the Workspace holds, if any, the request, the Roles with their descriptions, and the commands. A Workspace has one run going at a time.
+Run inside a Pane, the run starts in that Pane's Workspace and the Pane becomes the **requester**, which Members can report back to; outside one, add `--workspace <id>`. Started from Experts or outside any Pane, a run has no requester: you talk to the Leader in its Pane, and the log shows what you sent as **You**. Condr opens a Tab named after the Team with the Leader's terminal and the **Team log** beside it, and starts the Leader on its **Brief**: the Task the Workspace holds, if any, the request, the Roles with their descriptions, and the commands. A Workspace has one run going at a time.
 
 ## What the Leader does
 
@@ -42,7 +42,7 @@ Run inside a Pane, the run starts in that Pane's Workspace and the Pane becomes 
 condr team member add dev "Move the session check into auth/session.rs"   # brings in dev-1
 condr team send dev-1 "Also update the tests"     # one Member
 condr team send dev "Stop and report"             # every Member of a Role
-condr team send requester "Done: see the diff"    # whoever started the run
+condr team send requester "Done: see the diff"    # the Pane that started the run
 condr team status                                 # Members, their state, messages waiting
 condr team member remove dev-1                    # closes its Pane
 condr team stop [--close-members]                 # ends the run; Panes stay unless asked
@@ -56,7 +56,7 @@ Members share the Workspace's files. Give each its own part, and keep reviewers 
 
 ## The Team log
 
-The Team log viewer reads like a group chat. On top are the Team and its Members, a chip each with its Agent, state and how many messages wait for it; click one to go to its Pane. Below, every message sits under its sender, starting with an @ for whom it was sent to, and a mark by its time says how delivery went: a tick once delivered, a clock while waiting, a warning when its recipient's Pane closed or the run stopped; hover it for each recipient. Messages to or from the requester have a line down their side. `condr team log` prints the same. It is kept until the Workspace's Task is archived or deleted, or, without a Task, until the Workspace closes.
+The Team log viewer reads like a group chat. On top are the Team and its Members, a chip each with its Agent, state and how many messages wait for it; click one to go to its Pane. Below, every message sits under its sender, starting with an @ for whom it was sent to, and a mark by its time says how delivery went: a tick once delivered, a clock while waiting, a warning when its recipient's Pane closed or the run stopped; hover it for each recipient. Your own messages have a line down their side. `condr team log` prints the same. It is kept until the Workspace's Task is archived or deleted, or, without a Task, until the Workspace closes.
 
 ## Allowing `condr`
 

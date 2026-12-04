@@ -205,11 +205,12 @@ fn start(
         },
     ];
     if let Some(message) = &message {
-        events.push(briefed(
-            context.requester.as_ref().map(|_| "requester"),
-            &context.leader,
-            message,
-        ));
+        let from = if context.requester.is_some() {
+            "requester"
+        } else {
+            USER
+        };
+        events.push(briefed(from, &context.leader, message));
     }
     let record = TeamRunRecord {
         id: context.run,
@@ -467,7 +468,7 @@ fn add_member(
         pane,
     }];
     if let Some(message) = &message {
-        events.push(briefed(Some(from.as_str()), &name, message));
+        events.push(briefed(&from, &name, message));
     }
     let member = MemberRecord {
         name: name.clone(),
@@ -632,9 +633,9 @@ fn pane_label(state: &RuntimeState, pane: PaneId) -> String {
 }
 
 /// A message a Brief carried, logged as delivered with it.
-fn briefed(from: Option<&str>, to: &str, text: &str) -> TeamLogEvent {
+fn briefed(from: &str, to: &str, text: &str) -> TeamLogEvent {
     TeamLogEvent::Message(TeamMessage {
-        from: from.unwrap_or_default().to_owned(),
+        from: from.to_owned(),
         to: to.to_owned(),
         text: inline_prefix(text).to_owned(),
         file: None,
@@ -690,12 +691,22 @@ fn common_sections(text: &mut String, context: &Context) {
     );
 }
 
-const TEAM_COMMANDS: &str = "\
-- `condr team send <to> \"<text>\"` (or `--message-file -`): to a Member's name, a Role's \
-name (every Member of it), `leader` or `requester`. It returns at once; an answer comes back \
-as a message.
-- `condr team status`: who is in the run, what each is doing, how many messages wait.
-- Messages reach you as lines starting with `[team · from …]` when you are at your prompt.";
+/// The commands every Brief lists, naming `requester` only in a run that has one.
+fn team_commands(context: &Context) -> String {
+    let to = if context.requester.is_some() {
+        "`leader` or `requester`"
+    } else {
+        "or `leader`"
+    };
+    format!(
+        "- `condr team send <to> \"<text>\"` (or `--message-file -`): to a Member's name, a \
+         Role's name (every Member of it), {to}. It returns at once; an answer comes back as a \
+         message.\n\
+         - `condr team status`: who is in the run, what each is doing, how many messages wait.\n\
+         - Messages reach you as lines starting with `[team · from …]` when you are at your \
+         prompt."
+    )
+}
 
 fn leader_brief(context: &Context, role: &Role, message: Option<&str>) -> String {
     let mut text = format!(
@@ -713,8 +724,16 @@ fn leader_brief(context: &Context, role: &Role, message: Option<&str>) -> String
                 message.unwrap_or("It sent no message.")
             ),
         );
-    } else if let Some(message) = message {
-        section(&mut text, "Request", message);
+    } else {
+        section(
+            &mut text,
+            "Request",
+            &format!(
+                "The user started this run and talks to you in your Pane: answer them there. \
+                 This run has no `requester`.\n\n{}",
+                message.unwrap_or("They sent no message yet.")
+            ),
+        );
     }
     let roles = context
         .team
@@ -751,8 +770,9 @@ fn leader_brief(context: &Context, role: &Role, message: Option<&str>) -> String
             "- `condr team member add <role> \"<assignment>\"` (or `--message-file -`): brings \
              in a Member, named `<role>-<n>`, in a Pane of its own, with that assignment.\n\
              - `condr team member remove <member>`: closes a Member's Pane.\n\
-             - `condr team stop [--close-members]`: ends the run.\n{TEAM_COMMANDS}\n\n\
-             Members share this Workspace's files: give each its own part."
+             - `condr team stop [--close-members]`: ends the run.\n{}\n\n\
+             Members share this Workspace's files: give each its own part.",
+            team_commands(context)
         ),
     );
     section(&mut text, "Your role", &role.prompt);
@@ -776,9 +796,93 @@ fn member_brief(context: &Context, name: &str, role: &Role, assignment: Option<&
         "Reporting",
         &format!(
             "Send your results to the Leader with `condr team send leader \"<text>\"`.\n\
-             {TEAM_COMMANDS}\n\nOther Members share these files: change only what your \
-             assignment covers."
+             {}\n\nOther Members share these files: change only what your assignment covers.",
+            team_commands(context)
         ),
     );
     text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use condr_core::AgentKind;
+
+    fn context(requester: Option<&str>) -> Context {
+        let role = |name: &str, leader| Role {
+            name: name.into(),
+            agent: AgentKind::Claude,
+            description: String::new(),
+            prompt: String::new(),
+            leader,
+        };
+        Context {
+            team: Team {
+                id: None,
+                name: "pair".into(),
+                description: String::new(),
+                max_members: 4,
+                roles: vec![role("lead", true), role("dev", false)],
+            },
+            run: TeamRunId::from_u128(7),
+            task: None,
+            requester: requester.map(str::to_owned),
+            leader: "lead-1".into(),
+        }
+    }
+
+    /// ADR 0082: a run started from outside any Pane has the user, not a `requester`, and
+    /// its Briefs say so; one started from a Pane names it.
+    #[test]
+    fn briefs_name_the_requester_only_in_a_run_that_has_one() {
+        let lead = &context(None).team.roles[0];
+        let dev = &context(None).team.roles[1];
+        let leader = leader_brief(&context(None), lead, Some("build it"));
+        assert!(
+            leader.contains("The user started this run and talks to you in your Pane"),
+            "{leader}"
+        );
+        assert!(leader.contains("build it"), "{leader}");
+        assert!(!leader.contains("or `requester`"), "{leader}");
+        let member = member_brief(&context(None), "dev-1", dev, None);
+        assert!(!member.contains("`requester`"), "{member}");
+
+        let started = context(Some("Pane 3 (Claude Code)"));
+        let leader = leader_brief(&started, lead, None);
+        assert!(
+            leader.contains("Pane 3 (Claude Code) started this run; it is `requester`"),
+            "{leader}"
+        );
+        assert!(leader.contains("`leader` or `requester`"), "{leader}");
+        let member = member_brief(&started, "dev-1", dev, None);
+        assert!(member.contains("`leader` or `requester`"), "{member}");
+    }
+
+    #[test]
+    fn the_user_reads_as_the_user_in_a_prompt() {
+        let run = TeamRunRecord {
+            id: TeamRunId::from_u128(7),
+            team: context(None).team,
+            workspace: WorkspaceId::from_u64(1),
+            task: None,
+            requester: None,
+            members: Vec::new(),
+            log: Vec::new(),
+            ended: false,
+            numbers: BTreeMap::new(),
+            requester_queue: Vec::new(),
+            tabs: Vec::new(),
+        };
+        let message = TeamMessage {
+            from: USER.into(),
+            to: "lead-1".into(),
+            text: "carry on".into(),
+            file: None,
+            deliveries: Vec::new(),
+        };
+        assert_eq!(
+            prompt_line(&run, &message),
+            "[team · from the user] carry on"
+        );
+    }
 }

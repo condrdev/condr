@@ -540,6 +540,18 @@ fn the_team_log_viewer_follows_its_workspaces_run() {
                     },
                 },
                 message(DeliveryState::Waiting),
+                // The user's, sent from outside any Pane.
+                TeamLogEntry {
+                    id: 4,
+                    at: 1_700_000_000_000,
+                    event: TeamLogEvent::Message(TeamMessage {
+                        from: "user".into(),
+                        to: "lead-1".into(),
+                        text: "carry on".into(),
+                        file: None,
+                        deliveries: Vec::new(),
+                    }),
+                },
             ],
             reset: true,
         }),
@@ -551,6 +563,7 @@ fn the_team_log_viewer_follows_its_workspaces_run() {
         "team-log-message-3",
         "team-log-delivery-3",
         "team-log-fold-3",
+        "team-log-sender-4",
     ] {
         assert!(window.debug_bounds(drawn).is_some(), "{drawn}");
     }
@@ -578,7 +591,7 @@ fn the_team_log_viewer_follows_its_workspaces_run() {
         let log = &connection.device_teams.logs[&workspace];
         (log.entries.len(), log.entries[2].clone(), log.run.clone())
     });
-    assert_eq!(log.0, 3, "a changed entry replaces its own");
+    assert_eq!(log.0, 4, "a changed entry replaces its own");
     assert_eq!(
         log.1,
         message(DeliveryState::Delivered {

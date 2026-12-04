@@ -231,7 +231,7 @@ fn waiting(state: &RuntimeState) -> Vec<Vec<String>> {
 
 /// ADR 0082: a command means the run named, else the Workspace's, else the caller's; a
 /// message to a Role reaches every other Member of it and waits while no Agent is at its
-/// prompt; names a run lacks are refused.
+/// prompt; names a run lacks are refused; one from outside any Pane is the user's.
 #[test]
 fn commands_find_their_run_and_messages_wait_for_their_recipients() {
     let mut state = RuntimeState::new(test_endpoint().as_local_path().unwrap());
@@ -267,6 +267,20 @@ fn commands_find_their_run_and_messages_wait_for_their_recipients() {
     }
     send(&mut state, Some(panes[2]), "leader").unwrap();
     send(&mut state, Some(panes[0]), "requester").unwrap();
+    send(&mut state, Some(panes[3]), "leader").unwrap();
+    // From outside any Pane, the GUI's way: the user's.
+    command(
+        &mut state,
+        TeamCommand::Run {
+            target: RunTarget::Run(RUN),
+            caller: None,
+            action: RunAction::Send {
+                to: "leader".into(),
+                message: "carry on".into(),
+            },
+        },
+    )
+    .unwrap();
     for unknown in ["dev-9", "reviewer"] {
         assert_eq!(
             code(send(&mut state, Some(panes[0]), unknown)),
@@ -292,6 +306,8 @@ fn commands_find_their_run_and_messages_wait_for_their_recipients() {
             vec!["dev-2".to_owned()],
             vec!["lead-1".to_owned()],
             vec!["requester".to_owned()],
+            vec!["lead-1".to_owned()],
+            vec!["lead-1".to_owned()],
         ],
         "no Agent is at its prompt, so everything waits"
     );
@@ -303,7 +319,10 @@ fn commands_find_their_run_and_messages_wait_for_their_recipients() {
             _ => None,
         })
         .collect::<Vec<_>>();
-    assert_eq!(froms, ["lead-1", "dev-1", "dev-2", "lead-1"]);
+    assert_eq!(
+        froms,
+        ["lead-1", "dev-1", "dev-2", "lead-1", "requester", "user"]
+    );
     match run_command(&mut state, Some(panes[3]), RunAction::Status).unwrap() {
         TeamResponse::Run(status) => assert_eq!(
             status
@@ -312,7 +331,7 @@ fn commands_find_their_run_and_messages_wait_for_their_recipients() {
                 .map(|member| (member.name.as_str(), member.leader, member.queued))
                 .collect::<Vec<_>>(),
             [
-                ("lead-1", true, 1),
+                ("lead-1", true, 3),
                 ("dev-1", false, 1),
                 ("dev-2", false, 2)
             ]

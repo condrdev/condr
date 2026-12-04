@@ -197,7 +197,7 @@ impl Team {
 }
 
 /// A Role's name builds its Members' names, `<role>-<n>`, so it cannot end like one, nor be
-/// one of the names every run has.
+/// `leader`, `requester` or `user`, which messages name.
 pub fn valid_role_name(name: &str) -> bool {
     let bytes = name.as_bytes();
     let ends_numbered = name.rsplit_once('-').is_some_and(|(_, tail)| {
@@ -210,7 +210,7 @@ pub fn valid_role_name(name: &str) -> bool {
             .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || *byte == b'-')
         && !name.ends_with('-')
         && !ends_numbered
-        && !matches!(name, "leader" | "requester")
+        && !matches!(name, "leader" | "requester" | "user")
 }
 
 /// An Agent a Role can name: one that reports its state, so messages reach it, and takes an
@@ -367,7 +367,7 @@ pub enum TeamLogEvent {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TeamMessage {
-    /// A Member's name, `requester`, `pane-<id>`, or empty from outside Condr.
+    /// A Member's name, `requester`, `pane-<id>`, or `user` from outside any Pane.
     pub from: String,
     /// As the sender wrote it.
     pub to: String,
@@ -448,6 +448,7 @@ mod tests {
             "dev_x",
             "leader",
             "requester",
+            "user",
             "dév",
             &"a".repeat(33),
         ] {

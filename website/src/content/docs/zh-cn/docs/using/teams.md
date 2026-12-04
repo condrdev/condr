@@ -34,7 +34,7 @@ condr team set --file team.json          # 新建，或替换 "team" id 指向�
 condr team start "全栈小队" "修复 session 过期后的跳转"
 ```
 
-在 Pane 里运行时，Team run 在这个 Pane 的 Workspace 里启动，这个 Pane 成为 **requester**，成员可以向它汇报；在 Pane 外运行要加 `--workspace <id>`。Condr 会开一个以 Team 命名的 Tab，放 Leader 的终端，旁边是 **Team log**，并让 Leader 先读它的**简报**：Workspace 关联的任务（如果有）、请求内容、各个 Role 及其描述，以及可用的命令。一个 Workspace 同时只能有一个 Team run。
+在 Pane 里运行时，Team run 在这个 Pane 的 Workspace 里启动，这个 Pane 成为 **requester**，成员可以向它汇报；在 Pane 外运行要加 `--workspace <id>`。从 Experts 或在 Pane 外启动的运行没有 requester：你直接在 Leader 的 Pane 里跟它对话，Team log 里你发的消息显示为**你**。Condr 会开一个以 Team 命名的 Tab，放 Leader 的终端，旁边是 **Team log**，并让 Leader 先读它的**简报**：Workspace 关联的任务（如果有）、请求内容、各个 Role 及其描述，以及可用的命令。一个 Workspace 同时只能有一个 Team run。
 
 ## Leader 怎么干活
 
@@ -42,7 +42,7 @@ condr team start "全栈小队" "修复 session 过期后的跳转"
 condr team member add dev "把 session 检查移到 auth/session.rs"   # 拉起 dev-1
 condr team send dev-1 "顺便更新测试"            # 发给一个成员
 condr team send dev "先停下汇报"                # 发给这个 Role 的所有成员
-condr team send requester "完成了，看 diff"      # 发给启动这次运行的人
+condr team send requester "完成了，看 diff"      # 发给启动这次运行的 Pane
 condr team status                               # 成员、状态、待投递的消息
 condr team member remove dev-1                  # 关掉它的 Pane
 condr team stop [--close-members]               # 结束运行；Pane 默认保留
@@ -56,7 +56,7 @@ condr team stop [--close-members]               # 结束运行；Pane 默认保�
 
 ## Team log
 
-Team log viewer 像一个群聊。顶部是 Team 和它的成员，每个成员一个标签，显示 Agent、状态和待投递消息数，点一下就转到它的 Pane。下面每条消息排在发送者名下，开头用 @ 标出发给谁；时间旁的标记表示送达情况：送达是 ✓，排队中是时钟，收件人的 Pane 关闭或运行结束导致未送达是警告，悬停可以看每个收件人的情况。发给 requester 或由 requester 发出的消息，左侧有一条竖线。`condr team log` 输出同样的内容。Team log 一直保留到 Workspace 的任务被归档或删除；没有任务的话，保留到 Workspace 关闭。
+Team log viewer 像一个群聊。顶部是 Team 和它的成员，每个成员一个标签，显示 Agent、状态和待投递消息数，点一下就转到它的 Pane。下面每条消息排在发送者名下，开头用 @ 标出发给谁；时间旁的标记表示送达情况：送达是 ✓，排队中是时钟，收件人的 Pane 关闭或运行结束导致未送达是警告，悬停可以看每个收件人的情况。你自己发的消息，左侧有一条竖线。`condr team log` 输出同样的内容。Team log 一直保留到 Workspace 的任务被归档或删除；没有任务的话，保留到 Workspace 关闭。
 
 ## 放行 `condr`
 

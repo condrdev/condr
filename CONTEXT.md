@@ -185,7 +185,7 @@ _Avoid_: instance, session (a Session is the Server's)
 One Agent's place in a Team run: a name such as `dev-2`, a Role and a Pane (ADR 0082). A Member is its Pane, so an Agent started again there is the same Member. Messages to it wait until its Agent is at its prompt, then are typed in as one prompt.
 
 **Requester**:
-The Pane a Team run was started from, when it was started in one: named in the Briefs, sent to as `requester`, and no Member (ADR 0082).
+The Pane a Team run was started from, when it was started in one: named in the Briefs, sent to as `requester`, and no Member (ADR 0082). A run started from outside any Pane, the Experts page's Start among them, has none: the user, the sender `user`, talks to the Leader in its Pane.
 
 **Brief**:
 The file a Member's Agent reads first: the Task its Workspace holds, the Team, the Leader and the requester, its assignment and its Role's prompt; the Leader's also lists the Roles and the commands (ADR 0082).

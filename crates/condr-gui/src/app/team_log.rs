@@ -32,10 +32,14 @@ fn clock(at: u64) -> String {
         .unwrap_or_default()
 }
 
-/// How a sender reads: a Member's name as is, a Pane in words. One from outside any Pane,
-/// the GUI's own Start among them, has no name to show.
+/// The sender of whatever came from outside any Pane, the GUI's Start among them (ADR 0082).
+const USER: &str = "user";
+
+/// How a sender reads: a Member's name as is, a Pane in words, the user as "You".
 fn sender(from: &str) -> String {
-    if let Some(pane) = from.strip_prefix("pane-") {
+    if from == USER {
+        t!("team_log.you").into_owned()
+    } else if let Some(pane) = from.strip_prefix("pane-") {
         t!("team_log.pane", pane = pane).into_owned()
     } else {
         from.to_owned()
@@ -296,8 +300,8 @@ impl Condr {
     }
 
     /// A message under its sender: an @ for whom it was sent to, as the sender wrote it, and
-    /// its time after the name with a mark for how its delivery went, each recipient's on hover. One to or
-    /// from the requester has a line down its side.
+    /// its time after the name with a mark for how its delivery went, each recipient's on hover. The
+    /// user's own has a line down its side.
     fn team_message(
         &self,
         key: ConnectionKey,
@@ -403,7 +407,7 @@ impl Condr {
                 .children(count)
                 .tooltip(move |window, cx| Tooltip::new(recipients.clone()).build(window, cx))
         });
-        let yours = message.from == "requester" || message.to == "requester";
+        let yours = message.from == USER;
         v_flex()
             .debug_selector(move || format!("team-log-message-{}", entry.id))
             .gap_1()
@@ -425,6 +429,7 @@ impl Condr {
                     .when(known, |this| {
                         this.child(
                             div()
+                                .debug_selector(move || format!("team-log-sender-{}", entry.id))
                                 .min_w_0()
                                 .truncate()
                                 .text_sm()

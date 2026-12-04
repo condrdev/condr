@@ -17,6 +17,8 @@ pub(super) mod start;
 /// A message longer than this is written to a file, and its line in the prompt gives the
 /// path instead (ADR 0082).
 const INLINE_MESSAGE_BYTES: usize = 4 * 1024;
+/// The sender of a request from outside any Pane: the person (ADR 0082).
+const USER: &str = "user";
 
 pub(super) struct Teams {
     items: BTreeMap<TeamId, Team>,
@@ -374,10 +376,11 @@ impl RuntimeState {
         }
     }
 
-    /// How a message's sender reads in the log and in its recipient's prompt.
+    /// How a message's sender reads in the log and in its recipient's prompt: a request
+    /// from outside any Pane, the GUI's among them, is the user's.
     fn sender(&self, run: &TeamRunRecord, caller: Option<PaneId>) -> String {
         let Some(caller) = caller else {
-            return String::new();
+            return USER.into();
         };
         if let Some(member) = run.members.iter().find(|member| member.pane == caller) {
             return member.name.clone();
@@ -1007,7 +1010,7 @@ fn recipients(run: &TeamRunRecord, to: &str, from: &str) -> Result<Vec<Recipient
 /// One message's line in its recipient's prompt.
 fn prompt_line(run: &TeamRunRecord, message: &TeamMessage) -> String {
     let from = match message.from.as_str() {
-        "" => "outside Condr".to_owned(),
+        USER => "the user".to_owned(),
         "requester" => match run.requester {
             Some(pane) => format!("requester (Pane {})", pane.as_u64()),
             None => "requester".to_owned(),
