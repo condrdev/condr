@@ -67,9 +67,17 @@ impl TerminalLaunchProbe {
             (
                 notices.commands_ended,
                 notices.last_exit,
-                notices.shell_announced,
+                self.announced(&notices),
             )
         })
+    }
+
+    /// Whether Condr's integration announced itself: zsh, bash and fish with an OSC 777 as
+    /// it loads, PowerShell with its first prompt mark, since the console behind ConPTY
+    /// asks where the cursor is after an OSC it does not know (ADR 0080).
+    fn announced(&self, notices: &TerminalNotices) -> bool {
+        notices.shell_announced
+            || (self.announces && self.prompt_reports_cwd && notices.first_prompt.is_some())
     }
 
     /// Whether the Pane's shell waits at its prompt and is one Condr can type into.
@@ -86,7 +94,7 @@ impl TerminalLaunchProbe {
             return ShellReadiness::Busy;
         };
         let (announced, first_prompt, first_cwd_report, running) = (
-            notices.shell_announced,
+            self.announced(&notices),
             notices.first_prompt,
             notices.first_cwd_report,
             notices.command.is_some(),

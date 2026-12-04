@@ -148,11 +148,90 @@ fn powershell_announces_itself_and_keeps_condrs_variable_from_its_commands() {
             runtime.launch_probe().readiness()
                 == ShellReadiness::Ready(program.trim_end_matches(".exe").to_owned())
         });
-        assert!(runtime.notices.lock().unwrap().shell_announced, "{program}");
+        assert!(runtime.launch_probe().commands_ended().2, "{program}");
         runtime
             .write(b"\"i=[$env:CONDR_POWERSHELL_INTEGRATION]\"\r".to_vec())
             .unwrap();
         wait_for(runtime, "i=[]");
+    }
+}
+
+/// After an OSC it does not know, the console behind ConPTY asks the terminal where the
+/// cursor is, and an answer that comes late puts the cursor back at the prompt's start;
+/// PowerShell's integration sends none, so only ConPTY's own question at start remains.
+/// Its prompt starts a fresh line the console knows of, so what is typed next lands
+/// after the prompt.
+#[test]
+fn powershell_never_has_conpty_ask_where_the_cursor_is() {
+    use condr_ghostty_vt::Event;
+    use std::io::{Read, Write};
+    for program in POWERSHELLS {
+        let Some(path) = find_on_path(program) else {
+            continue;
+        };
+        let path = path.display().to_string();
+        let root = scratch(&format!("ask-{program}"));
+        let integration = install_shell_integration(&root.join("data")).unwrap();
+        let mut command = shell_command(&path);
+        command.get_argv_mut().insert(1, "-NoProfile".into());
+        command.cwd(&root);
+        assert!(apply(&mut command, &path, &integration));
+        let size = TerminalSize::new(24, 120);
+        let pair = portable_pty::native_pty_system()
+            .openpty(size.into())
+            .unwrap();
+        let mut child = pair.slave.spawn_command(command).unwrap();
+        drop(pair.slave);
+        let mut reader = pair.master.try_clone_reader().unwrap();
+        let mut writer = pair.master.take_writer().unwrap();
+        let (sender, chunks) = mpsc::channel();
+        thread::spawn(move || {
+            let mut bytes = [0; 8192];
+            while let Ok(read @ 1..) = reader.read(&mut bytes) {
+                if sender.send(bytes[..read].to_vec()).is_err() {
+                    break;
+                }
+            }
+        });
+        let mut vt = Terminal::new(size).unwrap();
+        let (mut asked, mut prompts) = (0, 0);
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let typed = |vt: &mut Terminal| vt.visible_text(size).contains("> z");
+        while !typed(&mut vt) {
+            assert!(
+                Instant::now() < deadline,
+                "{program}: {}",
+                vt.visible_text(size)
+            );
+            let Ok(chunk) = chunks.recv_timeout(Duration::from_millis(20)) else {
+                continue;
+            };
+            asked += chunk.windows(4).filter(|w| w == b"\x1b[6n").count();
+            for event in vt.write(&chunk) {
+                match event {
+                    Event::WritePty(reply) => writer.write_all(&reply).unwrap(),
+                    Event::PromptStart => {
+                        prompts += 1;
+                        // Output with no newline of its own, then a key at the next prompt.
+                        let line: &[u8] = match prompts {
+                            1 => b"[Console]::Write('abc')\r",
+                            2 => b"z",
+                            _ => b"",
+                        };
+                        writer.write_all(line).unwrap();
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let _ = child.kill();
+        let text = vt.visible_text(size);
+        assert!(asked <= 1, "{program}: ConPTY asked {asked} times");
+        assert!(
+            text.lines().any(|line| line.trim_end() == "abc"),
+            "{program}: the prompt starts its own line\n{text}"
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
 

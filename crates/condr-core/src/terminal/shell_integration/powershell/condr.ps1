@@ -5,6 +5,9 @@
 # host reads each line through PSReadLine's PSConsoleHostReadLine and runs it as soon as
 # that returns. Without PSReadLine a prompt mark would have no command mark, which would
 # leave the terminal thinking every program sits at a prompt, so the shell gets nothing.
+# It sends only what the console behind ConPTY knows: after any other OSC, such as 777
+# or 133;P, the console asks the terminal where the cursor is, and an answer that comes
+# late puts the cursor back where it was. So its first prompt mark announces it.
 if ($null -eq $global:__CondrShellIntegration -and
     $ExecutionContext.SessionState.LanguageMode -eq 'FullLanguage' -and
     (Get-Command PSConsoleHostReadLine -CommandType Function -ErrorAction Ignore)) {
@@ -13,7 +16,6 @@ if ($null -eq $global:__CondrShellIntegration -and
         ReadLine = $function:PSConsoleHostReadLine
         Running = $false
     }
-    [Console]::Write("$([char]27)]777;notify;condr://shell;integration$([char]7)")
 
     function global:prompt {
         # Taken first: every statement resets them.
@@ -37,9 +39,11 @@ if ($null -eq $global:__CondrShellIntegration -and
             [Console]::Write("$esc]133;D;$code$bel")
         }
         # Written before the person's prompt runs, so one that writes itself with Write-Host
-        # is marked too. P rather than A: A starts a fresh line the console behind ConPTY
-        # would not know of, and the two would disagree on where the cursor is.
-        [Console]::Write("$esc]133;P;k=i$bel")
+        # is marked too. A starts a fresh line, which the console behind ConPTY does not:
+        # the script starts it first, so the two agree on where the cursor is.
+        $column = try { [Console]::CursorLeft } catch { 0 }
+        if ($column -ne 0) { [Console]::Write("`r`n") }
+        [Console]::Write("$esc]133;A$bel")
         # The person's prompt may show whether the command failed, so it sees $? as it was.
         if (-not $succeeded) { Write-Error 'failed' -ErrorAction Ignore }
         $text = @(& $state.Prompt) -join ' '
