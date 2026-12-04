@@ -162,7 +162,7 @@ impl Condr {
             .child(
                 h_flex()
                     .gap_2()
-                    .items_start()
+                    .items_center()
                     .child(icon)
                     .child(
                         div()
