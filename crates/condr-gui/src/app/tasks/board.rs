@@ -138,17 +138,19 @@ impl Condr {
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| this.focus_task_cards(window, cx)),
             )
-            // A click on the background closes an Agent's terminal; a form stays (ADR 0092).
-            // Every card, row and heading in here claims its own click.
+            // A click on the background closes an Agent's terminal or a To do Task's form;
+            // a new Task's form stays (ADR 0092). Every card, row and heading in here claims
+            // its own click.
             .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
                 let ClickEvent::Mouse(click) = event else {
                     return;
                 };
                 let moved = (click.up.position - click.down.position).magnitude();
-                if moved <= 2.
-                    && this.task_form.is_none()
-                    && this.tasks_view().tasks_selection.is_some()
-                {
+                let open = match &this.task_form {
+                    Some(form) => form.home.is_some(),
+                    None => this.tasks_view().tasks_selection.is_some(),
+                };
+                if moved <= 2. && open {
                     this.close_task_area(window, cx);
                 }
             }))

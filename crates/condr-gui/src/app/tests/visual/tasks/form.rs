@@ -115,6 +115,46 @@ fn a_new_task_saves_with_the_shortcut_and_unsaved_changes_ask_before_they_go() {
 }
 
 #[test]
+fn a_click_on_the_cards_background_closes_a_to_do_form_and_keeps_a_new_one() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    let (view, window, _server, mut cli) = tasks_gui(&mut cx);
+    let task = create_task(&mut cli, "Fix the login redirect", None);
+    assert!(wait_until(window, |window| gui_tasks(window, &view).len() == 1));
+    window.update(|window, cx| view.update(cx, |this, cx| this.toggle_tasks(window, cx)));
+    draw(window);
+    // Inside the Board's padding, beside every card and heading.
+    let blank = |window: &mut VisualTestContext| {
+        let board = window.debug_bounds("tasks-board").unwrap();
+        window.simulate_click(board.origin + point(px(4.), px(4.)), Modifiers::default());
+        window.run_until_parked();
+        draw(window);
+    };
+
+    click(window, todo_card(task));
+    assert_eq!(form_home(window, &view), Some((1, task)));
+    blank(window);
+    assert!(form_home(window, &view).is_none());
+    assert!(window.debug_bounds("task-form").is_none());
+
+    // An edited one asks first, as a second click on its card does.
+    click(window, todo_card(task));
+    click(window, "task-form-title");
+    window.simulate_input(" now");
+    blank(window);
+    assert!(window.update(|window, cx| window.has_active_dialog(cx)));
+    click(window, "file-choice-discard");
+    assert!(window.debug_bounds("task-form").is_none());
+
+    click(window, "tasks-new-task");
+    blank(window);
+    assert!(
+        window.debug_bounds("task-form").is_some(),
+        "a new Task's form stays"
+    );
+}
+
+#[test]
 fn a_form_closes_when_another_client_deletes_its_task_and_follows_one_that_starts() {
     let _serial_guard = acquire_visual_test_lock();
     let mut cx = TestAppContext::single();
