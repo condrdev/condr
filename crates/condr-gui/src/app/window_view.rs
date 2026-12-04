@@ -123,6 +123,8 @@ pub(super) struct WindowView {
     pub(super) tasks_dock: Option<super::tasks::TasksDock>,
     /// Where the Board's columns are scrolled across, which its scrollbar shows.
     pub(super) tasks_board_scroll: ScrollHandle,
+    /// The places this window showed, for Go Back and Go Forward (ADR 0093).
+    pub(super) back_forward: super::back_forward::BackForward,
     _activation_subscription: Subscription,
     _bounds_subscription: Subscription,
     _focus_lost_subscription: Subscription,
@@ -191,6 +193,7 @@ impl WindowView {
             tasks_focus: cx.focus_handle(),
             tasks_dock: None,
             tasks_board_scroll: ScrollHandle::new(),
+            back_forward: Default::default(),
             _activation_subscription: activation_subscription,
             _bounds_subscription: bounds_subscription,
             _focus_lost_subscription: focus_lost_subscription,

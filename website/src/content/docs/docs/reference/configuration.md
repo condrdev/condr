@@ -123,7 +123,7 @@ Each entry replaces one action's default keys on this platform; `[]` leaves it n
 
 | Group | Names |
 | --- | --- |
-| Application | `open-settings`, `toggle-sidebar`, `toggle-right-sidebar`, `open-git-graph`, `search-actions`, `go-to` |
+| Application | `open-settings`, `toggle-sidebar`, `toggle-right-sidebar`, `open-git-graph`, `search-actions`, `go-to`, `go-back`, `go-forward` |
 | Devices | `connect-remote-device`, `reconnect-device` |
 | Workspaces | `next-workspace`, `previous-workspace`, `new-workspace`, `rename-workspace`, `close-workspace` |
 | Agents | `next-agent`, `previous-agent` |

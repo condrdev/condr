@@ -89,6 +89,10 @@ _Avoid_: Current directory, identity cwd
 Which Workspace and which Tab one Client shows. It is that Client's own state, never part of the Session or its Snapshot (ADR 0021): two Clients on one Server look at different things, and selecting a Workspace or Tab in the GUI sends nothing. `ActivateWorkspace` and `ActivateTab` are requests to every Client to show a target, arriving as the `Activated` event; the CLI's `focus` commands and `--focus` flags send them. The GUI remembers its View, its window and its sidebars across runs in its own state file (ADR 0023).
 _Avoid_: Active Workspace, active Tab, selection
 
+**Go Back / Go Forward**:
+Returning to a place a window showed before, or ahead again after going back (ADR 0093): by the mouse's back and forward buttons, a three-finger swipe on macOS, or the `go-back` and `go-forward` actions. A place is a page covering the content area, or a Tab the window drew with its focused Pane; moving the focus inside a Tab changes that Tab's place, and a jump to another of its Panes adds one. Each window keeps its own places, in memory only. In Chinese, 后退 and 前进. Nothing to do with a Forward.
+_Avoid_: History, navigation history, Navigate
+
 **Tab**:
 A Workspace's view, optionally named by the user: a layout that owns an arrangement of Panes, terminals and viewers alike, and its current focus (ADR 0078). A Tab with no name is labelled by its focused Pane, a viewer by its kind ("Diff", "Preview", "Git Graph"). Dragging a Tab onto another Tab's Pane puts all of it beside that Pane, and dragging the shown Tab onto its own Pane's edge puts it beside the Tab closing it would show; dragging a Pane's header onto the Tab strip, or its menu's Move to New Tab, gives it a Tab of its own. The GUI numbers open Tabs from 1 in their current Workspace order, recalculating after reordering or closing. An unnamed Tab displays only its centered number; a named Tab displays the number followed by its user-provided name. The number is derived presentation, not a stable identity or a persisted name.
 

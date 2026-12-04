@@ -1,4 +1,5 @@
 mod actions;
+mod back_forward;
 mod config;
 mod connection;
 mod connection_status;
@@ -233,6 +234,8 @@ actions!(
         PreviousWorkspace,
         NextAgent,
         PreviousAgent,
+        GoBack,
+        GoForward,
         TerminalTab,
         TerminalBackTab,
         QuitApp,

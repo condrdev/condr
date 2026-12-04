@@ -173,7 +173,9 @@ impl Condr {
                 let focus = focus.clone();
                 move |_, window, cx| {
                     let accepted = owner
-                        .update(cx, |app, cx| app.select_pane(key, pane_id, window, cx))
+                        .update(cx, |app, cx| {
+                            app.select_pane_as(key, pane_id, false, window, cx)
+                        })
                         .unwrap_or(false);
                     if accepted {
                         focus.focus(window, cx);

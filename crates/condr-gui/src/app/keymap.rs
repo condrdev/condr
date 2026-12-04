@@ -163,6 +163,22 @@ pub(super) const GROUPS: &[(&str, &[Shortcut])] = &[
                 Needs::Nothing,
                 on(&["cmd-p"], &["ctrl-shift-k"]),
             ),
+            // No default key: the mouse's back and forward buttons are its way in, and the
+            // usual chords move the focus or the Agent here (ADR 0093).
+            shortcut(
+                "go-back",
+                "keymap.action.go_back",
+                &GoBack,
+                Needs::Nothing,
+                &[],
+            ),
+            shortcut(
+                "go-forward",
+                "keymap.action.go_forward",
+                &GoForward,
+                Needs::Nothing,
+                &[],
+            ),
         ],
     ),
     (

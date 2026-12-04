@@ -160,7 +160,7 @@ impl Condr {
             self.select_task_card(key, pane_id, true, window, cx);
             return true;
         }
-        self.select_pane(key, pane_id, window, cx)
+        self.select_pane_as(key, pane_id, false, window, cx)
     }
 
     /// Shows a Pane's Tab and targets the Pane, whatever page covered it, Tasks included
@@ -173,10 +173,24 @@ impl Condr {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        self.select_pane_as(key, pane_id, true, window, cx)
+    }
+
+    /// `select_pane`, where `jump` says whether going to another Pane of the shown Tab
+    /// gets a place of its own for Go Back; a press inside the Pane only moves the focus
+    /// (ADR 0093).
+    pub(super) fn select_pane_as(
+        &mut self,
+        key: ConnectionKey,
+        pane_id: PaneId,
+        jump: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         // The Tasks window shows Tasks alone: a Pane shows in the main window (ADR 0092).
         if self.window_view(window).scope == WindowScope::Tasks {
             self.in_window(self.main_window(), cx, move |this, window, cx| {
-                this.select_pane(key, pane_id, window, cx);
+                this.select_pane_as(key, pane_id, jump, window, cx);
             });
             return true;
         }
@@ -209,6 +223,9 @@ impl Condr {
         self.mark_pane_seen(key, pane_id);
         if can_mutate && !server_focused {
             self.send_layout_to(key, LayoutCommand::FocusPane { pane_id });
+            if jump && let Some(view) = self.windows.iter_mut().find(|view| view.handle == home) {
+                view.back_forward.jump();
+            }
         }
         self.rebuild_dock(window, cx);
         self.focus_pane_panel(

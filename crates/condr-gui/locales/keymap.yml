@@ -47,6 +47,12 @@ keymap:
     go_to:
       en: 'Search: Go to'
       zh-CN: '搜索：前往'
+    go_back:
+      en: Go Back
+      zh-CN: 后退
+    go_forward:
+      en: Go Forward
+      zh-CN: 前进
     connect_remote_device:
       en: Connect remote device
       zh-CN: 连接远程设备

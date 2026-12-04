@@ -160,4 +160,6 @@ action_handlers! {
     }
     action_next_agent(NextAgent) |this, window, cx| { this.cycle_agent(1, window, cx); }
     action_previous_agent(PreviousAgent) |this, window, cx| { this.cycle_agent(-1, window, cx); }
+    action_go_back(GoBack) |this, window, cx| { this.go_back_forward(-1, window, cx); }
+    action_go_forward(GoForward) |this, window, cx| { this.go_back_forward(1, window, cx); }
 }

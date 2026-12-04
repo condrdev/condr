@@ -1,3 +1,4 @@
+use super::back_forward::back_forward_buttons;
 use super::icons::CondrIconName;
 use super::left_sidebar::{DragPreview, DropTarget, attach_drop_target, drop_index};
 use super::sidebar_motion::width_between;
@@ -927,6 +928,7 @@ impl Render for Condr {
         }
         self.ask_file_prompts(window, cx);
         self.ask_run_settings(window);
+        self.note_place(window);
         if self.window_view(window).page == ContentPage::Settings
             && let Some(settings) = self.settings.clone()
         {
@@ -1117,6 +1119,9 @@ impl Render for Condr {
             .on_action(cx.listener(Self::action_previous_workspace))
             .on_action(cx.listener(Self::action_next_agent))
             .on_action(cx.listener(Self::action_previous_agent))
+            .on_action(cx.listener(Self::action_go_back))
+            .on_action(cx.listener(Self::action_go_forward))
+            .child(back_forward_buttons(cx.weak_entity()))
             .size_full()
             .flex()
             .flex_col()
@@ -1291,6 +1296,8 @@ impl Condr {
             .track_focus(&view.focus_handle)
             .on_key_down(cx.listener(Self::key_down))
             .on_key_up(cx.listener(Self::key_up))
+            .on_action(cx.listener(Self::action_go_back))
+            .on_action(cx.listener(Self::action_go_forward))
             .on_action(cx.listener(Self::action_open_settings))
             .on_action(cx.listener(Self::action_close_settings))
             .on_action(cx.listener(Self::action_open_search))
@@ -1302,6 +1309,7 @@ impl Condr {
             .size_full()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
+            .child(back_forward_buttons(cx.weak_entity()))
             .child(self.render_settings(settings, window, cx))
             .when(self.fps_monitor, |this| this.child(fps_monitor(window, cx)))
             .into_any_element()
