@@ -1273,7 +1273,7 @@ fn git_graph(
     cx.update(|cx| apply_appearance(Appearance::Light, None, cx));
     shot(cx, window, directory, "05q-settings-appearance-light");
     cx.update(|cx| apply_appearance(appearance, None, cx));
-    // Settings > Sidebar, then the sidebar with every row it hides hidden (ADR 0091).
+    // Settings > Sidebar (ADR 0091).
     cx.update_window(window, |_, _, cx| {
         settings_view.update(cx, |this, cx| {
             this.go_to(SettingsTarget::Page(SettingsPageId::Sidebar), cx)
@@ -1288,18 +1288,6 @@ fn git_graph(
     update(cx, window, view, |this, window, cx| {
         this.settings = None;
         this.show_page(ContentPage::Workspace, window, cx)
-    });
-    let hidden = SidebarEntries {
-        search: false,
-        tasks: false,
-        experts: false,
-    };
-    update(cx, window, view, |this, _, cx| {
-        this.set_sidebar_entries(hidden, cx)
-    });
-    shot(cx, window, directory, "05s-sidebar-rows-hidden");
-    update(cx, window, view, |this, _, cx| {
-        this.set_sidebar_entries(SidebarEntries::default(), cx)
     });
     admin
         .layout(LayoutCommand::RemoveWorktree {
@@ -1324,6 +1312,19 @@ fn git_graph(
     // is not what the later shots show.
     cx.update_window(window, |_, window, cx| window.clear_notifications(cx))
         .unwrap();
+    // The sidebar with every row Settings > Sidebar hides hidden (ADR 0091).
+    let hidden = SidebarEntries {
+        search: false,
+        tasks: false,
+        experts: false,
+    };
+    update(cx, window, view, |this, _, cx| {
+        this.set_sidebar_entries(hidden, cx)
+    });
+    shot(cx, window, directory, "05s-sidebar-rows-hidden");
+    update(cx, window, view, |this, _, cx| {
+        this.set_sidebar_entries(SidebarEntries::default(), cx)
+    });
 }
 
 /// Waits until a dialog opened deferred is up and drawn.
