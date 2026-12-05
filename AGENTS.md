@@ -81,6 +81,7 @@ cargo test             # all tests
 cargo test <name>      # one test
 cargo clippy           # lint
 cargo fmt              # format
+script/isolated/isolated.sh start   # a Server and GUI from target/debug, apart from the ones in use
 ```
 
 ## Architecture principles
