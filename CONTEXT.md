@@ -235,7 +235,7 @@ The GUI's Simplified Chinese keeps Condr's own concepts in English, as condr.dev
 
 | English | zh-CN |
 |---|---|
-| Workspace, Tab, Pane, Session, Server, Agent, Worktree, Managed Worktree, Diff Pane, Preview Pane, Git Graph, Needs you, Peer-to-peer, Task, Tasks, To do, Team, Role, Leader, Experts | unchanged |
+| Workspace, Tab, Pane, Session, Server, Agent, Worktree, Managed Worktree, Diff Pane, Preview Pane, Git Graph, Needs you, Peer-to-peer, Task, Tasks, To do, Team, Role, Leader, Experts, Forward Ports | unchanged |
 | Unknown, Idle, Working, Blocked, Done, Error (Agent states), Bell | unchanged |
 | Condr, Condr Cloud, Companion, Shell, agent CLI and editor names, `Local` (this machine's Device name) | unchanged |
 | Device | 设备 |
@@ -245,7 +245,7 @@ The GUI's Simplified Chinese keeps Condr's own concepts in English, as condr.dev
 | Session Snapshot | Session 快照 |
 | Invite | 邀请 |
 | Relay | 中继 |
-| Forward, Forward Ports | 端口转发 |
+| Forward | 端口转发 |
 | Settings | 设置 |
 | Appearance | 外观 |
 | Color Scheme | 配色方案 |

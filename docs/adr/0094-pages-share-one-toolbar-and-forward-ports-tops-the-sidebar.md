@@ -19,7 +19,7 @@ The cards of Experts and Forward Ports stay centred under it, three to a row.
 
 **One Device menu.** The three pages' Device menus look alike: a ghost button with the filter icon and what is chosen, its rows drawn as Tasks' scope rows, a Device not connected marked, and the menu shown with a single Device too; only a page without any Device leaves it out. Tasks and Forward Ports start it with All Devices, which Tasks called All; Experts has none, since a Team is kept on one Device, and shows no counts, since it lists only the chosen Device's Teams.
 
-**Ports is Forward Ports.** The interface calls the page, its row, its Settings switch and its action Forward Ports, 端口转发 in Chinese; the code keeps `ports`, `[client.sidebar] ports` and `toggle-ports`.
+**Ports is Forward Ports.** The interface calls the page, its row, its Settings switch and its action Forward Ports, in Chinese too, as Tasks and Experts are; the code keeps `ports`, `[client.sidebar] ports` and `toggle-ports`.
 
 **Its row tops the sidebar.** Under Experts, in the main window and in a remote Device's window or its Workspace's; a local Device's has nothing to forward, so its windows have no row. It shows the window's count of forwards on its right; collapsed, its icon, the count in the tooltip. Settings > Sidebar has a switch for it, on by default. `toggle-ports`, without a default key, opens and closes it, and Search lists it. ⇄ N at the bottom of the sidebar is gone.
 

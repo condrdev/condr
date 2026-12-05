@@ -37,7 +37,7 @@ keymap:
       zh-CN: 切换 Experts
     toggle_ports:
       en: Toggle Forward Ports
-      zh-CN: 切换端口转发
+      zh-CN: 切换 Forward Ports
     toggle_tasks:
       en: Toggle Tasks
       zh-CN: 切换 Tasks

@@ -26,10 +26,10 @@ ports:
     zh-CN: 'localhost:%{remote} 已被占用，因此改用 %{local}'
   title:
     en: Forward Ports
-    zh-CN: 端口转发
+    zh-CN: Forward Ports
   title_count:
     en: 'Forward Ports (%{count})'
-    zh-CN: '端口转发（%{count}）'
+    zh-CN: 'Forward Ports（%{count}）'
   all_devices:
     en: All Devices
     zh-CN: 所有设备
