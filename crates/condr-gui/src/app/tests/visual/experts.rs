@@ -31,6 +31,23 @@ fn draw(window: &mut VisualTestContext) {
     window.update(|window, cx| _ = window.draw(cx));
 }
 
+/// Waits for the Server's answer to watching `workspace`'s Team log, an empty reset, so
+/// it cannot land after a test's own updates and wipe them.
+fn wait_for_the_watched_log(
+    window: &mut VisualTestContext,
+    view: &Entity<Condr>,
+    workspace: WorkspaceId,
+) {
+    assert!(wait_until(window, |window| {
+        draw(window);
+        window.read(|app| {
+            view.read(app)
+                .connection(1)
+                .is_some_and(|connection| connection.device_teams.logs.contains_key(&workspace))
+        }) && window.debug_bounds("team-log-empty").is_some()
+    }));
+}
+
 fn click(window: &mut VisualTestContext, selector: &'static str) {
     let bounds = window
         .debug_bounds(selector)
@@ -466,10 +483,7 @@ fn the_team_log_viewer_follows_its_workspaces_run() {
             });
         });
     });
-    assert!(wait_until(window, |window| {
-        draw(window);
-        window.debug_bounds("team-log-empty").is_some()
-    }));
+    wait_for_the_watched_log(window, &view, workspace);
     assert!(window.read(|app| {
         view.read(app)
             .connection(1)
@@ -651,10 +665,7 @@ fn the_team_log_follows_new_messages_only_from_its_bottom() {
             });
         });
     });
-    assert!(wait_until(window, |window| {
-        draw(window);
-        window.debug_bounds("team-log-empty").is_some()
-    }));
+    wait_for_the_watched_log(window, &view, workspace);
     let entry = |id: u64| TeamLogEntry {
         id,
         at: 1_700_000_000_000,
