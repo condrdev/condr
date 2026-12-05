@@ -680,6 +680,8 @@ fn a_workspace_above_several_repositories_shows_each_one() {
         }),
         "each repository's change is listed, named from the Root"
     );
+    // A click while the sidebar still slides lands where the node no longer is.
+    settle_sidebars(window, &view);
     assert!(window.debug_bounds("changes-tracked-dir-web").is_some());
 
     // A node folds its repository's tree and no other.
