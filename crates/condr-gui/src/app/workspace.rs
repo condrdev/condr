@@ -708,20 +708,9 @@ impl Condr {
                     .items_center()
                     .child(img(APP_LOGO).size_12())
                     .child(
-                        v_flex()
-                            .child(
-                                div().text_xl().child(t!(
-                                    "workspace.welcome.title",
-                                    app = condr_core::APP_NAME
-                                )),
-                            )
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .italic()
-                                    .text_color(cx.theme().muted_foreground)
-                                    .child(t!("workspace.welcome.tagline")),
-                            ),
+                        div()
+                            .text_xl()
+                            .child(t!("workspace.welcome.title", app = condr_core::APP_NAME)),
                     ),
             )
             .child(

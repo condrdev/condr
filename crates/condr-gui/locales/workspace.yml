@@ -20,9 +20,6 @@ workspace:
     title:
       en: 'Welcome to %{app}'
       zh-CN: '欢迎使用 %{app}'
-    tagline:
-      en: Agents that never hang up
-      zh-CN: 永不挂断的 Agent
     get_started:
       en: GET STARTED
       zh-CN: 开始使用
