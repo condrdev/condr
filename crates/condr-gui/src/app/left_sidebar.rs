@@ -19,7 +19,7 @@ pub(super) struct SidebarEntries {
     pub(super) search: bool,
     pub(super) tasks: bool,
     pub(super) experts: bool,
-    /// Forward Ports, in every window with a sidebar (ADR 0094).
+    /// Forward Ports, in every window that shows it (ADR 0094).
     pub(super) ports: bool,
 }
 
@@ -1082,7 +1082,7 @@ impl Condr {
                     self.render_collapsed_experts_entry(view.page == ContentPage::Experts, cx),
                 )
             })
-            .when(shown.ports, |this| {
+            .when(shown.ports && self.shows_ports(view.scope), |this| {
                 this.child(self.render_collapsed_ports_entry(view, cx))
             })
             .children(avatars)

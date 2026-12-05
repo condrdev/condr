@@ -154,6 +154,19 @@ impl Condr {
             .collect()
     }
 
+    /// Whether a window shows Forward Ports: the main window, or a remote Device's or its
+    /// Workspace's. A local Device's has nothing to forward, and a Tab window and the Tasks
+    /// window have no sidebar (ADR 0094).
+    pub(super) fn shows_ports(&self, scope: WindowScope) -> bool {
+        match scope {
+            WindowScope::Main => true,
+            WindowScope::Device(_) | WindowScope::Workspace(..) => {
+                !self.forwardable(scope).is_empty()
+            }
+            WindowScope::Tab(..) | WindowScope::Tasks => false,
+        }
+    }
+
     /// Forwards in a window's scope, for the sidebar's row.
     pub(super) fn forward_count(&self, scope: WindowScope) -> usize {
         self.forwardable(scope)
@@ -177,11 +190,10 @@ impl Condr {
     }
 
     /// The sidebar's Forward Ports row and `toggle-ports`: open the page on every Device in
-    /// the window's scope, or leave it. A Tab window and the Tasks window have no sidebar
-    /// and no page (ADR 0094).
+    /// the window's scope, or leave it, in a window that shows it (ADR 0094).
     pub(super) fn toggle_ports(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let view = self.window_view(window);
-        if matches!(view.scope, WindowScope::Tab(..) | WindowScope::Tasks) {
+        if !self.shows_ports(view.scope) {
             return;
         }
         if matches!(view.page, ContentPage::Ports(_)) {
@@ -573,6 +585,11 @@ impl Condr {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let devices = self.forwardable(view.scope);
+        // A Device removed since shows as All Devices, so Forward a Port picks one there is.
+        let scope = match scope {
+            PortsScope::Device(key) if !devices.contains(&key) => PortsScope::All,
+            scope => scope,
+        };
         let shown: Vec<ConnectionKey> = match scope {
             PortsScope::All => devices.clone(),
             PortsScope::Device(key) => vec![key],
@@ -611,8 +628,12 @@ impl Condr {
             .debug_selector(|| "ports-page".into())
             .size_full()
             .child(
-                page_toolbar(h_flex().children(menu), h_flex().children(forward), cx)
-                    .debug_selector(|| "ports-toolbar".into()),
+                page_toolbar(
+                    h_flex().min_w_0().children(menu),
+                    h_flex().children(forward),
+                    cx,
+                )
+                .debug_selector(|| "ports-toolbar".into()),
             )
             .child(
                 div()
@@ -876,7 +897,7 @@ impl Condr {
             .into_any_element()
     }
 
-    /// The Forward Ports row topping the sidebar of every window that has one, with the
+    /// The Forward Ports row topping the sidebar of a window that shows the page, with the
     /// window's count of forwards, lit while the page shows (ADR 0094).
     pub(super) fn render_ports_entry(
         &self,
@@ -975,9 +996,10 @@ impl Condr {
             .and_then(|form| Some(form.error.as_ref()?.message().to_owned()))
     }
 
+    /// The Device Forward a Port's dialog forwards from, while it is open.
     #[cfg(test)]
-    pub(super) fn ports_form_open(&self) -> bool {
-        self.ports_form.is_some()
+    pub(super) fn ports_form_device(&self) -> Option<ConnectionKey> {
+        self.ports_form.as_ref().map(|form| form.device)
     }
 
     /// Stop under a card's ⋯, whose menu items carry no selector.

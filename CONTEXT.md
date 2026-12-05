@@ -198,7 +198,7 @@ The page under the Tasks row in the main window's sidebar where a Device's Teams
 _Avoid_: Teams page
 
 **Forward Ports**:
-The page where the GUI's Forwards are made, shown as cards and stopped (ADR 0061, ADR 0094), opened and closed by its row near the top of every window's sidebar or `toggle-ports`. It shows the Forwards of the window's remote Devices, narrowed to one from its toolbar.
+The page where the GUI's Forwards are made, shown as cards and stopped (ADR 0061, ADR 0094), opened and closed by its row near the top of the sidebar, in the main window and a remote Device's or its Workspace's, or `toggle-ports`. It shows the Forwards of the window's remote Devices, narrowed to one from its toolbar.
 _Avoid_: Ports page, Ports
 
 **Search**:

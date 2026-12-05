@@ -1,5 +1,6 @@
 use super::*;
 use crate::app::ports::PortsScope;
+use crate::app::window_view::WindowScope;
 use std::io::{Read as _, Write as _};
 
 /// A loopback service on "the Device" that echoes each connection.
@@ -117,7 +118,11 @@ fn the_ports_page_forwards_a_devices_port_and_stops_it() {
     );
     window.run_until_parked();
     assert!(!has_dialog(window));
-    assert!(!window.read(|app| view.read(app).ports_form_open()));
+    assert!(
+        window
+            .read(|app| view.read(app).ports_form_device())
+            .is_none()
+    );
     draw(window);
     assert!(window.debug_bounds("ports-empty").is_none());
     assert!(window.debug_bounds("sidebar-ports-count").is_some());
@@ -142,6 +147,20 @@ fn the_ports_page_forwards_a_devices_port_and_stops_it() {
     window.run_until_parked();
     assert!(window.read(|app| view.read(app).forward_local_ports(1).is_empty()));
     assert!(std::net::TcpStream::connect(("127.0.0.1", local)).is_err());
+
+    // A Device removed since shows as All Devices, whose Forward a Port picks one there is.
+    window.update(|window, cx| {
+        view.update(cx, |this, _| {
+            this.window_view_mut(window).page = ContentPage::Ports(PortsScope::Device(42));
+        })
+    });
+    click(window, "forward-port");
+    assert_eq!(
+        window.read(|app| view.read(app).ports_form_device()),
+        Some(1)
+    );
+    click(window, "dialog-cancel");
+    assert!(!has_dialog(window));
 
     // Choosing a Device in the sidebar leaves the page.
     window.update(|window, cx| {
@@ -179,7 +198,7 @@ fn the_ports_page_forwards_a_devices_port_and_stops_it() {
 }
 
 /// Without a remote Device the page says so and offers to connect one, rather than a
-/// form with nothing to forward from (ADR 0094).
+/// form with nothing to forward from; a local Device's own window has no row (ADR 0094).
 #[test]
 fn without_a_remote_device_the_ports_page_offers_to_connect_one() {
     let _serial_guard = acquire_visual_test_lock();
@@ -192,6 +211,19 @@ fn without_a_remote_device_the_ports_page_offers_to_connect_one() {
     assert!(window.debug_bounds("ports-connect").is_some());
     assert!(window.debug_bounds("forward-port").is_none());
     assert!(window.debug_bounds("ports-scope").is_none());
+
+    let scope = WindowScope::Device(1);
+    window.update(|window, cx| {
+        view.update(cx, |this, cx| this.open_in_new_window(scope, window, cx))
+    });
+    window.run_until_parked();
+    let handle = window
+        .read(|app| view.read(app).window_for(scope))
+        .expect("the Device has its own window");
+    let mut detached = VisualTestContext::from_window(handle, window);
+    draw(&mut detached);
+    assert!(detached.debug_bounds("sidebar-search").is_some());
+    assert!(detached.debug_bounds("sidebar-ports").is_none());
 }
 
 /// While the Forward Ports page shows, the sidebar lights no Device or Workspace: a click on the

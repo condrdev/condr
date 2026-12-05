@@ -41,9 +41,9 @@ pub(super) enum Needs {
     GitHistory,
     /// The main window, the only one Tasks mode shows in (ADR 0068).
     MainWindow,
-    /// A window with a left sidebar, where Forward Ports shows: not a Tab window or the
-    /// Tasks window (ADR 0094).
-    Sidebar,
+    /// A window that shows Forward Ports: the main window, or a remote Device's or its
+    /// Workspace's (ADR 0094).
+    Ports,
 }
 
 const MAC: bool = cfg!(target_os = "macos");
@@ -145,7 +145,7 @@ pub(super) const GROUPS: &[(&str, &[Shortcut])] = &[
                 "toggle-ports",
                 "keymap.action.toggle_ports",
                 &TogglePorts,
-                Needs::Sidebar,
+                Needs::Ports,
                 &[],
             ),
             // No default key, as New Workspace has none (ADR 0068).

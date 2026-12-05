@@ -398,7 +398,8 @@ impl Condr {
         let shown = self.sidebar_entries;
         let tasks = main && shown.tasks;
         let experts = main && shown.experts;
-        if !(shown.search || tasks || experts || shown.ports) {
+        let ports = shown.ports && self.shows_ports(view.scope);
+        if !(shown.search || tasks || experts || ports) {
             return None;
         }
         let owner = cx.weak_entity();
@@ -434,9 +435,7 @@ impl Condr {
                         this.child(self.render_tasks_entry(page == ContentPage::Tasks, cx))
                     })
                     .children(experts)
-                    .when(shown.ports, |this| {
-                        this.child(self.render_ports_entry(view, cx))
-                    }),
+                    .when(ports, |this| this.child(self.render_ports_entry(view, cx))),
             )
             .child(Separator::horizontal().color(cx.theme().sidebar_border));
         Some(entries.into_any_element())
