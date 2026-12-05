@@ -711,8 +711,8 @@ impl Condr {
         div().min_w_0().child(menu).into_any_element()
     }
 
-    /// What the page shows without a card: what forwarding is for, and the way to the
-    /// first, through connecting a remote Device when there is none (`scope` `None`).
+    /// What the page shows without a card: why there is none, and the way to the first,
+    /// through connecting a remote Device when there is none (`scope` `None`).
     fn render_ports_empty(&self, scope: Option<PortsScope>, cx: &mut Context<Self>) -> AnyElement {
         let muted = cx.theme().muted_foreground;
         let owner = cx.weak_entity();
@@ -753,14 +753,6 @@ impl Condr {
                     .text_color(muted),
             )
             .child(div().text_base().font_semibold().child(title.into_owned()))
-            .child(
-                div()
-                    .max_w(rems(28.))
-                    .text_center()
-                    .text_sm()
-                    .text_color(muted)
-                    .child(t!("ports.empty.description").into_owned()),
-            )
             .child(div().pt_1().child(action))
             .into_any_element()
     }

@@ -40,9 +40,6 @@ ports:
     no_device:
       en: No remote Device connected
       zh-CN: 还没有连接远程设备
-    description:
-      en: Forward a port on a remote Device to localhost on this machine, and open what runs there in your browser.
-      zh-CN: 把远程设备上的端口转发到本机的 localhost，就能在浏览器里打开那边运行的服务。
   form:
     title:
       en: Forward a Port

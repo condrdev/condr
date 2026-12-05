@@ -27,7 +27,7 @@ The cards of Experts and Forward Ports stay centred under it, three to a row.
 
 **Forward a Port is a dialog.** The toolbar's button opens it: the Device, always offered, the page's when it shows one, a Device not connected shown but not chosen; the Device's port; and the local port, optional, with what leaving it empty does said under it. A port that is not one, or one already forwarded, is refused under its field, and what fails beyond them, the Device or its Stream connection, under the form (ADR 0020). The dialog stays until the forward is bound, then closes on its card; a forward that fails after it was closed raises a toast.
 
-**What the page says without a card.** Without a remote Device: what forwarding is for, and Connect Remote Device, its menu as in the sidebar. With one but nothing forwarded: the same words and Forward a Port.
+**What the page says without a card.** Without a remote Device: that none is connected, and Connect Remote Device, its menu as in the sidebar. With one but nothing forwarded: that nothing is, and Forward a Port. Neither explains forwarding under it.
 
 ## Considered
 
