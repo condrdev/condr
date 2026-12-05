@@ -403,15 +403,21 @@ impl Condr {
     }
 
     /// The sidebar rows above everything: Search, then in the main window Tasks and
-    /// Experts (ADR 0091).
+    /// Experts (ADR 0091), less those Settings > Sidebar hides; none when it hides all.
     pub(in crate::app) fn render_page_entries(
         &self,
         page: ContentPage,
         main: bool,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> Option<AnyElement> {
+        let shown = self.sidebar_entries;
+        let tasks = main && shown.tasks;
+        let experts = main && shown.experts;
+        if !(shown.search || tasks || experts) {
+            return None;
+        }
         let owner = cx.weak_entity();
-        let experts = main.then(|| {
+        let experts = experts.then(|| {
             h_flex()
                 .id("sidebar-experts")
                 .debug_selector(|| "sidebar-experts".into())
@@ -430,20 +436,22 @@ impl Condr {
                     let _ = owner.update(cx, |this, cx| this.toggle_experts(window, cx));
                 })
         });
-        v_flex()
+        let entries = v_flex()
             .flex_1()
             .gap_2()
             .child(
                 v_flex()
                     .gap_px()
-                    .child(self.render_search_entry(cx))
-                    .when(main, |this| {
+                    .when(shown.search, |this| {
+                        this.child(self.render_search_entry(cx))
+                    })
+                    .when(tasks, |this| {
                         this.child(self.render_tasks_entry(page == ContentPage::Tasks, cx))
                     })
                     .children(experts),
             )
-            .child(Separator::horizontal().color(cx.theme().sidebar_border))
-            .into_any_element()
+            .child(Separator::horizontal().color(cx.theme().sidebar_border));
+        Some(entries.into_any_element())
     }
 
     /// The Experts icon under the Tasks icon in the collapsed sidebar.

@@ -148,6 +148,7 @@ use ime::TerminalComposition;
 use keymap::SHORTCUT_CONTEXT;
 #[cfg(test)]
 use keymap::TAB_MODIFIER;
+use left_sidebar::SidebarEntries;
 #[cfg(test)]
 use left_sidebar::*;
 use new_workspace::{NewWorkspaceDialog, NewWorkspaceWay};
@@ -354,6 +355,8 @@ pub(crate) struct Condr {
     notifications: bool,
     /// Whether the machine is kept from sleeping and blanking while Condr runs.
     keep_awake: bool,
+    /// Which rows top the sidebar (ADR 0091).
+    sidebar_entries: SidebarEntries,
     updates: UpdateCheck,
     /// The OS request behind `keep_awake`; dropping it lets the machine sleep again.
     /// Windows implements it with `SetThreadExecutionState`, which is per thread: it must
@@ -511,6 +514,7 @@ impl Condr {
             fps_monitor,
             notifications,
             keep_awake,
+            sidebar_entries,
             auto_check_updates,
             update_channel,
             terminal_font,
@@ -633,6 +637,7 @@ impl Condr {
             fps_monitor,
             notifications,
             keep_awake,
+            sidebar_entries,
             updates: UpdateCheck::new(auto_check_updates, update_channel),
             _keep_awake: None,
             right_sidebar: RightSidebarState::default(),

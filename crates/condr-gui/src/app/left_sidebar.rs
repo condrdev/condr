@@ -12,6 +12,36 @@ pub(super) use agents::AgentsOrder;
 pub(super) use drag_drop::*;
 pub(super) use icon::*;
 
+/// Which rows top the sidebar (ADR 0091). Settings > Sidebar hides any of them; what a
+/// hidden row opens still opens from Search and its shortcut.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct SidebarEntries {
+    pub(super) search: bool,
+    pub(super) tasks: bool,
+    pub(super) experts: bool,
+}
+
+impl Default for SidebarEntries {
+    fn default() -> Self {
+        Self {
+            search: true,
+            tasks: true,
+            experts: true,
+        }
+    }
+}
+
+impl Condr {
+    pub(super) fn set_sidebar_entries(&mut self, entries: SidebarEntries, cx: &mut Context<Self>) {
+        if self.sidebar_entries == entries {
+            return;
+        }
+        self.sidebar_entries = entries;
+        self.save_sidebar_entries(cx);
+        cx.notify();
+    }
+}
+
 /// The left sidebar as a view of its own. A terminal frame notifies only its Panel, and
 /// GPUI then re-renders every ancestor up to `Condr`; cached, the sidebar keeps its last
 /// render through them and is built again only when `Condr` notifies (ADR 0068).
@@ -305,8 +335,8 @@ impl Condr {
             return self.render_collapsed_sidebar(view, cx);
         }
         let owner = cx.weak_entity();
-        // Above everything: Search, then Tasks and Experts in the main window only
-        // (ADR 0068, ADR 0091).
+        // Above everything: Search, then Tasks and Experts in the main window only, each
+        // unless Settings > Sidebar hides it (ADR 0068, ADR 0091).
         let page_entries = self.render_page_entries(view.page, view.scope == WindowScope::Main, cx);
         let needs_you = self.needs_you_items(view, cx);
         let agents = self.render_agents_section(view, window, cx);
@@ -835,7 +865,7 @@ impl Condr {
         Sidebar::new("condr-sidebar")
             .collapsible(SidebarCollapsible::None)
             .w_full()
-            .header(page_entries)
+            .when_some(page_entries, |this, entries| this.header(entries))
             // Every Blocked agent on every Device, first (ADR 0024); absent when none.
             .children((!needs_you.is_empty()).then(|| {
                 CondrSidebarSection::new(
@@ -973,6 +1003,8 @@ impl Condr {
 
     fn render_collapsed_sidebar(&self, view: &WindowView, cx: &mut Context<Self>) -> AnyElement {
         let owner = cx.weak_entity();
+        let shown = self.sidebar_entries;
+        let main = view.scope == WindowScope::Main;
         let mut avatars = Vec::new();
         for connection in &self.connections {
             let connection_key = connection.key;
@@ -1036,12 +1068,16 @@ impl Condr {
             .text_color(cx.theme().sidebar_foreground)
             .border_r_1()
             .border_color(cx.theme().sidebar_border)
-            .child(self.render_collapsed_search_entry(cx))
-            .when(view.scope == WindowScope::Main, |this| {
+            .when(shown.search, |this| {
+                this.child(self.render_collapsed_search_entry(cx))
+            })
+            .when(main && shown.tasks, |this| {
                 this.child(self.render_collapsed_tasks_entry(view.page == ContentPage::Tasks, cx))
-                    .child(
-                        self.render_collapsed_experts_entry(view.page == ContentPage::Experts, cx),
-                    )
+            })
+            .when(main && shown.experts, |this| {
+                this.child(
+                    self.render_collapsed_experts_entry(view.page == ContentPage::Experts, cx),
+                )
             })
             .children(avatars)
             .into_any_element()

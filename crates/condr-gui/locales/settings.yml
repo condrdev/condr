@@ -39,6 +39,19 @@ settings:
     title:
       en: Licenses
       zh-CN: 许可证
+  sidebar:
+    title:
+      en: Sidebar
+      zh-CN: 侧边栏
+    entries:
+      en: Rows at the top
+      zh-CN: 顶部入口
+    search_description:
+      en: Shift twice still opens it.
+      zh-CN: 隐藏后仍可连按两次 Shift 打开。
+    page_description:
+      en: Search still opens it.
+      zh-CN: 隐藏后仍可从搜索打开。
   notifications:
     title:
       en: Notifications

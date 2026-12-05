@@ -14,6 +14,7 @@ pub(in crate::app) const SETTINGS_NAV_WIDTH: Rems = rems(16.);
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::app) enum SettingsPageId {
     Appearance,
+    Sidebar,
     Notifications,
     Power,
     Shortcuts,
@@ -29,8 +30,9 @@ pub(in crate::app) enum SettingsPageId {
 
 impl SettingsPageId {
     /// The App section: this Client's own, the same whichever Device is picked.
-    pub(in crate::app) const APP: [Self; 7] = [
+    pub(in crate::app) const APP: [Self; 8] = [
         Self::Appearance,
+        Self::Sidebar,
         Self::Notifications,
         Self::Power,
         Self::Shortcuts,
@@ -55,6 +57,7 @@ impl SettingsPageId {
     pub(in crate::app) fn title(self) -> Cow<'static, str> {
         match self {
             Self::Appearance => t!("settings.appearance.title"),
+            Self::Sidebar => t!("settings.sidebar.title"),
             Self::Notifications => t!("settings.notifications.title"),
             Self::Power => t!("settings.power.title"),
             Self::Shortcuts => t!("shortcuts.title"),
@@ -72,6 +75,7 @@ impl SettingsPageId {
     fn icon(self) -> Icon {
         match self {
             Self::Appearance => IconName::Palette.into(),
+            Self::Sidebar => Glyph::PanelLeft.into(),
             Self::Notifications => IconName::Bell.into(),
             Self::Power => IconName::BatteryCharging.into(),
             Self::Shortcuts => IconName::LayoutDashboard.into(),

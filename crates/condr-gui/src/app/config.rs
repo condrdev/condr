@@ -12,7 +12,9 @@ use condr_server::{DeviceKey, SavedServer, load_saved_servers, save_saved_server
 
 use super::open_in::CustomEditor;
 use super::syntax::CodeTheme;
-use super::{Appearance, Condr, Endpoint, OptionAsMeta, TerminalFont, UpdateChannel};
+use super::{
+    Appearance, Condr, Endpoint, OptionAsMeta, SidebarEntries, TerminalFont, UpdateChannel,
+};
 use std::collections::BTreeMap;
 
 const APPEARANCE_KEY: &str = "appearance";
@@ -21,6 +23,8 @@ const LANGUAGE_KEY: &str = "language";
 const FPS_MONITOR_KEY: &str = "fps_monitor";
 const NOTIFICATIONS_KEY: &str = "notifications";
 const KEEP_AWAKE_KEY: &str = "keep_awake";
+/// `[client.sidebar]`: which rows top the sidebar (ADR 0091), each shown unless `false`.
+const SIDEBAR_TABLE: [&str; 2] = ["client", "sidebar"];
 /// `[client.updates]` holds the update check's preferences (ADR 0029).
 const UPDATES_TABLE: [&str; 2] = ["client", "updates"];
 const AUTO_CHECK_KEY: &str = "auto_check";
@@ -66,6 +70,7 @@ pub(super) struct LoadedConfig {
     pub fps_monitor: bool,
     pub notifications: bool,
     pub keep_awake: bool,
+    pub sidebar_entries: SidebarEntries,
     pub auto_check_updates: bool,
     pub update_channel: UpdateChannel,
     pub terminal_font: TerminalFont,
@@ -163,6 +168,13 @@ impl LoadedConfig {
             ),
         };
         let updates = value("updates");
+        let sidebar = value("sidebar");
+        let shown = |key: &str| {
+            sidebar
+                .and_then(|v| v.get(key))
+                .and_then(toml::Value::as_bool)
+                .unwrap_or(true)
+        };
         let terminal = value("terminal");
         let code = value("code");
         let mut terminal_font = TerminalFont::default();
@@ -203,6 +215,11 @@ impl LoadedConfig {
             keep_awake: value(KEEP_AWAKE_KEY)
                 .and_then(toml::Value::as_bool)
                 .unwrap_or(false),
+            sidebar_entries: SidebarEntries {
+                search: shown("search"),
+                tasks: shown("tasks"),
+                experts: shown("experts"),
+            },
             auto_check_updates: updates
                 .and_then(|v| v.get(AUTO_CHECK_KEY))
                 .and_then(toml::Value::as_bool)
@@ -344,6 +361,21 @@ impl Condr {
         let enabled = self.keep_awake;
         self.save_config(cx, move |path| {
             write_client_value(path, KEEP_AWAKE_KEY, toml_edit::value(enabled))
+        });
+    }
+
+    pub(super) fn save_sidebar_entries(&mut self, cx: &mut Context<Self>) {
+        let entries = self.sidebar_entries;
+        self.save_config(cx, move |path| {
+            write_values(
+                path,
+                &SIDEBAR_TABLE,
+                vec![
+                    ("search", toml_edit::value(entries.search)),
+                    ("tasks", toml_edit::value(entries.tasks)),
+                    ("experts", toml_edit::value(entries.experts)),
+                ],
+            )
         });
     }
 
@@ -807,6 +839,41 @@ mod tests {
         assert!(read_config(&path).notifications);
         write_client_value(&path, NOTIFICATIONS_KEY, toml_edit::value(false)).unwrap();
         assert!(!read_config(&path).notifications);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn sidebar_entries_default_shown_and_round_trip() {
+        let directory = std::env::temp_dir().join(format!(
+            "condr-client-sidebar-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let path = directory.join("config.toml");
+        fs::create_dir_all(&directory).unwrap();
+
+        assert_eq!(
+            read_config(&path).sidebar_entries,
+            SidebarEntries::default()
+        );
+        write_values(
+            &path,
+            &SIDEBAR_TABLE,
+            vec![
+                ("experts", toml_edit::value(false)),
+                ("tasks", toml_edit::value("broken")),
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            read_config(&path).sidebar_entries,
+            SidebarEntries {
+                search: true,
+                tasks: true,
+                experts: false,
+            },
+            "a hidden row stays hidden; a malformed one shows"
+        );
         fs::remove_dir_all(directory).unwrap();
     }
 

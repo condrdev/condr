@@ -24,6 +24,10 @@ A few things stay as they are in Chinese:
 - Errors and states sent by a Server, the operating system or an Agent are shown as they were sent.
 - On macOS the Window menu keeps its English name, which is what keeps the system's list of windows in it.
 
+## Choose the sidebar's rows
+
+The sidebar starts with three rows: **Search**, **Tasks** and **Experts**. **Settings > Sidebar** turns each of them off, in the collapsed sidebar too. What a hidden row opens still works: Shift twice opens Search, and Search finds Tasks and Experts.
+
 ## Add an external editor (Open in)
 
 Right-click a file in **Files** or **Changes** to open it in an external IDE or editor. The **Open in** button in the title bar opens the whole Workspace root instead. Both work on local Devices only.

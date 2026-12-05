@@ -687,6 +687,7 @@ impl SettingsView {
                 &self.light_color_scheme,
                 &self.code_theme,
             ),
+            SettingsPageId::Sidebar => sidebar_page(&self.owner),
             SettingsPageId::Notifications => notifications_page(&self.owner),
             SettingsPageId::Power => power_page(&self.owner),
             SettingsPageId::Shortcuts => shortcuts_page(&self.owner, settings, cx),
