@@ -178,7 +178,8 @@ enum ServerCommand {
     /// Revoke a paired device by its fingerprint, or a unique prefix of it, and drop its
     /// live connections
     Revoke {
-        #[arg(value_name = "FINGERPRINT")]
+        // A base64url fingerprint may start with `-`.
+        #[arg(value_name = "FINGERPRINT", allow_hyphen_values = true)]
         key: String,
     },
 }
@@ -1075,6 +1076,10 @@ mod tests {
         assert!(matches!(
             parse(&["revoke", "abcd"]),
             Ok(ServerCommand::Revoke { key }) if key == "abcd"
+        ));
+        assert!(matches!(
+            parse(&["revoke", "-jAbc"]),
+            Ok(ServerCommand::Revoke { key }) if key == "-jAbc"
         ));
     }
 
