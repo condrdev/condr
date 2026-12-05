@@ -1232,6 +1232,40 @@ fn a_device_folds_its_workspaces_away_and_remembers_it() {
         let state = view.read(app).collect_state(app);
         assert!(state.servers.values().all(|server| !server.folded));
     });
+
+    // A Workspace added to the folded Device unfolds it, so the new one shows.
+    fold(window);
+    assert!(window.debug_bounds(row).is_none());
+    let root = TestDirectory::new("fold-add");
+    window.update(|_, cx| {
+        view.update(cx, |this, _| {
+            this.send_layout(LayoutCommand::CreateWorkspace {
+                name: None,
+                root_directory: root.0.clone(),
+            });
+        });
+    });
+    let mut added = None;
+    assert!(
+        wait_until(window, |window| {
+            window.update(|window, cx| _ = window.draw(cx));
+            added = window.read(|app| {
+                let session = view.read(app).active_session()?;
+                let id = session.workspaces().last()?.id();
+                (Some(id) != workspace_id).then_some(id)
+            });
+            added.is_some_and(|id| {
+                window
+                    .debug_bounds(sidebar_workspace_selector(id))
+                    .is_some()
+            })
+        }),
+        "the added Workspace shows under its unfolded Device"
+    );
+    window.read(|app| {
+        let state = view.read(app).collect_state(app);
+        assert!(state.servers.values().all(|server| !server.folded));
+    });
 }
 
 /// Each Workspace keeps its right sidebar open or shut: going to one whose sidebar differs

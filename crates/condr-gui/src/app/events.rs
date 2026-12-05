@@ -587,6 +587,10 @@ impl Condr {
                 // What this Client asked for, it shows (ADR 0021); the structure already
                 // arrived in the LayoutChanged event that precedes this reply.
                 let session = self.connections[index].session();
+                let added = matches!(
+                    result,
+                    LayoutResult::WorkspaceCreated { .. } | LayoutResult::WorkspaceOpened { .. }
+                );
                 let shown = match result {
                     LayoutResult::WorkspaceCreated {
                         workspace_id,
@@ -607,6 +611,10 @@ impl Condr {
                 let view_changed = shown.is_some_and(|(workspace_id, tab_id)| {
                     self.show_view(key, workspace_id, tab_id)
                 });
+                // A Workspace this Client added shows in the sidebar too: its Device unfolds.
+                let unfolded = added && self.sidebar_folded_devices.remove(&key);
+                self.state_dirty |= unfolded;
+                let view_changed = view_changed || unfolded;
                 for (surface_key, surface) in &mut self.dock_surfaces {
                     if surface_key.connection_key == key
                         && surface.pending_projection_request == Some(request_id)
