@@ -33,8 +33,31 @@ fn echoes(local: u16) -> bool {
         && &echoed == b"ping"
 }
 
-/// The Ports page end to end (ADR 0061): the sidebar's button opens it over the content
-/// area, its form forwards a port of a TCP Device, a connection to the local port reaches
+fn draw(window: &mut VisualTestContext) {
+    window.update(|window, cx| _ = window.draw(cx));
+}
+
+fn click(window: &mut VisualTestContext, selector: &'static str) {
+    draw(window);
+    let bounds = window
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} is drawn"));
+    window.simulate_click(bounds.center(), Modifiers::default());
+    window.run_until_parked();
+    draw(window);
+}
+
+fn page(window: &mut VisualTestContext, view: &Entity<Condr>) -> ContentPage {
+    window.read(|app| view.read(app).main_view().page)
+}
+
+fn has_dialog(window: &mut VisualTestContext) -> bool {
+    window.update(|window, cx| window.has_active_dialog(cx))
+}
+
+/// The Forward Ports page end to end (ADR 0061, ADR 0094): the sidebar's row opens it over
+/// the content area and leaves it, Forward a Port's dialog forwards a port of a TCP Device
+/// and refuses what is not a port under its field, a connection to the local port reaches
 /// the Device's loopback, Stop ends it, and choosing a Device or a Pane leaves the page.
 #[test]
 fn the_ports_page_forwards_a_devices_port_and_stops_it() {
@@ -45,48 +68,46 @@ fn the_ports_page_forwards_a_devices_port_and_stops_it() {
     cx.update(gpui_kit::init);
     let (server, endpoint) = start_tcp_server();
     let (view, window, _server) = connected_condr_with(&mut cx, server, endpoint);
-    window.update(|window, cx| _ = window.draw(cx));
+    draw(window);
     assert!(window.debug_bounds("ports-page").is_none());
 
-    let open = window
-        .debug_bounds("open-ports")
-        .expect("the sidebar has a Ports button");
-    window.simulate_click(open.center(), Modifiers::default());
-    window.run_until_parked();
-    window.update(|window, cx| _ = window.draw(cx));
+    // The row opens the page, and leaves it.
+    click(window, "sidebar-ports");
+    assert_eq!(page(window, &view), ContentPage::Ports(PortsScope::All));
     assert!(window.debug_bounds("ports-page").is_some());
     assert!(window.debug_bounds("condr-right-sidebar").is_none());
-    // The only remote Device needs no choosing.
-    assert!(window.debug_bounds("ports-device").is_none());
-    window.read(|app| {
-        let view = view.read(app);
-        assert!(
-            view.windows
-                .iter()
-                .any(|v| v.page == ContentPage::Ports(PortsScope::All))
-        );
-    });
+    click(window, "sidebar-ports");
+    assert_eq!(page(window, &view), ContentPage::Workspace);
+    click(window, "sidebar-ports");
 
-    // A port that is not one is refused under the form.
+    // Even the only remote Device has the Device menu, and nothing forwarded says how to
+    // start.
+    assert!(window.debug_bounds("ports-scope").is_some());
+    assert!(window.debug_bounds("ports-empty").is_some());
+    assert!(window.debug_bounds("sidebar-ports-count").is_none());
+
+    // A port that is not one is refused under its field, in the dialog.
+    click(window, "forward-port");
+    assert!(has_dialog(window));
+    assert!(window.debug_bounds("ports-device").is_some());
     window
         .update(|window, cx| view.update(cx, |this, cx| this.fill_ports_form("0", "", window, cx)));
-    let submit = window.debug_bounds("forward-port").unwrap();
-    window.simulate_click(submit.center(), Modifiers::default());
-    window.run_until_parked();
+    click(window, "dialog-primary-action");
     assert!(
         window
             .read(|app| view.read(app).ports_form_error())
             .is_some()
     );
+    assert!(window.debug_bounds("field-error").is_some());
+    assert!(has_dialog(window));
 
+    // A port forwards, and the dialog closes on its card.
     window.update(|window, cx| {
         view.update(cx, |this, cx| {
             this.fill_ports_form(&remote.to_string(), "", window, cx)
         })
     });
-    window.update(|window, cx| _ = window.draw(cx));
-    let submit = window.debug_bounds("forward-port").unwrap();
-    window.simulate_click(submit.center(), Modifiers::default());
+    click(window, "dialog-primary-action");
     assert!(
         wait_until(window, |window| {
             window.read(|app| !view.read(app).forward_local_ports(1).is_empty())
@@ -94,6 +115,19 @@ fn the_ports_page_forwards_a_devices_port_and_stops_it() {
         "the forward did not start: {:?}",
         window.read(|app| view.read(app).ports_form_error())
     );
+    window.run_until_parked();
+    assert!(!has_dialog(window));
+    assert!(!window.read(|app| view.read(app).ports_form_open()));
+    draw(window);
+    assert!(window.debug_bounds("ports-empty").is_none());
+    assert!(window.debug_bounds("sidebar-ports-count").is_some());
+    assert!(
+        window
+            .debug_bounds(leaked_selector(format!("forward-more-1-{remote}")))
+            .is_some(),
+        "the forward's card has ⋯"
+    );
+
     let local = window.read(|app| view.read(app).forward_local_ports(1))[0];
     let mut socket = std::net::TcpStream::connect(("127.0.0.1", local)).unwrap();
     socket.set_read_timeout(Some(TEST_TIMEOUT)).unwrap();
@@ -103,11 +137,8 @@ fn the_ports_page_forwards_a_devices_port_and_stops_it() {
     assert_eq!(&echoed, b"through the GUI");
     drop(socket);
 
-    window.update(|window, cx| _ = window.draw(cx));
-    let stop = window
-        .debug_bounds(leaked_selector(format!("forward-stop-1-{remote}")))
-        .expect("the forward's card has Stop");
-    window.simulate_click(stop.center(), Modifiers::default());
+    // Stop, under the card's ⋯, ends it.
+    window.update(|_, cx| view.update(cx, |this, cx| this.stop_forward_now(1, remote, cx)));
     window.run_until_parked();
     assert!(window.read(|app| view.read(app).forward_local_ports(1).is_empty()));
     assert!(std::net::TcpStream::connect(("127.0.0.1", local)).is_err());
@@ -147,7 +178,23 @@ fn the_ports_page_forwards_a_devices_port_and_stops_it() {
     });
 }
 
-/// While the Ports page shows, the sidebar lights no Device or Workspace: a click on the
+/// Without a remote Device the page says so and offers to connect one, rather than a
+/// form with nothing to forward from (ADR 0094).
+#[test]
+fn without_a_remote_device_the_ports_page_offers_to_connect_one() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    click(window, "sidebar-ports");
+    assert_eq!(page(window, &view), ContentPage::Ports(PortsScope::All));
+    assert!(window.debug_bounds("ports-empty").is_some());
+    assert!(window.debug_bounds("ports-connect").is_some());
+    assert!(window.debug_bounds("forward-port").is_none());
+    assert!(window.debug_bounds("ports-scope").is_none());
+}
+
+/// While the Forward Ports page shows, the sidebar lights no Device or Workspace: a click on the
 /// Device shown goes back to its Workspace rather than folding the Device.
 #[test]
 fn beside_the_ports_page_the_shown_device_leads_back_rather_than_folding() {
@@ -190,10 +237,11 @@ fn a_forward_survives_a_reconnect_and_disconnect_ends_it() {
     window.update(|window, cx| {
         view.update(cx, |this, cx| {
             this.open_ports(PortsScope::Device(1), window, cx);
+            this.open_forward_dialog(PortsScope::Device(1), window, cx);
             this.fill_ports_form(&remote.to_string(), "", window, cx);
         })
     });
-    window.update(|window, cx| view.update(cx, |this, cx| this.submit_forward(1, window, cx)));
+    window.update(|window, cx| view.update(cx, |this, cx| this.submit_forward(window, cx)));
     assert!(wait_until(window, |window| {
         window.read(|app| !view.read(app).forward_local_ports(1).is_empty())
     }));

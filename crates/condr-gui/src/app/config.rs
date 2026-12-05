@@ -219,6 +219,7 @@ impl LoadedConfig {
                 search: shown("search"),
                 tasks: shown("tasks"),
                 experts: shown("experts"),
+                ports: shown("ports"),
             },
             auto_check_updates: updates
                 .and_then(|v| v.get(AUTO_CHECK_KEY))
@@ -374,6 +375,7 @@ impl Condr {
                     ("search", toml_edit::value(entries.search)),
                     ("tasks", toml_edit::value(entries.tasks)),
                     ("experts", toml_edit::value(entries.experts)),
+                    ("ports", toml_edit::value(entries.ports)),
                 ],
             )
         });
@@ -871,6 +873,7 @@ mod tests {
                 search: true,
                 tasks: true,
                 experts: false,
+                ports: true,
             },
             "a hidden row stays hidden; a malformed one shows"
         );

@@ -4,8 +4,8 @@ ports:
     en: e.g. 3000
     zh-CN: 例如 3000
   local_placeholder:
-    en: Same
-    zh-CN: 相同
+    en: Optional
+    zh-CN: 可选
   enter_port:
     en: Enter a port from 1 to 65535
     zh-CN: 请输入 1 到 65535 之间的端口
@@ -15,6 +15,9 @@ ports:
   not_connected:
     en: '%{device} is not connected'
     zh-CN: '%{device} 未连接'
+  disconnected:
+    en: '%{device} (not connected)'
+    zh-CN: '%{device}（未连接）'
   already_forwarded:
     en: 'Port %{port} on %{device} is already forwarded'
     zh-CN: '%{device} 的端口 %{port} 已经转发'
@@ -22,33 +25,28 @@ ports:
     en: 'localhost:%{remote} was in use, so %{local} is used'
     zh-CN: 'localhost:%{remote} 已被占用，因此改用 %{local}'
   title:
-    en: Ports
-    zh-CN: 端口
+    en: Forward Ports
+    zh-CN: 端口转发
+  title_count:
+    en: 'Forward Ports (%{count})'
+    zh-CN: '端口转发（%{count}）'
   all_devices:
     en: All Devices
     zh-CN: 所有设备
-  back_to_workspace:
-    en: Back to the Workspace
-    zh-CN: 返回 Workspace
-  reconnecting:
-    en: reconnecting…
-    zh-CN: 正在重新连接…
-  forwarded:
-    en: Forwarded Ports
-    zh-CN: 已转发的端口
   nothing_forwarded:
-    en: Nothing forwarded yet.
-    zh-CN: 还没有端口转发。
+    en: Nothing forwarded yet
+    zh-CN: 还没有端口转发
+  empty:
+    no_device:
+      en: No remote Device connected
+      zh-CN: 还没有连接远程设备
+    description:
+      en: Forward a port on a remote Device to localhost on this machine, and open what runs there in your browser.
+      zh-CN: 把远程设备上的端口转发到本机的 localhost，就能在浏览器里打开那边运行的服务。
   form:
     title:
       en: Forward a Port
       zh-CN: 转发端口
-    description:
-      en: Forward a port on a remote Device to this machine.
-      zh-CN: 将远程设备上的端口转发至本地。
-    no_device:
-      en: Connect a remote Device first to forward its ports.
-      zh-CN: 请先连接远程设备，即可转发它的端口。
     device:
       en: Device
       zh-CN: 设备
@@ -57,7 +55,10 @@ ports:
       zh-CN: '%{device} 的端口'
     local_port:
       en: Local port
-      zh-CN: 本地的端口
+      zh-CN: 本地端口
+    local_hint:
+      en: Leave it empty to use the same port; when that is in use, a free one nearby is used.
+      zh-CN: 留空则使用相同端口；该端口被占用时，自动改用附近空闲的端口。
     forward:
       en: Forward
       zh-CN: 转发
@@ -68,9 +69,6 @@ ports:
     waiting:
       en: 'waiting for %{device}'
       zh-CN: '正在等待 %{device}'
-    on_device:
-      en: 'on %{device}'
-      zh-CN: '位于 %{device}'
     connections:
       one:
         en: '%{count} connection'
@@ -81,6 +79,9 @@ ports:
     refused:
       en: 'Connection refused: nothing listens on port %{port}.'
       zh-CN: '连接被拒绝：端口 %{port} 上没有服务在监听。'
+    more:
+      en: More
+      zh-CN: 更多
     open_in_browser:
       en: Open in Browser
       zh-CN: 在浏览器中打开

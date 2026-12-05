@@ -255,12 +255,13 @@ pub(crate) fn run(directory: PathBuf) {
     for (key, port, forwards) in [(2, "5173", 1), (2, "8080", 2), (3, "6006", 1)] {
         update(&mut cx, window, &view, move |this, window, cx| {
             this.open_ports(PortsScope::Device(key), window, cx);
+            this.open_forward_dialog(PortsScope::Device(key), window, cx);
         });
         update(&mut cx, window, &view, move |this, window, cx| {
             this.fill_ports_form(port, "", window, cx);
         });
         update(&mut cx, window, &view, move |this, window, cx| {
-            this.submit_forward(key, window, cx)
+            this.submit_forward(window, cx)
         });
         wait(&mut cx, "the forward started", |app| {
             view.read(app).forward_local_ports(key).len() == forwards

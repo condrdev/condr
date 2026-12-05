@@ -1,4 +1,4 @@
-//! The Sidebar page: which rows top the left sidebar (ADR 0091).
+//! The Sidebar page: which rows top the left sidebar (ADR 0091, ADR 0094).
 
 use super::*;
 use rust_i18n::t;
@@ -52,6 +52,23 @@ pub(in crate::app) fn sidebar_page(owner: &WeakEntity<Condr>) -> SettingsPage {
                     |condr, experts, cx| {
                         let entries = SidebarEntries {
                             experts,
+                            ..condr.sidebar_entries
+                        };
+                        condr.set_sidebar_entries(entries, cx);
+                    },
+                ),
+            ))
+            .item(SettingRow::new(
+                t!("ports.title"),
+                condr_switch(
+                    owner,
+                    "sidebar-entry-ports",
+                    t!("ports.title"),
+                    true,
+                    |condr| condr.sidebar_entries.ports,
+                    |condr, ports, cx| {
+                        let entries = SidebarEntries {
+                            ports,
                             ..condr.sidebar_entries
                         };
                         condr.set_sidebar_entries(entries, cx);

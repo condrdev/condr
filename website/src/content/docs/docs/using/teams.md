@@ -9,7 +9,7 @@ Condr only starts the Agents, carries the messages and shows them. Who does what
 
 ## Keeping a Team
 
-Open **Experts**, under **Tasks** at the top of the sidebar. It shows your Teams as cards, and under them the **Full stack** template: a Claude Code lead that brings in Codex devs, a Claude Code reviewer and a Codex tester. With more than one Device, choose the Device in the toolbar: each Device's Server keeps its own Teams, since its Agents run there.
+Open **Experts**, under **Tasks** at the top of the sidebar. It shows your Teams as cards, and under them the **Full stack** template: a Claude Code lead that brings in Codex devs, a Claude Code reviewer and a Codex tester. Choose the Device in the toolbar: each Device's Server keeps its own Teams, since its Agents run there.
 
 A card shows its Team read-only. **Edit** turns it into a form, as **New team** and the template's **Use template** do for a new one:
 

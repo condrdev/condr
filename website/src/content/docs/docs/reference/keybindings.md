@@ -33,7 +33,7 @@ Every key combination not declared on this page passes through to the child proc
 | Go Back | Mouse back button | Mouse back button |
 | Go Forward | Mouse forward button | Mouse forward button |
 
-* **What it goes through**: each window remembers the Workspaces, Tabs and Panes it showed, and the Settings, Tasks, Ports and Experts pages, the last 50 of them until Condr quits. Go Back returns to the one before; Go Forward goes ahead again, until you go somewhere new.
+* **What it goes through**: each window remembers the Workspaces, Tabs and Panes it showed, and the Settings, Tasks, Forward Ports and Experts pages, the last 50 of them until Condr quits. Go Back returns to the one before; Go Forward goes ahead again, until you go somewhere new.
 * **Inside a Tab**: clicking another Pane or moving the focus with the keys changes where you are in that Tab, without a step of its own. Going to an Agent from the sidebar, Search or a notification is a step, even in the Tab you are in.
 * **Places that are gone**: a closed Tab or Workspace, a Device not connected, or a Tab now in a window of its own is skipped. A closed Pane's Tab still shows.
 * **The terminal never sees them**: a program in the Pane that turns on mouse reporting does not receive these buttons.

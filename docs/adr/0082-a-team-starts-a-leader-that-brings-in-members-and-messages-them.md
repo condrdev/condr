@@ -203,3 +203,5 @@ Delivery, each step merged on its own:
 3. **The Team log viewer** and `WatchTeamLog`.
 4. **The Experts page.**
 5. **Finishing**: CONTEXT.md's Team, Role, Leader, Team run, Member, requester, Brief, Team log and Experts entries; AGENTS.md's store feature; the roadmap's line; the website's page on Teams in English and `zh-cn`, with an example Team and how to allow `condr` in each Agent.
+
+> 2026-12-05: ADR 0094 puts the page under the toolbar the pages share: no title of its own and no ✕, its row in the sidebar leaving it.

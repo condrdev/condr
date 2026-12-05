@@ -1760,18 +1760,19 @@ fn a_recorded_shortcut_drives_the_main_window_and_is_saved() {
     }));
 }
 
-/// Settings > Sidebar hides the rows topping the sidebar, collapsed or not (ADR 0091).
+/// Settings > Sidebar hides the rows topping the sidebar, collapsed or not (ADR 0091,
+/// ADR 0094).
 #[test]
 fn settings_hides_the_rows_topping_the_sidebar() {
     let _serial_guard = acquire_visual_test_lock();
     let mut cx = TestAppContext::single();
     cx.update(gpui_kit::init);
     let (view, window, _server) = connected_condr(&mut cx);
-    let drawn = |window: &mut VisualTestContext, rows: [&'static str; 3]| {
+    let drawn = |window: &mut VisualTestContext, rows: [&'static str; 4]| {
         window.update(|window, cx| _ = window.draw(cx));
         rows.map(|row| window.debug_bounds(row).is_some())
     };
-    let set = |window: &mut VisualTestContext, search, tasks, experts| {
+    let set = |window: &mut VisualTestContext, [search, tasks, experts, ports]: [bool; 4]| {
         window.update(|_, cx| {
             view.update(cx, |this, cx| {
                 this.set_sidebar_entries(
@@ -1779,6 +1780,7 @@ fn settings_hides_the_rows_topping_the_sidebar() {
                         search,
                         tasks,
                         experts,
+                        ports,
                     },
                     cx,
                 );
@@ -1786,21 +1788,35 @@ fn settings_hides_the_rows_topping_the_sidebar() {
         });
         window.run_until_parked();
     };
-    let rows = ["sidebar-search", "sidebar-tasks", "sidebar-experts"];
-    assert_eq!(drawn(window, rows), [true; 3], "every row shows by default");
+    let rows = [
+        "sidebar-search",
+        "sidebar-tasks",
+        "sidebar-experts",
+        "sidebar-ports",
+    ];
+    assert_eq!(drawn(window, rows), [true; 4], "every row shows by default");
 
-    set(window, true, false, false);
-    assert_eq!(drawn(window, rows), [true, false, false]);
-    set(window, false, false, true);
-    assert_eq!(drawn(window, rows), [false, false, true]);
+    set(window, [true, false, false, true]);
+    assert_eq!(drawn(window, rows), [true, false, false, true]);
+    set(window, [false, false, true, false]);
+    assert_eq!(drawn(window, rows), [false, false, true, false]);
 
     window.update(|window, cx| {
         view.update(cx, |this, cx| this.toggle_sidebar(window, cx));
     });
-    let icons = ["collapsed-search", "collapsed-tasks", "collapsed-experts"];
-    assert_eq!(drawn(window, icons), [false, false, true], "collapsed too");
-    set(window, true, true, false);
-    assert_eq!(drawn(window, icons), [true, true, false]);
+    let icons = [
+        "collapsed-search",
+        "collapsed-tasks",
+        "collapsed-experts",
+        "collapsed-ports",
+    ];
+    assert_eq!(
+        drawn(window, icons),
+        [false, false, true, false],
+        "collapsed too"
+    );
+    set(window, [true, true, false, true]);
+    assert_eq!(drawn(window, icons), [true, true, false, true]);
 
     // Its page draws in Settings.
     window.update(|window, cx| {

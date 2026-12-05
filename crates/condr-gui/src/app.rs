@@ -26,6 +26,7 @@ mod new_workspace;
 mod new_worktree;
 mod notifications;
 mod open_in;
+mod pages;
 mod placeholders;
 mod ports;
 mod power;
@@ -230,6 +231,7 @@ actions!(
         OpenGitGraph,
         ToggleTasks,
         ToggleExperts,
+        TogglePorts,
         NewTask,
         NextWorkspace,
         PreviousWorkspace,

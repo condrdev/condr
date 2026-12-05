@@ -26,7 +26,7 @@ Condr 的界面有英文和简体中文两种。默认跟随系统的首选语�
 
 ## 选择侧边栏顶部的入口
 
-侧边栏顶部有三个入口：**搜索**（Search）、**Tasks** 和 **Experts**。在 **设置 > 侧边栏**（Settings > Sidebar）中可以分别关掉它们，收起的侧边栏也会一起隐藏。隐藏后功能照常可用：连按两次 Shift 打开搜索，在搜索里也能找到 Tasks 和 Experts。
+侧边栏顶部有四个入口：**搜索**（Search）、**Tasks**、**Experts** 和 **端口转发**（Forward Ports）。在 **设置 > 侧边栏**（Settings > Sidebar）中可以分别关掉它们，收起的侧边栏也会一起隐藏。隐藏后功能照常可用：连按两次 Shift 打开搜索，在搜索里也能找到 Tasks、Experts 和端口转发。
 
 ## 自定义外部编辑器 (Open in Editor)
 

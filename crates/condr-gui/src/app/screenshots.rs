@@ -250,10 +250,13 @@ pub(crate) fn run(directory: PathBuf) {
 
     for (expected, port) in [(1, service_port.to_string()), (2, "3000".to_owned())] {
         update(&mut cx, window, &view, |this, window, cx| {
+            this.open_forward_dialog(PortsScope::Device(1), window, cx);
+        });
+        update(&mut cx, window, &view, |this, window, cx| {
             this.fill_ports_form(&port, "", window, cx);
         });
         update(&mut cx, window, &view, |this, window, cx| {
-            this.submit_forward(1, window, cx)
+            this.submit_forward(window, cx)
         });
         wait(&mut cx, "the forward started", |app| {
             view.read(app).forward_local_ports(1).len() == expected
@@ -1312,11 +1315,12 @@ fn git_graph(
     // is not what the later shots show.
     cx.update_window(window, |_, window, cx| window.clear_notifications(cx))
         .unwrap();
-    // The sidebar with every row Settings > Sidebar hides hidden (ADR 0091).
+    // The sidebar with every row Settings > Sidebar hides hidden (ADR 0091, ADR 0094).
     let hidden = SidebarEntries {
         search: false,
         tasks: false,
         experts: false,
+        ports: false,
     };
     update(cx, window, view, |this, _, cx| {
         this.set_sidebar_entries(hidden, cx)

@@ -138,8 +138,8 @@ fn the_experts_page_keeps_a_devices_teams() {
     assert_eq!(page(window, &view), ContentPage::Experts);
     assert!(window.debug_bounds("experts-page").is_some());
     assert!(
-        window.debug_bounds("experts-device").is_none(),
-        "one Device needs no Device menu"
+        window.debug_bounds("experts-device").is_some(),
+        "one Device has its Device menu too, as on the other pages"
     );
     assert!(window.debug_bounds("template-card").is_some());
 
@@ -241,7 +241,9 @@ fn the_experts_page_keeps_a_devices_teams() {
     assert!(wait_until(window, |window| shown(window, &view).is_none()));
     assert_eq!(count_kept(&mut cli), 1);
 
-    click(window, "close-experts");
+    // The page has no ✕: its row in the sidebar leaves it, as Tasks' does (ADR 0094).
+    assert!(window.debug_bounds("experts-toolbar").is_some());
+    click(window, "sidebar-experts");
     assert_eq!(page(window, &view), ContentPage::Workspace);
 }
 

@@ -8,8 +8,8 @@ tasks:
     zh-CN: 在新窗口中打开
   scope:
     all:
-      en: All
-      zh-CN: 全部
+      en: All Devices
+      zh-CN: 所有设备
   layout:
     button:
       en: Layout

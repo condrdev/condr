@@ -1114,6 +1114,7 @@ impl Render for Condr {
             .on_action(cx.listener(Self::action_open_git_graph))
             .on_action(cx.listener(Self::action_toggle_tasks))
             .on_action(cx.listener(Self::action_toggle_experts))
+            .on_action(cx.listener(Self::action_toggle_ports))
             .on_action(cx.listener(Self::action_new_task))
             .on_action(cx.listener(Self::action_next_workspace))
             .on_action(cx.listener(Self::action_previous_workspace))

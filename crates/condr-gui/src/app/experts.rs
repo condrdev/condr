@@ -3,6 +3,8 @@
 //! the Ports page does. It opens on the Device's Teams as cards above the templates; a card
 //! shows its Team read-only, with Start, and Edit turns the same page into its form.
 
+use super::pages::{CARDS_WIDTH, card_grid, centered, page_toolbar};
+use super::tasks::{ScopeRow, scope_row};
 use super::teams::TeamRequest;
 use super::*;
 use condr_core::{Role, Team, TeamCommand};
@@ -47,12 +49,8 @@ pub(in crate::app) struct ExpertsPage {
     pub(in crate::app) edit_when_fetched: bool,
 }
 
-/// The cards' page at its widest, three cards to a row.
-const HOME_WIDTH: Rems = rems(78.);
-/// A Team's widest, read-only or in its form, so its toolbar stays put between them.
+/// A Team's widest, read-only or in its form.
 const PAGE_WIDTH: Rems = rems(56.);
-/// The space either side of the page's column, which the toolbar's ✕ sits in.
-const PAGE_INSET: Rems = rems(3.5);
 /// A prompt longer than this, or than three lines, folds.
 const FOLDED_PROMPT_BYTES: usize = 240;
 
@@ -127,20 +125,6 @@ fn leader_badge(cx: &App) -> Div {
         .text_color(cx.theme().muted_foreground)
         .child(Icon::new(Glyph::Crown).size_3())
         .child(t!("experts.role.leader").into_owned())
-}
-
-/// A row across the page with `content` in a column of `width` at its centre.
-fn centered(width: Rems, content: impl IntoElement) -> Div {
-    h_flex()
-        .w_full()
-        .justify_center()
-        .px(PAGE_INSET)
-        .child(div().w_full().max_w(width).child(content))
-}
-
-/// The cards, three to a row, each row as tall as its tallest.
-fn card_grid() -> Div {
-    div().w_full().grid().grid_cols(3).gap_4()
 }
 
 /// A Role on a card: its Agent's mark and its name, the Leader's with a crown.
@@ -403,17 +387,18 @@ impl Condr {
     }
 
     /// The sidebar rows above everything: Search, then in the main window Tasks and
-    /// Experts (ADR 0091), less those Settings > Sidebar hides; none when it hides all.
+    /// Experts (ADR 0091), then Forward Ports (ADR 0094), less those Settings > Sidebar
+    /// hides; none when it hides all.
     pub(in crate::app) fn render_page_entries(
         &self,
-        page: ContentPage,
-        main: bool,
+        view: &WindowView,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        let (page, main) = (view.page, view.scope == WindowScope::Main);
         let shown = self.sidebar_entries;
         let tasks = main && shown.tasks;
         let experts = main && shown.experts;
-        if !(shown.search || tasks || experts) {
+        if !(shown.search || tasks || experts || shown.ports) {
             return None;
         }
         let owner = cx.weak_entity();
@@ -448,7 +433,10 @@ impl Condr {
                     .when(tasks, |this| {
                         this.child(self.render_tasks_entry(page == ContentPage::Tasks, cx))
                     })
-                    .children(experts),
+                    .children(experts)
+                    .when(shown.ports, |this| {
+                        this.child(self.render_ports_entry(view, cx))
+                    }),
             )
             .child(Separator::horizontal().color(cx.theme().sidebar_border));
         Some(entries.into_any_element())
@@ -510,8 +498,8 @@ impl Condr {
             .into_any_element()
     }
 
-    /// The page's toolbar: back to the cards, what it shows, the Device on the cards when
-    /// there is more than one, and the actions on what it shows.
+    /// The page's toolbar: back to the cards and what it shows, or the Device on the cards
+    /// when there is more than one, and the actions on what it shows (ADR 0094).
     fn render_experts_header(
         &self,
         device: Option<&ServerConnection>,
@@ -520,12 +508,6 @@ impl Condr {
         let owner = cx.weak_entity();
         let shown = self.experts.shown.clone();
         let editing = self.experts.form.is_some();
-        let title = match &shown {
-            None => t!("experts.title").into_owned(),
-            Some(Shown::New) => t!("experts.form.new_team").into_owned(),
-            Some(Shown::Template) => t!("experts.template.name").into_owned(),
-            Some(Shown::Team(name)) => name.clone(),
-        };
         let back = shown.is_some().then(|| {
             let owner = owner.clone();
             Button::new("experts-back")
@@ -537,7 +519,8 @@ impl Condr {
                     let _ = owner.update(cx, |this, cx| this.show_experts(None, window, cx));
                 })
         });
-        let device_menu = (shown.is_none() && self.connections.len() > 1)
+        // Shown with a single Device too, as Tasks' and Forward Ports' menus are (ADR 0094).
+        let device_menu = (shown.is_none() && !self.connections.is_empty())
             .then(|| self.render_experts_device_menu(device, cx));
         let actions: Vec<AnyElement> = match (&shown, editing) {
             (None, _) => {
@@ -613,104 +596,86 @@ impl Condr {
             }
             _ => Vec::new(),
         };
-        let close = owner;
-        let heading = match &shown {
-            None => h_flex().child(div().text_xl().font_semibold().child(title)),
-            Some(shown) => {
-                let avatar = match shown {
-                    Shown::Team(_) => self
-                        .experts
+        // A Team, the template or a new one: its avatar and name beside the way back.
+        let heading = shown.map(|shown| {
+            let (avatar, title) = match shown {
+                Shown::Team(name) => (
+                    self.experts
                         .team
                         .as_ref()
                         .map(|team| TeamAvatar::Team(&team.name)),
-                    Shown::Template => Some(TeamAvatar::Template),
-                    Shown::New => Some(TeamAvatar::New),
-                };
-                h_flex()
-                    .min_w_0()
-                    .gap_2()
-                    .items_center()
-                    .children(avatar.map(|avatar| avatar.render(false, cx)))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_lg()
-                            .font_semibold()
-                            .child(title),
-                    )
-            }
-        };
-        let width = if shown.is_none() {
-            HOME_WIDTH
-        } else {
-            PAGE_WIDTH
-        };
-        div()
-            .relative()
-            .w_full()
-            .flex_none()
-            .py_4()
-            .border_b_1()
-            .border_color(cx.theme().border)
-            .child(centered(
-                width,
-                h_flex()
-                    .w_full()
-                    .items_center()
-                    .gap_2()
-                    .children(back)
-                    .child(heading)
-                    .children(device_menu)
-                    .child(div().flex_1())
-                    .children(actions),
-            ))
-            .child(
-                // The page's ✕ keeps the window's edge, outside the column.
-                h_flex()
-                    .absolute()
-                    .top_0()
-                    .bottom_0()
-                    .right_3()
-                    .items_center()
-                    .child(
-                        Button::new("close-experts")
-                            .debug_selector(|| "close-experts".into())
-                            .ghost()
-                            .icon(IconName::Close)
-                            .tooltip(t!("experts.back_to_workspace"))
-                            .on_click(move |_, window, cx| {
-                                let _ = close.update(cx, |this, cx| {
-                                    this.show_page(ContentPage::Workspace, window, cx)
-                                });
-                            }),
-                    ),
-            )
-            .into_any_element()
+                    name,
+                ),
+                Shown::Template => (
+                    Some(TeamAvatar::Template),
+                    t!("experts.template.name").into_owned(),
+                ),
+                Shown::New => (
+                    Some(TeamAvatar::New),
+                    t!("experts.form.new_team").into_owned(),
+                ),
+            };
+            h_flex()
+                .min_w_0()
+                .gap_2()
+                .items_center()
+                .children(avatar.map(|avatar| avatar.render(false, cx)))
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_base()
+                        .font_semibold()
+                        .child(title),
+                )
+        });
+        page_toolbar(
+            h_flex()
+                .min_w_0()
+                .gap_2()
+                .items_center()
+                .children(back)
+                .children(heading)
+                .children(device_menu),
+            h_flex().gap_2().children(actions),
+            cx,
+        )
+        .debug_selector(|| "experts-toolbar".into())
+        .into_any_element()
     }
 
+    /// Each Device, drawn as Tasks' scope menu draws its rows; a Team is kept on one Device,
+    /// so there is no All Devices. A Device not connected, or whose Server keeps no Teams,
+    /// cannot be chosen.
     fn render_experts_device_menu(
         &self,
         device: Option<&ServerConnection>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let owner = cx.weak_entity();
-        let devices: Vec<(ConnectionKey, String, bool, bool)> = self
+        let devices: Vec<(ConnectionKey, ScopeRow, SharedString, bool)> = self
             .connections
             .iter()
             .map(|connection| {
-                (
-                    connection.key,
-                    connection.label.clone(),
-                    connection.status == ConnectionStatus::Connected,
-                    connection.device_teams.unsupported,
-                )
+                let connected = connection.status == ConnectionStatus::Connected;
+                let unsupported = connection.device_teams.unsupported;
+                let label = if unsupported {
+                    t!("experts.update_server", device = connection.label).into_owned()
+                } else {
+                    connection.label.clone()
+                };
+                let row = ScopeRow::Device {
+                    local: connection.endpoint.as_local_path().is_some(),
+                    disconnected: !connected,
+                };
+                (connection.key, row, label.into(), connected && !unsupported)
             })
             .collect();
         let chosen = self.experts.device;
-        Button::new("experts-device")
+        let menu = Button::new("experts-device")
             .debug_selector(|| "experts-device".into())
-            .outline()
+            .ghost()
+            .icon(Icon::new(gpui_kit::assets::IconName::ListFilter))
             .label(
                 device
                     .map(|connection| connection.label.clone())
@@ -718,30 +683,28 @@ impl Condr {
             )
             .dropdown_caret(true)
             .dropdown_menu(move |menu, _, _| {
+                let menu = menu.min_w(px(220.));
                 devices
                     .iter()
-                    .fold(menu, |menu, (key, label, connected, unsupported)| {
-                        let (owner, key) = (owner.clone(), *key);
-                        let label = if *unsupported {
-                            t!("experts.update_server", device = label).into_owned()
-                        } else if !connected {
-                            t!("experts.disconnected", device = label).into_owned()
-                        } else {
-                            label.clone()
-                        };
+                    .fold(menu, |menu, (key, row, label, choosable)| {
+                        let (owner, key, row, label) = (owner.clone(), *key, *row, label.clone());
+                        let selected = Some(key) == chosen;
                         menu.item(
-                            PopupMenuItem::new(label)
-                                .checked(Some(key) == chosen)
-                                .disabled(!*connected || *unsupported)
-                                .on_click(move |_, window, cx| {
-                                    let _ = owner.update(cx, |this, cx| {
-                                        this.choose_experts_device(key, window, cx)
-                                    });
-                                }),
+                            PopupMenuItem::element(move |_, cx| {
+                                scope_row(row, label.clone(), None, selected, cx)
+                            })
+                            .checked(selected)
+                            .disabled(!*choosable)
+                            .on_click(move |_, window, cx| {
+                                let _ = owner.update(cx, |this, cx| {
+                                    this.choose_experts_device(key, window, cx)
+                                });
+                            }),
                         )
                     })
-            })
-            .into_any_element()
+            });
+        // Kit's dropdown never shrinks in a flex row; a block parent caps it.
+        div().min_w_0().child(menu).into_any_element()
     }
 
     /// The Device's Teams as cards, then the templates.
@@ -784,7 +747,7 @@ impl Condr {
             .min_h_0()
             .overflow_y_scroll()
             .child(centered(
-                HOME_WIDTH,
+                CARDS_WIDTH,
                 v_flex()
                     .w_full()
                     .py_6()

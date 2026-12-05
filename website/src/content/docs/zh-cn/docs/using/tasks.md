@@ -7,7 +7,7 @@ description: 在一个视图里看到每台设备上的所有 Agent，不离开�
 
 ## Tasks 模式
 
-点侧栏顶部的 **Tasks** 行，或侧栏收起时的 Tasks 图标进入；它和 Ports 页一样占据 Workspace 的位置，侧栏留在旁边。再点一次 **Tasks** 行，回到你之前看的 Tab。侧栏里的其他东西和不在 Tasks 时一样：点一个 Workspace 或 Agent 就去那里。只有主窗口有 Tasks 模式；想把它放在 Workspace 旁边，可以让它在单独的窗口打开（见下文）。
+点侧栏顶部的 **Tasks** 行，或侧栏收起时的 Tasks 图标进入；它和端口转发页一样占据 Workspace 的位置，侧栏留在旁边。再点一次 **Tasks** 行，回到你之前看的 Tab。侧栏里的其他东西和不在 Tasks 时一样：点一个 Workspace 或 Agent 就去那里。只有主窗口有 Tasks 模式；想把它放在 Workspace 旁边，可以让它在单独的窗口打开（见下文）。
 
 Agent 按状态分列：**To do**（还没开始的任务）、**Needs you**（Bell、Blocked 或 Error）、**Done**（完成了还没看过）、**Working** 和 **Idle**。卡片不能拖，它们随 Agent 上报的状态移动。点列名可以把一列收成窄条；Needs you 来了新 Agent 时会自己展开。
 

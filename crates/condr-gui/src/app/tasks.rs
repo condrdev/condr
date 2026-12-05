@@ -31,6 +31,7 @@ pub(in crate::app) use board::TasksBoard;
 pub(in crate::app) use form::{FormField, TaskForm};
 pub(in crate::app) use requests::{AGENT_WAIT, AgentRequest, DeviceTasks, TaskRequest};
 pub(in crate::app) use start::Where;
+pub(in crate::app) use toolbar::{ScopeRow, scope_row};
 // What the submodules share with one another.
 use card::device_tag;
 use form::saved_task;

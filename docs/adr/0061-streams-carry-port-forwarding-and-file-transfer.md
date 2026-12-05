@@ -114,3 +114,5 @@ Delivery, each step merged on its own:
 6. Finishing: the Windows acceptance above; `condr --skill`, which tells an Agent that `port forward` keeps running and is started in the background or another Pane, its first JSON line meaning ready, that file paths are Workspace-relative, and that an existing target needs `--replace`; the Stream and Forward entries in CONTEXT.md; the website, whose `using/remote.md` gains a section on forwarding ports and whose `reference/cli.md` gains `port forward` and `file`, in English and in `zh-cn`; SECURITY.md's paragraph; and the roadmap's section marked done.
 
 > 2026-11-12: the remote Device header's **⇄** is gone; **⇄ N** at the bottom of the left sidebar is the one entry, and the page's left column narrows it to one Device.
+
+> 2026-12-05: ADR 0094 renames the page Forward Ports and moves its entry to a row at the top of the sidebar; its column of Devices is a menu on its toolbar, the form is a dialog, and Copy Address and Stop sit under each card's ⋯.

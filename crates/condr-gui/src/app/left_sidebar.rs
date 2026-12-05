@@ -19,6 +19,8 @@ pub(super) struct SidebarEntries {
     pub(super) search: bool,
     pub(super) tasks: bool,
     pub(super) experts: bool,
+    /// Forward Ports, in every window with a sidebar (ADR 0094).
+    pub(super) ports: bool,
 }
 
 impl Default for SidebarEntries {
@@ -27,6 +29,7 @@ impl Default for SidebarEntries {
             search: true,
             tasks: true,
             experts: true,
+            ports: true,
         }
     }
 }
@@ -335,9 +338,10 @@ impl Condr {
             return self.render_collapsed_sidebar(view, cx);
         }
         let owner = cx.weak_entity();
-        // Above everything: Search, then Tasks and Experts in the main window only, each
-        // unless Settings > Sidebar hides it (ADR 0068, ADR 0091).
-        let page_entries = self.render_page_entries(view.page, view.scope == WindowScope::Main, cx);
+        // Above everything: Search, then Tasks and Experts in the main window only, then
+        // Forward Ports, each unless Settings > Sidebar hides it (ADR 0068, ADR 0091,
+        // ADR 0094).
+        let page_entries = self.render_page_entries(view, cx);
         let needs_you = self.needs_you_items(view, cx);
         let agents = self.render_agents_section(view, window, cx);
         // A detached window lists only what it shows (ADR 0043).
@@ -892,7 +896,6 @@ impl Condr {
                             cx,
                         ))
                         .child(div().flex_1())
-                        .child(self.render_ports_button(view, cx))
                         .child(
                             Button::new("add-server")
                                 .debug_selector(|| "add-server".into())
@@ -1078,6 +1081,9 @@ impl Condr {
                 this.child(
                     self.render_collapsed_experts_entry(view.page == ContentPage::Experts, cx),
                 )
+            })
+            .when(shown.ports, |this| {
+                this.child(self.render_collapsed_ports_entry(view, cx))
             })
             .children(avatars)
             .into_any_element()

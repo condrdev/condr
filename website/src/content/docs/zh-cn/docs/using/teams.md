@@ -9,7 +9,7 @@ Condr 只负责启动 Agent、传递消息和显示。谁做什么、什么时�
 
 ## 保存 Team
 
-打开侧栏顶部 **Tasks** 下面的 **Experts**。你的 Team 以卡片列出，下面是**全栈小队**模板：Claude Code 领队，按需拉入 Codex 开发、Claude Code 审查和 Codex 测试。连了多台设备时，在工具栏里选设备：每台设备的 Server 各自保存自己的 Team，因为它的 Agent 跑在那里。
+打开侧栏顶部 **Tasks** 下面的 **Experts**。你的 Team 以卡片列出，下面是**全栈小队**模板：Claude Code 领队，按需拉入 Codex 开发、Claude Code 审查和 Codex 测试。在工具栏里选设备：每台设备的 Server 各自保存自己的 Team，因为它的 Agent 跑在那里。
 
 点卡片会以只读方式打开这个 Team。点**编辑**进入表单；**新建 Team** 和模板的**使用模板**会打开一个新 Team 的表单：
 

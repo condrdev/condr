@@ -27,3 +27,5 @@ Only Shift twice is shown. It is what opens All, and it cannot be rebound, so th
 ## Tests
 
 The Search row sits above the Tasks row and opens Search; collapsed, the magnifier sits above the Tasks icon and opens it too. Each switch of Settings > Sidebar hides its row and its collapsed icon, and the preference reads back from the config, a malformed value showing the row. The offscreen screenshots show the sidebar in each window, Search's pages, Settings > Sidebar, and the sidebar with all three rows hidden.
+
+> 2026-12-05: ADR 0094 adds a fourth row, Forward Ports, under Experts in every window with a sidebar, and its switch.

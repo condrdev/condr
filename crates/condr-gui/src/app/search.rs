@@ -308,6 +308,10 @@ impl Condr {
                 .presented_workspace()
                 .is_some_and(|(key, workspace_id)| self.serves_git_history(key, workspace_id)),
             Needs::MainWindow => self.active_view().scope == WindowScope::Main,
+            Needs::Sidebar => !matches!(
+                self.active_view().scope,
+                WindowScope::Tab(..) | WindowScope::Tasks
+            ),
         }
     }
 

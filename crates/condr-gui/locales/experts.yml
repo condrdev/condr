@@ -6,15 +6,9 @@ experts:
   back:
     en: All Teams
     zh-CN: 全部 Team
-  back_to_workspace:
-    en: Back to the Workspace
-    zh-CN: 返回 Workspace
   update_server:
     en: "Update %{device}'s Server to keep Teams"
     zh-CN: '更新 %{device} 的 Server 后才能保存 Team'
-  disconnected:
-    en: '%{device} (not connected)'
-    zh-CN: '%{device}（未连接）'
   no_device:
     en: Connect a Device to keep Teams on it.
     zh-CN: 连接一台设备后才能在上面保存 Team。

@@ -7,7 +7,7 @@ When several projects run at once, switching between them one Workspace at a tim
 
 ## Tasks mode
 
-Open it with the **Tasks** row near the top of the sidebar, or its icon in the collapsed sidebar; it takes the place of the Workspace, beside the sidebar, as the Ports page does. Click the **Tasks** row again to go back to the Tab you were looking at. Everything else in the sidebar does what it does outside Tasks: choosing a Workspace or an Agent goes there. Only the main window has Tasks mode; to keep it beside your Workspace, open it in a window of its own (below).
+Open it with the **Tasks** row near the top of the sidebar, or its icon in the collapsed sidebar; it takes the place of the Workspace, beside the sidebar, as the Forward Ports page does. Click the **Tasks** row again to go back to the Tab you were looking at. Everything else in the sidebar does what it does outside Tasks: choosing a Workspace or an Agent goes there. Only the main window has Tasks mode; to keep it beside your Workspace, open it in a window of its own (below).
 
 Agents sit in columns by state: **To do** (Tasks not started yet), **Needs you** (a bell, Blocked or Error), **Done** (finished and not looked at yet), **Working** and **Idle**. You never drag cards between them; they move as the Agents report. A column's heading folds it to a narrow strip, and Needs you unfolds by itself when an Agent arrives in it.
 

@@ -50,7 +50,7 @@ An ordered, reliable byte stream between a Client and a Server for one forwarded
 _Avoid_: channel, tunnel, pipe
 
 **Forward**:
-A listener on the loopback of the Client's machine for one port of one Device, each connection it accepts one Stream to the Device's own loopback (ADR 0061). It belongs to the Client process that started it, the GUI or a running `condr port forward`, and ends with it; no Server holds one. The interface calls it a forward and lists the GUI's on the Ports page.
+A listener on the loopback of the Client's machine for one port of one Device, each connection it accepts one Stream to the Device's own loopback (ADR 0061). It belongs to the Client process that started it, the GUI or a running `condr port forward`, and ends with it; no Server holds one. The interface calls it a forward and lists the GUI's on the Forward Ports page (ADR 0094).
 _Avoid_: tunnel, port mapping
 
 **Companion**:
@@ -153,7 +153,7 @@ The collapsible section at the bottom of the GUI's left sidebar that lists every
 _Avoid_: Agents panel, Agents view, dashboard
 
 **Tasks mode**:
-The main window's view of every Agent on every connected Device, a page as Ports and Experts are, which the Tasks row near the top of the left sidebar or `toggle-tasks` opens and closes (ADR 0068, ADR 0092). Its columns, To do, Needs you, Done, Working and Idle, are derived from state and never dragged between; it shows as a Board, in cards or compact rows, or as a Table, narrowed to one Device or one Workspace with its worktrees. A selected card opens its Agent's Pane alone in the interaction area beside the cards, without changing the window's View; only Tasks' own cards, keys and `next-agent` select one, and anything chosen in the sidebar, Search or a notification shows in Tasks' place, as over any page. It covers the content area as the Ports page does, beside the left sidebar, or opens in the Tasks window, a window of its own without a sidebar, beside the main window (ADR 0069).
+The main window's view of every Agent on every connected Device, a page as Forward Ports and Experts are, which the Tasks row near the top of the left sidebar or `toggle-tasks` opens and closes (ADR 0068, ADR 0092). Its columns, To do, Needs you, Done, Working and Idle, are derived from state and never dragged between; it shows as a Board, in cards or compact rows, or as a Table, narrowed to one Device or one Workspace with its worktrees. A selected card opens its Agent's Pane alone in the interaction area beside the cards, without changing the window's View; only Tasks' own cards, keys and `next-agent` select one, and anything chosen in the sidebar, Search or a notification shows in Tasks' place, as over any page. It covers the content area as the Forward Ports page does, beside the left sidebar, or opens in the Tasks window, a window of its own without a sidebar, beside the main window (ADR 0069).
 _Avoid_: Overview, Board (one of its layouts), dashboard, Agents view
 
 **Task**:
@@ -196,6 +196,10 @@ Every message of a Team run with who it reached, and its Members joining and lea
 **Experts**:
 The page under the Tasks row in the main window's sidebar where a Device's Teams are kept and started (ADR 0082): their cards above the templates, a Team read-only with Start, and its form.
 _Avoid_: Teams page
+
+**Forward Ports**:
+The page where the GUI's Forwards are made, shown as cards and stopped (ADR 0061, ADR 0094), opened and closed by its row near the top of every window's sidebar or `toggle-ports`. It shows the Forwards of the window's remote Devices, narrowed to one from its toolbar.
+_Avoid_: Ports page, Ports
 
 **Search**:
 The GUI's one overlay for running a window action or going to a place by typing part of its name, opened by pressing Shift twice or from the Search row at the top of every window's sidebar (ADR 0064, ADR 0091). Its pages are All, Actions and Go to: Actions lists every window action with its current key, greyed where it cannot run in that window; Go to lists every connected Device and its Workspaces, Tabs and Agents, the most urgent Agents first. It searches names, never terminal output or file contents, and is the Client's own: nothing is sent until a choice is made. A Pane's own search of its scrollback is Find (查找).
@@ -241,7 +245,7 @@ The GUI's Simplified Chinese keeps Condr's own concepts in English, as condr.dev
 | Session Snapshot | Session 快照 |
 | Invite | 邀请 |
 | Relay | 中继 |
-| Forward | 端口转发 |
+| Forward, Forward Ports | 端口转发 |
 | Settings | 设置 |
 | Appearance | 外观 |
 | Color Scheme | 配色方案 |

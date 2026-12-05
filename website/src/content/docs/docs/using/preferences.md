@@ -26,7 +26,7 @@ A few things stay as they are in Chinese:
 
 ## Choose the sidebar's rows
 
-The sidebar starts with three rows: **Search**, **Tasks** and **Experts**. **Settings > Sidebar** turns each of them off, in the collapsed sidebar too. What a hidden row opens still works: Shift twice opens Search, and Search finds Tasks and Experts.
+The sidebar starts with four rows: **Search**, **Tasks**, **Experts** and **Forward Ports**. **Settings > Sidebar** turns each of them off, in the collapsed sidebar too. What a hidden row opens still works: Shift twice opens Search, and Search finds Tasks, Experts and Forward Ports.
 
 ## Add an external editor (Open in)
 

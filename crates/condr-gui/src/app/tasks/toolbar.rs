@@ -10,7 +10,7 @@ use rust_i18n::t;
 
 /// What a row of the scope's menu names, which sets its indent, icon and colour.
 #[derive(Clone, Copy, PartialEq)]
-pub(super) enum ScopeRow {
+pub(in crate::app) enum ScopeRow {
     All,
     /// A Device, and whether it is disconnected, which its row marks as ADR 0020's
     /// sidebar does; the Tasks window has no sidebar to say so (ADR 0069).
@@ -22,13 +22,14 @@ pub(super) enum ScopeRow {
     Worktree,
 }
 
-/// A scope's row: indented by its level, its icon, its name, and its Agent count on the
-/// right. All and the Devices lead in the primary colour; Workspaces and worktrees, and
-/// counts, are secondary, a zero count fainter still.
-pub(super) fn scope_row(
+/// A scope's row: indented by its level, its icon, its name, and its count on the right
+/// when there is one. All and the Devices lead in the primary colour; Workspaces and
+/// worktrees, and counts, are secondary, a zero count fainter still. The Device menus of
+/// Experts and Forward Ports draw their rows with it too (ADR 0094).
+pub(in crate::app) fn scope_row(
     row: ScopeRow,
     name: SharedString,
-    count: usize,
+    count: Option<usize>,
     selected: bool,
     cx: &App,
 ) -> Div {
@@ -79,15 +80,15 @@ pub(super) fn scope_row(
                 )
             },
         )
-        .child(
+        .children(count.map(|count| {
             div()
                 .flex_none()
                 .pl_4()
                 .text_xs()
                 .text_color(theme.muted_foreground)
                 .when(count == 0, |this| this.opacity(0.6))
-                .child(count.to_string()),
-        )
+                .child(count.to_string())
+        }))
 }
 
 impl Condr {
@@ -145,26 +146,16 @@ impl Condr {
             .into_any_element()
     }
 
-    /// Over the cards and the interaction area: the scope on the left, Layout on the right.
-    /// Only the sidebar's Tasks row leaves Tasks (ADR 0092).
+    /// Over the cards and the interaction area, the pages' toolbar: the scope on the left,
+    /// Layout on the right. Only the sidebar's Tasks row leaves Tasks (ADR 0092, ADR 0094).
     pub(super) fn tasks_toolbar(
         &self,
         prefs: TasksPrefs,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        h_flex()
+        let scope = self.render_scope_menu(prefs.scope, cx);
+        crate::app::pages::page_toolbar(scope, self.render_layout_popover(cx), cx)
             .debug_selector(|| "tasks-toolbar".into())
-            .flex_none()
-            .w_full()
-            .gap_2()
-            .px_2()
-            .py_1()
-            .items_center()
-            .border_b_1()
-            .border_color(cx.theme().border)
-            .child(self.render_scope_menu(prefs.scope, cx))
-            .child(div().flex_1())
-            .child(self.render_layout_popover(cx))
     }
 
     /// Layout: List or Board, and whether the Board's cards are compact; the List's rows
@@ -177,7 +168,6 @@ impl Condr {
                 Button::new("tasks-layout")
                     .debug_selector(|| "tasks-layout".into())
                     .ghost()
-                    .small()
                     .icon(Icon::new(IconName::LayoutDashboard))
                     .label(t!("tasks.layout.button")),
             )
@@ -356,7 +346,6 @@ impl Condr {
         let menu = Button::new("tasks-scope")
             .debug_selector(|| "tasks-scope".into())
             .ghost()
-            .small()
             .icon(Icon::new(gpui_kit::assets::IconName::ListFilter))
             .label(crumbs.join(" › "))
             .dropdown_caret(true)
@@ -373,7 +362,7 @@ impl Condr {
                     };
                     menu.item(
                         PopupMenuItem::element(move |_, cx| {
-                            scope_row(row, name.clone(), count, each == scope, cx)
+                            scope_row(row, name.clone(), Some(count), each == scope, cx)
                         })
                         .checked(each == scope)
                         .on_click(move |_, _, cx| {

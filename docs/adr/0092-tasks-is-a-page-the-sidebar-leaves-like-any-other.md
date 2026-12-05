@@ -26,3 +26,5 @@ In Tasks mode the sidebar did two things. A Workspace or a Device chosen there l
 ## Tests
 
 In Tasks mode, an Agent's row in the sidebar shows its Pane and leaves Tasks; the toolbar has no ✕, and the Tasks row leaves; Go to's Agent and a notification show the Pane, from the Tasks window in the main window, which comes forward, over its Tasks page; selecting a card outside the scope widens it; a click on the cards' background closes the area, a drag does not, and a click on a card opens it; it closes a To do Task's form, asking first when edited, and leaves a new Task's form.
+
+> 2026-12-05: ADR 0094 builds the toolbar from the one the pages share, its buttons at Kit's default size.

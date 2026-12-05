@@ -41,6 +41,9 @@ pub(super) enum Needs {
     GitHistory,
     /// The main window, the only one Tasks mode shows in (ADR 0068).
     MainWindow,
+    /// A window with a left sidebar, where Forward Ports shows: not a Tab window or the
+    /// Tasks window (ADR 0094).
+    Sidebar,
 }
 
 const MAC: bool = cfg!(target_os = "macos");
@@ -135,6 +138,14 @@ pub(super) const GROUPS: &[(&str, &[Shortcut])] = &[
                 "keymap.action.toggle_experts",
                 &ToggleExperts,
                 Needs::MainWindow,
+                &[],
+            ),
+            // No default key: the sidebar's Forward Ports row enters it (ADR 0094).
+            shortcut(
+                "toggle-ports",
+                "keymap.action.toggle_ports",
+                &TogglePorts,
+                Needs::Sidebar,
                 &[],
             ),
             // No default key, as New Workspace has none (ADR 0068).
