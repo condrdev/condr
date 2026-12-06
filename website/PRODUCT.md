@@ -27,6 +27,8 @@ The workspace for coding agents, built so they never hang up: the Server and the
 - Left sidebar: every Device's Workspaces and agents; Needs you lists agents waiting for approval or stopped on an error, with what they said; OS notifications when an agent finishes.
 - Right side: Changes, Diff, Preview (edit and save, remote too), Git History, Git Graph, Files with uploads and downloads, Ports forwarding a remote dev server to localhost.
 - Tasks board for agent work (ADR 0068).
+- Teams on the Experts page: a Leader agent brings in agents of any supported vendor by Role and passes messages between them (ADR 0082).
+- Worktrees Condr creates and removes: from any branch, copying `.worktreeinclude`'s ignored files, running the repository's setup and teardown, and run configurations in the title bar (ADR 0083–0088).
 - Remote Devices over SSH (system OpenSSH), TCP (Noise_IKpsk2, paired with a one-time invite) and P2P (hole punching, encrypted relay fallback).
 - The `condr` CLI lets agents drive Condr: create Panes, hand out tasks across Panes, talk to other agents.
 - Find in a Pane's whole history, screenshots pasted into an agent on another machine in one step.

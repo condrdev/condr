@@ -37,7 +37,8 @@ Condr 由两部分组成：
 - **保持运行** — 合上笔记本或断开连接时， Agent 和长任务不再中断，随时重新连入接续上下文。
 - **远程管理** — 无需切窗口，在一个界面总览本地与远程所有 Agent。内置 SSH、TCP 和 P2P 免配置穿透直连。
 - **Agent 状态** — 侧栏显示每个 Agent 正在做什么。Agent 完成任务时，Condr 会向你发送通知。
-- **Agent 驱动** — Agent 也能反向控制 Condr，自动创建窗格、跨窗格任务分发、与其他 Agent 沟通。
+- **Agent 驱动** — Agent 也能反向控制 Condr，自动创建窗格、跨窗格任务分发、与其他 Agent 沟通。组建一个 Team，由 Leader 拉入不同厂商的 Agent，在它们之间分派工作。
+- **Worktree** — 给每个 Agent 一个独立的 git worktree。Condr 会复制被忽略的文件，在 Agent 启动前运行 setup，删除时一并清理。
 - **真实终端** — 基于 Ghostty 终端内核的真实终端，完整保留原生 Shell 生态，还支持跨设备的截图一键粘贴。
 - **极致流畅** — 原生全栈，以 Rust 编写，不使用 Electron。体积小，响应快，Agent 忙碌时界面不卡顿。
 - **移动端 App** — 通过手机随时随地管理 Agent，你可以打开任意 Pane 查看或者回复，离开电脑也不耽误。
