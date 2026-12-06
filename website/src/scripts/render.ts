@@ -75,11 +75,16 @@ const avatar = (ws: string) => `<i class="avatar" style="--c:${WORKSPACES[ws].co
 const agentRow = (a: Agent, t: number) =>
   `<li class="sb-agent${needs(a) ? " is-needs" : ""}" data-key="${a.def.id}">${mark(a.def.kind)}<span class="sb-text"><b>${esc(title(a))}</b>${needs(a) ? `<small>${esc(a.detail)}</small>` : ""}</span>${dot(a.state)}<span class="sb-age">${elapsed(t - a.since)}</span></li>`;
 
-/** The left sidebar: Tasks, Needs you, then each Device's Workspaces and their agents. */
+/** A row at the top of the sidebar: its icon, its name and what sits at its end. */
+const topRow = (ico: string, name: string, end = "") => `<div class="sb-row"><i class="ico ico-${ico}"></i><span>${name}</span>${end}</div>`;
+
+/** The left sidebar: Search, Tasks, Experts and Forward Ports, Needs you, then each Device's Workspaces and their agents. */
 export const sidebar = (s: Session, opts: { focus?: string } = {}) => {
   const agents = s.agents.filter((a) => a.def.kind !== "shell");
   const waiting = agents.filter(needs);
-  const parts: string[] = [`<div class="sb-tasks"><i class="ico ico-tasks"></i>Tasks</div>`];
+  const parts: string[] = [
+    `<div class="sb-top">${topRow("search", "Search", `<kbd class="sb-keys" title="Shift twice">⇧⇧</kbd>`)}${topRow("tasks", "Tasks")}${topRow("experts", "Experts")}${topRow("ports", "Forward Ports")}</div>`,
+  ];
   parts.push(
     `<div class="sb-head">Needs you</div><ul class="sb-needs">${
       waiting.length
