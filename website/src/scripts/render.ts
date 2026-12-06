@@ -44,14 +44,15 @@ const live = (a: Agent, t: number): string => {
       `<span class="t-box">╰${"─".repeat(w - 1)}╯</span>`,
     ].join("\n");
   }
-  if (a.def.kind === "shell" && a.state === "idle") return `<span class="t-accent">~/code/condr forward-port-form ❯</span> <span class="cursor"></span>`;
+  if (a.def.kind === "shell" && a.state === "idle") return `<span class="t-accent">~/condr forward-port-form ❯</span> <span class="cursor"></span>`;
   return "";
 };
 
 /** A Pane's screen: the agent's output, then what it shows while it works or waits. */
 export const screen = (a: Agent, t: number) => {
   const status = live(a, t);
-  return a.lines.map(line).join("\n") + (status ? `\n${status}` : "");
+  // An agent CLI leaves a blank line above its working line too; a shell's prompt follows its output.
+  return a.lines.map(line).join("\n") + (status ? `${a.def.kind === "shell" ? "\n" : "\n\n"}${status}` : "");
 };
 
 /** The input line at the bottom of an agent's Pane. */

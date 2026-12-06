@@ -46,7 +46,8 @@ const say = (text: string, ms = 5200) => {
 
 /* ---- The Session: picked up from the last visit, as the app would ---- */
 
-const KEY = "condr.home.session";
+// Versioned, so a Session saved before the agents' lines changed is not restored.
+const KEY = "condr.home.session.2";
 let session: Session = create();
 try {
   const raw = localStorage.getItem(KEY);

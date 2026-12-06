@@ -547,8 +547,8 @@ pub(crate) fn run(directory: PathBuf) {
     save(&image, &directory, "beside", review);
 
     // Tasks mode (ADR 0068): every Agent on every Device in columns by state, a Task written
-    // down in To do on each remote Device, and Codex's card open, its terminal (which fills
-    // its height) under the board.
+    // down in To do on each remote Device, and Codex's card open, its terminal under the board
+    // given the keyboard, so Codex redraws for the area's size rather than its Tab's.
     stage(&mut cx, window, &view, &staged);
     update(&mut cx, window, &view, move |this, window, cx| {
         // Finished and not looked at yet, so they stand in Done rather than Idle (ADR 0052).
@@ -559,7 +559,7 @@ pub(crate) fn run(directory: PathBuf) {
                 .apply_agent_unseen(pane_id, true, false);
         }
         this.toggle_tasks(window, cx);
-        this.select_task_card(1, codex, false, window, cx);
+        this.select_task_card(1, codex, true, window, cx);
     });
     settle(&mut cx);
     let image = capture(&mut cx, window);

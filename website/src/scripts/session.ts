@@ -85,21 +85,21 @@ const DEFS: AgentDef[] = [
       {
         title: "Add a form to forward a port",
         steps: [
-          { after: 0, out: [["> Add a form to the Ports page that forwards a remote port to localhost", "prompt"]] },
-          { after: 1.6, out: [["● I'll read how the Ports page lists its forwards first."]] },
+          { after: 0, out: [["> Add a form to the Ports page to forward a port", "prompt"]] },
+          { after: 1.6, out: [["● I'll read how the Ports page lists forwards."]] },
           { after: 1.4, out: [["● Read(crates/condr-gui/src/app/ports.rs)", "bold"], ["  ⎿  Read 412 lines", "dim"]] },
-          { after: 2.2, out: [["● Search(pattern: \"PortsScope\", path: \"crates/condr-gui\")", "bold"], ["  ⎿  Found 6 files", "dim"]] },
+          { after: 2.2, out: [["● Search(pattern: \"PortsScope\")", "bold"], ["  ⎿  Found 6 files", "dim"]] },
           {
             after: 2.6,
             out: claudeEdit("crates/condr-gui/src/app/ports.rs", 38, 4, [
-              ["     131 +    fn forward_form(&mut self, cx: &mut Context<Self>) {", "add"],
-              ["     132 +        let port = cx.new(|cx| InputState::new(cx));", "add"],
-              ["     133 +        let local = cx.new(|cx| InputState::new(cx));", "add"],
+              ["     131 +    fn forward_form(&mut self) -> Form {", "add"],
+              ["     132 +        let port = InputState::new(cx);", "add"],
+              ["     133 +        let local = InputState::new(cx);", "add"],
               ["     138 -        // A form to add a forward comes later.", "del"],
             ]),
           },
           { after: 3, out: [["● Bash(cargo test -p condr-gui ports)", "bold"], ["  ⎿  test result: ok. 14 passed; 0 failed", "dim"]] },
-          { after: 2.4, out: [["● The Ports page now has a Forward a port form under its list."], ["  It checks the port, picks a free local one, and the test covers both."]] },
+          { after: 2.4, out: [["● The Ports page has a Forward a Port form now."], ["  It checks the port and picks a free local one."]] },
         ],
       },
       {
@@ -110,13 +110,13 @@ const DEFS: AgentDef[] = [
           {
             after: 2.8,
             out: claudeEdit("crates/condr-gui/src/app/gui_state.rs", 21, 2, [
-              ["      88 +    pub forwards: BTreeMap<DeviceKey, Vec<Forward>>,", "add"],
+              ["      88 +    pub forwards: Vec<Forward>,", "add"],
               ["      94 -    pub ports_open: bool,", "del"],
               ["      94 +    pub ports: PortsState,", "add"],
             ]),
           },
           { after: 3.2, out: [["● Bash(cargo test -p condr-gui gui_state)", "bold"], ["  ⎿  test result: ok. 9 passed; 0 failed", "dim"]] },
-          { after: 2, out: [["● Forwards are saved with the GUI state and come back per Device."]] },
+          { after: 2, out: [["● Forwards now come back after a restart."]] },
         ],
       },
     ],
@@ -133,18 +133,18 @@ const DEFS: AgentDef[] = [
           { after: 0, out: [["› Write tests for the new forward form", "prompt"]] },
           { after: 2, out: [["• Explored", "bold"], ["  └ Read ports.rs, tests/visual/ports.rs", "dim"]] },
           { after: 3, out: [["• Ran cargo test -p condr-gui ports_form", "bold"], ["  └ running 0 tests", "dim"]] },
-          { after: 3.4, out: [["• Edited crates/condr-gui/src/app/tests/ports.rs (+64 -0)", "bold"], ["    41 +#[gpui::test]", "add"], ["    42 +fn forward_form_rejects_a_taken_port(cx: &mut TestAppContext) {", "add"]] },
+          { after: 3.4, out: [["• Edited src/app/tests/ports.rs (+64 -0)", "bold"], ["    41 +#[gpui::test]", "add"], ["    42 +fn rejects_a_taken_port() {", "add"]] },
           { after: 3.6, out: [["• Ran cargo test -p condr-gui ports_form", "bold"], ["  └ test result: ok. 6 passed; 0 failed", "ok"]] },
-          { after: 1.8, out: [["Added six tests: a taken port, a port out of range, and the four"], ["ways a forward can be closed."]] },
+          { after: 1.8, out: [["Added six tests: a taken port, a port out of range,"], ["and the four ways a forward can close."]] },
         ],
       },
       {
         title: "Review the ports form diff",
         steps: [
           { after: 0, out: [["› Review the diff on forward-port-form", "prompt"]] },
-          { after: 2.4, out: [["• Ran git diff main...forward-port-form --stat", "bold"], ["  └ 6 files changed, 211 insertions(+), 19 deletions(-)", "dim"]] },
+          { after: 2.4, out: [["• Ran git diff main...forward-port-form --stat", "bold"], ["  └ 6 files changed, +211 -19", "dim"]] },
           { after: 3.6, out: [["• Explored", "bold"], ["  └ Read ports.rs, gui_state.rs", "dim"]] },
-          { after: 3, out: [["Two findings:", "bold"], ["1. ports.rs:142 keeps the form open after a failed forward."], ["2. The local port field accepts 0."]] },
+          { after: 3, out: [["Two findings:", "bold"], ["1. ports.rs:142 keeps the form open on failure."], ["2. The local port field accepts 0."]] },
         ],
       },
     ],
@@ -158,14 +158,14 @@ const DEFS: AgentDef[] = [
       {
         title: "cargo test",
         steps: [
-          { after: 0, out: [["~/code/condr forward-port-form ❯ cargo test -p condr-gui ports", "accent"]] },
+          { after: 0, out: [["~/condr forward-port-form ❯ cargo test ports", "accent"]] },
           { after: 1.2, out: [["   Compiling condr-gui (crates/condr-gui)", "ok"]] },
-          { after: 4.2, out: [["    Finished `test` profile [optimized + debuginfo] in 8.41s", "ok"], ["     Running unittests src/main.rs", "dim"]] },
-          { after: 0.6, out: [["test app::ports::tests::lists_forwards_by_device ... ok"]] },
-          { after: 0.3, out: [["test app::ports::tests::forward_form_checks_the_port ... ok"]] },
-          { after: 0.4, out: [["test app::ports::tests::forwards_remote_port ... ok"]] },
-          { after: 0.5, out: [["test app::ports::tests::closes_a_forward ... ok"]] },
-          { after: 0.6, out: [[""], ["test result: ok. 14 passed; 0 failed; 0 ignored", "ok"], [""]] },
+          { after: 4.2, out: [["    Finished `test` profile in 8.41s", "ok"], ["     Running unittests src/main.rs", "dim"]] },
+          { after: 0.6, out: [["test ports::lists_forwards ... ok"]] },
+          { after: 0.3, out: [["test ports::form_checks_the_port ... ok"]] },
+          { after: 0.4, out: [["test ports::forwards_a_port ... ok"]] },
+          { after: 0.5, out: [["test ports::closes_a_forward ... ok"]] },
+          { after: 0.6, out: [[""], ["test result: ok. 4 passed; 0 failed", "ok"]] },
         ],
       },
     ],
@@ -310,6 +310,8 @@ const set = (s: Session, a: Agent, state: AgentState, detail = "") => {
 const run = (s: Session, a: Agent): boolean => {
   const steps = a.def.tasks[a.task].steps;
   const step = steps[a.step];
+  // Agent CLIs leave a blank line before each block; a line that starts with a space goes on the one above.
+  if (a.def.kind !== "shell" && a.lines.length && step.out?.length && !step.out[0][0].startsWith(" ")) push(a, [[""]]);
   push(a, step.out);
   a.step++;
   a.wait = a.step < steps.length ? steps[a.step].after : 0;
@@ -327,6 +329,7 @@ const begin = (s: Session, a: Agent, task: number) => {
   a.task = task % a.def.tasks.length;
   a.step = 0;
   a.wait = 0;
+  if (a.def.kind === "shell") a.lines = [];
   set(s, a, "working");
 };
 
