@@ -80,7 +80,7 @@ main() {
     # A downloaded archive always has SHA256SUMS beside it; a --from archive may.
     checksums=$(dirname "$source")/SHA256SUMS
     if [ -f "$checksums" ]; then
-        expected=$(awk -v name="$name" '$2 == name { print $1; exit }' "$checksums")
+        expected=$(awk -v name="$name" '$2 == name || $2 == "*" name { print $1; exit }' "$checksums")
         [ -n "$expected" ] || { echo "no checksum for $name" >&2; exit 1; }
         if command -v sha256sum >/dev/null 2>&1; then
             actual=$(sha256sum "$source" | awk '{print $1}')

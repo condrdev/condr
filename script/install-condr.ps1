@@ -10,6 +10,9 @@
 # $env:CONDR_INSTALL_ARGS (ADR 0016). With no other arguments it first compares the
 # installed condr with condr.dev/version.txt and stops when the latest release is
 # already there; --force reinstalls. Desktop users use the installer instead.
+
+# Not by position: `--yes` would become -From or -Version.
+[CmdletBinding(PositionalBinding = $false)]
 param(
   [string] $From,
   [string] $Version,
@@ -64,7 +67,7 @@ try {
   # A downloaded archive always has SHA256SUMS beside it; a -From archive may.
   $checksums = Join-Path (Split-Path -Parent $From) 'SHA256SUMS'
   if (Test-Path -LiteralPath $checksums) {
-    $line = Get-Content $checksums | Where-Object { $_ -match ("\s" + [regex]::Escape($name) + "$") } | Select-Object -First 1
+    $line = Get-Content $checksums | Where-Object { $_ -match ("\s\*?" + [regex]::Escape($name) + "$") } | Select-Object -First 1
     if (-not $line) { throw "no checksum for $name" }
     $expected = ($line -split '\s+')[0].ToUpperInvariant()
     $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $From).Hash.ToUpperInvariant()
