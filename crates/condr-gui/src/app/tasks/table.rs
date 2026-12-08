@@ -5,6 +5,10 @@ use super::*;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use rust_i18n::t;
 
+/// Rems a column's rows sit in from its heading, so their marks line up under its name:
+/// the heading's ring and its gap.
+const INDENT: f32 = 0.875 + 0.5;
+
 /// How many of the List's optional columns fit its width, taken in the order
 /// Workspace, Device, Changes, Branch; the mark, Title and State always show, so a List
 /// beside the interaction area keeps its titles.
@@ -14,8 +18,9 @@ pub(in crate::app) struct ListFit(pub(super) usize);
 impl ListFit {
     /// Rems of the optional columns, each with its gap, in the order they are kept.
     const OPTIONAL: [f32; 4] = [9.5, 6.5, 6.5, 9.5];
-    /// Rems of what always shows: padding, the mark, a Title's least, State and gaps.
-    pub(super) const ALWAYS: f32 = 2. + 1.25 + 10. + 12. + 1.;
+    /// Rems of what always shows: padding, the indent, the mark, a Title's least, State
+    /// and gaps.
+    pub(super) const ALWAYS: f32 = 2. + INDENT + 1.25 + 10. + 12. + 1.;
 
     pub(super) fn of(view: &WindowView, form_open: bool, window: &Window) -> Self {
         // The card area spans the window beside the left sidebar (the right sidebar is
@@ -106,7 +111,9 @@ impl Condr {
         .text_xs()
         .text_color(theme.muted_foreground);
         let key = |key: String| ElementId::from(SharedString::from(key));
-        let mut rows = vec![(key("header".into()), header.into_any_element())];
+        // A column's rows sit in under its heading, and the header over their titles.
+        let nested = |row: AnyElement| div().pl(rems(INDENT)).child(row).into_any_element();
+        let mut rows = vec![(key("header".into()), nested(header.into_any_element()))];
         if let Some(todo) = todo {
             let folded = prefs.is_folded(TasksColumn::ToDo);
             rows.push((
@@ -121,14 +128,20 @@ impl Condr {
                     .into_any_element(),
             ));
             if !folded {
-                rows.push((key("new-task".into()), self.render_new_task_row(fit, cx)));
+                rows.push((
+                    key("new-task".into()),
+                    nested(self.render_new_task_row(fit, cx)),
+                ));
                 rows.extend(todo.iter().map(|(device, task)| {
                     (
                         key(format!("todo-{device}-{}", task.id)),
-                        self.render_todo_row(*device, task, fit, cx),
+                        nested(self.render_todo_row(*device, task, fit, cx)),
                     )
                 }));
-                rows.push((key("archived".into()), self.render_archived(scope, cx)));
+                rows.push((
+                    key("archived".into()),
+                    nested(self.render_archived(scope, cx)),
+                ));
             }
         }
         for (column, cards) in columns {
@@ -150,7 +163,7 @@ impl Condr {
                         Some(task) => self.render_task_row(card, task, fit, cx),
                         None => self.render_list_row(card, fit, cx),
                     };
-                    (card.slide_key(), row)
+                    (card.slide_key(), nested(row))
                 }));
             }
         }
