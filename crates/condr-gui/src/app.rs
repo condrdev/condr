@@ -1,5 +1,6 @@
 mod actions;
 mod back_forward;
+mod chooser;
 mod config;
 mod connection;
 mod connection_status;

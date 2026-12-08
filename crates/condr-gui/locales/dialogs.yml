@@ -1,5 +1,18 @@
 _version: 2
 dialogs:
+  back:
+    en: Back
+    zh-CN: 返回
+  chooser:
+    navigate:
+      en: Navigate
+      zh-CN: 移动
+    select:
+      en: Select
+      zh-CN: 选择
+    close:
+      en: Close
+      zh-CN: 关闭
   cancel:
     en: Cancel
     zh-CN: 取消

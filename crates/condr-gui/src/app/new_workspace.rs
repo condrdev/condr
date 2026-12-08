@@ -1,26 +1,13 @@
 //! New Workspace's chooser, and the Clone Repository and New Directory forms it turns into
 //! in place (ADR 0059).
 
+use super::chooser::{Chooser, ChooserRow, chooser_footer, render_chooser};
 use super::dialogs::field_error;
 use super::icons::CondrIconName;
 use super::*;
-use gpui_kit::component::kbd::Kbd;
 use rust_i18n::t;
 use std::borrow::Cow;
 use std::collections::HashSet;
-
-actions!(new_workspace, [ChoosePrevious, ChooseNext]);
-
-/// The key context around the chooser's rows, so Up and Down move the highlight.
-const CONTEXT: &str = "NewWorkspaceChooser";
-
-pub(super) fn key_bindings() -> [KeyBinding; 2] {
-    let context = Some(CONTEXT);
-    [
-        KeyBinding::new("up", ChoosePrevious, context),
-        KeyBinding::new("down", ChooseNext, context),
-    ]
-}
 
 /// The ways a New Workspace starts.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -95,10 +82,7 @@ enum Lookup {
 pub(super) struct NewWorkspaceDialog {
     key: ConnectionKey,
     device: String,
-    /// The form shown, or `None` for the chooser.
-    pub(super) form: Option<NewWorkspaceWay>,
-    highlighted: usize,
-    focus: FocusHandle,
+    pub(super) chooser: Chooser<NewWorkspaceWay>,
     url: Entity<InputState>,
     pub(super) name: Entity<InputState>,
     /// The name the URL last filled in; a field that differs is the person's own.
@@ -166,9 +150,7 @@ impl Condr {
         self.new_workspace = Some(NewWorkspaceDialog {
             key,
             device,
-            form: way,
-            highlighted: 0,
-            focus: cx.focus_handle(),
+            chooser: Chooser::new(&NewWorkspaceWay::ALL, way, cx),
             url,
             name,
             derived_name: String::new(),
@@ -194,8 +176,8 @@ impl Condr {
         let Some(dialog) = self.new_workspace.as_ref() else {
             return;
         };
-        match dialog.form {
-            None => dialog.focus.focus(window, cx),
+        match dialog.chooser.form {
+            None => dialog.chooser.focus.focus(window, cx),
             Some(NewWorkspaceWay::CloneRepository) => {
                 dialog.url.update(cx, |input, cx| input.focus(window, cx))
             }
@@ -324,17 +306,6 @@ impl Condr {
         );
     }
 
-    fn move_new_workspace_highlight(&mut self, forward: bool, cx: &mut Context<Self>) {
-        if let Some(dialog) = self.new_workspace.as_mut() {
-            dialog.highlighted = if forward {
-                (dialog.highlighted + 1).min(NewWorkspaceWay::ALL.len() - 1)
-            } else {
-                dialog.highlighted.saturating_sub(1)
-            };
-            cx.notify();
-        }
-    }
-
     /// Enter or the primary button: the chooser opens its highlighted way, a form sends
     /// its request. Returns whether the dialog closes.
     fn confirm_new_workspace(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -342,14 +313,14 @@ impl Condr {
             return true;
         };
         let key = dialog.key;
-        let Some(way) = dialog.form else {
-            let way = NewWorkspaceWay::ALL[dialog.highlighted];
+        let Some(way) = dialog.chooser.form else {
+            let way = dialog.chooser.highlighted();
             if way == NewWorkspaceWay::OpenProject {
                 self.new_workspace = None;
                 self.choose_workspace_directory_on(key, window, cx);
                 return true;
             }
-            dialog.form = Some(way);
+            dialog.chooser.form = Some(way);
             self.focus_new_workspace(window, cx);
             cx.notify();
             return false;
@@ -401,11 +372,7 @@ impl Condr {
         let Some(dialog) = self.new_workspace.as_mut() else {
             return true;
         };
-        if let Some(way) = dialog.form.take() {
-            dialog.highlighted = NewWorkspaceWay::ALL
-                .iter()
-                .position(|candidate| *candidate == way)
-                .unwrap_or(0);
+        if !dialog.chooser.back() {
             self.focus_new_workspace(window, cx);
             cx.notify();
             return false;
@@ -423,11 +390,11 @@ fn open_new_workspace_dialog(owner: WeakEntity<Condr>, window: &mut Window, cx: 
         let Some(state) = condr.read(cx).new_workspace.as_ref() else {
             return dialog;
         };
-        let title = match state.form {
+        let title = match state.chooser.form {
             None => t!("new_workspace.title.chooser", device = state.device),
             Some(way) => way.title_on(&state.device),
         };
-        let footer = match state.form {
+        let footer = match state.chooser.form {
             None => chooser_footer(cx).into_any_element(),
             Some(way) => form_footer(way).into_any_element(),
         };
@@ -458,34 +425,12 @@ fn open_new_workspace_dialog(owner: WeakEntity<Condr>, window: &mut Window, cx: 
     });
 }
 
-fn chooser_footer(cx: &App) -> impl IntoElement {
-    let hint = |keys: &'static [&'static str], label: Cow<'static, str>| {
-        h_flex()
-            .gap_1()
-            .items_center()
-            .children(
-                keys.iter()
-                    .filter_map(|key| Keystroke::parse(key).ok())
-                    .map(Kbd::new),
-            )
-            .child(label)
-    };
-    h_flex()
-        .w_full()
-        .gap_4()
-        .text_xs()
-        .text_color(cx.theme().muted_foreground)
-        .child(hint(&["up", "down"], t!("new_workspace.hint.navigate")))
-        .child(hint(&["enter"], t!("new_workspace.hint.select")))
-        .child(hint(&["escape"], t!("new_workspace.hint.close")))
-}
-
 fn form_footer(way: NewWorkspaceWay) -> DialogFooter {
     DialogFooter::new()
         .child(
             Button::new("dialog-cancel")
                 .debug_selector(|| "dialog-cancel".into())
-                .label(t!("new_workspace.back"))
+                .label(t!("dialogs.back"))
                 .on_click(|_, window, cx| window.dispatch_action(Box::new(Cancel), cx)),
         )
         .child(
@@ -508,68 +453,25 @@ fn render_new_workspace(
     cx: &App,
 ) -> Option<AnyElement> {
     let state = condr.read(cx).new_workspace.as_ref()?;
-    Some(match state.form {
-        None => render_chooser(owner, state, cx),
+    Some(match state.chooser.form {
+        None => render_chooser(
+            "new-workspace-chooser",
+            owner,
+            |this| Some(&mut this.new_workspace.as_mut()?.chooser),
+            &state.chooser,
+            NewWorkspaceWay::ALL
+                .iter()
+                .map(|way| ChooserRow {
+                    id: format!("new-workspace-{}", way.id()),
+                    icon: way.icon(),
+                    title: way.title().into(),
+                    description: way.description(&state.device).into(),
+                })
+                .collect(),
+            cx,
+        ),
         Some(way) => render_form(owner, state, way, cx),
     })
-}
-
-fn render_chooser(owner: &WeakEntity<Condr>, state: &NewWorkspaceDialog, cx: &App) -> AnyElement {
-    let theme = cx.theme();
-    let rows = NewWorkspaceWay::ALL.iter().enumerate().map(|(index, way)| {
-        let way = *way;
-        let id = format!("new-workspace-{}", way.id());
-        let owner = owner.clone();
-        h_flex()
-            .id(SharedString::from(id.clone()))
-            .debug_selector(move || id.clone())
-            .w_full()
-            .px_3()
-            .py_2()
-            .gap_3()
-            .items_center()
-            .cursor_pointer()
-            .rounded(theme.radius)
-            .when(index == state.highlighted, |row| row.bg(theme.list_active))
-            .hover(|row| row.bg(theme.list_hover))
-            .on_click(move |_, window, cx| {
-                let _ = owner.update(cx, |this, _| {
-                    if let Some(dialog) = this.new_workspace.as_mut() {
-                        dialog.highlighted = index;
-                    }
-                });
-                window.dispatch_action(Box::new(Confirm { secondary: false }), cx);
-            })
-            .child(way.icon().text_color(theme.muted_foreground))
-            .child(
-                v_flex()
-                    .min_w_0()
-                    .flex_1()
-                    .child(div().text_sm().child(way.title()))
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .truncate()
-                            .child(way.description(&state.device)),
-                    ),
-            )
-    });
-    let (previous, next) = (owner.clone(), owner.clone());
-    v_flex()
-        .id("new-workspace-chooser")
-        .debug_selector(|| "new-workspace-chooser".into())
-        .key_context(CONTEXT)
-        .track_focus(&state.focus)
-        .on_action(move |_: &ChoosePrevious, _, cx| {
-            let _ = previous.update(cx, |this, cx| this.move_new_workspace_highlight(false, cx));
-        })
-        .on_action(move |_: &ChooseNext, _, cx| {
-            let _ = next.update(cx, |this, cx| this.move_new_workspace_highlight(true, cx));
-        })
-        .gap_1()
-        .children(rows)
-        .into_any_element()
 }
 
 fn render_form(

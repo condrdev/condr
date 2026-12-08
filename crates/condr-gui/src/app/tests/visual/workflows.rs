@@ -2229,7 +2229,7 @@ fn new_workspace_chooses_a_way_and_makes_a_directory_on_the_server() {
             view.read(app)
                 .new_workspace
                 .as_ref()
-                .map(|dialog| dialog.form)
+                .map(|dialog| dialog.chooser.form)
         })
     };
 

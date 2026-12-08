@@ -45,19 +45,6 @@ new_workspace:
   parent_missing:
     en: Choose where to create it
     zh-CN: 请选择创建位置
-  hint:
-    navigate:
-      en: Navigate
-      zh-CN: 移动
-    select:
-      en: Select
-      zh-CN: 选择
-    close:
-      en: Close
-      zh-CN: 关闭
-  back:
-    en: Back
-    zh-CN: 返回
   clone:
     en: Clone
     zh-CN: 克隆
