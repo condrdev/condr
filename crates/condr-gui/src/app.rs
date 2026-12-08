@@ -158,6 +158,7 @@ use preview_pane::*;
 use relative_path::{RelativePath, RelativePathBuf};
 use right_sidebar::*;
 use server_connection::*;
+use server_management::AddDeviceDialog;
 use settings::{
     Appearance, SettingsView, TerminalFont, apply_appearance, apply_color_schemes,
     apply_terminal_font, sync_theme_with_system,
@@ -317,6 +318,8 @@ pub(crate) struct Condr {
     device_key: Option<DeviceKey>,
     /// A failed load must never turn the missing saved list into an empty writeback.
     servers_error: Option<String>,
+    /// Whose `~/.ssh/config` the add-device prompts list hosts from.
+    ssh_config_home: Option<PathBuf>,
     connections: Vec<ServerConnection>,
     active_connection: ConnectionKey,
     next_connection_key: ConnectionKey,
@@ -390,6 +393,7 @@ pub(crate) struct Condr {
     pending_removal: Option<worktree_removal::PendingRemoval>,
     /// The open New Workspace chooser or form (ADR 0059); replaced by the next one.
     new_workspace: Option<NewWorkspaceDialog>,
+    add_device: Option<AddDeviceDialog>,
     /// The Ports page's form, made the first time a window opens the page (ADR 0061).
     ports_form: Option<ports::PortsForm>,
     /// The Experts page's Device, selection and form, kept between visits (ADR 0082).
@@ -612,6 +616,12 @@ impl Condr {
             config_save: None,
             device_key,
             servers_error,
+            // Tests never list the developer's own hosts.
+            ssh_config_home: if cfg!(test) {
+                None
+            } else {
+                std::env::home_dir()
+            },
             connections,
             active_connection: 1,
             next_connection_key,
@@ -660,6 +670,7 @@ impl Condr {
             worktree_removal: None,
             pending_removal: None,
             new_workspace: None,
+            add_device: None,
             ports_form: None,
             experts: Default::default(),
             team_log_unfolded: HashSet::new(),

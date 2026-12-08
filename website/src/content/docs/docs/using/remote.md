@@ -47,10 +47,12 @@ For remote servers or cloud hosts you can already reach with OpenSSH.
 - **When to use**: servers you can already log in to over SSH, with a key pair set up.
 - **Steps**:
   1. In the Client, click **Connect Remote Device** → **SSH**.
-  2. Enter an address that starts with `ssh://`, for example:
-     - `ssh://user@192.168.1.100`
-     - `ssh://my-cloud-server` (host aliases in your local `~/.ssh/config` are read automatically)
-  3. Confirm the connection. Condr uses your local OpenSSH configuration to set up an encrypted channel, and automatically starts or reuses the remote `condr` Server.
+  2. Pick a host from the list: it holds the hosts your `~/.ssh/config` and the files it `Include`s name, and picking one connects to it. Hosts already added are checked, and hosts with `User git`, such as `github.com`, are left out. Typing filters the list, and Enter takes the first host left.
+  3. For a host that is not listed, type its address and pick the last row, **Connect ssh://…**:
+     - `user@192.168.1.100`
+     - `my-cloud-server:2222`
+
+  Condr uses your local OpenSSH configuration to set up an encrypted channel, and automatically starts or reuses the remote `condr` Server.
 
 ### P2P connection
 

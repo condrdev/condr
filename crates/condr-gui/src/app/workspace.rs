@@ -751,8 +751,9 @@ impl Condr {
                             CondrIconName::ServerPlus,
                             t!("workspace.welcome.connect_remote_device"),
                         )
-                        .dropdown_menu(move |menu, _, _| {
-                            Condr::add_server_menu(menu, connect_owner.clone())
+                        .on_click(move |_, window, cx| {
+                            let _ = connect_owner
+                                .update(cx, |this, cx| this.open_add_device(None, window, cx));
                         }),
                     ),
             )

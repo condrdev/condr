@@ -724,7 +724,9 @@ impl Condr {
                     .outline()
                     .icon(Icon::new(CondrIconName::ServerPlus))
                     .label(t!("sidebar.connect_remote_device"))
-                    .dropdown_menu(move |menu, _, _| Condr::add_server_menu(menu, owner.clone()))
+                    .on_click(move |_, window, cx| {
+                        let _ = owner.update(cx, |this, cx| this.open_add_device(None, window, cx));
+                    })
                     .into_any_element(),
             ),
             Some(scope) => (

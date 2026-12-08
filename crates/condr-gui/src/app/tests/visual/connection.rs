@@ -1,4 +1,5 @@
 use super::*;
+use crate::app::server_management::AddDeviceWay;
 use crate::app::tests::tcp;
 use crate::app::{RECONNECT_GRACE, RESTART_RECONNECT_TIMEOUT, WAKE_PROBE_TIMEOUT};
 use condr_server::DeviceKey;
@@ -720,9 +721,11 @@ fn unreadable_saved_server_is_skipped_reported_and_kept_on_disk() {
     });
     let view = view_holder.borrow_mut().take().unwrap();
     window.update(|window, cx| {
-        view.update(cx, |this, cx| this.prompt_add_server(window, cx));
+        view.update(cx, |this, cx| {
+            this.open_add_device(Some(AddDeviceWay::Ssh), window, cx)
+        });
     });
-    submit_text_dialog(window, "ssh://new-box");
+    submit_add_device(window, "ssh://new-box");
     window.run_until_parked();
     let saved = std::fs::read_to_string(&config_path).unwrap();
     assert!(saved.contains("ssh://new-box"));
@@ -731,6 +734,150 @@ fn unreadable_saved_server_is_skipped_reported_and_kept_on_disk() {
         saved.contains("127.0.0.1:4242"),
         "an entry that did not load stays on disk: {saved}"
     );
+}
+
+#[test]
+fn connect_remote_device_chooses_ssh_or_a_pairing_link_and_esc_goes_back() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    cx.update(crate::app::startup::bind_keys);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let form = |window: &mut VisualTestContext| {
+        window.read(|app| {
+            view.read(app)
+                .add_device
+                .as_ref()
+                .map(|dialog| dialog.chooser.form)
+        })
+    };
+    let press = |window: &mut VisualTestContext, keys: &str| {
+        window.simulate_keystrokes(keys);
+        window.run_until_parked();
+        window.update(|window, cx| _ = window.draw(cx));
+    };
+
+    window.update(|window, cx| view.update(cx, |this, cx| this.open_add_device(None, window, cx)));
+    press(window, "");
+    assert!(window.debug_bounds("add-device-chooser").is_some());
+    assert_eq!(form(window), Some(None));
+    press(window, "enter");
+    assert_eq!(form(window), Some(Some(AddDeviceWay::Ssh)));
+    press(window, "escape");
+    assert_eq!(form(window), Some(None), "Esc goes back to the list");
+    press(window, "down enter");
+    assert_eq!(form(window), Some(Some(AddDeviceWay::PairingLink)));
+    assert!(window.debug_bounds("add-device-link").is_some());
+    press(window, "escape");
+    assert_eq!(form(window), Some(None));
+    press(window, "escape");
+    assert!(!window.update(|window, cx| window.has_active_dialog(cx)));
+    assert_eq!(form(window), None);
+}
+
+#[test]
+fn the_ssh_prompt_lists_configured_hosts_as_it_opens_and_a_pick_adds_one() {
+    let _serial_guard = acquire_visual_test_lock();
+    let directory = TestDirectory::new("ssh-config-hosts");
+    let config_path = directory.0.join("config.toml");
+    std::fs::write(
+        &config_path,
+        "[[client.servers]]\nname = 'Build'\naddress = 'ssh://build-box'\n",
+    )
+    .unwrap();
+    std::fs::create_dir(directory.0.join(".ssh")).unwrap();
+    std::fs::write(
+        directory.0.join(".ssh").join("config"),
+        "Host build-box\nHost new-box\n  User rocky\n  HostName 10.0.0.7\n",
+    )
+    .unwrap();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    cx.update(crate::app::startup::bind_keys);
+    let view_holder = Rc::new(RefCell::new(None));
+    let holder = view_holder.clone();
+    let (_root, window) = cx.add_window_view(|window, cx| {
+        let view = cx.new(|cx| {
+            Condr::new(
+                Endpoint::local(directory.0.join("unused.sock")),
+                Some(Err("offline for config test".into())),
+                config::LoadedConfig::read(Some(config_path.clone())),
+                gui_state::LoadedState::default(),
+                window,
+                cx,
+            )
+        });
+        holder.borrow_mut().replace(view.clone());
+        Root::new(view, window, cx)
+    });
+    let view = view_holder.borrow_mut().take().unwrap();
+    let shown = |window: &mut VisualTestContext, selector: &'static str| {
+        wait_until(window, |window| {
+            window.update(|window, cx| _ = window.draw(cx));
+            window.debug_bounds(selector).is_some()
+        })
+    };
+    window.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.ssh_config_home = Some(directory.0.clone());
+            this.open_add_device(Some(AddDeviceWay::Ssh), window, cx);
+        });
+    });
+
+    let open = |window: &mut VisualTestContext| {
+        window.update(|window, cx| {
+            view.update(cx, |this, cx| {
+                this.open_add_device(Some(AddDeviceWay::Ssh), window, cx)
+            });
+        });
+    };
+    let typed = |window: &mut VisualTestContext, text: &str| {
+        window.simulate_input(text);
+        window.run_until_parked();
+        window.update(|window, cx| _ = window.draw(cx));
+    };
+    let is_open =
+        |window: &mut VisualTestContext| window.update(|window, cx| window.has_active_dialog(cx));
+
+    // Listed before anything is typed; the saved one is there but cannot be picked.
+    assert!(shown(window, "add-device-host-new-box"));
+    assert!(shown(window, "add-device-host-build-box"));
+    assert!(window.debug_bounds("add-device-typed").is_none());
+    let bounds = window.debug_bounds("add-device-host-build-box").unwrap();
+    window.simulate_click(bounds.center(), Modifiers::default());
+    window.run_until_parked();
+    assert!(is_open(window));
+    assert!(window.update(|window, cx| window.has_focused_input(cx)));
+
+    // An address that does not hold is refused in its own row, and Enter takes nothing.
+    typed(window, "box:port");
+    assert!(shown(window, "add-device-typed"));
+    assert!(window.debug_bounds("add-device-host-new-box").is_none());
+    window.simulate_keystrokes("enter");
+    window.run_until_parked();
+    assert!(is_open(window));
+    window.update(|window, cx| window.close_dialog(cx));
+    window.run_until_parked();
+
+    // Part of a name filters, and Enter takes the first host, ahead of the typed row.
+    open(window);
+    typed(window, "new");
+    assert!(shown(window, "add-device-typed"));
+    assert!(window.debug_bounds("add-device-host-build-box").is_none());
+    window.simulate_keystrokes("enter");
+    window.run_until_parked();
+    assert!(!is_open(window));
+    assert!(
+        std::fs::read_to_string(&config_path)
+            .unwrap()
+            .contains("ssh://new-box")
+    );
+    assert!(window.read(|app| {
+        view.read(app)
+            .connections
+            .iter()
+            .any(|connection| connection.label == "new-box")
+    }));
 }
 
 #[test]
@@ -837,7 +984,9 @@ fn added_server_survives_gui_restart() {
         });
         let view = view_holder.borrow_mut().take().unwrap();
         window.update(|window, cx| {
-            view.update(cx, |this, cx| this.prompt_add_server(window, cx));
+            view.update(cx, |this, cx| {
+                this.open_add_device(Some(AddDeviceWay::PairingLink), window, cx)
+            });
         });
         submit_text_dialog(
             window,
@@ -1112,9 +1261,11 @@ fn ssh_prompt_supplies_the_scheme_and_tolerates_a_typed_one() {
     let (view, window, _server) = connected_condr(&mut cx);
     for typed in ["builder@127.0.0.1:1", "ssh://builder@127.0.0.1:2"] {
         window.update(|window, cx| {
-            view.update(cx, |this, cx| this.prompt_add_server_ssh(window, cx));
+            view.update(cx, |this, cx| {
+                this.open_add_device(Some(AddDeviceWay::Ssh), window, cx)
+            });
         });
-        submit_text_dialog(window, typed);
+        submit_add_device(window, typed);
     }
     let destinations = window.read(|app| {
         view.read(app)
@@ -1142,7 +1293,9 @@ fn pairing_link_prompt_takes_a_tcp_or_p2p_link_but_not_ssh() {
         |window: &mut VisualTestContext| window.read(|app| view.read(app).connections.len());
     let before = count(window);
     window.update(|window, cx| {
-        view.update(cx, |this, cx| this.prompt_add_server_link(window, cx));
+        view.update(cx, |this, cx| {
+            this.open_add_device(Some(AddDeviceWay::PairingLink), window, cx)
+        });
     });
     submit_text_dialog(window, "ssh://builder@127.0.0.1:1");
     window.run_until_parked();
@@ -1151,7 +1304,9 @@ fn pairing_link_prompt_takes_a_tcp_or_p2p_link_but_not_ssh() {
     window.update(|window, cx| window.close_dialog(cx));
 
     window.update(|window, cx| {
-        view.update(cx, |this, cx| this.prompt_add_server_link(window, cx));
+        view.update(cx, |this, cx| {
+            this.open_add_device(Some(AddDeviceWay::PairingLink), window, cx)
+        });
     });
     submit_text_dialog(
         window,
@@ -1172,9 +1327,11 @@ fn ssh_addresses_add_edit_and_use_remote_paths() {
     cx.update(gpui_kit::init);
     let (view, window, _server) = connected_condr(&mut cx);
     window.update(|window, cx| {
-        view.update(cx, |this, cx| this.prompt_add_server(window, cx));
+        view.update(cx, |this, cx| {
+            this.open_add_device(Some(AddDeviceWay::Ssh), window, cx)
+        });
     });
-    submit_text_dialog(window, "ssh://user@127.0.0.1:1?bin=/opt/a%20b/condr");
+    submit_add_device(window, "ssh://user@127.0.0.1:1?bin=/opt/a%20b/condr");
     window.update(|window, cx| {
         view.update(cx, |this, cx| {
             let key = this.active_connection;

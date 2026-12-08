@@ -1,5 +1,6 @@
 //! Client-side OpenSSH transport. The remote command only forwards the local socket.
 
+mod config;
 mod stream;
 
 use std::fmt;
@@ -13,6 +14,7 @@ use std::time::{Duration, Instant};
 #[cfg(windows)]
 use windows_spawn::{Child, Command, CreationFlags, Job, SpawnOptions, Stdio};
 
+pub use config::{ConfiguredHost, configured_hosts};
 pub use stream::SshStream;
 
 #[derive(Clone, Debug, Eq, PartialEq)]

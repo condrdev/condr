@@ -489,11 +489,7 @@ fn server_workspace_button_and_only_tab_close_round_trip() {
     window.simulate_click(add_server.center(), Modifiers::default());
     window.run_until_parked();
     window.update(|window, cx| _ = window.draw(cx));
-    assert!(!window.update(|window, cx| window.has_active_dialog(cx)));
-    window.simulate_keystrokes("down enter");
-    window.run_until_parked();
-    window.update(|window, cx| _ = window.draw(cx));
-    assert!(window.debug_bounds("dialog-primary-action").is_some());
+    assert!(window.debug_bounds("add-device-chooser").is_some());
     window.update(|window, cx| window.close_dialog(cx));
     window.run_until_parked();
     assert!(!window.update(|window, cx| window.has_active_dialog(cx)));
@@ -504,11 +500,7 @@ fn server_workspace_button_and_only_tab_close_round_trip() {
     window.simulate_click(welcome_connect.center(), Modifiers::default());
     window.run_until_parked();
     window.update(|window, cx| _ = window.draw(cx));
-    assert!(!window.update(|window, cx| window.has_active_dialog(cx)));
-    window.simulate_keystrokes("down enter");
-    window.run_until_parked();
-    window.update(|window, cx| _ = window.draw(cx));
-    assert!(window.debug_bounds("dialog-primary-action").is_some());
+    assert!(window.debug_bounds("add-device-chooser").is_some());
     window.update(|window, cx| window.close_dialog(cx));
     window.run_until_parked();
     assert!(!window.update(|window, cx| window.has_active_dialog(cx)));

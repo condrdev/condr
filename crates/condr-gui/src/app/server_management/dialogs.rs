@@ -1,10 +1,9 @@
 use super::super::*;
 use crate::app::dialogs::{
-    DangerConfirm, TextPrompt, confirm_danger, field_error, host_text_is_plausible,
-    open_form_dialog, port_text_is_plausible,
+    DangerConfirm, confirm_danger, field_error, host_text_is_plausible, open_form_dialog,
+    port_text_is_plausible,
 };
 use rust_i18n::t;
-use std::borrow::Cow;
 
 /// The part of an Edit Remote Device form a refusal is about, so it shows under that field.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,157 +15,45 @@ pub(in crate::app) enum EditField {
 }
 
 impl Condr {
-    pub(in crate::app) fn add_server_menu(
-        mut menu: PopupMenu,
-        owner: WeakEntity<Condr>,
-    ) -> PopupMenu {
-        let ssh_owner = owner.clone();
-        menu = menu.item(
-            PopupMenuItem::new("SSH")
-                .icon(menu_icon(IconName::SquareTerminal))
-                .on_click(move |_, window, cx| {
-                    let _ = ssh_owner.update(cx, |this, cx| this.prompt_add_server_ssh(window, cx));
-                }),
-        );
-        menu.item(
-            PopupMenuItem::new(t!("devices.add.pairing_link"))
-                .icon(menu_icon(Icon::new(gpui_kit::assets::IconName::Link)))
-                .on_click(move |_, window, cx| {
-                    let _ = owner.update(cx, |this, cx| this.prompt_add_server_link(window, cx));
-                }),
-        )
-    }
-
-    /// A TCP or Peer-to-peer link: the Invite says which, so the menu does not ask.
-    pub(in crate::app) fn prompt_add_server_link(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.prompt_add_server_input(
-            t!("devices.add.pair_title"),
-            t!("devices.add.pairing_link"),
-            t!("devices.add.link_placeholder"),
-            &["tcp://", "p2p://"],
-            None,
-            window,
-            cx,
-        );
-    }
-
-    pub(in crate::app) fn prompt_add_server_ssh(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.prompt_add_server_input(
-            t!("devices.add.ssh_title"),
-            t!("devices.add.ssh_address"),
-            "user@host[:port]".into(),
-            &[],
-            Some("ssh://"),
-            window,
-            cx,
-        );
-    }
-
-    pub(in crate::app) fn prompt_add_server(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        // Kept as the direct address prompt for the start page and keyboard workflow.
-        // The sidebar exposes SSH and a pairing link through its PopupMenu.
-        self.prompt_add_server_input(
-            t!("devices.add.title"),
-            t!("devices.add.address"),
-            t!("devices.add.address_placeholder"),
-            &[],
-            None,
-            window,
-            cx,
-        );
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn prompt_add_server_input(
-        &mut self,
-        title: Cow<'static, str>,
-        field_label: Cow<'static, str>,
-        placeholder: Cow<'static, str>,
-        // Any of these, or anything when empty.
-        expected_schemes: &'static [&'static str],
-        prefix: Option<&'static str>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(error) = self.servers_error.clone() {
-            self.report_error(error, cx);
-            return;
+    /// `value` as a Device not added yet, or why it cannot be added, in the interface's
+    /// language.
+    pub(in crate::app) fn new_device_endpoint(&self, value: &str) -> Result<Endpoint, String> {
+        let endpoint = Endpoint::parse(value, self.device_key.as_ref())
+            .map_err(|error| t!("devices.invalid_address", error = error).into_owned())?;
+        if self.is_added(&endpoint.to_string()) {
+            return Err(t!("devices.add.already_added").into_owned());
         }
-        let prompt = TextPrompt {
-            label: Some(field_label.into()),
-            placeholder: Some(placeholder.into()),
-            prefix,
-            empty: if expected_schemes.is_empty() {
-                t!("devices.add.enter_address").into()
-            } else {
-                t!("devices.add.paste_link").into()
-            },
-            ..TextPrompt::new(title, t!("devices.add.connect"), String::new())
-        };
-        self.prompt_text_input(
-            prompt,
-            move |this, value, _, cx| {
-                let lower = value.trim().to_ascii_lowercase();
-                if !expected_schemes.is_empty()
-                    && !expected_schemes
-                        .iter()
-                        .any(|scheme| lower.starts_with(scheme))
-                {
-                    // shortcut: the message names tcp:// and p2p://, the only schemes a
-                    // prompt expects; word it from `expected_schemes` if one is added.
-                    return Err(t!("devices.add.wrong_link").into_owned());
-                }
-                this.add_server_from_address(&value, cx)
-            },
-            window,
-            cx,
-        );
+        Ok(endpoint)
     }
 
-    fn add_server_from_address(
+    /// Whether a saved Device has this address, as `Endpoint` spells it.
+    pub(in crate::app) fn is_added(&self, address: &str) -> bool {
+        self.connections
+            .iter()
+            .any(|connection| connection.endpoint.to_string() == address)
+    }
+
+    pub(in crate::app) fn add_server_from_address(
         &mut self,
         value: &str,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
-        match Endpoint::parse(value, self.device_key.as_ref()) {
-            Ok(endpoint) => {
-                if self
-                    .connections
-                    .iter()
-                    .any(|c| c.endpoint.to_string() == endpoint.to_string())
-                {
-                    return Err(t!("devices.add.already_added").into_owned());
-                }
-                let key = self.next_connection_key;
-                self.next_connection_key += 1;
-                let label = match &endpoint {
-                    Endpoint::Ssh(ssh) => ssh.destination().to_owned(),
-                    Endpoint::Local(_) => unreachable!("remote address parser"),
-                    _ => ServerConnection::default_label(&endpoint)
-                        .expect("TCP and Peer-to-peer addresses have a default name"),
-                };
-                self.connections
-                    .push(ServerConnection::new(key, label, endpoint));
-                self.save_servers(cx);
-                self.active_connection = key;
-                self.terminal_input.target = None;
-                _ = self.start_connect(key);
-                Ok(())
-            }
-            Err(error) => Err(t!("devices.invalid_address", error = error).into_owned()),
-        }
+        let endpoint = self.new_device_endpoint(value)?;
+        let key = self.next_connection_key;
+        self.next_connection_key += 1;
+        let label = match &endpoint {
+            Endpoint::Ssh(ssh) => ssh.destination().to_owned(),
+            Endpoint::Local(_) => unreachable!("remote address parser"),
+            _ => ServerConnection::default_label(&endpoint)
+                .expect("TCP and Peer-to-peer addresses have a default name"),
+        };
+        self.connections
+            .push(ServerConnection::new(key, label, endpoint));
+        self.save_servers(cx);
+        self.active_connection = key;
+        self.terminal_input.target = None;
+        _ = self.start_connect(key);
+        Ok(())
     }
 
     /// Edits a remote Server's name, host and port. A TCP Server key is its identity and is

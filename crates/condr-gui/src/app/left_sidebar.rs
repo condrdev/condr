@@ -904,10 +904,11 @@ impl Condr {
                                 .icon(Icon::new(CondrIconName::ServerPlus))
                                 .tooltip(t!("sidebar.connect_remote_device"))
                                 .accessibility_label(t!("sidebar.connect_remote_device"))
-                                .dropdown_menu(move |menu, _, _| {
-                                    Condr::add_server_menu(menu, add_owner.clone())
-                                })
-                                .anchor(Anchor::BottomLeft),
+                                .on_click(move |_, window, cx| {
+                                    let _ = add_owner.update(cx, |this, cx| {
+                                        this.open_add_device(None, window, cx)
+                                    });
+                                }),
                         )
                         .child(self.settings_button(settings_owner, cx)),
                 ),

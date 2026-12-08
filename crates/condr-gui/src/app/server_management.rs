@@ -1,4 +1,9 @@
+mod add_device;
 mod dialogs;
+
+pub(in crate::app) use add_device::AddDeviceDialog;
+#[cfg(any(test, feature = "test-support"))]
+pub(in crate::app) use add_device::AddDeviceWay;
 
 #[cfg(test)]
 pub(in crate::app) use dialogs::EditField;

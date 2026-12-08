@@ -13,27 +13,24 @@ devices:
     ssh_title:
       en: Connect over SSH
       zh-CN: 通过 SSH 连接
-    ssh_address:
-      en: SSH address
-      zh-CN: SSH 地址
+    pairing_description:
+      en: Connect with end-to-end encryption
+      zh-CN: 通过端到端加密连接
+    ssh_placeholder:
+      en: Type user@host[:port] or pick a host
+      zh-CN: 输入 user@host[:port] 或选择主机
     title:
       en: Connect Remote Device
       zh-CN: 连接远程设备
-    address:
-      en: Address
-      zh-CN: 地址
-    address_placeholder:
-      en: ssh://user@host, tcp://… or p2p://… link
-      zh-CN: ssh://user@host、tcp://… 或 p2p://… 链接
-    enter_address:
-      en: Enter an address
-      zh-CN: 请输入地址
     paste_link:
       en: Paste the link
       zh-CN: 请粘贴链接
     connect:
       en: Connect
       zh-CN: 连接
+    connect_to:
+      en: 'Connect %{address}'
+      zh-CN: '连接 %{address}'
     wrong_link:
       en: Paste a tcp:// or p2p:// link
       zh-CN: 请粘贴 tcp:// 或 p2p:// 链接

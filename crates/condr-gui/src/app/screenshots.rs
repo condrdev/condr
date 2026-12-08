@@ -8,7 +8,8 @@
 //! ```
 //!
 //! It starts a TCP Server with one Workspace, opens Condr against it, and saves one PNG
-//! per state: the Workspace, a Pane's find bar, Search's pages, Tasks mode with Tasks and with an
+//! per state: the Workspace, a Pane's find bar, Search's pages, Connect Remote Device's chooser, Connect
+//! over SSH listing the configured hosts and filtered by what is typed, Pair a Device, Tasks mode with Tasks and with an
 //! Agent in every column and with columns folded, the same Agents in the sidebar's Agents
 //! section by Workspace, by state and in the tree's order, the Ports page empty, with forwards, for one Device, the right
 //! sidebar's transfer strip, Git Graph on a repository with branches in dark and light and
@@ -23,6 +24,7 @@ pub(crate) use website::run as website;
 
 use super::left_sidebar::SidebarEntries;
 use super::ports::PortsScope;
+use super::server_management::AddDeviceWay;
 use super::settings::{SettingsPageId, SettingsTarget};
 use super::*;
 use crate::assets::CondrAssets;
@@ -238,6 +240,31 @@ pub(crate) fn run(directory: PathBuf) {
         });
         settle(&mut cx, window);
     }
+
+    // Connect over SSH: the hosts `~/.ssh/config` names, listed as the dialog opens.
+    let home = root.join("home");
+    std::fs::create_dir_all(home.join(".ssh")).unwrap();
+    std::fs::write(
+        home.join(".ssh").join("config"),
+        "Host build-box\n  User deploy\n  HostName 10.0.4.12\nHost gpu-01 gpu-02\n  User rocky\n\
+         Host nas\n  HostName nas.lan\n  Port 2222\nHost github.com\n  User git\n",
+    )
+    .unwrap();
+    update(&mut cx, window, &view, |this, window, cx| {
+        this.ssh_config_home = Some(home);
+        this.open_add_device(None, window, cx)
+    });
+    shot(&mut cx, window, &directory, "01i-connect-remote-device");
+    cx.simulate_keystrokes(window, "enter");
+    shot(&mut cx, window, &directory, "01j-connect-over-ssh");
+    cx.simulate_input(window, "gpu");
+    shot(&mut cx, window, &directory, "01k-connect-over-ssh-typed");
+    close_dialog(&mut cx, window);
+    update(&mut cx, window, &view, |this, window, cx| {
+        this.open_add_device(Some(AddDeviceWay::PairingLink), window, cx)
+    });
+    shot(&mut cx, window, &directory, "01l-pair-a-device");
+    close_dialog(&mut cx, window);
 
     tasks(&mut cx, window, &view, &mut admin, workspace_id, &directory);
 

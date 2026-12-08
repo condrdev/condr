@@ -95,7 +95,7 @@ macro_rules! action_handlers {
 }
 
 action_handlers! {
-    action_add_server(AddServer) |this, window, cx| { this.prompt_add_server(window, cx); }
+    action_add_server(AddServer) |this, window, cx| { this.open_add_device(None, window, cx); }
     action_reconnect(ReconnectServer) |this, window, cx| {
         this.reconnect_active(window, cx);
         cx.notify();

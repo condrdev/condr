@@ -448,6 +448,17 @@ fn submit_text_dialog(window: &mut VisualTestContext, value: &str) {
     window.simulate_click(primary.center(), Modifiers::default());
 }
 
+/// Types `value` into the open add-device palette and takes its first row with Enter.
+fn submit_add_device(window: &mut VisualTestContext, value: &str) {
+    window.run_until_parked();
+    assert!(window.update(|window, cx| window.has_active_dialog(cx)));
+    window.simulate_input(value);
+    window.run_until_parked();
+    window.update(|window, cx| _ = window.draw(cx));
+    window.simulate_keystrokes("enter");
+    window.run_until_parked();
+}
+
 /// Types a new branch into the open New Worktree dialog, whose branch field takes the
 /// typing, and creates it once the form holds: its location arrives from the Server.
 fn submit_new_worktree(window: &mut VisualTestContext, view: &Entity<Condr>, branch: &str) {
