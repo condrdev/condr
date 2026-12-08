@@ -745,6 +745,11 @@ impl Render for Search {
             .on_action(cx.listener(|this, _: &NextPage, _, cx| this.turn_page(1, cx)))
             .on_action(cx.listener(|this, _: &PreviousPage, _, cx| this.turn_page(-1, cx)))
             .on_action(|_: &OpenSearch, window, cx| window.close_dialog(cx))
+            // Ahead of Kit's Command, whose Escape clears a typed query before closing.
+            .capture_action(|_: &Cancel, window, cx| {
+                cx.stop_propagation();
+                window.close_dialog(cx);
+            })
             .child(tabs)
             .child(
                 Command::new(&self.command)

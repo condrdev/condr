@@ -110,6 +110,15 @@ fn double_shift_opens_search_and_enter_runs_the_chosen_action() {
     assert!(shown(window, "search-action-open-settings"));
     press_shift_twice(window);
     assert!(!search_open(window), "Shift twice closes it too");
+
+    press_shift_twice(window);
+    type_and_draw(window, "settings");
+    window.simulate_keystrokes("escape");
+    window.run_until_parked();
+    assert!(
+        !search_open(window),
+        "one Escape closes it, typed text and all"
+    );
 }
 
 #[test]
