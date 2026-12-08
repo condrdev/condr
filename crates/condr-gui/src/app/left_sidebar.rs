@@ -101,6 +101,17 @@ fn workspace_suffix(
         .into_any_element()
 }
 
+/// "Open in Finder" and its counterparts, for a local Workspace's folder.
+fn open_in_file_manager_label() -> std::borrow::Cow<'static, str> {
+    if cfg!(target_os = "macos") {
+        t!("sidebar.workspace_menu.open_in_file_manager.macos")
+    } else if cfg!(windows) {
+        t!("sidebar.workspace_menu.open_in_file_manager.windows")
+    } else {
+        t!("sidebar.workspace_menu.open_in_file_manager.linux")
+    }
+}
+
 /// How a Pane's agent shows in the sidebar, the bell over its state while it wants a
 /// person; `None` when the Pane runs no agent.
 pub(super) fn pane_sidebar_status(
@@ -400,6 +411,9 @@ impl Condr {
                                     .worktree()
                                     .is_some_and(|association| association.is_managed());
                                 let in_worktree = workspace.worktree().is_some();
+                                let root_path = workspace.root_directory().display().to_string();
+                                let branch = own.and_then(|own| own.branch.clone());
+                                let local_root = self.local_root(key, workspace_id);
                                 let agents = workspace
                                     .tabs()
                                     .iter()
@@ -615,6 +629,58 @@ impl Condr {
                                                     )
                                                 });
                                             }),
+                                        )
+                                    } else {
+                                        menu
+                                    };
+                                    // Quick actions on the Workspace's folder and branch.
+                                    let copy_path = root_path.clone();
+                                    let menu = menu.separator().item(
+                                        PopupMenuItem::new(t!("sidebar.workspace_menu.copy_path"))
+                                            .icon(menu_icon(Glyph::Copy))
+                                            .on_click(move |_, _, cx| {
+                                                cx.write_to_clipboard(ClipboardItem::new_string(
+                                                    copy_path.clone(),
+                                                ));
+                                            }),
+                                    );
+                                    let menu = if let Some(branch) = branch.clone() {
+                                        menu.item(
+                                            PopupMenuItem::new(t!(
+                                                "sidebar.workspace_menu.copy_branch"
+                                            ))
+                                            .icon(menu_icon(Glyph::GitBranch))
+                                            .on_click(move |_, _, cx| {
+                                                cx.write_to_clipboard(ClipboardItem::new_string(
+                                                    branch.clone(),
+                                                ));
+                                            }),
+                                        )
+                                    } else {
+                                        menu
+                                    };
+                                    // The root is a path on the Server's machine; only a
+                                    // local one opens here.
+                                    let menu = if let Some(root) = local_root.clone() {
+                                        let files_owner = menu_owner.clone();
+                                        menu.item(
+                                            PopupMenuItem::new(open_in_file_manager_label())
+                                                .icon(menu_icon(Glyph::FolderOpen))
+                                                .on_click(move |_, _, cx| {
+                                                    let root = root.clone();
+                                                    let _ = files_owner.update(cx, |this, cx| {
+                                                        this.spawn_launch(
+                                                            t!(
+                                                                "files.reveal_failed",
+                                                                path = root.display()
+                                                            )
+                                                            .into_owned(),
+                                                            move || super::open_in::reveal(&root),
+                                                            cx,
+                                                        )
+                                                        .detach()
+                                                    });
+                                                }),
                                         )
                                     } else {
                                         menu

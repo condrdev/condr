@@ -35,6 +35,22 @@ sidebar:
     remove_worktree:
       en: Remove Worktree
       zh-CN: 移除 Worktree
+    copy_path:
+      en: Copy Path
+      zh-CN: 复制路径
+    copy_branch:
+      en: Copy Branch Name
+      zh-CN: 复制分支名
+    open_in_file_manager:
+      macos:
+        en: Open in Finder
+        zh-CN: 在 Finder 中打开
+      windows:
+        en: Open in File Explorer
+        zh-CN: 在文件资源管理器中打开
+      linux:
+        en: Open in File Manager
+        zh-CN: 在文件管理器中打开
     close:
       en: Close Workspace
       zh-CN: 关闭 Workspace

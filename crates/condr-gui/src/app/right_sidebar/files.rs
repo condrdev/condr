@@ -355,7 +355,11 @@ impl Condr {
     }
 
     /// Whether the Workspace is on this machine, so its paths can be opened here.
-    fn local_root(&self, key: ConnectionKey, workspace_id: WorkspaceId) -> Option<PathBuf> {
+    pub(in crate::app) fn local_root(
+        &self,
+        key: ConnectionKey,
+        workspace_id: WorkspaceId,
+    ) -> Option<PathBuf> {
         let connection = self.connection(key)?;
         connection.endpoint.as_local_path()?;
         let root = connection
