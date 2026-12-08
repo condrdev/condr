@@ -442,6 +442,7 @@ fn a_directory_listed_in_two_sections_folds_from_either_row() {
     let toggle = window.debug_bounds("right-sidebar-changes").unwrap();
     window.simulate_click(toggle.center(), Modifiers::default());
     window.run_until_parked();
+    settle_sidebars(window, &view);
     assert!(wait_until(window, |window| {
         window.update(|window, cx| _ = window.draw(cx));
         window.debug_bounds("change-src/app/a.txt").is_some()
