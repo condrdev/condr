@@ -35,7 +35,7 @@ pub(in crate::app) use toolbar::{ScopeRow, scope_row};
 // What the submodules share with one another.
 use card::device_tag;
 use form::saved_task;
-use start::{ContinueBlock, WorktreeBlock, default_branch, folder_name, starts_tasks};
+use start::{ContinueBlock, WorktreeBlock, folder_name, starts_tasks};
 use table::{ListFit, list_row};
 
 /// `gpui_kit::Task` is the executor's.

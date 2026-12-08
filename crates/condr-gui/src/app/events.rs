@@ -233,6 +233,7 @@ impl Condr {
                             layout_changed || self.detached_presentations(key) != detached_before;
                         self.prune_dock_cache(key, cx);
                         self.sync_sidebar_workspace_open(cx);
+                        self.sync_task_worktree(cx);
                         return self.settle_layout(key, sequence, layout_changed);
                     }
                     // Stands in for an event this build's protocol does not include.

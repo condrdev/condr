@@ -190,10 +190,7 @@ impl Condr {
                     form.saved = Some(saved_task(&task));
                     form.start.place = None;
                     form.start.workspace = None;
-                    let (branch, input) = (default_branch(&task), form.start.branch.clone());
-                    self.in_tasks_window(cx, move |_, window, cx| {
-                        input.update(cx, |input, cx| input.set_value(branch, window, cx));
-                    });
+                    self.sync_task_worktree(cx);
                     self.ask_task_agents(key);
                     self.leave_after_save(cx);
                 }

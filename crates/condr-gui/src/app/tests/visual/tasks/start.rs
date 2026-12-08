@@ -99,6 +99,10 @@ fn start_takes_its_defaults_and_a_successful_start_selects_the_agent() {
             .as_ref()
             .unwrap()
             .start
+            .worktree
+            .as_ref()
+            .unwrap()
+            .borrow()
             .branch
             .read(app)
             .value()
@@ -372,6 +376,44 @@ fn start_takes_its_defaults_and_a_successful_start_selects_the_agent() {
         pane_id
     );
     assert!(window.debug_bounds("tasks-archive-task").is_some());
+}
+
+#[test]
+fn a_new_task_saved_offers_the_new_worktree_form() {
+    let _serial_guard = acquire_visual_test_lock();
+    let repository = TestDirectory::new("tasks-start-new");
+    run_git(&repository.0, ["init", "--initial-branch", "main"]);
+    let mut cx = TestAppContext::single();
+    let (view, window, _server, _cli) = tasks_gui(&mut cx);
+    window.update(|_, cx| {
+        view.update(cx, |this, _| {
+            this.send_layout(LayoutCommand::CreateWorkspace {
+                name: None,
+                root_directory: repository.0.clone(),
+            });
+        });
+    });
+    assert!(wait_until(window, |window| presented(window, &view).is_some()));
+    let (repository_workspace, _) = presented(window, &view).unwrap();
+    window.update(|window, cx| view.update(cx, |this, cx| this.toggle_tasks(window, cx)));
+    draw(window);
+    click(window, "tasks-new-task");
+    window.simulate_input("Fix the login redirect");
+    window.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            this.choose_task_repository(Some(repository.0.clone()), cx)
+        })
+    });
+    click(window, "task-form-save");
+    assert!(wait_until(window, |window| form_home(window, &view).is_some()));
+    // Without closing the form first, as opening a saved Task's would.
+    assert!(wait_until(window, |window| window.read(|app| {
+        view.read(app)
+            .task_form
+            .as_ref()
+            .and_then(|form| form.start.worktree.clone())
+            .is_some_and(|worktree| worktree.borrow().parent == repository_workspace)
+    })));
 }
 
 #[test]

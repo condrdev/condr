@@ -155,15 +155,6 @@ pub(in crate::app) struct StartPlan {
     pub(in crate::app) unready: bool,
 }
 
-/// The branch New worktree offers: the Server's rule for the title, or for a Task worked
-/// before, the branch it had.
-pub(super) fn default_branch(task: &TaskRecord) -> String {
-    match task.repository.as_deref() {
-        Some(repository) => condr_core::default_task_branch(&task.title, repository),
-        None => condr_core::default_task_branch(&task.title, Path::new("")),
-    }
-}
-
 impl Condr {
     /// Asks the Device which Agents can start, and how their hooks stand, unless known.
     pub(in crate::app) fn ask_task_agents(&mut self, key: ConnectionKey) {
@@ -363,7 +354,6 @@ impl Condr {
             return;
         };
         let worktree = form.start.worktree.clone();
-        let typed = form.start.branch.read(cx).value().trim().to_owned();
         let mut setup = condr_core::protocol::WorktreeSetup::IfApproved;
         let place = match place {
             Where::Continue => StartPlace::Continue,
@@ -371,29 +361,23 @@ impl Condr {
                 Some(workspace) => StartPlace::Workspace(workspace),
                 None => return,
             },
-            // The New Worktree form when the repository's Workspace is open, which holds
-            // every field before a Start (ADR 0087); else the branch alone.
-            Where::NewWorktree => match worktree {
-                Some(worktree) => {
-                    let Ok(created) = self.check_new_worktree(&worktree.borrow(), cx) else {
-                        return;
-                    };
-                    self.remember_worktree_location(&worktree.borrow(), &created, cx);
-                    setup = created.setup;
-                    StartPlace::NewWorktree {
-                        branch: Some(created.branch),
-                        start: created.start,
-                        folder: Some(created.folder),
-                        copy_include: created.copy_include,
-                    }
+            // The New Worktree form holds every field before a Start (ADR 0087).
+            Where::NewWorktree => {
+                let Some(worktree) = worktree else {
+                    return;
+                };
+                let Ok(created) = self.check_new_worktree(&worktree.borrow(), cx) else {
+                    return;
+                };
+                self.remember_worktree_location(&worktree.borrow(), &created, cx);
+                setup = created.setup;
+                StartPlace::NewWorktree {
+                    branch: Some(created.branch),
+                    start: created.start,
+                    folder: Some(created.folder),
+                    copy_include: created.copy_include,
                 }
-                None => StartPlace::NewWorktree {
-                    branch: Some(typed).filter(|branch| !branch.is_empty()),
-                    start: None,
-                    folder: None,
-                    copy_include: true,
-                },
-            },
+            }
         };
         self.last_task_agent = Some(agent);
         let request = self.connection_mut(key).and_then(|connection| {
@@ -460,24 +444,19 @@ impl Condr {
                     .worktree
                     .as_ref()
                     .map(|worktree| worktree.borrow().parent);
-                let input = form.start.branch.clone();
                 let branch = self
                     .connection(key)
                     .and_then(|connection| connection.model.tasks.as_ref()?.get(&task_id))
                     .and_then(|task| task.last.as_ref()?.branch.clone());
-                if let Some(branch) = branch {
-                    // Into the field New worktree shows: the form's From, which checks the
-                    // branch out again, or the branch alone.
-                    self.in_tasks_window(cx, move |this, window, cx| match worktree {
-                        Some(parent) => {
-                            let worktree =
-                                this.new_worktree_form(key, parent, Some(branch), None, window, cx);
-                            if let Some(form) = this.task_form.as_mut() {
-                                form.start.worktree = worktree;
-                            }
-                            cx.notify();
+                if let (Some(parent), Some(branch)) = (worktree, branch) {
+                    // New worktree's From, which checks the branch out again.
+                    self.in_tasks_window(cx, move |this, window, cx| {
+                        let worktree =
+                            this.new_worktree_form(key, parent, Some(branch), None, window, cx);
+                        if let Some(form) = this.task_form.as_mut() {
+                            form.start.worktree = worktree;
                         }
-                        None => input.update(cx, |input, cx| input.set_value(branch, window, cx)),
+                        cx.notify();
                     });
                 }
             }
@@ -569,7 +548,7 @@ impl Condr {
         };
         let unready =
             place == Some(Where::NewWorktree)
-                && form.start.worktree.as_ref().is_some_and(|worktree| {
+                && form.start.worktree.as_ref().is_none_or(|worktree| {
                     self.check_new_worktree(&worktree.borrow(), cx).is_err()
                 });
         Some(StartPlan {

@@ -19,9 +19,7 @@ pub(in crate::app) struct SavedTask {
 pub(in crate::app) struct StartChoice {
     pub(in crate::app) place: Option<Where>,
     pub(in crate::app) workspace: Option<WorkspaceId>,
-    pub(in crate::app) branch: Entity<InputState>,
-    /// New worktree's form when the repository's Workspace is open, else `branch` alone
-    /// (ADR 0087).
+    /// New worktree's form, while the repository's Workspace is open (ADR 0087).
     pub(in crate::app) worktree: Option<Rc<RefCell<super::new_worktree::NewWorktreeForm>>>,
     pub(in crate::app) agent: Option<AgentKind>,
     /// The Server's refusal of the branch, shown under its field.
@@ -277,16 +275,7 @@ impl Condr {
         }
         self.clear_task_selection(window, cx);
         let repository = self.scope_repository(device);
-        let form = self.make_task_form(
-            None,
-            device,
-            repository,
-            "",
-            None,
-            String::new(),
-            window,
-            cx,
-        );
+        let form = self.make_task_form(None, device, repository, "", None, window, cx);
         let title = form.title.clone();
         self.task_form = Some(form);
         title.update(cx, |input, cx| input.focus(window, cx));
@@ -302,20 +291,13 @@ impl Condr {
         repository: Option<PathBuf>,
         title: &str,
         saved: Option<SavedTask>,
-        branch: String,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> TaskForm {
         let loading = saved
             .as_ref()
             .is_some_and(|saved| saved.description.is_none());
-        let (title, description, branch) =
-            form_inputs(title.to_owned(), loading, branch, window, cx);
-        // Only a saved Task starts; a new one has no Start half yet.
-        let worktree = home.and_then(|(key, _)| {
-            let branch = branch.read(cx).value().to_string();
-            self.task_worktree_form(key, repository.as_deref(), branch, window, cx)
-        });
+        let (title, description) = form_inputs(title.to_owned(), loading, window, cx);
         TaskForm {
             home,
             device,
@@ -332,8 +314,7 @@ impl Condr {
             start: StartChoice {
                 place: None,
                 workspace: None,
-                branch,
-                worktree,
+                worktree: None,
                 agent: None,
                 branch_error: None,
                 folder_missing: false,
@@ -357,7 +338,6 @@ impl Condr {
             return;
         };
         self.clear_task_selection(window, cx);
-        let branch = default_branch(&task);
         let form = self.make_task_form(
             Some((key, task_id)),
             key,
@@ -368,11 +348,11 @@ impl Condr {
                 description: None,
                 repository: task.repository.clone(),
             }),
-            branch,
             window,
             cx,
         );
         self.task_form = Some(form);
+        self.make_task_worktree(window, cx);
         self.fetch_form_description(cx);
         if let Some(form) = self
             .task_form
@@ -399,27 +379,61 @@ impl Condr {
         };
         let title = form.title.read(cx).value().to_string();
         let description = form.description_text(cx);
-        let branch = form.start.branch.read(cx).value().to_string();
         let loading = form
             .saved
             .as_ref()
             .is_some_and(|saved| saved.description.is_none());
-        let inputs = form_inputs(title, loading, branch, window, cx);
-        inputs
-            .1
-            .update(cx, |input, cx| input.set_value(description, window, cx));
-        let home = self.task_form.as_ref().and_then(|form| form.home);
-        let repository = self
-            .task_form
-            .as_ref()
-            .and_then(|form| form.repository.clone());
-        let worktree = home.and_then(|(key, _)| {
-            let branch = inputs.2.read(cx).value().to_string();
-            self.task_worktree_form(key, repository.as_deref(), branch, window, cx)
-        });
+        let (title, description_input) = form_inputs(title, loading, window, cx);
+        description_input.update(cx, |input, cx| input.set_value(description, window, cx));
         let form = self.task_form.as_mut().expect("checked above");
-        (form.title, form.description, form.start.branch) = inputs;
-        form.start.worktree = worktree;
+        (form.title, form.description) = (title, description_input);
+        form.start.worktree = None;
+        self.make_task_worktree(window, cx);
+    }
+
+    /// New worktree's form follows the saved Task's repository Workspace (ADR 0087): made
+    /// once the Task is saved or that Workspace opens, made again for another repository,
+    /// gone once it closes.
+    pub(in crate::app) fn sync_task_worktree(&self, cx: &mut Context<Self>) {
+        if self.task_form.is_some() {
+            self.in_tasks_window(cx, Self::make_task_worktree);
+        }
+    }
+
+    /// `sync_task_worktree` in the Tasks window, `window`.
+    fn make_task_worktree(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(form) = &self.task_form else {
+            return;
+        };
+        // Only a saved Task starts; a new one has no Start half yet.
+        let (Some((key, _)), Some(saved)) = (form.home, &form.saved) else {
+            return;
+        };
+        let repository = saved.repository.clone();
+        let parent = repository.as_deref().and_then(|root| {
+            Some(
+                self.connection(key)?
+                    .session()?
+                    .workspace_by_root(root)?
+                    .id(),
+            )
+        });
+        let made_for = form.start.worktree.as_ref().map(|worktree| {
+            let worktree = worktree.borrow();
+            (worktree.key, worktree.parent)
+        });
+        if made_for == parent.map(|parent| (key, parent)) {
+            return;
+        }
+        let branch = condr_core::default_task_branch(
+            &saved.title,
+            repository.as_deref().unwrap_or(Path::new("")),
+        );
+        let worktree = self.task_worktree_form(key, repository.as_deref(), branch, window, cx);
+        if let Some(form) = self.task_form.as_mut() {
+            form.start.worktree = worktree;
+        }
+        cx.notify();
     }
 
     /// Ends the Agent selection, so the area can show a form.
@@ -633,6 +647,7 @@ impl Condr {
         let description = description
             .filter(|description| description_untouched && *description != description_now);
         let (title_input, description_input) = (form.title.clone(), form.description.clone());
+        self.sync_task_worktree(cx);
         if title.is_none() && description.is_none() && !loading {
             return;
         }
@@ -689,19 +704,14 @@ pub(super) fn saved_task(task: &TaskRecord) -> SavedTask {
     }
 }
 
-/// A form's title, description and branch inputs, made in `window`; the description is
+/// A form's title and description inputs, made in `window`; the description is
 /// "Loading…" until a saved Task's arrives.
 fn form_inputs(
     title: String,
     loading: bool,
-    branch: String,
     window: &mut Window,
     cx: &mut Context<Condr>,
-) -> (
-    Entity<InputState>,
-    Entity<TextareaState>,
-    Entity<InputState>,
-) {
+) -> (Entity<InputState>, Entity<TextareaState>) {
     (
         cx.new(|cx| {
             InputState::new(window, cx)
@@ -717,6 +727,5 @@ fn form_inputs(
                     t!("tasks.form.description_placeholder")
                 })
         }),
-        cx.new(|cx| InputState::new(window, cx).default_value(branch)),
     )
 }
