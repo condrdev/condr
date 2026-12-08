@@ -2,7 +2,7 @@ mod add_device;
 mod dialogs;
 
 pub(in crate::app) use add_device::AddDeviceDialog;
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(any(test, all(feature = "test-support", target_os = "macos")))]
 pub(in crate::app) use add_device::AddDeviceWay;
 
 #[cfg(test)]
