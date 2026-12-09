@@ -1,0 +1,27 @@
+name: Zig for libghostty-vt
+description: >
+  Installs the Zig libghostty-vt's manifest names with mise (ADR 0051) and keeps Zig's
+  caches between runs, which rust-cache does not for a workspace member.
+runs:
+  using: composite
+  steps:
+    - id: zig
+      shell: bash
+      # Local caches go to the global one, so one cached directory holds the build too.
+      run: |
+        echo "version=$(sed -n 's/^zig = "\(.*\)"$/\1/p' crates/condr-ghostty-vt/ghostty.toml)" >> "$GITHUB_OUTPUT"
+        echo "ZIG_GLOBAL_CACHE_DIR=$RUNNER_TEMP/zig-cache" >> "$GITHUB_ENV"
+        echo "ZIG_LOCAL_CACHE_DIR=$RUNNER_TEMP/zig-cache" >> "$GITHUB_ENV"
+    - uses: jdx/mise-action@v5
+      with:
+        install_args: zig@${{ steps.zig.outputs.version }}
+        cache_key_prefix: mise-zig-${{ steps.zig.outputs.version }}
+    # On PATH itself, not only through mise's shims: on Windows a build script's
+    # `Command::new("zig")` finds only a `zig.exe`.
+    - shell: bash
+      run: mise where zig@${{ steps.zig.outputs.version }} >> "$GITHUB_PATH"
+    # The pinned source, Zig and options make the same cache every time: one entry each.
+    - uses: actions/cache@v6
+      with:
+        path: ${{ runner.temp }}/zig-cache
+        key: zig-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('crates/condr-ghostty-vt/ghostty.toml') }}
