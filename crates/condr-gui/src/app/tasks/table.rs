@@ -113,20 +113,22 @@ impl Condr {
         let key = |key: String| ElementId::from(SharedString::from(key));
         // A column's rows sit in under its heading, and the header over their titles.
         let nested = |row: AnyElement| div().pl(rems(INDENT)).child(row).into_any_element();
+        // The space above a heading sits outside it, so its hover fill is even around its text.
+        let heading = |column: TasksColumn, count: usize, folded: bool, cx: &mut Context<Self>| {
+            let heading = self.column_heading(column, count, &theme, cx).child(
+                Icon::new(IconName::ChevronRight)
+                    .size_3()
+                    .when(!folded, |icon| icon.rotate(percentage(90. / 360.))),
+            );
+            (
+                key(column.selector().into()),
+                div().pt_2().child(heading).into_any_element(),
+            )
+        };
         let mut rows = vec![(key("header".into()), nested(header.into_any_element()))];
         if let Some(todo) = todo {
             let folded = prefs.is_folded(TasksColumn::ToDo);
-            rows.push((
-                key(TasksColumn::ToDo.selector().into()),
-                self.column_heading(TasksColumn::ToDo, todo.len(), &theme, cx)
-                    .pt_2()
-                    .child(
-                        Icon::new(IconName::ChevronRight)
-                            .size_3()
-                            .when(!folded, |icon| icon.rotate(percentage(90. / 360.))),
-                    )
-                    .into_any_element(),
-            ));
+            rows.push(heading(TasksColumn::ToDo, todo.len(), folded, cx));
             if !folded {
                 rows.push((
                     key("new-task".into()),
@@ -146,17 +148,7 @@ impl Condr {
         }
         for (column, cards) in columns {
             let folded = prefs.is_folded(*column);
-            rows.push((
-                key(column.selector().into()),
-                self.column_heading(*column, cards.len(), &theme, cx)
-                    .pt_2()
-                    .child(
-                        Icon::new(IconName::ChevronRight)
-                            .size_3()
-                            .when(!folded, |icon| icon.rotate(percentage(90. / 360.))),
-                    )
-                    .into_any_element(),
-            ));
+            rows.push(heading(*column, cards.len(), folded, cx));
             if !folded {
                 rows.extend(cards.iter().map(|card| {
                     let row = match card.task {
