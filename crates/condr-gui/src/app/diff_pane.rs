@@ -26,7 +26,7 @@ pub(super) struct DiffViewer {
     /// view alone, since `set_files` resets its scrolling and folds.
     pub(super) patch: String,
     pub(super) content: DiffContent,
-    /// The line last clicked: where Show File lands, and where a changed diff scrolls back.
+    /// The line last clicked: where Show File lands.
     pub(super) clicked: Option<DiffLinePosition>,
     /// The highlighter the state paints with, replaced when the code theme changes.
     pub(super) highlighter: syntax::DiffHighlighter,
@@ -552,13 +552,14 @@ impl Condr {
                 let files = files
                     .into_iter()
                     .map(|file| file.with_language(language.clone()));
-                let clicked = viewer.clicked.clone();
                 viewer.state.update(cx, |state, cx| {
+                    // Kit keeps no viewport across `set_files`: a changed diff keeps the
+                    // line at its top, of the file as it is now, else of a deleted one.
+                    let top = state
+                        .top_visible_line(DiffSide::Modified)
+                        .or_else(|| state.top_visible_line(DiffSide::Original));
                     state.set_files(files, cx);
-                    // ponytail: Kit keeps no viewport across `set_files`, so a changed
-                    // diff returns to the line last clicked, else to the top; keep the
-                    // top line once Kit can say which it is.
-                    if let Some(line) = clicked {
+                    if let Some(line) = top {
                         state.scroll_to_line(line, cx);
                     }
                 });

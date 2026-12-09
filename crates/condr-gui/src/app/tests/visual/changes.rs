@@ -466,6 +466,81 @@ fn a_directory_listed_in_two_sections_folds_from_either_row() {
     );
 }
 
+/// A diff that changes under the Diff Pane, as when an Agent edits the file, keeps the
+/// line at its top instead of returning to the start.
+#[test]
+fn a_changed_diff_keeps_the_line_at_its_top() {
+    use crate::app::diff_pane::PATCH_PATH;
+    use gpui_kit::component::diff::{DiffLinePosition, DiffSide};
+
+    let _serial_guard = acquire_visual_test_lock();
+    let directory = TestDirectory::new("gui-diff-top-line");
+    let repository = directory.0.clone();
+    run_git(&repository, ["init", "-q", "-b", "main"]);
+    let lines = |count: u32| {
+        (1..=count)
+            .map(|n| format!("line {n}\n"))
+            .collect::<String>()
+    };
+    std::fs::write(repository.join("long.txt"), lines(200)).unwrap();
+
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    window.update(|window, cx| _ = window.draw(cx));
+    let button = window.debug_bounds("open-project").unwrap();
+    window.simulate_click(button.center(), Modifiers::default());
+    let selected_root = repository.clone();
+    window.simulate_path_prompt_response(move |_| Some(vec![selected_root]));
+    assert!(wait_until(window, |window| {
+        window.read(|app| {
+            view.read(app)
+                .active_session()
+                .is_some_and(|session| !session.workspaces().is_empty())
+        })
+    }));
+    window.update(|window, cx| _ = window.draw(cx));
+    let toggle = window.debug_bounds("right-sidebar-changes").unwrap();
+    window.simulate_click(toggle.center(), Modifiers::default());
+    window.run_until_parked();
+    settle_sidebars(window, &view);
+    assert!(wait_until(window, |window| {
+        window.update(|window, cx| _ = window.draw(cx));
+        window.debug_bounds("change-long.txt").is_some()
+    }));
+    let row = window.debug_bounds("change-long.txt").unwrap();
+    window.simulate_click(row.center(), Modifiers::default());
+    let shows = |window: &mut VisualTestContext, added: &str| {
+        wait_until(window, |window| {
+            window.update(|window, cx| _ = window.draw(cx));
+            window.read(|app| {
+                let viewers = &view.read(app).diff_pane.viewers;
+                viewers.values().any(|viewer| viewer.patch.contains(added))
+            })
+        })
+    };
+    assert!(shows(window, "+line 200\n"), "the Diff Pane shows the file");
+
+    let line = |number| DiffLinePosition::new(PATCH_PATH, DiffSide::Modified, number);
+    let state = window.read(|app| {
+        let viewers = &view.read(app).diff_pane.viewers;
+        viewers.values().next().unwrap().state.clone()
+    });
+    window.update(|_, cx| state.update(cx, |state, cx| state.scroll_to_line(line(120), cx)));
+    window.update(|window, cx| _ = window.draw(cx));
+    let top = |window: &mut VisualTestContext| {
+        window.read(|app| state.read(app).top_visible_line(DiffSide::Modified))
+    };
+    assert_eq!(top(window), Some(line(120)));
+
+    std::fs::write(repository.join("long.txt"), lines(201)).unwrap();
+    assert!(
+        shows(window, "+line 201\n"),
+        "the Diff Pane follows the file"
+    );
+    assert_eq!(top(window), Some(line(120)), "the diff kept its place");
+}
+
 /// Git History lists the real Server's commits, a commit unfolds into its files, a file opens
 /// in the Diff Pane as that commit changed it, and a new commit appears on its own (ADR 0046).
 #[test]
