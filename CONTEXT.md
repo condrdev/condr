@@ -49,6 +49,10 @@ _Avoid_: Server, runtime owner
 An ordered, reliable byte stream between a Client and a Server for one forwarded connection or one file transfer (ADR 0061). A Client's Streams to one Device share a Stream connection of their own beside its terminal connection, so a transfer never waits in line with the terminal. An engineering term: the interface says forward, download and upload. It is not ADR 0004's visual stream.
 _Avoid_: channel, tunnel, pipe
 
+**Drops directory**:
+`.condr/drops/` under a Workspace's Root Directory, where files dropped onto a remote Pane are uploaded before their paths go in (ADR 0096). Made with a `.gitignore` that keeps it out of Git; nothing removes what lands there.
+_Avoid_: attachments, staging directory (ADR 0012's, for clipboard images)
+
 **Forward**:
 A listener on the loopback of the Client's machine for one port of one Device, each connection it accepts one Stream to the Device's own loopback (ADR 0061). It belongs to the Client process that started it, the GUI or a running `condr port forward`, and ends with it; no Server holds one. The interface calls it a forward and lists the GUI's on the Forward Ports page (ADR 0094).
 _Avoid_: tunnel, port mapping

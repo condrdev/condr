@@ -41,6 +41,9 @@ transfers:
   not_connected:
     en: '%{device} is not connected'
     zh-CN: '%{device} 未连接'
+  drop_aborted:
+    en: File transfer aborted
+    zh-CN: 文件传输已中止
   disconnected:
     en: '%{device} disconnected'
     zh-CN: '%{device} 已断开连接'

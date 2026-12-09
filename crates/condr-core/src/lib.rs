@@ -48,8 +48,8 @@ pub use files::{
 };
 #[cfg(feature = "runtime")]
 pub use files::{
-    TransferRefusal, Upload, begin_upload, browse_directory, list_directory, mutate_file,
-    open_download, read_file,
+    DROPS_DIRECTORY, TransferRefusal, Upload, begin_drop, begin_upload, browse_directory,
+    list_directory, mutate_file, open_download, read_file,
 };
 pub use git::{
     CommitDetails, CommitPerson, CommitSummary, DiffHunk, DiffLine, DiffLineKind, FileDiff,

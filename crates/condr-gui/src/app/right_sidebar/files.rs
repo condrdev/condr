@@ -17,22 +17,6 @@ pub(in crate::app) struct FilesTreeState {
     pub(in crate::app) expanded_dirs: HashSet<(ConnectionKey, WorkspaceId, RelativePathBuf)>,
 }
 
-/// The text "Insert Path into Terminal" writes: the relative path, single-quoted when a
-/// shell would otherwise split or expand it, and a trailing space so typing can go on.
-/// Single quotes are literal in POSIX shells and PowerShell alike, so `$`, backticks and
-/// `$(…)` stay inert; a quote inside the name uses the POSIX `'\''` idiom.
-// ponytail: cmd.exe has no single quotes; a Pane running it gets POSIX quoting.
-pub(in crate::app) fn terminal_path_text(relative: &str) -> String {
-    let needs_quotes = relative
-        .chars()
-        .any(|c| c.is_whitespace() || "\"'$&|;<>()*?[]{}!#~`\\".contains(c));
-    if needs_quotes {
-        format!("'{}' ", relative.replace('\'', "'\\''"))
-    } else {
-        format!("{relative} ")
-    }
-}
-
 /// What every row of the Files tree shares.
 #[derive(Clone, Copy)]
 struct FilesContext<'a> {
@@ -40,6 +24,8 @@ struct FilesContext<'a> {
     workspace_id: WorkspaceId,
     /// The file the Preview Pane shows, drawn selected.
     shown: Option<&'a RelativePath>,
+    /// The Root Directory on the Device, which a row dragged onto a Pane is named under.
+    root: Option<&'a Path>,
 }
 
 /// `relative` under the Workspace root, spelled the way the root is: the root is the
@@ -94,10 +80,16 @@ impl Condr {
                 .child(empty_state(t!("files.empty_directory"), cx))
                 .into_any_element();
         }
+        let root = self
+            .connection(key)
+            .and_then(|connection| connection.session())
+            .and_then(|session| session.workspace(workspace_id))
+            .map(|workspace| workspace.root_directory().to_path_buf());
         let context = FilesContext {
             key,
             workspace_id,
             shown,
+            root: root.as_deref(),
         };
         let mut rows = Vec::new();
         self.render_directory_rows(
@@ -265,6 +257,10 @@ impl Condr {
             })
             .drag_over::<ExternalPaths>(|style, _, _, cx| style.bg(cx.theme().accent))
             .on_drop(self.upload_drop(key, workspace_id, path.to_relative_path_buf(), cx))
+            .map(|row| {
+                let absolute = context.root.map(|root| absolute_path(root, path));
+                pane_drop::draggable_entry(row, key, absolute, name, true)
+            })
             .map(|row| row_menu(row, false, menu, cx))
             .child(type_icon(file_icons::folder_icon(theme.is_dark()), ignored))
             .child(
@@ -311,6 +307,7 @@ impl Condr {
                 .unwrap_or_default(),
             cx,
         );
+        let absolute = context.root.map(|root| absolute_path(root, path));
         let (key, workspace_id, path) = (
             context.key,
             context.workspace_id,
@@ -331,6 +328,7 @@ impl Condr {
             // Dropped on a file, uploads go beside it, as New File does (ADR 0045).
             .drag_over::<ExternalPaths>(|style, _, _, cx| style.bg(cx.theme().accent))
             .on_drop(drop)
+            .map(|row| pane_drop::draggable_entry(row, key, absolute, name, false))
             .map(|row| row_menu(row, selected, menu, cx))
             .child(type_icon(
                 file_icons::file_icon(name, theme.is_dark()),
@@ -395,6 +393,9 @@ impl Condr {
                 self.insert_target_pane(key, session, workspace)
             });
         let (absolute, reveal) = self.entry_locations(key, workspace_id, path);
+        let exists = show_file != Some(false);
+        // A deleted file has no path a Pane could use, as it cannot be dragged there.
+        let insert = target_pane.zip(absolute.clone()).filter(|_| exists);
         let editor = self.connection(key).and_then(|connection| {
             let is_local = connection.endpoint.as_local_path().is_some();
             let workspace = connection.session()?.workspace(workspace_id)?;
@@ -409,7 +410,6 @@ impl Condr {
                 is_local && openable,
             ))
         });
-        let exists = show_file != Some(false);
         // The Files view creates beside a file; Changes does not create.
         let create_in = show_file.is_none().then(|| {
             path.parent()
@@ -419,8 +419,6 @@ impl Condr {
         move |menu, _, _| {
             let open_absolute = absolute.clone();
             let open_owner = owner.clone();
-            let insert_owner = owner.clone();
-            let insert_text = terminal_path_text(&relative);
             let menu = menu.when_some(show_file, |menu, enabled| {
                 let show_owner = owner.clone();
                 let show_path = show_path.clone();
@@ -475,24 +473,7 @@ impl Condr {
                         .disabled(true),
                 ),
             };
-            let menu = menu.item(
-                PopupMenuItem::new(t!("files.menu.insert_path"))
-                    .icon(menu_icon(Glyph::SquareTerminal))
-                    .disabled(target_pane.is_none())
-                    .on_click(move |_, window, cx| {
-                        let Some((tab_id, pane_id)) = target_pane else {
-                            return;
-                        };
-                        let _ = insert_owner.update(cx, |this, cx| {
-                            this.terminal_command(
-                                key,
-                                pane_id,
-                                TerminalCommand::Paste(insert_text.clone()),
-                            );
-                            this.activate_tab_on(key, tab_id, window, cx);
-                        });
-                    }),
-            );
+            let menu = insert_path_item(menu, key, insert.clone(), owner.clone());
             let menu = reveal_item(menu, reveal.clone(), exists, owner.clone()).separator();
             let menu = match create_in.clone() {
                 Some(parent) => {
@@ -542,12 +523,21 @@ impl Condr {
     ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
         let owner = cx.weak_entity();
         let (absolute, reveal) = self.entry_locations(key, workspace_id, path);
+        let insert = self
+            .connection(key)
+            .and_then(|connection| connection.session())
+            .and_then(|session| {
+                let workspace = session.workspace(workspace_id)?;
+                self.insert_target_pane(key, session, workspace)
+            })
+            .zip(absolute.clone());
         let path = path.to_relative_path_buf();
         move |menu, _, _| {
             let menu = Condr::create_items(menu, key, workspace_id, path.clone(), owner.clone());
             let menu =
                 upload_item(menu, key, workspace_id, path.clone(), owner.clone()).separator();
             let menu = path_copy_items(menu, path.to_string(), absolute.clone());
+            let menu = insert_path_item(menu, key, insert.clone(), owner.clone());
             let menu = reveal_item(menu, reveal.clone(), true, owner.clone()).separator();
             Condr::rename_delete_items(
                 menu,
@@ -594,7 +584,7 @@ impl Condr {
         key: ConnectionKey,
         _: &Session,
         workspace: &condr_core::Workspace,
-    ) -> Option<(TabId, PaneId)> {
+    ) -> Option<PaneId> {
         // The focused Pane when it is a terminal, else the one focused before it (ADR 0078).
         let terminal = |tab: &Tab| {
             let is_terminal = |id: &PaneId| {
@@ -608,7 +598,6 @@ impl Condr {
                 .chain(tab.focus_history().iter().rev().copied())
                 .chain(tab.panes().iter().map(condr_core::Pane::id))
                 .find(is_terminal)
-                .map(|pane_id| (tab.id(), pane_id))
         };
         self.right_sidebar
             .last_presented_tabs
@@ -711,6 +700,32 @@ fn path_copy_items(menu: PopupMenu, relative: String, absolute: Option<PathBuf>)
     )
 }
 
+/// Insert Path into Terminal: the entry's path on the Device into `target`, the terminal
+/// last focused in the Workspace, which then has the keyboard (ADR 0096).
+fn insert_path_item(
+    menu: PopupMenu,
+    key: ConnectionKey,
+    target: Option<(PaneId, PathBuf)>,
+    owner: WeakEntity<Condr>,
+) -> PopupMenu {
+    menu.item(
+        PopupMenuItem::new(t!("files.menu.insert_path"))
+            .icon(menu_icon(Glyph::SquareTerminal))
+            .disabled(target.is_none())
+            .on_click(move |_, window, cx| {
+                let Some((pane_id, absolute)) = target.clone() else {
+                    return;
+                };
+                let _ = owner.update(cx, |this, cx| {
+                    let path = absolute.to_string_lossy().into_owned();
+                    this.insert_paths(key, pane_id, &[path]);
+                    // Typing there is no jump, so it leaves no Go Back place (ADR 0093).
+                    this.select_pane_as(key, pane_id, false, window, cx);
+                });
+            }),
+    )
+}
+
 /// "Reveal in Finder" and its counterparts, only for a Workspace on this machine.
 fn reveal_item(
     menu: PopupMenu,
@@ -796,7 +811,7 @@ impl Condr {
 
 #[cfg(test)]
 mod tests {
-    use super::{absolute_path, terminal_path_text};
+    use super::absolute_path;
     use relative_path::RelativePath;
     use std::path::Path;
     #[test]
@@ -822,18 +837,5 @@ mod tests {
             absolute_path(Path::new(r"C:\"), RelativePath::new("Users")).to_string_lossy(),
             r"C:\Users"
         );
-    }
-
-    #[test]
-    fn inserted_paths_are_quoted_only_when_a_shell_would_split_or_expand_them() {
-        assert_eq!(terminal_path_text("src/main.rs"), "src/main.rs ");
-        assert_eq!(
-            terminal_path_text("docs/my notes.md"),
-            "'docs/my notes.md' "
-        );
-        // Single quotes keep expansions inert, which double quotes would not.
-        assert_eq!(terminal_path_text("a$(id).txt"), "'a$(id).txt' ");
-        assert_eq!(terminal_path_text("say \"hi\".txt"), "'say \"hi\".txt' ");
-        assert_eq!(terminal_path_text("it's.md"), "'it'\\''s.md' ");
     }
 }

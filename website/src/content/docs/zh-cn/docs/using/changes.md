@@ -102,7 +102,7 @@ Preview Pane 的 **源码**（Source）视图就是一个编辑器，在本地�
 在变更（Changes）或文件（Files）列表中的文件上右键，可选择以下常用操作：
 
 - **在 … 中打开**（Open in …）：选择用本地已安装的 VS Code、Zed、Cursor 或 IntelliJ IDEA 打开当前文件或项目。
-- **将路径插入终端**（Insert Path into Terminal）：快速将文件的相对路径粘贴到最近使用的终端窗格中，方便传给命令行工具。
+- **将路径插入终端**（Insert Path into Terminal）：将文件或文件夹的完整路径粘贴到最近使用的终端窗格中，方便传给命令行工具。把这一行直接拖到终端 Pane 上效果相同（见[把文件拖进 Pane](/zh-cn/docs/using/workspaces/#把文件拖进-pane)）。
 - **复制相对路径 / 复制路径**（Copy Relative Path / Copy Path）：一键复制文件相对路径或绝对路径。
 - **在 Finder 中显示 / 在文件资源管理器中显示 / 打开所在文件夹**（Reveal in Finder / Reveal in File Explorer / Open Containing Folder）：在系统文件管理器中显示该文件或文件夹（仅限本地 Device）。
 - **新建文件 / 新建文件夹**（New File / New Folder）：在文件（Files）视图中创建条目：可在文件夹内新建、在文件旁同级新建，或在文件树下方的空白处新建到项目根目录。新文件会在 Preview Pane 中打开，可直接输入。

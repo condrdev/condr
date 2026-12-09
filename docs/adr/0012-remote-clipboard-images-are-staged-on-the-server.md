@@ -21,3 +21,5 @@ Consequences: remote image paste continues to depend on the Agent CLI accepting 
 The behavioral reference is Herdr commit `9a2a7af5402f2bc67ab24c8b4c14c6dd20a43bb2`, specifically its remote clipboard-image bridge, stable terminal targeting, Server staging and cleanup behavior. Condr uses GPUI's native clipboard image entries instead of Herdr's platform-specific clipboard readers.
 
 > ADR 0061 adds general file transfer on a Stream connection beside the terminal connection and keeps clipboard images here, on the terminal connection, as the quick gesture they are.
+
+> ADR 0096 lets a Pane take dropped files: on a remote Device they go up through the Stream connection into the Workspace's `.condr/drops/`, not this staging directory, which stays clipboard images' alone.

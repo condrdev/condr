@@ -47,6 +47,11 @@ message StreamOpen {
     // A terminal image's PNG by its SHA-256, 32 bytes (ADR 0065); one the Server no
     // longer holds is NOT_FOUND.
     bytes image = 5;
+    // A file dropped onto a remote Pane (ADR 0096), written as an upload is into the
+    // Workspace's `.condr/drops/`: under `name`, or a numbered name when that is taken.
+    // Once it is in place the Server's direction carries the path it chose, `/`-separated
+    // and relative to the Root Directory, and finishes.
+    StreamDrop drop = 6;
   }
 }
 
@@ -60,6 +65,12 @@ message StreamFile {
 message StreamUpload {
   StreamFile file = 1;
   bool replace = 2;
+}
+
+message StreamDrop {
+  uint64 workspace = 1;
+  // One plain name, the dropped file's own.
+  string name = 2;
 }
 
 message StreamOpened {

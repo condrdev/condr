@@ -6,7 +6,7 @@ use std::io;
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
-use relative_path::RelativePath;
+use relative_path::{RelativePath, RelativePathBuf};
 
 use super::*;
 
@@ -219,10 +219,23 @@ pub fn open_download(
 /// placing. Dropped uncommitted, it removes the temporary file and leaves the target.
 pub struct Upload {
     temp: std::path::PathBuf,
-    target: std::path::PathBuf,
+    root: std::path::PathBuf,
+    relative: RelativePathBuf,
     file: Option<fs::File>,
-    replace: bool,
+    existing: Existing,
 }
+
+/// What placing an upload does about a file already under its name.
+#[derive(Clone, Copy)]
+enum Existing {
+    Refuse,
+    Replace,
+    /// Takes the first free numbered name instead, `name-2.png` and on (ADR 0096).
+    Number,
+}
+
+/// Where files dropped onto a remote Pane land, relative to the Root Directory (ADR 0096).
+pub const DROPS_DIRECTORY: &str = ".condr/drops";
 
 /// Starts an upload of `relative` under `root`, under ADR 0045's write rules. A target
 /// that exists is `ALREADY_EXISTS` without `replace`; a symlink is never replaced, since
@@ -237,15 +250,86 @@ pub fn begin_upload(
         FileMutationResult::Invalid(reason) => (StreamError::InvalidPath, reason),
         other => (StreamError::Other, format!("{other:?}")),
     })?;
-    let target = relative.to_path(root);
-    check_upload_target(&target, replace)?;
-    let (temp, file) = super::create_transfer_temp(&target, "upload").map_err(transfer_io)?;
+    check_upload_target(&relative.to_path(root), replace)?;
+    let existing = if replace {
+        Existing::Replace
+    } else {
+        Existing::Refuse
+    };
+    start_upload(root, relative, existing)
+}
+
+/// Starts the upload of a file dropped onto a remote Pane (ADR 0096): into the Root
+/// Directory's drops directory, made with a `.gitignore` that keeps everything in it out of
+/// Git, under `name` or the first free numbered name.
+pub fn begin_drop(root: &Path, name: &str) -> Result<Upload, TransferRefusal> {
+    use crate::protocol::StreamError;
+    // One plain name: a separator would place the file somewhere else.
+    if matches!(name, "" | "." | "..") || name.contains(['/', '\\']) {
+        return Err((StreamError::InvalidPath, "not a file name".into()));
+    }
+    let relative = RelativePath::new(DROPS_DIRECTORY).join(name);
+    check_path(&relative).map_err(|refusal| match refusal {
+        FileMutationResult::Invalid(reason) => (StreamError::InvalidPath, reason),
+        other => (StreamError::Other, format!("{other:?}")),
+    })?;
+    // One level at a time, so a Root Directory gone from disk is not made again.
+    for directory in [".condr", DROPS_DIRECTORY] {
+        match fs::create_dir(RelativePath::new(directory).to_path(root)) {
+            Err(error) if error.kind() != io::ErrorKind::AlreadyExists => {
+                return Err(transfer_io(error));
+            }
+            _ => {}
+        }
+    }
+    let ignore_path = RelativePath::new(DROPS_DIRECTORY)
+        .join(".gitignore")
+        .to_path(root);
+    let ignore = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&ignore_path);
+    match ignore {
+        Ok(mut ignore) => {
+            use std::io::Write as _;
+            // A half-written one would stay, keeping nothing out of Git.
+            if let Err(error) = ignore.write_all(b"*\n") {
+                let _ = fs::remove_file(&ignore_path);
+                return Err(transfer_io(error));
+            }
+        }
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+        Err(error) => return Err(transfer_io(error)),
+    }
+    start_upload(root, &relative, Existing::Number)
+}
+
+fn start_upload(
+    root: &Path,
+    relative: &RelativePath,
+    existing: Existing,
+) -> Result<Upload, TransferRefusal> {
+    let (temp, file) =
+        super::create_transfer_temp(&relative.to_path(root), "upload").map_err(transfer_io)?;
     Ok(Upload {
         temp,
-        target,
+        root: root.to_path_buf(),
+        relative: relative.to_relative_path_buf(),
         file: Some(file),
-        replace,
+        existing,
     })
+}
+
+/// `relative` with `-<number>` before its extension, `relative` itself for 1.
+fn numbered(relative: &RelativePath, number: u32) -> RelativePathBuf {
+    if number == 1 {
+        return relative.to_relative_path_buf();
+    }
+    let name = match (relative.file_stem(), relative.extension()) {
+        (Some(stem), Some(extension)) => format!("{stem}-{number}.{extension}"),
+        _ => format!("{}-{number}", relative.file_name().unwrap_or_default()),
+    };
+    relative.with_file_name(name)
 }
 
 fn check_upload_target(target: &Path, replace: bool) -> Result<(), TransferRefusal> {
@@ -277,16 +361,42 @@ impl Upload {
             .write_all(data)
     }
 
-    /// Syncs the temporary file and places it under the target's name.
-    pub fn commit(mut self) -> Result<(), TransferRefusal> {
+    /// Syncs the temporary file and places it under the target's name, answering the
+    /// path, relative to the root, it now has.
+    pub fn commit(mut self) -> Result<RelativePathBuf, TransferRefusal> {
         let file = self.file.take().expect("an upload commits once");
         file.sync_all().map_err(transfer_io)?;
         drop(file);
         let _serialized = MUTATIONS.lock().unwrap_or_else(PoisonError::into_inner);
-        check_upload_target(&self.target, self.replace)?;
-        super::place_transfer(&self.temp, &self.target, self.replace).map_err(transfer_io)?;
+        let placed = match self.existing {
+            Existing::Number => self.place_numbered()?,
+            Existing::Refuse | Existing::Replace => {
+                let replace = matches!(self.existing, Existing::Replace);
+                let target = self.relative.to_path(&self.root);
+                check_upload_target(&target, replace)?;
+                super::place_transfer(&self.temp, &target, replace).map_err(transfer_io)?;
+                self.relative.clone()
+            }
+        };
         self.temp = std::path::PathBuf::new();
-        Ok(())
+        Ok(placed)
+    }
+
+    /// Links the temporary file under the first numbered name nothing holds; a link never
+    /// replaces, so a name another program took meanwhile only moves it on.
+    fn place_numbered(&self) -> Result<RelativePathBuf, TransferRefusal> {
+        for number in 1..=1000 {
+            let candidate = numbered(&self.relative, number);
+            match super::place_transfer(&self.temp, &candidate.to_path(&self.root), false) {
+                Ok(()) => return Ok(candidate),
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(transfer_io(error)),
+            }
+        }
+        Err((
+            crate::protocol::StreamError::AlreadyExists,
+            "no free name".into(),
+        ))
     }
 }
 
@@ -361,6 +471,52 @@ mod tests {
         upload.commit().unwrap();
         assert_eq!(std::fs::read(root.join("big.bin")).unwrap(), b"half");
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// A drop lands in the drops directory, which keeps itself out of Git, and a name
+    /// already there, even one taken while the bytes came, moves on to a numbered one.
+    #[test]
+    fn drops_take_the_first_free_numbered_name_in_an_ignored_directory() {
+        use crate::protocol::StreamError;
+        let root = workspace("drop");
+        let first = super::begin_drop(&root, "shot.png").unwrap();
+        let mut second = super::begin_drop(&root, "shot.png").unwrap();
+        second.write(b"second").unwrap();
+        assert_eq!(
+            first.commit().unwrap(),
+            RelativePath::new(super::DROPS_DIRECTORY).join("shot.png")
+        );
+        assert_eq!(
+            second.commit().unwrap(),
+            RelativePath::new(super::DROPS_DIRECTORY).join("shot-2.png")
+        );
+        assert_eq!(
+            std::fs::read(root.join(".condr/drops/shot-2.png")).unwrap(),
+            b"second"
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join(".condr/drops/.gitignore")).unwrap(),
+            "*\n"
+        );
+        let dotfile = super::begin_drop(&root, ".env").unwrap();
+        dotfile.commit().unwrap();
+        let again = super::begin_drop(&root, ".env").unwrap();
+        assert_eq!(
+            again.commit().unwrap(),
+            RelativePath::new(super::DROPS_DIRECTORY).join(".env-2")
+        );
+        for name in ["", ".", "..", "a/b.png", "a\\b.png", ".git"] {
+            let refused = super::begin_drop(&root, name).err().unwrap();
+            assert_eq!(refused.0, StreamError::InvalidPath, "{name:?}");
+        }
+        std::fs::remove_dir_all(&root).unwrap();
+        let gone = super::begin_drop(&root, "shot.png").err().unwrap();
+        assert_eq!(
+            gone.0,
+            StreamError::NotFound,
+            "a vanished root is not made again"
+        );
+        assert!(!root.exists());
     }
 
     #[cfg(unix)]

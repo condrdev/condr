@@ -66,7 +66,25 @@ fn open(state: &Arc<Mutex<RuntimeState>>, stream: Stream, target: StreamTarget) 
         StreamTarget::Upload { file, replace } => {
             tracing::debug!(stream = stream.id(), path = %file.path, "upload opened");
             let state = Arc::clone(state);
-            Box::new(move |stream| upload(&state, stream, &file, replace))
+            Box::new(move |stream| {
+                upload(
+                    &state,
+                    stream,
+                    file.workspace,
+                    file.path.as_str(),
+                    false,
+                    |root| condr_core::begin_upload(root, &file.path, replace),
+                );
+            })
+        }
+        StreamTarget::Drop { workspace, name } => {
+            tracing::debug!(stream = stream.id(), %name, "drop opened");
+            let state = Arc::clone(state);
+            Box::new(move |stream| {
+                upload(&state, stream, workspace, &name, true, |root| {
+                    condr_core::begin_drop(root, &name)
+                });
+            })
         }
         StreamTarget::Image(key) => Box::new(move |stream| image(stream, &key)),
         StreamTarget::Unknown => return stream.refuse(StreamError::Unsupported, ""),
@@ -141,16 +159,20 @@ fn image(stream: &Arc<Stream>, key: &TerminalImageKey) {
     while let Ok(Some(_)) = stream.read() {}
 }
 
+/// An upload or a drop: `begin` starts it under the Workspace's root. A drop answers with
+/// the path it placed the file at before finishing (ADR 0096).
 fn upload(
     state: &Arc<Mutex<RuntimeState>>,
     stream: &Arc<Stream>,
-    file: &StreamFile,
-    replace: bool,
+    workspace: WorkspaceId,
+    path: &str,
+    answer_path: bool,
+    begin: impl FnOnce(&std::path::Path) -> Result<condr_core::Upload, condr_core::TransferRefusal>,
 ) {
-    let Some(root) = workspace_root(state, file.workspace) else {
+    let Some(root) = workspace_root(state, workspace) else {
         return stream.refuse(StreamError::WorkspaceGone, "");
     };
-    let mut upload = match condr_core::begin_upload(&root, &file.path, replace) {
+    let mut upload = match begin(&root) {
         Ok(upload) => upload,
         Err((error, detail)) => return stream.refuse(error, detail),
     };
@@ -169,7 +191,7 @@ fn upload(
         match stream.read() {
             Ok(Some(data)) => {
                 if let Err(error) = upload.write(&data) {
-                    tracing::warn!(path = %file.path, "upload failed: {error}");
+                    tracing::warn!(%path, "upload failed: {error}");
                     return stream.reset(StreamError::Io, error.to_string());
                 }
             }
@@ -178,18 +200,21 @@ fn upload(
             Err(_) => return,
         }
     }
-    if workspace_root(state, file.workspace).is_none() {
+    if workspace_root(state, workspace).is_none() {
         return stream.reset(StreamError::WorkspaceGone, "");
     }
     match upload.commit() {
-        Ok(()) => {
+        Ok(placed) => {
             if let Some(watcher) = &state.lock().or_abort().git_watcher {
-                watcher.refresh(file.workspace);
+                watcher.refresh(workspace);
+            }
+            if answer_path && stream.write(placed.as_str().as_bytes()).is_err() {
+                return;
             }
             stream.finish();
         }
         Err((error, detail)) => {
-            tracing::warn!(path = %file.path, "upload failed: {detail}");
+            tracing::warn!(%path, "upload failed: {detail}");
             stream.reset(error, detail);
         }
     }

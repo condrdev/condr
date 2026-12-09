@@ -285,6 +285,7 @@ impl Render for TerminalPanel {
         let click_owner = self.owner.clone();
         let copy_owner = self.owner.clone();
         let paste_owner = self.owner.clone();
+        let has_terminal = terminal.is_some();
         let body = div()
             .id(format!("terminal-pane-{key}-{}", pane_id.as_u64()))
             .debug_selector(move || format!("terminal-pane-{}", pane_id.as_u64()))
@@ -402,6 +403,14 @@ impl Render for TerminalPanel {
 
         let (pane_zoom, pane_menu) =
             pane_controls(&self.owner, key, pane_id, zoomed, can_mutate, true);
+        // A Pane that ended has nothing left to type into (ADR 0096).
+        let takes_drops = has_terminal
+            && self.owner.upgrade().is_some_and(|owner| {
+                owner
+                    .read(cx)
+                    .connection(key)
+                    .is_some_and(|connection| !connection.model.exited.contains(&pane_id))
+            });
         let title_tooltip = pane_title.clone();
 
         // A card in the Tab's gaps; the focused one of several is outlined in the accent.
@@ -570,6 +579,14 @@ impl Render for TerminalPanel {
                     ),
             )
             .child(body)
+            .when(takes_drops, |this| {
+                this.relative().child(super::pane_drop::drop_target(
+                    self.owner.clone(),
+                    key,
+                    pane_id,
+                    self.focus_handle.clone(),
+                ))
+            })
     }
 }
 /// What the card's contents round their corners to, inside its one-pixel border.

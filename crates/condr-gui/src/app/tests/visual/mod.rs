@@ -8,6 +8,7 @@ mod experts;
 mod files;
 mod git_graph;
 mod layout;
+mod pane_drop;
 mod ports;
 mod rendering;
 mod search;

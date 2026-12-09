@@ -19,3 +19,5 @@ A file row in either view has a context menu with the read-only actions a path a
 Declined for now, each a separate decision when friction shows: comparing the branch against its base (all three surveyed tools have it; the `against` field ADR 0017 reserved is where it goes), a name filter over the tree, keyboard navigation of the tree (none of the three have it), rendered Markdown (since decided by ADR 0037), and persisting the view choice or the unfolded directories.
 
 > ADR 0061 gives Files a Download… on files and uploads by a drop or Upload Files… on directories, over a Stream connection, with progress in a strip at the bottom of the right sidebar.
+
+> ADR 0096 makes Insert Path into Terminal write the absolute path on the Device, quoted for Windows paths too, offers it on directories, and focuses the Pane; a file or directory row can also be dragged onto a terminal Pane for the same text.

@@ -102,7 +102,7 @@ The **Source** view of the Preview Pane is an editor, on local and remote Device
 Right-click a file in the Changes or Files list to choose one of these common actions:
 
 - **Open in ...**: open the current file or project in a locally installed VS Code, Zed, Cursor or IntelliJ IDEA.
-- **Insert Path into Terminal**: paste the file's relative path into the most recently used terminal Pane, ready to pass to a command-line tool.
+- **Insert Path into Terminal**: paste the file's or folder's full path into the most recently used terminal Pane, ready to pass to a command-line tool. Dragging the row onto a terminal Pane does the same (see [Drop files onto a Pane](/docs/using/workspaces/#drop-files-onto-a-pane)).
 - **Copy Relative Path / Copy Path**: copy the file's relative or absolute path in one click.
 - **Reveal in Finder / Reveal in File Explorer / Open Containing Folder**: show the file or folder in the system file manager (local Devices only).
 - **New File / New Folder**: create an entry in the Files view: inside a folder, beside a file or at the project root from the empty area below the tree. A new file opens in the Preview Pane, ready to type.

@@ -32,6 +32,12 @@ pub enum StreamTarget {
     },
     /// A terminal image's PNG, by the key its placements name (ADR 0065).
     Image(TerminalImageKey),
+    /// A file dropped onto a remote Pane, placed in the Workspace's drops directory under
+    /// `name` or a numbered name; the Server answers with the path it chose (ADR 0096).
+    Drop {
+        workspace: WorkspaceId,
+        name: String,
+    },
     /// A target from a newer Client; the Server answers [`StreamError::Unsupported`].
     Unknown,
 }

@@ -28,6 +28,7 @@ mod new_worktree;
 mod notifications;
 mod open_in;
 mod pages;
+mod pane_drop;
 mod placeholders;
 mod ports;
 mod power;
@@ -407,6 +408,8 @@ pub(crate) struct Condr {
     /// Where the last download was saved this run; the save dialog opens there.
     last_download_directory: Option<PathBuf>,
     next_transfer_id: u64,
+    /// Files dropped onto remote Panes still on their way, by batch (ADR 0096).
+    drop_batches: HashMap<u64, transfers::DropBatch>,
     /// Whether the transfer strip lists each file.
     transfer_strip_open: bool,
     sidebar_workspace_open: HashMap<(ConnectionKey, WorkspaceId), Entity<bool>>,
@@ -678,6 +681,7 @@ impl Condr {
             ports_events: None,
             last_download_directory: None,
             next_transfer_id: 0,
+            drop_batches: HashMap::new(),
             transfer_strip_open: false,
             sidebar_workspace_open: HashMap::new(),
             sidebar_folded_devices: HashSet::new(),

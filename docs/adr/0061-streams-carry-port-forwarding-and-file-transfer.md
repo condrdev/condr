@@ -116,3 +116,5 @@ Delivery, each step merged on its own:
 > 2026-11-12: the remote Device header's **⇄** is gone; **⇄ N** at the bottom of the left sidebar is the one entry, and the page's left column narrows it to one Device.
 
 > 2026-12-05: ADR 0094 renames the page Forward Ports and moves its entry to a row at the top of the sidebar; its column of Devices is a menu on its toolbar, the form is a dialog, and Copy Address and Stop sit under each card's ⋯.
+
+> 2026-12-09: ADR 0096 adds a third transfer, `drop`, for files dropped onto a remote Pane: written as an upload into the Workspace's `.condr/drops/` under a name the Server picks, which it answers on its own direction before finishing; such transfers join this ADR's queue and strip.

@@ -76,6 +76,10 @@ impl TryFrom<&StreamClientMessage> for super::StreamClientMessage {
                         replace: *replace,
                     }),
                     StreamTarget::Image(key) => Target::Image(key.0.to_vec()),
+                    StreamTarget::Drop { workspace, name } => Target::Drop(StreamDrop {
+                        workspace: workspace.as_u64(),
+                        name: name.clone(),
+                    }),
                     StreamTarget::Unknown => return Err("an unknown target cannot be sent".into()),
                 };
                 Message::Open(StreamOpen {
@@ -136,6 +140,10 @@ impl TryFrom<super::StreamClientMessage> for StreamClientMessage {
                         key.try_into()
                             .map_err(|_| malformed("a terminal image key is not 32 bytes"))?,
                     )),
+                    Some(Target::Drop(drop)) => StreamTarget::Drop {
+                        workspace: WorkspaceId::from_u64(drop.workspace),
+                        name: drop.name,
+                    },
                 };
                 StreamMessage::Open {
                     stream: open.stream,

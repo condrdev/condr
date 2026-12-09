@@ -92,6 +92,12 @@ When you run an Agent on a remote server, copy a screenshot locally and press th
 
 Condr uploads the image to the server automatically and pastes its remote path into the command line, ready for the Agent to read.
 
+### Drop files onto a Pane
+
+Drag files from Finder or File Explorer onto a terminal Pane, and their paths are typed where the cursor is, quoted when they contain spaces, ready for the Agent or the command you are writing. A file or folder dragged from the **Files** list, or a file from the **Changes** list, goes in the same way, as its full path. The Pane outlines itself while you hover and takes the keyboard when you drop.
+
+On a remote Device, the files are first uploaded into the project's `.condr/drops/` folder, and their paths there are typed once every file has arrived; progress shows at the bottom of the right sidebar. If the connection drops meanwhile, the transfer is aborted and nothing is typed. That folder keeps itself out of Git, a name already taken gets a number (`notes-2.txt`), and the files stay until you delete them. Folders cannot be dropped onto a remote Pane.
+
 ### Open links in the terminal
 
 Hold the key and click a URL in the terminal to open it in your default browser:

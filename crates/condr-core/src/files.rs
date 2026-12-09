@@ -24,7 +24,9 @@ pub use transfer::{
     create_transfer_temp, is_transfer_temp, local_name, place_transfer, valid_local_name,
 };
 #[cfg(feature = "runtime")]
-pub use write::{TransferRefusal, Upload, begin_upload, mutate_file, open_download};
+pub use write::{
+    DROPS_DIRECTORY, TransferRefusal, Upload, begin_drop, begin_upload, mutate_file, open_download,
+};
 
 /// The largest file the Preview Pane shows; larger ones yield a placeholder like a diff.
 pub const MAX_FILE_BYTES: u64 = crate::MAX_DIFF_BYTES;

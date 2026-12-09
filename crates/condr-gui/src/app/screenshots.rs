@@ -131,6 +131,24 @@ pub(crate) fn run(directory: PathBuf) {
     });
     shot(&mut cx, window, &directory, "01-workspace");
 
+    // A file from the file manager held over the Pane, not dropped yet: the Pane outlines
+    // itself (ADR 0096).
+    let over = point(px(700.), px(400.));
+    cx.simulate_event(
+        window,
+        FileDropEvent::Entered {
+            position: over,
+            paths: ExternalPaths(vec![local.join("notes.txt")].into()),
+        },
+    );
+    cx.simulate_event(window, FileDropEvent::Pending { position: over });
+    shot(&mut cx, window, &directory, "01m-pane-drop");
+    let appearance = cx.read(|app| view.read(app).appearance);
+    cx.update(|cx| apply_appearance(Appearance::Light, None, cx));
+    shot(&mut cx, window, &directory, "01m-pane-drop-light");
+    cx.update(|cx| apply_appearance(appearance, None, cx));
+    cx.simulate_event(window, FileDropEvent::Exited);
+
     // A kitty graphics image the shell prints from a file (ADR 0065), fetched over the
     // Device's Stream and drawn at the window's cells.
     let picture = local_path(&root, "kitty.png");

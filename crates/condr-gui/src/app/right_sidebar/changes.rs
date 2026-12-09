@@ -441,6 +441,14 @@ impl Condr {
                 let selected = shown == Some(entry.path.as_relative_path());
                 let deleted = entry.status == GitChangeStatus::Deleted;
                 let path = entry.path.clone();
+                // A deleted file has no path a Pane could use.
+                let absolute = self
+                    .connection(key)
+                    .and_then(|connection| connection.session())
+                    .and_then(|session| session.workspace(workspace_id))
+                    .filter(|_| !deleted)
+                    .map(|workspace| absolute_path(workspace.root_directory(), &entry.path));
+                let drag_name = name.clone();
                 file_row(
                     format!("change-{}", entry.path),
                     name,
@@ -454,6 +462,7 @@ impl Condr {
                         this.show_diff_on(key, workspace_id, path.clone(), window, cx);
                     });
                 })
+                .map(|row| pane_drop::draggable_entry(row, key, absolute, &drag_name, false))
                 .map(|row| {
                     let menu =
                         self.file_context_menu(key, workspace_id, &entry.path, Some(!deleted), cx);

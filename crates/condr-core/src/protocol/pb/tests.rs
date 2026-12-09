@@ -1242,6 +1242,13 @@ mod streams {
                     replace: true,
                 },
             },
+            StreamMessage::Open {
+                stream: 4,
+                target: StreamTarget::Drop {
+                    workspace: WorkspaceId::from_u64(7),
+                    name: "Screenshot 1.png".into(),
+                },
+            },
             StreamMessage::Data {
                 stream: 1,
                 data: vec![1, 2, 3],

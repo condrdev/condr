@@ -5,8 +5,9 @@
 
 use crate::forward::StreamOpener;
 use crate::streams::{Stream, StreamFailure};
-use condr_core::TerminalImageKey;
+use condr_core::protocol::RelativePathBuf;
 use condr_core::protocol::{MAX_STREAM_CHUNK, StreamError, StreamFile, StreamTarget};
+use condr_core::{TerminalImageKey, WorkspaceId};
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::Path;
@@ -169,8 +170,58 @@ pub fn upload(
     file: StreamFile,
     replace: bool,
     cancel: &TransferCancel,
-    mut progress: impl FnMut(u64, Option<u64>),
+    progress: impl FnMut(u64, Option<u64>),
 ) -> Result<u64, StreamFailure> {
+    send_file(
+        opener,
+        source,
+        StreamTarget::Upload { file, replace },
+        cancel,
+        progress,
+    )
+    .map(|(sent, _)| sent)
+}
+
+/// The longest path a drop's answer may name; a real one is far shorter.
+const MAX_DROP_ANSWER: usize = 64 * 1024;
+
+/// Uploads `source`, dropped onto a remote Pane, into `workspace`'s drops directory
+/// (ADR 0096), as [`upload`] does; the Server picks a free name and answers with the path
+/// it placed the file at, relative to the Root Directory.
+pub fn drop_file(
+    opener: &dyn StreamOpener,
+    source: &Path,
+    workspace: WorkspaceId,
+    cancel: &TransferCancel,
+    progress: impl FnMut(u64, Option<u64>),
+) -> Result<RelativePathBuf, StreamFailure> {
+    let name = source
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let (_, answer) = send_file(
+        opener,
+        source,
+        StreamTarget::Drop { workspace, name },
+        cancel,
+        progress,
+    )?;
+    String::from_utf8(answer)
+        .ok()
+        .filter(|path| !path.is_empty())
+        .map(RelativePathBuf::from)
+        .ok_or_else(|| failure(StreamError::Other, "the Device named no path"))
+}
+
+/// Sends `source` through a Stream opened on `target`; answers the bytes sent and what the
+/// Server wrote back before finishing.
+fn send_file(
+    opener: &dyn StreamOpener,
+    source: &Path,
+    target: StreamTarget,
+    cancel: &TransferCancel,
+    mut progress: impl FnMut(u64, Option<u64>),
+) -> Result<(u64, Vec<u8>), StreamFailure> {
     // Looked at before opening: Windows refuses to open a directory at all.
     let meta = fs::metadata(source).map_err(|error| io_failure(&error))?;
     if !meta.is_file() {
@@ -181,7 +232,7 @@ pub fn upload(
     }
     let mut input = File::open(source).map_err(|error| io_failure(&error))?;
     let size = meta.len();
-    let stream = Arc::new(opener.open(StreamTarget::Upload { file, replace })?);
+    let stream = Arc::new(opener.open(target)?);
     let _attached = cancel.attach(&stream)?;
     let mut buffer = vec![0; MAX_STREAM_CHUNK];
     let mut done = 0;
@@ -200,6 +251,16 @@ pub fn upload(
         progress(done, Some(size));
     }
     stream.finish();
-    while stream.read()?.is_some() {}
-    Ok(done)
+    let mut answer = Vec::new();
+    while let Some(data) = stream.read()? {
+        if answer.len() + data.len() > MAX_DROP_ANSWER {
+            stream.reset(StreamError::Other, "answer too long");
+            return Err(failure(
+                StreamError::Other,
+                "the Device's answer is too long",
+            ));
+        }
+        answer.extend_from_slice(&data);
+    }
+    Ok((done, answer))
 }
