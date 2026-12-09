@@ -604,6 +604,7 @@ impl SidebarItem for CondrSidebarSection {
             SharedString::from(format!("{}-row", self.heading_selector));
         let heading_debug_selector = self.heading_selector.clone();
         let folded = self.fold.as_ref().is_some_and(|(folded, ..)| *folded);
+        let has_items = !folded && !self.items.is_empty();
         let rendered_items = if folded {
             Vec::new()
         } else {
@@ -754,8 +755,15 @@ impl SidebarItem for CondrSidebarSection {
                 })
             })
             .when(!self.collapsed, |this| {
-                this.child(heading)
-                    .child(v_flex().w_full().gap(ROW_GAP).children(rendered_items))
+                // The heading keeps the rows' gap from the first row, as the rows keep it
+                // from one another.
+                this.child(heading).child(
+                    v_flex()
+                        .w_full()
+                        .gap(ROW_GAP)
+                        .when(has_items, |this| this.pt(ROW_GAP))
+                        .children(rendered_items),
+                )
             })
     }
 }
