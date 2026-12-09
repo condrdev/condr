@@ -83,9 +83,10 @@ pub(crate) fn theme_config(name: &str, palette: &TerminalPalette) -> ThemeConfig
             "border": border,
             "input.border": input,
             "ring": hex(mix(background, text, 0.7)),
-            // Kit lays it at 30%, where a scheme's own selection, often its background's
-            // near twin, vanished in half the schemes; the accent stays in sight.
-            "selection.background": hex(accent),
+            // The accent, where a scheme's own selection, often its background's near
+            // twin, vanished in half the schemes. At 30%: Kit paints a theme's selection
+            // as given, under the text.
+            "selection.background": format!("{}4d", hex(accent)),
             "muted.background": hex(raised),
             "muted.foreground": hex(muted),
             "popover.background": hex(popover),
@@ -275,6 +276,10 @@ mod tests {
         assert!(
             same(colors.selection, colors.primary),
             "the interface selects in the accent, not the terminal's selection"
+        );
+        assert!(
+            (colors.selection.a - 0.3).abs() < 0.01,
+            "the text shows through"
         );
     }
 

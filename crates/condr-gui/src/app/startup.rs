@@ -273,7 +273,7 @@ pub(crate) fn run() {
         let window_options = default_window_options(state.state.window, cx);
         let restored_window = state.state.window.is_some();
         cx.spawn(async move |cx| {
-            cx.open_window(window_options, |window, cx| {
+            cx.open_window(window_options, move |window, cx| {
                 // The drawn title bar carries no OS title; the taskbar still needs one.
                 window.set_window_title("Condr");
                 let view = cx.new(|cx| Condr::new(endpoint, None, config, state, window, cx));
@@ -294,6 +294,7 @@ pub(crate) fn run() {
                 }
                 root
             })
+            .await
             .expect("failed to open Condr window");
         })
         .detach();

@@ -328,6 +328,7 @@ fn the_changes_comparison_switches_between_head_and_the_base_branch() {
     window.update(|window, cx| _ = window.draw(cx));
     let toggle = window.debug_bounds("right-sidebar-changes").unwrap();
     window.simulate_click(toggle.center(), Modifiers::default());
+    settle_sidebars(window, &view);
 
     // Against HEAD the commit left nothing; the base the Server found is local `main`.
     assert!(
@@ -522,6 +523,7 @@ fn git_history_lists_commits_and_shows_one_commits_file_in_the_diff_pane() {
     window.update(|window, cx| _ = window.draw(cx));
     let toggle = window.debug_bounds("right-sidebar-changes").unwrap();
     window.simulate_click(toggle.center(), Modifiers::default());
+    settle_sidebars(window, &view);
     assert!(wait_until(window, |window| {
         window.update(|window, cx| _ = window.draw(cx));
         window.debug_bounds("change-notes.txt").is_some()

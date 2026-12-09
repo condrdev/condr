@@ -1257,8 +1257,7 @@ fn detect_links(view: &mut TerminalView) {
             let last_cell = owners
                 .get(start + keep)
                 .map_or(owners[end - 1].1 + 1, |&(_, cell)| cell);
-            for index in first_cell..last_cell.min(cells.end) {
-                let cell = &mut view.cells[index];
+            for cell in &mut view.cells[first_cell..last_cell.min(cells.end)] {
                 if cell.hyperlink.is_none() {
                     cell.hyperlink = Some(uri.clone());
                     cell.flags |= DETECTED_LINK_FLAG;

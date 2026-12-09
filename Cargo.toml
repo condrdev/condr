@@ -22,7 +22,7 @@ resolver = "2"
 [workspace.package]
 version = "0.3.1"
 edition = "2024"
-rust-version = "1.99"
+rust-version = "1.100"
 license = "Apache-2.0"
 repository = "https://github.com/condrdev/condr"
 
@@ -45,7 +45,7 @@ filedescriptor = "0.8.3"
 interprocess = "2.4.2"
 nix = { version = "0.28.0", features = ["fs", "hostname", "poll", "process"] }
 # GPUI Kit owns the matching GPUI, component, platform, and asset dependencies.
-gpui-kit = "0.11"
+gpui-kit = "0.13"
 # The three Kit-managed crates declared directly: Kit builds them but does not re-export
 # them, and the GUI's HTTP client for the update check (ADR 0029), built with the proxy
 # ADR 0038 sets, is their only user. Keep them on Kit's gpui-pre line.
@@ -119,7 +119,7 @@ toml = "1.0"
 # Format-preserving writes, so a hand-edited config.toml keeps its comments.
 toml_edit = "0.25"
 uuid = "1"
-notify = "8"
+notify = "9"
 portable-pty = "0.9.0"
 sysinfo = "0.31.4"
 # The Companion's one library (ADR 0039): Swift and Kotlin bindings from proc macros.
@@ -157,7 +157,7 @@ condr-core = { opt-level = 2 }
 condr-client = { opt-level = 2 }
 condr-gui = { opt-level = 2 }
 condr-server = { opt-level = 2 }
-rustybuzz = { opt-level = 3 }
+harfrust = { opt-level = 3 }
 smol_str = { opt-level = 3 }
 taffy = { opt-level = 3 }
 ttf-parser = { opt-level = 3 }

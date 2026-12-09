@@ -5079,8 +5079,8 @@ THE SOFTWARE.
 
 ## Overview of licenses
 
-* Apache License 2.0 (670)
-* MIT License (207)
+* Apache License 2.0 (657)
+* MIT License (206)
 * Unicode License v3 (22)
 * BSD 3-Clause "New" or "Revised" License (12)
 * ISC License (8)
@@ -5089,6 +5089,7 @@ THE SOFTWARE.
 * zlib License (4)
 * BSD 2-Clause "Simplified" License (2)
 * Creative Commons Zero v1.0 Universal (2)
+* Boost Software License 1.0 (1)
 * Community Data License Agreement Permissive 2.0 (1)
 
 ## License texts
@@ -5810,7 +5811,6 @@ Used by:
 * [ctutils 0.4.2](https://github.com/RustCrypto/utils)
 * [encoding_rs 0.8.35](https://github.com/hsivonen/encoding_rs)
 * [identity-hash 0.1.0](https://github.com/offsetting/identity-hash)
-* [kurbo 0.11.3](https://github.com/linebender/kurbo)
 * [kurbo 0.13.1](https://github.com/linebender/kurbo)
 * [lru-slab 0.1.2](https://github.com/Ralith/lru-slab)
 * [miette 7.6.0](https://github.com/zkat/miette)
@@ -6269,7 +6269,6 @@ Used by:
 * [windows-sys 0.48.0](https://github.com/microsoft/windows-rs)
 * [windows-sys 0.52.0](https://github.com/microsoft/windows-rs)
 * [windows-sys 0.59.0](https://github.com/microsoft/windows-rs)
-* [windows-sys 0.60.2](https://github.com/microsoft/windows-rs)
 * [windows-sys 0.61.2](https://github.com/microsoft/windows-rs)
 * [windows-targets 0.48.5](https://github.com/microsoft/windows-rs)
 * [windows-targets 0.52.6](https://github.com/microsoft/windows-rs)
@@ -12247,7 +12246,7 @@ limitations under the License.
 
 Used by:
 
-* [notify-types 2.1.0](https://github.com/notify-rs/notify.git)
+* [notify-types 2.3.1](https://github.com/notify-rs/notify.git)
 
                               Apache License
                         Version 2.0, January 2004
@@ -13517,7 +13516,6 @@ limitations under the License.
 Used by:
 
 * [async-recursion 1.1.1](https://github.com/dcchut/async-recursion)
-* [gif 0.13.3](https://github.com/image-rs/image-gif)
 * [gif 0.14.2](https://github.com/image-rs/image-gif)
 * [weezl 0.1.12](https://github.com/image-rs/weezl)
 
@@ -13809,7 +13807,6 @@ Used by:
 * [io-close 0.3.7](https://gitlab.com/wufz/io-close)
 * [ipconfig 0.3.4](https://github.com/liranringel/ipconfig)
 * [itertools 0.11.0](https://github.com/rust-itertools/itertools)
-* [itertools 0.13.0](https://github.com/rust-itertools/itertools)
 * [itertools 0.14.0](https://github.com/rust-itertools/itertools)
 * [jobserver 0.1.35](https://github.com/rust-lang/jobserver-rs)
 * [khronos-egl 6.0.0](https://github.com/timothee-haudebourg/khronos-egl)
@@ -13842,7 +13839,6 @@ Used by:
 * [petgraph 0.8.3](https://github.com/petgraph/petgraph)
 * [piper 0.2.5](https://github.com/smol-rs/piper)
 * [pkg-config 0.3.34](https://github.com/rust-lang/pkg-config-rs)
-* [png 0.17.16](https://github.com/image-rs/image-png)
 * [png 0.18.1](https://github.com/image-rs/image-png)
 * [polling 3.11.0](https://github.com/smol-rs/polling)
 * [pollster 0.4.0](https://github.com/zesterer/pollster)
@@ -13888,7 +13884,6 @@ Used by:
 * [stable_deref_trait 1.2.1](https://github.com/storyyeller/stable_deref_trait)
 * [string_cache 0.8.9](https://github.com/servo/string-cache)
 * [string_cache_codegen 0.5.4](https://github.com/servo/string-cache)
-* [svgtypes 0.15.3](https://github.com/linebender/svgtypes)
 * [svgtypes 0.16.1](https://github.com/linebender/svgtypes)
 * [swash 0.2.10](https://github.com/dfrg/swash)
 * [symlink 0.1.0](https://gitlab.com/chris-morgan/symlink)
@@ -13901,9 +13896,7 @@ Used by:
 * [thread_local 1.1.10](https://github.com/Amanieu/thread_local-rs)
 * [ttf-parser 0.25.1](https://github.com/harfbuzz/ttf-parser)
 * [unicase 2.9.0](https://github.com/seanmonstar/unicase)
-* [unicode-bidi-mirroring 0.4.0](https://github.com/RazrFalcon/unicode-bidi-mirroring)
 * [unicode-bidi 0.3.18](https://github.com/servo/unicode-bidi)
-* [unicode-ccc 0.4.0](https://github.com/RazrFalcon/unicode-ccc)
 * [unicode-id 0.3.6](https://github.com/Boshen/unicode-id)
 * [unicode-normalization 0.1.25](https://github.com/unicode-rs/unicode-normalization)
 * [unicode-properties 0.1.3](https://github.com/unicode-rs/unicode-properties)
@@ -19088,12 +19081,12 @@ limitations under the License.
 
 Used by:
 
-* [accesskit 0.24.1](https://github.com/AccessKit/accesskit)
-* [accesskit_atspi_common 0.19.1](https://github.com/AccessKit/accesskit)
-* [accesskit_consumer 0.38.0](https://github.com/AccessKit/accesskit)
-* [accesskit_macos 0.26.3](https://github.com/AccessKit/accesskit)
-* [accesskit_unix 0.22.1](https://github.com/AccessKit/accesskit)
-* [accesskit_windows 0.34.0](https://github.com/AccessKit/accesskit)
+* [accesskit 0.25.2](https://github.com/AccessKit/accesskit)
+* [accesskit_atspi_common 0.21.2](https://github.com/AccessKit/accesskit)
+* [accesskit_consumer 0.39.3](https://github.com/AccessKit/accesskit)
+* [accesskit_macos 0.27.3](https://github.com/AccessKit/accesskit)
+* [accesskit_unix 0.24.2](https://github.com/AccessKit/accesskit)
+* [accesskit_windows 0.35.3](https://github.com/AccessKit/accesskit)
 * [allocator-api2 0.2.21](https://github.com/zakarumych/allocator-api2)
 * [anyhow 1.0.104](https://github.com/dtolnay/anyhow)
 * [arraydeque 0.5.1](https://github.com/andylokandy/arraydeque)
@@ -19165,8 +19158,8 @@ Used by:
 * [gix 0.87.1](https://github.com/GitoxideLabs/gitoxide)
 * [gl_generator 0.14.0](https://github.com/brendanzab/gl-rs/)
 * [gpui-fps 0.6.4](https://github.com/longbridge/gpui-kit/tree/main/crates/fps)
-* [gpui-kit-assets 0.11.0](https://github.com/longbridge/gpui-kit)
-* [gpui-kit 0.11.0](https://github.com/longbridge/gpui-kit)
+* [gpui-kit-assets 0.13.0](https://github.com/longbridge/gpui-kit)
+* [gpui-kit 0.13.0](https://github.com/longbridge/gpui-kit)
 * [granit-parser 0.0.7](https://github.com/bourumir-wyngs/granit-parser)
 * [half 2.7.1](https://github.com/VoidStarKat/half-rs)
 * [ident_case 1.0.1](https://github.com/TedDriggs/ident_case)
@@ -19204,6 +19197,7 @@ Used by:
 * [objc2-core-foundation 0.3.2](https://github.com/madsmtm/objc2)
 * [objc2-core-graphics 0.3.2](https://github.com/madsmtm/objc2)
 * [objc2-core-image 0.3.2](https://github.com/madsmtm/objc2)
+* [objc2-core-services 0.3.2](https://github.com/madsmtm/objc2)
 * [objc2-core-text 0.3.2](https://github.com/madsmtm/objc2)
 * [objc2-core-video 0.3.2](https://github.com/madsmtm/objc2)
 * [objc2-core-wlan 0.3.2](https://github.com/madsmtm/objc2)
@@ -19235,8 +19229,7 @@ Used by:
 * [raw-window-handle 0.6.2](https://github.com/rust-windowing/raw-window-handle)
 * [ref-cast-impl 1.0.27](https://github.com/dtolnay/ref-cast)
 * [ref-cast 1.0.27](https://github.com/dtolnay/ref-cast)
-* [resvg 0.45.1](https://github.com/linebender/resvg)
-* [resvg 0.46.0](https://github.com/linebender/resvg)
+* [resvg 0.49.0](https://github.com/linebender/resvg)
 * [rustc-hash 2.1.3](https://github.com/rust-lang/rustc-hash)
 * [rustversion 1.0.23](https://github.com/dtolnay/rustversion)
 * [ryu 1.0.23](https://github.com/dtolnay/ryu)
@@ -19268,8 +19261,7 @@ Used by:
 * [time-core 0.1.9](https://github.com/time-rs/time)
 * [time 0.3.55](https://github.com/time-rs/time)
 * [unicode-ident 1.0.24](https://github.com/dtolnay/unicode-ident)
-* [usvg 0.45.1](https://github.com/linebender/resvg)
-* [usvg 0.46.0](https://github.com/linebender/resvg)
+* [usvg 0.49.0](https://github.com/linebender/resvg)
 * [utf-8 0.7.6](https://github.com/SimonSapin/rust-utf8)
 * [utf8parse 0.2.2](https://github.com/alacritty/vte)
 * [wgpu-core-deps-apple 30.0.1](https://github.com/gfx-rs/wgpu)
@@ -19280,9 +19272,7 @@ Used by:
 * [wgpu-types 30.0.1](https://github.com/gfx-rs/wgpu)
 * [wgpu 30.0.1](https://github.com/gfx-rs/wgpu)
 * [widestring 1.2.1](https://github.com/VoidStarKat/widestring-rs)
-* [zune-core 0.4.12](https://crates.io/crates/zune-core)
 * [zune-inflate 0.2.54](https://crates.io/crates/zune-inflate)
-* [zune-jpeg 0.4.21](https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg)
 
 Apache License
 Version 2.0, January 2004
@@ -19365,26 +19355,24 @@ limitations under the License.
 
 Used by:
 
-* [gpui-pre-apple 0.3.14](https://github.com/zed-industries/zed)
-* [gpui-pre-collections 0.3.14](https://github.com/zed-industries/zed)
-* [gpui-pre-derive-refineable 0.3.14](https://github.com/zed-industries/zed)
-* [gpui-pre-http-client-tls 0.3.14](https://github.com/zed-industries/zed)
-* [gpui-pre-http-client 0.3.14](https://github.com/zed-industries/zed)
-* [gpui-pre-linux 0.3.14](https://github.com/zed-industries/zed)
-* [gpui-pre-macos 0.3.14](https://github.com/zed-industries/zed)
-* [gpui-pre-macros 0.3.14](https://github.com/zed-industries/zed)
-* [gpui-pre-platform 0.3.14](https://github.com/zed-industries/zed)
-* [gpui-pre-refineable 0.3.14](https://github.com/zed-industries/zed)
-* [gpui-pre-reqwest-client 0.3.14](https://github.com/zed-industries/zed)
-* [gpui-pre-scheduler 0.3.14](https://github.com/zed-industries/zed)
-* [gpui-pre-shared-string 0.3.14](https://github.com/zed-industries/zed)
-* [gpui-pre-sum-tree 0.3.14](https://github.com/zed-industries/zed)
-* [gpui-pre-util 0.3.14](https://github.com/zed-industries/zed)
-* [gpui-pre-wgpu 0.3.14](https://github.com/zed-industries/zed)
-* [gpui-pre-windows 0.3.14](https://github.com/zed-industries/zed)
-* [gpui-pre-ztracing-macro 0.3.14](https://github.com/zed-industries/zed)
-* [gpui-pre-ztracing 0.3.14](https://github.com/zed-industries/zed)
-* [gpui-pre 0.3.14](https://github.com/zed-industries/zed)
+* [gpui-pre-apple 0.3.16](https://github.com/zed-industries/zed)
+* [gpui-pre-d3d11 0.3.16](https://github.com/zed-industries/zed)
+* [gpui-pre-derive-refineable 0.3.16](https://github.com/zed-industries/zed)
+* [gpui-pre-http-client-tls 0.3.16](https://github.com/zed-industries/zed)
+* [gpui-pre-http-client 0.3.16](https://github.com/zed-industries/zed)
+* [gpui-pre-linux 0.3.16](https://github.com/zed-industries/zed)
+* [gpui-pre-macos 0.3.16](https://github.com/zed-industries/zed)
+* [gpui-pre-macros 0.3.16](https://github.com/zed-industries/zed)
+* [gpui-pre-platform 0.3.16](https://github.com/zed-industries/zed)
+* [gpui-pre-refineable 0.3.16](https://github.com/zed-industries/zed)
+* [gpui-pre-reqwest-client 0.3.16](https://github.com/zed-industries/zed)
+* [gpui-pre-scheduler 0.3.16](https://github.com/zed-industries/zed)
+* [gpui-pre-shared-string 0.3.16](https://github.com/zed-industries/zed)
+* [gpui-pre-sum-tree 0.3.16](https://github.com/zed-industries/zed)
+* [gpui-pre-util 0.3.16](https://github.com/zed-industries/zed)
+* [gpui-pre-wgpu 0.3.16](https://github.com/zed-industries/zed)
+* [gpui-pre-windows 0.3.16](https://github.com/zed-industries/zed)
+* [gpui-pre 0.3.16](https://github.com/zed-industries/zed)
 
 Copyright 2022 - 2025 Zed Industries, Inc.
 
@@ -19616,9 +19604,9 @@ Apache License
 
 Used by:
 
-* [gpui-base 0.11.0](https://github.com/longbridge/gpui-kit)
-* [gpui-component-macros 0.11.0](https://crates.io/crates/gpui-component-macros)
-* [gpui-component 0.11.0](https://github.com/longbridge/gpui-kit)
+* [gpui-base 0.13.0](https://github.com/longbridge/gpui-kit)
+* [gpui-component-macros 0.13.0](https://crates.io/crates/gpui-component-macros)
+* [gpui-component 0.13.0](https://github.com/longbridge/gpui-kit)
 
 Copyright 2024 - 2026 Longbridge <https://longbridge.com>
 
@@ -20139,8 +20127,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 Used by:
 
-* [tiny-skia-path 0.11.4](https://github.com/RazrFalcon/tiny-skia/tree/master/path)
-* [tiny-skia 0.11.4](https://github.com/RazrFalcon/tiny-skia)
+* [tiny-skia-path 0.12.0](https://github.com/linebender/tiny-skia/tree/master/path)
+* [tiny-skia 0.12.0](https://github.com/linebender/tiny-skia)
 
 Copyright (c) 2011 Google Inc. All rights reserved.
 Copyright (c) 2020 Yevhenii Reizner All rights reserved.
@@ -20425,11 +20413,44 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 --------------------------------------------------------------------------------
 
+### Boost Software License 1.0
+
+Used by:
+
+* [xxhash-rust 0.8.21](https://github.com/DoumanAsh/xxhash-rust)
+
+Boost Software License - Version 1.0 - August 17th, 2003
+
+Permission is hereby granted, free of charge, to any person or organization
+obtaining a copy of the software and accompanying documentation covered by
+this license (the "Software") to use, reproduce, display, distribute,
+execute, and transmit the Software, and to prepare derivative works of the
+Software, and to permit third-parties to whom the Software is furnished to
+do so, all subject to the following:
+
+The copyright notices in the Software and this entire statement, including
+the above license grant, this restriction and the following disclaimer,
+must be included in all copies of the Software, in whole or in part, and
+all derivative works of the Software, unless such copies or derivative
+works are solely in the form of machine-executable object code generated by
+a source language processor.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, TITLE AND NON-INFRINGEMENT. IN NO EVENT
+SHALL THE COPYRIGHT HOLDERS OR ANYONE DISTRIBUTING THE SOFTWARE BE LIABLE
+FOR ANY DAMAGES OR OTHER LIABILITY, WHETHER IN CONTRACT, TORT OR OTHERWISE,
+ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+
+--------------------------------------------------------------------------------
+
 ### Creative Commons Zero v1.0 Universal
 
 Used by:
 
-* [notify 8.2.0](https://github.com/notify-rs/notify.git)
+* [notify 9.0.0](https://github.com/notify-rs/notify.git)
 
 Creative Commons CC0 1.0 Universal
 
@@ -20834,37 +20855,6 @@ Copyright (c) 1995-2003 by Internet Software Consortium
 Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted, provided that the above copyright notice and this permission notice appear in all copies.
 
 THE SOFTWARE IS PROVIDED "AS IS" AND ISC DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL ISC BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-
-
---------------------------------------------------------------------------------
-
-### MIT License
-
-Used by:
-
-* [rustybuzz 0.20.1](https://github.com/harfbuzz/rustybuzz)
-
-    MIT License
-
-    Copyright (c) Microsoft Corporation.
-
-    Permission is hereby granted, free of charge, to any person obtaining a copy
-    of this software and associated documentation files (the "Software"), to deal
-    in the Software without restriction, including without limitation the rights
-    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-    copies of the Software, and to permit persons to whom the Software is
-    furnished to do so, subject to the following conditions:
-
-    The above copyright notice and this permission notice shall be included in all
-    copies or substantial portions of the Software.
-
-    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-    SOFTWARE
 
 
 --------------------------------------------------------------------------------
@@ -22234,6 +22224,37 @@ SOFTWARE.
 
 Used by:
 
+* [imagesize 0.15.0](https://github.com/Roughsketch/imagesize)
+
+MIT License
+
+Copyright (c) 2017 Maiddog
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+--------------------------------------------------------------------------------
+
+### MIT License
+
+Used by:
+
 * [darling 0.20.11](https://github.com/TedDriggs/darling)
 * [darling_core 0.20.11](https://github.com/TedDriggs/darling)
 * [darling_macro 0.20.11](https://github.com/TedDriggs/darling)
@@ -23085,7 +23106,7 @@ Used by:
 * [rust-i18n-macro 4.2.1](https://github.com/longbridge/rust-i18n)
 * [rust-i18n-support 4.2.1](https://github.com/longbridge/rust-i18n)
 * [seahash 4.1.0](https://gitlab.redox-os.org/redox-os/seahash)
-* [taffy 0.15.0](https://github.com/DioxusLabs/taffy)
+* [taffy 0.16.1](https://github.com/DioxusLabs/taffy)
 * [xim-ctext 0.3.0](https://github.com/Riey/xim-rs)
 * [xim-parser 0.2.2](https://github.com/Riey/xim-rs)
 
@@ -23182,38 +23203,6 @@ Used by:
 * [papaya 0.2.5](https://github.com/ibraheemdev/papaya)
 
 MIT License
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-
---------------------------------------------------------------------------------
-
-### MIT License
-
-Used by:
-
-* [imagesize 0.13.0](https://github.com/Roughsketch/imagesize)
-* [imagesize 0.14.0](https://github.com/Roughsketch/imagesize)
-
-MIT License
-
-Copyright (c) 2017 Maiddog
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -23521,13 +23510,13 @@ SOFTWARE.
 Used by:
 
 * [phf 0.11.3](https://github.com/rust-phf/rust-phf)
-* [phf 0.13.1](https://github.com/rust-phf/rust-phf)
+* [phf 0.14.0](https://github.com/rust-phf/rust-phf)
 * [phf_codegen 0.11.3](https://github.com/rust-phf/rust-phf)
 * [phf_generator 0.11.3](https://github.com/rust-phf/rust-phf)
-* [phf_generator 0.13.1](https://github.com/rust-phf/rust-phf)
-* [phf_macros 0.13.1](https://github.com/rust-phf/rust-phf)
+* [phf_generator 0.14.0](https://github.com/rust-phf/rust-phf)
+* [phf_macros 0.14.0](https://github.com/rust-phf/rust-phf)
 * [phf_shared 0.11.3](https://github.com/rust-phf/rust-phf)
-* [phf_shared 0.13.1](https://github.com/rust-phf/rust-phf)
+* [phf_shared 0.14.0](https://github.com/rust-phf/rust-phf)
 
 The MIT License (MIT)
 
@@ -23702,38 +23691,6 @@ Used by:
 The MIT License (MIT)
 
 Copyright (c) 2015 Guillaume Gomez
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-
-
---------------------------------------------------------------------------------
-
-### MIT License
-
-Used by:
-
-* [fsevent-sys 4.1.0](https://github.com/octplane/fsevent-rust/tree/master/fsevent-sys)
-
-The MIT License (MIT)
-
-Copyright (c) 2015 Pierre Baillet
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -24117,6 +24074,7 @@ SOFTWARE.
 Used by:
 
 * [fontdb 0.23.0](https://github.com/RazrFalcon/fontdb)
+* [fontdb 0.24.0](https://github.com/RazrFalcon/fontdb)
 
 The MIT License (MIT)
 
@@ -24170,6 +24128,38 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+
+
+--------------------------------------------------------------------------------
+
+### MIT License
+
+Used by:
+
+* [harfrust 0.12.0](https://github.com/harfbuzz/harfrust)
+
+The MIT License (MIT)
+
+Copyright (c) HarfBuzz developers
+Copyright (c) 2020 Yevhenii Reizner
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 
 --------------------------------------------------------------------------------

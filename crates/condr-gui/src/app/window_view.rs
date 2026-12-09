@@ -632,8 +632,8 @@ impl Condr {
         cx.notify();
     }
 
-    /// Opens a detached window once the current update ends, since its first frame draws
-    /// `Condr`.
+    /// Opens a detached window. GPUI builds it after the current update ends, which its
+    /// first frame needs: it draws `Condr`.
     pub(super) fn open_window(
         &self,
         scope: WindowScope,
@@ -650,56 +650,57 @@ impl Condr {
         );
         let (agents_height, agents_collapsed, agents_order) =
             (main.agents_height, main.agents_collapsed, main.agents_order);
-        cx.defer(move |cx| {
-            let options = WindowOptions {
-                window_bounds: Some(bounds),
-                display_id,
-                ..crate::assets::window_options()
-            };
-            let opened = cx.open_window(options, |window, cx| {
-                owner.update(cx, |this, cx| {
-                    let mut view = WindowView::new(window, scope, cx);
-                    view.sidebar_width = sidebar_width;
-                    view.sidebar_collapsed = sidebar_collapsed;
-                    view.agents_height = agents_height;
-                    view.agents_collapsed = agents_collapsed;
-                    view.agents_order = agents_order;
-                    view.right_sidebar_width = right_sidebar_width;
-                    if scope == WindowScope::Tasks {
-                        // Tasks keeps one set of preferences, and its selection, wherever
-                        // it shows (ADR 0069).
-                        let main = this.main_view_mut();
-                        view.tasks = main.tasks;
-                        view.tasks_selection = main.tasks_selection.take();
-                        main.tasks_dock = None;
-                        view.page = ContentPage::Tasks;
-                    }
-                    this.windows.push(view);
-                    this.prepare_cached_views(cx);
-                    window.set_window_title(&this.window_title(scope));
-                    let close_owner = cx.weak_entity();
-                    window.on_window_should_close(cx, move |window, cx| {
-                        let _ = close_owner.update(cx, |this, cx| this.bring_back(window, cx));
-                        true
-                    });
-                    // Every window, since the one it left drew it until now.
-                    let rebuild_owner = cx.weak_entity();
-                    window.defer(cx, move |window, cx| {
-                        let _ = rebuild_owner.update(cx, |this, cx| {
-                            this.rebuild_dock(window, cx);
-                            if scope == WindowScope::Tasks {
-                                this.settle_tasks(window, cx);
-                            }
-                            cx.notify();
-                        });
+        let options = WindowOptions {
+            window_bounds: Some(bounds),
+            display_id,
+            ..crate::assets::window_options()
+        };
+        let opening = cx.open_window(options, move |window, cx| {
+            owner.update(cx, |this, cx| {
+                let mut view = WindowView::new(window, scope, cx);
+                view.sidebar_width = sidebar_width;
+                view.sidebar_collapsed = sidebar_collapsed;
+                view.agents_height = agents_height;
+                view.agents_collapsed = agents_collapsed;
+                view.agents_order = agents_order;
+                view.right_sidebar_width = right_sidebar_width;
+                if scope == WindowScope::Tasks {
+                    // Tasks keeps one set of preferences, and its selection, wherever
+                    // it shows (ADR 0069).
+                    let main = this.main_view_mut();
+                    view.tasks = main.tasks;
+                    view.tasks_selection = main.tasks_selection.take();
+                    main.tasks_dock = None;
+                    view.page = ContentPage::Tasks;
+                }
+                this.windows.push(view);
+                this.prepare_cached_views(cx);
+                window.set_window_title(&this.window_title(scope));
+                let close_owner = cx.weak_entity();
+                window.on_window_should_close(cx, move |window, cx| {
+                    let _ = close_owner.update(cx, |this, cx| this.bring_back(window, cx));
+                    true
+                });
+                // Every window, since the one it left drew it until now.
+                let rebuild_owner = cx.weak_entity();
+                window.defer(cx, move |window, cx| {
+                    let _ = rebuild_owner.update(cx, |this, cx| {
+                        this.rebuild_dock(window, cx);
+                        if scope == WindowScope::Tasks {
+                            this.settle_tasks(window, cx);
+                        }
+                        cx.notify();
                     });
                 });
-                cx.new(|cx| Root::new(owner.clone(), window, cx))
             });
-            if let Err(error) = opened {
+            cx.new(|cx| Root::new(owner.clone(), window, cx))
+        });
+        cx.spawn(async move |_, _| {
+            if let Err(error) = opening.await {
                 tracing::warn!("failed to open a window: {error:#}");
             }
-        });
+        })
+        .detach();
     }
 
     /// Closing a detached window, or its Bring Back button, returns its unit to the

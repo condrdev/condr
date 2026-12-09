@@ -671,6 +671,7 @@ fn markdown_style(theme: &Theme, code_font: SharedString, code_size: Pixels) -> 
         .with_foreground(theme.foreground)
         .with_muted_foreground(theme.muted_foreground)
         .with_link(theme.link)
+        .with_link_hover(theme.link_hover)
         .with_selection(theme.selection)
         .with_code_background(theme.muted)
         .with_border(theme.border)
