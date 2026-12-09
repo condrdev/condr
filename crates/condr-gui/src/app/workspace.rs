@@ -18,7 +18,7 @@ pub(super) struct DraggedTab {
 }
 
 /// A Tab wider than this truncates its name; the tooltip keeps it.
-const TAB_MAX_WIDTH: Rems = rems(8.);
+const TAB_MAX_WIDTH: Rems = rems(16.);
 /// No Tab is narrower than this, so a one-digit name is still a target.
 const TAB_MIN_WIDTH: Rems = rems(6.);
 /// The hairline between two idle Tabs: shorter than the Tab, as Chrome draws it.
