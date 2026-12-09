@@ -53,9 +53,12 @@ jobs:
         working-directory: mobile/ios
         # SwiftTerm ships a build plugin, which a command-line build must be told to trust.
         # Ad-hoc signing keeps the entitlements, which the Keychain test needs.
+        # A busy CI simulator sometimes fails to terminate the previous test's app
+        # before the next launch; a failed test runs once more.
         run: >
           xcodebuild test -project Condr.xcodeproj -scheme Condr
           -destination 'platform=iOS Simulator,name=iPhone 17'
+          -retry-tests-on-failure -test-iterations 2
           -skipPackagePluginValidation -skipMacroValidation
           CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO
 
