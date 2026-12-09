@@ -42,12 +42,14 @@ fn stage_conpty() -> Result<(), String> {
         other => return Err(format!("the ConPTY package has no build for {other:?}")),
     };
     let package = conpty_package()?;
-    // OUT_DIR is <profile>/build/condr-server-<hash>/out; Cargo puts condr.exe in <profile>.
+    // OUT_DIR is <profile>/build/condr-server-<hash>/out, or since Rust 1.100
+    // <profile>/build/condr-server/<hash>/out; Cargo puts condr.exe in <profile>.
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo sets OUT_DIR"));
     let bin = out
         .ancestors()
-        .nth(3)
-        .expect("OUT_DIR is below the profile directory");
+        .find(|dir| dir.file_name().is_some_and(|name| name == "build"))
+        .and_then(|build| build.parent())
+        .expect("OUT_DIR is below the profile's build directory");
     for (name, source) in [
         (
             "conpty.dll",
