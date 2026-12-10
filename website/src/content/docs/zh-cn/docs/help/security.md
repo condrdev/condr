@@ -18,12 +18,13 @@ description: Condr 默认对外开放什么、每种连接方式信任谁、配�
 
 ## Condr 访问的网络服务
 
-Condr 不设用户账号体系，亦不收集遥测数据。运行期间仅访问以下五个外部服务：
+Condr 不设用户账号体系，亦不收集遥测数据。运行期间仅访问以下六个外部服务：
 
 | 服务地址 | 触发条件 | 用途说明 |
 | :--- | :--- | :--- |
 | `condr.dev` | stable 通道：窗口启动 5 秒后，之后每 5 小时一次 | 检查更新。可在 **设置 › 关于**（Settings › About）中关闭自动检查，或设置 `[client.updates] auto_check = false` |
 | `api.github.com` | nightly 通道：同上 | 检查更新，同上 |
+| `github.com` | macOS 与 Windows 上检查到新版本时，以及运行 `condr server upgrade` 时 | 下载该版本的安装包及其 `SHA256SUMS`（GitHub 会重定向到它自己的存储）；与校验和不符的安装包会被丢弃 |
 | `relay.condr.dev` | Server 启用了 Peer-to-peer，或本机主动发起 `p2p://` 连接 | 辅助 NAT 打洞；在直连建立失败时中继加密流量 |
 | `dns.condr.dev` | Server 启用了 Peer-to-peer，或本机主动发起 `p2p://` 连接 | 发布并查询各设备当前使用的中继地址 |
 | `push.condr.dev` | Agent 完成、出错或需要你处理，且有已配对手机接收通知 | Condr Cloud：经 Apple 或 Google 把通知转发到手机，详见[推送通知](#推送通知) |

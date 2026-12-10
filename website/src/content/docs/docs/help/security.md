@@ -18,12 +18,13 @@ Use this page to judge whether a Device is suitable for running Condr, and to se
 
 ## Network services Condr contacts
 
-Condr has no user accounts and collects no telemetry. It contacts only these five external services:
+Condr has no user accounts and collects no telemetry. It contacts only these six external services:
 
 | Service | When | Purpose |
 | :--- | :--- | :--- |
 | `condr.dev` | 5 seconds after the window opens, then every 5 hours, on the stable channel | Checks for updates. Turn off automatic checks under **Settings › About**, or set `[client.updates] auto_check = false` |
 | `api.github.com` | Same as above, on the nightly channel | Checks for updates, as above |
+| `github.com` | When a check finds a newer version on macOS or Windows, and when you run `condr server upgrade` | Downloads the release's package and its `SHA256SUMS` (GitHub redirects to its own storage); the package is kept only if it matches |
 | `relay.condr.dev` | When the Server has Peer-to-peer turned on, or this machine is dialling a `p2p://` connection | Helps with NAT hole punching, and relays encrypted traffic when a direct connection cannot be established |
 | `dns.condr.dev` | When the Server has Peer-to-peer turned on, or this machine is dialling a `p2p://` connection | Publishes and looks up the relay address each Device currently uses |
 | `push.condr.dev` | When an Agent finishes, fails or needs you, and a paired phone takes notifications | Condr Cloud: forwards the notification to the phone through Apple or Google; see [Push notifications](#push-notifications) |

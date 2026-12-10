@@ -22,6 +22,8 @@ mod snapshot;
 mod task;
 mod team;
 mod terminal;
+#[cfg(feature = "runtime")]
+pub mod update;
 pub mod uri;
 
 pub use agent::{

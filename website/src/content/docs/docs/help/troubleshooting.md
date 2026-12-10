@@ -152,7 +152,7 @@ Condr runs `ssh` in fully non-interactive mode, so it cannot show a password pro
 * **Windows SmartScreen blocks the installer**: click **More info** → **Run anyway**. The installers are not code-signed yet.
 * **The Linux AppImage does not start**: AppImages need FUSE. Without FUSE, add the `--appimage-extract-and-run` argument when you run it.
 * **Launching again shows no window**: Condr allows only one instance. Extra instances exit silently and do not bring the existing window forward. Check the taskbar or other virtual desktops for a running Condr window.
-* **Update checks fail behind a proxy**: update requests use the proxy configured in **Settings › Network** (`condr.dev` for stable, `api.github.com` for nightly). If your proxy blocks GitHub, only the stable channel can check for updates.
+* **Update checks fail behind a proxy**: update requests use the proxy configured in **Settings › Network** (`condr.dev` for stable, `api.github.com` for nightly). Packages download from `github.com` on either channel. If your proxy blocks GitHub, only the stable channel can check for updates and no package can download, from Condr or from the download page; let `github.com` through the proxy.
 * **Error 448 in a Pane on Windows**: for example, pnpm reports `untrusted mount point`. The Server inherited the Redirection Guard restriction from its parent process and passed it on to every Pane process. Save your work in the Panes, then run `condr server restart` in a regular system terminal so the Server starts again in an unrestricted environment.
 
 ---

@@ -34,7 +34,7 @@ In a terminal, run the install command for the remote device's operating system:
 | **macOS** (Apple Silicon) | `curl -fsSL https://condr.dev/install.sh \| sh` |
 | **Windows** (x86_64) | `irm https://condr.dev/install.ps1 \| iex` |
 
-After installation, run `condr --version` in the remote terminal to confirm it succeeded.
+After installation, run `condr --version` in the remote terminal to confirm it succeeded. To update it later, run `condr server upgrade` there.
 
 ## Ways to connect to a remote device
 

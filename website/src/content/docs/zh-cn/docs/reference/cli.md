@@ -123,6 +123,9 @@ condr server autostart [on|off] [--json]
 # 将当前二进制安装到用户执行路径并注册 PATH
 condr server install [--start] [--restart] [--yes] [--json]
 
+# 下载更新通道上最新的 condr，校验后按 `install` 的方式安装
+condr server upgrade [--channel stable|nightly] [--force] [--restart] [--yes]
+
 # 停止 Server 并清理二进制与 PATH 项（保留用户数据与日志）
 condr server uninstall [--yes] [--json]
 

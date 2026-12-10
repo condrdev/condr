@@ -136,6 +136,21 @@ enum ServerCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Download the newest `condr` on the update channel and install it
+    Upgrade {
+        /// Look on this channel instead of `[client.updates] channel`
+        #[arg(long, value_parser = ["stable", "nightly"])]
+        channel: Option<String>,
+        /// Download and install the newest build even when this one is it
+        #[arg(long)]
+        force: bool,
+        /// Stop the running Server and start it from the new copy
+        #[arg(long)]
+        restart: bool,
+        /// Confirm the restart without a terminal
+        #[arg(long)]
+        yes: bool,
+    },
     /// Stop the Server, remove the installed `condr` and its PATH entry; keep your data
     Uninstall {
         /// Confirm stopping the Server without a terminal
@@ -602,6 +617,19 @@ fn run_server_command(command: ServerCommand) -> io::Result<i32> {
             yes,
             json,
         }),
+        ServerCommand::Upgrade {
+            channel,
+            force,
+            restart,
+            yes,
+        } => condr_server::upgrade::upgrade(condr_server::upgrade::UpgradeOptions {
+            channel: channel
+                .as_deref()
+                .map(condr_core::update::UpdateChannel::parse),
+            force,
+            restart,
+            yes,
+        }),
         ServerCommand::Uninstall { yes, json } => {
             condr_server::install::uninstall(condr_server::install::UninstallOptions { yes, json })
         }
@@ -1042,6 +1070,26 @@ mod tests {
                 json: false
             })
         ));
+        assert!(matches!(
+            parse(&["upgrade"]),
+            Ok(ServerCommand::Upgrade {
+                channel: None,
+                force: false,
+                restart: false,
+                yes: false
+            })
+        ));
+        assert!(matches!(
+            parse(&["upgrade", "--channel", "nightly", "--force", "--restart", "--yes"]),
+            Ok(ServerCommand::Upgrade {
+                channel: Some(channel),
+                force: true,
+                restart: true,
+                yes: true
+            }) if channel == "nightly"
+        ));
+        assert!(parse(&["upgrade", "--channel", "beta"]).is_err());
+        assert!(parse(&["upgrade", "--json"]).is_err());
         assert!(matches!(
             parse(&["uninstall", "--yes", "--json"]),
             Ok(ServerCommand::Uninstall {

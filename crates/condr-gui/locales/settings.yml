@@ -129,15 +129,51 @@ settings:
     title:
       en: Updates
       zh-CN: 更新
-    up_to_date:
-      en: Condr is up to date.
-      zh-CN: Condr 已是最新版本。
+    unchecked:
+      en: Not checked yet
+      zh-CN: 尚未检查更新
     look_now:
       en: Check for a new version now.
       zh-CN: 立即检查新版本。
+    checking:
+      en: Checking for updates
+      zh-CN: 正在检查更新
+    up_to_date:
+      en: Condr is up to date
+      zh-CN: Condr 已是最新版本
+    checked:
+      en: 'Checked %{age}.'
+      zh-CN: '%{age}检查过。'
+    check_failed:
+      en: Couldn't check for updates
+      zh-CN: 无法检查更新
     available:
       en: '%{name} is available'
       zh-CN: '%{name} 已发布'
+    downloading:
+      en: 'Downloading %{name}'
+      zh-CN: '正在下载 %{name}'
+    progress:
+      en: '%{percent}% (%{received} of %{total})'
+      zh-CN: '%{percent}%（%{received} / %{total}）'
+    downloaded:
+      en: '%{name} is ready to install'
+      zh-CN: '%{name} 已下载'
+    install_description:
+      en: Condr quits and opens the installer.
+      zh-CN: Condr 会退出并打开安装程序。
+    download_failed:
+      en: 'Couldn''t download %{name}'
+      zh-CN: '无法下载 %{name}'
+    check:
+      en: Check
+      zh-CN: 检查
+    retry:
+      en: Retry
+      zh-CN: 重试
+    install:
+      en: Install
+      zh-CN: 安装
     view:
       en: View
       zh-CN: 查看
@@ -147,18 +183,18 @@ settings:
     automatic_description:
       en: Every five hours while Condr runs.
       zh-CN: Condr 运行期间每五小时检查一次。
+    automatic_download:
+      en: Check and download automatically
+      zh-CN: 自动检查并下载
+    automatic_download_description:
+      en: Every five hours while Condr runs; a newer version downloads in the background.
+      zh-CN: Condr 运行期间每五小时检查一次，发现新版本就在后台下载。
     channel:
       en: Update channel
       zh-CN: 更新通道
     channel_description:
       en: Stable releases, or the daily build of main.
       zh-CN: 稳定版，或 main 分支的每日构建。
-    check_now:
-      en: Check now
-      zh-CN: 立即检查
-    check:
-      en: Check
-      zh-CN: 检查
   appearance:
     title:
       en: Appearance

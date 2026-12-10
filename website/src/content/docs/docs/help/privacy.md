@@ -22,7 +22,7 @@ Condr has no accounts and no analytics. Neither the desktop app, the Server, nor
   * **What it stores**: for each phone that allows notifications, its Device id, its push token, which of your Devices may push to it and the name you gave each in the app, and when it last registered. It keeps no notification. A registration not refreshed for 90 days is deleted, and a token is deleted as soon as Apple or Google reports it invalid.
   * **What a push shows**: Condr Cloud and Cloudflare, which runs it, Apple and Google see the Agent's name and state, the Workspace, the Agent's short message if it gave one, the terminal title, the Server's name and the name you gave it in the app, and both Device ids. They never see terminal contents. Pushes are plain text, not end-to-end encrypted.
   * **No accounts**: requests are signed with the Device key.
-* **Update check**: every five hours the desktop app reads `https://condr.dev/version.txt`, or the GitHub API if it follows the nightly channel, to find out whether a newer build exists. The request carries nothing that identifies you or your installation. Turn it off under **Settings › About**.
+* **Update check**: every five hours the desktop app reads `https://condr.dev/version.txt`, or the GitHub API if it follows the nightly channel, to find out whether a newer build exists; on macOS and Windows a newer build's package then downloads from GitHub. The requests carry nothing that identifies you or your installation. Turn them off under **Settings › About**.
 * **Website** (`condr.dev`): hosted on Cloudflare Pages, with no analytics and no cookies of ours. Pages load their fonts from Google Fonts. Cloudflare and Google receive your IP address as with any web request.
 
 ---

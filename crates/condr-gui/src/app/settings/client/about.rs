@@ -1,6 +1,7 @@
-//! The About page: this build, its links, and the update check (ADR 0029).
+//! The About page: this build, its links, and the update check (ADR 0029, ADR 0097).
 
 use super::*;
+use crate::app::format::{file_size_text, relative_age};
 use rust_i18n::t;
 use std::borrow::Cow;
 
@@ -55,49 +56,42 @@ pub(in crate::app) fn about_page(owner: &WeakEntity<Condr>, cx: &App) -> Setting
         .group(updates_group(owner, cx))
 }
 
-/// The update check: the newer build it found, if any, its switch, its channel and the
-/// Check button (ADR 0029).
+/// The update check (ADR 0029, ADR 0097): one row whose title says where the check
+/// stands, whose description says more, and whose button is what can be done next, then
+/// its switch and its channel.
 fn updates_group(owner: &WeakEntity<Condr>, cx: &App) -> SettingsGroup {
-    let (state, checking) = owner
+    let (state, checking, downloads, channel) = owner
         .upgrade()
         .map(|owner| {
-            let owner = owner.read(cx);
-            (owner.updates.state().clone(), owner.updates.checking())
+            let updates = &owner.read(cx).updates;
+            (
+                updates.state().clone(),
+                updates.checking(),
+                updates.downloads(),
+                updates.channel(),
+            )
         })
-        .unwrap_or_default();
+        .unwrap_or((
+            UpdateState::Unknown,
+            false,
+            false,
+            UpdateChannel::of_this_build(),
+        ));
     let selected_owner = owner.clone();
     let select_owner = owner.clone();
-    let check_now_owner = owner.clone();
     let options = UpdateChannel::ALL
-        .map(|channel| (channel.as_str().into(), channel.label().into()))
+        .map(|channel| (channel.as_str().into(), channel_label(channel).into()))
         .to_vec();
-    let check_now_status = match &state {
-        UpdateState::UpToDate => t!("settings.updates.up_to_date"),
-        UpdateState::Unknown | UpdateState::Available(_) => t!("settings.updates.look_now"),
-    };
-    let available = match state {
-        UpdateState::Available(update) => Some(update),
-        UpdateState::Unknown | UpdateState::UpToDate => None,
-    };
     SettingsGroup::new()
         .title(t!("settings.updates.title"))
-        .items(available.map(|update| {
-            let url = update.url.clone();
-            SettingRow::new(
-                t!("settings.updates.available", name = update.name),
-                button_field(move || {
-                    let url = url.clone();
-                    Button::new("about-view-update")
-                        .debug_selector(|| "about-view-update".into())
-                        .label(t!("settings.updates.view"))
-                        .on_click(move |_, _, cx| cx.open_url(&url))
-                }),
-            )
-            .description(update.url)
-        }))
+        .item(status_row(owner, state, checking, channel))
         .item(
             SettingRow::new(
-                t!("settings.updates.automatic"),
+                if downloads {
+                    t!("settings.updates.automatic_download")
+                } else {
+                    t!("settings.updates.automatic")
+                },
                 condr_switch(
                     owner,
                     "auto-check-updates",
@@ -107,7 +101,11 @@ fn updates_group(owner: &WeakEntity<Condr>, cx: &App) -> SettingsGroup {
                     |condr, enabled, cx| condr.set_auto_check_updates(enabled, cx),
                 ),
             )
-            .description(t!("settings.updates.automatic_description").to_string()),
+            .description(if downloads {
+                t!("settings.updates.automatic_download_description").to_string()
+            } else {
+                t!("settings.updates.automatic_description").to_string()
+            }),
         )
         .item(
             SettingRow::dropdown(
@@ -124,7 +122,7 @@ fn updates_group(owner: &WeakEntity<Condr>, cx: &App) -> SettingsGroup {
                         .into()
                 },
                 move |value: SharedString, cx| {
-                    let channel = UpdateChannel::from_str(&value);
+                    let channel = UpdateChannel::parse(&value);
                     let _ =
                         select_owner.update(cx, |owner, cx| owner.set_update_channel(channel, cx));
                 },
@@ -132,20 +130,108 @@ fn updates_group(owner: &WeakEntity<Condr>, cx: &App) -> SettingsGroup {
             )
             .description(t!("settings.updates.channel_description").to_string()),
         )
-        .item(
-            SettingRow::new(
-                t!("settings.updates.check_now"),
-                button_field(move || {
-                    let owner = check_now_owner.clone();
-                    Button::new("about-check-updates")
-                        .debug_selector(|| "about-check-updates".into())
-                        .label(t!("settings.updates.check"))
-                        .loading(checking)
-                        .on_click(move |_, _, cx| {
-                            let _ = owner.update(cx, |owner, cx| owner.check_for_updates_now(cx));
-                        })
+}
+
+/// What the row's button does.
+enum Next {
+    Check,
+    RetryDownload,
+    /// Disabled and spinning while the package downloads.
+    Install {
+        ready: bool,
+    },
+    View(SharedString),
+}
+
+fn status_row(
+    owner: &WeakEntity<Condr>,
+    state: UpdateState,
+    checking: bool,
+    channel: UpdateChannel,
+) -> SettingRow {
+    let (title, description, next): (Cow<'static, str>, Cow<'static, str>, Next) = match state {
+        _ if checking => (
+            t!("settings.updates.checking"),
+            channel_label(channel),
+            Next::Check,
+        ),
+        UpdateState::Unknown => (
+            t!("settings.updates.unchecked"),
+            t!("settings.updates.look_now"),
+            Next::Check,
+        ),
+        UpdateState::UpToDate(at) => (
+            t!("settings.updates.up_to_date"),
+            t!("settings.updates.checked", age = relative_age(at)),
+            Next::Check,
+        ),
+        UpdateState::CheckFailed(error) => (
+            t!("settings.updates.check_failed"),
+            Cow::Owned(error.to_string()),
+            Next::Check,
+        ),
+        UpdateState::Available(update) => match update.package {
+            PackageState::View(url) => (
+                t!("settings.updates.available", name = update.name),
+                Cow::Owned(url.to_string()),
+                Next::View(url),
+            ),
+            PackageState::Downloading { received, total } => (
+                t!("settings.updates.downloading", name = update.name),
+                match total.filter(|total| *total > 0) {
+                    Some(total) => t!(
+                        "settings.updates.progress",
+                        percent = received * 100 / total,
+                        received = file_size_text(received as usize),
+                        total = file_size_text(total as usize)
+                    ),
+                    None => Cow::Owned(file_size_text(received as usize)),
+                },
+                Next::Install { ready: false },
+            ),
+            PackageState::Ready(_) => (
+                t!("settings.updates.downloaded", name = update.name),
+                t!("settings.updates.install_description"),
+                Next::Install { ready: true },
+            ),
+            PackageState::Failed(error) => (
+                t!("settings.updates.download_failed", name = update.name),
+                Cow::Owned(error.to_string()),
+                Next::RetryDownload,
+            ),
+        },
+    };
+    let owner = owner.clone();
+    SettingRow::new(title, move |_, _| {
+        let button = Button::new("about-update")
+            .debug_selector(|| "about-update".into())
+            .small()
+            .outline();
+        match next {
+            Next::Check => button
+                .label(t!("settings.updates.check"))
+                .loading(checking)
+                .on_click(move |_, _, cx| {
+                    let _ = owner.update(cx, |owner, cx| owner.check_for_updates_now(cx));
                 }),
-            )
-            .description(check_now_status.to_string()),
-        )
+            Next::RetryDownload => {
+                button
+                    .label(t!("settings.updates.retry"))
+                    .on_click(move |_, _, cx| {
+                        let _ = owner.update(cx, |owner, cx| owner.download_update_again(cx));
+                    })
+            }
+            Next::Install { ready } => button
+                .label(t!("settings.updates.install"))
+                .loading(!ready)
+                .disabled(!ready)
+                .on_click(move |_, window, cx| {
+                    let _ = owner.update(cx, |owner, cx| owner.install_update(window, cx));
+                }),
+            Next::View(url) => button
+                .label(t!("settings.updates.view"))
+                .on_click(move |_, _, cx| cx.open_url(&url)),
+        }
+    })
+    .description(description)
 }

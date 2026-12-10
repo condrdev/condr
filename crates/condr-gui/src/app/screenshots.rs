@@ -1333,6 +1333,44 @@ fn git_graph(
     cx.update(|cx| apply_appearance(Appearance::Light, None, cx));
     shot(cx, window, directory, "05r-settings-sidebar-light");
     cx.update(|cx| apply_appearance(appearance, None, cx));
+    // Settings > About's Updates row (ADR 0097): a package downloading, then ready.
+    let available = |package| {
+        super::updates::UpdateState::Available(super::updates::AvailableUpdate {
+            latest: "0.9.0".into(),
+            name: "Condr 0.9.0".into(),
+            package,
+        })
+    };
+    update(cx, window, view, |this, _, cx| {
+        this.updates
+            .show(available(super::updates::PackageState::Downloading {
+                received: 38 * 1024 * 1024,
+                total: Some(90 * 1024 * 1024),
+            }));
+        cx.notify();
+    });
+    cx.update_window(window, |_, _, cx| {
+        settings_view.update(cx, |this, cx| this.go_to(SettingsTarget::Updates, cx))
+    })
+    .unwrap();
+    cx.run_until_parked();
+    shot(cx, window, directory, "05r2-settings-update-downloading");
+    update(cx, window, view, |this, _, cx| {
+        this.updates
+            .show(available(super::updates::PackageState::Ready(
+                "condr-0.9.0-macos-arm64.dmg".into(),
+            )));
+        cx.notify();
+    });
+    cx.run_until_parked();
+    shot(cx, window, directory, "05r2-settings-update-ready");
+    cx.update(|cx| apply_appearance(Appearance::Light, None, cx));
+    shot(cx, window, directory, "05r2-settings-update-ready-light");
+    cx.update(|cx| apply_appearance(appearance, None, cx));
+    update(cx, window, view, |this, _, cx| {
+        this.updates.show(super::updates::UpdateState::Unknown);
+        cx.notify();
+    });
     update(cx, window, view, |this, window, cx| {
         this.settings = None;
         this.show_page(ContentPage::Workspace, window, cx)

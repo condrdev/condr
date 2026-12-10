@@ -190,7 +190,7 @@ use terminal_input::{
     TerminalClipboardShortcut, should_defer_to_character_input, terminal_clipboard_shortcut,
 };
 use terminal_panel::TerminalPanel;
-use updates::{UpdateChannel, UpdateCheck, UpdateState};
+use updates::{PackageState, UpdateChannel, UpdateCheck, UpdateState, channel_label};
 use window_view::{ContentPage, WindowScope, WindowView, workspace_of_tab};
 use workspace_resources::WorkspaceResources;
 

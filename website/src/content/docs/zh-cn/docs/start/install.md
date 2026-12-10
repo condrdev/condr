@@ -120,7 +120,7 @@ $env:CONDR_INSTALL_ARGS = '--force'; irm https://condr.dev/install.ps1 | iex
 
 ## 版本发布通道
 
-Condr 默认每 5 小时在后台自动检测一次通道更新。可在客户端通过 **设置 › 关于 › 更新**（Settings › About › Updates）查看版本状态。
+Condr 默认每 5 小时在后台检查一次通道更新，在 macOS 与 Windows 上还会下载新版本。可在客户端的 **设置 › 关于 › 更新**（Settings › About › Updates）查看当前状态，或手动检查。
 
 | 渠道 | 特性 | 适用受众 |
 | :--- | :--- | :--- |
@@ -135,16 +135,22 @@ Condr 默认每 5 小时在后台自动检测一次通道更新。可在客户�
 
 ### 桌面应用升级
 
-直接下载新版本覆盖安装。旧 Server 的迁移策略如下：
+在 macOS 与 Windows 上，Condr 会替你下载新版本。当 **设置 › 关于 › 更新** 显示已下载时，点击 **安装**：Condr 会退出并打开安装程序，与你自己下载的那个完全相同。macOS 上把 Condr 拖进“应用程序”替换旧版，再打开它；Windows 上按安装程序的步骤完成即可。Linux 上点击 **查看**，下载新的 AppImage。
 
-- **Windows**：安装程序自动停止旧版 Server，并在启动新版客户端时同步升级启动新 Server。
+也可以自己下载新版本覆盖安装。无论哪种方式，旧 Server 的处理如下：
+
+- **Windows**：安装程序自动停止旧版 Server，并在启动新版客户端时同步升级启动新 Server。如果有 Agent 正在工作，Condr 会在打开安装程序前先确认。
 - **macOS / Linux**：安装后旧版 Server 仍维持运行，新版客户端启动时会提示重启服务；亦可稍后在 **设置 › 通用**（Settings › General）中手动点击 **重启 Condr**（Restart Condr）。
 
 ### Headless Server 升级
 
-重新执行对应安装脚本即可完成检测与覆盖更新。
+```bash
+condr server upgrade
+```
 
-若执行时检测到 Server 正在运行，脚本会提示是否立即重启：
+它下载更新通道上最新的 `condr`（`--channel nightly` 或 `stable` 可改选通道），按发布的校验和核对后原地安装；当前已是最新版本时会直接说明并结束（`--force` 强制重装）。重新执行安装脚本也能达到同样效果。
+
+若检测到 Server 正在运行，会提示是否立即重启（`--restart --yes` 不询问直接重启）：
 - **立即重启**：直接生效新版本。
 - **稍后重启**：继续维持当前进程，待手动重启后完成版本过渡。
 

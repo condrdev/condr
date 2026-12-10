@@ -27,7 +27,7 @@ The navigation has two sections. **App** holds this machine's own pages, the sam
 | **Shortcuts** | App | Rebind or remove the window shortcuts, choose **Option as Meta** on macOS, and the terminal's own keys (read-only) |
 | **Developer** | App | Frame rate display toggle and quick-access buttons for application, config, data, state and log directories |
 | **Licenses** | App | Open-source dependencies and license details |
-| **About** | App | Version details, update channel selection, manual update check and automatic check toggle |
+| **About** | App | Version details and updates: where the check stands with its next step (Check, Install, Retry or View), the automatic check toggle and the update channel |
 | **General** | Device | **Status**: version, uptime, session metrics (Workspace and Pane counts) and recent errors. **Terminal**: default shell for new Panes (defaults to the system environment if left blank) and the **Shell integration** switch. **Restart Condr** below them |
 | **Network** | Device | Proxy settings for Peer-to-peer connections and update checks: **System**, **None** or **Manual** with a custom URL |
 | **Paired devices** | Device | **Pair**: click **Show pairing code** for a one-time code that Condr on a phone scans, with **Copy link** for another computer; the code expires after 10 minutes and the card names the device once it pairs. With both Peer-to-peer and TCP on, choose which the code uses; the TCP code uses an address this computer offers, picked from the field's list or typed. **Devices**: paired Devices with online ones first, each with **Revoke**. **Connections**: the **Peer-to-peer** and **TCP** switches, TCP's listen address, and **Restart Condr** while a change waits for a restart |
@@ -142,8 +142,8 @@ channel = "stable"
 
 | Key | Type / values | Default | Description |
 | --- | --- | --- | --- |
-| `auto_check` | bool | `true` | Check for updates automatically (first 5 seconds after the client starts, then every 5 hours). Condr only notifies you and never installs silently |
-| `channel` | `stable` / `nightly` | The installed build's channel | Which release stream to follow. See [release channels](/docs/start/install/#release-channels) for how they differ |
+| `auto_check` | bool | `true` | Check for updates automatically (first 5 seconds after the client starts, then every 5 hours). On macOS and Windows a newer version also downloads in the background; nothing installs until you click **Install** |
+| `channel` | `stable` / `nightly` | The installed build's channel | Which release stream to follow, in the window and for `condr server upgrade`. See [release channels](/docs/start/install/#release-channels) for how they differ |
 
 ### `[[client.servers]]` remote Device list
 
@@ -265,7 +265,7 @@ url = "http://user:password@proxy:8080"
 | `mode` | `system` / `none` / `manual` | `system` | `system` checks `HTTPS_PROXY` (or `ALL_PROXY`) and `NO_PROXY`, then falls back to Windows or macOS system proxy settings. `none` disables proxies entirely. `manual` uses the `url` value |
 | `url` | `http://` or `https://` URL | Empty | The proxy URL used in `manual` mode, including `user:password@` if authentication is required. Retained when switching to other modes. An empty `url` in `manual` mode disables proxying |
 
-Proxy settings apply to the Server's connection to the Condr relay for Peer-to-peer networking and to update checks in the window. Peer-to-peer applies changes when the Server restarts; update checks apply them immediately.
+Proxy settings apply to the Server's connection to the Condr relay for Peer-to-peer networking to update checks and downloads in the window, and to `condr server upgrade`. Peer-to-peer applies changes when the Server restarts; the window applies them immediately.
 
 ---
 
@@ -313,6 +313,7 @@ For the variables set in every Pane, see [Agent automation](/docs/using/automati
 | `device-key` | Data | This Device's asymmetric key | The next start generates a new key pair and clears the paired list; existing peers must pair again |
 | `authorized-clients.json` | Data | The pairing allowlist (a JSON array, one entry per Device) | Paired Devices are refused on their next connection and must pair again |
 | `condr-server-<id>.snapshot` | State | The Session structure snapshot (Workspace, Tab and Pane layout) | *Stop the Server first*. The next cold start discards every session context (worktrees checked out on disk are untouched) |
+| `updates/` | Data | The newest downloaded update package, macOS and Windows only | Downloaded again on the next check |
 | `condr-gui.state` | State | Window geometry, sidebar collapse state and the Tab each Workspace has open | The window resets to its default centered size and layout |
 | `condr-server-<id>.<date>.log` | Logs | The Server's running log (rotated daily, the latest 7 kept) | No direct effect |
 | `condr-gui.<date>.log` | Logs | The front end's log (rotated the same way) | No direct effect |

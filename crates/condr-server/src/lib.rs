@@ -4,6 +4,7 @@ pub mod autostart;
 mod client;
 mod client_writer;
 mod endpoint;
+mod http;
 pub mod install;
 pub mod logging;
 #[cfg(unix)]
@@ -21,6 +22,7 @@ pub(crate) mod store_writer;
 pub mod supervisor;
 #[cfg(test)]
 pub(crate) mod test_support;
+pub mod upgrade;
 
 pub use client::{ClientConnection, Refused};
 pub use endpoint::{

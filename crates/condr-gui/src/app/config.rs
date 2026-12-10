@@ -228,7 +228,7 @@ impl LoadedConfig {
             update_channel: updates
                 .and_then(|v| v.get(CHANNEL_KEY))
                 .and_then(toml::Value::as_str)
-                .map_or_else(UpdateChannel::of_this_build, UpdateChannel::from_str),
+                .map_or_else(UpdateChannel::of_this_build, UpdateChannel::parse),
             terminal_font,
             dark_color_scheme: nonempty_string(terminal.and_then(|v| v.get(DARK_COLOR_SCHEME_KEY)))
                 .unwrap_or_default()

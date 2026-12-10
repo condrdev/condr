@@ -15,6 +15,25 @@ updates:
   no_field:
     en: 'no %{field} in %{url}''s answer'
     zh-CN: '%{url} 的响应中没有 %{field}'
-  check_failed:
-    en: 'Failed to check for updates: %{error}'
-    zh-CN: '无法检查更新：%{error}'
+  no_package:
+    en: '%{url} names no package for this device'
+    zh-CN: '%{url} 中没有这台设备的安装包'
+  mismatch:
+    en: '%{file} does not match its checksum in SHA256SUMS'
+    zh-CN: '%{file} 与 SHA256SUMS 中的校验和不符'
+  open_failed:
+    en: 'Failed to open the installer: %{error}'
+    zh-CN: '无法打开安装程序：%{error}'
+  install:
+    title:
+      en: Install the update?
+      zh-CN: 安装更新？
+    description:
+      en: The installer stops Condr, and Agents at work are interrupted.
+      zh-CN: 安装程序会停止 Condr，工作中的 Agent 会被中断。
+    ok:
+      en: Install
+      zh-CN: 安装
+    cancel:
+      en: Cancel
+      zh-CN: 取消

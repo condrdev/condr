@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::noise::{Authority, LazyIdentity, PublicKey};
-use condr_core::{AgentAlert, ProxyMode, ProxySetting};
+use condr_core::{AgentAlert, ProxySetting};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 /// How long one post to Condr Cloud may take.
@@ -135,17 +135,7 @@ pub(super) fn start_sender(
     proxy: &ProxySetting,
     timeout: Duration,
 ) -> io::Result<UnboundedSender<Push>> {
-    // reqwest is built without a crypto provider, as iroh builds it; ring is the one there.
-    let _ = rustls::crypto::ring::default_provider().install_default();
-    let builder = reqwest::Client::builder().timeout(timeout);
-    let builder = match (proxy.mode, proxy.manual_url()) {
-        (ProxyMode::System, _) => builder,
-        (ProxyMode::Manual, Some(url)) => {
-            builder.proxy(reqwest::Proxy::all(url.as_str()).map_err(io::Error::other)?)
-        }
-        (ProxyMode::None | ProxyMode::Manual, _) => builder.no_proxy(),
-    };
-    let client = builder.build().map_err(io::Error::other)?;
+    let client = crate::http::client(reqwest::Client::builder().timeout(timeout), proxy)?;
     let (queue, pushes) = unbounded_channel();
     runtime.spawn(send_pushes(pushes, client, base_url, signer));
     Ok(queue)

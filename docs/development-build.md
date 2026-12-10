@@ -21,6 +21,7 @@ Condr 按数据用途遵循 XDG 和各平台目录规范：
 | `config.toml` | `$XDG_CONFIG_HOME/condr`，默认 `~/.config/condr` | `%APPDATA%\condr` | `~/Library/Application Support/condr` |
 | `device-key`、`authorized-clients.json`、`pending-invite` | `$XDG_DATA_HOME/condr`，默认 `~/.local/share/condr` | `%LOCALAPPDATA%\condr` | `~/Library/Application Support/condr` |
 | Managed Worktree | `$XDG_DATA_HOME/condr/worktrees`，默认 `~/.local/share/condr/worktrees` | `%LOCALAPPDATA%\condr\worktrees` | `~/Library/Application Support/condr/worktrees` |
+| 下载的更新安装包（ADR 0097） | 不下载 | `%LOCALAPPDATA%\condr\updates` | `~/Library/Application Support/condr/updates` |
 | Snapshot | `$XDG_STATE_HOME/condr`，默认 `~/.local/state/condr` | `%LOCALAPPDATA%\condr` | `~/Library/Application Support/condr` |
 | Log | `$XDG_STATE_HOME/condr`，默认 `~/.local/state/condr` | `%LOCALAPPDATA%\condr` | `~/Library/Logs/condr` |
 | 本地 endpoint 与 GUI 实例锁 | `$XDG_RUNTIME_DIR/condr` | `%LOCALAPPDATA%\condr\runtime` | `$TMPDIR/condr` |
@@ -39,7 +40,7 @@ sh script/install-condr.sh --from ./condr-headless-<version>-<short_sha>-linux-x
 
 安装后重新打开终端即可执行 `condr`。脚本也可以省略 `--from`，从 GitHub Releases 下载最新正式版（`CONDR_VERSION=nightly` 或具体 tag 可改选）；服务器安装应使用对应架构的归档。GUI 的 Linux AppImage 安装会把同一版本的 `condr` 提取到稳定用户目录，再注册 `~/.local/bin/condr`，不能直接链接到 AppImage 的临时挂载目录。
 
-检测到已有 `condr` 时，脚本提示确认覆盖，默认取消；确认后只更新 CLI，保留已有 GUI 文件。自动化环境用 `--yes` 显式确认（两个脚本都把它原样传给 `condr server install`）。两个脚本都支持 `CONDR_INSTALL_DIR` 覆盖安装目录；默认 Unix 使用 `~/.local/opt/condr`，Windows 与 GUI 共用 `%LOCALAPPDATA%\Programs\Condr`。安装不会自动启动 Server，需要时执行 `condr server start`。
+检测到已有 `condr` 时，脚本提示确认覆盖，默认取消；确认后只更新 CLI，保留已有 GUI 文件。自动化环境用 `--yes` 显式确认（两个脚本都把它原样传给 `condr server install`）。两个脚本都支持 `CONDR_INSTALL_DIR` 覆盖安装目录；默认 Unix 使用 `~/.local/opt/condr`，Windows 与 GUI 共用 `%LOCALAPPDATA%\Programs\Condr`。安装不会自动启动 Server，需要时执行 `condr server start`。之后用 `condr server upgrade` 更新：它下载并校验渠道最新版本的 headless 归档，再交给新二进制的 `condr server install`（ADR 0097）。
 
 ### `config.toml` 可以手工编辑
 
@@ -231,6 +232,8 @@ Server 列表加载失败时会保留原文件，并禁止添加、编辑、删�
 停止远端 Server 是显式操作，在远端终端执行 `condr server stop`。
 
 ## 更新检查
+
+GUI 检查更新、在 macOS 和 Windows 上下载安装包并按“安装”打开安装程序，以及 `condr server upgrade` 更新 CLI，见 [releases.md](releases.md#update-check)（ADR 0029、ADR 0097）。下载的安装包放在 data 目录的 `updates/` 下，只留最新一个。
 
 应用图标统一来自 `assets/brand/condr.svg`。修改后运行
 `cargo xtask icons` 并提交生成资源；

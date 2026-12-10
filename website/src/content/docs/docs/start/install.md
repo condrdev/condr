@@ -120,7 +120,7 @@ $env:CONDR_INSTALL_ARGS = '--force'; irm https://condr.dev/install.ps1 | iex
 
 ## Release channels
 
-By default, Condr checks its channel for updates in the background every 5 hours. You can see the version status in the client under **Settings › About › Updates**.
+By default, Condr checks its channel for updates in the background every 5 hours, and on macOS and Windows downloads a newer version. You can see where it stands, and check by hand, under **Settings › About › Updates**.
 
 | Channel | What it is | Who it is for |
 | :--- | :--- | :--- |
@@ -135,16 +135,22 @@ By default, Condr checks its channel for updates in the background every 5 hours
 
 ### Upgrading the desktop app
 
-Download the new version and install it over the old one. The old Server is handled as follows:
+On macOS and Windows, Condr downloads the new version for you. When **Settings › About › Updates** says it is ready, click **Install**: Condr quits and opens the installer, the same one you would download yourself. On macOS, drag Condr to Applications to replace the old one, then open it; on Windows, go through the installer's steps. On Linux, click **View** and download the new AppImage.
 
-- **Windows**: the installer stops the old Server automatically, and the new Server is started when you launch the new client.
+You can also download the new version yourself and install it over the old one. Either way, the old Server is handled as follows:
+
+- **Windows**: the installer stops the old Server automatically, and the new Server is started when you launch the new client. If an Agent is working, Condr asks before it opens the installer.
 - **macOS / Linux**: the old Server keeps running after installation. The new client prompts you to restart the service when it launches; you can also do it later by clicking **Restart Condr** under **Settings › General**.
 
 ### Upgrading the Headless Server
 
-Run the matching install script again; it detects the current install and updates it in place.
+```bash
+condr server upgrade
+```
 
-If it finds a Server running, the script asks whether to restart it now:
+It downloads the newest `condr` on your update channel (`--channel nightly` or `stable` picks another), checks it against the release's checksums and installs it in place; when this version is already the newest it says so and stops (`--force` installs it again). Running the install script again does the same.
+
+If it finds a Server running, it asks whether to restart it now (`--restart --yes` restarts it without asking):
 - **Restart now**: the new version takes effect immediately.
 - **Restart later**: the current process keeps running, and the switch completes once you restart it by hand.
 

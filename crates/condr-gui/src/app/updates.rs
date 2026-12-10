@@ -1,114 +1,82 @@
-//! The update check (ADR 0029): whether the channel the person follows has published a
-//! build newer than this one. It only tells; installing is the person's.
+//! The update check (ADR 0029) and its download (ADR 0097): whether the channel the person
+//! follows has published a build newer than this one, and on macOS and Windows that
+//! build's package, downloaded for the person to install when they choose.
 
 use super::*;
-use condr_core::BuildComparison;
+use crate::app::dialogs::{DangerConfirm, confirm_danger};
+use condr_core::AgentState;
+use condr_core::update::{self, Package};
 use futures_lite::AsyncReadExt as _;
 use gpui_kit::http_client::{AsyncBody, HttpClient};
 use rust_i18n::t;
 use std::borrow::Cow;
+use std::path::Path;
+
+pub(in crate::app) use condr_core::update::UpdateChannel;
 
 /// The first check waits this long after start, so it never competes with startup.
 pub(super) const FIRST_CHECK_DELAY: Duration = Duration::from_secs(5);
 pub(super) const CHECK_INTERVAL: Duration = Duration::from_secs(5 * 60 * 60);
+/// A download says how far it got at most once per this many bytes.
+const PROGRESS_STEP: u64 = 1024 * 1024;
 
-/// Which published builds the update check looks for: `[client.updates] channel`.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(in crate::app) enum UpdateChannel {
-    Stable,
-    Nightly,
-}
-
-impl UpdateChannel {
-    pub(in crate::app) const ALL: [Self; 2] = [Self::Stable, Self::Nightly];
-
-    pub(in crate::app) fn as_str(self) -> &'static str {
-        match self {
-            Self::Stable => "stable",
-            Self::Nightly => "nightly",
-        }
-    }
-
-    pub(in crate::app) fn label(self) -> Cow<'static, str> {
-        match self {
-            Self::Stable => t!("updates.stable"),
-            Self::Nightly => t!("updates.nightly"),
-        }
-    }
-
-    /// Unset or unrecognized values follow this build.
-    pub(in crate::app) fn from_str(value: &str) -> Self {
-        Self::ALL
-            .into_iter()
-            .find(|channel| channel.as_str() == value)
-            .unwrap_or_else(Self::of_this_build)
-    }
-
-    /// The channel this build was published on ([`condr_core::is_nightly`]).
-    pub(in crate::app) fn of_this_build() -> Self {
-        if condr_core::is_nightly() {
-            Self::Nightly
-        } else {
-            Self::Stable
-        }
-    }
-
-    /// Where this channel's newest build is named, and the JSON field that holds it: the
-    /// stable version condr.dev serves as plain text to the install scripts, or the
-    /// commit the `nightly` tag points at, from the GitHub API.
-    fn latest_source(self) -> (&'static str, Option<&'static str>) {
-        match self {
-            Self::Stable => ("https://condr.dev/version.txt", None),
-            Self::Nightly => (
-                "https://api.github.com/repos/condrdev/condr/git/ref/tags/nightly",
-                Some("/object/sha"),
-            ),
-        }
+pub(in crate::app) fn channel_label(channel: UpdateChannel) -> Cow<'static, str> {
+    match channel {
+        UpdateChannel::Stable => t!("updates.stable"),
+        UpdateChannel::Nightly => t!("updates.nightly"),
     }
 }
 
-/// What the last check on the current channel found. Back to `Unknown` when the channel
-/// changes or automatic checks are turned off.
+/// What the Updates row says. Back to `Unknown` when the channel changes or automatic
+/// checks are turned off.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(in crate::app) enum UpdateState {
     #[default]
     Unknown,
-    UpToDate,
+    /// The last check found nothing newer, at this Unix time.
+    UpToDate(u64),
+    /// Why a Check failed; an automatic check's failure is only logged.
+    CheckFailed(SharedString),
     Available(AvailableUpdate),
 }
 
 /// A build on the followed channel that is newer than this one.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(in crate::app) struct AvailableUpdate {
+    /// What the channel's source named: a version on stable, a commit on nightly.
+    pub(in crate::app) latest: String,
     /// `Condr 0.2.0`, or `Nightly 1a2b3c4d5e6f`.
     pub(in crate::app) name: SharedString,
-    /// Where the person picks a package: condr.dev's download page for stable, which
-    /// always offers the latest release, or the nightly release page.
-    pub(in crate::app) url: SharedString,
+    pub(in crate::app) package: PackageState,
 }
 
-/// Whether `latest`, the channel's newest build (a version on stable, a commit on
-/// nightly), is newer than this build: a higher version on stable, any other commit on
-/// nightly. A build without a commit (a local `cargo build`) therefore always sees the
-/// nightly as newer.
-fn available_update(
-    channel: UpdateChannel,
-    latest: &str,
-    this_build: &str,
-    this_commit: Option<&str>,
-) -> Option<AvailableUpdate> {
-    match channel {
-        UpdateChannel::Stable => (condr_core::compare_builds(this_build, latest)
-            == BuildComparison::OtherNewer)
-            .then(|| AvailableUpdate {
-                name: format!("Condr {latest}").into(),
-                url: "https://condr.dev/download/".into(),
-            }),
-        UpdateChannel::Nightly => (this_commit != Some(latest)).then(|| AvailableUpdate {
-            name: format!("Nightly {}", latest.get(..12).unwrap_or(latest)).into(),
-            url: format!("{REPOSITORY_URL}/releases/tag/nightly").into(),
-        }),
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(in crate::app) enum PackageState {
+    /// No package to download here (Linux's AppImage has no installer; a local build has
+    /// no package): the page where the person picks one.
+    View(SharedString),
+    Downloading {
+        received: u64,
+        total: Option<u64>,
+    },
+    /// Checked against the release's `SHA256SUMS`, waiting for Install.
+    Ready(PathBuf),
+    Failed(SharedString),
+}
+
+/// Where packages download: only builds CI made, on macOS and Windows, whose packages open
+/// an installer.
+fn downloads_directory() -> Option<PathBuf> {
+    if !cfg!(any(target_os = "macos", windows)) || update::this_commit().is_none() {
+        return None;
     }
+    condr_core::data_directory().map(|directory| directory.join("updates"))
+}
+
+fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
 }
 
 /// The proxy the App's HTTP client goes through (ADR 0038). Only `startup::run` installs
@@ -183,48 +151,155 @@ impl Condr {
     }
 }
 
-/// The version in a plain-text answer. Only `1.2.3` counts: a captive portal or a proxy's
-/// error page answers 200 too.
-fn plain_version(body: &[u8]) -> Option<String> {
-    let version = std::str::from_utf8(body).ok()?.trim();
-    (version.split('.').count() == 3 && version.split('.').all(|part| part.parse::<u64>().is_ok()))
-        .then(|| version.to_owned())
-}
-
-/// Reads `field` from the JSON at `url`, or without a field the version `url` answers
-/// as plain text.
-async fn fetch_latest(
-    client: Arc<dyn HttpClient>,
-    url: &str,
-    field: Option<&str>,
-) -> Result<String, String> {
-    let mut response = client
+/// The answer at `url`, once it said 200.
+async fn fetch(client: &Arc<dyn HttpClient>, url: &str) -> Result<AsyncBody, String> {
+    let response = client
         .get(url, AsyncBody::empty(), true)
         .await
         .map_err(|error| error.to_string())?;
     if !response.status().is_success() {
         return Err(t!("updates.answered", url = url, status = response.status()).into_owned());
     }
+    Ok(response.into_body())
+}
+
+async fn fetch_all(client: &Arc<dyn HttpClient>, url: &str) -> Result<Vec<u8>, String> {
     let mut body = Vec::new();
-    response
-        .body_mut()
+    fetch(client, url)
+        .await?
         .read_to_end(&mut body)
         .await
         .map_err(|error| error.to_string())?;
-    let Some(field) = field else {
-        return plain_version(&body)
-            .ok_or_else(|| t!("updates.no_version", url = url).into_owned());
-    };
-    let json: serde_json::Value =
-        serde_json::from_slice(&body).map_err(|error| error.to_string())?;
-    json.pointer(field)
-        .and_then(serde_json::Value::as_str)
-        .map(str::to_owned)
-        .ok_or_else(|| t!("updates.no_field", field = field, url = url).into_owned())
+    Ok(body)
 }
 
-/// Owns the update preferences, result, acknowledgement and repeating check task.
-/// The root keeps this value; Settings only reads it or invokes its commands.
+/// The channel's newest build: `field` of the JSON at `url`, or without a field the
+/// version `url` answers as plain text.
+async fn fetch_latest(
+    client: Arc<dyn HttpClient>,
+    url: &str,
+    field: Option<&str>,
+) -> Result<String, String> {
+    let body = fetch_all(&client, url).await?;
+    update::read_latest(&body, field).ok_or_else(|| match field {
+        None => t!("updates.no_version", url = url).into_owned(),
+        Some(field) => t!("updates.no_field", field = field, url = url).into_owned(),
+    })
+}
+
+/// Downloads this machine's package of `latest` into `directory`, as `<name>.part` until
+/// it matches the release's `SHA256SUMS`, and leaves no other file there. A package
+/// already there was checked before it got its name.
+async fn download_package(
+    client: Arc<dyn HttpClient>,
+    channel: UpdateChannel,
+    latest: String,
+    directory: PathBuf,
+    progress: async_channel::Sender<(u64, Option<u64>)>,
+) -> Result<PathBuf, String> {
+    let sums_url = channel.download_url(&latest, "SHA256SUMS");
+    let sums = fetch_all(&client, &sums_url).await?;
+    let (name, hash) = update::find_package(&String::from_utf8_lossy(&sums), Package::Desktop)
+        .ok_or_else(|| t!("updates.no_package", url = sums_url).into_owned())?;
+    let path = directory.join(&name);
+    if !path.is_file() {
+        std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
+        let url = channel.download_url(&latest, &name);
+        let response = client
+            .get(&url, AsyncBody::empty(), true)
+            .await
+            .map_err(|error| error.to_string())?;
+        if !response.status().is_success() {
+            return Err(t!("updates.answered", url = url, status = response.status()).into_owned());
+        }
+        let total = response
+            .headers()
+            .get("content-length")
+            .and_then(|length| length.to_str().ok()?.parse().ok());
+        let mut body = response.into_body();
+        let partial = directory.join(format!("{name}.part"));
+        let mut file = std::fs::File::create(&partial).map_err(|error| error.to_string())?;
+        let mut buffer = vec![0; 64 * 1024];
+        let (mut received, mut reported) = (0, 0);
+        loop {
+            let read = body
+                .read(&mut buffer)
+                .await
+                .map_err(|error| error.to_string())?;
+            if read == 0 {
+                break;
+            }
+            std::io::Write::write_all(&mut file, &buffer[..read])
+                .map_err(|error| error.to_string())?;
+            received += read as u64;
+            if received >= reported + PROGRESS_STEP {
+                reported = received;
+                // A full channel means the last report is not shown yet; this one can go.
+                let _ = progress.try_send((received, total));
+            }
+        }
+        file.sync_all().map_err(|error| error.to_string())?;
+        drop(file);
+        update::verify_file(&partial, &hash).map_err(|error| {
+            if error.kind() == std::io::ErrorKind::InvalidData {
+                t!("updates.mismatch", file = name).into_owned()
+            } else {
+                error.to_string()
+            }
+        })?;
+        std::fs::rename(&partial, &path).map_err(|error| error.to_string())?;
+    }
+    remove_downloads(&directory, Some(&path));
+    Ok(path)
+}
+
+/// Deletes what `directory` holds but `keep`, best effort: a package an installer still
+/// runs from goes on the next try.
+fn remove_downloads(directory: &Path, keep: Option<&Path>) {
+    let Ok(entries) = std::fs::read_dir(directory) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if Some(path.as_path()) != keep {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+}
+
+/// Opens the package as the person would have: the disk image, marked downloaded as a
+/// browser marks it, so Gatekeeper checks the app dragged out of it when it first opens,
+/// or the installer with its wizard.
+fn open_installer(path: &Path) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let run = |command: &mut std::process::Command| match command.status() {
+            Ok(status) if status.success() => Ok(()),
+            Ok(status) => Err(status.to_string()),
+            Err(error) => Err(error.to_string()),
+        };
+        run(std::process::Command::new("xattr")
+            .args(["-w", "com.apple.quarantine"])
+            .arg(format!("0081;{:x};Condr;", now()))
+            .arg(path))?;
+        run(std::process::Command::new("open").arg("--").arg(path))
+    }
+    #[cfg(windows)]
+    {
+        std::process::Command::new(path)
+            .spawn()
+            .map(drop)
+            .map_err(|error| error.to_string())
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        // Nothing downloads here (`downloads_directory`).
+        Err(path.display().to_string())
+    }
+}
+
+/// Owns the update preferences, result, acknowledgement, download and repeating check
+/// task. The root keeps this value; Settings only reads it or invokes its commands.
 pub(super) struct UpdateCheck {
     automatic: bool,
     channel: UpdateChannel,
@@ -233,7 +308,10 @@ pub(super) struct UpdateCheck {
     seen: bool,
     /// Only a manual check makes the Check button spin.
     checking: bool,
+    /// Where packages download; none where Condr only names the update ([`PackageState::View`]).
+    pub(super) downloads: Option<PathBuf>,
     _automatic_task: Task<()>,
+    _download_task: Task<()>,
 }
 
 impl UpdateCheck {
@@ -244,7 +322,9 @@ impl UpdateCheck {
             state: UpdateState::Unknown,
             seen: false,
             checking: false,
+            downloads: downloads_directory(),
             _automatic_task: Task::ready(()),
+            _download_task: Task::ready(()),
         }
     }
 
@@ -264,14 +344,29 @@ impl UpdateCheck {
         self.checking
     }
 
-    /// A newer build is known and Settings has not been opened since the check found
-    /// it: the sidebar's Settings button carries a dot and Settings opens on the update.
+    /// Whether a newer build downloads here, rather than only being named.
+    pub(super) fn downloads(&self) -> bool {
+        self.downloads.is_some()
+    }
+
+    /// A newer build is ready to install, or to pick by hand, and Settings has not been
+    /// opened since: the sidebar's Settings button carries a dot and Settings opens on it.
     pub(super) fn pending(&self) -> bool {
-        matches!(self.state, UpdateState::Available(_)) && !self.seen
+        matches!(
+            &self.state,
+            UpdateState::Available(update)
+                if matches!(update.package, PackageState::View(_) | PackageState::Ready(_))
+        ) && !self.seen
     }
 
     pub(super) fn mark_seen(&mut self) {
         self.seen = true;
+    }
+
+    /// Forgets what the checks found, and stops a download.
+    fn forget(&mut self) {
+        self.state = UpdateState::Unknown;
+        self._download_task = Task::ready(());
     }
 
     fn set_automatic(&mut self, enabled: bool, cx: &mut Context<Condr>) -> bool {
@@ -283,7 +378,7 @@ impl UpdateCheck {
             self.start_automatic(Duration::ZERO, cx);
         } else {
             self._automatic_task = Task::ready(());
-            self.state = UpdateState::Unknown;
+            self.forget();
         }
         true
     }
@@ -295,7 +390,7 @@ impl UpdateCheck {
             return false;
         }
         self.channel = channel;
-        self.state = UpdateState::Unknown;
+        self.forget();
         if self.automatic {
             self.check(false, cx).detach();
         }
@@ -322,8 +417,8 @@ impl UpdateCheck {
     }
 
     /// One check of the current channel. `manual` is the Check button: its spinner turns
-    /// while the request runs and a failure is reported. An automatic check only logs
-    /// its failure, and the next one retries.
+    /// while the request runs and its failure shows in the row. An automatic check only
+    /// logs its failure, and the next one retries.
     fn check(&mut self, manual: bool, cx: &mut Context<Condr>) -> Task<()> {
         let channel = self.channel;
         let (url, field) = channel.latest_source();
@@ -337,9 +432,7 @@ impl UpdateCheck {
                 .spawn(fetch_latest(client, url, field))
                 .await;
             let _ = this.update(cx, |this, cx| {
-                if let Err(error) = this.updates.finish(channel, latest, manual) {
-                    this.report_error(error, cx);
-                }
+                this.updates.finish(channel, latest, manual, cx);
                 cx.notify();
             });
         })
@@ -350,34 +443,140 @@ impl UpdateCheck {
         channel: UpdateChannel,
         latest: Result<String, String>,
         manual: bool,
-    ) -> Result<(), String> {
+        cx: &mut Context<Condr>,
+    ) {
         if manual {
             self.checking = false;
         }
         // The channel changed while the request ran: its answer is about the old one.
         if channel != self.channel {
-            return Ok(());
+            return;
         }
-        match latest {
-            Ok(latest) => {
-                self.seen = false;
-                self.state = available_update(
-                    channel,
-                    &latest,
-                    condr_core::build_identity(),
-                    option_env!("CONDR_BUILD_COMMIT").filter(|commit| !commit.is_empty()),
-                )
-                .map_or(UpdateState::UpToDate, UpdateState::Available);
-            }
+        let latest = match latest {
+            Ok(latest) => latest,
             Err(error) if manual => {
-                return Err(t!("updates.check_failed", error = error).into_owned());
+                self.state = UpdateState::CheckFailed(error.into());
+                return;
             }
-            Err(error) => tracing::warn!(
-                "Update check on the {} channel failed: {error}",
-                channel.as_str()
-            ),
+            Err(error) => {
+                tracing::warn!(
+                    "Update check on the {} channel failed: {error}",
+                    channel.as_str()
+                );
+                return;
+            }
+        };
+        if !update::is_newer(
+            channel,
+            &latest,
+            condr_core::build_identity(),
+            update::this_commit(),
+        ) {
+            self.forget();
+            self.state = UpdateState::UpToDate(now());
+            // What was downloaded is installed now, or was never newer.
+            if let Some(directory) = self.downloads.clone() {
+                cx.background_executor()
+                    .spawn(async move { remove_downloads(&directory, None) })
+                    .detach();
+            }
+            return;
         }
-        Ok(())
+        if let UpdateState::Available(found) = &self.state
+            && found.latest == latest
+        {
+            match found.package {
+                // The same build keeps its download, finished or running.
+                PackageState::Downloading { .. } => return,
+                PackageState::View(_) | PackageState::Ready(_) => {
+                    self.seen = false;
+                    return;
+                }
+                PackageState::Failed(_) => {}
+            }
+        }
+        let name = channel.build_name(&latest).into();
+        let package = if self.downloads.is_some() {
+            PackageState::Downloading {
+                received: 0,
+                total: None,
+            }
+        } else {
+            self.seen = false;
+            PackageState::View(channel.release_page().into())
+        };
+        self.state = UpdateState::Available(AvailableUpdate {
+            latest,
+            name,
+            package,
+        });
+        self.download(cx);
+    }
+
+    /// Downloads the package of the build the state names, when it is waiting for one.
+    fn download(&mut self, cx: &mut Context<Condr>) {
+        let (UpdateState::Available(found), Some(directory)) = (&self.state, &self.downloads)
+        else {
+            return;
+        };
+        if !matches!(found.package, PackageState::Downloading { .. }) {
+            return;
+        }
+        let (channel, latest, directory) = (self.channel, found.latest.clone(), directory.clone());
+        self._download_task = cx.spawn(async move |this, cx| {
+            let client = cx.update(|cx| cx.http_client());
+            let (progress, reports) = async_channel::bounded(1);
+            let download = cx.background_executor().spawn(download_package(
+                client, channel, latest, directory, progress,
+            ));
+            // Until the download drops its sender.
+            while let Ok((received, total)) = reports.recv().await {
+                let _ = this.update(cx, |this, cx| {
+                    this.updates
+                        .set_package(PackageState::Downloading { received, total });
+                    cx.notify();
+                });
+            }
+            let package = match download.await {
+                Ok(path) => PackageState::Ready(path),
+                Err(error) => {
+                    tracing::warn!("Update download failed: {error}");
+                    PackageState::Failed(error.into())
+                }
+            };
+            let _ = this.update(cx, |this, cx| {
+                if matches!(package, PackageState::Ready(_)) {
+                    this.updates.seen = false;
+                }
+                this.updates.set_package(package);
+                cx.notify();
+            });
+        });
+    }
+
+    /// What the download of the available build reached. Dropping the task stops a
+    /// download, so whatever reports is about the build the state names.
+    fn set_package(&mut self, package: PackageState) {
+        if let UpdateState::Available(found) = &mut self.state {
+            found.package = package;
+        }
+    }
+
+    /// What the screenshots show, without a check or a download behind it.
+    #[cfg(all(feature = "test-support", target_os = "macos"))]
+    pub(super) fn show(&mut self, state: UpdateState) {
+        self.downloads.get_or_insert_default();
+        self.state = state;
+    }
+
+    fn ready_package(&self) -> Option<PathBuf> {
+        match &self.state {
+            UpdateState::Available(AvailableUpdate {
+                package: PackageState::Ready(path),
+                ..
+            }) => Some(path.clone()),
+            _ => None,
+        }
     }
 }
 
@@ -405,66 +604,71 @@ impl Condr {
         self.updates.check(true, cx).detach();
         cx.notify();
     }
-}
 
-#[cfg(test)]
-mod tests {
-    use super::{AvailableUpdate, UpdateChannel, available_update, plain_version};
-
-    #[test]
-    fn stable_reads_only_a_bare_version() {
-        assert_eq!(plain_version(b"0.2.0\n").as_deref(), Some("0.2.0"));
-        assert_eq!(plain_version(b"<html>Access denied</html>"), None);
-        assert_eq!(plain_version(b"0.2"), None);
-        assert_eq!(plain_version(b"v0.2.0"), None);
+    /// Retry after a failed download.
+    pub(in crate::app) fn download_update_again(&mut self, cx: &mut Context<Self>) {
+        self.updates.set_package(PackageState::Downloading {
+            received: 0,
+            total: None,
+        });
+        self.updates.download(cx);
+        cx.notify();
     }
 
-    #[test]
-    fn stable_offers_only_a_higher_version() {
-        let offer = |latest, this| available_update(UpdateChannel::Stable, latest, this, None);
-        assert_eq!(
-            offer("0.2.0", "0.1.0+1a2b3c4d5e6f"),
-            Some(AvailableUpdate {
-                name: "Condr 0.2.0".into(),
-                url: "https://condr.dev/download/".into(),
-            })
-        );
-        assert_eq!(offer("0.1.0", "0.1.0"), None);
-        // A nightly of the released version is not older than the release.
-        assert_eq!(offer("0.1.0", "0.1.0+1a2b3c4d5e6f"), None);
-        assert_eq!(offer("0.1.0", "0.2.0"), None);
-    }
-
-    #[test]
-    fn nightly_offers_any_other_commit() {
-        let sha = "1a2b3c4d5e6f7a8b9c0d1a2b3c4d5e6f7a8b9c0d";
-        let offer = |this_commit| {
-            available_update(
-                UpdateChannel::Nightly,
-                sha,
-                "0.1.0+1a2b3c4d5e6f",
-                this_commit,
-            )
+    /// Quits into the downloaded package's installer. On Windows the installer stops this
+    /// machine's Server before it replaces it (`packaging/condr.iss`), so Agents at work
+    /// are named first.
+    pub(in crate::app) fn install_update(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(path) = self.updates.ready_package() else {
+            return;
         };
-        assert_eq!(offer(Some(sha)), None);
-        let update = offer(Some("0000000000000000000000000000000000000000")).unwrap();
-        assert_eq!(update.name.as_ref(), "Nightly 1a2b3c4d5e6f");
-        assert_eq!(
-            update.url.as_ref(),
-            "https://github.com/condrdev/condr/releases/tag/nightly"
+        let busy = self
+            .connections
+            .iter()
+            .filter(|c| matches!(c.endpoint, Endpoint::Local(_)))
+            .flat_map(|c| c.model.agents.values())
+            .any(|agent| matches!(agent.state, AgentState::Working | AgentState::Blocked));
+        if !(cfg!(windows) && busy) {
+            return self.quit_into_installer(path, window, cx);
+        }
+        let confirm = DangerConfirm {
+            title: t!("updates.install.title").into_owned(),
+            description: t!("updates.install.description").into_owned(),
+            ok: t!("updates.install.ok").into(),
+            cancel: t!("updates.install.cancel").into(),
+        };
+        confirm_danger(
+            cx.weak_entity(),
+            confirm,
+            move |this, window, cx| this.quit_into_installer(path.clone(), window, cx),
+            window,
+            cx,
         );
-        // A local build has no commit, so every nightly is news to it.
-        assert!(offer(None).is_some());
     }
 
-    #[test]
-    fn unknown_channels_follow_the_build() {
-        for channel in UpdateChannel::ALL {
-            assert_eq!(UpdateChannel::from_str(channel.as_str()), channel);
-        }
-        assert_eq!(
-            UpdateChannel::from_str("beta"),
-            UpdateChannel::of_this_build()
+    /// Quitting asks about unsaved files and running transfers first; the installer opens
+    /// only once nothing holds the GUI back.
+    fn quit_into_installer(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.confirm_quit(
+            Box::new(move |_, _, cx| {
+                let open = cx
+                    .background_executor()
+                    .spawn(async move { open_installer(&path) });
+                cx.spawn(async move |this, cx| match open.await {
+                    Ok(()) => cx.update(|cx| cx.quit()),
+                    Err(error) => {
+                        let _ = this.update(cx, |this, cx| {
+                            this.report_error(
+                                t!("updates.open_failed", error = error).into_owned(),
+                                cx,
+                            );
+                        });
+                    }
+                })
+                .detach();
+            }),
+            window,
+            cx,
         );
     }
 }

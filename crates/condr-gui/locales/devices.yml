@@ -105,8 +105,8 @@ devices:
       en: '%{device} still runs Condr %{server}; this window is %{this}. Restart Condr on %{device} to switch.'
       zh-CN: '%{device} 仍在运行 Condr %{server}，而这个窗口是 %{this}。在 %{device} 上重启 Condr 即可切换。'
     other_older:
-      en: '%{device} runs Condr %{server}; this window is %{this}. Update Condr on %{device}.'
-      zh-CN: '%{device} 运行的是 Condr %{server}，而这个窗口是 %{this}。请在 %{device} 上更新 Condr。'
+      en: '%{device} runs Condr %{server}; this window is %{this}. Run `condr server upgrade` on %{device}.'
+      zh-CN: '%{device} 运行的是 Condr %{server}，而这个窗口是 %{this}。请在 %{device} 上运行 `condr server upgrade`。'
     other_newer:
       en: '%{device} runs Condr %{server}; this window is %{this}. Update Condr on this device.'
       zh-CN: '%{device} 运行的是 Condr %{server}，而这个窗口是 %{this}。请在这台设备上更新 Condr。'

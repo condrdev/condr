@@ -34,7 +34,7 @@ Condr 采用客户端与服务端分离（Client/Server）的架构设计：
 | **macOS**（Apple Silicon） | `curl -fsSL https://condr.dev/install.sh \| sh` |
 | **Windows**（x86_64） | `irm https://condr.dev/install.ps1 \| iex` |
 
-安装完成后，可以在远程终端运行 `condr --version` 确认安装是否成功。
+安装完成后，可以在远程终端运行 `condr --version` 确认安装是否成功。以后要更新，在那里运行 `condr server upgrade`。
 
 ## 连接远程设备的方式
 

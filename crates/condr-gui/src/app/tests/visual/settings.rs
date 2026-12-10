@@ -1426,7 +1426,7 @@ fn the_settings_window_draws_its_confirm_dialogs() {
 }
 
 #[test]
-fn only_the_check_button_reports_a_failed_update_check() {
+fn only_the_check_button_shows_a_failed_update_check() {
     use crate::app::updates::{CHECK_INTERVAL, FIRST_CHECK_DELAY, UpdateChannel, UpdateState};
     use gpui_kit::http_client::{FakeHttpClient, Response};
 
@@ -1446,17 +1446,18 @@ fn only_the_check_button_reports_a_failed_update_check() {
     window.executor().advance_clock(FIRST_CHECK_DELAY);
     window.run_until_parked();
     assert_eq!(state(window), UpdateState::Unknown);
-    assert!(window.read(|app| view.read(app).last_error.is_none()));
 
     window.update(|_, cx| view.update(cx, |this, cx| this.check_for_updates_now(cx)));
     assert!(window.read(|app| view.read(app).updates.checking()));
     window.run_until_parked();
     assert!(!window.read(|app| view.read(app).updates.checking()));
     assert!(
-        window
-            .read(|app| view.read(app).last_error.clone())
-            .is_some_and(|error| error.starts_with("Failed to check for updates")),
-        "a failed Check must be reported"
+        matches!(state(window), UpdateState::CheckFailed(_)),
+        "a failed Check shows in its row"
+    );
+    assert!(
+        window.read(|app| view.read(app).last_error.is_none()),
+        "and only there"
     );
 
     window.update(|_, cx| {
@@ -1479,6 +1480,102 @@ fn only_the_check_button_reports_a_failed_update_check() {
     window.update(|_, cx| view.update(cx, |this, cx| this.check_for_updates_now(cx)));
     window.run_until_parked();
     assert!(found(window));
+}
+
+/// Where packages download (macOS and Windows), a found build's package downloads, must
+/// match its release's `SHA256SUMS`, and goes once the installed build caught up
+/// (ADR 0097).
+#[test]
+fn a_found_update_downloads_its_checked_package() {
+    use crate::app::updates::{PackageState, UpdateChannel, UpdateState};
+    use gpui_kit::http_client::{FakeHttpClient, Response};
+    use std::sync::{Arc, Mutex};
+
+    // The SHA-256 of `abc`.
+    const SUM: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let downloads =
+        std::env::temp_dir().join(format!("condr-updates-{}-{}", std::process::id(), line!()));
+    let _ = std::fs::remove_dir_all(&downloads);
+    window.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            this.updates.downloads = Some(downloads.clone());
+            this.set_auto_check_updates(false, cx);
+            this.set_update_channel(UpdateChannel::Stable, cx);
+        })
+    });
+    // Every platform's name, so this machine finds its own.
+    let sums = [
+        "linux-x86_64.AppImage",
+        "linux-arm64.AppImage",
+        "macos-arm64.dmg",
+        "windows-x86_64.exe",
+    ]
+    .map(|ending| format!("{SUM}  condr-99.0.0-{ending}\n"))
+    .concat();
+    let (latest, package) = (
+        Arc::new(Mutex::new("99.0.0")),
+        Arc::new(Mutex::new(b"abd".to_vec())),
+    );
+    window.update(|_, cx| {
+        let (latest, package) = (latest.clone(), package.clone());
+        cx.set_http_client(FakeHttpClient::create(move |request| {
+            let url = request.uri().to_string();
+            let body = if url.ends_with("/version.txt") {
+                latest.lock().unwrap().as_bytes().to_vec()
+            } else if url.ends_with("/v99.0.0/SHA256SUMS") {
+                sums.clone().into_bytes()
+            } else {
+                package.lock().unwrap().clone()
+            };
+            async move { Ok(Response::builder().status(200).body(body.into()).unwrap()) }
+        }))
+    });
+    let package_state = |window: &mut VisualTestContext| {
+        window.read(|app| match view.read(app).updates.state() {
+            UpdateState::Available(update) => Some(update.package.clone()),
+            _ => None,
+        })
+    };
+    let pending =
+        |window: &mut VisualTestContext| window.read(|app| view.read(app).updates.pending());
+    let files = |downloads: &std::path::Path| {
+        std::fs::read_dir(downloads).map_or(0, |entries| entries.count())
+    };
+
+    // A package that is not the published one is never offered.
+    window.update(|_, cx| view.update(cx, |this, cx| this.check_for_updates_now(cx)));
+    window.run_until_parked();
+    assert!(
+        matches!(package_state(window), Some(PackageState::Failed(_))),
+        "{:?}",
+        package_state(window)
+    );
+    assert!(!pending(window), "a failed download carries no dot");
+
+    *package.lock().unwrap() = b"abc".to_vec();
+    window.update(|_, cx| view.update(cx, |this, cx| this.download_update_again(cx)));
+    window.run_until_parked();
+    let Some(PackageState::Ready(path)) = package_state(window) else {
+        panic!("expected a ready package: {:?}", package_state(window));
+    };
+    assert_eq!(std::fs::read(&path).unwrap(), b"abc");
+    assert_eq!(files(&downloads), 1, "only the checked package stays");
+    assert!(pending(window), "a ready package shows the dot");
+
+    // Once the installed build is the newest, what was downloaded goes.
+    *latest.lock().unwrap() = "0.0.1";
+    window.update(|_, cx| view.update(cx, |this, cx| this.check_for_updates_now(cx)));
+    window.run_until_parked();
+    assert!(matches!(
+        window.read(|app| view.read(app).updates.state().clone()),
+        UpdateState::UpToDate(_)
+    ));
+    assert_eq!(files(&downloads), 0);
+    let _ = std::fs::remove_dir_all(&downloads);
 }
 
 /// The sidebar's dot points at the update: Settings opens on About's Updates group, and
@@ -1520,7 +1617,7 @@ fn a_found_update_opens_settings_on_about_once() {
 
     // Without an update, Settings opens on its first page.
     open_settings(window);
-    assert!(window.debug_bounds("about-view-update").is_none());
+    assert!(window.debug_bounds("about-update").is_none());
     close(window);
 
     window.update(|_, cx| view.update(cx, |this, cx| this.check_for_updates_now(cx)));
@@ -1534,7 +1631,7 @@ fn a_found_update_opens_settings_on_about_once() {
 
     open_settings(window);
     let row = window
-        .debug_bounds("about-view-update")
+        .debug_bounds("about-update")
         .expect("Settings should open on the update");
     let viewport = window.update(|window, _| window.viewport_size());
     assert!(
@@ -1546,7 +1643,7 @@ fn a_found_update_opens_settings_on_about_once() {
 
     // Until a check finds it again, Settings opens as usual.
     open_settings(window);
-    assert!(window.debug_bounds("about-view-update").is_none());
+    assert!(window.debug_bounds("about-update").is_none());
     close(window);
 
     window.executor().advance_clock(CHECK_INTERVAL);

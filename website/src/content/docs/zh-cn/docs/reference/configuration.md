@@ -27,7 +27,7 @@ Condr 采用分层配置架构：
 | **快捷键**（Shortcuts） | 应用 | 改绑或删除窗口级快捷键，macOS 上选择 **将 Option 用作 Meta 键**（Option as Meta），并列出终端自身的按键（只读） |
 | **开发者**（Developer） | 应用 | 帧率监控开关，以及快速打开应用、配置、数据、状态和日志目录的按钮 |
 | **许可证**（Licenses） | 应用 | 第三方开源依赖及开源协议 |
-| **关于**（About） | 应用 | 版本信息、更新通道选择、手动检查更新及自动检查开关 |
+| **关于**（About） | 应用 | 版本信息与更新：当前状态及下一步（检查、安装、重试或查看）、自动检查开关与更新通道 |
 | **通用**（General） | 设备 | **状态**（Status）：版本、运行时间、会话指标（Workspace 和 Pane 数量）以及最近错误日志。**终端**（Terminal）：新 Pane 启动的默认 Shell（留空则继承系统环境）和 **Shell 集成**（Shell integration）开关。最下方是 **重启 Condr**（Restart Condr） |
 | **网络**（Network） | 设备 | 该设备用于 Peer-to-peer 连接和检查更新的代理：**系统**（System）、**不使用**（None），或选择 **手动**（Manual）并填写 URL |
 | **已配对设备**（Paired devices） | 设备 | **配对**（Pair）：点击 **显示配对码**（Show pairing code）显示一次性配对码，用手机上的 Condr 扫描；另一台电脑可点击 **复制链接**（Copy link）复制链接。配对码 10 分钟后过期，设备配对成功后卡片会显示它的名字。同时开启 Peer-to-peer 和 TCP 时，可选择配对码使用哪一种；TCP 配对码使用这台电脑提供的地址，可从输入框的列表中选择，也可以自行输入。**设备**（Devices）：已配对设备，在线设备排在前面，每行都有 **取消配对**（Revoke）。**连接方式**（Connections）：**Peer-to-peer** 和 **TCP** 两个开关，以及 TCP 的监听地址；有修改等待重启时会出现 **重启 Condr**（Restart Condr） |
@@ -142,8 +142,8 @@ channel = "stable"
 
 | 键 | 类型 / 可选值 | 默认值 | 说明 |
 | --- | --- | --- | --- |
-| `auto_check` | bool | `true` | 自动检查更新（客户端启动 5 秒后首次运行，随后以 5 小时为周期轮询）。仅推送更新通知，不静默安装 |
-| `channel` | `stable` / `nightly` | 当前版本通道 | 目标更新流。通道特性详见[版本发布说明](/zh-cn/docs/start/install/#版本发布通道) |
+| `auto_check` | bool | `true` | 自动检查更新（客户端启动 5 秒后首次运行，随后每 5 小时一次）。macOS 与 Windows 上发现新版本会在后台下载；点击 **安装** 之前不会安装任何东西 |
+| `channel` | `stable` / `nightly` | 当前版本通道 | 窗口与 `condr server upgrade` 跟随的更新通道。通道特性详见[版本发布说明](/zh-cn/docs/start/install/#版本发布通道) |
 
 ### `[[client.servers]]` 远程设备列表
 
@@ -265,7 +265,7 @@ url = "http://user:password@proxy:8080"
 | `mode` | `system` / `none` / `manual` | `system` | `system` 优先读取 `HTTPS_PROXY`（或 `ALL_PROXY`）与 `NO_PROXY`，再读取 Windows 或 macOS 系统代理。`none` 完全不使用代理。`manual` 使用 `url` 的配置 |
 | `url` | `http://` 或 `https://` URL | 空 | `manual` 模式使用的代理地址，若需认证可包含 `user:password@`。切换到其他模式时保留该值。在 `manual` 模式下留空表示不使用代理 |
 
-代理设置作用于 Server 连接 Condr relay 的 Peer-to-peer 网络连接，以及窗口的检查更新。Peer-to-peer 在 Server 重启后应用新代理；检查更新则立即生效。
+代理设置作用于 Server 连接 Condr relay 的 Peer-to-peer 网络连接、窗口的检查与下载更新，以及 `condr server upgrade`。Peer-to-peer 在 Server 重启后应用新代理；窗口则立即生效。
 
 ---
 
@@ -313,6 +313,7 @@ url = "http://user:password@proxy:8080"
 | `device-key` | 数据 | 设备非对称加密密钥 | 下次启动重新生成公私钥对并清空配对表；既有对端连接需重新授权 |
 | `authorized-clients.json` | 数据 | 配对白名单列表（JSON 数组，每台设备一项） | 已配对设备下次连接时被拒绝，需重新配对 |
 | `condr-server-<id>.snapshot` | 状态 | Session 结构快照（Workspace、Tab 与 Pane 布局） | *需停机操作*。下次冷启动时丢弃所有会话上下文（磁盘已检出 Worktree 不受损） |
+| `updates/` | 数据 | 最新下载的更新安装包，仅 macOS 与 Windows | 下次检查时重新下载 |
 | `condr-gui.state` | 状态 | 前端窗口几何尺寸、分栏折叠与各 Workspace 打开的 Tab 状态 | 窗口重置为初始居中尺寸与默认布局 |
 | `condr-server-<id>.<date>.log` | 日志 | Server 运行流水（按日轮转，仅滚动保留近 7 份） | 无直接影响 |
 | `condr-gui.<date>.log` | 日志 | 前端渲染流水（轮转规则同上） | 无直接影响 |

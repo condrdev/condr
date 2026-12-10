@@ -123,6 +123,9 @@ condr server autostart [on|off] [--json]
 # Install the current binary into the user's executable path and register PATH
 condr server install [--start] [--restart] [--yes] [--json]
 
+# Download the newest condr on the update channel, check it, and install it the way `install` does
+condr server upgrade [--channel stable|nightly] [--force] [--restart] [--yes]
+
 # Stop the Server and clean up the binary and PATH entry (user data and logs are kept)
 condr server uninstall [--yes] [--json]
 
