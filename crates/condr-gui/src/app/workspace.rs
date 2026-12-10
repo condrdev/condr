@@ -556,6 +556,11 @@ impl Condr {
                             .overflow_x_scroll()
                             .lock_scroll_axis()
                             .track_scroll(&view.tab_strip_scroll)
+                            // Not the title bar's drag area: on Windows a press there is
+                            // a caption press, which takes no mouse capture, so a Tab let
+                            // go outside the window never arrived to open there (ADR 0043).
+                            // The space after the Tabs still moves the window.
+                            .occlude()
                             // A Tab let go anywhere over the strip, gaps included, lands
                             // where the insertion line shows; a Pane's header let go here
                             // leaves its Tab for one of its own (ADR 0078).
