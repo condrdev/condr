@@ -21,7 +21,12 @@ pub fn data_directory() -> Option<PathBuf> {
     dirs::data_local_dir().map(|root| root.join(DIRECTORY_NAME))
 }
 
+/// Condr's state directory, the GUI state file's and the Snapshots': `CONDR_STATE_DIR`
+/// when set, else the platform's.
 pub fn state_directory() -> Option<PathBuf> {
+    if let Some(path) = std::env::var_os("CONDR_STATE_DIR") {
+        return Some(PathBuf::from(path));
+    }
     dirs::state_dir()
         .or_else(dirs::data_local_dir)
         .map(|root| root.join(DIRECTORY_NAME))
@@ -40,7 +45,12 @@ pub fn log_directory() -> Option<PathBuf> {
     state_directory()
 }
 
+/// Condr's runtime directory, the local socket's and the GUI's single-instance lock's:
+/// `CONDR_RUNTIME_DIR` when set, else the platform's.
 pub fn runtime_directory() -> Option<PathBuf> {
+    if let Some(path) = std::env::var_os("CONDR_RUNTIME_DIR") {
+        return Some(PathBuf::from(path));
+    }
     if let Some(root) = dirs::runtime_dir() {
         return Some(root.join(DIRECTORY_NAME));
     }

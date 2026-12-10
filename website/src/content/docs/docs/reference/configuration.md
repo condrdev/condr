@@ -277,6 +277,8 @@ Proxy settings apply to the Server's connection to the Condr relay for Peer-to-p
 | `CONDR_LOG_DIR` | A custom log directory |
 | `CONDR_CONFIG_DIR` | A custom config directory |
 | `CONDR_DATA_DIR` | A custom data directory |
+| `CONDR_STATE_DIR` | A custom state directory (the window state and the Session Snapshots) |
+| `CONDR_RUNTIME_DIR` | A custom runtime directory (the local Server's default socket and the window's single-instance lock) |
 | `CONDR_SOCKET_PATH` | A custom IPC path for the local Server (a Unix domain socket or a Windows named pipe) |
 | `CONDR_DEVICE` | The default target for `--device` |
 | `CONDR_VERSION` | The version the install script fetches (such as `nightly` or `v0.1.0`) |

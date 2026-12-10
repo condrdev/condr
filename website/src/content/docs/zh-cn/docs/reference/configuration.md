@@ -277,6 +277,8 @@ url = "http://user:password@proxy:8080"
 | `CONDR_LOG_DIR` | 自定义日志落盘目录 |
 | `CONDR_CONFIG_DIR` | 自定义配置文件根目录 |
 | `CONDR_DATA_DIR` | 自定义应用持久化数据目录 |
+| `CONDR_STATE_DIR` | 自定义状态目录（窗口状态与 Session 快照） |
+| `CONDR_RUNTIME_DIR` | 自定义运行时目录（本机 Server 的默认 socket 与窗口的单实例锁） |
 | `CONDR_SOCKET_PATH` | 自定义本机 Server 的 IPC 路径（Unix domain socket 或 Windows 命名管道） |
 | `CONDR_DEVICE` | 指定 `--device` 参数的全局缺省目标 |
 | `CONDR_VERSION` | 安装脚本抓取的软件版本（例如 `nightly` 或 `v0.1.0`） |
