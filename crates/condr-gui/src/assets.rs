@@ -117,6 +117,9 @@ gpui_kit::assets::icon_assets!(
         Tag,
         ChevronsUpDown,
         ChevronsDownUp,
+        // A commit's file's Show Diff, and a branch's Show Only.
+        FileDiff,
+        Funnel,
     ]
 );
 

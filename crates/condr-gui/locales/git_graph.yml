@@ -21,6 +21,12 @@ git_graph:
   new_worktree_from:
     en: "New Worktree from '%{branch}'"
     zh-CN: "从“%{branch}”新建 Worktree"
+  show_only:
+    en: "Show Only '%{name}'"
+    zh-CN: "只显示“%{name}”"
+  copy_name:
+    en: Copy Name
+    zh-CN: 复制名称
   clear_branch:
     en: Show every branch
     zh-CN: 显示全部分支

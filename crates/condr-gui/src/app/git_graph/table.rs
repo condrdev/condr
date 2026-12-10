@@ -374,6 +374,7 @@ impl TableDelegate for CommitTable {
             return menu;
         };
         let id = row.commit.id.clone();
+        let subject = row.commit.subject.clone();
         let (owner, key, pane_id) = (self.owner.clone(), self.key, self.pane_id);
         let step = move |parent: bool| {
             let owner = owner.clone();
@@ -390,6 +391,14 @@ impl TableDelegate for CommitTable {
                     cx.write_to_clipboard(ClipboardItem::new_string(id.clone()));
                 }),
         )
+        .item(
+            PopupMenuItem::new(t!("git_history.copy_subject"))
+                .icon(menu_icon(Glyph::Copy))
+                .on_click(move |_, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(subject.clone()));
+                }),
+        )
+        .separator()
         .item(PopupMenuItem::new(t!("git_graph.go_to_parent")).on_click(step(true)))
         .item(PopupMenuItem::new(t!("git_graph.go_to_child")).on_click(step(false)))
     }

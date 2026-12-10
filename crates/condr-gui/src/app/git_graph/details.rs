@@ -215,7 +215,8 @@ impl Condr {
     }
 
     /// The files the commit changed, as Git History draws them, each folder counting its
-    /// files. A click selects one; a double click shows it in the Diff Pane.
+    /// files. A click selects one; a double click shows it in the Diff Pane; its menu is
+    /// Git History's.
     fn render_git_graph_files(
         &self,
         view: &GitGraphView,
@@ -228,6 +229,7 @@ impl Condr {
         let entries: Vec<&GitChangeEntry> = details.changes.entries.iter().collect();
         let mut list = v_flex().w_full().px_1().pb_1();
         let folded = |path: &RelativePath| view.collapsed_dirs.contains(path);
+        let commit = self.git_graph_commit(key, pane_id, &details.id, cx);
         for row in tree_rows(&entries, &[], folded) {
             let owner = cx.weak_entity();
             let row = match row {
@@ -262,9 +264,11 @@ impl Condr {
                 }
                 TreeRow::File { name, entry, depth } => {
                     let selected = view.selected_file.as_ref() == Some(&entry.path);
+                    let menu =
+                        self.commit_file_menu(key, view.workspace_id, commit.clone(), entry, cx);
                     let path = entry.path.clone();
                     let id = details.id.clone();
-                    file_row(
+                    let row = file_row(
                         format!("git-graph-file-{}", entry.path),
                         name,
                         entry,
@@ -287,8 +291,8 @@ impl Condr {
                             }
                             cx.notify();
                         });
-                    })
-                    .into_any_element()
+                    });
+                    row_menu(row, selected, menu, cx).into_any_element()
                 }
             };
             list = list.child(row);

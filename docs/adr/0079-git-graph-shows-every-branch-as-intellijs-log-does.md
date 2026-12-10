@@ -18,7 +18,7 @@ History (ADR 0046) lists `HEAD`'s commits two lines each in a sidebar 400 px wid
 
 ### Branches
 
-The tree has IDEA's groups, each shown only when it has entries: `HEAD` with the current branch, Local, Remote with a node per remote, and Tags. Names group by `/` into folders. The current branch comes first, then folders, then names. A "Branch or tag" field above the tree filters it as typed. A single click selects; a double-click filters the commits to that branch, `HEAD` included, as the Branch filter does. One branch at a time. The tree starts folded but for the folders on the way to the checked-out branch; a click toggles a folder against that. The tree's rows take no keyboard, so IDEA's Enter there is left out.
+The tree has IDEA's groups, each shown only when it has entries: `HEAD` with the current branch, Local, Remote with a node per remote, and Tags. Names group by `/` into folders. The current branch comes first, then folders, then names. A "Branch or tag" field above the tree filters it as typed. A single click selects; a double-click filters the commits to that branch, `HEAD` included, as the Branch filter does. One branch at a time. A ref's menu has Show Only, which filters as the double-click does, and Copy Name, its short name (`main`, `origin/main`, `v1.0`), which `HEAD` lacks; a local or remote branch adds New Worktree (ADR 0087). The tree starts folded but for the folders on the way to the checked-out branch; a click toggles a folder against that. The tree's rows take no keyboard, so IDEA's Enter there is left out.
 
 ### Commits
 
@@ -41,11 +41,11 @@ The tree has IDEA's groups, each shown only when it has entries: `HEAD` with the
 
 The commit's file tree has IDEA's Expand All and Collapse All in its header.
 
-**Keys and menu.** Up and Down move the selection, Right goes to the parent commit and Left to the child, `Cmd+L` (`Ctrl+L`) focuses the text filter, and `Cmd+D` (`Ctrl+D`) shows the selected file's diff. A row's menu has Copy Commit ID, Go to Parent Commit and Go to Child Commit.
+**Keys and menu.** Up and Down move the selection, Right goes to the parent commit and Left to the child, `Cmd+L` (`Ctrl+L`) focuses the text filter, `Cmd+D` (`Ctrl+D`) shows the selected file's diff, and `Cmd+C` (`Ctrl+C`) in the table copies the selected commit's full id. A row's menu has Copy Commit ID and Copy Subject, then Go to Parent Commit and Go to Child Commit. Copy Message is left out: a row has only its subject until it is selected, and the details' message is selectable.
 
 ### Files and details
 
-**The files** are Git History's tree (ADR 0046), each folder counting its files. A single click selects; a double-click shows the file in the Workspace's Diff Pane as the commit changed it, as a click in Git History does. The first time, the Diff Pane opens in a Tab of its own; dragged beside Git Graph once (ADR 0078), each double-click after retargets it there without leaving the Tab.
+**The files** are Git History's tree (ADR 0046), each folder counting its files. A single click selects; a double-click shows the file in the Workspace's Diff Pane as the commit changed it, as a click in Git History does. A file's menu is Git History's: Show Diff, Show File, Copy Relative Path and Copy Path. The first time, the Diff Pane opens in a Tab of its own; dragged beside Git Graph once (ADR 0078), each double-click after retargets it there without leaving the Tab.
 
 **The details**: the full message, selectable; `short id  author <email>  on date at time`; `committed by name on date at time` when the committer differs; the branch labels, then the tag labels; and "In N branches: …", up to six with "Show all", asked of the Server when the commit is selected and "Loading…" until it lands.
 

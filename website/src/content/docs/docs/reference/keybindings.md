@@ -107,8 +107,10 @@ These work while the [Git Graph](/docs/using/changes/#every-branch-at-once-git-g
 | Go to the parent / child commit | `→` / `←` | `→` / `←` |
 | Jump to the text filter | `Cmd + L` | `Ctrl + L` |
 | Show the selected file's diff | `Cmd + D` | `Ctrl + D` |
+| Copy the selected commit's ID | `Cmd + C` | `Ctrl + C` |
 
 * **Double-click** a branch to show only its commits, and a file to open its diff.
+* **Right-click** a commit, a branch or a file for what you can copy or open from it.
 
 ---
 

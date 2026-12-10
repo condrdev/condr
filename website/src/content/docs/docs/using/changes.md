@@ -47,7 +47,8 @@ Click **Git History** in the column of buttons along the window's right edge to 
 - **The top row** names the branch and, when it has an upstream, how many commits it is ahead (`↑2`) and behind (`↓1`) as of the last fetch.
 - **Each row** shows the commit's subject, short ID, author and age. When an Agent commits, the new commit appears at the top on its own.
 - **Click a commit** to list the files it changed in a pane below the commits, with how many lines each added and deleted; drag the line between them to resize, and click the commit again to hide the pane. Click a file to open it in the Diff Pane as that commit changed it; the header shows the commit's subject, and the arrow next to it shows the rest of the message.
-- **Copy the commit ID** from the Diff Pane header or a commit's right-click menu.
+- **Copy the commit ID** from the Diff Pane header or a commit's right-click menu, which also copies its subject.
+- **Right-click a file** to open its diff, open the file as it is now in the Preview Pane, or copy its path.
 - **Show more** at the end of the list loads the next 100 commits.
 
 Git History only reads the repository: it does not check out, revert or create commits. Clicking a file in **Changes** returns the Diff Pane to the working tree.
@@ -56,15 +57,15 @@ Git History only reads the repository: it does not check out, revert or create c
 
 Click the graph button in Git History's header, or choose **Open Git Graph** in Search, to open **Git Graph**: the Workspace's commits on every branch and tag, laid out as IntelliJ IDEA's Git log lays them out.
 
-- **Branches** on the left: `HEAD`, then Local, Remote with each remote, and Tags, with names like `feat/search` grouped into folders, folded but for the way to your current branch. Type in the field above to find one. Double-click a branch to show only its commits.
+- **Branches** on the left: `HEAD`, then Local, Remote with each remote, and Tags, with names like `feat/search` grouped into folders, folded but for the way to your current branch. Type in the field above to find one. Double-click a branch to show only its commits, or right-click it to do the same or copy its name.
 - **Commits** in the middle, with the graph of how branches fork and merge drawn beside each subject, the branches and tags at each commit, the author, the date and the short ID. Merge commits are grey. Scroll down and the next commits load. Above them, as in IntelliJ IDEA:
   - **Text or hash**: press Enter to keep only the commits whose message holds the text, or whose ID starts with a hash of seven digits or more.
   - **Branch** starts at `HEAD`, your current branch, and follows it when you check out another. Pick All, `HEAD` or any branch or tag from its menu, or clear it to see every branch.
   - **User** keeps one author: you (**me**) or anyone in the commits loaded so far.
   - **Date** keeps the last 24 hours, the last 7 days, or the days you **Select** in a calendar.
   - **Refresh** at the far end reloads the commits and branches.
-- **The selected commit** on the right: the files it changed, with **Expand All** and **Collapse All** above them, then its message, its author and when, who committed it if someone else did, its branches and tags, and every branch it is on. Double-click a file to open it in the Diff Pane as that commit changed it.
-- **Keys**: Up and Down move through the commits, Right goes to the parent and Left to the child, `Cmd + L` (`Ctrl + L`) jumps to the text filter, and `Cmd + D` (`Ctrl + D`) opens the selected file's diff. A commit's right-click menu copies its ID and goes to its parent or child.
+- **The selected commit** on the right: the files it changed, with **Expand All** and **Collapse All** above them, then its message, its author and when, who committed it if someone else did, its branches and tags, and every branch it is on. Double-click a file to open it in the Diff Pane as that commit changed it; right-click it for the same menu as in Git History.
+- **Keys**: Up and Down move through the commits, Right goes to the parent and Left to the child, `Cmd + L` (`Ctrl + L`) jumps to the text filter, and `Cmd + D` (`Ctrl + D`) opens the selected file's diff, and `Cmd + C` (`Ctrl + C`) copies the selected commit's ID. A commit's right-click menu copies its ID or subject and goes to its parent or child.
 
 Opening Git Graph closes the right sidebar. It reloads when `HEAD` or its upstream moves; click **Refresh** to pick up a branch fetched or committed elsewhere. Like Git History, it only reads.
 

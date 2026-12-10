@@ -495,7 +495,7 @@ impl Condr {
 
     /// Where a Workspace entry is: on the Server's machine, and on this one when the
     /// Workspace is local, to reveal it here.
-    fn entry_locations(
+    pub(super) fn entry_locations(
         &self,
         key: ConnectionKey,
         workspace_id: WorkspaceId,
@@ -677,7 +677,11 @@ impl Condr {
 }
 
 /// Copy Relative Path and Copy Path; the second is off when the Workspace has no root.
-fn path_copy_items(menu: PopupMenu, relative: String, absolute: Option<PathBuf>) -> PopupMenu {
+pub(super) fn path_copy_items(
+    menu: PopupMenu,
+    relative: String,
+    absolute: Option<PathBuf>,
+) -> PopupMenu {
     let copy_absolute = absolute.clone();
     menu.item(
         PopupMenuItem::new(t!("files.menu.copy_relative_path"))

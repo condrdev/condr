@@ -174,10 +174,10 @@ fn git_graph_columns_keep_their_widths_and_remember_a_drag() {
 }
 
 /// Git Graph opens from Git History's header as a Tab of its own on `HEAD`'s commits,
-/// filters by a branch double-clicked in its tree, by every branch once that filter is
-/// cleared, and by text on Enter, steps to a
-/// parent with Right, and shows a selected commit's files and details, a double-clicked file
-/// in the Diff Pane beside it (ADR 0078, ADR 0079).
+/// filters by a branch double-clicked in its tree or picked from its menu, by every branch
+/// once that filter is cleared, and by text on Enter, steps to a parent with Right, shows a
+/// selected commit's files and details, a double-clicked file in the Diff Pane beside it,
+/// and copies the selected commit's id with Copy (ADR 0078, ADR 0079).
 #[test]
 fn git_graph_lists_every_branch_filters_and_opens_a_commits_file() {
     let _serial_guard = acquire_visual_test_lock();
@@ -255,6 +255,23 @@ fn git_graph_lists_every_branch_filters_and_opens_a_commits_file() {
         subjects(window) == ["feature work", "first"]
     }));
     assert!(window.debug_bounds("git-graph-branch-filter").is_some());
+    let clear = window
+        .debug_bounds("git-graph-branch-filter-clear")
+        .unwrap();
+    window.simulate_click(clear.center(), Modifiers::default());
+    assert!(wait_until(window, |window| subjects(window).len() == 4));
+
+    // The branch's menu opens on its filter, as the double-click sets it.
+    let feature = window
+        .debug_bounds("git-graph-ref-refs/heads/feature")
+        .unwrap();
+    window.simulate_mouse_down(feature.center(), MouseButton::Right, Modifiers::default());
+    window.run_until_parked();
+    window.update(|window, cx| _ = window.draw(cx));
+    window.simulate_keystrokes("down enter");
+    assert!(wait_until(window, |window| {
+        subjects(window) == ["feature work", "first"]
+    }));
     let clear = window
         .debug_bounds("git-graph-branch-filter-clear")
         .unwrap();
@@ -391,5 +408,17 @@ fn git_graph_lists_every_branch_filters_and_opens_a_commits_file() {
             })
         }),
         "the details ask which branches the commit is on"
+    );
+
+    // Copy in the table copies the selected commit's full id.
+    window.update(|window, cx| window.focus(&table.read(cx).focus_handle(cx), cx));
+    window.simulate_keystrokes(if cfg!(target_os = "macos") {
+        "cmd-c"
+    } else {
+        "ctrl-c"
+    });
+    assert_eq!(
+        window.read_from_clipboard().and_then(|item| item.text()),
+        Some(feature_work)
     );
 }

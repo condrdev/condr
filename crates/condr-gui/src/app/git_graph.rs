@@ -29,7 +29,8 @@ actions!(
         GoToParentCommit,
         GoToChildCommit,
         FocusGitGraphFilter,
-        ShowGitGraphDiff
+        ShowGitGraphDiff,
+        CopyGitGraphCommitId
     ]
 );
 
@@ -37,8 +38,9 @@ actions!(
 const CONTEXT: &str = "GitGraph";
 
 /// IntelliJ's keys in its log (ADR 0079): Right to the parent, Left to the child, and its
-/// shortcuts to the text filter and to the selected file's diff.
-pub(super) fn key_bindings() -> [KeyBinding; 4] {
+/// shortcuts to the text filter and to the selected file's diff; Copy in the table copies
+/// the selected commit's id.
+pub(super) fn key_bindings() -> [KeyBinding; 5] {
     let table = Some("GitGraph > DataTable");
     [
         KeyBinding::new("right", GoToParentCommit, table),
@@ -60,6 +62,15 @@ pub(super) fn key_bindings() -> [KeyBinding; 4] {
             },
             ShowGitGraphDiff,
             Some(CONTEXT),
+        ),
+        KeyBinding::new(
+            if cfg!(target_os = "macos") {
+                "cmd-c"
+            } else {
+                "ctrl-c"
+            },
+            CopyGitGraphCommitId,
+            table,
         ),
     ]
 }
@@ -733,6 +744,23 @@ impl Condr {
             .on_action(cx.listener(move |this, _: &ShowGitGraphDiff, window, cx| {
                 this.show_git_graph_diff(key, pane_id, window, cx);
             }))
+            .on_action(cx.listener(move |this, _: &CopyGitGraphCommitId, _, cx| {
+                let id = this.git_graph.views.get(&(key, pane_id)).and_then(|view| {
+                    let table = view.table.read(cx);
+                    Some(
+                        table
+                            .delegate()
+                            .rows
+                            .get(table.selected_row()?)?
+                            .commit
+                            .id
+                            .clone(),
+                    )
+                });
+                if let Some(id) = id {
+                    cx.write_to_clipboard(ClipboardItem::new_string(id));
+                }
+            }))
             .child(
                 // The side columns keep their widths as the Pane resizes, as IDEA's do, and
                 // the commits take what is left; a drag in any Git Graph is what the next
@@ -896,19 +924,14 @@ impl Condr {
                     own.is_some_and(|own| !own.linked_worktree)
                         && workspace.is_some_and(|workspace| workspace.worktree().is_none())
                 });
-                let worktree_from = (matches!(kind, RefKind::Local | RefKind::Remote)
+                let worktree = matches!(kind, RefKind::Local | RefKind::Remote)
                     && main_checkout
                     && self
                         .git_history_directory(key, view.workspace_id)
                         .as_str()
-                        .is_empty())
-                .then(|| {
-                    (
-                        short_name(&name).to_owned(),
-                        owner.clone(),
-                        view.workspace_id,
-                    )
-                });
+                        .is_empty();
+                let workspace_id = view.workspace_id;
+                let (menu_owner, menu_name) = (owner.clone(), name.clone());
                 let row = tree_row(
                     format!("git-graph-ref-{name}").into(),
                     depth,
@@ -929,32 +952,60 @@ impl Condr {
                         }
                     });
                 });
-                let Some((branch, owner, workspace_id)) = worktree_from else {
-                    return row.into_any_element();
-                };
                 row_menu(
                     row,
                     selected,
                     move |menu, _, _| {
-                        let (owner, branch) = (owner.clone(), branch.clone());
+                        let short = short_name(&menu_name).to_owned();
+                        let (owner, name) = (menu_owner.clone(), menu_name.clone());
+                        let worktree_owner = menu_owner.clone();
+                        let (copied, branch) = (short.clone(), short.clone());
                         menu.item(
-                            PopupMenuItem::new(t!(
-                                "git_graph.new_worktree_from",
-                                branch = branch.clone()
-                            ))
-                            .icon(menu_icon(Glyph::GitBranchPlus))
-                            .on_click(move |_, window, cx| {
-                                let _ = owner.update(cx, |this, cx| {
-                                    this.prompt_create_worktree_on(
-                                        key,
-                                        workspace_id,
-                                        Some(branch.clone()),
-                                        window,
-                                        cx,
-                                    )
-                                });
-                            }),
+                            PopupMenuItem::new(t!("git_graph.show_only", name = short))
+                                .icon(menu_icon(Glyph::Funnel))
+                                .on_click(move |_, _, cx| {
+                                    let _ = owner.update(cx, |this, cx| {
+                                        this.set_git_graph_branch(
+                                            key,
+                                            pane_id,
+                                            Some(name.clone()),
+                                            cx,
+                                        );
+                                    });
+                                }),
                         )
+                        // `HEAD` names no branch to copy.
+                        .when(kind != RefKind::Head, |menu| {
+                            menu.item(
+                                PopupMenuItem::new(t!("git_graph.copy_name"))
+                                    .icon(menu_icon(Glyph::Copy))
+                                    .on_click(move |_, _, cx| {
+                                        cx.write_to_clipboard(ClipboardItem::new_string(
+                                            copied.clone(),
+                                        ));
+                                    }),
+                            )
+                        })
+                        .when(worktree, |menu| {
+                            menu.separator().item(
+                                PopupMenuItem::new(t!(
+                                    "git_graph.new_worktree_from",
+                                    branch = branch.clone()
+                                ))
+                                .icon(menu_icon(Glyph::GitBranchPlus))
+                                .on_click(move |_, window, cx| {
+                                    let _ = worktree_owner.update(cx, |this, cx| {
+                                        this.prompt_create_worktree_on(
+                                            key,
+                                            workspace_id,
+                                            Some(branch.clone()),
+                                            window,
+                                            cx,
+                                        )
+                                    });
+                                }),
+                            )
+                        })
                     },
                     cx,
                 )

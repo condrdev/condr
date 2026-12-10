@@ -71,6 +71,8 @@ fn condr_assets_include_custom_and_kit_icons() {
         "icons/folder-open.svg",
         "icons/square-terminal.svg",
         "icons/external-link.svg",
+        "icons/file-diff.svg",
+        "icons/funnel.svg",
     ]
     .into_iter()
     .chain(marks.iter().map(String::as_str))

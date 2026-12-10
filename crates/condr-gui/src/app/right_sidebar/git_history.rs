@@ -9,7 +9,7 @@ use crate::app::git_marks::short_id;
 use crate::app::left_sidebar::{upstream_counts, upstream_label};
 use crate::app::list_row::{row_highlight, row_menu};
 use crate::app::placeholders::{empty_state, failed_state, list_note};
-use condr_core::{GIT_LOG_PAGE, GitChangeEntry, MAX_GIT_CHANGES};
+use condr_core::{GIT_LOG_PAGE, GitChangeEntry, GitChangeStatus, MAX_GIT_CHANGES};
 use gpui_kit::component::resizable::{resizable_panel, v_resizable};
 
 /// Which commit Git History opens, in which repository, and its folds.
@@ -297,7 +297,7 @@ impl Condr {
     }
 
     /// Two lines: the subject, then the short id, the author and the age. A click selects
-    /// the commit, and another on it lets go; its menu copies the id.
+    /// the commit, and another on it lets go; its menu copies the id or the subject.
     fn render_commit_row(
         &self,
         key: ConnectionKey,
@@ -311,6 +311,7 @@ impl Condr {
         let owner = cx.weak_entity();
         let id = commit.id.clone();
         let copy_id = commit.id.clone();
+        let subject = commit.subject.clone();
         h_flex()
             .id(selector.clone())
             .debug_selector(move || selector.to_string())
@@ -334,12 +335,19 @@ impl Condr {
             })
             .map(|row| {
                 let menu = move |menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
-                    let copy_id = copy_id.clone();
+                    let (copy_id, subject) = (copy_id.clone(), subject.clone());
                     menu.item(
                         PopupMenuItem::new(t!("git_history.copy_commit_id"))
                             .icon(menu_icon(Glyph::Copy))
                             .on_click(move |_, _, cx| {
                                 cx.write_to_clipboard(ClipboardItem::new_string(copy_id.clone()));
+                            }),
+                    )
+                    .item(
+                        PopupMenuItem::new(t!("git_history.copy_subject"))
+                            .icon(menu_icon(Glyph::Copy))
+                            .on_click(move |_, _, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(subject.clone()));
                             }),
                     )
                 };
@@ -452,7 +460,7 @@ impl Condr {
     }
 
     /// A row of a commit's files: a directory folds, a file shows in the Diff Pane as the
-    /// commit changed it.
+    /// commit changed it and has `commit_file_menu`.
     fn render_commit_file_row(
         &self,
         key: ConnectionKey,
@@ -483,10 +491,12 @@ impl Condr {
             TreeRow::File { name, entry, depth } => {
                 let id = format!("commit-file-{}-{}", short_id(&commit.id), entry.path);
                 let selected = shown == Some(entry.path.as_relative_path());
+                let menu =
+                    self.commit_file_menu(key, workspace_id, Some(commit.clone()), entry, cx);
                 let commit = commit.clone();
                 let path = entry.path.clone();
-                file_row(id, name, entry, depth, selected, cx)
-                    .on_click(move |_, window, cx| {
+                let row = file_row(id, name, entry, depth, selected, cx).on_click(
+                    move |_, window, cx| {
                         let _ = owner.update(cx, |this, cx| {
                             this.show_commit_diff(
                                 key,
@@ -497,9 +507,58 @@ impl Condr {
                                 cx,
                             );
                         });
-                    })
-                    .into_any_element()
+                    },
+                );
+                row_menu(row, selected, menu, cx).into_any_element()
             }
+        }
+    }
+
+    /// The right-click menu of a file a commit changed, in Git History and Git Graph alike:
+    /// its diff as the commit changed it, the file as it is now, which one the commit
+    /// deleted lacks (ADR 0046), and its paths.
+    pub(in crate::app) fn commit_file_menu(
+        &self,
+        key: ConnectionKey,
+        workspace_id: WorkspaceId,
+        commit: Option<CommitSummary>,
+        entry: &GitChangeEntry,
+        cx: &Context<Self>,
+    ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+        let owner = cx.weak_entity();
+        let path = entry.path.clone();
+        let deleted = entry.status == GitChangeStatus::Deleted;
+        let (absolute, _) = self.entry_locations(key, workspace_id, &path);
+        move |menu, _, _| {
+            let (diff_owner, file_owner) = (owner.clone(), owner.clone());
+            let (diff_path, file_path, commit) = (path.clone(), path.clone(), commit.clone());
+            let menu = menu
+                .item(
+                    PopupMenuItem::new(t!("git_history.show_diff"))
+                        .icon(menu_icon(Glyph::FileDiff))
+                        .disabled(commit.is_none())
+                        .on_click(move |_, window, cx| {
+                            let Some(commit) = commit.clone() else {
+                                return;
+                            };
+                            let _ = diff_owner.update(cx, |this, cx| {
+                                let path = diff_path.clone();
+                                this.show_commit_diff(key, workspace_id, commit, path, window, cx);
+                            });
+                        }),
+                )
+                .item(
+                    PopupMenuItem::new(t!("files.menu.show_file"))
+                        .icon(menu_icon(Glyph::FileText))
+                        .disabled(deleted)
+                        .on_click(move |_, window, cx| {
+                            let _ = file_owner.update(cx, |this, cx| {
+                                this.show_file_on(key, workspace_id, file_path.clone(), window, cx);
+                            });
+                        }),
+                )
+                .separator();
+            path_copy_items(menu, path.to_string(), absolute.clone())
         }
     }
 

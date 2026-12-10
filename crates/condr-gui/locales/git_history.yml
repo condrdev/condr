@@ -21,6 +21,12 @@ git_history:
   copy_commit_id:
     en: Copy Commit ID
     zh-CN: 复制提交 ID
+  copy_subject:
+    en: Copy Subject
+    zh-CN: 复制提交主题
+  show_diff:
+    en: Show Diff
+    zh-CN: 显示差异
   loading_commit:
     en: Loading…
     zh-CN: 正在加载…
