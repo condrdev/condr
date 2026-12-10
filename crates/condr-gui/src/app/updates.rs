@@ -7,7 +7,7 @@ use crate::app::dialogs::{DangerConfirm, confirm_danger};
 use condr_core::AgentState;
 use condr_core::update::{self, Package};
 use futures_lite::AsyncReadExt as _;
-use gpui_kit::http_client::{AsyncBody, HttpClient};
+use gpui_kit::http_client::{AsyncBody, HttpClient, Response};
 use rust_i18n::t;
 use std::borrow::Cow;
 use std::path::Path;
@@ -125,7 +125,10 @@ fn http_client(proxy: &ProxySetting) -> Result<reqwest_client::ReqwestClient, St
     let builder = gpui_pre_reqwest::Client::builder()
         .use_preconfigured_tls(http_client_tls::tls_config())
         .user_agent(format!("Condr/{}", condr_core::build_identity()))
-        .connect_timeout(Duration::from_secs(10));
+        .connect_timeout(Duration::from_secs(10))
+        // A connection that went quiet, as one does across sleep and a network change,
+        // fails instead of holding a check or a download forever.
+        .read_timeout(Duration::from_secs(60));
     let builder = match (proxy.mode, proxy.manual_url()) {
         (ProxyMode::System, _) => builder,
         (ProxyMode::Manual, Some(url)) => builder
@@ -152,7 +155,7 @@ impl Condr {
 }
 
 /// The answer at `url`, once it said 200.
-async fn fetch(client: &Arc<dyn HttpClient>, url: &str) -> Result<AsyncBody, String> {
+async fn fetch(client: &Arc<dyn HttpClient>, url: &str) -> Result<Response<AsyncBody>, String> {
     let response = client
         .get(url, AsyncBody::empty(), true)
         .await
@@ -160,13 +163,14 @@ async fn fetch(client: &Arc<dyn HttpClient>, url: &str) -> Result<AsyncBody, Str
     if !response.status().is_success() {
         return Err(t!("updates.answered", url = url, status = response.status()).into_owned());
     }
-    Ok(response.into_body())
+    Ok(response)
 }
 
 async fn fetch_all(client: &Arc<dyn HttpClient>, url: &str) -> Result<Vec<u8>, String> {
     let mut body = Vec::new();
     fetch(client, url)
         .await?
+        .into_body()
         .read_to_end(&mut body)
         .await
         .map_err(|error| error.to_string())?;
@@ -204,14 +208,7 @@ async fn download_package(
     let path = directory.join(&name);
     if !path.is_file() {
         std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
-        let url = channel.download_url(&latest, &name);
-        let response = client
-            .get(&url, AsyncBody::empty(), true)
-            .await
-            .map_err(|error| error.to_string())?;
-        if !response.status().is_success() {
-            return Err(t!("updates.answered", url = url, status = response.status()).into_owned());
-        }
+        let response = fetch(&client, &channel.download_url(&latest, &name)).await?;
         let total = response
             .headers()
             .get("content-length")
@@ -485,9 +482,11 @@ impl UpdateCheck {
         if let UpdateState::Available(found) = &self.state
             && found.latest == latest
         {
-            match found.package {
+            match &found.package {
                 // The same build keeps its download, finished or running.
                 PackageState::Downloading { .. } => return,
+                // Unless its package was deleted since.
+                PackageState::Ready(path) if !path.is_file() => {}
                 PackageState::View(_) | PackageState::Ready(_) => {
                     self.seen = false;
                     return;

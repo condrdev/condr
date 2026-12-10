@@ -1545,10 +1545,13 @@ fn a_found_update_downloads_its_checked_package() {
     let files = |downloads: &std::path::Path| {
         std::fs::read_dir(downloads).map_or(0, |entries| entries.count())
     };
+    let check = |window: &mut VisualTestContext| {
+        window.update(|_, cx| view.update(cx, |this, cx| this.check_for_updates_now(cx)));
+        window.run_until_parked();
+    };
 
     // A package that is not the published one is never offered.
-    window.update(|_, cx| view.update(cx, |this, cx| this.check_for_updates_now(cx)));
-    window.run_until_parked();
+    check(window);
     assert!(
         matches!(package_state(window), Some(PackageState::Failed(_))),
         "{:?}",
@@ -1566,10 +1569,26 @@ fn a_found_update_downloads_its_checked_package() {
     assert_eq!(files(&downloads), 1, "only the checked package stays");
     assert!(pending(window), "a ready package shows the dot");
 
+    // The next check downloads a package deleted since, and again one that failed.
+    std::fs::remove_file(&path).unwrap();
+    *package.lock().unwrap() = b"abd".to_vec();
+    check(window);
+    assert!(
+        matches!(package_state(window), Some(PackageState::Failed(_))),
+        "a deleted package downloads again: {:?}",
+        package_state(window)
+    );
+    *package.lock().unwrap() = b"abc".to_vec();
+    check(window);
+    assert!(
+        matches!(package_state(window), Some(PackageState::Ready(_))),
+        "a failed download is tried again: {:?}",
+        package_state(window)
+    );
+
     // Once the installed build is the newest, what was downloaded goes.
     *latest.lock().unwrap() = "0.0.1";
-    window.update(|_, cx| view.update(cx, |this, cx| this.check_for_updates_now(cx)));
-    window.run_until_parked();
+    check(window);
     assert!(matches!(
         window.read(|app| view.read(app).updates.state().clone()),
         UpdateState::UpToDate(_)
