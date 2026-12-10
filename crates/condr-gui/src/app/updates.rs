@@ -19,6 +19,9 @@ pub(super) const FIRST_CHECK_DELAY: Duration = Duration::from_secs(5);
 pub(super) const CHECK_INTERVAL: Duration = Duration::from_secs(5 * 60 * 60);
 /// A download says how far it got at most once per this many bytes.
 const PROGRESS_STEP: u64 = 1024 * 1024;
+/// A connection that went quiet, as one does across sleep and a network change, fails
+/// after this long instead of holding a check or a download forever.
+const READ_TIMEOUT: Duration = Duration::from_secs(60);
 
 pub(in crate::app) fn channel_label(channel: UpdateChannel) -> Cow<'static, str> {
     match channel {
@@ -125,10 +128,7 @@ fn http_client(proxy: &ProxySetting) -> Result<reqwest_client::ReqwestClient, St
     let builder = gpui_pre_reqwest::Client::builder()
         .use_preconfigured_tls(http_client_tls::tls_config())
         .user_agent(format!("Condr/{}", condr_core::build_identity()))
-        .connect_timeout(Duration::from_secs(10))
-        // A connection that went quiet, as one does across sleep and a network change,
-        // fails instead of holding a check or a download forever.
-        .read_timeout(Duration::from_secs(60));
+        .connect_timeout(Duration::from_secs(10));
     let builder = match (proxy.mode, proxy.manual_url()) {
         (ProxyMode::System, _) => builder,
         (ProxyMode::Manual, Some(url)) => builder
@@ -166,25 +166,45 @@ async fn fetch(client: &Arc<dyn HttpClient>, url: &str) -> Result<Response<Async
     Ok(response)
 }
 
-async fn fetch_all(client: &Arc<dyn HttpClient>, url: &str) -> Result<Vec<u8>, String> {
-    let mut body = Vec::new();
-    fetch(client, url)
-        .await?
-        .into_body()
-        .read_to_end(&mut body)
-        .await
-        .map_err(|error| error.to_string())?;
-    Ok(body)
+/// One read of `body`, failing after `READ_TIMEOUT` without a byte. Not reqwest's own
+/// read timeout: that needs a Tokio runtime, and Kit's client reads bodies outside it.
+async fn read_some(
+    executor: &BackgroundExecutor,
+    body: &mut AsyncBody,
+    buffer: &mut [u8],
+) -> Result<usize, String> {
+    let read = async { body.read(buffer).await.map_err(|error| error.to_string()) };
+    let timeout = async {
+        executor.timer(READ_TIMEOUT).await;
+        Err(std::io::Error::from(std::io::ErrorKind::TimedOut).to_string())
+    };
+    futures_lite::future::or(read, timeout).await
+}
+
+async fn fetch_all(
+    executor: &BackgroundExecutor,
+    client: &Arc<dyn HttpClient>,
+    url: &str,
+) -> Result<Vec<u8>, String> {
+    let mut body = fetch(client, url).await?.into_body();
+    let (mut all, mut buffer) = (Vec::new(), vec![0; 64 * 1024]);
+    loop {
+        match read_some(executor, &mut body, &mut buffer).await? {
+            0 => return Ok(all),
+            read => all.extend_from_slice(&buffer[..read]),
+        }
+    }
 }
 
 /// The channel's newest build: `field` of the JSON at `url`, or without a field the
 /// version `url` answers as plain text.
 async fn fetch_latest(
+    executor: BackgroundExecutor,
     client: Arc<dyn HttpClient>,
     url: &str,
     field: Option<&str>,
 ) -> Result<String, String> {
-    let body = fetch_all(&client, url).await?;
+    let body = fetch_all(&executor, &client, url).await?;
     update::read_latest(&body, field).ok_or_else(|| match field {
         None => t!("updates.no_version", url = url).into_owned(),
         Some(field) => t!("updates.no_field", field = field, url = url).into_owned(),
@@ -195,6 +215,7 @@ async fn fetch_latest(
 /// it matches the release's `SHA256SUMS`, and leaves no other file there. A package
 /// already there was checked before it got its name.
 async fn download_package(
+    executor: BackgroundExecutor,
     client: Arc<dyn HttpClient>,
     channel: UpdateChannel,
     latest: String,
@@ -202,7 +223,7 @@ async fn download_package(
     progress: async_channel::Sender<(u64, Option<u64>)>,
 ) -> Result<PathBuf, String> {
     let sums_url = channel.download_url(&latest, "SHA256SUMS");
-    let sums = fetch_all(&client, &sums_url).await?;
+    let sums = fetch_all(&executor, &client, &sums_url).await?;
     let (name, hash) = update::find_package(&String::from_utf8_lossy(&sums), Package::Desktop)
         .ok_or_else(|| t!("updates.no_package", url = sums_url).into_owned())?;
     let path = directory.join(&name);
@@ -219,10 +240,7 @@ async fn download_package(
         let mut buffer = vec![0; 64 * 1024];
         let (mut received, mut reported) = (0, 0);
         loop {
-            let read = body
-                .read(&mut buffer)
-                .await
-                .map_err(|error| error.to_string())?;
+            let read = read_some(&executor, &mut body, &mut buffer).await?;
             if read == 0 {
                 break;
             }
@@ -424,9 +442,9 @@ impl UpdateCheck {
         }
         cx.spawn(async move |this, cx| {
             let client = cx.update(|cx| cx.http_client());
-            let latest = cx
-                .background_executor()
-                .spawn(fetch_latest(client, url, field))
+            let executor = cx.background_executor().clone();
+            let latest = executor
+                .spawn(fetch_latest(executor.clone(), client, url, field))
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.updates.finish(channel, latest, manual, cx);
@@ -525,8 +543,14 @@ impl UpdateCheck {
         self._download_task = cx.spawn(async move |this, cx| {
             let client = cx.update(|cx| cx.http_client());
             let (progress, reports) = async_channel::bounded(1);
-            let download = cx.background_executor().spawn(download_package(
-                client, channel, latest, directory, progress,
+            let executor = cx.background_executor().clone();
+            let download = executor.spawn(download_package(
+                executor.clone(),
+                client,
+                channel,
+                latest,
+                directory,
+                progress,
             ));
             // Until the download drops its sender.
             while let Ok((received, total)) = reports.recv().await {
