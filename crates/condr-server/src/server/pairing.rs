@@ -10,7 +10,7 @@ use condr_core::ProxySetting;
 
 /// How long registering a slot may take, retries for a taken slot included; past it the
 /// Invite shows without a code that works on its own.
-const REGISTER_BUDGET: Duration = Duration::from_secs(5);
+pub(super) const REGISTER_BUDGET: Duration = Duration::from_secs(5);
 
 /// How long a lookup or a release may take.
 const CLOUD_TIMEOUT: Duration = Duration::from_secs(5);

@@ -392,6 +392,12 @@ pub fn server_admin(
     command: ServerAdminCommand,
 ) -> io::Result<ServerAdminResponse> {
     let (mut stream, welcome) = ClientConnection::welcome(endpoint.connect()?, "condr-admin")?;
+    // Invite waits on Condr Cloud before it answers (ADR 0098); the handshake's timeout
+    // would end the wait first.
+    condr_client::ServerStream::set_read_timeout(
+        &stream,
+        Some(super::pairing::REGISTER_BUDGET + HANDSHAKE_TIMEOUT),
+    )?;
     condr_core::protocol::write_message(
         &mut stream,
         &ClientMessage::ServerAdmin {
