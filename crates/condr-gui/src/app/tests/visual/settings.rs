@@ -1182,6 +1182,7 @@ fn the_pairing_card_shows_one_code_and_follows_the_route_the_host_and_the_device
         window.update(|window, cx| _ = window.draw(cx));
     };
     window.update(|_, cx| select_settings_page(&settings_view, SettingsPageId::Paired, cx));
+    window.simulate_resize(size(px(1280.), px(1000.)));
     reach(window, false, false);
     assert!(window.debug_bounds("pairing-allow").is_some());
     assert!(window.debug_bounds("pairing-show-code").is_none());
@@ -1225,6 +1226,25 @@ fn the_pairing_card_shows_one_code_and_follows_the_route_the_host_and_the_device
         "the QR code still shows"
     );
     assert!(window.debug_bounds("pairing-code-text").is_none());
+    // Both on and Condr Cloud did not take it: the code is for Direct alone.
+    window
+        .update(|_, cx| view.update(cx, |this, cx| invite_with(this, true, true, false, 600, cx)));
+    window.update(|window, cx| _ = window.draw(cx));
+    assert!(window.debug_bounds("pairing-code-text").is_none());
+    window.update(|_, cx| {
+        settings_view.update(cx, |this, cx| {
+            this.invite_tcp = true;
+            cx.notify();
+        })
+    });
+    window.update(|window, cx| _ = window.draw(cx));
+    assert!(window.debug_bounds("pairing-code-text").is_some());
+    window.update(|_, cx| {
+        settings_view.update(cx, |this, cx| {
+            this.invite_tcp = false;
+            cx.notify();
+        })
+    });
     window.update(|_, cx| view.update(cx, |this, cx| invite(this, true, true, 600, cx)));
     window.update(|window, cx| _ = window.draw(cx));
     assert_eq!(
@@ -1243,9 +1263,25 @@ fn the_pairing_card_shows_one_code_and_follows_the_route_the_host_and_the_device
         .debug_bounds("pairing-code-text")
         .expect("the pairing code");
     assert!(
-        code_text.bottom() <= route.top(),
-        "the code sits above the choice"
+        route.bottom() <= code_text.top(),
+        "the choice comes before the code, as on the other computer"
     );
+    assert!(
+        code_text.right() <= code.left(),
+        "the computer's steps come first, the phone's QR code beside them"
+    );
+    window.simulate_resize(size(px(800.), px(1000.)));
+    window.update(|window, cx| _ = window.draw(cx));
+    let (qr, cells) = (
+        window.debug_bounds("pairing-code").unwrap(),
+        window.debug_bounds("pairing-code-text").unwrap(),
+    );
+    assert!(
+        cells.bottom() <= qr.top(),
+        "a narrow window puts the phone's half under the computer's"
+    );
+    window.simulate_resize(size(px(1280.), px(1000.)));
+    window.update(|window, cx| _ = window.draw(cx));
     assert!(
         window.debug_bounds("server-invite-host").is_none(),
         "the Peer-to-peer link needs no address"
@@ -1292,8 +1328,8 @@ fn the_pairing_card_shows_one_code_and_follows_the_route_the_host_and_the_device
         window.debug_bounds("pairing-copy").unwrap(),
     );
     assert!(
-        (tile.bottom() - copy.bottom()).abs() <= px(1.),
-        "the actions end where the tile does: {tile:?} {copy:?}"
+        copy.top() >= tile.bottom(),
+        "the actions sit under both halves: {tile:?} {copy:?}"
     );
     let shown = |window: &mut VisualTestContext| {
         window.read(|app| {

@@ -4,6 +4,8 @@
 use super::*;
 use crate::app::format::relative_age;
 use crate::app::icons::CondrIconName;
+use crate::app::settings::nav::SETTINGS_NAV_WIDTH;
+use gpui_kit::component::separator::Separator;
 use gpui_kit::component::switch::Switch;
 use rust_i18n::t;
 use std::borrow::Cow;
@@ -162,6 +164,31 @@ fn pairing_state(this: &SettingsView, cx: &App) -> Pairing {
 /// text that must fit its height.
 const PAIRING_CODE_SIDE: Rems = rems(14.);
 
+/// The QR code once a code shows: beside the steps another computer follows, which
+/// come first, it only has to be read across a desk.
+const PAIRING_QR_SIDE: Rems = rems(11.);
+
+/// The Settings column under which the showing card puts the phone's half under the
+/// computer's: below it the code's cells, the QR code and the gaps between no longer fit
+/// side by side.
+const PAIRING_SIDE_BY_SIDE: Rems = rems(47.);
+
+/// The slot a code fills, so the card keeps its shape when the code appears.
+fn tile(icon: Icon, color: Hsla, side: Pixels, cx: &App) -> AnyElement {
+    div()
+        .flex_none()
+        .size(side)
+        .rounded(px(8.))
+        .border_1()
+        .border_dashed()
+        .border_color(cx.theme().border)
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(icon.size(px(28.)).text_color(color))
+        .into_any_element()
+}
+
 /// The card a new device pairs from: one code to scan and its link to copy, or the one
 /// step that comes before them.
 fn pairing_group(this: &SettingsView, settings: &Entity<SettingsView>, cx: &App) -> SettingsGroup {
@@ -181,26 +208,8 @@ fn pairing_card(
     cx: &mut App,
 ) -> AnyElement {
     let muted = cx.theme().muted_foreground;
-    let (tcp, copied) = {
-        let this = settings.read(cx);
-        (this.invite_tcp, this.invite_copied)
-    };
     let side = PAIRING_CODE_SIDE.to_pixels(window.rem_size());
-    // The slot the code fills, so the card keeps its shape when the code appears.
-    let tile = |icon: Icon, color: Hsla, cx: &App| {
-        div()
-            .flex_none()
-            .size(side)
-            .rounded(px(8.))
-            .border_1()
-            .border_dashed()
-            .border_color(cx.theme().border)
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(icon.size(px(28.)).text_color(color))
-            .into_any_element()
-    };
+    let tile = |icon: Icon, color: Hsla, cx: &App| tile(icon, color, side, cx);
     let show_code = |label: Cow<'static, str>, primary: bool| {
         let settings = settings.clone();
         Button::new("pairing-show-code")
@@ -216,13 +225,13 @@ fn pairing_card(
             .on_click(move |_, _, cx| request_invite(&settings, cx))
             .into_any_element()
     };
-    let (code, title, body, detail, actions): (
+    let (code, title, body, actions): (
         AnyElement,
         SharedString,
         Option<Cow<'static, str>>,
         Vec<AnyElement>,
-        Vec<AnyElement>,
     ) = match state {
+        Pairing::Showing(invite) => return showing_card(invite, settings, window, cx),
         Pairing::Closed { allowed } => (
             tile(Icon::new(CondrIconName::QrCode), muted, cx),
             t!("settings.pair.add").into(),
@@ -231,7 +240,6 @@ fn pairing_card(
             } else {
                 t!("settings.pair.closed_elsewhere")
             }),
-            Vec::new(),
             allowed
                 .then(|| {
                     let settings = settings.clone();
@@ -249,7 +257,6 @@ fn pairing_card(
             tile(Icon::new(Glyph::RefreshCw), muted, cx),
             t!("settings.pair.restart_title").into(),
             Some(t!("settings.pair.restart_body")),
-            Vec::new(),
             allowed
                 .then(|| {
                     let settings = settings.clone();
@@ -268,118 +275,31 @@ fn pairing_card(
             t!("settings.pair.add").into(),
             None,
             Vec::new(),
-            Vec::new(),
         ),
         Pairing::Restarting => (
             tile(Icon::new(Glyph::RefreshCw), muted, cx),
             t!("settings.pair.restarting").into(),
             None,
             Vec::new(),
-            Vec::new(),
         ),
         Pairing::Ready => (
             tile(Icon::new(CondrIconName::QrCode), muted, cx),
             t!("settings.pair.add").into(),
             Some(t!("settings.pair.ready")),
-            Vec::new(),
             vec![show_code(t!("settings.pair.show_code"), true)],
         ),
         Pairing::Expired => (
             tile(Icon::new(CondrIconName::QrCode), muted, cx),
             t!("settings.pair.expired").into(),
             Some(t!("settings.pair.expired_body")),
-            Vec::new(),
             vec![show_code(t!("settings.pair.show_new_code"), true)],
         ),
         Pairing::Paired(name) => (
             tile(Icon::new(Glyph::CircleCheck), cx.theme().success, cx),
             t!("settings.pair.paired", name = name).into(),
             Some(t!("settings.pair.paired_body")),
-            Vec::new(),
             vec![show_code(t!("settings.pair.pair_another"), false)],
         ),
-        Pairing::Showing(invite) => {
-            let link = invite.link(tcp);
-            let code = match &link {
-                Some(link) => qr::qr_code("pairing-code", link, side),
-                None => tile(Icon::new(CondrIconName::QrCode), muted, cx),
-            };
-            let mut detail = Vec::new();
-            // The code works over either route, so it sits above the choice of link.
-            if let Some(pairing_code) = invite.shown_code() {
-                detail.push(code_row(
-                    settings,
-                    pairing_code,
-                    copied == Some(InviteCopy::Code),
-                    cx,
-                ));
-            }
-            if invite.p2p.is_some() && invite.tcp.is_some() {
-                detail.push(
-                    h_flex()
-                        .child(pairing_route(settings, tcp, cx))
-                        .into_any_element(),
-                );
-            }
-            if invite.tcp.is_some() {
-                detail.extend(invite_host_field(
-                    settings,
-                    invite.shows_tcp(tcp),
-                    window,
-                    cx,
-                ));
-            }
-            let new_code = {
-                let settings = settings.clone();
-                Button::new("pairing-new-code")
-                    .label(t!("settings.pair.new_code"))
-                    .icon(Glyph::RefreshCw)
-                    .ghost()
-                    .on_click(move |_, _, cx| request_invite(&settings, cx))
-                    .into_any_element()
-            };
-            // The link is the way in when a code cannot be used, so it follows New code.
-            let copy = link.clone().map(|link| {
-                let settings = settings.clone();
-                let copied = copied == Some(InviteCopy::Link);
-                Button::new("pairing-copy")
-                    .debug_selector(|| "pairing-copy".into())
-                    .label(if copied {
-                        t!("settings.pair.copied")
-                    } else {
-                        t!("settings.pair.copy_link")
-                    })
-                    .icon(if copied { Glyph::Check } else { Glyph::Link })
-                    .ghost()
-                    .on_click(move |_, _, cx| {
-                        copy_invite(&settings, InviteCopy::Link, link.clone(), cx)
-                    })
-                    .into_any_element()
-            });
-            let remaining = invite.remaining_secs();
-            let expires = div()
-                .text_xs()
-                .text_color(muted)
-                .child(t!(
-                    "settings.pair.expires_in",
-                    time = format!("{}:{:02}", remaining / 60, remaining % 60)
-                ))
-                .into_any_element();
-            (
-                code,
-                if link.is_some() {
-                    t!("settings.pair.scan").into()
-                } else {
-                    t!("settings.pair.choose_address").into()
-                },
-                None,
-                detail,
-                std::iter::once(new_code)
-                    .chain(copy)
-                    .chain([expires])
-                    .collect(),
-            )
-        }
     };
     h_flex()
         .debug_selector(|| "pairing-card".into())
@@ -397,9 +317,6 @@ fn pairing_card(
                 .gap_1()
                 .child(div().font_medium().child(title))
                 .children(body.map(|body| div().text_sm().text_color(muted).child(body)))
-                .when(!detail.is_empty(), |column| {
-                    column.child(v_flex().gap_3().pt_3().children(detail))
-                })
                 .when(!actions.is_empty(), |column| {
                     column.child(
                         h_flex()
@@ -414,8 +331,235 @@ fn pairing_card(
         .into_any_element()
 }
 
-/// Which link the code holds when both transports are on: Peer-to-peer, the default,
-/// which needs no address, or TCP at one the new device dials.
+/// The card while a code shows (ADR 0098): first the steps another computer follows,
+/// ending in the code, since it is mostly a computer that pairs; beside them the QR code
+/// a phone scans; under both what applies to both.
+fn showing_card(
+    invite: &ServerInvite,
+    settings: &Entity<SettingsView>,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let muted = cx.theme().muted_foreground;
+    let (tcp, copied) = {
+        let this = settings.read(cx);
+        (this.invite_tcp, this.invite_copied)
+    };
+    let direct = invite.shows_tcp(tcp);
+    let link = invite.link(tcp);
+
+    let place = t!("devices.add.title");
+    let open = emphasized(t!("settings.pair.step_open", place = place), &place);
+    // The choice the other computer makes in Connect Remote Device, made here as well
+    // when both are on, since the QR code and the link follow it.
+    let route = if direct {
+        t!("settings.connections.direct")
+    } else {
+        t!("settings.connections.p2p")
+    };
+    let choose = if invite.p2p.is_some() && invite.tcp.is_some() {
+        h_flex()
+            .gap_2()
+            .child(t!("settings.pair.step_choose").to_string())
+            .child(pairing_route(settings, tcp, cx))
+            .into_any_element()
+    } else {
+        emphasized(t!("settings.pair.step_choose_route", route = route), &route)
+    };
+    let host = invite
+        .tcp
+        .is_some()
+        .then(|| invite_host_field(settings, invite.port(), direct, window, cx))
+        .flatten();
+    let enter = match invite.code_for(tcp) {
+        Some(code) => v_flex()
+            .gap_2p5()
+            .child(step_line(
+                if direct {
+                    t!("settings.pair.step_code_address")
+                } else {
+                    t!("settings.pair.step_code")
+                }
+                .to_string()
+                .into_any_element(),
+            ))
+            .child(code_row(
+                settings,
+                code,
+                copied == Some(InviteCopy::Code),
+                cx,
+            ))
+            .children(host),
+        // No code this route can use, so the link stands in for it.
+        None => {
+            let paste = t!("devices.add.paste_link");
+            v_flex()
+                .gap_2p5()
+                .child(step_line(emphasized(
+                    t!("settings.pair.step_paste", paste = paste),
+                    &paste,
+                )))
+                .children(host)
+        }
+    };
+    let computer = v_flex()
+        .flex_1()
+        .min_w_0()
+        .gap_3()
+        .child(
+            div()
+                .font_medium()
+                .child(t!("settings.pair.other_computer")),
+        )
+        .child(
+            v_flex()
+                .gap_2()
+                .text_sm()
+                .child(step(1, step_line(open), cx))
+                .child(step(2, step_line(choose), cx))
+                .child(step(3, enter.into_any_element(), cx)),
+        );
+
+    let rem = window.rem_size();
+    let qr_side = PAIRING_QR_SIDE.to_pixels(rem);
+    let caption = match &link {
+        Some(link) if direct => t!(
+            "settings.pair.link_direct",
+            address = link.rsplit_once('@').map_or("", |(_, address)| address)
+        ),
+        Some(_) => t!("settings.pair.link_p2p"),
+        None => t!("settings.pair.choose_address"),
+    };
+    let phone = v_flex()
+        .flex_none()
+        .gap_3()
+        .child(div().font_medium().child(t!("settings.pair.scan")))
+        .child(match &link {
+            Some(link) => qr::qr_code("pairing-code", link, qr_side),
+            None => tile(Icon::new(CondrIconName::QrCode), muted, qr_side, cx),
+        })
+        .child(div().text_xs().text_color(muted).child(caption));
+
+    let column = window.viewport_size().width - SETTINGS_NAV_WIDTH.to_pixels(rem);
+    let or = t!("settings.pair.or");
+    let halves = if column < PAIRING_SIDE_BY_SIDE.to_pixels(rem) {
+        v_flex()
+            .gap_5()
+            .child(computer)
+            .child(Separator::horizontal().label(or))
+            .child(phone)
+            .into_any_element()
+    } else {
+        h_flex()
+            .items_stretch()
+            .gap_6()
+            .child(computer)
+            // Stretched to the row: Kit's full height has no height to be full of here.
+            .child(Separator::vertical().h_auto().label(or))
+            .child(phone)
+            .into_any_element()
+    };
+
+    let new_code = {
+        let settings = settings.clone();
+        Button::new("pairing-new-code")
+            .label(t!("settings.pair.new_code"))
+            .icon(Glyph::RefreshCw)
+            .ghost()
+            .on_click(move |_, _, cx| request_invite(&settings, cx))
+    };
+    let copy = link.map(|link| {
+        let settings = settings.clone();
+        let copied = copied == Some(InviteCopy::Link);
+        Button::new("pairing-copy")
+            .debug_selector(|| "pairing-copy".into())
+            .label(if copied {
+                t!("settings.pair.copied")
+            } else {
+                t!("settings.pair.copy_link")
+            })
+            .icon(if copied { Glyph::Check } else { Glyph::Link })
+            .ghost()
+            .on_click(move |_, _, cx| copy_invite(&settings, InviteCopy::Link, link.clone(), cx))
+    });
+    let remaining = invite.remaining_secs();
+    v_flex()
+        .debug_selector(|| "pairing-card".into())
+        .w_full()
+        .gap_4()
+        .child(halves)
+        .child(Separator::horizontal())
+        .child(
+            h_flex()
+                .gap_2()
+                .items_center()
+                .child(new_code)
+                .children(copy)
+                .child(div().ml_auto().text_xs().text_color(muted).child(t!(
+                    "settings.pair.expires_in",
+                    time = format!("{}:{:02}", remaining / 60, remaining % 60)
+                ))),
+        )
+        .into_any_element()
+}
+
+/// How tall a step's first line is, words or a route choice.
+const STEP_LINE: Rems = rems(1.75);
+
+/// A step's number, centred on its first line.
+const STEP_NUMBER: Rems = rems(1.375);
+
+/// One numbered step: its number beside the first line of what it says.
+fn step(number: u8, content: AnyElement, cx: &App) -> impl IntoElement {
+    h_flex()
+        .items_start()
+        .gap_2p5()
+        .child(
+            div()
+                .flex_none()
+                .mt(rems((STEP_LINE.0 - STEP_NUMBER.0) / 2.))
+                .size(STEP_NUMBER)
+                .rounded_full()
+                .bg(cx.theme().muted)
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_xs()
+                .font_semibold()
+                .text_color(cx.theme().muted_foreground)
+                .child(number.to_string()),
+        )
+        .child(div().flex_1().min_w_0().child(content))
+}
+
+/// A step's first line, as tall whether it holds words or a choice.
+fn step_line(content: AnyElement) -> AnyElement {
+    h_flex()
+        .min_h(STEP_LINE)
+        .items_center()
+        .child(div().min_w_0().child(content))
+        .into_any_element()
+}
+
+/// `text` with what to click, `strong`, in semibold where it appears.
+fn emphasized(text: Cow<'static, str>, strong: &str) -> AnyElement {
+    let text = text.into_owned();
+    let highlight = text.find(strong).map(|start| {
+        (
+            start..start + strong.len(),
+            HighlightStyle {
+                font_weight: Some(FontWeight::SEMIBOLD),
+                ..HighlightStyle::default()
+            },
+        )
+    });
+    StyledText::new(text)
+        .with_highlights(highlight)
+        .into_any_element()
+}
+
+/// Which way the other device connects when both are on, and so which link the QR code
+/// holds: Peer-to-peer, the default, which needs no address, or Direct at one it dials.
 fn pairing_route(settings: &Entity<SettingsView>, tcp: bool, cx: &App) -> AnyElement {
     let side = |id: &'static str, label: Cow<'static, str>, side_tcp: bool| {
         let settings = settings.clone();
@@ -457,8 +601,9 @@ fn pairing_route(settings: &Entity<SettingsView>, tcp: bool, cx: &App) -> AnyEle
         .into_any_element()
 }
 
-/// The pairing code another Device types (ADR 0098), in the terminal font so 2 and Z or
-/// 8 and B read apart, and a button that copies it.
+/// The pairing code another Device types (ADR 0098), in cells like the ones it types it
+/// into and in the terminal font, so 2 and Z or 8 and B read apart, and a button that
+/// copies it.
 fn code_row(settings: &Entity<SettingsView>, code: &str, copied: bool, cx: &App) -> AnyElement {
     let copy = {
         let (settings, code) = (settings.clone(), code.to_owned());
@@ -474,17 +619,41 @@ fn code_row(settings: &Entity<SettingsView>, code: &str, copied: bool, cx: &App)
             })
             .on_click(move |_, _, cx| copy_invite(&settings, InviteCopy::Code, code.clone(), cx))
     };
+    let cell = |c: char| {
+        div()
+            .w(rems(2.))
+            .h(rems(2.5))
+            .flex()
+            .items_center()
+            .justify_center()
+            .border_1()
+            .border_color(cx.theme().input)
+            .rounded(cx.theme().radius)
+            .text_lg()
+            .font_medium()
+            .child(c.to_string())
+    };
+    let (first, second) = code.split_once('-').unwrap_or((code, ""));
     h_flex()
         .debug_selector(|| "pairing-code-text".into())
-        .gap_1()
+        .gap_2()
         .items_center()
         .child(
-            div()
+            h_flex()
+                .gap_1()
+                .items_center()
                 .font_family(cx.theme().mono_font_family.clone())
-                .font_medium()
-                .text_2xl()
-                .line_height(relative(1.25))
-                .child(code.to_owned()),
+                .children(first.chars().map(cell))
+                .when(!second.is_empty(), |cells| {
+                    cells
+                        .child(
+                            div()
+                                .px_0p5()
+                                .text_color(cx.theme().muted_foreground)
+                                .child("-"),
+                        )
+                        .children(second.chars().map(cell))
+                }),
         )
         .child(copy)
         .into_any_element()
@@ -520,13 +689,14 @@ fn copy_invite(settings: &Entity<SettingsView>, what: InviteCopy, text: String, 
 /// How long a Copy button says "Copied".
 const INVITE_COPIED_FOR: Duration = Duration::from_secs(2);
 
-/// The TCP link's host: a field that takes any name or address, and beside it the ones
-/// the Server offered, most likely first, to pick from (ADR 0040). The invite keeps the
-/// host; the field shows it, whichever way it changed. While the Peer-to-peer link is the
-/// one shown the field keeps its place unseen, so the actions below it stay put when the
-/// route changes.
+/// Direct's host and port, which the other device enters beside the code: a field for
+/// the host that takes any name or address, with the ones the Server offered, most likely
+/// first, to pick from (ADR 0040), and the port the Server listens on. The invite keeps
+/// the host; the field shows it, whichever way it changed. While Peer-to-peer shows, the
+/// row keeps its place unseen, so the card keeps its height when the route changes.
 fn invite_host_field(
     settings: &Entity<SettingsView>,
+    port: Option<&str>,
     shown: bool,
     window: &mut Window,
     cx: &mut App,
@@ -577,26 +747,37 @@ fn invite_host_field(
                 },
             )
         });
+    let muted = cx.theme().muted_foreground;
     Some(
-        v_flex()
-            .gap_1()
-            .when(!shown, |field| field.invisible())
+        h_flex()
+            .flex_wrap()
+            .gap_x_4()
+            .gap_y_2()
+            .when(!shown, |row| row.invisible())
             .child(
-                div()
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(t!("settings.pair.reach_at")),
+                h_flex()
+                    .gap_2()
+                    .child(div().text_color(muted).child(t!("settings.pair.host")))
+                    .child(
+                        div()
+                            // Recorded even when hidden, so only an offered field carries it.
+                            .when(shown, |field| {
+                                field.debug_selector(|| "server-invite-host".into())
+                            })
+                            .w(rems(14.))
+                            .child(Input::new(&input).small().suffix(picker)),
+                    ),
             )
-            .child(
-                div()
-                    // Recorded even when hidden, so only an offered field carries it.
-                    .when(shown, |field| {
-                        field.debug_selector(|| "server-invite-host".into())
-                    })
-                    .w_full()
-                    .max_w(rems(18.))
-                    .child(Input::new(&input).small().suffix(picker)),
-            )
+            .children(port.map(|port| {
+                h_flex()
+                    .gap_2()
+                    .child(div().text_color(muted).child(t!("settings.pair.port")))
+                    .child(
+                        div()
+                            .font_family(cx.theme().mono_font_family.clone())
+                            .child(port.to_owned()),
+                    )
+            }))
             .into_any_element(),
     )
 }

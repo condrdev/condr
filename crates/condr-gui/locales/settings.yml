@@ -528,15 +528,48 @@ settings:
     new_code:
       en: New code
       zh-CN: 更换配对码
+    other_computer:
+      en: Pair another computer
+      zh-CN: 在另一台电脑上配对
+    step_open:
+      en: 'In Condr on that computer, open %{place}'
+      zh-CN: '在那台电脑的 Condr 中打开%{place}'
+    step_choose:
+      en: Choose
+      zh-CN: 选择
+    step_choose_route:
+      en: 'Choose %{route}'
+      zh-CN: '选择 %{route}'
+    step_code:
+      en: Enter the pairing code
+      zh-CN: 输入配对码
+    step_code_address:
+      en: Enter the pairing code, host and port
+      zh-CN: 输入配对码、主机和端口
+    step_paste:
+      en: 'Choose %{paste} and paste the link copied below'
+      zh-CN: '选择%{paste}，粘贴下方复制的链接'
+    host:
+      en: Host
+      zh-CN: 主机
+    port:
+      en: Port
+      zh-CN: 端口
+    or:
+      en: or
+      zh-CN: 或
     scan:
-      en: Scan with the Condr app on your phone
-      zh-CN: 用手机上的 Condr 应用扫描
+      en: Scan with Condr on your phone
+      zh-CN: 用手机上的 Condr 扫描
+    link_p2p:
+      en: Peer-to-peer link
+      zh-CN: Peer-to-peer 链接
+    link_direct:
+      en: 'Direct link · %{address}'
+      zh-CN: 'Direct 链接 · %{address}'
     choose_address:
-      en: Choose the address the new device dials
-      zh-CN: 选择新设备要连接的地址
-    reach_at:
-      en: Reach this computer at
-      zh-CN: 通过此地址访问这台电脑
+      en: Enter a host to show the QR code
+      zh-CN: 填写主机后显示二维码
   devices:
     title:
       en: Devices

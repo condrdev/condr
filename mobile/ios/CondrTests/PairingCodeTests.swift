@@ -86,4 +86,12 @@ struct PairingCodeTests {
             EnterCode.failure(MobileError.CodeOutdated(message: ""), direct: false)
                 == (false, "That device's Condr is too old for pairing codes; paste its link."))
     }
+
+    @Test func theCellsTakeACodeInCapitalsAndHandALinkOn() {
+        #expect(EnterCode.typed("k7qf-2m9x") == .code("K7QF2M9X"))
+        #expect(EnterCode.typed(" K7QF 2M9X ") == .code("K7QF2M9X"))
+        #expect(EnterCode.typed("K7QF2M9XAB") == .code("K7QF2M9X"), "eight cells, no more")
+        #expect(EnterCode.typed("ｋ7é") == .code("7"), "only the code's own letters and digits")
+        #expect(EnterCode.typed(" p2p://key.secret\n") == .link("p2p://key.secret"))
+    }
 }

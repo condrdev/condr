@@ -39,7 +39,7 @@ description: 在 iPhone 上安装 Condr，与你的电脑配对，离开工位�
 3. 点击 **显示配对码**（Show pairing code）。
 4. 在手机上轻点 **Pair with Your Computer**，然后轻点 **Scan Code**，并为该电脑设置一个名称。
 
-二维码仅限单次使用，10 分钟后失效。摄像头对不准屏幕时，轻点 **Enter a Code Instead**，输入二维码下方的配对码；如果对方只开了 Direct，还要填上电脑的地址。同一个输入框也接受粘贴的链接。对于未安装桌面应用的电脑，可运行 `condr server invite`，在足够宽的终端里扫描它输出的二维码，或输入它输出的配对码；在命令行开启 Peer-to-peer 或 Direct 的具体方法，请参见[远程连接](/zh-cn/docs/using/remote/)。
+二维码仅限单次使用，10 分钟后失效。摄像头对不准屏幕时，轻点 **Enter a Code Instead**，输入二维码旁边的配对码；如果对方只开了 Direct，还要填上电脑的地址。要改用链接，轻点 **Paste a Link Instead**，或者直接把链接粘贴进配对码格子，它会自己转过去。对于未安装桌面应用的电脑，可运行 `condr server invite`，在足够宽的终端里扫描它输出的二维码，或输入它输出的配对码；在命令行开启 Peer-to-peer 或 Direct 的具体方法，请参见[远程连接](/zh-cn/docs/using/remote/)。
 
 若暂无可配对的电脑，也可以轻点 **Scan Code** 下方的 **No computer to pair? Try Demo** 体验演示模式。
 

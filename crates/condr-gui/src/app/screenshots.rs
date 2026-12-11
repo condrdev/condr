@@ -1381,6 +1381,19 @@ fn git_graph(
     cx.update(|cx| apply_appearance(Appearance::Light, None, cx));
     shot(cx, window, directory, "05r3-settings-pairing-light");
     cx.update(|cx| apply_appearance(appearance, None, cx));
+    let direct = |cx: &mut VisualTestAppContext, tcp: bool| {
+        cx.update_window(window, |_, _, cx| {
+            settings_view.update(cx, |this, cx| {
+                this.invite_tcp = tcp;
+                cx.notify();
+            })
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    direct(cx, true);
+    shot(cx, window, directory, "05r3-settings-pairing-direct");
+    direct(cx, false);
     update(cx, window, view, |this, _, cx| {
         let connection = this.connection_mut(1).unwrap();
         (connection.running_listen, connection.running_p2p) = reach;

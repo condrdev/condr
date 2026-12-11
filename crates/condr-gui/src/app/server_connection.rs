@@ -685,12 +685,18 @@ impl ServerInvite {
         }
     }
 
-    /// The pairing code the card shows: one another Device can use, found through Condr
-    /// Cloud or entered beside this computer's Direct address.
-    pub(super) fn shown_code(&self) -> Option<&str> {
+    /// The pairing code the card shows for the route it shows: entered beside this
+    /// computer's address over Direct, and over Peer-to-peer only once Condr Cloud took
+    /// it, since that is how another Device finds this one.
+    pub(super) fn code_for(&self, tcp: bool) -> Option<&str> {
         self.code
             .as_deref()
-            .filter(|_| self.code_registered || self.tcp.is_some())
+            .filter(|_| self.shows_tcp(tcp) || self.code_registered)
+    }
+
+    /// The Direct port another Device enters beside the host, from the TCP link.
+    pub(super) fn port(&self) -> Option<&str> {
+        Some(self.tcp.as_deref()?.rsplit_once(':')?.1)
     }
 
     /// Whole seconds until the Server stops taking the invite.
@@ -724,7 +730,7 @@ impl ServerInvite {
         }
     }
 
-    /// Whether the card shows the TCP link, and so its host field.
+    /// Whether the card shows the TCP link, and so its host and port.
     pub(super) fn shows_tcp(&self, tcp: bool) -> bool {
         self.tcp.is_some() && (tcp || self.p2p.is_none())
     }

@@ -42,7 +42,7 @@ class LivePairingTest {
     }
     // Either the only button, without Google Play services, or the alternative under Scan.
     compose.onAllNodes(hasText("Enter a code", substring = true)).onFirst().performClick()
-    // The code's field takes the link too.
+    // A link typed into the code's cells moves on to the link's field.
     compose.onNodeWithTag("pairingCode").performTextInput(invite!!)
     compose.onNodeWithText("Continue").performClick()
     // The first pairing asks for the phone's name, offered as the system's.

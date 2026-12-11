@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -77,7 +78,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -86,15 +89,19 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation3.runtime.NavKey
@@ -551,67 +558,148 @@ private fun WindowContent() {
         }
       }
       Box(Modifier.width(1.dp).fillMaxHeight().background(white.copy(alpha = 0.08f)))
+      // The card as Settings shows it: another computer's steps and the code, then the QR code a
+      // phone scans (ADR 0098).
       Column(
-        Modifier.weight(1f).fillMaxHeight().padding(vertical = 14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
+        Modifier.weight(1f).fillMaxHeight().padding(horizontal = 12.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp),
       ) {
-        Image(
-          painterResource(R.drawable.qr_invite),
-          contentDescription = null,
-          modifier = Modifier.size(98.dp).background(white, RoundedCornerShape(8.dp)).padding(7.dp),
-        )
-        Column(
-          horizontalAlignment = Alignment.CenterHorizontally,
-          verticalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-          Text("Scan with Condr on your phone", fontSize = 10.sp, fontWeight = FontWeight.Medium)
-          Text(
-            "K7QF-2M9X",
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            fontFamily = FontFamily.Monospace,
-          )
-          Text("Expires in 9:12", fontSize = 9.sp, color = white.copy(alpha = 0.5f))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+              "Pair another computer",
+              fontSize = 9.sp,
+              fontWeight = FontWeight.SemiBold,
+              maxLines = 1,
+            )
+            IllustratedStep(1) { Bar(62.dp) }
+            IllustratedStep(2) {
+              Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                Box(Modifier.size(24.dp, 8.dp).background(Color(0xFF5AA2FF), CircleShape))
+                Box(Modifier.size(15.dp, 8.dp).background(white.copy(alpha = 0.14f), CircleShape))
+              }
+            }
+            IllustratedStep(3) { Bar(44.dp) }
+            CodeCells(
+              "K7QF-2M9X",
+              active = null,
+              modifier = Modifier.width(104.dp),
+              height = 13.dp,
+              fontSize = 7.5.sp,
+              spacing = 1.5.dp,
+              radius = 2.5.dp,
+              border = white.copy(alpha = 0.3f),
+            )
+          }
+          Box(Modifier.width(1.dp).height(96.dp).background(white.copy(alpha = 0.1f)))
+          Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+          ) {
+            Image(
+              painterResource(R.drawable.qr_invite),
+              contentDescription = null,
+              modifier =
+                Modifier.size(58.dp).background(white, RoundedCornerShape(6.dp)).padding(4.dp),
+            )
+            Text("Peer-to-peer link", fontSize = 6.5.sp, color = white.copy(alpha = 0.5f))
+          }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(white.copy(alpha = 0.08f)))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+          Text("New code", fontSize = 7.5.sp, fontWeight = FontWeight.Medium)
+          Text("Copy link", fontSize = 7.5.sp, fontWeight = FontWeight.Medium)
+          Spacer(Modifier.weight(1f))
+          Text("Expires in 9:12", fontSize = 7.5.sp, color = white.copy(alpha = 0.5f))
         }
       }
     }
   }
 }
 
+/** One of the card's numbered steps, its words drawn as a bar. */
+@Composable
+private fun IllustratedStep(number: Int, content: @Composable () -> Unit) {
+  Row(
+    horizontalArrangement = Arrangement.spacedBy(5.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Box(
+      Modifier.size(11.dp).background(Color.White.copy(alpha = 0.12f), CircleShape),
+      contentAlignment = Alignment.Center,
+    ) {
+      Text("$number", fontSize = 6.5.sp, fontWeight = FontWeight.Bold)
+    }
+    content()
+  }
+}
+
+@Composable
+private fun Bar(width: Dp) {
+  Box(Modifier.size(width, 4.dp).background(Color.White.copy(alpha = 0.22f), CircleShape))
+}
+
 /**
- * A pairing code typed, or the link under the QR code pasted, in one field, in a dialog that keeps
- * clear of the keyboard on every Android (ADR 0098). A code is redeemed here for the link it stands
- * for: Direct at the address when one is given, otherwise at the Device Condr Cloud finds by it. A
- * failure stays under its field.
+ * What the code's cells hold once typed into: up to eight letters and digits of a code, in
+ * capitals, whatever case or dash came in, or a link typed or pasted into them.
+ */
+internal sealed interface Typed {
+  data class Code(val code: String) : Typed
+
+  data class Link(val link: String) : Typed
+}
+
+internal fun typedCode(raw: String): Typed =
+  // A link always names its scheme; a code never holds a colon.
+  if (':' in raw) Typed.Link(raw.trim())
+  else Typed.Code(raw.uppercase().filter { it in 'A'..'Z' || it in '0'..'9' }.take(8))
+
+/**
+ * A pairing code typed into eight cells, or the link the QR code holds pasted instead, in a dialog
+ * that keeps clear of the keyboard on every Android (ADR 0098). A code is redeemed here for the
+ * link it stands for: Direct at the address when one is given, otherwise at the Device Condr Cloud
+ * finds by it. A failure stays under its field.
  */
 @Composable
 private fun EnterCode(dismiss: () -> Unit, done: (String) -> Unit) {
   val session = LocalStores.current.session
   val scope = rememberCoroutineScope()
-  var text by remember { mutableStateOf("") }
+  var code by remember { mutableStateOf("") }
+  var link by remember { mutableStateOf("") }
+  var pastingLink by remember { mutableStateOf(false) }
   var address by remember { mutableStateOf("") }
   var problem by remember { mutableStateOf<String?>(null) }
   var addressProblem by remember { mutableStateOf<String?>(null) }
   var redeeming by remember { mutableStateOf<Job?>(null) }
-  val focus = remember { FocusRequester() }
-  LaunchedEffect(Unit) { focus.requestFocus() }
-  // The field holds a code, not a link: a link always names its scheme.
-  val holdsCode = text.isNotEmpty() && ':' !in text
+  val codeFocus = remember { FocusRequester() }
+  val linkFocus = remember { FocusRequester() }
+  LaunchedEffect(pastingLink) { (if (pastingLink) linkFocus else codeFocus).requestFocus() }
+  val switchTo: (Boolean) -> Unit = {
+    problem = null
+    addressProblem = null
+    pastingLink = it
+  }
   val submit: () -> Unit = submit@{
     if (redeeming != null) return@submit
-    // A paste may bring whitespace or invisible marks along; a link or a code is letters, digits
-    // and a few signs.
-    val typed = text.filter { it.isLetterOrDigit() || it in "-_.:@/[]" }
+    if (pastingLink) {
+      // A paste may bring whitespace or invisible marks along; a link is letters, digits and a
+      // few signs.
+      val typed = link.filter { it.isLetterOrDigit() || it in "-_.:@/[]" }
+      problem =
+        when {
+          typed.isEmpty() -> "Paste the link from your computer."
+          isInvite(typed) -> return@submit done(typed)
+          else -> "That isn't a pairing link. It starts with p2p:// or tcp://."
+        }
+      return@submit
+    }
     when {
-      typed.isEmpty() -> problem = "Type the pairing code, or paste the link."
-      ':' in typed ->
-        if (isInvite(typed)) done(typed)
-        else problem = "That isn't a pairing link. It starts with p2p:// or tcp://."
-      runCatching { pairingSlot(typed) }.isFailure ->
+      code.isEmpty() -> problem = "Type the code your computer shows."
+      runCatching { pairingSlot(code) }.isFailure ->
         problem = "A pairing code has 8 letters and digits, like K7QF-2M9X."
       else -> {
         val direct = address.trim().takeIf { it.isNotEmpty() }
+        val typed = code
         redeeming = scope.launch {
           try {
             done(session.redeem(typed, direct))
@@ -629,29 +717,51 @@ private fun EnterCode(dismiss: () -> Unit, done: (String) -> Unit) {
   }
   AlertDialog(
     onDismissRequest = dismiss,
-    title = { Text("Enter a code or link") },
+    title = { Text(if (pastingLink) "Paste a link" else "Enter a code") },
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Type the pairing code, or paste the link.")
-        OutlinedTextField(
-          value = text,
-          onValueChange = {
-            text = it
-            problem = null
-          },
-          placeholder = { Text("K7QF-2M9X") },
-          isError = problem != null,
-          supportingText = problem?.let { { Text(it) } },
-          textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-          keyboardOptions =
-            KeyboardOptions(
-              imeAction = if (holdsCode) ImeAction.Next else ImeAction.Done,
-              autoCorrectEnabled = false,
-            ),
-          keyboardActions = KeyboardActions(onDone = { submit() }),
-          modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("pairingCode"),
-        )
-        if (holdsCode) {
+        if (pastingLink) {
+          Text("Paste the link from your computer.")
+          OutlinedTextField(
+            value = link,
+            onValueChange = {
+              link = it
+              problem = null
+            },
+            placeholder = { Text("p2p:// or tcp://") },
+            isError = problem != null,
+            supportingText = problem?.let { { Text(it) } },
+            textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+            keyboardOptions =
+              KeyboardOptions(
+                keyboardType = KeyboardType.Uri,
+                imeAction = ImeAction.Done,
+                autoCorrectEnabled = false,
+              ),
+            keyboardActions = KeyboardActions(onDone = { submit() }),
+            modifier = Modifier.fillMaxWidth().focusRequester(linkFocus).testTag("pairingLink"),
+          )
+        } else {
+          Text("Type the code your computer shows.")
+          CodeInput(
+            code = code,
+            onCode = {
+              code = it
+              problem = null
+            },
+            onLink = {
+              link = it
+              switchTo(true)
+            },
+            focus = codeFocus,
+          )
+          problem?.let {
+            Text(
+              it,
+              color = MaterialTheme.colorScheme.error,
+              style = MaterialTheme.typography.bodySmall,
+            )
+          }
           OutlinedTextField(
             value = address,
             onValueChange = {
@@ -674,6 +784,12 @@ private fun EnterCode(dismiss: () -> Unit, done: (String) -> Unit) {
             modifier = Modifier.fillMaxWidth().testTag("pairingAddress"),
           )
         }
+        TextButton(
+          onClick = { switchTo(!pastingLink) },
+          modifier = Modifier.testTag("pairingSwitch"),
+        ) {
+          Text(if (pastingLink) "Enter a code instead" else "Paste a link instead")
+        }
       }
     },
     confirmButton = {
@@ -691,6 +807,101 @@ private fun EnterCode(dismiss: () -> Unit, done: (String) -> Unit) {
       }
     },
   )
+}
+
+/**
+ * The code's eight cells, drawn around one field that takes the typing, so the keyboard, paste and
+ * TalkBack treat it as any field. A link typed or pasted in leaves for the link's field.
+ */
+@Composable
+private fun CodeInput(
+  code: String,
+  onCode: (String) -> Unit,
+  onLink: (String) -> Unit,
+  focus: FocusRequester,
+) {
+  var focused by remember { mutableStateOf(false) }
+  BasicTextField(
+    value = code,
+    onValueChange = {
+      when (val typed = typedCode(it)) {
+        is Typed.Code -> onCode(typed.code)
+        is Typed.Link -> onLink(typed.link)
+      }
+    },
+    singleLine = true,
+    cursorBrush = SolidColor(Color.Transparent),
+    keyboardOptions =
+      KeyboardOptions(
+        capitalization = KeyboardCapitalization.Characters,
+        keyboardType = KeyboardType.Ascii,
+        imeAction = ImeAction.Next,
+        autoCorrectEnabled = false,
+      ),
+    modifier =
+      Modifier.fillMaxWidth()
+        .focusRequester(focus)
+        .onFocusChanged { focused = it.isFocused }
+        .semantics { contentDescription = "Pairing code" }
+        .testTag("pairingCode"),
+    decorationBox = { field ->
+      Box {
+        // The field itself stays, unseen, to keep the caret's place for the keyboard.
+        Box(Modifier.size(0.dp)) { field() }
+        CodeCells(
+          code,
+          active = if (focused) code.length else null,
+          modifier = Modifier.fillMaxWidth(),
+        )
+      }
+    },
+  )
+}
+
+/**
+ * A pairing code in eight cells, four and four, as the computer shows it and the phone takes it;
+ * `active` marks the cell the next character goes in.
+ */
+@Composable
+private fun CodeCells(
+  code: String,
+  active: Int?,
+  modifier: Modifier = Modifier,
+  height: Dp = 48.dp,
+  fontSize: TextUnit = 20.sp,
+  spacing: Dp = 4.dp,
+  radius: Dp = 8.dp,
+  border: Color = MaterialTheme.colorScheme.outlineVariant,
+  marked: Color = MaterialTheme.colorScheme.primary,
+) {
+  val characters = code.uppercase().filter { it != '-' }
+  Row(
+    modifier,
+    horizontalArrangement = Arrangement.spacedBy(spacing),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    for (index in 0 until 8) {
+      if (index == 4) Text("-", fontSize = fontSize, color = border)
+      val current = index == active?.coerceAtMost(7)
+      Box(
+        Modifier.weight(1f)
+          .height(height)
+          .border(
+            if (current) 2.dp else 1.dp,
+            if (current) marked else border,
+            RoundedCornerShape(radius),
+          ),
+        contentAlignment = Alignment.Center,
+      ) {
+        Text(
+          characters.getOrNull(index)?.toString() ?: "",
+          fontSize = fontSize,
+          fontWeight = FontWeight.Medium,
+          fontFamily = FontFamily.Monospace,
+        )
+      }
+    }
+  }
 }
 
 /** Where a failed redemption shows, under the address or the code, and in what words. */

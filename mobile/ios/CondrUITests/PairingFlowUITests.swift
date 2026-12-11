@@ -67,18 +67,23 @@ final class PairingFlowUITests: XCTestCase {
         instead.tap()
         let code = app.descendants(matching: .any)["pairingCode"]
         XCTAssertTrue(code.waitForExistence(timeout: 5))
-        XCTAssertFalse(
+        XCTAssertTrue(
             app.descendants(matching: .any)["pairingAddress"].exists,
-            "an empty field holds no code to give an address")
+            "a code may name the address to reach Direct")
+        // The link has a field of its own, a switch away.
+        let switcher = app.buttons["pairingSwitch"]
+        switcher.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["pairingLink"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Paste a Link"].exists)
+        switcher.tap()
+        XCTAssertTrue(code.waitForExistence(timeout: 5))
         code.tap()
         // The keyboard's first appearance may introduce slide to type, with a Continue of its own.
         let introduction = app.otherElements["UIContinuousPathIntroductionView"]
         if introduction.waitForExistence(timeout: 2) { introduction.buttons["Continue"].tap() }
         code.typeText("k7qf")
-        XCTAssertTrue(
-            app.descendants(matching: .any)["pairingAddress"].waitForExistence(timeout: 5),
-            "a code may name the address to reach Direct")
-        let next = app.navigationBars["Enter a Code or Link"].buttons["Continue"]
+        XCTAssertEqual(code.value as? String, "K7QF", "the cells take the code in capitals")
+        let next = app.navigationBars["Enter a Code"].buttons["Continue"]
         next.tap()
         XCTAssertTrue(
             app.staticTexts["A pairing code has 8 letters and digits, like K7QF-2M9X."]

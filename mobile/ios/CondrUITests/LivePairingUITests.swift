@@ -21,14 +21,16 @@ final class LivePairingUITests: XCTestCase {
             app.tabBars.buttons["Devices"].tap()
             app.buttons["Pair a Computer"].tap()
         }
-        // A phone without a camera, the simulator among them, offers the code first; its
-        // field takes the link too.
+        // A phone without a camera, the simulator among them, offers the code first; the
+        // link has its own field a switch away.
         let instead = app.buttons["Enter a Code Instead"]
         (instead.waitForExistence(timeout: 5) ? instead : app.buttons["Enter a Code"]).tap()
+        let switcher = app.buttons["pairingSwitch"]
+        XCTAssertTrue(switcher.waitForExistence(timeout: 5))
+        switcher.tap()
         UIPasteboard.general.string = invite
-        let field =
-            app.textViews.firstMatch.waitForExistence(timeout: 5)
-            ? app.textViews.firstMatch : app.textFields.firstMatch
+        let field = app.descendants(matching: .any)["pairingLink"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
         field.press(forDuration: 1.2)
         let paste = app.menuItems["Paste"]

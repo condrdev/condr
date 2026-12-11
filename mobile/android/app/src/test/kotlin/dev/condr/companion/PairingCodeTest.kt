@@ -1,7 +1,9 @@
 package dev.condr.companion
 
 import dev.condr.companion.model.PairingLookup
+import dev.condr.companion.ui.pairing.Typed
 import dev.condr.companion.ui.pairing.pairingFailure
+import dev.condr.companion.ui.pairing.typedCode
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -51,5 +53,14 @@ class PairingCodeTest {
       false to "This code was entered wrong too many times; show a new one.",
       pairingFailure(MobileException.CodeRetired(""), direct = true),
     )
+  }
+
+  @Test
+  fun theCellsTakeACodeInCapitalsAndHandALinkOn() {
+    assertEquals(Typed.Code("K7QF2M9X"), typedCode("k7qf-2m9x"))
+    assertEquals(Typed.Code("K7QF2M9X"), typedCode(" K7QF 2M9X "))
+    assertEquals("eight cells, no more", Typed.Code("K7QF2M9X"), typedCode("K7QF2M9XAB"))
+    assertEquals("only the code's own letters and digits", Typed.Code("7"), typedCode("ｋ7é"))
+    assertEquals(Typed.Link("p2p://key.secret"), typedCode(" p2p://key.secret\n"))
   }
 }

@@ -451,23 +451,53 @@ struct InviteIllustration: View {
                 .frame(width: 104)
                 .padding(.horizontal, 8)
                 Rectangle().fill(.white.opacity(0.08)).frame(width: 1)
-                VStack(spacing: 10) {
-                    QRCode(text: DemoWorld.jpdev + ".f3a91c0d")
-                        .frame(width: 84, height: 84)
-                        .padding(7)
-                        .background(.white, in: .rect(cornerRadius: 8, style: .continuous))
-                    VStack(spacing: 3) {
-                        Text("Scan with Condr on your phone")
-                            .font(.system(size: 10, weight: .medium))
-                        Text("K7QF-2M9X")
-                            .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                // The card as Settings shows it: another computer's steps and the code,
+                // then the QR code a phone scans (ADR 0098).
+                VStack(alignment: .leading, spacing: 9) {
+                    HStack(alignment: .top, spacing: 8) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Pair another computer")
+                                .font(.system(size: 9, weight: .semibold))
+                                .lineLimit(1)
+                            step(1) { bar(width: 62) }
+                            step(2) {
+                                HStack(spacing: 2) {
+                                    Capsule().fill(Color(hex: 0x5aa2ff)).frame(width: 24, height: 8)
+                                    Capsule().fill(.white.opacity(0.14)).frame(width: 15, height: 8)
+                                }
+                            }
+                            step(3) { bar(width: 44) }
+                            CodeCells(
+                                code: "K7QF-2M9X", height: 13,
+                                font: .system(size: 7.5, weight: .semibold, design: .monospaced),
+                                spacing: 1.5, radius: 2.5)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        Rectangle().fill(.white.opacity(0.1)).frame(width: 1)
+                        VStack(spacing: 5) {
+                            QRCode(text: DemoWorld.jpdev + ".f3a91c0d")
+                                .frame(width: 50, height: 50)
+                                .padding(4)
+                                .background(.white, in: .rect(cornerRadius: 6, style: .continuous))
+                            Text("Peer-to-peer link")
+                                .font(.system(size: 6.5))
+                                .foregroundStyle(.white.opacity(0.5))
+                        }
+                    }
+                    Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
+                    HStack(spacing: 10) {
+                        Text("New code")
+                        Text("Copy link")
+                        Spacer()
                         Text("Expires in 9:12")
-                            .font(.system(size: 9).monospacedDigit())
+                            .monospacedDigit()
                             .foregroundStyle(.white.opacity(0.5))
                     }
+                    .font(.system(size: 7.5, weight: .medium))
                 }
-                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 12)
                 .padding(.vertical, 14)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
             .frame(height: 170)
         }
@@ -483,6 +513,23 @@ struct InviteIllustration: View {
         .accessibilityLabel(
             "Condr's Settings on your computer, with Paired devices open and a pairing code showing"
         )
+    }
+}
+
+extension InviteIllustration {
+    /// One of the card's numbered steps, its words drawn as a bar.
+    fileprivate func step(_ number: Int, @ViewBuilder _ content: () -> some View) -> some View {
+        HStack(spacing: 5) {
+            Text("\(number)")
+                .font(.system(size: 6.5, weight: .bold).monospacedDigit())
+                .frame(width: 11, height: 11)
+                .background(.white.opacity(0.12), in: .circle)
+            content()
+        }
+    }
+
+    fileprivate func bar(width: CGFloat) -> some View {
+        Capsule().fill(.white.opacity(0.22)).frame(width: width, height: 4)
     }
 }
 
@@ -506,48 +553,81 @@ struct QRCode: View {
     }
 }
 
-/// A pairing code typed, or the link under the QR code pasted, in one field (ADR 0098). A
-/// code is redeemed here for the link it stands for: Direct at the address when one is
-/// given, otherwise at the Device Condr Cloud finds by it. A failure stays under its field.
+/// A pairing code typed into eight cells, or the link the QR code holds pasted instead
+/// (ADR 0098). A code is redeemed here for the link it stands for: Direct at the address
+/// when one is given, otherwise at the Device Condr Cloud finds by it. A failure stays
+/// under its field.
 struct EnterCode: View {
     let done: (String) -> Void
     @Environment(Session.self) private var session
-    @State private var text = ""
+    @State private var code = ""
+    @State private var link = ""
+    @State private var pastingLink = false
     @State private var address = ""
     @State private var problem: String?
     @State private var addressProblem: String?
     @State private var redeeming: Task<Void, Never>?
-    @FocusState private var focused: Bool
+    @FocusState private var focus: Field?
 
-    /// The field holds a code, not a link: a link always names its scheme.
-    private var holdsCode: Bool { !text.isEmpty && !text.contains(":") }
+    enum Field { case code, link, address }
+
+    /// What the cells' field holds once typed into: up to eight letters and digits of a
+    /// code, uppercase, whatever case or dash came in, or a link pasted into it.
+    enum Typed: Equatable {
+        case code(String)
+        case link(String)
+    }
+
+    nonisolated static func typed(_ raw: String) -> Typed {
+        // A link always names its scheme; a code never holds a colon.
+        if raw.contains(":") {
+            return .link(raw.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        let characters = raw.uppercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }
+        return .code(String(characters.prefix(8)))
+    }
 
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Type the pairing code, or paste the link.")
-                    .foregroundStyle(.secondary)
-                field("K7QF-2M9X", text: $text, axis: .vertical)
-                    .focused($focused)
-                    .accessibilityIdentifier("pairingCode")
-                    .onChange(of: text) { withAnimation { problem = nil } }
-                ProblemLabel(problem: problem)
-                if holdsCode {
+                if pastingLink {
+                    Text("Paste the link from your computer.")
+                        .foregroundStyle(.secondary)
+                    field("p2p:// or tcp://", text: $link, axis: .vertical)
+                        .focused($focus, equals: .link)
+                        .accessibilityIdentifier("pairingLink")
+                        .onChange(of: link) { withAnimation { problem = nil } }
+                    ProblemLabel(problem: problem)
+                } else {
+                    Text("Type the code your computer shows.")
+                        .foregroundStyle(.secondary)
+                    CodeInput(code: $code, focus: $focus) { pasted in
+                        link = pasted
+                        switchTo(link: true)
+                    }
+                    .onChange(of: code) { withAnimation { problem = nil } }
+                    ProblemLabel(problem: problem)
                     Text("Address (optional)")
                         .font(.footnote.weight(.medium))
                         .foregroundStyle(.secondary)
-                        .padding(.top, 6)
+                        .padding(.top, 10)
                     field("host[:port]", text: $address)
                         .keyboardType(.URL)
+                        .focused($focus, equals: .address)
                         .accessibilityIdentifier("pairingAddress")
                         .onChange(of: address) { withAnimation { addressProblem = nil } }
                     ProblemLabel(problem: addressProblem)
                 }
                 Spacer()
+                Button(pastingLink ? "Enter a Code Instead" : "Paste a Link Instead") {
+                    switchTo(link: !pastingLink)
+                }
+                .font(.subheadline.weight(.medium))
+                .frame(maxWidth: .infinity)
+                .accessibilityIdentifier("pairingSwitch")
             }
             .padding(20)
-            .animation(.default, value: holdsCode)
-            .navigationTitle("Enter a Code or Link")
+            .navigationTitle(pastingLink ? "Paste a Link" : "Enter a Code")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -558,10 +638,19 @@ struct EnterCode: View {
                     }
                 }
             }
-            .onAppear { focused = true }
+            .onAppear { focus = .code }
             .onDisappear { redeeming?.cancel() }
         }
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
+    }
+
+    private func switchTo(link: Bool) {
+        withAnimation {
+            problem = nil
+            addressProblem = nil
+            pastingLink = link
+        }
+        focus = link ? .link : .code
     }
 
     private func field(_ prompt: String, text: Binding<String>, axis: Axis = .horizontal)
@@ -578,11 +667,11 @@ struct EnterCode: View {
 
     private func submit() {
         guard redeeming == nil else { return }
-        // A paste may bring whitespace or invisible marks along; a link or a code is
-        // letters, digits and a few signs.
-        let typed = text.filter { $0.isLetter || $0.isNumber || "-_.:@/[]".contains($0) }
-        guard !typed.isEmpty else { return show("Type the pairing code, or paste the link.") }
-        if typed.contains(":") {
+        if pastingLink {
+            // A paste may bring whitespace or invisible marks along; a link is letters,
+            // digits and a few signs.
+            let typed = link.filter { $0.isLetter || $0.isNumber || "-_.:@/[]".contains($0) }
+            guard !typed.isEmpty else { return show("Paste the link from your computer.") }
             if CodeScanner.isInvite(typed) {
                 done(typed)
             } else {
@@ -590,16 +679,17 @@ struct EnterCode: View {
             }
             return
         }
-        guard (try? pairingSlot(code: typed)) != nil else {
+        guard !code.isEmpty else { return show("Type the code your computer shows.") }
+        guard (try? pairingSlot(code: code)) != nil else {
             return show("A pairing code has 8 letters and digits, like K7QF-2M9X.")
         }
         let address = address.trimmingCharacters(in: .whitespacesAndNewlines)
         let direct = !address.isEmpty
-        let session = session
+        let (session, code) = (session, code)
         redeeming = Task {
             defer { redeeming = nil }
             do {
-                let link = try await session.redeem(code: typed, address: direct ? address : nil)
+                let link = try await session.redeem(code: code, address: direct ? address : nil)
                 if !Task.isCancelled { done(link) }
             } catch {
                 guard !Task.isCancelled else { return }
@@ -629,6 +719,76 @@ struct EnterCode: View {
         // Direct could not reach the address; Condr Cloud or the dial failed otherwise.
         case .Invalid(let message), .Connection(let message): (direct, message)
         case nil: (direct, error.localizedDescription)
+        }
+    }
+}
+
+/// The code's eight cells, typed into through one field laid over them, so the keyboard,
+/// paste and dictation work as in any field and VoiceOver reads one field; the cells only
+/// draw what it holds. A link pasted in leaves for the link's field.
+struct CodeInput: View {
+    @Binding var code: String
+    var focus: FocusState<EnterCode.Field?>.Binding
+    let pastedLink: (String) -> Void
+
+    var body: some View {
+        CodeCells(code: code, active: focus.wrappedValue == .code ? code.count : nil)
+            .accessibilityHidden(true)
+            .overlay {
+                TextField("", text: $code)
+                    // Written back here, not in a binding's setter, so the field itself
+                    // holds the code too and Delete takes off what the cells show.
+                    .onChange(of: code) {
+                        switch EnterCode.typed(code) {
+                        case .code(let typed):
+                            if typed != code { code = typed }
+                        case .link(let link):
+                            code = ""
+                            pastedLink(link)
+                        }
+                    }
+                    .focused(focus, equals: .code)
+                    .textInputAutocapitalization(.characters)
+                    .autocorrectionDisabled()
+                    .keyboardType(.asciiCapable)
+                    // Laid over the cells to take the taps, its own text and caret unseen.
+                    .foregroundStyle(.clear)
+                    .tint(.clear)
+                    .accessibilityLabel("Pairing code")
+                    .accessibilityIdentifier("pairingCode")
+            }
+    }
+}
+
+/// A pairing code in eight cells, four and four, as the computer shows it and the phone
+/// takes it; `active` marks the cell the next character goes in.
+struct CodeCells: View {
+    let code: String
+    var active: Int?
+    var height: CGFloat = 50
+    var font: Font = .title2.monospaced().weight(.medium)
+    var spacing: CGFloat = 6
+    var radius: CGFloat = 10
+
+    var body: some View {
+        let characters = Array(code.uppercased().filter { $0 != "-" })
+        HStack(spacing: spacing) {
+            ForEach(0..<8, id: \.self) { index in
+                if index == 4 {
+                    Text("-").font(font).foregroundStyle(.secondary)
+                }
+                let marked = index == min(active ?? -1, 7)
+                Text(index < characters.count ? String(characters[index]) : "")
+                    .font(font)
+                    .frame(maxWidth: height * 0.8)
+                    .frame(height: height)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: radius, style: .continuous)
+                            .strokeBorder(
+                                marked ? Color.accentColor : Color(.separator),
+                                lineWidth: marked ? 2 : 1)
+                    }
+            }
         }
     }
 }
