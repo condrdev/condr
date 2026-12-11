@@ -4,6 +4,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -35,13 +36,14 @@ class LivePairingTest {
     compose.onNodeWithText("Pair with your computer").performClick()
     compose.waitUntil(5_000) {
       compose
-        .onAllNodes(hasText("Paste a link", substring = true))
+        .onAllNodes(hasText("Enter a code", substring = true))
         .fetchSemanticsNodes()
         .isNotEmpty()
     }
     // Either the only button, without Google Play services, or the alternative under Scan.
-    compose.onAllNodes(hasText("Paste a link", substring = true)).onFirst().performClick()
-    compose.onNodeWithText("p2p://… or tcp://…").performTextInput(invite!!)
+    compose.onAllNodes(hasText("Enter a code", substring = true)).onFirst().performClick()
+    // The code's field takes the link too.
+    compose.onNodeWithTag("pairingCode").performTextInput(invite!!)
     compose.onNodeWithText("Continue").performClick()
     // The first pairing asks for the phone's name, offered as the system's.
     compose.waitUntil(5_000) {

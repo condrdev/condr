@@ -98,7 +98,7 @@ Condr 支持三种连接协议，以适应不同的网络拓扑环境。在客�
 
 - **输错配对码**：输错五次后配对码失效，二维码和链接仍然可用。在那台设备的 **设置 › 已配对设备**（Settings › Paired devices）点击 **更换配对码**（New code），或再次运行 `condr server invite`，即可获得新的配对码。
 - **改为粘贴链接**：在 **Direct** 或 **Peer-to-peer** 表单中点击 **粘贴链接**（Paste link），配对码输入框会换成链接输入框，可粘贴 `tcp://` 或 `p2p://` 链接；点击 **输入配对码**（Enter code）可换回。对方设备的 Condr 版本太旧、不支持配对码时，或对方没有显示配对码时，请使用链接：只开启 Peer-to-peer 时，配对码依赖 Condr Cloud，连不上 Condr Cloud 就不会显示配对码。在 **设置 › 已配对设备**（Settings › Paired devices）点击 **复制链接**（Copy link）可复制链接，`condr server invite` 也会输出 `p2p://` 链接。
-- **手机**：扫描二维码即可，详见[手机端](/zh-cn/docs/using/mobile/)。
+- **手机**：扫描二维码，或在 **Enter a Code Instead** 里输入配对码，详见[手机端](/zh-cn/docs/using/mobile/)。
 
 ## 转发端口
 

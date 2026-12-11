@@ -39,7 +39,7 @@ To update, install a newer APK over it: every APK is signed with the same key, s
 3. Click **Show pairing code**.
 4. On the phone, tap **Pair with Your Computer**, then **Scan Code**, and give the computer a name.
 
-The QR code works once and expires after 10 minutes. On a computer without the desktop app, run `condr server invite` and scan the QR code it prints in a wide enough terminal, or tap **Paste a Link Instead** on the phone and paste its link; see [Remote connections](/docs/using/remote/) for turning on Peer-to-peer or Direct from the command line.
+The QR code works once and expires after 10 minutes. When the camera can't reach the screen, tap **Enter a Code Instead** and type the pairing code shown under the QR code; with only Direct on, also enter the computer's address. The same field takes the link if you paste it. On a computer without the desktop app, run `condr server invite` and scan the QR code it prints in a wide enough terminal, or enter the code it prints; see [Remote connections](/docs/using/remote/) for turning on Peer-to-peer or Direct from the command line.
 
 To try the app without a computer, tap **No computer to pair? Try Demo** under **Scan Code**.
 

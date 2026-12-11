@@ -2,9 +2,9 @@ import CondrKit
 import CoreImage.CIFilterBuiltins
 import SwiftUI
 
-/// Pairing with a computer (ADR 0040): the computer shows an Invite as a code, the phone
-/// scans it or takes it pasted, names itself the first time, and connects. On first launch
-/// a welcome comes first.
+/// Pairing with a computer (ADR 0040, ADR 0098): the computer shows an Invite as a QR code
+/// and a pairing code, the phone scans the one or takes the other typed, or the link pasted,
+/// names itself the first time, and connects. On first launch a welcome comes first.
 struct PairingFlow: View {
     enum Step: String, Hashable { case code, scan, name, connecting }
 
@@ -326,18 +326,18 @@ struct InviteStep: View {
         .scrollBounceBehavior(.basedOnSize)
         .safeAreaBar(edge: .bottom) {
             VStack(spacing: 0) {
-                // Without a camera the link is the way in, not the alternative. A demo scene
+                // Without a camera the code is the way in, not the alternative. A demo scene
                 // shows the step as a phone with a camera would.
                 if CodeScanner.available || DemoScene.launched != nil {
                     StepFooter {
                         PrimaryButton("Scan Code", systemImage: "qrcode.viewfinder", action: scan)
                     } secondary: {
-                        Button("Paste a Link Instead") { pasting = true }
+                        Button("Enter a Code Instead") { pasting = true }
                             .font(.subheadline.weight(.medium))
                     }
                 } else {
                     StepFooter {
-                        PrimaryButton("Paste a Link") { pasting = true }
+                        PrimaryButton("Enter a Code") { pasting = true }
                     } secondary: {
                         EmptyView()
                     }
@@ -361,7 +361,7 @@ struct InviteStep: View {
             }
         }
         .sheet(isPresented: $pasting) {
-            PasteLink { link in
+            EnterCode { link in
                 pasting = false
                 pasted(link)
             }
@@ -453,12 +453,14 @@ struct InviteIllustration: View {
                 Rectangle().fill(.white.opacity(0.08)).frame(width: 1)
                 VStack(spacing: 10) {
                     QRCode(text: DemoWorld.jpdev + ".f3a91c0d")
-                        .frame(width: 92, height: 92)
+                        .frame(width: 84, height: 84)
                         .padding(7)
                         .background(.white, in: .rect(cornerRadius: 8, style: .continuous))
                     VStack(spacing: 3) {
                         Text("Scan with Condr on your phone")
                             .font(.system(size: 10, weight: .medium))
+                        Text("K7QF-2M9X")
+                            .font(.system(size: 12, weight: .semibold, design: .monospaced))
                         Text("Expires in 9:12")
                             .font(.system(size: 9).monospacedDigit())
                             .foregroundStyle(.white.opacity(0.5))
@@ -504,71 +506,154 @@ struct QRCode: View {
     }
 }
 
-struct PasteLink: View {
+/// A pairing code typed, or the link under the QR code pasted, in one field (ADR 0098). A
+/// code is redeemed here for the link it stands for: Direct at the address when one is
+/// given, otherwise at the Device Condr Cloud finds by it. A failure stays under its field.
+struct EnterCode: View {
     let done: (String) -> Void
-    @State private var link = ""
-    @State private var problem: LocalizedStringResource?
+    @Environment(Session.self) private var session
+    @State private var text = ""
+    @State private var address = ""
+    @State private var problem: String?
+    @State private var addressProblem: String?
+    @State private var redeeming: Task<Void, Never>?
     @FocusState private var focused: Bool
+
+    /// The field holds a code, not a link: a link always names its scheme.
+    private var holdsCode: Bool { !text.isEmpty && !text.contains(":") }
 
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Copy the link under the code on your computer and paste it here.")
+                Text("Type the pairing code, or paste the link.")
                     .foregroundStyle(.secondary)
-                TextField("p2p://… or tcp://…", text: $link, axis: .vertical)
-                    .font(.body.monospaced())
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
+                field("K7QF-2M9X", text: $text, axis: .vertical)
                     .focused($focused)
-                    .onChange(of: link) { withAnimation { problem = nil } }
-                    .padding(14)
-                    .background(
-                        Color(.secondarySystemBackground),
-                        in: .rect(cornerRadius: 14, style: .continuous))
-                if let problem {
-                    Label {
-                        Text(problem)
-                    } icon: {
-                        Image(systemName: "exclamationmark.circle.fill")
-                    }
-                    .font(.footnote)
-                    .foregroundStyle(.red)
+                    .accessibilityIdentifier("pairingCode")
+                    .onChange(of: text) { withAnimation { problem = nil } }
+                ProblemLabel(problem: problem)
+                if holdsCode {
+                    Text("Address (optional)")
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 6)
+                    field("host[:port]", text: $address)
+                        .keyboardType(.URL)
+                        .accessibilityIdentifier("pairingAddress")
+                        .onChange(of: address) { withAnimation { addressProblem = nil } }
+                    ProblemLabel(problem: addressProblem)
                 }
                 Spacer()
             }
             .padding(20)
-            .navigationTitle("Paste a Link")
+            .animation(.default, value: holdsCode)
+            .navigationTitle("Enter a Code or Link")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Continue", systemImage: "checkmark") {
-                        // A paste may bring whitespace or invisible marks along; a link is
-                        // letters, digits and a few signs.
-                        let trimmed = link.filter {
-                            $0.isLetter || $0.isNumber || "-_.:@/[]".contains($0)
-                        }
-                        if CodeScanner.isInvite(trimmed) {
-                            done(trimmed)
-                        } else {
-                            withAnimation {
-                                problem =
-                                    trimmed.isEmpty
-                                    ? "Paste the link first."
-                                    : "That isn't a pairing link. It starts with p2p:// or tcp://."
-                            }
-                        }
+                    if redeeming == nil {
+                        Button("Continue", systemImage: "checkmark", action: submit)
+                    } else {
+                        ProgressView()
                     }
                 }
             }
             .onAppear { focused = true }
+            .onDisappear { redeeming?.cancel() }
         }
         .presentationDetents([.medium])
+    }
+
+    private func field(_ prompt: String, text: Binding<String>, axis: Axis = .horizontal)
+        -> some View
+    {
+        TextField(prompt, text: text, axis: axis)
+            .font(.body.monospaced())
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .padding(14)
+            .background(
+                Color(.secondarySystemBackground), in: .rect(cornerRadius: 14, style: .continuous))
+    }
+
+    private func submit() {
+        guard redeeming == nil else { return }
+        // A paste may bring whitespace or invisible marks along; a link or a code is
+        // letters, digits and a few signs.
+        let typed = text.filter { $0.isLetter || $0.isNumber || "-_.:@/[]".contains($0) }
+        guard !typed.isEmpty else { return show("Type the pairing code, or paste the link.") }
+        if typed.contains(":") {
+            if CodeScanner.isInvite(typed) {
+                done(typed)
+            } else {
+                show("That isn't a pairing link. It starts with p2p:// or tcp://.")
+            }
+            return
+        }
+        guard (try? pairingSlot(code: typed)) != nil else {
+            return show("A pairing code has 8 letters and digits, like K7QF-2M9X.")
+        }
+        let address = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        let direct = !address.isEmpty
+        let session = session
+        redeeming = Task {
+            defer { redeeming = nil }
+            do {
+                let link = try await session.redeem(code: typed, address: direct ? address : nil)
+                if !Task.isCancelled { done(link) }
+            } catch {
+                guard !Task.isCancelled else { return }
+                let (atAddress, message) = Self.failure(error, direct: direct)
+                withAnimation {
+                    if atAddress { addressProblem = message } else { problem = message }
+                }
+            }
+        }
+    }
+
+    private func show(_ message: String) {
+        withAnimation { problem = message }
+    }
+
+    /// Where a failed redemption shows, under the address or the code, and in what words.
+    nonisolated static func failure(_ error: any Error, direct: Bool) -> (
+        atAddress: Bool, message: String
+    ) {
+        switch error as? MobileError {
+        case .CodeUnknown: (false, "No device is showing this code.")
+        case .CodeWrong: (false, "This code is wrong.")
+        case .CodeRetired: (false, "This code was entered wrong too many times; show a new one.")
+        case .CodeGone: (false, "This code has expired or was already used.")
+        case .CodeOutdated:
+            (false, "That device's Condr is too old for pairing codes; paste its link.")
+        // Direct could not reach the address; Condr Cloud or the dial failed otherwise.
+        case .Invalid(let message), .Connection(let message): (direct, message)
+        case nil: (direct, error.localizedDescription)
+        }
+    }
+}
+
+/// A field's failure, under it.
+struct ProblemLabel: View {
+    let problem: String?
+
+    var body: some View {
+        if let problem {
+            Label {
+                Text(problem)
+            } icon: {
+                Image(systemName: "exclamationmark.circle.fill")
+            }
+            .font(.footnote)
+            .foregroundStyle(.red)
+        }
     }
 }
 
 // MARK: - Scanning
 
-/// The camera on the code the computer shows; where there is no camera, the link pasted.
+/// The camera on the QR code the computer shows; where there is no camera, the pairing code
+/// typed.
 struct ScanStep: View {
     let found: (String) -> Void
     @State private var pasting = false
@@ -589,7 +674,7 @@ struct ScanStep: View {
                             .allowsHitTesting(false)
                     }
                     .overlay(alignment: .bottom) {
-                        Text("Point at the code on your computer")
+                        Text("Point at the QR code on your computer")
                             .font(.subheadline.weight(.semibold))
                             .padding(.horizontal, 18)
                             .padding(.vertical, 12)
@@ -601,15 +686,15 @@ struct ScanStep: View {
                 ContentUnavailableView {
                     Label("No camera to scan with", systemImage: "camera")
                 } description: {
-                    Text("Paste the link under the code on your computer instead.")
+                    Text("Type the pairing code your computer shows instead.")
                 } actions: {
-                    PrimaryButton("Paste a Link") { pasting = true }
+                    PrimaryButton("Enter a Code") { pasting = true }
                 }
             }
         }
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $pasting) {
-            PasteLink { link in
+            EnterCode { link in
                 pasting = false
                 found(link)
             }

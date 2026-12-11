@@ -432,6 +432,11 @@ nonisolated final class DemoClient: CompanionProtocol {
         }
     }
 
+    /// Any code stands for the demo's one Invite.
+    func redeemCode(code: String, address: String?, device: String?) throws -> String {
+        DemoWorld.jpdev + ".f3a91c0d"
+    }
+
     func forget(address: String) {
         state.withLock { state in
             state.devices.removeAll { $0.address == address }

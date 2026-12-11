@@ -21,9 +21,10 @@ final class LivePairingUITests: XCTestCase {
             app.tabBars.buttons["Devices"].tap()
             app.buttons["Pair a Computer"].tap()
         }
-        // A phone without a camera, the simulator among them, offers the link first.
-        let instead = app.buttons["Paste a Link Instead"]
-        (instead.waitForExistence(timeout: 5) ? instead : app.buttons["Paste a Link"]).tap()
+        // A phone without a camera, the simulator among them, offers the code first; its
+        // field takes the link too.
+        let instead = app.buttons["Enter a Code Instead"]
+        (instead.waitForExistence(timeout: 5) ? instead : app.buttons["Enter a Code"]).tap()
         UIPasteboard.general.string = invite
         let field =
             app.textViews.firstMatch.waitForExistence(timeout: 5)

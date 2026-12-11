@@ -24,6 +24,10 @@ nonisolated final class FakeClient: CompanionProtocol {
         var texts: [String] = []
         var forgotten: [String] = []
         var pairs: [(String, String?)] = []
+        /// Each code redeemed, with the address or Device id it was redeemed at.
+        var redeemed: [(code: String, address: String?, device: String?)] = []
+        /// What the next redemption throws, if anything.
+        var redeemFails: MobileError?
         var names: [String] = []
         var scrolls: [Int32] = []
         var clicks: [(UInt16, UInt16)] = []
@@ -104,6 +108,14 @@ nonisolated final class FakeClient: CompanionProtocol {
                 address: address, deviceId: address, label: label ?? "desk", status: .connected)
             state.devices.append(device)
             return SavedDevice(address: device.address, label: device.label)
+        }
+    }
+
+    func redeemCode(code: String, address: String?, device: String?) throws -> String {
+        try state.withLock { state in
+            state.redeemed.append((code, address, device))
+            if let error = state.redeemFails { throw error }
+            return "p2p://desk.secret"
         }
     }
 

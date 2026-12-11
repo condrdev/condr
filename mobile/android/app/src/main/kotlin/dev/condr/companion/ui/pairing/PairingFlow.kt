@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -81,6 +82,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -90,6 +92,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -123,7 +126,9 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
+import uniffi.condr_mobile.MobileException
 import uniffi.condr_mobile.SavedDevice
+import uniffi.condr_mobile.pairingSlot
 
 /** The pairing steps (ADR 0040), as the flow's back stack names them. */
 sealed interface PairingStep : NavKey {
@@ -139,15 +144,15 @@ sealed interface PairingStep : NavKey {
 /** Whether a scanned or pasted code is an Invite link worth trying. */
 fun isInvite(text: String): Boolean = text.startsWith("p2p://") || text.startsWith("tcp://")
 
-/** Whether Google Play services can scan for the app; without them the link is pasted. */
+/** Whether Google Play services can scan for the app; without them the code is typed. */
 fun canScan(context: Context): Boolean =
   GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context) ==
     ConnectionResult.SUCCESS
 
 /**
- * Pairing with a computer: the Invite scanned or pasted, the phone named on the first time, then
- * the handshake and the computer's Agents arriving. The first launch opens with the welcome; from
- * Devices it opens on the code step with a way out.
+ * Pairing with a computer: the Invite scanned, typed as its code or pasted, the phone named on the
+ * first time, then the handshake and the computer's Agents arriving. The first launch opens with
+ * the welcome; from Devices it opens on the code step with a way out.
  */
 @Composable
 fun PairingFlow(firstLaunch: Boolean, finished: () -> Unit, tryDemo: (() -> Unit)? = null) {
@@ -339,8 +344,8 @@ private fun Welcome(next: () -> Unit) {
 // The code
 
 /**
- * Where the pairing code is on the computer, and the two ways to take it: the camera or a pasted
- * link.
+ * Where the pairing code is on the computer, and the two ways to take it: the camera on its QR
+ * code, or the code typed (the link pasted in its place).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -366,7 +371,7 @@ private fun InviteStep(
         scope.launch {
           val again =
             snackbars.showSnackbar(
-              "That isn't a pairing code.",
+              "That isn't a Condr QR code.",
               actionLabel = "Scan again",
               duration = SnackbarDuration.Long,
             )
@@ -374,7 +379,7 @@ private fun InviteStep(
         }
       },
       failed = {
-        scope.launch { snackbars.showSnackbar("The scanner didn't open. Paste the link instead.") }
+        scope.launch { snackbars.showSnackbar("The scanner didn't open. Enter the code instead.") }
       },
     )
   }
@@ -409,12 +414,12 @@ private fun InviteStep(
             }
           } else {
             Button(onClick = { pasting = true }, modifier = Modifier.fillMaxWidth().height(56.dp)) {
-              Text("Paste a link", style = MaterialTheme.typography.titleMedium)
+              Text("Enter a code", style = MaterialTheme.typography.titleMedium)
             }
           }
         },
         secondary = {
-          if (scannable) TextButton(onClick = { pasting = true }) { Text("Paste a link instead") }
+          if (scannable) TextButton(onClick = { pasting = true }) { Text("Enter a code instead") }
         },
         below = {
           if (tryDemo != null) {
@@ -451,7 +456,7 @@ private fun InviteStep(
     }
   }
   if (pasting) {
-    PasteLink(dismiss = { pasting = false }) { link ->
+    EnterCode(dismiss = { pasting = false }) { link ->
       pasting = false
       found(link)
     }
@@ -522,7 +527,7 @@ private fun WindowContent() {
         modifier = Modifier.align(Alignment.Center),
       )
     }
-    Row(Modifier.height(170.dp)) {
+    Row(Modifier.height(184.dp)) {
       Column(
         Modifier.width(120.dp).padding(horizontal = 8.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -554,14 +559,19 @@ private fun WindowContent() {
         Image(
           painterResource(R.drawable.qr_invite),
           contentDescription = null,
-          modifier =
-            Modifier.size(106.dp).background(white, RoundedCornerShape(8.dp)).padding(7.dp),
+          modifier = Modifier.size(98.dp).background(white, RoundedCornerShape(8.dp)).padding(7.dp),
         )
         Column(
           horizontalAlignment = Alignment.CenterHorizontally,
           verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
           Text("Scan with Condr on your phone", fontSize = 10.sp, fontWeight = FontWeight.Medium)
+          Text(
+            "K7QF-2M9X",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            fontFamily = FontFamily.Monospace,
+          )
           Text("Expires in 9:12", fontSize = 9.sp, color = white.copy(alpha = 0.5f))
         }
       }
@@ -570,50 +580,132 @@ private fun WindowContent() {
 }
 
 /**
- * The link under the code, pasted, in a dialog: it keeps clear of the keyboard on every Android.
+ * A pairing code typed, or the link under the QR code pasted, in one field, in a dialog that keeps
+ * clear of the keyboard on every Android (ADR 0098). A code is redeemed here for the link it stands
+ * for: Direct at the address when one is given, otherwise at the Device Condr Cloud finds by it. A
+ * failure stays under its field.
  */
 @Composable
-private fun PasteLink(dismiss: () -> Unit, done: (String) -> Unit) {
-  var link by remember { mutableStateOf("") }
+private fun EnterCode(dismiss: () -> Unit, done: (String) -> Unit) {
+  val session = LocalStores.current.session
+  val scope = rememberCoroutineScope()
+  var text by remember { mutableStateOf("") }
+  var address by remember { mutableStateOf("") }
   var problem by remember { mutableStateOf<String?>(null) }
+  var addressProblem by remember { mutableStateOf<String?>(null) }
+  var redeeming by remember { mutableStateOf<Job?>(null) }
   val focus = remember { FocusRequester() }
   LaunchedEffect(Unit) { focus.requestFocus() }
-  val submit = {
-    // A paste may bring whitespace or invisible marks along; a link is letters, digits and a few
-    // signs.
-    val trimmed = link.filter { it.isLetterOrDigit() || it in "-_.:@/[]" }
-    if (isInvite(trimmed)) done(trimmed)
-    else
-      problem =
-        if (trimmed.isEmpty()) "Paste the link first."
-        else "That isn't a pairing link. It starts with p2p:// or tcp://."
+  // The field holds a code, not a link: a link always names its scheme.
+  val holdsCode = text.isNotEmpty() && ':' !in text
+  val submit: () -> Unit = submit@{
+    if (redeeming != null) return@submit
+    // A paste may bring whitespace or invisible marks along; a link or a code is letters, digits
+    // and a few signs.
+    val typed = text.filter { it.isLetterOrDigit() || it in "-_.:@/[]" }
+    when {
+      typed.isEmpty() -> problem = "Type the pairing code, or paste the link."
+      ':' in typed ->
+        if (isInvite(typed)) done(typed)
+        else problem = "That isn't a pairing link. It starts with p2p:// or tcp://."
+      runCatching { pairingSlot(typed) }.isFailure ->
+        problem = "A pairing code has 8 letters and digits, like K7QF-2M9X."
+      else -> {
+        val direct = address.trim().takeIf { it.isNotEmpty() }
+        redeeming = scope.launch {
+          try {
+            done(session.redeem(typed, direct))
+          } catch (error: CancellationException) {
+            throw error
+          } catch (error: Exception) {
+            val (atAddress, message) = pairingFailure(error, direct != null)
+            if (atAddress) addressProblem = message else problem = message
+          } finally {
+            redeeming = null
+          }
+        }
+      }
+    }
   }
   AlertDialog(
     onDismissRequest = dismiss,
-    title = { Text("Paste a link") },
+    title = { Text("Enter a code or link") },
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Copy the link under the code on your computer and paste it here.")
+        Text("Type the pairing code, or paste the link.")
         OutlinedTextField(
-          value = link,
+          value = text,
           onValueChange = {
-            link = it
+            text = it
             problem = null
           },
-          placeholder = { Text("p2p://… or tcp://…") },
+          placeholder = { Text("K7QF-2M9X") },
           isError = problem != null,
           supportingText = problem?.let { { Text(it) } },
           textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-          keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done, autoCorrectEnabled = false),
+          keyboardOptions =
+            KeyboardOptions(
+              imeAction = if (holdsCode) ImeAction.Next else ImeAction.Done,
+              autoCorrectEnabled = false,
+            ),
           keyboardActions = KeyboardActions(onDone = { submit() }),
-          modifier = Modifier.fillMaxWidth().focusRequester(focus),
+          modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("pairingCode"),
         )
+        if (holdsCode) {
+          OutlinedTextField(
+            value = address,
+            onValueChange = {
+              address = it
+              addressProblem = null
+            },
+            label = { Text("Address (optional)") },
+            placeholder = { Text("host[:port]") },
+            isError = addressProblem != null,
+            supportingText = addressProblem?.let { { Text(it) } },
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+            keyboardOptions =
+              KeyboardOptions(
+                keyboardType = KeyboardType.Uri,
+                imeAction = ImeAction.Done,
+                autoCorrectEnabled = false,
+              ),
+            keyboardActions = KeyboardActions(onDone = { submit() }),
+            modifier = Modifier.fillMaxWidth().testTag("pairingAddress"),
+          )
+        }
       }
     },
-    confirmButton = { TextButton(onClick = submit) { Text("Continue") } },
-    dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } },
+    confirmButton = {
+      if (redeeming != null) CircularProgressIndicator(Modifier.size(24.dp))
+      else TextButton(onClick = submit) { Text("Continue") }
+    },
+    dismissButton = {
+      TextButton(
+        onClick = {
+          redeeming?.cancel()
+          dismiss()
+        },
+      ) {
+        Text("Cancel")
+      }
+    },
   )
 }
+
+/** Where a failed redemption shows, under the address or the code, and in what words. */
+internal fun pairingFailure(error: Exception, direct: Boolean): Pair<Boolean, String> =
+  when (error) {
+    is MobileException.CodeUnknown -> false to "No device is showing this code."
+    is MobileException.CodeWrong -> false to "This code is wrong."
+    is MobileException.CodeRetired ->
+      false to "This code was entered wrong too many times; show a new one."
+    is MobileException.CodeGone -> false to "This code has expired or was already used."
+    is MobileException.CodeOutdated ->
+      false to "That device's Condr is too old for pairing codes; paste its link."
+    // Direct could not reach the address; Condr Cloud or the dial failed otherwise.
+    else -> direct to (error.message ?: error.toString())
+  }
 
 // The name
 

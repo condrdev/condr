@@ -40,18 +40,24 @@ final class Session {
     private let saved: SavedDeviceStore
     private let alerts: Alerts
     private let router: Router
+    /// The Device id showing a pairing code with a slot, from Condr Cloud (ADR 0098).
+    private let findDevice: @Sendable (String) async throws -> String
     /// Every Agent's last seen status, to notice the changes worth a banner.
     private var statuses: [PaneRef: AgentStatus] = [:]
 
     init(
         client: any CompanionProtocol, fingerprint: String, saved: SavedDeviceStore,
-        alerts: Alerts, router: Router
+        alerts: Alerts, router: Router,
+        findDevice: @escaping @Sendable (String) async throws -> String = {
+            try await PairingLookup.device(slot: $0)
+        }
     ) {
         self.client = client
         self.fingerprint = fingerprint
         self.saved = saved
         self.alerts = alerts
         self.router = router
+        self.findDevice = findDevice
         devices = client.devices()
         for device in devices {
             workspaces[device.address] = client.workspaces(address: device.address)
@@ -174,6 +180,18 @@ final class Session {
         devices = client.devices()
         workspaces[device.address] = client.workspaces(address: device.address)
         return device
+    }
+
+    /// The link a pairing code stands for (ADR 0098), which `pair(link:phoneName:)` then
+    /// takes: redeemed Direct at `address`, or without one at the Device Condr Cloud finds
+    /// by the code's slot. The exchange runs off the main thread.
+    func redeem(code: String, address: String?) async throws -> String {
+        let client = client
+        let device: String? =
+            if address == nil { try await findDevice(try pairingSlot(code: code)) } else { nil }
+        return try await Task.detached {
+            try client.redeemCode(code: code, address: address, device: device)
+        }.value
     }
 
     /// The name this iPhone shows a Device under from now on; a blank one changes nothing.

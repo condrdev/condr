@@ -25,6 +25,7 @@ import uniffi.condr_mobile.PaneView
 import uniffi.condr_mobile.SavedDevice
 import uniffi.condr_mobile.TerminalScreen
 import uniffi.condr_mobile.WorkspaceView
+import uniffi.condr_mobile.pairingSlot
 
 /** A Pane on a Device, as the lists and routes name one. */
 @kotlinx.serialization.Serializable data class PaneRef(val address: String, val pane: ULong)
@@ -53,6 +54,8 @@ class Session(
   private val alerts: Alerts,
   private val router: Router,
   private val context: Context,
+  /** The Device id showing a pairing code with a slot, from Condr Cloud (ADR 0098). */
+  private val findDevice: suspend (String) -> String = { PairingLookup.device(it) },
 ) {
   var devices: List<DeviceView> by mutableStateOf(client.devices())
     private set
@@ -198,6 +201,16 @@ class Session(
     devices = client.devices()
     workspaces[device.address] = client.workspaces(device.address)
     return device
+  }
+
+  /**
+   * The link a pairing code stands for (ADR 0098), which [pair] then takes: redeemed Direct at
+   * `address`, or without one at the Device Condr Cloud finds by the code's slot. The exchange runs
+   * off the main thread.
+   */
+  suspend fun redeem(code: String, address: String?): String {
+    val device = if (address == null) findDevice(pairingSlot(code)) else null
+    return withContext(Dispatchers.IO) { client.redeemCode(code, address, device) }
   }
 
   /** The name this phone shows a Device under from now on; a blank one changes nothing. */

@@ -32,6 +32,9 @@ class FakeClient(private val onPush: (Boolean) -> Unit = {}) : CompanionInterfac
 
   override fun pair(link: String, label: String?): SavedDevice = SavedDevice(link, label ?: "")
 
+  override fun redeemCode(code: String, address: String?, device: String?): String =
+    "p2p://desk.secret"
+
   override fun paste(address: String, pane: ULong, text: String) {}
 
   override fun rename(address: String, label: String) {}

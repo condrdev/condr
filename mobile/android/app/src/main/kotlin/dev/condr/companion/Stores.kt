@@ -79,7 +79,8 @@ class Stores(
       val client = DemoClient(scene)
       // The lock scene shows the lock, which is off until the owner turns it on.
       if (scene == DemoScene.LOCK) preferences.lockOn = true
-      val session = Session(client, DemoWorld.FINGERPRINT, saved, alerts, router, context)
+      val session =
+        Session(client, DemoWorld.FINGERPRINT, saved, alerts, router, context) { DemoWorld.JPDEV }
       val macmini1 = PaneRef(DemoWorld.MACMINI, 1u)
       when (scene) {
         DemoScene.DEVICES -> router.tab = AppTab.DEVICES

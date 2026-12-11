@@ -480,6 +480,10 @@ class DemoClient(scene: DemoScene) : CompanionInterface {
 
   override fun cloudToken(): String = ""
 
+  /** Any code stands for the demo's one Invite. */
+  override fun redeemCode(code: String, address: String?, device: String?): String =
+    DemoWorld.JPDEV + ".f3a91c0d"
+
   override fun pair(link: String, label: String?): SavedDevice {
     if (!(link.startsWith("p2p://") || link.startsWith("tcp://")) || '.' !in link) {
       throw MobileException.Invalid("That isn't a pairing link. It starts with p2p:// or tcp://.")
