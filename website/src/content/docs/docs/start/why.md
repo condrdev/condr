@@ -65,5 +65,5 @@ Condr does not build a second-hand chat interface, take over the conversation lo
 ## Next steps
 
 - [Getting started](/docs/start/getting-started/): install and set up your first remote connection in a few minutes.
-- [Remote connections](/docs/using/remote/): learn how to set up SSH, Noise TCP and P2P NAT traversal in detail.
+- [Remote connections](/docs/using/remote/): learn how to set up SSH, Direct (Noise over TCP) and P2P NAT traversal in detail.
 - [Core concepts](/docs/start/concepts/): understand the entity hierarchy of Device, Server, Workspace and Pane in depth.

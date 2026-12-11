@@ -18,7 +18,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-pub use condr_client::{P2pEndpoint, TcpEndpoint};
+pub use condr_client::{P2pEndpoint, PairingCode, PairingError, TcpEndpoint};
 pub(crate) use local::acquire_local_bind_lock;
 pub use local::{EndpointListener, default_socket_path};
 pub use saved::{SavedServer, load_saved_servers, save_saved_servers};
@@ -44,7 +44,7 @@ impl Endpoint {
         }
         if text.starts_with("tcp://") {
             let key = client_key.ok_or_else(|| {
-                io::Error::other("this device has no TCP key; see the startup error")
+                io::Error::other("this device has no key for Direct devices; see the startup error")
             })?;
             return TcpEndpoint::parse(text, key.clone()).map(Self::Tcp);
         }
@@ -110,21 +110,7 @@ impl Endpoint {
         if matches!(self, Self::Ssh(_) | Self::P2p(_)) {
             return format!("could not connect to {self}: {error}");
         }
-        match error.kind() {
-            io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused => {
-                format!("nothing is listening at {self}")
-            }
-            io::ErrorKind::PermissionDenied => {
-                format!("the device at {self} refused this connection: {error}")
-            }
-            io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => {
-                format!("the device at {self} did not answer in time")
-            }
-            io::ErrorKind::HostUnreachable | io::ErrorKind::NetworkUnreachable => {
-                format!("{self} is unreachable from this machine")
-            }
-            _ => format!("could not connect to {self}: {error}"),
-        }
+        describe_reach_error(self, error)
     }
 
     pub fn as_local_path(&self) -> Option<&Path> {
@@ -172,11 +158,84 @@ impl condr_client::Connector for Endpoint {
     }
 }
 
+/// How a pairing code finds its Device (ADR 0098).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum CodeRoute {
+    /// At an address the person typed: `host`, `host:port` or `[v6]:port`.
+    Direct(String),
+    /// Through Condr Cloud, which knows the Device holding the code's slot.
+    PeerToPeer,
+}
+
+/// Says why a socket at `target` could not be reached, as a connection reports it.
+fn describe_reach_error(target: &dyn fmt::Display, error: &io::Error) -> String {
+    match error.kind() {
+        io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused => {
+            format!("nothing is listening at {target}")
+        }
+        io::ErrorKind::PermissionDenied => {
+            format!("the device at {target} refused this connection: {error}")
+        }
+        io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => {
+            format!("the device at {target} did not answer in time")
+        }
+        io::ErrorKind::HostUnreachable | io::ErrorKind::NetworkUnreachable => {
+            format!("{target} is unreachable from this machine")
+        }
+        _ => format!("could not connect to {target}: {error}"),
+    }
+}
+
+/// Redeems a pairing code (ADR 0098) and returns the link it stands for, which pairs
+/// exactly as the pasted link would. Direct connects from this process, as a TCP
+/// connection does; Peer-to-peer asks this machine's Server to find the Device and dial
+/// it, as its connections do (ADR 0025).
+pub fn redeem_code(code: &PairingCode, route: &CodeRoute) -> Result<String, PairingError> {
+    match route {
+        CodeRoute::Direct(address) => {
+            let (host, port) = condr_client::direct_address(address)?;
+            let (device, invite) = TcpEndpoint::redeem(&host, port, code).map_err(|error| {
+                let PairingError::Io(error) = error else {
+                    return error;
+                };
+                let target = if host.contains(':') {
+                    format!("[{host}]:{port}")
+                } else {
+                    format!("{host}:{port}")
+                };
+                PairingError::Io(io::Error::new(
+                    error.kind(),
+                    describe_reach_error(&target, &error),
+                ))
+            })?;
+            Ok(condr_client::pairing::direct_link(
+                &device, &invite, &host, port,
+            ))
+        }
+        CodeRoute::PeerToPeer => {
+            let mut stream = connect_tunnel(&condr_core::protocol::ClientHandshake::TunnelSlot {
+                slot: code.slot().to_owned(),
+            })?;
+            stream.set_read_timeout(Some(condr_client::SLOW_HANDSHAKE_TIMEOUT))?;
+            let (device, invite) = condr_client::pairing::redeem(&mut stream, code)?;
+            Ok(condr_client::pairing::p2p_link(&device, &invite))
+        }
+    }
+}
+
 /// Asks this machine's Server to dial the Device; the returned stream carries the
 /// remote Server's frames from its `Welcome` on, or one `Error` if the dial failed.
 /// Inside a Pane that is the Pane's Server; elsewhere the default Server, started
 /// when it is not running, as the GUI does (ADR 0025).
 fn tunnel(p2p: &P2pEndpoint) -> io::Result<EndpointStream> {
+    connect_tunnel(&condr_core::protocol::ClientHandshake::Tunnel {
+        device: *p2p.device.as_bytes(),
+        invite: p2p.invite.as_ref().map(|invite| *invite.as_bytes()),
+    })
+}
+
+/// Sends `request`, a `Tunnel` or `TunnelSlot`, to this machine's Server.
+fn connect_tunnel(request: &condr_core::protocol::ClientHandshake) -> io::Result<EndpointStream> {
     let local = match std::env::var(condr_core::PaneEnvironment::SOCKET_PATH) {
         Ok(value) => Endpoint::from_env_value(&value)?,
         Err(_) => crate::server::ensure_local_server()?,
@@ -193,13 +252,7 @@ fn tunnel(p2p: &P2pEndpoint) -> io::Result<EndpointStream> {
             ),
         )
     })?;
-    condr_core::protocol::write_message(
-        &mut stream,
-        &condr_core::protocol::ClientHandshake::Tunnel {
-            device: *p2p.device.as_bytes(),
-            invite: p2p.invite.as_ref().map(|invite| *invite.as_bytes()),
-        },
-    )
-    .map_err(|error| io::Error::other(error.to_string()))?;
+    condr_core::protocol::write_message(&mut stream, request)
+        .map_err(|error| io::Error::other(error.to_string()))?;
     Ok(EndpointStream::Tunnel(stream))
 }

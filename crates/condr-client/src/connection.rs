@@ -143,10 +143,14 @@ impl Refused {
             Refusal::IncompatibleProtocol | Refusal::Malformed(_) | Refusal::Unknown => {
                 io::ErrorKind::InvalidData
             }
-            Refusal::NotAuthorized(_) | Refusal::PairingFailed(_) | Refusal::DeviceRevoked => {
-                io::ErrorKind::PermissionDenied
-            }
+            Refusal::NotAuthorized(_)
+            | Refusal::PairingFailed(_)
+            | Refusal::DeviceRevoked
+            | Refusal::CodeWrong
+            | Refusal::CodeRetired
+            | Refusal::CodeGone => io::ErrorKind::PermissionDenied,
             Refusal::TunnelFailed(_) => io::ErrorKind::HostUnreachable,
+            Refusal::CodeUnknown => io::ErrorKind::NotFound,
         }
     }
 }

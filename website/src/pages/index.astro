@@ -151,7 +151,7 @@ const copyIcon = `<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5
         <h2 class="lit" data-lit>Every machine. One window.</h2>
         <p>Your laptop, the build server and the GPU box, in one sidebar. Their ports at localhost, their files a drop away.</p>
         <div class="methods" role="tablist" aria-label="Ways to connect a Device">
-          {["SSH", "P2P", "TCP"].map((m, i) => <button class="method" type="button" role="tab" aria-selected={i === 0 ? "true" : "false"} data-method={m.toLowerCase()}>{m}</button>)}
+          {[["SSH", "ssh"], ["P2P", "p2p"], ["Direct", "tcp"]].map(([m, id], i) => <button class="method" type="button" role="tab" aria-selected={i === 0 ? "true" : "false"} data-method={id}>{m}</button>)}
         </div>
       </div>
       <svg class="net-links" viewBox="0 0 1000 640" preserveAspectRatio="none" aria-hidden="true">

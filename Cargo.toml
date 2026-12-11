@@ -86,11 +86,18 @@ getrandom = "0.3"
 curve25519-dalek = { version = "4.1", default-features = false }
 # Ed25519 seed -> X25519 Noise key (ADR 0025); the hash Ed25519 itself uses.
 sha2 = { version = "0.10", default-features = false }
+# A pairing code's exchange (ADR 0098): SPAKE2 on Ed25519, the version Magic Wormhole's Rust
+# implementation uses; HMAC confirms the derived key and ChaCha20-Poly1305, already built
+# for Noise, seals the Invite under it.
+spake2 = "0.4"
+hmac = "0.12"
+chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
 # Peer-to-peer connections (ADR 0026): QUIC dialled by Device key, hole punching, relay.
 iroh = { version = "1.2", default-features = false, features = ["tls-ring"] }
 # This machine's network addresses for a TCP Invite's host (ADR 0040); already built for iroh.
 netwatch = "0.19"
-# The Invite drawn as a QR code for the Companion to scan (ADR 0040); no dependencies.
+# The Invite drawn as a QR code for the Companion to scan, by the GUI (ADR 0040) and
+# `condr server invite` (ADR 0098); no dependencies.
 qrcode = { version = "0.14", default-features = false }
 # Pushes to Condr Cloud (ADR 0047): the reqwest iroh already builds, on its ring provider,
 # plus the system proxy hyper-util already reads for the relay (ADR 0038).

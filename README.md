@@ -35,7 +35,7 @@ Condr has two parts:
 ## Features
 
 - **Stays running** — Close your laptop or lose the connection, and your agents and long-running tasks carry on. Reconnect any time and pick up right where you left off.
-- **Remote access** — No more switching windows: see every local and remote agent in one place. SSH, TCP and zero-config P2P with NAT traversal are built in.
+- **Remote access** — No more switching windows: see every local and remote agent in one place. SSH, Direct and zero-config P2P with NAT traversal are built in.
 - **Agent status** — The sidebar shows what each agent is doing. Condr notifies you when an agent finishes a task.
 - **Agent driven** — Agents can drive Condr in turn: create panes on their own, hand out tasks across panes, and talk to other agents. Set up a Team, and its lead agent brings in agents from other vendors and passes work between them.
 - **Worktrees** — Give each agent a git worktree of its own. Condr copies your ignored files, runs your setup before the agent starts, and cleans up when you remove it.
@@ -105,7 +105,7 @@ Condr manages every agent task, local and remote, across machines from a single 
 
 - **SSH**: for remote servers or cloud hosts you already reach with OpenSSH. Reuses your existing configuration as is.
 - **P2P**: for networks where both sides sit behind NAT or a firewall with no public IP. Connects directly through hole punching when it can, or through an encrypted relay when it can't.
-- **TCP**: for servers with a fixed IP or reachable directly on the LAN. All traffic is end-to-end encrypted with `Noise_IKpsk2`.
+- **Direct**: for servers with a fixed IP or reachable directly on the LAN. All traffic is end-to-end encrypted with `Noise_IKpsk2`.
 
 See [Remote connections](https://condr.dev/docs/using/remote/) in the docs for the setup steps.
 

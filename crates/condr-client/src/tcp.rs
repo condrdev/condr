@@ -89,6 +89,35 @@ impl TcpEndpoint {
         self
     }
 
+    /// Redeems a pairing code at this address (ADR 0098): a record of length zero, which
+    /// no Noise handshake sends, then the code's exchange. Returns the Device id and Invite
+    /// the code stands for; the port and host are the link's.
+    pub fn redeem(
+        host: &str,
+        port: u16,
+        code: &crate::PairingCode,
+    ) -> Result<(PublicKey, Secret), crate::PairingError> {
+        use std::io::Write as _;
+        let mut socket = connect_tcp(host, port)?;
+        socket.set_read_timeout(Some(crate::HANDSHAKE_TIMEOUT))?;
+        socket.write_all(&[0, 0])?;
+        // A Server that predates codes closes on the zero-length record with the rest of
+        // the frame unread, which resets the connection rather than ending it.
+        crate::pairing::redeem(&mut socket, code).map_err(|error| match error {
+            crate::PairingError::Io(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::ConnectionReset
+                        | io::ErrorKind::ConnectionAborted
+                        | io::ErrorKind::BrokenPipe
+                ) =>
+            {
+                crate::PairingError::Outdated
+            }
+            other => other,
+        })
+    }
+
     /// Dials the Server and starts the Noise handshake, which runs on first use.
     pub fn connect(&self) -> io::Result<NoiseStream> {
         NoiseStream::initiator(
@@ -98,6 +127,31 @@ impl TcpEndpoint {
             self.invite.as_ref(),
         )
     }
+}
+
+/// The port a Direct address names when it names none, the one Settings suggests.
+pub const DIRECT_PORT: u16 = 2637;
+
+/// Splits a Direct address into host and port, [`DIRECT_PORT`] when it names none. A bare
+/// IPv6 address has several colons and takes the default port; one with a port is
+/// bracketed.
+pub fn direct_address(text: &str) -> io::Result<(String, u16)> {
+    let text = text.trim();
+    let bare_v6 = !text.starts_with('[') && text.matches(':').count() > 1;
+    if bare_v6 || !text.contains(':') {
+        let host = text.trim_start_matches('[').trim_end_matches(']');
+        if host.is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "the host is empty",
+            ));
+        }
+        return Ok((host.to_owned(), DIRECT_PORT));
+    }
+    if text.starts_with('[') && text.ends_with(']') {
+        return Ok((text[1..text.len() - 1].to_owned(), DIRECT_PORT));
+    }
+    TcpEndpoint::split_authority(text)
 }
 
 /// How long a TCP connect may take before the device is reported as not answering;
@@ -142,4 +196,22 @@ pub fn configure_tcp(stream: &TcpStream) -> io::Result<()> {
         .with_time(Duration::from_secs(15))
         .with_interval(Duration::from_secs(5));
     socket2::SockRef::from(stream).set_tcp_keepalive(&keepalive)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_direct_address_takes_the_default_port_unless_it_names_one() {
+        let parsed = |text| direct_address(text).unwrap();
+        assert_eq!(parsed("desk.local"), ("desk.local".into(), DIRECT_PORT));
+        assert_eq!(parsed(" 192.168.1.5:4000 "), ("192.168.1.5".into(), 4000));
+        assert_eq!(parsed("fe80::1"), ("fe80::1".into(), DIRECT_PORT));
+        assert_eq!(parsed("[fe80::1]"), ("fe80::1".into(), DIRECT_PORT));
+        assert_eq!(parsed("[fe80::1]:4000"), ("fe80::1".into(), 4000));
+        for invalid in ["", "desk:", "desk:0", "desk:http", "[]"] {
+            assert!(direct_address(invalid).is_err(), "{invalid:?}");
+        }
+    }
 }

@@ -265,6 +265,13 @@ pub(in crate::app) enum SettingsLeave {
     Target(SettingsTarget),
 }
 
+/// What a Copy button on the pairing card put on the clipboard (ADR 0098).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum InviteCopy {
+    Code,
+    Link,
+}
+
 /// Settings while it shows over the main window (ADR 0089): the page and Device picked,
 /// drafts, submission feedback and widget state. Applied preferences and Server reports
 /// live on `Condr`; leaving Settings drops this.
@@ -302,8 +309,8 @@ pub(super) struct SettingsView {
     /// The selected Device's connection the Server pages last asked about: a Settings
     /// window opened before it connected, or that saw it reconnect, asks again.
     asked: Option<(ConnectionKey, u64)>,
-    /// The Copy button says "Copied" for a moment after a click.
-    pub(super) invite_copied: bool,
+    /// What a Copy button put on the clipboard, which it says for a moment after a click.
+    pub(super) invite_copied: Option<InviteCopy>,
     pub(super) _invite_copied_reset: Option<Task<()>>,
     /// The page shown, and on Repositories the repository whose editor shows.
     pub(super) page: SettingsPageId,
@@ -496,7 +503,7 @@ impl SettingsView {
             invite_host,
             invite_tcp: false,
             asked: None,
-            invite_copied: false,
+            invite_copied: None,
             _invite_copied_reset: None,
             saved: None,
             _saved_clear: None,

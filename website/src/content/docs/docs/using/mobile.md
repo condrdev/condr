@@ -35,11 +35,11 @@ To update, install a newer APK over it: every APK is signed with the same key, s
 ## Pair a computer
 
 1. In Condr on the computer, open **Settings › Paired devices**.
-2. If **Add a phone or computer** says other devices can't connect yet, click **Allow connections**, then **Restart**. This turns on Peer-to-peer, which works from any network; restarting stops every Pane and Agent on the computer. If the phone can reach the computer's address directly, you can turn on **TCP** under **Connections** instead.
+2. If **Add a phone or computer** says other devices can't connect yet, click **Allow connections**, then **Restart**. This turns on Peer-to-peer, which works from any network; restarting stops every Pane and Agent on the computer. If the phone can reach the computer's address directly, you can turn on **Direct** under **Connections** instead.
 3. Click **Show pairing code**.
 4. On the phone, tap **Pair with Your Computer**, then **Scan Code**, and give the computer a name.
 
-A pairing code works once and expires after 10 minutes. On a computer without the desktop app, run `condr server invite` and tap **Paste a Link Instead** on the phone; see [Remote connections](/docs/using/remote/) for turning on Peer-to-peer or TCP from the command line.
+The QR code works once and expires after 10 minutes. On a computer without the desktop app, run `condr server invite` and scan the QR code it prints in a wide enough terminal, or tap **Paste a Link Instead** on the phone and paste its link; see [Remote connections](/docs/using/remote/) for turning on Peer-to-peer or Direct from the command line.
 
 To try the app without a computer, tap **No computer to pair? Try Demo** under **Scan Code**.
 
@@ -57,7 +57,7 @@ To try the app without a computer, tap **No computer to pair? Try Demo** under *
 ## Limits
 
 * The app is connected only while it is open. It gets a notification when an Agent finishes, fails or needs you; on Android that takes Google Play services, and a phone without them updates only while the app is open.
-* Computers connected over SSH can't be paired with the phone. Use Peer-to-peer or TCP.
+* Computers connected over SSH can't be paired with the phone. Use Peer-to-peer or Direct.
 * Phones only; no iPad or tablet layout.
 
 ---

@@ -15,7 +15,7 @@ description: 先查看 Server 状态和日志，再按症状排查启动、连�
 condr server status
 ```
 
-* **输出指标**：包含运行状态、socket 路径、设备指纹、程序版本与协议号、持续运行时长、TCP 监听地址、Peer-to-peer 状态，以及当前维护的 Workspace、Tab、Pane、Agent、窗口和 TCP 设备总数。
+* **输出指标**：包含运行状态、socket 路径、设备指纹、程序版本与协议号、持续运行时长、Direct 监听地址、Peer-to-peer 状态，以及当前维护的 Workspace、Tab、Pane、Agent、窗口和已连接设备总数。
 * **Pending 状态**：若已持久化的监听地址或 Peer-to-peer 配置与当前内存运行态不一致，输出中会包含一行 `Pending`，提示需重启 Server 使修改生效。
 * **Recent errors**：按时间正序列出当前 Server 启动后产生的最近 20 条警告与错误记录。
 * **JSON 输出格式**：追加 `--json` 参数可直接输出结构化 JSON 数据，便于随 Issue 提交反馈。
@@ -60,8 +60,8 @@ The Condr server could not start on this device. Click Connect to try again.
 
 面板伴随的具体错误诊断中会包含 `condr-server did not become ready`、对应 `.stderr` 文件的路径，以及该文件中本次启动以来的输出。常见故障诱因包括：
 
-* **TCP 监听地址绑定失败**：`.stderr` 出现 `failed to listen on tcp://…`，导致 Server 初始化流程阻断。解决方案为变更端口，或直接移除 `config.toml` 内的 `[server] listen` 字段。
-* **设备密钥文件权限过宽**：启用 TCP 监听时 Server 需校验并读取本机设备密钥。在 Linux 及 macOS 操作系统下，若密钥文件具备组或其他用户读取权限，`.stderr` 将记录 `… is readable by other users (mode …); make it 0600 or delete it`。依照提示执行权限变更，将其重置为 `0600`。
+* **Direct 监听地址绑定失败**：`.stderr` 出现 `failed to listen on tcp://…`，导致 Server 初始化流程阻断。解决方案为变更端口，或直接移除 `config.toml` 内的 `[server] listen` 字段。
+* **设备密钥文件权限过宽**：开启 Direct 时 Server 需校验并读取本机设备密钥。在 Linux 及 macOS 操作系统下，若密钥文件具备组或其他用户读取权限，`.stderr` 将记录 `… is readable by other users (mode …); make it 0600 or delete it`。依照提示执行权限变更，将其重置为 `0600`。
 * **缺少 `condr` 可执行程序**：报错明确指出 `condr is not installed beside condr-gui`。发行版桌面应用已默认打包 `condr`。此问题通常发生在自行编译了窗口客户端但未配套编译 `condr` CLI 的场景。
 
 若 `[server] listen` 配置的格式解析异常，Server 不会报错阻断，而是将其降级视为未配置监听。Peer-to-peer 组件启动异常亦不会导致整个 Server 崩溃，对应事件将以 `p2p endpoint not bound` 写入日志。
@@ -113,9 +113,9 @@ Agent 状态只来自 Agent 自身。支持 Program Status Protocol 的 Agent �
 | :--- | :--- |
 | `SSH could not reach the device.` | 在终端执行 `ssh user@host`，确认基础登录可用后，进一步运行 `ssh user@host condr --version`。若报告找不到程序，请参考下文在连接串中显式声明绝对路径 |
 | `SSH reached the device, but Condr is not running there.` | Condr 已在远端触发启动 Server 尝试但未成功拉起通信。需直接登入该设备执行 `condr server start`，捕获终端报错输出 |
-| `The device refused this connection.` | 目标设备未配置互信、认证已作废，或远端设备私钥已变更。在目标设备重新生成 `condr server invite`，使用全新链接重新配对 |
+| `The device refused this connection.` | 目标设备未配置互信、认证已作废，或远端设备私钥已变更。在目标设备重新运行 `condr server invite`，使用新的配对码重新配对 |
 | `Nothing answers at this address.` | 远端设备上的 Server 尚未启动，或本地配置的网络地址、通信端口存在拼写错误 |
-| `The device did not answer.` | 目标设备处于休眠挂起、断网状态，或网络流量遭到防火墙阻断。TCP、SSH 及 Peer-to-peer 机制均在持续超时 10 秒后终止握手 |
+| `The device did not answer.` | 目标设备处于休眠挂起、断网状态，或网络流量遭到防火墙阻断。Direct、SSH 及 Peer-to-peer 机制均在持续超时 10 秒后终止握手 |
 | `This device cannot reach that address.` | 本地网络路由异常或 VPN 阻断了通信，请核查本机网络与 VPN 设置 |
 | `The device closed the connection.` | 目标设备上的 Server 进程已停止、意外终止或正在重启 |
 
@@ -135,6 +135,18 @@ Condr 以纯非交互模式执行底层 `ssh` 进程，期间无法提供交互�
 * **邀请凭据失效**：诊断原因显示 `invite unknown, used or expired` 时，表明邀请码已过期或已被消耗，必须在服务端重新生成凭据。
 * **本机中转 Server 未运行**：P2P 会话需借由本机 Server 发起通信路由。诊断日志若提示 `this machine's Server is unreachable`，请先确保本机的 Server 处于正常运行状态。
 * **网络只能通过代理上网**：在 **设置 › 网络**（Settings › Network）中配置代理。**系统**（System，默认）优先读取 `HTTPS_PROXY` 或 `ALL_PROXY`，再回退到 Windows 或 macOS 的系统代理；**手动**（Manual）支持手动填写代理 URL，例如 `http://user:password@proxy:8080`。当 Server 作为服务运行时，无法读取 shell 环境变量，此时建议使用 **手动**（Manual）。Peer-to-peer 仅在 Server 启动时加载代理，修改后请点击 **重启以应用**（Restart to apply）。Server 日志中的 `p2p endpoint bound` 会显示当前生效的代理。这类网络通常无法打洞直连，连接会持续通过 relay 转发。
+
+### 配对码被拒绝
+
+**连接远程设备**（Connect Remote Device）会在配对码下方说明原因：
+
+| 提示 | 处理方法 |
+| :--- | :--- |
+| `没有设备在显示这个配对码` | 通过 Peer-to-peer 连接时，没有设备在 Condr Cloud 登记这个配对码。请核对配对码，并确认对方设备已开启 Peer-to-peer；若对方没有显示配对码，请点击 **粘贴链接**（Paste link）粘贴它的链接 |
+| `配对码不对` | 核对后重新输入。输错五次后配对码失效 |
+| `这个配对码输错次数太多，已失效，请重新生成` | 在对方设备点击 **更换配对码**（New code），或重新运行 `condr server invite`。它的二维码和链接仍然可用 |
+| `这个配对码已过期或已被使用` | 在对方设备重新生成配对码 |
+| `对方的 Condr 版本太旧，不支持配对码，请粘贴链接` | 点击 **粘贴链接**（Paste link），粘贴对方设备显示的链接，或升级那台设备上的 Condr |
 
 ---
 

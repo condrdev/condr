@@ -25,9 +25,11 @@ pub(crate) mod test_support;
 pub mod upgrade;
 
 pub use client::{ClientConnection, Refused};
+pub use condr_client::{DIRECT_PORT, direct_address};
 pub use endpoint::{
-    ConnectionCancellation, Endpoint, EndpointStream, P2pEndpoint, SavedServer, TcpEndpoint,
-    default_socket_path, load_saved_servers, save_saved_servers,
+    CodeRoute, ConnectionCancellation, Endpoint, EndpointStream, P2pEndpoint, PairingCode,
+    PairingError, SavedServer, TcpEndpoint, default_socket_path, load_saved_servers, redeem_code,
+    save_saved_servers,
 };
 pub use noise::{DeviceKey, PublicKey, Secret, ServerIdentity};
 pub use server::{

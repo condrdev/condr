@@ -279,9 +279,21 @@ pub(crate) fn run(directory: PathBuf) {
     shot(&mut cx, window, &directory, "01k-connect-over-ssh-typed");
     close_dialog(&mut cx, window);
     update(&mut cx, window, &view, |this, window, cx| {
-        this.open_add_device(Some(AddDeviceWay::PairingLink), window, cx)
+        this.open_add_device(Some(AddDeviceWay::Direct), window, cx)
     });
-    shot(&mut cx, window, &directory, "01l-pair-a-device");
+    // Connect with nothing typed: each field says what it needs.
+    cx.simulate_keystrokes(window, "enter");
+    shot(&mut cx, window, &directory, "01l-connect-over-direct");
+    close_dialog(&mut cx, window);
+    update(&mut cx, window, &view, |this, window, cx| {
+        this.open_add_device(Some(AddDeviceWay::PeerToPeer), window, cx)
+    });
+    cx.simulate_input(window, "k7qf2m9x");
+    shot(&mut cx, window, &directory, "01l-connect-over-peer-to-peer");
+    update(&mut cx, window, &view, |this, window, cx| {
+        this.switch_pair_mode(window, cx)
+    });
+    shot(&mut cx, window, &directory, "01l-connect-with-a-link");
     close_dialog(&mut cx, window);
 
     tasks(&mut cx, window, &view, &mut admin, workspace_id, &directory);
@@ -1333,6 +1345,50 @@ fn git_graph(
     cx.update(|cx| apply_appearance(Appearance::Light, None, cx));
     shot(cx, window, directory, "05r-settings-sidebar-light");
     cx.update(|cx| apply_appearance(appearance, None, cx));
+    // Settings > Paired devices showing a pairing code (ADR 0098), both routes on.
+    cx.update_window(window, |_, _, cx| {
+        settings_view.update(cx, |this, cx| {
+            this.go_to(SettingsTarget::Page(SettingsPageId::Paired), cx)
+        })
+    })
+    .unwrap();
+    let mut reach = (None, false);
+    update(cx, window, view, |this, _, cx| {
+        use condr_core::protocol::{ServerAdminResponse, ServerMessage};
+        let connection = this.connection_mut(1).unwrap();
+        reach = (connection.running_listen.clone(), connection.running_p2p);
+        connection.running_listen = Some("0.0.0.0:2637".into());
+        connection.listen = connection.running_listen.clone();
+        connection.running_p2p = true;
+        connection.p2p = true;
+        let generation = connection.connect_generation;
+        this.handle_incoming(
+            1,
+            generation,
+            Incoming::Message(ServerMessage::ServerAdmin(ServerAdminResponse::Invite {
+                code: Some("K7QF-2M9X".into()),
+                code_registered: true,
+                tcp: Some("tcp://key.secret@<host>:2637".into()),
+                p2p: Some("p2p://key.secret".into()),
+                expires_in_secs: 600,
+                hosts: vec!["192.168.1.20".into(), "studio.local".into()],
+            })),
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    shot(cx, window, directory, "05r3-settings-pairing");
+    cx.update(|cx| apply_appearance(Appearance::Light, None, cx));
+    shot(cx, window, directory, "05r3-settings-pairing-light");
+    cx.update(|cx| apply_appearance(appearance, None, cx));
+    update(cx, window, view, |this, _, cx| {
+        let connection = this.connection_mut(1).unwrap();
+        (connection.running_listen, connection.running_p2p) = reach;
+        connection.listen = connection.running_listen.clone();
+        connection.p2p = connection.running_p2p;
+        connection.invite = None;
+        cx.notify();
+    });
     // Settings > About's Updates row (ADR 0097): a package downloading, then ready.
     let available = |package| {
         super::updates::UpdateState::Available(super::updates::AvailableUpdate {

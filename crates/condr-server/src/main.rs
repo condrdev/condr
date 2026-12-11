@@ -9,6 +9,7 @@ use condr_server::noise::{self, ServerIdentity};
 use serde_json::json;
 
 mod cli;
+mod invite_qr;
 
 /// The Condr Server and its command line.
 ///
@@ -82,7 +83,8 @@ enum Command {
 }
 
 /// One Server per machine. It always answers on its private local socket; `--listen`
-/// adds a TCP address for other devices and remembers it in `config.toml`.
+/// accepts Direct connections from other devices on an address too and remembers it in
+/// `config.toml`.
 #[derive(Subcommand)]
 enum ServerCommand {
     /// Forward stdin/stdout to the running Server's private local socket (for SSH)
@@ -93,7 +95,7 @@ enum ServerCommand {
     },
     /// Start the Server detached unless it is already running
     Start {
-        /// Also listen on this TCP address from now on (saved to config.toml)
+        /// Also accept Direct connections on this address from now on (saved to config.toml)
         #[arg(long, value_name = "ADDR")]
         listen: Option<SocketAddr>,
         /// Also accept Peer-to-peer connections from now on (saved to config.toml)
@@ -105,7 +107,7 @@ enum ServerCommand {
     },
     /// Stop the Server, wait for shutdown, then start it detached
     Restart {
-        /// Also listen on this TCP address from now on (saved to config.toml)
+        /// Also accept Direct connections on this address from now on (saved to config.toml)
         #[arg(long, value_name = "ADDR")]
         listen: Option<SocketAddr>,
         /// Also accept Peer-to-peer connections from now on (saved to config.toml)
@@ -186,9 +188,9 @@ enum ServerCommand {
         #[command(flatten)]
         options: RunOptions,
     },
-    /// Print a one-time invite that pairs a new device over TCP
+    /// Print a one-time pairing code, QR code and link that pair a new device
     Invite,
-    /// List the devices paired over TCP
+    /// List the paired devices
     Clients,
     /// Revoke a paired device by its fingerprint, or a unique prefix of it, and drop its
     /// live connections
@@ -211,7 +213,7 @@ struct RunOptions {
     /// Local socket or named pipe path; defaults to the platform path
     #[arg(long, value_name = "PATH")]
     endpoint: Option<PathBuf>,
-    /// Also listen on this TCP address, overriding config.toml for this run
+    /// Also accept Direct connections on this address, overriding config.toml for this run
     #[arg(long, value_name = "ADDR")]
     listen: Option<SocketAddr>,
     /// Also accept Peer-to-peer connections, overriding config.toml for this run
@@ -588,10 +590,7 @@ fn run_server_command(command: ServerCommand) -> io::Result<i32> {
             field("Agents", agents);
             field("Clients", clients);
             field("Streams", format_args!("{streams} open"));
-            field(
-                "Devices",
-                format_args!("{} connected over TCP", connected.len()),
-            );
+            field("Devices", format_args!("{} connected", connected.len()));
             if !recent_errors.is_empty() {
                 println!();
                 println!("Recent errors");
@@ -743,7 +742,7 @@ fn run_server_command(command: ServerCommand) -> io::Result<i32> {
             let config = ServerConfig::default();
             if config.listen.is_none() && !config.p2p {
                 return Err(failure(
-                    "neither a TCP listener nor Peer-to-peer is enabled",
+                    "neither Direct nor Peer-to-peer is enabled",
                     ["run `condr server start --listen <addr>` or `condr server start --p2p` first"
                         .to_owned()],
                 ));
@@ -754,25 +753,49 @@ fn run_server_command(command: ServerCommand) -> io::Result<i32> {
                 p2p,
                 expires_in_secs,
                 hosts,
+                code,
+                code_registered,
             } = response
             else {
                 return Err(unexpected(&response));
             };
+            // The QR code holds the link the Companion scans: Peer-to-peer's, else the
+            // Direct link at the likeliest host (ADR 0098).
+            let scanned = p2p.clone().or_else(|| {
+                let host = hosts.first()?;
+                Some(tcp.as_deref()?.replace("<host>", host))
+            });
+            if let Some(lines) = scanned.as_deref().and_then(invite_qr::lines) {
+                for line in lines {
+                    println!("{line}");
+                }
+                println!();
+            }
+            // A code alone finds this Device through Condr Cloud; with Direct, beside an
+            // address, it needs nothing else.
+            match code.filter(|_| code_registered || tcp.is_some()) {
+                Some(code) => field("Code", code),
+                None if p2p.is_some() => field(
+                    "Code",
+                    "unavailable: Condr Cloud could not be reached; use the link",
+                ),
+                None => {}
+            }
             field(
                 "Expires",
                 format_args!("in {} minutes", expires_in_secs / 60),
             );
-            if let Some(tcp) = tcp {
-                field("TCP", tcp);
-                // What `<host>` may be, most likely first (ADR 0040).
-                if !hosts.is_empty() {
-                    field("Hosts", hosts.join(", "));
-                }
+            // The addresses another device enters with the code, most likely first.
+            if tcp.is_some() && !hosts.is_empty() {
+                field("Hosts", hosts.join(", "));
             }
             if let Some(p2p) = p2p {
                 field("Peer-to-peer", p2p);
             }
-            field("Next", "in Condr, Connect Remote Device and paste a link");
+            field(
+                "Next",
+                "scan the QR code with the Condr app, or in Condr, Connect Remote Device and enter the code",
+            );
             Ok(0)
         }
         ServerCommand::Clients => {

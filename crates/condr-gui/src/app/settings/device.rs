@@ -100,7 +100,7 @@ impl SettingsView {
                 let route = match &c.endpoint {
                     Endpoint::Local(_) => None,
                     Endpoint::Ssh(_) => Some(t!("settings.header.over_ssh")),
-                    Endpoint::Tcp(_) => Some(t!("settings.header.over_tcp")),
+                    Endpoint::Tcp(_) => Some(t!("settings.header.over_direct")),
                     Endpoint::P2p(_) => Some(t!("settings.header.over_p2p")),
                 };
                 (c.status, route)

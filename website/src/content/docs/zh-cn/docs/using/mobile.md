@@ -35,11 +35,11 @@ description: 在 iPhone 上安装 Condr，与你的电脑配对，离开工位�
 ## 配对电脑
 
 1. 在电脑端的 Condr 中打开 **设置 › 已配对设备**（Settings › Paired devices）。
-2. 如果 **添加手机或电脑**（Add a phone or computer）提示其他设备尚无法连接，点击 **允许连接**（Allow connections），然后点击 **重启**（Restart）。这会开启适用于各种网络环境的 Peer-to-peer；重启会停止该电脑上的所有 Pane 与 Agent。若手机能直接访问电脑的 IP 地址，也可以改为在 **连接方式**（Connections）下开启 **TCP**。
+2. 如果 **添加手机或电脑**（Add a phone or computer）提示其他设备尚无法连接，点击 **允许连接**（Allow connections），然后点击 **重启**（Restart）。这会开启适用于各种网络环境的 Peer-to-peer；重启会停止该电脑上的所有 Pane 与 Agent。若手机能直接访问电脑的 IP 地址，也可以改为在 **连接方式**（Connections）下开启 **Direct**。
 3. 点击 **显示配对码**（Show pairing code）。
 4. 在手机上轻点 **Pair with Your Computer**，然后轻点 **Scan Code**，并为该电脑设置一个名称。
 
-配对码仅限单次使用，10 分钟后失效。对于未安装桌面应用的电脑，可运行 `condr server invite`，并在手机上轻点 **Paste a Link Instead**；在命令行开启 Peer-to-peer 或 TCP 的具体方法，请参见[远程连接](/zh-cn/docs/using/remote/)。
+二维码仅限单次使用，10 分钟后失效。对于未安装桌面应用的电脑，可运行 `condr server invite`，在足够宽的终端里扫描它输出的二维码，或在手机上轻点 **Paste a Link Instead** 并粘贴它输出的链接；在命令行开启 Peer-to-peer 或 Direct 的具体方法，请参见[远程连接](/zh-cn/docs/using/remote/)。
 
 若暂无可配对的电脑，也可以轻点 **Scan Code** 下方的 **No computer to pair? Try Demo** 体验演示模式。
 
@@ -57,7 +57,7 @@ description: 在 iPhone 上安装 Condr，与你的电脑配对，离开工位�
 ## 限制
 
 * App 仅在打开时保持连接。Agent 完成、出错或需要你介入时，App 会收到通知；Android 上这需要 Google Play 服务，没有它的手机仅在 App 打开时刷新。
-* 通过 SSH 连接的电脑无法与手机配对，请使用 Peer-to-peer 或 TCP。
+* 通过 SSH 连接的电脑无法与手机配对，请使用 Peer-to-peer 或 Direct。
 * 仅支持手机，暂无 iPad 或平板布局。
 
 ---

@@ -5,6 +5,9 @@ use super::*;
 /// How long an invite stays redeemable.
 pub const INVITE_TTL: Duration = Duration::from_secs(10 * 60);
 
+/// Wrong tries that retire an Invite's pairing code; its link keeps working (ADR 0098).
+pub const CODE_TRIES: u8 = 5;
+
 const DEVICE_KEY_FILE: &str = "device-key";
 
 const AUTHORIZED_FILE: &str = "authorized-clients.json";
@@ -26,6 +29,8 @@ pub struct ServerIdentity {
     store: Option<PathBuf>,
     always_authorized: Vec<PublicKey>,
     invite: Mutex<Option<Invite>>,
+    /// Told when a pairing code is spent or retired, so Condr Cloud forgets its slot.
+    code_released: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
 }
 
 /// One entry of `authorized-clients.json`.
@@ -67,6 +72,38 @@ mod device_id {
 pub struct Invite {
     pub secret: Secret,
     pub expires_at: u64,
+    /// Its pairing code (ADR 0098), until [`CODE_TRIES`] wrong tries retire it.
+    pub code: Option<PairingCode>,
+    failures: u8,
+}
+
+/// Where the pending Invite's pairing code stands, for an exchange about to start.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum CodeStatus {
+    Open(PairingCode),
+    /// Wrong too many times; the Invite's link still pairs.
+    Retired,
+    /// No Invite is pending: none was made, it expired or it was used.
+    Gone,
+}
+
+/// What one confirmed or failed exchange did to the pending Invite's code.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum CodeTry {
+    /// The code is right: the Invite it stands for.
+    Redeemed(Secret),
+    Wrong,
+    /// Wrong too many times, this try included.
+    Retired,
+    /// The Invite expired, was used or was replaced while the exchange ran.
+    Gone,
+}
+
+impl Invite {
+    /// Seconds until it expires, none once it has.
+    pub fn expires_in(&self) -> u64 {
+        self.expires_at.saturating_sub(now())
+    }
 }
 
 impl ServerIdentity {
@@ -96,6 +133,7 @@ impl ServerIdentity {
             store: Some(directory.to_path_buf()),
             always_authorized: Vec::new(),
             invite: Mutex::new(None),
+            code_released: Mutex::new(None),
         })
     }
 
@@ -106,6 +144,7 @@ impl ServerIdentity {
             store: None,
             always_authorized: Vec::new(),
             invite: Mutex::new(None),
+            code_released: Mutex::new(None),
         })
     }
 
@@ -144,9 +183,80 @@ impl ServerIdentity {
         let invite = Invite {
             secret: Secret::generate()?,
             expires_at: now() + INVITE_TTL.as_secs(),
+            code: Some(PairingCode::generate()?),
+            failures: 0,
         };
         *self.pending() = Some(invite.clone());
         Ok(invite)
+    }
+
+    /// A new code for the pending Invite, while it is still the one `secret` names: Condr
+    /// Cloud found the old code's slot taken (ADR 0098).
+    pub fn redraw_code(&self, secret: &Secret) -> io::Result<Option<PairingCode>> {
+        let code = PairingCode::generate()?;
+        let mut pending = self.pending();
+        Ok(pending
+            .as_mut()
+            .filter(|invite| invite.secret == *secret && invite.code.is_some())
+            .map(|invite| {
+                invite.code = Some(code.clone());
+                code
+            }))
+    }
+
+    /// Where the pending Invite's code stands.
+    pub fn code_status(&self) -> CodeStatus {
+        match &*self.pending() {
+            Some(invite) if invite.expires_at > now() => match &invite.code {
+                Some(code) => CodeStatus::Open(code.clone()),
+                None => CodeStatus::Retired,
+            },
+            _ => CodeStatus::Gone,
+        }
+    }
+
+    /// Records one exchange for `code`, checked under the Invite's lock so concurrent
+    /// exchanges together get no more than [`CODE_TRIES`] wrong tries. `confirmed` is
+    /// whether the exchange's confirmation proved the code.
+    pub fn try_code(&self, code: &PairingCode, confirmed: bool) -> CodeTry {
+        let mut pending = self.pending();
+        let Some(invite) = pending.as_mut().filter(|invite| invite.expires_at > now()) else {
+            return CodeTry::Gone;
+        };
+        match &invite.code {
+            None => return CodeTry::Retired,
+            Some(current) if current != code => return CodeTry::Gone,
+            Some(_) if confirmed => return CodeTry::Redeemed(invite.secret.clone()),
+            Some(_) => {}
+        }
+        invite.failures += 1;
+        if invite.failures < CODE_TRIES {
+            return CodeTry::Wrong;
+        }
+        invite.code = None;
+        drop(pending);
+        tracing::warn!("a pairing code was retired after {CODE_TRIES} wrong tries");
+        self.release_code();
+        CodeTry::Retired
+    }
+
+    /// Calls `release` whenever a pairing code is spent or retired.
+    pub(crate) fn on_code_released(&self, release: impl Fn() + Send + Sync + 'static) {
+        *self
+            .code_released
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Arc::new(release));
+    }
+
+    fn release_code(&self) {
+        let release = self
+            .code_released
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        if let Some(release) = release {
+            release();
+        }
     }
 
     /// The invite slot; one that expired still sits in it, and is no longer redeemable.
@@ -237,6 +347,8 @@ impl ServerIdentity {
             Ok(())
         })?;
         *pending = None;
+        drop(pending);
+        self.release_code();
         Ok(())
     }
 }

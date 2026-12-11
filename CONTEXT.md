@@ -5,7 +5,7 @@ Condr organizes terminal-first work across projects while recognizing agent CLI 
 ## Language
 
 **Server**:
-A long-lived Condr runtime that owns one or more Sessions and their Terminals. Each computer runs one Server: it always answers on a private local socket for the GUI and CLI on that machine, and on a configured TCP address as well for other Devices, as ADR 0013 describes. Closing a Client does not stop it or its work. Over TCP a Server accepts paired Devices (ADR 0011); SSH Clients access it with the remote login user’s permissions (ADR 0015). Server is an engineering term: the interface never shows it, and presents a Server together with the machine it runs on as one Device.
+A long-lived Condr runtime that owns one or more Sessions and their Terminals. Each computer runs one Server: it always answers on a private local socket for the GUI and CLI on that machine, and on a configured TCP address as well for other Devices, as ADR 0013 describes. Closing a Client does not stop it or its work. Over Direct and Peer-to-peer a Server accepts paired Devices (ADR 0011, ADR 0026); SSH Clients access it with the remote login user’s permissions (ADR 0015). Server is an engineering term: the interface never shows it, and presents a Server together with the machine it runs on as one Device.
 
 **Autostart**:
 This machine's Server starting by itself when its user logs in, or when the machine boots on Linux, so other Devices and the Companion reach it after a restart (ADR 0057). Off until turned on, and turned on only on the machine itself; the interface calls it "Start Condr at login".
@@ -23,22 +23,30 @@ Which published builds the GUI's update check follows (ADR 0029): `stable`, the 
 _Avoid_: release track, update ring
 
 **Device**:
-A machine running Condr, identified by its one persistent key: `device-key` in the data directory on a computer (ADR 0025, ADR 0033), the platform's secure storage on a phone (ADR 0040). That key is the machine's identity whether its Server is being connected to or its GUI or CLI connects out, so a Device has one fingerprint and appears once in any authorized list. A computer's Device runs a Server, and Device is the interface's name for the whole machine, its Server included, so people learn one concept for both what they connect to and what connects: the sidebar lists Devices, and Connect Remote Device adds one. A phone running the Companion is a Device without a Server: it is paired like any other and appears under Paired devices, never in the sidebar. The Device key is also this machine's Peer-to-peer endpoint, so one pairing is honored over TCP and Peer-to-peer alike (ADR 0026). A Device reaching a Server over TCP or Peer-to-peer is paired once through an Invite and listed in that Server's `authorized-clients.json` until revoked (ADR 0047); local and SSH Clients need no pairing.
+A machine running Condr, identified by its one persistent key: `device-key` in the data directory on a computer (ADR 0025, ADR 0033), the platform's secure storage on a phone (ADR 0040). That key is the machine's identity whether its Server is being connected to or its GUI or CLI connects out, so a Device has one fingerprint and appears once in any authorized list. A computer's Device runs a Server, and Device is the interface's name for the whole machine, its Server included, so people learn one concept for both what they connect to and what connects: the sidebar lists Devices, and Connect Remote Device adds one. A phone running the Companion is a Device without a Server: it is paired like any other and appears under Paired devices, never in the sidebar. The Device key is also this machine's Peer-to-peer endpoint, so one pairing is honored over Direct and Peer-to-peer alike (ADR 0026). A Device reaching a Server over Direct or Peer-to-peer is paired once through an Invite and listed in that Server's `authorized-clients.json` until revoked (ADR 0047); local and SSH Clients need no pairing.
 
 **Invite**:
-A one-time secret that the running Server creates for ten minutes, for `condr server invite` or Settings, independent of connection method, and keeps only in memory, so a restart drops it. Pasted into Connect Remote Device with the Server's Device key, as `tcp://<id>.<invite>@host:port` or a `p2p://<id>.<invite>` link, it lets one unknown Device complete the handshake and become authorized over either transport; it is never stored by the Client.
+A one-time secret that the running Server creates for ten minutes, for `condr server invite` or Settings, independent of connection method, and keeps only in memory, so a restart drops it. Its link names the Server's Device key with it, `tcp://<id>.<invite>@host:port` or `p2p://<id>.<invite>`; scanned from its QR code, pasted into Connect Remote Device or handed over by its Pairing code, the link lets one unknown Device complete the handshake and become authorized over either transport; it is never stored by the Client.
 _Avoid_: Local backend, GUI runtime
 
+**Pairing code**:
+Eight letters and digits shown as `K7QF-2M9X` beside an Invite's QR code, standing for that Invite over Direct and Peer-to-peer alike (ADR 0098). Typed into Connect Remote Device, it opens a SPAKE2 exchange that hands the new Device the Invite's link, which then pairs as a pasted one does; the code itself never crosses the network. Its first four characters are the slot Condr Cloud resolves to a Device for Peer-to-peer; Direct takes the other Device's address instead. One use spends it for both transports, and five wrong tries retire it while the link still pairs.
+_Avoid_: PIN, short code, 短码
+
+**Direct**:
+A connection method (ADR 0011): the other Device dials the address the Server listens on, `[server] listen`, over TCP encrypted and authenticated with `Noise_IKpsk2`, and no third party takes part. The address is `tcp://<id>@host:port`. Identifiers keep the transport's name (`tcp://`, `--listen`, `TcpEndpoint`); the interface says Direct in every language.
+_Avoid_: TCP (in the interface), LAN connection
+
 **Peer-to-peer**:
-A connection method (ADR 0026). Two Devices both behind NAT connect directly after Condr's Relay helps them hole-punch, and fall back to relayed ciphertext when the direct path cannot open. It needs only the other Device's id, with no port to open and no VPN to install. The address is `p2p://<id>`; authorization is the same `authorized-clients` model as TCP.
+A connection method (ADR 0026). Two Devices both behind NAT connect directly after Condr's Relay helps them hole-punch, and fall back to relayed ciphertext when the direct path cannot open. It needs only the other Device's id, with no port to open and no VPN to install. The address is `p2p://<id>`; authorization is the same `authorized-clients` model as Direct.
 _Avoid_: iroh, Relay (as the name of the method)
 
 **Relay**:
-A Condr-hosted service that helps Peer-to-peer connections hole-punch and forwards end-to-end-encrypted bytes when a direct path fails. It never sees terminal contents and keeps nothing on disk; its outage affects only Peer-to-peer, never TCP or SSH.
+A Condr-hosted service that helps Peer-to-peer connections hole-punch and forwards end-to-end-encrypted bytes when a direct path fails. It never sees terminal contents and keeps nothing on disk; its outage affects only Peer-to-peer, never Direct or SSH.
 _Avoid_: proxy, gateway
 
 **Condr Cloud**:
-A Condr-hosted service that forwards a Server's push for an Agent that finished or needs its person to the Companion through APNs or FCM (ADR 0047). It stores which phones accept pushes from which Devices, the name each phone gives those Devices, and the phones' push tokens, and sees the notification's text but never terminal contents. It has nothing to do with the Relay; its outage stops only pushes.
+A Condr-hosted service that forwards a Server's push for an Agent that finished or needs its person to the Companion through APNs or FCM (ADR 0047). It stores which phones accept pushes from which Devices, the name each phone gives those Devices, and the phones' push tokens, and sees the notification's text but never terminal contents. It also keeps, for at most ten minutes, which Device holds a Peer-to-peer Pairing code's slot, never the code itself (ADR 0098). It has nothing to do with the Relay; its outage stops only pushes and Peer-to-peer Pairing codes.
 _Avoid_: push relay, 推送中转, push server, hub
 
 **Client**:
@@ -86,7 +94,7 @@ A project-level container, where the code is, with a stable identity and Root Di
 _Avoid_: Project, space
 
 **Root Directory**:
-An absolute directory on the owning Server, selected when a Workspace is created or opened, or made by the Server one level under a chosen parent for a New Directory or a Clone Repository, which then types `git clone` into the Workspace's first Pane (ADR 0059). It is the fallback cwd for new terminals and remains stable when a shell changes directory. A local Client can choose it with the native directory picker; a Client connected through TCP, Peer-to-peer or SSH types the path in the Server's filesystem namespace, starting at its home directory, while the subdirectories the Server lists under the field narrow to the name being typed and Tab or a click steps into one.
+An absolute directory on the owning Server, selected when a Workspace is created or opened, or made by the Server one level under a chosen parent for a New Directory or a Clone Repository, which then types `git clone` into the Workspace's first Pane (ADR 0059). It is the fallback cwd for new terminals and remains stable when a shell changes directory. A local Client can choose it with the native directory picker; a Client connected through Direct, Peer-to-peer or SSH types the path in the Server's filesystem namespace, starting at its home directory, while the subdirectories the Server lists under the field narrow to the name being typed and Tab or a click steps into one.
 _Avoid_: Current directory, identity cwd
 
 **View**:
@@ -239,7 +247,7 @@ The GUI's Simplified Chinese keeps Condr's own concepts in English, as condr.dev
 
 | English | zh-CN |
 |---|---|
-| Workspace, Tab, Pane, Session, Server, Agent, Worktree, Managed Worktree, Diff Pane, Preview Pane, Git Graph, Needs you, Peer-to-peer, Task, Tasks, To do, Team, Role, Leader, Experts, Forward Ports | unchanged |
+| Workspace, Tab, Pane, Session, Server, Agent, Worktree, Managed Worktree, Diff Pane, Preview Pane, Git Graph, Needs you, Direct, Peer-to-peer, Task, Tasks, To do, Team, Role, Leader, Experts, Forward Ports | unchanged |
 | Unknown, Idle, Working, Blocked, Done, Error (Agent states), Bell | unchanged |
 | Condr, Condr Cloud, Companion, Shell, agent CLI and editor names, `Local` (this machine's Device name) | unchanged |
 | Device | 设备 |
@@ -248,6 +256,8 @@ The GUI's Simplified Chinese keeps Condr's own concepts in English, as condr.dev
 | Agent Conversation | Agent 会话 |
 | Session Snapshot | Session 快照 |
 | Invite | 邀请 |
+| Pairing code | 配对码 |
+| QR code | 二维码 |
 | Relay | 中继 |
 | Forward | 端口转发 |
 | Settings | 设置 |

@@ -55,6 +55,39 @@ fn tunnel(
     }
 }
 
+/// A `ServerAdmin` request's answer, or why it failed.
+fn admin_answer(result: io::Result<condr_core::protocol::ServerAdminResponse>) -> ServerMessage {
+    match result {
+        Ok(response) => ServerMessage::ServerAdmin(response),
+        Err(error) => ServerMessage::Error {
+            message: error.to_string(),
+        },
+    }
+}
+
+/// Dials the Device that Condr Cloud says holds a pairing code's `slot` (ADR 0098), as
+/// [`tunnel`] does; a slot no Device holds is refused as such.
+fn tunnel_slot(mut local: EndpointStream, state: &Arc<Mutex<RuntimeState>>, slot: &str) {
+    let well_formed = slot.len() == 4
+        && slot
+            .bytes()
+            .all(|symbol| condr_client::pairing::ALPHABET.contains(&symbol));
+    let slots = state.lock().or_abort().slots.clone();
+    let refusal = match slots {
+        _ if !well_formed => Refusal::CodeUnknown,
+        None => Refusal::TunnelFailed("Condr Cloud is not available".into()),
+        Some(slots) => match slots.resolve(slot) {
+            Ok(Some(device)) => return tunnel(local, state, *device.as_bytes(), None),
+            Ok(None) => Refusal::CodeUnknown,
+            Err(error) => {
+                tracing::warn!("pairing code slot lookup failed: {error}");
+                Refusal::TunnelFailed(format!("Condr Cloud could not be reached: {error}"))
+            }
+        },
+    };
+    let _ = send_welcome(&mut local, state, Some(refusal));
+}
+
 /// Logs when the connection's thread leaves `handle_client`, whichever way it leaves.
 struct DisconnectLog;
 
@@ -75,6 +108,21 @@ pub(super) fn handle_client(
     let _client_span =
         tracing::info_span!("client", id = client_id, transport = stream.transport()).entered();
     if stream.set_read_timeout(Some(HANDSHAKE_TIMEOUT)).is_err() {
+        return;
+    }
+    // A pairing code's exchange over TCP opens with a zero-length record (ADR 0098).
+    if let EndpointStream::Tcp(noise) = &stream
+        && noise.opens_pairing().unwrap_or(false)
+    {
+        let mut socket = noise.socket();
+        match condr_core::protocol::read_message::<_, ClientHandshake>(&mut socket) {
+            Ok(ClientHandshake::Pairing(PairingStep::Spake(spake))) => {
+                super::pairing::answer_code(&mut socket, &spake, &state);
+            }
+            Ok(_) | Err(_) => {
+                tracing::warn!("refused: a zero-length record without a pairing code")
+            }
+        }
         return;
     }
     let (hello, streams) = loop {
@@ -108,6 +156,41 @@ pub(super) fn handle_client(
                     return;
                 }
                 tunnel(stream, &state, device, invite);
+                return;
+            }
+            // The tunnel to the Device holding a pairing code's slot (ADR 0098), local only
+            // for the same reason.
+            ClientHandshake::TunnelSlot { slot } => {
+                if !matches!(stream, EndpointStream::Local(_)) {
+                    tracing::warn!("refused: only a local connection may tunnel");
+                    let _ = send_welcome(
+                        &mut stream,
+                        &state,
+                        Some(Refusal::NotAuthorized(
+                            "only a local connection may tunnel".into(),
+                        )),
+                    );
+                    return;
+                }
+                tunnel_slot(stream, &state, &slot);
+                return;
+            }
+            // A pairing code's exchange over Peer-to-peer, in place of a Credential
+            // (ADR 0098); it ends the connection whatever its outcome.
+            ClientHandshake::Pairing(step) => {
+                match step {
+                    PairingStep::Spake(spake) if matches!(stream, EndpointStream::P2p(_)) => {
+                        super::pairing::answer_code(&mut stream, &spake, &state);
+                    }
+                    _ => {
+                        tracing::warn!("refused: unexpected pairing step");
+                        let _ = send_welcome(
+                            &mut stream,
+                            &state,
+                            Some(Refusal::Malformed("unexpected pairing step".into())),
+                        );
+                    }
+                }
                 return;
             }
             // An unknown Peer-to-peer Device redeems its invite before Hello (ADR 0026).
@@ -1294,69 +1377,80 @@ pub(super) fn handle_client(
                 }
             }
             ClientMessage::ServerAdmin { server_id, command } => {
-                let restart = matches!(command, ServerAdminCommand::Restart);
-                // A paired Device could otherwise cut its own connection (ADR 0038).
-                let reachability = matches!(
-                    command,
-                    ServerAdminCommand::SaveListen { .. }
-                        | ServerAdminCommand::SaveP2p { .. }
-                        | ServerAdminCommand::Restart
-                );
-                let response = if reachability && !stream.get_ref().may_administer() {
-                    ServerMessage::Error {
-                        message: "only a local or SSH connection may change how other devices \
-                                  reach this one"
-                            .into(),
-                    }
-                } else if let ServerAdminCommand::Revoke { key } = &command
-                    && stream
-                        .get_ref()
-                        .peer_key()
-                        .is_some_and(|own| own.matches_prefix(key))
+                if matches!(command, ServerAdminCommand::Invite)
+                    && state.lock().or_abort().server_id == server_id
                 {
-                    ServerMessage::Error {
-                        message: "a device cannot revoke itself".into(),
-                    }
-                } else if state.lock().or_abort().server_id != server_id {
-                    ServerMessage::Error {
-                        message: "unknown Server".into(),
-                    }
-                } else if restart {
-                    // Not `current_exe()`: after an update replaced the binary, Linux
-                    // reports it as `condr (deleted)`; the lookup finds the replacement.
-                    match super::local::resolve_server_executable().and_then(|exe| {
-                        let mut command = std::process::Command::new(exe);
-                        command
-                            .args(["server", "restart"])
-                            .stdin(std::process::Stdio::null());
-                        // The Server runs without a console; a console child would
-                        // otherwise pop up a terminal window on the user's desktop.
-                        #[cfg(windows)]
-                        {
-                            use std::os::windows::process::CommandExt as _;
-                            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-                            command.creation_flags(CREATE_NO_WINDOW);
-                        }
-                        command.spawn().map(|_| ())
-                    }) {
-                        Ok(()) => {
-                            lifecycle.begin_stop();
-                            stopping_server = true;
-                            ServerMessage::ServerStopping
-                        }
-                        Err(error) => ServerMessage::Error {
-                            message: format!("failed to start Server restart: {error}"),
-                        },
-                    }
+                    // Registering the code with Condr Cloud may take seconds (ADR 0098): off
+                    // this loop, which also carries the Client's terminal input.
+                    let (state, outbound) = (Arc::clone(&state), outbound.clone());
+                    thread::spawn(move || {
+                        let response = answer_or_fail(
+                            || admin_answer(server_admin(&state, command)),
+                            |message| ServerMessage::Error { message },
+                        );
+                        queue_message(&outbound, response);
+                    });
+                    false
                 } else {
-                    match server_admin(&state, command) {
-                        Ok(response) => ServerMessage::ServerAdmin(response),
-                        Err(error) => ServerMessage::Error {
-                            message: error.to_string(),
-                        },
-                    }
-                };
-                queue_message(&outbound, response)
+                    let restart = matches!(command, ServerAdminCommand::Restart);
+                    // A paired Device could otherwise cut its own connection (ADR 0038).
+                    let reachability = matches!(
+                        command,
+                        ServerAdminCommand::SaveListen { .. }
+                            | ServerAdminCommand::SaveP2p { .. }
+                            | ServerAdminCommand::Restart
+                    );
+                    let response = if reachability && !stream.get_ref().may_administer() {
+                        ServerMessage::Error {
+                            message: "only a local or SSH connection may change how other devices \
+                                  reach this one"
+                                .into(),
+                        }
+                    } else if let ServerAdminCommand::Revoke { key } = &command
+                        && stream
+                            .get_ref()
+                            .peer_key()
+                            .is_some_and(|own| own.matches_prefix(key))
+                    {
+                        ServerMessage::Error {
+                            message: "a device cannot revoke itself".into(),
+                        }
+                    } else if state.lock().or_abort().server_id != server_id {
+                        ServerMessage::Error {
+                            message: "unknown Server".into(),
+                        }
+                    } else if restart {
+                        // Not `current_exe()`: after an update replaced the binary, Linux
+                        // reports it as `condr (deleted)`; the lookup finds the replacement.
+                        match super::local::resolve_server_executable().and_then(|exe| {
+                            let mut command = std::process::Command::new(exe);
+                            command
+                                .args(["server", "restart"])
+                                .stdin(std::process::Stdio::null());
+                            // The Server runs without a console; a console child would
+                            // otherwise pop up a terminal window on the user's desktop.
+                            #[cfg(windows)]
+                            {
+                                use std::os::windows::process::CommandExt as _;
+                                const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+                                command.creation_flags(CREATE_NO_WINDOW);
+                            }
+                            command.spawn().map(|_| ())
+                        }) {
+                            Ok(()) => {
+                                lifecycle.begin_stop();
+                                stopping_server = true;
+                                ServerMessage::ServerStopping
+                            }
+                            Err(error) => ServerMessage::Error {
+                                message: format!("failed to start Server restart: {error}"),
+                            },
+                        }
+                    } else {
+                        admin_answer(server_admin(&state, command))
+                    };
+                    queue_message(&outbound, response)
+                }
             }
             ClientMessage::WatchTerminals { panes } => {
                 state.lock().or_abort().watch_terminals(client_id, panes);
@@ -1897,12 +1991,28 @@ fn server_admin(
             let config = ServerConfig::default();
             if config.listen.is_none() && !config.p2p {
                 return Err(io::Error::other(
-                    "neither a TCP listener nor Peer-to-peer is enabled",
+                    "neither Direct nor Peer-to-peer is enabled",
                 ));
             }
             let invite = identity.create_invite()?;
             let (id, secret) = (identity.public_key(), invite.secret.encode());
+            // Only an endpoint that accepts Peer-to-peer can be found by its code alone.
+            let slots = {
+                let state = state.lock().or_abort();
+                state
+                    .p2p
+                    .as_ref()
+                    .is_some_and(|node| node.enabled())
+                    .then(|| state.slots.clone())
+                    .flatten()
+            };
+            let (code, code_registered) = match slots {
+                Some(slots) => super::pairing::register_code(&identity, &slots, &invite),
+                None => (invite.code.clone(), false),
+            };
             Ok(ServerAdminResponse::Invite {
+                code: code.map(|code| code.to_string()),
+                code_registered,
                 tcp: config
                     .listen
                     .map(|address| format!("tcp://{id}.{secret}@<host>:{}", address.port())),

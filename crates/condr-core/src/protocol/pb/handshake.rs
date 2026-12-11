@@ -1,10 +1,29 @@
 use super::*;
-use crate::protocol::{ClientHandshake, Hello, Refusal, ServerId, SessionId, Welcome};
+use crate::protocol::{ClientHandshake, Hello, PairingStep, Refusal, ServerId, SessionId, Welcome};
 
 fn key(bytes: Vec<u8>, field: &str) -> WireResult<[u8; 32]> {
     bytes
         .try_into()
         .map_err(|_| malformed(format!("{field} is not 32 bytes")))
+}
+
+fn encode_step(step: &PairingStep) -> super::PairingStep {
+    use pairing_step::Step;
+    let step = match step {
+        PairingStep::Spake(bytes) => Step::Spake(bytes.clone()),
+        PairingStep::Confirm(bytes) => Step::Confirm(bytes.clone()),
+        PairingStep::Sealed(bytes) => Step::Sealed(bytes.clone()),
+    };
+    super::PairingStep { step: Some(step) }
+}
+
+fn decode_step(step: super::PairingStep) -> WireResult<PairingStep> {
+    use pairing_step::Step;
+    Ok(match member(step.step)? {
+        Step::Spake(bytes) => PairingStep::Spake(bytes),
+        Step::Confirm(bytes) => PairingStep::Confirm(bytes),
+        Step::Sealed(bytes) => PairingStep::Sealed(bytes),
+    })
 }
 
 fn encode_hello(hello: &Hello) -> super::Hello {
@@ -43,7 +62,14 @@ impl From<&ClientHandshake> for super::ClientHandshake {
             ClientHandshake::Tunnel { device, invite } => Kind::Tunnel(Tunnel {
                 device: device.to_vec(),
                 invite: invite.map(|invite| invite.to_vec()),
+                slot: None,
             }),
+            ClientHandshake::TunnelSlot { slot } => Kind::Tunnel(Tunnel {
+                device: Vec::new(),
+                invite: None,
+                slot: Some(slot.clone()),
+            }),
+            ClientHandshake::Pairing(step) => Kind::Pairing(encode_step(step)),
         };
         Self { kind: Some(kind) }
     }
@@ -62,6 +88,9 @@ impl TryFrom<super::ClientHandshake> for ClientHandshake {
             Kind::Credential(credential) => Self::Credential {
                 invite: key(credential.invite, "invite")?,
             },
+            Kind::Tunnel(Tunnel {
+                slot: Some(slot), ..
+            }) => Self::TunnelSlot { slot },
             Kind::Tunnel(tunnel) => Self::Tunnel {
                 device: key(tunnel.device, "device")?,
                 invite: tunnel
@@ -69,6 +98,7 @@ impl TryFrom<super::ClientHandshake> for ClientHandshake {
                     .map(|invite| key(invite, "invite"))
                     .transpose()?,
             },
+            Kind::Pairing(step) => Self::Pairing(decode_step(step)?),
         })
     }
 }
@@ -83,6 +113,7 @@ impl From<&Welcome> for super::Welcome {
             refusal: welcome.refusal.as_ref().map(super::Refusal::from),
             min_client_protocol: welcome.min_client_protocol,
             device_name: welcome.device_name.clone(),
+            pairing: welcome.pairing.as_ref().map(encode_step),
         }
     }
 }
@@ -99,6 +130,7 @@ impl TryFrom<super::Welcome> for Welcome {
             refusal: welcome.refusal.map(Refusal::from),
             min_client_protocol: welcome.min_client_protocol,
             device_name: welcome.device_name,
+            pairing: welcome.pairing.map(decode_step).transpose()?,
         })
     }
 }
@@ -113,6 +145,10 @@ impl From<&Refusal> for super::Refusal {
             Refusal::DeviceRevoked => Reason::DeviceRevoked(Empty {}),
             Refusal::Malformed(reason) => Reason::Malformed(reason.clone()),
             Refusal::TunnelFailed(reason) => Reason::TunnelFailed(reason.clone()),
+            Refusal::CodeUnknown => Reason::CodeUnknown(Empty {}),
+            Refusal::CodeWrong => Reason::CodeWrong(Empty {}),
+            Refusal::CodeRetired => Reason::CodeRetired(Empty {}),
+            Refusal::CodeGone => Reason::CodeGone(Empty {}),
             // Never sent: a Server only refuses for reasons it knows.
             Refusal::Unknown => return Self { reason: None },
         };
@@ -132,6 +168,10 @@ impl From<super::Refusal> for Refusal {
             Some(Reason::DeviceRevoked(_)) => Self::DeviceRevoked,
             Some(Reason::Malformed(reason)) => Self::Malformed(reason),
             Some(Reason::TunnelFailed(reason)) => Self::TunnelFailed(reason),
+            Some(Reason::CodeUnknown(_)) => Self::CodeUnknown,
+            Some(Reason::CodeWrong(_)) => Self::CodeWrong,
+            Some(Reason::CodeRetired(_)) => Self::CodeRetired,
+            Some(Reason::CodeGone(_)) => Self::CodeGone,
             None => Self::Unknown,
         }
     }

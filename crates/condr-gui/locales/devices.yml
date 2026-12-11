@@ -1,36 +1,81 @@
 _version: 2
 devices:
   add:
-    pairing_link:
-      en: Pairing link
-      zh-CN: 配对链接
-    pair_title:
-      en: Pair a Device
-      zh-CN: 配对设备
-    link_placeholder:
-      en: Paste the tcp://… or p2p://… link
-      zh-CN: 粘贴 tcp://… 或 p2p://… 链接
-    ssh_title:
-      en: Connect over SSH
-      zh-CN: 通过 SSH 连接
-    pairing_description:
-      en: Connect with end-to-end encryption
-      zh-CN: 通过端到端加密连接
-    ssh_placeholder:
-      en: Type user@host[:port] or pick a host
-      zh-CN: 输入 user@host[:port] 或选择主机
     title:
       en: Connect Remote Device
       zh-CN: 连接远程设备
+    ssh_title:
+      en: Connect over SSH
+      zh-CN: 通过 SSH 连接
+    ssh_placeholder:
+      en: Type user@host[:port] or pick a host
+      zh-CN: 输入 user@host[:port] 或选择主机
+    direct_title:
+      en: Connect over Direct
+      zh-CN: 通过 Direct 连接
+    direct_description:
+      en: Connect to its address with end-to-end encryption
+      zh-CN: 连接它的地址，端到端加密
+    p2p_title:
+      en: Connect over Peer-to-peer
+      zh-CN: 通过 Peer-to-peer 连接
+    p2p_description:
+      en: Connect from any network with end-to-end encryption
+      zh-CN: 从任何网络连接，端到端加密
+    code:
+      en: Pairing code
+      zh-CN: 配对码
+    address:
+      en: Address
+      zh-CN: 地址
+    address_placeholder:
+      en: host[:port], port 2637 unless given
+      zh-CN: host[:port]，默认端口 2637
+    pairing_link:
+      en: Pairing link
+      zh-CN: 配对链接
+    link_placeholder:
+      en: Paste the tcp://… or p2p://… link
+      zh-CN: 粘贴 tcp://… 或 p2p://… 链接
     paste_link:
-      en: Paste the link
-      zh-CN: 请粘贴链接
+      en: Paste link
+      zh-CN: 粘贴链接
+    enter_code:
+      en: Enter code
+      zh-CN: 输入配对码
     connect:
       en: Connect
       zh-CN: 连接
     connect_to:
       en: 'Connect %{address}'
       zh-CN: '连接 %{address}'
+    code_empty:
+      en: Enter the pairing code
+      zh-CN: 请输入配对码
+    code_malformed:
+      en: A pairing code has 8 letters and digits, like K7QF-2M9X
+      zh-CN: 配对码由 8 位字母和数字组成，例如 K7QF-2M9X
+    address_empty:
+      en: Enter the other device's address
+      zh-CN: 请输入对方设备的地址
+    code_unknown:
+      en: No device is showing this code
+      zh-CN: 没有设备在显示这个配对码
+    code_wrong:
+      en: This code is wrong
+      zh-CN: 配对码不对
+    code_retired:
+      en: This code was entered wrong too many times; show a new one
+      zh-CN: 这个配对码输错次数太多，已失效，请重新生成
+    code_gone:
+      en: This code has expired or was already used
+      zh-CN: 这个配对码已过期或已被使用
+    code_outdated:
+      en: That device's Condr is too old for pairing codes; paste its link
+      zh-CN: 对方的 Condr 版本太旧，不支持配对码，请粘贴链接
+    link_empty:
+      en: Paste the link
+      zh-CN: 请粘贴链接
     wrong_link:
       en: Paste a tcp:// or p2p:// link
       zh-CN: 请粘贴 tcp:// 或 p2p:// 链接

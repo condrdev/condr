@@ -31,9 +31,35 @@ pub trait Listener: Send + Sync {
 #[derive(Debug, uniffi::Error)]
 #[uniffi(flat_error)]
 pub enum MobileError {
-    /// An address, link or key that does not parse.
+    /// An address, link, key or pairing code that does not parse.
     Invalid(String),
     Connection(String),
+    /// A pairing code's refusals (ADR 0098), each for the app to word: no Device holds
+    /// its slot, it is wrong, wrong too many times, or its Invite expired or was used.
+    CodeUnknown(String),
+    CodeWrong(String),
+    CodeRetired(String),
+    CodeGone(String),
+    /// The Device's Condr predates pairing codes; its link still pairs.
+    CodeOutdated(String),
+}
+
+impl From<condr_client::PairingError> for MobileError {
+    fn from(error: condr_client::PairingError) -> Self {
+        use condr_client::PairingError;
+        use condr_core::protocol::Refusal;
+        let message = error.to_string();
+        match error {
+            PairingError::Refused(Refusal::CodeUnknown) => Self::CodeUnknown(message),
+            PairingError::Refused(Refusal::CodeWrong) => Self::CodeWrong(message),
+            PairingError::Refused(Refusal::CodeRetired) => Self::CodeRetired(message),
+            PairingError::Refused(Refusal::CodeGone) => Self::CodeGone(message),
+            PairingError::Outdated => Self::CodeOutdated(message),
+            PairingError::Refused(_) | PairingError::Unconfirmed | PairingError::Io(_) => {
+                Self::Connection(message)
+            }
+        }
+    }
 }
 
 impl MobileError {
@@ -45,7 +71,13 @@ impl MobileError {
 impl fmt::Display for MobileError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Invalid(reason) | Self::Connection(reason) => formatter.write_str(reason),
+            Self::Invalid(reason)
+            | Self::Connection(reason)
+            | Self::CodeUnknown(reason)
+            | Self::CodeWrong(reason)
+            | Self::CodeRetired(reason)
+            | Self::CodeGone(reason)
+            | Self::CodeOutdated(reason) => formatter.write_str(reason),
         }
     }
 }
@@ -65,6 +97,16 @@ pub fn generate_seed() -> Result<Vec<u8>, MobileError> {
 #[uniffi::export]
 pub fn fingerprint(seed: Vec<u8>) -> Result<String, MobileError> {
     device_key(&seed).map(|key| key.public().to_string())
+}
+
+/// A pairing code's slot (ADR 0098), which the app looks up with Condr Cloud's
+/// `GET /api/pairing/<slot>`, unsigned, before [`Companion::redeem_code`]; refuses text
+/// that is not a code.
+#[uniffi::export]
+pub fn pairing_slot(code: String) -> Result<String, MobileError> {
+    condr_client::PairingCode::parse(&code)
+        .map(|code| code.slot().to_owned())
+        .map_err(MobileError::invalid)
 }
 
 /// Condr Cloud's base URL, which every [`Companion::cloud_token`] names (ADR 0047). The

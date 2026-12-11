@@ -32,7 +32,7 @@ Manages Devices, project Workspaces and Agent state. Drag Devices or Workspaces 
 * **Devices and connections**:
   * **Device groups**: Workspaces are grouped by Device (the local one shows as `Local`). Click a Device to select it, and click the selected Device again to fold or unfold its Workspaces; hovering it shows the fold arrow too. The context menu connects and disconnects, and edits or deletes a remote Device; a remote Device you disconnect stays disconnected when Condr starts again, until you connect it.
   * **Status icon**: before each Device's name: a monitor for this machine, a server for any other. Green means connected; amber fading in and out, connecting; amber and steady, connected to a different Condr version than this window; grey, not connected; a red crashed server, the last connection failed. For a different version or a failed connection, a mark also appears at the heading's right end: an amber triangle or a red alert. Hover over it to read why; click it to dismiss the version notice or to reconnect.
-  * **Connect Remote Device**: at the bottom; connects a remote Device over SSH, TCP or P2P.
+  * **Connect Remote Device**: at the bottom; connects a remote Device over SSH, Direct or P2P.
 * **Workspaces**:
   * Show the project icon, name and Git branch (`no git` outside a repository).
   * Status: when the branch is ahead of or behind upstream, the commit counts show as `↑N ↓N`.
@@ -131,6 +131,6 @@ On first use, set up your workflow in this order:
 2. **Bring in Agents**: see [Agent integrations](/docs/using/agents/) and install hooks to turn on state sync.
 3. **Files and code review**: see [Changes and file preview](/docs/using/changes/) for incremental review and diffs.
 4. **Going further**:
-   * For remote development, see [Remote connections](/docs/using/remote/) (SSH / TCP / P2P).
+   * For remote development, see [Remote connections](/docs/using/remote/) (SSH / Direct / P2P).
    * For multi-Agent collaboration, see [Agent automation](/docs/using/automation/).
    * For everyday shortcuts and external editors, see [Shortcuts and preferences](/docs/using/preferences/).

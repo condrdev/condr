@@ -1386,6 +1386,11 @@ pub enum ServerAdminResponse {
         /// (ADR 0040): this machine's addresses, since a Server listening on `0.0.0.0`
         /// cannot know which one another device reaches. Empty without a TCP link.
         hosts: Vec<String>,
+        /// The Invite's pairing code (ADR 0098), `K7QF-2M9X`; `None` from a Server that
+        /// predates it, or once five wrong tries retired it.
+        code: Option<String>,
+        /// Whether Condr Cloud holds the code's slot, so a code without an address is found.
+        code_registered: bool,
     },
     Revoked {
         disconnected: u32,

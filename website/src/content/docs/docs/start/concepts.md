@@ -78,4 +78,4 @@ When several Agents change the same project at once, code and Git conflicts are 
 - [Workspaces, Tabs and Panes](/docs/using/workspaces/): splitting Panes, shortcuts and using Managed Worktrees.
 - [Agent integrations](/docs/using/agents/): the list of supported Agents and how state reporting is configured.
 - [Changes and file preview](/docs/using/changes/): reviewing files with the Diff Pane and Preview Pane.
-- [Remote connections](/docs/using/remote/): setting up SSH, TCP LAN pairing or direct P2P connections through NAT.
+- [Remote connections](/docs/using/remote/): setting up SSH, Direct pairing on a LAN or direct P2P connections through NAT.

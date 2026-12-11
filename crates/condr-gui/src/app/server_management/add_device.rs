@@ -1,11 +1,14 @@
-//! Connect Remote Device: a chooser of SSH and a pairing link (ADR 0095), which turns into
-//! the SSH palette or the link's form in place. Every way to add a Device opens it.
+//! Connect Remote Device: a chooser of SSH, Direct and Peer-to-peer (ADR 0095, ADR 0098),
+//! which turns into the SSH palette or a pairing form in place. Every way to add a Device
+//! opens it.
 
 mod ssh;
 
 use super::super::chooser::{Chooser, ChooserRow, chooser_footer, render_chooser};
 use super::super::dialogs::field_error;
 use super::super::*;
+use condr_core::protocol::Refusal;
+use condr_server::{CodeRoute, PairingCode, PairingError};
 use rust_i18n::t;
 use ssh::SshPalette;
 
@@ -13,11 +16,12 @@ use ssh::SshPalette;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::app) enum AddDeviceWay {
     Ssh,
-    PairingLink,
+    Direct,
+    PeerToPeer,
 }
 
 impl AddDeviceWay {
-    const ALL: [Self; 2] = [Self::Ssh, Self::PairingLink];
+    const ALL: [Self; 3] = [Self::Ssh, Self::Direct, Self::PeerToPeer];
 
     fn row(self) -> ChooserRow {
         let (id, icon, title, description) = match self {
@@ -27,11 +31,17 @@ impl AddDeviceWay {
                 "SSH".into(),
                 t!("devices.add.ssh_title"),
             ),
-            Self::PairingLink => (
-                "add-device-pairing-link",
-                Icon::new(gpui_kit::assets::IconName::Link),
-                t!("devices.add.pairing_link"),
-                t!("devices.add.pairing_description"),
+            Self::Direct => (
+                "add-device-direct",
+                Icon::new(IconName::Globe),
+                t!("settings.connections.direct"),
+                t!("devices.add.direct_description"),
+            ),
+            Self::PeerToPeer => (
+                "add-device-p2p",
+                Icon::new(IconName::Network),
+                t!("settings.connections.p2p"),
+                t!("devices.add.p2p_description"),
             ),
         };
         ChooserRow {
@@ -47,8 +57,40 @@ impl AddDeviceWay {
 pub(in crate::app) struct AddDeviceDialog {
     pub(in crate::app) chooser: Chooser<AddDeviceWay>,
     ssh: Entity<SshPalette>,
+    pub(in crate::app) pair: PairForm,
+}
+
+/// Direct's and Peer-to-peer's form: a pairing code, or the link it stands for.
+pub(in crate::app) struct PairForm {
+    /// Showing the link's field instead of the code's.
+    link_mode: bool,
+    code: Entity<InputState>,
+    /// Direct's: where the other Device listens.
+    address: Entity<InputState>,
     link: Entity<InputState>,
+    pub(in crate::app) code_error: Option<String>,
+    pub(in crate::app) address_error: Option<String>,
     link_error: Option<String>,
+    /// A code is being redeemed; Connect waits on it.
+    pending: bool,
+}
+
+/// A field of the pairing form, for the error under it.
+#[derive(Clone, Copy)]
+enum PairField {
+    Code,
+    Address,
+    Link,
+}
+
+impl PairForm {
+    fn error(&mut self, field: PairField) -> &mut Option<String> {
+        match field {
+            PairField::Code => &mut self.code_error,
+            PairField::Address => &mut self.address_error,
+            PairField::Link => &mut self.link_error,
+        }
+    }
 }
 
 impl Condr {
@@ -70,22 +112,30 @@ impl Condr {
             .unwrap_or_default();
         let owner = cx.weak_entity();
         let ssh = cx.new(|cx| SshPalette::new(owner, hosts, window, cx));
-        let link = cx
-            .new(|cx| InputState::new(window, cx).placeholder(t!("devices.add.link_placeholder")));
-        cx.subscribe(&link, |this, _, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::Change)
-                && let Some(dialog) = this.add_device.as_mut()
-            {
-                dialog.link_error = None;
-                cx.notify();
-            }
-        })
-        .detach();
+        let pair = PairForm {
+            link_mode: false,
+            code: pair_field("K7QF-2M9X".into(), PairField::Code, window, cx),
+            address: pair_field(
+                t!("devices.add.address_placeholder"),
+                PairField::Address,
+                window,
+                cx,
+            ),
+            link: pair_field(
+                t!("devices.add.link_placeholder"),
+                PairField::Link,
+                window,
+                cx,
+            ),
+            code_error: None,
+            address_error: None,
+            link_error: None,
+            pending: false,
+        };
         self.add_device = Some(AddDeviceDialog {
             chooser: Chooser::new(&AddDeviceWay::ALL, way, cx),
             ssh,
-            link,
-            link_error: None,
+            pair,
         });
         let owner = cx.weak_entity();
         window.defer(cx, move |window, cx| {
@@ -104,13 +154,19 @@ impl Condr {
                 let command = dialog.ssh.read(cx).command.clone();
                 command.update(cx, |command, cx| command.focus(window, cx));
             }
-            Some(AddDeviceWay::PairingLink) => {
-                dialog.link.update(cx, |input, cx| input.focus(window, cx))
+            Some(AddDeviceWay::Direct | AddDeviceWay::PeerToPeer) => {
+                let pair = &dialog.pair;
+                let field = if pair.link_mode {
+                    &pair.link
+                } else {
+                    &pair.code
+                };
+                field.update(cx, |input, cx| input.focus(window, cx));
             }
         }
     }
 
-    /// Enter or Connect: the chooser opens its highlighted way, the link's form adds the
+    /// Enter or Connect: the chooser opens its highlighted way, a pairing form adds the
     /// Device. The SSH palette takes its own Enter. Returns whether the dialog closes.
     fn confirm_add_device(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(dialog) = self.add_device.as_mut() else {
@@ -124,34 +180,138 @@ impl Condr {
                 false
             }
             Some(AddDeviceWay::Ssh) => false,
-            Some(AddDeviceWay::PairingLink) => {
-                let link = dialog.link.read(cx).value().trim().to_owned();
-                let lower = link.to_ascii_lowercase();
-                let result = if link.is_empty() {
-                    Err(t!("devices.add.paste_link").into_owned())
-                } else if !["tcp://", "p2p://"]
-                    .iter()
-                    .any(|scheme| lower.starts_with(scheme))
-                {
-                    Err(t!("devices.add.wrong_link").into_owned())
-                } else {
-                    self.add_server_from_address(&link, cx)
-                };
-                match result {
-                    Ok(()) => {
-                        self.add_device = None;
-                        true
-                    }
-                    Err(error) => {
-                        if let Some(dialog) = self.add_device.as_mut() {
-                            dialog.link_error = Some(error);
-                        }
-                        cx.notify();
-                        false
-                    }
-                }
+            Some(_) if dialog.pair.link_mode => self.add_from_link(cx),
+            Some(way) => {
+                self.redeem_code(way == AddDeviceWay::Direct, window, cx);
+                false
             }
         }
+    }
+
+    /// Adds the Device the pasted link names. Returns whether the dialog closes.
+    fn add_from_link(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(dialog) = self.add_device.as_ref() else {
+            return true;
+        };
+        let link = dialog.pair.link.read(cx).value().trim().to_owned();
+        let lower = link.to_ascii_lowercase();
+        let result = if link.is_empty() {
+            Err(t!("devices.add.link_empty").into_owned())
+        } else if !["tcp://", "p2p://"]
+            .iter()
+            .any(|scheme| lower.starts_with(scheme))
+        {
+            Err(t!("devices.add.wrong_link").into_owned())
+        } else {
+            self.add_server_from_address(&link, cx)
+        };
+        self.pair_settled(PairField::Link, result, cx)
+    }
+
+    /// Checks the code (and Direct's address), then asks the other Device for the link
+    /// the code stands for, off the GUI's thread (ADR 0098).
+    fn redeem_code(&mut self, direct: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(pair) = self.add_device.as_mut().map(|dialog| &mut dialog.pair) else {
+            return;
+        };
+        if pair.pending {
+            return;
+        }
+        let code = pair.code.read(cx).value().trim().to_owned();
+        let code = if code.is_empty() {
+            Err(t!("devices.add.code_empty").into_owned())
+        } else {
+            PairingCode::parse(&code).map_err(|_| t!("devices.add.code_malformed").into_owned())
+        };
+        let route = if direct {
+            let address = pair.address.read(cx).value().trim().to_owned();
+            if address.is_empty() {
+                Err(t!("devices.add.address_empty").into_owned())
+            } else {
+                condr_server::direct_address(&address)
+                    .map(|_| CodeRoute::Direct(address))
+                    .map_err(|error| t!("devices.invalid_address", error = error).into_owned())
+            }
+        } else {
+            Ok(CodeRoute::PeerToPeer)
+        };
+        pair.code_error = code.as_ref().err().cloned();
+        pair.address_error = route.as_ref().err().cloned();
+        cx.notify();
+        let (Ok(code), Ok(route)) = (code, route) else {
+            return;
+        };
+        pair.pending = true;
+        // Which dialog asked, so an answer to one since closed leaves the next alone.
+        let asked = pair.code.entity_id();
+        let owner = cx.weak_entity();
+        window
+            .spawn(cx, async move |cx| {
+                let result = cx
+                    .background_spawn(async move { condr_server::redeem_code(&code, &route) })
+                    .await;
+                let _ = cx.update(|window, cx| {
+                    owner.update(cx, |this, cx| {
+                        let Some(pair) = this
+                            .add_device
+                            .as_mut()
+                            .map(|dialog| &mut dialog.pair)
+                            .filter(|pair| pair.pending && pair.code.entity_id() == asked)
+                        else {
+                            return;
+                        };
+                        pair.pending = false;
+                        let result = match result {
+                            Ok(link) => this
+                                .add_server_from_address(&link, cx)
+                                .map_err(|error| (PairField::Code, error)),
+                            Err(error) => Err(pairing_failure(error, direct)),
+                        };
+                        let (field, result) = match result {
+                            Ok(()) => (PairField::Code, Ok(())),
+                            Err((field, error)) => (field, Err(error)),
+                        };
+                        if this.pair_settled(field, result, cx) {
+                            // `close_dialog` skips the dialog's own `on_close`.
+                            window.close_dialog(cx);
+                        }
+                    })
+                });
+            })
+            .detach();
+    }
+
+    /// A Device added ends the dialog; a refusal goes under its field. Returns whether
+    /// the dialog closes.
+    fn pair_settled(
+        &mut self,
+        field: PairField,
+        result: Result<(), String>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        match result {
+            Ok(()) => {
+                self.add_device = None;
+                true
+            }
+            Err(error) => {
+                if let Some(dialog) = self.add_device.as_mut() {
+                    *dialog.pair.error(field) = Some(error);
+                }
+                cx.notify();
+                false
+            }
+        }
+    }
+
+    /// Paste link or Enter code: the form's other field.
+    pub(in crate::app) fn switch_pair_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(dialog) = self.add_device.as_mut() else {
+            return;
+        };
+        dialog.pair.link_mode = !dialog.pair.link_mode;
+        self.focus_add_device(window, cx);
+        cx.notify();
     }
 
     /// Esc: a way goes back to the chooser, which closes. Returns whether it closes.
@@ -160,6 +320,8 @@ impl Condr {
             return true;
         };
         if !dialog.chooser.back() {
+            // A code still being redeemed is dropped with its form.
+            dialog.pair.pending = false;
             self.focus_add_device(window, cx);
             cx.notify();
             return false;
@@ -167,6 +329,42 @@ impl Condr {
         self.add_device = None;
         true
     }
+}
+
+/// One of the pairing form's fields; typing clears the error under it.
+fn pair_field(
+    placeholder: std::borrow::Cow<'static, str>,
+    field: PairField,
+    window: &mut Window,
+    cx: &mut Context<Condr>,
+) -> Entity<InputState> {
+    let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
+    cx.subscribe(&input, move |this, _, event: &InputEvent, cx| {
+        if matches!(event, InputEvent::Change)
+            && let Some(dialog) = this.add_device.as_mut()
+        {
+            *dialog.pair.error(field) = None;
+            cx.notify();
+        }
+    })
+    .detach();
+    input
+}
+
+/// Where a failed redemption is shown, and in what words (ADR 0098).
+fn pairing_failure(error: PairingError, direct: bool) -> (PairField, String) {
+    let words = match &error {
+        PairingError::Refused(Refusal::CodeUnknown) => t!("devices.add.code_unknown"),
+        PairingError::Refused(Refusal::CodeWrong) => t!("devices.add.code_wrong"),
+        PairingError::Refused(Refusal::CodeRetired) => t!("devices.add.code_retired"),
+        PairingError::Refused(Refusal::CodeGone) => t!("devices.add.code_gone"),
+        PairingError::Outdated => t!("devices.add.code_outdated"),
+        // Direct could not reach the address; `redeem_code` already says how.
+        PairingError::Io(_) if direct => return (PairField::Address, error.to_string()),
+        // Condr Cloud, this machine's Server or the dial failed: relayed as it came.
+        _ => return (PairField::Code, error.to_string()),
+    };
+    (PairField::Code, words.into_owned())
 }
 
 fn open_add_device_dialog(owner: WeakEntity<Condr>, window: &mut Window, cx: &mut App) {
@@ -180,7 +378,8 @@ fn open_add_device_dialog(owner: WeakEntity<Condr>, window: &mut Window, cx: &mu
         let title = match state.chooser.form {
             None => t!("devices.add.title"),
             Some(AddDeviceWay::Ssh) => t!("devices.add.ssh_title"),
-            Some(AddDeviceWay::PairingLink) => t!("devices.add.pair_title"),
+            Some(AddDeviceWay::Direct) => t!("devices.add.direct_title"),
+            Some(AddDeviceWay::PeerToPeer) => t!("devices.add.p2p_title"),
         };
         let (content, ok, cancel, close) =
             (owner.clone(), owner.clone(), owner.clone(), owner.clone());
@@ -188,7 +387,7 @@ fn open_add_device_dialog(owner: WeakEntity<Condr>, window: &mut Window, cx: &mu
             None => dialog.footer(chooser_footer(cx)),
             // The palette's rows are its actions; Esc goes back.
             Some(AddDeviceWay::Ssh) => dialog,
-            Some(AddDeviceWay::PairingLink) => dialog.footer(link_footer()),
+            Some(_) => dialog.footer(pair_footer(owner.clone(), &state.pair)),
         };
         dialog
             .title(title)
@@ -214,8 +413,22 @@ fn open_add_device_dialog(owner: WeakEntity<Condr>, window: &mut Window, cx: &mu
     });
 }
 
-fn link_footer() -> DialogFooter {
+fn pair_footer(owner: WeakEntity<Condr>, pair: &PairForm) -> DialogFooter {
     DialogFooter::new()
+        .child(
+            Button::new("add-device-switch")
+                .debug_selector(|| "add-device-switch".into())
+                .ghost()
+                .label(if pair.link_mode {
+                    t!("devices.add.enter_code")
+                } else {
+                    t!("devices.add.paste_link")
+                })
+                .on_click(move |_, window, cx| {
+                    let _ = owner.update(cx, |this, cx| this.switch_pair_mode(window, cx));
+                }),
+        )
+        .child(div().flex_1())
         .child(
             Button::new("dialog-cancel")
                 .debug_selector(|| "dialog-cancel".into())
@@ -226,6 +439,7 @@ fn link_footer() -> DialogFooter {
             Button::new("dialog-primary-action")
                 .debug_selector(|| "dialog-primary-action".into())
                 .primary()
+                .loading(pair.pending)
                 .label(t!("devices.add.connect"))
                 .on_click(|_, window, cx| {
                     window.dispatch_action(Box::new(Confirm { secondary: false }), cx)
@@ -249,15 +463,49 @@ fn render_add_device(
             cx,
         ),
         Some(AddDeviceWay::Ssh) => state.ssh.clone().into_any_element(),
-        Some(AddDeviceWay::PairingLink) => v_flex()
+        Some(way) => render_pair_form(way, &state.pair, cx),
+    })
+}
+
+fn render_pair_form(way: AddDeviceWay, pair: &PairForm, cx: &App) -> AnyElement {
+    let field = |label: std::borrow::Cow<'static, str>,
+                 selector: &'static str,
+                 input: &Entity<InputState>,
+                 error: &Option<String>| {
+        v_flex()
             .gap_1()
-            .child(div().text_sm().child(t!("devices.add.pairing_link")))
+            .child(div().text_sm().child(label))
             .child(
                 div()
-                    .debug_selector(|| "add-device-link".into())
-                    .child(Input::new(&state.link).w_full()),
+                    .debug_selector(move || selector.into())
+                    .child(Input::new(input).w_full()),
             )
-            .children(field_error(state.link_error.clone(), cx))
-            .into_any_element(),
+            .children(field_error(error.clone(), cx))
+    };
+    let form = v_flex().gap_3();
+    if pair.link_mode {
+        return form
+            .child(field(
+                t!("devices.add.pairing_link"),
+                "add-device-link",
+                &pair.link,
+                &pair.link_error,
+            ))
+            .into_any_element();
+    }
+    form.child(field(
+        t!("devices.add.code"),
+        "add-device-code",
+        &pair.code,
+        &pair.code_error,
+    ))
+    .when(way == AddDeviceWay::Direct, |form| {
+        form.child(field(
+            t!("devices.add.address"),
+            "add-device-address",
+            &pair.address,
+            &pair.address_error,
+        ))
     })
+    .into_any_element()
 }

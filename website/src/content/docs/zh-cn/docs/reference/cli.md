@@ -129,7 +129,8 @@ condr server upgrade [--channel stable|nightly] [--force] [--restart] [--yes]
 # 停止 Server 并清理二进制与 PATH 项（保留用户数据与日志）
 condr server uninstall [--yes] [--json]
 
-# 生成一次性配对链接（有效期 10 分钟），需要 Server 正在运行并已开启监听或 P2P
+# 生成一次性邀请（有效期 10 分钟）：输出二维码（终端足够宽时）、配对码、Hosts（开启 Direct 时）
+# 和 Peer-to-peer 链接；需要 Server 正在运行并已开启 Direct 或 P2P
 condr server invite
 
 # 列出所有已授权的远程设备指纹与连接状态，需要 Server 正在运行

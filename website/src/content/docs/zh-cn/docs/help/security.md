@@ -10,7 +10,7 @@ description: Condr 默认对外开放什么、每种连接方式信任谁、配�
 ## 默认只对本机开放
 
 * **本机 socket**：新安装的 Server 仅监听本机的私有 socket。在 macOS 和 Linux 上，socket 权限设为 `0600`，仅允许当前用户连接；在 Windows 上，命名管道仅允许当前用户和 SYSTEM 访问。
-* **TCP 端口**：在显式配置 `[server] listen` 之前，Server 不打开任何 TCP 端口。该配置可通过执行 `condr server start --listen` 或在 **设置 › 已配对设备**（Settings › Paired devices）中打开 **TCP** 开关写入。
+* **TCP 端口**：在显式配置 `[server] listen` 之前，Server 不打开任何 TCP 端口。该配置可通过执行 `condr server start --listen` 或在 **设置 › 已配对设备**（Settings › Paired devices）中打开 **Direct** 开关写入。
 * **Peer-to-peer 访问**：在手动开启 Peer-to-peer 之前，其他设备无法通过 P2P 方式连接当前 Server。
 * **本机连接权限边界**：以当前用户身份运行的任意程序均可连接本机 socket 并执行全部操作（包括管理 Server）。Pane 内运行的程序和 Agent 同样具备该权限，且能够使用当前设备的设备密钥连接已配对的远程设备。
 
@@ -27,7 +27,7 @@ Condr 不设用户账号体系，亦不收集遥测数据。运行期间仅访�
 | `github.com` | macOS 与 Windows 上检查到新版本时，以及运行 `condr server upgrade` 时 | 下载该版本的安装包及其 `SHA256SUMS`（GitHub 会重定向到它自己的存储）；与校验和不符的安装包会被丢弃 |
 | `relay.condr.dev` | Server 启用了 Peer-to-peer，或本机主动发起 `p2p://` 连接 | 辅助 NAT 打洞；在直连建立失败时中继加密流量 |
 | `dns.condr.dev` | Server 启用了 Peer-to-peer，或本机主动发起 `p2p://` 连接 | 发布并查询各设备当前使用的中继地址 |
-| `push.condr.dev` | Agent 完成、出错或需要你处理，且有已配对手机接收通知 | Condr Cloud：经 Apple 或 Google 把通知转发到手机，详见[推送通知](#推送通知) |
+| `push.condr.dev` | Agent 完成、出错或需要你处理，且有已配对手机接收通知；本机显示 Peer-to-peer 配对码，或在本机输入配对码时 | Condr Cloud：经 Apple 或 Google 把通知转发到手机，并找到显示配对码的设备，详见[推送通知](#推送通知)和 [Invite 与配对](#invite-与配对) |
 
 ---
 
@@ -36,7 +36,7 @@ Condr 不设用户账号体系，亦不收集遥测数据。运行期间仅访�
 * **单设备唯一密钥**：每台运行 Condr 的设备持有一对唯一的 Ed25519 密钥，存储于数据目录下的 `device-key` 文件中。
 * **入站与出站共用**：Server 接收外部连接，以及本地窗口和命令行向外发起连接，均共用此单一密钥。因此每台设备仅具备一个指纹标识，在对端设备的授权列表中只对应单行记录。
 * **指纹格式**：指纹为 43 个字符的 base64url 格式字符串。在连接链接中显示为 Device key，在 `condr server status` 命令输出中显示为 Fingerprint。
-* **Linux 与 macOS 上的权限要求**：文件权限必须为 `0600`。若其他用户具备访问权限，Condr 将拒绝加载该密钥并报错 `… is readable by other users (mode …); make it 0600 or delete it`，此时 TCP 与 Peer-to-peer 连接均无法启动。
+* **Linux 与 macOS 上的权限要求**：文件权限必须为 `0600`。若其他用户具备访问权限，Condr 将拒绝加载该密钥并报错 `… is readable by other users (mode …); make it 0600 or delete it`，此时 Direct 与 Peer-to-peer 连接均无法启动。
 * **Windows 上的权限要求**：文件权限仅限文件所有者和 SYSTEM 访问，且不继承父目录权限。Condr 在创建该文件时即设置此 ACL。
 * **本地同用户隔离限制**：密钥以纯文本文件存储，未集成进操作系统钥匙串。以当前用户身份执行的本地进程均具备读取该文件的物理权限。
 
@@ -58,9 +58,9 @@ Condr 不设用户账号体系，亦不收集遥测数据。运行期间仅访�
 
 ---
 
-## TCP 连接
+## Direct 连接
 
-* **握手安全协议**：TCP 传输基于 `Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s` 协议完成握手（与 WireGuard 属于同一类握手模式）。通信两端使用静态密钥进行双向身份认证，连接全程强制加密。
+* **握手安全协议**：Direct 连接经由 TCP 传输，基于 `Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s` 协议完成握手（与 WireGuard 属于同一类握手模式）。通信两端使用静态密钥进行双向身份认证，连接全程强制加密。
 * **信任链建立方式**：连接字符串内包含 Server 端的设备公钥，客户端仅向该公钥发起握手，因此无需在首次连接时人工确认指纹。
 * **已配对设备行为**：直接完成握手并建立加密信道。
 * **未配对设备行为**：必须提供有效的 invite 凭证。invite 充当握手过程中的预共享密钥（PSK）；若缺失 invite 则无法解密 Server 返回的握手包，Server 将直接终止该连接。
@@ -70,7 +70,10 @@ Condr 不设用户账号体系，亦不收集遥测数据。运行期间仅访�
 ## Invite 与配对
 
 * **Invite 规范**：由 32 字节随机数构成，有效期为 10 分钟，且仅限单次消费。系统在同一时刻仅允许存在一个有效 invite，生成新 invite 将立即使历史凭证失效。该凭证只保存在运行中的 Server 内存里，从不写入磁盘，Server 重启后即失效。
-* **使用限制**：首台成功完成握手接入的设备将直接消耗该 invite。任何持有该 invite 的主体均可完成配对，必须仅通过受信渠道分发。
+* **使用限制**：首台成功完成握手接入的设备将直接消耗该 invite。在有效期内，任何持有该 invite 或其配对码的主体均可完成配对，必须仅通过受信渠道分发。
+* **配对码**：每个 invite 同时附带一个 8 位配对码，形如 `K7QF-2M9X`，与 invite 共享 10 分钟有效期和单次使用限制：通过配对码、二维码或链接中任何一种完成配对，三者都会失效。配对码是与 Server 进行 SPAKE2 交换（一种基于口令的密钥交换）所用的口令，经 Direct 连接或在 Peer-to-peer 连接的加密信道内进行。配对码本身从不经过网络传输，每次猜测都需要一次实时交换，因此无法离线穷举。交换完成后新设备拿到 invite，再按上述方式完成配对。
+* **输错配对码**：Server 按 invite 统计输错次数，Direct 与 Peer-to-peer 合并计算，第五次输错后配对码失效。二维码和链接仍可使用，因此猜测者最多只能让配对码作废，无法阻止配对。
+* **Condr Cloud 的作用**：仅对 Peer-to-peer，Server 会把配对码的前 4 位（称为 slot）登记到 Condr Cloud，最长 10 分钟，对应到本机的 Device id；Device id 并非秘密，每个 `p2p://` 链接里都有。输入配对码的设备据此查到要连接哪台设备。Condr Cloud 及 Cloudflare 能看到 slot、对应的 Device id，以及登记和查询它的地址，但看不到配对码的其余部分、invite 或任何密钥。查询在每个 Cloudflare 节点上限速；配对码被使用或失效、或 invite 过期时，slot 随即删除。只开启 Direct 的设备不登记任何内容，因此 Direct 不经过任何第三方。
 * **配对记录格式**：配对成功后，Server 在 `authorized-clients.json` 文件中新增一条记录，记录对端的设备公钥、配对时间戳、最后活跃时间、对端主机名，以及该设备是否接收推送通知（`push`）；你在手机端允许通知后，手机端会将其打开。
 * **客户端本地持久化**：客户端仅在 `config.toml` 中存储已连接 Server 的设备密钥与网络地址，不留存 invite 凭据。
 
@@ -78,8 +81,8 @@ Condr 不设用户账号体系，亦不收集遥测数据。运行期间仅访�
 
 ## Peer-to-peer 连接
 
-* **共享凭据与鉴权体系**：Peer-to-peer 与 TCP 共享同一套设备密钥、invite 机制及已授权客户端列表。撤销某台设备的授权将同步作用于上述两种连接。
-* **通信加密**：两端通过 `iroh` 建立 QUIC 链路，使用各自的设备密钥完成 TLS 1.3 双向身份认证，数据链路保持端到端加密。invite 凭证仅在底层加密信道就绪后才会传输。
+* **共享凭据与鉴权体系**：Peer-to-peer 与 Direct 共享同一套设备密钥、invite 机制及已授权客户端列表。撤销某台设备的授权将同步作用于上述两种连接。
+* **通信加密**：两端通过 `iroh` 建立 QUIC 链路，使用各自的设备密钥完成 TLS 1.3 双向身份认证，数据链路保持端到端加密。invite 凭证或配对码交换仅在底层加密信道就绪后才会进行。
 * **握手公开性**：任何获取当前设备公钥的主体均可完成基础 QUIC 握手流程，随后才会因未进入授权名单而被阻断拦截。被拦截方在断开前可读取 Server 的程序构建版本号。目前未设置连接频次限制。
 * **中继服务 `relay.condr.dev`**：用于辅助对端建立 NAT 打洞通道；直连失败时中继端到端加密数据，直连打通后退出传输路径。中继服务能获取通信两端的设备公钥标识、连接建立时间以及源 IP 地址，但无法解密传输内容。该中继由 Condr 官方维护，运行未作二次修改的开源 `iroh-relay` 服务，不执行磁盘持久化写入，亦不维护用户账户体系。
 * **DNS 服务 `dns.condr.dev`**：启用 Peer-to-peer 的 Server 每隔 5 分钟使用自身设备私钥对当前所选中继地址签名并发布一条解析记录（记录仅包含中继地址信息，不包含设备实际 IP）。持有对应设备密钥的主体均可查询该条解析记录。
@@ -103,13 +106,13 @@ Server 通过 Condr Cloud（`push.condr.dev`，一个 Cloudflare Worker）向每
 执行 `condr server revoke <指纹或前缀>`，或在界面打开 **设置 › 已配对设备**（Settings › Paired devices）点击 **取消配对**（Revoke）。
 
 * **生效时效**：Condr 会立即从 `authorized-clients.json` 中移除目标记录，并同步切断该设备当前建立的所有活跃连接。
-* **后续接入表现**：后续 TCP 连接请求将在 Noise 握手阶段阻断；Peer-to-peer 连接将在 QUIC 握手完成后予以拒绝。
+* **后续接入表现**：后续 Direct 连接请求将在 Noise 握手阶段阻断；Peer-to-peer 连接将在 QUIC 握手完成后予以拒绝。
 
 ---
 
 ## 配对设备能做什么
 
-目前配对授权的作用范围覆盖整个 Session。通过 TCP 或 Peer-to-peer 连接的对端设备具备以下权限：
+目前配对授权的作用范围覆盖整个 Session。通过 Direct 或 Peer-to-peer 连接的对端设备具备以下权限：
 
 * 创建、修改和关闭 Workspace、Tab、Pane 以及关联的 Worktree。
 * 在终端执行输入、粘贴与文本复制操作（即具备以 Server 所在运行用户权限执行任意命令的能力）。
@@ -119,9 +122,9 @@ Server 通过 Condr Cloud（`push.condr.dev`，一个 Cloudflare Worker）向每
 * 读取 Server 运行状态信息，包括网络监听配置、已连接设备指纹及最近的系统错误记录。
 * 在设置中显示配对码、查看已配对设备，以及撤销除当前设备外的任意设备。
 
-以下操作只能在本机或通过 SSH 连接执行。其中前两项若经 TCP 或 Peer-to-peer 连接执行，可能断开这条连接本身：
+以下操作只能在本机或通过 SSH 连接执行。其中前两项若经 Direct 或 Peer-to-peer 连接执行，可能断开这条连接本身：
 
-* 开启或关闭 TCP 监听及 Peer-to-peer 开关，修改监听地址或代理。
+* 开启或关闭 Direct 及 Peer-to-peer 开关，修改监听地址或代理。
 * 重启或停止 Server。
 * 将当前设备用作 Peer-to-peer 连接的中转。
 

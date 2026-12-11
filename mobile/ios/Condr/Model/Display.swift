@@ -132,7 +132,10 @@ nonisolated extension MobileError {
     /// `errorDescription` is the enum's debug dump, so a failure shows this instead.
     var message: String {
         switch self {
-        case .Invalid(let message), .Connection(let message): message
+        case .Invalid(let message), .Connection(let message), .CodeUnknown(let message),
+            .CodeWrong(let message), .CodeRetired(let message), .CodeGone(let message),
+            .CodeOutdated(let message):
+            message
         }
     }
 }

@@ -1,8 +1,8 @@
 _version: 2
 config:
   device_key_failed:
-    en: 'Failed to load the device key, so TCP devices are unavailable: %{error}'
-    zh-CN: '无法加载设备密钥，TCP 设备不可用：%{error}'
+    en: 'Failed to load the device key, so Direct devices are unavailable: %{error}'
+    zh-CN: '无法加载设备密钥，Direct 设备不可用：%{error}'
   devices_failed:
     en: 'Failed to load %{file}: %{error}. Device list changes are disabled; fix the file and restart Condr.'
     zh-CN: '无法加载 %{file}：%{error}。设备列表已禁止更改；请修复该文件后重启 Condr。'

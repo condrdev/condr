@@ -58,7 +58,7 @@ export const DEVICES = [
   { name: "MacBook", local: true, via: "this machine" },
   { name: "build-box", via: "SSH" },
   { name: "gpu-box", via: "P2P" },
-  { name: "macmini", via: "TCP" },
+  { name: "macmini", via: "Direct" },
 ] as const;
 
 export const WORKSPACES: Record<string, { device: string; branch: string; color: string }> = {

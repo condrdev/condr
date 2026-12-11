@@ -255,6 +255,28 @@ impl NoiseStream {
         }
     }
 
+    /// Server side, before anything is read: whether the peer opened with a record of
+    /// length zero, which no Noise handshake sends and a pairing code's exchange starts
+    /// with (ADR 0098). That record is consumed; the exchange then runs on [`Self::socket`].
+    pub fn opens_pairing(&self) -> io::Result<bool> {
+        if !matches!(&*lock(&self.noise), Noise::Responder { .. }) {
+            return Ok(false);
+        }
+        let mut prefix = [0; 2];
+        loop {
+            match self.socket.peek(&mut prefix)? {
+                0 => return Ok(false),
+                1 if prefix[0] == 0 => std::thread::sleep(std::time::Duration::from_millis(5)),
+                _ => break,
+            }
+        }
+        if prefix != [0, 0] {
+            return Ok(false);
+        }
+        (&self.socket).read_exact(&mut prefix)?;
+        Ok(true)
+    }
+
     /// Runs the handshake now instead of on first use; tests use it to hold a
     /// handshaken connection without sending anything.
     #[doc(hidden)]

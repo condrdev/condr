@@ -13,11 +13,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub use condr_client::{Authority, DeviceKey, NoiseStream, PublicKey, Secret};
+pub use condr_client::{Authority, DeviceKey, NoiseStream, PairingCode, PublicKey, Secret};
 pub(crate) use identity::LazyIdentity;
 pub use identity::{
-    AuthorizedClient, INVITE_TTL, Invite, ServerIdentity, device_name, identity_directory,
-    invite_hosts, load_device_key, read_authorized, revoke,
+    AuthorizedClient, CODE_TRIES, CodeStatus, CodeTry, INVITE_TTL, Invite, ServerIdentity,
+    device_name, identity_directory, invite_hosts, load_device_key, read_authorized, revoke,
 };
 
 /// Reads the hex seed at `path`, or generates one and stores it owner-only.

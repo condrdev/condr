@@ -18,10 +18,11 @@ Condr 没有账号，也没有统计分析。桌面端、Server 与手机端都�
 ## Condr 运营的服务
 
 * **Peer-to-peer 中继与 DNS**（`relay.condr.dev`、`dns.condr.dev`）：仅用于 Peer-to-peer 连接。中继无法读取你的传输流量；但当中继处在连接路径上时，它能获知通信双方的 Device 标识、连接时间以及来源 IP 地址。中继不会在磁盘上存储任何内容。详见[安全模型](/zh-cn/docs/help/security/)。
-* **Condr Cloud**（`push.condr.dev`，运行在 Cloudflare Workers 上）：负责投递手机端的通知。当 Agent 完成、出错或需要你处理时，你的 Server 会请求 Condr Cloud 推送，Condr Cloud 再交给 Apple（Android 上则是 Google）。
+* **Condr Cloud**（`push.condr.dev`，运行在 Cloudflare Workers 上）：负责投递手机端的通知，并找到正在显示配对码的电脑。当 Agent 完成、出错或需要你处理时，你的 Server 会请求 Condr Cloud 推送，Condr Cloud 再交给 Apple（Android 上则是 Google）。
   * **存储的内容**：对每台允许通知的手机，保存它的 Device 标识、推送令牌、哪些 Device 可以向它推送及你在 App 中为它们设置的名称，以及它最近一次注册的时间。不保存任何通知。超过 90 天未更新的注册会被删除；Apple 或 Google 报告令牌失效时，该令牌会立即删除。
   * **推送中可见的内容**：Condr Cloud 及运行它的 Cloudflare、Apple 与 Google 能看到 Agent 的名称和状态、Workspace、Agent 给出的简短说明（如有）、终端标题、Server 的名称及你在 App 中为它设置的名称，以及双方的 Device 标识，但看不到终端内容。推送是明文，没有端到端加密。
   * **没有账号**：每个请求都用 Device 密钥签名。
+  * **配对码**：开启 Peer-to-peer 的电脑显示配对码时，Condr Cloud 会保存配对码的前 4 位及该电脑的 Device 标识，最长 10 分钟，以便输入配对码的设备找到它。Condr Cloud 看不到配对码的其余部分。只开启 Direct 的电脑不登记任何内容。
 * **更新检查**：桌面端每 5 小时读取一次 `https://condr.dev/version.txt`（若跟随 nightly 渠道则查询 GitHub API），以确认是否有新版本；在 macOS 与 Windows 上，随后会从 GitHub 下载新版本的安装包。这些请求不会携带任何能够识别你个人或当前安装实例的信息。你可以在 **设置 › 关于**（Settings › About）中关闭自动检查。
 * **网站**（`condr.dev`）：托管于 Cloudflare Pages，不包含任何统计分析代码，亦不设置 Cookie。页面字体从 Google Fonts 加载。与其他网页请求一样，Cloudflare 与 Google 会在请求过程中收到你的 IP 地址。
 
@@ -29,7 +30,7 @@ Condr 没有账号，也没有统计分析。桌面端、Server 与手机端都�
 
 ## 手机端
 
-* **相机**：只用来扫描电脑显示的配对码，不保存也不发送任何画面。在 Android 上，配对码由 Google Play 服务中的 Google 扫码器读取，App 本身不会获得相机权限；扫码期间，Google 会按照 [Google 隐私权政策](https://policies.google.com/privacy)收集扫码器的诊断信息，例如手机型号、App 版本、一个安装标识和扫码耗时。改为粘贴链接则不会用到扫码器。
+* **相机**：只用来扫描电脑显示的二维码，不保存也不发送任何画面。在 Android 上，二维码由 Google Play 服务中的 Google 扫码器读取，App 本身不会获得相机权限；扫码期间，Google 会按照 [Google 隐私权政策](https://policies.google.com/privacy)收集扫码器的诊断信息，例如手机型号、App 版本、一个安装标识和扫码耗时。改为粘贴链接则不会用到扫码器。
 * **Face ID、指纹或屏幕锁**：App 锁向 iOS 或 Android 请求验证，Condr 仅接收验证是否通过的结果，无法读取你的生物特征数据。
 * **本地网络**：用于在同一 Wi-Fi 下直接连接电脑。
 * **连接**：App 仅连接与它配对的电脑；当电脑使用 Peer-to-peer 时，还会连接上述中继与 DNS；你允许通知时，还会连接 Condr Cloud。连接仅在 App 打开时保持。

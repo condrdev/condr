@@ -30,11 +30,11 @@ The navigation has two sections. **App** holds this machine's own pages, the sam
 | **About** | App | Version details and updates: where the check stands with its next step (Check, Install, Retry or View), the automatic check toggle and the update channel |
 | **General** | Device | **Status**: version, uptime, session metrics (Workspace and Pane counts) and recent errors. **Terminal**: default shell for new Panes (defaults to the system environment if left blank) and the **Shell integration** switch. **Restart Condr** below them |
 | **Network** | Device | Proxy settings for Peer-to-peer connections and update checks: **System**, **None** or **Manual** with a custom URL |
-| **Paired devices** | Device | **Pair**: click **Show pairing code** for a one-time code that Condr on a phone scans, with **Copy link** for another computer; the code expires after 10 minutes and the card names the device once it pairs. With both Peer-to-peer and TCP on, choose which the code uses; the TCP code uses an address this computer offers, picked from the field's list or typed. **Devices**: paired Devices with online ones first, each with **Revoke**. **Connections**: the **Peer-to-peer** and **TCP** switches, TCP's listen address, and **Restart Condr** while a change waits for a restart |
+| **Paired devices** | Device | **Pair**: click **Show pairing code** for a one-time pairing code, with a copy button after it, that another computer enters in **Connect Remote Device**, and a QR code that Condr on a phone scans; **New code** replaces them, **Copy link** copies the link they stand for, and all of them expire after 10 minutes. The card names the device once it pairs. With both Peer-to-peer and Direct on, choose which the QR code and the link use; the Direct link uses an address this computer offers, picked from the field's list or typed. With only Peer-to-peer on and Condr Cloud out of reach, the card shows no pairing code. **Devices**: paired Devices with online ones first, each with **Revoke**. **Connections**: the **Peer-to-peer** and **Direct** switches, Direct's listen address, and **Restart Condr** while a change waits for a restart |
 | **Agent integrations** | Device | View hook status for each Agent, with one-click options to install, update or remove them |
 | **Workspaces** | Device | A list of the Device's Workspaces that are Git repositories; click one to edit the ignored files a new worktree copies (`.worktreeinclude`), its setup and teardown (`condr.toml`), and its run configurations. **Save** (`Cmd/Ctrl + S`) under them writes them and approves the commands, **Cancel** drops the edits; leaving it with unsaved edits asks first |
 
-> **Access restriction**: when connected over TCP or P2P, settings that affect how other Devices connect to that Device (the proxy under `Network` and everything under **Connections** on `Paired devices`, including **Restart Condr**) are disabled to prevent accidental disconnection. Hover over any disabled option to view details. Change them on the Device itself or over SSH. All other settings remain editable, including **Show pairing code** and **Remove** (for any Device except the one currently in use).
+> **Access restriction**: when connected over Direct or P2P, settings that affect how other Devices connect to that Device (the proxy under `Network` and everything under **Connections** on `Paired devices`, including **Restart Condr**) are disabled to prevent accidental disconnection. Hover over any disabled option to view details. Change them on the Device itself or over SSH. All other settings remain editable, including **Show pairing code** and **Remove** (for any Device except the one currently in use).
 
 ---
 
@@ -195,7 +195,7 @@ listen = "0.0.0.0:2637"
 
 | Key | Type / format | Default | Description |
 | --- | --- | --- | --- |
-| `listen` | `IP:PORT` | Empty | An extra TCP listen address (a plain IP address; host names are not resolved). When unset, the Server does not listen on TCP and accepts only local socket connections. `condr server start --listen` writes this key back |
+| `listen` | `IP:PORT` | Empty | An extra TCP listen address for Direct connections (a plain IP address; host names are not resolved). When unset, the Server does not listen on TCP and accepts only local socket connections. `condr server start --listen` writes this key back |
 
 ### `[server]` worktree location
 
@@ -332,6 +332,6 @@ Releases up to 0.1.13 kept the allowlist as lines in `authorized-clients`; a new
 ## Further reading
 
 * [Shortcuts and preferences](/docs/using/preferences/): key bindings, external editors and the default terminal shell
-* [Remote connections](/docs/using/remote/): end-to-end secure setup of direct TCP and P2P connections
+* [Remote connections](/docs/using/remote/): end-to-end secure setup of Direct and P2P connections
 * [CLI reference](/docs/reference/cli/): command syntax and managing the Server's background lifecycle
 * [Troubleshooting](/docs/help/troubleshooting/): common disconnects, permission denials and reading crash logs

@@ -355,8 +355,9 @@ fn lifecycle_commands_manage_a_detached_server() {
     let log_path = server_log_path(&data_directory, client.bootstrap().unwrap().server_id);
     drop(client);
 
-    // The same Server answers on TCP: a remote device pairs with the invite the host
-    // prints, and afterwards connects on its key alone.
+    // The same Server answers over Direct: a remote device enters the pairing code the
+    // host prints with its address, pairs with the link the code hands over, and
+    // afterwards connects on its key alone (ADR 0098).
     let invite = condr(&["server", "invite"]).output().unwrap();
     assert!(
         invite.status.success(),
@@ -364,16 +365,16 @@ fn lifecycle_commands_manage_a_detached_server() {
         String::from_utf8_lossy(&invite.stderr)
     );
     let invite_text = String::from_utf8(invite.stdout).unwrap();
-    let locator = invite_text
+    let code = invite_text
         .lines()
-        .map(str::trim)
-        .find(|line| line.contains("@<host>:"))
-        .unwrap_or_else(|| panic!("invite output names no locator:\n{invite_text}"))
-        // `TCP           tcp://…@<host>:port`: the link is the value after the label.
-        .rsplit(char::is_whitespace)
-        .next()
-        .unwrap()
-        .replace("<host>", &address.ip().to_string());
+        .find_map(|line| line.strip_prefix("Code"))
+        .unwrap_or_else(|| panic!("invite output names no code:\n{invite_text}"))
+        .trim();
+    let locator = condr_server::redeem_code(
+        &condr_server::PairingCode::parse(code).unwrap(),
+        &condr_server::CodeRoute::Direct(address.to_string()),
+    )
+    .unwrap();
     assert!(
         locator.ends_with(&format!(":{}", address.port())),
         "the invite names the configured port: {locator}"

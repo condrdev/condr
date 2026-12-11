@@ -8,6 +8,7 @@ mod hooks;
 mod layout;
 #[cfg(windows)]
 mod local;
+mod pairing;
 mod panics;
 mod persistence;
 mod protocol;

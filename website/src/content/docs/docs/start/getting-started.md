@@ -48,7 +48,7 @@ condr server start
 - [Core concepts](/docs/start/concepts/): learn the architecture model of Device, Server, Workspace, Pane and Agent.
 - [Workspaces, Tabs and Panes](/docs/using/workspaces/): set up split-Pane layouts and give each Agent its own branch environment with Git Worktree.
 - [Agent integrations](/docs/using/agents/): see the list of compatible Agents, lifecycle Hooks and the state-tracking definitions.
-- [Remote connections](/docs/using/remote/): reach remote devices over SSH, TCP or P2P.
+- [Remote connections](/docs/using/remote/): reach remote devices over SSH, Direct or P2P.
 - [Agent automation](/docs/using/automation/): coordinate Agents with each other through the `condr` CLI.
 - [CLI reference](/docs/reference/cli/): the complete manual of commands and options.
 - [Troubleshooting](/docs/help/troubleshooting/): common connection drops, state drift and how to diagnose them.

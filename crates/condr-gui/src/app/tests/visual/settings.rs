@@ -1,7 +1,7 @@
 use super::dock::create_workspace;
 use super::*;
 use crate::app::left_sidebar::SidebarEntries;
-use crate::app::settings::{SettingsPageId, SettingsTarget};
+use crate::app::settings::{InviteCopy, SettingsPageId, SettingsTarget};
 use crate::app::window_view::{ContentPage, WindowScope};
 use gpui_kit::component::theme::ThemeMode;
 
@@ -1188,21 +1188,43 @@ fn the_pairing_card_shows_one_code_and_follows_the_route_the_host_and_the_device
     reach(window, true, true);
     assert!(window.debug_bounds("pairing-show-code").is_some());
 
-    let invite =
-        |this: &mut Condr, tcp: bool, p2p: bool, secs: u64, cx: &mut gpui_kit::Context<Condr>| {
-            let generation = this.connection(1).unwrap().connect_generation;
-            this.handle_incoming(
-                1,
-                generation,
-                Incoming::Message(ServerMessage::ServerAdmin(ServerAdminResponse::Invite {
-                    tcp: tcp.then(|| "tcp://key.secret@<host>:2637".into()),
-                    p2p: p2p.then(|| "p2p://key.secret".into()),
-                    expires_in_secs: secs,
-                    hosts: vec!["192.168.1.20".into(), "desk.local".into(), "fd00::5".into()],
-                })),
-                cx,
-            );
-        };
+    // Condr Cloud answered whenever Peer-to-peer is on, unless `registered` says otherwise.
+    let invite_with = |this: &mut Condr,
+                       tcp: bool,
+                       p2p: bool,
+                       registered: bool,
+                       secs: u64,
+                       cx: &mut gpui_kit::Context<Condr>| {
+        let generation = this.connection(1).unwrap().connect_generation;
+        this.handle_incoming(
+            1,
+            generation,
+            Incoming::Message(ServerMessage::ServerAdmin(ServerAdminResponse::Invite {
+                code: Some("K7QF-2M9X".into()),
+                code_registered: p2p && registered,
+                tcp: tcp.then(|| "tcp://key.secret@<host>:2637".into()),
+                p2p: p2p.then(|| "p2p://key.secret".into()),
+                expires_in_secs: secs,
+                hosts: vec!["192.168.1.20".into(), "desk.local".into(), "fd00::5".into()],
+            })),
+            cx,
+        );
+    };
+    let invite = |this: &mut Condr, tcp, p2p, secs, cx: &mut gpui_kit::Context<Condr>| {
+        invite_with(this, tcp, p2p, true, secs, cx)
+    };
+    // Peer-to-peer alone, and Condr Cloud did not take the code: no code to enter.
+    window.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            invite_with(this, false, true, false, 600, cx)
+        })
+    });
+    window.update(|window, cx| _ = window.draw(cx));
+    assert!(
+        window.debug_bounds("pairing-code").is_some(),
+        "the QR code still shows"
+    );
+    assert!(window.debug_bounds("pairing-code-text").is_none());
     window.update(|_, cx| view.update(cx, |this, cx| invite(this, true, true, 600, cx)));
     window.update(|window, cx| _ = window.draw(cx));
     assert_eq!(
@@ -1216,10 +1238,31 @@ fn the_pairing_card_shows_one_code_and_follows_the_route_the_host_and_the_device
         code.size.width == code.size.height && code.size.width >= px(160.),
         "{code:?}"
     );
-    assert!(window.debug_bounds("pairing-route").is_some());
+    let route = window.debug_bounds("pairing-route").unwrap();
+    let code_text = window
+        .debug_bounds("pairing-code-text")
+        .expect("the pairing code");
+    assert!(
+        code_text.bottom() <= route.top(),
+        "the code sits above the choice"
+    );
     assert!(
         window.debug_bounds("server-invite-host").is_none(),
         "the Peer-to-peer link needs no address"
+    );
+    let copy_code = window.debug_bounds("pairing-copy-code").unwrap();
+    window.simulate_click(copy_code.center(), Modifiers::default());
+    window.run_until_parked();
+    assert_eq!(
+        window
+            .read_from_clipboard()
+            .and_then(|item| item.text())
+            .as_deref(),
+        Some("K7QF-2M9X")
+    );
+    assert_eq!(
+        window.read(|app| settings_view.read(app).invite_copied),
+        Some(InviteCopy::Code)
     );
     let copy = window.debug_bounds("pairing-copy").unwrap();
     window.simulate_click(copy.center(), Modifiers::default());
@@ -1231,7 +1274,10 @@ fn the_pairing_card_shows_one_code_and_follows_the_route_the_host_and_the_device
             .as_deref(),
         Some("p2p://key.secret")
     );
-    assert!(window.read(|app| settings_view.read(app).invite_copied));
+    assert_eq!(
+        window.read(|app| settings_view.read(app).invite_copied),
+        Some(InviteCopy::Link)
+    );
 
     // The TCP link names an address, the likeliest first.
     let tcp = window.debug_bounds("pairing-route-tcp").unwrap();

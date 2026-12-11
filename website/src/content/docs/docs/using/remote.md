@@ -1,6 +1,6 @@
 ---
 title: Remote connections
-description: Learn how to set up a Headless Server and connect securely to remote devices over SSH, TCP or P2P, keeping your Agents running steadily.
+description: Learn how to set up a Headless Server and connect securely to remote devices over SSH, Direct or P2P, keeping your Agents running steadily.
 ---
 
 Condr lets you manage Agent tasks across machines from a single desktop window. With the work running on a remote device, your Agents keep working without interruption, unaffected by restarts or network drops on your local workstation.
@@ -66,13 +66,13 @@ For networks where both sides sit behind NAT or a firewall and have no fixed pub
      condr server start --p2p
      ```
 
-  2. **Get a P2P link**: Run `condr server invite`. It prints a link that starts with `p2p://` and needs no address. The link is valid for 10 minutes and can be used only once.
-  3. **Connect from the Client**: In the Client, click **Connect Remote Device** → **Pairing link** and paste the `p2p://` link.
+  2. **Get a pairing code**: Run `condr server invite`. It prints a pairing code such as `K7QF-2M9X` under **Code**, a QR code for the phone app, and a link that starts with `p2p://`. On a device with the desktop app, **Settings › Paired devices** › **Show pairing code** shows the same. The code is valid for 10 minutes and can be used only once.
+  3. **Connect from the Client**: In the Client, click **Connect Remote Device** → **Peer-to-peer** and enter the code. No address is needed: Condr Cloud finds which device is showing the code.
   4. **Establish the connection**: Condr tries a direct peer-to-peer connection first. If the network prevents a direct connection, it automatically forwards data through an encrypted relay.
 
-### TCP connection
+### Direct connection
 
-For servers with a fixed IP address, or ones directly reachable on an internal LAN. All traffic is protected end to end with `Noise_IKpsk2` encryption.
+For servers with a fixed IP address, or ones directly reachable on an internal LAN. The Client dials the device's address on a TCP port, Condr Cloud takes no part, and all traffic is protected end to end with `Noise_IKpsk2` encryption.
 
 - **When to use**: devices with a static IP or on the same LAN, in environments that don't rely on an SSH service.
 - **Full procedure**:
@@ -82,15 +82,23 @@ For servers with a fixed IP address, or ones directly reachable on an internal L
      condr server start --listen 0.0.0.0:2637
      ```
 
-  2. **Generate a pairing invite**: On the remote device, run the following command to generate a one-time pairing link:
+  2. **Get a pairing code**: On the remote device, run the following command:
 
      ```sh
      condr server invite
      ```
 
-  3. **Copy the pairing link**: The console prints a link in the form `tcp://<device key>.<invite>@<host>:<port>`, and under **Hosts** this device's addresses, most likely first. Replace `<host>` with one of them, or with a name that resolves to this device. The link is valid for 10 minutes and can be used only once.
-  4. **Connect from the Client**: In the Condr Client, click **Connect Remote Device** → **Pairing link**, paste the link and confirm.
-  5. **Complete the key handshake**: The Client and Server set up a secure point-to-point channel using the pre-shared key. Once pairing completes, Condr stores only the Device key and the address, not the invite.
+  3. **Note the code and an address**: The console prints the pairing code under **Code**, and under **Hosts** this device's addresses, most likely first. The code is valid for 10 minutes and can be used only once.
+  4. **Connect from the Client**: In the Condr Client, click **Connect Remote Device** → **Direct**, enter the code, and under **Address** one of those addresses or a name that resolves to this device, as `host` or `host:port` (port 2637 unless given).
+  5. **Complete the key handshake**: The Client and Server first prove to each other that they know the code with SPAKE2, a password-authenticated key exchange, so the code itself never crosses the network. The exchange hands the Client the one-time invite, and the two set up a secure point-to-point channel using it as the pre-shared key. Once pairing completes, Condr stores only the Device key and the address, not the invite.
+
+### Pairing code, QR code or link
+
+Each invite comes as a pairing code, a QR code and a link, all standing for the same one-time secret: pairing with any of them spends all three.
+
+- **Wrong codes**: after five wrong tries the code stops working, while the QR code and the link still do. Click **New code** under **Settings › Paired devices** on that device, or run `condr server invite` again, for a new one.
+- **Pasting the link instead**: in the **Direct** or **Peer-to-peer** form, **Paste link** swaps the code field for a link field, which takes a `tcp://` or `p2p://` link; **Enter code** swaps back. Use it when the other device's Condr is too old for pairing codes, or when it shows no code: with only Peer-to-peer on, the code needs Condr Cloud, and is left out when Condr Cloud could not be reached. **Copy link** in **Settings › Paired devices** copies the link, and `condr server invite` prints the `p2p://` one.
+- **A phone**: scans the QR code; see [Mobile app](/docs/using/mobile/).
 
 ## Forwarding ports
 
@@ -100,7 +108,7 @@ An Agent on a remote device often starts a dev server. To open it in this comput
 2. Click **Forward a Port**, choose the **Device**, enter the device's port, and optionally the port to use here, then click **Forward**.
 3. Click the address on its card, or **Open in Browser**. **Copy Address** and **Stop** are under the card's **⋯**.
 
-The port listens on this computer's loopback only, and reaches only the device's own loopback. When the port is taken here, Condr takes the next free one and says so on the card. Forwarding works over SSH, TCP and P2P alike. A forward lasts while Condr runs: quitting, disconnecting or removing the device ends it. While the connection is lost the forward waits and works again once it returns.
+The port listens on this computer's loopback only, and reaches only the device's own loopback. When the port is taken here, Condr takes the next free one and says so on the card. Forwarding works over SSH, Direct and P2P alike. A forward lasts while Condr runs: quitting, disconnecting or removing the device ends it. While the connection is lost the forward waits and works again once it returns.
 
 From a terminal or a script, `condr --device <name> port forward <port>` does the same until you press Ctrl+C; see the CLI reference.
 
@@ -141,10 +149,10 @@ ssh://user@host?bin=/home/user/.local/bin/condr
 sudo ln -s ~/.local/bin/condr /usr/local/bin/condr
 ```
 
-### TCP connection times out or fails to handshake
+### Direct connection times out or fails to handshake
 
-If a TCP connection keeps timing out, check the following:
+If a Direct connection keeps timing out, check the following:
 
 1. **Check that the port is open**: Make sure the remote device's firewall and your cloud provider's security group allow the TCP listening port.
-2. **Check that the invite is still valid**: A pairing link generated by `condr server invite` expires after 10 minutes, and it also stops working after one use. If it has expired, generate a new one and enter the new link in the Client.
+2. **Check that the code is still valid**: A pairing code generated by `condr server invite` expires after 10 minutes, and it also stops working after one use or five wrong tries. If so, generate a new one and enter it in the Client.
 3. **Check the background service**: On the remote device, run `condr server status` and confirm that the Server process is running and that the Listen line shows the listen address.

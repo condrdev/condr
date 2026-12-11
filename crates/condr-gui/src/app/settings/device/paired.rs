@@ -71,14 +71,14 @@ fn connections_group(
         )
         .item(
             reachability_item(
-                "TCP".into(),
+                t!("settings.connections.direct"),
                 allowed,
                 {
                     let settings = settings.clone();
                     move |_, cx| {
                         switch(
                             "tcp-listener",
-                            "TCP",
+                            t!("settings.connections.direct"),
                             server_listen_enabled(&settings, cx),
                             move |enabled, cx| set_server_listen_enabled(&settings, enabled, cx),
                         )
@@ -86,7 +86,7 @@ fn connections_group(
                 },
                 locked_switch("tcp-listener", listening),
             )
-            .description(t!("settings.connections.tcp_description").to_string()),
+            .description(t!("settings.connections.direct_description").to_string()),
         );
     if listening {
         group = group.item(
@@ -206,7 +206,6 @@ fn pairing_card(
         Button::new("pairing-show-code")
             .debug_selector(|| "pairing-show-code".into())
             .label(label)
-            .small()
             .map(|button| {
                 if primary {
                     button.primary()
@@ -239,7 +238,6 @@ fn pairing_card(
                     Button::new("pairing-allow")
                         .debug_selector(|| "pairing-allow".into())
                         .label(t!("settings.pair.allow"))
-                        .small()
                         .primary()
                         .on_click(move |_, _, cx| set_server_p2p_enabled(&settings, true, cx))
                         .into_any_element()
@@ -258,7 +256,6 @@ fn pairing_card(
                     Button::new("pairing-restart")
                         .debug_selector(|| "pairing-restart".into())
                         .label(t!("settings.restart.button"))
-                        .small()
                         .primary()
                         .on_click(move |_, window, cx| confirm_restart(&settings, window, cx))
                         .into_any_element()
@@ -308,6 +305,15 @@ fn pairing_card(
                 None => tile(Icon::new(CondrIconName::QrCode), muted, cx),
             };
             let mut detail = Vec::new();
+            // The code works over either route, so it sits above the choice of link.
+            if let Some(pairing_code) = invite.shown_code() {
+                detail.push(code_row(
+                    settings,
+                    pairing_code,
+                    copied == Some(InviteCopy::Code),
+                    cx,
+                ));
+            }
             if invite.p2p.is_some() && invite.tcp.is_some() {
                 detail.push(
                     h_flex()
@@ -323,8 +329,19 @@ fn pairing_card(
                     cx,
                 ));
             }
+            let new_code = {
+                let settings = settings.clone();
+                Button::new("pairing-new-code")
+                    .label(t!("settings.pair.new_code"))
+                    .icon(Glyph::RefreshCw)
+                    .ghost()
+                    .on_click(move |_, _, cx| request_invite(&settings, cx))
+                    .into_any_element()
+            };
+            // The link is the way in when a code cannot be used, so it follows New code.
             let copy = link.clone().map(|link| {
                 let settings = settings.clone();
+                let copied = copied == Some(InviteCopy::Link);
                 Button::new("pairing-copy")
                     .debug_selector(|| "pairing-copy".into())
                     .label(if copied {
@@ -332,10 +349,11 @@ fn pairing_card(
                     } else {
                         t!("settings.pair.copy_link")
                     })
-                    .icon(if copied { Glyph::Check } else { Glyph::Copy })
-                    .small()
-                    .outline()
-                    .on_click(move |_, _, cx| copy_invite(&settings, link.clone(), cx))
+                    .icon(if copied { Glyph::Check } else { Glyph::Link })
+                    .ghost()
+                    .on_click(move |_, _, cx| {
+                        copy_invite(&settings, InviteCopy::Link, link.clone(), cx)
+                    })
                     .into_any_element()
             });
             let remaining = invite.remaining_secs();
@@ -347,16 +365,6 @@ fn pairing_card(
                     time = format!("{}:{:02}", remaining / 60, remaining % 60)
                 ))
                 .into_any_element();
-            let new_code = {
-                let settings = settings.clone();
-                Button::new("pairing-new-code")
-                    .label(t!("settings.pair.new_code"))
-                    .icon(Glyph::RefreshCw)
-                    .small()
-                    .ghost()
-                    .on_click(move |_, _, cx| request_invite(&settings, cx))
-                    .into_any_element()
-            };
             (
                 code,
                 if link.is_some() {
@@ -366,7 +374,10 @@ fn pairing_card(
                 },
                 None,
                 detail,
-                copy.into_iter().chain([new_code, expires]).collect(),
+                std::iter::once(new_code)
+                    .chain(copy)
+                    .chain([expires])
+                    .collect(),
             )
         }
     };
@@ -411,7 +422,6 @@ fn pairing_route(settings: &Entity<SettingsView>, tcp: bool, cx: &App) -> AnyEle
         Button::new(id)
             .debug_selector(move || id.into())
             .label(label)
-            .small()
             .map(|button| {
                 if side_tcp == tcp {
                     button.primary()
@@ -438,7 +448,42 @@ fn pairing_route(settings: &Entity<SettingsView>, tcp: bool, cx: &App) -> AnyEle
             t!("settings.connections.p2p"),
             false,
         ))
-        .child(side("pairing-route-tcp", "TCP".into(), true))
+        .child(side(
+            "pairing-route-tcp",
+            t!("settings.connections.direct"),
+            true,
+        ))
+        .into_any_element()
+}
+
+/// The pairing code another Device types (ADR 0098), in the terminal font so 2 and Z or
+/// 8 and B read apart, and a button that copies it.
+fn code_row(settings: &Entity<SettingsView>, code: &str, copied: bool, cx: &App) -> AnyElement {
+    let copy = {
+        let (settings, code) = (settings.clone(), code.to_owned());
+        Button::new("pairing-copy-code")
+            .debug_selector(|| "pairing-copy-code".into())
+            .icon(if copied { Glyph::Check } else { Glyph::Copy })
+            .ghost()
+            .small()
+            .tooltip(if copied {
+                t!("settings.pair.copied")
+            } else {
+                t!("settings.pair.copy_code")
+            })
+            .on_click(move |_, _, cx| copy_invite(&settings, InviteCopy::Code, code.clone(), cx))
+    };
+    h_flex()
+        .debug_selector(|| "pairing-code-text".into())
+        .gap_1()
+        .items_center()
+        .child(
+            div()
+                .font_family(cx.theme().mono_font_family.clone())
+                .font_medium()
+                .child(code.to_owned()),
+        )
+        .child(copy)
         .into_any_element()
 }
 
@@ -446,30 +491,30 @@ fn pairing_route(settings: &Entity<SettingsView>, tcp: bool, cx: &App) -> AnyEle
 fn request_invite(settings: &Entity<SettingsView>, cx: &mut App) {
     settings.update(cx, |this, cx| {
         let key = this.selected_device;
-        this.invite_copied = false;
+        this.invite_copied = None;
         let _ = this.owner.update(cx, |owner, _| {
             owner.server_admin(key, ServerAdminCommand::Invite)
         });
     });
 }
 
-/// Puts the shown link on the clipboard and says so on the button for a moment.
-fn copy_invite(settings: &Entity<SettingsView>, link: String, cx: &mut App) {
-    cx.write_to_clipboard(ClipboardItem::new_string(link));
+/// Puts the shown code or link on the clipboard and says so on its button for a moment.
+fn copy_invite(settings: &Entity<SettingsView>, what: InviteCopy, text: String, cx: &mut App) {
+    cx.write_to_clipboard(ClipboardItem::new_string(text));
     settings.update(cx, |this, cx| {
-        this.invite_copied = true;
+        this.invite_copied = Some(what);
         cx.notify();
         this._invite_copied_reset = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(INVITE_COPIED_FOR).await;
             let _ = this.update(cx, |this, cx| {
-                this.invite_copied = false;
+                this.invite_copied = None;
                 cx.notify();
             });
         }));
     });
 }
 
-/// How long the Copy button says "Copied".
+/// How long a Copy button says "Copied".
 const INVITE_COPIED_FOR: Duration = Duration::from_secs(2);
 
 /// The TCP link's host: a field that takes any name or address, and beside it the ones

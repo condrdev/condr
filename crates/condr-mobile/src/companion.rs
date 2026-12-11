@@ -357,6 +357,48 @@ impl Companion {
         }
     }
 
+    /// Redeems a pairing code (ADR 0098) and returns the link it stands for, which
+    /// [`Companion::pair`] then takes. With `address` the code is redeemed there, Direct;
+    /// without, at `device`, the Device id Condr Cloud named for [`crate::pairing_slot`].
+    /// Blocks for the exchange, so the app calls it off its main thread.
+    pub fn redeem_code(
+        &self,
+        code: String,
+        address: Option<String>,
+        device: Option<String>,
+    ) -> Result<String, MobileError> {
+        use condr_client::pairing;
+        let code = condr_client::PairingCode::parse(&code).map_err(MobileError::invalid)?;
+        let address = address.filter(|address| !address.trim().is_empty());
+        let result = match (address, device) {
+            (Some(address), _) => {
+                let (host, port) =
+                    condr_client::direct_address(&address).map_err(MobileError::invalid)?;
+                condr_client::TcpEndpoint::redeem(&host, port, &code)
+                    .map(|(id, invite)| pairing::direct_link(&id, &invite, &host, port))
+            }
+            (None, Some(device)) => {
+                let device =
+                    condr_client::PublicKey::parse(&device).map_err(MobileError::invalid)?;
+                self.shared
+                    .node()
+                    .dial(device, None)
+                    .map_err(condr_client::PairingError::Io)
+                    .and_then(|mut stream| {
+                        stream.set_read_timeout(Some(condr_client::SLOW_HANDSHAKE_TIMEOUT));
+                        pairing::redeem(&mut stream, &code)
+                    })
+                    .map(|(id, invite)| pairing::p2p_link(&id, &invite))
+            }
+            (None, None) => {
+                return Err(MobileError::Invalid(
+                    "a code needs an address or the Device its slot names".into(),
+                ));
+            }
+        };
+        result.map_err(MobileError::from)
+    }
+
     /// A token for Condr Cloud signed with this phone's key, good for five minutes (ADR
     /// 0047). The app sends it as `Authorization: Condr <token>` to [`crate::cloud_url`]
     /// and never logs it.

@@ -129,7 +129,8 @@ condr server upgrade [--channel stable|nightly] [--force] [--restart] [--yes]
 # Stop the Server and clean up the binary and PATH entry (user data and logs are kept)
 condr server uninstall [--yes] [--json]
 
-# Generate a one-time pairing link (valid for 10 minutes); needs a running Server with listening or P2P enabled
+# Generate a one-time invite (valid for 10 minutes): prints its QR code (in a wide enough terminal), pairing code,
+# Hosts (with Direct on) and Peer-to-peer link; needs a running Server with Direct or P2P enabled
 condr server invite
 
 # List the fingerprints and connection states of all authorized remote devices; needs a running Server

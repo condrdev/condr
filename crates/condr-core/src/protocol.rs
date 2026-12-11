@@ -31,7 +31,7 @@ pub use framing::{
     frame_terminal_batch, read_message, read_message_with_limit, terminal_batch_overhead,
     write_client_message, write_message, write_message_with_limit,
 };
-pub use handshake::{ClientHandshake, Hello, Refusal, Welcome};
+pub use handshake::{ClientHandshake, Hello, PairingStep, Refusal, Welcome};
 pub use messages::{
     AgentCommand, AgentError, AgentInfo, AgentResponse, BootstrapBatch, BootstrapHeader,
     BootstrapRecord, ClientMessage, ClipboardImageFormat, DiffBase, GitBaseChanges, GitHead,

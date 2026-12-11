@@ -9,7 +9,7 @@ Condr splits the runtime and the interface into two processes. The Server hosts 
 
 ## Process model
 
-* **One Server per machine**: the Server always listens on a private local socket (a named pipe on Windows). With `[server] listen` configured, the Server opens one extra TCP listening port; with Peer-to-peer turned on, it also accepts P2P connections. Every entry point reaches the same Session.
+* **One Server per machine**: the Server always listens on a private local socket (a named pipe on Windows). With `[server] listen` configured, the Server opens one extra TCP listening port for Direct connections; with Peer-to-peer turned on, it also accepts P2P connections. Every entry point reaches the same Session.
 * **The Server and the command line are one binary**: `condr server …` manages the Server, and every other subcommand connects to the Server as a client.
 * **The window runs as a separate client**: on startup `condr-gui` first probes the local Server. If nothing answers, it starts the Server as a background process, through a small Supervisor process that starts it again if it crashes. Closing the window only disconnects; the Server, terminals and Agents keep running.
 * **Single window instance**: on startup the window locks `condr.lock` in the runtime directory. If the lock is already held, the new instance exits at once.
@@ -61,7 +61,7 @@ Done is the Agent's own state after a finished turn. The Server adds whether any
 | Type | Implementation |
 | :--- | :--- |
 | Local | Unix domain sockets or Windows named pipes from `interprocess` |
-| TCP | `Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s` implemented with `snow`; both sides authenticate with static keys, and a new Device pairs with a one-time invite |
+| Direct | TCP with `Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s` implemented with `snow`; both sides authenticate with static keys, and a new Device pairs with a one-time invite, which a pairing code fetches through a SPAKE2 exchange |
 | SSH | Runs the system `ssh -T` to execute `condr server bridge` on the remote Device, forwarding the remote private socket to this machine. Authentication and transport encryption are left entirely to OpenSSH |
 | Peer-to-peer | QUIC connections from `iroh`, dialled by Device key with NAT hole punching; when a direct connection fails, traffic is relayed through `relay.condr.dev` |
 
@@ -95,7 +95,8 @@ Done is the Agent's own state after a finished turn. The Server adds whether any
 | `libghostty-vt` | Ghostty's terminal core: terminal emulation, VT sequence parsing and kitty keyboard encoding. Built from source with Zig |
 | `portable-pty` | Cross-platform PTYs (Unix pty and Windows ConPTY) |
 | `gix` | Every Git query, plus creating and removing worktrees, without linking libgit2. The `git` command runs only as your own `git fetch` before a worktree starts from a remote branch, and as the `git clone` Clone Repository types into a terminal |
-| `snow` | The Noise handshake for TCP connections |
+| `snow` | The Noise handshake for Direct connections |
+| `spake2` | The password-authenticated key exchange behind pairing codes |
 | `iroh` | P2P QUIC transport and hole punching |
 | `syntect` and `two-face` | Syntax highlighting in the Preview and Diff views |
 | `tracing` | Structured logging |

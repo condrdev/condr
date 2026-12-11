@@ -9,7 +9,7 @@ Condr 把运行时和界面分成两个进程。Server 托管终端、Agent 和 
 
 ## 进程模型
 
-* **每台机器一个 Server**：Server 始终监听本机的私有 socket（Windows 上为命名管道）。配置 `[server] listen` 后，Server 增开一个 TCP 监听端口；开启 Peer-to-peer 时，Server 同时接受 P2P 连接。所有连接入口均访问同一个 Session。
+* **每台机器一个 Server**：Server 始终监听本机的私有 socket（Windows 上为命名管道）。配置 `[server] listen` 后，Server 增开一个 TCP 监听端口，接受 Direct 连接；开启 Peer-to-peer 时，Server 同时接受 P2P 连接。所有连接入口均访问同一个 Session。
 * **Server 与命令行属于同一个二进制程序**：`condr server …` 负责管理 Server，其余子命令均作为客户端连接 Server。
 * **窗口作为独立客户端运行**：`condr-gui` 启动时首先检测本机 Server。若未收到响应，则以后台进程启动 Server；它由一个小的 Supervisor 进程运行，崩溃后会被重新启动。关闭窗口仅断开连接，Server、终端和 Agent 保持运行。
 * **窗口单实例限制**：窗口启动时会锁定运行时目录下的 `condr.lock`。若锁已被占用，新启动的实例直接退出。
@@ -61,7 +61,7 @@ Done 是 Agent 自己在一轮结束后报告的状态。Server 再加一位所�
 | 方式 | 实现机制 |
 | :--- | :--- |
 | 本机 | 基于 `interprocess` 提供的 Unix domain socket 或 Windows 命名管道 |
-| TCP | 基于 `snow` 实现的 `Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s`，通信双方通过静态密钥双向认证，新设备采用一次性 invite 密钥完成配对 |
+| Direct | 基于 TCP 与 `snow` 实现的 `Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s`，通信双方通过静态密钥双向认证，新设备采用一次性 invite 密钥完成配对，配对码通过 SPAKE2 交换取得该 invite |
 | SSH | 调用系统 `ssh -T` 命令，在远端设备执行 `condr server bridge`，将远端私有 socket 转发至本机。认证与传输加密完全由 OpenSSH 处理 |
 | Peer-to-peer | 基于 `iroh` 提供的 QUIC 连接，按设备公钥直接拨号并进行 NAT 打洞；点对点直连失败时经由 `relay.condr.dev` 转发中继 |
 
@@ -95,7 +95,8 @@ Done 是 Agent 自己在一轮结束后报告的状态。Server 再加一位所�
 | `libghostty-vt` | Ghostty 的终端内核：终端仿真、VT 序列解析与 kitty 键盘编码。用 Zig 从源码构建 |
 | `portable-pty` | 跨平台 PTY（Unix pty 与 Windows ConPTY） |
 | `gix` | 处理所有 Git 查询以及 Worktree 的创建与清理，不链接 libgit2。只有两处会用到 `git` 命令：从远程分支新建 Worktree 前运行你自己的 `git fetch`，以及克隆仓库时在终端里输入的 `git clone` |
-| `snow` | TCP 连接层 Noise 握手协议实现 |
+| `snow` | Direct 连接的 Noise 握手协议实现 |
+| `spake2` | 配对码背后的基于口令的密钥交换 |
 | `iroh` | P2P QUIC 传输与打洞支持 |
 | `syntect` 与 `two-face` | Preview 和 Diff 视图的语法高亮引擎 |
 | `tracing` | 结构化日志收集 |

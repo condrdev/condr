@@ -373,9 +373,9 @@ settings:
     over_ssh:
       en: over SSH
       zh-CN: 通过 SSH
-    over_tcp:
-      en: over TCP
-      zh-CN: 通过 TCP
+    over_direct:
+      en: over Direct
+      zh-CN: 通过 Direct
     over_p2p:
       en: over Peer-to-peer
       zh-CN: 通过 Peer-to-peer
@@ -446,10 +446,13 @@ settings:
     p2p:
       en: Peer-to-peer
       zh-CN: Peer-to-peer
+    direct:
+      en: Direct
+      zh-CN: Direct
     p2p_description:
       en: Connects directly or through a relay, from any network.
       zh-CN: 点对点或通过中继连接，支持任何网络环境。
-    tcp_description:
+    direct_description:
       en: Devices dial this computer's address.
       zh-CN: 其他设备直接连接这台电脑的地址。
     listen:
@@ -487,8 +490,8 @@ settings:
       en: Restarting Condr…
       zh-CN: 正在重启 Condr…
     ready:
-      en: Scan the pairing code with Condr on your phone, or paste the pairing link on another computer.
-      zh-CN: 请打开手机上的 Condr 扫描配对码，或者在其他电脑粘贴配对链接。
+      en: Scan the QR code with Condr on your phone, or enter the pairing code on another computer.
+      zh-CN: 请打开手机上的 Condr 扫描二维码，或者在其他电脑上输入配对码。
     show_code:
       en: Show pairing code
       zh-CN: 显示配对码
@@ -516,6 +519,9 @@ settings:
     copy_link:
       en: Copy link
       zh-CN: 复制链接
+    copy_code:
+      en: Copy code
+      zh-CN: 复制配对码
     expires_in:
       en: 'Expires in %{time}'
       zh-CN: '%{time} 后过期'

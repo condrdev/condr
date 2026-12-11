@@ -1479,6 +1479,11 @@ message ServerInvite {
   // What a new device might dial for the TCP link's `<host>`, most likely first (ADR 0040);
   // empty from a Server that predates it.
   repeated string hosts = 4;
+  // The Invite's pairing code (ADR 0098), `K7QF-2M9X`; empty from a Server that predates
+  // it, or once five wrong tries retired it.
+  string code = 5;
+  // Whether Condr Cloud holds the code's slot, so a code without an address is found.
+  bool code_registered = 6;
 }
 
 message ServerAdminResponse {

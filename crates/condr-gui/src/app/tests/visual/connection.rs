@@ -3,6 +3,7 @@ use crate::app::server_management::AddDeviceWay;
 use crate::app::tests::tcp;
 use crate::app::{RECONNECT_GRACE, RESTART_RECONNECT_TIMEOUT, WAKE_PROBE_TIMEOUT};
 use condr_server::DeviceKey;
+use rust_i18n::t;
 use std::sync::mpsc;
 
 #[test]
@@ -737,7 +738,7 @@ fn unreadable_saved_server_is_skipped_reported_and_kept_on_disk() {
 }
 
 #[test]
-fn connect_remote_device_chooses_ssh_or_a_pairing_link_and_esc_goes_back() {
+fn connect_remote_device_chooses_ssh_direct_or_peer_to_peer_and_esc_goes_back() {
     let _serial_guard = acquire_visual_test_lock();
     let mut cx = TestAppContext::single();
     cx.update(gpui_kit::init);
@@ -766,8 +767,32 @@ fn connect_remote_device_chooses_ssh_or_a_pairing_link_and_esc_goes_back() {
     press(window, "escape");
     assert_eq!(form(window), Some(None), "Esc goes back to the list");
     press(window, "down enter");
-    assert_eq!(form(window), Some(Some(AddDeviceWay::PairingLink)));
+    assert_eq!(form(window), Some(Some(AddDeviceWay::Direct)));
+    let code = window
+        .debug_bounds("add-device-code")
+        .expect("Direct asks for the code");
+    let address = window
+        .debug_bounds("add-device-address")
+        .expect("and for the address");
+    assert!(code.bottom() <= address.top(), "the code comes first");
+    press(window, "escape");
+    assert_eq!(form(window), Some(None));
+    press(window, "down down enter");
+    assert_eq!(form(window), Some(Some(AddDeviceWay::PeerToPeer)));
+    assert!(window.debug_bounds("add-device-code").is_some());
+    assert!(
+        window.debug_bounds("add-device-address").is_none(),
+        "Peer-to-peer needs only the code"
+    );
+    let switch = window.debug_bounds("add-device-switch").unwrap();
+    window.simulate_click(switch.center(), Modifiers::default());
+    press(window, "");
     assert!(window.debug_bounds("add-device-link").is_some());
+    assert!(window.debug_bounds("add-device-code").is_none());
+    let switch = window.debug_bounds("add-device-switch").unwrap();
+    window.simulate_click(switch.center(), Modifiers::default());
+    press(window, "");
+    assert!(window.debug_bounds("add-device-code").is_some(), "and back");
     press(window, "escape");
     assert_eq!(form(window), Some(None));
     press(window, "escape");
@@ -983,11 +1008,7 @@ fn added_server_survives_gui_restart() {
             Root::new(view, window, cx)
         });
         let view = view_holder.borrow_mut().take().unwrap();
-        window.update(|window, cx| {
-            view.update(cx, |this, cx| {
-                this.open_add_device(Some(AddDeviceWay::PairingLink), window, cx)
-            });
-        });
+        open_link_form(window, &view, AddDeviceWay::Direct);
         submit_text_dialog(
             window,
             &format!(
@@ -1284,7 +1305,7 @@ fn ssh_prompt_supplies_the_scheme_and_tolerates_a_typed_one() {
 }
 
 #[test]
-fn pairing_link_prompt_takes_a_tcp_or_p2p_link_but_not_ssh() {
+fn a_pasted_link_is_a_tcp_or_p2p_link_but_not_ssh() {
     let _serial_guard = acquire_visual_test_lock();
     let mut cx = TestAppContext::single();
     cx.update(gpui_kit::init);
@@ -1292,22 +1313,15 @@ fn pairing_link_prompt_takes_a_tcp_or_p2p_link_but_not_ssh() {
     let count =
         |window: &mut VisualTestContext| window.read(|app| view.read(app).connections.len());
     let before = count(window);
-    window.update(|window, cx| {
-        view.update(cx, |this, cx| {
-            this.open_add_device(Some(AddDeviceWay::PairingLink), window, cx)
-        });
-    });
+    open_link_form(window, &view, AddDeviceWay::Direct);
     submit_text_dialog(window, "ssh://builder@127.0.0.1:1");
     window.run_until_parked();
     assert!(window.update(|window, cx| window.has_active_dialog(cx)));
     assert_eq!(count(window), before);
     window.update(|window, cx| window.close_dialog(cx));
 
-    window.update(|window, cx| {
-        view.update(cx, |this, cx| {
-            this.open_add_device(Some(AddDeviceWay::PairingLink), window, cx)
-        });
-    });
+    // Peer-to-peer's form takes a Direct link too: the link says how to connect.
+    open_link_form(window, &view, AddDeviceWay::PeerToPeer);
     submit_text_dialog(
         window,
         &format!(
@@ -1318,6 +1332,75 @@ fn pairing_link_prompt_takes_a_tcp_or_p2p_link_but_not_ssh() {
     window.run_until_parked();
     assert!(!window.update(|window, cx| window.has_active_dialog(cx)));
     assert_eq!(count(window), before + 1);
+}
+
+/// Opens Direct's or Peer-to-peer's form with its link field showing.
+fn open_link_form(window: &mut VisualTestContext, view: &Entity<Condr>, way: AddDeviceWay) {
+    window.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.open_add_device(Some(way), window, cx);
+            this.switch_pair_mode(window, cx);
+        });
+    });
+}
+
+#[test]
+fn a_pairing_code_is_refused_under_the_field_at_fault() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    cx.update(crate::app::startup::bind_keys);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let errors = |window: &mut VisualTestContext| {
+        window.read(|app| {
+            let pair = &view.read(app).add_device.as_ref().unwrap().pair;
+            (pair.code_error.clone(), pair.address_error.clone())
+        })
+    };
+    let press = |window: &mut VisualTestContext, keys: &str| {
+        window.simulate_keystrokes(keys);
+        window.run_until_parked();
+        window.update(|window, cx| _ = window.draw(cx));
+    };
+    let before = window.read(|app| view.read(app).connections.len());
+    window.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.open_add_device(Some(AddDeviceWay::Direct), window, cx)
+        });
+    });
+    press(window, "enter");
+    assert_eq!(
+        errors(window),
+        (
+            Some(t!("devices.add.code_empty").into_owned()),
+            Some(t!("devices.add.address_empty").into_owned())
+        )
+    );
+    window.simulate_input("k7qf");
+    assert_eq!(errors(window).0, None, "typing clears its own error");
+    press(window, "enter");
+    assert_eq!(
+        errors(window).0,
+        Some(t!("devices.add.code_malformed").into_owned())
+    );
+
+    // A well-formed code to an address nothing listens at: the address is at fault.
+    window.simulate_input("2m9x");
+    let address = window.debug_bounds("add-device-address").unwrap();
+    window.simulate_click(address.center(), Modifiers::default());
+    window.simulate_input("127.0.0.1:1");
+    press(window, "enter");
+    assert!(wait_until(window, |window| errors(window).1.is_some()));
+    let (code_error, address_error) = errors(window);
+    assert_eq!(code_error, None);
+    assert!(
+        address_error
+            .as_deref()
+            .is_some_and(|error| error.contains("127.0.0.1:1")),
+        "{address_error:?}"
+    );
+    assert!(window.update(|window, cx| window.has_active_dialog(cx)));
+    assert_eq!(window.read(|app| view.read(app).connections.len()), before);
 }
 
 #[test]

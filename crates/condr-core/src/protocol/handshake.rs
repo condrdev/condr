@@ -11,7 +11,9 @@ use std::fmt;
 
 /// The Client's first frame. `Credential` and `Tunnel` precede `Hello` on a Peer-to-peer
 /// connection from an unknown Device (ADR 0026) and a local tunnel request (ADR 0025).
-/// `Streams` takes `Hello`'s place on a Stream connection (ADR 0061).
+/// `Streams` takes `Hello`'s place on a Stream connection (ADR 0061). `Pairing` is a
+/// pairing code's exchange (ADR 0098), and `TunnelSlot` the local tunnel to the Device
+/// holding a code's slot.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ClientHandshake {
     Hello(Hello),
@@ -22,7 +24,21 @@ pub enum ClientHandshake {
         device: [u8; 32],
         invite: Option<[u8; 32]>,
     },
+    TunnelSlot {
+        slot: String,
+    },
     Streams(Hello),
+    Pairing(PairingStep),
+}
+
+/// One step of a pairing code's exchange (ADR 0098). The Client sends `Spake` then
+/// `Confirm` in a `ClientHandshake`; the Server answers each in a `Welcome`, with `Spake`
+/// then `Sealed`.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum PairingStep {
+    Spake(Vec<u8>),
+    Confirm(Vec<u8>),
+    Sealed(Vec<u8>),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -86,6 +102,8 @@ pub struct Welcome {
     /// The machine's name as the Server sees it, for a Client to list this Device by
     /// (ADR 0040); empty from a Server that predates it.
     pub device_name: String,
+    /// The Server's step of a pairing code's exchange (ADR 0098).
+    pub pairing: Option<PairingStep>,
 }
 
 impl Welcome {
@@ -104,6 +122,7 @@ impl Welcome {
             refusal,
             min_client_protocol: MIN_CLIENT_PROTOCOL,
             device_name,
+            pairing: None,
         }
     }
 }
@@ -120,6 +139,14 @@ pub enum Refusal {
     Malformed(String),
     /// A local Server asked to tunnel to a Peer-to-peer Device (ADR 0025) could not reach it.
     TunnelFailed(String),
+    /// No Device holds the pairing code's slot (ADR 0098).
+    CodeUnknown,
+    /// The pairing code is wrong.
+    CodeWrong,
+    /// Five wrong tries retired the pairing code.
+    CodeRetired,
+    /// The pairing code's Invite expired or was used.
+    CodeGone,
     /// A reason from a newer Server that this build does not know.
     Unknown,
 }
@@ -133,6 +160,12 @@ impl fmt::Display for Refusal {
             Self::DeviceRevoked => formatter.write_str("device revoked"),
             Self::Malformed(reason) => write!(formatter, "invalid handshake frame: {reason}"),
             Self::TunnelFailed(reason) => write!(formatter, "could not reach the device: {reason}"),
+            Self::CodeUnknown => formatter.write_str("no device is showing this pairing code"),
+            Self::CodeWrong => formatter.write_str("the pairing code is wrong"),
+            Self::CodeRetired => {
+                formatter.write_str("the pairing code was entered wrong too many times")
+            }
+            Self::CodeGone => formatter.write_str("the pairing code expired or was already used"),
             Self::Unknown => formatter
                 .write_str("refused for a reason this build does not know; update this Device"),
         }

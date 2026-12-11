@@ -15,7 +15,7 @@ On the Device that runs the Server, run:
 condr server status
 ```
 
-* **What it shows**: run state, socket path, Device fingerprint, version and protocol number, uptime, TCP listen address, Peer-to-peer status, and the counts of Workspaces, Tabs, Panes, Agents, windows and TCP Devices.
+* **What it shows**: run state, socket path, Device fingerprint, version and protocol number, uptime, Direct listen address, Peer-to-peer status, and the counts of Workspaces, Tabs, Panes, Agents, windows and connected Devices.
 * **Pending**: when the saved listen address or Peer-to-peer setting differs from the running one, the output includes a `Pending` line saying the Server must restart for the change to apply.
 * **Recent errors**: the latest 20 warnings and errors since this Server started, oldest first.
 * **JSON output**: add `--json` for structured JSON output, handy to attach to an Issue.
@@ -60,8 +60,8 @@ The Condr server could not start on this device. Click Connect to try again.
 
 The detailed reason under it includes `condr-server did not become ready`, the path of the `.stderr` file, and that file's output since this start. Common causes:
 
-* **The TCP listen address cannot be bound**: `.stderr` shows `failed to listen on tcp://…`, and the Server does not start at all. Change the port, or remove `[server] listen` from `config.toml`.
-* **Device key permissions too broad**: with a TCP listener, the Server must read this machine's Device key. On Linux and macOS, if the key file grants access to the group or other users, `.stderr` records `… is readable by other users (mode …); make it 0600 or delete it`. Follow the prompt and reset the permissions to `0600`.
+* **The Direct listen address cannot be bound**: `.stderr` shows `failed to listen on tcp://…`, and the Server does not start at all. Change the port, or remove `[server] listen` from `config.toml`.
+* **Device key permissions too broad**: with Direct turned on, the Server must read this machine's Device key. On Linux and macOS, if the key file grants access to the group or other users, `.stderr` records `… is readable by other users (mode …); make it 0600 or delete it`. Follow the prompt and reset the permissions to `0600`.
 * **The `condr` binary is missing**: the error says `condr is not installed beside condr-gui`. The released desktop app bundles `condr`; this usually happens when you build the window yourself without also building the `condr` CLI.
 
 If `[server] listen` is malformed, the Server does not fail; it treats it as no listener configured. A Peer-to-peer startup failure does not bring the whole Server down either; it is written to the log as `p2p endpoint not bound`.
@@ -113,9 +113,9 @@ Open the Device's page, or click **Details** in the disconnect notice above the 
 | :--- | :--- |
 | `SSH could not reach the device.` | Run `ssh user@host` in a terminal. Once a plain login works, run `ssh user@host condr --version`. If it cannot find the program, put the absolute path in the address, as described below |
 | `SSH reached the device, but Condr is not running there.` | Condr tried to start the Server on the remote Device but still could not connect to it. Log in to that Device, run `condr server start` and read its error output |
-| `The device refused this connection.` | This machine is not paired with the target Device, its pairing was revoked, or the remote Device's key changed. Run `condr server invite` on the target Device and pair again with the new link |
+| `The device refused this connection.` | This machine is not paired with the target Device, its pairing was revoked, or the remote Device's key changed. Run `condr server invite` on the target Device and pair again with the new pairing code |
 | `Nothing answers at this address.` | The Server on the remote Device is not running, or the address or port is mistyped |
-| `The device did not answer.` | The target Device is asleep or offline, or a firewall blocks the traffic. TCP, SSH and Peer-to-peer all give up after 10 seconds |
+| `The device did not answer.` | The target Device is asleep or offline, or a firewall blocks the traffic. Direct, SSH and Peer-to-peer all give up after 10 seconds |
 | `This device cannot reach that address.` | A routing problem or a VPN blocks the traffic. Check this machine's network and VPN settings |
 | `The device closed the connection.` | The Server on the target Device stopped, crashed or is restarting |
 
@@ -135,6 +135,18 @@ Condr runs `ssh` in fully non-interactive mode, so it cannot show a password pro
 * **The invite is no longer valid**: when the reason shows `invite unknown, used or expired`, the invite has expired or been used; generate a new one on that Device.
 * **The local Server is not running**: Peer-to-peer connections go out through this machine's Server. If the reason shows `this machine's Server is unreachable`, make sure the local Server is running first.
 * **The network requires a proxy**: configure it under **Settings › Network**. **System** (default) uses `HTTPS_PROXY` or `ALL_PROXY`, then falls back to Windows or macOS system settings. **Manual** accepts a proxy URL such as `http://user:password@proxy:8080`. When the Server runs as a system service, it cannot access shell environment variables, making **Manual** the most reliable option. Peer-to-peer loads the proxy settings when the Server starts, so click **Restart to apply** after making changes. The `p2p endpoint bound` entry in the Server log shows the proxy in use. Networks that require proxies usually block direct hole punching, so connections will route through the relay.
+
+### A pairing code is refused
+
+**Connect Remote Device** says why under the code:
+
+| Message | What to do |
+| :--- | :--- |
+| `No device is showing this code` | Over Peer-to-peer, no Device has this code registered with Condr Cloud. Check the code and that the other Device has Peer-to-peer on; if it shows no code, click **Paste link** and paste its link |
+| `This code is wrong` | Check the code and enter it again. Five wrong tries retire the code |
+| `This code was entered wrong too many times; show a new one` | Click **New code** on the other Device, or run `condr server invite` again. Its QR code and link still work |
+| `This code has expired or was already used` | Show a new code on the other Device |
+| `That device's Condr is too old for pairing codes; paste its link` | Click **Paste link** and paste the link the other Device shows, or update Condr there |
 
 ---
 

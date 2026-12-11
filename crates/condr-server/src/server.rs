@@ -8,6 +8,7 @@ mod images;
 mod launch;
 mod layout;
 mod local;
+mod pairing;
 mod push;
 mod recovery;
 mod stored;
@@ -37,7 +38,7 @@ use condr_core::protocol::BootstrapAssembler;
 use condr_core::protocol::{
     BootstrapBatch, BootstrapHeader, BootstrapRecord, ClientHandshake, ClientMessage, DiffBase,
     FramingError, LayoutCommand, LayoutResult, MAX_BOOTSTRAP_BATCHES, MAX_BOOTSTRAP_TOTAL_SIZE,
-    MAX_CHUNK_PAYLOAD_SIZE, MAX_FRAME_SIZE, MIN_CLIENT_PROTOCOL, PROTOCOL_VERSION,
+    MAX_CHUNK_PAYLOAD_SIZE, MAX_FRAME_SIZE, MIN_CLIENT_PROTOCOL, PROTOCOL_VERSION, PairingStep,
     PaneAgentSnapshot, PaneTerminalFrame, PaneTerminalMetadata, PaneTerminalSnapshot, Refusal,
     RuntimeEpoch, ServerAdminCommand, ServerAdminResponse, ServerId, ServerMessage, ServerSetting,
     ServerSettings, SessionBootstrap, SessionEvent, SessionId, SessionOverview, TerminalFrameChunk,
@@ -324,6 +325,24 @@ impl BoundServer {
         }
         self.state.lock().or_abort().p2p = Some(Arc::clone(&p2p));
         if let Some(base_url) = self.cloud_url.take() {
+            match pairing::Slots::start(
+                &tokio::runtime::Handle::current(),
+                base_url.clone(),
+                Arc::clone(&identity),
+                &proxy,
+            ) {
+                Ok(slots) => {
+                    // Only an accepting endpoint registers slots, so only it releases them.
+                    if self.p2p_enabled {
+                        match identity.get() {
+                            Ok(loaded) => pairing::release_slots_on_change(&loaded, &slots),
+                            Err(error) => tracing::error!("pairing code slots kept: {error}"),
+                        }
+                    }
+                    self.state.lock().or_abort().slots = Some(slots);
+                }
+                Err(error) => tracing::error!("pairing codes through Condr Cloud are off: {error}"),
+            }
             match push::Pushes::start(
                 &tokio::runtime::Handle::current(),
                 base_url,
@@ -619,6 +638,8 @@ struct RuntimeState {
     /// Where an Agent's change goes to the Companion (ADR 0047); set once the runtime is
     /// up, and only for a Server with a Condr Cloud URL.
     pushes: Option<push::Pushes>,
+    /// Condr Cloud's pairing code slots (ADR 0098); set with `pushes`.
+    slots: Option<Arc<pairing::Slots>>,
     /// Clipboard images staged for each Client (ADR 0012); removed with the Client.
     staged_images: std::collections::HashMap<u64, Vec<PathBuf>>,
     /// Temporary files of uploads in progress (ADR 0061); a stopping Server removes them.
@@ -828,6 +849,7 @@ impl RuntimeState {
             tcp_peers: std::collections::HashMap::new(),
             p2p: None,
             pushes: None,
+            slots: None,
             staged_images: std::collections::HashMap::new(),
             uploads: std::collections::HashSet::new(),
             settings_write: Arc::new(Mutex::new(())),

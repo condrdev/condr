@@ -653,6 +653,11 @@ pub(super) struct ServerInvite {
     pub(super) expires_in_secs: u64,
     /// What the Server offers for the TCP link's host, most likely first (ADR 0040).
     pub(super) hosts: Vec<String>,
+    /// The Invite's pairing code, `K7QF-2M9X` (ADR 0098); none from a Server that
+    /// predates it or once wrong tries retired it.
+    pub(super) code: Option<String>,
+    /// Whether Condr Cloud holds the code's slot, so the code works without an address.
+    pub(super) code_registered: bool,
     /// The host picked or typed for the TCP link; the likeliest one to begin with.
     pub(super) host: String,
     /// When the reply arrived, which `expires_in_secs` counts from.
@@ -665,6 +670,8 @@ impl ServerInvite {
         p2p: Option<String>,
         expires_in_secs: u64,
         hosts: Vec<String>,
+        code: Option<String>,
+        code_registered: bool,
     ) -> Self {
         Self {
             host: hosts.first().cloned().unwrap_or_default(),
@@ -672,8 +679,18 @@ impl ServerInvite {
             p2p,
             expires_in_secs,
             hosts,
+            code,
+            code_registered,
             issued: std::time::Instant::now(),
         }
+    }
+
+    /// The pairing code the card shows: one another Device can use, found through Condr
+    /// Cloud or entered beside this computer's Direct address.
+    pub(super) fn shown_code(&self) -> Option<&str> {
+        self.code
+            .as_deref()
+            .filter(|_| self.code_registered || self.tcp.is_some())
     }
 
     /// Whole seconds until the Server stops taking the invite.

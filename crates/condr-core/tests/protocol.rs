@@ -94,8 +94,9 @@ fn handshake_frames_from_protocol_1_keep_decoding() {
             session_id: SessionId(1),
             refusal: Some(Refusal::IncompatibleProtocol),
             min_client_protocol: 1,
-            // Absent on the wire from a Server that predates it.
+            // Absent on the wire from a Server that predates them.
             device_name: String::new(),
+            pairing: None,
         }
     );
     let mut encoded = Vec::new();
@@ -106,7 +107,8 @@ fn handshake_frames_from_protocol_1_keep_decoding() {
     );
 
     // A refusal reason from a newer Server reads as one this build does not know.
-    let newer = [&[8][..], &[0x2a, 2, 0x3a, 0], &[0x30, 1, 0x08, 1]].concat();
+    // Field 15, which no reason uses yet.
+    let newer = [&[8][..], &[0x2a, 2, 0x7a, 0], &[0x30, 1, 0x08, 1]].concat();
     assert_eq!(
         read_message::<_, Welcome>(&mut newer.as_slice())
             .unwrap()

@@ -783,9 +783,17 @@ impl Condr {
                         p2p,
                         expires_in_secs,
                         hosts,
+                        code,
+                        code_registered,
                     } => {
-                        connection.invite =
-                            Some(ServerInvite::new(tcp, p2p, expires_in_secs, hosts));
+                        connection.invite = Some(ServerInvite::new(
+                            tcp,
+                            p2p,
+                            expires_in_secs,
+                            hosts,
+                            code,
+                            code_registered,
+                        ));
                         connection.just_paired = None;
                     }
                     // The stored listen address changed: a pending invite still points at
