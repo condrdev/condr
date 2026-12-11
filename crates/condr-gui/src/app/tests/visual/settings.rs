@@ -1287,6 +1287,14 @@ fn the_pairing_card_shows_one_code_and_follows_the_route_the_host_and_the_device
     assert!(window.read(|app| settings_view.read(app).invite_tcp));
     assert!(window.debug_bounds("server-invite-host").is_some());
     assert!(window.debug_bounds("server-invite-hosts").is_some());
+    let (tile, copy) = (
+        window.debug_bounds("pairing-code").unwrap(),
+        window.debug_bounds("pairing-copy").unwrap(),
+    );
+    assert!(
+        (tile.bottom() - copy.bottom()).abs() <= px(1.),
+        "the actions end where the tile does: {tile:?} {copy:?}"
+    );
     let shown = |window: &mut VisualTestContext| {
         window.read(|app| {
             let tcp = settings_view.read(app).invite_tcp;

@@ -67,6 +67,8 @@ gpui_kit::assets::icon_assets!(
         Rows2,
         Columns2,
         Link,
+        // Enter code, under a pairing link's field.
+        RectangleEllipsis,
         // Bring Back, and Open in New Window in the sidebars' menus and Tasks mode's title.
         SquareArrowDownLeft,
         // The Experts row and page, its Leader mark, and the Team log (ADR 0082).

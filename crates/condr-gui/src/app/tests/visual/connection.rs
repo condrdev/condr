@@ -771,17 +771,17 @@ fn connect_remote_device_chooses_ssh_direct_or_peer_to_peer_and_esc_goes_back() 
     let code = window
         .debug_bounds("add-device-code")
         .expect("Direct asks for the code");
-    let address = window
-        .debug_bounds("add-device-address")
+    let host = window
+        .debug_bounds("add-device-host")
         .expect("and for the address");
-    assert!(code.bottom() <= address.top(), "the code comes first");
+    assert!(code.bottom() <= host.top(), "the code comes first");
     press(window, "escape");
     assert_eq!(form(window), Some(None));
     press(window, "down down enter");
     assert_eq!(form(window), Some(Some(AddDeviceWay::PeerToPeer)));
     assert!(window.debug_bounds("add-device-code").is_some());
     assert!(
-        window.debug_bounds("add-device-address").is_none(),
+        window.debug_bounds("add-device-host").is_none(),
         "Peer-to-peer needs only the code"
     );
     let switch = window.debug_bounds("add-device-switch").unwrap();
@@ -793,6 +793,16 @@ fn connect_remote_device_chooses_ssh_direct_or_peer_to_peer_and_esc_goes_back() 
     window.simulate_click(switch.center(), Modifiers::default());
     press(window, "");
     assert!(window.debug_bounds("add-device-code").is_some(), "and back");
+    let switch = window.debug_bounds("add-device-switch").unwrap();
+    window.simulate_click(switch.center(), Modifiers::default());
+    press(window, "");
+    assert!(window.debug_bounds("add-device-link").is_some());
+    press(window, "escape");
+    press(window, "enter");
+    assert!(
+        window.debug_bounds("add-device-code").is_some(),
+        "a form chosen again starts on the code"
+    );
     press(window, "escape");
     assert_eq!(form(window), Some(None));
     press(window, "escape");
@@ -1385,10 +1395,26 @@ fn a_pairing_code_is_refused_under_the_field_at_fault() {
     );
 
     // A well-formed code to an address nothing listens at: the address is at fault.
-    window.simulate_input("2m9x");
-    let address = window.debug_bounds("add-device-address").unwrap();
-    window.simulate_click(address.center(), Modifiers::default());
-    window.simulate_input("127.0.0.1:1");
+    let code = |window: &mut VisualTestContext| {
+        window.read(|app| {
+            let pair = &view.read(app).add_device.as_ref().unwrap().pair;
+            pair.code.read(app).value().clone()
+        })
+    };
+    window.simulate_input("02m9xk");
+    assert_eq!(code(window), "K7QF2M9X", "either case, its symbols alone");
+    press(window, "backspace");
+    assert_eq!(code(window), "K7QF2M9");
+    window.write_to_clipboard(ClipboardItem::new_string("k7qf-2m9x".into()));
+    press(window, "secondary-v");
+    assert_eq!(code(window), "K7QF2M9X", "a pasted code fills the cells");
+    let host = window.debug_bounds("add-device-host").unwrap();
+    window.simulate_click(host.center(), Modifiers::default());
+    window.simulate_input("127.0.0.1");
+    let port = window.debug_bounds("add-device-port").unwrap();
+    window.simulate_click(port.center(), Modifiers::default());
+    window.simulate_keystrokes("secondary-a");
+    window.simulate_input("1");
     press(window, "enter");
     assert!(wait_until(window, |window| errors(window).1.is_some()));
     let (code_error, address_error) = errors(window);

@@ -25,18 +25,12 @@ devices:
     code:
       en: Pairing code
       zh-CN: 配对码
-    address:
-      en: Address
-      zh-CN: 地址
-    address_placeholder:
-      en: host[:port], port 2637 unless given
-      zh-CN: host[:port]，默认端口 2637
     pairing_link:
       en: Pairing link
       zh-CN: 配对链接
     link_placeholder:
-      en: Paste the tcp://… or p2p://… link
-      zh-CN: 粘贴 tcp://… 或 p2p://… 链接
+      en: Paste the pairing link
+      zh-CN: 粘贴配对链接
     paste_link:
       en: Paste link
       zh-CN: 粘贴链接

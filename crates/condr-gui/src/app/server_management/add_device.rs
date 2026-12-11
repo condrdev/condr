@@ -5,10 +5,12 @@
 mod ssh;
 
 use super::super::chooser::{Chooser, ChooserRow, chooser_footer, render_chooser};
-use super::super::dialogs::field_error;
+use super::super::dialogs::{field_error, host_text_is_plausible, port_text_is_plausible};
 use super::super::*;
+use condr_client::pairing::ALPHABET;
 use condr_core::protocol::Refusal;
-use condr_server::{CodeRoute, PairingCode, PairingError};
+use condr_server::{CodeRoute, DIRECT_PORT, PairingCode, PairingError};
+use gpui_kit::component::input::{OtpEvent, OtpInput, OtpState};
 use rust_i18n::t;
 use ssh::SshPalette;
 
@@ -64,9 +66,10 @@ pub(in crate::app) struct AddDeviceDialog {
 pub(in crate::app) struct PairForm {
     /// Showing the link's field instead of the code's.
     link_mode: bool,
-    code: Entity<InputState>,
+    pub(in crate::app) code: Entity<OtpState>,
     /// Direct's: where the other Device listens.
-    address: Entity<InputState>,
+    host: Entity<InputState>,
+    port: Entity<InputState>,
     link: Entity<InputState>,
     pub(in crate::app) code_error: Option<String>,
     pub(in crate::app) address_error: Option<String>,
@@ -114,19 +117,21 @@ impl Condr {
         let ssh = cx.new(|cx| SshPalette::new(owner, hosts, window, cx));
         let pair = PairForm {
             link_mode: false,
-            code: pair_field("K7QF-2M9X".into(), PairField::Code, window, cx),
-            address: pair_field(
-                t!("devices.add.address_placeholder"),
-                PairField::Address,
-                window,
-                cx,
-            ),
-            link: pair_field(
-                t!("devices.add.link_placeholder"),
-                PairField::Link,
-                window,
-                cx,
-            ),
+            code: code_field(window, cx),
+            host: pair_field(PairField::Address, window, cx, |input| {
+                input
+                    .placeholder(t!("devices.edit.host_placeholder"))
+                    .validate(|text, _| host_text_is_plausible(text))
+            }),
+            port: pair_field(PairField::Address, window, cx, |input| {
+                input
+                    .default_value(DIRECT_PORT.to_string())
+                    .placeholder(t!("devices.edit.port_placeholder"))
+                    .validate(|text, _| port_text_is_plausible(text))
+            }),
+            link: pair_field(PairField::Link, window, cx, |input| {
+                input.placeholder(t!("devices.add.link_placeholder"))
+            }),
             code_error: None,
             address_error: None,
             link_error: None,
@@ -156,12 +161,11 @@ impl Condr {
             }
             Some(AddDeviceWay::Direct | AddDeviceWay::PeerToPeer) => {
                 let pair = &dialog.pair;
-                let field = if pair.link_mode {
-                    &pair.link
+                if pair.link_mode {
+                    pair.link.update(cx, |input, cx| input.focus(window, cx));
                 } else {
-                    &pair.code
-                };
-                field.update(cx, |input, cx| input.focus(window, cx));
+                    pair.code.update(cx, |code, cx| code.focus(window, cx));
+                }
             }
         }
     }
@@ -224,10 +228,12 @@ impl Condr {
             PairingCode::parse(&code).map_err(|_| t!("devices.add.code_malformed").into_owned())
         };
         let route = if direct {
-            let address = pair.address.read(cx).value().trim().to_owned();
-            if address.is_empty() {
+            let host = pair.host.read(cx).value().trim().to_owned();
+            if host.is_empty() {
                 Err(t!("devices.add.address_empty").into_owned())
             } else {
+                // The brackets keep an IPv6 host's colons apart from the port.
+                let address = format!("[{host}]:{}", pair.port.read(cx).value());
                 condr_server::direct_address(&address)
                     .map(|_| CodeRoute::Direct(address))
                     .map_err(|error| t!("devices.invalid_address", error = error).into_owned())
@@ -281,6 +287,14 @@ impl Condr {
             .detach();
     }
 
+    /// Typing in a field clears the error under it.
+    fn clear_pair_error(&mut self, field: PairField, cx: &mut Context<Self>) {
+        if let Some(dialog) = self.add_device.as_mut() {
+            *dialog.pair.error(field) = None;
+            cx.notify();
+        }
+    }
+
     /// A Device added ends the dialog; a refusal goes under its field. Returns whether
     /// the dialog closes.
     fn pair_settled(
@@ -322,6 +336,7 @@ impl Condr {
         if !dialog.chooser.back() {
             // A code still being redeemed is dropped with its form.
             dialog.pair.pending = false;
+            dialog.pair.link_mode = false;
             self.focus_add_device(window, cx);
             cx.notify();
             return false;
@@ -331,20 +346,72 @@ impl Condr {
     }
 }
 
+/// The pairing code's field.
+fn code_field(window: &mut Window, cx: &mut Context<Condr>) -> Entity<OtpState> {
+    let code = cx.new(|cx| OtpState::new(8, window, cx));
+    // Kit leaves the field out of the Tab order; this sets it for every handle to it.
+    let _ = code.focus_handle(cx).tab_stop(true);
+    cx.subscribe(&code, |this, _, event: &OtpEvent, cx| {
+        if matches!(event, OtpEvent::Change) {
+            this.clear_pair_error(PairField::Code, cx);
+        }
+    })
+    .detach();
+    code
+}
+
+/// What a key makes of the typed code, or `None` for a key that is not the code's.
+fn code_after_key(code: &OtpState, key: &Keystroke, cx: &App) -> Option<String> {
+    let modifiers = key.modifiers;
+    if modifiers.secondary(cx) && key.key == "v" {
+        let text = cx.read_from_clipboard()?.text()?;
+        return Some(PairingCode::parse(&text).ok()?.as_str().to_owned());
+    }
+    if modifiers.control || modifiers.alt || modifiers.platform {
+        return None;
+    }
+    let typed: char = key.key_char.as_ref().unwrap_or(&key.key).parse().ok()?;
+    let symbol = u8::try_from(typed.to_ascii_uppercase())
+        .ok()
+        .filter(u8::is_ascii_alphanumeric)?;
+    let mut value = code.value().to_string();
+    if ALPHABET.contains(&symbol) && value.len() < code.len() {
+        value.push(char::from(symbol));
+    }
+    Some(value)
+}
+
+/// The pairing code's cells. Kit's take digits alone, so the code's letters, in either
+/// case, and Paste are taken here, ahead of it.
+fn code_cells(code: &Entity<OtpState>, cx: &App) -> AnyElement {
+    let state = code.clone();
+    h_flex()
+        .font_family(cx.theme().mono_font_family.clone())
+        .capture_key_down(move |event, window, cx| {
+            let Some(value) = code_after_key(state.read(cx), &event.keystroke, cx) else {
+                return;
+            };
+            cx.stop_propagation();
+            state.update(cx, |state, cx| {
+                state.set_value(value, window, cx);
+                cx.emit(OtpEvent::Change);
+            });
+        })
+        .child(OtpInput::new(code))
+        .into_any_element()
+}
+
 /// One of the pairing form's fields; typing clears the error under it.
 fn pair_field(
-    placeholder: std::borrow::Cow<'static, str>,
     field: PairField,
     window: &mut Window,
     cx: &mut Context<Condr>,
+    build: impl FnOnce(InputState) -> InputState,
 ) -> Entity<InputState> {
-    let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
+    let input = cx.new(|cx| build(InputState::new(window, cx)));
     cx.subscribe(&input, move |this, _, event: &InputEvent, cx| {
-        if matches!(event, InputEvent::Change)
-            && let Some(dialog) = this.add_device.as_mut()
-        {
-            *dialog.pair.error(field) = None;
-            cx.notify();
+        if matches!(event, InputEvent::Change) {
+            this.clear_pair_error(field, cx);
         }
     })
     .detach();
@@ -419,6 +486,11 @@ fn pair_footer(owner: WeakEntity<Condr>, pair: &PairForm) -> DialogFooter {
             Button::new("add-device-switch")
                 .debug_selector(|| "add-device-switch".into())
                 .ghost()
+                .icon(if pair.link_mode {
+                    Glyph::RectangleEllipsis
+                } else {
+                    Glyph::Link
+                })
                 .label(if pair.link_mode {
                     t!("devices.add.enter_code")
                 } else {
@@ -470,25 +542,22 @@ fn render_add_device(
 fn render_pair_form(way: AddDeviceWay, pair: &PairForm, cx: &App) -> AnyElement {
     let field = |label: std::borrow::Cow<'static, str>,
                  selector: &'static str,
-                 input: &Entity<InputState>,
+                 input: AnyElement,
                  error: &Option<String>| {
         v_flex()
             .gap_1()
             .child(div().text_sm().child(label))
-            .child(
-                div()
-                    .debug_selector(move || selector.into())
-                    .child(Input::new(input).w_full()),
-            )
+            .child(div().debug_selector(move || selector.into()).child(input))
             .children(field_error(error.clone(), cx))
     };
+    let text = |input: &Entity<InputState>| Input::new(input).w_full().into_any_element();
     let form = v_flex().gap_3();
     if pair.link_mode {
         return form
             .child(field(
                 t!("devices.add.pairing_link"),
                 "add-device-link",
-                &pair.link,
+                text(&pair.link),
                 &pair.link_error,
             ))
             .into_any_element();
@@ -496,16 +565,35 @@ fn render_pair_form(way: AddDeviceWay, pair: &PairForm, cx: &App) -> AnyElement 
     form.child(field(
         t!("devices.add.code"),
         "add-device-code",
-        &pair.code,
+        code_cells(&pair.code, cx),
         &pair.code_error,
     ))
     .when(way == AddDeviceWay::Direct, |form| {
-        form.child(field(
-            t!("devices.add.address"),
-            "add-device-address",
-            &pair.address,
-            &pair.address_error,
-        ))
+        // Laid out as Edit Remote Device's.
+        let host = field(
+            t!("devices.edit.host"),
+            "add-device-host",
+            text(&pair.host),
+            &None,
+        );
+        let port = field(
+            t!("devices.edit.port"),
+            "add-device-port",
+            text(&pair.port),
+            &None,
+        );
+        form.child(
+            v_flex()
+                .gap_1()
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .items_end()
+                        .child(host.flex_1())
+                        .child(port.w_24().flex_none()),
+                )
+                .children(field_error(pair.address_error.clone(), cx)),
+        )
     })
     .into_any_element()
 }

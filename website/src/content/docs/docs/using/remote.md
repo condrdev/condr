@@ -89,7 +89,7 @@ For servers with a fixed IP address, or ones directly reachable on an internal L
      ```
 
   3. **Note the code and an address**: The console prints the pairing code under **Code**, and under **Hosts** this device's addresses, most likely first. The code is valid for 10 minutes and can be used only once.
-  4. **Connect from the Client**: In the Condr Client, click **Connect Remote Device** → **Direct**, enter the code, and under **Address** one of those addresses or a name that resolves to this device, as `host` or `host:port` (port 2637 unless given).
+  4. **Connect from the Client**: In the Condr Client, click **Connect Remote Device** → **Direct**, enter the code, and under **Host** one of those addresses or a name that resolves to this device. **Port** starts at 2637; change it if the device listens on another one.
   5. **Complete the key handshake**: The Client and Server first prove to each other that they know the code with SPAKE2, a password-authenticated key exchange, so the code itself never crosses the network. The exchange hands the Client the one-time invite, and the two set up a secure point-to-point channel using it as the pre-shared key. Once pairing completes, Condr stores only the Device key and the address, not the invite.
 
 ### Pairing code, QR code or link

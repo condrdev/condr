@@ -160,7 +160,7 @@ fn pairing_state(this: &SettingsView, cx: &App) -> Pairing {
 /// The white tile a phone across a desk reads the code from, and the tile that stands in
 /// for it before there is one. In rems, since the column beside it, title to actions, is
 /// text that must fit its height.
-const PAIRING_CODE_SIDE: Rems = rems(12.);
+const PAIRING_CODE_SIDE: Rems = rems(14.);
 
 /// The card a new device pairs from: one code to scan and its link to copy, or the one
 /// step that comes before them.
@@ -422,6 +422,7 @@ fn pairing_route(settings: &Entity<SettingsView>, tcp: bool, cx: &App) -> AnyEle
         Button::new(id)
             .debug_selector(move || id.into())
             .label(label)
+            .small()
             .map(|button| {
                 if side_tcp == tcp {
                     button.primary()
@@ -481,6 +482,8 @@ fn code_row(settings: &Entity<SettingsView>, code: &str, copied: bool, cx: &App)
             div()
                 .font_family(cx.theme().mono_font_family.clone())
                 .font_medium()
+                .text_2xl()
+                .line_height(relative(1.25))
                 .child(code.to_owned()),
         )
         .child(copy)
