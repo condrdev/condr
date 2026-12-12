@@ -35,7 +35,7 @@ condr-ghostty-vt = { path = "crates/condr-ghostty-vt" }
 # Wire and Snapshot encoding (ADR 0028); the compiler pair runs only in condr-core's build.rs.
 prost = "0.14"
 prost-build = "0.14"
-protox = "0.9"
+protox = "0.10"
 # The macOS system locale for a Pane; already built for GPUI.
 core-foundation-sys = "0.8.7"
 dirs = "6.0"
@@ -98,7 +98,7 @@ iroh = { version = "1.2", default-features = false, features = ["tls-ring"] }
 netwatch = "0.20"
 # The Invite drawn as a QR code for the Companion to scan, by the GUI (ADR 0040) and
 # `condr server invite` (ADR 0098); no dependencies.
-qrcode = { version = "0.14", default-features = false }
+qrcode = { version = "0.15", default-features = false }
 # Pushes to Condr Cloud (ADR 0047): the reqwest iroh already builds, on its ring provider,
 # plus the system proxy hyper-util already reads for the relay (ADR 0038).
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "system-proxy"] }
