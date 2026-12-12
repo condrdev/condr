@@ -55,12 +55,15 @@ impl GitRepository {
             return report;
         };
         let mut include = gix::ignore::Search::default();
-        include.add_patterns_buffer(
+        if let Err(error) = include.add_patterns_buffer(
             &patterns,
-            source,
+            &source,
             None,
             gix::ignore::search::Ignore::default(),
-        );
+        ) {
+            report.failures.push(format!("{INCLUDE_FILE}: {error}"));
+            return report;
+        }
         let walked = self.with_excludes(|root, excludes| {
             walk(
                 root,
@@ -103,7 +106,11 @@ fn walk(
         };
         let path = directory.join(&name);
         let is_dir = kind.is_dir();
-        let unix = gix::path::to_unix_separators_on_windows(gix::path::into_bstr(path.as_path()));
+        // A name git cannot spell, ill-formed UTF-16 on Windows, matches no pattern.
+        let Ok(name) = gix::path::into_bstr(path.as_path()) else {
+            continue;
+        };
+        let unix = gix::path::to_unix_separators_on_windows(name);
         let included = include
             .pattern_matching_relative_path(
                 unix.as_bstr(),

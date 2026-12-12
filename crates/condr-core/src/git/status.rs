@@ -74,7 +74,7 @@ impl GitRepository {
                     fold_status_item(gix::status::Item::TreeIndex(change.into_owned()))
                         .filter(|item| self.sees(item.0.as_ref())),
                 );
-                Ok::<_, std::convert::Infallible>(std::ops::ControlFlow::Continue(()))
+                Ok(std::ops::ControlFlow::Continue(()))
             },
         )
         .map_err(git_error)?;
@@ -602,7 +602,7 @@ impl<'repo> Differ<'repo> {
         let (old_id, old_kind) = head.unwrap_or((null, EntryKind::Blob));
         self.cache
             .set_resource(
-                old_id,
+                Some(old_id),
                 old_kind,
                 old_rela_path.as_ref(),
                 ResourceKind::OldOrSource,
@@ -614,7 +614,7 @@ impl<'repo> Differ<'repo> {
         let (new_id, new_kind) = new.unwrap_or((null, EntryKind::Blob));
         self.cache
             .set_resource(
-                new_id,
+                Some(new_id),
                 new_kind,
                 rela_path.as_ref(),
                 ResourceKind::NewOrDestination,
@@ -630,11 +630,16 @@ impl<'repo> Differ<'repo> {
             }
         }
         match outcome.operation {
-            Operation::InternalDiff { algorithm } => {
-                let input = outcome.interned_input();
+            Operation::InternalDiff { algorithm, change } => {
+                let input = change.patch_input();
                 let diff = Diff::compute(algorithm, &input);
                 render(&diff, &input)
             }
+            // The work-tree file went away after the listing named it.
+            Operation::NeitherExists => Err(GitError(format!(
+                "{} is on neither side of the diff",
+                path.as_str()
+            ))),
             Operation::ExternalCommand { .. } | Operation::SourceOrDestinationIsBinary => {
                 Ok(FileDiffContent::Binary.into())
             }

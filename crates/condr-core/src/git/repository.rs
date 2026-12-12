@@ -189,11 +189,10 @@ impl GitRepository {
         let full_name = PathBuf::from(reference.name().as_bstr().to_str_lossy().as_ref());
         let name = reference.name().shorten().to_str_lossy().into_owned();
         let tip = reference.into_fully_peeled_id().map_err(git_error)?;
-        let merge_base = match repo.merge_base(head, tip) {
-            Ok(merge_base) => merge_base.detach(),
-            Err(gix::repository::merge_base::Error::NotFound { .. }) => return Ok(None),
-            Err(error) => return Err(git_error(error)),
+        let Some(merge_base) = repo.merge_base(head, tip).map_err(git_error)? else {
+            return Ok(None);
         };
+        let merge_base = merge_base.detach();
         let (head, tip) = (head.detach(), tip.detach());
         Ok(Some(GitBase {
             name,
@@ -315,7 +314,13 @@ pub fn discover_repository(path: impl AsRef<Path>) -> Result<Option<GitRepositor
     let path = real_path(path.as_ref())?;
     let repo = match gix::discover(&path) {
         Ok(repo) => repo,
-        Err(gix::discover::Error::Discover(_)) => return Ok(None),
+        Err(error)
+            if error
+                .downcast_any_ref::<gix::discover::upwards::Error>()
+                .is_some() =>
+        {
+            return Ok(None);
+        }
         Err(error) => return Err(git_error(error)),
     };
     let Some(root) = repo.workdir() else {
@@ -736,17 +741,11 @@ fn remote_tracking_branch(
 /// `branch.<branch>.remote` and `.merge` in the repository's own config, as `git branch
 /// --track` writes them; under git's lock file, so a concurrent `git config` waits or fails.
 fn set_upstream(repo: &gix::Repository, branch: &str, remote: &str) -> Result<(), GitError> {
-    let path = repo.common_dir().join("config");
     let failed = |error: &dyn fmt::Display| {
         GitError(format!("cannot set the upstream of {branch}: {error}"))
     };
-    let mut lock = gix::lock::File::acquire_to_update_resource(
-        &path,
-        gix::lock::acquire::Fail::AfterDurationWithBackoff(std::time::Duration::from_secs(1)),
-        None,
-    )
-    .map_err(|error| failed(&error))?;
-    let mut config = gix::config::File::from_path_no_includes(path, gix::config::Source::Local)
+    let mut config = repo
+        .config_file_mut(repo.common_dir().join("config"))
         .map_err(|error| failed(&error))?;
     let subsection = gix::bstr::BStr::new(branch.as_bytes());
     config
@@ -760,9 +759,7 @@ fn set_upstream(repo: &gix::Repository, branch: &str, remote: &str) -> Result<()
             format!("refs/heads/{branch}").as_str(),
         )
         .map_err(|error| failed(&error))?;
-    config.write_to(&mut lock).map_err(|error| failed(&error))?;
-    lock.commit().map_err(|error| failed(&error.error))?;
-    Ok(())
+    config.commit().map_err(|error| failed(&error))
 }
 
 /// What `git worktree prune` drops: the registration of a linked worktree whose checkout
@@ -952,7 +949,11 @@ fn checkout_worktree(destination: &Path) -> Result<(), GitError> {
         options,
     )
     .map_err(git_error)?;
-    index.write(Default::default()).map_err(git_error)?;
+    // shortcut: the index keeps the umask's permissions, ignoring core.sharedRepository as
+    // before gix 0.91; read that setting when a group-shared repository needs worktrees.
+    index
+        .write(Default::default(), Default::default())
+        .map_err(git_error)?;
     Ok(())
 }
 
