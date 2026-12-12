@@ -116,7 +116,10 @@ fn git_worktree_lifecycle_preserves_branches_and_refuses_dirty_removal() {
         create_worktree(&parent, "feature/dirty", None, Some(&worktree_root)).unwrap();
     fs::write(dirty.root().join("untracked.txt"), "keep me\n").unwrap();
     let error = remove_worktree(&parent, &dirty).unwrap_err();
-    assert!(error.to_string().contains("modified or untracked"));
+    assert!(
+        error.to_string().contains("modified or untracked"),
+        "{error}"
+    );
     assert!(dirty.root().exists());
     fs::remove_file(dirty.root().join("untracked.txt")).unwrap();
     remove_worktree(&parent, &dirty).unwrap();
@@ -485,10 +488,11 @@ fn concurrent_creations_check_a_branch_out_once() {
     assert_eq!(made.iter().filter(|made| **made).count(), 1, "{made:?}");
 }
 
-/// A removal stopped half way keeps the checkout's `.git`, so another one finishes it.
+/// A removal stopped half way, by a file another program holds, still takes the
+/// registration (ADR 0099): the branch is free and what is left is an ordinary folder.
 #[cfg(unix)]
 #[test]
-fn a_removal_stopped_half_way_can_be_finished() {
+fn a_removal_stopped_half_way_frees_the_branch() {
     use std::os::unix::fs::PermissionsExt as _;
     let temp = TempDirectory::new("worktree-partial-removal");
     let parent = empty_repository(&temp.path().join("repository"), None);
@@ -499,15 +503,15 @@ fn a_removal_stopped_half_way_can_be_finished() {
     fs::write(held.join("file"), "in use\n").unwrap();
     fs::set_permissions(&held, fs::Permissions::from_mode(0o555)).unwrap();
 
-    assert!(remove_worktree_forced(&parent, &child).is_err());
-    assert!(child.root().join(".git").exists());
-    let child = discover_repository(child.root()).unwrap().unwrap();
-    assert!(child.is_linked_worktree());
-
+    let error = remove_worktree_forced(&parent, &child).unwrap_err();
+    assert!(
+        error.to_string().contains("failed to remove worktree"),
+        "{error}"
+    );
+    assert!(held.join("file").exists(), "what was held stays");
+    assert!(!child.git_directory().exists(), "the registration goes");
+    assert!(!condr_core::branch_is_checked_out(&parent, "stuck").unwrap());
     fs::set_permissions(&held, fs::Permissions::from_mode(0o755)).unwrap();
-    remove_worktree_forced(&parent, &child).unwrap();
-    assert!(!child.root().exists());
-    assert!(!child.git_directory().exists());
 }
 
 #[test]
@@ -524,7 +528,10 @@ fn failed_worktree_registration_removes_only_its_own_directories() {
     // Repeating the failure must not accumulate partially registered worktrees.
     for _ in 0..2 {
         let error = create_worktree(&parent, "new-branch", None, Some(&root)).unwrap_err();
-        assert!(error.to_string().contains("failed to register worktree"));
+        assert!(
+            error.to_string().contains("failed to create the worktree"),
+            "{error}"
+        );
         assert_eq!(fs::read_to_string(&root).unwrap(), "existing file");
         let entries = fs::read_dir(&registrations)
             .unwrap()

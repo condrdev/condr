@@ -10,6 +10,7 @@ use super::GitUpstream;
 use super::changes::{GitChangeEntry, GitChanges};
 use gix::bstr::ByteSlice as _;
 use gix::refs::transaction::PreviousValue;
+use gix::worktree::remove::Force;
 use relative_path::{RelativePath, RelativePathBuf};
 
 /// Modification times of the files that move the branch, its head or its upstream. Equal
@@ -250,8 +251,20 @@ impl fmt::Display for GitError {
 
 impl std::error::Error for GitError {}
 
-pub(super) fn git_error(error: impl fmt::Display) -> GitError {
-    GitError(error.to_string())
+/// A gix error's own message names only its outermost step; its causes follow it here.
+pub(super) fn git_error(error: impl std::error::Error + 'static) -> GitError {
+    let error: &(dyn std::error::Error + 'static) = &error;
+    match error.downcast_ref::<gix::Error>() {
+        Some(error) => GitError(
+            error
+                .iter_errors()
+                .filter(|cause| !cause.is::<gix::Error>())
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(": "),
+        ),
+        None => GitError(error.to_string()),
+    }
 }
 
 /// Absolute, symlink-free and without `..`, so two spellings of one directory compare equal.
@@ -594,31 +607,40 @@ pub fn create_worktree_at(
     }
     let created_branch = !exists;
 
-    let mut creation = WorktreeCreation::default();
+    let mut added = false;
     let result = (|| {
         if let Some(remote) = &tracking {
             set_upstream(&repo, branch, remote)?;
         }
-        creation.register(&repo, destination, reference.as_ref())?;
-        checkout_worktree(destination)?;
+        // Locked until its checkout is whole, and taken back by gix itself when that fails.
+        repo.add_worktree(
+            destination,
+            gix::worktree::add::Head::Attached(reference.clone()),
+            gix::progress::Discard,
+            &AtomicBool::new(false),
+        )
+        .map_err(|error| {
+            GitError(format!(
+                "failed to create the worktree: {}",
+                git_error(error)
+            ))
+        })?;
+        added = true;
         let child = discover_repository(destination)?
             .ok_or_else(|| GitError("created worktree is not a Git checkout".into()))?;
         ensure_same_repository(parent, &child)?;
-        creation.unlock()?;
         Ok((child, forked_from, created_branch))
     })();
     match result {
-        Ok(created) => {
-            creation.commit();
-            Ok(created)
-        }
+        Ok(created) => Ok(created),
         Err(error) => {
-            let mut cleanup: Vec<String> = creation
-                .rollback()
-                .err()
-                .map(|cleanup| cleanup.to_string())
-                .into_iter()
-                .collect();
+            let mut cleanup = Vec::new();
+            if added
+                && let Err(kept) =
+                    repo.remove_worktree(destination, Force::DiscardChanges, gix::progress::Discard)
+            {
+                cleanup.push(format!("cannot remove the worktree: {}", git_error(kept)));
+            }
             // A branch made for nothing goes too, unless something moved it since.
             if let Some(tip) = made_at
                 && let Err(kept) = delete_branch_at(parent, branch, &tip.to_string())
@@ -741,16 +763,19 @@ fn remote_tracking_branch(
 /// `branch.<branch>.remote` and `.merge` in the repository's own config, as `git branch
 /// --track` writes them; under git's lock file, so a concurrent `git config` waits or fails.
 fn set_upstream(repo: &gix::Repository, branch: &str, remote: &str) -> Result<(), GitError> {
-    let failed = |error: &dyn fmt::Display| {
-        GitError(format!("cannot set the upstream of {branch}: {error}"))
+    let failed = |error: gix::Error| {
+        GitError(format!(
+            "cannot set the upstream of {branch}: {}",
+            git_error(error)
+        ))
     };
     let mut config = repo
         .config_file_mut(repo.common_dir().join("config"))
-        .map_err(|error| failed(&error))?;
+        .map_err(failed)?;
     let subsection = gix::bstr::BStr::new(branch.as_bytes());
     config
         .set_raw_value_by("branch", Some(subsection), "remote", remote)
-        .map_err(|error| failed(&error))?;
+        .map_err(failed)?;
     config
         .set_raw_value_by(
             "branch",
@@ -758,28 +783,27 @@ fn set_upstream(repo: &gix::Repository, branch: &str, remote: &str) -> Result<()
             "merge",
             format!("refs/heads/{branch}").as_str(),
         )
-        .map_err(|error| failed(&error))?;
-    config.commit().map_err(|error| failed(&error))
+        .map_err(failed)?;
+    config.commit().map_err(failed)
 }
 
 /// What `git worktree prune` drops: the registration of a linked worktree whose checkout
-/// is gone, deleted without `git worktree remove`, so the branch it held is free again. A
-/// locked one stays, as one on a drive not mounted, or one being made, does; so does one
-/// whose `gitdir` cannot be read. What cannot go is logged.
+/// is gone, deleted without `git worktree remove`, or whose `gitdir` cannot be read, so the
+/// branch it held is free again. A locked one stays, as one on a drive not mounted, or one
+/// being made, does. What cannot go is logged.
 pub(super) fn prune_worktrees(repo: &gix::Repository) {
     let Ok(worktrees) = repo.worktrees() else {
         return;
     };
-    for proxy in worktrees {
-        if proxy.is_locked() {
-            continue;
-        }
-        let Ok(root) = proxy.base() else { continue };
-        if root.join(".git").exists() {
-            continue;
-        }
+    for proxy in worktrees
+        .into_iter()
+        .filter(gix::worktree::Proxy::is_prunable)
+    {
         match fs::remove_dir_all(proxy.git_dir()) {
-            Ok(()) => tracing::info!("pruned the worktree registration of {}", root.display()),
+            Ok(()) => tracing::info!(
+                "pruned the worktree registration {}",
+                proxy.git_dir().display()
+            ),
             Err(error) => tracing::warn!(
                 "cannot prune the worktree registration {}: {error}",
                 proxy.git_dir().display()
@@ -816,147 +840,6 @@ fn ensure_branch_not_checked_out(
     Ok(())
 }
 
-/// Owns only directories this creation reserved, until the checkout has been validated.
-/// Shared parent directories and branches survive a failed creation.
-#[derive(Default)]
-struct WorktreeCreation {
-    admin_directory: Option<PathBuf>,
-    destination: Option<PathBuf>,
-}
-
-impl WorktreeCreation {
-    /// Writes Git's linked-worktree registration: HEAD, commondir, gitdir and .git.
-    fn register(
-        &mut self,
-        repo: &gix::Repository,
-        destination: &Path,
-        reference: &gix::refs::FullNameRef,
-    ) -> Result<(), GitError> {
-        let io = |error: std::io::Error| GitError(format!("failed to register worktree: {error}"));
-        let worktrees = repo.common_dir().join("worktrees");
-        let base_id = destination
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("worktree")
-            .to_owned();
-        let mut id = base_id.clone();
-        let mut suffix = 1;
-        fs::create_dir_all(&worktrees).map_err(io)?;
-        let admin_directory = loop {
-            let candidate = worktrees.join(&id);
-            match fs::create_dir(&candidate) {
-                Ok(()) => break candidate,
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-                    id = format!("{base_id}{suffix}");
-                    suffix += 1;
-                }
-                Err(error) => return Err(io(error)),
-            }
-        };
-        self.admin_directory = Some(admin_directory.clone());
-        // Locked until checked out, as `git worktree add` does, so a prune that runs
-        // meanwhile keeps it.
-        fs::write(admin_directory.join("locked"), "initializing\n").map_err(io)?;
-        if let Some(parent) = destination.parent() {
-            fs::create_dir_all(parent).map_err(io)?;
-        }
-        // Reserve the leaf exclusively so rollback can never delete a pre-existing checkout.
-        fs::create_dir(destination).map_err(io)?;
-        self.destination = Some(destination.to_path_buf());
-        let dot_git = destination.join(".git");
-        fs::write(
-            admin_directory.join("HEAD"),
-            format!("ref: {}\n", reference.as_bstr()),
-        )
-        .map_err(io)?;
-        fs::write(admin_directory.join("commondir"), "../..\n").map_err(io)?;
-        fs::write(
-            admin_directory.join("gitdir"),
-            format!("{}\n", git_path(&dot_git)),
-        )
-        .map_err(io)?;
-        fs::write(dot_git, format!("gitdir: {}\n", git_path(&admin_directory))).map_err(io)?;
-        Ok(())
-    }
-
-    /// The checkout is whole: the lock `register` took goes.
-    fn unlock(&self) -> Result<(), GitError> {
-        let Some(admin_directory) = &self.admin_directory else {
-            return Ok(());
-        };
-        fs::remove_file(admin_directory.join("locked"))
-            .map_err(|error| GitError(format!("failed to unlock the new worktree: {error}")))
-    }
-
-    fn commit(mut self) {
-        self.destination = None;
-        self.admin_directory = None;
-    }
-
-    fn rollback(&mut self) -> Result<(), GitError> {
-        let mut failures = Vec::new();
-        for path in [&mut self.destination, &mut self.admin_directory] {
-            if let Some(path) = path.take()
-                && let Err(error) = fs::remove_dir_all(&path)
-                && error.kind() != std::io::ErrorKind::NotFound
-            {
-                failures.push(format!("{}: {error}", path.display()));
-            }
-        }
-        if failures.is_empty() {
-            Ok(())
-        } else {
-            Err(GitError(format!(
-                "failed to clean up worktree creation: {}",
-                failures.join("; ")
-            )))
-        }
-    }
-}
-
-impl Drop for WorktreeCreation {
-    fn drop(&mut self) {
-        if let Err(error) = self.rollback() {
-            tracing::warn!("{error}");
-        }
-    }
-}
-
-/// git writes forward slashes on every platform and reads either.
-fn git_path(path: &Path) -> String {
-    path.to_string_lossy().replace('\\', "/")
-}
-
-/// Fills the registered, still empty worktree with HEAD's tree and writes its index.
-fn checkout_worktree(destination: &Path) -> Result<(), GitError> {
-    let repo = gix::open(destination).map_err(git_error)?;
-    let workdir = repo
-        .workdir()
-        .ok_or_else(|| GitError("registered worktree has no work tree".into()))?;
-    let tree = repo.head_tree_id().map_err(git_error)?;
-    let mut index = repo.index_from_tree(&tree).map_err(git_error)?;
-    let mut options = repo
-        .checkout_options(gix::worktree::stack::state::attributes::Source::IdMapping)
-        .map_err(git_error)?;
-    options.destination_is_initially_empty = true;
-    gix::worktree::state::checkout(
-        &mut index,
-        workdir,
-        repo.objects.clone().into_arc().map_err(git_error)?,
-        &gix::progress::Discard,
-        &gix::progress::Discard,
-        &AtomicBool::new(false),
-        options,
-    )
-    .map_err(git_error)?;
-    // shortcut: the index keeps the umask's permissions, ignoring core.sharedRepository as
-    // before gix 0.91; read that setting when a group-shared repository needs worktrees.
-    index
-        .write(Default::default(), Default::default())
-        .map_err(git_error)?;
-    Ok(())
-}
-
 pub fn open_worktree(
     parent: &GitRepository,
     path: impl AsRef<Path>,
@@ -977,12 +860,13 @@ pub fn open_worktree(
     Ok(child)
 }
 
-/// `git worktree remove`: the checkout and its registration go, the branch stays.
+/// `git worktree remove`: the checkout and its registration go, the branch stays; one with
+/// uncommitted or untracked files stays too.
 pub fn remove_worktree(parent: &GitRepository, child: &GitRepository) -> Result<(), GitError> {
     let changes = worktree_changes(&parent.common_directory);
     let _one_at_a_time = changes.lock().unwrap_or_else(PoisonError::into_inner);
-    validate_worktree_removal(parent, child)?;
-    delete_worktree(child)
+    validate_worktree(parent, child)?;
+    delete_worktree(parent, child, Force::Never)
 }
 
 /// `git worktree remove --force` (ADR 0085): the checkout goes with its uncommitted and
@@ -994,7 +878,7 @@ pub fn remove_worktree_forced(
     let changes = worktree_changes(&parent.common_directory);
     let _one_at_a_time = changes.lock().unwrap_or_else(PoisonError::into_inner);
     validate_worktree(parent, child)?;
-    delete_worktree(child)
+    delete_worktree(parent, child, Force::DiscardChanges)
 }
 
 /// One repository's worktrees change one at a time in this process, whichever Client asks:
@@ -1011,33 +895,22 @@ fn worktree_changes(common_directory: &Path) -> Arc<Mutex<()>> {
         .clone()
 }
 
-/// The checkout's `.git` goes last, so a removal stopped half way, by a file in use,
-/// leaves a worktree another removal finishes; a registration left behind is pruned.
-fn delete_worktree(child: &GitRepository) -> Result<(), GitError> {
-    let io = |error: std::io::Error| GitError(format!("failed to remove worktree: {error}"));
-    for entry in fs::read_dir(&child.root).map_err(io)? {
-        let entry = entry.map_err(io)?;
-        if entry.file_name() == ".git" {
-            continue;
-        }
-        let (path, kind) = (entry.path(), entry.file_type().map_err(io)?);
-        if kind.is_dir() {
-            fs::remove_dir_all(&path)
-        } else {
-            // A link to a directory is one on Windows.
-            fs::remove_file(&path).or_else(|error| {
-                if kind.is_symlink() {
-                    fs::remove_dir(&path)
-                } else {
-                    Err(error)
-                }
-            })
-        }
-        .map_err(io)?;
-    }
-    fs::remove_dir_all(&child.root).map_err(io)?;
-    fs::remove_dir_all(&child.git_directory).map_err(io)?;
-    Ok(())
+/// gix's `git worktree remove` (ADR 0099), which takes the registration even when a file
+/// another program holds keeps part of the checkout; what is left is no longer a worktree.
+fn delete_worktree(
+    parent: &GitRepository,
+    child: &GitRepository,
+    force: Force,
+) -> Result<(), GitError> {
+    let repo = parent.open()?;
+    let id = child.git_directory.file_name().unwrap_or_default();
+    let proxy = repo
+        .worktree_proxy_by_id(gix::path::os_str_into_bstr(id).map_err(git_error)?)
+        .map_err(git_error)?
+        .ok_or_else(|| GitError("worktree is not registered in this repository".into()))?;
+    proxy
+        .remove(force, gix::progress::Discard)
+        .map_err(|error| GitError(format!("failed to remove worktree: {}", git_error(error))))
 }
 
 pub fn validate_worktree_removal(

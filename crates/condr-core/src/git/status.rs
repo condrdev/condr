@@ -608,7 +608,7 @@ impl<'repo> Differ<'repo> {
                 ResourceKind::OldOrSource,
                 &self.repo.objects,
             )
-            .map_err(git_error)?;
+            .map_err(|error| git_error(gix::Error::from(error)))?;
         // A null id with a worktree root reads the file from disk; without one, from a
         // commit's tree, it is a missing side.
         let (new_id, new_kind) = new.unwrap_or((null, EntryKind::Blob));
@@ -620,8 +620,11 @@ impl<'repo> Differ<'repo> {
                 ResourceKind::NewOrDestination,
                 &self.repo.objects,
             )
-            .map_err(git_error)?;
-        let outcome = self.cache.prepare_diff().map_err(git_error)?;
+            .map_err(|error| git_error(gix::Error::from(error)))?;
+        let outcome = self
+            .cache
+            .prepare_diff()
+            .map_err(|error| git_error(gix::Error::from(error)))?;
         for side in [&outcome.old.data, &outcome.new.data] {
             if let Data::Binary { size } = side
                 && *size > MAX_DIFF_BYTES
