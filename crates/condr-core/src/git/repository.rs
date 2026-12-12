@@ -231,12 +231,14 @@ impl GitRepository {
 
     /// The repository to write refs in. A reflog needs a committer, which gix does not make
     /// up as git does, so a person who never set `user.name` and `user.email` gets gix's
-    /// generic one rather than a refused branch.
+    /// generic one rather than a refused branch. It is given when opening, so the worktree
+    /// `add_worktree` opens from this repository has it too, for its new `HEAD`'s reflog.
     fn open_for_writing(&self) -> Result<gix::Repository, GitError> {
-        let mut repo = self.open()?;
-        repo.committer_or_set_generic_fallback()
-            .map_err(git_error)?;
-        Ok(repo)
+        let options = gix::open::Options::default().config_overrides([
+            "gitoxide.committer.nameFallback=no name configured",
+            "gitoxide.committer.emailFallback=noEmailAvailable@example.com",
+        ]);
+        gix::open_opts(&self.git_directory, options).map_err(git_error)
     }
 }
 

@@ -6,7 +6,7 @@ gix had no `git worktree add` or `remove`, so Condr wrote git's `worktrees/<id>`
 
 ## Decision
 
-**Creation is `Repository::add_worktree`.** Condr still makes the branch, writes its upstream, and refuses a branch that is checked out elsewhere, with its own message, before gix runs. gix registers the worktree locked, checks it out, unlocks it, and undoes all of it when the checkout fails. A failure after that removes the worktree and, as before, the branch Condr made.
+**Creation is `Repository::add_worktree`.** Condr still makes the branch, writes its upstream, and refuses a branch that is checked out elsewhere, with its own message, before gix runs. gix registers the worktree locked, checks it out, unlocks it, and undoes all of it when the checkout fails. A failure after that removes the worktree and, as before, the branch Condr made. When the person set no git identity, the new `HEAD`'s reflog takes gix's generic committer, as a branch Condr makes does; Condr opens the repository with it, so the worktree gix opens from it has it too.
 
 **Removal is gix's `Proxy::remove`.** Remove Worktree is `Force::Never`, which refuses uncommitted or untracked files, as Condr's own check did, and also an initialized submodule. Remove anyway is `Force::DiscardChanges`. A locked worktree stays either way. gix removes the registration even when a file that another program holds open keeps part of the checkout, so a removal stopped half way frees the branch and leaves an ordinary folder for the person to delete. Under ADR 0085, the same failure left a worktree that a second removal could finish.
 
