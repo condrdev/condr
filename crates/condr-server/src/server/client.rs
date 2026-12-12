@@ -2137,6 +2137,17 @@ fn removal_preview(
         .map_err(|error| error.to_string())?
         .ok_or_else(|| "the Workspace is not a Git worktree".to_string())?;
     let (changes, _) = child.changes(None).map_err(|error| error.to_string())?;
+    // Status shows an initialized submodule as nothing, yet only a forced removal takes it.
+    let changes: Vec<String> = changes
+        .entries
+        .iter()
+        .map(|entry| entry.path.to_string())
+        .chain(
+            child
+                .initialized_submodules()
+                .map_err(|error| error.to_string())?,
+        )
+        .collect();
     let parent_root = condr_core::commands_root(parent_root);
     let commands = condr_core::RepositoryCommands::read(&parent_root)?;
     let teardown_approved = commands
@@ -2148,13 +2159,8 @@ fn removal_preview(
         unmerged: child
             .unmerged_commits(base)
             .map_err(|error| error.to_string())?,
-        changes: changes
-            .entries
-            .iter()
-            .take(REMOVAL_PREVIEW_PATHS)
-            .map(|entry| entry.path.to_string())
-            .collect(),
-        change_count: changes.entries.len() as u32,
+        change_count: changes.len() as u32,
+        changes: changes.into_iter().take(REMOVAL_PREVIEW_PATHS).collect(),
         teardown: commands.teardown,
         teardown_approved,
     })

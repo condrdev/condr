@@ -701,9 +701,8 @@ fn archive_for_close(
             .and_then(|parent| Ok((parent, discover_repository(root)?)))
             .map_err(|error| error.to_string())
             .and_then(|found| match found {
-                (Some(parent), Some(child)) => {
-                    validate_worktree_removal(&parent, &child).map_err(|error| error.to_string())
-                }
+                (Some(parent), Some(child)) => validate_worktree_removal(&parent, &child, false)
+                    .map_err(|error| error.to_string()),
                 _ => Err("the Workspace is not a Git worktree".into()),
             });
         if let Err(reason) = checked {

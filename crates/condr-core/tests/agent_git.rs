@@ -1,12 +1,11 @@
 use std::fs;
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use condr_core::{
     GitUpstream, Session, create_worktree, discover_repository, open_worktree, remove_worktree,
-    remove_worktree_forced, worktree_destination,
+    remove_worktree_forced, validate_worktree_removal, worktree_destination,
 };
 
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(1);
@@ -367,6 +366,60 @@ fn a_branch_counts_what_only_it_has_and_a_dirty_worktree_goes_when_forced() {
     assert_eq!(main.unmerged_commits(None).unwrap(), None);
 }
 
+/// ADR 0099: a clean worktree with an initialized submodule, which gix's plain removal
+/// refuses, is refused before the teardown would run, and goes when forced.
+#[test]
+fn a_worktree_with_an_initialized_submodule_goes_only_when_forced() {
+    let temp = TempDirectory::new("git-worktree-submodule");
+    let committed = |path: &Path| {
+        fs::create_dir_all(path).unwrap();
+        git(path, ["init", "--initial-branch", "main"]);
+        git(path, ["config", "user.name", "Condr Tests"]);
+        git(path, ["config", "user.email", "condr@example.invalid"]);
+        fs::write(path.join("README.md"), "condr\n").unwrap();
+        git(path, ["add", "README.md"]);
+        git(path, ["commit", "-m", "initial"]);
+    };
+    let (repository, library) = (temp.path().join("repository"), temp.path().join("library"));
+    committed(&library);
+    committed(&repository);
+    let library = library.to_str().unwrap();
+    git(
+        &repository,
+        [
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "add",
+            library,
+            "lib",
+        ],
+    );
+    git(&repository, ["commit", "-m", "lib"]);
+    let parent = discover_repository(&repository).unwrap().unwrap();
+    let (child, _, _) =
+        create_worktree(&parent, "feat/sub", None, Some(&temp.path().join("w"))).unwrap();
+    assert!(child.initialized_submodules().unwrap().is_empty());
+    git(
+        child.root(),
+        [
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "update",
+            "--init",
+        ],
+    );
+
+    assert_eq!(child.initialized_submodules().unwrap(), ["lib"]);
+    let error = validate_worktree_removal(&parent, &child, false).unwrap_err();
+    assert!(error.to_string().contains("submodule"), "{error}");
+    assert!(remove_worktree(&parent, &child).is_err());
+    validate_worktree_removal(&parent, &child, true).unwrap();
+    remove_worktree_forced(&parent, &child).unwrap();
+    assert!(!child.root().exists());
+}
+
 #[test]
 fn worktree_association_survives_parent_workspace_close() {
     let mut session = Session::new();
@@ -397,14 +450,9 @@ fn worktree_association_survives_parent_workspace_close() {
 }
 
 fn empty_repository(path: &Path, tree: Option<gix::ObjectId>) -> condr_core::GitRepository {
+    // No `[user]`: a worktree's reflog takes gix's fallback committer, as it does for a
+    // person who never set one (CI has no global identity either).
     let repo = gix::init(path).unwrap();
-    // Worktree creation reopens the repository and needs an identity for its reflog.
-    fs::OpenOptions::new()
-        .append(true)
-        .open(repo.git_dir().join("config"))
-        .unwrap()
-        .write_all(b"\n[user]\n\tname = Condr Tests\n\temail = condr@example.invalid\n")
-        .unwrap();
     let tree = tree.unwrap_or_else(|| {
         repo.write_object(gix::objs::Tree::empty())
             .unwrap()

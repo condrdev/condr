@@ -915,17 +915,59 @@ fn delete_worktree(
         .map_err(|error| GitError(format!("failed to remove worktree: {}", git_error(error))))
 }
 
+/// Whether `child` may be removed: a linked worktree of `parent`, unlocked, and unless
+/// `force`d, without changes or initialized submodules, which a plain removal refuses.
+/// Checked before the teardown runs, so a refusal comes before the Panes close.
 pub fn validate_worktree_removal(
     parent: &GitRepository,
     child: &GitRepository,
+    force: bool,
 ) -> Result<(), GitError> {
     validate_worktree(parent, child)?;
-    if is_dirty(&child.open()?)? {
+    if force {
+        return Ok(());
+    }
+    let repo = child.open()?;
+    if is_dirty(&repo)? {
         return Err(GitError(
             "worktree has modified or untracked files; clean it before removal".into(),
         ));
     }
+    if !initialized_submodules(&repo)?.is_empty() {
+        return Err(GitError(
+            "worktree has an initialized submodule; deinit it before removal".into(),
+        ));
+    }
     Ok(())
+}
+
+impl GitRepository {
+    /// The submodules initialized in this worktree, which status does not show and gix's
+    /// plain removal refuses (ADR 0099).
+    pub fn initialized_submodules(&self) -> Result<Vec<String>, GitError> {
+        initialized_submodules(&self.open()?)
+    }
+}
+
+/// As gix's removal decides: each gitlink whose checkout holds a `.git`, and failing those
+/// the worktree's own `modules` directory, which git keeps the submodules' clones in.
+fn initialized_submodules(repo: &gix::Repository) -> Result<Vec<String>, GitError> {
+    let index = repo.index_or_empty().map_err(git_error)?;
+    let mut found: Vec<String> = match repo.workdir() {
+        Some(workdir) => index
+            .entries()
+            .iter()
+            .filter(|entry| entry.mode == gix::index::entry::Mode::COMMIT)
+            .map(|entry| entry.path(&index).to_string())
+            .filter(|path| workdir.join(path).join(".git").exists())
+            .collect(),
+        None => Vec::new(),
+    };
+    let modules = repo.git_dir().join("modules");
+    if found.is_empty() && modules.is_dir() {
+        found.push(modules.display().to_string());
+    }
+    Ok(found)
 }
 
 fn validate_worktree(parent: &GitRepository, child: &GitRepository) -> Result<(), GitError> {

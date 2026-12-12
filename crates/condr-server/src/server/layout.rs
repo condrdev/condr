@@ -415,9 +415,9 @@ pub(super) fn prepare_external_layout(
             let child = discover_repository(&root)
                 .map_err(|error| error.to_string())?
                 .ok_or_else(|| "Workspace is not a Git worktree".to_string())?;
-            if !force {
-                validate_worktree_removal(&parent, &child).map_err(|error| error.to_string())?;
-            }
+            // Forced or not, before the teardown: a folder a removal stopped in half way is no
+            // longer a worktree, and the repository found above it is not the one to tear down.
+            validate_worktree_removal(&parent, &child, force).map_err(|error| error.to_string())?;
             // The teardown runs first, while the Panes still run (ADR 0085).
             let approve = super::worktree_setup::tear_down(
                 parent.root(),
