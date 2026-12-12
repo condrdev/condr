@@ -63,7 +63,7 @@ Done 是 Agent 自己在一轮结束后报告的状态。Server 再加一位所�
 | 本机 | 基于 `interprocess` 提供的 Unix domain socket 或 Windows 命名管道 |
 | Direct | 基于 TCP 与 `snow` 实现的 `Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s`，通信双方通过静态密钥双向认证，新设备采用一次性 invite 密钥完成配对，配对码通过 SPAKE2 交换取得该 invite |
 | SSH | 调用系统 `ssh -T` 命令，在远端设备执行 `condr server bridge`，将远端私有 socket 转发至本机。认证与传输加密完全由 OpenSSH 处理 |
-| Peer-to-peer | 基于 `iroh` 提供的 QUIC 连接，按设备公钥直接拨号并进行 NAT 打洞；点对点直连失败时经由 `relay.condr.dev` 转发中继 |
+| Peer-to-peer | 基于 `iroh` 提供的 QUIC 连接，按设备公钥直接拨号并进行 NAT 打洞；点对点直连失败时经由 Condr 的中继（`relay.condr.dev`、`la.relay.condr.dev`）转发 |
 
 执行 `condr --device <名称>` 可直接连接配置项 `[[client.servers]]` 中记录的设备，不经过本机 Server 转发。
 

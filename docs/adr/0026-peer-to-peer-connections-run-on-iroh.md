@@ -17,3 +17,5 @@ Left for later, each with its trigger: self-hosted relays and how an address car
 > ADR 0039 moves `P2pNode` and the Device key into `condr-client`; `condr-gui` carries iroh through that crate now. ADR 0040 has the Companion bind its own endpoint.
 
 > ADR 0098 lets a pairing code stand for the `p2p://` link: Condr Cloud finds the Device by the code's first four characters, and the exchange that hands over the link runs as the first frames where `Credential` would be. The interface calls the TCP method Direct.
+
+> 2026-12-12: a second relay region. `la.relay.condr.dev` runs on its own VM in Los Angeles. Both relays are compiled in: an endpoint homes on the one that answers it fastest and publishes that one, and a dial names both, so it still works while the DNS server is down. Each relay names its own URL in `relay_urls`, which relay protocol v3 (iroh-relay 1.6) binds a client's signature to.

@@ -63,7 +63,7 @@ Done is the Agent's own state after a finished turn. The Server adds whether any
 | Local | Unix domain sockets or Windows named pipes from `interprocess` |
 | Direct | TCP with `Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s` implemented with `snow`; both sides authenticate with static keys, and a new Device pairs with a one-time invite, which a pairing code fetches through a SPAKE2 exchange |
 | SSH | Runs the system `ssh -T` to execute `condr server bridge` on the remote Device, forwarding the remote private socket to this machine. Authentication and transport encryption are left entirely to OpenSSH |
-| Peer-to-peer | QUIC connections from `iroh`, dialled by Device key with NAT hole punching; when a direct connection fails, traffic is relayed through `relay.condr.dev` |
+| Peer-to-peer | QUIC connections from `iroh`, dialled by Device key with NAT hole punching; when a direct connection fails, traffic is relayed through Condr's relays (`relay.condr.dev`, `la.relay.condr.dev`) |
 
 `condr --device <name>` connects directly to a Device saved in `[[client.servers]]`, without going through the local Server.
 

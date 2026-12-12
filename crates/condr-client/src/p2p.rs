@@ -22,8 +22,9 @@ use tokio::runtime::Handle;
 /// The lookup [`Network::Loopback`] shares between endpoints in tests.
 pub use iroh::address_lookup::MemoryLookup;
 
-/// Condr's relay and DNS, compiled in; self-hosting is out of scope for now (ADR 0026).
-pub const RELAY_URL: &str = "https://relay.condr.dev";
+/// Condr's relays and DNS, compiled in; self-hosting is out of scope for now (ADR 0026).
+/// An endpoint homes on the relay that answers it fastest.
+pub const RELAY_URLS: [&str; 2] = ["https://relay.condr.dev", "https://la.relay.condr.dev"];
 pub const DNS_ORIGIN: &str = "dns.condr.dev";
 pub const PKARR_URL: &str = "https://dns.condr.dev/pkarr";
 const ALPN: &[u8] = b"condr/1";
@@ -156,9 +157,8 @@ impl P2pNode {
             }
             builder = match &network {
                 Network::Condr => {
-                    let relay: RelayUrl = RELAY_URL.parse().map_err(other)?;
                     let mut builder = builder
-                        .relay_mode(RelayMode::custom([relay]))
+                        .relay_mode(RelayMode::custom(relay_urls()?))
                         .address_lookup(DnsAddressLookup::builder(DNS_ORIGIN.to_owned()));
                     if enabled {
                         let pkarr: url::Url = PKARR_URL.parse().map_err(other)?;
@@ -274,9 +274,12 @@ impl P2pNode {
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid device id"))?;
         let mut addr = EndpointAddr::new(id);
         if let Network::Condr = self.network {
-            // Every Device uses Condr's relay, so name it as well as looking it up: the
-            // dial then works while the DNS server is down (ADR 0026).
-            addr = addr.with_relay_url(RELAY_URL.parse().map_err(other)?);
+            // Every Device homes on one of Condr's relays, so name them all as well as
+            // looking it up: iroh tries each until one is chosen, and the dial works while
+            // the DNS server is down (ADR 0026).
+            for relay in relay_urls()? {
+                addr = addr.with_relay_url(relay);
+            }
         }
         let credential = invite.map(|invite| {
             let mut frame = Vec::new();
@@ -564,14 +567,21 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// The proxy the relay connection goes through (ADR 0038).
+fn relay_urls() -> io::Result<Vec<RelayUrl>> {
+    RELAY_URLS
+        .iter()
+        .map(|url| url.parse().map_err(other))
+        .collect()
+}
+
+/// The proxy the relay connections go through (ADR 0038); one serves every relay.
 fn relay_proxy(setting: &ProxySetting) -> Option<url::Url> {
     match setting.mode {
         ProxyMode::None => None,
         ProxyMode::Manual => setting.manual_url(),
         ProxyMode::System => system_proxy(
             &hyper_util::client::proxy::matcher::Matcher::from_system(),
-            RELAY_URL,
+            RELAY_URLS[0],
         ),
     }
 }
@@ -697,7 +707,7 @@ mod tests {
         let matcher = Matcher::builder()
             .all("http://user:p%40ss@proxy:8080")
             .build();
-        let proxy = system_proxy(&matcher, RELAY_URL).unwrap();
+        let proxy = system_proxy(&matcher, RELAY_URLS[0]).unwrap();
         assert_eq!(proxy.host_str(), Some("proxy"));
         assert_eq!(proxy.port(), Some(8080));
         assert_eq!(
@@ -711,7 +721,7 @@ mod tests {
             .no("relay.condr.dev")
             .build();
         assert_eq!(
-            system_proxy(&bypassed, RELAY_URL),
+            system_proxy(&bypassed, RELAY_URLS[0]),
             None,
             "NO_PROXY is honoured"
         );
