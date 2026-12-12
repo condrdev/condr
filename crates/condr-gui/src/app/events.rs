@@ -699,8 +699,9 @@ impl Condr {
                 }
             }
             ServerMessage::Error { message } => {
-                // A refused or failed command; a pending restart is not happening.
+                // A refused or failed command; a pending restart or invite is not happening.
                 self.connections[index].reconnect_deadline = None;
+                self.connections[index].invite_requested = false;
                 self.report_error(message, cx);
                 IncomingEffect {
                     notify: true,
@@ -794,6 +795,7 @@ impl Condr {
                             code,
                             code_registered,
                         ));
+                        connection.invite_requested = false;
                         connection.just_paired = None;
                     }
                     // The stored listen address changed: a pending invite still points at

@@ -1345,10 +1345,10 @@ fn git_graph(
     cx.update(|cx| apply_appearance(Appearance::Light, None, cx));
     shot(cx, window, directory, "05r-settings-sidebar-light");
     cx.update(|cx| apply_appearance(appearance, None, cx));
-    // Settings > Paired devices showing a pairing code (ADR 0098), both routes on.
+    // Settings > Pair device showing a pairing code (ADR 0098), both routes on.
     cx.update_window(window, |_, _, cx| {
         settings_view.update(cx, |this, cx| {
-            this.go_to(SettingsTarget::Page(SettingsPageId::Paired), cx)
+            this.go_to(SettingsTarget::Page(SettingsPageId::PairDevice), cx)
         })
     })
     .unwrap();

@@ -171,7 +171,7 @@ Condr 以纯非交互模式执行底层 `ssh` 进程，期间无法提供交互�
 
 ## 配置修改没有生效
 
-* **手动修改配置后生效方式**：修改 `[client]` 及其子表后，重启 GUI 窗口；修改 `[server]` 及其子表后，在终端运行 `condr server restart`；修改 `[network]` 后，两项操作都需要执行。在图形界面中修改的设置通常立即生效，但“已配对设备”（Paired devices）页“连接”（Connections）中的设置和 Peer-to-peer 代理除外。
+* **手动修改配置后生效方式**：修改 `[client]` 及其子表后，重启 GUI 窗口；修改 `[server]` 及其子表后，在终端运行 `condr server restart`；修改 `[network]` 后，两项操作都需要执行。在图形界面中修改的设置通常立即生效，但“配对设备”（Pair device）页“连接”（Connections）中的设置和 Peer-to-peer 代理除外。
 * **配置文件语法损毁**：若 TOML 语法存在错误，窗口启动将拦截报错：`Failed to load … Device list changes are disabled; fix the file and restart Condr.`。此时系统回退至初始默认配置且禁止变更设备列表。修复格式后重启窗口即可恢复。
 * **Windows 系统外部编辑器变动告警**：在第三方编辑器抢占 `config.toml` 文件句柄时，若 Condr 触发了全量覆盖写入，外部编辑器通常会触发外部文件改动同步警报。
 

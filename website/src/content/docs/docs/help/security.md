@@ -10,7 +10,7 @@ Use this page to judge whether a Device is suitable for running Condr, and to se
 ## Local only by default
 
 * **Local socket**: a fresh Server listens only on a private local socket. On macOS and Linux the socket's permissions are `0600`, so only your user can connect; on Windows the named pipe admits only your user and SYSTEM.
-* **TCP port**: until `[server] listen` is configured, the Server opens no TCP port. That setting is written by `condr server start --listen` or by the **Direct** switch under **Settings › Paired devices**.
+* **TCP port**: until `[server] listen` is configured, the Server opens no TCP port. That setting is written by `condr server start --listen` or by the **Direct** switch under **Settings › Pair device**.
 * **Peer-to-peer access**: until Peer-to-peer is turned on, other Devices cannot connect to this Server over P2P.
 * **Local connections have full rights**: any program running as your user can connect to the local socket and do everything, including managing the Server. Programs and Agents running in a Pane have the same rights, and they can use this Device's key to connect to paired remote Devices.
 
@@ -103,7 +103,7 @@ The Server pushes to every paired phone whose entry has `push` set, through Cond
 
 ## Revoking a Device
 
-Run `condr server revoke <fingerprint or prefix>`, or open **Settings › Paired devices** and click **Revoke**.
+Run `condr server revoke <fingerprint or prefix>`, or open **Settings › Pair device** and click **Revoke**.
 
 * **Takes effect at once**: Condr immediately removes the Device's entry from `authorized-clients.json` and cuts all of its active connections.
 * **Later attempts**: a later Direct connection is stopped during the Noise handshake; a Peer-to-peer connection is refused after the QUIC handshake completes.

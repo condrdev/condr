@@ -66,7 +66,7 @@ Condr 支持三种连接协议，以适应不同的网络拓扑环境。在客�
      condr server start --p2p
      ```
 
-  2. **获取配对码**：运行 `condr server invite`，它会在 **Code** 一行输出形如 `K7QF-2M9X` 的配对码，并输出供手机 App 扫描的二维码，以及以 `p2p://` 开头的链接。装有桌面应用的设备上，在 **设置 › 已配对设备**（Settings › Paired devices）点击 **显示配对码**（Show pairing code）也能看到同样的内容。配对码 10 分钟内有效，且只能使用一次。
+  2. **获取配对码**：运行 `condr server invite`，它会在 **Code** 一行输出形如 `K7QF-2M9X` 的配对码，并输出供手机 App 扫描的二维码，以及以 `p2p://` 开头的链接。装有桌面应用的设备上，在 **设置 › 配对设备**（Settings › Pair device）点击 **显示配对码**（Show pairing code）也能看到同样的内容。配对码 10 分钟内有效，且只能使用一次。
   3. **客户端连接**：在客户端点击 **连接远程设备**（Connect Remote Device）→ **Peer-to-peer**，输入配对码。无需填写地址：Condr Cloud 会找到正在显示这个配对码的设备。
   4. **建立连接**：Condr 将优先尝试点对点直连；若网络受限无法直连，则会自动通过加密中继节点转发数据。
 
@@ -96,8 +96,8 @@ Condr 支持三种连接协议，以适应不同的网络拓扑环境。在客�
 
 每个邀请同时以配对码、二维码和链接三种形式呈现，它们代表同一个一次性密钥：用其中任何一种完成配对，三者都会失效。
 
-- **输错配对码**：输错五次后配对码失效，二维码和链接仍然可用。在那台设备的 **设置 › 已配对设备**（Settings › Paired devices）点击 **更换配对码**（New code），或再次运行 `condr server invite`，即可获得新的配对码。
-- **改为粘贴链接**：在 **Direct** 或 **Peer-to-peer** 表单中点击 **粘贴链接**（Paste link），配对码输入框会换成链接输入框，可粘贴 `tcp://` 或 `p2p://` 链接；点击 **输入配对码**（Enter code）可换回。对方设备的 Condr 版本太旧、不支持配对码时，或对方没有显示配对码时，请使用链接：只开启 Peer-to-peer 时，配对码依赖 Condr Cloud，连不上 Condr Cloud 就不会显示配对码。在 **设置 › 已配对设备**（Settings › Paired devices）点击 **复制链接**（Copy link）可复制链接，`condr server invite` 也会输出 `p2p://` 链接。
+- **输错配对码**：输错五次后配对码失效，二维码和链接仍然可用。在那台设备的 **设置 › 配对设备**（Settings › Pair device）点击 **更换配对码**（New code），或再次运行 `condr server invite`，即可获得新的配对码。
+- **改为粘贴链接**：在 **Direct** 或 **Peer-to-peer** 表单中点击 **粘贴链接**（Paste link），配对码输入框会换成链接输入框，可粘贴 `tcp://` 或 `p2p://` 链接；点击 **输入配对码**（Enter code）可换回。对方设备的 Condr 版本太旧、不支持配对码时，或对方没有显示配对码时，请使用链接：只开启 Peer-to-peer 时，配对码依赖 Condr Cloud，连不上 Condr Cloud 就不会显示配对码。在 **设置 › 配对设备**（Settings › Pair device）点击 **复制链接**（Copy link）可复制链接，`condr server invite` 也会输出 `p2p://` 链接。
 - **手机**：扫描二维码，或在 **Enter a Code Instead** 里输入配对码，详见[手机端](/zh-cn/docs/using/mobile/)。
 
 ## 转发端口

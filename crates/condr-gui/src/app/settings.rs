@@ -703,7 +703,7 @@ impl SettingsView {
             SettingsPageId::About => about_page(&self.owner, cx),
             SettingsPageId::General => general_page(self, settings, cx),
             SettingsPageId::Network => network_page(self, settings, cx),
-            SettingsPageId::Paired => paired_page(self, settings, cx),
+            SettingsPageId::PairDevice => pair_device_page(self, settings, cx),
             SettingsPageId::Agents => agents_page(settings, self.connection_hooks(cx)),
             SettingsPageId::Repositories => return repositories_page(self, settings, window, cx),
         };

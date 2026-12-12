@@ -307,7 +307,7 @@ fun DeviceScreen(address: String) {
           Gone(
             title = "${device.label} doesn't know this phone",
             description =
-              "It was removed from Paired devices on ${device.label}. Create an invite there and scan it to connect again.",
+              "It was removed under Settings › Pair device on ${device.label}. Create an invite there and scan it to connect again.",
           ) {
             Button(onClick = { router.pairingAnother = true }) { Text("Pair again") }
           }
@@ -347,7 +347,7 @@ fun DeviceScreen(address: String) {
       title = { Text("Forget ${device.label}?") },
       text = {
         Text(
-          "This phone stops connecting to it. To revoke this phone as well, remove it under Paired devices in Condr's Settings on ${device.label}.",
+          "This phone stops connecting to it. To revoke this phone as well, remove it under Pair device in Condr's Settings on ${device.label}.",
         )
       },
       confirmButton = {

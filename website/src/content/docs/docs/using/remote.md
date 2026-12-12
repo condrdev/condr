@@ -66,7 +66,7 @@ For networks where both sides sit behind NAT or a firewall and have no fixed pub
      condr server start --p2p
      ```
 
-  2. **Get a pairing code**: Run `condr server invite`. It prints a pairing code such as `K7QF-2M9X` under **Code**, a QR code for the phone app, and a link that starts with `p2p://`. On a device with the desktop app, **Settings › Paired devices** › **Show pairing code** shows the same. The code is valid for 10 minutes and can be used only once.
+  2. **Get a pairing code**: Run `condr server invite`. It prints a pairing code such as `K7QF-2M9X` under **Code**, a QR code for the phone app, and a link that starts with `p2p://`. On a device with the desktop app, **Settings › Pair device** › **Show pairing code** shows the same. The code is valid for 10 minutes and can be used only once.
   3. **Connect from the Client**: In the Client, click **Connect Remote Device** → **Peer-to-peer** and enter the code. No address is needed: Condr Cloud finds which device is showing the code.
   4. **Establish the connection**: Condr tries a direct peer-to-peer connection first. If the network prevents a direct connection, it automatically forwards data through an encrypted relay.
 
@@ -96,8 +96,8 @@ For servers with a fixed IP address, or ones directly reachable on an internal L
 
 Each invite comes as a pairing code, a QR code and a link, all standing for the same one-time secret: pairing with any of them spends all three.
 
-- **Wrong codes**: after five wrong tries the code stops working, while the QR code and the link still do. Click **New code** under **Settings › Paired devices** on that device, or run `condr server invite` again, for a new one.
-- **Pasting the link instead**: in the **Direct** or **Peer-to-peer** form, **Paste link** swaps the code field for a link field, which takes a `tcp://` or `p2p://` link; **Enter code** swaps back. Use it when the other device's Condr is too old for pairing codes, or when it shows no code: with only Peer-to-peer on, the code needs Condr Cloud, and is left out when Condr Cloud could not be reached. **Copy link** in **Settings › Paired devices** copies the link, and `condr server invite` prints the `p2p://` one.
+- **Wrong codes**: after five wrong tries the code stops working, while the QR code and the link still do. Click **New code** under **Settings › Pair device** on that device, or run `condr server invite` again, for a new one.
+- **Pasting the link instead**: in the **Direct** or **Peer-to-peer** form, **Paste link** swaps the code field for a link field, which takes a `tcp://` or `p2p://` link; **Enter code** swaps back. Use it when the other device's Condr is too old for pairing codes, or when it shows no code: with only Peer-to-peer on, the code needs Condr Cloud, and is left out when Condr Cloud could not be reached. **Copy link** in **Settings › Pair device** copies the link, and `condr server invite` prints the `p2p://` one.
 - **A phone**: scans the QR code, or takes the code under **Enter a Code Instead**; see [Mobile app](/docs/using/mobile/).
 
 ## Forwarding ports

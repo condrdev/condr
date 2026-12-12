@@ -48,7 +48,7 @@ data class AgentItem(
  */
 class Session(
   private val client: CompanionInterface,
-  /** This phone's key, as a Device's Paired devices shows it. */
+  /** This phone's key, as a Device's Pair device page shows it. */
   val fingerprint: String,
   private val saved: SavedDeviceStore,
   private val alerts: Alerts,

@@ -30,11 +30,11 @@ Condr 采用分层配置架构：
 | **关于**（About） | 应用 | 版本信息与更新：当前状态及下一步（检查、安装、重试或查看）、自动检查开关与更新通道 |
 | **通用**（General） | 设备 | **状态**（Status）：版本、运行时间、会话指标（Workspace 和 Pane 数量）以及最近错误日志。**终端**（Terminal）：新 Pane 启动的默认 Shell（留空则继承系统环境）和 **Shell 集成**（Shell integration）开关。最下方是 **重启 Condr**（Restart Condr） |
 | **网络**（Network） | 设备 | 该设备用于 Peer-to-peer 连接和检查更新的代理：**系统**（System）、**不使用**（None），或选择 **手动**（Manual）并填写 URL |
-| **已配对设备**（Paired devices） | 设备 | **配对**（Pair）：点击 **显示配对码**（Show pairing code）后，卡片左侧列出另一台电脑的操作步骤：打开 **连接远程设备**（Connect Remote Device），选择 **Peer-to-peer** 或 **Direct**，输入一次性配对码（后面带复制按钮）；右侧是供手机上的 Condr 扫描的二维码。**更换配对码**（New code）会生成新的一组，**复制链接**（Copy link）复制它们所代表的链接，三者都在 10 分钟后过期。设备配对成功后卡片会显示它的名字。同时开启 Peer-to-peer 和 Direct 时，在这里选择与另一台电脑相同的一种，二维码和链接会随之切换。选择 Direct 时还会显示要输入的主机和端口，主机是这台电脑提供的地址，可从输入框的列表中选择，也可以自行输入。连不上 Condr Cloud 时，Peer-to-peer 不显示配对码，步骤会改为粘贴链接。**设备**（Devices）：已配对设备，在线设备排在前面，每行都有 **取消配对**（Revoke）。**连接方式**（Connections）：**Peer-to-peer** 和 **Direct** 两个开关，以及 Direct 的监听地址；有修改等待重启时会出现 **重启 Condr**（Restart Condr） |
+| **配对设备**（Pair device） | 设备 | **配对**（Pair）：点击 **显示配对码**（Show pairing code）后，卡片左侧列出另一台电脑的操作步骤：打开 **连接远程设备**（Connect Remote Device），选择 **Peer-to-peer** 或 **Direct**，输入一次性配对码（后面带复制按钮）；右侧是供手机上的 Condr 扫描的二维码。**更换配对码**（New code）会生成新的一组，**复制链接**（Copy link）复制它们所代表的链接，三者都在 10 分钟后过期。设备配对成功后卡片会显示它的名字。同时开启 Peer-to-peer 和 Direct 时，在这里选择与另一台电脑相同的一种，二维码和链接会随之切换。选择 Direct 时还会显示要输入的主机和端口，主机是这台电脑提供的地址，可从输入框的列表中选择，也可以自行输入。连不上 Condr Cloud 时，Peer-to-peer 不显示配对码，步骤会改为粘贴链接。**设备**（Devices）：已配对设备，在线设备排在前面，每行都有 **取消配对**（Revoke）。**连接方式**（Connections）：**Peer-to-peer** 和 **Direct** 两个开关，以及 Direct 的监听地址；有修改等待重启时会出现 **重启 Condr**（Restart Condr） |
 | **Agent 集成**（Agent integrations） | 设备 | 查看各 Agent 的 Hook 状态，支持一键安装、更新或卸载 |
 | **Workspace**（Workspaces） | 设备 | 列出该设备上属于 Git 仓库的工作区；点进一个，编辑新 Worktree 要复制的被忽略文件（`.worktreeinclude`）、Setup 与 Teardown（`condr.toml`），以及运行配置。下方的**保存**（Save，`Cmd/Ctrl + S`）写入这些文件并确认其中的命令，**取消**（Cancel）丢弃修改；有未保存的修改时离开会先询问 |
 
-> **权限限制**：通过 Direct 或 P2P 连接时，决定其他设备如何连入这台设备的设置（`网络`（Network）中的代理，以及 `已配对设备`（Paired devices）页 **连接方式**（Connections）中的所有项，包括 **重启 Condr**（Restart Condr））会置灰禁用，以防止改动导致当前连接中断；悬停可查看说明。如需修改，请在该设备上操作或通过 SSH 连接修改。其余设置均可正常调整，包括 **显示配对码**（Show pairing code），以及对当前所用设备之外的任意设备执行 **Remove**。
+> **权限限制**：通过 Direct 或 P2P 连接时，决定其他设备如何连入这台设备的设置（`网络`（Network）中的代理，以及 `配对设备`（Pair device）页 **连接方式**（Connections）中的所有项，包括 **重启 Condr**（Restart Condr））会置灰禁用，以防止改动导致当前连接中断；悬停可查看说明。如需修改，请在该设备上操作或通过 SSH 连接修改。其余设置均可正常调整，包括 **显示配对码**（Show pairing code），以及对当前所用设备之外的任意设备执行 **Remove**。
 
 ---
 
@@ -44,7 +44,7 @@ GUI 客户端、后台 Server 与 `condr` CLI 共用位于配置目录下的 `co
 
 * **写入机制**：Condr 写入配置时使用文件锁规避并发竞争，并完整保留文件内的自定义注释与排版结构。
 * **生效规则**：
-  * 在图形界面修改的设置通常立即生效，但 `已配对设备`（Paired devices）页 **连接方式**（Connections）中的设置和 Peer-to-peer 代理除外。
+  * 在图形界面修改的设置通常立即生效，但 `配对设备`（Pair device）页 **连接方式**（Connections）中的设置和 Peer-to-peer 代理除外。
   * 手动编辑 `[client]` 及其子表后，重启 GUI 窗口生效。
   * 手动编辑 `[server]` 及其子表后，需在终端运行 `condr server restart` 重启 Server。
   * 手动编辑 `[network]` 后，上述两项操作均需执行。

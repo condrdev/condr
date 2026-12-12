@@ -10,7 +10,7 @@ description: Condr 默认对外开放什么、每种连接方式信任谁、配�
 ## 默认只对本机开放
 
 * **本机 socket**：新安装的 Server 仅监听本机的私有 socket。在 macOS 和 Linux 上，socket 权限设为 `0600`，仅允许当前用户连接；在 Windows 上，命名管道仅允许当前用户和 SYSTEM 访问。
-* **TCP 端口**：在显式配置 `[server] listen` 之前，Server 不打开任何 TCP 端口。该配置可通过执行 `condr server start --listen` 或在 **设置 › 已配对设备**（Settings › Paired devices）中打开 **Direct** 开关写入。
+* **TCP 端口**：在显式配置 `[server] listen` 之前，Server 不打开任何 TCP 端口。该配置可通过执行 `condr server start --listen` 或在 **设置 › 配对设备**（Settings › Pair device）中打开 **Direct** 开关写入。
 * **Peer-to-peer 访问**：在手动开启 Peer-to-peer 之前，其他设备无法通过 P2P 方式连接当前 Server。
 * **本机连接权限边界**：以当前用户身份运行的任意程序均可连接本机 socket 并执行全部操作（包括管理 Server）。Pane 内运行的程序和 Agent 同样具备该权限，且能够使用当前设备的设备密钥连接已配对的远程设备。
 
@@ -103,7 +103,7 @@ Server 通过 Condr Cloud（`push.condr.dev`，一个 Cloudflare Worker）向每
 
 ## 撤销设备
 
-执行 `condr server revoke <指纹或前缀>`，或在界面打开 **设置 › 已配对设备**（Settings › Paired devices）点击 **取消配对**（Revoke）。
+执行 `condr server revoke <指纹或前缀>`，或在界面打开 **设置 › 配对设备**（Settings › Pair device）点击 **取消配对**（Revoke）。
 
 * **生效时效**：Condr 会立即从 `authorized-clients.json` 中移除目标记录，并同步切断该设备当前建立的所有活跃连接。
 * **后续接入表现**：后续 Direct 连接请求将在 Noise 握手阶段阻断；Peer-to-peer 连接将在 QUIC 握手完成后予以拒绝。

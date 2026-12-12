@@ -158,7 +158,7 @@ struct DeviceScreen: View {
                         }
                     } message: {
                         Text(
-                            "This iPhone stops connecting to it. To revoke this iPhone as well, remove it under Paired devices in Condr's Settings on \(device.label)."
+                            "This iPhone stops connecting to it. To revoke this iPhone as well, remove it under Pair device in Condr's Settings on \(device.label)."
                         )
                     }
                 }
@@ -236,7 +236,7 @@ struct DeviceScreen: View {
             Gone(title: "\(device.label) doesn't know this iPhone")
         } description: {
             Text(
-                "It was removed from Paired devices on \(device.label). Create an invite there and scan it to connect again."
+                "It was removed under Settings › Pair device on \(device.label). Create an invite there and scan it to connect again."
             )
         } actions: {
             PrimaryButton("Pair Again") { router.pairingAnother = true }

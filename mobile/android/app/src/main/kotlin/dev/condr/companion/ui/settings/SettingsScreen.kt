@@ -163,7 +163,7 @@ fun SettingsScreen() {
         }
         Separator()
         // The start of the key is enough to tell this phone's row apart under a computer's
-        // Paired devices, and for `condr server revoke` there; a long press copies it whole.
+        // Pair device page, and for `condr server revoke` there; a long press copies it whole.
         Row(
           verticalAlignment = Alignment.CenterVertically,
           modifier =
@@ -399,7 +399,7 @@ private fun TextSize(preferences: Preferences) {
   }
 }
 
-/** This phone's name, as each computer's Paired devices lists it (ADR 0040). */
+/** This phone's name, as each computer's Pair device page lists it (ADR 0040). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PhoneNameScreen() {
@@ -489,7 +489,7 @@ fun LostPhoneScreen() {
       )
       Step(
         1,
-        "On each computer this phone is paired with, open Condr's Settings › Paired devices and remove it. Each computer keeps its own list, so removing it on one doesn't remove it on the others.",
+        "On each computer this phone is paired with, open Condr's Settings › Pair device and remove it. Each computer keeps its own list, so removing it on one doesn't remove it on the others.",
       )
       Step(2, "Then look over each list for a device you don't recognize, and remove that too.")
       Step(3, "A new phone is a new device: pair it with an invite as you did this one.")

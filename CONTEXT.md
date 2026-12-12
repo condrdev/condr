@@ -23,7 +23,7 @@ Which published builds the GUI's update check follows (ADR 0029): `stable`, the 
 _Avoid_: release track, update ring
 
 **Device**:
-A machine running Condr, identified by its one persistent key: `device-key` in the data directory on a computer (ADR 0025, ADR 0033), the platform's secure storage on a phone (ADR 0040). That key is the machine's identity whether its Server is being connected to or its GUI or CLI connects out, so a Device has one fingerprint and appears once in any authorized list. A computer's Device runs a Server, and Device is the interface's name for the whole machine, its Server included, so people learn one concept for both what they connect to and what connects: the sidebar lists Devices, and Connect Remote Device adds one. A phone running the Companion is a Device without a Server: it is paired like any other and appears under Paired devices, never in the sidebar. The Device key is also this machine's Peer-to-peer endpoint, so one pairing is honored over Direct and Peer-to-peer alike (ADR 0026). A Device reaching a Server over Direct or Peer-to-peer is paired once through an Invite and listed in that Server's `authorized-clients.json` until revoked (ADR 0047); local and SSH Clients need no pairing.
+A machine running Condr, identified by its one persistent key: `device-key` in the data directory on a computer (ADR 0025, ADR 0033), the platform's secure storage on a phone (ADR 0040). That key is the machine's identity whether its Server is being connected to or its GUI or CLI connects out, so a Device has one fingerprint and appears once in any authorized list. A computer's Device runs a Server, and Device is the interface's name for the whole machine, its Server included, so people learn one concept for both what they connect to and what connects: the sidebar lists Devices, and Connect Remote Device adds one. A phone running the Companion is a Device without a Server: it is paired like any other and appears on the Pair device page, never in the sidebar. The Device key is also this machine's Peer-to-peer endpoint, so one pairing is honored over Direct and Peer-to-peer alike (ADR 0026). A Device reaching a Server over Direct or Peer-to-peer is paired once through an Invite and listed in that Server's `authorized-clients.json` until revoked (ADR 0047); local and SSH Clients need no pairing.
 
 **Invite**:
 A one-time secret that the running Server creates for ten minutes, for `condr server invite` or Settings, independent of connection method, and keeps only in memory, so a restart drops it. Its link names the Server's Device key with it, `tcp://<id>.<invite>@host:port` or `p2p://<id>.<invite>`; scanned from its QR code, pasted into Connect Remote Device or handed over by its Pairing code, the link lets one unknown Device complete the handshake and become authorized over either transport; it is never stored by the Client.
@@ -251,7 +251,7 @@ The GUI's Simplified Chinese keeps Condr's own concepts in English, as condr.dev
 | Unknown, Idle, Working, Blocked, Done, Error (Agent states), Bell | unchanged |
 | Condr, Condr Cloud, Companion, Shell, agent CLI and editor names, `Local` (this machine's Device name) | unchanged |
 | Device | 设备 |
-| Paired devices | 已配对设备 |
+| Pair device | 配对设备 |
 | Client | 客户端 |
 | Agent Conversation | Agent 会话 |
 | Session Snapshot | Session 快照 |

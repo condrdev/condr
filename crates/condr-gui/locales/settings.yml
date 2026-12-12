@@ -365,10 +365,10 @@ settings:
     proxy_manual:
       en: Manual
       zh-CN: 手动
-  paired:
+  pair_device:
     title:
-      en: Paired devices
-      zh-CN: 已配对设备
+      en: Pair device
+      zh-CN: 配对设备
   header:
     over_ssh:
       en: over SSH
@@ -528,18 +528,18 @@ settings:
     new_code:
       en: New code
       zh-CN: 更换配对码
-    other_computer:
-      en: Pair another computer
-      zh-CN: 在另一台电脑上配对
+    other_device:
+      en: Pair with another device
+      zh-CN: 与其他设备配对
     step_open:
-      en: 'In Condr on that computer, open %{place}'
-      zh-CN: '在那台电脑的 Condr 中打开%{place}'
-    step_choose:
-      en: Choose
-      zh-CN: 选择
-    step_choose_route:
-      en: 'Choose %{route}'
-      zh-CN: '选择 %{route}'
+      en: 'In Condr on the other computer, open %{place}'
+      zh-CN: '在另一台电脑的 Condr 中打开%{place}'
+    step_method:
+      en: Pairing method
+      zh-CN: 配对方式
+    step_method_route:
+      en: 'Pairing method: %{route}'
+      zh-CN: '配对方式：%{route}'
     step_code:
       en: Enter the pairing code
       zh-CN: 输入配对码

@@ -4,7 +4,7 @@
 mod agents;
 mod general;
 mod network;
-mod paired;
+mod pair_device;
 mod repositories;
 
 use super::*;
@@ -15,7 +15,7 @@ use std::borrow::Cow;
 pub(in crate::app) use agents::*;
 pub(in crate::app) use general::*;
 pub(in crate::app) use network::*;
-pub(in crate::app) use paired::*;
+pub(in crate::app) use pair_device::*;
 pub(in crate::app) use repositories::*;
 
 /// Why a TCP or Peer-to-peer window may not change how other devices reach a Device: the

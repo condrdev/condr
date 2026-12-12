@@ -34,7 +34,7 @@ To update, install a newer APK over it: every APK is signed with the same key, s
 
 ## Pair a computer
 
-1. In Condr on the computer, open **Settings › Paired devices**.
+1. In Condr on the computer, open **Settings › Pair device**.
 2. If **Add a phone or computer** says other devices can't connect yet, click **Allow connections**, then **Restart**. This turns on Peer-to-peer, which works from any network; restarting stops every Pane and Agent on the computer. If the phone can reach the computer's address directly, you can turn on **Direct** under **Connections** instead.
 3. Click **Show pairing code**.
 4. On the phone, tap **Pair with Your Computer**, then **Scan Code**, and give the computer a name.
@@ -64,4 +64,4 @@ To try the app without a computer, tap **No computer to pair? Try Demo** under *
 
 ## If you lose your phone
 
-On each computer it was paired with, open **Settings › Paired devices** and click **Revoke** next to the phone, or run `condr server revoke <fingerprint or prefix>`. A new phone pairs again as a new device.
+On each computer it was paired with, open **Settings › Pair device** and click **Revoke** next to the phone, or run `condr server revoke <fingerprint or prefix>`. A new phone pairs again as a new device.

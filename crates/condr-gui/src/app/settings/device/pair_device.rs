@@ -1,4 +1,4 @@
-//! The Paired devices page: the card a new device pairs from, the devices already
+//! The Pair device page: the card a new device pairs from, the devices already
 //! paired, and how they connect (ADR 0038, ADR 0040).
 
 use super::*;
@@ -17,12 +17,12 @@ const DEFAULT_LISTEN: &str = "0.0.0.0:2637";
 
 /// Everything about other devices reaching this one, in the order a person needs it: the
 /// card a new device pairs from, the devices already paired, then how they connect.
-pub(in crate::app) fn paired_page(
+pub(in crate::app) fn pair_device_page(
     this: &SettingsView,
     settings: &Entity<SettingsView>,
     cx: &App,
 ) -> SettingsPage {
-    SettingsPage::new(t!("settings.paired.title"))
+    SettingsPage::new(t!("settings.pair_device.title"))
         .group(pairing_group(this, settings, cx))
         .group(devices_group(this, settings, cx))
         .group(connections_group(this, settings, cx))
@@ -173,6 +173,10 @@ const PAIRING_QR_SIDE: Rems = rems(11.);
 /// side by side.
 const PAIRING_SIDE_BY_SIDE: Rems = rems(47.);
 
+/// The widest the QR code's column grows: enough for its title and for any IPv4 host and
+/// port in the caption; a longer host is cut short there, and shows whole in its field.
+pub(in crate::app) const PAIRING_PHONE_MAX: Rems = rems(16.);
+
 /// The slot a code fills, so the card keeps its shape when the code appears.
 fn tile(icon: Icon, color: Hsla, side: Pixels, cx: &App) -> AnyElement {
     div()
@@ -193,16 +197,20 @@ fn tile(icon: Icon, color: Hsla, side: Pixels, cx: &App) -> AnyElement {
 /// step that comes before them.
 fn pairing_group(this: &SettingsView, settings: &Entity<SettingsView>, cx: &App) -> SettingsGroup {
     let state = pairing_state(this, cx);
+    let requesting = this
+        .selected_connection(cx, |c| c.invite_requested)
+        .unwrap_or(false);
     let settings = settings.clone();
     SettingsGroup::new()
         .title(t!("settings.pair.title"))
         .item(lazy(move |window, cx| {
-            pairing_card(&state, &settings, window, cx)
+            pairing_card(&state, requesting, &settings, window, cx)
         }))
 }
 
 fn pairing_card(
     state: &Pairing,
+    requesting: bool,
     settings: &Entity<SettingsView>,
     window: &mut Window,
     cx: &mut App,
@@ -215,6 +223,7 @@ fn pairing_card(
         Button::new("pairing-show-code")
             .debug_selector(|| "pairing-show-code".into())
             .label(label)
+            .loading(requesting)
             .map(|button| {
                 if primary {
                     button.primary()
@@ -231,7 +240,9 @@ fn pairing_card(
         Option<Cow<'static, str>>,
         Vec<AnyElement>,
     ) = match state {
-        Pairing::Showing(invite) => return showing_card(invite, settings, window, cx),
+        Pairing::Showing(invite) => {
+            return showing_card(invite, requesting, settings, window, cx);
+        }
         Pairing::Closed { allowed } => (
             tile(Icon::new(CondrIconName::QrCode), muted, cx),
             t!("settings.pair.add").into(),
@@ -336,6 +347,7 @@ fn pairing_card(
 /// a phone scans; under both what applies to both.
 fn showing_card(
     invite: &ServerInvite,
+    requesting: bool,
     settings: &Entity<SettingsView>,
     window: &mut Window,
     cx: &mut App,
@@ -360,11 +372,11 @@ fn showing_card(
     let choose = if invite.p2p.is_some() && invite.tcp.is_some() {
         h_flex()
             .gap_2()
-            .child(t!("settings.pair.step_choose").to_string())
+            .child(t!("settings.pair.step_method").to_string())
             .child(pairing_route(settings, tcp, cx))
             .into_any_element()
     } else {
-        emphasized(t!("settings.pair.step_choose_route", route = route), &route)
+        emphasized(t!("settings.pair.step_method_route", route = route), &route)
     };
     let host = invite
         .tcp
@@ -406,11 +418,7 @@ fn showing_card(
         .flex_1()
         .min_w_0()
         .gap_3()
-        .child(
-            div()
-                .font_medium()
-                .child(t!("settings.pair.other_computer")),
-        )
+        .child(div().font_medium().child(t!("settings.pair.other_device")))
         .child(
             v_flex()
                 .gap_2()
@@ -422,23 +430,60 @@ fn showing_card(
 
     let rem = window.rem_size();
     let qr_side = PAIRING_QR_SIDE.to_pixels(rem);
-    let caption = match &link {
-        Some(link) if direct => t!(
+    let direct_caption = |link: &str| {
+        t!(
             "settings.pair.link_direct",
             address = link.rsplit_once('@').map_or("", |(_, address)| address)
-        ),
+        )
+    };
+    let caption = match &link {
+        Some(link) if direct => direct_caption(link),
         Some(_) => t!("settings.pair.link_p2p"),
         None => t!("settings.pair.choose_address"),
     };
+    // Every caption this invite can show, unseen and flat beneath the shown one, so the
+    // column keeps the widest one's width, up to its own, as the route or host changes.
+    let captions = invite
+        .p2p
+        .iter()
+        .map(|_| t!("settings.pair.link_p2p"))
+        .chain(
+            invite
+                .tcp
+                .iter()
+                .map(|_| t!("settings.pair.choose_address")),
+        )
+        .chain(
+            invite
+                .hosts
+                .iter()
+                .filter_map(|host| invite.tcp_link_at(host))
+                .map(|link| direct_caption(&link)),
+        )
+        .map(|caption| div().child(caption));
     let phone = v_flex()
+        .debug_selector(|| "pairing-phone".into())
         .flex_none()
+        .max_w(PAIRING_PHONE_MAX)
         .gap_3()
         .child(div().font_medium().child(t!("settings.pair.scan")))
         .child(match &link {
             Some(link) => qr::qr_code("pairing-code", link, qr_side),
             None => tile(Icon::new(CondrIconName::QrCode), muted, qr_side, cx),
         })
-        .child(div().text_xs().text_color(muted).child(caption));
+        .child(
+            v_flex()
+                .text_xs()
+                .text_color(muted)
+                .child(div().truncate().child(caption))
+                .child(
+                    v_flex()
+                        .h_0()
+                        .overflow_hidden()
+                        .invisible()
+                        .children(captions),
+                ),
+        );
 
     let column = window.viewport_size().width - SETTINGS_NAV_WIDTH.to_pixels(rem);
     let or = t!("settings.pair.or");
@@ -466,6 +511,7 @@ fn showing_card(
             .label(t!("settings.pair.new_code"))
             .icon(Glyph::RefreshCw)
             .ghost()
+            .loading(requesting)
             .on_click(move |_, _, cx| request_invite(&settings, cx))
     };
     let copy = link.map(|link| {
@@ -664,8 +710,13 @@ fn request_invite(settings: &Entity<SettingsView>, cx: &mut App) {
     settings.update(cx, |this, cx| {
         let key = this.selected_device;
         this.invite_copied = None;
-        let _ = this.owner.update(cx, |owner, _| {
-            owner.server_admin(key, ServerAdminCommand::Invite)
+        let _ = this.owner.update(cx, |owner, cx| {
+            if owner.server_admin(key, ServerAdminCommand::Invite)
+                && let Some(connection) = owner.connection_mut(key)
+            {
+                connection.invite_requested = true;
+                cx.notify();
+            }
         });
     });
 }

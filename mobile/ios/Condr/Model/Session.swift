@@ -33,7 +33,7 @@ final class Session {
     private(set) var shown: PaneRef?
     /// The shown Pane's screen, once its first full frame arrived.
     private(set) var screen: TerminalScreen?
-    /// This phone's key, as a Device's Paired devices shows it.
+    /// This phone's key, as a Device's Pair device page shows it.
     let fingerprint: String
 
     private let client: any CompanionProtocol

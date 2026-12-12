@@ -79,8 +79,11 @@ pub(super) struct ServerConnection {
     pub(super) clients: Vec<ServerClientInfo>,
     pub(super) connected_devices: Vec<String>,
     pub(super) admin_error: Option<String>,
-    /// The last invite this Server issued, for the Paired devices page to show and copy.
+    /// The last invite this Server issued, for the Pair device page to show and copy.
     pub(super) invite: Option<ServerInvite>,
+    /// An invite was asked for and has not come: registering its code with Condr Cloud
+    /// can take seconds (ADR 0098), and the button that asked spins until it does.
+    pub(super) invite_requested: bool,
     /// The device that paired with that invite while it showed, by the name it gave: the
     /// pairing card says so until the next invite or Settings window.
     pub(super) just_paired: Option<String>,
@@ -229,6 +232,7 @@ impl ServerConnection {
             connected_devices: Vec::new(),
             admin_error: None,
             invite: None,
+            invite_requested: false,
             just_paired: None,
             reconnect_deadline: None,
             io: None,
@@ -261,6 +265,8 @@ impl ServerConnection {
         self.bootstrap_resync_session_id = None;
         self.recover_after_bootstrap = false;
         self.wake_probe = None;
+        // An answer lost with the connection never comes.
+        self.invite_requested = false;
     }
 
     pub(super) fn is_synchronized(&self) -> bool {
@@ -708,7 +714,12 @@ impl ServerInvite {
     /// The TCP link with its host filled in, an IPv6 address in brackets; none while
     /// the host is empty or could not be one.
     pub(super) fn tcp_link(&self) -> Option<String> {
-        let host = self.host.trim();
+        self.tcp_link_at(&self.host)
+    }
+
+    /// The TCP link at `host`, as [`Self::tcp_link`] fills it in.
+    pub(super) fn tcp_link_at(&self, host: &str) -> Option<String> {
+        let host = host.trim();
         if host.is_empty() || host.contains(|c: char| c.is_whitespace() || "/@[]".contains(c)) {
             return None;
         }

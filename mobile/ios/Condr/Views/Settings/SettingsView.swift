@@ -73,7 +73,7 @@ struct SettingsView: View {
                     )
                     .disabled(!lock.available)
                     // The start of the key is enough to tell this iPhone's row apart under a
-                    // computer's Paired devices, and for `condr server revoke` there.
+                    // computer's Pair device page, and for `condr server revoke` there.
                     LabeledContent("Key", value: String(session.fingerprint.prefix(8)) + "…")
                         .monospacedDigit()
                         .contextMenu {
@@ -165,7 +165,7 @@ extension Bundle {
     }
 }
 
-/// This phone's name, as each computer's Paired devices lists it (ADR 0040).
+/// This phone's name, as each computer's Pair device page lists it (ADR 0040).
 struct PhoneName: View {
     @Environment(Preferences.self) private var preferences
     @Environment(Session.self) private var session
@@ -218,7 +218,7 @@ struct LostPhone: View {
                     .font(.title2.bold())
                 step(
                     1,
-                    "On each computer this iPhone is paired with, open Condr's Settings › Paired devices and remove it. Each computer keeps its own list, so removing it on one doesn't remove it on the others."
+                    "On each computer this iPhone is paired with, open Condr's Settings › Pair device and remove it. Each computer keeps its own list, so removing it on one doesn't remove it on the others."
                 )
                 step(
                     2,

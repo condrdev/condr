@@ -323,7 +323,7 @@ impl Companion {
     }
 
     /// The name this phone goes by from now on (ADR 0040): a Server learns it when the
-    /// phone pairs and lists the phone by it under Paired devices.
+    /// phone pairs and lists the phone by it on its Pair device page.
     pub fn set_name(&self, name: String) {
         let name = name.trim().to_owned();
         if !name.is_empty() {

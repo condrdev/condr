@@ -316,7 +316,7 @@ struct InviteStep: View {
                     .padding(.horizontal, 4)
                 VStack(alignment: .leading, spacing: 16) {
                     numbered(1, Text("Open **Condr** on your computer."))
-                    numbered(2, Text("Go to **Settings › Paired devices**."))
+                    numbered(2, Text("Go to **Settings › Pair device**."))
                     numbered(3, Text("Choose **Show pairing code**."))
                 }
             }
@@ -430,20 +430,20 @@ struct InviteIllustration: View {
             HStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 3) {
                     ForEach(
-                        ["General", "Appearance", "Terminal", "Paired devices", "About"], id: \.self
+                        ["General", "Appearance", "Terminal", "Pair device", "About"], id: \.self
                     ) { item in
                         Text(item)
                             .font(
                                 .system(
                                     size: 10.5,
-                                    weight: item == "Paired devices" ? .semibold : .regular)
+                                    weight: item == "Pair device" ? .semibold : .regular)
                             )
-                            .foregroundStyle(.white.opacity(item == "Paired devices" ? 1 : 0.55))
+                            .foregroundStyle(.white.opacity(item == "Pair device" ? 1 : 0.55))
                             .padding(.horizontal, 8)
                             .padding(.vertical, 5)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(
-                                item == "Paired devices" ? Color.white.opacity(0.1) : .clear,
+                                item == "Pair device" ? Color.white.opacity(0.1) : .clear,
                                 in: .rect(cornerRadius: 6, style: .continuous))
                     }
                     Spacer()
@@ -456,7 +456,7 @@ struct InviteIllustration: View {
                 VStack(alignment: .leading, spacing: 9) {
                     HStack(alignment: .top, spacing: 8) {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("Pair another computer")
+                            Text("Pair with another device")
                                 .font(.system(size: 9, weight: .semibold))
                                 .lineLimit(1)
                             step(1) { bar(width: 62) }
@@ -511,7 +511,7 @@ struct InviteIllustration: View {
         .environment(\.colorScheme, .dark)
         .accessibilityElement()
         .accessibilityLabel(
-            "Condr's Settings on your computer, with Paired devices open and a pairing code showing"
+            "Condr's Settings on your computer, with the Pair device page open and a pairing code showing"
         )
     }
 }
@@ -894,7 +894,7 @@ struct NameStep: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 28) {
             StepTitle(
-                "Name this iPhone", "Your computer lists it under Paired devices by this name.")
+                "Name this iPhone", "Your computer's Pair device page lists it by this name.")
             HStack {
                 Image(systemName: "iphone")
                     .font(.title2)
@@ -933,7 +933,7 @@ struct NameStep: View {
     private var trimmed: String { name.trimmingCharacters(in: .whitespaces) }
 }
 
-/// The row the computer's Settings › Paired devices will show, drawn as the desktop draws
+/// The row the computer's Settings › Pair device will show, drawn as the desktop draws
 /// it and following the name as it is typed.
 struct PairedPreview: View {
     let name: String

@@ -93,7 +93,7 @@ pub fn generate_seed() -> Result<Vec<u8>, MobileError> {
         .map_err(|error| MobileError::Connection(error.to_string()))
 }
 
-/// The fingerprint of the key `seed` holds, as a Device's Paired devices shows it.
+/// The fingerprint of the key `seed` holds, as a Device's Pair device page shows it.
 #[uniffi::export]
 pub fn fingerprint(seed: Vec<u8>) -> Result<String, MobileError> {
     device_key(&seed).map(|key| key.public().to_string())

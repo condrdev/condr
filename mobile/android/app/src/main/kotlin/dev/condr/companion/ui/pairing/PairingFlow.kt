@@ -457,7 +457,7 @@ private fun InviteStep(
       InviteIllustration()
       Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         NumberedStep(1, bold("Open ", "Condr", " on your computer."))
-        NumberedStep(2, bold("Go to ", "Settings › Paired devices", "."))
+        NumberedStep(2, bold("Go to ", "Settings › Pair device", "."))
         NumberedStep(3, bold("Choose ", "Show pairing code", "."))
       }
     }
@@ -508,7 +508,7 @@ private fun InviteIllustration() {
     modifier =
       Modifier.fillMaxWidth().clearAndSetSemantics {
         contentDescription =
-          "Condr's Settings on your computer, with Paired devices open and a pairing code showing"
+          "Condr's Settings on your computer, with the Pair device page open and a pairing code showing"
       },
   ) {
     // Desktop sizes: the text's own line height, not Material's roomy one.
@@ -539,8 +539,8 @@ private fun WindowContent() {
         Modifier.width(120.dp).padding(horizontal = 8.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
       ) {
-        for (item in listOf("General", "Appearance", "Terminal", "Paired devices", "About")) {
-          val selected = item == "Paired devices"
+        for (item in listOf("General", "Appearance", "Terminal", "Pair device", "About")) {
+          val selected = item == "Pair device"
           Text(
             item,
             fontSize = 10.5.sp,
@@ -567,7 +567,7 @@ private fun WindowContent() {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
-              "Pair another computer",
+              "Pair with another device",
               fontSize = 9.sp,
               fontWeight = FontWeight.SemiBold,
               maxLines = 1,
@@ -920,7 +920,7 @@ internal fun pairingFailure(error: Exception, direct: Boolean): Pair<Boolean, St
 
 // The name
 
-/** This phone's name, as the computer's Paired devices will list it (ADR 0040). */
+/** This phone's name, as the computer's Pair device page will list it (ADR 0040). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun NameStep(name: String, onName: (String) -> Unit, back: () -> Unit, next: () -> Unit) {
@@ -957,7 +957,7 @@ private fun NameStep(name: String, onName: (String) -> Unit, back: () -> Unit, n
       Modifier.fillMaxSize().padding(insets).padding(horizontal = 24.dp, vertical = 8.dp),
       verticalArrangement = Arrangement.spacedBy(28.dp),
     ) {
-      StepTitle("Name this phone", "Your computer lists it under Paired devices by this name.")
+      StepTitle("Name this phone", "Your computer's Pair device page lists it by this name.")
       OutlinedTextField(
         value = name,
         onValueChange = onName,
@@ -981,7 +981,7 @@ private fun NameStep(name: String, onName: (String) -> Unit, back: () -> Unit, n
 }
 
 /**
- * The row the computer's Settings › Paired devices will show, drawn as the desktop draws it and
+ * The row the computer's Settings › Pair device will show, drawn as the desktop draws it and
  * following the name as it is typed.
  */
 @Composable

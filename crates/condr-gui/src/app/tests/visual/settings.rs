@@ -1,7 +1,7 @@
 use super::dock::create_workspace;
 use super::*;
 use crate::app::left_sidebar::SidebarEntries;
-use crate::app::settings::{InviteCopy, SettingsPageId, SettingsTarget};
+use crate::app::settings::{InviteCopy, PAIRING_PHONE_MAX, SettingsPageId, SettingsTarget};
 use crate::app::window_view::{ContentPage, WindowScope};
 use gpui_kit::component::theme::ThemeMode;
 
@@ -230,11 +230,11 @@ fn listen_submission_distinguishes_invalid_unavailable_and_staged_addresses() {
     window.update(|window, cx| view.update(cx, |this, cx| this.open_settings(window, cx)));
     window.run_until_parked();
     let settings_view = window.read(|app| view.read(app).settings.clone().unwrap());
-    // Paired devices: its Connections group, where the Address is, comes last, so the
+    // Pair device: its Connections group, where the Address is, comes last, so the
     // window is tall enough to draw it.
     window.simulate_resize(size(px(900.), px(1400.)));
     window.update(|_, cx| {
-        select_settings_page(&settings_view, SettingsPageId::Paired, cx);
+        select_settings_page(&settings_view, SettingsPageId::PairDevice, cx);
         view.update(cx, |this, _| {
             let connection = this.connection_mut(1).unwrap();
             connection.listen = Some("127.0.0.1:2637".into());
@@ -1181,13 +1181,41 @@ fn the_pairing_card_shows_one_code_and_follows_the_route_the_host_and_the_device
         });
         window.update(|window, cx| _ = window.draw(cx));
     };
-    window.update(|_, cx| select_settings_page(&settings_view, SettingsPageId::Paired, cx));
+    window.update(|_, cx| select_settings_page(&settings_view, SettingsPageId::PairDevice, cx));
     window.simulate_resize(size(px(1280.), px(1000.)));
     reach(window, false, false);
     assert!(window.debug_bounds("pairing-allow").is_some());
     assert!(window.debug_bounds("pairing-show-code").is_none());
     reach(window, true, true);
     assert!(window.debug_bounds("pairing-show-code").is_some());
+
+    // A refused request stops the button's spinner; so does an answer, below.
+    let requested = |window: &mut VisualTestContext| {
+        window.read(|app| view.read(app).connection(1).unwrap().invite_requested)
+    };
+    window.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            this.connection_mut(1).unwrap().invite_requested = true;
+            let generation = this.connection(1).unwrap().connect_generation;
+            this.handle_incoming(
+                1,
+                generation,
+                Incoming::Message(ServerMessage::Error {
+                    message: "Condr Cloud could not be reached".into(),
+                }),
+                cx,
+            );
+        })
+    });
+    assert!(!requested(window));
+    // The refusal's toast would cover the card's buttons clicked below.
+    window.run_until_parked();
+    window.update(|window, cx| window.clear_notifications(cx));
+    window.update(|_, cx| {
+        view.update(cx, |this, _| {
+            this.connection_mut(1).unwrap().invite_requested = true
+        })
+    });
 
     // Condr Cloud answered whenever Peer-to-peer is on, unless `registered` says otherwise.
     let invite_with = |this: &mut Condr,
@@ -1206,7 +1234,13 @@ fn the_pairing_card_shows_one_code_and_follows_the_route_the_host_and_the_device
                 tcp: tcp.then(|| "tcp://key.secret@<host>:2637".into()),
                 p2p: p2p.then(|| "p2p://key.secret".into()),
                 expires_in_secs: secs,
-                hosts: vec!["192.168.1.20".into(), "desk.local".into(), "fd00::5".into()],
+                hosts: vec![
+                    "192.168.1.20".into(),
+                    "desk.local".into(),
+                    "fd00::5".into(),
+                    // Long enough that its caption, not the title, sets the column's width.
+                    "fd00:1234:5678:9abc:def0:1234:5678:9abc".into(),
+                ],
             })),
             cx,
         );
@@ -1221,6 +1255,7 @@ fn the_pairing_card_shows_one_code_and_follows_the_route_the_host_and_the_device
         })
     });
     window.update(|window, cx| _ = window.draw(cx));
+    assert!(!requested(window), "the answer stops the spinner");
     assert!(
         window.debug_bounds("pairing-code").is_some(),
         "the QR code still shows"
@@ -1231,6 +1266,7 @@ fn the_pairing_card_shows_one_code_and_follows_the_route_the_host_and_the_device
         .update(|_, cx| view.update(cx, |this, cx| invite_with(this, true, true, false, 600, cx)));
     window.update(|window, cx| _ = window.draw(cx));
     assert!(window.debug_bounds("pairing-code-text").is_none());
+    let p2p_qr = window.debug_bounds("pairing-code").unwrap();
     window.update(|_, cx| {
         settings_view.update(cx, |this, cx| {
             this.invite_tcp = true;
@@ -1239,6 +1275,33 @@ fn the_pairing_card_shows_one_code_and_follows_the_route_the_host_and_the_device
     });
     window.update(|window, cx| _ = window.draw(cx));
     assert!(window.debug_bounds("pairing-code-text").is_some());
+    assert_eq!(
+        window.debug_bounds("pairing-code").unwrap(),
+        p2p_qr,
+        "the QR code's column keeps its width when Direct's caption shows"
+    );
+    let set_host = |window: &mut VisualTestContext, host: &str| {
+        window.update(|_, cx| {
+            view.update(cx, |this, cx| {
+                if this.set_invite_host(1, host.into()) {
+                    cx.notify();
+                }
+            })
+        });
+        window.update(|window, cx| _ = window.draw(cx));
+    };
+    set_host(window, "fd00:1234:5678:9abc:def0:1234:5678:9abc");
+    assert_eq!(
+        window.debug_bounds("pairing-code").unwrap(),
+        p2p_qr,
+        "nor when the longest offered host is picked"
+    );
+    let widest = window.update(|window, _| PAIRING_PHONE_MAX.to_pixels(window.rem_size()));
+    assert!(
+        window.debug_bounds("pairing-phone").unwrap().size.width <= widest,
+        "a host too long for the caption is cut short, not given the left half's room"
+    );
+    set_host(window, "192.168.1.20");
     window.update(|_, cx| {
         settings_view.update(cx, |this, cx| {
             this.invite_tcp = false;
@@ -1479,8 +1542,8 @@ fn the_settings_window_draws_its_confirm_dialogs() {
     window.simulate_click(settings_button.center(), Modifiers::default());
     window.run_until_parked();
     let settings_view = window.read(|app| view.read(app).settings.clone().unwrap());
-    // Paired devices, where Restart shows while a change waits for it.
-    window.update(|_, cx| select_settings_page(&settings_view, SettingsPageId::Paired, cx));
+    // Pair device, where Restart shows while a change waits for it.
+    window.update(|_, cx| select_settings_page(&settings_view, SettingsPageId::PairDevice, cx));
     window.update(|window, cx| _ = window.draw(cx));
 
     // The same confirm the Restart and Revoke buttons open.

@@ -23,7 +23,7 @@ pub(in crate::app) enum SettingsPageId {
     About,
     General,
     Network,
-    Paired,
+    PairDevice,
     Agents,
     Repositories,
 }
@@ -45,7 +45,7 @@ impl SettingsPageId {
     pub(in crate::app) const DEVICE: [Self; 5] = [
         Self::General,
         Self::Network,
-        Self::Paired,
+        Self::PairDevice,
         Self::Agents,
         Self::Repositories,
     ];
@@ -66,7 +66,7 @@ impl SettingsPageId {
             Self::About => t!("settings.about.title"),
             Self::General => t!("settings.general.title"),
             Self::Network => t!("settings.network.title"),
-            Self::Paired => t!("settings.paired.title"),
+            Self::PairDevice => t!("settings.pair_device.title"),
             Self::Agents => t!("settings.agents.title"),
             Self::Repositories => t!("settings.repositories.title"),
         }
@@ -84,7 +84,7 @@ impl SettingsPageId {
             Self::About => IconName::Info.into(),
             Self::General => IconName::Settings2.into(),
             Self::Network => IconName::Globe.into(),
-            Self::Paired => IconName::Network.into(),
+            Self::PairDevice => IconName::Network.into(),
             Self::Agents => IconName::Bot.into(),
             Self::Repositories => Glyph::FolderGit2.into(),
         }

@@ -96,7 +96,7 @@ impl EndpointStream {
     }
 
     /// Records that a TCP peer connected now under `client_name`, for `condr server
-    /// clients` and Paired devices, and whether it takes pushes (ADR 0047).
+    /// clients` and the Pair device page, and whether it takes pushes (ADR 0047).
     pub fn record_peer_seen(&self, client_name: &str, push: bool) -> io::Result<()> {
         match self {
             Self::Local(_) | Self::Ssh(_) | Self::Tunnel(_) => Ok(()),
