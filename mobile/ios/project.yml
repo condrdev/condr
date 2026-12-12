@@ -54,6 +54,8 @@ targets:
       # What the library's networking needs on iOS (ADR 0040).
       - sdk: Network.framework
       - sdk: SystemConfiguration.framework
+      # netdev reads the system's DNS servers through it.
+      - sdk: libresolv.tbd
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.condr.companion
@@ -90,9 +92,11 @@ targets:
         shell: /bin/sh
         basedOnDependencyAnalysis: false
         script: |
-          # Xcode's SDKROOT would point cargo's host build at the iOS SDK.
-          unset SDKROOT
-          export PATH="$HOME/.cargo/bin:$PATH"
+          # Cargo runs as from a terminal. Xcode's SDKROOT would point the host build at the
+          # iOS SDK; its DEVELOPER_DIR and TOOLCHAINS, which cc's build scripts track, would
+          # rebuild what a terminal built; and its PATH's cc is a clang that finds no SDK.
+          unset SDKROOT DEVELOPER_DIR TOOLCHAINS
+          export PATH="$HOME/.cargo/bin:/usr/bin:$PATH"
           # An archive ships the optimized library.
           if [ "$CONFIGURATION" = Release ]; then export CONDR_MOBILE_PROFILE=release; fi
           cd "$SRCROOT/../.."
