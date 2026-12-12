@@ -76,6 +76,8 @@ pub(in crate::app) struct PairForm {
     link_error: Option<String>,
     /// A code is being redeemed; Connect waits on it.
     pending: bool,
+    /// Counts Connects, so an answer to one that Esc dropped leaves a later one alone.
+    attempt: u64,
 }
 
 /// A field of the pairing form, for the error under it.
@@ -136,6 +138,7 @@ impl Condr {
             address_error: None,
             link_error: None,
             pending: false,
+            attempt: 0,
         };
         self.add_device = Some(AddDeviceDialog {
             chooser: Chooser::new(&AddDeviceWay::ALL, way, cx),
@@ -248,8 +251,10 @@ impl Condr {
             return;
         };
         pair.pending = true;
-        // Which dialog asked, so an answer to one since closed leaves the next alone.
-        let asked = pair.code.entity_id();
+        pair.attempt += 1;
+        // Which dialog and which Connect asked, so an answer to one since closed or
+        // dropped leaves the next alone.
+        let asked = (pair.code.entity_id(), pair.attempt);
         let owner = cx.weak_entity();
         window
             .spawn(cx, async move |cx| {
@@ -262,7 +267,9 @@ impl Condr {
                             .add_device
                             .as_mut()
                             .map(|dialog| &mut dialog.pair)
-                            .filter(|pair| pair.pending && pair.code.entity_id() == asked)
+                            .filter(|pair| {
+                                pair.pending && (pair.code.entity_id(), pair.attempt) == asked
+                            })
                         else {
                             return;
                         };

@@ -61,6 +61,7 @@ class PairingCodeTest {
     assertEquals(Typed.Code("K7QF2M9X"), typedCode(" K7QF 2M9X "))
     assertEquals("eight cells, no more", Typed.Code("K7QF2M9X"), typedCode("K7QF2M9XAB"))
     assertEquals("only the code's own letters and digits", Typed.Code("7"), typedCode("ｋ7é"))
+    assertEquals("never 0, 1, I or O", Typed.Code("K7F2M9X"), typedCode("K7OF-2M9X"))
     assertEquals(Typed.Link("p2p://key.secret"), typedCode(" p2p://key.secret\n"))
   }
 }

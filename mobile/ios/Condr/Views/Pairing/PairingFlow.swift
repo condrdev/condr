@@ -571,8 +571,9 @@ struct EnterCode: View {
 
     enum Field { case code, link, address }
 
-    /// What the cells' field holds once typed into: up to eight letters and digits of a
-    /// code, uppercase, whatever case or dash came in, or a link pasted into it.
+    /// What the cells' field holds once typed into: up to eight of a code's symbols,
+    /// uppercase, whatever case or dash came in, or a link pasted into it. 0, 1, I and O are
+    /// never in a code, so a misread one is not taken (condr-client's `pairing::ALPHABET`).
     enum Typed: Equatable {
         case code(String)
         case link(String)
@@ -583,7 +584,7 @@ struct EnterCode: View {
         if raw.contains(":") {
             return .link(raw.trimmingCharacters(in: .whitespacesAndNewlines))
         }
-        let characters = raw.uppercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }
+        let characters = raw.uppercased().filter { "23456789ABCDEFGHJKLMNPQRSTUVWXYZ".contains($0) }
         return .code(String(characters.prefix(8)))
     }
 
@@ -624,6 +625,8 @@ struct EnterCode: View {
                 }
                 .font(.subheadline.weight(.medium))
                 .frame(maxWidth: .infinity)
+                // A code's refusal goes under the code, not a link switched to meanwhile.
+                .disabled(redeeming != nil)
                 .accessibilityIdentifier("pairingSwitch")
             }
             .padding(20)

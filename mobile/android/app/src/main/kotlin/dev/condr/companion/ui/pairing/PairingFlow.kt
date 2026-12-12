@@ -640,8 +640,9 @@ private fun Bar(width: Dp) {
 }
 
 /**
- * What the code's cells hold once typed into: up to eight letters and digits of a code, in
- * capitals, whatever case or dash came in, or a link typed or pasted into them.
+ * What the code's cells hold once typed into: up to eight of a code's symbols, in capitals,
+ * whatever case or dash came in, or a link typed or pasted into them. 0, 1, I and O are never in a
+ * code, so a misread one is not taken (condr-client's `pairing::ALPHABET`).
  */
 internal sealed interface Typed {
   data class Code(val code: String) : Typed
@@ -652,7 +653,7 @@ internal sealed interface Typed {
 internal fun typedCode(raw: String): Typed =
   // A link always names its scheme; a code never holds a colon.
   if (':' in raw) Typed.Link(raw.trim())
-  else Typed.Code(raw.uppercase().filter { it in 'A'..'Z' || it in '0'..'9' }.take(8))
+  else Typed.Code(raw.uppercase().filter { it in "23456789ABCDEFGHJKLMNPQRSTUVWXYZ" }.take(8))
 
 /**
  * A pairing code typed into eight cells, or the link the QR code holds pasted instead, in a dialog
@@ -786,6 +787,8 @@ private fun EnterCode(dismiss: () -> Unit, done: (String) -> Unit) {
         }
         TextButton(
           onClick = { switchTo(!pastingLink) },
+          // A code's refusal goes under the code, not a link switched to meanwhile.
+          enabled = redeeming == null,
           modifier = Modifier.testTag("pairingSwitch"),
         ) {
           Text(if (pastingLink) "Enter a code instead" else "Paste a link instead")

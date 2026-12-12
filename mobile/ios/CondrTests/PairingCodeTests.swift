@@ -92,6 +92,7 @@ struct PairingCodeTests {
         #expect(EnterCode.typed(" K7QF 2M9X ") == .code("K7QF2M9X"))
         #expect(EnterCode.typed("K7QF2M9XAB") == .code("K7QF2M9X"), "eight cells, no more")
         #expect(EnterCode.typed("ｋ7é") == .code("7"), "only the code's own letters and digits")
+        #expect(EnterCode.typed("K7OF-2M9X") == .code("K7F2M9X"), "never 0, 1, I or O")
         #expect(EnterCode.typed(" p2p://key.secret\n") == .link("p2p://key.secret"))
     }
 }

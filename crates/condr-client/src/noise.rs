@@ -263,10 +263,16 @@ impl NoiseStream {
             return Ok(false);
         }
         let mut prefix = [0; 2];
+        // The read timeout only counts while nothing is buffered: a peer that stops after
+        // one zero byte would be peeked at forever, even once it has gone.
+        let deadline = std::time::Instant::now() + crate::HANDSHAKE_TIMEOUT;
         loop {
             match self.socket.peek(&mut prefix)? {
                 0 => return Ok(false),
-                1 if prefix[0] == 0 => std::thread::sleep(std::time::Duration::from_millis(5)),
+                1 if prefix[0] == 0 && std::time::Instant::now() < deadline => {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+                1 if prefix[0] == 0 => return Ok(false),
                 _ => break,
             }
         }
@@ -625,6 +631,21 @@ mod tests {
         let error = server.join().unwrap().unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
         assert!(error.to_string().contains("does not match"), "{error}");
+    }
+
+    /// One zero byte stays buffered, so every peek finds it; the Server still gives up
+    /// after the handshake's timeout instead of holding the connection's thread.
+    #[test]
+    fn a_peer_that_stops_after_one_zero_byte_is_not_waited_on_forever() {
+        let (identity, _) = identity();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut peer = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        peer.write_all(&[0]).unwrap();
+        let (socket, _) = listener.accept().unwrap();
+        let server = NoiseStream::responder(socket, identity).unwrap();
+        let started = std::time::Instant::now();
+        assert!(!server.opens_pairing().unwrap());
+        assert!(started.elapsed() < 2 * crate::HANDSHAKE_TIMEOUT);
     }
 
     #[test]
