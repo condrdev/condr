@@ -84,7 +84,8 @@ impl Ancestors {
         for _ in 0..24 {
             system.refresh_processes_specifics(
                 ProcessesToUpdate::Some(&[pid]),
-                ProcessRefreshKind::new().with_cmd(UpdateKind::Always),
+                true,
+                ProcessRefreshKind::nothing().with_cmd(UpdateKind::Always),
             );
             let Some(process) = system.process(pid) else {
                 break;
@@ -195,7 +196,8 @@ fn open_controlling_terminal(pane_process: Option<u32>) -> Option<File> {
     let mut system = sysinfo::System::new();
     system.refresh_processes_specifics(
         sysinfo::ProcessesToUpdate::All,
-        sysinfo::ProcessRefreshKind::new(),
+        true,
+        sysinfo::ProcessRefreshKind::nothing(),
     );
     let mut pid = sysinfo::Pid::from_u32(std::process::id());
     for _ in 0..16 {

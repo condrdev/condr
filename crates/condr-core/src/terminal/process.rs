@@ -16,14 +16,15 @@ pub(super) struct ProcessSnapshot {
     pub(super) refreshed_at: Option<Instant>,
 }
 
-/// Keep partial refreshes out of the shared table: sysinfo 0.31 leaves their
-/// `updated` flags set, retaining exited processes through the next full refresh.
+/// Keep partial refreshes out of the shared table, so it holds only what its interval
+/// refresh read: names, parents and start times, never a stale command line.
 fn command_line_processes(pids: &[Pid]) -> System {
     let mut system = System::new();
     if !pids.is_empty() {
         system.refresh_processes_specifics(
             ProcessesToUpdate::Some(pids),
-            ProcessRefreshKind::new().with_cmd(UpdateKind::Always),
+            true,
+            ProcessRefreshKind::nothing().with_cmd(UpdateKind::Always),
         );
     }
     system
@@ -34,7 +35,7 @@ fn command_line_processes(pids: &[Pid]) -> System {
 /// every process's cmd, env and cwd) costs more than the handled-signal grace itself.
 pub(super) fn process_table() -> System {
     let mut system = System::new();
-    system.refresh_processes_specifics(ProcessesToUpdate::All, ProcessRefreshKind::new());
+    system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
     system
 }
 
@@ -51,8 +52,11 @@ fn owned_process_table(owned: &[OwnedProcess]) -> System {
     let pids = owned.iter().map(|process| process.pid).collect::<Vec<_>>();
     let mut system = System::new();
     if !pids.is_empty() {
-        system
-            .refresh_processes_specifics(ProcessesToUpdate::Some(&pids), ProcessRefreshKind::new());
+        system.refresh_processes_specifics(
+            ProcessesToUpdate::Some(&pids),
+            true,
+            ProcessRefreshKind::nothing(),
+        );
     }
     system
 }
@@ -212,7 +216,11 @@ pub(super) fn attempt_process_tree_shutdown(
         .map(Pid::from_u32)
         .collect::<Vec<_>>();
     let mut system = System::new();
-    system.refresh_processes_specifics(ProcessesToUpdate::Some(&pids), ProcessRefreshKind::new());
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&pids),
+        true,
+        ProcessRefreshKind::nothing(),
+    );
     let survivors = pids
         .iter()
         .map(|pid| match system.process(*pid) {
@@ -602,9 +610,11 @@ pub(super) fn process_snapshot() -> std::sync::MutexGuard<'static, ProcessSnapsh
         .is_none_or(|refreshed| now.duration_since(refreshed) >= PROCESS_REFRESH_INTERVAL)
     {
         // Names, parents, and start times only; see `command_line_processes`.
-        snapshot
-            .system
-            .refresh_processes_specifics(ProcessesToUpdate::All, ProcessRefreshKind::new());
+        snapshot.system.refresh_processes_specifics(
+            ProcessesToUpdate::All,
+            true,
+            ProcessRefreshKind::nothing(),
+        );
         snapshot.refreshed_at = Some(now);
     }
     snapshot
@@ -616,7 +626,8 @@ pub(super) fn process_cwd(pid: Pid) -> Option<PathBuf> {
     let pids = [pid];
     system.refresh_processes_specifics(
         ProcessesToUpdate::Some(&pids),
-        ProcessRefreshKind::new().with_cwd(UpdateKind::Always),
+        true,
+        ProcessRefreshKind::nothing().with_cwd(UpdateKind::Always),
     );
     system
         .process(pid)?
@@ -630,7 +641,8 @@ pub(super) fn process_cwd_with_identity(pid: Pid, started_at: u64) -> Option<Pat
     let pids = [pid];
     system.refresh_processes_specifics(
         ProcessesToUpdate::Some(&pids),
-        ProcessRefreshKind::new().with_cwd(UpdateKind::Always),
+        true,
+        ProcessRefreshKind::nothing().with_cwd(UpdateKind::Always),
     );
     let process = system.process(pid)?;
     if process.start_time() != started_at {

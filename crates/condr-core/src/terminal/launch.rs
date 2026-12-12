@@ -174,7 +174,8 @@ impl TerminalLaunchProbe {
         let mut system = System::new();
         system.refresh_processes_specifics(
             ProcessesToUpdate::Some(&[shell_pid]),
-            ProcessRefreshKind::new(),
+            true,
+            ProcessRefreshKind::nothing(),
         );
         let shell = system.process(shell_pid)?;
         if Some(shell.start_time()) != self.process.shell_started_at {
@@ -189,11 +190,16 @@ impl TerminalLaunchProbe {
         // Unix looks for other members of the foreground group among every process;
         // Windows asks the shell's Job, so it needs the shell's own row only.
         #[cfg(unix)]
-        system.refresh_processes_specifics(ProcessesToUpdate::All, ProcessRefreshKind::new());
+        system.refresh_processes_specifics(
+            ProcessesToUpdate::All,
+            true,
+            ProcessRefreshKind::nothing(),
+        );
         #[cfg(windows)]
         system.refresh_processes_specifics(
             ProcessesToUpdate::Some(&[shell_pid]),
-            ProcessRefreshKind::new(),
+            true,
+            ProcessRefreshKind::nothing(),
         );
         let shell = system.process(shell_pid)?;
         if Some(shell.start_time()) != self.process.shell_started_at {
