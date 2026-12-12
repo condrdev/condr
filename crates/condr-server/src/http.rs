@@ -10,6 +10,9 @@ pub(crate) fn client(
     proxy: &ProxySetting,
 ) -> io::Result<reqwest::Client> {
     // reqwest is built without a crypto provider, as iroh builds it; ring is the one there.
+    // rustls deprecates ring's provider for lacking post-quantum key exchange, with no
+    // replacement on ring; aws-lc-rs would add a C dependency iroh does not build.
+    #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
     let builder = match (proxy.mode, proxy.manual_url()) {
         (ProxyMode::System, _) => builder,

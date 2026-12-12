@@ -91,11 +91,11 @@ sha2 = { version = "0.10", default-features = false }
 # for Noise, seals the Invite under it.
 spake2 = "0.4"
 hmac = "0.12"
-chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
+chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc"] }
 # Peer-to-peer connections (ADR 0026): QUIC dialled by Device key, hole punching, relay.
 iroh = { version = "1.2", default-features = false, features = ["tls-ring"] }
 # This machine's network addresses for a TCP Invite's host (ADR 0040); already built for iroh.
-netwatch = "0.19"
+netwatch = "0.20"
 # The Invite drawn as a QR code for the Companion to scan, by the GUI (ADR 0040) and
 # `condr server invite` (ADR 0098); no dependencies.
 qrcode = { version = "0.14", default-features = false }
