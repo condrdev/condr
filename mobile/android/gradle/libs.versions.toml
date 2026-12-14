@@ -1,7 +1,7 @@
 # Versions checked against Google Maven and Maven Central on 2026-10-22 (ADR 0048).
 [versions]
 agp = "9.5.1"
-kotlin = "2.4.21"
+kotlin = "2.5.0"
 # The beta BOM: the only line Material 3 Expressive lives on (ADR 0048). Pinned; moves
 # once, to the stable BOM that carries material3 1.5.0.
 composeBom = "2026.11.01"
