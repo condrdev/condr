@@ -355,6 +355,25 @@ impl WorkspaceResources {
         true
     }
 
+    /// A Git log page: Git History's when it is the one that Workspace waits on, else a
+    /// Git Graph Pane's (ADR 0079). Whether one took it.
+    pub(super) fn accept_any_log(
+        &mut self,
+        workspace_id: WorkspaceId,
+        request_id: u64,
+        result: Result<GitLog, String>,
+    ) -> bool {
+        if self
+            .pending_logs
+            .get(&workspace_id)
+            .is_some_and(|(pending, _)| *pending == request_id)
+        {
+            self.accept_log(workspace_id, request_id, result)
+        } else {
+            self.accept_graph_log(request_id, result).is_some()
+        }
+    }
+
     /// A Git Graph page, by the request it answers: the first replaces what is shown, a
     /// later one extends it when it walked from the same commits. Which Tab it was for.
     pub(super) fn accept_graph_log(
@@ -455,6 +474,75 @@ impl Condr {
         if let Some(path) = shown {
             self.request_file(key, workspace_id, path);
         }
+    }
+
+    /// The Workspace's Git state changed: the model takes it, every diff of its working
+    /// tree is stale, and Git History and Git Graph ask again when what they walk from
+    /// moved.
+    pub(super) fn workspace_git_changed(
+        &mut self,
+        key: ConnectionKey,
+        workspace_id: WorkspaceId,
+        git: Option<WorkspaceGitSnapshot>,
+    ) {
+        let Some(connection) = self.connection(key) else {
+            return;
+        };
+        // `HEAD` moved in the repository Git History shows: it shows the new commits
+        // (ADR 0046, ADR 0073).
+        let head = git
+            .as_ref()
+            .and_then(|git| self.git_history_repository(key, workspace_id, git))
+            .and_then(|repository| repository.head.clone());
+        let head_moved = connection
+            .resources
+            .logs
+            .get(&workspace_id)
+            .is_some_and(|log| head.is_some_and(|head| log.from.first() != head.commit.as_ref()));
+        // Git Graph walks every ref: `HEAD` or its upstream moving asks again (ADR 0079).
+        let tips = |git: Option<&WorkspaceGitSnapshot>| {
+            git.and_then(|git| self.git_history_repository(key, workspace_id, git))
+                .map(|repository| (repository.head.clone(), repository.upstream))
+        };
+        let graph_moved =
+            tips(connection.model.workspace_git.get(&workspace_id)) != tips(git.as_ref());
+        let Some(connection) = self.connection_mut(key) else {
+            return;
+        };
+        match git {
+            Some(git) => connection.model.workspace_git.insert(workspace_id, git),
+            None => connection.model.workspace_git.remove(&workspace_id),
+        };
+        self.forget_workspace_diffs(key, workspace_id);
+        if head_moved {
+            self.reload_git_history(key, workspace_id);
+        }
+        if graph_moved {
+            self.reload_git_graph(key, workspace_id);
+        }
+    }
+
+    /// The Workspace's files changed: listings, the previewed file and run configurations
+    /// are asked again, the old answers showing meanwhile. Whether the diffs went stale
+    /// too, because the person's own Refresh landed (ADR 0046).
+    pub(super) fn workspace_files_changed(
+        &mut self,
+        key: ConnectionKey,
+        workspace_id: WorkspaceId,
+    ) -> bool {
+        self.refresh_workspace_files(key, workspace_id);
+        self.refresh_run_settings(key, workspace_id);
+        // Refresh refetches the shown diff too, which a scan that found no change would
+        // leave.
+        let refreshed = self
+            .right_sidebar
+            .refreshing
+            .remove(&(key, workspace_id))
+            .is_some();
+        if refreshed {
+            self.forget_workspace_diffs(key, workspace_id);
+        }
+        refreshed
     }
 
     /// Forgets the requests in flight on `key`: their answers will never come once the
@@ -561,6 +649,27 @@ mod tests {
             version: None,
             lossy: false,
         })
+    }
+
+    #[test]
+    fn a_log_page_goes_to_git_history_when_it_waits_on_it_and_else_to_a_git_graph() {
+        let workspace = WorkspaceId::from_u64(1);
+        let pane = condr_core::PaneId::from_u64(2);
+        let page = |commit: &str| {
+            Ok(condr_core::GitLog {
+                from: vec![commit.into()],
+                ..Default::default()
+            })
+        };
+        let mut resources = WorkspaceResources::default();
+        resources.pending_logs.insert(workspace, (30, 0));
+        resources.pending_graph_logs.insert(pane, (31, 0));
+        assert!(resources.accept_any_log(workspace, 31, page("graph")));
+        assert!(resources.graph_logs.contains_key(&pane));
+        assert!(resources.logs.is_empty(), "History still waits on its own");
+        assert!(resources.accept_any_log(workspace, 30, page("history")));
+        assert_eq!(resources.logs[&workspace].from, ["history"]);
+        assert!(!resources.accept_any_log(workspace, 30, page("again")));
     }
 
     #[test]

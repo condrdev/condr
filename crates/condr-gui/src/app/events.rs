@@ -233,66 +233,12 @@ impl Condr {
                         notify = true;
                     }
                     SessionEvent::WorkspaceGitChanged { workspace_id, git } => {
-                        // `HEAD` moved in the repository Git History shows: it shows the new
-                        // commits (ADR 0046, ADR 0073).
-                        let head = git
-                            .as_ref()
-                            .and_then(|git| self.git_history_repository(key, workspace_id, git))
-                            .and_then(|repository| repository.head.clone());
-                        // Git Graph walks every ref: `HEAD` or its upstream moving asks again
-                        // (ADR 0079).
-                        let tips = |git: Option<&WorkspaceGitSnapshot>| {
-                            git.and_then(|git| self.git_history_repository(key, workspace_id, git))
-                                .map(|repository| (repository.head.clone(), repository.upstream))
-                        };
-                        let graph_moved = tips(
-                            self.connections[index]
-                                .model
-                                .workspace_git
-                                .get(&workspace_id),
-                        ) != tips(git.as_ref());
-                        let connection = &mut self.connections[index];
-                        let head_moved =
-                            connection
-                                .resources
-                                .logs
-                                .get(&workspace_id)
-                                .is_some_and(|log| {
-                                    head.is_some_and(|head| {
-                                        log.from.first() != head.commit.as_ref()
-                                    })
-                                });
-                        if let Some(git) = git {
-                            connection.model.workspace_git.insert(workspace_id, git);
-                        } else {
-                            connection.model.workspace_git.remove(&workspace_id);
-                        }
-                        // The working tree moved: every diff of it is stale.
-                        self.forget_workspace_diffs(key, workspace_id);
-                        if head_moved {
-                            self.reload_git_history(key, workspace_id);
-                        }
-                        if graph_moved {
-                            self.reload_git_graph(key, workspace_id);
-                        }
+                        self.workspace_git_changed(key, workspace_id, git);
                         git_changed = true;
                         notify = true;
                     }
                     SessionEvent::WorkspaceFilesChanged { workspace_id } => {
-                        // Listings and previews keep showing while fresh ones are fetched.
-                        self.refresh_workspace_files(key, workspace_id);
-                        self.refresh_run_settings(key, workspace_id);
-                        // A refresh the user asked for has landed; it refetches the shown
-                        // diff too, which a scan that found no change would leave (ADR 0046).
-                        if self
-                            .right_sidebar
-                            .refreshing
-                            .remove(&(key, workspace_id))
-                            .is_some()
-                        {
-                            self.forget_workspace_diffs(key, workspace_id);
-                            git_changed = true;
-                        }
+                        git_changed |= self.workspace_files_changed(key, workspace_id);
                         notify = true;
                     }
                     SessionEvent::TerminalTitleChanged { pane_id, title } => {
@@ -674,23 +620,14 @@ impl Condr {
                 request_id,
                 workspace_id,
                 result,
-            } => {
-                let resources = &mut self.connections[index].resources;
-                // Git History's page, or else a Git Graph Pane's (ADR 0079).
-                let notify = if resources
-                    .pending_logs
-                    .get(&workspace_id)
-                    .is_some_and(|(pending, _)| *pending == request_id)
-                {
-                    resources.accept_log(workspace_id, request_id, result)
-                } else {
-                    resources.accept_graph_log(request_id, result).is_some()
-                };
-                IncomingEffect {
-                    notify,
-                    ..IncomingEffect::default()
-                }
-            }
+            } => IncomingEffect {
+                notify: self.connections[index].resources.accept_any_log(
+                    workspace_id,
+                    request_id,
+                    result,
+                ),
+                ..IncomingEffect::default()
+            },
             ServerMessage::WorktreeReady { copy_failures, .. } => {
                 self.worktree_ready(copy_failures, cx);
                 IncomingEffect::default()
