@@ -1,4 +1,5 @@
 mod actions;
+mod agents;
 mod back_forward;
 mod chooser;
 mod config;
@@ -79,9 +80,9 @@ use condr_client::SessionModel;
 use condr_client::frames::ClientTerminal;
 use condr_core::agent_hooks::{HooksAction, HooksReport, HooksState};
 use condr_core::protocol::{
-    AgentCommand, AgentResponse, ClientMessage, LayoutCommand, LayoutResult, RepositoryGitSnapshot,
-    RuntimeEpoch, ServerAdminCommand, ServerClientInfo, ServerId, ServerLogRecord, ServerMessage,
-    ServerSetting, SessionBootstrap, SessionEvent, SessionId, UnknownMessage, WorkspaceGitSnapshot,
+    ClientMessage, LayoutCommand, LayoutResult, RepositoryGitSnapshot, RuntimeEpoch,
+    ServerAdminCommand, ServerClientInfo, ServerId, ServerLogRecord, ServerMessage, ServerSetting,
+    SessionBootstrap, SessionEvent, SessionId, UnknownMessage, WorkspaceGitSnapshot,
 };
 use condr_core::{
     AgentAlert, AgentDisplayState, AgentKind, AgentSnapshot, BrowsedDirectory, CommitDetails,

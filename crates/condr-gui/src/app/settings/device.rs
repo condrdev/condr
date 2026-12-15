@@ -227,29 +227,6 @@ impl Condr {
             .outbox
             .send(ClientMessage::SetServerSettings { server_id, setting })
     }
-
-    /// Asks a Server for the state of every agent's hooks on its machine. The replies
-    /// arrive as `AgentResult`s and land on the connection, one row per agent.
-    pub(in crate::app) fn request_agent_hooks(&mut self, key: ConnectionKey) {
-        if let Some(connection) = self.connection_mut(key) {
-            for agent in AgentKind::ALL {
-                connection.send_agent_hooks(agent, HooksAction::Status);
-            }
-        }
-    }
-
-    /// Installs or removes one agent's hooks on a Server's machine; the reply replaces
-    /// that agent's row.
-    pub(in crate::app) fn set_agent_hooks(
-        &mut self,
-        key: ConnectionKey,
-        agent: AgentKind,
-        action: HooksAction,
-    ) {
-        if let Some(connection) = self.connection_mut(key) {
-            connection.send_agent_hooks(agent, action);
-        }
-    }
 }
 
 impl SettingsView {

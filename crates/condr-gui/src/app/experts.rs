@@ -329,9 +329,10 @@ impl Condr {
                 let team = if from_template {
                     template()
                 } else {
-                    form::blank(form::first_agent(this.connection(key).and_then(
-                        |connection| connection.device_tasks.available.as_deref(),
-                    )))
+                    form::blank(form::first_agent(
+                        this.connection(key)
+                            .and_then(|connection| connection.agents.available.as_deref()),
+                    ))
                 };
                 this.experts.form = Some(TeamForm::new(key, &team, window, cx));
                 this.experts.team = None;

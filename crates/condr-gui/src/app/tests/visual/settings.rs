@@ -672,7 +672,7 @@ fn the_terminal_settings_controls_drive_the_preferences_and_reset() {
         wait_until_event_driven(window, |window| {
             window.read(|app| {
                 view.read(app).connection(1).is_some_and(|connection| {
-                    connection.hooks.len() == condr_core::AgentKind::ALL.len()
+                    connection.agents.hooks.len() == condr_core::AgentKind::ALL.len()
                 })
             })
         }),
@@ -1054,11 +1054,12 @@ fn hooks_reports_replace_their_agents_row_and_errors_clear_on_the_next_report() 
             ))));
             let connection = this.connection(1).unwrap();
             assert_eq!(
-                connection.hooks_error, None,
+                connection.agents.hooks_error, None,
                 "a report clears the last error"
             );
-            assert_eq!(connection.hooks.len(), 2, "one row per agent");
+            assert_eq!(connection.agents.hooks.len(), 2, "one row per agent");
             let codex = connection
+                .agents
                 .hooks
                 .iter()
                 .find(|report| report.agent == AgentKind::Codex)

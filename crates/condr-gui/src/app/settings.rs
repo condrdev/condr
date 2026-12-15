@@ -896,7 +896,10 @@ impl SettingsView {
     /// through its handle.
     fn connection_hooks(&self, cx: &App) -> (Vec<HooksReport>, Option<String>) {
         self.selected_connection(cx, |connection| {
-            (connection.hooks.clone(), connection.hooks_error.clone())
+            (
+                connection.agents.hooks.clone(),
+                connection.agents.hooks_error.clone(),
+            )
         })
         .unwrap_or_default()
     }

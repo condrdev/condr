@@ -24,6 +24,7 @@
 | `crates/condr-server/src/cli.rs` | CLI 连接与错误输出；`workspace`、`pane`、`agent` 各自定义参数、执行命令并组织结果 |
 | `crates/condr-gui/src/app.rs` | GUI 根实体与初始化；持有连接、Dock 和功能状态，协调窗口与呈现；`server_management` 管理连接生命周期，`connection` 把 `condr-client` 的读写线程接到 GPUI 并处理剪贴板图片，`events` 消费事件，`presentation` 同步布局呈现 |
 | `crates/condr-gui/src/app/server_connection.rs` | 一条连接的 GUI 状态：视图、订阅与重连，读取模型放在内嵌的 `SessionModel` 里，各功能的 Device 状态是它的字段；Bootstrap 和 LayoutChanged 由它校验后替换，无效时保留旧状态并交由连接层断开；`outbox` 是这条连接发往 Server 的唯一出口：连接检查、请求编号和 Bootstrap 给出的 Server 与 Session |
+| `crates/condr-gui/src/app/agents.rs` | `DeviceAgents`：Device 上各 Agent CLI 的 Hooks 状态与 PATH 上可启动 Task 的 Agent；`AgentResult` 没有 request id，按发送顺序与请求配对，Settings 和 Task 的 Start 读取它 |
 | `crates/condr-gui/src/app/server_admin.rs` | `DeviceAdmin`：Device 上 Condr 自己的状态，监听地址、Peer-to-peer、健康、已配对 Device 与配对邀请；接收 `ServerAdmin` 回答并经 Outbox 发命令，Settings 的 Device 页读取它 |
 | `crates/condr-gui/src/app/workspace_resources.rs` | 连接持有的 `WorkspaceResources`；集中管理 Diff、目录、文件缓存及当前请求编号，处理响应匹配、刷新、折叠、Workspace 移除与连接重置 |
 | `crates/condr-gui/src/app/dock.rs` | Dock 布局投影；`terminal_panel.rs` 负责终端 Pane 的呈现、焦点和光标闪烁，`viewer_panel.rs` 把 Diff、Preview 和 Git Graph 呈现为 viewer Pane |

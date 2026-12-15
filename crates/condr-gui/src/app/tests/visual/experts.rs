@@ -189,7 +189,7 @@ fn the_experts_page_keeps_a_devices_teams() {
         crate::app::experts::form::first_agent(
             condr
                 .connection(key)
-                .and_then(|connection| connection.device_tasks.available.as_deref()),
+                .and_then(|connection| connection.agents.available.as_deref()),
         )
     });
     assert_eq!(

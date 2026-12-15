@@ -6,11 +6,6 @@ use condr_core::{StartPlace, TaskCommand, TaskError, TaskId, TaskResponse, task_
 use rust_i18n::t;
 use std::path::Path;
 
-/// A fully supported Agent (ADR 0035) whose CLI takes the prompt it starts on.
-pub(in crate::app) fn starts_tasks(kind: AgentKind) -> bool {
-    kind.spec().hooks().is_some() && kind.spec().initial_prompt.args("").is_some()
-}
-
 /// Where a Start runs, as the form offers it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::app) enum Where {
@@ -156,23 +151,6 @@ pub(in crate::app) struct StartPlan {
 }
 
 impl Condr {
-    /// Asks the Device which Agents can start, and how their hooks stand, unless known.
-    pub(in crate::app) fn ask_task_agents(&mut self, key: ConnectionKey) {
-        let Some(connection) = self.connection_mut(key) else {
-            return;
-        };
-        let asked = |request| connection.device_tasks.agent_requests.contains(&request);
-        let ask_hooks = connection.hooks.is_empty()
-            && !asked(AgentRequest::Hooks)
-            && !asked(AgentRequest::InstallHooks);
-        if connection.device_tasks.available.is_none() && !asked(AgentRequest::Available) {
-            connection.send_agents_available();
-        }
-        if ask_hooks {
-            self.request_agent_hooks(key);
-        }
-    }
-
     /// Selects a started Task's card: its Agent's, or while it has none, the Task's own
     /// on its Workspace's focused Pane.
     pub(in crate::app) fn select_started_task(
@@ -526,7 +504,7 @@ impl Condr {
                     .any(|each| each.id == *workspace && each.holder.is_none())
             })
             .or(options.existing);
-        let available = connection.device_tasks.available.clone();
+        let available = connection.agents.available.clone();
         let agent = available.as_ref().and_then(|available| {
             form.start
                 .agent

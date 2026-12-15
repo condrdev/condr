@@ -2,24 +2,12 @@
 //! Server's replies, and the Task events and Bootstrap that keep the model (ADR 0068).
 
 use super::*;
-use condr_core::agent_discovery::AgentInstallation;
 use condr_core::{TaskCommand, TaskError, TaskId, TaskResponse};
 use rust_i18n::t;
-use std::collections::VecDeque;
 
 /// How long a started Task's card reads "Starting…" before, with still no Agent in its
 /// Workspace, it reads "No agent running" (ADR 0068).
 pub(in crate::app) const AGENT_WAIT: Duration = Duration::from_secs(30);
-
-/// An Agent request still owed an `AgentResult`, which carries no request id; the Server
-/// answers these in the order asked.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::app) enum AgentRequest {
-    Hooks,
-    Available,
-    /// Install from the Start half, whose failure is a toast there (ADR 0020).
-    InstallHooks,
-}
 
 /// What a Task request was for, so its answer lands where it belongs.
 pub(in crate::app) enum TaskRequest {
@@ -50,10 +38,6 @@ pub(in crate::app) enum TaskRequest {
 #[derive(Default)]
 pub(in crate::app) struct DeviceTasks {
     pub(in crate::app) pending: HashMap<u64, TaskRequest>,
-    pub(in crate::app) agent_requests: VecDeque<AgentRequest>,
-    /// The Agents on the Device's PATH that can start a Task, in `AgentKind::ALL`'s
-    /// order; `None` until asked.
-    pub(in crate::app) available: Option<Vec<AgentKind>>,
     /// The archived Tasks, fetched each time To do's Archived list unfolds.
     pub(in crate::app) archived: Option<Vec<TaskRecord>>,
     /// Started Tasks whose Agent may still be coming: when each was seen to start, and
@@ -65,22 +49,6 @@ impl DeviceTasks {
     /// The stream is gone, and every answer it owed with it.
     pub(in crate::app) fn connection_closed(&mut self) {
         self.pending.clear();
-        self.agent_requests.clear();
-        self.available = None;
-    }
-
-    pub(in crate::app) fn agents_available(&mut self, installations: Vec<AgentInstallation>) {
-        self.available = Some(
-            AgentKind::ALL
-                .into_iter()
-                .filter(|kind| {
-                    starts_tasks(*kind)
-                        && installations
-                            .iter()
-                            .any(|installation| installation.kind == *kind)
-                })
-                .collect(),
-        );
     }
 
     pub(super) fn asked(&self, request: Option<u64>) -> bool {

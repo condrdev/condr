@@ -1,6 +1,7 @@
 //! The Agent integrations page: each agent's status hooks on the Device (ADR 0014).
 
 use super::*;
+use crate::app::agents::AgentRequest;
 use rust_i18n::t;
 use std::borrow::Cow;
 
@@ -13,9 +14,9 @@ pub(in crate::app) fn run_agent_hooks(
 ) {
     settings.update(cx, |this, cx| {
         let key = this.selected_device;
-        let _ = this
-            .owner
-            .update(cx, |owner, _| owner.set_agent_hooks(key, agent, action));
+        let _ = this.owner.update(cx, |owner, _| {
+            owner.set_agent_hooks(key, agent, action, AgentRequest::Hooks)
+        });
         cx.notify();
     });
 }

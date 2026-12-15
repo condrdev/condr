@@ -465,8 +465,7 @@ fn a_start_answer_never_takes_a_form_that_would_lose_text() {
         open(window, task);
         window.update(|_, cx| {
             view.update(cx, |this, cx| {
-                this.connection_mut(1).unwrap().device_tasks.available =
-                    Some(vec![AgentKind::Claude]);
+                this.connection_mut(1).unwrap().agents.available = Some(vec![AgentKind::Claude]);
                 cx.notify();
             })
         });

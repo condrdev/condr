@@ -53,11 +53,8 @@ pub(super) struct ServerConnection {
     /// Panes with a clipboard image still on its way to the Server; the header says so.
     pub(super) pasting_images: HashSet<PaneId>,
     pub(super) resources: WorkspaceResources,
-    /// The state of each agent's status hooks on the Server's machine, as last
-    /// reported; requested when Settings shows this Server and after every action.
-    pub(super) hooks: Vec<HooksReport>,
-    /// Why the last hooks request failed, until the next report.
-    pub(super) hooks_error: Option<String>,
+    /// What the Device says about its Agent CLIs: their hooks, and which are on its PATH.
+    pub(super) agents: super::agents::DeviceAgents,
     /// What this Client asked about the Device's Tasks and Agents, and what came back
     /// beyond the Session model (ADR 0068).
     pub(super) device_tasks: super::tasks::DeviceTasks,
@@ -199,8 +196,7 @@ impl ServerConnection {
             view_tabs: HashMap::new(),
             pasting_images: HashSet::new(),
             resources: WorkspaceResources::default(),
-            hooks: Vec::new(),
-            hooks_error: None,
+            agents: Default::default(),
             device_tasks: Default::default(),
             device_teams: Default::default(),
             admin: Default::default(),
@@ -236,6 +232,7 @@ impl ServerConnection {
         self.resources.connection_closed();
         self.device_tasks.connection_closed();
         self.device_teams.connection_closed();
+        self.agents.connection_closed();
         // An answer lost with the connection never comes.
         self.admin.abandon_requests();
     }
@@ -435,48 +432,6 @@ impl ServerConnection {
             .iter()
             .copied()
             .find(|pane_id| tab.panes().iter().any(|pane| pane.id() == *pane_id))
-    }
-
-    /// Asks the Server to install, remove or report one agent's hooks on its machine.
-    /// The reply comes back as an `AgentResult` and replaces that agent's row.
-    pub(super) fn send_agent_hooks(&mut self, agent: AgentKind, action: HooksAction) {
-        self.send_hooks_request(agent, action, super::tasks::AgentRequest::Hooks);
-    }
-
-    /// A hooks request, remembered as `request` so its answer lands where it was asked.
-    pub(super) fn send_hooks_request(
-        &mut self,
-        agent: AgentKind,
-        action: HooksAction,
-        request: super::tasks::AgentRequest,
-    ) {
-        let Some((server_id, session_id)) = self.outbox.ids() else {
-            return;
-        };
-        if self.outbox.send(ClientMessage::Agent {
-            server_id,
-            session_id,
-            command: AgentCommand::Hooks { agent, action },
-        }) {
-            self.device_tasks.agent_requests.push_back(request);
-        }
-    }
-
-    /// Asks which Agents the Device has on its PATH; the reply comes back as an
-    /// `AgentResult`, which carries no request id, so the order sent tells it apart.
-    pub(super) fn send_agents_available(&mut self) {
-        let Some((server_id, session_id)) = self.outbox.ids() else {
-            return;
-        };
-        if self.outbox.send(ClientMessage::Agent {
-            server_id,
-            session_id,
-            command: AgentCommand::Available,
-        }) {
-            self.device_tasks
-                .agent_requests
-                .push_back(super::tasks::AgentRequest::Available);
-        }
     }
 
     /// Sends one Task request (ADR 0068) and remembers what it was for.

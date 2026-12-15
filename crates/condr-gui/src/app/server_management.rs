@@ -543,6 +543,7 @@ impl Condr {
         if application.recovery {
             // Task and Agent answers too: `tasks_bootstrapped` asks again.
             connection.device_tasks.connection_closed();
+            connection.agents.connection_closed();
         }
         // The Team logs watched belong to the connection: watch them again, which resends
         // each whole (ADR 0082).

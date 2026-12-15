@@ -68,46 +68,6 @@ fn edit_server_fields_only_accept_host_and_port_shaped_text() {
 }
 
 #[test]
-fn hooks_actions_go_to_the_server_as_agent_commands() {
-    let mut connection = ServerConnection::new(1, "test".into(), tcp("127.0.0.1:9"));
-    connection.status = ConnectionStatus::Connected;
-    connection.model.server_id = Some(ServerId(1));
-    connection.model.session_id = Some(SessionId(3));
-    connection.outbox.address(ServerId(1), SessionId(3));
-    let (outgoing, outgoing_rx) = std::sync::mpsc::channel();
-    connection.outbox.queue = Some(outgoing);
-
-    connection.send_agent_hooks(
-        condr_core::AgentKind::Codex,
-        condr_core::agent_hooks::HooksAction::Install,
-    );
-    assert_eq!(
-        outgoing_rx.try_recv().unwrap(),
-        ClientMessage::Agent {
-            server_id: ServerId(1),
-            session_id: SessionId(3),
-            command: AgentCommand::Hooks {
-                agent: condr_core::AgentKind::Codex,
-                action: condr_core::agent_hooks::HooksAction::Install,
-            },
-        }
-    );
-    // No Bootstrap yet: nothing to ask, and no disconnect either.
-    let (outgoing, outgoing_rx) = std::sync::mpsc::channel();
-    connection.outbox = Default::default();
-    connection.outbox.queue = Some(outgoing);
-    connection.send_agent_hooks(
-        condr_core::AgentKind::Claude,
-        condr_core::agent_hooks::HooksAction::Status,
-    );
-    assert!(matches!(
-        outgoing_rx.try_recv(),
-        Err(std::sync::mpsc::TryRecvError::Empty)
-    ));
-    assert!(matches!(connection.status, ConnectionStatus::Connected));
-}
-
-#[test]
 fn server_path_input_preserves_valid_whitespace() {
     assert_eq!(
         accepted_text_input("/srv/worktree ".into(), false),

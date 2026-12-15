@@ -2,6 +2,7 @@
 //! right once it is saved (ADR 0068).
 
 use super::*;
+use crate::app::agents::AgentRequest;
 use gpui_kit::component::input::Textarea;
 use gpui_kit::component::radio::Radio;
 use rust_i18n::t;
@@ -590,6 +591,7 @@ impl Condr {
         let hooks_missing = plan.agent.filter(|agent| {
             connection.is_some_and(|connection| {
                 connection
+                    .agents
                     .hooks
                     .iter()
                     .any(|report| report.agent == *agent && report.state == HooksState::Missing)
@@ -613,13 +615,12 @@ impl Condr {
                         .label(t!("tasks.start.install"))
                         .on_click(move |_, _, cx| {
                             let _ = hooks_owner.update(cx, |this, cx| {
-                                if let Some(connection) = this.connection_mut(key) {
-                                    connection.send_hooks_request(
-                                        agent,
-                                        HooksAction::Install,
-                                        AgentRequest::InstallHooks,
-                                    );
-                                }
+                                this.set_agent_hooks(
+                                    key,
+                                    agent,
+                                    HooksAction::Install,
+                                    AgentRequest::InstallHooks,
+                                );
                                 cx.notify();
                             });
                         }),

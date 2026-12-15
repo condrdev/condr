@@ -843,47 +843,10 @@ impl Condr {
             }
             // The GUI asks about hooks and, for a Task's Start, the Agents on PATH; the
             // Server answers both in the order asked (ADR 0068).
-            ServerMessage::AgentResult { result } => {
-                let connection = &mut self.connections[index];
-                let request = connection.device_tasks.agent_requests.pop_front();
-                match result {
-                    Ok(AgentResponse::Available(installations)) => {
-                        connection.device_tasks.agents_available(installations);
-                    }
-                    Err(error) if request == Some(super::tasks::AgentRequest::Available) => {
-                        connection.device_tasks.available = Some(Vec::new());
-                        self.report_error(error.message, cx);
-                    }
-                    // Installed from a Task's Start, which has no place for it but a toast.
-                    Err(error) if request == Some(super::tasks::AgentRequest::InstallHooks) => {
-                        self.report_error(
-                            rust_i18n::t!("tasks.start.install_failed", error = error.message),
-                            cx,
-                        );
-                    }
-                    Ok(AgentResponse::Hooks(report)) => {
-                        connection.hooks_error = None;
-                        match connection
-                            .hooks
-                            .iter_mut()
-                            .find(|known| known.agent == report.agent)
-                        {
-                            Some(known) => *known = report,
-                            None => connection.hooks.push(report),
-                        }
-                    }
-                    Ok(_) => return IncomingEffect::default(),
-                    Err(error) => connection.hooks_error = Some(error.message),
-                }
-                // Settings is a view of its own; notifying this entity does not repaint it.
-                if let Some(settings) = &self.settings {
-                    settings.update(cx, |_, cx| cx.notify());
-                }
-                IncomingEffect {
-                    notify: true,
-                    ..IncomingEffect::default()
-                }
-            }
+            ServerMessage::AgentResult { result } => IncomingEffect {
+                notify: self.agent_answered(index, result, cx),
+                ..IncomingEffect::default()
+            },
             ServerMessage::Task { request_id, result } => {
                 self.task_answered(key, request_id, result, cx);
                 IncomingEffect {

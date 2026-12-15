@@ -24,9 +24,8 @@ use crate::terminal_element::HoveredTerminalLink;
 use condr_client::frames::read_bootstrap_batches;
 use condr_core::TerminalKey;
 use condr_core::protocol::{
-    AgentCommand, BootstrapBatch, BootstrapHeader, BootstrapRecord, ClientMessage,
-    PaneTerminalSnapshot, RuntimeEpoch, ServerId, ServerMessage, SessionBootstrap, SessionId,
-    encode_bootstrap_record,
+    BootstrapBatch, BootstrapHeader, BootstrapRecord, ClientMessage, PaneTerminalSnapshot,
+    RuntimeEpoch, ServerId, ServerMessage, SessionBootstrap, SessionId, encode_bootstrap_record,
 };
 use condr_core::{
     AgentDisplayState, Session, TerminalCell, TerminalColor, TerminalMouseTracking, TerminalSize,

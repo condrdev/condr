@@ -56,14 +56,14 @@ fn start_takes_its_defaults_and_a_successful_start_selects_the_agent() {
         view.read(app)
             .connection(1)
             .unwrap()
-            .device_tasks
+            .agents
             .available
             .is_some()
     })));
     // Whatever this machine has on PATH, the Device offers one Agent here.
     window.update(|_, cx| {
         view.update(cx, |this, cx| {
-            this.connection_mut(1).unwrap().device_tasks.available = Some(vec![AgentKind::Claude]);
+            this.connection_mut(1).unwrap().agents.available = Some(vec![AgentKind::Claude]);
             cx.notify();
         })
     });
@@ -489,9 +489,9 @@ fn a_recovery_bootstrap_forgets_answers_it_dropped_and_asks_again() {
                 },
             );
             connection
-                .device_tasks
-                .agent_requests
-                .push_front(crate::app::tasks::AgentRequest::Hooks);
+                .agents
+                .pending
+                .push_front(crate::app::agents::AgentRequest::Hooks);
             connection.recover_after_bootstrap = true;
             connection.request_snapshot();
             this.task_form.as_mut().unwrap().saving = Some((1, 900));
@@ -512,9 +512,9 @@ fn a_recovery_bootstrap_forgets_answers_it_dropped_and_asks_again() {
             && !view
                 .connection(1)
                 .unwrap()
-                .device_tasks
-                .agent_requests
-                .contains(&crate::app::tasks::AgentRequest::Hooks)
+                .agents
+                .pending
+                .contains(&crate::app::agents::AgentRequest::Hooks)
     }));
     // Save works again, and the Agents are asked for again.
     click(window, "task-form-save");
@@ -525,7 +525,7 @@ fn a_recovery_bootstrap_forgets_answers_it_dropped_and_asks_again() {
         view.read(app)
             .connection(1)
             .unwrap()
-            .device_tasks
+            .agents
             .available
             .is_some()
     })));
@@ -537,14 +537,14 @@ fn agent_answers_land_where_they_were_asked() {
     let mut cx = TestAppContext::single();
     let (view, window, _server, _cli) = tasks_gui(&mut cx);
     let _sent = capture(window, &view);
-    use crate::app::tasks::AgentRequest;
+    use crate::app::agents::AgentRequest;
     let answer = |window: &mut VisualTestContext, request: AgentRequest| {
         window.update(|_, cx| {
             view.update(cx, |this, cx| {
                 let connection = this.connection_mut(1).unwrap();
-                connection.device_tasks.agent_requests.clear();
-                connection.device_tasks.agent_requests.push_back(request);
-                connection.hooks_error = None;
+                connection.agents.pending.clear();
+                connection.agents.pending.push_back(request);
+                connection.agents.hooks_error = None;
                 this.last_error = None;
                 cx.notify();
             })
@@ -563,7 +563,7 @@ fn agent_answers_land_where_they_were_asked() {
             let view = view.read(app);
             (
                 view.last_error.is_some(),
-                view.connection(1).unwrap().hooks_error.is_some(),
+                view.connection(1).unwrap().agents.hooks_error.is_some(),
             )
         })
     };

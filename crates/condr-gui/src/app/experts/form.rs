@@ -456,7 +456,7 @@ impl Condr {
         }
         let agent = first_agent(
             self.connection(form.key)
-                .and_then(|connection| connection.device_tasks.available.as_deref()),
+                .and_then(|connection| connection.agents.available.as_deref()),
         );
         let role = Role {
             name: String::new(),
@@ -496,7 +496,7 @@ impl Condr {
     ) -> AnyElement {
         let label =
             |text: Cow<'static, str>| div().text_sm().font_semibold().child(text.into_owned());
-        let available = connection.device_tasks.available.as_deref();
+        let available = connection.agents.available.as_deref();
         let roles = (0..form.roles.len())
             .map(|index| self.render_role_form(form, index, available, cx))
             .collect::<Vec<_>>();
