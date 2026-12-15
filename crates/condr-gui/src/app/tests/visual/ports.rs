@@ -226,6 +226,32 @@ fn without_a_remote_device_the_ports_page_offers_to_connect_one() {
     assert!(detached.debug_bounds("sidebar-ports").is_none());
 }
 
+/// The Device menu marks a Device not connected once it is disconnected, not while it
+/// connects or reconnects, as the sidebar and Tasks' scope menu do (ADR 0094).
+#[test]
+fn the_device_menu_marks_a_device_not_connected_only_once_it_is_disconnected() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (server, endpoint) = start_tcp_server();
+    let (view, window, _server) = connected_condr_with(&mut cx, server, endpoint);
+    window.update(|window, cx| {
+        view.update(cx, |this, cx| this.open_ports(PortsScope::All, window, cx))
+    });
+    assert!(!device_menu_marks_not_connected(
+        window,
+        &view,
+        "ports-scope",
+        ConnectionStatus::Connecting
+    ));
+    assert!(device_menu_marks_not_connected(
+        window,
+        &view,
+        "ports-scope",
+        ConnectionStatus::Disconnected
+    ));
+}
+
 /// While the Forward Ports page shows, the sidebar lights no Device or Workspace: a click on the
 /// Device shown goes back to its Workspace rather than folding the Device.
 #[test]

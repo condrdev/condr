@@ -534,6 +534,34 @@ fn settle_sidebars(window: &mut VisualTestContext, view: &Entity<Condr>) {
     );
 }
 
+/// Whether the Device menu drawn as `menu` marks Device 1 not connected while its
+/// connection is `status`: sets it, opens the menu, reads the mark and closes the menu.
+fn device_menu_marks_not_connected(
+    window: &mut VisualTestContext,
+    view: &Entity<Condr>,
+    menu: &'static str,
+    status: ConnectionStatus,
+) -> bool {
+    window.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            this.connection_mut(1).unwrap().status = status;
+            cx.notify();
+        })
+    });
+    window.update(|window, cx| _ = window.draw(cx));
+    let bounds = window
+        .debug_bounds(menu)
+        .unwrap_or_else(|| panic!("{menu} is drawn"));
+    window.simulate_click(bounds.center(), Modifiers::default());
+    window.run_until_parked();
+    window.update(|window, cx| _ = window.draw(cx));
+    let marked = window.debug_bounds("tasks-scope-disconnected").is_some();
+    window.simulate_keystrokes("escape");
+    window.run_until_parked();
+    window.update(|window, cx| _ = window.draw(cx));
+    marked
+}
+
 fn wait_until_event_driven(
     window: &mut VisualTestContext,
     mut predicate: impl FnMut(&mut VisualTestContext) -> bool,

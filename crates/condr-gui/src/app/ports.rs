@@ -647,7 +647,7 @@ impl Condr {
     }
 
     /// All Devices, then each remote Device with its count, drawn as Tasks' scope menu
-    /// draws its rows; a Device not connected is marked.
+    /// draws its rows; a disconnected Device is marked, as the sidebar marks it.
     fn render_ports_scope_menu(
         &self,
         scope: PortsScope,
@@ -666,7 +666,7 @@ impl Condr {
             options.push((
                 ScopeRow::Device {
                     local: false,
-                    disconnected: connection.status != ConnectionStatus::Connected,
+                    disconnected: connection.status == ConnectionStatus::Disconnected,
                 },
                 connection.label.clone().into(),
                 count,

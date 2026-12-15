@@ -667,7 +667,7 @@ impl Condr {
 
     /// Each Device, drawn as Tasks' scope menu draws its rows; a Team is kept on one Device,
     /// so there is no All Devices. A Device not connected, or whose Server keeps no Teams,
-    /// cannot be chosen.
+    /// cannot be chosen; only a disconnected one is marked, as the sidebar marks it.
     fn render_experts_device_menu(
         &self,
         device: Option<&ServerConnection>,
@@ -687,7 +687,7 @@ impl Condr {
                 };
                 let row = ScopeRow::Device {
                     local: connection.endpoint.as_local_path().is_some(),
-                    disconnected: !connected,
+                    disconnected: connection.status == ConnectionStatus::Disconnected,
                 };
                 (connection.key, row, label.into(), connected && !unsupported)
             })

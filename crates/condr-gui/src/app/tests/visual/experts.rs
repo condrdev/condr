@@ -726,6 +726,28 @@ fn the_team_log_follows_new_messages_only_from_its_bottom() {
     );
 }
 
+/// The Device menu marks a Device not connected once it is disconnected, not while it
+/// connects or reconnects, as the sidebar and Tasks' scope menu do (ADR 0094).
+#[test]
+fn the_device_menu_marks_a_device_not_connected_only_once_it_is_disconnected() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    let (view, window, _server, _cli) = experts_gui(&mut cx);
+    click_when_drawn(window, "sidebar-experts");
+    assert!(!device_menu_marks_not_connected(
+        window,
+        &view,
+        "experts-device",
+        ConnectionStatus::Connecting
+    ));
+    assert!(device_menu_marks_not_connected(
+        window,
+        &view,
+        "experts-device",
+        ConnectionStatus::Disconnected
+    ));
+}
+
 /// Removing the Device the Experts page shows moves the page to another Device, as opening
 /// the page would, rather than leaving it on none.
 #[test]
