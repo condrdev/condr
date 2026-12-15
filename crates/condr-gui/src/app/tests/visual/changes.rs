@@ -541,6 +541,96 @@ fn a_changed_diff_keeps_the_line_at_its_top() {
     assert_eq!(top(window), Some(line(120)), "the diff kept its place");
 }
 
+/// Clicking another file while the Diff Pane shows one folds the new file's unchanged lines
+/// too: the line the old file was at is no place in the new one.
+#[test]
+fn another_file_in_the_diff_pane_keeps_its_unchanged_lines_folded() {
+    use gpui_kit::component::diff::DiffSide;
+
+    let _serial_guard = acquire_visual_test_lock();
+    let directory = TestDirectory::new("gui-diff-retarget");
+    let repository = directory.0.clone();
+    run_git(&repository, ["init", "-q", "-b", "main"]);
+    run_git(&repository, ["config", "user.email", "condr@example.com"]);
+    run_git(&repository, ["config", "user.name", "Condr"]);
+    run_git(&repository, ["config", "commit.gpgsign", "false"]);
+    let lines = |changed: u32| {
+        (1..=200)
+            .map(|n| match n == changed {
+                true => format!("CHANGED {n}\n"),
+                false => format!("line {n}\n"),
+            })
+            .collect::<String>()
+    };
+    std::fs::write(repository.join("a.txt"), lines(0)).unwrap();
+    std::fs::write(repository.join("b.txt"), lines(0)).unwrap();
+    run_git(&repository, ["add", "."]);
+    run_git(&repository, ["commit", "-q", "-m", "files"]);
+    // a.txt's diff opens at line 1; b.txt's first change is far below it.
+    std::fs::write(repository.join("a.txt"), lines(1)).unwrap();
+    std::fs::write(repository.join("b.txt"), lines(150)).unwrap();
+
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    window.update(|window, cx| _ = window.draw(cx));
+    let button = window.debug_bounds("open-project").unwrap();
+    window.simulate_click(button.center(), Modifiers::default());
+    let selected_root = repository.clone();
+    window.simulate_path_prompt_response(move |_| Some(vec![selected_root]));
+    assert!(wait_until(window, |window| {
+        window.read(|app| {
+            view.read(app)
+                .active_session()
+                .is_some_and(|session| !session.workspaces().is_empty())
+        })
+    }));
+    window.update(|window, cx| _ = window.draw(cx));
+    let toggle = window.debug_bounds("right-sidebar-changes").unwrap();
+    window.simulate_click(toggle.center(), Modifiers::default());
+    window.run_until_parked();
+    settle_sidebars(window, &view);
+    assert!(wait_until(window, |window| {
+        window.update(|window, cx| _ = window.draw(cx));
+        window.debug_bounds("change-a.txt").is_some()
+            && window.debug_bounds("change-b.txt").is_some()
+    }));
+    let shows = |window: &mut VisualTestContext, added: &str| {
+        wait_until(window, |window| {
+            window.update(|window, cx| _ = window.draw(cx));
+            window.read(|app| {
+                let viewers = &view.read(app).diff_pane.viewers;
+                viewers.values().any(|viewer| viewer.patch.contains(added))
+            })
+        })
+    };
+    let top = |window: &mut VisualTestContext| {
+        window.read(|app| {
+            let viewers = &view.read(app).diff_pane.viewers;
+            let state = &viewers.values().next().unwrap().state;
+            state
+                .read(app)
+                .top_visible_line(DiffSide::Modified)
+                .map(|line| line.line())
+        })
+    };
+
+    let row = window.debug_bounds("change-a.txt").unwrap();
+    window.simulate_click(row.center(), Modifiers::default());
+    assert!(shows(window, "+CHANGED 1\n"), "the Diff Pane shows a.txt");
+    assert_eq!(top(window), Some(1));
+
+    let row = window.debug_bounds("change-b.txt").unwrap();
+    window.simulate_click(row.center(), Modifiers::default());
+    assert!(shows(window, "+CHANGED 150\n"), "the Diff Pane shows b.txt");
+    window.update(|window, cx| _ = window.draw(cx));
+    assert!(
+        top(window).is_some_and(|line| line > 100),
+        "b.txt's lines above its change stay folded, not unfolded at line 1: {:?}",
+        top(window)
+    );
+}
+
 /// Git History lists the real Server's commits, a commit unfolds into its files, a file opens
 /// in the Diff Pane as that commit changed it, and a new commit appears on its own (ADR 0046).
 #[test]

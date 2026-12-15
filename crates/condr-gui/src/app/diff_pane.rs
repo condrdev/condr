@@ -555,9 +555,15 @@ impl Condr {
                 viewer.state.update(cx, |state, cx| {
                     // Kit keeps no viewport across `set_files`: a changed diff keeps the
                     // line at its top, of the file as it is now, else of a deleted one.
-                    let top = state
-                        .top_visible_line(DiffSide::Modified)
-                        .or_else(|| state.top_visible_line(DiffSide::Original));
+                    // Another file starts at its own top: the old line would unfold the
+                    // unchanged lines around the same number in it.
+                    let top = (!retargeted)
+                        .then(|| {
+                            state
+                                .top_visible_line(DiffSide::Modified)
+                                .or_else(|| state.top_visible_line(DiffSide::Original))
+                        })
+                        .flatten();
                     state.set_files(files, cx);
                     if let Some(line) = top {
                         state.scroll_to_line(line, cx);
