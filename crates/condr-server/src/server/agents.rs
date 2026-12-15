@@ -71,14 +71,18 @@ fn reply(outbound: &ClientWriter, result: Result<AgentResponse, AgentError>) {
 /// Accepts a Hooks operation before touching configuration or invoking an agent CLI.
 /// Once accepted, shutdown waits for its real result; disk I/O holds no Session lock.
 pub(super) fn handle_hooks(
-    state: &Arc<Mutex<RuntimeState>>,
-    lifecycle: &Arc<ServerLifecycle>,
-    outbound: &ClientWriter,
+    requester: &Requester,
     server_id: ServerId,
     session_id: SessionId,
     agent: AgentKind,
     action: condr_core::agent_hooks::HooksAction,
 ) {
+    let Requester {
+        state,
+        lifecycle,
+        outbound,
+        ..
+    } = requester;
     let operation = {
         let state = state.lock().or_abort();
         (server_id == state.server_id && session_id == state.session_id)
@@ -832,4 +836,128 @@ fn validate_until(until: Option<&[AgentState]>) -> Result<(), AgentError> {
         ));
     }
     Ok(())
+}
+
+/// Any `AgentCommand` but `Hooks`. A start may wait for a fresh shell's first prompt,
+/// which the connection's loop must not (ADR 0059); the others answer on it, in the order
+/// they came, since an `AgentResult` carries no request id. Says whether the connection
+/// must close.
+pub(super) fn request(
+    requester: &Requester,
+    server_id: ServerId,
+    session_id: SessionId,
+    command: AgentCommand,
+) -> bool {
+    let Requester {
+        state,
+        lifecycle,
+        outbound,
+        client_id,
+        ..
+    } = requester;
+    if !matches!(command, AgentCommand::Start { .. }) {
+        agent_request(
+            state, lifecycle, outbound, *client_id, server_id, session_id, command,
+        );
+        return false;
+    }
+    let (state, lifecycle, outbound, client_id) = (
+        Arc::clone(state),
+        Arc::clone(lifecycle),
+        outbound.clone(),
+        *client_id,
+    );
+    requester.off_loop(
+        Shutdown::Abandons,
+        move || {
+            agent_request(
+                &state, &lifecycle, &outbound, client_id, server_id, session_id, command,
+            );
+            // Answered there, or by a waiter once the Agent reaches its state.
+            None
+        },
+        |message| {
+            Some(ServerMessage::AgentResult {
+                result: Err(error("internal_error", message)),
+            })
+        },
+    )
+}
+
+/// Answers one `AgentCommand`. A start first waits, up to its own timeout, for a fresh
+/// Pane's shell to reach its first prompt (ADR 0059).
+fn agent_request(
+    state: &Arc<Mutex<RuntimeState>>,
+    lifecycle: &ServerLifecycle,
+    outbound: &ClientWriter,
+    client_id: u64,
+    server_id: ServerId,
+    session_id: SessionId,
+    command: condr_core::protocol::AgentCommand,
+) {
+    #[cfg(test)]
+    if let condr_core::protocol::AgentCommand::Start { pane_id, .. } = &command {
+        RuntimeState::panic_if_injected(state, "agent-start", pane_id.as_u64());
+    }
+    let installations = if matches!(
+        command,
+        condr_core::protocol::AgentCommand::Available
+            | condr_core::protocol::AgentCommand::Start { .. }
+    ) {
+        condr_core::agent_discovery::discover()
+    } else {
+        Vec::new()
+    };
+    let launch = if let condr_core::protocol::AgentCommand::Start {
+        pane_id,
+        kind,
+        ref args,
+        timeout_ms,
+        ..
+    } = command
+    {
+        let waited_until = Instant::now() + Duration::from_millis(timeout_ms.min(300_000));
+        let probe = loop {
+            let probe = {
+                let state = state.lock().or_abort();
+                state.terminal_instances.get(&pane_id).copied().zip(
+                    state
+                        .terminals
+                        .get(&pane_id)
+                        .map(TerminalRuntime::launch_probe),
+                )
+            };
+            match &probe {
+                Some((_, launch))
+                    if launch.readiness() == ShellReadiness::Starting
+                        && Instant::now() < waited_until =>
+                {
+                    thread::sleep(PROMPT_POLL_INTERVAL);
+                }
+                _ => break probe,
+            }
+        };
+        probe.and_then(|(instance, probe)| {
+            installations
+                .iter()
+                .find(|installation| installation.kind == kind)
+                .map(|installation| (instance, probe.command(installation, args)))
+        })
+    } else {
+        None
+    };
+    let mut state = state.lock().or_abort();
+    if server_id != state.server_id || session_id != state.session_id || lifecycle.is_stopping() {
+        queue_message(
+            outbound,
+            ServerMessage::AgentResult {
+                result: Err(condr_core::protocol::AgentError {
+                    code: "invalid_agent_request".into(),
+                    message: "unknown Server/Session or Server is stopping".into(),
+                }),
+            },
+        );
+    } else {
+        state.handle_agent(client_id, outbound, command, installations, launch);
+    }
 }
