@@ -712,6 +712,111 @@ pub(super) fn delete_removed_branch(
     Some(kept)
 }
 
+/// `WorktreeSetupStatus`: where a worktree's setup stands; nothing on another Server or
+/// Session.
+pub(super) fn setup_status(
+    requester: &Requester,
+    server_id: ServerId,
+    session_id: SessionId,
+    request_id: u64,
+    workspace_id: WorkspaceId,
+) -> bool {
+    let status = {
+        let state = requester.state.lock().or_abort();
+        (state.server_id == server_id && state.session_id == session_id)
+            .then(|| state.worktree_setup_status(workspace_id))
+            .flatten()
+    };
+    requester.answer(ServerMessage::WorktreeSetupStatus {
+        request_id,
+        workspace_id,
+        status,
+    })
+}
+
+/// `WorktreeRemoval`: what removing the Managed Worktree would do; Git status and a file
+/// read (ADR 0085).
+pub(super) fn removal(
+    requester: &Requester,
+    server_id: ServerId,
+    session_id: SessionId,
+    request_id: u64,
+    workspace_id: WorkspaceId,
+) -> bool {
+    let planned = {
+        let state = requester.state.lock().or_abort();
+        checked_workspace(&state, server_id, session_id, workspace_id).and_then(|workspace| {
+            let association = workspace
+                .worktree()
+                .filter(|association| association.is_managed())
+                .ok_or_else(|| "Condr can only remove worktrees it created".to_string())?;
+            Ok((
+                workspace.root_directory().to_path_buf(),
+                association.parent_root_directory().to_path_buf(),
+                association.base_branch().map(str::to_owned),
+                state.approvals.clone(),
+            ))
+        })
+    };
+    let answer = move |result| ServerMessage::WorktreeRemoval {
+        request_id,
+        workspace_id,
+        result,
+    };
+    requester.off_loop(
+        Shutdown::Abandons,
+        move || {
+            answer(planned.and_then(|(root, parent_root, base, approvals)| {
+                removal_preview(&root, &parent_root, base.as_deref(), &approvals)
+            }))
+        },
+        move |error| answer(Err(error)),
+    )
+}
+
+/// The paths a removal preview names before it counts the rest (ADR 0085).
+const REMOVAL_PREVIEW_PATHS: usize = 10;
+
+/// What removing the worktree at `root` would take with it and run first (ADR 0085).
+fn removal_preview(
+    root: &std::path::Path,
+    parent_root: &std::path::Path,
+    base: Option<&str>,
+    approvals: &std::collections::HashSet<String>,
+) -> Result<condr_core::protocol::RemovalPreview, String> {
+    let child = condr_core::discover_repository(root)
+        .map_err(|error| error.to_string())?
+        .ok_or_else(|| "the Workspace is not a Git worktree".to_string())?;
+    let (changes, _) = child.changes(None).map_err(|error| error.to_string())?;
+    // Status shows an initialized submodule as nothing, yet only a forced removal takes it.
+    let changes: Vec<String> = changes
+        .entries
+        .iter()
+        .map(|entry| entry.path.to_string())
+        .chain(
+            child
+                .initialized_submodules()
+                .map_err(|error| error.to_string())?,
+        )
+        .collect();
+    let parent_root = condr_core::commands_root(parent_root);
+    let commands = condr_core::RepositoryCommands::read(&parent_root)?;
+    let teardown_approved = commands
+        .teardown_approval(&parent_root)
+        .is_some_and(|key| approvals.contains(&key));
+    Ok(condr_core::protocol::RemovalPreview {
+        root_directory: root.to_path_buf(),
+        branch: child.branch().map(str::to_owned),
+        unmerged: child
+            .unmerged_commits(base)
+            .map_err(|error| error.to_string())?,
+        change_count: changes.len() as u32,
+        changes: changes.into_iter().take(REMOVAL_PREVIEW_PATHS).collect(),
+        teardown: commands.teardown,
+        teardown_approved,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

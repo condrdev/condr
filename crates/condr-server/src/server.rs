@@ -12,6 +12,7 @@ mod local;
 mod pairing;
 mod push;
 mod recovery;
+mod repository_settings;
 mod request;
 mod stored;
 mod streams;

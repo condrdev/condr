@@ -882,94 +882,33 @@ pub(super) fn handle_client(
                 session_id,
                 request_id,
                 workspace_id,
-            } => {
-                let status = {
-                    let state = state.lock().or_abort();
-                    (state.server_id == server_id && state.session_id == session_id)
-                        .then(|| state.worktree_setup_status(workspace_id))
-                        .flatten()
-                };
-                queue_message(
-                    &outbound,
-                    ServerMessage::WorktreeSetupStatus {
-                        request_id,
-                        workspace_id,
-                        status,
-                    },
-                )
-            }
+            } => worktree_setup::setup_status(
+                &requester,
+                server_id,
+                session_id,
+                request_id,
+                workspace_id,
+            ),
             ClientMessage::WorktreeRemoval {
                 server_id,
                 session_id,
                 request_id,
                 workspace_id,
             } => {
-                // Git status and a file read, off this loop (ADR 0085).
-                let planned = {
-                    let state = state.lock().or_abort();
-                    checked_workspace(&state, server_id, session_id, workspace_id).and_then(
-                        |workspace| {
-                            let association = workspace
-                                .worktree()
-                                .filter(|association| association.is_managed())
-                                .ok_or_else(|| {
-                                    "Condr can only remove worktrees it created".to_string()
-                                })?;
-                            Ok((
-                                workspace.root_directory().to_path_buf(),
-                                association.parent_root_directory().to_path_buf(),
-                                association.base_branch().map(str::to_owned),
-                                state.approvals.clone(),
-                            ))
-                        },
-                    )
-                };
-                let outbound = outbound.clone();
-                thread::spawn(move || {
-                    let result = answer_or_fail(
-                        || {
-                            let (root, parent_root, base, approvals) = planned?;
-                            removal_preview(&root, &parent_root, base.as_deref(), &approvals)
-                        },
-                        Err,
-                    );
-                    queue_message(
-                        &outbound,
-                        ServerMessage::WorktreeRemoval {
-                            request_id,
-                            workspace_id,
-                            result,
-                        },
-                    )
-                });
-                false
+                worktree_setup::removal(&requester, server_id, session_id, request_id, workspace_id)
             }
             ClientMessage::RepositorySettings {
                 server_id,
                 session_id,
                 request_id,
                 workspace_id,
-            } => {
-                // The files are read off this loop, as a listing is (ADR 0084).
-                let root = repository_root(&state, server_id, session_id, workspace_id);
-                let (state, outbound) = (Arc::clone(&state), outbound.clone());
-                thread::spawn(move || {
-                    let _files = REPOSITORY_FILES.lock().or_abort();
-                    let result = answer_or_fail(
-                        || repository_settings(&state, &condr_core::commands_root(&root?)),
-                        Err,
-                    );
-                    queue_message(
-                        &outbound,
-                        ServerMessage::RepositorySettings {
-                            request_id,
-                            workspace_id,
-                            result,
-                        },
-                    )
-                });
-                false
-            }
+            } => repository_settings::read(
+                &requester,
+                server_id,
+                session_id,
+                request_id,
+                workspace_id,
+            ),
             ClientMessage::SaveRepositorySettings {
                 server_id,
                 session_id,
@@ -978,39 +917,16 @@ pub(super) fn handle_client(
                 setup,
                 teardown,
                 include,
-            } => {
-                // Shutdown waits for a save, so the approvals it records are kept (ADR 0053).
-                let operation = lifecycle.begin_operation();
-                let root = repository_root(&state, server_id, session_id, workspace_id);
-                let (state, outbound) = (Arc::clone(&state), outbound.clone());
-                thread::spawn(move || {
-                    let _files = REPOSITORY_FILES.lock().or_abort();
-                    let result = answer_or_fail(
-                        || {
-                            let _operation = operation.ok_or(SERVER_STOPPING)?;
-                            let root = condr_core::commands_root(&root?);
-                            save_repository_settings(
-                                &state,
-                                &root,
-                                setup.as_deref(),
-                                teardown.as_deref(),
-                                include.as_deref().unwrap_or_default(),
-                            )?;
-                            repository_settings(&state, &root)
-                        },
-                        Err,
-                    );
-                    queue_message(
-                        &outbound,
-                        ServerMessage::RepositorySettings {
-                            request_id,
-                            workspace_id,
-                            result,
-                        },
-                    )
-                });
-                false
-            }
+            } => repository_settings::save(
+                &requester,
+                server_id,
+                session_id,
+                request_id,
+                workspace_id,
+                setup,
+                teardown,
+                include,
+            ),
             ClientMessage::SaveRunConfigurations {
                 server_id,
                 session_id,
@@ -1018,33 +934,15 @@ pub(super) fn handle_client(
                 workspace_id,
                 configurations,
                 renamed,
-            } => {
-                // As `SaveRepositorySettings`.
-                let operation = lifecycle.begin_operation();
-                let root = repository_root(&state, server_id, session_id, workspace_id);
-                let (state, outbound) = (Arc::clone(&state), outbound.clone());
-                thread::spawn(move || {
-                    let _files = REPOSITORY_FILES.lock().or_abort();
-                    let result = answer_or_fail(
-                        || {
-                            let _operation = operation.ok_or(SERVER_STOPPING)?;
-                            let root = condr_core::commands_root(&root?);
-                            save_run_configurations(&state, &root, &configurations, &renamed)?;
-                            repository_settings(&state, &root)
-                        },
-                        Err,
-                    );
-                    queue_message(
-                        &outbound,
-                        ServerMessage::RepositorySettings {
-                            request_id,
-                            workspace_id,
-                            result,
-                        },
-                    )
-                });
-                false
-            }
+            } => repository_settings::save_run(
+                &requester,
+                server_id,
+                session_id,
+                request_id,
+                workspace_id,
+                configurations,
+                renamed,
+            ),
             ClientMessage::GitBranches {
                 server_id,
                 session_id,
@@ -1416,139 +1314,6 @@ fn agent_request(
     }
 }
 
-/// The root of the Workspace whose repository the Workspace follows (ADR 0086), which
-/// [`condr_core::commands_root`] takes to the repository's.
-fn repository_root(
-    state: &Arc<Mutex<RuntimeState>>,
-    server_id: ServerId,
-    session_id: SessionId,
-    workspace_id: WorkspaceId,
-) -> Result<PathBuf, String> {
-    checked_workspace(
-        &state.lock().or_abort(),
-        server_id,
-        session_id,
-        workspace_id,
-    )
-    .map(|workspace| workspace.repository_root().to_path_buf())
-}
-
-/// A repository's settings are read or written, and answered, one request at a time, so
-/// the answer a Client gets last has read every write before it, whichever thread ran
-/// first; two saves from one Save and a read a file change asked for race otherwise.
-static REPOSITORY_FILES: Mutex<()> = Mutex::new(());
-
-/// What Repository Settings shows for the repository at `root` (ADR 0086).
-fn repository_settings(
-    state: &Arc<Mutex<RuntimeState>>,
-    root: &std::path::Path,
-) -> Result<condr_core::protocol::RepositorySettings, String> {
-    let (declared, windows_overrides) = condr_core::RepositoryCommands::read_declared(root)?;
-    let effective = condr_core::RepositoryCommands::read(root)?;
-    let include = condr_core::read_include_file(root)
-        .map_err(|error| format!("cannot read {}: {error}", condr_core::INCLUDE_FILE))?;
-    let state = state.lock().or_abort();
-    let approved = |key: Option<String>| key.is_some_and(|key| state.approvals.contains(&key));
-    Ok(condr_core::protocol::RepositorySettings {
-        repository: root.to_path_buf(),
-        run: declared
-            .run
-            .iter()
-            .map(|run| {
-                let runs = effective
-                    .run_configuration(&run.name)
-                    .map_or_else(|| run.command.clone(), |runs| runs.command.clone());
-                condr_core::protocol::RunEntry {
-                    name: run.name.clone(),
-                    command: run.command.clone(),
-                    parallel: run.parallel,
-                    approved: approved(effective.run_approval(root, &run.name)),
-                    runs,
-                }
-            })
-            .collect(),
-        setup: declared.setup,
-        teardown: declared.teardown,
-        include,
-        windows_overrides,
-        setup_approved: approved(effective.setup_approval(root)),
-        // The folder the Server's rule picks for a branch, less the branch's own.
-        worktree_location: condr_core::worktree_destination(
-            root,
-            "worktree",
-            state.worktree_root.as_deref(),
-        )
-        .parent()
-        .map_or_else(|| root.to_path_buf(), std::path::Path::to_path_buf),
-        runs_setup: effective.setup,
-    })
-}
-
-/// Writes Repository Settings' fields into the repository at `root` and approves the
-/// setup and the teardown as written, each on its own; not one a Windows override runs
-/// instead of here, which the person did not see (ADR 0086).
-fn save_repository_settings(
-    state: &Arc<Mutex<RuntimeState>>,
-    root: &std::path::Path,
-    setup: Option<&str>,
-    teardown: Option<&str>,
-    include: &str,
-) -> Result<(), String> {
-    condr_core::RepositoryCommands::write_worktree(root, setup, teardown)?;
-    condr_core::write_include_file(root, include)
-        .map_err(|error| format!("cannot write {}: {error}", condr_core::INCLUDE_FILE))?;
-    let (declared, _) = condr_core::RepositoryCommands::read_declared(root)?;
-    let effective = condr_core::RepositoryCommands::read(root)?;
-    let mut state = state.lock().or_abort();
-    if declared.setup == effective.setup
-        && let Some(key) = effective.setup_approval(root)
-    {
-        state.approve(key);
-    }
-    if declared.teardown == effective.teardown
-        && let Some(key) = effective.teardown_approval(root)
-    {
-        state.approve(key);
-    }
-    Ok(())
-}
-
-/// Writes the run configurations into the repository at `root` and approves each as
-/// written; not one a Windows override runs instead of here, which the person did not
-/// see (ADR 0088).
-fn save_run_configurations(
-    state: &Arc<Mutex<RuntimeState>>,
-    root: &std::path::Path,
-    configurations: &[condr_core::RunConfiguration],
-    renamed: &[(String, String)],
-) -> Result<(), String> {
-    let mut names = std::collections::HashSet::new();
-    for configuration in configurations {
-        if configuration.name.trim().is_empty() || configuration.command.trim().is_empty() {
-            return Err("a run configuration needs a name and a command".into());
-        }
-        if !names.insert(configuration.name.as_str()) {
-            return Err(format!(
-                "two run configurations are named {}",
-                configuration.name
-            ));
-        }
-    }
-    condr_core::RepositoryCommands::write_run(root, configurations, renamed)?;
-    let effective = condr_core::RepositoryCommands::read(root)?;
-    let mut state = state.lock().or_abort();
-    for configuration in configurations {
-        if effective
-            .run_configuration(&configuration.name)
-            .is_some_and(|runs| runs.command == configuration.command)
-            && let Some(key) = effective.run_approval(root, &configuration.name)
-        {
-            state.approve(key);
-        }
-    }
-    Ok(())
-}
-
 fn server_admin(
     state: &Arc<Mutex<RuntimeState>>,
     command: condr_core::protocol::ServerAdminCommand,
@@ -1779,47 +1544,4 @@ fn set_server_setting(
         .lock()
         .or_abort()
         .set_settings(settings, Some((client_id, outbound)))
-}
-
-/// The paths a removal preview names before it counts the rest (ADR 0085).
-const REMOVAL_PREVIEW_PATHS: usize = 10;
-
-/// What removing the worktree at `root` would take with it and run first (ADR 0085).
-fn removal_preview(
-    root: &std::path::Path,
-    parent_root: &std::path::Path,
-    base: Option<&str>,
-    approvals: &std::collections::HashSet<String>,
-) -> Result<condr_core::protocol::RemovalPreview, String> {
-    let child = condr_core::discover_repository(root)
-        .map_err(|error| error.to_string())?
-        .ok_or_else(|| "the Workspace is not a Git worktree".to_string())?;
-    let (changes, _) = child.changes(None).map_err(|error| error.to_string())?;
-    // Status shows an initialized submodule as nothing, yet only a forced removal takes it.
-    let changes: Vec<String> = changes
-        .entries
-        .iter()
-        .map(|entry| entry.path.to_string())
-        .chain(
-            child
-                .initialized_submodules()
-                .map_err(|error| error.to_string())?,
-        )
-        .collect();
-    let parent_root = condr_core::commands_root(parent_root);
-    let commands = condr_core::RepositoryCommands::read(&parent_root)?;
-    let teardown_approved = commands
-        .teardown_approval(&parent_root)
-        .is_some_and(|key| approvals.contains(&key));
-    Ok(condr_core::protocol::RemovalPreview {
-        root_directory: root.to_path_buf(),
-        branch: child.branch().map(str::to_owned),
-        unmerged: child
-            .unmerged_commits(base)
-            .map_err(|error| error.to_string())?,
-        change_count: changes.len() as u32,
-        changes: changes.into_iter().take(REMOVAL_PREVIEW_PATHS).collect(),
-        teardown: commands.teardown,
-        teardown_approved,
-    })
 }
