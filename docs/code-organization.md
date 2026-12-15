@@ -50,6 +50,8 @@ condr-core 的模块单向依赖，从下到上依次是：`uri`、`network`、`
 
 涉及资源的多阶段操作从首次取得资源起就拥有失败清理：Core 的 Worktree 创建守卫只回收本次创建的目录；PTY 在启动线程前建立完整所有者，各启动阶段失败复用正常关闭流程。Server 的 Hooks 入口先校验并登记在途操作，再执行锁外 I/O；Core 的 Hooks 模块按实际文件路径串行化读改写，并原子发布结果。
 
+Server 的每个布局改动都经 `layout/operation.rs` 的 `Layouts` 提交：Client 的 Layout 请求（`ClientLayouts`）和 Server 自己发起的改动（Task 的 Start 与归档、Team 的运行、Member 的加入与移除、Run 配置的重启）走同样的步骤，即停止中拒绝、作为关闭要等的操作、先观测新 Pane 继承的 cwd（ADR 0005）、提交、发布，再启动新 shell 的 monitor；替某条连接做的改动排在这条连接的 Bootstrap 之后。一个 `LayoutCommand` 用 `apply`，要和其它状态同一步落地的改动（Task Start 预备好的 Workspace 及其认领、Run 的新 Tab）用 `commit`。只有撤销失败的 Start（停止中也要撤）和 Files 视图的改名（跟随已经移动的文件）直接提交。关闭的 Pane 与 Workspace 由各模块清理自己的表（`git_workspaces_closed`、`terminal_pane_closed`、`agent_pane_closed`、Team 的 `team_pane_closed` 与 `team_workspaces_closed`），`commit_layout_candidate` 按固定顺序调用它们；新加的按 Pane 记录的表在声明它的模块里清理。
+
 Workspace Git 的文件通知和终端活动都交给同一个后台工作线程处理，扫描和发布由它串行执行；终端 probe 只提交刷新意图。Watcher 的所有者负责显式停止，Server 在 Session 锁外等待退出。GUI Settings 用明确的提交结果区分验证失败、连接不可用、本地暂存与成功入队；Device 切换同时清理提交提示。GUI 启动配置从 Core 读取一次 `[client]` 快照，再独立解码各字段，保留字段级容错。
 
 `gui_state.rs` 保存 Client 的 View、窗口、侧栏宽度，以及每个 Workspace 的侧栏展开、Changes 开关、Files/Changes 选择和比较基准；这些是 GUI 状态文件中的展示记忆，不属于 Server 的 Session Snapshot。目录展开、Editor、请求和终端输入状态只在本次运行中保留。
