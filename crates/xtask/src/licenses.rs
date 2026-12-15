@@ -4,9 +4,12 @@
 //! or `CARGO_ABOUT` naming it. Run after adding assets or dependencies.
 
 use crate::Result;
+use serde_json::Value;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 const OUTPUT: &str = "crates/condr-gui/assets/licenses.md";
 
@@ -77,55 +80,88 @@ pub(crate) fn run(repository: &Path) -> Result {
             File(path) => text.push_str(&fs::read_to_string(repository.join(path))?),
         }
     }
-    // The GUI's dependency graph holds every crate either desktop binary ships: condr-gui
-    // depends on condr-server, which builds `condr`. The Companion's library (condr-mobile)
-    // ships in the phone apps, not here.
-    let cargo_about = std::env::var("CARGO_ABOUT").unwrap_or_else(|_| "cargo-about".into());
-    // Into a file: on stdout cargo-about adds a newline the file does not end with.
-    let about = std::env::temp_dir().join(format!("condr-licenses-{}.md", std::process::id()));
-    let status = Command::new(&cargo_about)
-        .current_dir(repository)
-        .args(["generate", "-m", "crates/condr-gui/Cargo.toml"])
-        .args(["-c", "crates/xtask/licenses/about.toml", "-o"])
-        .arg(&about)
-        .arg("crates/xtask/licenses/template.md.hbs")
-        .status()
-        .map_err(|error| format!("{cargo_about}: {error}"))?;
-    let crates = fs::read_to_string(&about);
-    let _ = fs::remove_file(&about);
-    if !status.success() {
-        return Err(format!("{cargo_about} failed").into());
-    }
-    text.push_str(&unescape(&crates?));
+    text.push_str(&crate_licenses(repository)?);
     // Written only once cargo-about succeeded, so a failure leaves the committed file.
     fs::write(repository.join(OUTPUT), text)?;
     println!("wrote {OUTPUT}");
     Ok(())
 }
 
-/// Undoes the HTML escaping cargo-about applies to the template's output; `&amp;` last,
-/// so an escaped entity comes back as written.
-fn unescape(text: &str) -> String {
-    [
-        ("&quot;", "\""),
-        ("&#x27;", "'"),
-        ("&#x3D;", "="),
-        ("&#x60;", "`"),
-        ("&lt;", "<"),
-        ("&gt;", ">"),
-        ("&amp;", "&"),
-    ]
-    .iter()
-    .fold(text.to_owned(), |text, (from, to)| text.replace(from, to))
+/// The desktop binaries, whose dependency graphs differ: `condr-gui`, and `condr`, the
+/// Server and the CLI, with its task store. The Companion's library (condr-mobile) ships
+/// in the phone apps, not here.
+const BINARIES: [&str; 2] = [
+    "crates/condr-gui/Cargo.toml",
+    "crates/condr-server/Cargo.toml",
+];
+
+/// A license text and the crates of either binary that carry it.
+#[derive(Default)]
+struct License {
+    name: String,
+    /// Name, version and link.
+    crates: BTreeSet<(String, String, String)>,
 }
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn escapes_come_back_as_written() {
-        assert_eq!(
-            super::unescape("&quot;a&#x27; &lt;b&gt; &amp;lt; &#x3D;&#x60;"),
-            "\"a' <b> &lt; =`"
-        );
+/// Every crate's license in both binaries, each text once, in cargo-about's order: an
+/// overview by how many crates use each license, then the texts by license.
+fn crate_licenses(repository: &Path) -> Result<String> {
+    let mut texts = BTreeMap::<(String, String), License>::new();
+    for manifest in BINARIES {
+        let about = cargo_about(repository, manifest)?;
+        let field = |value: &Value, key: &str| value[key].as_str().unwrap_or_default().to_owned();
+        for license in about["licenses"]
+            .as_array()
+            .ok_or("cargo-about listed no licenses")?
+        {
+            let entry = texts
+                .entry((field(license, "id"), field(license, "text")))
+                .or_default();
+            entry.name = field(license, "name");
+            for user in license["used_by"].as_array().into_iter().flatten() {
+                let krate = &user["crate"];
+                let name = field(krate, "name");
+                let link = Some(field(krate, "repository"))
+                    .filter(|link| !link.is_empty())
+                    .unwrap_or_else(|| format!("https://crates.io/crates/{name}"));
+                entry.crates.insert((name, field(krate, "version"), link));
+            }
+        }
     }
+    let mut overview = BTreeMap::<&str, (&str, usize)>::new();
+    for ((id, _), license) in &texts {
+        overview.entry(id).or_insert((&license.name, 0)).1 += license.crates.len();
+    }
+    let mut overview: Vec<_> = overview.into_iter().collect();
+    overview.sort_by_key(|(_, (_, count))| std::cmp::Reverse(*count));
+
+    let mut text = String::from("## Overview of licenses\n\n");
+    for (_, (name, count)) in overview {
+        writeln!(text, "* {name} ({count})")?;
+    }
+    text.push_str("\n## License texts\n");
+    for ((_, body), license) in &texts {
+        write!(text, "\n### {}\n\nUsed by:\n\n", license.name)?;
+        for (name, version, link) in &license.crates {
+            writeln!(text, "* [{name} {version}]({link})")?;
+        }
+        write!(text, "\n{body}\n\n{}\n", "-".repeat(80))?;
+    }
+    Ok(text)
+}
+
+/// What cargo-about collects for the binary built by `manifest`.
+fn cargo_about(repository: &Path, manifest: &str) -> Result<Value> {
+    let cargo_about = std::env::var("CARGO_ABOUT").unwrap_or_else(|_| "cargo-about".into());
+    let output = Command::new(&cargo_about)
+        .current_dir(repository)
+        .args(["generate", "--format", "json", "-m", manifest])
+        .args(["-c", "crates/xtask/licenses/about.toml"])
+        .stderr(Stdio::inherit())
+        .output()
+        .map_err(|error| format!("{cargo_about}: {error}"))?;
+    if !output.status.success() {
+        return Err(format!("{cargo_about} failed for {manifest}").into());
+    }
+    Ok(serde_json::from_slice(&output.stdout)?)
 }
