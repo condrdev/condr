@@ -1,5 +1,126 @@
 use super::*;
 use std::collections::HashMap;
+use std::fmt;
+
+pub(crate) const MAX_SNAPSHOT_BYTES: usize = 8 * 1024 * 1024;
+pub(crate) const MAX_SNAPSHOT_WORKSPACES: usize = 64;
+pub(crate) const MAX_SNAPSHOT_TABS: usize = 256;
+pub(crate) const MAX_SNAPSHOT_PANES: usize = 1_024;
+pub(crate) const MAX_SNAPSHOT_LAYOUT_DEPTH: usize = 64;
+pub(crate) const MAX_SNAPSHOT_LAYOUT_NODES: usize = MAX_SNAPSHOT_PANES * 2 - 1;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SessionSnapshot {
+    pub(crate) workspaces: Vec<WorkspaceSnapshot>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct WorkspaceSnapshot {
+    pub(crate) id: WorkspaceId,
+    pub(crate) name: String,
+    pub(crate) root_directory: PathBuf,
+    pub(crate) worktree: Option<WorktreeAssociation>,
+    pub(crate) tabs: Vec<TabSnapshot>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct TabSnapshot {
+    pub(crate) id: TabId,
+    pub(crate) name: String,
+    pub(crate) run: Option<String>,
+    pub(crate) panes: Vec<PaneSnapshot>,
+    pub(crate) focused_pane: PaneId,
+    pub(crate) focus_history: Vec<PaneId>,
+    pub(crate) layout: LayoutSnapshot,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct PaneSnapshot {
+    pub(crate) id: PaneId,
+    pub(crate) content: crate::PaneContent,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct LayoutSnapshot {
+    pub(crate) root: u32,
+    pub(crate) nodes: Vec<LayoutNodeSnapshot>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum LayoutNodeSnapshot {
+    Pane(PaneId),
+    Split {
+        direction: SplitDirection,
+        ratio: f32,
+        first: u32,
+        second: u32,
+    },
+}
+
+impl LayoutSnapshot {
+    pub(crate) fn from_layout(layout: &PaneLayout) -> Self {
+        let mut pending = vec![layout];
+        let mut nodes = Vec::new();
+        let mut cursor = 0;
+
+        while let Some(layout) = pending.get(cursor).copied() {
+            let node = match layout {
+                PaneLayout::Pane(pane_id) => LayoutNodeSnapshot::Pane(*pane_id),
+                PaneLayout::Split {
+                    direction,
+                    ratio,
+                    first,
+                    second,
+                } => {
+                    let first_index = u32::try_from(pending.len())
+                        .expect("a durable layout has fewer than u32::MAX nodes");
+                    pending.push(first);
+                    let second_index = u32::try_from(pending.len())
+                        .expect("a durable layout has fewer than u32::MAX nodes");
+                    pending.push(second);
+                    LayoutNodeSnapshot::Split {
+                        direction: *direction,
+                        ratio: *ratio,
+                        first: first_index,
+                        second: second_index,
+                    }
+                }
+            };
+            nodes.push(node);
+            cursor += 1;
+        }
+
+        Self { root: 0, nodes }
+    }
+}
+
+impl SessionSnapshot {
+    pub fn root_paths(&self) -> impl Iterator<Item = &Path> {
+        self.workspaces.iter().flat_map(|workspace| {
+            std::iter::once(workspace.root_directory.as_path()).chain(
+                workspace
+                    .worktree
+                    .iter()
+                    .map(|worktree| worktree.parent_root_directory()),
+            )
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SnapshotError {
+    Invalid(&'static str),
+}
+
+impl fmt::Display for SnapshotError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Invalid(reason) => write!(formatter, "invalid Session Snapshot: {reason}"),
+        }
+    }
+}
+
+impl std::error::Error for SnapshotError {}
 
 impl Session {
     pub fn snapshot(&self) -> SessionSnapshot {

@@ -1,26 +1,5 @@
 use super::*;
 
-/// Interactive shells a Pane may run, by lower-cased file name without `.exe`: the
-/// ones that accept a command line typed at their prompt. Shared by launch (idle
-/// shell check) and process identification (a shell wrapping an agent).
-pub(crate) const KNOWN_SHELLS: &[&str] = &[
-    "sh",
-    "bash",
-    "dash",
-    "zsh",
-    "fish",
-    "ksh",
-    "mksh",
-    "csh",
-    "tcsh",
-    "elvish",
-    "xonsh",
-    "nu",
-    "pwsh",
-    "powershell",
-    "cmd",
-];
-
 /// What PowerShell on Windows runs after its profile: a prompt hook that reports the
 /// directory with OSC 9;9, then the shell integration when the Server turned it on (ADR
 /// 0080), read as text so the execution policy, which governs script files, cannot
@@ -72,7 +51,6 @@ pub struct PaneEnvironment {
 }
 
 impl PaneEnvironment {
-    pub const ENV: &'static str = "CONDR_ENV";
     pub const PANE_ID: &'static str = "CONDR_PANE_ID";
     pub const SOCKET_PATH: &'static str = "CONDR_SOCKET_PATH";
     pub const BIN_PATH: &'static str = "CONDR_BIN_PATH";
@@ -83,7 +61,7 @@ impl PaneEnvironment {
     /// front of `PATH`, so a portable or `cargo run` build has `condr` on the Pane's PATH
     /// without an install step.
     pub fn apply(&self, command: &mut CommandBuilder) {
-        command.env(Self::ENV, "1");
+        command.env(crate::agent::hook::IN_PANE, "1");
         command.env(Self::PANE_ID, self.pane_id.as_u64().to_string());
         command.env(Self::SOCKET_PATH, &self.socket_path);
         if let Some(root) = &self.workspace_root {

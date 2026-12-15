@@ -6,9 +6,9 @@
 
 | 入口 | 职责与主要子模块 |
 | --- | --- |
-| `crates/condr-core/src/session.rs` | Session 模型；`workspace` 管理 Workspace/Tab，`pane` 管理 Pane 操作，`layout` 处理布局几何，`snapshot` 校验和恢复结构 |
+| `crates/condr-core/src/session.rs` | Session 模型；`workspace` 管理 Workspace/Tab，`pane` 管理 Pane 操作，`layout` 处理布局几何，`snapshot` 定义 Session Snapshot 及其上限，并校验和恢复结构；它的字节编解码与线上共用，在 `protocol/pb/session.rs`（ADR 0028） |
 | `crates/condr-core/src/protocol.rs` | 协议公共入口和限制；`messages` 定义消息，`framing` 编解码帧，`bootstrap` 组装分块快照 |
-| `crates/condr-core/src/agent/mod.rs` | Agent 领域类型和 `AgentKind::spec()`；每种 Agent 一个模块（如 `claude.rs`）放它的 `AgentSpec`（ADR 0035），`process` 识别进程，`event` 定义 Hook 事件，`detector` 更新状态，`hook` 发送 Hook，`hooks` 是各 Agent 共用的四类 Hook 安装格式 |
+| `crates/condr-core/src/agent/mod.rs` | Agent 领域类型和 `AgentKind::spec()`；每种 Agent 一个模块（如 `claude.rs`）放它的 `AgentSpec`（ADR 0035），`process` 识别进程并持有已知 Shell 列表，`discovery` 找 PATH 上的 Agent CLI（公开为 `condr_core::agent_discovery`），`event` 定义 Hook 事件，`detector` 更新状态，`hook` 发送 Hook，`hooks` 是各 Agent 共用的四类 Hook 安装格式 |
 | `crates/condr-core/src/terminal.rs` | 终端公共入口；`runtime` 集中管理 PTY 启动、失败回滚与关闭，`input_queue`/`pty_io`/`resize` 处理 I/O，`osc`/`notices` 截获上报，`probes` 探测进程与 cwd，`shell` 配置 Shell，`view`/`view_source` 生成和传输视图 |
 | `crates/condr-client/src/connection.rs` | `ClientConnection<S>`、`Cancellation<S>` 与 `Refused`；`ServerStream`、`Connector` 两个 trait 把它们与具体传输分开，Server 的 `client.rs` 用别名接上桌面的 `Endpoint` |
 | `crates/condr-client/src/noise.rs` | Noise 握手与加密记录的两端；接受连接的一侧经 `Authority` 读取本机密钥和已配对 Device，`key` 定义密钥类型，`tcp` 定义 `TcpEndpoint` 与拨号 |
@@ -42,7 +42,9 @@
 | `crates/condr-gui/src/app/left_sidebar.rs` | 左侧栏树；`drag_drop` 管理拖放，`icon` 定义状态图标，`item` 呈现树节点 |
 | `crates/condr-gui/src/terminal_element.rs` | GPUI Element 及完整的 `prepaint`/`paint` 实现；`cache` 缓存 shaping，`colors` 计算颜色，`geometry` 计算绘制区域，`input` 映射输入 |
 
-模块文件开头集中声明 `mod`、导入和重导出，之后是类型和实现。公共路径通过入口文件显式重导出；内部协作只开放到需要访问的共同父模块。共享状态仍由原来的所有者管理，相关实现可以放在子模块中。
+condr-core 的模块单向依赖，从下到上依次是：`uri`、`network`、`clone`、`process_tree`、`agent`、`session`、`files`、`git`、`task`、`team`、`terminal`、`protocol`，最上面是只在 `runtime` 里的 `paths`、`config`、`update`、`repository_commands`。每个模块只引用比它低的模块；`runtime` 门后的代码（在 `mod` 行上门控，ADR 0039）站在全部词汇之上，另外可以用 `protocol`。唯一的例外是 `terminal/view/wire.rs` 用 `protocol::pb`：它属于协议，留在终端视图旁边（ADR 0028、0039）。下层要用上层的常量或小类型时，把它挪到用它的最低一层，不加反向引用；`tests/module_layers.rs` 检查这条规则，新加的顶层模块要先在它的 `LAYERS` 里排好位置。
+
+模块文件开头集中声明 `mod`、导入和重导出，之后是类型和实现。公共路径通过入口文件显式重导出，换了所有者的项跟着所有者的路径走（领域词汇挂在根上，协议自己的类型和上限在 `protocol::` 下）；内部协作只开放到需要访问的共同父模块。共享状态仍由原来的所有者管理，相关实现可以放在子模块中。
 
 功能状态使用普通 struct，由连接或 GUI 根实体持有；生命周期规则放在状态所属模块，根实体调用其清理入口。Pane/Workspace 移除与整条连接替换复用同一保留规则，并始终用连接与领域 ID 共同标识目标。Session 的 Server 权威不变：GUI 只在接收结构时恢复和校验，普通查询借用模型，Dock 需要本地推演时显式复制。
 

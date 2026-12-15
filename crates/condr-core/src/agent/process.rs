@@ -105,9 +105,30 @@ fn is_runtime_or_shell(name: &str) -> bool {
         || is_shell(name)
 }
 
+/// Interactive shells a Pane may run, by lower-cased file name without `.exe`: the
+/// ones that accept a command line typed at their prompt. Shared by launch (idle
+/// shell check) and process identification (a shell wrapping an agent).
+pub(crate) const KNOWN_SHELLS: &[&str] = &[
+    "sh",
+    "bash",
+    "dash",
+    "zsh",
+    "fish",
+    "ksh",
+    "mksh",
+    "csh",
+    "tcsh",
+    "elvish",
+    "xonsh",
+    "nu",
+    "pwsh",
+    "powershell",
+    "cmd",
+];
+
 /// A shell wrapping a command, as opposed to a runtime that *is* the agent's process.
 pub(crate) fn is_shell(name: &str) -> bool {
-    crate::terminal::KNOWN_SHELLS.contains(&normalized_lookup_name(path_basename(name)).as_str())
+    KNOWN_SHELLS.contains(&normalized_lookup_name(path_basename(name)).as_str())
 }
 
 #[cfg(test)]

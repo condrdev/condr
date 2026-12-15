@@ -3,7 +3,8 @@
 
 use super::workspace::{caller_workspace, tab_info, workspace_info};
 use super::*;
-use condr_core::protocol::{WorktreeSetup, WorktreeTeardown};
+use condr_core::WorktreeSetup;
+use condr_core::protocol::WorktreeTeardown;
 use std::io::Read as _;
 
 #[derive(Subcommand)]

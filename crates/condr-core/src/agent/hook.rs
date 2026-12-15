@@ -14,6 +14,9 @@ mod report;
 #[cfg(feature = "runtime")]
 pub use report::run;
 
+/// Set to `1` in every Pane's environment; a hook run outside a Condr Pane reports nothing.
+pub(crate) const IN_PANE: &str = "CONDR_ENV";
+
 /// How much of the agent's JSON is parsed; the rest is drained so the agent's write
 /// never fails with EPIPE, but a pasted file in a tool result is not worth reading.
 const MAX_PARSED_STDIN: usize = 64 * 1024;

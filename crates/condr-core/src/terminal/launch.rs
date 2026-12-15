@@ -132,7 +132,7 @@ impl TerminalLaunchProbe {
     /// instance and launch reservation again before submitting the returned command.
     pub fn command(
         &self,
-        installation: &crate::agent_discovery::AgentInstallation,
+        installation: &crate::agent::discovery::AgentInstallation,
         args: &[String],
     ) -> io::Result<String> {
         let ShellReadiness::Ready(shell) = self.readiness() else {

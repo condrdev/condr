@@ -722,7 +722,7 @@ fn a_worktree_is_made_ready_before_its_agent_and_runs_its_declared_commands() {
             parent_workspace_id: condr_core::WorkspaceId::from_u64(parent.parse().unwrap()),
             branch: "feat/shown".into(),
             start: Some("main".into()),
-            setup: condr_core::protocol::WorktreeSetup::Run(Some("printf other".into())),
+            setup: condr_core::WorktreeSetup::Run(Some("printf other".into())),
             folder: None,
             copy_include: true,
         })

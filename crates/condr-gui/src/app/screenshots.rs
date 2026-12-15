@@ -1216,7 +1216,7 @@ fn git_graph(
             parent_workspace_id: workspace_id,
             branch: "fix/ranking".into(),
             start: None,
-            setup: condr_core::protocol::WorktreeSetup::IfApproved,
+            setup: condr_core::WorktreeSetup::IfApproved,
             folder: None,
             copy_include: true,
         })

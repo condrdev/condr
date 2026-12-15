@@ -28,12 +28,10 @@ pub use write::{
     DROPS_DIRECTORY, TransferRefusal, Upload, begin_drop, begin_upload, mutate_file, open_download,
 };
 
+/// A side of a diff larger than this is not diffed; the file shows as too large.
+pub const MAX_DIFF_BYTES: u64 = 1024 * 1024;
 /// The largest file the Preview Pane shows; larger ones yield a placeholder like a diff.
-pub const MAX_FILE_BYTES: u64 = crate::MAX_DIFF_BYTES;
-/// The largest image the Preview Pane shows (ADR 0037): its bytes ride one reply frame,
-/// with room left for the reply's own fields.
-// ponytail: one frame per image; chunk the reply if larger screenshots need showing.
-pub const MAX_IMAGE_BYTES: u64 = (crate::protocol::MAX_FRAME_SIZE - 64 * 1024) as u64;
+pub const MAX_FILE_BYTES: u64 = MAX_DIFF_BYTES;
 /// The extensions, lower case, whose files are sent as image bytes rather than probed for
 /// text (ADR 0037). SVG is text and reaches the Client as such.
 pub const IMAGE_EXTENSIONS: &[&str] = &[

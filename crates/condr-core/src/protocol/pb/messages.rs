@@ -10,7 +10,7 @@ use super::team::{
     decode_team_log_update, decode_team_reply, encode_team_log_update, encode_team_reply,
 };
 use super::*;
-use crate::agent_discovery::AgentInstallation;
+use crate::agent::discovery::AgentInstallation;
 use crate::agent_hooks::HooksReport;
 use crate::protocol::{
     AgentCommand, AgentError, AgentInfo, AgentResponse, BootstrapBatch, BootstrapHeader,
@@ -21,7 +21,7 @@ use crate::protocol::{
     ServerSettings, SessionEvent, SessionId, SessionOverview, TerminalFrameBatch,
     TerminalFrameChunk, UnknownMessage, WorkspaceGitSnapshot,
 };
-use crate::snapshot::MAX_SNAPSHOT_PANES;
+use crate::session::MAX_SNAPSHOT_PANES;
 use crate::{
     AgentKind, AgentSnapshot, BrowsedDirectory, CommitDetails, DirectoryListing, FileContent,
     FileDiff, FileKind, FileMutation, FileMutationResult, GitLog, LogStart, OldFile, PaneId,
@@ -2903,11 +2903,8 @@ fn decode_server_message(message: server_message::Message) -> WireResult<ServerM
 
 /// Unspecified and any value this build does not know are `IfApproved`: a declared setup
 /// never runs without the person's approval (ADR 0084). `command` is what the person saw.
-pub(super) fn decode_worktree_setup(
-    raw: i32,
-    command: Option<String>,
-) -> crate::protocol::WorktreeSetup {
-    use crate::protocol::WorktreeSetup;
+pub(super) fn decode_worktree_setup(raw: i32, command: Option<String>) -> crate::WorktreeSetup {
+    use crate::WorktreeSetup;
     match super::WorktreeSetup::try_from(raw) {
         Ok(super::WorktreeSetup::Run) => WorktreeSetup::Run(command),
         Ok(super::WorktreeSetup::Skip) => WorktreeSetup::Skip,
@@ -2915,29 +2912,23 @@ pub(super) fn decode_worktree_setup(
     }
 }
 
-pub(super) fn encode_worktree_folder(
-    folder: &crate::protocol::WorktreeFolder,
-) -> super::WorktreeFolder {
+pub(super) fn encode_worktree_folder(folder: &crate::WorktreeFolder) -> super::WorktreeFolder {
     super::WorktreeFolder {
         location: folder.location.to_string_lossy().into_owned(),
         name: folder.name.clone(),
     }
 }
 
-pub(super) fn decode_worktree_folder(
-    folder: super::WorktreeFolder,
-) -> crate::protocol::WorktreeFolder {
-    crate::protocol::WorktreeFolder {
+pub(super) fn decode_worktree_folder(folder: super::WorktreeFolder) -> crate::WorktreeFolder {
+    crate::WorktreeFolder {
         location: PathBuf::from(folder.location),
         name: folder.name,
     }
 }
 
 /// The setup's wire value and, for `Run`, the setup the person saw.
-pub(super) fn encode_worktree_setup(
-    setup: &crate::protocol::WorktreeSetup,
-) -> (i32, Option<String>) {
-    use crate::protocol::WorktreeSetup;
+pub(super) fn encode_worktree_setup(setup: &crate::WorktreeSetup) -> (i32, Option<String>) {
+    use crate::WorktreeSetup;
     let (value, command) = match setup {
         WorktreeSetup::IfApproved => (super::WorktreeSetup::IfApproved, None),
         WorktreeSetup::Run(command) => (super::WorktreeSetup::Run, command.clone()),

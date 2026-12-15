@@ -314,7 +314,7 @@ fn a_worktree_goes_where_it_was_told_and_copies_ignored_files_only_when_asked() 
         },
     );
     let parent_workspace_id = state.session.workspaces()[0].id();
-    let folder = |name: &str| condr_core::protocol::WorktreeFolder {
+    let folder = |name: &str| condr_core::WorktreeFolder {
         location: temp.join("elsewhere"),
         name: name.into(),
     };
@@ -322,7 +322,7 @@ fn a_worktree_goes_where_it_was_told_and_copies_ignored_files_only_when_asked() 
         parent_workspace_id,
         branch: branch.into(),
         start: None,
-        setup: condr_core::protocol::WorktreeSetup::Skip,
+        setup: condr_core::WorktreeSetup::Skip,
         folder,
         copy_include,
     };
@@ -398,7 +398,7 @@ fn layout_commands_create_and_remove_a_managed_worktree_without_deleting_its_bra
             parent_workspace_id,
             branch: "feature/server-flow".into(),
             start: None,
-            setup: condr_core::protocol::WorktreeSetup::IfApproved,
+            setup: condr_core::WorktreeSetup::IfApproved,
             folder: None,
             copy_include: true,
         },
@@ -522,7 +522,7 @@ fn failed_managed_worktree_removal_restarts_its_live_terminals() {
             parent_workspace_id,
             branch: "feature/removal-recovery".into(),
             start: None,
-            setup: condr_core::protocol::WorktreeSetup::IfApproved,
+            setup: condr_core::WorktreeSetup::IfApproved,
             folder: None,
             copy_include: true,
         },
@@ -629,7 +629,7 @@ fn stopping_server_rolls_back_a_prepared_worktree() {
         parent_workspace_id,
         branch: "feature/cancelled".into(),
         start: None,
-        setup: condr_core::protocol::WorktreeSetup::IfApproved,
+        setup: condr_core::WorktreeSetup::IfApproved,
         folder: None,
         copy_include: true,
     };

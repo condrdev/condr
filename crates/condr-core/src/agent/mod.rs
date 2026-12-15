@@ -12,6 +12,7 @@ mod codex;
 mod copilot;
 mod cursor;
 mod detector;
+pub mod discovery;
 mod event;
 mod goose;
 mod grok;
@@ -39,7 +40,7 @@ pub use detector::{AgentDetector, AgentPublish, ProcessProbeResult};
 pub(crate) use event::{AGENT_EVENT_OSC_PREFIX, MAX_AGENT_EVENT_BYTES};
 pub use event::{AgentEvent, AgentEventKind};
 #[cfg(feature = "runtime")]
-pub(crate) use process::is_shell;
+pub(crate) use process::{KNOWN_SHELLS, is_shell};
 #[cfg(feature = "runtime")]
 pub use process::{ProcessInfo, identify_agent_among, identify_agent_process};
 pub use program_status::{BlockedKind, ProgramState, ProgramStatus};

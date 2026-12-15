@@ -6,7 +6,8 @@
 use super::dialogs::field_error;
 use super::*;
 use condr_core::GitBranches;
-use condr_core::protocol::{RepositorySettings, WorktreeFolder, WorktreeSetup};
+use condr_core::protocol::RepositorySettings;
+use condr_core::{WorktreeFolder, WorktreeSetup};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectItem, SelectState};
 use rust_i18n::t;

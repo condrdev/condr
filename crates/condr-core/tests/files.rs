@@ -3,9 +3,10 @@ use std::path::{Path, PathBuf};
 
 use relative_path::RelativePath;
 
+use condr_core::protocol::MAX_IMAGE_BYTES;
 use condr_core::{
-    FileContent, FileKind, FileMutation, FileMutationResult, MAX_FILE_BYTES, MAX_IMAGE_BYTES,
-    browse_directory, file_version, list_directory, mutate_file, read_file,
+    FileContent, FileKind, FileMutation, FileMutationResult, MAX_FILE_BYTES, browse_directory,
+    file_version, list_directory, mutate_file, read_file,
 };
 
 fn scratch(name: &str) -> PathBuf {

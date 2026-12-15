@@ -172,7 +172,7 @@ pub enum StartPlace {
     NewWorktree {
         branch: Option<String>,
         start: Option<String>,
-        folder: Option<crate::protocol::WorktreeFolder>,
+        folder: Option<crate::WorktreeFolder>,
         copy_include: bool,
     },
 }
@@ -222,7 +222,7 @@ pub enum TaskCommand {
         place: Option<StartPlace>,
         agent: AgentKind,
         /// What a new worktree's declared setup does (ADR 0084).
-        setup: crate::protocol::WorktreeSetup,
+        setup: crate::WorktreeSetup,
     },
 }
 

@@ -523,13 +523,13 @@ fn tasks_round_trip_in_records_events_requests_and_replies() {
             task: id,
             place: None,
             agent: crate::AgentKind::Codex,
-            setup: crate::protocol::WorktreeSetup::Skip,
+            setup: crate::WorktreeSetup::Skip,
         },
         crate::TaskCommand::Start {
             task: id,
             place: Some(crate::StartPlace::Continue),
             agent: crate::AgentKind::Claude,
-            setup: crate::protocol::WorktreeSetup::IfApproved,
+            setup: crate::WorktreeSetup::IfApproved,
         },
         crate::TaskCommand::Start {
             task: id,
@@ -537,21 +537,21 @@ fn tasks_round_trip_in_records_events_requests_and_replies() {
                 2,
             ))),
             agent: crate::AgentKind::OpenCode,
-            setup: crate::protocol::WorktreeSetup::Run(None),
+            setup: crate::WorktreeSetup::Run(None),
         },
         crate::TaskCommand::Start {
             task: id,
             place: Some(crate::StartPlace::NewWorktree {
                 branch: Some("worktree/x".into()),
                 start: Some("origin/main".into()),
-                folder: Some(crate::protocol::WorktreeFolder {
+                folder: Some(crate::WorktreeFolder {
                     location: "/src/api.worktrees".into(),
                     name: "x".into(),
                 }),
                 copy_include: false,
             }),
             agent: crate::AgentKind::Copilot,
-            setup: crate::protocol::WorktreeSetup::Skip,
+            setup: crate::WorktreeSetup::Skip,
         },
         crate::TaskCommand::Start {
             task: id,
@@ -562,7 +562,7 @@ fn tasks_round_trip_in_records_events_requests_and_replies() {
                 copy_include: true,
             }),
             agent: crate::AgentKind::Copilot,
-            setup: crate::protocol::WorktreeSetup::Run(Some("pnpm install\nmake".into())),
+            setup: crate::WorktreeSetup::Run(Some("pnpm install\nmake".into())),
         },
     ] {
         let message = ClientMessage::Task {

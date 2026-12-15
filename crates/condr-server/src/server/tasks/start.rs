@@ -5,8 +5,8 @@
 
 use super::launch::{LaunchFailure, commit_layout};
 use super::*;
+use condr_core::WorktreeSetup;
 use condr_core::agent_discovery::AgentInstallation;
-use condr_core::protocol::WorktreeSetup;
 use condr_core::{
     AgentKind, StartPlace, TabId, TaskError, TaskId, TaskResponse, branch_is_checked_out,
     default_task_branch, delete_branch_at, task_error,

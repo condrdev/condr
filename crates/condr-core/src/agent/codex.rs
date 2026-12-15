@@ -53,7 +53,7 @@ const HOOKS: &[HookEntry] = &[
 fn enable_hooks() -> Result<(), String> {
     // Discovery also finds `codex.cmd`, which a bare `Command::new("codex")` cannot on
     // Windows.
-    let codex = crate::agent_discovery::discover()
+    let codex = crate::agent::discovery::discover()
         .into_iter()
         .find(|found| found.kind == AgentKind::Codex)
         .map_or_else(|| SPEC.executable.into(), |found| found.executable);

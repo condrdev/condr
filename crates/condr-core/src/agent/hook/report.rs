@@ -23,7 +23,7 @@ pub fn run(agent: &str, event: &str) -> bool {
         // The status still travels only over OSC.
         let _ = writeln!(std::io::stdout().lock(), "{reply}");
     }
-    if std::env::var_os(crate::PaneEnvironment::ENV).is_none_or(|value| value != "1") {
+    if std::env::var_os(super::IN_PANE).is_none_or(|value| value != "1") {
         return false;
     }
     let input = HookInput::read();

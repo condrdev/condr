@@ -306,9 +306,9 @@ fn task(
                     place,
                     agent,
                     setup: if trust {
-                        condr_core::protocol::WorktreeSetup::Run(None)
+                        condr_core::WorktreeSetup::Run(None)
                     } else {
-                        condr_core::protocol::WorktreeSetup::IfApproved
+                        condr_core::WorktreeSetup::IfApproved
                     },
                 },
             )?

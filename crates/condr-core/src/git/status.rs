@@ -19,6 +19,7 @@ use relative_path::{RelativePath, RelativePathBuf};
 
 use super::changes::*;
 use super::repository::{GitBase, GitError, GitRepository, git_error};
+use crate::MAX_DIFF_BYTES;
 
 pub(super) const DIFF_CONTEXT_LINES: u32 = 3;
 

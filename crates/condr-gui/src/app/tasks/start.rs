@@ -325,7 +325,7 @@ impl Condr {
             return;
         };
         let worktree = form.start.worktree.clone();
-        let mut setup = condr_core::protocol::WorktreeSetup::IfApproved;
+        let mut setup = condr_core::WorktreeSetup::IfApproved;
         let place = match place {
             Where::Continue => StartPlace::Continue,
             Where::Existing => match workspace {

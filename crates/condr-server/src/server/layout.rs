@@ -44,7 +44,7 @@ pub(super) enum ExternalLayoutPlan {
         root_directory: Option<PathBuf>,
         /// What its declared setup does (ADR 0084), whether the include file is copied
         /// (ADR 0087), and who hears what failed to copy.
-        setup: condr_core::protocol::WorktreeSetup,
+        setup: condr_core::WorktreeSetup,
         copy_include: bool,
         requester: Option<ClientWriter>,
     },
@@ -448,9 +448,7 @@ fn workspace_directory(parent: &std::path::Path, name: &str) -> Result<PathBuf, 
 
 /// A new worktree's folder, joined here with this Server's separator; git makes its
 /// location when it does not exist yet (ADR 0087).
-pub(super) fn worktree_folder(
-    folder: &condr_core::protocol::WorktreeFolder,
-) -> Result<PathBuf, String> {
+pub(super) fn worktree_folder(folder: &condr_core::WorktreeFolder) -> Result<PathBuf, String> {
     if !folder.location.is_absolute() {
         return Err(format!(
             "the location must be an absolute path: {}",

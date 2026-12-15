@@ -9,8 +9,6 @@ mod encode;
 mod image;
 #[cfg(feature = "runtime")]
 mod input_queue;
-#[cfg(all(feature = "runtime", windows))]
-mod job;
 #[cfg(feature = "runtime")]
 mod launch;
 #[cfg(feature = "runtime")]
@@ -65,12 +63,12 @@ pub(crate) use view::{
     decode_position, decode_selection, decode_size, encode_position, encode_selection,
 };
 
+#[cfg(all(feature = "runtime", windows))]
+use crate::process_tree::Job;
 #[cfg(feature = "runtime")]
 pub use cursor_settle::CURSOR_POSITION_SETTLE;
 #[cfg(feature = "runtime")]
 pub use image::TerminalImage;
-#[cfg(all(feature = "runtime", windows))]
-pub(crate) use job::Job;
 #[cfg(feature = "runtime")]
 pub use launch::{
     ShellReadiness, TerminalLaunchProbe, clone_command, script_command, script_program,
@@ -86,8 +84,6 @@ pub use probes::{
 };
 #[cfg(feature = "runtime")]
 pub use runtime::TerminalRuntime;
-#[cfg(feature = "runtime")]
-pub(crate) use shell::KNOWN_SHELLS;
 #[cfg(feature = "runtime")]
 pub use shell::{PaneEnvironment, default_shell_program};
 #[cfg(feature = "runtime")]

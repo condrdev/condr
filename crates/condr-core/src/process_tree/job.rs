@@ -3,7 +3,7 @@
 // The Win32 Job API has no safe wrapper that adopts the process portable-pty spawned.
 #![allow(unsafe_code)]
 
-use super::*;
+use std::io;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
 use windows_sys::Win32::Foundation::{ERROR_MORE_DATA, HANDLE};
 use windows_sys::Win32::System::JobObjects::{
@@ -59,7 +59,7 @@ impl Job {
         check(unsafe { TerminateJobObject(self.handle(), 1) })
     }
 
-    pub(super) fn active_processes(&self) -> io::Result<u32> {
+    pub(crate) fn active_processes(&self) -> io::Result<u32> {
         // SAFETY: all-zero is a valid value of this plain C struct.
         let mut info: JOBOBJECT_BASIC_ACCOUNTING_INFORMATION = unsafe { std::mem::zeroed() };
         // SAFETY: the pointer and length describe `info`, which outlives the call.
@@ -76,7 +76,7 @@ impl Job {
     }
 
     /// The PIDs of the processes in the Job now, the shell among them while it runs.
-    pub(super) fn process_ids(&self) -> io::Result<Vec<u32>> {
+    pub(crate) fn process_ids(&self) -> io::Result<Vec<u32>> {
         let header = std::mem::offset_of!(JOBOBJECT_BASIC_PROCESS_ID_LIST, ProcessIdList);
         let mut capacity = 16;
         loop {

@@ -3,7 +3,6 @@
 #![cfg_attr(not(feature = "runtime"), allow(dead_code))]
 
 mod agent;
-pub mod agent_discovery;
 mod clone;
 #[cfg(feature = "runtime")]
 mod config;
@@ -18,7 +17,6 @@ pub mod protocol;
 #[cfg(feature = "runtime")]
 mod repository_commands;
 mod session;
-mod snapshot;
 mod task;
 mod team;
 mod terminal;
@@ -29,8 +27,8 @@ pub mod uri;
 pub use agent::{
     AgentAlert, AgentDetector, AgentDisplayState, AgentEvent, AgentEventKind, AgentKind,
     AgentPublish, AgentResume, AgentSnapshot, AgentSpec, AgentState, AgentSupport, BlockedKind,
-    InitialPrompt, ProcessProbeResult, ProgramState, ProgramStatus, hook as agent_hook,
-    hooks as agent_hooks,
+    InitialPrompt, ProcessProbeResult, ProgramState, ProgramStatus, discovery as agent_discovery,
+    hook as agent_hook, hooks as agent_hooks,
 };
 #[cfg(feature = "runtime")]
 pub use agent::{ProcessInfo, identify_agent_among, identify_agent_process};
@@ -44,7 +42,7 @@ pub use condr_ghostty_vt::codepoint_width;
 pub use config::{config_path, read_config_text, read_config_value, update_config_values};
 pub use files::{
     BrowsedDirectory, DirectoryEntry, DirectoryListing, FileContent, FileKind, FileMutation,
-    FileMutationResult, MAX_DIRECTORY_ENTRIES, MAX_FILE_BYTES, MAX_IMAGE_BYTES,
+    FileMutationResult, MAX_DIFF_BYTES, MAX_DIRECTORY_ENTRIES, MAX_FILE_BYTES,
     create_transfer_temp, file_version, is_image, is_transfer_temp, local_name, place_transfer,
     valid_directory_path, valid_local_name,
 };
@@ -56,8 +54,8 @@ pub use files::{
 pub use git::{
     CommitDetails, CommitPerson, CommitSummary, DiffHunk, DiffLine, DiffLineKind, FileDiff,
     FileDiffContent, GIT_LOG_PAGE, GitBranches, GitChangeEntry, GitChangeStatus, GitChanges,
-    GitDiffStat, GitLog, GitRef, GitUpstream, LinkedWorktree, LogFilter, LogStart, MAX_DIFF_BYTES,
-    MAX_GIT_CHANGES, OldFile,
+    GitDiffStat, GitLog, GitRef, GitUpstream, LinkedWorktree, LogFilter, LogStart, MAX_GIT_CHANGES,
+    OldFile, WorktreeFolder, WorktreeSetup,
 };
 #[cfg(feature = "runtime")]
 pub use git::{
@@ -80,10 +78,9 @@ pub use protocol::RunConfiguration;
 pub use repository_commands::{COMMANDS_FILE, RepositoryCommands, commands_root};
 pub use session::{
     CloseOutcome, Pane, PaneContent, PaneDirection, PaneId, PaneLayout, PaneRect, Session,
-    SplitDirection, Tab, TabId, Viewer, ViewerKind, Workspace, WorkspaceId, WorktreeAssociation,
-    valid_diff_path,
+    SessionSnapshot, SnapshotError, SplitDirection, Tab, TabId, Viewer, ViewerKind, Workspace,
+    WorkspaceId, WorktreeAssociation, valid_diff_path,
 };
-pub use snapshot::{SessionSnapshot, SnapshotError};
 #[cfg(feature = "runtime")]
 pub use task::default_task_branch;
 pub use task::{

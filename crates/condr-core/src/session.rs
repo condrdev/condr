@@ -3,14 +3,15 @@ mod pane;
 mod snapshot;
 mod workspace;
 
-use crate::snapshot::{
-    LayoutNodeSnapshot, LayoutSnapshot, MAX_SNAPSHOT_LAYOUT_DEPTH, MAX_SNAPSHOT_LAYOUT_NODES,
-    MAX_SNAPSHOT_PANES, MAX_SNAPSHOT_TABS, MAX_SNAPSHOT_WORKSPACES, PaneSnapshot, SessionSnapshot,
-    SnapshotError, TabSnapshot, WorkspaceSnapshot,
-};
 use layout::*;
 use relative_path::{RelativePath, RelativePathBuf};
 use serde::{Deserialize, Serialize};
+pub(crate) use snapshot::{
+    LayoutNodeSnapshot, LayoutSnapshot, MAX_SNAPSHOT_BYTES, MAX_SNAPSHOT_LAYOUT_DEPTH,
+    MAX_SNAPSHOT_LAYOUT_NODES, MAX_SNAPSHOT_PANES, MAX_SNAPSHOT_TABS, MAX_SNAPSHOT_WORKSPACES,
+    PaneSnapshot, TabSnapshot, WorkspaceSnapshot,
+};
+pub use snapshot::{SessionSnapshot, SnapshotError};
 use std::{
     collections::HashSet,
     path::{Path, PathBuf},

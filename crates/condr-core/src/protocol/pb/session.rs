@@ -1,9 +1,10 @@
 //! The Session Snapshot, and the agent, Git and file types Session messages carry.
 
 use super::*;
-use crate::snapshot::{
-    LayoutNodeSnapshot, LayoutSnapshot, MAX_SNAPSHOT_LAYOUT_NODES, MAX_SNAPSHOT_PANES,
-    MAX_SNAPSHOT_TABS, MAX_SNAPSHOT_WORKSPACES, PaneSnapshot, TabSnapshot, WorkspaceSnapshot,
+use crate::session::{
+    LayoutNodeSnapshot, LayoutSnapshot, MAX_SNAPSHOT_BYTES, MAX_SNAPSHOT_LAYOUT_NODES,
+    MAX_SNAPSHOT_PANES, MAX_SNAPSHOT_TABS, MAX_SNAPSHOT_WORKSPACES, PaneSnapshot, TabSnapshot,
+    WorkspaceSnapshot,
 };
 use crate::{
     AgentKind, AgentResume, AgentSnapshot, AgentState, CommitDetails, CommitPerson, CommitSummary,
@@ -11,9 +12,38 @@ use crate::{
     FileDiffContent, FileKind, GitChangeEntry, GitChangeStatus, GitChanges, GitDiffStat, GitLog,
     GitRef, GitUpstream, PaneContent, PaneDirection, PaneId, SessionSnapshot, SplitDirection,
     TabId, Viewer, WorkspaceId, WorktreeAssociation,
-    agent_discovery::AgentInstallation,
+    agent::discovery::AgentInstallation,
     agent_hooks::{HooksAction, HooksReport, HooksState},
 };
+use prost::Message as _;
+
+impl SessionSnapshot {
+    /// The Snapshot as written to disk: the same protobuf message the wire carries
+    /// (ADR 0028). Fails for a path that is not UTF-8 or a Snapshot over the size limit.
+    pub fn to_bytes(&self) -> Result<Vec<u8>, String> {
+        let wire = super::SessionSnapshot::try_from(self)?;
+        let length = wire.encoded_len();
+        if length > MAX_SNAPSHOT_BYTES {
+            return Err(format!(
+                "Session Snapshot is {length} bytes; limit is {MAX_SNAPSHOT_BYTES} bytes"
+            ));
+        }
+        Ok(wire.encode_to_vec())
+    }
+
+    /// Reads a Snapshot back. One written by a newer Server loses what this build does
+    /// not know, and one with a Tab kind it does not know is refused whole.
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, String> {
+        if bytes.len() > MAX_SNAPSHOT_BYTES {
+            return Err(format!(
+                "Session Snapshot is {} bytes; limit is {MAX_SNAPSHOT_BYTES} bytes",
+                bytes.len()
+            ));
+        }
+        let wire = super::SessionSnapshot::decode(bytes).map_err(|error| error.to_string())?;
+        Self::try_from(wire).map_err(|error| error.to_string())
+    }
+}
 
 impl TryFrom<&SessionSnapshot> for super::SessionSnapshot {
     type Error = String;

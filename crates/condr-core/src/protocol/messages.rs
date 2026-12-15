@@ -461,7 +461,7 @@ pub struct AgentInfo {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum AgentResponse {
-    Available(Vec<crate::agent_discovery::AgentInstallation>),
+    Available(Vec<crate::agent::discovery::AgentInstallation>),
     List(Vec<AgentInfo>),
     Ready(AgentInfo),
     Hooks(crate::agent_hooks::HooksReport),
@@ -851,27 +851,6 @@ pub struct GitBaseChanges {
     /// Commits on `HEAD` the base lacks, and on the base `HEAD` lacks (ADR 0083).
     pub ahead: u32,
     pub behind: u32,
-}
-
-/// A new worktree's folder, `name` in `location`: the Server joins them, since a Client on
-/// another platform would join them with its own separator (ADR 0087).
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct WorktreeFolder {
-    pub location: PathBuf,
-    pub name: String,
-}
-
-/// What a new worktree's declared setup does (ADR 0084, ADR 0087).
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub enum WorktreeSetup {
-    /// Run it when approved as it reads now; else say why not.
-    #[default]
-    IfApproved,
-    /// Approve and run it: Run setup ticked, with the setup the dialog showed, which the
-    /// file must still say; or `--trust`, `None`, whatever the file says.
-    Run(Option<String>),
-    /// Do not run it, approved or not: Run setup left unticked.
-    Skip,
 }
 
 /// What a Client may do about a refused Layout request beyond showing its reason.

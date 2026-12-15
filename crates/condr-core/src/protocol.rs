@@ -16,6 +16,7 @@ mod stream;
 use crate::{
     AgentSnapshot, PaneDirection, PaneId, SessionSnapshot, SplitDirection, TabId, TerminalColors,
     TerminalCommand, TerminalProgress, TerminalView, TerminalViewFrame, Viewer, WorkspaceId,
+    WorktreeFolder, WorktreeSetup,
 };
 use std::collections::HashSet;
 use std::fmt;
@@ -43,7 +44,7 @@ pub use messages::{
 };
 pub use messages::{
     LayoutRejection, RemovalPreview, RepositorySettings, RunConfiguration, RunEntry,
-    WorktreeFolder, WorktreeSetup, WorktreeTeardown,
+    WorktreeTeardown,
 };
 pub use pb::{
     decode_team_record, decode_team_run_record, encode_team_record, encode_team_run_record,
@@ -65,6 +66,10 @@ pub const MIN_SERVER_PROTOCOL: u32 = 1;
 /// Servers send exactly this, and a Client tells a refusal by it (ADR 0050), so it is frozen.
 pub const UNSUPPORTED_REQUEST: &str = "this Server does not support that request; update it";
 pub const MAX_FRAME_SIZE: usize = 2 * 1024 * 1024;
+/// The largest image the Preview Pane shows (ADR 0037): its bytes ride one reply frame,
+/// with room left for the reply's own fields.
+// ponytail: one frame per image; chunk the reply if larger screenshots need showing.
+pub const MAX_IMAGE_BYTES: u64 = (MAX_FRAME_SIZE - 64 * 1024) as u64;
 /// How long a subscribed Client's writer may stay silent before it sends a `Ping`, so the
 /// Server can tell a window that went away from one that is only idle (ADR 0036).
 pub const HEARTBEAT_INTERVAL: std::time::Duration = std::time::Duration::from_secs(10);

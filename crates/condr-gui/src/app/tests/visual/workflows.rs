@@ -1097,7 +1097,7 @@ fn a_worktree_setup_runs_when_ticked_and_the_run_widget_runs_a_configuration() {
     assert!(wait_until(window, |window| created(window).is_some()));
     assert_eq!(
         created(window).unwrap().setup,
-        condr_core::protocol::WorktreeSetup::Skip,
+        condr_core::WorktreeSetup::Skip,
         "a setup not yet approved is off"
     );
     window.update(|window, cx| _ = window.draw(cx));
@@ -1112,7 +1112,7 @@ fn a_worktree_setup_runs_when_ticked_and_the_run_widget_runs_a_configuration() {
     assert!(
         matches!(
             created(window).unwrap().setup,
-            condr_core::protocol::WorktreeSetup::Run(Some(shown)) if shown.contains("setup-ran"),
+            condr_core::WorktreeSetup::Run(Some(shown)) if shown.contains("setup-ran"),
         ),
         "Create carries the setup it showed"
     );
@@ -1555,7 +1555,7 @@ fn removing_a_worktree_forces_past_its_changes_and_can_skip_a_failing_teardown()
                 parent_workspace_id: parent,
                 branch: "feat/gone".into(),
                 start: None,
-                setup: condr_core::protocol::WorktreeSetup::IfApproved,
+                setup: condr_core::WorktreeSetup::IfApproved,
                 folder: None,
                 copy_include: true,
             });

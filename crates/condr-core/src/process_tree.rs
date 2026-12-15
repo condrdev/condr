@@ -2,15 +2,21 @@
 //! Unix, a Job on Windows. A shell killed alone leaves its children running, holding its
 //! output open, as a teardown's `docker compose` or a fetch's `ssh` would.
 
+#[cfg(windows)]
+mod job;
+
 use std::io;
 use std::process::{Child, Command};
+
+#[cfg(windows)]
+pub(crate) use job::Job;
 
 pub struct ProcessTree {
     child: Child,
     /// Closing it ends whatever is still in it, so on Windows nothing the child left
     /// running outlives this.
     #[cfg(windows)]
-    job: Option<crate::terminal::Job>,
+    job: Option<Job>,
 }
 
 impl ProcessTree {
@@ -26,7 +32,7 @@ impl ProcessTree {
         #[cfg(windows)]
         let job = {
             use std::os::windows::io::AsRawHandle as _;
-            crate::terminal::Job::new()
+            Job::new()
                 .and_then(|job| job.assign(child.as_raw_handle()).map(|()| job))
                 .inspect_err(|error| tracing::warn!("cannot put a child in a Job: {error}"))
                 .ok()

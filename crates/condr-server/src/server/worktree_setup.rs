@@ -5,7 +5,8 @@
 
 use super::*;
 use condr_core::RepositoryCommands;
-use condr_core::protocol::{AgentError, WorktreeSetup};
+use condr_core::WorktreeSetup;
+use condr_core::protocol::AgentError;
 use std::path::Path;
 
 /// How long a new shell has to reach its prompt before the Pane gets the command to run

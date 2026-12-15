@@ -220,8 +220,8 @@ fn worktree_command_round_trip_preserves_its_target() {
             parent_workspace_id,
             branch: "feature/phase-five".into(),
             start: Some("origin/main".into()),
-            setup: condr_core::protocol::WorktreeSetup::Run(Some("pnpm install".into())),
-            folder: Some(condr_core::protocol::WorktreeFolder {
+            setup: condr_core::WorktreeSetup::Run(Some("pnpm install".into())),
+            folder: Some(condr_core::WorktreeFolder {
                 location: "C:\\src\\condr.worktrees".into(),
                 name: "phase-five".into(),
             }),
@@ -790,7 +790,7 @@ fn the_largest_image_reply_fits_one_frame() {
         workspace_id: WorkspaceId::from_u64(u64::MAX),
         path: "a/".repeat(2048).into(),
         result: Ok(condr_core::FileContent::Image {
-            bytes: vec![7; condr_core::MAX_IMAGE_BYTES as usize],
+            bytes: vec![7; condr_core::protocol::MAX_IMAGE_BYTES as usize],
         }),
     };
     let mut frame = Vec::new();

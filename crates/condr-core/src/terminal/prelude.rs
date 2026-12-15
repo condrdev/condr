@@ -21,7 +21,8 @@ pub(super) use super::vt::{HookCut, next_hook_cut};
 pub(super) use super::vt::{MAX_MOUSE_WHEEL_STEPS, TermMode, Vt};
 pub(super) use crate::agent::{
     AGENT_EVENT_OSC_PREFIX, AGENT_POLL_INTERVAL, AgentDetector, AgentEvent, AgentPublish,
-    MAX_AGENT_EVENT_BYTES, ProcessInfo, ProcessProbeResult, ProgramStatus, identify_agent_process,
+    KNOWN_SHELLS, MAX_AGENT_EVENT_BYTES, ProcessInfo, ProcessProbeResult, ProgramStatus,
+    identify_agent_process,
 };
 pub(super) use crate::{AgentKind, AgentSnapshot, PaneId};
 #[cfg(unix)]

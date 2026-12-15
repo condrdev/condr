@@ -32,7 +32,7 @@ pub struct GitChangeEntry {
     /// The previous path of a renamed file.
     pub old_path: Option<RelativePathBuf>,
     pub status: GitChangeStatus,
-    /// `None` for binary files, files over [`MAX_DIFF_BYTES`], conflicts, and whenever the
+    /// `None` for binary files, files over [`MAX_DIFF_BYTES`](crate::MAX_DIFF_BYTES), conflicts, and whenever the
     /// list hit [`MAX_GIT_CHANGES`].
     pub stat: Option<GitDiffStat>,
 }
@@ -48,8 +48,6 @@ pub struct GitChanges {
 /// More changed paths than this are cut off and reported as truncated, and line counts are
 /// skipped: a repository in that state needs a `.gitignore`, not a longer list.
 pub const MAX_GIT_CHANGES: usize = 1000;
-/// A side of a diff larger than this is not diffed; the file shows as too large.
-pub const MAX_DIFF_BYTES: u64 = 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum DiffLineKind {
@@ -85,7 +83,7 @@ pub enum FileDiffContent {
         hunks: Vec<DiffHunk>,
     },
     Binary,
-    /// One side exceeds [`MAX_DIFF_BYTES`].
+    /// One side exceeds [`MAX_DIFF_BYTES`](crate::MAX_DIFF_BYTES).
     TooLarge {
         bytes: u64,
     },
@@ -106,7 +104,7 @@ pub enum OldFile {
     Text(String),
     /// That side lacks the path, and the ignore rules do not exclude it: every line is new.
     Added,
-    /// Nothing to compare: ignored, binary, over [`MAX_DIFF_BYTES`], or a symlink on
+    /// Nothing to compare: ignored, binary, over [`MAX_DIFF_BYTES`](crate::MAX_DIFF_BYTES), or a symlink on
     /// either side.
     None,
 }

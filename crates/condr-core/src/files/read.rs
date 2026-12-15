@@ -98,7 +98,7 @@ pub fn read_file(root: &Path, relative: &RelativePath) -> Result<FileContent, St
     }
     let image = is_image(relative);
     let limit = if image {
-        MAX_IMAGE_BYTES
+        crate::protocol::MAX_IMAGE_BYTES
     } else {
         MAX_FILE_BYTES
     };
