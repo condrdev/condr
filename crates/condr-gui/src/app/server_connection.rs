@@ -507,6 +507,11 @@ impl ServerConnection {
         true
     }
 
+    /// Whether a message names the Session this connection holds; one for another is stale.
+    pub(super) fn is_session(&self, server_id: ServerId, session_id: SessionId) -> bool {
+        self.model.server_id == Some(server_id) && self.model.session_id == Some(session_id)
+    }
+
     pub(super) fn recover_rejected_snapshot(
         &mut self,
         server_id: ServerId,

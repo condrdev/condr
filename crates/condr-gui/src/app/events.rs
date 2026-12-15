@@ -139,26 +139,7 @@ impl Condr {
                     SessionEvent::LayoutChanged {
                         snapshot,
                         zoomed_panes,
-                    } => {
-                        // The event is the new structure; apply it in place. No Bootstrap
-                        // round trip, so the UI never enters the "not synchronized" state
-                        // and terminal views are untouched.
-                        let detached_before = self.detached_presentations(key);
-                        let connection = &mut self.connections[index];
-                        let layout_changed = match connection.apply_layout(snapshot, zoomed_panes) {
-                            Ok(changed) => changed,
-                            Err(error) => return self.mark_protocol_error(key, index, error),
-                        };
-                        // The connection compares only the Tab it shows itself; a Tab in a
-                        // window of its own changes as much (ADR 0043).
-                        connection.model.sequence = sequence;
-                        let layout_changed =
-                            layout_changed || self.detached_presentations(key) != detached_before;
-                        self.prune_dock_cache(key, cx);
-                        self.sync_sidebar_workspace_open(cx);
-                        self.sync_task_worktree(cx);
-                        return self.settle_layout(key, sequence, layout_changed);
-                    }
+                    } => return self.layout_changed(index, sequence, snapshot, zoomed_panes, cx),
                     // Stands in for an event this build's protocol does not include.
                     SessionEvent::Omitted => return IncomingEffect::default(),
                     SessionEvent::TaskChanged(task) => {
@@ -444,103 +425,14 @@ impl Condr {
                 request_id,
                 sequence,
                 result,
-            } => {
-                if self.connections[index].model.server_id != Some(server_id)
-                    || self.connections[index].model.session_id != Some(session_id)
-                {
-                    return IncomingEffect::default();
-                }
-                // What this Client asked for, it shows (ADR 0021); the structure already
-                // arrived in the LayoutChanged event that precedes this reply.
-                let session = self.connections[index].session();
-                let added = matches!(
-                    result,
-                    LayoutResult::WorkspaceCreated { .. } | LayoutResult::WorkspaceOpened { .. }
-                );
-                let shown = match result {
-                    LayoutResult::WorkspaceCreated {
-                        workspace_id,
-                        tab_id,
-                        ..
-                    } => Some((workspace_id, Some(tab_id))),
-                    LayoutResult::WorkspaceOpened { workspace_id } => Some((workspace_id, None)),
-                    LayoutResult::TabCreated { tab_id, .. }
-                    | LayoutResult::ViewerShown { tab_id, .. } => session.and_then(|session| {
-                        session
-                            .workspaces()
-                            .iter()
-                            .find(|workspace| workspace.tab(tab_id).is_some())
-                            .map(|workspace| (workspace.id(), Some(tab_id)))
-                    }),
-                    LayoutResult::PaneCreated { .. } | LayoutResult::Changed => None,
-                };
-                let view_changed = shown.is_some_and(|(workspace_id, tab_id)| {
-                    self.show_view(key, workspace_id, tab_id)
-                });
-                // A Workspace this Client added shows in the sidebar too: its Device unfolds.
-                let unfolded = added && self.sidebar_folded_devices.remove(&key);
-                self.state_dirty |= unfolded;
-                let view_changed = view_changed || unfolded;
-                for (surface_key, surface) in &mut self.dock_surfaces {
-                    if surface_key.connection_key == key
-                        && surface.pending_projection_request == Some(request_id)
-                    {
-                        surface.pending_projection_applied_sequence = Some(sequence);
-                    }
-                }
-                // The origin client gets the LayoutChanged event before this reply, so the
-                // structure is usually already in; settle against it now rather than waiting
-                // for a Bootstrap that no longer comes.
-                let applied = self.connections[index].model.sequence;
-                if applied >= sequence {
-                    let mut effect = self.settle_layout(key, applied, false);
-                    effect.rebuild_active |= view_changed;
-                    return effect;
-                }
-                IncomingEffect {
-                    rebuild_active: view_changed,
-                    notify: view_changed,
-                    ..IncomingEffect::default()
-                }
-            }
+            } => self.layout_applied(index, (server_id, session_id), request_id, sequence, result),
             ServerMessage::LayoutRejected {
                 server_id,
                 session_id,
                 request_id,
                 reason,
                 kind,
-            } => {
-                if self.connections[index].model.server_id != Some(server_id)
-                    || self.connections[index].model.session_id != Some(session_id)
-                {
-                    return IncomingEffect::default();
-                }
-                self.connections[index].runs.refused(request_id);
-                // One refused request, not a state of the connection: a toast, unless a
-                // removal's teardown failed, which offers to go on without it (ADR 0085).
-                if !self.removal_refused(key, request_id, &reason, kind, cx) {
-                    self.report_error(reason, cx);
-                }
-                let mut active_projection_rejected = false;
-                for (surface_key, surface) in &mut self.dock_surfaces {
-                    if surface_key.connection_key == key
-                        && surface.pending_projection_request == Some(request_id)
-                    {
-                        surface.pending_projection_request = None;
-                        surface.pending_projection_applied_sequence = None;
-                        surface.projection = None;
-                        active_projection_rejected |= self
-                            .windows
-                            .iter()
-                            .any(|view| view.dock_surface == Some(*surface_key));
-                    }
-                }
-                IncomingEffect {
-                    rebuild: self.presents(key) && active_projection_rejected,
-                    rebuild_active: false,
-                    notify: true,
-                }
-            }
+            } => self.layout_rejected(index, (server_id, session_id), request_id, reason, kind, cx),
             // An older Server refusing the change marks' request: nobody asked for the marks,
             // so nothing is reported, and the strip they kept goes (ADR 0050).
             ServerMessage::Error { message }

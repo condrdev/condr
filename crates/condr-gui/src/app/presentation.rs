@@ -1,4 +1,5 @@
 use super::*;
+use condr_core::protocol::LayoutRejection;
 
 impl Condr {
     /// The Workspace connection `key` shows (ADR 0021).
@@ -117,6 +118,143 @@ impl Condr {
         let target_changed = self.terminal_input.target != target_before_refresh;
         IncomingEffect {
             rebuild: layout_changed || active_projection_resolved || target_changed,
+            rebuild_active: false,
+            notify: true,
+        }
+    }
+
+    /// A Session's new structure, from the `LayoutChanged` event: applied in place, with no
+    /// Bootstrap round trip, so the UI never shows "not synchronized" and terminal views
+    /// are untouched.
+    pub(super) fn layout_changed(
+        &mut self,
+        index: usize,
+        sequence: u64,
+        snapshot: SessionSnapshot,
+        zoomed_panes: Vec<PaneId>,
+        cx: &mut Context<Self>,
+    ) -> IncomingEffect {
+        let key = self.connections[index].key;
+        let detached_before = self.detached_presentations(key);
+        let connection = &mut self.connections[index];
+        let layout_changed = match connection.apply_layout(snapshot, zoomed_panes) {
+            Ok(changed) => changed,
+            Err(error) => return self.mark_protocol_error(key, index, error),
+        };
+        // The connection compares only the Tab it shows itself; a Tab in a window of its own
+        // changes as much (ADR 0043).
+        connection.model.sequence = sequence;
+        let layout_changed = layout_changed || self.detached_presentations(key) != detached_before;
+        self.prune_dock_cache(key, cx);
+        self.sync_sidebar_workspace_open(cx);
+        self.sync_task_worktree(cx);
+        self.settle_layout(key, sequence, layout_changed)
+    }
+
+    /// The Server applied a Layout command this Client sent: what it asked for, it shows
+    /// (ADR 0021); the structure already arrived in the `LayoutChanged` event before this.
+    pub(super) fn layout_applied(
+        &mut self,
+        index: usize,
+        (server_id, session_id): (ServerId, SessionId),
+        request_id: u64,
+        sequence: u64,
+        result: LayoutResult,
+    ) -> IncomingEffect {
+        let connection = &self.connections[index];
+        if !connection.is_session(server_id, session_id) {
+            return IncomingEffect::default();
+        }
+        let key = connection.key;
+        let session = connection.session();
+        let added = matches!(
+            result,
+            LayoutResult::WorkspaceCreated { .. } | LayoutResult::WorkspaceOpened { .. }
+        );
+        let shown = match result {
+            LayoutResult::WorkspaceCreated {
+                workspace_id,
+                tab_id,
+                ..
+            } => Some((workspace_id, Some(tab_id))),
+            LayoutResult::WorkspaceOpened { workspace_id } => Some((workspace_id, None)),
+            LayoutResult::TabCreated { tab_id, .. } | LayoutResult::ViewerShown { tab_id, .. } => {
+                session.and_then(|session| {
+                    session
+                        .workspaces()
+                        .iter()
+                        .find(|workspace| workspace.tab(tab_id).is_some())
+                        .map(|workspace| (workspace.id(), Some(tab_id)))
+                })
+            }
+            LayoutResult::PaneCreated { .. } | LayoutResult::Changed => None,
+        };
+        let view_changed =
+            shown.is_some_and(|(workspace_id, tab_id)| self.show_view(key, workspace_id, tab_id));
+        // A Workspace this Client added shows in the sidebar too: its Device unfolds.
+        let unfolded = added && self.sidebar_folded_devices.remove(&key);
+        self.state_dirty |= unfolded;
+        let view_changed = view_changed || unfolded;
+        for (surface_key, surface) in &mut self.dock_surfaces {
+            if surface_key.connection_key == key
+                && surface.pending_projection_request == Some(request_id)
+            {
+                surface.pending_projection_applied_sequence = Some(sequence);
+            }
+        }
+        // The origin client gets the LayoutChanged event before this reply, so the structure
+        // is usually already in; settle against it now rather than waiting for a Bootstrap
+        // that no longer comes.
+        let applied = self.connections[index].model.sequence;
+        if applied >= sequence {
+            let mut effect = self.settle_layout(key, applied, false);
+            effect.rebuild_active |= view_changed;
+            return effect;
+        }
+        IncomingEffect {
+            rebuild_active: view_changed,
+            notify: view_changed,
+            ..IncomingEffect::default()
+        }
+    }
+
+    /// The Server refused a Layout command this Client sent: one refused request, not a
+    /// state of the connection, so a toast, unless a removal's teardown failed, which
+    /// offers to go on without it (ADR 0085); a projection waiting on it goes.
+    pub(super) fn layout_rejected(
+        &mut self,
+        index: usize,
+        (server_id, session_id): (ServerId, SessionId),
+        request_id: u64,
+        reason: String,
+        kind: LayoutRejection,
+        cx: &mut Context<Self>,
+    ) -> IncomingEffect {
+        let connection = &mut self.connections[index];
+        if !connection.is_session(server_id, session_id) {
+            return IncomingEffect::default();
+        }
+        let key = connection.key;
+        connection.runs.refused(request_id);
+        if !self.removal_refused(key, request_id, &reason, kind, cx) {
+            self.report_error(reason, cx);
+        }
+        let mut active_projection_rejected = false;
+        for (surface_key, surface) in &mut self.dock_surfaces {
+            if surface_key.connection_key == key
+                && surface.pending_projection_request == Some(request_id)
+            {
+                surface.pending_projection_request = None;
+                surface.pending_projection_applied_sequence = None;
+                surface.projection = None;
+                active_projection_rejected |= self
+                    .windows
+                    .iter()
+                    .any(|view| view.dock_surface == Some(*surface_key));
+            }
+        }
+        IncomingEffect {
+            rebuild: self.presents(key) && active_projection_rejected,
             rebuild_active: false,
             notify: true,
         }
