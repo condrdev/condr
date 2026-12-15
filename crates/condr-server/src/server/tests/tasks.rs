@@ -10,8 +10,7 @@ use condr_core::{
 fn temp(name: &str) -> PathBuf {
     let path = std::env::temp_dir().join(format!("condr-tasks-{name}-{}", unique_suffix()));
     std::fs::create_dir_all(&path).unwrap();
-    // As the Server names a Workspace's root, through no link: macOS's temp directory is one.
-    condr_core::real_path(&path).unwrap()
+    path
 }
 
 fn create(state: &mut RuntimeState, title: &str) -> Task {

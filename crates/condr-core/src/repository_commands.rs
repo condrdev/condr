@@ -356,6 +356,8 @@ fn save_document(
 /// approval is kept under, so a changed command asks again.
 fn approval_key(repository: &Path, parts: &[(&str, &str)]) -> String {
     use sha2::Digest as _;
+    // One repository however it was reached: through a link or not.
+    let repository = crate::real_path(repository).unwrap_or_else(|_| repository.to_path_buf());
     let mut hash = sha2::Sha256::new();
     hash.update(repository.to_string_lossy().as_bytes());
     for (name, value) in parts {
@@ -441,6 +443,28 @@ dev = "pnpm run dev:win"
 
         let error = RepositoryCommands::parse("[worktree]\nsetup = 1\n", false).unwrap_err();
         assert!(error.contains("worktree.setup must be a string"), "{error}");
+    }
+
+    /// A repository reached through a link is the one its approvals were given for.
+    #[cfg(unix)]
+    #[test]
+    fn an_approval_holds_for_a_repository_reached_through_a_link() {
+        let root = std::env::temp_dir().join(format!(
+            "condr-approval-link-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let repository = root.join("repository");
+        let link = root.join("link");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&repository).unwrap();
+        std::os::unix::fs::symlink(&repository, &link).unwrap();
+        let commands = RepositoryCommands::parse("[worktree]\nsetup = \"make\"\n", false).unwrap();
+        assert_eq!(
+            commands.setup_approval(&link),
+            commands.setup_approval(&repository)
+        );
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     /// ADR 0086: Repository Settings writes the worktree's commands and leaves the rest of

@@ -475,6 +475,42 @@ fn empty_repository(path: &Path, tree: Option<gix::ObjectId>) -> condr_core::Git
     discover_repository(path).unwrap().unwrap()
 }
 
+/// A repository opened through a link names itself, its new worktrees and its worktree
+/// list through that link, as a shell `cd`'d through it does; Git keeps their real paths.
+#[cfg(unix)]
+#[test]
+fn a_repository_reached_through_a_link_names_its_worktrees_through_it() {
+    let temp = TempDirectory::new("worktree-link");
+    let real = temp.path().join("real");
+    empty_repository(&real.join("repository"), None);
+    fs::create_dir(real.join("repository").join("src")).unwrap();
+    let link = temp.path().join("link");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let repository = link.join("repository");
+
+    let parent = discover_repository(&repository).unwrap().unwrap();
+    assert_eq!(parent.root(), repository);
+    let from_inside = discover_repository(repository.join("src"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(from_inside.root(), repository);
+
+    let (child, _, _) = create_worktree(&parent, "feature", None, None).unwrap();
+    let folder = link.join("repository.worktrees").join("feature");
+    assert_eq!(child.root(), folder);
+    assert_eq!(parent.branches().unwrap().worktrees[0].root, folder);
+    assert_eq!(open_worktree(&parent, &folder).unwrap().root(), folder);
+    // Reached by its real path, it is named so.
+    let real_parent = discover_repository(real.join("repository"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        real_parent.branches().unwrap().worktrees[0].root,
+        real.join("repository.worktrees").join("feature")
+    );
+    remove_worktree(&parent, &child).unwrap();
+}
+
 /// A worktree folder deleted by hand frees its branch for the next one, as `git worktree
 /// prune` would; a locked one keeps it.
 #[test]

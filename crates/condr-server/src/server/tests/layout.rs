@@ -792,11 +792,16 @@ fn opening_an_already_open_worktree_records_parent_membership() {
         &mut state,
         &mut updates,
         LayoutCommand::CreateWorkspace {
-            root_directory: opened,
+            root_directory: opened.clone(),
             name: None,
         },
     );
     let child_workspace_id = state.session.workspaces()[1].id();
+    assert_eq!(
+        state.session.workspaces()[1].root_directory(),
+        opened,
+        "a Workspace keeps the path it was opened at"
+    );
     assert!(
         state
             .session
@@ -827,6 +832,14 @@ fn opening_an_already_open_worktree_records_parent_membership() {
         state.session.workspaces().len(),
         2,
         "the open folder is the worktree's Workspace, not one more"
+    );
+    assert_eq!(
+        state
+            .session
+            .workspace(child_workspace_id)
+            .unwrap()
+            .root_directory(),
+        opened
     );
 
     drop(state);

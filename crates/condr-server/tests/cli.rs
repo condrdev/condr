@@ -438,7 +438,7 @@ fn workspace_clone_makes_the_directory_and_types_git_clone_into_its_pane() {
     );
     assert_eq!(
         created["workspace"]["root_directory"],
-        condr_core::real_path(&target).unwrap().to_str().unwrap()
+        target.to_str().unwrap()
     );
     assert!(created["root_pane"]["pane_id"].as_u64().is_some());
     // The shell starts, shows its prompt, and git runs there.

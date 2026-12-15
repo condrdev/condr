@@ -685,11 +685,10 @@ fn a_worktree_is_made_ready_before_its_agent_and_runs_its_declared_commands() {
         "go",
     ]);
     assert_eq!(trusted["setup"], "running");
-    // As git found it, symlinks resolved.
-    let repository_root = repository.canonicalize().unwrap();
+    // As the Workspace was opened, through any link.
     assert_eq!(
         std::fs::read_to_string(root(&trusted).join("setup-ran")).unwrap(),
-        repository_root.to_str().unwrap(),
+        repository.to_str().unwrap(),
         "the setup ran with the repository's root before the Agent started"
     );
     assert_eq!(trusted["agent"]["name"], "feat-trusted");
@@ -712,7 +711,7 @@ fn a_worktree_is_made_ready_before_its_agent_and_runs_its_declared_commands() {
     let from_inner = server.ok(&["worktree", "create", "feat/inner", "--parent", &inner]);
     assert_eq!(
         wait_for(root(&from_inner).join("setup-ran")),
-        repository_root.to_str().unwrap()
+        repository.to_str().unwrap()
     );
 
     // Create runs the setup it showed, not one the file says since.

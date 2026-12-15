@@ -16,6 +16,7 @@ fn integrated_shell(program: &str, home: &Path, zdotdir: Option<&Path>) -> Optio
     }
     command.env_remove("XDG_DATA_DIRS");
     command.cwd(home);
+    command.env("PWD", home);
     let announces = apply(&mut command, &program, &integration);
     let mut runtime = TerminalRuntime::spawn(command, TerminalSize::new(24, 120)).unwrap();
     runtime.announces = announces;
@@ -410,13 +411,32 @@ fn reports_its_directory(program: &str, prompt: &str) {
         return;
     };
     wait_for(&runtime, prompt);
-    // The shell's own $PWD, which may resolve a symlinked temporary directory.
-    let home_dir = std::fs::canonicalize(&home).unwrap();
-    wait_for_reported_cwd(&runtime, &home_dir);
+    // The shell's own $PWD, through the link a temporary directory may be, which the
+    // probe keeps over the process table's real path.
+    wait_for_reported_cwd(&runtime, &home);
+    assert_eq!(runtime.cwd_probe().cwd(), Some(home.clone()));
     std::fs::create_dir_all(home.join("with space")).unwrap();
     runtime.write(b"cd 'with space'\r".to_vec()).unwrap();
-    wait_for_reported_cwd(&runtime, &home_dir.join("with space"));
+    wait_for_reported_cwd(&runtime, &home.join("with space"));
     let _ = std::fs::remove_dir_all(home);
+}
+
+/// A Pane opened at a link starts its shell there, as a terminal's own shell `cd`'d
+/// through it is, not at the real path the process table names.
+#[test]
+fn a_shell_starts_at_the_link_its_pane_was_opened_at() {
+    let real = home("link-target");
+    let link = real.with_file_name(format!("condr-shell-link-{}", std::process::id()));
+    let _ = std::fs::remove_file(&link);
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let runtime =
+        TerminalRuntime::spawn_shell(&link, TerminalSize::new(24, 120), Some("sh"), None).unwrap();
+    runtime.write(b"echo \"<$PWD>\"\r".to_vec()).unwrap();
+    wait_for(&runtime, &format!("<{}>", link.display()));
+    // A shell that reports nothing still has the path it was opened at, not the real one.
+    assert_eq!(runtime.cwd_probe().cwd(), Some(link.clone()));
+    let _ = std::fs::remove_file(link);
+    let _ = std::fs::remove_dir_all(real);
 }
 
 #[test]

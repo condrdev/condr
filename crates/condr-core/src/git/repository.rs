@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::fmt;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::SystemTime;
@@ -270,9 +270,30 @@ pub(super) fn git_error(error: impl std::error::Error + 'static) -> GitError {
 }
 
 /// Absolute, symlink-free and without `..`, so two spellings of one directory compare equal.
-/// Git names a repository's worktrees so, and a Workspace's root is named so too.
+/// Git names a repository's worktrees so, and the process table a shell's cwd.
 pub fn real_path(path: &Path) -> Result<PathBuf, GitError> {
     gix::path::realpath(path).map_err(|error| GitError(format!("cannot resolve path: {error}")))
+}
+
+/// The real path `real` as reached through `like`: under `like`'s nearest ancestor whose real
+/// path holds it, so a folder opened through a link keeps that link in what it shows;
+/// `real` itself when none does.
+pub(super) fn spelled_like(real: &Path, like: &Path) -> PathBuf {
+    let plain = |path: &Path| {
+        path.components()
+            .all(|component| !matches!(component, Component::CurDir | Component::ParentDir))
+    };
+    like.ancestors()
+        .filter(|ancestor| plain(ancestor))
+        .find_map(|ancestor| {
+            let rest = real.strip_prefix(real_path(ancestor).ok()?).ok()?;
+            Some(if rest.as_os_str().is_empty() {
+                ancestor.to_path_buf()
+            } else {
+                ancestor.join(rest)
+            })
+        })
+        .unwrap_or_else(|| real.to_path_buf())
 }
 
 /// `prefix` and `path` as one path, without the trailing `/` joining an empty one leaves.
@@ -325,9 +346,10 @@ pub fn workspace_repositories(root: impl AsRef<Path>) -> Result<Vec<GitRepositor
 
 /// The repository whose work tree contains `path`; `None` outside any work tree, which
 /// includes a path inside a `.git` directory. Paths its methods take and give are relative
-/// to `path`.
+/// to `path`, and its root is spelled as `path` reaches it.
 pub fn discover_repository(path: impl AsRef<Path>) -> Result<Option<GitRepository>, GitError> {
-    let path = real_path(path.as_ref())?;
+    let given = path.as_ref();
+    let path = real_path(given)?;
     let repo = match gix::discover(&path) {
         Ok(repo) => repo,
         Err(error)
@@ -356,6 +378,7 @@ pub fn discover_repository(path: impl AsRef<Path>) -> Result<Option<GitRepositor
         .and_then(|scope| RelativePathBuf::from_path(scope).ok())
         .ok_or_else(|| GitError(format!("{} is outside its work tree", path.display())))?;
     let linked_worktree = repo.kind() == gix::repository::Kind::LinkedWorkTree;
+    let root = spelled_like(&root, given);
 
     // `ref: refs/heads/<name>` names the branch, an unborn one too; a detached HEAD has none.
     let head_name = repo.head_name().map_err(git_error)?;

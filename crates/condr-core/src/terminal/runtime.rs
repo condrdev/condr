@@ -95,6 +95,10 @@ impl TerminalRuntime {
             }
         }
         command.cwd(cwd);
+        // A shell keeps a `PWD` that names its cwd, so it shows the path the Pane was opened
+        // at, through any link, as a terminal's own shell does.
+        #[cfg(unix)]
+        command.env("PWD", cwd);
         let mut runtime = Self::spawn(command, size)?;
         runtime.announces = announces;
         runtime.prompt_reports_cwd = shell::prompt_reports_cwd(&program);

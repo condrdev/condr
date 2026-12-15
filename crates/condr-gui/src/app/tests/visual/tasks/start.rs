@@ -17,7 +17,6 @@ fn start_takes_its_defaults_and_a_successful_start_selects_the_agent() {
     let (view, window, _server, mut cli) = tasks_gui(&mut cx);
     let other_root = std::env::temp_dir().join("condr-tasks-start-other");
     std::fs::create_dir_all(&other_root).unwrap();
-    let other_root = condr_core::real_path(&other_root).unwrap();
     for root in [repository.0.clone(), other_root] {
         window.update(|_, cx| {
             view.update(cx, |this, _| {

@@ -32,9 +32,26 @@ impl TerminalCwdProbe {
         let reported_cwd = reported.cwd.and_then(existing_absolute_directory);
 
         #[cfg(unix)]
-        let observed = foreground.or(reported_cwd).or_else(|| self.process.cwd());
+        let observed = foreground
+            .or_else(|| reported_cwd.clone())
+            .or_else(|| self.process.cwd());
         #[cfg(not(unix))]
-        let observed = reported_cwd.or_else(|| self.process.cwd());
+        let observed = reported_cwd.clone().or_else(|| self.process.cwd());
+        // The process table names a folder by its real path; the shell's own report and the
+        // path the Pane already had keep the link it was reached through, so either wins
+        // when it names that folder, and the cwd does not flip between the two.
+        let observed = observed.map(|observed| {
+            let real = crate::real_path(&observed).ok();
+            [reported_cwd.as_ref(), last_known.as_ref()]
+                .into_iter()
+                .flatten()
+                .find(|spelled| {
+                    **spelled == observed
+                        || real.is_some() && crate::real_path(spelled).ok() == real
+                })
+                .cloned()
+                .unwrap_or(observed)
+        });
         let cwd = if let Some(cwd) = observed {
             *last_known = Some(cwd.clone());
             Some(cwd)

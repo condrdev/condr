@@ -10,7 +10,6 @@ fn a_workspace_directory_is_one_new_level_and_goes_again_when_the_workspace_does
         unique_suffix()
     ));
     std::fs::create_dir_all(temp.join("taken")).unwrap();
-    let temp = condr_core::real_path(&temp).unwrap();
     let state = RuntimeState::new(test_endpoint().as_local_path().unwrap());
     let plan = |name: &str, url: Option<&str>| {
         external_layout_plan(
