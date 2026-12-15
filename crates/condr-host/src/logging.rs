@@ -31,8 +31,7 @@ pub const ENV_VAR: &str = "CONDR_LOG";
 /// iroh's address probes warn about every reply they find odd, every half a minute behind
 /// some NATs and proxies; only their errors are worth a line, or a place among the
 /// Server's recent errors.
-const DEFAULT_DIRECTIVES: &str =
-    "warn,condr_core=info,condr_host=info,condr_server=info,condr_gui=info,iroh::net_report=error";
+const DEFAULT_DIRECTIVES: &str = "warn,condr_core=info,condr_client=info,condr_host=info,condr_server=info,condr_gui=info,iroh::net_report=error";
 const KEPT_FILES: usize = 7;
 const KEPT_ERRORS: usize = 20;
 
@@ -230,6 +229,39 @@ mod tests {
             [
                 ("WARN".to_string(), "recent-errors-test warn 1".to_string()),
                 ("ERROR".to_string(), "recent-errors-test error".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn every_condr_crate_logs_info_by_default() {
+        use std::sync::Arc;
+        struct Targets(Arc<Mutex<Vec<String>>>);
+        impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Targets {
+            fn on_event(&self, event: &tracing::Event<'_>, _: Context<'_, S>) {
+                let target = event.metadata().target().to_owned();
+                self.0.lock().unwrap().push(target);
+            }
+        }
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let subscriber = tracing_subscriber::registry()
+            .with(EnvFilter::new(DEFAULT_DIRECTIVES))
+            .with(Targets(seen.clone()));
+        tracing::subscriber::with_default(subscriber, || {
+            tracing::info!(target: "condr_core::terminal", "seen");
+            tracing::info!(target: "condr_client::p2p", "seen");
+            tracing::info!(target: "condr_host::local_server", "seen");
+            tracing::info!(target: "condr_server::server", "seen");
+            tracing::info!(target: "condr_gui::app", "seen");
+        });
+        assert_eq!(
+            *seen.lock().unwrap(),
+            [
+                "condr_core::terminal",
+                "condr_client::p2p",
+                "condr_host::local_server",
+                "condr_server::server",
+                "condr_gui::app",
             ]
         );
     }

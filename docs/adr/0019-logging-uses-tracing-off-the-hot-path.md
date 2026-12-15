@@ -18,4 +18,4 @@ Both processes install one `std::panic::set_hook` from the same module. The hook
 
 Tests install no subscriber. An unsubscribed `tracing` event costs a rejected `enabled` check, and a test that wants to read log output calls `init` itself. Out of scope here and left to their own decisions: log rotation by size, redirecting the GUI's file descriptor 2 into the log so aborts are captured, structured JSON output, OpenTelemetry export, a `condr server status --json` that reports runtime health, and any collection of diagnostics from a user's machine, which the roadmap keeps opt-in and free of terminal content.
 
-> ADR 0100 moves the `logging` module from `condr-server` to `condr-host`, which the GUI and `condr` both depend on, and adds `condr_host=info` to the default filter.
+> ADR 0100 moves the `logging` module from `condr-server` to `condr-host`, which the GUI and `condr` both depend on, and adds `condr_host=info` to the default filter, with `condr_client=info`, which the default had left at `warn` since ADR 0039 moved Peer-to-peer into that crate.
