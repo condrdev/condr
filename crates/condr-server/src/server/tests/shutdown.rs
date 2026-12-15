@@ -666,3 +666,74 @@ fn a_stopping_server_refuses_file_writes_and_repository_settings_saves() {
     thread.join().unwrap().unwrap();
     let _ = std::fs::remove_dir_all(root);
 }
+
+/// A file write already under way when the Server stops is finished before the Server
+/// ends, not cut off half kept (ADR 0053).
+#[test]
+fn stopping_waits_for_a_file_write_under_way() {
+    let root = std::env::temp_dir().join(format!(
+        "condr-server-write-under-way-{}-{}",
+        std::process::id(),
+        unique_suffix()
+    ));
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("notes.txt"), "one\n").unwrap();
+    let (handle, endpoint, thread) = start();
+    let connection = ClientConnection::connect(&endpoint, "write-under-way").unwrap();
+    let bootstrap = connection.bootstrap().unwrap().clone();
+    let mut stream = connection.into_stream();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let (release, held) = std::sync::mpsc::channel();
+    let workspace_id = {
+        let mut state = handle.state.lock().unwrap();
+        let workspace_id = state.session.create_workspace(root.clone()).unwrap();
+        state
+            .injected_holds
+            .insert(("mutate-file", workspace_id.as_u64()), held);
+        workspace_id
+    };
+    let (server_id, session_id) = (bootstrap.server_id, bootstrap.session_id);
+    for message in [
+        ClientMessage::MutateFile {
+            server_id,
+            session_id,
+            request_id: 1,
+            workspace_id,
+            mutation: FileMutation::Write {
+                path: "notes.txt".into(),
+                text: "two\n".into(),
+                base: None,
+            },
+        },
+        ClientMessage::Ping {
+            server_id,
+            nonce: 1,
+        },
+    ] {
+        condr_core::protocol::write_message(&mut stream, &message).unwrap();
+    }
+    // The loop took the write's operation before it answered the Ping.
+    wait_for_message(&mut stream, |reply| {
+        matches!(reply, ServerMessage::Pong { .. })
+    });
+
+    handle.stop();
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(
+        !thread.is_finished(),
+        "the Server ended with a write under way"
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("notes.txt")).unwrap(),
+        "one\n"
+    );
+    drop(release);
+    thread.join().unwrap().unwrap();
+    assert_eq!(
+        std::fs::read_to_string(root.join("notes.txt")).unwrap(),
+        "two\n"
+    );
+    let _ = std::fs::remove_dir_all(root);
+}

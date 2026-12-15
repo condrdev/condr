@@ -592,3 +592,70 @@ fn diffs_branches_and_a_removal_preview_answer_through_the_connection() {
     thread.join().unwrap().unwrap();
     let _ = std::fs::remove_dir_all(root);
 }
+
+/// A listing that waits on a slow or hung disk leaves the connection free: terminal input
+/// and every other request still go through.
+#[test]
+fn a_listing_held_by_a_slow_disk_leaves_the_connection_free() {
+    let root = std::env::temp_dir().join(format!(
+        "condr-server-held-listing-{}-{}",
+        std::process::id(),
+        unique_suffix()
+    ));
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("notes.txt"), "notes\n").unwrap();
+    let (handle, endpoint, thread) = start();
+    let connection = ClientConnection::connect(&endpoint, "held-listing").unwrap();
+    let bootstrap = connection.bootstrap().unwrap().clone();
+    let mut stream = connection.into_stream();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let (release, held) = std::sync::mpsc::channel();
+    let workspace_id = {
+        let mut state = handle.state.lock().unwrap();
+        let workspace_id = state.session.create_workspace(root.clone()).unwrap();
+        state
+            .injected_holds
+            .insert(("list-directory", workspace_id.as_u64()), held);
+        workspace_id
+    };
+    let (server_id, session_id) = (bootstrap.server_id, bootstrap.session_id);
+    for message in [
+        ClientMessage::ListDirectory {
+            server_id,
+            session_id,
+            request_id: 1,
+            workspace_id,
+            path: RelativePathBuf::new(),
+        },
+        ClientMessage::Ping {
+            server_id,
+            nonce: 7,
+        },
+    ] {
+        condr_core::protocol::write_message(&mut stream, &message).unwrap();
+    }
+    let first = wait_for_message(&mut stream, |reply| {
+        matches!(
+            reply,
+            ServerMessage::Directory { .. } | ServerMessage::Pong { .. }
+        )
+    });
+    assert!(
+        matches!(first, ServerMessage::Pong { nonce: 7, .. }),
+        "{first:?}"
+    );
+
+    drop(release);
+    let ServerMessage::Directory { result, .. } = wait_for_message(&mut stream, |reply| {
+        matches!(reply, ServerMessage::Directory { .. })
+    }) else {
+        unreachable!("ListDirectory is answered with Directory");
+    };
+    assert_eq!(result.unwrap().entries[0].name, "notes.txt");
+
+    handle.stop();
+    thread.join().unwrap().unwrap();
+    let _ = std::fs::remove_dir_all(root);
+}

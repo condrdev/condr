@@ -566,6 +566,10 @@ struct RuntimeState {
     /// was for (ADR 0053).
     #[cfg(test)]
     injected_panics: std::collections::HashSet<(&'static str, u64)>,
+    /// Where a test holds a thread, as a slow disk would, until it sends or drops the
+    /// sender.
+    #[cfg(test)]
+    injected_holds: std::collections::HashMap<(&'static str, u64), std::sync::mpsc::Receiver<()>>,
     // ponytail: one Session behind one lock for MVP; split the registry/locks when concurrency requires it.
     server_id: ServerId,
     runtime_epoch: RuntimeEpoch,
@@ -789,6 +793,15 @@ impl RuntimeState {
         assert!(!injected, "injected {site} panic");
     }
 
+    /// Waits here if a test injected a hold, with the state lock already released.
+    #[cfg(test)]
+    fn hold_if_injected(state: &Mutex<RuntimeState>, site: &'static str, id: u64) {
+        let hold = state.lock().unwrap().injected_holds.remove(&(site, id));
+        if let Some(release) = hold {
+            let _ = release.recv();
+        }
+    }
+
     #[cfg(test)]
     fn new(socket_path: &std::path::Path) -> Self {
         let mut state = Self::with_session(
@@ -815,6 +828,8 @@ impl RuntimeState {
             bootstrap_captures: std::sync::atomic::AtomicUsize::new(0),
             #[cfg(test)]
             injected_panics: std::collections::HashSet::new(),
+            #[cfg(test)]
+            injected_holds: std::collections::HashMap::new(),
             server_id: ServerId(stable_endpoint_id(socket_path)),
             runtime_epoch: RuntimeEpoch(runtime_epoch()),
             session_id: SessionId(1),

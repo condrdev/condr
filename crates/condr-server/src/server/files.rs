@@ -32,6 +32,8 @@ pub(super) fn list_directory(
         move || {
             #[cfg(test)]
             RuntimeState::panic_if_injected(&state, "list-directory", workspace_id.as_u64());
+            #[cfg(test)]
+            RuntimeState::hold_if_injected(&state, "list-directory", workspace_id.as_u64());
             let result = root.and_then(|root| {
                 let mut listing = condr_core::list_directory(&root, &path)?;
                 if let Some(repository) = repository {
@@ -109,6 +111,8 @@ pub(super) fn mutate_file(
     requester.off_loop(
         Shutdown::Waits,
         move || {
+            #[cfg(test)]
+            RuntimeState::hold_if_injected(&state, "mutate-file", workspace_id.as_u64());
             answer(
                 match workspace_root(&state, server_id, session_id, workspace_id) {
                     Ok(root) => {

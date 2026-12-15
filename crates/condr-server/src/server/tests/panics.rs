@@ -227,6 +227,13 @@ fn an_agent_start_that_panics_is_answered_with_an_error() {
 /// and the connection stays (ADR 0053).
 #[test]
 fn a_listing_or_a_file_read_that_panics_is_answered_with_an_error() {
+    let root = std::env::temp_dir().join(format!(
+        "condr-server-file-read-panics-{}-{}",
+        std::process::id(),
+        unique_suffix()
+    ));
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("notes.txt"), "notes\n").unwrap();
     let (handle, endpoint, thread) = start();
     let connection = ClientConnection::connect(&endpoint, "file-read-panics").unwrap();
     let bootstrap = connection.bootstrap().unwrap().clone();
@@ -234,11 +241,9 @@ fn a_listing_or_a_file_read_that_panics_is_answered_with_an_error() {
     stream
         .set_read_timeout(Some(Duration::from_secs(10)))
         .unwrap();
-    let root = empty_root();
-    std::fs::write(root.join("notes.txt"), "notes\n").unwrap();
     let workspace_id = {
         let mut state = handle.state.lock().unwrap();
-        let workspace_id = state.session.create_workspace(root).unwrap();
+        let workspace_id = state.session.create_workspace(root.clone()).unwrap();
         for site in ["list-directory", "read-file"] {
             state.injected_panics.insert((site, workspace_id.as_u64()));
         }
@@ -283,4 +288,5 @@ fn a_listing_or_a_file_read_that_panics_is_answered_with_an_error() {
 
     handle.stop();
     thread.join().unwrap().unwrap();
+    let _ = std::fs::remove_dir_all(root);
 }
