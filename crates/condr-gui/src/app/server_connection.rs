@@ -53,6 +53,8 @@ pub(super) struct ServerConnection {
     /// Panes with a clipboard image still on its way to the Server; the header says so.
     pub(super) pasting_images: HashSet<PaneId>,
     pub(super) resources: WorkspaceResources,
+    /// What its Run widgets wait on: ▶ not seen running yet, ■ sent once (ADR 0088).
+    pub(super) runs: super::run::DeviceRuns,
     /// What the Device says about its Agent CLIs: their hooks, and which are on its PATH.
     pub(super) agents: super::agents::DeviceAgents,
     /// What this Client asked about the Device's Tasks and Agents, and what came back
@@ -196,6 +198,7 @@ impl ServerConnection {
             view_tabs: HashMap::new(),
             pasting_images: HashSet::new(),
             resources: WorkspaceResources::default(),
+            runs: Default::default(),
             agents: Default::default(),
             device_tasks: Default::default(),
             device_teams: Default::default(),

@@ -372,15 +372,8 @@ pub(crate) struct Condr {
     branch_source: Option<worktree_dialogs::BranchSource>,
     /// The New Worktree form open in its dialog or a Task's Start (ADR 0087).
     new_worktree: Option<Rc<RefCell<new_worktree::NewWorktreeForm>>>,
-    /// The Workspace whose Run widget shows its dropdown (ADR 0088).
-    run_menu: Option<(ConnectionKey, WorkspaceId)>,
-    /// Run Tabs ■ sent Ctrl+C to, whose next ■ closes them while they still run.
-    run_stopping: HashSet<(ConnectionKey, PaneId)>,
-    /// Configurations ▶ sent that have not been seen running or ending yet, with the
-    /// request that sent each: the widget's ▶ spins meanwhile.
-    run_starting: HashMap<(ConnectionKey, WorkspaceId, String), u64>,
-    /// The open Run Configurations dialog.
-    run_configurations: Option<run::RunConfigurationsDialog>,
+    /// The Run widget's dropdown and the Run Configurations dialog (ADR 0088).
+    run: run::RunState,
     /// The open Remove Worktree dialog, and a removal sent from it (ADR 0085).
     worktree_removal: Option<worktree_removal::RemovalDialog>,
     pending_removal: Option<worktree_removal::PendingRemoval>,
@@ -651,10 +644,7 @@ impl Condr {
             directory_browser: None,
             branch_source: None,
             new_worktree: None,
-            run_menu: None,
-            run_stopping: HashSet::new(),
-            run_starting: HashMap::new(),
-            run_configurations: None,
+            run: Default::default(),
             worktree_removal: None,
             pending_removal: None,
             new_workspace: None,

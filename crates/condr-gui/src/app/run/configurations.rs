@@ -571,7 +571,7 @@ impl Condr {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.run_menu = None;
+        self.run.menu = None;
         if self.connection(key).is_some_and(|connection| {
             !connection
                 .resources
@@ -583,11 +583,11 @@ impl Condr {
         let editor = cx.new(|_| RunEditor::new());
         // Every edit reaches the footer, whose buttons the dialog's builder draws.
         let changes = cx.subscribe(&editor, |this, _, _: &RunEditorEvent, cx| {
-            if let Some(handle) = this.run_configurations.as_ref().map(|dialog| dialog.window) {
+            if let Some(handle) = this.run.configurations.as_ref().map(|dialog| dialog.window) {
                 let _ = handle.update(cx, |_, window, _| window.refresh());
             }
         });
-        self.run_configurations = Some(RunConfigurationsDialog {
+        self.run.configurations = Some(RunConfigurationsDialog {
             key,
             workspace_id,
             window: window.window_handle(),
@@ -605,7 +605,8 @@ impl Condr {
                 let saving = owner.upgrade().is_some_and(|condr| {
                     condr
                         .read(cx)
-                        .run_configurations
+                        .run
+                        .configurations
                         .as_ref()
                         .is_some_and(|dialog| dialog.saving.is_some())
                 });
@@ -649,11 +650,12 @@ impl Condr {
                     .on_close(move |_, _, cx| {
                         let _ = close_owner.update(cx, |this, _| {
                             if this
-                                .run_configurations
+                                .run
+                                .configurations
                                 .as_ref()
                                 .is_some_and(|open| open.editor == close_editor)
                             {
-                                this.run_configurations = None;
+                                this.run.configurations = None;
                             }
                         });
                     })
@@ -663,7 +665,7 @@ impl Condr {
 
     /// The editor follows what the Server last said of the repository.
     fn follow_run_configurations(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(dialog) = self.run_configurations.as_ref() else {
+        let Some(dialog) = self.run.configurations.as_ref() else {
             return;
         };
         let (key, workspace_id, editor) = (dialog.key, dialog.workspace_id, dialog.editor.clone());
@@ -682,7 +684,7 @@ impl Condr {
     /// OK: saves what was edited and closes once the Server wrote it, and leaves the
     /// picked configuration in the widget, as IDEA's does. Whether the dialog closes now.
     fn finish_run_configurations(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some(dialog) = self.run_configurations.as_ref() else {
+        let Some(dialog) = self.run.configurations.as_ref() else {
             return true;
         };
         let (key, workspace_id, editor) = (dialog.key, dialog.workspace_id, dialog.editor.clone());
@@ -711,7 +713,7 @@ impl Condr {
                         }
                     })
             });
-            if let (Some(request_id), Some(dialog)) = (request_id, self.run_configurations.as_mut())
+            if let (Some(request_id), Some(dialog)) = (request_id, self.run.configurations.as_mut())
             {
                 dialog.saving = Some(request_id);
             }
@@ -723,7 +725,7 @@ impl Condr {
 
     /// Closes the dialog; it is gone at once, though its exit still animates.
     fn close_run_configurations(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.run_configurations = None;
+        self.run.configurations = None;
         window.close_dialog(cx);
     }
 
@@ -734,7 +736,7 @@ impl Condr {
         result: Result<RepositorySettings, String>,
         cx: &mut Context<Self>,
     ) {
-        let Some(dialog) = self.run_configurations.as_mut() else {
+        let Some(dialog) = self.run.configurations.as_mut() else {
             return;
         };
         if dialog.saving.take().is_none() {

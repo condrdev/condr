@@ -335,11 +335,7 @@ impl Condr {
                         self.connections[index]
                             .model
                             .apply_command_running(pane_id, running);
-                        if running {
-                            self.run_seen(key, pane_id, cx);
-                        } else {
-                            self.run_stopping.remove(&(key, pane_id));
-                        }
+                        self.run_command_running(key, pane_id, running, cx);
                         notify = true;
                     }
                     SessionEvent::TerminalAttentionChanged { pane_id, attention } => {
@@ -573,7 +569,7 @@ impl Condr {
                 {
                     return IncomingEffect::default();
                 }
-                self.run_refused(key, request_id);
+                self.connections[index].runs.refused(request_id);
                 // One refused request, not a state of the connection: a toast, unless a
                 // removal's teardown failed, which offers to go on without it (ADR 0085).
                 if !self.removal_refused(key, request_id, &reason, kind, cx) {

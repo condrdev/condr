@@ -119,7 +119,7 @@ fn a_reconnect_forgets_the_stops_sent_before_it() {
     let pane_id = PaneId::from_u64(7);
     window.update(|_, cx| {
         view.update(cx, |this, _| {
-            this.run_stopping.insert((1, pane_id));
+            this.connection_mut(1).unwrap().runs.stop(pane_id);
             _ = this.mark_disconnected(1, 0, "the network dropped".into());
             this.start_connect(1);
         });
@@ -134,7 +134,14 @@ fn a_reconnect_forgets_the_stops_sent_before_it() {
         }),
         "the GUI did not reconnect"
     );
-    window.read(|app| assert!(!view.read(app).run_stopping.contains(&(1, pane_id))));
+    window.update(|_, cx| {
+        view.update(cx, |this, _| {
+            assert!(
+                this.connection_mut(1).unwrap().runs.stop(pane_id),
+                "the next ■ sends Ctrl+C again"
+            );
+        })
+    });
 }
 
 /// A reconnect brings the terminals anew, so a link hovered or pressed before it no longer

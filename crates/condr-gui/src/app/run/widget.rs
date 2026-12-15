@@ -29,7 +29,7 @@ impl Condr {
         let can_mutate = connection.can_mutate();
 
         let owner = cx.weak_entity();
-        let open = self.run_menu == Some((key, workspace_id));
+        let open = self.run.menu == Some((key, workspace_id));
         let menu = {
             let owner = owner.clone();
             let entries = settings.run.clone();
@@ -58,7 +58,7 @@ impl Condr {
                 let owner = owner.clone();
                 move |open, _, cx| {
                     let _ = owner.update(cx, |this, cx| {
-                        this.run_menu = open.then_some((key, workspace_id));
+                        this.run.menu = open.then_some((key, workspace_id));
                         cx.notify();
                     });
                 }
@@ -217,7 +217,7 @@ impl Condr {
             .run_settings(key, workspace_id)
             .is_some_and(|settings| !settings.run.is_empty())
         {
-            self.run_menu = Some((key, workspace_id));
+            self.run.menu = Some((key, workspace_id));
             cx.notify();
         } else {
             self.open_run_configurations(key, workspace_id, window, cx);
@@ -237,7 +237,7 @@ fn render_run_menu(
     cx: &App,
 ) -> AnyElement {
     let theme = cx.theme();
-    let close = |this: &mut Condr| this.run_menu = None;
+    let close = |this: &mut Condr| this.run.menu = None;
     let rows = entries.iter().enumerate().map(|(index, entry)| {
         let tabs: Vec<RunTab> = running
             .iter()

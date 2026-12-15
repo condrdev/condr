@@ -295,7 +295,8 @@ impl Condr {
         cx: &mut Context<Self>,
     ) -> bool {
         if self
-            .run_configurations
+            .run
+            .configurations
             .as_ref()
             .is_some_and(|dialog| dialog.waits_for(key, request_id))
         {

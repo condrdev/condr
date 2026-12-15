@@ -1184,7 +1184,8 @@ fn git_graph(
     });
     wait(cx, "the configurations listed", |app| {
         view.read(app)
-            .run_configurations
+            .run
+            .configurations
             .as_ref()
             .is_some_and(|dialog| dialog.editor.read(app).is_loaded())
     });

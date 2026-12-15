@@ -16,6 +16,73 @@ use rust_i18n::t;
 /// How long ▶ spins at most: a shell without integration never says its command started.
 const RUN_START_LIMIT: Duration = Duration::from_secs(10);
 
+/// What a Device's Run widgets wait on: ▶ sent and its command not seen yet, and ■ sent
+/// once to a Tab whose command still runs.
+#[derive(Default)]
+pub(super) struct DeviceRuns {
+    /// Configurations ▶ sent, by Workspace and name, with the request that sent each:
+    /// the widget's ▶ spins meanwhile.
+    starting: HashMap<(WorkspaceId, String), u64>,
+    /// Run Tabs' Panes ■ sent Ctrl+C to, whose next ■ closes them while they still run.
+    stopping: HashSet<PaneId>,
+}
+
+impl DeviceRuns {
+    /// ▶ sent `name` in `workspace_id` with `request_id`.
+    fn started(&mut self, workspace_id: WorkspaceId, name: String, request_id: u64) {
+        self.starting.insert((workspace_id, name), request_id);
+    }
+
+    pub(super) fn is_starting(&self, workspace_id: WorkspaceId, name: &str) -> bool {
+        self.starting.contains_key(&(workspace_id, name.to_owned()))
+    }
+
+    /// The command ▶ sent was seen, or `request_id`'s wait ran out; says whether ▶
+    /// stopped spinning. With a request id, only that ▶'s wait ends.
+    fn stop_starting(
+        &mut self,
+        workspace_id: WorkspaceId,
+        name: String,
+        request_id: Option<u64>,
+    ) -> bool {
+        let key = (workspace_id, name);
+        if request_id.is_some_and(|request_id| self.starting.get(&key) != Some(&request_id)) {
+            return false;
+        }
+        self.starting.remove(&key).is_some()
+    }
+
+    /// The Server refused `request_id`: ▶ stops spinning for what it sent.
+    pub(super) fn refused(&mut self, request_id: u64) {
+        self.starting.retain(|_, sent| *sent != request_id);
+    }
+
+    /// ■ for the Tab whose command runs in `pane_id`: true the first time, which sends
+    /// Ctrl+C; after that its Tab closes.
+    pub(super) fn stop(&mut self, pane_id: PaneId) -> bool {
+        self.stopping.insert(pane_id)
+    }
+
+    pub(super) fn command_ended(&mut self, pane_id: PaneId) {
+        self.stopping.remove(&pane_id);
+    }
+
+    /// A Bootstrap: a ■ sent before it is not known to have landed, and the next one
+    /// asks again.
+    pub(super) fn bootstrapped(&mut self) {
+        self.stopping.clear();
+    }
+}
+
+/// The Run widget's dropdown and the Run Configurations dialog (ADR 0088).
+#[derive(Default)]
+pub(super) struct RunState {
+    /// The Workspace whose Run widget shows its dropdown.
+    pub(super) menu: Option<(ConnectionKey, WorkspaceId)>,
+    /// The open Run Configurations dialog.
+    pub(super) configurations: Option<RunConfigurationsDialog>,
+}
+
 /// A run configuration's Tab: the Pane its command runs in, and whether it still runs,
 /// as the shell said (OSC 133).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -211,13 +278,21 @@ impl Condr {
         if restart {
             return;
         }
-        let starting = (key, workspace_id, entry.name.clone());
-        self.run_starting.insert(starting.clone(), request_id);
+        let Some(connection) = self.connection_mut(key) else {
+            return;
+        };
+        let name = entry.name.clone();
+        connection
+            .runs
+            .started(workspace_id, name.clone(), request_id);
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(RUN_START_LIMIT).await;
             let _ = this.update(cx, |this, cx| {
-                if this.run_starting.get(&starting) == Some(&request_id) {
-                    this.run_starting.remove(&starting);
+                if this.connection_mut(key).is_some_and(|connection| {
+                    connection
+                        .runs
+                        .stop_starting(workspace_id, name, Some(request_id))
+                }) {
                     cx.notify();
                 }
             });
@@ -232,38 +307,47 @@ impl Condr {
         workspace_id: WorkspaceId,
         name: &str,
     ) -> bool {
-        self.run_starting
-            .contains_key(&(key, workspace_id, name.to_owned()))
+        self.connection(key)
+            .is_some_and(|connection| connection.runs.is_starting(workspace_id, name))
+    }
+
+    /// The shell said whether `pane_id`'s command runs: a start is seen, and an ended one
+    /// is no longer being stopped.
+    pub(super) fn run_command_running(
+        &mut self,
+        key: ConnectionKey,
+        pane_id: PaneId,
+        running: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if running {
+            self.run_seen(key, pane_id, cx);
+        } else if let Some(connection) = self.connection_mut(key) {
+            connection.runs.command_ended(pane_id);
+        }
     }
 
     /// A command started or ended in `pane_id`: the configuration whose Tab it is has
     /// stopped starting.
     pub(super) fn run_seen(&mut self, key: ConnectionKey, pane_id: PaneId, cx: &mut Context<Self>) {
-        let Some(starting) = self
-            .connection(key)
-            .and_then(ServerConnection::session)
-            .and_then(|session| {
-                session.workspaces().iter().find_map(|workspace| {
-                    workspace.tabs().iter().find_map(|tab| {
-                        let name = tab.run().filter(|_| {
-                            tab.focused_pane().is_some_and(|pane| pane.id() == pane_id)
-                        })?;
-                        Some((key, workspace.id(), name.to_owned()))
-                    })
-                })
-            })
-        else {
+        let Some(connection) = self.connection_mut(key) else {
             return;
         };
-        if self.run_starting.remove(&starting).is_some() {
+        let Some((workspace_id, name)) = connection.session().and_then(|session| {
+            session.workspaces().iter().find_map(|workspace| {
+                workspace.tabs().iter().find_map(|tab| {
+                    let name = tab
+                        .run()
+                        .filter(|_| tab.focused_pane().is_some_and(|pane| pane.id() == pane_id))?;
+                    Some((workspace.id(), name.to_owned()))
+                })
+            })
+        }) else {
+            return;
+        };
+        if connection.runs.stop_starting(workspace_id, name, None) {
             cx.notify();
         }
-    }
-
-    /// The Server refused `request_id`: ▶ stops spinning for what it sent.
-    pub(super) fn run_refused(&mut self, key: ConnectionKey, request_id: u64) {
-        self.run_starting
-            .retain(|(starting_key, _, _), sent| (*starting_key, *sent) != (key, request_id));
     }
 
     /// The command as it runs, the first time or since it changed: running it approves it.
@@ -365,7 +449,10 @@ impl Condr {
         cx: &mut Context<Self>,
     ) {
         for tab in tabs.into_iter().filter(|tab| tab.running) {
-            if self.run_stopping.insert((key, tab.pane_id)) {
+            if self
+                .connection_mut(key)
+                .is_some_and(|connection| connection.runs.stop(tab.pane_id))
+            {
                 self.terminal_command(
                     key,
                     tab.pane_id,
@@ -383,5 +470,49 @@ impl Condr {
             }
         }
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // Not `super::*`: the app module's glob brings in GPUI's `#[test]` macro.
+    use super::DeviceRuns;
+    use condr_core::{PaneId, WorkspaceId};
+
+    #[test]
+    fn play_spins_until_its_command_is_seen_refused_or_its_own_wait_ends() {
+        let workspace = WorkspaceId::from_u64(1);
+        let mut runs = DeviceRuns::default();
+        runs.started(workspace, "dev".into(), 5);
+        assert!(runs.is_starting(workspace, "dev"));
+        assert!(
+            runs.stop_starting(workspace, "dev".into(), None),
+            "seen running"
+        );
+        assert!(!runs.is_starting(workspace, "dev"));
+
+        runs.started(workspace, "dev".into(), 5);
+        runs.started(workspace, "dev".into(), 6);
+        assert!(
+            !runs.stop_starting(workspace, "dev".into(), Some(5)),
+            "an older ▶'s wait leaves the newer one spinning"
+        );
+        assert!(runs.stop_starting(workspace, "dev".into(), Some(6)));
+
+        runs.started(workspace, "test".into(), 7);
+        runs.refused(7);
+        assert!(!runs.is_starting(workspace, "test"));
+    }
+
+    #[test]
+    fn stop_sends_ctrl_c_once_until_the_command_ends_or_a_bootstrap_comes() {
+        let pane = PaneId::from_u64(3);
+        let mut runs = DeviceRuns::default();
+        assert!(runs.stop(pane), "the first ■ sends Ctrl+C");
+        assert!(!runs.stop(pane), "the second closes the Tab");
+        runs.command_ended(pane);
+        assert!(runs.stop(pane));
+        runs.bootstrapped();
+        assert!(runs.stop(pane));
     }
 }

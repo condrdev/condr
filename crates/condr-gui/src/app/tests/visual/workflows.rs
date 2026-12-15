@@ -1189,7 +1189,8 @@ fn a_worktree_setup_runs_when_ticked_and_the_run_widget_runs_a_configuration() {
         window.read(|app| {
             let editor = view
                 .read(app)
-                .run_configurations
+                .run
+                .configurations
                 .as_ref()
                 .unwrap()
                 .editor
@@ -1205,7 +1206,7 @@ fn a_worktree_setup_runs_when_ticked_and_the_run_widget_runs_a_configuration() {
     let saved = |window: &mut VisualTestContext| {
         window.read(|app| {
             let condr = view.read(app);
-            condr.run_configurations.is_none()
+            condr.run.configurations.is_none()
                 && condr.run_settings(1, parent).is_some_and(|settings| {
                     settings
                         .run

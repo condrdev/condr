@@ -471,7 +471,7 @@ impl Condr {
         if self.repository_saves_waiting() == 0 {
             self.settings_leave = None;
         }
-        if let Some(dialog) = self.run_configurations.as_mut() {
+        if let Some(dialog) = self.run.configurations.as_mut() {
             dialog.forget_save(key);
         }
     }
