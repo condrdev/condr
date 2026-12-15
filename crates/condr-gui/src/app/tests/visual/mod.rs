@@ -555,7 +555,7 @@ fn device_menu_marks_not_connected(
     window.simulate_click(bounds.center(), Modifiers::default());
     window.run_until_parked();
     window.update(|window, cx| _ = window.draw(cx));
-    let marked = window.debug_bounds("tasks-scope-disconnected").is_some();
+    let marked = window.debug_bounds("device-menu-disconnected").is_some();
     window.simulate_keystrokes("escape");
     window.run_until_parked();
     window.update(|window, cx| _ = window.draw(cx));

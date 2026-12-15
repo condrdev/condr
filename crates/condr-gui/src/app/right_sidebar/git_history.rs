@@ -5,6 +5,7 @@
 use super::change_tree::{TreeRow, directory_row, file_row, tree_rows};
 use super::*;
 use crate::app::left_sidebar::{upstream_counts, upstream_label};
+use crate::widgets::dropdown::capped_dropdown;
 use crate::widgets::format::age;
 use crate::widgets::git_marks::short_id;
 use crate::widgets::list_row::{row_highlight, row_menu};
@@ -139,9 +140,7 @@ impl Condr {
                     )
                 })
             });
-        // Kit's dropdown never shrinks in a flex row; a block parent caps it at the room
-        // there is, and a long name ends in an ellipsis.
-        Some(div().min_w_0().child(menu).into_any_element())
+        Some(capped_dropdown(menu).into_any_element())
     }
 
     /// The repository Git History shows: this Client's pick for the Workspace, which it does

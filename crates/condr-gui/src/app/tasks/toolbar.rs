@@ -2,7 +2,7 @@
 //! Layout on the right (ADR 0068, ADR 0092).
 
 use super::*;
-use crate::widgets::scope_row::{ScopeRow, scope_row};
+use crate::widgets::device_menu::{DeviceMenu, DeviceMenuRow, ScopeRow};
 use gpui_kit::component::button::ButtonGroup;
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::separator::Separator;
@@ -187,30 +187,36 @@ impl Condr {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let scope = self.effective_tasks_scope(scope);
-        let count = |scope| -> usize {
-            self.task_cards(scope)
-                .iter()
-                .map(|(_, cards)| cards.len())
-                .sum()
+        let row = |kind: ScopeRow, name: String, each: TasksScope| DeviceMenuRow {
+            kind,
+            name: name.into(),
+            count: Some(
+                self.task_cards(each)
+                    .iter()
+                    .map(|(_, cards)| cards.len())
+                    .sum(),
+            ),
+            selected: each == scope,
+            enabled: true,
+            key: each,
         };
         let mut crumbs = Vec::new();
-        let mut options = vec![(
+        let mut groups = vec![vec![row(
             ScopeRow::All,
             t!("tasks.scope.all").into_owned(),
             TasksScope::All,
-        )];
+        )]];
         for connection in &self.connections {
             let Some(server) = connection.model.server_id else {
                 continue;
             };
-            options.push((
-                ScopeRow::Device {
-                    local: connection.endpoint.as_local_path().is_some(),
-                    disconnected: connection.status == ConnectionStatus::Disconnected,
-                },
+            // Each Device starts a group under a rule.
+            groups.push(vec![row(
+                connection.menu_row(),
                 connection.label.clone(),
                 TasksScope::Device(server),
-            ));
+            )]);
+            let group = groups.last_mut().expect("just pushed");
             if scope == TasksScope::Device(server) {
                 crumbs.push(connection.label.clone());
             }
@@ -229,7 +235,7 @@ impl Condr {
                 .filter(|each| parent_of(each).is_none())
             {
                 let repository_scope = TasksScope::Workspace(server, repository.id());
-                options.push((
+                group.push(row(
                     ScopeRow::Workspace,
                     repository.name().to_owned(),
                     repository_scope,
@@ -243,7 +249,7 @@ impl Condr {
                     .filter(|each| parent_of(each) == Some(repository.id()))
                 {
                     let worktree_scope = TasksScope::Workspace(server, worktree.id());
-                    options.push((
+                    group.push(row(
                         ScopeRow::Worktree,
                         worktree.name().to_owned(),
                         worktree_scope,
@@ -261,41 +267,15 @@ impl Condr {
         if scope == TasksScope::All {
             crumbs.push(t!("tasks.scope.all").into_owned());
         }
-        let options: Vec<(ScopeRow, SharedString, usize, TasksScope)> = options
-            .into_iter()
-            .map(|(row, name, each)| (row, name.into(), count(each), each))
-            .collect();
         let owner = cx.weak_entity();
-        let menu = Button::new("tasks-scope")
-            .debug_selector(|| "tasks-scope".into())
-            .ghost()
-            .icon(Icon::new(gpui_kit::assets::IconName::ListFilter))
-            .label(crumbs.join(" › "))
-            .dropdown_caret(true)
-            .dropdown_menu(move |menu, _, _| {
-                let menu = menu.min_w(px(260.)).max_h(px(480.)).scrollable(true);
-                options.iter().fold(menu, |menu, (row, name, count, each)| {
-                    let (owner, each, row, count) = (owner.clone(), *each, *row, *count);
-                    let name = name.clone();
-                    // Each Device starts a group under a rule.
-                    let menu = if matches!(row, ScopeRow::Device { .. }) {
-                        menu.separator()
-                    } else {
-                        menu
-                    };
-                    menu.item(
-                        PopupMenuItem::element(move |_, cx| {
-                            scope_row(row, name.clone(), Some(count), each == scope, cx)
-                        })
-                        .checked(each == scope)
-                        .on_click(move |_, _, cx| {
-                            let _ = owner.update(cx, |this, cx| this.set_tasks_scope(each, cx));
-                        }),
-                    )
-                })
-            });
-        // Kit's dropdown never shrinks in a flex row; a block parent caps it, and a long
-        // breadcrumb ends in an ellipsis.
-        div().min_w_0().child(menu).into_any_element()
+        DeviceMenu::new(
+            "tasks-scope",
+            crumbs.join(" › "),
+            groups,
+            move |each, _, cx| {
+                let _ = owner.update(cx, |this, cx| this.set_tasks_scope(each, cx));
+            },
+        )
+        .into_any_element()
     }
 }

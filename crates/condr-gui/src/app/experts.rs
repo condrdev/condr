@@ -5,8 +5,8 @@
 
 use super::teams::TeamRequest;
 use super::*;
+use crate::widgets::device_menu::{DeviceMenu, DeviceMenuRow};
 use crate::widgets::pages::{CARDS_WIDTH, card_grid, centered, page_toolbar};
-use crate::widgets::scope_row::{ScopeRow, scope_row};
 use condr_core::{Role, Team, TeamCommand};
 use rust_i18n::t;
 use std::borrow::Cow;
@@ -667,67 +667,47 @@ impl Condr {
         .into_any_element()
     }
 
-    /// Each Device, drawn as Tasks' scope menu draws its rows; a Team is kept on one Device,
-    /// so there is no All Devices. A Device not connected, or whose Server keeps no Teams,
-    /// cannot be chosen; only a disconnected one is marked, as the sidebar marks it.
+    /// Each Device; a Team is kept on one Device, so there is no All Devices, and the page
+    /// lists one Device's Teams, so there are no counts. A Device not connected, or whose
+    /// Server keeps no Teams, cannot be chosen.
     fn render_experts_device_menu(
         &self,
         device: Option<&ServerConnection>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let owner = cx.weak_entity();
-        let devices: Vec<(ConnectionKey, ScopeRow, SharedString, bool)> = self
+        let rows = self
             .connections
             .iter()
             .map(|connection| {
-                let connected = connection.status == ConnectionStatus::Connected;
                 let unsupported = connection.device_teams.unsupported;
-                let label = if unsupported {
+                let name = if unsupported {
                     t!("experts.update_server", device = connection.label).into_owned()
                 } else {
                     connection.label.clone()
                 };
-                let row = ScopeRow::Device {
-                    local: connection.endpoint.as_local_path().is_some(),
-                    disconnected: connection.status == ConnectionStatus::Disconnected,
-                };
-                (connection.key, row, label.into(), connected && !unsupported)
+                DeviceMenuRow {
+                    kind: connection.menu_row(),
+                    name: name.into(),
+                    count: None,
+                    selected: Some(connection.key) == self.experts.device,
+                    enabled: connection.status == ConnectionStatus::Connected && !unsupported,
+                    key: connection.key,
+                }
             })
             .collect();
-        let chosen = self.experts.device;
-        let menu = Button::new("experts-device")
-            .debug_selector(|| "experts-device".into())
-            .ghost()
-            .icon(Icon::new(gpui_kit::assets::IconName::ListFilter))
-            .label(
-                device
-                    .map(|connection| connection.label.clone())
-                    .unwrap_or_default(),
-            )
-            .dropdown_caret(true)
-            .dropdown_menu(move |menu, _, _| {
-                let menu = menu.min_w(px(220.));
-                devices
-                    .iter()
-                    .fold(menu, |menu, (key, row, label, choosable)| {
-                        let (owner, key, row, label) = (owner.clone(), *key, *row, label.clone());
-                        let selected = Some(key) == chosen;
-                        menu.item(
-                            PopupMenuItem::element(move |_, cx| {
-                                scope_row(row, label.clone(), None, selected, cx)
-                            })
-                            .checked(selected)
-                            .disabled(!*choosable)
-                            .on_click(move |_, window, cx| {
-                                let _ = owner.update(cx, |this, cx| {
-                                    this.choose_experts_device(key, window, cx)
-                                });
-                            }),
-                        )
-                    })
-            });
-        // Kit's dropdown never shrinks in a flex row; a block parent caps it.
-        div().min_w_0().child(menu).into_any_element()
+        let label = device
+            .map(|connection| connection.label.clone())
+            .unwrap_or_default();
+        let owner = cx.weak_entity();
+        DeviceMenu::new(
+            "experts-device",
+            label,
+            vec![rows],
+            move |key, window, cx| {
+                let _ = owner.update(cx, |this, cx| this.choose_experts_device(key, window, cx));
+            },
+        )
+        .into_any_element()
     }
 
     /// The Device's Teams as cards, then the templates.

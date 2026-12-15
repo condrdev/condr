@@ -5,6 +5,7 @@
 
 use super::change_tree::{TreeRow, directory_row, file_row, repository_row, tree_rows};
 use super::*;
+use crate::widgets::dropdown::capped_dropdown;
 use crate::widgets::git_marks::diff_stat;
 use crate::widgets::list_row::{disclosure, row_highlight, row_menu};
 use crate::widgets::placeholders::list_note;
@@ -201,9 +202,7 @@ impl Condr {
                             )
                         })
                     });
-                // Kit's dropdown never shrinks in a flex row; a block parent caps it, and a
-                // long base branch ends in an ellipsis.
-                div().min_w_0().child(menu).into_any_element()
+                capped_dropdown(menu).into_any_element()
             }
         };
         // How far the branch and its base have moved apart, so it is clear when to bring the

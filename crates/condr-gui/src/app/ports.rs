@@ -6,9 +6,9 @@
 //! dialog; each forward is a card.
 
 use super::*;
+use crate::widgets::device_menu::{DeviceMenu, DeviceMenuRow, ScopeRow};
 use crate::widgets::icons::CondrIconName;
 use crate::widgets::pages::{CARDS_WIDTH, card_grid, centered, page_toolbar};
-use crate::widgets::scope_row::{ScopeRow, scope_row};
 use condr_client::{Forward, LinkStatus, LocalPort, StreamLink, StreamOpener};
 use rust_i18n::t;
 use std::borrow::Cow;
@@ -646,69 +646,60 @@ impl Condr {
             .into_any_element()
     }
 
-    /// All Devices, then each remote Device with its count, drawn as Tasks' scope menu
-    /// draws its rows; a disconnected Device is marked, as the sidebar marks it.
+    /// All Devices, then under a rule each remote Device, each row with its count.
     fn render_ports_scope_menu(
         &self,
         scope: PortsScope,
         devices: &[ConnectionKey],
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let mut options = vec![(
-            ScopeRow::All,
-            SharedString::from(t!("ports.all_devices").into_owned()),
-            0,
-            PortsScope::All,
-        )];
-        for connection in devices.iter().filter_map(|key| self.connection(*key)) {
-            let count = connection.forwards.count();
-            options[0].2 += count;
-            options.push((
-                ScopeRow::Device {
-                    local: false,
-                    disconnected: connection.status == ConnectionStatus::Disconnected,
-                },
-                connection.label.clone().into(),
-                count,
-                PortsScope::Device(connection.key),
-            ));
-        }
-        let label = options
+        let row = |kind, name: String, count, each| DeviceMenuRow {
+            kind,
+            name: name.into(),
+            count: Some(count),
+            selected: each == scope,
+            enabled: true,
+            key: each,
+        };
+        let connections: Vec<&ServerConnection> = devices
             .iter()
-            .find(|(_, _, _, each)| *each == scope)
-            .map(|(_, name, _, _)| name.clone())
+            .filter_map(|key| self.connection(*key))
+            .collect();
+        let all = row(
+            ScopeRow::All,
+            t!("ports.all_devices").into_owned(),
+            connections
+                .iter()
+                .map(|connection| connection.forwards.count())
+                .sum(),
+            PortsScope::All,
+        );
+        let rows: Vec<_> = connections
+            .iter()
+            .map(|connection| {
+                row(
+                    connection.menu_row(),
+                    connection.label.clone(),
+                    connection.forwards.count(),
+                    PortsScope::Device(connection.key),
+                )
+            })
+            .collect();
+        let label = std::iter::once(&all)
+            .chain(&rows)
+            .find(|row| row.selected)
+            .map(|row| row.name.clone())
             .unwrap_or_default();
         let owner = cx.weak_entity();
-        let menu = Button::new("ports-scope")
-            .debug_selector(|| "ports-scope".into())
-            .ghost()
-            .icon(Icon::new(gpui_kit::assets::IconName::ListFilter))
-            .label(label)
-            .dropdown_caret(true)
-            .dropdown_menu(move |menu, _, _| {
-                let menu = menu.min_w(px(220.));
-                options
-                    .iter()
-                    .enumerate()
-                    .fold(menu, |menu, (index, (row, name, count, each))| {
-                        let (owner, each, row, count) = (owner.clone(), *each, *row, *count);
-                        let name = name.clone();
-                        // The Devices sit under a rule, below All.
-                        let menu = if index == 1 { menu.separator() } else { menu };
-                        menu.item(
-                            PopupMenuItem::element(move |_, cx| {
-                                scope_row(row, name.clone(), Some(count), each == scope, cx)
-                            })
-                            .checked(each == scope)
-                            .on_click(move |_, window, cx| {
-                                let _ =
-                                    owner.update(cx, |this, cx| this.open_ports(each, window, cx));
-                            }),
-                        )
-                    })
-            });
-        // Kit's dropdown never shrinks in a flex row; a block parent caps it.
-        div().min_w_0().child(menu).into_any_element()
+        DeviceMenu::new(
+            "ports-scope",
+            label,
+            vec![vec![all], rows],
+            move |each, window, cx| {
+                let _ = owner.update(cx, |this, cx| this.open_ports(each, window, cx));
+            },
+        )
+        .into_any_element()
     }
 
     /// What the page shows without a card: why there is none, and the way to the first,

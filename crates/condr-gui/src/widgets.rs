@@ -5,8 +5,10 @@
 pub(crate) mod avatar;
 pub(crate) mod choice;
 pub(crate) mod chooser;
+pub(crate) mod device_menu;
 pub(crate) mod dialogs;
 pub(crate) mod drag_preview;
+pub(crate) mod dropdown;
 pub(crate) mod file_icons;
 pub(crate) mod format;
 pub(crate) mod git_marks;
@@ -14,7 +16,6 @@ pub(crate) mod icons;
 pub(crate) mod list_row;
 pub(crate) mod pages;
 pub(crate) mod placeholders;
-pub(crate) mod scope_row;
 pub(crate) mod sidebar_list;
 pub(crate) mod slide;
 pub(crate) mod viewer_header;

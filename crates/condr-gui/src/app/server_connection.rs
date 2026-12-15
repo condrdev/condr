@@ -1,4 +1,5 @@
 use super::*;
+use crate::widgets::device_menu::ScopeRow;
 use rust_i18n::t;
 
 pub(super) struct ConnectionResult {
@@ -114,6 +115,15 @@ impl Drop for ServerConnection {
 }
 
 impl ServerConnection {
+    /// This Device's row in a Device menu, marked only once it is disconnected, as the
+    /// sidebar marks it, not while it connects or reconnects (ADR 0094).
+    pub(super) fn menu_row(&self) -> ScopeRow {
+        ScopeRow::Device {
+            local: self.endpoint.as_local_path().is_some(),
+            disconnected: self.status == ConnectionStatus::Disconnected,
+        }
+    }
+
     /// One sentence when the Server is another build than this window, with the side to
     /// update when the versions say which is older; `None` when they match or it was
     /// dismissed.
