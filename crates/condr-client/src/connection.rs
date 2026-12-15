@@ -366,68 +366,34 @@ impl<S: ServerStream> ClientConnection<S> {
     /// so a Ping follows it: an `Error` arriving before the Pong belongs to the input.
     pub fn terminal(&mut self, pane_id: PaneId, command: TerminalCommand) -> io::Result<()> {
         let server_id = self.overview.server_id;
-        let nonce = self.next_request_id;
-        self.next_request_id += 1;
-        condr_core::protocol::write_message(
-            &mut self.stream,
-            &ClientMessage::Terminal {
-                server_id,
-                session_id: self.overview.session_id,
-                pane_id,
-                command,
-            },
-        )
-        .map_err(|error| io::Error::other(error.to_string()))?;
-        condr_core::protocol::write_message(
-            &mut self.stream,
-            &ClientMessage::Ping { server_id, nonce },
-        )
-        .map_err(|error| io::Error::other(error.to_string()))?;
-        loop {
-            match condr_core::protocol::read_message(&mut self.stream)
-                .map_err(|error| io::Error::other(error.to_string()))?
-            {
-                ServerMessage::Pong {
-                    nonce: answered, ..
-                } if answered == nonce => return Ok(()),
-                ServerMessage::Error { message } => return Err(io::Error::other(message)),
-                ServerMessage::ServerStopping => {
-                    return Err(io::Error::other("Server is stopping"));
-                }
-                _ => {}
-            }
-        }
+        let nonce = self.next_id();
+        self.send(&ClientMessage::Terminal {
+            server_id,
+            session_id: self.overview.session_id,
+            pane_id,
+            command,
+        })?;
+        self.request(&ClientMessage::Ping { server_id, nonce }, |_, reply| {
+            matches!(reply, ServerMessage::Pong { nonce: answered, .. } if answered == nonce)
+                .then_some(Ok(()))
+        })
     }
 
     /// The last `lines` rows of a Pane, scrollback included.
     pub fn read_pane(&mut self, pane_id: PaneId, lines: u32) -> io::Result<String> {
-        condr_core::protocol::write_message(
-            &mut self.stream,
-            &ClientMessage::ReadPane {
-                server_id: self.overview.server_id,
-                session_id: self.overview.session_id,
-                pane_id,
-                lines,
-            },
-        )
-        .map_err(|error| io::Error::other(error.to_string()))?;
-        loop {
-            match condr_core::protocol::read_message(&mut self.stream)
-                .map_err(|error| io::Error::other(error.to_string()))?
-            {
-                ServerMessage::PaneText {
-                    pane_id: read,
-                    text,
-                } if read == pane_id => {
-                    return Ok(text);
-                }
-                ServerMessage::Error { message } => return Err(io::Error::other(message)),
-                ServerMessage::ServerStopping => {
-                    return Err(io::Error::other("Server is stopping"));
-                }
-                _ => {}
-            }
-        }
+        let message = ClientMessage::ReadPane {
+            server_id: self.overview.server_id,
+            session_id: self.overview.session_id,
+            pane_id,
+            lines,
+        };
+        self.request(&message, |_, reply| match reply {
+            ServerMessage::PaneText {
+                pane_id: read,
+                text,
+            } if read == pane_id => Some(Ok(text)),
+            _ => None,
+        })
     }
 
     pub fn agent(
@@ -435,81 +401,56 @@ impl<S: ServerStream> ClientConnection<S> {
         command: condr_core::protocol::AgentCommand,
     ) -> io::Result<Result<condr_core::protocol::AgentResponse, condr_core::protocol::AgentError>>
     {
-        condr_core::protocol::write_message(
-            &mut self.stream,
-            &ClientMessage::Agent {
-                server_id: self.overview.server_id,
-                session_id: self.overview.session_id,
-                command,
-            },
-        )
-        .map_err(|error| io::Error::other(error.to_string()))?;
-        loop {
-            match condr_core::protocol::read_message(&mut self.stream)
-                .map_err(|error| io::Error::other(error.to_string()))?
-            {
-                ServerMessage::AgentResult { result } => return Ok(result),
-                ServerMessage::Error { message } => return Err(io::Error::other(message)),
-                ServerMessage::SubscriptionRejected { reason, .. } => {
-                    return Err(io::Error::other(reason));
-                }
-                ServerMessage::ServerStopping => {
-                    return Err(io::Error::other("Server is stopping"));
-                }
-                _ => {}
+        let message = ClientMessage::Agent {
+            server_id: self.overview.server_id,
+            session_id: self.overview.session_id,
+            command,
+        };
+        self.request(&message, |_, reply| match reply {
+            ServerMessage::AgentResult { result } => Some(Ok(result)),
+            ServerMessage::SubscriptionRejected { reason, .. } => {
+                Some(Err(io::Error::other(reason)))
             }
-        }
+            _ => None,
+        })
     }
 
     /// Returns the command's actual created IDs, retaining its authoritative layout event.
     pub fn layout(&mut self, command: LayoutCommand) -> io::Result<Result<LayoutResult, String>> {
-        let request_id = self.next_request_id;
-        self.next_request_id += 1;
-        condr_core::protocol::write_message(
-            &mut self.stream,
-            &ClientMessage::Layout {
-                server_id: self.overview.server_id,
-                session_id: self.overview.session_id,
-                request_id,
-                command,
-            },
-        )
-        .map_err(|error| io::Error::other(error.to_string()))?;
-        loop {
-            match condr_core::protocol::read_message(&mut self.stream)
-                .map_err(|error| io::Error::other(error.to_string()))?
-            {
-                ServerMessage::LayoutApplied {
-                    request_id: applied,
-                    result,
-                    ..
-                } if applied == request_id => return Ok(Ok(result)),
-                ServerMessage::Event {
-                    sequence,
-                    event:
-                        SessionEvent::LayoutChanged {
-                            snapshot,
-                            zoomed_panes,
-                        },
-                    ..
-                } => {
-                    self.overview.sequence = sequence;
-                    self.overview.snapshot = snapshot;
-                    self.overview.zoomed_panes = zoomed_panes;
-                }
-                ServerMessage::LayoutRejected {
-                    request_id: rejected,
-                    reason,
-                    ..
-                } if rejected == request_id => return Ok(Err(reason)),
-                ServerMessage::Notice { message } => self.notices.push(message),
-                ServerMessage::Error { message } => return Err(io::Error::other(message)),
-                ServerMessage::ServerStopping => {
-                    return Err(io::Error::other("Server is stopping"));
-                }
-                _ => {}
+        let request_id = self.next_id();
+        let message = ClientMessage::Layout {
+            server_id: self.overview.server_id,
+            session_id: self.overview.session_id,
+            request_id,
+            command,
+        };
+        self.request(&message, |connection, reply| match reply {
+            ServerMessage::LayoutApplied {
+                request_id: applied,
+                result,
+                ..
+            } if applied == request_id => Some(Ok(Ok(result))),
+            ServerMessage::LayoutRejected {
+                request_id: rejected,
+                reason,
+                ..
+            } if rejected == request_id => Some(Ok(Err(reason))),
+            ServerMessage::Event {
+                sequence,
+                event:
+                    SessionEvent::LayoutChanged {
+                        snapshot,
+                        zoomed_panes,
+                    },
+                ..
+            } => {
+                connection.overview.sequence = sequence;
+                connection.overview.snapshot = snapshot;
+                connection.overview.zoomed_panes = zoomed_panes;
+                None
             }
-        }
+            _ => None,
+        })
     }
 
     /// The notices heard since last taken, such as a branch a removal kept.
@@ -525,36 +466,23 @@ impl<S: ServerStream> ClientConnection<S> {
         fetch: bool,
         start: Option<String>,
     ) -> io::Result<Result<condr_core::GitBranches, String>> {
-        let request_id = self.next_request_id;
-        self.next_request_id += 1;
-        condr_core::protocol::write_message(
-            &mut self.stream,
-            &ClientMessage::GitBranches {
-                server_id: self.overview.server_id,
-                session_id: self.overview.session_id,
-                request_id,
-                workspace_id,
-                fetch,
-                start,
-            },
-        )
-        .map_err(|error| io::Error::other(error.to_string()))?;
-        loop {
-            match condr_core::protocol::read_message(&mut self.stream)
-                .map_err(|error| io::Error::other(error.to_string()))?
-            {
-                ServerMessage::GitBranches {
-                    request_id: answered,
-                    result,
-                    ..
-                } if answered == request_id => return Ok(result),
-                ServerMessage::Error { message } => return Err(io::Error::other(message)),
-                ServerMessage::ServerStopping => {
-                    return Err(io::Error::other("Server is stopping"));
-                }
-                _ => {}
-            }
-        }
+        let request_id = self.next_id();
+        let message = ClientMessage::GitBranches {
+            server_id: self.overview.server_id,
+            session_id: self.overview.session_id,
+            request_id,
+            workspace_id,
+            fetch,
+            start,
+        };
+        self.request(&message, |_, reply| match reply {
+            ServerMessage::GitBranches {
+                request_id: answered,
+                result,
+                ..
+            } if answered == request_id => Some(Ok(result)),
+            _ => None,
+        })
     }
 
     /// Where the setup of the worktree `workspace_id` stands (ADR 0084); `None` without one.
@@ -562,34 +490,21 @@ impl<S: ServerStream> ClientConnection<S> {
         &mut self,
         workspace_id: condr_core::WorkspaceId,
     ) -> io::Result<Option<String>> {
-        let request_id = self.next_request_id;
-        self.next_request_id += 1;
-        condr_core::protocol::write_message(
-            &mut self.stream,
-            &ClientMessage::WorktreeSetupStatus {
-                server_id: self.overview.server_id,
-                session_id: self.overview.session_id,
-                request_id,
-                workspace_id,
-            },
-        )
-        .map_err(|error| io::Error::other(error.to_string()))?;
-        loop {
-            match condr_core::protocol::read_message(&mut self.stream)
-                .map_err(|error| io::Error::other(error.to_string()))?
-            {
-                ServerMessage::WorktreeSetupStatus {
-                    request_id: answered,
-                    status,
-                    ..
-                } if answered == request_id => return Ok(status),
-                ServerMessage::Error { message } => return Err(io::Error::other(message)),
-                ServerMessage::ServerStopping => {
-                    return Err(io::Error::other("Server is stopping"));
-                }
-                _ => {}
-            }
-        }
+        let request_id = self.next_id();
+        let message = ClientMessage::WorktreeSetupStatus {
+            server_id: self.overview.server_id,
+            session_id: self.overview.session_id,
+            request_id,
+            workspace_id,
+        };
+        self.request(&message, |_, reply| match reply {
+            ServerMessage::WorktreeSetupStatus {
+                request_id: answered,
+                status,
+                ..
+            } if answered == request_id => Some(Ok(status)),
+            _ => None,
+        })
     }
 
     /// What Repository Settings shows for the repository `workspace_id` follows (ADR 0086);
@@ -646,31 +561,20 @@ impl<S: ServerStream> ClientConnection<S> {
             u64,
         ) -> ClientMessage,
     ) -> io::Result<Result<condr_core::protocol::RepositorySettings, String>> {
-        let request_id = self.next_request_id;
-        self.next_request_id += 1;
+        let request_id = self.next_id();
         let message = message(
             self.overview.server_id,
             self.overview.session_id,
             request_id,
         );
-        condr_core::protocol::write_message(&mut self.stream, &message)
-            .map_err(|error| io::Error::other(error.to_string()))?;
-        loop {
-            match condr_core::protocol::read_message(&mut self.stream)
-                .map_err(|error| io::Error::other(error.to_string()))?
-            {
-                ServerMessage::RepositorySettings {
-                    request_id: answered,
-                    result,
-                    ..
-                } if answered == request_id => return Ok(result),
-                ServerMessage::Error { message } => return Err(io::Error::other(message)),
-                ServerMessage::ServerStopping => {
-                    return Err(io::Error::other("Server is stopping"));
-                }
-                _ => {}
-            }
-        }
+        self.request(&message, |_, reply| match reply {
+            ServerMessage::RepositorySettings {
+                request_id: answered,
+                result,
+                ..
+            } if answered == request_id => Some(Ok(result)),
+            _ => None,
+        })
     }
 
     /// One request about the Server's Tasks (ADR 0068). A Server that predates Tasks, or
@@ -680,32 +584,19 @@ impl<S: ServerStream> ClientConnection<S> {
         &mut self,
         command: condr_core::TaskCommand,
     ) -> io::Result<Result<condr_core::TaskResponse, condr_core::TaskError>> {
-        let request_id = self.next_request_id;
-        self.next_request_id += 1;
-        condr_core::protocol::write_message(
-            &mut self.stream,
-            &ClientMessage::Task {
-                server_id: self.overview.server_id,
-                request_id,
-                command,
-            },
-        )
-        .map_err(|error| io::Error::other(error.to_string()))?;
-        loop {
-            match condr_core::protocol::read_message(&mut self.stream)
-                .map_err(|error| io::Error::other(error.to_string()))?
-            {
-                ServerMessage::Task {
-                    request_id: answered,
-                    result,
-                } if answered == request_id => return Ok(result),
-                ServerMessage::Error { message } => return Err(io::Error::other(message)),
-                ServerMessage::ServerStopping => {
-                    return Err(io::Error::other("Server is stopping"));
-                }
-                _ => {}
-            }
-        }
+        let request_id = self.next_id();
+        let message = ClientMessage::Task {
+            server_id: self.overview.server_id,
+            request_id,
+            command,
+        };
+        self.request(&message, |_, reply| match reply {
+            ServerMessage::Task {
+                request_id: answered,
+                result,
+            } if answered == request_id => Some(Ok(result)),
+            _ => None,
+        })
     }
 
     /// One request about the Device's Teams or a Team run (ADR 0082). A Server that
@@ -715,30 +606,55 @@ impl<S: ServerStream> ClientConnection<S> {
         &mut self,
         command: condr_core::TeamCommand,
     ) -> io::Result<Result<condr_core::TeamResponse, condr_core::TeamError>> {
-        let request_id = self.next_request_id;
+        let request_id = self.next_id();
+        let message = ClientMessage::Team {
+            server_id: self.overview.server_id,
+            request_id,
+            command,
+        };
+        self.request(&message, |_, reply| match reply {
+            ServerMessage::Team {
+                request_id: answered,
+                result,
+            } if answered == request_id => Some(Ok(result)),
+            _ => None,
+        })
+    }
+
+    fn next_id(&mut self) -> u64 {
+        let id = self.next_request_id;
         self.next_request_id += 1;
-        condr_core::protocol::write_message(
-            &mut self.stream,
-            &ClientMessage::Team {
-                server_id: self.overview.server_id,
-                request_id,
-                command,
-            },
-        )
-        .map_err(|error| io::Error::other(error.to_string()))?;
+        id
+    }
+
+    fn send(&mut self, message: &ClientMessage) -> io::Result<()> {
+        condr_core::protocol::write_message(&mut self.stream, message)
+            .map_err(|error| io::Error::other(error.to_string()))
+    }
+
+    /// Sends `message` and reads until `answer` takes the reply to it, keeping the notices
+    /// heard meanwhile. One request is outstanding at a time, so an `Error` is its answer,
+    /// and a stopping Server answers none.
+    fn request<T>(
+        &mut self,
+        message: &ClientMessage,
+        mut answer: impl FnMut(&mut Self, ServerMessage) -> Option<io::Result<T>>,
+    ) -> io::Result<T> {
+        self.send(message)?;
         loop {
             match condr_core::protocol::read_message(&mut self.stream)
                 .map_err(|error| io::Error::other(error.to_string()))?
             {
-                ServerMessage::Team {
-                    request_id: answered,
-                    result,
-                } if answered == request_id => return Ok(result),
                 ServerMessage::Error { message } => return Err(io::Error::other(message)),
                 ServerMessage::ServerStopping => {
                     return Err(io::Error::other("Server is stopping"));
                 }
-                _ => {}
+                ServerMessage::Notice { message } => self.notices.push(message),
+                reply => {
+                    if let Some(answered) = answer(self, reply) {
+                        return answered;
+                    }
+                }
             }
         }
     }
