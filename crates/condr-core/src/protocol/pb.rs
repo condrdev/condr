@@ -16,13 +16,20 @@ mod generated {
 }
 pub(crate) use generated::*;
 
+mod admin;
+mod agent;
+mod files;
+mod git;
 mod handshake;
+mod layout;
 mod messages;
+mod repository;
 mod session;
 mod stream;
 mod task;
 mod team;
 mod terminal;
+mod worktree;
 
 pub(crate) use messages::decode_bootstrap_record;
 pub use team::{
@@ -112,6 +119,18 @@ pub(crate) fn bounded(count: usize, limit: usize, what: &str) -> WireResult<()> 
         )));
     }
     Ok(())
+}
+
+fn pane(id: u64) -> crate::PaneId {
+    crate::PaneId::from_u64(id)
+}
+
+fn tab(id: u64) -> crate::TabId {
+    crate::TabId::from_u64(id)
+}
+
+fn workspace(id: u64) -> crate::WorkspaceId {
+    crate::WorkspaceId::from_u64(id)
 }
 
 #[cfg(test)]

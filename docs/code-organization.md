@@ -7,7 +7,7 @@
 | 入口 | 职责与主要子模块 |
 | --- | --- |
 | `crates/condr-core/src/session.rs` | Session 模型；`workspace` 管理 Workspace/Tab，`pane` 管理 Pane 操作，`layout` 处理布局几何，`snapshot` 定义 Session Snapshot 及其上限，并校验和恢复结构；它的字节编解码与线上共用，在 `protocol/pb/session.rs`（ADR 0028） |
-| `crates/condr-core/src/protocol.rs` | 协议公共入口和限制；`messages` 定义消息，`framing` 编解码帧，`bootstrap` 组装分块快照 |
+| `crates/condr-core/src/protocol.rs` | 协议公共入口和限制；`messages` 定义消息，`framing` 编解码帧，`bootstrap` 组装分块快照，`pb` 是 protobuf 线上形式及其与领域类型的转换（ADR 0028），按领域分文件，见下文 |
 | `crates/condr-core/src/agent/mod.rs` | Agent 领域类型和 `AgentKind::spec()`；每种 Agent 一个模块（如 `claude.rs`）放它的 `AgentSpec`（ADR 0035），`process` 识别进程并持有已知 Shell 列表，`discovery` 找 PATH 上的 Agent CLI（公开为 `condr_core::agent_discovery`），`event` 定义 Hook 事件，`detector` 更新状态，`hook` 发送 Hook，`hooks` 是各 Agent 共用的四类 Hook 安装格式 |
 | `crates/condr-core/src/terminal.rs` | 终端公共入口；`runtime` 集中管理 PTY 启动、失败回滚与关闭，`input_queue`/`pty_io`/`resize` 处理 I/O，`osc`/`notices` 截获上报，`probes` 探测进程与 cwd，`shell` 配置 Shell，`view`/`view_source` 生成和传输视图 |
 | `crates/condr-client/src/connection.rs` | `ClientConnection<S>`、`Cancellation<S>` 与 `Refused`；`ServerStream`、`Connector` 两个 trait 把它们与具体传输分开，Server 的 `client.rs` 用别名接上桌面的 `Endpoint` |
@@ -65,6 +65,8 @@ GUI 对 Server 消息的反应：`events.rs` 的每个分支只解构消息并�
 连接生命周期只有一份清单：`ServerConnection::connection_closed` 放弃这条连接上的在途请求，`Condr::device_bootstrapped` 是两条 Bootstrap 路径共用的后续，`device_closed`、`device_removed` 处理断开与移除；新功能在这里登记自己的重置，不在调用方各写一份。`Outbox` 是发往 Server 的唯一出口：`queue` 只在连接存活时为 `Some`，Server 与 Session 地址由每次 Bootstrap 设置。测试接缝：Device 核心的测试用 `Outbox::connected()` 拿到已连接的 Outbox 和它的接收端；手工构造的连接要调用 `outbox.address(..)`，只设模型里的 ID 不会发出任何消息；代替 Server 回答的 GPUI 测试用 `capture_outgoing(sender)`，它同时拆掉真实的读取端；模拟离线的 Device 时把 `status` 设为 `Disconnected` 并调用 `end_transport()`。
 
 Server 的请求：`client::handle_client` 的每个分支只解构消息并调用一个函数，分支里不写领域逻辑；只改连接自己状态的几个分支（Subscribe 先设读超时，WatchTerminals、TerminalColors、WatchTeamLog）和 Unknown、Detach 直接写在分支里。函数接收 `&Requester` 和消息字段，返回连接是否必须关闭。要读盘、读 Git 或等网络的请求只经 `Requester::off_loop` 离开连接循环，并用 `Shutdown` 写明停机时是否等它（ADR 0053）：`Waits` 给写下 Server 还须记住的东西（文件、批准）的请求，停机等它、停机中拒绝它；`Abandons` 给只读或等网络的请求，停机不等。例外有三：Task 的启动与归档、Team 的启动与加 Member 回答各自的错误码，在自己的模块里取 operation 并包 `answer_or_fail`；Layout 的外部命令要在同一把锁下回答并释放 `external_running`；Agent 的 Hooks 与 Available 必须在连接循环上回答，因为 `AgentResult` 没有 request id，Client 按发送顺序配对回答。新请求放进它所属的模块，没有就新建一个，不写进 `client.rs`。
+
+协议的线上形式也按领域分文件：`proto/condr/v1/` 每个领域一个 `.proto`（`layout`、`terminal`、`git`、`files`、`worktree`、`repository`、`task`、`team`、`agent`、`admin`；`session` 是 Session Snapshot 和它携带的 Agent、Git、文件类型），它与领域类型之间的转换在 `protocol/pb/` 下的同名 `.rs`。`messages.proto` 和 `pb/messages.rs` 只放 `ClientMessage`、`ServerMessage` 两个信封和 Session 自己的消息（订阅、Bootstrap、Overview、事件、Ping）；信封的分支只选 oneof 成员、填 ID、分 `Ok`/`Err`，领域载荷的转换调用领域文件里的函数。几个领域共用的类型放在用到它的最低一个文件里，文件只 `import` 自己用到的。新的协议领域有自己的 `.proto`（列进 `condr-core/build.rs`）和 `pb/<领域>.rs`，请求和回答在两个信封里各占一个成员，命令与结果放在它自己嵌套的 oneof 里，如 Task 与 Team。
 
 按职责拆分，不按固定行数切块。消息枚举、请求分发或一个完整的验收场景可以较长；不要为了缩短文件把同一流程拆成难以追踪的小片段。
 

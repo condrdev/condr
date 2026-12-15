@@ -1,0 +1,274 @@
+// Layout: the commands that change Workspaces, Tabs and Panes, and their answers.
+
+syntax = "proto3";
+
+package condr.v1;
+
+import "condr/v1/handshake.proto";
+import "condr/v1/session.proto";
+import "condr/v1/worktree.proto";
+
+message LayoutRequest {
+  uint64 server_id = 1;
+  uint64 session_id = 2;
+  uint64 request_id = 3;
+  LayoutCommand command = 4;
+}
+
+message LayoutCommand {
+  oneof command {
+    CreateWorkspace create_workspace = 1;
+    CreateWorktree create_worktree = 2;
+    OpenWorktree open_worktree = 3;
+    WorkspaceTarget remove_worktree = 4;
+    CreateTab create_tab = 5;
+    RenameWorkspace rename_workspace = 6;
+    RenameTab rename_tab = 7;
+    WorkspaceTarget activate_workspace = 8;
+    TabTarget activate_tab = 9;
+    MoveWorkspace move_workspace = 10;
+    MoveTab move_tab = 11;
+    SplitPane split_pane = 12;
+    PaneTarget focus_pane = 13;
+    PaneInDirection focus_pane_direction = 14;
+    ResizePane resize_pane = 15;
+    SetSplitRatios set_split_ratios = 16;
+    PaneInDirection swap_pane = 17;
+    SwapPanes swap_panes = 18;
+    MovePane move_pane = 19;
+    PaneTarget toggle_pane_zoom = 20;
+    PaneTarget close_pane = 21;
+    TabTarget close_tab = 22;
+    WorkspaceTarget close_workspace = 23;
+    CreateWorkspaceDirectory create_workspace_directory = 26;
+    ShowViewer show_viewer = 27;
+    MoveTabInto move_tab_into = 28;
+    PaneTarget move_pane_to_new_tab = 29;
+    MoveTabBeside move_tab_beside = 30;
+    RunCommand run_command = 31;
+    RemoveWorktree remove_worktree_as = 32;
+  }
+  // 0.2's `show_diff` and `show_file`, which `show_viewer` replaced (ADR 0078).
+  reserved 24, 25;
+}
+
+// Removes a Managed Worktree (ADR 0085): `force` with its uncommitted and untracked files,
+// `delete_branch` its branch too, after the teardown its `condr.toml` declares. Plain
+// `remove_worktree` is this with every field at its default.
+message RemoveWorktree {
+  uint64 workspace_id = 1;
+  bool force = 2;
+  bool delete_branch = 3;
+  WorktreeTeardown teardown = 4;
+  // With RUN: the teardown the person saw, which the Server holds the file to; absent:
+  // what the file says (ADR 0085).
+  optional string teardown_command = 5;
+}
+
+// What a removal does with a declared teardown. Unspecified and an unknown value are
+// IF_APPROVED: run it when approved, else refuse the removal.
+enum WorktreeTeardown {
+  WORKTREE_TEARDOWN_UNSPECIFIED = 0;
+  WORKTREE_TEARDOWN_IF_APPROVED = 1;
+  // Approve it and run it.
+  WORKTREE_TEARDOWN_RUN = 2;
+  WORKTREE_TEARDOWN_SKIP = 3;
+}
+
+// Runs the run configuration `name` of the Workspace's `condr.toml` in its Tab (ADR 0084,
+// ADR 0088): again in the Tab at its prompt, else in a new one; one that only runs alone
+// and runs shows its Tab, or with `restart` is stopped and run again. `command` is the
+// text the person saw, which `approve` approves; a file that says otherwise by now is
+// refused.
+message RunCommand {
+  uint64 workspace_id = 1;
+  string name = 2;
+  string command = 3;
+  bool approve = 4;
+  bool restart = 5;
+}
+
+// Retargets the Workspace's one Pane of the viewer's kind, or opens it in a Tab of its
+// own (ADR 0078).
+message ShowViewer {
+  uint64 workspace_id = 1;
+  oneof viewer {
+    ViewerPath diff = 2;
+    ViewerPath file = 3;
+    Empty git_graph = 4;
+    Empty team_log = 5;
+  }
+}
+
+// Puts all of a Tab beside a Pane of another Tab of its Workspace (ADR 0078).
+message MoveTabInto {
+  uint64 tab_id = 1;
+  uint64 target_pane_id = 2;
+  PaneDirection side = 3;
+}
+
+// Puts all of a Tab beside all of another Tab of its Workspace (ADR 0078).
+message MoveTabBeside {
+  uint64 tab_id = 1;
+  uint64 other_tab_id = 2;
+  PaneDirection side = 3;
+}
+
+message WorkspaceTarget {
+  uint64 workspace_id = 1;
+}
+
+message TabTarget {
+  uint64 tab_id = 1;
+}
+
+message PaneTarget {
+  uint64 pane_id = 1;
+}
+
+message CreateWorkspace {
+  string root_directory = 1;
+  optional string name = 2;
+}
+
+// A Workspace on a directory the Server makes, with a `git clone` typed into its first
+// Pane when `clone_url` is set (ADR 0059).
+message CreateWorkspaceDirectory {
+  string parent_directory = 1;
+  string directory_name = 2;
+  optional string name = 3;
+  optional string clone_url = 4;
+}
+
+message CreateWorktree {
+  uint64 parent_workspace_id = 1;
+  string branch = 2;
+  // Where a new branch starts, a local or remote-tracking branch (ADR 0083).
+  optional string start = 3;
+  WorktreeSetup setup = 4;
+  reserved 5;
+  // Not copying what `.worktreeinclude` names (ADR 0087).
+  bool skip_include = 6;
+  // With RUN: the setup the person saw, which the Server holds the file to; absent: what
+  // the file says (ADR 0084).
+  optional string setup_command = 7;
+  // The new worktree's folder; absent: the Server's rule (ADR 0087).
+  optional WorktreeFolder folder = 8;
+}
+
+message OpenWorktree {
+  uint64 parent_workspace_id = 1;
+  string root_directory = 2;
+}
+
+message CreateTab {
+  uint64 workspace_id = 1;
+  optional string name = 2;
+  optional uint64 cwd_from = 3;
+}
+
+message RenameWorkspace {
+  uint64 workspace_id = 1;
+  string name = 2;
+}
+
+message RenameTab {
+  uint64 tab_id = 1;
+  string name = 2;
+}
+
+message MoveWorkspace {
+  uint64 workspace_id = 1;
+  uint32 target_index = 2;
+}
+
+message MoveTab {
+  uint64 tab_id = 1;
+  uint32 target_index = 2;
+}
+
+message SplitPane {
+  uint64 pane_id = 1;
+  SplitDirection direction = 2;
+  bool focus = 3;
+}
+
+message PaneInDirection {
+  uint64 pane_id = 1;
+  PaneDirection direction = 2;
+}
+
+message ResizePane {
+  uint64 pane_id = 1;
+  PaneDirection direction = 2;
+  float amount = 3;
+}
+
+message SetSplitRatios {
+  uint64 tab_id = 1;
+  repeated float ratios = 2;
+}
+
+message SwapPanes {
+  uint64 pane_id = 1;
+  uint64 other = 2;
+}
+
+message MovePane {
+  uint64 pane_id = 1;
+  uint64 target_pane_id = 2;
+  PaneDirection side = 3;
+}
+
+// What a Client may do about a refused Layout request beyond showing `reason`. A value this
+// build does not know reads as unspecified.
+enum LayoutRejection {
+  LAYOUT_REJECTION_UNSPECIFIED = 0;
+  // A Managed Worktree's teardown ran and failed or ran out of time (ADR 0085).
+  LAYOUT_REJECTION_TEARDOWN_FAILED = 1;
+}
+
+message LayoutRejected {
+  uint64 server_id = 1;
+  uint64 session_id = 2;
+  uint64 request_id = 3;
+  string reason = 4;
+  LayoutRejection kind = 5;
+}
+
+message LayoutApplied {
+  uint64 server_id = 1;
+  uint64 session_id = 2;
+  uint64 request_id = 3;
+  uint64 sequence = 4;
+  LayoutResult result = 5;
+}
+
+message LayoutResult {
+  oneof result {
+    Empty changed = 1;
+    WorkspaceCreated workspace_created = 2;
+    TabCreated tab_created = 3;
+    PaneTarget pane_created = 4;
+    WorkspaceTarget workspace_opened = 5;
+    ViewerShown viewer_shown = 6;
+  }
+  reserved 7;
+}
+
+// The Pane `ShowViewer` showed, and its Tab (ADR 0078).
+message ViewerShown {
+  uint64 tab_id = 1;
+  uint64 pane_id = 2;
+}
+
+message WorkspaceCreated {
+  uint64 workspace_id = 1;
+  uint64 tab_id = 2;
+  uint64 pane_id = 3;
+}
+
+message TabCreated {
+  uint64 tab_id = 1;
+  uint64 pane_id = 2;
+}

@@ -1,99 +1,46 @@
 //! `ClientMessage`, `ServerMessage` and what only they carry.
 
-use super::session::{
-    MAX_LOG_REFS, agent_state, command_agent_kind, hooks_action, pane_direction, split_direction,
+use super::admin::{
+    decode_server_setting, decode_settings, encode_server_setting, encode_settings,
 };
+use super::agent::{decode_agent, decode_agent_result, encode_agent, encode_agent_result};
+use super::files::{
+    decode_browsed_directory, decode_mutation, decode_mutation_result, encode_browsed_directory,
+    encode_mutation, encode_mutation_result,
+};
+use super::git::{
+    decode_branch_names, decode_branches, decode_diff_base, encode_branch_names, encode_branches,
+    encode_diff_base,
+};
+use super::layout::{decode_layout_rejection, encode_layout_rejection};
+use super::repository::{
+    decode_renames, decode_repository_settings, decode_run_configurations, encode_renames,
+    encode_repository_settings, encode_run_configurations,
+};
+use super::session::MAX_LOG_REFS;
 use super::task::{
     decode_task, decode_task_reply, decode_tasks, encode_task, encode_task_reply, encode_tasks,
 };
 use super::team::{
     decode_team_log_update, decode_team_reply, encode_team_log_update, encode_team_reply,
 };
+use super::terminal::{
+    decode_image_format, decode_terminal_colors, encode_image_format, encode_terminal_colors,
+};
+use super::worktree::{decode_removal_preview, encode_removal_preview};
 use super::*;
-use crate::agent::discovery::AgentInstallation;
-use crate::agent_hooks::HooksReport;
 use crate::protocol::{
-    AgentCommand, AgentError, AgentInfo, AgentResponse, BootstrapBatch, BootstrapHeader,
-    BootstrapRecord, ClientMessage, ClipboardImageFormat, DiffBase, GitBaseChanges, GitHead,
-    LayoutCommand, LayoutResult, PaneAgentSnapshot, PaneTerminalFrame, PaneTerminalMetadata,
-    PaneTerminalSnapshot, RepositoryGitSnapshot, RuntimeEpoch, ServerAdminCommand,
-    ServerAdminResponse, ServerClientInfo, ServerId, ServerLogRecord, ServerMessage, ServerSetting,
-    ServerSettings, SessionEvent, SessionId, SessionOverview, TerminalFrameBatch,
-    TerminalFrameChunk, UnknownMessage, WorkspaceGitSnapshot,
+    BootstrapBatch, BootstrapHeader, BootstrapRecord, ClientMessage, GitBaseChanges, GitHead,
+    PaneAgentSnapshot, PaneTerminalFrame, PaneTerminalMetadata, PaneTerminalSnapshot,
+    RepositoryGitSnapshot, RuntimeEpoch, ServerId, ServerMessage, SessionEvent, SessionId,
+    SessionOverview, TerminalFrameBatch, TerminalFrameChunk, UnknownMessage, WorkspaceGitSnapshot,
 };
 use crate::session::MAX_SNAPSHOT_PANES;
 use crate::{
-    AgentKind, AgentSnapshot, BrowsedDirectory, CommitDetails, DirectoryListing, FileContent,
-    FileDiff, FileKind, FileMutation, FileMutationResult, GitLog, LogStart, OldFile, PaneId,
-    ProxyMode, ProxySetting, SessionSnapshot, TabId, TerminalColors, TerminalCommand,
-    TerminalProgress, TerminalProgressState, TerminalView, TerminalViewFrame, Viewer, WorkspaceId,
+    CommitDetails, DirectoryListing, FileContent, FileDiff, GitLog, LogStart, OldFile, PaneId,
+    SessionSnapshot, TabId, TerminalCommand, TerminalProgress, TerminalProgressState, TerminalView,
+    TerminalViewFrame, WorkspaceId,
 };
-
-fn pane(id: u64) -> PaneId {
-    PaneId::from_u64(id)
-}
-
-fn tab(id: u64) -> TabId {
-    TabId::from_u64(id)
-}
-
-fn workspace(id: u64) -> WorkspaceId {
-    WorkspaceId::from_u64(id)
-}
-
-fn encode_mutation(mutation: &FileMutation) -> file_mutation_request::Mutation {
-    use file_mutation_request::Mutation;
-    match mutation {
-        FileMutation::Write { path, text, base } => Mutation::Write(super::WriteFile {
-            path: path.to_string(),
-            text: text.clone(),
-            base: *base,
-        }),
-        FileMutation::Create { path, kind } => Mutation::Create(CreateEntry {
-            path: path.to_string(),
-            kind: match kind {
-                FileKind::Directory => super::FileKind::Directory,
-                FileKind::File => super::FileKind::File,
-            } as i32,
-        }),
-        FileMutation::Rename { from, to } => Mutation::Rename(RenameEntry {
-            from: from.to_string(),
-            to: to.to_string(),
-        }),
-        FileMutation::Delete { path } => Mutation::Delete(path.to_string()),
-    }
-}
-
-fn decode_mutation(mutation: file_mutation_request::Mutation) -> WireResult<FileMutation> {
-    use file_mutation_request::Mutation;
-    Ok(match mutation {
-        Mutation::Write(write) => FileMutation::Write {
-            path: relative_path(write.path)?,
-            text: write.text,
-            base: write.base,
-        },
-        // No fallback: creating a kind this build does not know is not creating a file.
-        Mutation::Create(create) => FileMutation::Create {
-            path: relative_path(create.path)?,
-            kind: match enum_value(create.kind, "file kind")? {
-                super::FileKind::Unspecified => unreachable!("enum_value rejects 0"),
-                super::FileKind::Directory => FileKind::Directory,
-                super::FileKind::File => FileKind::File,
-            },
-        },
-        Mutation::Rename(rename) => FileMutation::Rename {
-            from: relative_path(rename.from)?,
-            to: relative_path(rename.to)?,
-        },
-        Mutation::Delete(path) => FileMutation::Delete {
-            path: relative_path(path)?,
-        },
-    })
-}
-
-fn encode_kind(kind: AgentKind) -> i32 {
-    super::AgentKind::from(kind) as i32
-}
 
 fn encode_epoch(epoch: RuntimeEpoch) -> super::RuntimeEpoch {
     super::RuntimeEpoch {
@@ -115,68 +62,6 @@ fn encode_snapshot(snapshot: &SessionSnapshot) -> Result<Option<super::SessionSn
 
 fn decode_snapshot(snapshot: Option<super::SessionSnapshot>) -> WireResult<SessionSnapshot> {
     required(snapshot, "Session Snapshot")?.try_into()
-}
-
-fn encode_agent(agent: &AgentSnapshot) -> Option<super::AgentSnapshot> {
-    Some(agent.into())
-}
-
-fn decode_agent(agent: Option<super::AgentSnapshot>) -> WireResult<AgentSnapshot> {
-    required(agent, "agent")?.try_into()
-}
-
-fn encode_settings(settings: &ServerSettings) -> super::ServerSettings {
-    super::ServerSettings {
-        shell: settings.shell.clone(),
-        default_shell: settings.default_shell.clone(),
-        proxy: Some(encode_proxy(&settings.proxy)),
-        shell_integration: settings.shell_integration,
-    }
-}
-
-fn decode_settings(settings: super::ServerSettings) -> WireResult<ServerSettings> {
-    Ok(ServerSettings {
-        shell: settings.shell,
-        default_shell: settings.default_shell,
-        proxy: decode_proxy(settings.proxy)?,
-        shell_integration: settings.shell_integration,
-    })
-}
-
-fn encode_proxy_mode(mode: ProxyMode) -> i32 {
-    match mode {
-        ProxyMode::System => super::ProxyMode::System,
-        ProxyMode::None => super::ProxyMode::None,
-        ProxyMode::Manual => super::ProxyMode::Manual,
-    }
-    .into()
-}
-
-fn proxy_mode(mode: super::ProxyMode) -> ProxyMode {
-    match mode {
-        super::ProxyMode::Unspecified => unreachable!("enum_value rejects 0"),
-        super::ProxyMode::System => ProxyMode::System,
-        super::ProxyMode::None => ProxyMode::None,
-        super::ProxyMode::Manual => ProxyMode::Manual,
-    }
-}
-
-fn encode_proxy(proxy: &ProxySetting) -> super::ProxySetting {
-    super::ProxySetting {
-        mode: encode_proxy_mode(proxy.mode),
-        url: proxy.url.clone(),
-    }
-}
-
-/// Absent from a Server older than ADR 0038: the default.
-fn decode_proxy(proxy: Option<super::ProxySetting>) -> WireResult<ProxySetting> {
-    let Some(proxy) = proxy else {
-        return Ok(ProxySetting::default());
-    };
-    Ok(ProxySetting {
-        mode: proxy_mode(enum_or(proxy.mode, "proxy mode", super::ProxyMode::System)?),
-        url: proxy.url,
-    })
 }
 
 fn encode_progress(progress: TerminalProgress) -> super::TerminalProgress {
@@ -414,13 +299,7 @@ impl TryFrom<&ClientMessage> for super::ClientMessage {
                 server_id: server_id.0,
                 session_id: session_id.0,
                 pane_id: pane_id.as_u64(),
-                format: match format {
-                    ClipboardImageFormat::Png => super::ClipboardImageFormat::Png,
-                    ClipboardImageFormat::Jpeg => super::ClipboardImageFormat::Jpeg,
-                    ClipboardImageFormat::Gif => super::ClipboardImageFormat::Gif,
-                    ClipboardImageFormat::Webp => super::ClipboardImageFormat::Webp,
-                    ClipboardImageFormat::Bmp => super::ClipboardImageFormat::Bmp,
-                } as i32,
+                format: encode_image_format(*format),
                 bytes: bytes.clone(),
             }),
             ClientMessage::ReadPane {
@@ -449,10 +328,7 @@ impl TryFrom<&ClientMessage> for super::ClientMessage {
                 request_id: *request_id,
                 workspace_id: workspace_id.as_u64(),
                 path: path.to_string(),
-                against: match against {
-                    DiffBase::Head => super::DiffBase::Head,
-                    DiffBase::MergeBase => super::DiffBase::MergeBase,
-                } as i32,
+                against: encode_diff_base(*against),
                 full_context: *full_context,
                 commit: commit.clone(),
             }),
@@ -469,10 +345,7 @@ impl TryFrom<&ClientMessage> for super::ClientMessage {
                 request_id: *request_id,
                 workspace_id: workspace_id.as_u64(),
                 path: path.to_string(),
-                against: match against {
-                    DiffBase::Head => super::DiffBase::Head,
-                    DiffBase::MergeBase => super::DiffBase::MergeBase,
-                } as i32,
+                against: encode_diff_base(*against),
             }),
             ClientMessage::GitLog {
                 server_id,
@@ -566,21 +439,8 @@ impl TryFrom<&ClientMessage> for super::ClientMessage {
                 session_id: session_id.0,
                 request_id: *request_id,
                 workspace_id: workspace_id.as_u64(),
-                configurations: configurations
-                    .iter()
-                    .map(|configuration| super::RunConfiguration {
-                        name: configuration.name.clone(),
-                        command: configuration.command.clone(),
-                        parallel: configuration.parallel,
-                    })
-                    .collect(),
-                renamed: renamed
-                    .iter()
-                    .map(|(from, to)| super::RunRename {
-                        from: from.clone(),
-                        to: to.clone(),
-                    })
-                    .collect(),
+                configurations: encode_run_configurations(configurations),
+                renamed: encode_renames(renamed),
             }),
             ClientMessage::GitBranches {
                 server_id,
@@ -691,17 +551,9 @@ impl TryFrom<&ClientMessage> for super::ClientMessage {
                 command: Some(command.into()),
             }),
             ClientMessage::SetServerSettings { server_id, setting } => {
-                use set_server_settings::Setting;
                 Message::SetServerSettings(super::SetServerSettings {
                     server_id: server_id.0,
-                    setting: Some(match setting {
-                        ServerSetting::Shell(shell) => Setting::Shell(shell.clone()),
-                        ServerSetting::ProxyMode(mode) => {
-                            Setting::ProxyMode(encode_proxy_mode(*mode))
-                        }
-                        ServerSetting::ProxyUrl(url) => Setting::ProxyUrl(url.clone()),
-                        ServerSetting::ShellIntegration(on) => Setting::ShellIntegration(*on),
-                    }),
+                    setting: Some(encode_server_setting(setting)),
                 })
             }
             ClientMessage::StopServer { server_id } => Message::StopServer(ServerRequest {
@@ -720,12 +572,7 @@ impl TryFrom<&ClientMessage> for super::ClientMessage {
                 })
             }
             ClientMessage::TerminalColors(colors) => {
-                Message::TerminalColors(super::TerminalColors {
-                    foreground: colors.foreground,
-                    background: colors.background,
-                    cursor: colors.cursor,
-                    ansi: colors.ansi.to_vec(),
-                })
+                Message::TerminalColors(encode_terminal_colors(colors))
             }
             ClientMessage::Task {
                 server_id,
@@ -809,16 +656,7 @@ fn decode_client_message(message: super::ClientMessage) -> WireResult<ClientMess
                 server_id: ServerId(image.server_id),
                 session_id: SessionId(image.session_id),
                 pane_id: pane(image.pane_id),
-                format: match enum_value(image.format, "image format")? {
-                    super::ClipboardImageFormat::Unspecified => {
-                        unreachable!("enum_value rejects 0")
-                    }
-                    super::ClipboardImageFormat::Png => ClipboardImageFormat::Png,
-                    super::ClipboardImageFormat::Jpeg => ClipboardImageFormat::Jpeg,
-                    super::ClipboardImageFormat::Gif => ClipboardImageFormat::Gif,
-                    super::ClipboardImageFormat::Webp => ClipboardImageFormat::Webp,
-                    super::ClipboardImageFormat::Bmp => ClipboardImageFormat::Bmp,
-                },
+                format: decode_image_format(image.format)?,
                 bytes: image.bytes,
             },
             Message::ReadPane(read) => ClientMessage::ReadPane {
@@ -833,11 +671,7 @@ fn decode_client_message(message: super::ClientMessage) -> WireResult<ClientMess
                 request_id: diff.request_id,
                 workspace_id: workspace(diff.workspace_id),
                 path: relative_path(diff.path)?,
-                against: match enum_value(diff.against, "diff base")? {
-                    super::DiffBase::Unspecified => unreachable!("enum_value rejects 0"),
-                    super::DiffBase::Head => DiffBase::Head,
-                    super::DiffBase::MergeBase => DiffBase::MergeBase,
-                },
+                against: decode_diff_base(diff.against)?,
                 full_context: diff.full_context,
                 commit: diff.commit,
             },
@@ -847,11 +681,7 @@ fn decode_client_message(message: super::ClientMessage) -> WireResult<ClientMess
                 request_id: request.request_id,
                 workspace_id: workspace(request.workspace_id),
                 path: relative_path(request.path)?,
-                against: match enum_value(request.against, "diff base")? {
-                    super::DiffBase::Unspecified => unreachable!("enum_value rejects 0"),
-                    super::DiffBase::Head => DiffBase::Head,
-                    super::DiffBase::MergeBase => DiffBase::MergeBase,
-                },
+                against: decode_diff_base(request.against)?,
             },
             Message::GitLog(request) => {
                 bounded(request.from.len(), MAX_LOG_REFS, "log starts")?;
@@ -904,38 +734,14 @@ fn decode_client_message(message: super::ClientMessage) -> WireResult<ClientMess
                 teardown: save.teardown,
                 include: save.include,
             },
-            Message::SaveRunConfigurations(save) => {
-                bounded(
-                    save.configurations.len(),
-                    MAX_LOG_REFS,
-                    "run configurations",
-                )?;
-                bounded(
-                    save.renamed.len(),
-                    MAX_LOG_REFS,
-                    "renamed run configurations",
-                )?;
-                ClientMessage::SaveRunConfigurations {
-                    server_id: ServerId(save.server_id),
-                    session_id: SessionId(save.session_id),
-                    request_id: save.request_id,
-                    workspace_id: workspace(save.workspace_id),
-                    configurations: save
-                        .configurations
-                        .into_iter()
-                        .map(|configuration| crate::RunConfiguration {
-                            name: configuration.name,
-                            command: configuration.command,
-                            parallel: configuration.parallel,
-                        })
-                        .collect(),
-                    renamed: save
-                        .renamed
-                        .into_iter()
-                        .map(|rename| (rename.from, rename.to))
-                        .collect(),
-                }
-            }
+            Message::SaveRunConfigurations(save) => ClientMessage::SaveRunConfigurations {
+                server_id: ServerId(save.server_id),
+                session_id: SessionId(save.session_id),
+                request_id: save.request_id,
+                workspace_id: workspace(save.workspace_id),
+                configurations: decode_run_configurations(save.configurations)?,
+                renamed: decode_renames(save.renamed)?,
+            },
             Message::GitBranches(request) => ClientMessage::GitBranches {
                 server_id: ServerId(request.server_id),
                 session_id: SessionId(request.session_id),
@@ -995,21 +801,10 @@ fn decode_client_message(message: super::ClientMessage) -> WireResult<ClientMess
                 session_id: SessionId(agent.session_id),
                 command: required(agent.command, "agent command")?.try_into()?,
             },
-            Message::SetServerSettings(settings) => {
-                use set_server_settings::Setting;
-                ClientMessage::SetServerSettings {
-                    server_id: ServerId(settings.server_id),
-                    setting: match member(settings.setting)? {
-                        Setting::Shell(shell) => ServerSetting::Shell(shell),
-                        // Setting a mode this build does not know is not setting System.
-                        Setting::ProxyMode(mode) => {
-                            ServerSetting::ProxyMode(proxy_mode(enum_value(mode, "proxy mode")?))
-                        }
-                        Setting::ProxyUrl(url) => ServerSetting::ProxyUrl(url),
-                        Setting::ShellIntegration(on) => ServerSetting::ShellIntegration(on),
-                    },
-                }
-            }
+            Message::SetServerSettings(settings) => ClientMessage::SetServerSettings {
+                server_id: ServerId(settings.server_id),
+                setting: decode_server_setting(member(settings.setting)?)?,
+            },
             Message::StopServer(request) => ClientMessage::StopServer {
                 server_id: ServerId(request.server_id),
             },
@@ -1049,616 +844,8 @@ fn decode_client_message(message: super::ClientMessage) -> WireResult<ClientMess
                 }
             }
             Message::TerminalColors(colors) => {
-                let rgb = |value: u32| value & 0xff_ffff;
-                ClientMessage::TerminalColors(TerminalColors {
-                    foreground: rgb(colors.foreground),
-                    background: rgb(colors.background),
-                    cursor: rgb(colors.cursor),
-                    // A newer peer may send more than the 16 (ADR 0028).
-                    ansi: colors
-                        .ansi
-                        .get(..16)
-                        .and_then(|ansi| <[u32; 16]>::try_from(ansi).ok())
-                        .ok_or_else(|| malformed("terminal colours need 16 ANSI colours"))?
-                        .map(rgb),
-                })
+                ClientMessage::TerminalColors(decode_terminal_colors(colors)?)
             }
-        })
-    }
-}
-
-impl From<&ServerAdminCommand> for super::ServerAdminCommand {
-    fn from(command: &ServerAdminCommand) -> Self {
-        use server_admin_command::Command;
-        Self {
-            command: Some(match command {
-                ServerAdminCommand::Status => Command::Status(Empty {}),
-                ServerAdminCommand::SaveListen { address } => Command::SaveListen(SaveListen {
-                    address: address.clone(),
-                }),
-                ServerAdminCommand::SaveP2p { enabled } => Command::SaveP2p(*enabled),
-                ServerAdminCommand::Restart => Command::Restart(Empty {}),
-                ServerAdminCommand::Clients => Command::Clients(Empty {}),
-                ServerAdminCommand::Invite => Command::Invite(Empty {}),
-                ServerAdminCommand::Revoke { key } => Command::Revoke(key.clone()),
-            }),
-        }
-    }
-}
-
-impl TryFrom<super::ServerAdminCommand> for ServerAdminCommand {
-    type Error = WireError;
-
-    fn try_from(command: super::ServerAdminCommand) -> WireResult<Self> {
-        use server_admin_command::Command;
-        Ok(match member(command.command)? {
-            Command::Status(_) => Self::Status,
-            Command::SaveListen(save) => Self::SaveListen {
-                address: save.address,
-            },
-            Command::SaveP2p(enabled) => Self::SaveP2p { enabled },
-            Command::Restart(_) => Self::Restart,
-            Command::Clients(_) => Self::Clients,
-            Command::Invite(_) => Self::Invite,
-            Command::Revoke(key) => Self::Revoke { key },
-        })
-    }
-}
-
-impl From<&AgentCommand> for super::AgentCommand {
-    fn from(command: &AgentCommand) -> Self {
-        use agent_command::Command;
-        let states = |states: &[crate::AgentState]| {
-            states
-                .iter()
-                .map(|state| super::AgentState::from(*state) as i32)
-                .collect()
-        };
-        Self {
-            command: Some(match command {
-                AgentCommand::Available => Command::Available(Empty {}),
-                AgentCommand::List => Command::List(Empty {}),
-                AgentCommand::Start {
-                    name,
-                    kind,
-                    pane_id,
-                    args,
-                    timeout_ms,
-                } => Command::Start(AgentStart {
-                    name: name.clone(),
-                    kind: encode_kind(*kind),
-                    pane_id: pane_id.as_u64(),
-                    args: args.clone(),
-                    timeout_ms: *timeout_ms,
-                }),
-                AgentCommand::Prompt {
-                    target,
-                    text,
-                    until,
-                    timeout_ms,
-                } => Command::Prompt(AgentPrompt {
-                    target: target.clone(),
-                    text: text.clone(),
-                    until: until.as_ref().map(|until| AgentStates {
-                        states: states(until),
-                    }),
-                    timeout_ms: *timeout_ms,
-                }),
-                AgentCommand::Wait {
-                    target,
-                    until,
-                    timeout_ms,
-                } => Command::Wait(AgentWait {
-                    target: target.clone(),
-                    until: states(until),
-                    timeout_ms: *timeout_ms,
-                }),
-                AgentCommand::Hooks { agent, action } => Command::Hooks(AgentHooks {
-                    agent: encode_kind(*agent),
-                    action: super::HooksAction::from(*action) as i32,
-                }),
-            }),
-        }
-    }
-}
-
-impl TryFrom<super::AgentCommand> for AgentCommand {
-    type Error = WireError;
-
-    fn try_from(command: super::AgentCommand) -> WireResult<Self> {
-        use agent_command::Command;
-        let states = |states: Vec<i32>| {
-            states
-                .into_iter()
-                .map(agent_state)
-                .collect::<WireResult<Vec<_>>>()
-        };
-        Ok(match member(command.command)? {
-            Command::Available(_) => Self::Available,
-            Command::List(_) => Self::List,
-            Command::Start(start) => Self::Start {
-                name: start.name,
-                kind: command_agent_kind(start.kind)?,
-                pane_id: pane(start.pane_id),
-                args: start.args,
-                timeout_ms: start.timeout_ms,
-            },
-            Command::Prompt(prompt) => Self::Prompt {
-                target: prompt.target,
-                text: prompt.text,
-                until: prompt.until.map(|until| states(until.states)).transpose()?,
-                timeout_ms: prompt.timeout_ms,
-            },
-            Command::Wait(wait) => Self::Wait {
-                target: wait.target,
-                until: states(wait.until)?,
-                timeout_ms: wait.timeout_ms,
-            },
-            Command::Hooks(hooks) => Self::Hooks {
-                agent: command_agent_kind(hooks.agent)?,
-                action: hooks_action(hooks.action)?,
-            },
-        })
-    }
-}
-
-impl TryFrom<&LayoutCommand> for super::LayoutCommand {
-    type Error = String;
-
-    fn try_from(command: &LayoutCommand) -> Result<Self, String> {
-        use layout_command::Command;
-        let workspace_target = |workspace_id: &WorkspaceId| WorkspaceTarget {
-            workspace_id: workspace_id.as_u64(),
-        };
-        let tab_target = |tab_id: &TabId| TabTarget {
-            tab_id: tab_id.as_u64(),
-        };
-        let pane_target = |pane_id: &PaneId| PaneTarget {
-            pane_id: pane_id.as_u64(),
-        };
-        let direction =
-            |direction: &crate::PaneDirection| super::PaneDirection::from(*direction) as i32;
-        let command = match command {
-            LayoutCommand::CreateWorkspace {
-                root_directory,
-                name,
-            } => Command::CreateWorkspace(super::CreateWorkspace {
-                root_directory: path_text(root_directory)?,
-                name: name.clone(),
-            }),
-            LayoutCommand::CreateWorkspaceDirectory {
-                parent_directory,
-                directory_name,
-                name,
-                clone_url,
-            } => Command::CreateWorkspaceDirectory(super::CreateWorkspaceDirectory {
-                parent_directory: path_text(parent_directory)?,
-                directory_name: directory_name.clone(),
-                name: name.clone(),
-                clone_url: clone_url.clone(),
-            }),
-            LayoutCommand::CreateWorktree {
-                parent_workspace_id,
-                branch,
-                start,
-                setup,
-                folder,
-                copy_include,
-            } => {
-                let (setup, setup_command) = encode_worktree_setup(setup);
-                Command::CreateWorktree(super::CreateWorktree {
-                    parent_workspace_id: parent_workspace_id.as_u64(),
-                    branch: branch.clone(),
-                    start: start.clone(),
-                    setup,
-                    folder: folder.as_ref().map(encode_worktree_folder).transpose()?,
-                    skip_include: !copy_include,
-                    setup_command,
-                })
-            }
-            LayoutCommand::RunCommand {
-                workspace_id,
-                name,
-                command,
-                approve,
-                restart,
-            } => Command::RunCommand(super::RunCommand {
-                workspace_id: workspace_id.as_u64(),
-                name: name.clone(),
-                command: command.clone(),
-                approve: *approve,
-                restart: *restart,
-            }),
-            LayoutCommand::OpenWorktree {
-                parent_workspace_id,
-                root_directory,
-            } => Command::OpenWorktree(super::OpenWorktree {
-                parent_workspace_id: parent_workspace_id.as_u64(),
-                root_directory: path_text(root_directory)?,
-            }),
-            // compat(0.3.0): a 0.3.0 Server knows only the plain form, which it still gets
-            // when it says all there is to say (ADR 0085). Delete this arm, always sending
-            // `remove_worktree_as`, once 0.3.0 no longer updates in place.
-            LayoutCommand::RemoveWorktree {
-                workspace_id,
-                force: false,
-                delete_branch: false,
-                teardown: crate::protocol::WorktreeTeardown::IfApproved,
-            } => Command::RemoveWorktree(workspace_target(workspace_id)),
-            LayoutCommand::RemoveWorktree {
-                workspace_id,
-                force,
-                delete_branch,
-                teardown,
-            } => {
-                let (teardown, teardown_command) = encode_worktree_teardown(teardown);
-                Command::RemoveWorktreeAs(super::RemoveWorktree {
-                    workspace_id: workspace_id.as_u64(),
-                    force: *force,
-                    delete_branch: *delete_branch,
-                    teardown,
-                    teardown_command,
-                })
-            }
-            LayoutCommand::CreateTab {
-                workspace_id,
-                name,
-                cwd_from,
-            } => Command::CreateTab(super::CreateTab {
-                workspace_id: workspace_id.as_u64(),
-                name: name.clone(),
-                cwd_from: cwd_from.map(PaneId::as_u64),
-            }),
-            LayoutCommand::RenameWorkspace { workspace_id, name } => {
-                Command::RenameWorkspace(super::RenameWorkspace {
-                    workspace_id: workspace_id.as_u64(),
-                    name: name.clone(),
-                })
-            }
-            LayoutCommand::RenameTab { tab_id, name } => Command::RenameTab(super::RenameTab {
-                tab_id: tab_id.as_u64(),
-                name: name.clone(),
-            }),
-            LayoutCommand::ActivateWorkspace { workspace_id } => {
-                Command::ActivateWorkspace(workspace_target(workspace_id))
-            }
-            LayoutCommand::ActivateTab { tab_id } => Command::ActivateTab(tab_target(tab_id)),
-            LayoutCommand::MoveWorkspace {
-                workspace_id,
-                target_index,
-            } => Command::MoveWorkspace(super::MoveWorkspace {
-                workspace_id: workspace_id.as_u64(),
-                target_index: *target_index,
-            }),
-            LayoutCommand::MoveTab {
-                tab_id,
-                target_index,
-            } => Command::MoveTab(super::MoveTab {
-                tab_id: tab_id.as_u64(),
-                target_index: *target_index,
-            }),
-            LayoutCommand::SplitPane {
-                pane_id,
-                direction,
-                focus,
-            } => Command::SplitPane(super::SplitPane {
-                pane_id: pane_id.as_u64(),
-                direction: super::SplitDirection::from(*direction) as i32,
-                focus: *focus,
-            }),
-            LayoutCommand::FocusPane { pane_id } => Command::FocusPane(pane_target(pane_id)),
-            LayoutCommand::FocusPaneDirection {
-                pane_id,
-                direction: target,
-            } => Command::FocusPaneDirection(PaneInDirection {
-                pane_id: pane_id.as_u64(),
-                direction: direction(target),
-            }),
-            LayoutCommand::ResizePane {
-                pane_id,
-                direction: target,
-                amount,
-            } => Command::ResizePane(super::ResizePane {
-                pane_id: pane_id.as_u64(),
-                direction: direction(target),
-                amount: *amount,
-            }),
-            LayoutCommand::SetSplitRatios { tab_id, ratios } => {
-                Command::SetSplitRatios(super::SetSplitRatios {
-                    tab_id: tab_id.as_u64(),
-                    ratios: ratios.clone(),
-                })
-            }
-            LayoutCommand::SwapPane {
-                pane_id,
-                direction: target,
-            } => Command::SwapPane(PaneInDirection {
-                pane_id: pane_id.as_u64(),
-                direction: direction(target),
-            }),
-            LayoutCommand::SwapPanes { pane_id, other } => Command::SwapPanes(super::SwapPanes {
-                pane_id: pane_id.as_u64(),
-                other: other.as_u64(),
-            }),
-            LayoutCommand::MovePane {
-                pane_id,
-                target_pane_id,
-                side,
-            } => Command::MovePane(super::MovePane {
-                pane_id: pane_id.as_u64(),
-                target_pane_id: target_pane_id.as_u64(),
-                side: direction(side),
-            }),
-            LayoutCommand::TogglePaneZoom { pane_id } => {
-                Command::TogglePaneZoom(pane_target(pane_id))
-            }
-            LayoutCommand::ClosePane { pane_id } => Command::ClosePane(pane_target(pane_id)),
-            LayoutCommand::CloseTab { tab_id } => Command::CloseTab(tab_target(tab_id)),
-            LayoutCommand::CloseWorkspace { workspace_id } => {
-                Command::CloseWorkspace(workspace_target(workspace_id))
-            }
-            LayoutCommand::ShowViewer {
-                workspace_id,
-                viewer,
-            } => Command::ShowViewer(super::ShowViewer {
-                workspace_id: workspace_id.as_u64(),
-                viewer: Some(match viewer {
-                    Viewer::Diff { path } => show_viewer::Viewer::Diff(super::ViewerPath {
-                        path: path.to_string(),
-                    }),
-                    Viewer::File { path } => show_viewer::Viewer::File(super::ViewerPath {
-                        path: path.to_string(),
-                    }),
-                    Viewer::GitGraph => show_viewer::Viewer::GitGraph(super::Empty {}),
-                    Viewer::TeamLog => show_viewer::Viewer::TeamLog(super::Empty {}),
-                }),
-            }),
-            LayoutCommand::MoveTabInto {
-                tab_id,
-                target_pane_id,
-                side,
-            } => Command::MoveTabInto(super::MoveTabInto {
-                tab_id: tab_id.as_u64(),
-                target_pane_id: target_pane_id.as_u64(),
-                side: direction(side),
-            }),
-            LayoutCommand::MovePaneToNewTab { pane_id } => {
-                Command::MovePaneToNewTab(pane_target(pane_id))
-            }
-            LayoutCommand::MoveTabBeside {
-                tab_id,
-                other_tab_id,
-                side,
-            } => Command::MoveTabBeside(super::MoveTabBeside {
-                tab_id: tab_id.as_u64(),
-                other_tab_id: other_tab_id.as_u64(),
-                side: direction(side),
-            }),
-        };
-        Ok(Self {
-            command: Some(command),
-        })
-    }
-}
-
-impl TryFrom<super::LayoutCommand> for LayoutCommand {
-    type Error = WireError;
-
-    fn try_from(command: super::LayoutCommand) -> WireResult<Self> {
-        use layout_command::Command;
-        Ok(match member(command.command)? {
-            Command::CreateWorkspace(create) => Self::CreateWorkspace {
-                root_directory: PathBuf::from(create.root_directory),
-                name: create.name,
-            },
-            Command::CreateWorkspaceDirectory(create) => Self::CreateWorkspaceDirectory {
-                parent_directory: PathBuf::from(create.parent_directory),
-                directory_name: create.directory_name,
-                name: create.name,
-                clone_url: create.clone_url,
-            },
-            Command::CreateWorktree(create) => Self::CreateWorktree {
-                parent_workspace_id: workspace(create.parent_workspace_id),
-                branch: create.branch,
-                start: create.start,
-                setup: decode_worktree_setup(create.setup, create.setup_command),
-                folder: create.folder.map(decode_worktree_folder),
-                copy_include: !create.skip_include,
-            },
-            Command::RunCommand(run) => Self::RunCommand {
-                workspace_id: workspace(run.workspace_id),
-                name: run.name,
-                command: run.command,
-                approve: run.approve,
-                restart: run.restart,
-            },
-            Command::OpenWorktree(open) => Self::OpenWorktree {
-                parent_workspace_id: workspace(open.parent_workspace_id),
-                root_directory: PathBuf::from(open.root_directory),
-            },
-            Command::RemoveWorktreeAs(remove) => Self::RemoveWorktree {
-                workspace_id: workspace(remove.workspace_id),
-                force: remove.force,
-                delete_branch: remove.delete_branch,
-                teardown: decode_worktree_teardown(remove.teardown, remove.teardown_command),
-            },
-            // compat(0.3.0): what a 0.3.0 Client sends; delete it, and reserve the field,
-            // with the plain encoding above (ADR 0085).
-            Command::RemoveWorktree(target) => Self::RemoveWorktree {
-                workspace_id: workspace(target.workspace_id),
-                force: false,
-                delete_branch: false,
-                teardown: crate::protocol::WorktreeTeardown::IfApproved,
-            },
-            Command::CreateTab(create) => Self::CreateTab {
-                workspace_id: workspace(create.workspace_id),
-                name: create.name,
-                cwd_from: create.cwd_from.map(pane),
-            },
-            Command::RenameWorkspace(rename) => Self::RenameWorkspace {
-                workspace_id: workspace(rename.workspace_id),
-                name: rename.name,
-            },
-            Command::RenameTab(rename) => Self::RenameTab {
-                tab_id: tab(rename.tab_id),
-                name: rename.name,
-            },
-            Command::ActivateWorkspace(target) => Self::ActivateWorkspace {
-                workspace_id: workspace(target.workspace_id),
-            },
-            Command::ActivateTab(target) => Self::ActivateTab {
-                tab_id: tab(target.tab_id),
-            },
-            Command::MoveWorkspace(target) => Self::MoveWorkspace {
-                workspace_id: workspace(target.workspace_id),
-                target_index: target.target_index,
-            },
-            Command::MoveTab(target) => Self::MoveTab {
-                tab_id: tab(target.tab_id),
-                target_index: target.target_index,
-            },
-            Command::SplitPane(split) => Self::SplitPane {
-                pane_id: pane(split.pane_id),
-                direction: split_direction(split.direction)?,
-                focus: split.focus,
-            },
-            Command::FocusPane(target) => Self::FocusPane {
-                pane_id: pane(target.pane_id),
-            },
-            Command::FocusPaneDirection(target) => Self::FocusPaneDirection {
-                pane_id: pane(target.pane_id),
-                direction: pane_direction(target.direction)?,
-            },
-            Command::ResizePane(resize) => Self::ResizePane {
-                pane_id: pane(resize.pane_id),
-                direction: pane_direction(resize.direction)?,
-                amount: resize.amount,
-            },
-            Command::SetSplitRatios(ratios) => Self::SetSplitRatios {
-                tab_id: tab(ratios.tab_id),
-                ratios: ratios.ratios,
-            },
-            Command::SwapPane(target) => Self::SwapPane {
-                pane_id: pane(target.pane_id),
-                direction: pane_direction(target.direction)?,
-            },
-            Command::SwapPanes(swap) => Self::SwapPanes {
-                pane_id: pane(swap.pane_id),
-                other: pane(swap.other),
-            },
-            Command::MovePane(r#move) => Self::MovePane {
-                pane_id: pane(r#move.pane_id),
-                target_pane_id: pane(r#move.target_pane_id),
-                side: pane_direction(r#move.side)?,
-            },
-            Command::TogglePaneZoom(target) => Self::TogglePaneZoom {
-                pane_id: pane(target.pane_id),
-            },
-            Command::ClosePane(target) => Self::ClosePane {
-                pane_id: pane(target.pane_id),
-            },
-            Command::CloseTab(target) => Self::CloseTab {
-                tab_id: tab(target.tab_id),
-            },
-            Command::CloseWorkspace(target) => Self::CloseWorkspace {
-                workspace_id: workspace(target.workspace_id),
-            },
-            Command::ShowViewer(show) => Self::ShowViewer {
-                workspace_id: workspace(show.workspace_id),
-                viewer: match member(show.viewer)? {
-                    show_viewer::Viewer::Diff(diff) => Viewer::Diff {
-                        path: relative_path(diff.path)?,
-                    },
-                    show_viewer::Viewer::File(file) => Viewer::File {
-                        path: relative_path(file.path)?,
-                    },
-                    show_viewer::Viewer::GitGraph(_) => Viewer::GitGraph,
-                    show_viewer::Viewer::TeamLog(_) => Viewer::TeamLog,
-                },
-            },
-            Command::MoveTabInto(target) => Self::MoveTabInto {
-                tab_id: tab(target.tab_id),
-                target_pane_id: pane(target.target_pane_id),
-                side: pane_direction(target.side)?,
-            },
-            Command::MovePaneToNewTab(target) => Self::MovePaneToNewTab {
-                pane_id: pane(target.pane_id),
-            },
-            Command::MoveTabBeside(target) => Self::MoveTabBeside {
-                tab_id: tab(target.tab_id),
-                other_tab_id: tab(target.other_tab_id),
-                side: pane_direction(target.side)?,
-            },
-        })
-    }
-}
-
-impl From<&LayoutResult> for super::LayoutResult {
-    fn from(result: &LayoutResult) -> Self {
-        use layout_result::Result as Wire;
-        Self {
-            result: Some(match result {
-                LayoutResult::Changed => Wire::Changed(Empty {}),
-                LayoutResult::WorkspaceCreated {
-                    workspace_id,
-                    tab_id,
-                    pane_id,
-                } => Wire::WorkspaceCreated(super::WorkspaceCreated {
-                    workspace_id: workspace_id.as_u64(),
-                    tab_id: tab_id.as_u64(),
-                    pane_id: pane_id.as_u64(),
-                }),
-                LayoutResult::TabCreated { tab_id, pane_id } => {
-                    Wire::TabCreated(super::TabCreated {
-                        tab_id: tab_id.as_u64(),
-                        pane_id: pane_id.as_u64(),
-                    })
-                }
-                LayoutResult::PaneCreated { pane_id } => Wire::PaneCreated(PaneTarget {
-                    pane_id: pane_id.as_u64(),
-                }),
-                LayoutResult::WorkspaceOpened { workspace_id } => {
-                    Wire::WorkspaceOpened(WorkspaceTarget {
-                        workspace_id: workspace_id.as_u64(),
-                    })
-                }
-                LayoutResult::ViewerShown { tab_id, pane_id } => {
-                    Wire::ViewerShown(super::ViewerShown {
-                        tab_id: tab_id.as_u64(),
-                        pane_id: pane_id.as_u64(),
-                    })
-                }
-            }),
-        }
-    }
-}
-
-impl TryFrom<super::LayoutResult> for LayoutResult {
-    type Error = WireError;
-
-    fn try_from(result: super::LayoutResult) -> WireResult<Self> {
-        use layout_result::Result as Wire;
-        Ok(match member(result.result)? {
-            Wire::Changed(_) => Self::Changed,
-            Wire::WorkspaceCreated(created) => Self::WorkspaceCreated {
-                workspace_id: workspace(created.workspace_id),
-                tab_id: tab(created.tab_id),
-                pane_id: pane(created.pane_id),
-            },
-            Wire::TabCreated(created) => Self::TabCreated {
-                tab_id: tab(created.tab_id),
-                pane_id: pane(created.pane_id),
-            },
-            Wire::PaneCreated(target) => Self::PaneCreated {
-                pane_id: pane(target.pane_id),
-            },
-            Wire::WorkspaceOpened(target) => Self::WorkspaceOpened {
-                workspace_id: workspace(target.workspace_id),
-            },
-            Wire::ViewerShown(shown) => Self::ViewerShown {
-                tab_id: tab(shown.tab_id),
-                pane_id: pane(shown.pane_id),
-            },
         })
     }
 }
@@ -1974,233 +1161,6 @@ impl TryFrom<super::SessionEvent> for SessionEvent {
     }
 }
 
-fn encode_agent_info(info: &AgentInfo) -> super::AgentInfo {
-    super::AgentInfo {
-        pane_id: info.pane_id.as_u64(),
-        name: info.name.clone(),
-        agent: encode_agent(&info.agent),
-        launch_pending: info.launch_pending,
-    }
-}
-
-fn decode_agent_info(info: super::AgentInfo) -> WireResult<AgentInfo> {
-    Ok(AgentInfo {
-        pane_id: pane(info.pane_id),
-        name: info.name,
-        agent: decode_agent(info.agent)?,
-        launch_pending: info.launch_pending,
-    })
-}
-
-fn encode_agent_result(
-    result: &Result<AgentResponse, AgentError>,
-) -> Result<super::AgentResult, String> {
-    use agent_response::Response;
-    use agent_result::Result as Wire;
-    let result = match result {
-        Ok(response) => Wire::Ok(super::AgentResponse {
-            response: Some(match response {
-                AgentResponse::Available(installations) => {
-                    Response::Available(AgentInstallations {
-                        installations: installations
-                            .iter()
-                            .map(super::AgentInstallation::try_from)
-                            .collect::<Result<_, _>>()?,
-                    })
-                }
-                AgentResponse::List(agents) => Response::List(AgentInfos {
-                    agents: agents.iter().map(encode_agent_info).collect(),
-                }),
-                AgentResponse::Ready(info) => Response::Ready(encode_agent_info(info)),
-                AgentResponse::Hooks(report) => Response::Hooks(report.try_into()?),
-            }),
-        }),
-        Err(error) => Wire::Err(super::AgentError {
-            code: error.code.clone(),
-            message: error.message.clone(),
-        }),
-    };
-    Ok(super::AgentResult {
-        result: Some(result),
-    })
-}
-
-fn decode_agent_result(
-    result: super::AgentResult,
-) -> WireResult<Result<AgentResponse, AgentError>> {
-    use agent_response::Response;
-    use agent_result::Result as Wire;
-    Ok(match member(result.result)? {
-        Wire::Ok(response) => Ok(match member(response.response)? {
-            Response::Available(available) => AgentResponse::Available(
-                available
-                    .installations
-                    .into_iter()
-                    .map(AgentInstallation::try_from)
-                    .collect::<WireResult<_>>()?,
-            ),
-            Response::List(list) => AgentResponse::List(
-                list.agents
-                    .into_iter()
-                    .map(decode_agent_info)
-                    .collect::<WireResult<_>>()?,
-            ),
-            Response::Ready(info) => AgentResponse::Ready(decode_agent_info(info)?),
-            Response::Hooks(report) => AgentResponse::Hooks(HooksReport::try_from(report)?),
-        }),
-        Wire::Err(error) => Err(AgentError {
-            code: error.code,
-            message: error.message,
-        }),
-    })
-}
-
-impl From<&ServerAdminResponse> for super::ServerAdminResponse {
-    fn from(response: &ServerAdminResponse) -> Self {
-        use server_admin_response::Response;
-        Self {
-            response: Some(match response {
-                ServerAdminResponse::Status {
-                    listen,
-                    p2p,
-                    connected,
-                    version,
-                    uptime_secs,
-                    workspaces,
-                    tabs,
-                    panes,
-                    agents,
-                    clients,
-                    streams,
-                    recent_errors,
-                    running_listen,
-                    running_p2p,
-                    proxy,
-                    running_proxy,
-                } => Response::Status(ServerStatus {
-                    listen: listen.clone(),
-                    p2p: *p2p,
-                    running_listen: running_listen.clone(),
-                    running_p2p: *running_p2p,
-                    proxy: Some(encode_proxy(proxy)),
-                    running_proxy: Some(encode_proxy(running_proxy)),
-                    connected: connected.clone(),
-                    version: version.clone(),
-                    uptime_secs: *uptime_secs,
-                    workspaces: *workspaces,
-                    tabs: *tabs,
-                    panes: *panes,
-                    agents: *agents,
-                    clients: *clients,
-                    streams: *streams,
-                    recent_errors: recent_errors
-                        .iter()
-                        .map(|record| super::ServerLogRecord {
-                            at: record.at,
-                            level: record.level.clone(),
-                            message: record.message.clone(),
-                        })
-                        .collect(),
-                }),
-                ServerAdminResponse::ListenSaved { listen } => Response::ListenSaved(SaveListen {
-                    address: listen.clone(),
-                }),
-                ServerAdminResponse::P2pSaved { enabled } => Response::P2pSaved(*enabled),
-                ServerAdminResponse::Clients { clients, connected } => {
-                    Response::Clients(ServerClients {
-                        clients: clients
-                            .iter()
-                            .map(|client| super::ServerClientInfo {
-                                name: client.name.clone(),
-                                fingerprint: client.fingerprint.clone(),
-                                last_seen: client.last_seen,
-                            })
-                            .collect(),
-                        connected: connected.clone(),
-                    })
-                }
-                ServerAdminResponse::Invite {
-                    tcp,
-                    p2p,
-                    expires_in_secs,
-                    hosts,
-                    code,
-                    code_registered,
-                } => Response::Invite(ServerInvite {
-                    tcp: tcp.clone(),
-                    p2p: p2p.clone(),
-                    expires_in_secs: *expires_in_secs,
-                    hosts: hosts.clone(),
-                    code: code.clone().unwrap_or_default(),
-                    code_registered: *code_registered,
-                }),
-                ServerAdminResponse::Revoked { disconnected } => Response::Revoked(*disconnected),
-            }),
-        }
-    }
-}
-
-impl TryFrom<super::ServerAdminResponse> for ServerAdminResponse {
-    type Error = WireError;
-
-    fn try_from(response: super::ServerAdminResponse) -> WireResult<Self> {
-        use server_admin_response::Response;
-        Ok(match member(response.response)? {
-            Response::Status(status) => Self::Status {
-                listen: status.listen,
-                p2p: status.p2p,
-                running_listen: status.running_listen,
-                running_p2p: status.running_p2p,
-                proxy: decode_proxy(status.proxy)?,
-                running_proxy: decode_proxy(status.running_proxy)?,
-                connected: status.connected,
-                version: status.version,
-                uptime_secs: status.uptime_secs,
-                workspaces: status.workspaces,
-                tabs: status.tabs,
-                panes: status.panes,
-                agents: status.agents,
-                clients: status.clients,
-                streams: status.streams,
-                recent_errors: status
-                    .recent_errors
-                    .into_iter()
-                    .map(|record| ServerLogRecord {
-                        at: record.at,
-                        level: record.level,
-                        message: record.message,
-                    })
-                    .collect(),
-            },
-            Response::ListenSaved(saved) => Self::ListenSaved {
-                listen: saved.address,
-            },
-            Response::P2pSaved(enabled) => Self::P2pSaved { enabled },
-            Response::Clients(clients) => Self::Clients {
-                clients: clients
-                    .clients
-                    .into_iter()
-                    .map(|client| ServerClientInfo {
-                        name: client.name,
-                        fingerprint: client.fingerprint,
-                        last_seen: client.last_seen,
-                    })
-                    .collect(),
-                connected: clients.connected,
-            },
-            Response::Invite(invite) => Self::Invite {
-                tcp: invite.tcp,
-                p2p: invite.p2p,
-                expires_in_secs: invite.expires_in_secs,
-                hosts: invite.hosts,
-                code: Some(invite.code).filter(|code| !code.is_empty()),
-                code_registered: invite.code_registered,
-            },
-            Response::Revoked(disconnected) => Self::Revoked { disconnected },
-        })
-    }
-}
-
 impl TryFrom<&ServerMessage> for super::ServerMessage {
     type Error = String;
 
@@ -2409,15 +1369,9 @@ impl TryFrom<&ServerMessage> for super::ServerMessage {
                 request_id: *request_id,
                 workspace_id: workspace_id.as_u64(),
                 result: Some(match result {
-                    Ok(preview) => worktree_removal_reply::Result::Ok(super::WorktreeRemoval {
-                        root_directory: path_text(&preview.root_directory)?,
-                        branch: preview.branch.clone(),
-                        unmerged: preview.unmerged,
-                        changes: preview.changes.clone(),
-                        change_count: preview.change_count,
-                        teardown: preview.teardown.clone(),
-                        teardown_approved: preview.teardown_approved,
-                    }),
+                    Ok(preview) => {
+                        worktree_removal_reply::Result::Ok(encode_removal_preview(preview)?)
+                    }
                     Err(error) => worktree_removal_reply::Result::Err(error.clone()),
                 }),
             }),
@@ -2430,27 +1384,7 @@ impl TryFrom<&ServerMessage> for super::ServerMessage {
                 workspace_id: workspace_id.as_u64(),
                 result: Some(match result {
                     Ok(settings) => {
-                        repository_settings_reply::Result::Ok(super::RepositorySettings {
-                            repository: path_text(&settings.repository)?,
-                            setup: settings.setup.clone(),
-                            teardown: settings.teardown.clone(),
-                            include: settings.include.clone(),
-                            run: settings
-                                .run
-                                .iter()
-                                .map(|entry| super::RunEntry {
-                                    name: entry.name.clone(),
-                                    command: entry.command.clone(),
-                                    approved: entry.approved,
-                                    parallel: entry.parallel,
-                                    runs: entry.runs.clone(),
-                                })
-                                .collect(),
-                            windows_overrides: settings.windows_overrides,
-                            setup_approved: settings.setup_approved,
-                            worktree_location: path_text(&settings.worktree_location)?,
-                            runs_setup: settings.runs_setup.clone(),
-                        })
+                        repository_settings_reply::Result::Ok(encode_repository_settings(settings)?)
                     }
                     Err(error) => repository_settings_reply::Result::Err(error.clone()),
                 }),
@@ -2463,21 +1397,7 @@ impl TryFrom<&ServerMessage> for super::ServerMessage {
                 request_id: *request_id,
                 workspace_id: workspace_id.as_u64(),
                 result: Some(match result {
-                    Ok(branches) => git_branches_reply::Result::Ok(super::GitBranches {
-                        local: branches.local.clone(),
-                        remote: branches.remote.clone(),
-                        worktrees: branches
-                            .worktrees
-                            .iter()
-                            .map(|worktree| {
-                                Ok(super::LinkedWorktree {
-                                    root_directory: path_text(&worktree.root)?,
-                                    branch: worktree.branch.clone(),
-                                })
-                            })
-                            .collect::<Result<_, String>>()?,
-                        fetch_error: branches.fetch_error.clone(),
-                    }),
+                    Ok(branches) => git_branches_reply::Result::Ok(encode_branches(branches)?),
                     Err(error) => git_branches_reply::Result::Err(error.clone()),
                 }),
             }),
@@ -2491,9 +1411,7 @@ impl TryFrom<&ServerMessage> for super::ServerMessage {
                 workspace_id: workspace_id.as_u64(),
                 commit: commit.clone(),
                 result: Some(match result {
-                    Ok(names) => git_commit_branches_reply::Result::Ok(super::BranchNames {
-                        names: names.clone(),
-                    }),
+                    Ok(names) => git_commit_branches_reply::Result::Ok(encode_branch_names(names)),
                     Err(error) => git_commit_branches_reply::Result::Err(error.clone()),
                 }),
             }),
@@ -2532,29 +1450,14 @@ impl TryFrom<&ServerMessage> for super::ServerMessage {
             } => Message::FileMutated(FileMutationReply {
                 request_id: *request_id,
                 workspace_id: workspace_id.as_u64(),
-                result: Some(match result {
-                    FileMutationResult::Done { version } => {
-                        file_mutation_reply::Result::Done(FileMutationDone { version: *version })
-                    }
-                    FileMutationResult::Conflict => file_mutation_reply::Result::Conflict(Empty {}),
-                    FileMutationResult::Invalid(reason) => {
-                        file_mutation_reply::Result::Invalid(reason.clone())
-                    }
-                    FileMutationResult::Failed(error) => {
-                        file_mutation_reply::Result::Failed(error.clone())
-                    }
-                }),
+                result: Some(encode_mutation_result(result)),
             }),
             ServerMessage::BrowsedDirectory { request_id, result } => {
                 Message::BrowsedDirectory(BrowsedDirectoryReply {
                     request_id: *request_id,
                     result: Some(match result {
                         Ok(browsed) => {
-                            browsed_directory_reply::Result::Ok(super::BrowsedDirectory {
-                                path: path_text(&browsed.path)?,
-                                parent: optional_path_text(browsed.parent.as_ref())?,
-                                listing: Some((&browsed.listing).into()),
-                            })
+                            browsed_directory_reply::Result::Ok(encode_browsed_directory(browsed)?)
                         }
                         Err(error) => browsed_directory_reply::Result::Err(error.clone()),
                     }),
@@ -2754,18 +1657,7 @@ fn decode_server_message(message: server_message::Message) -> WireResult<ServerM
             request_id: reply.request_id,
             workspace_id: workspace(reply.workspace_id),
             result: match member(reply.result)? {
-                worktree_removal_reply::Result::Ok(preview) => {
-                    bounded(preview.changes.len(), MAX_LOG_REFS, "changes")?;
-                    Ok(crate::protocol::RemovalPreview {
-                        root_directory: PathBuf::from(preview.root_directory),
-                        branch: preview.branch,
-                        unmerged: preview.unmerged,
-                        changes: preview.changes,
-                        change_count: preview.change_count,
-                        teardown: preview.teardown,
-                        teardown_approved: preview.teardown_approved,
-                    })
-                }
+                worktree_removal_reply::Result::Ok(preview) => Ok(decode_removal_preview(preview)?),
                 worktree_removal_reply::Result::Err(error) => Err(error),
             },
         },
@@ -2774,28 +1666,7 @@ fn decode_server_message(message: server_message::Message) -> WireResult<ServerM
             workspace_id: workspace(reply.workspace_id),
             result: match member(reply.result)? {
                 repository_settings_reply::Result::Ok(settings) => {
-                    bounded(settings.run.len(), MAX_LOG_REFS, "run commands")?;
-                    Ok(crate::protocol::RepositorySettings {
-                        repository: settings.repository.into(),
-                        setup: settings.setup,
-                        teardown: settings.teardown,
-                        include: settings.include,
-                        run: settings
-                            .run
-                            .into_iter()
-                            .map(|entry| crate::protocol::RunEntry {
-                                name: entry.name,
-                                command: entry.command,
-                                approved: entry.approved,
-                                parallel: entry.parallel,
-                                runs: entry.runs,
-                            })
-                            .collect(),
-                        windows_overrides: settings.windows_overrides,
-                        setup_approved: settings.setup_approved,
-                        worktree_location: PathBuf::from(settings.worktree_location),
-                        runs_setup: settings.runs_setup,
-                    })
+                    Ok(decode_repository_settings(settings)?)
                 }
                 repository_settings_reply::Result::Err(error) => Err(error),
             },
@@ -2804,24 +1675,7 @@ fn decode_server_message(message: server_message::Message) -> WireResult<ServerM
             request_id: reply.request_id,
             workspace_id: workspace(reply.workspace_id),
             result: match member(reply.result)? {
-                git_branches_reply::Result::Ok(branches) => {
-                    bounded(branches.local.len(), MAX_LOG_REFS, "local branches")?;
-                    bounded(branches.remote.len(), MAX_LOG_REFS, "remote branches")?;
-                    bounded(branches.worktrees.len(), MAX_LOG_REFS, "worktrees")?;
-                    Ok(crate::GitBranches {
-                        local: branches.local,
-                        remote: branches.remote,
-                        worktrees: branches
-                            .worktrees
-                            .into_iter()
-                            .map(|worktree| crate::LinkedWorktree {
-                                root: PathBuf::from(worktree.root_directory),
-                                branch: worktree.branch,
-                            })
-                            .collect(),
-                        fetch_error: branches.fetch_error,
-                    })
-                }
+                git_branches_reply::Result::Ok(branches) => Ok(decode_branches(branches)?),
                 git_branches_reply::Result::Err(error) => Err(error),
             },
         },
@@ -2831,8 +1685,7 @@ fn decode_server_message(message: server_message::Message) -> WireResult<ServerM
             commit: reply.commit,
             result: match member(reply.result)? {
                 git_commit_branches_reply::Result::Ok(branches) => {
-                    bounded(branches.names.len(), MAX_LOG_REFS, "branches")?;
-                    Ok(branches.names)
+                    Ok(decode_branch_names(branches)?)
                 }
                 git_commit_branches_reply::Result::Err(error) => Err(error),
             },
@@ -2858,23 +1711,14 @@ fn decode_server_message(message: server_message::Message) -> WireResult<ServerM
         Message::FileMutated(reply) => ServerMessage::FileMutated {
             request_id: reply.request_id,
             workspace_id: workspace(reply.workspace_id),
-            result: match member(reply.result)? {
-                file_mutation_reply::Result::Done(done) => FileMutationResult::Done {
-                    version: done.version,
-                },
-                file_mutation_reply::Result::Conflict(_) => FileMutationResult::Conflict,
-                file_mutation_reply::Result::Invalid(reason) => FileMutationResult::Invalid(reason),
-                file_mutation_reply::Result::Failed(error) => FileMutationResult::Failed(error),
-            },
+            result: decode_mutation_result(member(reply.result)?),
         },
         Message::BrowsedDirectory(reply) => ServerMessage::BrowsedDirectory {
             request_id: reply.request_id,
             result: match member(reply.result)? {
-                browsed_directory_reply::Result::Ok(browsed) => Ok(BrowsedDirectory {
-                    path: PathBuf::from(browsed.path),
-                    parent: browsed.parent.map(PathBuf::from),
-                    listing: required(browsed.listing, "directory listing")?.try_into()?,
-                }),
+                browsed_directory_reply::Result::Ok(browsed) => {
+                    Ok(decode_browsed_directory(browsed)?)
+                }
                 browsed_directory_reply::Result::Err(error) => Err(error),
             },
         },
@@ -2898,86 +1742,4 @@ fn decode_server_message(message: server_message::Message) -> WireResult<ServerM
         Message::ServerAdmin(response) => ServerMessage::ServerAdmin(response.try_into()?),
         Message::Error(message) => ServerMessage::Error { message },
     })
-}
-
-/// Unspecified and any value this build does not know are `IfApproved`: a declared setup
-/// never runs without the person's approval (ADR 0084). `command` is what the person saw.
-pub(super) fn decode_worktree_setup(raw: i32, command: Option<String>) -> crate::WorktreeSetup {
-    use crate::WorktreeSetup;
-    match super::WorktreeSetup::try_from(raw) {
-        Ok(super::WorktreeSetup::Run) => WorktreeSetup::Run(command),
-        Ok(super::WorktreeSetup::Skip) => WorktreeSetup::Skip,
-        _ => WorktreeSetup::IfApproved,
-    }
-}
-
-pub(super) fn encode_worktree_folder(
-    folder: &crate::WorktreeFolder,
-) -> Result<super::WorktreeFolder, String> {
-    Ok(super::WorktreeFolder {
-        location: path_text(&folder.location)?,
-        name: folder.name.clone(),
-    })
-}
-
-pub(super) fn decode_worktree_folder(folder: super::WorktreeFolder) -> crate::WorktreeFolder {
-    crate::WorktreeFolder {
-        location: PathBuf::from(folder.location),
-        name: folder.name,
-    }
-}
-
-/// The setup's wire value and, for `Run`, the setup the person saw.
-pub(super) fn encode_worktree_setup(setup: &crate::WorktreeSetup) -> (i32, Option<String>) {
-    use crate::WorktreeSetup;
-    let (value, command) = match setup {
-        WorktreeSetup::IfApproved => (super::WorktreeSetup::IfApproved, None),
-        WorktreeSetup::Run(command) => (super::WorktreeSetup::Run, command.clone()),
-        WorktreeSetup::Skip => (super::WorktreeSetup::Skip, None),
-    };
-    (value as i32, command)
-}
-
-/// Unspecified and any value this build does not know are `IfApproved` (ADR 0085).
-/// `command` is what the person saw.
-pub(super) fn decode_worktree_teardown(
-    raw: i32,
-    command: Option<String>,
-) -> crate::protocol::WorktreeTeardown {
-    use crate::protocol::WorktreeTeardown;
-    match super::WorktreeTeardown::try_from(raw) {
-        Ok(super::WorktreeTeardown::Run) => WorktreeTeardown::Run(command),
-        Ok(super::WorktreeTeardown::Skip) => WorktreeTeardown::Skip,
-        _ => WorktreeTeardown::IfApproved,
-    }
-}
-
-/// The teardown's wire value and, for `Run`, the teardown the person saw.
-pub(super) fn encode_worktree_teardown(
-    teardown: &crate::protocol::WorktreeTeardown,
-) -> (i32, Option<String>) {
-    use crate::protocol::WorktreeTeardown;
-    let (value, command) = match teardown {
-        WorktreeTeardown::IfApproved => (super::WorktreeTeardown::IfApproved, None),
-        WorktreeTeardown::Run(command) => (super::WorktreeTeardown::Run, command.clone()),
-        WorktreeTeardown::Skip => (super::WorktreeTeardown::Skip, None),
-    };
-    (value as i32, command)
-}
-
-/// Unspecified and any value this build does not know are `Other`.
-pub(super) fn decode_layout_rejection(raw: i32) -> crate::protocol::LayoutRejection {
-    match super::LayoutRejection::try_from(raw) {
-        Ok(super::LayoutRejection::TeardownFailed) => {
-            crate::protocol::LayoutRejection::TeardownFailed
-        }
-        _ => crate::protocol::LayoutRejection::Other,
-    }
-}
-
-pub(super) fn encode_layout_rejection(kind: crate::protocol::LayoutRejection) -> i32 {
-    (match kind {
-        crate::protocol::LayoutRejection::Other => super::LayoutRejection::Unspecified,
-        crate::protocol::LayoutRejection::TeardownFailed => super::LayoutRejection::TeardownFailed,
-    }) as i32
 }

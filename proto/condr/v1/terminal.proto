@@ -1,5 +1,6 @@
-// Terminal views, frames and input (ADR 0004, 0028). Every enum names the value an
-// unknown one decodes to, or says it has none: then the enclosing message is unknown.
+// Terminal views, frames, input and the other requests about a Pane's terminal (ADR 0004,
+// 0028). Every enum names the value an unknown one decodes to, or says it has none: then
+// the enclosing message is unknown.
 syntax = "proto3";
 
 package condr.v1;
@@ -332,4 +333,65 @@ enum TerminalSearchStep {
   TERMINAL_SEARCH_STEP_UNSPECIFIED = 0;
   TERMINAL_SEARCH_STEP_OLDER = 1;
   TERMINAL_SEARCH_STEP_NEWER = 2;
+}
+
+// The colours a desktop Client draws terminals with, as 0xRRGGBB (ADR 0054). The Server
+// answers every Pane's colour queries (OSC 4, 10, 11, 12 and CSI ? 996 n) with the last
+// ones a Client sent. It belongs to the connection and has no reply. The phone sends
+// none: its palette is not one the user chose.
+message TerminalColors {
+  uint32 foreground = 1;
+  uint32 background = 2;
+  uint32 cursor = 3;
+  // The 16 ANSI colours; the cube and grey ramp above them are xterm's.
+  repeated uint32 ansi = 4;
+}
+
+// The Panes whose terminal frames this connection wants (ADR 0041), replacing any earlier
+// set; a Client that never sends it gets every Pane. It belongs to the connection, so it
+// may come before `snapshot_request` and outlives a rejected subscription.
+message WatchTerminals {
+  repeated uint64 panes = 1;
+}
+
+message TerminalRequest {
+  uint64 server_id = 1;
+  uint64 session_id = 2;
+  uint64 pane_id = 3;
+  TerminalCommand command = 4;
+}
+
+// No fallback.
+enum ClipboardImageFormat {
+  CLIPBOARD_IMAGE_FORMAT_UNSPECIFIED = 0;
+  CLIPBOARD_IMAGE_FORMAT_PNG = 1;
+  CLIPBOARD_IMAGE_FORMAT_JPEG = 2;
+  CLIPBOARD_IMAGE_FORMAT_GIF = 3;
+  CLIPBOARD_IMAGE_FORMAT_WEBP = 4;
+  CLIPBOARD_IMAGE_FORMAT_BMP = 5;
+}
+
+message PasteImage {
+  uint64 server_id = 1;
+  uint64 session_id = 2;
+  uint64 pane_id = 3;
+  ClipboardImageFormat format = 4;
+  bytes bytes = 5;
+}
+
+message ReadPane {
+  uint64 server_id = 1;
+  uint64 session_id = 2;
+  uint64 pane_id = 3;
+  uint32 lines = 4;
+}
+
+message TerminalCopied {
+  uint64 pane_id = 1;
+  optional string text = 2;
+}
+
+message PaneText {
+  uint64 pane_id = 1;
+  string text = 2;
 }

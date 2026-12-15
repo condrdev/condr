@@ -1,0 +1,129 @@
+// The Server itself: its settings (ADR 0038) and administration (ADR 0011).
+
+syntax = "proto3";
+
+package condr.v1;
+
+import "condr/v1/handshake.proto";
+
+// One setting per message (ADR 0038), so a Client never sends back a field it may not
+// change.
+message SetServerSettings {
+  uint64 server_id = 1;
+  oneof setting {
+    string shell = 2;
+    ProxyMode proxy_mode = 3;
+    string proxy_url = 4;
+    bool shell_integration = 5;
+  }
+}
+
+message ServerAdminRequest {
+  uint64 server_id = 1;
+  ServerAdminCommand command = 2;
+}
+
+message ServerAdminCommand {
+  oneof command {
+    Empty status = 1;
+    SaveListen save_listen = 2;
+    bool save_p2p = 3;
+    Empty restart = 4;
+    Empty clients = 5;
+    Empty invite = 6;
+    string revoke = 7;
+  }
+}
+
+message SaveListen {
+  optional string address = 1;
+}
+
+// Unknown decodes to SYSTEM, the default.
+enum ProxyMode {
+  PROXY_MODE_UNSPECIFIED = 0;
+  PROXY_MODE_SYSTEM = 1;
+  PROXY_MODE_NONE = 2;
+  PROXY_MODE_MANUAL = 3;
+}
+
+// `[network.proxy]` (ADR 0038).
+message ProxySetting {
+  ProxyMode mode = 1;
+  string url = 2;
+}
+
+message ServerSettings {
+  string shell = 1;
+  string default_shell = 2;
+  // Absent from a Server older than ADR 0038: the default.
+  ProxySetting proxy = 3;
+  // Whether new shells get Condr's shell integration (ADR 0055); false from a Server
+  // that has none.
+  bool shell_integration = 4;
+}
+
+message ServerLogRecord {
+  uint64 at = 1;
+  string level = 2;
+  string message = 3;
+}
+
+message ServerClientInfo {
+  string name = 1;
+  string fingerprint = 2;
+  uint64 last_seen = 3;
+}
+
+message ServerStatus {
+  optional string listen = 1;
+  bool p2p = 2;
+  repeated string connected = 3;
+  string version = 4;
+  uint64 uptime_secs = 5;
+  uint32 workspaces = 6;
+  uint32 tabs = 7;
+  uint32 panes = 8;
+  uint32 agents = 9;
+  uint32 clients = 10;
+  repeated ServerLogRecord recent_errors = 11;
+  // What this Server process bound at startup; `listen` and `p2p` are the saved
+  // values, which differ from these until a restart applies them.
+  optional string running_listen = 12;
+  bool running_p2p = 13;
+  // Saved and running, like `listen`; Peer-to-peer takes the proxy when it starts.
+  ProxySetting proxy = 14;
+  ProxySetting running_proxy = 15;
+  // Streams open now on every Stream connection (ADR 0061); 0 from an older Server.
+  uint32 streams = 16;
+}
+
+message ServerClients {
+  repeated ServerClientInfo clients = 1;
+  repeated string connected = 2;
+}
+
+message ServerInvite {
+  optional string tcp = 1;
+  optional string p2p = 2;
+  uint64 expires_in_secs = 3;
+  // What a new device might dial for the TCP link's `<host>`, most likely first (ADR 0040);
+  // empty from a Server that predates it.
+  repeated string hosts = 4;
+  // The Invite's pairing code (ADR 0098), `K7QF-2M9X`; empty from a Server that predates
+  // it, or once five wrong tries retired it.
+  string code = 5;
+  // Whether Condr Cloud holds the code's slot, so a code without an address is found.
+  bool code_registered = 6;
+}
+
+message ServerAdminResponse {
+  oneof response {
+    ServerStatus status = 1;
+    SaveListen listen_saved = 2;
+    bool p2p_saved = 3;
+    ServerClients clients = 4;
+    ServerInvite invite = 5;
+    uint32 revoked = 6;
+  }
+}

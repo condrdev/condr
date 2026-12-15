@@ -1,0 +1,88 @@
+// Repository Settings (ADR 0086, 0088): a repository's `condr.toml` and `.worktreeinclude`.
+
+syntax = "proto3";
+
+package condr.v1;
+
+// Writes the run configurations of the repository the Workspace follows into its
+// `condr.toml`, in this order, kept otherwise as written (ADR 0088). `renamed` names each
+// configuration that had another name, whose comments and Windows namesake follow it. The
+// commands it writes are approved. Answered with RepositorySettingsReply.
+message SaveRunConfigurations {
+  uint64 server_id = 1;
+  uint64 session_id = 2;
+  uint64 request_id = 3;
+  uint64 workspace_id = 4;
+  repeated RunConfiguration configurations = 5;
+  repeated RunRename renamed = 6;
+}
+
+message RunConfiguration {
+  string name = 1;
+  string command = 2;
+  // Allow multiple instances.
+  bool parallel = 3;
+}
+
+message RunRename {
+  string from = 1;
+  string to = 2;
+}
+
+// Writes what Repository Settings edits into the repository the Workspace follows (ADR
+// 0086): `[worktree]` of its `condr.toml`, kept otherwise as written, and its
+// `.worktreeinclude`. An absent or blank field removes its key or the file. The commands
+// it writes are approved. Answered with RepositorySettingsReply.
+message SaveRepositorySettings {
+  uint64 server_id = 1;
+  uint64 session_id = 2;
+  uint64 request_id = 3;
+  uint64 workspace_id = 4;
+  optional string setup = 5;
+  optional string teardown = 6;
+  optional string include = 7;
+}
+
+message RepositorySettingsReply {
+  uint64 request_id = 1;
+  uint64 workspace_id = 2;
+  oneof result {
+    RepositorySettings ok = 3;
+    string err = 4;
+  }
+}
+
+// A repository's `condr.toml` and `.worktreeinclude` as written (ADR 0086).
+message RepositorySettings {
+  // The repository's root, where the files are.
+  string repository = 1;
+  // `[worktree]` without its Windows overrides.
+  optional string setup = 2;
+  optional string teardown = 3;
+  // The include file's text; absent without the file.
+  optional string include = 4;
+  // `[run]` as written, in its order, each with what runs on this Server and whether the
+  // person approved that.
+  repeated RunEntry run = 5;
+  // The file has a `[windows]` table, whose commands stand in for these on Windows.
+  bool windows_overrides = 6;
+  // The setup this Server would run is approved; the teardown is approved on its own,
+  // when a removal shows it.
+  bool setup_approved = 7;
+  // Where a new worktree's folder goes by the Server's rule (ADR 0087).
+  string worktree_location = 8;
+  // The setup a new worktree runs on this Server, the Windows override standing in on
+  // Windows (ADR 0087).
+  optional string runs_setup = 9;
+  reserved 10;
+}
+
+message RunEntry {
+  string name = 1;
+  // As written, without its Windows override.
+  string command = 2;
+  bool approved = 3;
+  bool parallel = 4;
+  // What runs on this Server, the Windows override standing in on Windows.
+  string runs = 5;
+}

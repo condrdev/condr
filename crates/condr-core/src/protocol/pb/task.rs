@@ -163,7 +163,7 @@ impl TryFrom<&TaskCommand> for super::TaskCommand {
                                         start: start.clone(),
                                         folder: folder
                                             .as_ref()
-                                            .map(super::messages::encode_worktree_folder)
+                                            .map(super::worktree::encode_worktree_folder)
                                             .transpose()?,
                                         skip_include: !copy_include,
                                     }),
@@ -172,8 +172,8 @@ impl TryFrom<&TaskCommand> for super::TaskCommand {
                         })
                         .transpose()?,
                     agent: super::AgentKind::from(*agent) as i32,
-                    setup: super::messages::encode_worktree_setup(setup).0,
-                    setup_command: super::messages::encode_worktree_setup(setup).1,
+                    setup: super::worktree::encode_worktree_setup(setup).0,
+                    setup_command: super::worktree::encode_worktree_setup(setup).1,
                 }),
             }),
         })
@@ -231,14 +231,14 @@ impl TryFrom<super::TaskCommand> for TaskCommand {
                                 start: worktree.start,
                                 folder: worktree
                                     .folder
-                                    .map(super::messages::decode_worktree_folder),
+                                    .map(super::worktree::decode_worktree_folder),
                                 copy_include: !worktree.skip_include,
                             },
                         })
                     })
                     .transpose()?,
                 agent: command_agent_kind(start.agent)?,
-                setup: super::messages::decode_worktree_setup(start.setup, start.setup_command),
+                setup: super::worktree::decode_worktree_setup(start.setup, start.setup_command),
             },
         })
     }

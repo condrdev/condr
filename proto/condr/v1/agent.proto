@@ -1,0 +1,92 @@
+// Agents in Panes, the Agent CLIs on the Server's PATH, and their hooks.
+
+syntax = "proto3";
+
+package condr.v1;
+
+import "condr/v1/handshake.proto";
+import "condr/v1/session.proto";
+
+message AgentRequest {
+  uint64 server_id = 1;
+  uint64 session_id = 2;
+  AgentCommand command = 3;
+}
+
+message AgentCommand {
+  oneof command {
+    Empty available = 1;
+    Empty list = 2;
+    AgentStart start = 3;
+    AgentPrompt prompt = 4;
+    AgentWait wait = 5;
+    AgentHooks hooks = 6;
+  }
+}
+
+message AgentStart {
+  string name = 1;
+  AgentKind kind = 2;
+  uint64 pane_id = 3;
+  repeated string args = 4;
+  uint64 timeout_ms = 5;
+}
+
+message AgentStates {
+  repeated AgentState states = 1;
+}
+
+message AgentPrompt {
+  string target = 1;
+  string text = 2;
+  // Unset waits for the default settled states.
+  AgentStates until = 3;
+  uint64 timeout_ms = 4;
+}
+
+message AgentWait {
+  string target = 1;
+  repeated AgentState until = 2;
+  uint64 timeout_ms = 3;
+}
+
+message AgentHooks {
+  AgentKind agent = 1;
+  HooksAction action = 2;
+}
+
+message AgentInstallations {
+  repeated AgentInstallation installations = 1;
+}
+
+message AgentInfo {
+  uint64 pane_id = 1;
+  optional string name = 2;
+  AgentSnapshot agent = 3;
+  bool launch_pending = 4;
+}
+
+message AgentInfos {
+  repeated AgentInfo agents = 1;
+}
+
+message AgentResponse {
+  oneof response {
+    AgentInstallations available = 1;
+    AgentInfos list = 2;
+    AgentInfo ready = 3;
+    HooksReport hooks = 4;
+  }
+}
+
+message AgentError {
+  string code = 1;
+  string message = 2;
+}
+
+message AgentResult {
+  oneof result {
+    AgentResponse ok = 1;
+    AgentError err = 2;
+  }
+}

@@ -1,0 +1,180 @@
+// A Workspace's Git (ADR 0046, 0079, 0083): its diffs, log, commits and branches.
+
+syntax = "proto3";
+
+package condr.v1;
+
+import "condr/v1/handshake.proto";
+import "condr/v1/session.proto";
+
+// A page of a Workspace's log (ADR 0046, ADR 0079): walking from `from` once a first page
+// named it, else from HEAD, every ref when `all_refs`, or the one ref `ref` names.
+message GitLogRequest {
+  uint64 server_id = 1;
+  uint64 session_id = 2;
+  uint64 request_id = 3;
+  uint64 workspace_id = 4;
+  // A Server older than ADR 0079 reads one as its `optional string`.
+  repeated string from = 5;
+  uint32 skip = 6;
+  uint32 limit = 7;
+  // The repository's directory under the Root; empty for the one the Root is in (ADR 0073).
+  string repository = 8;
+  bool all_refs = 9;
+  optional string ref = 10;
+  // Only commits whose message holds it, or whose id a word of it starts.
+  optional string text = 11;
+  // Only commits by the author with this email, and authored in this span, in seconds
+  // since the Unix epoch, both ends kept.
+  optional string author = 12;
+  optional int64 since = 13;
+  optional int64 until = 14;
+}
+
+// The local and remote branches that reach a commit (ADR 0079).
+message GitCommitBranchesRequest {
+  uint64 server_id = 1;
+  uint64 session_id = 2;
+  uint64 request_id = 3;
+  uint64 workspace_id = 4;
+  string commit = 5;
+  // As `GitLogRequest.repository`.
+  string repository = 6;
+}
+
+// What Create Worktree and Open Existing Worktree offer for a repository Workspace (ADR
+// 0083). With `fetch`, after the person's own `git fetch` of the remote `start` names,
+// `origin/main`, else of the default remote.
+message GitBranchesRequest {
+  uint64 server_id = 1;
+  uint64 session_id = 2;
+  uint64 request_id = 3;
+  uint64 workspace_id = 4;
+  bool fetch = 5;
+  optional string start = 6;
+}
+
+// One commit's message and files (ADR 0046).
+message GitCommitRequest {
+  uint64 server_id = 1;
+  uint64 session_id = 2;
+  uint64 request_id = 3;
+  uint64 workspace_id = 4;
+  string commit = 5;
+  // As `GitLogRequest.repository`.
+  string repository = 6;
+}
+
+// No fallback.
+enum DiffBase {
+  DIFF_BASE_UNSPECIFIED = 0;
+  DIFF_BASE_HEAD = 1;
+  // ADR 0034. Sent only to a Server whose WorkspaceGitSnapshot carries a base.
+  DIFF_BASE_MERGE_BASE = 2;
+}
+
+message GitDiffRequest {
+  uint64 server_id = 1;
+  uint64 session_id = 2;
+  uint64 request_id = 3;
+  uint64 workspace_id = 4;
+  string path = 5;
+  DiffBase against = 6;
+  // Every line as context, so the viewer folds unchanged runs itself (ADR 0046).
+  bool full_context = 7;
+  // The path as this commit changed it, against its first parent; `against` is ignored.
+  optional string commit = 8;
+}
+
+// The side GitDiff compares a file with, as a checkout would write it, for the Preview
+// Pane's change marks (ADR 0050).
+message GitOldFileRequest {
+  uint64 server_id = 1;
+  uint64 session_id = 2;
+  uint64 request_id = 3;
+  uint64 workspace_id = 4;
+  string path = 5;
+  DiffBase against = 6;
+}
+
+message GitDiffReply {
+  uint64 request_id = 1;
+  uint64 workspace_id = 2;
+  string path = 3;
+  oneof result {
+    FileDiff ok = 4;
+    string err = 5;
+  }
+}
+
+message GitOldFileReply {
+  uint64 request_id = 1;
+  uint64 workspace_id = 2;
+  string path = 3;
+  oneof result {
+    string text = 4;
+    // That side lacks the path and it is not ignored: every line is new.
+    Empty added = 5;
+    // Ignored, binary, too large, or a symlink on either side: nothing to mark.
+    Empty none = 6;
+    string err = 7;
+  }
+}
+
+message GitLogReply {
+  uint64 request_id = 1;
+  uint64 workspace_id = 2;
+  oneof result {
+    GitLog ok = 3;
+    string err = 4;
+  }
+}
+
+message GitCommitReply {
+  uint64 request_id = 1;
+  uint64 workspace_id = 2;
+  string commit = 3;
+  oneof result {
+    CommitDetails ok = 4;
+    string err = 5;
+  }
+}
+
+message GitCommitBranchesReply {
+  uint64 request_id = 1;
+  uint64 workspace_id = 2;
+  string commit = 3;
+  oneof result {
+    BranchNames ok = 4;
+    string err = 5;
+  }
+}
+
+message GitBranchesReply {
+  uint64 request_id = 1;
+  uint64 workspace_id = 2;
+  oneof result {
+    GitBranches ok = 3;
+    string err = 4;
+  }
+}
+
+// Short names, by name; the linked worktrees whose folders exist, by path.
+message GitBranches {
+  repeated string local = 1;
+  repeated string remote = 2;
+  repeated LinkedWorktree worktrees = 3;
+  // Why the fetch asked for failed; the branches are as the last fetch left them.
+  optional string fetch_error = 4;
+}
+
+message LinkedWorktree {
+  string root_directory = 1;
+  // Absent on a detached HEAD.
+  optional string branch = 2;
+}
+
+// Full ref names.
+message BranchNames {
+  repeated string names = 1;
+}

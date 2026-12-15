@@ -1,0 +1,63 @@
+// Managed Worktrees (ADR 0084, 0085, 0087): a new one's setup and folder, and its removal.
+
+syntax = "proto3";
+
+package condr.v1;
+
+// What a new worktree's `condr.toml` setup does (ADR 0084, ADR 0087). Unspecified, which a
+// Client older than ADR 0084 sends, and an unknown value are IF_APPROVED.
+enum WorktreeSetup {
+  WORKTREE_SETUP_UNSPECIFIED = 0;
+  // Run it when the person approved it as it reads now; else say why not.
+  WORKTREE_SETUP_IF_APPROVED = 1;
+  // Approve it and run it: the person ticked Run setup, or passed --trust.
+  WORKTREE_SETUP_RUN = 2;
+  // Do not run it, approved or not: the person left Run setup unticked.
+  WORKTREE_SETUP_SKIP = 3;
+}
+
+// A new worktree's folder, `name` in `location`, which the Server joins with its own
+// separator, one a Client on another platform does not share (ADR 0087).
+message WorktreeFolder {
+  string location = 1;
+  string name = 2;
+}
+
+// What removing a Managed Worktree would do (ADR 0085).
+message WorktreeRemovalReply {
+  uint64 request_id = 1;
+  uint64 workspace_id = 2;
+  oneof result {
+    WorktreeRemoval ok = 3;
+    string err = 4;
+  }
+}
+
+message WorktreeRemoval {
+  string root_directory = 1;
+  optional string branch = 2;
+  // Commits only the branch has; absent without a base to compare with.
+  optional uint32 unmerged = 3;
+  // The first uncommitted or untracked paths, and how many there are.
+  repeated string changes = 4;
+  uint32 change_count = 5;
+  optional string teardown = 6;
+  bool teardown_approved = 7;
+}
+
+// To the Client that asked for a new worktree (ADR 0084): what its include file failed to
+// copy.
+message WorktreeReady {
+  // The setup question's repository and commands, which ADR 0087 removed.
+  reserved 2, 3, 4, 5;
+  uint64 workspace_id = 1;
+  repeated string copy_failures = 6;
+}
+
+// Where a worktree's setup stands: `running`, `succeeded`, `failed …` or
+// `skipped …`; absent when it has none.
+message WorktreeSetupStatus {
+  uint64 request_id = 1;
+  uint64 workspace_id = 2;
+  optional string status = 3;
+}

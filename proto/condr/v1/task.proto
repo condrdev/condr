@@ -1,0 +1,158 @@
+// Tasks (ADR 0068): the requests about a Server's Tasks, their answers and the Task itself.
+
+syntax = "proto3";
+
+package condr.v1;
+
+import "condr/v1/handshake.proto";
+import "condr/v1/session.proto";
+import "condr/v1/worktree.proto";
+
+// A request about the Server's Tasks (ADR 0068), answered with TaskReply. Any Client may
+// send one, whether or not it said `tasks` in Hello. A Server that predates it answers
+// with the frozen UNSUPPORTED_REQUEST error.
+message TaskRequest {
+  uint64 server_id = 1;
+  uint64 request_id = 2;
+  TaskCommand command = 3;
+}
+
+// A Task's id is its UUIDv7's 16 bytes.
+message TaskCommand {
+  oneof command {
+    TaskCreate create = 1;
+    TaskEdit edit = 2;
+    bytes delete = 3;
+    TaskArchive archive = 4;
+    bytes restore = 5;
+    TaskReorder reorder = 6;
+    bytes get = 7;
+    TaskList list = 8;
+    TaskStart start = 9;
+  }
+}
+
+message TaskCreate {
+  string title = 1;
+  string description = 2;
+  optional string repository = 3;
+}
+
+// Absent fields stay as they are.
+message TaskEdit {
+  bytes task = 1;
+  optional string title = 2;
+  optional string description = 3;
+  TaskRepository repository = 4;
+}
+
+// A repository change: absent `path` clears it.
+message TaskRepository {
+  optional string path = 1;
+}
+
+message TaskArchive {
+  bytes task = 1;
+  bool close_workspace = 2;
+  bool remove_worktree = 3;
+}
+
+message TaskReorder {
+  bytes task = 1;
+  uint32 index = 2;
+}
+
+message TaskList {
+  bool archived = 1;
+}
+
+message TaskStart {
+  bytes task = 1;
+  // Absent: the Server's default.
+  StartPlace place = 2;
+  AgentKind agent = 3;
+  // What a new worktree's declared setup does (ADR 0084).
+  WorktreeSetup setup = 4;
+  // With RUN: the setup the person saw, which the Server holds the file to; absent: what
+  // the file says (ADR 0084).
+  optional string setup_command = 5;
+}
+
+message StartPlace {
+  oneof place {
+    Empty continue = 1;
+    uint64 workspace = 2;
+    NewWorktree new_worktree = 3;
+  }
+}
+
+message NewWorktree {
+  // Absent: the default branch.
+  optional string branch = 1;
+  // Where a new branch starts, a local or remote-tracking branch; absent: the repository's
+  // HEAD (ADR 0083).
+  optional string start = 2;
+  reserved 3;
+  // Not copying what `.worktreeinclude` names (ADR 0087).
+  bool skip_include = 4;
+  // The new worktree's folder; absent: the Server's rule (ADR 0087).
+  optional WorktreeFolder folder = 5;
+}
+
+// A Task (ADR 0068). The Bootstrap, events and lists carry it without its description.
+message Task {
+  bytes id = 1;
+  string title = 2;
+  optional string description = 3;
+  optional string repository = 4;
+  sint64 order = 5;
+  bool archived = 6;
+  optional uint64 workspace = 7;
+  bool starting = 8;
+  // Absent until it was first worked.
+  TaskPlace last = 9;
+  // A Start of it made the Workspace it holds rather than borrowing an open one.
+  bool made_workspace = 10;
+}
+
+message TaskPlace {
+  string path = 1;
+  optional string branch = 2;
+  optional string base_branch = 3;
+  bool managed = 4;
+  optional string repository = 5;
+}
+
+message Tasks {
+  repeated Task tasks = 1;
+}
+
+message TaskReply {
+  uint64 request_id = 1;
+  oneof result {
+    TaskResponse ok = 2;
+    TaskError err = 3;
+  }
+}
+
+message TaskResponse {
+  oneof response {
+    Task task = 1;
+    Tasks tasks = 2;
+    TaskStarted started = 3;
+    Empty done = 4;
+  }
+}
+
+message TaskStarted {
+  uint64 workspace_id = 1;
+  uint64 tab_id = 2;
+  uint64 pane_id = 3;
+}
+
+message TaskError {
+  string code = 1;
+  string message = 2;
+  // The step of a Start that failed: workspace, task_file or agent.
+  optional string step = 3;
+}

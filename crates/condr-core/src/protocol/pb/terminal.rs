@@ -1,14 +1,16 @@
-//! Terminal frames and input. The view and delta columns live beside the hyperlink
-//! interning in `terminal/view/wire.rs`.
+//! Terminal frames, input and the other requests about a Pane's terminal. The view and
+//! delta columns live beside the hyperlink interning in `terminal/view/wire.rs`.
 
 use super::*;
+use crate::protocol::ClipboardImageFormat;
 use crate::terminal::{
     decode_position, decode_selection, decode_size, encode_position, encode_selection,
 };
 use crate::{
-    TerminalCommand, TerminalKey, TerminalKeyEventKind, TerminalModifiers, TerminalMouseButton,
-    TerminalMouseEvent, TerminalMousePosition, TerminalMouseWheel, TerminalScroll,
-    TerminalSearchStep, TerminalSelectionUnit, TerminalView, TerminalViewDelta, TerminalViewFrame,
+    TerminalColors, TerminalCommand, TerminalKey, TerminalKeyEventKind, TerminalModifiers,
+    TerminalMouseButton, TerminalMouseEvent, TerminalMousePosition, TerminalMouseWheel,
+    TerminalScroll, TerminalSearchStep, TerminalSelectionUnit, TerminalView, TerminalViewDelta,
+    TerminalViewFrame,
 };
 
 impl From<&TerminalViewFrame> for super::TerminalViewFrame {
@@ -361,4 +363,50 @@ impl TryFrom<super::TerminalCommand> for TerminalCommand {
             }),
         })
     }
+}
+
+pub(super) fn encode_image_format(format: ClipboardImageFormat) -> i32 {
+    (match format {
+        ClipboardImageFormat::Png => super::ClipboardImageFormat::Png,
+        ClipboardImageFormat::Jpeg => super::ClipboardImageFormat::Jpeg,
+        ClipboardImageFormat::Gif => super::ClipboardImageFormat::Gif,
+        ClipboardImageFormat::Webp => super::ClipboardImageFormat::Webp,
+        ClipboardImageFormat::Bmp => super::ClipboardImageFormat::Bmp,
+    }) as i32
+}
+
+pub(super) fn decode_image_format(raw: i32) -> WireResult<ClipboardImageFormat> {
+    Ok(match enum_value(raw, "image format")? {
+        super::ClipboardImageFormat::Unspecified => unreachable!("enum_value rejects 0"),
+        super::ClipboardImageFormat::Png => ClipboardImageFormat::Png,
+        super::ClipboardImageFormat::Jpeg => ClipboardImageFormat::Jpeg,
+        super::ClipboardImageFormat::Gif => ClipboardImageFormat::Gif,
+        super::ClipboardImageFormat::Webp => ClipboardImageFormat::Webp,
+        super::ClipboardImageFormat::Bmp => ClipboardImageFormat::Bmp,
+    })
+}
+
+pub(super) fn encode_terminal_colors(colors: &TerminalColors) -> super::TerminalColors {
+    super::TerminalColors {
+        foreground: colors.foreground,
+        background: colors.background,
+        cursor: colors.cursor,
+        ansi: colors.ansi.to_vec(),
+    }
+}
+
+pub(super) fn decode_terminal_colors(colors: super::TerminalColors) -> WireResult<TerminalColors> {
+    let rgb = |value: u32| value & 0xff_ffff;
+    Ok(TerminalColors {
+        foreground: rgb(colors.foreground),
+        background: rgb(colors.background),
+        cursor: rgb(colors.cursor),
+        // A newer peer may send more than the 16 (ADR 0028).
+        ansi: colors
+            .ansi
+            .get(..16)
+            .and_then(|ansi| <[u32; 16]>::try_from(ansi).ok())
+            .ok_or_else(|| malformed("terminal colours need 16 ANSI colours"))?
+            .map(rgb),
+    })
 }
