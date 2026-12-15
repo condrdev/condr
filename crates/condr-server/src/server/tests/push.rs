@@ -1,8 +1,9 @@
 //! Pushes to Condr Cloud (ADR 0047), against a stand-in that records each request.
 
 use super::*;
-use crate::noise::{Authority as _, AuthorizedClient, DeviceKey, ServerIdentity};
+use crate::noise::{AuthorizedClient, ServerIdentity};
 use crate::server::push::{PUSH_TIMEOUT, Push, push_body, start_sender};
+use condr_client::{Authority as _, DeviceKey};
 use condr_core::protocol::Hello;
 use condr_core::{AgentKind, AgentState, ProxyMode, ProxySetting};
 use std::io::{BufRead as _, Read as _};
@@ -282,7 +283,7 @@ fn a_device_watching_the_pane_is_skipped_and_nobody_left_posts_nothing() {
             ..Hello::new("phone")
         },
         [watched].into(),
-        crate::ConnectionCancellation::default(),
+        condr_host::ConnectionCancellation::default(),
     )
     .unwrap();
     change(&handle, watched, &[AgentState::Working, AgentState::Done]);
@@ -295,7 +296,7 @@ fn a_device_watching_the_pane_is_skipped_and_nobody_left_posts_nothing() {
             "titleLocArgs": [AgentKind::Claude.label()],
             "body": format!("{workspace} · build"),
             "pane": watched.as_u64().to_string(),
-            "serverName": crate::noise::device_name(),
+            "serverName": condr_host::device_name(),
         })
     );
 

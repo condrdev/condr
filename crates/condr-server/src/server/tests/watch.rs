@@ -57,7 +57,7 @@ fn connect_watching(endpoint: &Endpoint, panes: &[PaneId]) -> (EndpointStream, S
         endpoint,
         "phone",
         panes.iter().copied().collect(),
-        crate::ConnectionCancellation::default(),
+        condr_host::ConnectionCancellation::default(),
     )
     .unwrap();
     let bootstrap = connection.bootstrap().unwrap().clone();

@@ -727,7 +727,7 @@ impl Condr {
 mod tests {
     // Not `super::*`: the app module's glob brings in GPUI's `#[test]` macro.
     use super::local_server_is_stale;
-    use condr_server::{Endpoint, SshEndpoint};
+    use condr_host::{Endpoint, SshEndpoint};
 
     #[test]
     fn only_an_older_or_other_local_server_is_stale() {

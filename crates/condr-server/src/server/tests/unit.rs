@@ -23,30 +23,6 @@ fn an_observed_terminal_exit_cannot_be_undone_by_its_final_hook_drain() {
     assert_eq!(state.session.pane(pane_id).unwrap().agent_resume(), None);
 }
 
-#[test]
-fn snapshot_paths_use_platform_state_and_endpoint_identity() {
-    let socket = snapshot_path_for_endpoint(std::path::Path::new("condr.sock")).unwrap();
-    let pipe = snapshot_path_for_endpoint(std::path::Path::new("condr.pipe")).unwrap();
-    let state_directory = condr_core::state_directory().unwrap();
-
-    assert_eq!(socket.parent(), Some(state_directory.as_path()));
-    assert_eq!(pipe.parent(), Some(state_directory.as_path()));
-    assert_eq!(
-        socket.extension().and_then(|value| value.to_str()),
-        Some("snapshot")
-    );
-    assert_ne!(socket, pipe);
-}
-
-#[cfg(unix)]
-#[test]
-fn local_endpoint_identity_normalizes_relative_paths() {
-    let relative = std::path::Path::new("condr.sock");
-    let absolute = std::path::absolute(relative).unwrap();
-
-    assert_eq!(stable_endpoint_id(relative), stable_endpoint_id(&absolute));
-}
-
 /// The TCP listener is an extra door to the same Server: its address plays no part in
 /// the Server identity or where the Snapshot lives.
 #[test]

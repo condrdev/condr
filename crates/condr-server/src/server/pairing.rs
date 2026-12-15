@@ -2,10 +2,9 @@
 //! `Tunnel` asks for, and the Server's side of a code's exchange.
 
 use super::*;
-use crate::noise::{
-    Authority, CodeStatus, CodeTry, LazyIdentity, PairingCode, PublicKey, ServerIdentity,
-};
+use crate::noise::{CodeStatus, CodeTry, LazyIdentity, ServerIdentity};
 use condr_client::pairing::Responder;
+use condr_client::{Authority, PairingCode, PublicKey};
 use condr_core::ProxySetting;
 
 /// How long registering a slot may take, retries for a taken slot included; past it the
@@ -38,7 +37,7 @@ impl Slots {
         identity: Arc<LazyIdentity>,
         proxy: &ProxySetting,
     ) -> io::Result<Arc<Self>> {
-        let client = crate::http::client(reqwest::Client::builder(), proxy)?;
+        let client = condr_host::http::client(reqwest::Client::builder(), proxy)?;
         Ok(Arc::new(Self {
             client,
             base_url,
@@ -184,7 +183,7 @@ pub(super) fn answer_code<S: io::Read + io::Write>(
         )
     };
     let mut send = |stream: &mut S, refusal: Option<Refusal>, pairing: Option<PairingStep>| {
-        let mut welcome = Welcome::new(server_id, session_id, refusal, crate::noise::device_name());
+        let mut welcome = Welcome::new(server_id, session_id, refusal, condr_host::device_name());
         welcome.pairing = pairing;
         condr_core::protocol::write_message(stream, &welcome).map_err(|error| {
             tracing::debug!("pairing code answer not sent: {error}");

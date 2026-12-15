@@ -8,8 +8,9 @@ use super::super::chooser::{Chooser, ChooserRow, chooser_footer, render_chooser}
 use super::super::dialogs::{field_error, host_text_is_plausible, port_text_is_plausible};
 use super::super::*;
 use condr_client::pairing::ALPHABET;
+use condr_client::{DIRECT_PORT, PairingCode, PairingError};
 use condr_core::protocol::Refusal;
-use condr_server::{CodeRoute, DIRECT_PORT, PairingCode, PairingError};
+use condr_host::CodeRoute;
 use gpui_kit::component::input::{OtpEvent, OtpInput, OtpState};
 use rust_i18n::t;
 use ssh::SshPalette;
@@ -113,7 +114,7 @@ impl Condr {
         let hosts = self
             .ssh_config_home
             .as_deref()
-            .map(condr_server::ssh::configured_hosts)
+            .map(condr_host::ssh::configured_hosts)
             .unwrap_or_default();
         let owner = cx.weak_entity();
         let ssh = cx.new(|cx| SshPalette::new(owner, hosts, window, cx));
@@ -237,7 +238,7 @@ impl Condr {
             } else {
                 // The brackets keep an IPv6 host's colons apart from the port.
                 let address = format!("[{host}]:{}", pair.port.read(cx).value());
-                condr_server::direct_address(&address)
+                condr_client::direct_address(&address)
                     .map(|_| CodeRoute::Direct(address))
                     .map_err(|error| t!("devices.invalid_address", error = error).into_owned())
             }
@@ -259,7 +260,7 @@ impl Condr {
         window
             .spawn(cx, async move |cx| {
                 let result = cx
-                    .background_spawn(async move { condr_server::redeem_code(&code, &route) })
+                    .background_spawn(async move { condr_host::redeem_code(&code, &route) })
                     .await;
                 let _ = cx.update(|window, cx| {
                     owner.update(cx, |this, cx| {

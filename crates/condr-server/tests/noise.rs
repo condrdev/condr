@@ -1,4 +1,5 @@
-use condr_server::noise::{DeviceKey, NoiseStream, Secret, ServerIdentity};
+use condr_client::{DeviceKey, NoiseStream, Secret};
+use condr_server::noise::ServerIdentity;
 use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;

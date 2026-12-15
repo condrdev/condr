@@ -79,7 +79,7 @@ async fn download(
     force: bool,
     stage: &Path,
 ) -> io::Result<Option<PathBuf>> {
-    let client = crate::http::client(
+    let client = condr_host::http::client(
         reqwest::Client::builder()
             .user_agent(format!("Condr/{}", condr_core::build_identity()))
             .connect_timeout(Duration::from_secs(10))

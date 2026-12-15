@@ -1,7 +1,8 @@
 #![cfg(any(target_os = "linux", target_os = "windows"))]
 
 use condr_core::Session;
-use condr_server::{BoundServer, ClientConnection, Endpoint, ServerConfig};
+use condr_host::{ClientConnection, Endpoint};
+use condr_server::{BoundServer, ServerConfig};
 use std::{path::PathBuf, thread, time::Duration};
 
 mod common;

@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use condr_core::protocol::{
     AgentCommand, AgentResponse, ClientMessage, ServerMessage, read_message, write_message,
 };
-use condr_server::{ClientConnection, Endpoint};
+use condr_host::{ClientConnection, Endpoint};
 use serde_json::Value;
 
 mod common;
@@ -1287,8 +1287,8 @@ fn header<'a>(head: &'a str, name: &str) -> Option<&'a str> {
 #[test]
 fn a_finished_turn_pushes_once_to_condr_cloud() {
     let (url, requests) = cloud();
-    let server_key = condr_server::DeviceKey::generate().unwrap();
-    let phone = condr_server::DeviceKey::generate().unwrap();
+    let server_key = condr_client::DeviceKey::generate().unwrap();
+    let phone = condr_client::DeviceKey::generate().unwrap();
     let server = Server::start_with(|data, command| {
         let key = data.join("device-key");
         std::fs::write(&key, format!("{}\n", server_key.seed_hex())).unwrap();
@@ -1358,7 +1358,7 @@ fn a_finished_turn_pushes_once_to_condr_cloud() {
         serde_json::json!([condr_core::AgentKind::Claude.label()])
     );
     assert_eq!(body["pane"], pane);
-    assert_eq!(body["serverName"], condr_server::noise::device_name());
+    assert_eq!(body["serverName"], condr_host::device_name());
     assert!(
         requests.recv_timeout(Duration::from_secs(2)).is_err(),
         "Idle -> Working -> Done pushes exactly once"

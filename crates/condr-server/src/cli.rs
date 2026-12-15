@@ -21,7 +21,7 @@ use condr_core::{
     SplitDirection, Tab, TabId, TerminalCommand, TerminalKey, TerminalKeyEventKind,
     TerminalModifiers, Workspace, WorkspaceId,
 };
-use condr_server::{ClientConnection, Endpoint, SavedServer, default_socket_path};
+use condr_host::{ClientConnection, Endpoint, SavedServer, default_socket_path};
 use pane::pane_info;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -89,7 +89,7 @@ fn connect(device: Option<&str>) -> Result<ClientConnection, CliError> {
 
 fn connect_to(endpoint: &Endpoint) -> Result<ClientConnection, CliError> {
     ClientConnection::connect_overview(endpoint, "condr-cli").map_err(|error| match error.kind() {
-        _ if condr_server::Refused::from_error(&error)
+        _ if condr_client::Refused::from_error(&error)
             .is_some_and(|refused| refused.refusal == Refusal::IncompatibleProtocol) =>
         {
             CliError::new("protocol_mismatch", endpoint.describe_connect_error(&error))

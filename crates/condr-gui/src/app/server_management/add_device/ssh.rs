@@ -2,7 +2,7 @@
 //! Kit's `Command`, with the typed address as its last row.
 
 use super::super::super::*;
-use condr_server::ssh::ConfiguredHost;
+use condr_host::ssh::ConfiguredHost;
 use gpui_kit::component::command::{Command, CommandItem, CommandState};
 use rust_i18n::t;
 

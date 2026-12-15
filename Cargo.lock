@@ -1473,6 +1473,7 @@ dependencies = [
  "async-channel",
  "condr-client",
  "condr-core",
+ "condr-host",
  "condr-server",
  "embed-resource",
  "futures",
@@ -1506,11 +1507,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "condr-host"
+version = "0.3.3"
+dependencies = [
+ "condr-client",
+ "condr-core",
+ "interprocess",
+ "nix",
+ "reqwest 0.13.5",
+ "rustls",
+ "serde",
+ "sha2 0.10.9",
+ "toml_edit 0.25.21+spec-1.1.0",
+ "tracing",
+ "tracing-appender",
+ "tracing-subscriber",
+ "uuid",
+ "widestring",
+ "windows-registry 0.6.1",
+ "windows-spawn",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
 name = "condr-mobile"
 version = "0.3.3"
 dependencies = [
  "condr-client",
  "condr-core",
+ "condr-host",
  "condr-server",
  "tokio",
  "tracing",
@@ -1525,6 +1550,7 @@ dependencies = [
  "clap",
  "condr-client",
  "condr-core",
+ "condr-host",
  "dirs 6.0.0",
  "embed-resource",
  "interprocess",
@@ -1537,19 +1563,14 @@ dependencies = [
  "relative-path",
  "reqwest 0.13.5",
  "rusqlite",
- "rustls",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "tokio",
  "toml_edit 0.25.21+spec-1.1.0",
  "tracing",
- "tracing-appender",
- "tracing-subscriber",
  "uuid",
  "widestring",
- "windows-registry 0.6.1",
- "windows-spawn",
  "windows-sys 0.59.0",
 ]
 

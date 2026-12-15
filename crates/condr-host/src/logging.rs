@@ -32,7 +32,7 @@ pub const ENV_VAR: &str = "CONDR_LOG";
 /// some NATs and proxies; only their errors are worth a line, or a place among the
 /// Server's recent errors.
 const DEFAULT_DIRECTIVES: &str =
-    "warn,condr_core=info,condr_server=info,condr_gui=info,iroh::net_report=error";
+    "warn,condr_core=info,condr_host=info,condr_server=info,condr_gui=info,iroh::net_report=error";
 const KEPT_FILES: usize = 7;
 const KEPT_ERRORS: usize = 20;
 

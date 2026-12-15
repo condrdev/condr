@@ -26,17 +26,15 @@ mod terminal_stream;
 mod workspace_git;
 mod worktree_setup;
 
-use crate::ClientConnection;
 use crate::client_writer::{ClientWriteItem, ClientWriter, ReliableSendError};
-use crate::endpoint::{
-    Endpoint, EndpointListener, EndpointStream, TcpEndpoint, default_socket_path,
-};
-use crate::noise::{DeviceKey, ServerIdentity};
+use crate::endpoint::EndpointListener;
+use crate::noise::ServerIdentity;
 use crate::persistence::{SnapshotLoad, SnapshotPersistence};
 use crate::poison::OrAbort;
 use agents::AgentControl;
 use bootstrap::*;
 use client::*;
+use condr_client::{DeviceKey, TcpEndpoint};
 #[cfg(test)]
 use condr_core::protocol::BootstrapAssembler;
 use condr_core::protocol::{
@@ -57,6 +55,10 @@ use condr_core::{
     TerminalViewSource, WorkspaceId, create_worktree_at, discover_repository, open_worktree,
     remove_worktree, validate_worktree_removal, workspace_repositories, worktree_destination,
 };
+use condr_host::{
+    ClientConnection, Endpoint, EndpointStream, default_snapshot_path, default_socket_path,
+    stable_endpoint_id,
+};
 use config::{
     load_shell, load_shell_integration, load_worktree_root, save_proxy, save_shell,
     save_shell_integration,
@@ -64,12 +66,7 @@ use config::{
 #[cfg(test)]
 use files::{files_mutated, refresh_workspace};
 use layout::*;
-#[cfg(test)]
-use local::snapshot_path_for_endpoint;
-use local::{
-    default_data_directory, default_snapshot_path, runtime_epoch, stable_endpoint_id,
-    temporary_task_files, temporary_team_files,
-};
+use local::{default_data_directory, runtime_epoch, temporary_task_files, temporary_team_files};
 use recovery::{observe_terminal_cwds, shutdown_cwd};
 use relative_path::RelativePathBuf;
 use request::*;
@@ -88,11 +85,10 @@ use terminal_stream::{
 };
 use workspace_git::*;
 
-pub use config::{ServerConfig, load_listen, load_p2p, save_listen, save_p2p};
+pub use config::{ServerConfig, save_listen, save_p2p};
 pub use local::{
-    ensure_local_server, ensure_server, ensure_server_from, not_running, probe_server,
-    resolve_server_executable, restart_server, restart_server_from, server_admin, server_status,
-    set_server_executable, stop_server, wait_for_shutdown,
+    not_running, restart_server, restart_server_from, server_admin, server_status, stop_server,
+    wait_for_shutdown,
 };
 
 const ACCEPT_POLL: Duration = Duration::from_millis(10);
@@ -312,16 +308,16 @@ impl BoundServer {
         // it needs the runtime this `spawn_blocking` task runs on.
         let (p2p_sender, p2p_accepted) = std::sync::mpsc::channel();
         let identity = Arc::clone(&self.identity);
-        let accept: crate::p2p::Accept = Box::new(move |stream| {
+        let accept: condr_client::p2p::Accept = Box::new(move |stream| {
             p2p_sender
                 .send(EndpointStream::P2p(stream))
                 .map_err(|_| io::Error::other("the Server stopped accepting"))
         });
         let proxy = self.state.lock().or_abort().settings.proxy.clone();
-        let p2p = crate::p2p::P2pNode::new(
+        let p2p = condr_client::p2p::P2pNode::new(
             tokio::runtime::Handle::current(),
             Arc::clone(&identity) as _,
-            crate::p2p::Network::Condr,
+            condr_client::p2p::Network::Condr,
             proxy.clone(),
             self.p2p_enabled.then_some(accept),
         );
@@ -642,10 +638,10 @@ struct RuntimeState {
     terminal_colors: Option<TerminalColors>,
     /// Live remote peers by client id, so a revocation can drop their connections. Named
     /// for TCP but holds every remote transport, Peer-to-peer included (ADR 0025).
-    tcp_peers: std::collections::HashMap<u64, (crate::noise::PublicKey, EndpointStream)>,
+    tcp_peers: std::collections::HashMap<u64, (condr_client::PublicKey, EndpointStream)>,
     /// This machine's Peer-to-peer endpoint, so a `Tunnel` frame can dial (ADR 0026); set
     /// once the runtime is up.
-    p2p: Option<Arc<crate::p2p::P2pNode>>,
+    p2p: Option<Arc<condr_client::p2p::P2pNode>>,
     /// Where an Agent's change goes to the Companion (ADR 0047); set once the runtime is
     /// up, and only for a Server with a Condr Cloud URL.
     pushes: Option<push::Pushes>,

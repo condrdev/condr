@@ -34,6 +34,7 @@ tracing.workspace = true
 uniffi.workspace = true
 
 [dev-dependencies]
+condr-host = { path = "../condr-host" }
 condr-server = { path = "../condr-server" }
 
 [lints]

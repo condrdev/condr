@@ -108,7 +108,7 @@ pub(super) fn connect_to_server_with<T>(
     ensure_local_server: impl FnOnce() -> std::io::Result<Endpoint>,
     connect: impl FnOnce(&Endpoint) -> Result<T, String>,
 ) -> (Endpoint, Result<T, String>) {
-    if endpoint != ServerConfig::default().local_endpoint() {
+    if endpoint != Endpoint::local(condr_host::default_socket_path()) {
         let result = connect(&endpoint);
         return (endpoint, result);
     }
@@ -141,15 +141,15 @@ pub(super) fn connect_to_server(
     cancellation: ConnectionCancellation,
     refusal: &std::cell::Cell<Option<condr_core::protocol::Refusal>>,
 ) -> (Endpoint, Result<ClientConnection, String>) {
-    connect_to_server_with(endpoint, condr_server::ensure_local_server, |endpoint| {
+    connect_to_server_with(endpoint, condr_host::ensure_local_server, |endpoint| {
         ClientConnection::connect_cancellable(
             endpoint,
-            gui_hello(condr_server::noise::device_name()),
+            gui_hello(condr_host::device_name()),
             cancellation,
         )
         .map_err(|error| {
             refusal.set(
-                condr_server::Refused::from_error(&error).map(|refused| refused.refusal.clone()),
+                condr_client::Refused::from_error(&error).map(|refused| refused.refusal.clone()),
             );
             endpoint.describe_connect_error(&error)
         })
@@ -224,7 +224,7 @@ fn install_bundled_cli() -> io::Result<()> {
     let path = report["install_path"]
         .as_str()
         .ok_or_else(|| io::Error::other("the install report names no install_path"))?;
-    condr_server::set_server_executable(path.into());
+    condr_host::set_server_executable(path.into());
     Ok(())
 }
 
@@ -233,7 +233,7 @@ pub(crate) fn run() {
     #[cfg(unix)]
     let login_environment = super::login_environment::adopt();
     // Both held until `run` returns, which is when the GUI exits.
-    let _log_guard = condr_server::logging::init("condr-gui");
+    let _log_guard = condr_host::logging::init("condr-gui");
     #[cfg(unix)]
     if let Err(error) = login_environment {
         tracing::warn!("kept the launch environment, not the login shell's: {error}");
@@ -250,7 +250,7 @@ pub(crate) fn run() {
             return;
         }
     };
-    let endpoint = ServerConfig::default().local_endpoint();
+    let endpoint = Endpoint::local(condr_host::default_socket_path());
     let config = config::LoadedConfig::read(condr_core::config_path());
     let state = gui_state::LoadedState::read(gui_state::GuiState::default_path());
     // macOS would otherwise keep a windowless process that a Dock click cannot reopen.

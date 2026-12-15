@@ -1,14 +1,9 @@
-//! The standalone Condr runtime and its local client endpoint.
+//! The standalone Condr runtime: the Server process and what only it and the CLI's
+//! server-management commands need. What a Client on this machine needs is `condr-host`'s.
 
-pub mod autostart;
-mod client;
 mod client_writer;
 mod endpoint;
-pub mod http;
 pub mod install;
-pub mod logging;
-#[cfg(unix)]
-pub mod login_environment;
 pub mod noise;
 pub mod p2p;
 pub(crate) mod persistence;
@@ -24,21 +19,11 @@ pub mod supervisor;
 pub(crate) mod test_support;
 pub mod upgrade;
 
-pub use client::{ClientConnection, Refused};
-pub use condr_client::{DIRECT_PORT, direct_address};
-pub use endpoint::{
-    CodeRoute, ConnectionCancellation, Endpoint, EndpointStream, P2pEndpoint, PairingCode,
-    PairingError, SavedServer, TcpEndpoint, default_socket_path, load_saved_servers, redeem_code,
-    save_saved_servers,
-};
-pub use noise::{DeviceKey, PublicKey, Secret, ServerIdentity};
+pub use noise::ServerIdentity;
 pub use server::{
-    BoundServer, ServerConfig, ServerHandle, ensure_local_server, ensure_server,
-    ensure_server_from, load_listen, load_p2p, not_running, probe_server,
-    resolve_server_executable, restart_server, restart_server_from, save_listen, save_p2p,
-    server_admin, server_status, set_server_executable, stop_server, wait_for_shutdown,
+    BoundServer, ServerConfig, ServerHandle, not_running, restart_server, restart_server_from,
+    save_listen, save_p2p, server_admin, server_status, stop_server, wait_for_shutdown,
 };
-pub use ssh::SshEndpoint;
 
 /// Binds the configured server and runs until an explicit stop request.
 pub fn run(config: ServerConfig) -> std::io::Result<()> {

@@ -21,8 +21,10 @@ Condr splits the runtime and the interface into two processes. The Server hosts 
 | Crate | Builds | Responsibilities |
 | :--- | :--- | :--- |
 | `condr-core` | Library | Domain model, protocol, PTY and terminal emulation, Agent detection, Git. No GUI dependencies, so it can be tested without a display |
-| `condr-server` | `condr` | The Server process and the command line. Manages the Session, the terminal runtime, persisted state and every connection type |
-| `condr-gui` | `condr-gui` | The window. Renders with GPUI Kit, and reuses `condr-server`'s client connection code as a library |
+| `condr-client` | Library | What every Client does with a Server: the connection, encryption, Peer-to-peer and the Session read model. The desktop and the Companion share it |
+| `condr-host` | Library | What a desktop Client needs from its own machine: finding and starting the local Server, the local socket and SSH, saved Devices, the device key, logging and start at login |
+| `condr-server` | `condr` | The Server process and the command line. Manages the Session, the terminal runtime, persisted state and the listeners every connection arrives on |
+| `condr-gui` | `condr-gui` | The window. Renders with GPUI Kit, and connects through `condr-client` and `condr-host` |
 
 ---
 

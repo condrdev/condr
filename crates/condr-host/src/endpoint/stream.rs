@@ -1,7 +1,7 @@
 //! Transport-independent stream operations and connection cancellation.
 
 use super::*;
-use crate::noise::PublicKey;
+use condr_client::PublicKey;
 
 pub enum EndpointStream {
     Local(LocalStream),

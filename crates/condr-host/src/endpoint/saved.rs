@@ -7,7 +7,7 @@ use std::path::Path;
 use serde::Deserialize;
 
 use super::Endpoint;
-use crate::noise::DeviceKey;
+use condr_client::DeviceKey;
 
 const CLIENT_TABLE: [&str; 1] = ["client"];
 const SERVERS_KEY: &str = "servers";

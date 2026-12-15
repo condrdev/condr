@@ -1,4 +1,5 @@
 use super::*;
+use condr_client::NoiseStream;
 use std::io::Read;
 use std::net::{TcpListener, TcpStream};
 use std::thread;
@@ -75,30 +76,6 @@ fn write_legacy_authorized(directory: &Path, clients: &[AuthorizedClient]) {
         })
         .collect::<String>();
     fs::write(directory.join(LEGACY_AUTHORIZED_FILE), lines).unwrap();
-}
-
-/// `icacls` on `path`: one `account:(flags)` entry per line, `(I)` marking inherited ones.
-#[cfg(windows)]
-fn icacls(path: &Path) -> String {
-    let output = std::process::Command::new("icacls")
-        .arg(path)
-        .output()
-        .unwrap();
-    String::from_utf8_lossy(&output.stdout).into_owned()
-}
-
-#[cfg(windows)]
-#[test]
-fn secret_files_admit_only_their_owner_on_windows() {
-    let directory =
-        std::env::temp_dir().join(format!("condr-noise-dacl-{}-{}", std::process::id(), now()));
-    write_secret_file(&directory.join("fresh"), "secret").unwrap();
-    let acl = icacls(&directory.join("fresh"));
-    let entries: Vec<&str> = acl.lines().filter(|line| line.contains(":(")).collect();
-    assert_eq!(entries.len(), 2, "{acl}");
-    assert!(entries.iter().all(|entry| !entry.contains("(I)")), "{acl}");
-    assert!(entries.iter().all(|entry| entry.ends_with(":(F)")), "{acl}");
-    fs::remove_dir_all(directory).unwrap();
 }
 
 /// Runs `f` on the Server side of a pair once its connection is accepted.

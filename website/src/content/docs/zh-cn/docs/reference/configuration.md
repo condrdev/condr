@@ -273,7 +273,7 @@ url = "http://user:password@proxy:8080"
 
 | 变量 | 描述 |
 | --- | --- |
-| `CONDR_LOG` | 基于 `tracing` 的 EnvFilter 日志过滤规则（例如 `debug` 或 `condr_server=trace`）。默认：`warn,condr_core=info,condr_server=info,condr_gui=info` |
+| `CONDR_LOG` | 基于 `tracing` 的 EnvFilter 日志过滤规则（例如 `debug` 或 `condr_server=trace`）。默认：`warn,condr_core=info,condr_host=info,condr_server=info,condr_gui=info` |
 | `CONDR_LOG_DIR` | 自定义日志落盘目录 |
 | `CONDR_CONFIG_DIR` | 自定义配置文件根目录 |
 | `CONDR_DATA_DIR` | 自定义应用持久化数据目录 |

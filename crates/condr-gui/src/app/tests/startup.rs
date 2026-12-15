@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn server_connection_preserves_start_error_and_final_concurrent_probe() {
-    let local = condr_server::ServerConfig::default().local_endpoint();
+    let local = Endpoint::local(condr_host::default_socket_path());
     let (_, failed) = connect_to_server_with(
         local.clone(),
         || {

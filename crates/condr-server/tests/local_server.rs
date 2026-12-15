@@ -6,7 +6,8 @@ use std::time::Duration;
 
 use condr_core::Session;
 use condr_core::protocol::{ClientMessage, LayoutCommand, ServerId, ServerMessage, SessionEvent};
-use condr_server::{ClientConnection, Endpoint, ServerConfig, ensure_local_server, stop_server};
+use condr_host::{ClientConnection, Endpoint, ensure_local_server};
+use condr_server::{ServerConfig, stop_server};
 
 mod common;
 use common::unique_suffix;
@@ -370,18 +371,18 @@ fn lifecycle_commands_manage_a_detached_server() {
         .find_map(|line| line.strip_prefix("Code"))
         .unwrap_or_else(|| panic!("invite output names no code:\n{invite_text}"))
         .trim();
-    let locator = condr_server::redeem_code(
-        &condr_server::PairingCode::parse(code).unwrap(),
-        &condr_server::CodeRoute::Direct(address.to_string()),
+    let locator = condr_host::redeem_code(
+        &condr_client::PairingCode::parse(code).unwrap(),
+        &condr_host::CodeRoute::Direct(address.to_string()),
     )
     .unwrap();
     assert!(
         locator.ends_with(&format!(":{}", address.port())),
         "the invite names the configured port: {locator}"
     );
-    let device_key = condr_server::DeviceKey::generate().unwrap();
+    let device_key = condr_client::DeviceKey::generate().unwrap();
     let paired =
-        Endpoint::tcp(condr_server::TcpEndpoint::parse(&locator, device_key.clone()).unwrap());
+        Endpoint::tcp(condr_client::TcpEndpoint::parse(&locator, device_key.clone()).unwrap());
     drop(ClientConnection::connect(&paired, "laptop").unwrap());
     let Endpoint::Tcp(tcp) = paired else {
         unreachable!()
@@ -658,7 +659,7 @@ fn wait_for_stop(endpoint: &Endpoint) {
     panic!("standalone server did not stop");
 }
 
-fn read_layout_response(stream: &mut condr_server::EndpointStream) -> ServerMessage {
+fn read_layout_response(stream: &mut condr_host::EndpointStream) -> ServerMessage {
     loop {
         let message = read_server(stream);
         if !matches!(
@@ -670,6 +671,6 @@ fn read_layout_response(stream: &mut condr_server::EndpointStream) -> ServerMess
     }
 }
 
-fn read_server(stream: &mut condr_server::EndpointStream) -> ServerMessage {
+fn read_server(stream: &mut condr_host::EndpointStream) -> ServerMessage {
     condr_core::protocol::read_message(stream).unwrap()
 }

@@ -113,9 +113,8 @@ fn viewer_is(session: Option<&Session>, pane_id: PaneId, kind: ViewerKind) -> bo
         .and_then(condr_core::Pane::viewer)
         .is_some_and(|viewer| viewer.kind() == kind)
 }
-use condr_server::{
-    ClientConnection, ConnectionCancellation, DeviceKey, Endpoint, ServerConfig, TcpEndpoint,
-};
+use condr_client::{DeviceKey, TcpEndpoint};
+use condr_host::{ClientConnection, ConnectionCancellation, Endpoint};
 use connection::*;
 use dialogs::ModalDialogs as _;
 #[cfg(test)]

@@ -95,7 +95,7 @@ fn autostart_title() -> Cow<'static, str> {
 
 /// Whether this machine's login item starts its Server (ADR 0057).
 pub(in crate::app) fn autostart_registered() -> bool {
-    condr_server::autostart::registered().is_ok_and(|path| path.is_some())
+    condr_host::autostart::registered().is_ok_and(|path| path.is_some())
 }
 
 /// The switch for this machine's Autostart. Another Device's is its own login item,
@@ -154,9 +154,9 @@ pub(in crate::app) fn set_autostart(settings: &Entity<SettingsView>, on: bool, c
             failure,
             move || {
                 if on {
-                    condr_server::autostart::enable(&condr_server::resolve_server_executable()?)
+                    condr_host::autostart::enable(&condr_host::resolve_server_executable()?)
                 } else {
-                    condr_server::autostart::disable().map(drop)
+                    condr_host::autostart::disable().map(drop)
                 }
             },
             cx,

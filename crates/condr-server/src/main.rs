@@ -390,7 +390,7 @@ fn run_server_command(command: ServerCommand) -> io::Result<i32> {
     let restart = matches!(command, ServerCommand::Restart { .. });
     match command {
         ServerCommand::Bridge { endpoint } => {
-            condr_server::ssh::bridge(&endpoint.unwrap_or_else(condr_server::default_socket_path))?;
+            condr_server::ssh::bridge(&endpoint.unwrap_or_else(condr_host::default_socket_path))?;
             Ok(0)
         }
         ServerCommand::Start {
@@ -412,7 +412,7 @@ fn run_server_command(command: ServerCommand) -> io::Result<i32> {
             }
             let mut config = ServerConfig::default();
             let already_running =
-                !restart && condr_server::probe_server(&config.local_endpoint()).is_ok();
+                !restart && condr_host::probe_server(&config.local_endpoint()).is_ok();
             if let Some(address) = listen {
                 let path = config_path()?;
                 condr_server::save_listen(&path, Some(address)).map_err(|error| {
@@ -440,7 +440,7 @@ fn run_server_command(command: ServerCommand) -> io::Result<i32> {
                 condr_server::restart_server(config.clone())
                     .map_err(|error| failure("failed to restart the Server", [error.to_string()]))?
             } else {
-                condr_server::ensure_server(config.clone())
+                condr_host::ensure_server(&config.launch())
                     .map_err(|error| failure("failed to start the Server", [error.to_string()]))?
             };
             field(
@@ -483,7 +483,7 @@ fn run_server_command(command: ServerCommand) -> io::Result<i32> {
             Ok(0)
         }
         ServerCommand::Status { json } => {
-            let autostart = condr_server::autostart::registered();
+            let autostart = condr_host::autostart::registered();
             let endpoint = ServerConfig::default().local_endpoint();
             let status = match condr_server::server_status(&endpoint) {
                 Ok(status) => status,
@@ -658,19 +658,19 @@ fn run_server_command(command: ServerCommand) -> io::Result<i32> {
         ServerCommand::Autostart { state, json } => {
             match state {
                 Some(Switch::On) => {
-                    condr_server::autostart::enable(&condr_server::resolve_server_executable()?)
+                    condr_host::autostart::enable(&condr_host::resolve_server_executable()?)
                         .map_err(|error| {
                             io::Error::other(format!("failed to turn Autostart on\n{error}"))
                         })?
                 }
                 Some(Switch::Off) => {
-                    condr_server::autostart::disable().map_err(|error| {
+                    condr_host::autostart::disable().map_err(|error| {
                         io::Error::other(format!("failed to turn Autostart off\n{error}"))
                     })?;
                 }
                 None => {}
             }
-            let registered = condr_server::autostart::registered();
+            let registered = condr_host::autostart::registered();
             if json {
                 println!("{}", autostart_json(&registered));
                 return Ok(0);
@@ -698,7 +698,7 @@ fn run_server_command(command: ServerCommand) -> io::Result<i32> {
             let socket_path = options
                 .endpoint
                 .clone()
-                .unwrap_or_else(condr_server::default_socket_path);
+                .unwrap_or_else(condr_host::default_socket_path);
             condr_server::supervisor::supervise(&socket_path, &options.to_args())?;
             Ok(0)
         }
@@ -727,7 +727,7 @@ fn run_server_command(command: ServerCommand) -> io::Result<i32> {
             }
             config = config.with_cloud_url(condr_client::cloud::base_url());
             // Dropped when this arm returns, before `exit`, so the writer drains.
-            let _log_guard = condr_server::logging::init(&config.log_file_stem());
+            let _log_guard = condr_host::logging::init(&config.log_file_stem());
             if let Some(crash) = restarted_after {
                 // An error, so the crash shows among `condr server status`'s recent errors.
                 tracing::error!("restarted by its Supervisor after the previous Server {crash}");
@@ -841,7 +841,7 @@ fn run_server_command(command: ServerCommand) -> io::Result<i32> {
             };
             // The whole fingerprint, so the Server revokes the device named here.
             let mut matches = clients.into_iter().filter(|client| {
-                noise::PublicKey::parse(&client.fingerprint)
+                condr_client::PublicKey::parse(&client.fingerprint)
                     .is_ok_and(|own| own.matches_prefix(&key))
             });
             let device = matches.next().ok_or_else(no_match)?;

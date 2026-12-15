@@ -50,7 +50,7 @@ fn lightweight_queries_and_admin_never_capture_terminal_views() {
     };
     assert!(client.bootstrap().is_none());
     client.read_pane(pane_id, 5).unwrap();
-    probe_server(&endpoint).unwrap();
+    condr_host::probe_server(&endpoint).unwrap();
     assert!(matches!(
         server_admin(&endpoint, ServerAdminCommand::Status).unwrap(),
         ServerAdminResponse::Status { connected, .. } if connected.is_empty()
@@ -679,7 +679,8 @@ fn only_a_local_connection_changes_the_proxy_and_one_field_leaves_the_others() {
 /// its last-seen time (ADR 0047).
 #[test]
 fn a_paired_devices_push_is_recorded_on_every_handshake() {
-    use crate::noise::{self, DeviceKey, ServerIdentity};
+    use crate::noise::{self, ServerIdentity};
+    use condr_client::DeviceKey;
 
     let directory = std::env::temp_dir().join(format!(
         "condr-server-push-{}-{}",
@@ -728,7 +729,8 @@ fn a_paired_devices_push_is_recorded_on_every_handshake() {
 
 #[test]
 fn revoking_a_device_drops_its_live_connections_and_refuses_its_return() {
-    use crate::noise::{self, DeviceKey, ServerIdentity};
+    use crate::noise::{self, ServerIdentity};
+    use condr_client::DeviceKey;
 
     let directory = std::env::temp_dir().join(format!(
         "condr-server-revoke-{}-{}",

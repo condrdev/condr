@@ -1,14 +1,13 @@
 //! The Server's side of Peer-to-peer (ADR 0025, ADR 0026): the endpoint itself is
 //! `condr-client`'s; what is left here is splicing a local Client's `Tunnel` onto it.
 
-use crate::endpoint::EndpointStream;
+use condr_client::p2p::P2pStream;
+use condr_host::EndpointStream;
 use std::io::{self, Read, Write};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
-
-pub use condr_client::p2p::*;
 
 /// Carries bytes between a local Client and the remote Device until either side closes.
 /// The local socket has no shutdown that reaches a clone on another thread, so the
@@ -57,7 +56,9 @@ pub fn splice(local: EndpointStream, remote: P2pStream) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::noise::{Secret, ServerIdentity, revoke};
+    use crate::noise::{ServerIdentity, revoke};
+    use condr_client::Secret;
+    use condr_client::p2p::{Accept, MemoryLookup, Network, P2pNode};
     use condr_core::ProxySetting;
     use condr_core::protocol::{
         ClientHandshake, Hello, ServerMessage, read_message, write_message,

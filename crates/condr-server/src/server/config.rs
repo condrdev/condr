@@ -1,4 +1,5 @@
 use super::*;
+use condr_host::ServerLaunch;
 
 /// One Server per host: it always answers on a private local socket, and on a TCP
 /// address as well when `[server] listen` is configured. Both reach the same Session.
@@ -27,49 +28,41 @@ impl ServerConfig {
     /// The stem of this Server's log files, derived from its local socket like its
     /// stderr redirect, so helper Servers in tests do not share a file.
     pub fn log_file_stem(&self) -> String {
-        super::local::server_log_stem(&self.socket_path)
+        condr_host::server_log_stem(&self.socket_path)
+    }
+
+    /// What starting this Server detached passes it.
+    pub fn launch(&self) -> ServerLaunch {
+        ServerLaunch {
+            socket_path: self.socket_path.clone(),
+            listen: self.listen,
+            p2p: self.p2p,
+            snapshot_path: self.snapshot_path.clone(),
+        }
     }
 }
 
 impl Default for ServerConfig {
     /// The host's Server: default socket, and the TCP address `config.toml` names, if any.
     fn default() -> Self {
-        let config_path = condr_core::config_path();
-        let socket_path = default_socket_path();
+        let ServerLaunch {
+            socket_path,
+            listen,
+            p2p,
+            snapshot_path,
+        } = ServerLaunch::default();
         Self {
-            listen: load_listen(config_path.as_deref()),
-            p2p: load_p2p(config_path.as_deref()),
-            snapshot_path: default_snapshot_path(&socket_path),
+            listen,
+            p2p,
+            snapshot_path,
             data_directory: default_data_directory(&socket_path),
             socket_path,
-            config_path,
+            config_path: condr_core::config_path(),
             identity: None,
             test_device: None,
             cloud_url: None,
         }
     }
-}
-
-/// `[server] listen` from `config.toml`: the TCP address the Server also answers on.
-/// Absent, blank or malformed means no TCP listener.
-pub fn load_listen(path: Option<&std::path::Path>) -> Option<std::net::SocketAddr> {
-    condr_core::read_config_value(path?, &["server"], "listen")
-        .ok()??
-        .as_str()?
-        .trim()
-        .parse()
-        .ok()
-}
-
-/// `[server.p2p] enabled` from `config.toml`; absent or malformed means off.
-pub fn load_p2p(path: Option<&std::path::Path>) -> bool {
-    path.and_then(|path| {
-        condr_core::read_config_value(path, &["server", "p2p"], "enabled")
-            .ok()
-            .flatten()
-            .and_then(|value| value.as_bool())
-    })
-    .unwrap_or(false)
 }
 
 /// Persists `[server.p2p] enabled`, leaving every other key, comment and line as written.

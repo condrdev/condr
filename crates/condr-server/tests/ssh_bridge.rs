@@ -7,7 +7,8 @@ use std::time::Duration;
 use condr_core::protocol::{
     self, ClientHandshake, ClientMessage, Hello, PROTOCOL_VERSION, Refusal, ServerMessage, Welcome,
 };
-use condr_server::{BoundServer, ClientConnection, Endpoint, ServerConfig};
+use condr_host::{ClientConnection, Endpoint};
+use condr_server::{BoundServer, ServerConfig};
 
 mod common;
 use common::unique_suffix;

@@ -17,3 +17,5 @@ ADR 0011 and 0015 still describe how a TCP and an SSH connection are made; this 
 > ADR 0039 moves the parsing and dialling of `tcp://` and `p2p://` addresses and the Device key into a new `condr-client` crate, which `condr-server` and the Companion's library both use; `condr-core` still keeps no notion of a remote machine.
 
 > ADR 0061 adds `condr port forward` and `condr file download|upload`. A forward is held by the process that started it and no Server holds one, so this boundary stands.
+
+> ADR 0100 moves `SavedServer`, `Endpoint` and the SSH target type from `condr-server` to `condr-host`, the crate of what a desktop Client needs from its machine; `condr-core` still knows no remote machine.

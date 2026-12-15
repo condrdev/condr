@@ -2,7 +2,7 @@
 
 ## 模块边界
 
-五个 crate 各有职责：Core 提供领域模型和终端能力，`runtime` feature 之外只剩协议与领域类型；Client 是所有 Client 共用的连接与读取模型；Server 拥有运行时；GUI 和 Mobile 分别是桌面与手机的 Client（ADR 0039）。按功能拆分 crate 内部模块，不为文件拆分增加 crate 或依赖。
+六个 crate 各有职责：Core 提供领域模型和终端能力，`runtime` feature 之外只剩协议与领域类型；Client 是所有 Client 共用的连接与读取模型；Host 是桌面上的 Client 需要本机提供的部分：本地 socket、SSH 与 `Tunnel` 的连接端，找到或启动本机 Server，已保存的 Device、`device-key` 文件、日志和开机启动（ADR 0100）；Server 拥有运行时；GUI 和 Mobile 分别是桌面与手机的 Client（ADR 0039）。一项东西放在 Host 还是 Server，看谁需要它：本机上的 Client 需要的进 Host，只有 Server 进程需要的留在 Server；CLI 也是 Client，与 GUI 一样经 Host 连接。crate 之间不转导出彼此的条目，类型从定义它的 crate 引入。GUI 只在 `test-support` 下依赖 Server，用来在进程内启动测试用的 Server。按功能拆分 crate 内部模块，不为文件拆分增加 crate 或依赖。
 
 | 入口 | 职责与主要子模块 |
 | --- | --- |
@@ -10,15 +10,18 @@
 | `crates/condr-core/src/protocol.rs` | 协议公共入口和限制；`messages` 定义消息，`framing` 编解码帧，`bootstrap` 组装分块快照，`pb` 是 protobuf 线上形式及其与领域类型的转换（ADR 0028），按领域分文件，见下文 |
 | `crates/condr-core/src/agent/mod.rs` | Agent 领域类型和 `AgentKind::spec()`；每种 Agent 一个模块（如 `claude.rs`）放它的 `AgentSpec`（ADR 0035），`process` 识别进程并持有已知 Shell 列表，`discovery` 找 PATH 上的 Agent CLI（公开为 `condr_core::agent_discovery`），`event` 定义 Hook 事件，`detector` 更新状态，`hook` 发送 Hook，`hooks` 是各 Agent 共用的四类 Hook 安装格式 |
 | `crates/condr-core/src/terminal.rs` | 终端公共入口；`runtime` 集中管理 PTY 启动、失败回滚与关闭，`input_queue`/`pty_io`/`resize` 处理 I/O，`osc`/`notices` 截获上报，`probes` 探测进程与 cwd，`shell` 配置 Shell，`view`/`view_source` 生成和传输视图 |
-| `crates/condr-client/src/connection.rs` | `ClientConnection<S>`、`Cancellation<S>` 与 `Refused`；`ServerStream`、`Connector` 两个 trait 把它们与具体传输分开，Server 的 `client.rs` 用别名接上桌面的 `Endpoint` |
+| `crates/condr-client/src/connection.rs` | `ClientConnection<S>`、`Cancellation<S>` 与 `Refused`；`ServerStream`、`Connector` 两个 trait 把它们与具体传输分开，Host 的 `client.rs` 用别名接上桌面的 `Endpoint` |
 | `crates/condr-client/src/noise.rs` | Noise 握手与加密记录的两端；接受连接的一侧经 `Authority` 读取本机密钥和已配对 Device，`key` 定义密钥类型，`tcp` 定义 `TcpEndpoint` 与拨号 |
 | `crates/condr-client/src/p2p.rs` | `P2pNode`、`P2pStream` 与 `P2pEndpoint`：绑定、拨号、接受和流本身；Server 的 `p2p.rs` 只剩 `Tunnel` 的 `splice` |
 | `crates/condr-client/src/io.rs` | 一条连接的读写线程与心跳，`frames` 处理分块、栅栏、视觉槽与帧合并，`model` 是 `SessionModel`：校验后的 Session、终端、Agent 跟踪与「Needs you」 |
 | `crates/condr-mobile/src/companion.rs` | Companion 的 uniffi 接口：每个 Device 的连接与模型、合并通知（`changed` 加 `take_changes`）、一次性结果队列与终端命令；`views` 定义给 Swift/Kotlin 的记录 |
-| `crates/condr-server/src/logging.rs` | `tracing` subscriber、按天滚动的非阻塞文件层、`CONDR_LOG` 过滤和 panic hook；`condr server run` 与 GUI 共用（ADR 0019） |
-| `crates/condr-server/src/endpoint.rs` | 地址解析与选择；`local` 管理 socket/named pipe 的监听和所有权，`stream` 统一流操作与取消 |
-| `crates/condr-server/src/ssh.rs` | SSH 地址和远端命令；`stream` 管理 SSH 子进程及原生管道 |
-| `crates/condr-server/src/noise.rs` | 本机身份目录：`device-key` 的读写，`identity` 管理已配对设备与 invite，并作为 `Authority` 回答 Noise 与 Peer-to-peer 的接受方 |
+| `crates/condr-host/src/endpoint.rs` | 地址解析、拨号、`Tunnel` 与配对码兑换；`local` 是本地 socket/named pipe 的连接端，`stream` 统一流操作与取消，`saved` 读写 `[[client.servers]]` |
+| `crates/condr-host/src/ssh.rs` | SSH 地址；`config` 列出 `~/.ssh/config` 里的主机，`stream` 管理 SSH 子进程及原生管道 |
+| `crates/condr-host/src/local_server.rs` | 找到或启动本机 Server：`ServerLaunch`、`ensure_local_server`、启动所用的 `condr`，以及按 socket 命名的快照与日志文件 |
+| `crates/condr-host/src/device.rs` | 本机身份目录、`device-key` 的读写和 `device_name()` |
+| `crates/condr-host/src/logging.rs` | `tracing` subscriber、按天滚动的非阻塞文件层、`CONDR_LOG` 过滤和 panic hook；`condr server run` 与 GUI 共用（ADR 0019） |
+| `crates/condr-server/src/endpoint.rs` | Server 的监听：`local` 管理 socket/named pipe 的绑定、所有权与 bind lock，另有 TCP 监听 |
+| `crates/condr-server/src/noise.rs` | 身份库：`identity` 管理已配对设备与 invite，并作为 `Authority` 回答 Noise 与 Peer-to-peer 的接受方 |
 | `crates/condr-server/src/server.rs` | Server 生命周期和权威 RuntimeState；`config` 配置，`recovery` 恢复，`client` 管握手、读帧、路由、连接收尾和连接自己的请求（Ping、停止与重启 Server、监看终端与 Team 日志、终端配色），`request` 是请求向连接借用的 `Requester` 和锁外执行的唯一入口；其余请求由所属模块回答：`bootstrap`（Overview）、`subscriptions`（订阅）、`files`、`workspace_git/requests`、`worktree_setup`、`repository_settings`、`agents`、`admin`、`terminal_state`、`clipboard_image`、`layout`、`tasks`、`teams`；`subscriptions` 发布可靠事件并回放订阅，`terminal_stream` 集中处理视觉帧准备、分块与基线提交 |
 | `crates/condr-server/src/persistence.rs` | Session 快照写入与关闭时刷盘；`config` 提供跨进程 TOML 配置事务 |
 | `crates/condr-server/src/cli.rs` | CLI 连接与错误输出；`workspace`、`pane`、`agent` 各自定义参数、执行命令并组织结果 |

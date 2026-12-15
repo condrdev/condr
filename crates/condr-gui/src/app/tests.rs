@@ -22,6 +22,7 @@ use super::{
 };
 use crate::terminal_element::HoveredTerminalLink;
 use condr_client::frames::read_bootstrap_batches;
+use condr_client::{DeviceKey, TcpEndpoint};
 use condr_core::TerminalKey;
 use condr_core::protocol::{
     BootstrapBatch, BootstrapHeader, BootstrapRecord, ClientMessage, PaneTerminalSnapshot,
@@ -31,7 +32,7 @@ use condr_core::{
     AgentDisplayState, Session, TerminalCell, TerminalColor, TerminalMouseTracking, TerminalSize,
     TerminalView,
 };
-use condr_server::{DeviceKey, Endpoint, TcpEndpoint};
+use condr_host::Endpoint;
 use gpui_kit::{AssetSource as _, KeyDownEvent, Keystroke};
 
 /// The window action a terminal takes `stroke` for, with every shortcut at its default.

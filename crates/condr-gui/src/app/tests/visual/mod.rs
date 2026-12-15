@@ -47,7 +47,8 @@ use condr_core::{
     TerminalPosition, TerminalSelection, TerminalSide, TerminalSize, TerminalView,
     TerminalViewFrame, ViewerKind, WorkspaceId,
 };
-use condr_server::{BoundServer, ClientConnection, Endpoint, ServerConfig, ServerHandle};
+use condr_host::{ClientConnection, Endpoint};
+use condr_server::{BoundServer, ServerConfig, ServerHandle};
 use gpui_kit::component::dialog::Confirm;
 use gpui_kit::component::{ActiveTheme as _, Root, WindowExt as _};
 use gpui_kit::{

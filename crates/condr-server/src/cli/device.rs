@@ -4,7 +4,7 @@
 use std::thread;
 
 use super::*;
-use condr_server::load_saved_servers;
+use condr_host::load_saved_servers;
 
 #[derive(Subcommand)]
 pub(crate) enum DeviceCommand {
@@ -64,7 +64,7 @@ pub(super) fn device_endpoint(devices: &[SavedServer], name: &str) -> Result<End
         .is_tcp()
         .then(|| {
             condr_server::noise::identity_directory()
-                .and_then(|directory| condr_server::noise::load_device_key(&directory))
+                .and_then(|directory| condr_host::load_device_key(&directory))
                 .map_err(|error| CliError::new("device_key", error.to_string()))
         })
         .transpose()?;

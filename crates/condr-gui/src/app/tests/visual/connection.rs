@@ -2,7 +2,7 @@ use super::*;
 use crate::app::server_management::AddDeviceWay;
 use crate::app::tests::tcp;
 use crate::app::{RECONNECT_GRACE, RESTART_RECONNECT_TIMEOUT, WAKE_PROBE_TIMEOUT};
-use condr_server::DeviceKey;
+use condr_client::DeviceKey;
 use rust_i18n::t;
 use std::sync::mpsc;
 
@@ -1966,7 +1966,7 @@ fn a_device_named_by_its_address_takes_the_name_its_server_reports() {
     let label = window.read(|app| view.read(app).connection(key).unwrap().label.clone());
     assert_eq!(
         label,
-        condr_server::noise::device_name(),
+        condr_host::device_name(),
         "the address {address} gives way to the machine's name"
     );
     assert!(

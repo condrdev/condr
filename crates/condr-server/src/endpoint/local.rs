@@ -4,8 +4,6 @@ use super::*;
 
 pub type LocalListener = interprocess::local_socket::Listener;
 
-pub type LocalStream = interprocess::local_socket::Stream;
-
 pub enum EndpointListener {
     Local(LocalEndpointListener),
     Tcp {
@@ -107,36 +105,6 @@ impl LocalEndpointListener {
 impl Drop for LocalEndpointListener {
     fn drop(&mut self) {
         let _ = self.cleanup();
-    }
-}
-
-pub fn default_socket_path() -> PathBuf {
-    if let Some(path) = std::env::var_os("CONDR_SOCKET_PATH") {
-        return PathBuf::from(path);
-    }
-
-    platform_socket_path()
-        .expect("no platform runtime directory is available; set CONDR_SOCKET_PATH")
-}
-
-fn platform_socket_path() -> Option<PathBuf> {
-    condr_core::runtime_directory().map(|root| root.join("condr.sock"))
-}
-
-pub(super) fn connect_local(path: &Path) -> io::Result<LocalStream> {
-    #[cfg(unix)]
-    {
-        use interprocess::local_socket::{GenericFilePath, prelude::*};
-        let name = path.to_fs_name::<GenericFilePath>()?;
-        LocalStream::connect(name)
-    }
-
-    #[cfg(windows)]
-    {
-        use interprocess::local_socket::{GenericNamespaced, prelude::*};
-        let name = path.to_string_lossy().to_string();
-        let name = name.to_ns_name::<GenericNamespaced>()?;
-        LocalStream::connect(name)
     }
 }
 
@@ -393,6 +361,8 @@ fn restrict_permissions(path: &Path) -> io::Result<()> {
 mod tests {
     use super::*;
     use crate::test_support::unique_suffix;
+    use condr_host::Endpoint;
+    use std::time::Duration;
 
     const CHILD_ENDPOINT_ENV: &str = "CONDR_ENDPOINT_BIND_CHILD_PATH";
     const CHILD_READY_ENV: &str = "CONDR_ENDPOINT_BIND_CHILD_READY";
@@ -412,14 +382,6 @@ mod tests {
             );
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
-    }
-
-    #[test]
-    fn socket_is_in_the_platform_runtime_directory() {
-        assert_eq!(
-            platform_socket_path(),
-            condr_core::runtime_directory().map(|root| root.join("condr.sock"))
-        );
     }
 
     #[test]

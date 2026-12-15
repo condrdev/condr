@@ -16,7 +16,7 @@ pub(in crate::server) struct Requester {
     /// A local or SSH connection, which runs on the Server's host (ADR 0038).
     pub(in crate::server) may_administer: bool,
     /// A TCP or Peer-to-peer Device's key; `None` on a local connection.
-    pub(in crate::server) peer_key: Option<crate::noise::PublicKey>,
+    pub(in crate::server) peer_key: Option<condr_client::PublicKey>,
 }
 
 /// Whether stopping the Server waits for a request that runs off the loop.

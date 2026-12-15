@@ -8,8 +8,6 @@ pub const INVITE_TTL: Duration = Duration::from_secs(10 * 60);
 /// Wrong tries that retire an Invite's pairing code; its link keeps working (ADR 0098).
 pub const CODE_TRIES: u8 = 5;
 
-const DEVICE_KEY_FILE: &str = "device-key";
-
 const AUTHORIZED_FILE: &str = "authorized-clients.json";
 
 /// compat(0.1.13): the line file `authorized-clients.json` replaced, which ADR 0033's move
@@ -114,8 +112,7 @@ impl ServerIdentity {
     /// `authorized-clients.json` left from before the key existed can never match, so it goes.
     pub fn load_or_create(directory: &Path) -> io::Result<Self> {
         let key = with_store_lock(directory, || {
-            let path = directory.join(DEVICE_KEY_FILE);
-            if !path.exists() {
+            if !directory.join(condr_host::DEVICE_KEY_FILE).exists() {
                 match fs::remove_file(directory.join(AUTHORIZED_FILE)) {
                     Ok(()) => {
                         tracing::warn!(
@@ -126,7 +123,7 @@ impl ServerIdentity {
                     Err(error) => return Err(error),
                 }
             }
-            load_or_create_key(&path)
+            condr_host::load_device_key(directory)
         })?;
         Ok(Self {
             key,
@@ -443,22 +440,18 @@ impl fmt::Debug for ServerIdentity {
     }
 }
 
-/// Where this host keeps `device-key`, the authorized list and the invite: the data
-/// directory, which no dotfiles repository or roaming profile carries off (ADR 0033).
-/// Releases up to 0.1.13 kept the paired devices as lines in `authorized-clients`, which
-/// is converted to `authorized-clients.json` the first time anything asks.
+/// Where this host keeps `device-key`, the authorized list and the invite, as
+/// [`condr_host::identity_directory`] says. Releases up to 0.1.13 kept the paired devices as
+/// lines in `authorized-clients`, which is converted to `authorized-clients.json` the
+/// first time the Server or the CLI asks.
 pub fn identity_directory() -> io::Result<PathBuf> {
-    let directory = condr_core::data_directory().ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::NotFound,
-            "no data directory is available; set CONDR_DATA_DIR",
-        )
-    })?;
+    let directory = condr_host::identity_directory()?;
     // compat(0.1.13): releases up to 0.1.13 kept the paired devices as lines in
     // `authorized-clients`. Delete this call, `convert_legacy_list`,
     // `parse_legacy_authorized`, `LEGACY_AUTHORIZED_FILE` and their tests once those
-    // installs no longer update in place (ADR 0047). A failed conversion leaves the old
-    // file for the next opener rather than failing a GUI that only wants its device key.
+    // installs no longer update in place (ADR 0047). The Server and the CLI convert it
+    // when they open the store; the GUI only reads its device key. A failed conversion
+    // leaves the old file for the next opener rather than failing the command.
     if let Err(error) = convert_legacy_list(&directory) {
         tracing::warn!(%error, "could not convert authorized-clients");
     }
@@ -520,26 +513,6 @@ fn parse_legacy_authorized(text: &str) -> io::Result<Vec<AuthorizedClient>> {
         .collect()
 }
 
-/// How a GUI introduces itself in `Hello`, and so how a paired device is listed: the
-/// host name, or `condr` when the system does not report one.
-pub fn device_name() -> String {
-    #[cfg(windows)]
-    let host = std::env::var("COMPUTERNAME").ok();
-    #[cfg(unix)]
-    let host = nix::unistd::gethostname()
-        .ok()
-        .map(|name| name.to_string_lossy().into_owned());
-    host.map(|host| host.trim().to_owned())
-        .filter(|host| !host.is_empty())
-        .unwrap_or_else(|| "condr".to_owned())
-}
-
-/// This machine's one key, which its GUI and CLI present to TCP Servers and its own
-/// Server answers with; `ServerIdentity::load_or_create` reads the same file.
-pub fn load_device_key(directory: &Path) -> io::Result<DeviceKey> {
-    load_or_create_key(&directory.join(DEVICE_KEY_FILE))
-}
-
 /// What a new device might dial for a TCP Invite listening on `listen`, most likely first
 /// (ADR 0040). A listener bound to one address is reached at that address. One bound to
 /// every address is reached at one of this machine's: the default route's first, then
@@ -551,7 +524,7 @@ pub fn invite_hosts(listen: std::net::SocketAddr) -> Vec<String> {
     order_invite_hosts(
         listen.ip(),
         default_route_address(),
-        &device_name(),
+        &condr_host::device_name(),
         &netwatch::ip::LocalAddresses::new().regular,
     )
 }
@@ -667,120 +640,11 @@ fn with_store_lock<T>(directory: &Path, f: impl FnOnce() -> io::Result<T>) -> io
     result
 }
 
-/// Reads a secret file, `None` when absent. On Unix a file readable by others is refused
-/// rather than trusted, since a leaked key must be replaced, not reused.
-pub(super) fn read_secret_file(path: &Path) -> io::Result<Option<String>> {
-    match fs::read_to_string(path) {
-        Ok(text) => {
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt as _;
-                let mode = fs::metadata(path)?.permissions().mode() & 0o077;
-                if mode != 0 {
-                    return Err(io::Error::new(
-                        io::ErrorKind::PermissionDenied,
-                        format!(
-                            "{} is readable by other users (mode {:o}); make it 0600 or delete it",
-                            path.display(),
-                            fs::metadata(path)?.permissions().mode() & 0o777
-                        ),
-                    ));
-                }
-            }
-            Ok(Some(text))
-        }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error),
-    }
-}
-
-/// Creates `path` owner-only and refuses to overwrite an existing file. The permissions
-/// are set at creation, so no one can open the file before they apply.
-pub(super) fn write_secret_file(path: &Path, text: &str) -> io::Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    #[cfg(unix)]
-    let mut file: File = {
-        use std::os::unix::fs::OpenOptionsExt as _;
-        OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(path)?
-    };
-    #[cfg(windows)]
-    let mut file: File = windows::create_owner_only(path)?;
-    file.write_all(text.as_bytes())?;
-    file.write_all(b"\n")?;
-    file.sync_all()
-}
-
 pub(super) fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs()
-}
-
-/// The DACL of the secret files on Windows: the one the local endpoint uses, generic all
-/// for the owner and LocalSystem, protected so the directory's entries are not inherited.
-/// A directory under the profile hands down more than the user (an installer's sandbox
-/// group, for instance), and a key readable by another account is a key to every paired
-/// Server.
-#[cfg(windows)]
-#[allow(unsafe_code)] // Setting a file's DACL has no safe wrapper.
-mod windows {
-    use super::*;
-    use interprocess::os::windows::security_descriptor::{
-        AsSecurityDescriptor as _, SecurityDescriptor,
-    };
-    use std::os::windows::io::FromRawHandle as _;
-    use windows_sys::Win32::Foundation::{GENERIC_WRITE, INVALID_HANDLE_VALUE};
-    use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
-    use windows_sys::Win32::Storage::FileSystem::{CREATE_NEW, CreateFileW, FILE_ATTRIBUTE_NORMAL};
-
-    fn owner_only() -> io::Result<SecurityDescriptor> {
-        let sddl = widestring::U16CString::from_str("D:P(A;;GA;;;OW)(A;;GA;;;SY)")
-            .map_err(io::Error::other)?;
-        SecurityDescriptor::deserialize(&sddl)
-    }
-
-    fn wide(path: &Path) -> io::Result<widestring::U16CString> {
-        widestring::U16CString::from_os_str(path.as_os_str()).map_err(io::Error::other)
-    }
-
-    /// Creates `path` for writing with the owner-only DACL, failing with `AlreadyExists`
-    /// when it is there, as `OpenOptions::create_new` does. `std` cannot pass security
-    /// attributes to `CreateFileW`, and setting them after creation would leave a moment
-    /// in which another account can open the file.
-    pub(super) fn create_owner_only(path: &Path) -> io::Result<File> {
-        let descriptor = owner_only()?;
-        let mut attributes = SECURITY_ATTRIBUTES {
-            nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
-            lpSecurityDescriptor: descriptor.as_sd().cast_mut(),
-            bInheritHandle: 0,
-        };
-        let name = wide(path)?;
-        // SAFETY: `name` is NUL-terminated and `attributes` points at `descriptor`; all
-        // three outlive the call, which copies what it needs.
-        let handle = unsafe {
-            CreateFileW(
-                name.as_ptr(),
-                GENERIC_WRITE,
-                0,
-                &raw mut attributes,
-                CREATE_NEW,
-                FILE_ATTRIBUTE_NORMAL,
-                std::ptr::null_mut(),
-            )
-        };
-        if handle == INVALID_HANDLE_VALUE {
-            return Err(io::Error::last_os_error());
-        }
-        // SAFETY: a fresh handle this process owns and nothing else closes.
-        Ok(unsafe { File::from_raw_handle(handle) })
-    }
 }
 
 #[cfg(test)]

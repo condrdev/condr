@@ -7,7 +7,8 @@ use std::process::{Command, Output};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use condr_server::{BoundServer, Endpoint, ServerConfig};
+use condr_host::Endpoint;
+use condr_server::{BoundServer, ServerConfig};
 use serde_json::Value;
 
 fn condr(endpoint: &Path, args: &[&str]) -> Output {
@@ -696,7 +697,7 @@ fn worktree_remove_forces_deletes_the_branch_and_runs_an_approved_teardown() {
     );
     // A removal approves the teardown it was shown, not one the file says since.
     let mut connection =
-        condr_server::ClientConnection::connect_overview(&endpoint, "removal-test").unwrap();
+        condr_host::ClientConnection::connect_overview(&endpoint, "removal-test").unwrap();
     let refused = connection
         .layout(condr_core::protocol::LayoutCommand::RemoveWorktree {
             workspace_id: condr_core::WorkspaceId::from_u64(first.parse().unwrap()),
@@ -821,7 +822,7 @@ fn device_commands_need_a_running_server() {
     std::fs::create_dir_all(&data).unwrap();
     // Peer-to-peer on, so `invite` gets as far as asking the Server.
     std::fs::write(config.join("config.toml"), "[server.p2p]\nenabled = true\n").unwrap();
-    let key = condr_server::noise::PublicKey::from_bytes([0x55; 32]);
+    let key = condr_client::PublicKey::from_bytes([0x55; 32]);
     let stored = serde_json::json!([{
         "key": key.to_string(),
         "name": "old laptop",
@@ -871,7 +872,7 @@ fn device_commands_reach_saved_devices_and_report_the_unreachable() {
 
     // The CLI speaks TCP with the device key under CONDR_DATA_DIR, so the remote
     // Server must authorize that key.
-    let device_key = condr_server::noise::load_device_key(&config_dir).unwrap();
+    let device_key = condr_host::load_device_key(&config_dir).unwrap();
     let identity = ServerIdentity::ephemeral()
         .unwrap()
         .with_authorized(device_key.public());

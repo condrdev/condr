@@ -21,8 +21,10 @@ Condr 把运行时和界面分成两个进程。Server 托管终端、Agent 和 
 | Crate | 构建产物 | 职责 |
 | :--- | :--- | :--- |
 | `condr-core` | 库 | 领域模型、协议、PTY 与终端模拟、Agent 识别、Git。不依赖 GUI，无显示器环境下亦可测试 |
-| `condr-server` | `condr` | Server 进程与命令行。管理 Session、终端运行时、持久化状态及所有连接方式 |
-| `condr-gui` | `condr-gui` | 窗口程序。使用 GPUI Kit 渲染，并以库形式复用 `condr-server` 的客户端连接代码 |
+| `condr-client` | 库 | 所有客户端与 Server 打交道的共用部分：连接、加密、Peer-to-peer 与 Session 读取模型。桌面端与 Companion 共用 |
+| `condr-host` | 库 | 桌面客户端需要的本机部分：查找并启动本机 Server、本地 socket 与 SSH 连接、已保存的 Device、设备密钥、日志与开机启动 |
+| `condr-server` | `condr` | Server 进程与命令行。管理 Session、终端运行时、持久化状态及接受各种连接的监听 |
+| `condr-gui` | `condr-gui` | 窗口程序。使用 GPUI Kit 渲染，通过 `condr-client` 与 `condr-host` 连接 |
 
 ---
 

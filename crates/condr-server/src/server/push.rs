@@ -4,7 +4,8 @@
 //! task on the Server's runtime.
 
 use super::*;
-use crate::noise::{Authority, LazyIdentity, PublicKey};
+use crate::noise::LazyIdentity;
+use condr_client::{Authority, PublicKey};
 use condr_core::{AgentAlert, ProxySetting};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
@@ -109,7 +110,7 @@ impl RuntimeState {
                 self.terminal_titles.get(&pane_id).map(String::as_str),
             ]),
             pane: pane_id.as_u64().to_string(),
-            server_name: crate::noise::device_name(),
+            server_name: condr_host::device_name(),
         });
     }
 }
@@ -135,7 +136,7 @@ pub(super) fn start_sender(
     proxy: &ProxySetting,
     timeout: Duration,
 ) -> io::Result<UnboundedSender<Push>> {
-    let client = crate::http::client(reqwest::Client::builder().timeout(timeout), proxy)?;
+    let client = condr_host::http::client(reqwest::Client::builder().timeout(timeout), proxy)?;
     let (queue, pushes) = unbounded_channel();
     runtime.spawn(send_pushes(pushes, client, base_url, signer));
     Ok(queue)

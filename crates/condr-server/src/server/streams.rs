@@ -15,9 +15,9 @@ use std::time::Duration;
 
 use super::RuntimeState;
 use super::images::IMAGES;
-use crate::endpoint::EndpointStream;
 use crate::poison::OrAbort as _;
 use condr_core::TerminalImageKey;
+use condr_host::EndpointStream;
 
 /// A loopback connect either answers or is refused at once; this only bounds a port
 /// whose listener stopped accepting.

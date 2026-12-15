@@ -8,7 +8,8 @@ use std::process::{Child, Command, Output, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use condr_server::{BoundServer, Endpoint, ServerConfig};
+use condr_host::Endpoint;
+use condr_server::{BoundServer, ServerConfig};
 use serde_json::Value;
 
 mod common;
@@ -593,7 +594,7 @@ fn tasks_are_written_on_a_device_over_tcp() {
     let root = std::env::temp_dir().join(format!("condr-task-dev-{}", unique_suffix()));
     let config = root.join("config");
     std::fs::create_dir_all(&config).unwrap();
-    let device_key = condr_server::noise::load_device_key(&config).unwrap();
+    let device_key = condr_host::load_device_key(&config).unwrap();
     let identity = condr_server::noise::ServerIdentity::ephemeral()
         .unwrap()
         .with_authorized(device_key.public());

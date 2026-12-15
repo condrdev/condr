@@ -11,7 +11,7 @@ use std::process::{Child, Command, Output, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use condr_server::Endpoint;
+use condr_host::Endpoint;
 use serde_json::{Value, json};
 
 mod common;

@@ -79,7 +79,7 @@ fn client(proxy: &ProxySetting) -> Result<ReqwestClient, String> {
         .user_agent(&agent)
         .connect_timeout(Duration::from_secs(10));
     Ok(ReqwestClient {
-        client: condr_server::http::client(builder, proxy).map_err(|error| error.to_string())?,
+        client: condr_host::http::client(builder, proxy).map_err(|error| error.to_string())?,
         user_agent: HeaderValue::from_str(&agent).map_err(|error| error.to_string())?,
         runtime: runtime()
             .map_err(|error| error.to_string())?

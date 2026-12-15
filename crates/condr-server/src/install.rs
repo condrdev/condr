@@ -10,7 +10,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::json;
 
-use crate::{ServerConfig, probe_server};
+use crate::ServerConfig;
+use condr_host::probe_server;
 
 const BINARY: &str = if cfg!(windows) { "condr.exe" } else { "condr" };
 /// Installed and removed with the binary, from beside it: Microsoft's ConPTY, which
@@ -501,7 +502,7 @@ pub fn install(options: InstallOptions) -> io::Result<i32> {
         if running {
             "running"
         } else {
-            crate::ensure_server_from(config, &target)
+            condr_host::ensure_server_from(&config.launch(), &target)
                 .map_err(|error| detail("failed to start the Server", error))?;
             "started"
         }
@@ -583,9 +584,9 @@ pub fn uninstall(options: UninstallOptions) -> io::Result<i32> {
     };
     // Before the binary goes, or every login would try to start a file that is gone. One
     // that starts another `condr`, a development build, say, is left alone.
-    let autostart = match crate::autostart::registered() {
+    let autostart = match condr_host::autostart::registered() {
         Ok(Some(path)) if path == target || same_file(&path, &target) => {
-            crate::autostart::disable()
+            condr_host::autostart::disable()
                 .map_err(|error| detail("failed to turn Autostart off", error))?;
             steps.say("Autostart", "off");
             true

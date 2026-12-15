@@ -1,7 +1,6 @@
 //! The detached Server's process state does not come from its launcher (ADR 0031).
 #![allow(unsafe_code)] // The mitigation policy calls have no safe wrapper.
 
-use super::super::local::{desktop_shell, spawn_detached};
 use super::*;
 use std::process::Command as StdCommand;
 use windows_spawn::{Command, Stdio};
@@ -53,7 +52,7 @@ fn redirection_trust_launcher_helper() {
     command
         .args([
             "--exact",
-            "server::tests::local::redirection_trust_probe",
+            "local_server::windows_tests::redirection_trust_probe",
             "--nocapture",
         ])
         .env(PROBE_REPORT, &report)
@@ -78,11 +77,18 @@ fn a_server_started_by_a_launcher_that_enforces_redirection_trust_runs_without_i
         eprintln!("no desktop shell here: the Server can only start as its launcher's child");
         return;
     }
-    let report = std::env::temp_dir().join(format!("condr-redirection-trust-{}", unique_suffix()));
+    let report = std::env::temp_dir().join(format!(
+        "condr-redirection-trust-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+    ));
     let status = StdCommand::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
-            "server::tests::local::redirection_trust_launcher_helper",
+            "local_server::windows_tests::redirection_trust_launcher_helper",
             "--nocapture",
         ])
         .env(LAUNCHER_REPORT, &report)

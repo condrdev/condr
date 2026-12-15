@@ -2,12 +2,13 @@
 //! the slot Condr Cloud keeps.
 
 use super::*;
-use crate::endpoint::{CodeRoute, redeem_code};
-use crate::noise::{self, DeviceKey, PairingCode, ServerIdentity};
-use crate::p2p::{Accept, MemoryLookup, Network, P2pNode};
+use crate::noise::{self, ServerIdentity};
 use condr_client::PairingError;
+use condr_client::p2p::{Accept, MemoryLookup, Network, P2pNode};
+use condr_client::{DeviceKey, PairingCode};
 use condr_core::ProxySetting;
 use condr_core::protocol::{ClientHandshake, Hello, Welcome};
+use condr_host::{CodeRoute, redeem_code};
 use std::io::{BufRead as _, Read as _};
 
 /// A Server with a store and a Direct listener, the way `ServerAdmin::Invite` finds it.
@@ -128,7 +129,7 @@ fn a_code_hands_over_its_link_over_direct_and_peer_to_peer_and_one_use_spends_bo
         });
         Ok(())
     });
-    let node = |key: Arc<dyn noise::Authority>, accept| {
+    let node = |key: Arc<dyn condr_client::Authority>, accept| {
         P2pNode::new(
             runtime.handle().clone(),
             key,

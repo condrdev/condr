@@ -8,7 +8,8 @@ use gpui_kit::{AppContext as _, Context, SharedString};
 use rust_i18n::t;
 use serde::Deserialize;
 
-use condr_server::{DeviceKey, SavedServer, load_saved_servers, save_saved_servers};
+use condr_client::DeviceKey;
+use condr_host::{SavedServer, load_saved_servers, save_saved_servers};
 
 use super::open_in::CustomEditor;
 use super::syntax::CodeTheme;
@@ -94,8 +95,8 @@ impl LoadedConfig {
         {
             tracing::warn!("[client.keybindings] toggle-changes was not renamed: {error}");
         }
-        let device_key = condr_server::noise::identity_directory()
-            .and_then(|directory| condr_server::noise::load_device_key(&directory));
+        let device_key = condr_host::identity_directory()
+            .and_then(|directory| condr_host::load_device_key(&directory));
         let client = path.as_deref().map_or(Ok(None), |path| {
             condr_core::read_config_value(path, &[], "client")
         });

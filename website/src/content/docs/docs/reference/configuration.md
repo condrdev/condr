@@ -273,7 +273,7 @@ Proxy settings apply to the Server's connection to the Condr relay for Peer-to-p
 
 | Variable | Description |
 | --- | --- |
-| `CONDR_LOG` | Log filter in `tracing` EnvFilter syntax (such as `debug` or `condr_server=trace`). Default: `warn,condr_core=info,condr_server=info,condr_gui=info` |
+| `CONDR_LOG` | Log filter in `tracing` EnvFilter syntax (such as `debug` or `condr_server=trace`). Default: `warn,condr_core=info,condr_host=info,condr_server=info,condr_gui=info` |
 | `CONDR_LOG_DIR` | A custom log directory |
 | `CONDR_CONFIG_DIR` | A custom config directory |
 | `CONDR_DATA_DIR` | A custom data directory |

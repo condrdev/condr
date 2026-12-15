@@ -36,8 +36,8 @@ fn tunnel(
         );
         return;
     };
-    let device = crate::noise::PublicKey::from_bytes(device);
-    let invite = invite.map(crate::noise::Secret::from_bytes);
+    let device = condr_client::PublicKey::from_bytes(device);
+    let invite = invite.map(condr_client::Secret::from_bytes);
     match node.dial(device, invite.as_ref()) {
         Ok(remote) => {
             if let Err(error) = crate::p2p::splice(local, remote) {
@@ -190,7 +190,7 @@ pub(super) fn handle_client(
                     // invite; the Client cannot know that, so the one it carries is ignored.
                     EndpointStream::P2p(peer) if peer.peer_authorized().unwrap_or(false) => Ok(()),
                     EndpointStream::P2p(peer) if peer.needs_credential().unwrap_or(false) => {
-                        peer.present_invite(&crate::noise::Secret::from_bytes(invite))
+                        peer.present_invite(&condr_client::Secret::from_bytes(invite))
                     }
                     _ => Err(io::Error::new(
                         io::ErrorKind::InvalidData,
@@ -804,7 +804,7 @@ fn restart_server(requester: &Requester, server_id: ServerId, stopping_server: &
     } else {
         // Not `current_exe()`: after an update replaced the binary, Linux reports it as
         // `condr (deleted)`; the lookup finds the replacement.
-        match super::local::resolve_server_executable().and_then(|exe| {
+        match condr_host::resolve_server_executable().and_then(|exe| {
             let mut command = std::process::Command::new(exe);
             command
                 .args(["server", "restart"])

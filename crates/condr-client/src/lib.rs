@@ -1,6 +1,6 @@
 //! What a Client does with a Server short of drawing it (ADR 0039): the Device key, both
 //! ends of the TCP and Peer-to-peer transports, and the connection the GUI, the CLI and the
-//! Companion share. `condr-server` adds the desktop's local socket, SSH and `Tunnel`.
+//! Companion share. `condr-host` adds the desktop's local socket, SSH and `Tunnel`.
 
 pub mod cloud;
 mod connection;

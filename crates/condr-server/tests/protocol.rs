@@ -5,9 +5,8 @@ use condr_core::protocol::{
     ClientHandshake, ClientMessage, Hello, LayoutCommand, LayoutResult, PROTOCOL_VERSION, Refusal,
     ServerMessage, Welcome,
 };
-use condr_server::{
-    BoundServer, ClientConnection, Endpoint, EndpointStream, ServerConfig, ServerHandle,
-};
+use condr_host::{ClientConnection, Endpoint, EndpointStream};
+use condr_server::{BoundServer, ServerConfig, ServerHandle};
 use std::{io, sync::Arc, thread, time::Duration};
 
 mod common;

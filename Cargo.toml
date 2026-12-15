@@ -3,6 +3,7 @@ members = [
     "crates/condr-core",
     "crates/condr-ghostty-vt",
     "crates/condr-client",
+    "crates/condr-host",
     "crates/condr-server",
     "crates/condr-gui",
     "crates/condr-mobile",
@@ -13,6 +14,7 @@ default-members = [
     "crates/condr-core",
     "crates/condr-ghostty-vt",
     "crates/condr-client",
+    "crates/condr-host",
     "crates/condr-server",
     "crates/condr-gui",
     "crates/condr-mobile",
@@ -129,7 +131,7 @@ sysinfo = "0.37"
 # The Companion's one library (ADR 0039): Swift and Kotlin bindings from proc macros.
 uniffi = "0.33"
 tokio = { version = "1.53", features = ["rt-multi-thread", "time"] }
-# Logging (ADR 0019): the facade everywhere, the subscriber only in condr-server.
+# Logging (ADR 0019): the facade everywhere, the subscriber only in condr-host.
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std", "env-filter", "ansi", "tracing-log"] }
 tracing-appender = "0.2"
@@ -160,6 +162,7 @@ syntect = { opt-level = 3 }
 condr-core = { opt-level = 2 }
 condr-client = { opt-level = 2 }
 condr-gui = { opt-level = 2 }
+condr-host = { opt-level = 2 }
 condr-server = { opt-level = 2 }
 harfrust = { opt-level = 3 }
 smol_str = { opt-level = 3 }

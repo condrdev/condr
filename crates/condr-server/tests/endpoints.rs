@@ -1,4 +1,4 @@
-use condr_server::SshEndpoint;
+use condr_host::SshEndpoint;
 
 #[test]
 fn addresses_round_trip_and_reject_options_commands_and_invalid_paths() {
@@ -14,7 +14,7 @@ fn addresses_round_trip_and_reject_options_commands_and_invalid_paths() {
         assert_eq!(endpoint.to_string(), address);
         assert_eq!(SshEndpoint::parse(&endpoint.to_string()).unwrap(), endpoint);
         assert!(
-            condr_server::Endpoint::parse(address, None)
+            condr_host::Endpoint::parse(address, None)
                 .unwrap()
                 .as_local_path()
                 .is_none()
@@ -54,12 +54,12 @@ fn addresses_round_trip_and_reject_options_commands_and_invalid_paths() {
     ] {
         assert!(SshEndpoint::parse(address).is_err(), "{address}");
     }
-    let key = condr_server::DeviceKey::from_seed([7; 32]);
+    let key = condr_client::DeviceKey::from_seed([7; 32]);
     let tcp = format!("tcp://{}@localhost:4242", key.public());
-    assert!(condr_server::Endpoint::parse(&tcp, None).is_err());
+    assert!(condr_host::Endpoint::parse(&tcp, None).is_err());
     assert!(matches!(
-        condr_server::Endpoint::parse(&tcp, Some(&key)).unwrap(),
-        condr_server::Endpoint::Tcp(_)
+        condr_host::Endpoint::parse(&tcp, Some(&key)).unwrap(),
+        condr_host::Endpoint::Tcp(_)
     ));
-    assert!(condr_server::Endpoint::parse("https://host", Some(&key)).is_err());
+    assert!(condr_host::Endpoint::parse("https://host", Some(&key)).is_err());
 }

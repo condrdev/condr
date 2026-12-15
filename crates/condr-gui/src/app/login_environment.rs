@@ -10,7 +10,7 @@ pub(super) fn adopt() -> Result<(), String> {
     if std::io::stdout().is_terminal() {
         return Ok(());
     }
-    for (key, value) in condr_server::login_environment::captured()? {
+    for (key, value) in condr_host::login_environment::captured()? {
         // SAFETY: `run` calls this before logging or GPUI start a thread; the probe's
         // reader thread only reads a pipe.
         unsafe { std::env::set_var(key, value) };

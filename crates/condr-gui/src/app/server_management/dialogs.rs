@@ -239,7 +239,7 @@ impl Condr {
                     })
                 })
             }
-            Endpoint::Ssh(_) => condr_server::SshEndpoint::parse(host).map(Endpoint::Ssh),
+            Endpoint::Ssh(_) => condr_host::SshEndpoint::parse(host).map(Endpoint::Ssh),
         };
         let endpoint = match endpoint {
             Ok(endpoint) => endpoint,

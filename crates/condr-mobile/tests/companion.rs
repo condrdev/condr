@@ -4,11 +4,12 @@ use condr_core::protocol::{LayoutCommand, LayoutResult};
 use condr_core::{
     PaneId, TerminalCommand, TerminalKey, TerminalKeyEventKind, TerminalModifiers, TerminalSize,
 };
+use condr_host::{ClientConnection, Endpoint};
 use condr_mobile::{
     Change, Companion, DeviceStatus, Event, Key, Listener, SavedDevice, TerminalScreen,
     generate_seed,
 };
-use condr_server::{BoundServer, ClientConnection, Endpoint, ServerConfig};
+use condr_server::{BoundServer, ServerConfig};
 use std::io::Read as _;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};

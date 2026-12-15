@@ -132,7 +132,7 @@ pub(super) fn stream_connect_error(
     device: &str,
     error: &io::Error,
 ) -> CliError {
-    match condr_server::Refused::from_error(error).map(|refused| &refused.refusal) {
+    match condr_client::Refused::from_error(error).map(|refused| &refused.refusal) {
         Some(Refusal::Malformed(_)) => {
             CliError::new("feature_unavailable", describe_stream_error(device, error))
         }
