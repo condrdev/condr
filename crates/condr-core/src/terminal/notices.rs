@@ -251,6 +251,18 @@ pub(super) fn sanitize_terminal_title(raw: &str) -> Option<String> {
     (!title.is_empty()).then_some(title)
 }
 
+/// Whether `title` is the console's default, which ConPTY reports for a program that set
+/// none of its own, PowerShell among them: its executable's full path, after a prefix
+/// such as "Administrator: " when elevated. A Pane showing it is a Pane with no title.
+pub(super) fn is_console_default_title(title: &str) -> bool {
+    let path = title.rsplit_once(": ").map_or(title, |(_, path)| path);
+    let bytes = path.as_bytes();
+    bytes.len() > 7
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1..3] == *b":\\"
+        && bytes[bytes.len() - 4..].eq_ignore_ascii_case(b".exe")
+}
+
 /// Applies what the VT reported while it parsed one chunk and returns its answers for the
 /// PTY, in stream order. Runs on the PTY reader, after the terminal's lock is released.
 pub(super) fn apply_terminal_events(
@@ -275,7 +287,9 @@ pub(super) fn apply_terminal_events(
                     && matches!(events.peek(), Some(Event::Reset)) => {}
             Event::WritePty(bytes) => replies.extend(bytes),
             Event::Bell => notices.bells = notices.bells.saturating_add(1),
-            Event::TitleChanged(title) => notices.record_title(sanitize_terminal_title(&title)),
+            Event::TitleChanged(title) => notices.record_title(
+                sanitize_terminal_title(&title).filter(|title| !is_console_default_title(title)),
+            ),
             Event::PwdChanged(pwd) => {
                 notices.first_cwd_report.get_or_insert_with(Instant::now);
                 if let Some(cwd) = reported_cwd_of(&pwd) {

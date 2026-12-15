@@ -106,6 +106,40 @@ fn terminal_reply_to_a_stopped_writer_ends_the_reader_cleanly_and_keeps_tail_not
 }
 
 #[test]
+fn the_console_default_title_of_an_executable_path_is_no_title() {
+    let mut vt = Vt::new(TerminalSize::new(4, 12)).unwrap();
+    let notices = SharedTerminalNotices::default();
+    let probe = TerminalNoticeProbe {
+        notices: Arc::clone(&notices),
+    };
+    feed(&mut vt, &notices, b"\x1b]2;build\x07");
+    assert_eq!(probe.take().title, Some(Some("build".into())));
+    feed(
+        &mut vt,
+        &notices,
+        b"\x1b]0;C:\\Program Files\\PowerShell\\7\\pwsh.exe\x07",
+    );
+    assert_eq!(probe.take().title, Some(None));
+
+    for default in [
+        r"C:\Program Files\PowerShell\7\pwsh.exe",
+        r"Administrator: C:\Program Files\PowerShell\7\pwsh.exe",
+        r"c:\windows\system32\CMD.EXE",
+    ] {
+        assert!(is_console_default_title(default), "{default}");
+    }
+    for title in [
+        r"C:\WINDOWS\system32\cmd.exe - git status",
+        "pwsh.exe",
+        r"C:\work\condr",
+        "\u{2733} Claude Code",
+        "build: x.exe",
+    ] {
+        assert!(!is_console_default_title(title), "{title}");
+    }
+}
+
+#[test]
 fn terminal_titles_are_sanitized() {
     assert_eq!(
         sanitize_terminal_title("  plain  ").as_deref(),
