@@ -256,7 +256,11 @@ impl Condr {
         let team = form.team(cx);
         let key = form.key;
         let sent = self.connection_mut(key).and_then(|connection| {
-            connection.send_team(TeamCommand::Set { team }, TeamRequest::Save)
+            connection.device_teams.send(
+                &mut connection.outbox,
+                TeamCommand::Set { team },
+                TeamRequest::Save,
+            )
         });
         let device = self
             .connection(key)
@@ -353,7 +357,8 @@ impl Condr {
             move |this, _, cx| {
                 let name = name.clone();
                 if let Some(connection) = this.connection_mut(key) {
-                    connection.send_team(
+                    connection.device_teams.send(
+                        &mut connection.outbox,
                         TeamCommand::Delete { team: name.clone() },
                         TeamRequest::Delete(name),
                     );

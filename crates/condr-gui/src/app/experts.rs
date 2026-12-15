@@ -237,7 +237,11 @@ impl Condr {
 
     pub(in crate::app) fn list_teams(&mut self, key: ConnectionKey) {
         if let Some(connection) = self.connection_mut(key) {
-            connection.send_team(TeamCommand::List, TeamRequest::List);
+            connection.device_teams.send(
+                &mut connection.outbox,
+                TeamCommand::List,
+                TeamRequest::List,
+            );
         }
     }
 
@@ -296,7 +300,8 @@ impl Condr {
                 this.experts.team = match &shown {
                     Some(Shown::Team(name)) => {
                         if let Some(connection) = this.connection_mut(key) {
-                            connection.send_team(
+                            connection.device_teams.send(
+                                &mut connection.outbox,
                                 TeamCommand::Get { team: name.clone() },
                                 TeamRequest::Get(name.clone()),
                             );

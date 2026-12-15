@@ -167,7 +167,8 @@ impl Condr {
         let message = (!message.trim().is_empty()).then_some(message);
         let (key, team) = (start.key, start.team.clone());
         let sent = self.connection_mut(key).and_then(|connection| {
-            connection.send_team(
+            connection.device_teams.send(
+                &mut connection.outbox,
                 TeamCommand::Start {
                     team,
                     workspace: Some(workspace),

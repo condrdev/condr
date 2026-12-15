@@ -391,10 +391,8 @@ pub(crate) struct Condr {
     ports_form: Option<ports::PortsForm>,
     /// The Experts page's Device, selection and form, kept between visits (ADR 0082).
     experts: experts::ExpertsPage,
-    /// The Team log messages unfolded past their first lines.
-    team_log_unfolded: HashSet<(ConnectionKey, WorkspaceId, u64)>,
-    /// Each Team log's scroll, which follows new messages while it is at the bottom.
-    team_log_scroll: HashMap<(ConnectionKey, WorkspaceId), ScrollHandle>,
+    /// The Team log viewers' folding and scroll (ADR 0082).
+    team_log: team_log::TeamLogState,
     /// Wakes the GUI when a forward or a Stream connection changes.
     ports_events: Option<async_channel::Sender<()>>,
     /// Where the last download was saved this run; the save dialog opens there.
@@ -663,8 +661,7 @@ impl Condr {
             add_device: None,
             ports_form: None,
             experts: Default::default(),
-            team_log_unfolded: HashSet::new(),
-            team_log_scroll: HashMap::new(),
+            team_log: Default::default(),
             ports_events: None,
             last_download_directory: None,
             next_transfer_id: 0,

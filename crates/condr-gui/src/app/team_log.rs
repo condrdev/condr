@@ -13,6 +13,15 @@ use condr_core::{
 };
 use rust_i18n::t;
 
+/// What the Team log viewers keep between frames, by Device and Workspace.
+#[derive(Default)]
+pub(in crate::app) struct TeamLogState {
+    /// The messages unfolded past their first lines.
+    pub(in crate::app) unfolded: HashSet<(ConnectionKey, WorkspaceId, u64)>,
+    /// Each Team log's scroll, which follows new messages while it is at the bottom.
+    pub(in crate::app) scroll: HashMap<(ConnectionKey, WorkspaceId), ScrollHandle>,
+}
+
 /// A message shows this many lines until unfolded.
 const FOLDED_LINES: usize = 6;
 
@@ -174,7 +183,7 @@ impl Condr {
                     .min_h_0()
                     .overflow_y_scroll()
                     .when_some(
-                        self.team_log_scroll.get(&(key, workspace_id)),
+                        self.team_log.scroll.get(&(key, workspace_id)),
                         |this, scroll| this.track_scroll(scroll),
                     )
                     .p_3()
@@ -314,7 +323,8 @@ impl Condr {
         let theme = cx.theme();
         let muted = theme.muted_foreground;
         let unfolded = self
-            .team_log_unfolded
+            .team_log
+            .unfolded
             .contains(&(key, workspace_id, entry.id));
         let lines = message.text.lines().count();
         let text = if unfolded || lines <= FOLDED_LINES {
@@ -354,8 +364,8 @@ impl Condr {
                     move |_, _, cx| {
                         let _ = owner.update(cx, |this, cx| {
                             let item = (key, workspace_id, id);
-                            if !this.team_log_unfolded.remove(&item) {
-                                this.team_log_unfolded.insert(item);
+                            if !this.team_log.unfolded.remove(&item) {
+                                this.team_log.unfolded.insert(item);
                             }
                             cx.notify();
                         });

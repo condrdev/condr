@@ -35,6 +35,7 @@
 | `crates/condr-gui/src/app/git_graph.rs` | Git Graph；`GitGraphState` 持有各 Pane 的过滤、选择和表格，`branches` 画分支树，`table` 和 `lanes` 画提交表与提交图，`details` 画选中提交的文件和说明 |
 | `crates/condr-gui/src/app/list_row.rs` | 左右侧栏和 Tasks 共用的行：缩进、高亮、单行右键菜单；`git_marks` 画 Git 状态与行数，`format` 写时间和大小，`icons` 是 Condr 自己的图标 |
 | `crates/condr-gui/src/app/tasks.rs` | Tasks 模式（ADR 0068、0069）：`TasksPage` 是根实体上各窗口共用的表单与 Archived 展开，`TasksWindow` 是每个窗口自己的偏好、选择、焦点与 Dock，`requests` 的 `DeviceTasks` 是每个 Device 在途的 Task 请求、Archived 列表和 Start 等待 Agent 的计时；其余子模块各画一部分（`board`、`table`、`form`、`start`、`todo`、`archive`…） |
+| `crates/condr-gui/src/app/teams.rs` | Teams（ADR 0082）：`DeviceTeams` 是每个 Device 在途的 Team 请求、列出的 Team 与按 Workspace 监看的 Team log；`experts` 是 Experts 页（`ExpertsPage`），`team_log` 是 Team log viewer，其折叠与滚动在 `TeamLogState` |
 | `crates/condr-gui/src/app/updates.rs` | `UpdateCheck` 管理更新渠道、结果、已读状态及自动检查任务；设置窗口和侧栏读取同一个状态 |
 | `crates/condr-gui/src/app/settings.rs` | 设置窗口，按 Device 分页（ADR 0038）：`client` 是本机 GUI 的页面（外观、快捷键、通知等），`device` 是每个 Device 的页面（通用、Agent、网络、仓库、配对）；`nav` 是导航，`row`、`text_field` 是页面共用的行与输入框，`qr` 把配对邀请画成二维码 |
 | `crates/condr-gui/src/app/left_sidebar.rs` | 左侧栏树；`drag_drop` 管理拖放，`icon` 定义状态图标，`item` 呈现树节点 |

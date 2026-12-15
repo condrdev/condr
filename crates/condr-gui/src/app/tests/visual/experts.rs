@@ -586,7 +586,8 @@ fn the_team_log_viewer_follows_its_workspaces_run() {
     click(window, "team-log-fold-3");
     assert!(window.read(|app| {
         view.read(app)
-            .team_log_unfolded
+            .team_log
+            .unfolded
             .contains(&(1, workspace, 3))
     }));
 
@@ -633,7 +634,7 @@ fn scroll_of(
     workspace: WorkspaceId,
 ) -> (f32, f32) {
     window.read(|app| {
-        let scroll = &view.read(app).team_log_scroll[&(1, workspace)];
+        let scroll = &view.read(app).team_log.scroll[&(1, workspace)];
         (
             f32::from(-scroll.offset().y),
             f32::from(scroll.max_offset().y),
@@ -714,7 +715,7 @@ fn the_team_log_follows_new_messages_only_from_its_bottom() {
     );
 
     window.read(|app| {
-        view.read(app).team_log_scroll[&(1, workspace)].set_offset(gpui_kit::point(px(0.), px(0.)))
+        view.read(app).team_log.scroll[&(1, workspace)].set_offset(gpui_kit::point(px(0.), px(0.)))
     });
     incoming(window, &view, update(vec![entry(82)], false));
     draw(window);
