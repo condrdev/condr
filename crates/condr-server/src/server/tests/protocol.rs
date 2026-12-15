@@ -125,7 +125,6 @@ fn tcp_peers_leave_the_table_when_initial_connections_are_abandoned() {
     assert!(handle.state.lock().unwrap().tcp_peers.is_empty());
 }
 
-#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[test]
 fn invalid_workspace_roots_preserve_authoritative_layout_focus_and_terminals() {
     let (handle, endpoint, thread) = start();
@@ -425,7 +424,6 @@ fn tcp_reconnect_bootstraps_authoritative_agent_and_git_state() {
     let _ = std::fs::remove_dir_all(temp);
 }
 
-#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[test]
 fn server_settings_are_stored_published_and_reloaded() {
     let directory = std::env::temp_dir().join(format!(

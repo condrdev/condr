@@ -3,8 +3,6 @@ mod clipboard_image;
 mod clones;
 mod files;
 mod hooks;
-// Layout tests run only where CI exercises the Server's worktree and PTY paths.
-#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod layout;
 #[cfg(windows)]
 mod local;
@@ -64,6 +62,7 @@ fn start() -> (ServerHandle, Endpoint, thread::JoinHandle<io::Result<()>>) {
     panic!("server did not start");
 }
 
+// Only the restart tests that stay on Linux and Windows write one.
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 fn write_snapshot_fixture(path: PathBuf, snapshot: condr_core::SessionSnapshot) {
     if let Some(parent) = path.parent() {
@@ -148,7 +147,6 @@ fn structurally_invalid_snapshot(root: PathBuf) -> Vec<u8> {
     .encode_to_vec()
 }
 
-#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn wait_for_connection(endpoint: &Endpoint) {
     for _ in 0..100 {
         if endpoint.connect().is_ok() {
@@ -211,7 +209,6 @@ fn send_terminal(
     .unwrap();
 }
 
-#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn wait_for_terminal_text(
     stream: &mut EndpointStream,
     views: &mut std::collections::HashMap<PaneId, condr_core::TerminalView>,
@@ -355,7 +352,6 @@ fn view_text(view: &condr_core::TerminalView) -> String {
         .join("\n")
 }
 
-#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn marker_value(text: &str, marker: &str) -> String {
     text.split(marker)
         .nth(1)
