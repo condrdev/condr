@@ -1,5 +1,5 @@
-use super::dialogs::{DangerConfirm, confirm_danger};
 use super::*;
+use crate::widgets::dialogs::{DangerConfirm, confirm_danger};
 use rust_i18n::t;
 
 impl Condr {

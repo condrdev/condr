@@ -258,7 +258,10 @@ fn render_start(start: &StartForm, cx: &App) -> AnyElement {
                             .child(t!("experts.start.no_workspaces")),
                     )
                 })
-                .children(super::super::dialogs::field_error(start.error.clone(), cx)),
+                .children(crate::widgets::dialogs::field_error(
+                    start.error.clone(),
+                    cx,
+                )),
         )
         .child(
             v_flex()

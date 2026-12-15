@@ -8,7 +8,7 @@ mod pair_device;
 mod repositories;
 
 use super::*;
-use crate::app::dialogs::{DangerConfirm, confirm_danger};
+use crate::widgets::dialogs::{DangerConfirm, confirm_danger};
 use rust_i18n::t;
 use std::borrow::Cow;
 

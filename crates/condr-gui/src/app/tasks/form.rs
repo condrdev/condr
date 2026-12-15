@@ -3,6 +3,7 @@
 //! the Server. Drawing it is `form_area`'s; starting, `start`'s.
 
 use super::*;
+use crate::widgets::choice::{Choice, ChoiceStyle, open_choice};
 use condr_core::{TaskCommand, TaskId};
 use gpui_kit::component::input::TextareaState;
 use rust_i18n::t;
@@ -157,11 +158,12 @@ impl Condr {
         let can_save = form.can_save(cx);
         let save = shared(then);
         let discard = save.clone();
-        self.open_choice(
+        open_choice(
+            cx.weak_entity(),
             t!("tasks.form.unsaved.title", title = title).into_owned(),
             t!("tasks.form.unsaved.description").into_owned(),
             vec![
-                Choice::new(
+                Choice::<Self>::new(
                     "discard",
                     t!("tasks.form.unsaved.discard"),
                     ChoiceStyle::Plain,
@@ -174,14 +176,14 @@ impl Condr {
                         }
                     },
                 ),
-                Choice::new(
+                Choice::<Self>::new(
                     "cancel",
                     t!("tasks.form.cancel"),
                     ChoiceStyle::Plain,
                     true,
                     |_, _, _| {},
                 ),
-                Choice::new(
+                Choice::<Self>::new(
                     "save",
                     t!("tasks.form.save"),
                     ChoiceStyle::Primary,

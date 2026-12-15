@@ -8,7 +8,7 @@ Dialogs ran into what was behind them. Kit draws a dialog on the panes' own back
 
 **A dimmed window.** Condr's theme sets Kit's `overlay`, which it had left at Kit's default: 55% black in a dark scheme, 30% in a light one. A terminal's text behind a dialog keeps under half its brightness, and a light scheme's white dialog sits on grey. The values were picked from offscreen screenshots of a dialog over a full terminal at 40%, 55% and 70% dark and 20%, 30% and 40% light.
 
-**Dialogs on the menus' surface.** Every modal dialog, the Command Palette and confirmations included, opens through `ModalDialogs::open_modal` or `open_alert` in `condr-gui/src/app/dialogs.rs`, which lays it on `popover` rather than Kit's pane background. The Command Palette already did so for its own list.
+**Dialogs on the menus' surface.** Every modal dialog, the Command Palette and confirmations included, opens through `ModalDialogs::open_modal` or `open_alert` in `condr-gui/src/widgets/dialogs.rs`, which lays it on `popover` rather than Kit's pane background. The Command Palette already did so for its own list.
 
 **A dark scheme's menus a step lighter.** Menus and dialogs are 10% lighter than the background, not 6%, and secondary surfaces (buttons, key caps, muted fills) 13%, not 9%, so they still show inside a dialog. A light scheme keeps its menus on the background itself, set apart by the scrim and its shadow. Menus, popovers, selects, tooltips, toasts and the find bar take no scrim: they stand off by that lighter surface.
 

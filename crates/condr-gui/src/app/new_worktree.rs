@@ -3,8 +3,8 @@
 //! own setup comes along. Create Worktree, Git Graph's branch menu and a Task's Start in a
 //! new worktree fill in the same form; one is open at a time.
 
-use super::dialogs::field_error;
 use super::*;
+use crate::widgets::dialogs::field_error;
 use condr_core::GitBranches;
 use condr_core::protocol::RepositorySettings;
 use condr_core::{WorktreeFolder, WorktreeSetup};
@@ -215,7 +215,7 @@ impl NewWorktreeForm {
         if name.is_empty() {
             errors.blank = true;
         } else if let Err(reason) = condr_core::validate_directory_name(&name) {
-            errors.name = Some(super::dialogs::directory_name_error(reason));
+            errors.name = Some(crate::widgets::dialogs::directory_name_error(reason));
         } else if self
             .taken
             .as_ref()

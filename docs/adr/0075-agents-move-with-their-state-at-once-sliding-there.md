@@ -12,7 +12,7 @@ ADR 0067 kept the selected Agent's row at the rank it had when it was selected u
 
 **What moves slides there.** A row or card laid out somewhere new is drawn where it was and slides to its place on the section's fold spring, critically damped and settled in about 250 ms; a change mid-slide turns it from where it is, keeping its speed. One that comes or goes does so at once, and the rest slide around it; a group's heading slides with its group. On the Board a card that changes column leaves one and appears in the other while its neighbours slide, since each column scrolls and clips on its own. A card moving into a folded column or group only changes its count. Under reduced motion everything is in place at once.
 
-`SlideColumn` (`condr-gui/src/app/slide.rs`) does it for the section's rows, each Board column and the Table: a column of keyed rows that, once laid out, compares each row's top, measured from the column's own top, with the previous frame's and offsets that row's prepaint by the difference, which a spring takes to zero. Measured from the column, scrolling or resizing what holds it moves nothing.
+`SlideColumn` (`condr-gui/src/widgets/slide.rs`) does it for the section's rows, each Board column and the Table: a column of keyed rows that, once laid out, compares each row's top, measured from the column's own top, with the previous frame's and offsets that row's prepaint by the difference, which a spring takes to zero. Measured from the column, scrolling or resizing what holds it moves nothing.
 
 Nothing holds the order while the pointer is over the list, and the list does not scroll to follow the selected row. "Needs you" is untouched: its rows come and go but never reorder.
 

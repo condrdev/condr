@@ -464,7 +464,7 @@ impl Render for TerminalPanel {
                             move |_, offset, _, cx| {
                                 cx.stop_propagation();
                                 let name = name.clone();
-                                cx.new(|_| super::left_sidebar::DragPreview {
+                                cx.new(|_| crate::widgets::drag_preview::DragPreview {
                                     icon: None,
                                     name,
                                     offset,
@@ -532,8 +532,11 @@ impl Render for TerminalPanel {
                             // Panes reads by agent before it reads by text.
                             .when_some(agent_kind, |this, kind| {
                                 this.child(
-                                    super::icons::agent_mark(kind, cx.theme().muted_foreground)
-                                        .xsmall(),
+                                    crate::widgets::icons::agent_mark(
+                                        kind,
+                                        cx.theme().muted_foreground,
+                                    )
+                                    .xsmall(),
                                 )
                             })
                             .child(
@@ -692,9 +695,9 @@ pub(super) fn pane_controls(
     };
     let pane_zoom = Button::new(format!("terminal-pane-zoom-{key}-{}", pane_id.as_u64()))
         .icon(Icon::new(if zoomed {
-            super::icons::CondrIconName::Minimize2
+            crate::widgets::icons::CondrIconName::Minimize2
         } else {
-            super::icons::CondrIconName::Maximize2
+            crate::widgets::icons::CondrIconName::Maximize2
         }))
         .xsmall()
         .ghost()

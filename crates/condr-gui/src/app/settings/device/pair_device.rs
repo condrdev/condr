@@ -2,9 +2,9 @@
 //! paired, and how they connect (ADR 0038, ADR 0040).
 
 use super::*;
-use crate::app::format::relative_age;
-use crate::app::icons::CondrIconName;
 use crate::app::settings::nav::SETTINGS_NAV_WIDTH;
+use crate::widgets::format::relative_age;
+use crate::widgets::icons::CondrIconName;
 use gpui_kit::component::separator::Separator;
 use gpui_kit::component::switch::Switch;
 use rust_i18n::t;
@@ -871,7 +871,7 @@ fn devices_group(this: &SettingsView, settings: &Entity<SettingsView>, cx: &App)
                     .gap_1()
                     .items_center()
                     .child(
-                        Icon::new(super::icons::CondrIconName::CircleFilled)
+                        Icon::new(crate::widgets::icons::CondrIconName::CircleFilled)
                             .size_2()
                             .text_color(cx.theme().success),
                     )

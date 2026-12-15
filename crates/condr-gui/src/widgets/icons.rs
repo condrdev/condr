@@ -1,10 +1,12 @@
 //! Condr's own icons beside Kit's Lucide set: the glyphs Lucide lacks or Condr draws
 //! filled, the editors "Open in" names, and each Agent CLI's mark.
 
-use super::*;
+use condr_core::AgentKind;
+use gpui_kit::component::{Icon, IconNamed};
+use gpui_kit::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum CondrIconName {
+pub(crate) enum CondrIconName {
     Circle,
     /// Lucide `circle` with a `currentColor` fill.
     CircleFilled,
@@ -43,7 +45,7 @@ pub(super) enum CondrIconName {
 }
 
 /// The agent's mark in its published brand colour, or else the surrounding text colour.
-pub(super) fn agent_mark(kind: AgentKind, fallback: Hsla) -> Icon {
+pub(crate) fn agent_mark(kind: AgentKind, fallback: Hsla) -> Icon {
     let color = kind
         .spec()
         .brand_color

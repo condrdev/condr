@@ -8,11 +8,11 @@ mod filters;
 mod lanes;
 mod table;
 
-use super::right_sidebar::sidebar_list;
 use super::*;
-use crate::app::git_marks::short_id;
-use crate::app::list_row::{RowKind, row_menu, tree_row};
-use crate::app::placeholders::{empty_state, failed_state};
+use crate::widgets::git_marks::short_id;
+use crate::widgets::list_row::{RowKind, row_menu, tree_row};
+use crate::widgets::placeholders::{empty_state, failed_state};
+use crate::widgets::sidebar_list::sidebar_list;
 use branches::{BranchRow, RefKind, branch_rows, short_name};
 use condr_core::{GIT_LOG_PAGE, GitRef, LogStart, Viewer};
 use filters::{AuthorFilter, DateFilter, log_filter};

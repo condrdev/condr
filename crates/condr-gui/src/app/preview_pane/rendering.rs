@@ -3,9 +3,9 @@
 //! Markdown, through GPUI Kit's TextView with Condr's images, links and highlighting. Every
 //! image comes from the Server through `ReadFile`, so a remote Workspace renders the same.
 
-use super::placeholders::{Oversized, too_large};
 use super::*;
-use crate::app::format::file_size_text;
+use crate::widgets::format::file_size_text;
+use crate::widgets::placeholders::{Oversized, too_large};
 use gpui_kit::base::text::{
     MarkdownExtensions, MarkdownNode, MarkdownParseContext, MarkdownPlugin, TextView,
     TextViewState, TextViewStyle, markdown_ast,

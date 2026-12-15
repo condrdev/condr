@@ -2,12 +2,14 @@
 //! a `+N −N` line count, and a commit's short id.
 
 use super::icons::CondrIconName;
-use super::*;
 use condr_core::{GitChangeStatus, GitDiffStat};
+use gpui_kit::component::{ActiveTheme as _, Icon, IconName, h_flex};
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
 
 /// The glyph and colour a status shows, as Zed draws them: a square with a plus, a dot or
 /// a minus in the theme's success, warning and danger colours; a conflict warns.
-pub(super) fn status_glyph(status: GitChangeStatus, cx: &App) -> Icon {
+pub(crate) fn status_glyph(status: GitChangeStatus, cx: &App) -> Icon {
     let name = match status {
         GitChangeStatus::Added | GitChangeStatus::Untracked => Icon::new(CondrIconName::SquarePlus),
         GitChangeStatus::Modified | GitChangeStatus::Renamed => Icon::new(CondrIconName::SquareDot),
@@ -18,7 +20,7 @@ pub(super) fn status_glyph(status: GitChangeStatus, cx: &App) -> Icon {
 }
 
 /// The theme's version-control colour for a status: success, warning or danger.
-pub(super) fn status_color(status: GitChangeStatus, cx: &App) -> Hsla {
+pub(crate) fn status_color(status: GitChangeStatus, cx: &App) -> Hsla {
     match status {
         GitChangeStatus::Added | GitChangeStatus::Untracked => cx.theme().success,
         GitChangeStatus::Modified | GitChangeStatus::Renamed => cx.theme().warning,
@@ -27,7 +29,7 @@ pub(super) fn status_color(status: GitChangeStatus, cx: &App) -> Hsla {
 }
 
 /// `+N −N`, each half only when it is not zero.
-pub(super) fn diff_stat(stat: GitDiffStat, cx: &App) -> AnyElement {
+pub(crate) fn diff_stat(stat: GitDiffStat, cx: &App) -> AnyElement {
     h_flex()
         .flex_none()
         .gap_1()
@@ -65,7 +67,7 @@ fn compact_count(n: u32) -> String {
     }
 }
 
-pub(super) fn short_id(id: &str) -> &str {
+pub(crate) fn short_id(id: &str) -> &str {
     &id[..id.len().min(7)]
 }
 

@@ -1,10 +1,10 @@
 //! New Workspace's chooser, and the Clone Repository and New Directory forms it turns into
 //! in place (ADR 0059).
 
-use super::chooser::{Chooser, ChooserRow, chooser_footer, render_chooser};
-use super::dialogs::field_error;
-use super::icons::CondrIconName;
 use super::*;
+use crate::widgets::chooser::{Chooser, ChooserRow, chooser_footer, render_chooser};
+use crate::widgets::dialogs::field_error;
+use crate::widgets::icons::CondrIconName;
 use rust_i18n::t;
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -335,7 +335,7 @@ impl Condr {
             .transpose();
         let name = dialog.name.read(cx).value().trim().to_owned();
         let named = condr_core::validate_directory_name(&name)
-            .map_err(super::dialogs::directory_name_error)
+            .map_err(crate::widgets::dialogs::directory_name_error)
             .and_then(|()| match &dialog.taken {
                 Some(taken) if taken.contains(&name) => {
                     Err(t!("new_workspace.name_taken").into_owned())

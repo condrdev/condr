@@ -1,8 +1,9 @@
 //! Creating, renaming and deleting entries from the Files and Changes views (ADR 0045),
 //! and showing one in this machine's file manager.
 
-use super::dialogs::{DangerConfirm, TextPrompt, confirm_danger};
+use super::dialogs::TextPrompt;
 use super::*;
+use crate::widgets::dialogs::{DangerConfirm, confirm_danger};
 use condr_core::{FileKind, FileMutation, FileMutationResult};
 use rust_i18n::t;
 use std::borrow::Cow;

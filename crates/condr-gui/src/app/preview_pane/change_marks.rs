@@ -3,8 +3,8 @@
 //! and on the scrollbar track through Kit's decoration collections.
 
 use super::*;
-use crate::app::git_marks::status_color;
 use crate::app::workspace_resources::OldFilePath;
+use crate::widgets::git_marks::status_color;
 use condr_core::GitChangeStatus;
 use gpui_kit::component::input::{
     GutterDecoration, GutterDecorationCollection, OverviewRulerDecoration,

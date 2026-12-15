@@ -1,8 +1,6 @@
 use super::super::*;
-use crate::app::dialogs::{
-    DangerConfirm, confirm_danger, field_error, host_text_is_plausible, open_form_dialog,
-    port_text_is_plausible,
-};
+use crate::app::dialogs::{host_text_is_plausible, port_text_is_plausible};
+use crate::widgets::dialogs::{DangerConfirm, confirm_danger, field_error, open_form_dialog};
 use rust_i18n::t;
 
 /// The part of an Edit Remote Device form a refusal is about, so it shows under that field.

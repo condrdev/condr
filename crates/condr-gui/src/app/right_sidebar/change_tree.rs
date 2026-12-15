@@ -2,8 +2,8 @@
 //! Rows here only draw: what a click does is the caller's.
 
 use super::*;
-use crate::app::git_marks::{diff_stat, status_glyph};
-use crate::app::list_row::{RowKind, tree_row};
+use crate::widgets::git_marks::{diff_stat, status_glyph};
+use crate::widgets::list_row::{RowKind, tree_row};
 use condr_core::{GitChangeEntry, GitChangeStatus};
 use gpui_kit::component::tag::Tag;
 

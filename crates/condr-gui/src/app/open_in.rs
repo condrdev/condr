@@ -6,8 +6,8 @@
 //! machine. Built-in presets are probed at startup; `[[client.editors]]` entries are
 //! taken as written; the file manager is always last and always present.
 
-use super::icons::CondrIconName;
 use super::*;
+use crate::widgets::icons::CondrIconName;
 use gpui_kit::component::Side;
 use gpui_kit::component::button::DropdownButton;
 use rust_i18n::t;

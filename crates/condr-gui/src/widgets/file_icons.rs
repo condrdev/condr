@@ -13,7 +13,7 @@ use std::path::Path;
 const PREFIX: &str = "icons/jetbrains/";
 
 /// The asset path of the icon for a file called `name`.
-pub(super) fn file_icon(name: &str, dark: bool) -> String {
+pub(crate) fn file_icon(name: &str, dark: bool) -> String {
     let lower = name.to_ascii_lowercase();
     let icon = lookup(generated::FILE_NAMES, name)
         .or_else(|| lookup(generated::FILE_NAMES_INSENSITIVE, &lower))
@@ -35,12 +35,12 @@ pub(super) fn file_icon(name: &str, dark: bool) -> String {
 
 /// JetBrains' unmarked directory. Source/test/excluded-root icons require IDE project
 /// metadata; directory names and Git ignore status do not establish those roles.
-pub(super) fn folder_icon(dark: bool) -> String {
+pub(crate) fn folder_icon(dark: bool) -> String {
     icon_path("folder", dark)
 }
 
 /// The icon for the last component of `path`, a file.
-pub(super) fn file_icon_for_path(path: &Path, dark: bool) -> String {
+pub(crate) fn file_icon_for_path(path: &Path, dark: bool) -> String {
     file_icon(
         path.file_name()
             .and_then(|name| name.to_str())
@@ -84,7 +84,10 @@ fn lookup<T: Copy>(table: &'static [(&'static str, T)], key: &str) -> Option<T> 
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        Path, file_icon, file_icon_for_path, folder_icon, generated, icon_bytes, icon_path,
+        matches_pattern,
+    };
 
     #[test]
     fn the_tables_are_sorted_for_binary_search() {

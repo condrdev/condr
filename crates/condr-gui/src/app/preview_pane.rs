@@ -7,10 +7,10 @@ mod change_marks;
 mod edits;
 mod rendering;
 
-use super::placeholders::{Oversized, empty_state, failed_state, too_large};
 use super::syntax::language_for;
-use super::viewer_header::{header_meta, mode_toggle, viewer_header};
 use super::*;
+use crate::widgets::placeholders::{Oversized, empty_state, failed_state, too_large};
+use crate::widgets::viewer_header::{header_meta, mode_toggle, viewer_header};
 use gpui_kit::base::text::TextViewState;
 use gpui_kit::component::input::{Position, RopeExt as _};
 use rust_i18n::t;

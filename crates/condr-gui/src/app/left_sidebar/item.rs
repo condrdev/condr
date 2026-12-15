@@ -1,5 +1,6 @@
 use super::*;
-use crate::app::list_row::{row_highlight, row_menu};
+use crate::widgets::drag_preview::DragPreview;
+use crate::widgets::list_row::{row_highlight, row_menu};
 use rust_i18n::t;
 
 pub(super) type SidebarClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;

@@ -3,8 +3,8 @@
 //! Command on the right, and what stops a save at the bottom. The editor is one view,
 //! shown by the dialog and by Settings > Workspaces alike; each keeps its own.
 
-use super::super::dialogs::field_error;
 use super::*;
+use crate::widgets::dialogs::field_error;
 use condr_core::RunConfiguration;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Textarea, TextareaState};

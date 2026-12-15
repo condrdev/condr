@@ -5,10 +5,10 @@
 //! belong to no Workspace. Its toolbar narrows it to one Device and opens Forward a Port's
 //! dialog; each forward is a card.
 
-use super::icons::CondrIconName;
-use super::pages::{CARDS_WIDTH, card_grid, centered, page_toolbar};
-use super::tasks::{ScopeRow, scope_row};
 use super::*;
+use crate::widgets::icons::CondrIconName;
+use crate::widgets::pages::{CARDS_WIDTH, card_grid, centered, page_toolbar};
+use crate::widgets::scope_row::{ScopeRow, scope_row};
 use condr_client::{Forward, LinkStatus, LocalPort, StreamLink, StreamOpener};
 use rust_i18n::t;
 use std::borrow::Cow;
@@ -469,7 +469,7 @@ impl Condr {
         let muted = cx.theme().muted_foreground;
         let label = |text: Cow<'static, str>| div().text_sm().child(text.into_owned());
         let error = |wanted: fn(&FormError) -> bool| {
-            super::dialogs::field_error(
+            crate::widgets::dialogs::field_error(
                 form.error
                     .as_ref()
                     .filter(|error| wanted(error))
@@ -913,7 +913,7 @@ impl Condr {
             .rounded(cx.theme().radius)
             .text_sm()
             .font_semibold()
-            .map(|this| super::list_row::row_highlight(this, active, cx))
+            .map(|this| crate::widgets::list_row::row_highlight(this, active, cx))
             .child(Icon::new(CondrIconName::ArrowLeftRight).size_4())
             .child(div().flex_1().child(t!("ports.title").into_owned()))
             .when(count > 0, |this| {

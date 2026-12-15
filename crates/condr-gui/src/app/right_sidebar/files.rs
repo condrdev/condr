@@ -2,10 +2,9 @@
 //! Server answer, and the menus a path affords (ADR 0045, ADR 0061).
 
 use super::*;
-use crate::app::file_icons;
-use crate::app::git_marks::status_color;
-use crate::app::list_row::{RowKind, row_menu, tree_indent, tree_row};
-use crate::app::placeholders::{empty_state, failed_state, list_note};
+use crate::widgets::git_marks::status_color;
+use crate::widgets::list_row::{RowKind, row_menu, tree_indent, tree_row};
+use crate::widgets::placeholders::{empty_state, failed_state, list_note};
 use condr_core::{DirectoryEntry, FileKind};
 use std::path::{Path, PathBuf};
 
@@ -262,7 +261,10 @@ impl Condr {
                 pane_drop::draggable_entry(row, key, absolute, name, true)
             })
             .map(|row| row_menu(row, false, menu, cx))
-            .child(type_icon(file_icons::folder_icon(theme.is_dark()), ignored))
+            .child(type_icon(
+                crate::widgets::file_icons::folder_icon(theme.is_dark()),
+                ignored,
+            ))
             .child(
                 div()
                     .min_w_0()
@@ -331,7 +333,7 @@ impl Condr {
             .map(|row| pane_drop::draggable_entry(row, key, absolute, name, false))
             .map(|row| row_menu(row, selected, menu, cx))
             .child(type_icon(
-                file_icons::file_icon(name, theme.is_dark()),
+                crate::widgets::file_icons::file_icon(name, theme.is_dark()),
                 ignored,
             ))
             // The type icon keeps the slot; a change shows in the name's colour, as

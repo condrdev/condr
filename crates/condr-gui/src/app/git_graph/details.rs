@@ -4,8 +4,8 @@
 use super::table::{label_chip, label_color, ref_labels};
 use super::*;
 use crate::app::diff_pane::escaped_markdown;
-use crate::app::format::commit_day_and_clock;
 use crate::app::right_sidebar::{TreeRow, directory_row, file_row, tree_rows};
+use crate::widgets::format::commit_day_and_clock;
 use condr_core::{CommitDetails, GitChangeEntry};
 use gpui_kit::base::text::TextView;
 use gpui_kit::component::resizable::{resizable_panel, v_resizable};

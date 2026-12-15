@@ -2,12 +2,12 @@
 //! as a Board or a Table, in the main window or the Tasks window (ADR 0069). This root holds what its parts share and
 //! entering and leaving it; each part is a submodule.
 
-use super::icons::CondrIconName;
 use super::left_sidebar::{
     CondrSidebarIcon, SidebarIconTone, SidebarStatusVisual, pane_sidebar_status, urgency,
 };
-use super::slide::SlideColumn;
 use super::*;
+use crate::widgets::icons::CondrIconName;
+use crate::widgets::slide::SlideColumn;
 use condr_core::TaskId;
 use rust_i18n::t;
 use std::any::TypeId;
@@ -31,7 +31,6 @@ pub(in crate::app) use board::TasksBoard;
 pub(in crate::app) use form::{FormField, TaskForm};
 pub(in crate::app) use requests::{AGENT_WAIT, DeviceTasks, TaskRequest};
 pub(in crate::app) use start::Where;
-pub(in crate::app) use toolbar::{ScopeRow, scope_row};
 // What the submodules share with one another.
 use card::device_tag;
 use form::saved_task;

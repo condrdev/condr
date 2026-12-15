@@ -9,7 +9,7 @@ use std::borrow::Cow;
 
 /// How long ago `unix_seconds` was, in the steps the CLI's `relative_age` takes and the
 /// interface's words; Settings uses it too.
-pub(super) fn relative_age(unix_seconds: u64) -> Cow<'static, str> {
+pub(crate) fn relative_age(unix_seconds: u64) -> Cow<'static, str> {
     match RelativeAge::since(unix_seconds) {
         RelativeAge::JustNow => t!("time.just_now"),
         RelativeAge::Minutes(count) if count == 1 => t!("time.minutes_ago.one", count = count),
@@ -21,7 +21,7 @@ pub(super) fn relative_age(unix_seconds: u64) -> Cow<'static, str> {
     }
 }
 
-pub(super) fn file_size_text(bytes: usize) -> String {
+pub(crate) fn file_size_text(bytes: usize) -> String {
     const KIB: f64 = 1024.;
     match bytes as f64 {
         size if size < KIB => format!("{bytes} B"),
@@ -40,7 +40,7 @@ fn local_time(time: i64, zone: TimeZone) -> Option<ZonedDateTime> {
 /// A commit's date as Git Graph's table shows it, as IntelliJ's log does (ADR 0079): within
 /// the hour today, how many minutes ago; then "Today 14:25" and "Yesterday 14:25"; else
 /// the date and time.
-pub(super) fn commit_date(time: i64, now: &ZonedDateTime) -> String {
+pub(crate) fn commit_date(time: i64, now: &ZonedDateTime) -> String {
     let Some(at) = local_time(time, now.time_zone().clone()) else {
         return String::new();
     };
@@ -67,7 +67,7 @@ pub(super) fn commit_date(time: i64, now: &ZonedDateTime) -> String {
 }
 
 /// A commit's date and time of day apart, for "on 2026/11/25 at 14:25".
-pub(super) fn commit_day_and_clock(time: i64) -> (String, String) {
+pub(crate) fn commit_day_and_clock(time: i64) -> (String, String) {
     local_time(time, TimeZone::system()).map_or_else(Default::default, |at| {
         (
             at.strftime("%Y/%m/%d").to_string(),
@@ -77,7 +77,7 @@ pub(super) fn commit_day_and_clock(time: i64) -> (String, String) {
 }
 
 /// What `relative_age` says of a commit time, which Git gives signed.
-pub(super) fn age(time: i64) -> Cow<'static, str> {
+pub(crate) fn age(time: i64) -> Cow<'static, str> {
     relative_age(u64::try_from(time).unwrap_or_default())
 }
 

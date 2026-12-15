@@ -39,7 +39,7 @@ pub(super) fn draggable_entry(
             IconName::FileText
         };
         let name = name.clone();
-        cx.new(|_| super::left_sidebar::DragPreview {
+        cx.new(|_| crate::widgets::drag_preview::DragPreview {
             icon: Some(icon),
             name,
             offset,

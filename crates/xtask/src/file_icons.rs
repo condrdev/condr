@@ -13,7 +13,7 @@ use std::process::Command;
 
 const REVISION: &str = "50461b71767a52e286026538af67b05552d75f6e";
 const ASSETS: &str = "crates/condr-gui/assets/icons/jetbrains";
-const GENERATED: &str = "crates/condr-gui/src/app/file_icons/generated.rs";
+const GENERATED: &str = "crates/condr-gui/src/widgets/file_icons/generated.rs";
 
 /// Each icon and its source, the New UI resource (expui) wherever the platform or a
 /// plugin provides one.

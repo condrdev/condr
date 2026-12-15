@@ -6,6 +6,7 @@ mod row;
 mod text_field;
 
 use super::*;
+use crate::widgets::choice::{Choice, ChoiceStyle, open_choice};
 use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::switch::Switch;
@@ -149,25 +150,26 @@ impl Condr {
         if window.has_active_dialog(cx) {
             return;
         }
-        self.open_choice(
+        open_choice(
+            cx.weak_entity(),
             t!("settings.leave.title").into(),
             t!("settings.leave.description").into(),
             vec![
-                Choice::new(
+                Choice::<Self>::new(
                     "cancel",
                     t!("files.choice.cancel"),
                     ChoiceStyle::Plain,
                     true,
                     |_, _, _| {},
                 ),
-                Choice::new(
+                Choice::<Self>::new(
                     "dont-save",
                     t!("files.choice.dont_save"),
                     ChoiceStyle::Plain,
                     true,
                     move |this, window, cx| this.settings_go(leave, window, cx),
                 ),
-                Choice::new(
+                Choice::<Self>::new(
                     "save",
                     t!("files.choice.save"),
                     ChoiceStyle::Primary,

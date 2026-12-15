@@ -14,14 +14,14 @@ const SLIDE_EPSILON: f32 = 0.5;
 /// the column is drawn where it was and slides to its place; one that comes or goes does
 /// so at once, and the rows after it slide. Places are taken from the column's top, so
 /// scrolling or resizing what holds it moves nothing.
-pub(in crate::app) struct SlideColumn {
+pub(crate) struct SlideColumn {
     id: ElementId,
     style: StyleRefinement,
     rows: Vec<(ElementId, AnyElement)>,
 }
 
 impl SlideColumn {
-    pub(in crate::app) fn new(id: impl Into<ElementId>) -> Self {
+    pub(crate) fn new(id: impl Into<ElementId>) -> Self {
         Self {
             id: id.into(),
             style: StyleRefinement::default(),
@@ -29,10 +29,7 @@ impl SlideColumn {
         }
     }
 
-    pub(in crate::app) fn rows(
-        mut self,
-        rows: impl IntoIterator<Item = (ElementId, AnyElement)>,
-    ) -> Self {
+    pub(crate) fn rows(mut self, rows: impl IntoIterator<Item = (ElementId, AnyElement)>) -> Self {
         self.rows.extend(rows);
         self
     }

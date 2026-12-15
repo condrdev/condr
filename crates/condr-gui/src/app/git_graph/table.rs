@@ -4,7 +4,7 @@
 use super::branches::{RefKind, short_name};
 use super::lanes::GraphRow;
 use super::*;
-use crate::app::format::commit_date;
+use crate::widgets::format::commit_date;
 use gpui_kit::component::table::{Column, TableDelegate, TableState};
 use rust_i18n::t;
 use std::collections::HashMap;

@@ -1,8 +1,9 @@
 //! The Experts page's form (ADR 0082): a Team's name, description and Member limit, and its
 //! Roles, the Leader first. Nothing is kept until Save; Cancel and leaving with changes ask.
 
-use super::super::{Choice, ChoiceStyle, Continuation, shared};
+use super::super::{Continuation, shared};
 use super::*;
+use crate::widgets::choice::{Choice, ChoiceStyle, open_choice};
 use condr_core::{
     DEFAULT_TEAM_MEMBERS, MAX_ROLE_PROMPT_BYTES, MAX_TEAM_DESCRIPTION_BYTES, MAX_TEAM_MEMBERS,
     MAX_TEAM_NAME_BYTES, MAX_TEAM_ROLES, Role, Team, TeamCommand, TeamId, can_join_team,
@@ -347,9 +348,9 @@ impl Condr {
         let Some(key) = self.experts.device else {
             return;
         };
-        super::super::dialogs::confirm_danger(
+        crate::widgets::dialogs::confirm_danger(
             cx.weak_entity(),
-            super::super::dialogs::DangerConfirm::new(
+            crate::widgets::dialogs::DangerConfirm::new(
                 t!("experts.delete.title", name = name),
                 t!("experts.delete.description"),
                 t!("experts.delete.ok"),
@@ -386,9 +387,9 @@ impl Condr {
         if !form.changed(cx) {
             return close(self, cx);
         }
-        super::super::dialogs::confirm_danger(
+        crate::widgets::dialogs::confirm_danger(
             cx.weak_entity(),
-            super::super::dialogs::DangerConfirm::new(
+            crate::widgets::dialogs::DangerConfirm::new(
                 t!("experts.discard.title", name = form.display_name(cx)),
                 t!("experts.discard.description"),
                 t!("experts.discard.ok"),
@@ -415,11 +416,12 @@ impl Condr {
         }
         let name = form.display_name(cx);
         let discard = shared(then);
-        self.open_choice(
+        open_choice(
+            cx.weak_entity(),
             t!("experts.unsaved.title", name = name).into_owned(),
             t!("experts.unsaved.description").into_owned(),
             vec![
-                Choice::new(
+                Choice::<Self>::new(
                     "discard",
                     t!("experts.unsaved.discard"),
                     ChoiceStyle::Plain,
@@ -432,14 +434,14 @@ impl Condr {
                         cx.notify();
                     },
                 ),
-                Choice::new(
+                Choice::<Self>::new(
                     "cancel",
                     t!("experts.unsaved.cancel"),
                     ChoiceStyle::Plain,
                     true,
                     |_, _, _| {},
                 ),
-                Choice::new(
+                Choice::<Self>::new(
                     "save",
                     t!("experts.unsaved.save"),
                     ChoiceStyle::Primary,
@@ -505,7 +507,7 @@ impl Condr {
         let roles = (0..form.roles.len())
             .map(|index| self.render_role_form(form, index, available, cx))
             .collect::<Vec<_>>();
-        let field_error = |field| super::super::dialogs::field_error(form.error_for(field), cx);
+        let field_error = |field| crate::widgets::dialogs::field_error(form.error_for(field), cx);
         let (add_owner, cancel_owner, save_owner) =
             (cx.weak_entity(), cx.weak_entity(), cx.weak_entity());
         let can_save = !form.saving && (form.id.is_none() || form.changed(cx));
@@ -633,7 +635,7 @@ impl Condr {
         let agent = Button::new(("team-role-agent", index))
             .debug_selector(move || format!("team-role-agent-{index}"))
             .outline()
-            .icon(super::super::icons::agent_mark(chosen, muted))
+            .icon(crate::widgets::icons::agent_mark(chosen, muted))
             .label(chosen.label())
             .dropdown_caret(true)
             .dropdown_menu(move |menu, _, _| {
@@ -646,7 +648,7 @@ impl Condr {
                     };
                     menu.item(
                         PopupMenuItem::new(label)
-                            .icon(super::super::icons::agent_mark(agent, muted))
+                            .icon(crate::widgets::icons::agent_mark(agent, muted))
                             .checked(agent == chosen)
                             .on_click(move |_, _, cx| {
                                 let _ = owner.update(cx, |this, cx| {
@@ -736,7 +738,7 @@ impl Condr {
                     .when(role.leader, |this| this.child(leader_badge(cx)))
                     .child(more),
             )
-            .children(super::super::dialogs::field_error(
+            .children(crate::widgets::dialogs::field_error(
                 form.error_for(TeamField::Role(index)),
                 cx,
             ))

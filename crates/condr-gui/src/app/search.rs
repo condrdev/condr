@@ -229,7 +229,7 @@ impl Condr {
             .rounded(cx.theme().radius)
             .text_sm()
             .font_semibold()
-            .map(|this| super::list_row::row_highlight(this, false, cx))
+            .map(|this| crate::widgets::list_row::row_highlight(this, false, cx))
             .child(Icon::new(IconName::Search).size_4())
             .child(div().flex_1().child(t!("sidebar.search").into_owned()))
             .child(double_shift(cx))

@@ -1,16 +1,17 @@
 //! What a view shows instead of its content, so every view says it the same way.
 
 use super::format::file_size_text;
-use super::*;
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::*;
 use rust_i18n::t;
 
 /// Nothing to show, said in the middle of the view.
-pub(super) fn empty_state(text: impl Into<SharedString>, cx: &App) -> AnyElement {
+pub(crate) fn empty_state(text: impl Into<SharedString>, cx: &App) -> AnyElement {
     centered(text.into(), cx.theme().muted_foreground)
 }
 
 /// Something went wrong, said in the middle of the view in red.
-pub(super) fn failed_state(reason: impl Into<SharedString>, cx: &App) -> AnyElement {
+pub(crate) fn failed_state(reason: impl Into<SharedString>, cx: &App) -> AnyElement {
     centered(reason.into(), cx.theme().danger)
 }
 
@@ -37,7 +38,7 @@ fn centered(text: SharedString, color: Hsla) -> AnyElement {
 }
 
 /// One line at the top of a list: why it holds less than it might.
-pub(super) fn list_note(text: impl Into<SharedString>, color: Hsla) -> Div {
+pub(crate) fn list_note(text: impl Into<SharedString>, color: Hsla) -> Div {
     div()
         .px_2()
         .py_1()
@@ -47,14 +48,14 @@ pub(super) fn list_note(text: impl Into<SharedString>, color: Hsla) -> Div {
 }
 
 /// What a view is too large to show.
-pub(super) enum Oversized {
+pub(crate) enum Oversized {
     Diff,
     File,
     Image,
 }
 
 /// "Diff too large to show (3.0 MiB)".
-pub(super) fn too_large(what: Oversized, bytes: u64) -> String {
+pub(crate) fn too_large(what: Oversized, bytes: u64) -> String {
     let size = file_size_text(bytes as usize);
     match what {
         Oversized::Diff => t!("app.too_large.diff", size = size),

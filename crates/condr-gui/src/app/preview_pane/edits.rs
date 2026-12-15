@@ -3,12 +3,12 @@
 //! lose, asked about before this Client's own action or at once after another's.
 
 use super::*;
+use crate::widgets::choice::{Choice, ChoiceStyle, open_choice};
 use condr_core::{FileMutation, FileMutationResult, MAX_FILE_BYTES};
 use rust_i18n::t;
 
 pub(in crate::app) type Continuation =
     Box<dyn FnOnce(&mut Condr, &mut Window, &mut Context<Condr>)>;
-type Action = Rc<dyn Fn(&mut Condr, &mut Window, &mut Context<Condr>)>;
 
 /// A save in flight on one connection.
 pub(in crate::app) struct PendingSave {
@@ -100,99 +100,12 @@ pub(in crate::app) fn to_crlf(text: &str) -> String {
     converted
 }
 
-#[derive(Clone, Copy)]
-pub(in crate::app) enum ChoiceStyle {
-    Primary,
-    Danger,
-    Plain,
-}
-
-#[derive(Clone)]
-pub(in crate::app) struct Choice {
-    /// Names the button's debug selector, which the translated label cannot.
-    id: &'static str,
-    label: SharedString,
-    style: ChoiceStyle,
-    enabled: bool,
-    act: Action,
-}
-
-impl Choice {
-    pub(in crate::app) fn new(
-        id: &'static str,
-        label: impl Into<SharedString>,
-        style: ChoiceStyle,
-        enabled: bool,
-        act: impl Fn(&mut Condr, &mut Window, &mut Context<Condr>) + 'static,
-    ) -> Self {
-        Self {
-            id,
-            label: label.into(),
-            style,
-            enabled,
-            act: Rc::new(act),
-        }
-    }
-}
-
 /// A continuation the dialog's buttons share; whichever runs first takes it.
 pub(in crate::app) fn shared(then: Continuation) -> Rc<RefCell<Option<Continuation>>> {
     Rc::new(RefCell::new(Some(then)))
 }
 
 impl Condr {
-    /// A dialog that must be answered by one of `choices`: unsaved text is never dropped
-    /// by a click beside it or Escape.
-    pub(in crate::app) fn open_choice(
-        &self,
-        title: String,
-        description: String,
-        choices: Vec<Choice>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let owner = cx.weak_entity();
-        let choices = Rc::new(choices);
-        window.defer(cx, move |window, cx| {
-            window.open_modal(cx, move |dialog, _, _| {
-                let mut footer = DialogFooter::new();
-                for (index, choice) in choices.iter().enumerate() {
-                    let owner = owner.clone();
-                    let act = choice.act.clone();
-                    let id = choice.id;
-                    let button = Button::new(("file-choice", index))
-                        .debug_selector(move || format!("file-choice-{id}"))
-                        .label(choice.label.clone())
-                        .disabled(!choice.enabled)
-                        .on_click(move |_, window, cx| {
-                            window.close_dialog(cx);
-                            let _ = owner.update(cx, |this, cx| act(this, window, cx));
-                        });
-                    footer = footer.child(match choice.style {
-                        ChoiceStyle::Primary => button.primary(),
-                        ChoiceStyle::Danger => button.danger(),
-                        ChoiceStyle::Plain => button,
-                    });
-                }
-                let description = description.clone();
-                dialog
-                    .title(title.clone())
-                    .overlay_closable(false)
-                    .keyboard(false)
-                    .close_button(false)
-                    .content(move |content, _, cx| {
-                        content.child(
-                            div()
-                                .text_sm()
-                                .text_color(cx.theme().muted_foreground)
-                                .child(description.clone()),
-                        )
-                    })
-                    .footer(footer)
-            });
-        });
-    }
-
     /// Sends one file mutation; `None` when it could not be sent, which is reported.
     pub(in crate::app) fn send_file_mutation(
         &mut self,
@@ -515,18 +428,19 @@ impl Condr {
         };
         let after = Rc::new(RefCell::new(after));
         let (overwrite, reload) = (after.clone(), after);
-        self.open_choice(
+        open_choice(
+            cx.weak_entity(),
             t!("files.conflict.title", path = path).into(),
             t!("files.conflict.description").into(),
             vec![
-                Choice::new(
+                Choice::<Self>::new(
                     "cancel",
                     t!("files.choice.cancel"),
                     ChoiceStyle::Plain,
                     true,
                     |this, _, cx| this.prompt_answered(cx),
                 ),
-                Choice::new(
+                Choice::<Self>::new(
                     "reload",
                     t!("files.choice.discard_and_reload"),
                     ChoiceStyle::Plain,
@@ -539,7 +453,7 @@ impl Condr {
                         }
                     },
                 ),
-                Choice::new(
+                Choice::<Self>::new(
                     "overwrite",
                     t!("files.choice.overwrite"),
                     ChoiceStyle::Danger,
@@ -598,18 +512,19 @@ impl Condr {
         };
         let text = unsaved.text.clone();
         let unsaved = Rc::new(RefCell::new(Some(unsaved)));
-        self.open_choice(
+        open_choice(
+            cx.weak_entity(),
             title,
             description.into(),
             vec![
-                Choice::new(
+                Choice::<Self>::new(
                     "discard",
                     t!("files.choice.discard"),
                     ChoiceStyle::Plain,
                     true,
                     |this, _, cx| this.prompt_answered(cx),
                 ),
-                Choice::new(
+                Choice::<Self>::new(
                     "copy",
                     t!("files.choice.copy"),
                     ChoiceStyle::Plain,
@@ -619,7 +534,7 @@ impl Condr {
                         this.prompt_answered(cx);
                     },
                 ),
-                Choice::new(
+                Choice::<Self>::new(
                     save_id,
                     save_label,
                     ChoiceStyle::Primary,
@@ -693,7 +608,7 @@ impl Condr {
             ) as Continuation)
         };
         let save_choice = if connected {
-            Choice::new(
+            Choice::<Self>::new(
                 "save",
                 t!("files.choice.save"),
                 ChoiceStyle::Primary,
@@ -704,7 +619,7 @@ impl Condr {
                 },
             )
         } else {
-            Choice::new(
+            Choice::<Self>::new(
                 "copy",
                 t!("files.choice.copy"),
                 ChoiceStyle::Primary,
@@ -721,7 +636,8 @@ impl Condr {
                 },
             )
         };
-        self.open_choice(
+        open_choice(
+            cx.weak_entity(),
             t!("files.save_prompt.title", path = path).into(),
             if connected {
                 t!("files.save_prompt.connected")
@@ -730,14 +646,14 @@ impl Condr {
             }
             .into(),
             vec![
-                Choice::new(
+                Choice::<Self>::new(
                     "cancel",
                     t!("files.choice.cancel"),
                     ChoiceStyle::Plain,
                     true,
                     |_, _, _| {},
                 ),
-                Choice::new(
+                Choice::<Self>::new(
                     "dont-save",
                     t!("files.choice.dont_save"),
                     ChoiceStyle::Plain,

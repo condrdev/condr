@@ -2,7 +2,7 @@
 //! defaults, whether it starts at login, and Restart.
 
 use super::*;
-use crate::app::format::relative_age;
+use crate::widgets::format::relative_age;
 use condr_core::protocol::Uptime;
 use rust_i18n::t;
 use std::borrow::Cow;

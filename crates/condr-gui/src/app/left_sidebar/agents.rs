@@ -4,8 +4,8 @@
 //! height its top-edge handle sets.
 
 use super::*;
-use crate::app::list_row::row_highlight;
-use crate::app::slide::SlideColumn;
+use crate::widgets::list_row::row_highlight;
+use crate::widgets::slide::SlideColumn;
 use gpui_kit::component::menu::PopupMenu;
 use gpui_kit::component::resizable::resize_handle;
 use rust_i18n::t;

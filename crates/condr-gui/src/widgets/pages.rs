@@ -1,21 +1,18 @@
 //! What the content area's pages share (ADR 0094): the toolbar topping Tasks, Experts and
 //! Forward Ports, and the centred column the cards of Experts and Forward Ports sit in.
 
-use super::*;
+use gpui_kit::component::{ActiveTheme as _, h_flex};
+use gpui_kit::*;
 
 /// The cards' column at its widest, three cards to a row.
-pub(in crate::app) const CARDS_WIDTH: Rems = rems(78.);
+pub(crate) const CARDS_WIDTH: Rems = rems(78.);
 /// The space either side of a page's centred column.
 const PAGE_INSET: Rems = rems(3.5);
 
 /// The bar across the top of a page, the window's width: what the page shows, or the way
 /// back, on the left, and its actions on the right, in buttons of Kit's default size. The
 /// page's name is the title bar's, so the bar does not repeat it.
-pub(in crate::app) fn page_toolbar(
-    left: impl IntoElement,
-    right: impl IntoElement,
-    cx: &App,
-) -> Div {
+pub(crate) fn page_toolbar(left: impl IntoElement, right: impl IntoElement, cx: &App) -> Div {
     h_flex()
         .flex_none()
         .w_full()
@@ -37,7 +34,7 @@ pub(in crate::app) fn page_toolbar(
 }
 
 /// A row across the page with `content` in a column of `width` at its centre.
-pub(in crate::app) fn centered(width: Rems, content: impl IntoElement) -> Div {
+pub(crate) fn centered(width: Rems, content: impl IntoElement) -> Div {
     h_flex()
         .w_full()
         .justify_center()
@@ -46,6 +43,6 @@ pub(in crate::app) fn centered(width: Rems, content: impl IntoElement) -> Div {
 }
 
 /// The cards, three to a row, each row as tall as its tallest.
-pub(in crate::app) fn card_grid() -> Div {
+pub(crate) fn card_grid() -> Div {
     div().w_full().grid().grid_cols(3).gap_4()
 }

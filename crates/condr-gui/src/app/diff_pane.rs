@@ -2,13 +2,13 @@
 //! side the Workspace's Changes compare with, or as a commit Git History chose changed it.
 //! Everything shown here is Server data; the Client only asks and draws.
 
-use super::format::age;
-use super::git_marks::{diff_stat, short_id};
-use super::icons::CondrIconName;
-use super::placeholders::{Oversized, empty_state, failed_state, too_large};
 use super::syntax::language_for;
-use super::viewer_header::{header_meta, mode_toggle, viewer_header};
 use super::*;
+use crate::widgets::format::age;
+use crate::widgets::git_marks::{diff_stat, short_id};
+use crate::widgets::icons::CondrIconName;
+use crate::widgets::placeholders::{Oversized, empty_state, failed_state, too_large};
+use crate::widgets::viewer_header::{header_meta, mode_toggle, viewer_header};
 use condr_core::protocol::DiffBase;
 use condr_core::{DiffHunk, DiffLineKind, FileDiffContent, GitChangeEntry, GitChangeStatus};
 use gpui_kit::base::text::TextView;

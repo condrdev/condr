@@ -3,7 +3,7 @@
 //! build's package, downloaded for the person to install when they choose.
 
 use super::*;
-use crate::app::dialogs::{DangerConfirm, confirm_danger};
+use crate::widgets::dialogs::{DangerConfirm, confirm_danger};
 use condr_core::AgentState;
 use condr_core::update::{self, Package};
 use futures_lite::AsyncReadExt as _;

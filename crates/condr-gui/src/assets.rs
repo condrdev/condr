@@ -138,7 +138,7 @@ impl CondrAssets {
 impl AssetSource for CondrAssets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
         // The file-type icons (assets/icons/NOTICE-FILE-ICONS) come from their own table.
-        if let Some(bytes) = crate::app::file_icons::icon_bytes(path) {
+        if let Some(bytes) = crate::widgets::file_icons::icon_bytes(path) {
             return Ok(Some(Cow::Borrowed(bytes)));
         }
         match path {
@@ -267,7 +267,7 @@ impl AssetSource for CondrAssets {
         );
         assets.extend(KitIcons.list(path)?);
         assets.extend(
-            crate::app::file_icons::icon_paths()
+            crate::widgets::file_icons::icon_paths()
                 .filter(|asset| asset.starts_with(path))
                 .map(SharedString::from),
         );

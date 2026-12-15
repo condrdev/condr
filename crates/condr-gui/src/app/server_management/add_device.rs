@@ -4,9 +4,10 @@
 
 mod ssh;
 
-use super::super::chooser::{Chooser, ChooserRow, chooser_footer, render_chooser};
-use super::super::dialogs::{field_error, host_text_is_plausible, port_text_is_plausible};
+use super::super::dialogs::{host_text_is_plausible, port_text_is_plausible};
 use super::super::*;
+use crate::widgets::chooser::{Chooser, ChooserRow, chooser_footer, render_chooser};
+use crate::widgets::dialogs::field_error;
 use condr_client::pairing::ALPHABET;
 use condr_client::{DIRECT_PORT, PairingCode, PairingError};
 use condr_core::protocol::Refusal;

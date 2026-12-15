@@ -11,6 +11,7 @@ mod http_client;
 mod i18n;
 mod interface_colors;
 mod terminal_element;
+mod widgets;
 
 pub(crate) use app::{Condr, ConnectionKey};
 

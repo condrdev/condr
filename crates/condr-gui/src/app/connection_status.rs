@@ -96,7 +96,7 @@ impl Condr {
                             .child(if busy {
                                 Spinner::new().small().into_any_element()
                             } else if deliberate {
-                                Icon::new(super::icons::CondrIconName::Circle)
+                                Icon::new(crate::widgets::icons::CondrIconName::Circle)
                                     .size_5()
                                     .text_color(muted)
                                     .into_any_element()

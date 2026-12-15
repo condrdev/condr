@@ -1,7 +1,6 @@
 mod actions;
 mod agents;
 mod back_forward;
-mod chooser;
 mod config;
 mod connection;
 mod connection_status;
@@ -11,16 +10,11 @@ mod directory_browser;
 mod dock;
 mod events;
 mod experts;
-pub(crate) mod file_icons;
-mod format;
 mod git_graph;
-mod git_marks;
 mod gui_state;
-mod icons;
 mod ime;
 mod keymap;
 mod left_sidebar;
-mod list_row;
 #[cfg(unix)]
 mod login_environment;
 mod navigation;
@@ -29,9 +23,7 @@ mod new_worktree;
 mod notifications;
 mod open_in;
 mod outbox;
-mod pages;
 mod pane_drop;
-mod placeholders;
 mod ports;
 mod power;
 mod presentation;
@@ -49,7 +41,6 @@ mod server_connection;
 mod server_management;
 mod settings;
 mod sidebar_motion;
-mod slide;
 mod startup;
 mod syntax;
 mod tasks;
@@ -60,7 +51,6 @@ mod terminal_input;
 mod terminal_panel;
 mod transfers;
 mod updates;
-mod viewer_header;
 mod viewer_panel;
 mod window_view;
 mod workspace;
@@ -113,10 +103,10 @@ fn viewer_is(session: Option<&Session>, pane_id: PaneId, kind: ViewerKind) -> bo
         .and_then(condr_core::Pane::viewer)
         .is_some_and(|viewer| viewer.kind() == kind)
 }
+use crate::widgets::dialogs::ModalDialogs as _;
 use condr_client::{DeviceKey, TcpEndpoint};
 use condr_host::{ClientConnection, ConnectionCancellation, Endpoint};
 use connection::*;
-use dialogs::ModalDialogs as _;
 #[cfg(test)]
 use dialogs::accepted_text_input;
 use diff_pane::*;
@@ -142,9 +132,8 @@ use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
-    ActiveTheme as _, Collapsible, Disableable as _, ElementExt as _, Icon, IconName, IconNamed,
-    IndexPath, Root, Selectable as _, Sizable as _, StyledExt as _, TitleBar, WindowExt as _,
-    h_flex, v_flex,
+    ActiveTheme as _, Collapsible, Disableable as _, ElementExt as _, Icon, IconName, IndexPath,
+    Root, Selectable as _, Sizable as _, StyledExt as _, TitleBar, WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;

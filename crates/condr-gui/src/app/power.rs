@@ -1,5 +1,5 @@
-use super::icons::CondrIconName;
 use super::*;
+use crate::widgets::icons::CondrIconName;
 use rust_i18n::t;
 
 impl Condr {

@@ -3,8 +3,8 @@ mod drag_drop;
 mod icon;
 mod item;
 
-use super::icons::CondrIconName;
 use super::*;
+use crate::widgets::icons::CondrIconName;
 use item::*;
 use rust_i18n::t;
 

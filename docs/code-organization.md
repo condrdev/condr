@@ -36,13 +36,13 @@
 | `crates/condr-gui/src/app/diff_pane.rs` | Diff Pane；`DiffPaneState` 持有各 Pane 的 `Diff`、单栏选择和 Git History 选中的提交 |
 | `crates/condr-gui/src/app/preview_pane.rs` | Preview Pane；`PreviewPaneState` 持有 Editor、跳转位置、图片、保存与待问的问题；`rendering` 渲染图片和 Markdown，`edits` 处理保存与冲突，`change_marks` 绘制改动标记 |
 | `crates/condr-gui/src/app/git_graph.rs` | Git Graph；`GitGraphState` 持有各 Pane 的过滤、选择和表格，`branches` 画分支树，`table` 和 `lanes` 画提交表与提交图，`details` 画选中提交的文件和说明 |
-| `crates/condr-gui/src/app/list_row.rs` | 左右侧栏和 Tasks 共用的行：缩进、高亮、单行右键菜单；`git_marks` 画 Git 状态与行数，`format` 写时间和大小，`icons` 是 Condr 自己的图标 |
 | `crates/condr-gui/src/app/tasks.rs` | Tasks 模式（ADR 0068、0069）：`TasksPage` 是根实体上各窗口共用的表单与 Archived 展开，`TasksWindow` 是每个窗口自己的偏好、选择、焦点与 Dock，`requests` 的 `DeviceTasks` 是每个 Device 在途的 Task 请求、Archived 列表和 Start 等待 Agent 的计时；其余子模块各画一部分（`board`、`table`、`form`、`start`、`todo`、`archive`…） |
 | `crates/condr-gui/src/app/teams.rs` | Teams（ADR 0082）：`DeviceTeams` 是每个 Device 在途的 Team 请求、列出的 Team 与按 Workspace 监看的 Team log；`experts` 是 Experts 页（`ExpertsPage`），`team_log` 是 Team log viewer，其折叠与滚动在 `TeamLogState` |
 | `crates/condr-gui/src/app/run.rs` | Run 配置（ADR 0088）：`DeviceRuns` 是每个 Device 上 ▶ 尚未看到运行、■ 已发过一次的等待，`RunState` 是根实体上的下拉菜单与 Run Configurations 对话框；`widget` 画标题栏的 Run，`configurations` 是共用的编辑器与对话框 |
 | `crates/condr-gui/src/app/updates.rs` | `UpdateCheck` 管理更新渠道、结果、已读状态及自动检查任务；设置窗口和侧栏读取同一个状态 |
 | `crates/condr-gui/src/app/settings.rs` | 设置窗口，按 Device 分页（ADR 0038）：`client` 是本机 GUI 的页面（外观、快捷键、通知等），`device` 是每个 Device 的页面（通用、Agent、网络、仓库、配对）；`nav` 是导航，`row`、`text_field` 是页面共用的行与输入框，`qr` 把配对邀请画成二维码 |
 | `crates/condr-gui/src/app/left_sidebar.rs` | 左侧栏树；`drag_drop` 管理拖放，`icon` 定义状态图标，`item` 呈现树节点 |
+| `crates/condr-gui/src/widgets.rs` | 与 `app` 并列，放几个功能画法相同的部件：`list_row` 是左右侧栏和 Tasks 共用的行（缩进、高亮、单行右键菜单），`git_marks` 画 Git 状态与行数，`format` 写时间和大小，`icons` 是 Condr 自己的图标，`file_icons` 是文件类型图标；另有 `placeholders`、`pages`、`slide`、`viewer_header`、`scope_row`、`sidebar_list`、`drag_preview`、`avatar`、`choice`、`chooser` 和 `dialogs`（对话框的画法与校验；要 `Condr` 的那一半，打开对话框的 `impl Condr`，留在 `app/dialogs.rs`）。一个部件只管画，至少两个功能用它，不依赖任何功能，也不依赖根实体 `Condr`；只有一个功能用的留在那个功能里。`widgets::tests::widgets_depend_on_no_feature` 读 `src/widgets/` 下的每个文件，代码里出现 `app::`、`Condr` 或 `use super::*` 就失败并指出文件 |
 | `crates/condr-gui/src/terminal_element.rs` | GPUI Element 及完整的 `prepaint`/`paint` 实现；`cache` 缓存 shaping，`colors` 计算颜色，`geometry` 计算绘制区域，`input` 映射输入 |
 
 condr-core 的模块单向依赖，从下到上依次是：`uri`、`network`、`clone`、`process_tree`、`agent`、`session`、`files`、`git`、`task`、`team`、`terminal`、`protocol`，最上面是只在 `runtime` 里的 `paths`、`config`、`update`、`repository_commands`。每个模块只引用比它低的模块；`runtime` 门后的代码（在 `mod` 行上门控，ADR 0039）站在全部词汇之上，另外可以用 `protocol`。唯一的例外是 `terminal/view/wire.rs` 用 `protocol::pb`：它属于协议，留在终端视图旁边（ADR 0028、0039）。下层要用上层的常量或小类型时，把它挪到用它的最低一层，不加反向引用；`tests/module_layers.rs` 检查这条规则，新加的顶层模块要先在它的 `LAYERS` 里排好位置。

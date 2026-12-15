@@ -3,10 +3,10 @@
 //! the Ports page does. It opens on the Device's Teams as cards above the templates; a card
 //! shows its Team read-only, with Start, and Edit turns the same page into its form.
 
-use super::pages::{CARDS_WIDTH, card_grid, centered, page_toolbar};
-use super::tasks::{ScopeRow, scope_row};
 use super::teams::TeamRequest;
 use super::*;
+use crate::widgets::pages::{CARDS_WIDTH, card_grid, centered, page_toolbar};
+use crate::widgets::scope_row::{ScopeRow, scope_row};
 use condr_core::{Role, Team, TeamCommand};
 use rust_i18n::t;
 use std::borrow::Cow;
@@ -140,7 +140,7 @@ fn role_pill(role: &Role, cx: &App) -> Div {
         .bg(theme.secondary)
         .text_xs()
         .text_color(theme.secondary_foreground)
-        .child(super::icons::agent_mark(role.agent, theme.muted_foreground).size_3p5())
+        .child(crate::widgets::icons::agent_mark(role.agent, theme.muted_foreground).size_3p5())
         .child(role.name.clone())
         .when(role.leader, |this| {
             this.child(
@@ -178,10 +178,10 @@ impl TeamAvatar<'_> {
             });
         match self {
             Self::Team(name) => tile
-                .bg(super::left_sidebar::identity_color(name))
+                .bg(crate::widgets::avatar::identity_color(name))
                 .text_color(gpui_kit::white())
                 .font_semibold()
-                .child(super::left_sidebar::avatar_initial(name)),
+                .child(crate::widgets::avatar::avatar_initial(name)),
             Self::Template | Self::New => {
                 let glyph = match self {
                     Self::Template => Glyph::Sparkles,
@@ -437,7 +437,9 @@ impl Condr {
                 .rounded(cx.theme().radius)
                 .text_sm()
                 .font_semibold()
-                .map(|this| super::list_row::row_highlight(this, page == ContentPage::Experts, cx))
+                .map(|this| {
+                    crate::widgets::list_row::row_highlight(this, page == ContentPage::Experts, cx)
+                })
                 .child(Icon::new(Glyph::UserRoundGroup).size_4())
                 .child(div().flex_1().child(t!("experts.title").into_owned()))
                 .on_click(move |_, window, cx| {
@@ -1033,7 +1035,7 @@ impl Condr {
                 h_flex()
                     .gap_2()
                     .items_center()
-                    .child(super::icons::agent_mark(role.agent, muted).size_4())
+                    .child(crate::widgets::icons::agent_mark(role.agent, muted).size_4())
                     .child(div().text_sm().font_semibold().child(role.name.clone()))
                     .child(div().text_xs().text_color(muted).child(role.agent.label()))
                     .child(div().flex_1())

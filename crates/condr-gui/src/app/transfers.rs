@@ -4,8 +4,8 @@
 //! strip at the bottom of the right sidebar. They ride the Device's Stream connection, the
 //! one its forwards use.
 
-use super::dialogs::{DangerConfirm, confirm_danger};
 use super::*;
+use crate::widgets::dialogs::{DangerConfirm, confirm_danger};
 use condr_client::{StreamConnection, StreamLink, TransferCancel};
 use condr_core::protocol::{StreamError, StreamFile};
 use rust_i18n::t;

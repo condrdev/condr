@@ -3,7 +3,7 @@
 
 use super::branches::{RefKind, RefMenu, ref_menus};
 use super::*;
-use crate::app::dialogs::{field_error, open_form_dialog};
+use crate::widgets::dialogs::{field_error, open_form_dialog};
 use condr_core::LogFilter;
 use gpui_kit::component::calendar::Date;
 use gpui_kit::component::date_picker::{DatePicker, DatePickerState};

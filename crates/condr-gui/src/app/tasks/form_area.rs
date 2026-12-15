@@ -301,7 +301,7 @@ impl Condr {
                     .debug_selector(|| "task-form-title".into())
                     .child(Input::new(&form.title).small()),
             )
-            .children(super::dialogs::field_error(
+            .children(crate::widgets::dialogs::field_error(
                 form.error_for(FormField::Title),
                 cx,
             ))
@@ -322,7 +322,7 @@ impl Condr {
                     // Typing before it arrives would be overwritten.
                     .child(Textarea::new(&form.description).disabled(!form.description_loaded())),
             )
-            .children(super::dialogs::field_error(
+            .children(crate::widgets::dialogs::field_error(
                 form.error_for(FormField::Description),
                 cx,
             ))
@@ -332,7 +332,7 @@ impl Condr {
                     .debug_selector(|| "task-form-description-error".into())
                     .gap_2()
                     .items_center()
-                    .children(super::dialogs::field_error(
+                    .children(crate::widgets::dialogs::field_error(
                         Some(t!("tasks.form.load_failed", error = error).into_owned()),
                         cx,
                     ))
@@ -369,7 +369,7 @@ impl Condr {
                     ),
             )
             .child(buttons)
-            .children(super::dialogs::field_error(
+            .children(crate::widgets::dialogs::field_error(
                 form.error_for(FormField::Form),
                 cx,
             ))
@@ -534,7 +534,7 @@ impl Condr {
                             )
                         })),
                 )
-                .children(super::dialogs::field_error(
+                .children(crate::widgets::dialogs::field_error(
                     form.start.branch_error.clone(),
                     cx,
                 ))

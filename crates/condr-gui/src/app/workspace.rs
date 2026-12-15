@@ -1,8 +1,9 @@
 use super::back_forward::back_forward_buttons;
-use super::icons::CondrIconName;
-use super::left_sidebar::{DragPreview, DropTarget, attach_drop_target, drop_index};
+use super::left_sidebar::{DropTarget, attach_drop_target, drop_index};
 use super::sidebar_motion::width_between;
 use super::*;
+use crate::widgets::drag_preview::DragPreview;
+use crate::widgets::icons::CondrIconName;
 use gpui_fps::fps_monitor;
 use gpui_kit::component::InteractiveElementExt as _;
 use gpui_kit::component::resizable::{HandleEdge, resize_handle};

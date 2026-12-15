@@ -52,7 +52,9 @@ pub(in crate::app) fn agents_page(
                         .min_w_0()
                         .gap_2()
                         .items_center()
-                        .child(super::icons::agent_mark(agent, cx.theme().foreground).small())
+                        .child(
+                            crate::widgets::icons::agent_mark(agent, cx.theme().foreground).small(),
+                        )
                         .child(agent.label()),
                 )
                 .child(agent_hooks_field(&settings, agent, report.as_ref(), cx))

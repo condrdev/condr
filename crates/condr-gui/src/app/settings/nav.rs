@@ -257,7 +257,7 @@ impl DevicePicker {
                         .min_w_0()
                         .gap_2()
                         .child(
-                            Icon::new(crate::app::icons::CondrIconName::CircleFilled)
+                            Icon::new(crate::widgets::icons::CondrIconName::CircleFilled)
                                 .size_2()
                                 .flex_shrink_0()
                                 .text_color(color),

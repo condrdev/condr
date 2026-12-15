@@ -5,9 +5,9 @@
 
 use super::change_tree::{TreeRow, directory_row, file_row, repository_row, tree_rows};
 use super::*;
-use crate::app::git_marks::diff_stat;
-use crate::app::list_row::{disclosure, row_highlight, row_menu};
-use crate::app::placeholders::list_note;
+use crate::widgets::git_marks::diff_stat;
+use crate::widgets::list_row::{disclosure, row_highlight, row_menu};
+use crate::widgets::placeholders::list_note;
 use condr_core::protocol::DiffBase;
 use condr_core::{GitChangeEntry, GitChangeStatus, GitChanges, MAX_GIT_CHANGES};
 use std::borrow::Cow;

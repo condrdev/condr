@@ -3,8 +3,8 @@
 
 use super::dock::{DraggedPane, PANE_RADIUS};
 use super::terminal_panel::{INNER_RADIUS, pane_controls};
-use super::viewer_header::pane_header_bar;
 use super::*;
+use crate::widgets::viewer_header::pane_header_bar;
 use condr_core::PaneContent;
 use rust_i18n::t;
 
@@ -189,7 +189,7 @@ impl Condr {
                     move |_, offset, _, cx| {
                         cx.stop_propagation();
                         let name = title.clone();
-                        cx.new(|_| super::left_sidebar::DragPreview {
+                        cx.new(|_| crate::widgets::drag_preview::DragPreview {
                             icon: None,
                             name,
                             offset,

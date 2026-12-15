@@ -1,14 +1,20 @@
 //! The header of a Diff and a Preview Pane (ADR 0078). "Show File" and "Show Changes"
 //! switch between the two, so both read the same way.
 
+use super::file_icons;
 use super::git_marks::status_glyph;
-use super::*;
 use condr_core::GitChangeStatus;
 use gpui_kit::component::button::ButtonGroup;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::{
+    ActiveTheme as _, Selectable as _, Sizable as _, StyledExt as _, h_flex,
+};
+use gpui_kit::*;
+use relative_path::RelativePath;
 
 /// The bar: the file's type icon, its path cut short to fit and, when it changed, the
 /// Changes view's glyph for that. The caller adds what trails them.
-pub(super) fn viewer_header(
+pub(crate) fn viewer_header(
     selector: &'static str,
     path: &RelativePath,
     status: Option<GitChangeStatus>,
@@ -32,7 +38,7 @@ pub(super) fn viewer_header(
 
 /// A viewer Pane's header bar, the height of a terminal Pane's; the caller adds what it
 /// shows.
-pub(super) fn pane_header_bar(selector: &'static str, cx: &App) -> Div {
+pub(crate) fn pane_header_bar(selector: &'static str, cx: &App) -> Div {
     let theme = cx.theme();
     h_flex()
         .debug_selector(move || selector.into())
@@ -48,7 +54,7 @@ pub(super) fn pane_header_bar(selector: &'static str, cx: &App) -> Div {
 }
 
 /// A short fact in the bar, muted unless it warns.
-pub(super) fn header_meta(
+pub(crate) fn header_meta(
     selector: &'static str,
     text: impl Into<SharedString>,
     color: Hsla,
@@ -62,7 +68,7 @@ pub(super) fn header_meta(
 }
 
 /// Two ways to show the same file; `on_change` hears whether the second is chosen.
-pub(super) fn mode_toggle(
+pub(crate) fn mode_toggle(
     id: &'static str,
     first: Button,
     second: Button,

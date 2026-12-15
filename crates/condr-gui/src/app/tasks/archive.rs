@@ -129,9 +129,9 @@ impl Condr {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        super::dialogs::confirm_danger(
+        crate::widgets::dialogs::confirm_danger(
             cx.weak_entity(),
-            super::dialogs::DangerConfirm::new(
+            crate::widgets::dialogs::DangerConfirm::new(
                 t!("tasks.delete.title", title = title),
                 t!("tasks.delete.description"),
                 t!("tasks.form.delete"),
@@ -241,7 +241,7 @@ impl Condr {
         };
         let title = t!("tasks.archive.title", title = facts.title).into_owned();
         window.defer(cx, move |window, cx| {
-            super::dialogs::open_form_dialog(
+            crate::widgets::dialogs::open_form_dialog(
                 title.into(),
                 t!("tasks.archive.ok").into(),
                 error,

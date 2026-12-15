@@ -2,8 +2,8 @@
 //! facts they share (ADR 0068).
 
 use super::*;
-use crate::app::git_marks::diff_stat;
 use crate::app::left_sidebar::{UpstreamCount, upstream_counts, upstream_label};
+use crate::widgets::git_marks::diff_stat;
 use condr_core::GitDiffStat;
 
 /// What a card shows of its Agent.

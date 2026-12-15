@@ -452,7 +452,7 @@ pub(super) fn render_directory_browser(
                 let _ = owner.update(cx, |this, cx| this.enter_browser_row(index, window, cx));
             })
             .child(
-                img(file_icons::folder_icon(theme.is_dark()))
+                img(crate::widgets::file_icons::folder_icon(theme.is_dark()))
                     .size_4()
                     .flex_shrink_0(),
             )

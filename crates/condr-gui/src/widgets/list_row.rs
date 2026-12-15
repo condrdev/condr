@@ -1,13 +1,15 @@
 //! A row of a list or tree as every sidebar and Tasks draw it: its indent and chevron, the
 //! highlight of the row on screen, and the context menu one row at a time opens.
 
-use super::*;
-use gpui_kit::component::menu::ContextMenu;
+use gpui_kit::component::menu::{ContextMenu, ContextMenuExt as _, PopupMenu};
+use gpui_kit::component::{ActiveTheme as _, Icon, IconName, h_flex};
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
 
 /// A tree row's left padding: the section gutter plus one indent per level. A file row
 /// also skips the chevron slot a directory row starts with, so names line up; both scale
 /// with the font since they frame text.
-pub(super) fn tree_indent(depth: usize, past_chevron: bool) -> Rems {
+pub(crate) fn tree_indent(depth: usize, past_chevron: bool) -> Rems {
     let chevron = if past_chevron { 1.125 } else { 0. };
     rems(0.5 + 0.875 * depth as f32 + chevron)
 }
@@ -15,7 +17,7 @@ pub(super) fn tree_indent(depth: usize, past_chevron: bool) -> Rems {
 /// What a tree row starts with: a directory's chevron, open or not, or a file's place
 /// past it and whether it is the file shown.
 #[derive(Clone, Copy)]
-pub(super) enum RowKind {
+pub(crate) enum RowKind {
     Directory { open: bool },
     File { selected: bool },
 }
@@ -23,7 +25,7 @@ pub(super) enum RowKind {
 /// The shell every sidebar tree row shares, the Files tree's and the change trees': its
 /// id, height, indent, highlight and, for a directory, the chevron. The caller adds the
 /// icon, the name and what trails it.
-pub(super) fn tree_row(id: SharedString, depth: usize, kind: RowKind, cx: &App) -> Stateful<Div> {
+pub(crate) fn tree_row(id: SharedString, depth: usize, kind: RowKind, cx: &App) -> Stateful<Div> {
     let selector = id.clone();
     let (file, selected) = match kind {
         RowKind::Directory { .. } => (false, false),
@@ -53,7 +55,7 @@ pub(super) fn tree_row(id: SharedString, depth: usize, kind: RowKind, cx: &App) 
 /// pointer. Hover is always registered, in the selection's own colour on a selected row,
 /// because one registered only sometimes can leave a stale hover style behind when the
 /// row turns selected, as GPUI Kit's `ListItem` warns.
-pub(super) fn row_highlight<E: Styled + InteractiveElement + FluentBuilder>(
+pub(crate) fn row_highlight<E: Styled + InteractiveElement + FluentBuilder>(
     row: E,
     selected: bool,
     cx: &App,
@@ -83,7 +85,7 @@ impl Global for OpenRowMenu {}
 /// `menu` as the row's context menu. The menu opens under the pointer and so takes the
 /// hover off the row; while it is open the row keeps that highlight and gains a ring in
 /// the focus colour, as VS Code and Zed mark the row a menu acts on.
-pub(super) fn row_menu<E: ParentElement + Styled + InteractiveElement + FluentBuilder>(
+pub(crate) fn row_menu<E: ParentElement + Styled + InteractiveElement + FluentBuilder>(
     mut row: E,
     selected: bool,
     menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
@@ -136,7 +138,7 @@ pub(super) fn row_menu<E: ParentElement + Styled + InteractiveElement + FluentBu
 }
 
 /// A directory's chevron, pointing down while it is open.
-pub(super) fn disclosure(open: bool, cx: &App) -> Icon {
+pub(crate) fn disclosure(open: bool, cx: &App) -> Icon {
     Icon::new(IconName::ChevronRight)
         .size_3p5()
         .text_color(cx.theme().muted_foreground)

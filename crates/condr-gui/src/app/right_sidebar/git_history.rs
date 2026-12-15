@@ -4,11 +4,11 @@
 
 use super::change_tree::{TreeRow, directory_row, file_row, tree_rows};
 use super::*;
-use crate::app::format::age;
-use crate::app::git_marks::short_id;
 use crate::app::left_sidebar::{upstream_counts, upstream_label};
-use crate::app::list_row::{row_highlight, row_menu};
-use crate::app::placeholders::{empty_state, failed_state, list_note};
+use crate::widgets::format::age;
+use crate::widgets::git_marks::short_id;
+use crate::widgets::list_row::{row_highlight, row_menu};
+use crate::widgets::placeholders::{empty_state, failed_state, list_note};
 use condr_core::{GIT_LOG_PAGE, GitChangeEntry, GitChangeStatus, MAX_GIT_CHANGES};
 use gpui_kit::component::resizable::{resizable_panel, v_resizable};
 

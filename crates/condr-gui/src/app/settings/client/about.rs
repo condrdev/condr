@@ -1,7 +1,7 @@
 //! The About page: this build, its links, and the update check (ADR 0029, ADR 0097).
 
 use super::*;
-use crate::app::format::{file_size_text, relative_age};
+use crate::widgets::format::{file_size_text, relative_age};
 use rust_i18n::t;
 use std::borrow::Cow;
 

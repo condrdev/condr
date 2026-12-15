@@ -242,7 +242,7 @@ impl Condr {
                 });
             })
             .text_xs()
-            .child(super::icons::agent_mark(member.agent, muted).size_3p5())
+            .child(crate::widgets::icons::agent_mark(member.agent, muted).size_3p5())
             .child(div().font_medium().child(member.name.clone()))
             .when(member.leader, |this| {
                 this.child(Icon::new(Glyph::Crown).size_3().text_color(muted))
@@ -378,7 +378,7 @@ impl Condr {
             .find(|member| member.name == message.from);
         let known = !message.from.is_empty();
         let mark = match from {
-            Some(member) => super::icons::agent_mark(member.agent, muted)
+            Some(member) => crate::widgets::icons::agent_mark(member.agent, muted)
                 .size_4()
                 .into_any_element(),
             None => Icon::new(if message.from.starts_with("pane-") {
