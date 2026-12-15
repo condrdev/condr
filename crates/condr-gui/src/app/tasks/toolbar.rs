@@ -147,13 +147,18 @@ impl Condr {
     }
 
     /// Over the cards and the interaction area, the pages' toolbar: the scope on the left,
-    /// Layout on the right. Only the sidebar's Tasks row leaves Tasks (ADR 0092, ADR 0094).
+    /// left out without any Device, and Layout on the right. Only the sidebar's Tasks row
+    /// leaves Tasks (ADR 0092, ADR 0094).
     pub(super) fn tasks_toolbar(
         &self,
         prefs: TasksPrefs,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let scope = self.render_scope_menu(prefs.scope, cx);
+        let scope = if self.connections.is_empty() {
+            div().into_any_element()
+        } else {
+            self.render_scope_menu(prefs.scope, cx)
+        };
         crate::app::pages::page_toolbar(scope, self.render_layout_popover(cx), cx)
             .debug_selector(|| "tasks-toolbar".into())
     }

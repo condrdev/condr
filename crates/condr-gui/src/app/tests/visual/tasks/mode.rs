@@ -443,3 +443,27 @@ fn the_sidebar_beside_tasks_mode_leaves_it_for_a_workspace_or_an_agent() {
         window.read(|app| { matches!(view.read(app).main_view().page, ContentPage::Ports(_)) })
     );
 }
+
+/// With every Device removed, Tasks still shows but leaves out its Device menu, as
+/// Experts and Forward Ports do without a Device (ADR 0094).
+#[test]
+fn without_a_device_tasks_leaves_out_its_device_menu() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    draw(window);
+    click(window, "sidebar-tasks");
+    assert!(window.debug_bounds("tasks-scope").is_some());
+
+    window.update(|window, cx| view.update(cx, |this, cx| this.remove_server(1, window, cx)));
+    window.run_until_parked();
+    draw(window);
+    assert!(window.read(|app| view.read(app).connections.is_empty()));
+    assert!(
+        window.debug_bounds("tasks-mode").is_some(),
+        "Tasks still shows"
+    );
+    assert!(window.debug_bounds("tasks-toolbar").is_some());
+    assert!(window.debug_bounds("tasks-scope").is_none());
+}
