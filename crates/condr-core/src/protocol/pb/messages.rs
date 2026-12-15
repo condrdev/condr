@@ -1251,7 +1251,7 @@ impl TryFrom<&LayoutCommand> for super::LayoutCommand {
                     branch: branch.clone(),
                     start: start.clone(),
                     setup,
-                    folder: folder.as_ref().map(encode_worktree_folder),
+                    folder: folder.as_ref().map(encode_worktree_folder).transpose()?,
                     skip_include: !copy_include,
                     setup_command,
                 })
@@ -2410,7 +2410,7 @@ impl TryFrom<&ServerMessage> for super::ServerMessage {
                 workspace_id: workspace_id.as_u64(),
                 result: Some(match result {
                     Ok(preview) => worktree_removal_reply::Result::Ok(super::WorktreeRemoval {
-                        root_directory: preview.root_directory.to_string_lossy().into_owned(),
+                        root_directory: path_text(&preview.root_directory)?,
                         branch: preview.branch.clone(),
                         unmerged: preview.unmerged,
                         changes: preview.changes.clone(),
@@ -2431,7 +2431,7 @@ impl TryFrom<&ServerMessage> for super::ServerMessage {
                 result: Some(match result {
                     Ok(settings) => {
                         repository_settings_reply::Result::Ok(super::RepositorySettings {
-                            repository: settings.repository.to_string_lossy().into_owned(),
+                            repository: path_text(&settings.repository)?,
                             setup: settings.setup.clone(),
                             teardown: settings.teardown.clone(),
                             include: settings.include.clone(),
@@ -2448,10 +2448,7 @@ impl TryFrom<&ServerMessage> for super::ServerMessage {
                                 .collect(),
                             windows_overrides: settings.windows_overrides,
                             setup_approved: settings.setup_approved,
-                            worktree_location: settings
-                                .worktree_location
-                                .to_string_lossy()
-                                .into_owned(),
+                            worktree_location: path_text(&settings.worktree_location)?,
                             runs_setup: settings.runs_setup.clone(),
                         })
                     }
@@ -2472,11 +2469,13 @@ impl TryFrom<&ServerMessage> for super::ServerMessage {
                         worktrees: branches
                             .worktrees
                             .iter()
-                            .map(|worktree| super::LinkedWorktree {
-                                root_directory: worktree.root.to_string_lossy().into_owned(),
-                                branch: worktree.branch.clone(),
+                            .map(|worktree| {
+                                Ok(super::LinkedWorktree {
+                                    root_directory: path_text(&worktree.root)?,
+                                    branch: worktree.branch.clone(),
+                                })
                             })
-                            .collect(),
+                            .collect::<Result<_, String>>()?,
                         fetch_error: branches.fetch_error.clone(),
                     }),
                     Err(error) => git_branches_reply::Result::Err(error.clone()),
@@ -2912,11 +2911,13 @@ pub(super) fn decode_worktree_setup(raw: i32, command: Option<String>) -> crate:
     }
 }
 
-pub(super) fn encode_worktree_folder(folder: &crate::WorktreeFolder) -> super::WorktreeFolder {
-    super::WorktreeFolder {
-        location: folder.location.to_string_lossy().into_owned(),
+pub(super) fn encode_worktree_folder(
+    folder: &crate::WorktreeFolder,
+) -> Result<super::WorktreeFolder, String> {
+    Ok(super::WorktreeFolder {
+        location: path_text(&folder.location)?,
         name: folder.name.clone(),
-    }
+    })
 }
 
 pub(super) fn decode_worktree_folder(folder: super::WorktreeFolder) -> crate::WorktreeFolder {

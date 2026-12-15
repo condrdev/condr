@@ -43,6 +43,11 @@ impl GitRepository {
             // is reached here through the link this repository was.
             let root = gix::path::realpath(&root).unwrap_or(root);
             let root = super::repository::spelled_like(&root, &self.root);
+            // The protocol names a path in UTF-8 (ADR 0028), so a folder named otherwise,
+            // which Linux allows, is one no Client could open.
+            if root.to_str().is_none() {
+                continue;
+            }
             let branch = proxy
                 .into_repo_with_possibly_inaccessible_worktree()
                 .ok()

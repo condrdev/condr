@@ -143,30 +143,34 @@ impl TryFrom<&TaskCommand> for super::TaskCommand {
                     setup,
                 } => Command::Start(TaskStart {
                     task: task_id_bytes(task),
-                    place: place.as_ref().map(|place| {
-                        use start_place::Place;
-                        super::StartPlace {
-                            place: Some(match place {
-                                StartPlace::Continue => Place::Continue(Empty {}),
-                                StartPlace::Workspace(workspace) => {
-                                    Place::Workspace(workspace.as_u64())
-                                }
-                                StartPlace::NewWorktree {
-                                    branch,
-                                    start,
-                                    folder,
-                                    copy_include,
-                                } => Place::NewWorktree(NewWorktree {
-                                    branch: branch.clone(),
-                                    start: start.clone(),
-                                    folder: folder
-                                        .as_ref()
-                                        .map(super::messages::encode_worktree_folder),
-                                    skip_include: !copy_include,
+                    place: place
+                        .as_ref()
+                        .map(|place| -> Result<_, String> {
+                            use start_place::Place;
+                            Ok(super::StartPlace {
+                                place: Some(match place {
+                                    StartPlace::Continue => Place::Continue(Empty {}),
+                                    StartPlace::Workspace(workspace) => {
+                                        Place::Workspace(workspace.as_u64())
+                                    }
+                                    StartPlace::NewWorktree {
+                                        branch,
+                                        start,
+                                        folder,
+                                        copy_include,
+                                    } => Place::NewWorktree(NewWorktree {
+                                        branch: branch.clone(),
+                                        start: start.clone(),
+                                        folder: folder
+                                            .as_ref()
+                                            .map(super::messages::encode_worktree_folder)
+                                            .transpose()?,
+                                        skip_include: !copy_include,
+                                    }),
                                 }),
-                            }),
-                        }
-                    }),
+                            })
+                        })
+                        .transpose()?,
                     agent: super::AgentKind::from(*agent) as i32,
                     setup: super::messages::encode_worktree_setup(setup).0,
                     setup_command: super::messages::encode_worktree_setup(setup).1,

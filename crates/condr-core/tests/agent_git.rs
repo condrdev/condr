@@ -511,6 +511,40 @@ fn a_repository_reached_through_a_link_names_its_worktrees_through_it() {
     remove_worktree(&parent, &child).unwrap();
 }
 
+/// A worktree whose folder name is not UTF-8, which only Linux allows, is left out of the
+/// list: the protocol names paths in UTF-8, so no Client could open it.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_worktree_whose_folder_name_is_not_utf8_is_left_out_of_the_list() {
+    use std::os::unix::ffi::OsStrExt as _;
+    let temp = TempDirectory::new("worktree-not-utf8");
+    let parent = empty_repository(&temp.path().join("repository"), None);
+    let folder = temp.path().join(std::ffi::OsStr::from_bytes(b"odd-\xff"));
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(parent.root())
+        .args([
+            "-c",
+            "user.name=Condr Tests",
+            "-c",
+            "user.email=condr@example.invalid",
+        ])
+        .args(["worktree", "add", "-b", "odd"])
+        .arg(&folder)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "Git failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    create_worktree(&parent, "plain", None, None).unwrap();
+
+    let worktrees = parent.branches().unwrap().worktrees;
+    assert_eq!(worktrees.len(), 1, "{worktrees:?}");
+    assert_eq!(worktrees[0].branch.as_deref(), Some("plain"));
+}
+
 /// A worktree folder deleted by hand frees its branch for the next one, as `git worktree
 /// prune` would; a locked one keeps it.
 #[test]
