@@ -11,6 +11,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use condr_core::protocol::ClipboardImageFormat;
 
+use super::*;
+
 const STALE_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
 static SWEEP: Once = Once::new();
 
@@ -126,6 +128,91 @@ fn sweep_stale(directory: &Path) {
         if stale {
             let _ = fs::remove_file(entry.path());
         }
+    }
+}
+
+/// `PasteImage`: stages an image a Client pasted and pastes its path into the Pane, whose
+/// program reads it from there (ADR 0012). Says whether the connection must close.
+pub(super) fn paste(
+    requester: &Requester,
+    server_id: ServerId,
+    session_id: SessionId,
+    pane_id: PaneId,
+    format: ClipboardImageFormat,
+    bytes: Vec<u8>,
+) -> bool {
+    let Requester {
+        state,
+        lifecycle,
+        outbound,
+        ..
+    } = requester;
+    let client_id = requester.client_id;
+    let _operation = lifecycle.begin_operation();
+    // Validate, write the file with the lock released, validate again: a Pane
+    // can close while a 16 MiB image is being written, and the bytes must not
+    // end up in whatever took its place.
+    let target = |state: &RuntimeState| -> Result<(), &'static str> {
+        if server_id != state.server_id {
+            Err("unknown Server")
+        } else if session_id != state.session_id {
+            Err("unknown Session")
+        } else if lifecycle.is_stopping() {
+            Err("Server is stopping")
+        } else if state.session.pane(pane_id).is_none() || !state.terminals.contains_key(&pane_id) {
+            Err("unknown Pane")
+        } else if state.exited_terminals.contains(&pane_id) {
+            Err("terminal has exited")
+        } else if state.closing_terminals.contains(&pane_id) {
+            Err("terminal is closing")
+        } else {
+            Ok(())
+        }
+    };
+    let checked = {
+        let state = state.lock().or_abort();
+        target(&state)
+            .map(|()| state.terminal_instances.get(&pane_id).copied())
+            .map_err(str::to_owned)
+    };
+    let result = checked
+        .and_then(|instance_id| {
+            if bytes.len() > condr_core::protocol::MAX_CLIPBOARD_IMAGE_BYTES {
+                Err("image exceeds 16 MiB".to_owned())
+            } else {
+                Ok(instance_id)
+            }
+        })
+        .and_then(|instance_id| {
+            clipboard_image::stage(client_id, format, &bytes)
+                .map(|path| (path, instance_id))
+                .map_err(|error| format!("could not stage image: {error}"))
+        })
+        .and_then(|(path, instance_id)| {
+            let mut state = state.lock().or_abort();
+            let pasted = target(&state).map_err(str::to_owned).and_then(|()| {
+                if state.terminal_instances.get(&pane_id).copied() != instance_id {
+                    return Err("terminal changed during image upload".to_owned());
+                }
+                state.terminals[&pane_id]
+                    .execute(TerminalCommand::Paste(path.to_string_lossy().into_owned()))
+                    .map(|_| ())
+                    .map_err(|error| error.to_string())
+            });
+            match pasted {
+                Ok(()) => {
+                    state.staged_images.entry(client_id).or_default().push(path);
+                    Ok(())
+                }
+                Err(message) => {
+                    clipboard_image::remove([path]);
+                    Err(message)
+                }
+            }
+        });
+    match result {
+        Ok(()) => false,
+        Err(message) => queue_message(outbound, ServerMessage::Error { message }),
     }
 }
 

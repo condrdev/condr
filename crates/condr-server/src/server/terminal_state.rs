@@ -282,3 +282,151 @@ impl RuntimeState {
             .collect()
     }
 }
+
+/// `Terminal`: input, focus, sizing, scrolling, selection or a copy for one Pane. Every
+/// Client may do everything: the last one to scroll or select sets it for all, and sizes
+/// come from the window last focused (ADR 0036). Says whether the connection must close.
+pub(super) fn command(
+    requester: &Requester,
+    server_id: ServerId,
+    session_id: SessionId,
+    pane_id: PaneId,
+    command: TerminalCommand,
+) -> bool {
+    let Requester {
+        state,
+        lifecycle,
+        outbound,
+        ..
+    } = requester;
+    let client_id = requester.client_id;
+    let mut state = state.lock().or_abort();
+    let is_copy = matches!(&command, TerminalCommand::Copy { .. });
+    // Every Client may do everything: the last one to scroll or select sets it
+    // for all, and sizes come from the window last focused (ADR 0036).
+    let focus = match &command {
+        TerminalCommand::Focus(focused) => Some(*focused),
+        _ => None,
+    };
+    if server_id != state.server_id {
+        queue_message(
+            outbound,
+            ServerMessage::Error {
+                message: "unknown Server".into(),
+            },
+        )
+    } else if session_id != state.session_id {
+        queue_message(
+            outbound,
+            ServerMessage::Error {
+                message: "unknown Session".into(),
+            },
+        )
+    } else if lifecycle.is_stopping() {
+        queue_message(
+            outbound,
+            ServerMessage::Error {
+                message: "Server is stopping".into(),
+            },
+        )
+    } else if state.session.pane(pane_id).is_none() {
+        // A focus change for a Pane that is already gone is not a fault: the
+        // client tells us it stopped looking at a Tab it just closed, and the
+        // close event has simply not reached it yet.
+        if focus.is_some() {
+            false
+        } else {
+            queue_message(
+                outbound,
+                ServerMessage::Error {
+                    message: "unknown Pane".into(),
+                },
+            )
+        }
+    } else if state.exited_terminals.contains(&pane_id) && focus.is_none() {
+        queue_message(
+            outbound,
+            ServerMessage::Error {
+                message: "terminal has exited".into(),
+            },
+        )
+    } else if state.closing_terminals.contains(&pane_id) && focus.is_none() {
+        queue_message(
+            outbound,
+            ServerMessage::Error {
+                message: "terminal is closing".into(),
+            },
+        )
+    } else {
+        let unavailable =
+            state.exited_terminals.contains(&pane_id) || state.closing_terminals.contains(&pane_id);
+        let result = if !unavailable && !state.terminals.contains_key(&pane_id) {
+            Err(io::Error::new(io::ErrorKind::NotFound, "unknown Pane"))
+        } else {
+            let heard = match &command {
+                TerminalCommand::Focus(focused) => {
+                    state.record_terminal_focus(pane_id, client_id, *focused)
+                }
+                TerminalCommand::Resize(_) => {
+                    state.sizing_client.is_none_or(|sizing| sizing == client_id)
+                }
+                _ => true,
+            };
+            if unavailable || !heard {
+                Ok(None)
+            } else {
+                if matches!(&command, TerminalCommand::Mouse(_)) {
+                    state.mouse_client = Some(client_id);
+                }
+                state.terminals[&pane_id].execute(command)
+            }
+        };
+        match result {
+            Ok(text) if is_copy => {
+                queue_message(outbound, ServerMessage::TerminalCopied { pane_id, text })
+            }
+            Ok(_) => false,
+            Err(error) => queue_message(
+                outbound,
+                ServerMessage::Error {
+                    message: error.to_string(),
+                },
+            ),
+        }
+    }
+}
+
+/// `ReadPane`: the last `lines` rows of a Pane as plain text, scrollback included.
+pub(super) fn read_pane(
+    requester: &Requester,
+    server_id: ServerId,
+    session_id: SessionId,
+    pane_id: PaneId,
+    lines: u32,
+) -> bool {
+    let outbound = &requester.outbound;
+    let state = &requester.state;
+    let state = state.lock().or_abort();
+    let error = if server_id != state.server_id {
+        Some("unknown Server")
+    } else if session_id != state.session_id {
+        Some("unknown Session")
+    } else if !state.terminals.contains_key(&pane_id) {
+        Some("unknown Pane")
+    } else {
+        None
+    };
+    match error {
+        Some(message) => queue_message(
+            outbound,
+            ServerMessage::Error {
+                message: message.into(),
+            },
+        ),
+        None => {
+            let text = state.terminals[&pane_id].recent_text(lines as usize);
+            drop(state);
+            queue_message(outbound, ServerMessage::PaneText { pane_id, text })
+        }
+    }
+}
