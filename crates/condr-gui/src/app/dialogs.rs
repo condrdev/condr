@@ -384,7 +384,12 @@ impl Condr {
         let Some(tab) = session.tab(tab_id) else {
             return;
         };
-        self.prompt_rename_tab_on(key, tab.id(), tab.name().to_owned(), window, cx);
+        let (tab_id, name) = (
+            tab.id(),
+            self.unnamed_tab_title(key, tab)
+                .unwrap_or_else(|| tab.name().to_owned()),
+        );
+        self.prompt_rename_tab_on(key, tab_id, name, window, cx);
     }
 
     pub(super) fn prompt_rename_tab_on(
@@ -395,12 +400,16 @@ impl Condr {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let shown = name.clone();
         self.prompt_text(
             t!("dialogs.rename_tab"),
             t!("dialogs.save"),
             name,
             move |this, name, _, _| {
-                this.send_layout_to(key, LayoutCommand::RenameTab { tab_id, name });
+                // Saving the Pane title an unnamed Tab shows unchanged would stop it following it.
+                if name != shown {
+                    this.send_layout_to(key, LayoutCommand::RenameTab { tab_id, name });
+                }
                 Ok(())
             },
             window,

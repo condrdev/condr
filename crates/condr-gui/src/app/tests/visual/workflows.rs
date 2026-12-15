@@ -216,6 +216,25 @@ fn rename_dialogs_commit_server_workspace_and_tab_names() {
         "Workspace rename did not reach the server"
     );
 
+    // An unnamed Tab's rename starts from the Pane title it shows, selected: Enter alone
+    // keeps it unnamed, and typing replaces the title.
+    window.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            let pane_id = this.active_session().unwrap().tab(tab_id).unwrap().panes()[0].id();
+            this.connection_mut(1)
+                .unwrap()
+                .terminal_title_changed(pane_id, Some("zsh".into()));
+            this.prompt_rename_tab(window, cx);
+        });
+    });
+    window.run_until_parked();
+    window.simulate_keystrokes("enter");
+    window.run_until_parked();
+    assert!(!window.update(|window, cx| window.has_active_dialog(cx)));
+    assert!(window.read(|app| {
+        let session = view.read(app).active_session().unwrap();
+        session.tab(tab_id).unwrap().name().is_empty()
+    }));
     window.update(|window, cx| {
         view.update(cx, |this, cx| this.prompt_rename_tab(window, cx));
     });

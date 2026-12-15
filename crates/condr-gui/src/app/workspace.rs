@@ -61,6 +61,20 @@ pub(super) fn tab_label(tab_index: usize, name: &str) -> String {
 }
 
 impl Condr {
+    /// An unnamed Tab shows its focused Pane's title after its number, a viewer's kind
+    /// (ADR 0078); `None` for a named Tab.
+    pub(super) fn unnamed_tab_title(&self, key: ConnectionKey, tab: &Tab) -> Option<String> {
+        let pane = tab
+            .name()
+            .is_empty()
+            .then(|| tab.focused_pane())
+            .flatten()?;
+        match pane.viewer() {
+            Some(viewer) => Some(viewer.kind().name().to_owned()),
+            None => self.connection(key)?.pane_title(pane.id()),
+        }
+    }
+
     /// Moves `dragged` to the slot the insertion line shows in the strip of `key`'s
     /// Workspace `workspace_id`, whose Tabs are `tab_ids`.
     fn drop_tab(
@@ -260,22 +274,10 @@ impl Condr {
         let separator_color = cx.theme().border;
         let transparent = cx.theme().transparent;
         let muted = cx.theme().muted_foreground;
-        // An unnamed Tab shows its focused Pane's title after its number, a viewer's kind
-        // (ADR 0078).
         let pane_titles = workspace
             .tabs()
             .iter()
-            .map(|tab| {
-                let pane = tab
-                    .name()
-                    .is_empty()
-                    .then(|| tab.focused_pane())
-                    .flatten()?;
-                match pane.viewer() {
-                    Some(viewer) => Some(viewer.kind().name().to_owned()),
-                    None => self.connection(key)?.pane_title(pane.id()),
-                }
-            })
+            .map(|tab| self.unnamed_tab_title(key, tab))
             .collect::<Vec<_>>();
         // A Tab leads with the state of its Pane that most wants a person, as the sidebar
         // ranks them.
@@ -306,8 +308,9 @@ impl Condr {
         let tab_gap = rems(0.5).to_pixels(cx.theme().font_size) + px(1.);
         let tab_buttons = workspace.tabs().iter().enumerate().map(|(tab_index, tab)| {
             let tab_id = tab.id();
-            let tab_name = tab.name().to_owned();
             let pane_title = pane_titles[tab_index].clone();
+            // What the Tab shows, which its rename starts from.
+            let tab_name = pane_title.clone().unwrap_or_else(|| tab.name().to_owned());
             let tab_status = tab_statuses.next().flatten();
             let tab_label = match &pane_title {
                 Some(title) => format!("{}  {title}", tab_index + 1),
