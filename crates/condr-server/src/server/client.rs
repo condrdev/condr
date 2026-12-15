@@ -55,16 +55,6 @@ fn tunnel(
     }
 }
 
-/// A `ServerAdmin` request's answer, or why it failed.
-fn admin_answer(result: io::Result<condr_core::protocol::ServerAdminResponse>) -> ServerMessage {
-    match result {
-        Ok(response) => ServerMessage::ServerAdmin(response),
-        Err(error) => ServerMessage::Error {
-            message: error.to_string(),
-        },
-    }
-}
-
 /// Dials the Device that Condr Cloud says holds a pairing code's `slot` (ADR 0098), as
 /// [`tunnel`] does; a slot no Device holds is refused as such.
 fn tunnel_slot(mut local: EndpointStream, state: &Arc<Mutex<RuntimeState>>, slot: &str) {
@@ -1038,116 +1028,18 @@ pub(super) fn handle_client(
                 session_id,
                 command,
             } => agents::request(&requester, server_id, session_id, command),
-            ClientMessage::SetServerSettings { server_id, setting } => set_server_setting(
-                &state,
-                server_id,
-                setting,
-                requester.may_administer,
-                client_id,
-                &outbound,
-            ),
-            ClientMessage::StopServer { server_id } => {
-                let known_server = state.lock().or_abort().server_id;
-                // A paired Device that stopped the Server could not start it again.
-                if !requester.may_administer {
-                    queue_message(
-                        &outbound,
-                        ServerMessage::Error {
-                            message: "only a local or SSH connection may stop the Server".into(),
-                        },
-                    )
-                } else if server_id != known_server {
-                    queue_message(
-                        &outbound,
-                        ServerMessage::Error {
-                            message: "unknown Server".into(),
-                        },
-                    )
-                } else {
-                    lifecycle.begin_stop();
-                    if let Ok(data) = frame_message(&ServerMessage::ServerStopping)
-                        && let Ok(receipt) = outbound.send_closing_reliable(data)
-                    {
-                        let _ = receipt.wait(STOP_ACK_TIMEOUT);
-                    }
-                    stopping_server = true;
-                    true
-                }
+            ClientMessage::SetServerSettings { server_id, setting } => {
+                admin::set_setting(&requester, server_id, setting)
             }
+            ClientMessage::StopServer { server_id } => {
+                stop_server(&requester, server_id, &mut stopping_server)
+            }
+            ClientMessage::ServerAdmin {
+                server_id,
+                command: ServerAdminCommand::Restart,
+            } => restart_server(&requester, server_id, &mut stopping_server),
             ClientMessage::ServerAdmin { server_id, command } => {
-                if matches!(command, ServerAdminCommand::Invite)
-                    && state.lock().or_abort().server_id == server_id
-                {
-                    // Registering the code with Condr Cloud may take seconds (ADR 0098): off
-                    // this loop, which also carries the Client's terminal input.
-                    let (state, outbound) = (Arc::clone(&state), outbound.clone());
-                    thread::spawn(move || {
-                        let response = answer_or_fail(
-                            || admin_answer(server_admin(&state, command)),
-                            |message| ServerMessage::Error { message },
-                        );
-                        queue_message(&outbound, response);
-                    });
-                    false
-                } else {
-                    let restart = matches!(command, ServerAdminCommand::Restart);
-                    // A paired Device could otherwise cut its own connection (ADR 0038).
-                    let reachability = matches!(
-                        command,
-                        ServerAdminCommand::SaveListen { .. }
-                            | ServerAdminCommand::SaveP2p { .. }
-                            | ServerAdminCommand::Restart
-                    );
-                    let response = if reachability && !requester.may_administer {
-                        ServerMessage::Error {
-                            message: "only a local or SSH connection may change how other devices \
-                                  reach this one"
-                                .into(),
-                        }
-                    } else if let ServerAdminCommand::Revoke { key } = &command
-                        && requester
-                            .peer_key
-                            .is_some_and(|own| own.matches_prefix(key))
-                    {
-                        ServerMessage::Error {
-                            message: "a device cannot revoke itself".into(),
-                        }
-                    } else if state.lock().or_abort().server_id != server_id {
-                        ServerMessage::Error {
-                            message: "unknown Server".into(),
-                        }
-                    } else if restart {
-                        // Not `current_exe()`: after an update replaced the binary, Linux
-                        // reports it as `condr (deleted)`; the lookup finds the replacement.
-                        match super::local::resolve_server_executable().and_then(|exe| {
-                            let mut command = std::process::Command::new(exe);
-                            command
-                                .args(["server", "restart"])
-                                .stdin(std::process::Stdio::null());
-                            // The Server runs without a console; a console child would
-                            // otherwise pop up a terminal window on the user's desktop.
-                            #[cfg(windows)]
-                            {
-                                use std::os::windows::process::CommandExt as _;
-                                const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-                                command.creation_flags(CREATE_NO_WINDOW);
-                            }
-                            command.spawn().map(|_| ())
-                        }) {
-                            Ok(()) => {
-                                lifecycle.begin_stop();
-                                stopping_server = true;
-                                ServerMessage::ServerStopping
-                            }
-                            Err(error) => ServerMessage::Error {
-                                message: format!("failed to start Server restart: {error}"),
-                            },
-                        }
-                    } else {
-                        admin_answer(server_admin(&state, command))
-                    };
-                    queue_message(&outbound, response)
-                }
+                admin::request(&requester, server_id, command)
             }
             ClientMessage::WatchTerminals { panes } => {
                 state.lock().or_abort().watch_terminals(client_id, panes);
@@ -1203,234 +1095,70 @@ pub(super) fn handle_client(
     let _ = writer.join();
 }
 
-fn server_admin(
-    state: &Arc<Mutex<RuntimeState>>,
-    command: condr_core::protocol::ServerAdminCommand,
-) -> io::Result<condr_core::protocol::ServerAdminResponse> {
-    use condr_core::protocol::{ServerAdminCommand, ServerAdminResponse, ServerClientInfo};
-    let config_path = state
-        .lock()
-        .or_abort()
-        .config_path
-        .clone()
-        .or_else(|| condr_core::config_directory().map(|root| root.join("config.toml")));
-    // The identity this Server's handshakes use, loaded off the state lock.
-    let identity = || {
-        let identity = Arc::clone(&state.lock().or_abort().identity);
-        identity.get()
-    };
-    let connected = || {
-        let state = state.lock().or_abort();
-        let mut keys = state
-            .tcp_peers
-            .values()
-            .map(|(key, _)| key.to_string())
-            .collect::<Vec<_>>();
-        keys.sort();
-        keys.dedup();
-        keys
-    };
-    match command {
-        ServerAdminCommand::Status => {
-            let connected = connected();
-            let state = state.lock().or_abort();
-            let workspaces = state.session.workspaces();
-            let tabs = workspaces.iter().flat_map(|workspace| workspace.tabs());
-            Ok(ServerAdminResponse::Status {
-                listen: ServerConfig::default()
-                    .listen
-                    .map(|address| address.to_string()),
-                p2p: ServerConfig::default().p2p,
-                connected,
-                version: condr_core::build_identity().to_owned(),
-                uptime_secs: state.started_at.elapsed().as_secs(),
-                workspaces: workspaces.len() as u32,
-                tabs: tabs.clone().count() as u32,
-                panes: tabs.map(|tab| tab.panes().len() as u32).sum(),
-                agents: state.agents.len() as u32,
-                clients: state.subscribers.len() as u32,
-                streams: super::streams::open_streams(),
-                recent_errors: crate::logging::recent_errors(),
-                running_listen: state.running_listen.clone(),
-                running_p2p: state.p2p.as_ref().is_some_and(|p2p| p2p.enabled()),
-                proxy: state.settings.proxy.clone(),
-                running_proxy: state
-                    .p2p
-                    .as_ref()
-                    .map(|p2p| p2p.proxy().clone())
-                    .unwrap_or_default(),
-            })
+/// `StopServer`: only a local or SSH connection may stop the Server, since a paired Device
+/// could not start it again. The connection closes once the Client has the notice, and
+/// the Server stops after it.
+fn stop_server(requester: &Requester, server_id: ServerId, stopping_server: &mut bool) -> bool {
+    let known_server = requester.state.lock().or_abort().server_id;
+    if !requester.may_administer {
+        requester.answer(ServerMessage::Error {
+            message: "only a local or SSH connection may stop the Server".into(),
+        })
+    } else if server_id != known_server {
+        requester.answer(ServerMessage::Error {
+            message: "unknown Server".into(),
+        })
+    } else {
+        requester.lifecycle.begin_stop();
+        if let Ok(data) = frame_message(&ServerMessage::ServerStopping)
+            && let Ok(receipt) = requester.outbound.send_closing_reliable(data)
+        {
+            let _ = receipt.wait(STOP_ACK_TIMEOUT);
         }
-        ServerAdminCommand::SaveListen { address } => {
-            let listen = address
-                .as_deref()
-                .map(str::parse)
-                .transpose()
-                .map_err(|_| {
-                    io::Error::new(io::ErrorKind::InvalidInput, "invalid listen address")
-                })?;
-            let path = config_path.ok_or_else(|| io::Error::other("no Server config path"))?;
-            crate::server::save_listen(&path, listen)?;
-            Ok(ServerAdminResponse::ListenSaved {
-                listen: listen.map(|address| address.to_string()),
-            })
-        }
-        ServerAdminCommand::SaveP2p { enabled } => {
-            let path = config_path.ok_or_else(|| io::Error::other("no Server config path"))?;
-            crate::server::save_p2p(&path, enabled)?;
-            Ok(ServerAdminResponse::P2pSaved { enabled })
-        }
-        ServerAdminCommand::Restart => {
-            Err(io::Error::other("restart is handled by the Server runtime"))
-        }
-        ServerAdminCommand::Clients => {
-            let clients = identity()?
-                .paired()?
-                .into_iter()
-                .map(|client| ServerClientInfo {
-                    name: client.name,
-                    fingerprint: client.key.to_string(),
-                    last_seen: client.last_seen,
-                })
-                .collect();
-            Ok(ServerAdminResponse::Clients {
-                clients,
-                connected: connected(),
-            })
-        }
-        ServerAdminCommand::Invite => {
-            let identity = identity()?;
-            let config = ServerConfig::default();
-            if config.listen.is_none() && !config.p2p {
-                return Err(io::Error::other(
-                    "neither Direct nor Peer-to-peer is enabled",
-                ));
-            }
-            let invite = identity.create_invite()?;
-            let (id, secret) = (identity.public_key(), invite.secret.encode());
-            // Only an endpoint that accepts Peer-to-peer can be found by its code alone.
-            let slots = {
-                let state = state.lock().or_abort();
-                state
-                    .p2p
-                    .as_ref()
-                    .is_some_and(|node| node.enabled())
-                    .then(|| state.slots.clone())
-                    .flatten()
-            };
-            let (code, code_registered) = match slots {
-                Some(slots) => super::pairing::register_code(&identity, &slots, &invite),
-                None => (invite.code.clone(), false),
-            };
-            Ok(ServerAdminResponse::Invite {
-                code: code.map(|code| code.to_string()),
-                code_registered,
-                tcp: config
-                    .listen
-                    .map(|address| format!("tcp://{id}.{secret}@<host>:{}", address.port())),
-                p2p: config.p2p.then(|| format!("p2p://{id}.{secret}")),
-                expires_in_secs: crate::noise::INVITE_TTL.as_secs(),
-                hosts: config
-                    .listen
-                    .map(crate::noise::invite_hosts)
-                    .unwrap_or_default(),
-            })
-        }
-        ServerAdminCommand::Revoke { key } => {
-            let Some(key) = identity()?.revoke(&key)? else {
-                return Err(io::Error::new(
-                    io::ErrorKind::NotFound,
-                    "no paired device matches that fingerprint",
-                ));
-            };
-            let state = state.lock().or_abort();
-            let mut disconnected = 0;
-            for (peer_key, peer) in state.tcp_peers.values() {
-                if *peer_key == key {
-                    let _ = peer.shutdown();
-                    disconnected += 1;
-                }
-            }
-            Ok(ServerAdminResponse::Revoked { disconnected })
-        }
+        *stopping_server = true;
+        true
     }
 }
 
-/// Stores one setting and publishes the result. A setting that decides how other devices
-/// reach this one only a local or SSH connection may change (ADR 0038).
-fn set_server_setting(
-    state: &Arc<Mutex<RuntimeState>>,
-    server_id: ServerId,
-    setting: ServerSetting,
-    may_administer: bool,
-    client_id: u64,
-    outbound: &ClientWriter,
-) -> bool {
-    let refuse = |message: String| queue_message(outbound, ServerMessage::Error { message });
-    let setting = match setting {
-        ServerSetting::Shell(shell) => ServerSetting::Shell(shell.trim().to_owned()),
-        ServerSetting::ProxyUrl(url) => ServerSetting::ProxyUrl(url.trim().to_owned()),
-        setting => setting,
+/// `ServerAdmin`'s `Restart`: a new Server process takes over and this one stops, which
+/// only a local or SSH connection may ask, as it could cut a paired Device's (ADR 0038).
+fn restart_server(requester: &Requester, server_id: ServerId, stopping_server: &mut bool) -> bool {
+    let response = if !requester.may_administer {
+        ServerMessage::Error {
+            message: "only a local or SSH connection may change how other devices reach this one"
+                .into(),
+        }
+    } else if requester.state.lock().or_abort().server_id != server_id {
+        ServerMessage::Error {
+            message: "unknown Server".into(),
+        }
+    } else {
+        // Not `current_exe()`: after an update replaced the binary, Linux reports it as
+        // `condr (deleted)`; the lookup finds the replacement.
+        match super::local::resolve_server_executable().and_then(|exe| {
+            let mut command = std::process::Command::new(exe);
+            command
+                .args(["server", "restart"])
+                .stdin(std::process::Stdio::null());
+            // The Server runs without a console; a console child would otherwise pop up a
+            // terminal window on the user's desktop.
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt as _;
+                const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+                command.creation_flags(CREATE_NO_WINDOW);
+            }
+            command.spawn().map(|_| ())
+        }) {
+            Ok(()) => {
+                requester.lifecycle.begin_stop();
+                *stopping_server = true;
+                ServerMessage::ServerStopping
+            }
+            Err(error) => ServerMessage::Error {
+                message: format!("failed to start Server restart: {error}"),
+            },
+        }
     };
-    // The proxy carries Peer-to-peer's relay connection, so it decides reachability too.
-    let reachability = matches!(
-        setting,
-        ServerSetting::ProxyMode(_) | ServerSetting::ProxyUrl(_)
-    );
-    if reachability && !may_administer {
-        return refuse("only a local or SSH connection may change the proxy".into());
-    }
-    let (value, what) = match &setting {
-        ServerSetting::Shell(shell) => (shell.as_str(), "shell preference"),
-        ServerSetting::ProxyMode(mode) => (mode.as_str(), "proxy"),
-        ServerSetting::ProxyUrl(url) => (url.as_str(), "proxy"),
-        ServerSetting::ShellIntegration(_) => ("", "shell integration"),
-    };
-    if value.len() > MAX_SETTING_BYTES {
-        return refuse(format!("{what} setting exceeds {MAX_SETTING_BYTES} bytes"));
-    }
-    if let ServerSetting::ProxyUrl(url) = &setting
-        && let Err(error) = condr_core::check_proxy_url(url)
-    {
-        return refuse(error);
-    }
-    let settings_write = Arc::clone(&state.lock().or_abort().settings_write);
-    // Keep disk completion and the published value in the same order across clients,
-    // without holding the Session lock during file or lock I/O.
-    let _write = settings_write.lock().or_abort();
-    let (path, settings) = {
-        let state = state.lock().or_abort();
-        if server_id != state.server_id {
-            return refuse("unknown Server".into());
-        }
-        let mut settings = state.settings.clone();
-        match &setting {
-            ServerSetting::Shell(shell) => settings.shell.clone_from(shell),
-            ServerSetting::ProxyMode(mode) => settings.proxy.mode = *mode,
-            ServerSetting::ProxyUrl(url) => settings.proxy.url.clone_from(url),
-            ServerSetting::ShellIntegration(on) => settings.shell_integration = *on,
-        }
-        if settings == state.settings {
-            return false;
-        }
-        (state.config_path.clone(), settings)
-    };
-    if let Some(path) = path {
-        let saved = match &setting {
-            ServerSetting::Shell(shell) => save_shell(&path, shell),
-            ServerSetting::ProxyMode(mode) => save_proxy(&path, "mode", mode.as_str()),
-            ServerSetting::ProxyUrl(url) => save_proxy(&path, "url", url),
-            ServerSetting::ShellIntegration(on) => save_shell_integration(&path, *on),
-        };
-        if let Err(error) = saved {
-            return refuse(format!(
-                "failed to save the {what} to {}: {error}",
-                path.display()
-            ));
-        }
-    }
-    state
-        .lock()
-        .or_abort()
-        .set_settings(settings, Some((client_id, outbound)))
+    requester.answer(response)
 }
