@@ -724,3 +724,27 @@ fn the_team_log_follows_new_messages_only_from_its_bottom() {
         "scrolled up, it stays put"
     );
 }
+
+/// Removing the Device the Experts page shows moves the page to another Device, as opening
+/// the page would, rather than leaving it on none.
+#[test]
+fn removing_the_shown_device_moves_the_page_to_another() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    let (view, window, _server, _cli) = experts_gui(&mut cx);
+    window.update(|_, cx| {
+        view.update(cx, |this, _| {
+            let mut other = ServerConnection::new(
+                2,
+                "Other device".into(),
+                Endpoint::local(std::env::temp_dir().join("condr-experts-other.sock")),
+            );
+            other.status = ConnectionStatus::Connected;
+            this.connections.push(other);
+        });
+    });
+    click(window, "sidebar-experts");
+    assert_eq!(window.read(|app| view.read(app).experts.device), Some(1));
+    window.update(|window, cx| view.update(cx, |this, cx| this.remove_server(1, window, cx)));
+    assert_eq!(window.read(|app| view.read(app).experts.device), Some(2));
+}

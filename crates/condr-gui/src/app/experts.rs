@@ -241,6 +241,22 @@ impl Condr {
         }
     }
 
+    /// The Device the page shows is gone: the page shows another, as opening it would,
+    /// and drops what it showed of the gone one.
+    pub(in crate::app) fn forget_experts_device(&mut self, key: ConnectionKey) {
+        if self.experts.device != Some(key) {
+            return;
+        }
+        self.experts = ExpertsPage {
+            device: self.connections.first().map(|connection| connection.key),
+            ..ExpertsPage::default()
+        };
+        if let Some(key) = self.experts.device {
+            self.list_teams(key);
+            self.ask_task_agents(key);
+        }
+    }
+
     fn choose_experts_device(
         &mut self,
         key: ConnectionKey,

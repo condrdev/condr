@@ -367,6 +367,7 @@ impl Condr {
             .collect();
         self.close_windows(&windows, cx);
         self.connections.remove(index);
+        self.forget_experts_device(key);
         self.save_servers(cx);
         self.clear_connection_gui_state(key, cx);
         self.sync_sidebar_workspace_open(cx);
