@@ -1066,12 +1066,15 @@ pub(super) fn handle_client(
                 teardown,
                 include,
             } => {
+                // Shutdown waits for a save, so the approvals it records are kept (ADR 0053).
+                let operation = lifecycle.begin_operation();
                 let root = repository_root(&state, server_id, session_id, workspace_id);
                 let (state, outbound) = (Arc::clone(&state), outbound.clone());
                 thread::spawn(move || {
                     let _files = REPOSITORY_FILES.lock().or_abort();
                     let result = answer_or_fail(
                         || {
+                            let _operation = operation.ok_or(SERVER_STOPPING)?;
                             let root = condr_core::commands_root(&root?);
                             save_repository_settings(
                                 &state,
@@ -1103,12 +1106,15 @@ pub(super) fn handle_client(
                 configurations,
                 renamed,
             } => {
+                // As `SaveRepositorySettings`.
+                let operation = lifecycle.begin_operation();
                 let root = repository_root(&state, server_id, session_id, workspace_id);
                 let (state, outbound) = (Arc::clone(&state), outbound.clone());
                 thread::spawn(move || {
                     let _files = REPOSITORY_FILES.lock().or_abort();
                     let result = answer_or_fail(
                         || {
+                            let _operation = operation.ok_or(SERVER_STOPPING)?;
                             let root = condr_core::commands_root(&root?);
                             save_run_configurations(&state, &root, &configurations, &renamed)?;
                             repository_settings(&state, &root)
@@ -1259,18 +1265,24 @@ pub(super) fn handle_client(
                 mutation,
             } => {
                 // A recursive delete or a slow mount can take long: off this loop, which
-                // also carries the Client's terminal input (ADR 0045).
+                // also carries the Client's terminal input (ADR 0045). Shutdown waits for it,
+                // so a rename it records reaches the Snapshot (ADR 0053).
+                let operation = lifecycle.begin_operation();
                 let state = Arc::clone(&state);
                 let outbound = outbound.clone();
                 thread::spawn(move || {
                     let result = answer_or_fail(
-                        || match workspace_root(&state, server_id, session_id, workspace_id) {
-                            Ok(root) => {
+                        || match (
+                            &operation,
+                            workspace_root(&state, server_id, session_id, workspace_id),
+                        ) {
+                            (None, _) => FileMutationResult::Failed(SERVER_STOPPING.into()),
+                            (Some(_), Ok(root)) => {
                                 let result = condr_core::mutate_file(&root, &mutation);
                                 files_mutated(&state, workspace_id, &mutation, &result);
                                 result
                             }
-                            Err(error) => FileMutationResult::Failed(error),
+                            (Some(_), Err(error)) => FileMutationResult::Failed(error),
                         },
                         FileMutationResult::Failed,
                     );
@@ -1604,6 +1616,8 @@ fn agent_request(
         state.handle_agent(client_id, outbound, command, installations, launch);
     }
 }
+
+const SERVER_STOPPING: &str = "the Server is stopping";
 
 const NOT_IN_REPOSITORY: &str = "the path is not in a Git repository of the Workspace";
 

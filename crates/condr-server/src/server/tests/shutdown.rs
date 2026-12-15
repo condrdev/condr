@@ -570,3 +570,99 @@ fn disconnect_during_worktree_creation_ends_the_connection_and_starts_its_termin
     test.server_thread.take().unwrap().join().unwrap().unwrap();
     assert_eq!(test.handle.lifecycle.state.lock().unwrap().operations, 0);
 }
+
+/// A stopping Server has already handed off its Snapshot and approvals, or is about to: a
+/// file write or a Repository Settings save that came in then is refused, not done and
+/// left unrecorded (ADR 0053).
+#[test]
+fn a_stopping_server_refuses_file_writes_and_repository_settings_saves() {
+    let root = std::env::temp_dir().join(format!(
+        "condr-server-stopping-writes-{}-{}",
+        std::process::id(),
+        unique_suffix()
+    ));
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("notes.txt"), "one\n").unwrap();
+
+    let (handle, endpoint, thread) = start();
+    let connection = ClientConnection::connect(&endpoint, "stopping-writes").unwrap();
+    let bootstrap = connection.bootstrap().unwrap().clone();
+    let mut stream = connection.into_stream();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let workspace_id = handle
+        .state
+        .lock()
+        .unwrap()
+        .session
+        .create_workspace(root.clone())
+        .unwrap();
+    let (server_id, session_id) = (bootstrap.server_id, bootstrap.session_id);
+    let mut ask = |message: ClientMessage| {
+        condr_core::protocol::write_message(&mut stream, &message).unwrap();
+        wait_for_message(&mut stream, |reply| {
+            matches!(
+                reply,
+                ServerMessage::FileMutated { .. } | ServerMessage::RepositorySettings { .. }
+            )
+        })
+    };
+    handle.lifecycle.begin_stop();
+
+    let ServerMessage::FileMutated { result, .. } = ask(ClientMessage::MutateFile {
+        server_id,
+        session_id,
+        request_id: 1,
+        workspace_id,
+        mutation: FileMutation::Write {
+            path: "notes.txt".into(),
+            text: "two\n".into(),
+            base: None,
+        },
+    }) else {
+        unreachable!("MutateFile is answered with FileMutated");
+    };
+    assert_eq!(
+        result,
+        FileMutationResult::Failed("the Server is stopping".into())
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("notes.txt")).unwrap(),
+        "one\n"
+    );
+
+    for save in [
+        ClientMessage::SaveRepositorySettings {
+            server_id,
+            session_id,
+            request_id: 2,
+            workspace_id,
+            setup: Some("make setup".into()),
+            teardown: None,
+            include: None,
+        },
+        ClientMessage::SaveRunConfigurations {
+            server_id,
+            session_id,
+            request_id: 3,
+            workspace_id,
+            configurations: vec![condr_core::RunConfiguration {
+                name: "dev".into(),
+                command: "make dev".into(),
+                parallel: false,
+            }],
+            renamed: Vec::new(),
+        },
+    ] {
+        let ServerMessage::RepositorySettings { result, .. } = ask(save) else {
+            unreachable!("a save is answered with RepositorySettings");
+        };
+        assert_eq!(result, Err("the Server is stopping".into()));
+    }
+    assert!(!root.join("condr.toml").exists(), "a refused save wrote");
+
+    handle.stop();
+    thread.join().unwrap().unwrap();
+    let _ = std::fs::remove_dir_all(root);
+}
