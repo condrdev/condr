@@ -464,7 +464,7 @@ fn prepare(
             let result = Layouts::own(state, lifecycle)
                 .commit(|state| {
                     let effect = apply_prepared_external_layout(state, prepared);
-                    claimed(state, id, effect)
+                    claimed(state, id, title, effect)
                 })
                 .map_err(failed)?;
             created(result, made)
@@ -517,7 +517,7 @@ fn prepare(
             let result = Layouts::own(state, lifecycle)
                 .commit(|state| {
                     let effect = apply_prepared_external_layout(state, prepared);
-                    claimed(state, id, effect)
+                    claimed(state, id, title, effect)
                 })
                 .map_err(failed)?;
             created(result, made)
@@ -526,19 +526,32 @@ fn prepare(
 }
 
 /// Claims a Workspace a Start created as it is created, so no other Start takes it for
-/// its own before this one links it.
+/// its own before this one links it, and names its Tab after the Task, as a new Tab in an
+/// open Workspace is, rather than after the Agent's own terminal title.
 fn claimed(
     state: &mut RuntimeState,
     id: TaskId,
-    effect: Result<LayoutEffect, String>,
+    title: &str,
+    mut effect: Result<LayoutEffect, String>,
 ) -> Result<LayoutEffect, String> {
     if let Ok(LayoutEffect {
-        result: LayoutResult::WorkspaceCreated { workspace_id, .. },
+        result:
+            LayoutResult::WorkspaceCreated {
+                workspace_id,
+                tab_id,
+                ..
+            },
+        event,
         ..
-    }) = &effect
-        && let Some(tasks) = state.tasks.as_mut()
+    }) = &mut effect
     {
-        tasks.claims.insert(id, *workspace_id);
+        if let Some(tasks) = state.tasks.as_mut() {
+            tasks.claims.insert(id, *workspace_id);
+        }
+        if state.session.rename_tab(*tab_id, title) {
+            state.schedule_snapshot(state.session.snapshot());
+            *event = state.layout_changed_event();
+        }
     }
     effect
 }

@@ -477,7 +477,7 @@ fn a_new_worktree_start_commits_and_continue_follows_the_record() {
     // A start point the person picked is where the branch forks and its base (ADR 0083).
     run_git(&repository, &["branch", "release"]);
 
-    let (workspace, _, _) = start_task(
+    let (workspace, tab, _) = start_task(
         &mut connection,
         task,
         Some(StartPlace::NewWorktree {
@@ -492,6 +492,11 @@ fn a_new_worktree_start_commits_and_continue_follows_the_record() {
     thread::sleep(Duration::from_millis(300));
     let session = fixture.session();
     let created = session.workspace(workspace).expect("nothing is undone");
+    assert_eq!(
+        session.tab(tab).unwrap().name(),
+        "修复输入法",
+        "named after the Task, not the Agent's terminal title"
+    );
     let association = created.worktree().unwrap();
     assert!(association.is_managed());
     assert_eq!(association.parent_workspace_id(), repository_workspace);
@@ -533,7 +538,12 @@ fn a_new_worktree_start_commits_and_continue_follows_the_record() {
     // Without the repository's Workspace, it opens as a plain Workspace.
     close(&mut connection, reopened);
     close(&mut connection, repository_workspace);
-    let (plain, _, _) = start_task(&mut connection, task, Some(StartPlace::Continue)).unwrap();
+    let (plain, plain_tab, _) =
+        start_task(&mut connection, task, Some(StartPlace::Continue)).unwrap();
+    assert_eq!(
+        fixture.session().tab(plain_tab).unwrap().name(),
+        "修复输入法"
+    );
     assert!(
         get(&mut connection, task).made_workspace,
         "a plain folder opened again"
