@@ -489,16 +489,19 @@ pub(super) fn reply_task(
 }
 
 /// One `ClientMessage::Task`. Says whether the connection must close.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn handle_task_request(
-    state: &Arc<Mutex<RuntimeState>>,
-    lifecycle: &Arc<ServerLifecycle>,
-    layouts: &ClientLayouts,
-    outbound: &ClientWriter,
+    requester: &Requester,
     server_id: ServerId,
     request_id: u64,
     command: TaskCommand,
 ) -> bool {
+    let Requester {
+        state,
+        lifecycle,
+        layouts,
+        outbound,
+        ..
+    } = requester;
     {
         let state = state.lock().or_abort();
         // A build without the store answers as a Server that predates Tasks.

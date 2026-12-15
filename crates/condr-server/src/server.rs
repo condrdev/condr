@@ -4,6 +4,7 @@ mod client;
 mod clipboard_image;
 mod clones;
 mod config;
+mod files;
 mod images;
 mod launch;
 mod layout;
@@ -11,6 +12,7 @@ mod local;
 mod pairing;
 mod push;
 mod recovery;
+mod request;
 mod stored;
 mod streams;
 mod subscriptions;
@@ -57,6 +59,8 @@ use config::{
     load_shell, load_shell_integration, load_worktree_root, save_proxy, save_shell,
     save_shell_integration,
 };
+#[cfg(test)]
+use files::{files_mutated, refresh_workspace};
 use layout::*;
 #[cfg(test)]
 use local::snapshot_path_for_endpoint;
@@ -66,6 +70,7 @@ use local::{
 };
 use recovery::{observe_terminal_cwds, shutdown_cwd};
 use relative_path::RelativePathBuf;
+use request::*;
 use std::io::{self, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};

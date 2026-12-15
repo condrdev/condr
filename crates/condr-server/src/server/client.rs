@@ -382,6 +382,15 @@ pub(super) fn handle_client(
         Arc::clone(&lifecycle),
         outbound.clone(),
     );
+    let requester = Requester {
+        client_id,
+        state: Arc::clone(&state),
+        lifecycle: Arc::clone(&lifecycle),
+        layouts,
+        outbound: outbound.clone(),
+        may_administer: stream.get_ref().may_administer(),
+        peer_key: stream.get_ref().peer_key(),
+    };
     let mut stopping_server = false;
     loop {
         let message = match condr_core::protocol::read_message_with_limit::<_, ClientMessage>(
@@ -421,7 +430,7 @@ pub(super) fn handle_client(
                     message: condr_core::protocol::UNSUPPORTED_REQUEST.into(),
                 },
             ),
-            ClientMessage::SnapshotRequest { session_id } => layouts.snapshot(session_id),
+            ClientMessage::SnapshotRequest { session_id } => requester.layouts.snapshot(session_id),
             ClientMessage::OverviewRequest { session_id } => {
                 let response = {
                     let state = state.lock().or_abort();
@@ -579,7 +588,9 @@ pub(super) fn handle_client(
                 session_id,
                 request_id,
                 command,
-            } => layouts.handle(server_id, session_id, request_id, command),
+            } => requester
+                .layouts
+                .handle(server_id, session_id, request_id, command),
             ClientMessage::Terminal {
                 server_id,
                 session_id,
@@ -1216,144 +1227,49 @@ pub(super) fn handle_client(
                 request_id,
                 workspace_id,
                 path,
-            } => {
-                // The listing reads the disk, which may be a slow mount: never under the state
-                // lock, nor on this loop, which also carries the Client's terminal input. The
-                // ignore rules are those of the repository the directory is in, if any (ADR
-                // 0073).
-                let repository = repository_holding(&state, workspace_id, &path);
-                let root = workspace_root(&state, server_id, session_id, workspace_id);
-                let outbound = outbound.clone();
-                #[cfg(test)]
-                let state = Arc::clone(&state);
-                thread::spawn(move || {
-                    let result = answer_or_fail(
-                        || {
-                            #[cfg(test)]
-                            RuntimeState::panic_if_injected(
-                                &state,
-                                "list-directory",
-                                workspace_id.as_u64(),
-                            );
-                            let mut listing = condr_core::list_directory(&root?, &path)?;
-                            if let Some(repository) = repository {
-                                repository.mark_ignored(&path, &mut listing);
-                            }
-                            Ok(listing)
-                        },
-                        Err,
-                    );
-                    queue_message(
-                        &outbound,
-                        ServerMessage::Directory {
-                            request_id,
-                            workspace_id,
-                            path,
-                            result,
-                        },
-                    )
-                });
-                false
-            }
+            } => files::list_directory(
+                &requester,
+                server_id,
+                session_id,
+                request_id,
+                workspace_id,
+                path,
+            ),
             ClientMessage::ReadFile {
                 server_id,
                 session_id,
                 request_id,
                 workspace_id,
                 path,
-            } => {
-                // As a listing.
-                let root = workspace_root(&state, server_id, session_id, workspace_id);
-                let outbound = outbound.clone();
-                #[cfg(test)]
-                let state = Arc::clone(&state);
-                thread::spawn(move || {
-                    let result = answer_or_fail(
-                        || {
-                            #[cfg(test)]
-                            RuntimeState::panic_if_injected(
-                                &state,
-                                "read-file",
-                                workspace_id.as_u64(),
-                            );
-                            condr_core::read_file(&root?, &path)
-                        },
-                        Err,
-                    );
-                    queue_message(
-                        &outbound,
-                        ServerMessage::FileContent {
-                            request_id,
-                            workspace_id,
-                            path,
-                            result,
-                        },
-                    )
-                });
-                false
-            }
+            } => files::read_file(
+                &requester,
+                server_id,
+                session_id,
+                request_id,
+                workspace_id,
+                path,
+            ),
             ClientMessage::MutateFile {
                 server_id,
                 session_id,
                 request_id,
                 workspace_id,
                 mutation,
-            } => {
-                // A recursive delete or a slow mount can take long: off this loop, which
-                // also carries the Client's terminal input (ADR 0045). Shutdown waits for it,
-                // so a rename it records reaches the Snapshot (ADR 0053).
-                let operation = lifecycle.begin_operation();
-                let state = Arc::clone(&state);
-                let outbound = outbound.clone();
-                thread::spawn(move || {
-                    let result = answer_or_fail(
-                        || match (
-                            &operation,
-                            workspace_root(&state, server_id, session_id, workspace_id),
-                        ) {
-                            (None, _) => FileMutationResult::Failed(SERVER_STOPPING.into()),
-                            (Some(_), Ok(root)) => {
-                                let result = condr_core::mutate_file(&root, &mutation);
-                                files_mutated(&state, workspace_id, &mutation, &result);
-                                result
-                            }
-                            (Some(_), Err(error)) => FileMutationResult::Failed(error),
-                        },
-                        FileMutationResult::Failed,
-                    );
-                    queue_message(
-                        &outbound,
-                        ServerMessage::FileMutated {
-                            request_id,
-                            workspace_id,
-                            result,
-                        },
-                    )
-                });
-                false
-            }
+            } => files::mutate_file(
+                &requester,
+                server_id,
+                session_id,
+                request_id,
+                workspace_id,
+                mutation,
+            ),
             ClientMessage::RefreshWorkspace {
                 server_id,
                 session_id,
                 workspace_id,
-            } => match refresh_workspace(&state, server_id, session_id, workspace_id) {
-                Ok(()) => false,
-                Err(message) => queue_message(&outbound, ServerMessage::Error { message }),
-            },
+            } => files::refresh(&requester, server_id, session_id, workspace_id),
             ClientMessage::BrowseDirectory { request_id, path } => {
-                // Any path may be a slow or hung mount, so it is read off this loop, which
-                // also carries the Client's terminal input.
-                let outbound = outbound.clone();
-                thread::spawn(move || {
-                    queue_message(
-                        &outbound,
-                        ServerMessage::BrowsedDirectory {
-                            request_id,
-                            result: answer_or_fail(|| condr_core::browse_directory(&path), Err),
-                        },
-                    )
-                });
-                false
+                files::browse_directory(&requester, request_id, path)
             }
             ClientMessage::Agent {
                 server_id,
@@ -1374,6 +1290,7 @@ pub(super) fn handle_client(
                 let (state, lifecycle, outbound) =
                     (Arc::clone(&state), Arc::clone(&lifecycle), outbound.clone());
                 let start = matches!(command, condr_core::protocol::AgentCommand::Start { .. });
+                let client_id = requester.client_id;
                 let request = move || {
                     agent_request(
                         &state, &lifecycle, &outbound, client_id, server_id, session_id, command,
@@ -1404,14 +1321,14 @@ pub(super) fn handle_client(
                 &state,
                 server_id,
                 setting,
-                stream.get_ref().may_administer(),
+                requester.may_administer,
                 client_id,
                 &outbound,
             ),
             ClientMessage::StopServer { server_id } => {
                 let known_server = state.lock().or_abort().server_id;
                 // A paired Device that stopped the Server could not start it again.
-                if !stream.get_ref().may_administer() {
+                if !requester.may_administer {
                     queue_message(
                         &outbound,
                         ServerMessage::Error {
@@ -1460,16 +1377,15 @@ pub(super) fn handle_client(
                             | ServerAdminCommand::SaveP2p { .. }
                             | ServerAdminCommand::Restart
                     );
-                    let response = if reachability && !stream.get_ref().may_administer() {
+                    let response = if reachability && !requester.may_administer {
                         ServerMessage::Error {
                             message: "only a local or SSH connection may change how other devices \
                                   reach this one"
                                 .into(),
                         }
                     } else if let ServerAdminCommand::Revoke { key } = &command
-                        && stream
-                            .get_ref()
-                            .peer_key()
+                        && requester
+                            .peer_key
                             .is_some_and(|own| own.matches_prefix(key))
                     {
                         ServerMessage::Error {
@@ -1525,16 +1441,12 @@ pub(super) fn handle_client(
                 server_id,
                 request_id,
                 command,
-            } => tasks::handle_task_request(
-                &state, &lifecycle, &layouts, &outbound, server_id, request_id, command,
-            ),
+            } => tasks::handle_task_request(&requester, server_id, request_id, command),
             ClientMessage::Team {
                 server_id,
                 request_id,
                 command,
-            } => teams::handle_team_request(
-                &state, &lifecycle, &outbound, server_id, request_id, command,
-            ),
+            } => teams::handle_team_request(&requester, server_id, request_id, command),
             ClientMessage::WatchTeamLog { workspaces } => {
                 state
                     .lock()
@@ -1564,13 +1476,12 @@ pub(super) fn handle_client(
     if stopping_server {
         stop.store(true, Ordering::Release);
     }
-    drop(layouts);
+    // The writer ends once every handle on it is gone.
+    drop(requester);
     drop(outbound);
     let _ = writer.join();
 }
 
-/// The Root Directory a Files request reads under, or why it cannot; takes and releases
-/// the state lock so the disk is read outside it.
 /// The largest Git History page a Client may ask for; the wire refuses more (ADR 0046).
 const MAX_LOG_PAGE: u32 = 1000;
 
@@ -1652,12 +1563,10 @@ fn agent_request(
     }
 }
 
-const SERVER_STOPPING: &str = "the Server is stopping";
-
 const NOT_IN_REPOSITORY: &str = "the path is not in a Git repository of the Workspace";
 
 /// The repository of a Workspace that holds `path`, relative to the Root (ADR 0073).
-fn repository_holding(
+pub(super) fn repository_holding(
     state: &Arc<Mutex<RuntimeState>>,
     workspace_id: WorkspaceId,
     path: &relative_path::RelativePath,
@@ -1733,20 +1642,6 @@ fn workspace_repository(
         .find(|git| git.repository.directory() == directory)
         .map(|git| git.repository.clone())
         .ok_or_else(|| "the Workspace has no such Git repository".to_string())
-}
-
-fn workspace_root(
-    state: &Arc<Mutex<RuntimeState>>,
-    server_id: ServerId,
-    session_id: SessionId,
-    workspace_id: WorkspaceId,
-) -> Result<PathBuf, String> {
-    checked_root(
-        &state.lock().or_abort(),
-        server_id,
-        session_id,
-        workspace_id,
-    )
 }
 
 /// The root of the Workspace whose repository the Workspace follows (ADR 0086), which
@@ -1880,81 +1775,6 @@ fn save_run_configurations(
         }
     }
     Ok(())
-}
-
-fn checked_root(
-    state: &RuntimeState,
-    server_id: ServerId,
-    session_id: SessionId,
-    workspace_id: WorkspaceId,
-) -> Result<PathBuf, String> {
-    checked_workspace(state, server_id, session_id, workspace_id)
-        .map(|workspace| workspace.root_directory().to_path_buf())
-}
-
-fn checked_workspace(
-    state: &RuntimeState,
-    server_id: ServerId,
-    session_id: SessionId,
-    workspace_id: WorkspaceId,
-) -> Result<&condr_core::Workspace, String> {
-    if server_id != state.server_id {
-        Err("unknown Server".into())
-    } else if session_id != state.session_id {
-        Err("unknown Session".into())
-    } else {
-        state
-            .session
-            .workspace(workspace_id)
-            .ok_or_else(|| "unknown Workspace".into())
-    }
-}
-
-/// `RefreshWorkspace` (ADR 0046): the forced scan a file mutation asks for (ADR 0045), so
-/// Files and Changes catch up with whatever the watcher missed.
-pub(super) fn refresh_workspace(
-    state: &Arc<Mutex<RuntimeState>>,
-    server_id: ServerId,
-    session_id: SessionId,
-    workspace_id: WorkspaceId,
-) -> Result<(), String> {
-    workspace_root(state, server_id, session_id, workspace_id)?;
-    if let Some(watcher) = &state.lock().or_abort().git_watcher {
-        watcher.refresh(workspace_id);
-    }
-    Ok(())
-}
-
-/// What every Client learns after a file mutation that may have changed the disk, even
-/// partway: a rename moves the Preview Pane with its file, and a forced scan publishes
-/// `WorkspaceFilesChanged` and Git status, since the watcher skips ignored paths.
-pub(super) fn files_mutated(
-    state: &Arc<Mutex<RuntimeState>>,
-    workspace_id: WorkspaceId,
-    mutation: &FileMutation,
-    result: &FileMutationResult,
-) {
-    if matches!(
-        result,
-        FileMutationResult::Conflict | FileMutationResult::Invalid(_)
-    ) {
-        return;
-    }
-    let mut state = state.lock().or_abort();
-    if let (FileMutation::Rename { from, to }, FileMutationResult::Done { .. }) = (mutation, result)
-    {
-        let mut candidate = state.session.clone();
-        // A layout change that asks no Client to show it.
-        if candidate.follow_rename(workspace_id, from, to) {
-            match commit_layout_candidate(&mut state, candidate, None, None) {
-                Ok(effect) => state.publish_background(effect.event),
-                Err(error) => tracing::warn!("the Preview Pane did not follow a rename: {error}"),
-            }
-        }
-    }
-    if let Some(watcher) = &state.git_watcher {
-        watcher.refresh(workspace_id);
-    }
 }
 
 fn server_admin(

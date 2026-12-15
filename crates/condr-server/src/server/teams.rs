@@ -1058,13 +1058,17 @@ pub(super) fn write_private(file: &std::path::Path, text: &str) -> io::Result<()
 /// Client's loop; everything else answers under the lock. Says whether the connection
 /// must close.
 pub(super) fn handle_team_request(
-    state: &Arc<Mutex<RuntimeState>>,
-    lifecycle: &Arc<ServerLifecycle>,
-    outbound: &ClientWriter,
+    requester: &Requester,
     server_id: ServerId,
     request_id: u64,
     command: TeamCommand,
 ) -> bool {
+    let Requester {
+        state,
+        lifecycle,
+        outbound,
+        ..
+    } = requester;
     {
         let state = state.lock().or_abort();
         if state.teams.is_none() || state.server_id != server_id {
