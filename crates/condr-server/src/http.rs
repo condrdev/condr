@@ -1,11 +1,11 @@
-//! The HTTP client of Condr Cloud's pushes (ADR 0047) and `condr server upgrade`
-//! (ADR 0097), through this machine's proxy (ADR 0038).
+//! The HTTP client of Condr Cloud's pushes (ADR 0047), `condr server upgrade` (ADR 0097)
+//! and the GUI's update check (ADR 0029), through this machine's proxy (ADR 0038).
 
 use std::io;
 
 use condr_core::{ProxyMode, ProxySetting};
 
-pub(crate) fn client(
+pub fn client(
     builder: reqwest::ClientBuilder,
     proxy: &ProxySetting,
 ) -> io::Result<reqwest::Client> {

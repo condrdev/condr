@@ -4,7 +4,7 @@ pub mod autostart;
 mod client;
 mod client_writer;
 mod endpoint;
-mod http;
+pub mod http;
 pub mod install;
 pub mod logging;
 #[cfg(unix)]

@@ -7,6 +7,7 @@ mod apca;
 mod app;
 mod assets;
 mod color_scheme;
+mod http_client;
 mod i18n;
 mod interface_colors;
 mod terminal_element;

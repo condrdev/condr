@@ -92,7 +92,7 @@ fn a_settings_draft_survives_failed_send_and_saved_feedback_stays_on_its_device(
 /// under Manual, and only this machine's proxy reaches the GUI's HTTP client.
 #[test]
 fn settings_pages_follow_the_device_and_the_proxy_reaches_only_this_machines_client() {
-    use crate::app::updates::HttpProxy;
+    use crate::http_client::HttpProxy;
     let _serial_guard = acquire_visual_test_lock();
     let mut cx = TestAppContext::single();
     cx.update(gpui_kit::init);

@@ -341,8 +341,10 @@ fn find_searches_the_panes_history_from_a_bar_over_it() {
             this.terminal_command(
                 1,
                 pane_id,
+                // `read` holds the shell: its next prompt would add cells to shape whenever
+                // it happened to land, before the count below or after it.
                 TerminalCommand::Text(
-                    "printf 'FOUND_%s\\n' ME; i=0; while [ $i -lt 200 ]; do echo CONDR_ROW_$i; i=$((i+1)); done\r"
+                    "printf 'FOUND_%s\\n' ME; i=0; while [ $i -lt 200 ]; do echo CONDR_ROW_$i; i=$((i+1)); done; read _\r"
                         .into(),
                 ),
             );

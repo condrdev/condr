@@ -45,13 +45,10 @@ filedescriptor = "0.8.3"
 interprocess = "2.4.2"
 nix = { version = "0.28.0", features = ["fs", "hostname", "poll", "process"] }
 # GPUI Kit owns the matching GPUI, component, platform, and asset dependencies.
-gpui-kit = "0.13"
-# The three Kit-managed crates declared directly: Kit builds them but does not re-export
-# them, and the GUI's HTTP client for the update check (ADR 0029), built with the proxy
-# ADR 0038 sets, is their only user. Keep them on Kit's gpui-pre line.
-gpui-pre-reqwest-client = "0.3"
-gpui-pre-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots"] }
-gpui-pre-http-client-tls = "0.3"
+gpui-kit = "1.0"
+# Turns the update check's response into GPUI's `AsyncBody` (ADR 0029); already built for
+# GPUI's HTTP client.
+futures = "0.3"
 # The Preview Pane's line diff for its change marks (ADR 0050); Kit already builds it into
 # the GUI for its `Diff`, so this adds no code. Keep it on Kit's version.
 similar = "2.7"
@@ -72,7 +69,7 @@ nucleo-matcher = { version = "0.3", default-features = false, features = ["unico
 objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGEventSource", "CGEventTypes"] }
 # Reads GPUI's `AsyncBody`, a `futures::AsyncRead`; already built for GPUI.
 futures-lite = "2"
-gpui-fps = "0.6"
+gpui-fps = "1.0"
 image = { version = "0.25.10", default-features = false, features = ["bmp", "png"] }
 # Kitty graphics (ADR 0065): the VT decodes a program's PNG and the Server encodes images.
 png = "0.18"
@@ -149,11 +146,11 @@ debug = "limited"
 [profile.dev.package]
 bytes = { opt-level = 3 }
 prost = { opt-level = 3 }
-gpui-pre = { opt-level = 3 }
-gpui-pre-platform = { opt-level = 3 }
-gpui-pre-windows = { opt-level = 3 }
-gpui-pre-apple = { opt-level = 3 }
-gpui-pre-macos = { opt-level = 3 }
+gpui = { opt-level = 3 }
+gpui_platform = { opt-level = 3 }
+gpui_platform_windows = { opt-level = 3 }
+gpui_platform_apple = { opt-level = 3 }
+gpui_platform_macos = { opt-level = 3 }
 gpui-base = { opt-level = 3 }
 gpui-component = { opt-level = 3 }
 gpui-kit = { opt-level = 3 }

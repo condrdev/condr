@@ -253,6 +253,10 @@ impl Condr {
                             .label(t!("dialogs.copy"))
                             .small()
                             .ghost()
+                            // As tall as a line of the message: Kit centres its icon on the
+                            // first line and the message on the row, which a taller button
+                            // would pull apart.
+                            .h_5()
                             .on_click(move |_, _, cx| {
                                 cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
                             })

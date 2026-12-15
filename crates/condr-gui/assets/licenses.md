@@ -5079,11 +5079,11 @@ THE SOFTWARE.
 
 ## Overview of licenses
 
-* Apache License 2.0 (662)
-* MIT License (202)
-* Unicode License v3 (24)
-* BSD 3-Clause "New" or "Revised" License (12)
-* ISC License (8)
+* Apache License 2.0 (641)
+* MIT License (203)
+* Unicode License v3 (23)
+* BSD 3-Clause "New" or "Revised" License (10)
+* ISC License (6)
 * BSD Zero Clause License (4)
 * Mozilla Public License 2.0 (4)
 * zlib License (4)
@@ -6246,14 +6246,11 @@ Used by:
 
 * [windows-collections 0.2.0](https://github.com/microsoft/windows-rs)
 * [windows-collections 0.3.2](https://github.com/microsoft/windows-rs)
-* [windows-core 0.58.0](https://github.com/microsoft/windows-rs)
 * [windows-core 0.61.2](https://github.com/microsoft/windows-rs)
 * [windows-core 0.62.2](https://github.com/microsoft/windows-rs)
 * [windows-future 0.2.1](https://github.com/microsoft/windows-rs)
 * [windows-future 0.3.2](https://github.com/microsoft/windows-rs)
-* [windows-implement 0.58.0](https://github.com/microsoft/windows-rs)
 * [windows-implement 0.60.2](https://github.com/microsoft/windows-rs)
-* [windows-interface 0.58.0](https://github.com/microsoft/windows-rs)
 * [windows-interface 0.59.3](https://github.com/microsoft/windows-rs)
 * [windows-link 0.1.3](https://github.com/microsoft/windows-rs)
 * [windows-link 0.101.0](https://github.com/microsoft/windows-rs)
@@ -6261,37 +6258,25 @@ Used by:
 * [windows-numerics 0.2.0](https://github.com/microsoft/windows-rs)
 * [windows-numerics 0.3.1](https://github.com/microsoft/windows-rs)
 * [windows-registry 0.101.0](https://github.com/microsoft/windows-rs)
-* [windows-registry 0.4.0](https://github.com/microsoft/windows-rs)
 * [windows-registry 0.6.1](https://github.com/microsoft/windows-rs)
 * [windows-result 0.101.0](https://github.com/microsoft/windows-rs)
-* [windows-result 0.2.0](https://github.com/microsoft/windows-rs)
 * [windows-result 0.3.4](https://github.com/microsoft/windows-rs)
 * [windows-result 0.4.1](https://github.com/microsoft/windows-rs)
-* [windows-strings 0.1.0](https://github.com/microsoft/windows-rs)
 * [windows-strings 0.101.0](https://github.com/microsoft/windows-rs)
-* [windows-strings 0.3.1](https://github.com/microsoft/windows-rs)
 * [windows-strings 0.4.2](https://github.com/microsoft/windows-rs)
 * [windows-strings 0.5.1](https://github.com/microsoft/windows-rs)
 * [windows-sys 0.101.0](https://github.com/microsoft/windows-rs)
-* [windows-sys 0.48.0](https://github.com/microsoft/windows-rs)
 * [windows-sys 0.52.0](https://github.com/microsoft/windows-rs)
 * [windows-sys 0.59.0](https://github.com/microsoft/windows-rs)
 * [windows-sys 0.61.2](https://github.com/microsoft/windows-rs)
-* [windows-targets 0.48.5](https://github.com/microsoft/windows-rs)
 * [windows-targets 0.52.6](https://github.com/microsoft/windows-rs)
-* [windows-targets 0.53.5](https://github.com/microsoft/windows-rs)
 * [windows-threading 0.1.0](https://github.com/microsoft/windows-rs)
 * [windows-threading 0.2.1](https://github.com/microsoft/windows-rs)
 * [windows-version 0.1.7](https://github.com/microsoft/windows-rs)
-* [windows 0.58.0](https://github.com/microsoft/windows-rs)
 * [windows 0.61.3](https://github.com/microsoft/windows-rs)
 * [windows 0.62.2](https://github.com/microsoft/windows-rs)
-* [windows_x86_64_gnu 0.48.5](https://github.com/microsoft/windows-rs)
 * [windows_x86_64_gnu 0.52.6](https://github.com/microsoft/windows-rs)
-* [windows_x86_64_gnu 0.53.1](https://github.com/microsoft/windows-rs)
-* [windows_x86_64_msvc 0.48.5](https://github.com/microsoft/windows-rs)
 * [windows_x86_64_msvc 0.52.6](https://github.com/microsoft/windows-rs)
-* [windows_x86_64_msvc 0.53.1](https://github.com/microsoft/windows-rs)
 
                                  Apache License
                            Version 2.0, January 2004
@@ -6482,6 +6467,218 @@ Used by:
       identification within third-party archives.
 
    Copyright (c) Microsoft Corporation.
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+
+
+--------------------------------------------------------------------------------
+
+### Apache License 2.0
+
+Used by:
+
+* [macro_rules_attribute-proc_macro 0.2.3](https://github.com/danielhenrymantilla/macro_rules_attribute-rs)
+* [macro_rules_attribute 0.2.3](https://github.com/danielhenrymantilla/macro_rules_attribute-rs)
+
+                                 Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+   1. Definitions.
+
+      "License" shall mean the terms and conditions for use, reproduction,
+      and distribution as defined by Sections 1 through 9 of this document.
+
+      "Licensor" shall mean the copyright owner or entity authorized by
+      the copyright owner that is granting the License.
+
+      "Legal Entity" shall mean the union of the acting entity and all
+      other entities that control, are controlled by, or are under common
+      control with that entity. For the purposes of this definition,
+      "control" means (i) the power, direct or indirect, to cause the
+      direction or management of such entity, whether by contract or
+      otherwise, or (ii) ownership of fifty percent (50%) or more of the
+      outstanding shares, or (iii) beneficial ownership of such entity.
+
+      "You" (or "Your") shall mean an individual or Legal Entity
+      exercising permissions granted by this License.
+
+      "Source" form shall mean the preferred form for making modifications,
+      including but not limited to software source code, documentation
+      source, and configuration files.
+
+      "Object" form shall mean any form resulting from mechanical
+      transformation or translation of a Source form, including but
+      not limited to compiled object code, generated documentation,
+      and conversions to other media types.
+
+      "Work" shall mean the work of authorship, whether in Source or
+      Object form, made available under the License, as indicated by a
+      copyright notice that is included in or attached to the work
+      (an example is provided in the Appendix below).
+
+      "Derivative Works" shall mean any work, whether in Source or Object
+      form, that is based on (or derived from) the Work and for which the
+      editorial revisions, annotations, elaborations, or other modifications
+      represent, as a whole, an original work of authorship. For the purposes
+      of this License, Derivative Works shall not include works that remain
+      separable from, or merely link (or bind by name) to the interfaces of,
+      the Work and Derivative Works thereof.
+
+      "Contribution" shall mean any work of authorship, including
+      the original version of the Work and any modifications or additions
+      to that Work or Derivative Works thereof, that is intentionally
+      submitted to Licensor for inclusion in the Work by the copyright owner
+      or by an individual or Legal Entity authorized to submit on behalf of
+      the copyright owner. For the purposes of this definition, "submitted"
+      means any form of electronic, verbal, or written communication sent
+      to the Licensor or its representatives, including but not limited to
+      communication on electronic mailing lists, source code control systems,
+      and issue tracking systems that are managed by, or on behalf of, the
+      Licensor for the purpose of discussing and improving the Work, but
+      excluding communication that is conspicuously marked or otherwise
+      designated in writing by the copyright owner as "Not a Contribution."
+
+      "Contributor" shall mean Licensor and any individual or Legal Entity
+      on behalf of whom a Contribution has been received by Licensor and
+      subsequently incorporated within the Work.
+
+   2. Grant of Copyright License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      copyright license to reproduce, prepare Derivative Works of,
+      publicly display, publicly perform, sublicense, and distribute the
+      Work and such Derivative Works in Source or Object form.
+
+   3. Grant of Patent License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      (except as stated in this section) patent license to make, have made,
+      use, offer to sell, sell, import, and otherwise transfer the Work,
+      where such license applies only to those patent claims licensable
+      by such Contributor that are necessarily infringed by their
+      Contribution(s) alone or by combination of their Contribution(s)
+      with the Work to which such Contribution(s) was submitted. If You
+      institute patent litigation against any entity (including a
+      cross-claim or counterclaim in a lawsuit) alleging that the Work
+      or a Contribution incorporated within the Work constitutes direct
+      or contributory patent infringement, then any patent licenses
+      granted to You under this License for that Work shall terminate
+      as of the date such litigation is filed.
+
+   4. Redistribution. You may reproduce and distribute copies of the
+      Work or Derivative Works thereof in any medium, with or without
+      modifications, and in Source or Object form, provided that You
+      meet the following conditions:
+
+      (a) You must give any other recipients of the Work or
+          Derivative Works a copy of this License; and
+
+      (b) You must cause any modified files to carry prominent notices
+          stating that You changed the files; and
+
+      (c) You must retain, in the Source form of any Derivative Works
+          that You distribute, all copyright, patent, trademark, and
+          attribution notices from the Source form of the Work,
+          excluding those notices that do not pertain to any part of
+          the Derivative Works; and
+
+      (d) If the Work includes a "NOTICE" text file as part of its
+          distribution, then any Derivative Works that You distribute must
+          include a readable copy of the attribution notices contained
+          within such NOTICE file, excluding those notices that do not
+          pertain to any part of the Derivative Works, in at least one
+          of the following places: within a NOTICE text file distributed
+          as part of the Derivative Works; within the Source form or
+          documentation, if provided along with the Derivative Works; or,
+          within a display generated by the Derivative Works, if and
+          wherever such third-party notices normally appear. The contents
+          of the NOTICE file are for informational purposes only and
+          do not modify the License. You may add Your own attribution
+          notices within Derivative Works that You distribute, alongside
+          or as an addendum to the NOTICE text from the Work, provided
+          that such additional attribution notices cannot be construed
+          as modifying the License.
+
+      You may add Your own copyright statement to Your modifications and
+      may provide additional or different license terms and conditions
+      for use, reproduction, or distribution of Your modifications, or
+      for any such Derivative Works as a whole, provided Your use,
+      reproduction, and distribution of the Work otherwise complies with
+      the conditions stated in this License.
+
+   5. Submission of Contributions. Unless You explicitly state otherwise,
+      any Contribution intentionally submitted for inclusion in the Work
+      by You to the Licensor shall be under the terms and conditions of
+      this License, without any additional terms or conditions.
+      Notwithstanding the above, nothing herein shall supersede or modify
+      the terms of any separate license agreement you may have executed
+      with Licensor regarding such Contributions.
+
+   6. Trademarks. This License does not grant permission to use the trade
+      names, trademarks, service marks, or product names of the Licensor,
+      except as required for reasonable and customary use in describing the
+      origin of the Work and reproducing the content of the NOTICE file.
+
+   7. Disclaimer of Warranty. Unless required by applicable law or
+      agreed to in writing, Licensor provides the Work (and each
+      Contributor provides its Contributions) on an "AS IS" BASIS,
+      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+      implied, including, without limitation, any warranties or conditions
+      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+      PARTICULAR PURPOSE. You are solely responsible for determining the
+      appropriateness of using or redistributing the Work and assume any
+      risks associated with Your exercise of permissions under this License.
+
+   8. Limitation of Liability. In no event and under no legal theory,
+      whether in tort (including negligence), contract, or otherwise,
+      unless required by applicable law (such as deliberate and grossly
+      negligent acts) or agreed to in writing, shall any Contributor be
+      liable to You for damages, including any direct, indirect, special,
+      incidental, or consequential damages of any character arising as a
+      result of this License or out of the use or inability to use the
+      Work (including but not limited to damages for loss of goodwill,
+      work stoppage, computer failure or malfunction, or any and all
+      other commercial damages or losses), even if such Contributor
+      has been advised of the possibility of such damages.
+
+   9. Accepting Warranty or Additional Liability. While redistributing
+      the Work or Derivative Works thereof, You may choose to offer,
+      and charge a fee for, acceptance of support, warranty, indemnity,
+      or other liability obligations and/or rights consistent with this
+      License. However, in accepting such obligations, You may act only
+      on Your own behalf and on Your sole responsibility, not on behalf
+      of any other Contributor, and only if You agree to indemnify,
+      defend, and hold each Contributor harmless for any liability
+      incurred by, or claims asserted against, such Contributor by reason
+      of your accepting any such warranty or additional liability.
+
+   END OF TERMS AND CONDITIONS
+
+   APPENDIX: How to apply the Apache License to your work.
+
+      To apply the Apache License to your work, attach the following
+      boilerplate notice, with the fields enclosed by brackets "[]"
+      replaced with your own identifying information. (Don't include
+      the brackets!)  The text should be enclosed in the appropriate
+      comment syntax for the file format. We also recommend that a
+      file or class name and description of purpose be included on the
+      same "printed page" as the copyright notice for easier
+      identification within third-party archives.
+
+   Copyright 2019 Daniel Henry-Mantilla <daniel.henry.mantilla@gmail.com>
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -10135,7 +10332,6 @@ limitations under the License.
 
 Used by:
 
-* [gpui-pre-reqwest 0.12.15](https://github.com/seanmonstar/reqwest)
 * [reqwest 0.13.5](https://github.com/seanmonstar/reqwest)
 
                               Apache License
@@ -13518,6 +13714,7 @@ Used by:
 
 * [core_detect 1.0.0](https://github.com/thomcc/core_detect)
 * [gif 0.14.2](https://github.com/image-rs/image-gif)
+* [glow 0.18.0](https://github.com/grovesNL/glow)
 * [weezl 0.1.12](https://github.com/image-rs/weezl)
 
                               Apache License
@@ -13752,13 +13949,11 @@ Used by:
 * [bstr 1.14.0](https://github.com/BurntSushi/bstr)
 * [cc 1.14.0](https://github.com/rust-lang/cc-rs)
 * [cfg-if 1.0.5](https://github.com/rust-lang/cfg-if)
-* [cmake 0.1.58](https://github.com/rust-lang/cmake-rs)
 * [concurrent-queue 2.5.0](https://github.com/smol-rs/concurrent-queue)
 * [const-random-macro 0.1.18](https://github.com/tkaitchuck/constrandom)
 * [const-random 0.1.20](https://github.com/tkaitchuck/constrandom)
 * [core-foundation-sys 0.8.7](https://github.com/servo/core-foundation-rs)
 * [core-foundation 0.10.1](https://github.com/servo/core-foundation-rs)
-* [core-foundation 0.9.4](https://github.com/servo/core-foundation-rs)
 * [core-graphics-types 0.2.0](https://github.com/servo/core-foundation-rs)
 * [core-graphics 0.24.0](https://github.com/servo/core-foundation-rs)
 * [core-text 21.0.0](https://github.com/servo/core-foundation-rs)
@@ -13810,7 +14005,6 @@ Used by:
 * [itertools 0.11.0](https://github.com/rust-itertools/itertools)
 * [itertools 0.14.0](https://github.com/rust-itertools/itertools)
 * [itertools 0.15.0](https://github.com/rust-itertools/itertools)
-* [jobserver 0.1.35](https://github.com/rust-lang/jobserver-rs)
 * [khronos-egl 6.0.0](https://github.com/timothee-haudebourg/khronos-egl)
 * [lazy_static 1.5.1](https://github.com/rust-lang-nursery/lazy-static.rs)
 * [linux-raw-sys 0.12.1](https://github.com/sunfishcode/linux-raw-sys)
@@ -13871,7 +14065,6 @@ Used by:
 * [rustix 0.38.44](https://github.com/bytecodealliance/rustix)
 * [rustix 1.1.6](https://github.com/bytecodealliance/rustix)
 * [rustls-native-certs 0.8.5](https://github.com/rustls/rustls-native-certs)
-* [rustls-pemfile 2.2.0](https://github.com/rustls/pemfile)
 * [rustls 0.23.49](https://github.com/rustls/rustls)
 * [scoped-tls 1.0.1](https://github.com/alexcrichton/scoped-tls)
 * [scopeguard 1.2.0](https://github.com/bluss/scopeguard)
@@ -13892,7 +14085,6 @@ Used by:
 * [swash 0.2.10](https://github.com/dfrg/swash)
 * [symlink 0.1.0](https://gitlab.com/chris-morgan/symlink)
 * [system-configuration-sys 0.6.0](https://github.com/mullvad/system-configuration-rs)
-* [system-configuration 0.6.1](https://github.com/mullvad/system-configuration-rs)
 * [system-configuration 0.8.0](https://github.com/mullvad/system-configuration-rs)
 * [tempfile 3.27.0](https://github.com/Stebalien/tempfile)
 * [tendril 0.4.3](https://github.com/servo/tendril)
@@ -13902,7 +14094,7 @@ Used by:
 * [unicode-bidi 0.3.18](https://github.com/servo/unicode-bidi)
 * [unicode-id 0.3.7](https://github.com/Boshen/unicode-id)
 * [unicode-normalization 0.1.26](https://github.com/unicode-rs/unicode-normalization)
-* [unicode-properties 0.1.5](https://github.com/unicode-rs/unicode-properties)
+* [unicode-properties 0.1.3](https://github.com/unicode-rs/unicode-properties)
 * [unicode-segmentation 1.14.0](https://github.com/unicode-rs/unicode-segmentation)
 * [unicode-vo 0.1.0](https://github.com/RazrFalcon/unicode-vo)
 * [unicode-width 0.1.14](https://github.com/unicode-rs/unicode-width)
@@ -13913,7 +14105,7 @@ Used by:
 * [version_check 0.9.5](https://github.com/SergioBenitez/version_check)
 * [waker-fn 1.2.0](https://github.com/smol-rs/waker-fn)
 * [xml5ever 0.18.1](https://github.com/servo/html5ever)
-* [zed-font-kit 0.14.1-zed](https://github.com/servo/font-kit)
+* [zed-font-kit 0.3.0](https://github.com/servo/font-kit)
 
                               Apache License
                         Version 2.0, January 2004
@@ -14334,8 +14526,8 @@ limitations under the License.
 
 Used by:
 
-* [bit-set 0.10.0](https://github.com/contain-rs/bit-set)
-* [bit-vec 0.9.1](https://github.com/contain-rs/bit-vec)
+* [bit-set 0.11.1](https://github.com/contain-rs/bit-vec)
+* [bit-vec 0.10.2](https://github.com/contain-rs/bit-vec)
 * [downcast-rs 1.2.1](https://github.com/marcianx/downcast-rs)
 * [presser 0.3.1](https://github.com/EmbarkStudios/presser)
 * [qoi 0.4.1](https://github.com/aldanor/qoi-rust)
@@ -14762,6 +14954,7 @@ limitations under the License.
 Used by:
 
 * [hkdf 0.12.4](https://github.com/RustCrypto/KDFs/)
+* [hkdf 0.13.0](https://github.com/RustCrypto/KDFs/)
 
                               Apache License
                         Version 2.0, January 2004
@@ -14972,18 +15165,16 @@ limitations under the License.
 Used by:
 
 * [aes-gcm 0.11.1](https://github.com/RustCrypto/AEADs)
-* [aes 0.8.4](https://github.com/RustCrypto/block-ciphers)
 * [aes 0.9.4](https://github.com/RustCrypto/block-ciphers)
 * [base16ct 1.0.0](https://github.com/RustCrypto/formats)
 * [base64ct 1.8.3](https://github.com/RustCrypto/formats)
 * [blake2 0.11.0](https://github.com/RustCrypto/hashes)
 * [block-buffer 0.10.4](https://github.com/RustCrypto/utils)
 * [block-buffer 0.12.2](https://github.com/RustCrypto/utils)
-* [block-padding 0.3.3](https://github.com/RustCrypto/utils)
-* [cbc 0.1.2](https://github.com/RustCrypto/block-modes)
+* [block-padding 0.4.2](https://github.com/RustCrypto/utils)
+* [cbc 0.2.1](https://github.com/RustCrypto/block-modes)
 * [chacha20 0.10.2](https://github.com/RustCrypto/stream-ciphers)
 * [chacha20poly1305 0.11.0](https://github.com/RustCrypto/AEADs)
-* [cipher 0.4.4](https://github.com/RustCrypto/traits)
 * [cipher 0.5.2](https://github.com/RustCrypto/traits)
 * [const-oid 0.10.3](https://github.com/RustCrypto/formats)
 * [cpubits 0.1.1](https://github.com/RustCrypto/utils)
@@ -14997,10 +15188,10 @@ Used by:
 * [digest 0.11.3](https://github.com/RustCrypto/traits)
 * [ghash 0.6.0](https://github.com/RustCrypto/universal-hashes)
 * [hmac 0.12.1](https://github.com/RustCrypto/MACs)
+* [hmac 0.13.0](https://github.com/RustCrypto/MACs)
 * [hybrid-array 0.4.16](https://github.com/RustCrypto/hybrid-array)
-* [inout 0.1.4](https://github.com/RustCrypto/utils)
 * [inout 0.2.6](https://github.com/RustCrypto/utils)
-* [pbkdf2 0.12.2](https://github.com/RustCrypto/password-hashes/tree/master/pbkdf2)
+* [pbkdf2 0.13.0](https://github.com/RustCrypto/password-hashes)
 * [pem-rfc7468 1.0.0](https://github.com/RustCrypto/formats)
 * [pkcs8 0.11.0](https://github.com/RustCrypto/formats)
 * [poly1305 0.9.1](https://github.com/RustCrypto/universal-hashes)
@@ -16694,7 +16885,6 @@ limitations under the License.
 Used by:
 
 * [async-recursion 1.2.0](https://github.com/dcchut/async-recursion)
-* [glow 0.17.0](https://github.com/grovesNL/glow)
 
                               Apache License
                         Version 2.0, January 2004
@@ -19087,22 +19277,19 @@ limitations under the License.
 
 Used by:
 
-* [accesskit 0.25.2](https://github.com/AccessKit/accesskit)
-* [accesskit_atspi_common 0.21.2](https://github.com/AccessKit/accesskit)
-* [accesskit_consumer 0.39.3](https://github.com/AccessKit/accesskit)
-* [accesskit_macos 0.27.3](https://github.com/AccessKit/accesskit)
-* [accesskit_unix 0.24.2](https://github.com/AccessKit/accesskit)
-* [accesskit_windows 0.35.3](https://github.com/AccessKit/accesskit)
+* [accesskit 0.24.1](https://github.com/AccessKit/accesskit)
+* [accesskit_atspi_common 0.19.1](https://github.com/AccessKit/accesskit)
+* [accesskit_consumer 0.38.0](https://github.com/AccessKit/accesskit)
+* [accesskit_macos 0.26.3](https://github.com/AccessKit/accesskit)
+* [accesskit_unix 0.22.1](https://github.com/AccessKit/accesskit)
+* [accesskit_windows 0.34.0](https://github.com/AccessKit/accesskit)
 * [allocator-api2 0.2.22](https://github.com/zakarumych/allocator-api2)
 * [anyhow 1.0.105](https://github.com/dtolnay/anyhow)
 * [arraydeque 0.5.1](https://github.com/andylokandy/arraydeque)
 * [async-trait 0.1.92](https://github.com/dtolnay/async-trait)
-* [aws-lc-sys 0.48.0](https://github.com/aws/aws-lc-rs)
 * [blake3 1.8.9](https://github.com/BLAKE3-team/BLAKE3)
 * [constant_time_eq 0.6.2](https://codeberg.org/cesarb/constant_time_eq)
-* [dirs-sys 0.4.1](https://github.com/dirs-dev/dirs-sys-rs)
 * [dirs-sys 0.5.0](https://github.com/dirs-dev/dirs-sys-rs)
-* [dirs 5.0.1](https://github.com/soc/dirs-rs)
 * [dirs 6.0.0](https://github.com/soc/dirs-rs)
 * [dispatch2 0.3.1](https://github.com/madsmtm/objc2)
 * [document-features 0.2.12](https://github.com/slint-ui/document-features)
@@ -19164,9 +19351,9 @@ Used by:
 * [gix-zlib 0.4.1](https://github.com/GitoxideLabs/gitoxide)
 * [gix 0.91.0](https://github.com/GitoxideLabs/gitoxide)
 * [gl_generator 0.14.0](https://github.com/brendanzab/gl-rs/)
-* [gpui-fps 0.6.4](https://github.com/longbridge/gpui-kit/tree/main/crates/fps)
-* [gpui-kit-assets 0.13.0](https://github.com/longbridge/gpui-kit)
-* [gpui-kit 0.13.0](https://github.com/longbridge/gpui-kit)
+* [gpui-fps 1.0.0](https://github.com/longbridge/gpui-kit/tree/main/crates/fps)
+* [gpui-kit-assets 1.0.0](https://github.com/longbridge/gpui-kit)
+* [gpui-kit 1.0.0](https://github.com/longbridge/gpui-kit)
 * [granit-parser 1.3.0](https://github.com/bourumir-wyngs/granit-parser)
 * [half 2.7.1](https://github.com/VoidStarKat/half-rs)
 * [ident_case 1.0.1](https://github.com/TedDriggs/ident_case)
@@ -19192,8 +19379,8 @@ Used by:
 * [miniz_oxide 0.8.9](https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide)
 * [miniz_oxide 0.9.1](https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide)
 * [n0-error-macros 1.0.3](https://github.com/n0-computer/n0-error)
-* [naga-types 30.0.2](https://github.com/gfx-rs/wgpu)
-* [naga 30.0.2](https://github.com/gfx-rs/wgpu)
+* [naga-types 31.0.1](https://github.com/gfx-rs/wgpu)
+* [naga 31.0.1](https://github.com/gfx-rs/wgpu)
 * [netwatch 0.20.3](https://github.com/n0-computer/net-tools)
 * [normpath 1.5.2](https://github.com/dylni/normpath)
 * [num-conv 0.2.2](https://github.com/jhpratt/num-conv)
@@ -19216,6 +19403,7 @@ Used by:
 * [objc2-uniform-type-identifiers 0.3.2](https://github.com/madsmtm/objc2)
 * [objc2-user-notifications 0.3.2](https://github.com/madsmtm/objc2)
 * [paste 1.0.15](https://github.com/dtolnay/paste)
+* [pastey 0.2.3](https://github.com/as1100k/pastey)
 * [pathfinder_geometry 0.5.1](https://github.com/servo/pathfinder)
 * [pathfinder_simd 0.5.7](https://github.com/servo/pathfinder)
 * [pin-project-internal 1.2.0](https://github.com/taiki-e/pin-project)
@@ -19269,13 +19457,15 @@ Used by:
 * [usvg 0.49.0](https://github.com/linebender/resvg)
 * [utf-8 0.7.6](https://github.com/SimonSapin/rust-utf8)
 * [utf8parse 0.2.2](https://github.com/alacritty/vte)
-* [wgpu-core-deps-apple 30.0.2](https://github.com/gfx-rs/wgpu)
-* [wgpu-core-deps-windows-linux-android 30.0.2](https://github.com/gfx-rs/wgpu)
-* [wgpu-core 30.0.2](https://github.com/gfx-rs/wgpu)
-* [wgpu-hal 30.0.2](https://github.com/gfx-rs/wgpu)
-* [wgpu-naga-bridge 30.0.2](https://github.com/gfx-rs/wgpu)
-* [wgpu-types 30.0.2](https://github.com/gfx-rs/wgpu)
-* [wgpu 30.0.2](https://github.com/gfx-rs/wgpu)
+* [wgpu-core-deps-apple 31.0.1](https://github.com/gfx-rs/wgpu)
+* [wgpu-core-deps-linux-android-bsd 31.0.1](https://github.com/gfx-rs/wgpu)
+* [wgpu-core-deps-windows 31.0.1](https://github.com/gfx-rs/wgpu)
+* [wgpu-core 31.0.1](https://github.com/gfx-rs/wgpu)
+* [wgpu-hal 31.0.1](https://github.com/gfx-rs/wgpu)
+* [wgpu-naga-bridge 31.0.1](https://github.com/gfx-rs/wgpu)
+* [wgpu-sync 31.0.1](https://github.com/gfx-rs/wgpu)
+* [wgpu-types 31.0.1](https://github.com/gfx-rs/wgpu)
+* [wgpu 31.0.1](https://github.com/gfx-rs/wgpu)
 * [widestring 1.2.1](https://github.com/VoidStarKat/widestring-rs)
 * [zune-inflate 0.2.54](https://crates.io/crates/zune-inflate)
 
@@ -19360,24 +19550,23 @@ limitations under the License.
 
 Used by:
 
-* [gpui-pre-apple 0.3.16](https://github.com/zed-industries/zed)
-* [gpui-pre-d3d11 0.3.16](https://github.com/zed-industries/zed)
-* [gpui-pre-derive-refineable 0.3.16](https://github.com/zed-industries/zed)
-* [gpui-pre-http-client-tls 0.3.16](https://github.com/zed-industries/zed)
-* [gpui-pre-http-client 0.3.16](https://github.com/zed-industries/zed)
-* [gpui-pre-linux 0.3.16](https://github.com/zed-industries/zed)
-* [gpui-pre-macos 0.3.16](https://github.com/zed-industries/zed)
+* [gpui-macros 0.3.0](https://github.com/zed-industries/gpui)
 * [gpui-pre-macros 0.3.16](https://github.com/zed-industries/zed)
-* [gpui-pre-platform 0.3.16](https://github.com/zed-industries/zed)
-* [gpui-pre-refineable 0.3.16](https://github.com/zed-industries/zed)
-* [gpui-pre-reqwest-client 0.3.16](https://github.com/zed-industries/zed)
-* [gpui-pre-scheduler 0.3.16](https://github.com/zed-industries/zed)
-* [gpui-pre-shared-string 0.3.16](https://github.com/zed-industries/zed)
-* [gpui-pre-sum-tree 0.3.16](https://github.com/zed-industries/zed)
-* [gpui-pre-util 0.3.16](https://github.com/zed-industries/zed)
-* [gpui-pre-wgpu 0.3.16](https://github.com/zed-industries/zed)
-* [gpui-pre-windows 0.3.16](https://github.com/zed-industries/zed)
-* [gpui-pre 0.3.16](https://github.com/zed-industries/zed)
+* [gpui 0.3.0](https://github.com/zed-industries/gpui)
+* [gpui_derive_refineable 0.3.0](https://github.com/zed-industries/gpui)
+* [gpui_http_client 0.3.0](https://github.com/zed-industries/gpui)
+* [gpui_platform 0.3.0](https://github.com/zed-industries/gpui)
+* [gpui_platform_apple 0.3.0](https://github.com/zed-industries/gpui)
+* [gpui_platform_linux 0.3.0](https://github.com/zed-industries/gpui)
+* [gpui_platform_macos 0.3.0](https://github.com/zed-industries/gpui)
+* [gpui_platform_windows 0.3.0](https://github.com/zed-industries/gpui)
+* [gpui_refineable 0.3.0](https://github.com/zed-industries/gpui)
+* [gpui_renderer_d3d11 0.3.0](https://github.com/zed-industries/gpui)
+* [gpui_renderer_wgpu 0.3.0](https://github.com/zed-industries/gpui)
+* [gpui_scheduler 0.3.0](https://github.com/zed-industries/gpui)
+* [gpui_shared_string 0.3.0](https://github.com/zed-industries/gpui)
+* [gpui_sum_tree 0.3.0](https://github.com/zed-industries/gpui)
+* [gpui_util 0.3.0](https://github.com/zed-industries/gpui)
 
 Copyright 2022 - 2025 Zed Industries, Inc.
 
@@ -19609,9 +19798,9 @@ Apache License
 
 Used by:
 
-* [gpui-base 0.13.0](https://github.com/longbridge/gpui-kit)
-* [gpui-component-macros 0.13.0](https://crates.io/crates/gpui-component-macros)
-* [gpui-component 0.13.0](https://github.com/longbridge/gpui-kit)
+* [gpui-base 1.0.0](https://github.com/longbridge/gpui-kit)
+* [gpui-component-macros 1.0.0](https://crates.io/crates/gpui-component-macros)
+* [gpui-component 1.0.0](https://github.com/longbridge/gpui-kit)
 
 Copyright 2024 - 2026 Longbridge <https://longbridge.com>
 
@@ -20290,43 +20479,6 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 Used by:
 
-* [instant 0.1.13](https://github.com/sebcrozet/instant)
-
-Copyright (c) 2019, Sébastien Crozet
-All rights reserved.
-
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are met:
-
-1. Redistributions of source code must retain the above copyright notice, this
-   list of conditions and the following disclaimer.
-
-2. Redistributions in binary form must reproduce the above copyright notice,
-   this list of conditions and the following disclaimer in the documentation
-   and/or other materials provided with the distribution.
-
-3. Neither the name of the author nor the names of its contributors may be used
-   to endorse or promote products derived from this software without specific
-   prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
-ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
-WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
-FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
-DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
-CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
-OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
-OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-
-
---------------------------------------------------------------------------------
-
-### BSD 3-Clause "New" or "Revised" License
-
-Used by:
-
 * [lebe 0.5.3](https://github.com/johannesvollmer/lebe)
 
 Copyright (c) 2022 Contributors to the lebe Project. All rights reserved.
@@ -20363,7 +20515,6 @@ USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 Used by:
 
-* [aws-lc-sys 0.48.0](https://github.com/aws/aws-lc-rs)
 * [curve25519-dalek 4.1.3](https://github.com/dalek-cryptography/curve25519-dalek/tree/main/curve25519-dalek)
 * [exr 1.74.3](https://github.com/johannesvollmer/exrs)
 * [sha1_smol 1.0.1](https://github.com/mitsuhiko/sha1-smol)
@@ -20842,25 +20993,6 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 The files under third-party/chromium are licensed as described in
 third-party/chromium/LICENSE.
-
-
---------------------------------------------------------------------------------
-
-### ISC License
-
-Used by:
-
-* [aws-lc-rs 1.20.0](https://github.com/aws/aws-lc-rs)
-* [aws-lc-sys 0.48.0](https://github.com/aws/aws-lc-rs)
-
-ISC License:
-
-Copyright (c) 2004-2010 by Internet Systems Consortium, Inc. ("ISC")
-Copyright (c) 1995-2003 by Internet Software Consortium
-
-Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted, provided that the above copyright notice and this permission notice appear in all copies.
-
-THE SOFTWARE IS PROVIDED "AS IS" AND ISC DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL ISC BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 
 --------------------------------------------------------------------------------
@@ -22107,6 +22239,42 @@ DEALINGS IN THE SOFTWARE.
 
 Used by:
 
+* [zgvariant 2.0.0](https://github.com/z-galaxy/zgvariant/)
+* [zgvariant_derive 2.0.0](https://github.com/z-galaxy/zgvariant/)
+
+Copyright (c) 2026 Zeeshan Ali Khan & zgvariant contributors
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+
+--------------------------------------------------------------------------------
+
+### MIT License
+
+Used by:
+
 * [zocket 0.2.1](https://github.com/z-galaxy/zocket)
 
 Copyright (c) 2026 Zeeshan Ali Khan & zocket contributors
@@ -22490,37 +22658,6 @@ SOFTWARE.
 
 Used by:
 
-* [tokio-socks 0.5.3](https://github.com/sticnarf/tokio-socks)
-
-MIT License
-
-Copyright (c) 2018 Yilin Chen
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-
---------------------------------------------------------------------------------
-
-### MIT License
-
-Used by:
-
 * [dashmap 6.2.1](https://github.com/xacrimon/dashmap)
 
 MIT License
@@ -22711,6 +22848,7 @@ SOFTWARE.
 Used by:
 
 * [ashpd 0.13.13](https://github.com/bilelmoussaoui/ashpd)
+* [ashpd 0.14.3](https://github.com/bilelmoussaoui/ashpd)
 
 MIT License
 
@@ -22761,7 +22899,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 Used by:
 
-* [zed-xim 0.4.0-zed](https://github.com/Riey/xim-rs)
+* [zed-xim 0.3.0](https://github.com/Riey/xim-rs)
 
 MIT License
 
@@ -22947,7 +23085,7 @@ SOFTWARE.
 
 Used by:
 
-* [oo7 0.6.0](https://github.com/linux-credentials/oo7)
+* [oo7 0.7.3](https://github.com/linux-credentials/oo7)
 
 MIT License
 
@@ -23180,8 +23318,8 @@ Used by:
 * [rust-i18n-support 4.2.4](https://github.com/longbridge/rust-i18n)
 * [seahash 4.1.0](https://gitlab.redox-os.org/redox-os/seahash)
 * [taffy 0.16.1](https://github.com/DioxusLabs/taffy)
-* [xim-ctext 0.3.0](https://github.com/Riey/xim-rs)
-* [xim-parser 0.2.2](https://github.com/Riey/xim-rs)
+* [zed-xim-ctext 0.3.0](https://github.com/Riey/xim-rs)
+* [zed-xim-parser 0.3.0](https://github.com/Riey/xim-rs)
 
 MIT License
 
@@ -23551,13 +23689,13 @@ SOFTWARE.
 Used by:
 
 * [phf 0.11.3](https://github.com/rust-phf/rust-phf)
-* [phf 0.14.0](https://github.com/rust-phf/rust-phf)
+* [phf 0.13.1](https://github.com/rust-phf/rust-phf)
 * [phf_codegen 0.11.3](https://github.com/rust-phf/rust-phf)
 * [phf_generator 0.11.3](https://github.com/rust-phf/rust-phf)
-* [phf_generator 0.14.0](https://github.com/rust-phf/rust-phf)
-* [phf_macros 0.14.0](https://github.com/rust-phf/rust-phf)
+* [phf_generator 0.13.1](https://github.com/rust-phf/rust-phf)
+* [phf_macros 0.13.1](https://github.com/rust-phf/rust-phf)
 * [phf_shared 0.11.3](https://github.com/rust-phf/rust-phf)
-* [phf_shared 0.14.0](https://github.com/rust-phf/rust-phf)
+* [phf_shared 0.13.1](https://github.com/rust-phf/rust-phf)
 
 The MIT License (MIT)
 
@@ -23736,38 +23874,6 @@ The MIT License (MIT)
 
 Copyright (c) 2015-2020 Julien Cretin
 Copyright (c) 2017-2020 Google Inc.
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-
---------------------------------------------------------------------------------
-
-### MIT License
-
-Used by:
-
-* [aws-lc-sys 0.48.0](https://github.com/aws/aws-lc-rs)
-
-The MIT License (MIT)
-
-Copyright (c) 2015-2020 the fiat-crypto authors (see
-https://github.com/mit-plv/fiat-crypto/blob/master/AUTHORS).
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -25248,55 +25354,6 @@ UNICODE LICENSE V3
 COPYRIGHT AND PERMISSION NOTICE
 
 Copyright © 1991-2023 Unicode, Inc.
-
-NOTICE TO USER: Carefully read the following legal agreement. BY
-DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
-SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
-TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
-DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
-
-Permission is hereby granted, free of charge, to any person obtaining a
-copy of data files and any associated documentation (the "Data Files") or
-software and any associated documentation (the "Software") to deal in the
-Data Files or Software without restriction, including without limitation
-the rights to use, copy, modify, merge, publish, distribute, and/or sell
-copies of the Data Files or Software, and to permit persons to whom the
-Data Files or Software are furnished to do so, provided that either (a)
-this copyright and permission notice appear with all copies of the Data
-Files or Software, or (b) this copyright and permission notice appear in
-associated Documentation.
-
-THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
-KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
-MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
-THIRD PARTY RIGHTS.
-
-IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
-BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
-OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
-WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
-ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
-FILES OR SOFTWARE.
-
-Except as contained in this notice, the name of a copyright holder shall
-not be used in advertising or otherwise to promote the sale, use or other
-dealings in these Data Files or Software without prior written
-authorization of the copyright holder.
-
-
---------------------------------------------------------------------------------
-
-### Unicode License v3
-
-Used by:
-
-* [unicode-properties 0.1.5](https://github.com/unicode-rs/unicode-properties)
-
-UNICODE LICENSE V3
-
-COPYRIGHT AND PERMISSION NOTICE
-
-Copyright © 1991-2026 Unicode, Inc.
 
 NOTICE TO USER: Carefully read the following legal agreement. BY
 DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR

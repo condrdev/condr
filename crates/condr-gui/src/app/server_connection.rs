@@ -772,6 +772,19 @@ fn local_server_is_stale(endpoint: &Endpoint, this: &str, server: &str) -> bool 
         )
 }
 
+impl Condr {
+    /// This machine's proxy reaches the GUI's own HTTP client; a remote Device's does not.
+    pub(super) fn sync_local_settings(&self, key: ConnectionKey, cx: &mut App) {
+        if let Some(connection) = self
+            .connections
+            .iter()
+            .find(|c| c.key == key && matches!(c.endpoint, Endpoint::Local(_)))
+        {
+            crate::http_client::sync_proxy(&connection.model.settings.proxy, cx);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     // Not `super::*`: the app module's glob brings in GPUI's `#[test]` macro.
