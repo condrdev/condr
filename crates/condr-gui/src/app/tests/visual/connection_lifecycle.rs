@@ -227,3 +227,39 @@ fn a_reconnect_forgets_the_saves_it_was_waiting_on() {
     );
     window.read(|app| assert!(view.read(app).settings_leave.is_none()));
 }
+
+/// Disconnecting by hand loses the answers to the saves in flight as a dropped connection
+/// does: once connected again, the Preview Pane no longer waits on them.
+#[test]
+fn disconnecting_by_hand_forgets_the_saves_in_flight() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    window.update(|_, cx| {
+        view.update(cx, |this, _| {
+            this.preview_pane.saves.insert(
+                (1, 42),
+                crate::app::preview_pane::PendingSave {
+                    workspace_id: WorkspaceId::from_u64(1),
+                    path: "notes.md".into(),
+                    text: "notes\n".into(),
+                    owner: crate::app::preview_pane::SaveOwner::Pane(PaneId::from_u64(7)),
+                },
+            );
+            this.disconnect_server(1);
+            this.start_connect(1);
+        });
+    });
+    assert!(
+        wait_until(window, |window| {
+            window.read(|app| {
+                view.read(app)
+                    .connection(1)
+                    .is_some_and(ServerConnection::can_mutate)
+            })
+        }),
+        "the GUI did not reconnect"
+    );
+    window.read(|app| assert!(view.read(app).preview_pane.saves.is_empty()));
+}

@@ -257,7 +257,18 @@ impl ServerConnection {
         self.is_synchronized()
     }
 
-    pub(super) fn reset_sync_state(&mut self) {
+    /// The transport closed or was replaced: nothing sent on it is answered any more, and
+    /// what it asked the Server to keep, its subscription and watches, is asked anew. The
+    /// one list of what each of the Device's features drops with its connection.
+    pub(super) fn connection_closed(&mut self) {
+        self.reset_sync_state();
+        self.resources.clear_pending();
+        self.resources.connection_closed();
+        self.device_tasks.connection_closed();
+        self.device_teams.connection_closed();
+    }
+
+    fn reset_sync_state(&mut self) {
         self.model.attention.clear();
         self.pasting_images.clear();
         self.subscribed = false;

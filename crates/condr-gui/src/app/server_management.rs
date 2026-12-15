@@ -239,10 +239,7 @@ impl Condr {
         )
         .map_err(|error| ConnectionInstallError::Unavailable(error.to_string()))?;
         connection.io = Some(io);
-        connection.resources.connection_closed();
-        connection.device_tasks.connection_closed();
-        connection.device_teams.connection_closed();
-        connection.reset_sync_state();
+        connection.connection_closed();
         Ok(application)
     }
 
@@ -279,13 +276,16 @@ impl Condr {
     }
 
     pub(super) fn start_connect(&mut self, key: ConnectionKey) -> bool {
-        let needs_active_rebuild = self.clear_pending_projections_for(key);
+        if self
+            .connection(key)
+            .is_none_or(|connection| connection.status == ConnectionStatus::Connecting)
+        {
+            return self.clear_pending_projections_for(key);
+        }
+        let needs_active_rebuild = self.device_closed(key);
         let Some(connection) = self.connection_mut(key) else {
             return needs_active_rebuild;
         };
-        if connection.status == ConnectionStatus::Connecting {
-            return needs_active_rebuild;
-        }
         connection.cancellation.cancel();
         // Forwards wait for the new connection; running transfers fail with the Stream
         // connection (ADR 0061).
@@ -296,13 +296,11 @@ impl Condr {
         connection.connect_generation = connection.connect_generation.wrapping_add(1);
         let generation = connection.connect_generation;
         connection.status = ConnectionStatus::Connecting;
-        connection.reset_sync_state();
         connection.error = None;
         let endpoint = connection.endpoint.clone();
         let cancellation = ConnectionCancellation::default();
         connection.cancellation = cancellation.clone();
         let sender = self.connect_results_tx.clone();
-        clear_pending_sizes_for_bootstrap(&mut self.pending_sizes, key);
         thread::spawn(move || {
             let refusal = std::cell::Cell::new(None);
             let (connected_endpoint, result) = connect_to_server(endpoint, cancellation, &refusal);
@@ -318,7 +316,7 @@ impl Condr {
     }
 
     pub(super) fn disconnect_server(&mut self, key: ConnectionKey) -> bool {
-        let active_projection_cleared = self.clear_pending_projections_for(key);
+        let active_projection_cleared = self.device_closed(key);
         let Some(connection) = self.connection_mut(key) else {
             return active_projection_cleared;
         };
@@ -330,13 +328,32 @@ impl Condr {
         }
         connection.connect_generation = connection.connect_generation.wrapping_add(1);
         connection.status = ConnectionStatus::Disconnected;
-        connection.reset_sync_state();
         connection.error = None;
         // The user chose this: no timer is running to reach the deadline, so an old
         // restart or reconnect must not keep reporting itself.
         connection.reconnect_deadline = None;
-        clear_pending_sizes_for_bootstrap(&mut self.pending_sizes, key);
         active_projection_cleared
+    }
+
+    /// The connection to `key` ended, dropped, closed by hand or replaced by a new attempt:
+    /// nothing it waited on is answered. The one list of what each feature drops with a
+    /// Device's connection. Says whether a projection of the active Dock was pending.
+    pub(super) fn device_closed(&mut self, key: ConnectionKey) -> bool {
+        if let Some(connection) = self.connection_mut(key) {
+            connection.connection_closed();
+        }
+        let active_projection_cleared = self.clear_pending_projections_for(key);
+        clear_pending_sizes_for_bootstrap(&mut self.pending_sizes, key);
+        self.forget_file_saves(key);
+        active_projection_cleared
+    }
+
+    /// The Device `key` is gone from this Client, its connection already closed: what each
+    /// feature kept of it goes too.
+    fn device_removed(&mut self, key: ConnectionKey, cx: &mut Context<Self>) {
+        self.forget_experts_device(key);
+        self.clear_connection_gui_state(key, cx);
+        self.sync_sidebar_workspace_open(cx);
     }
 
     pub(super) fn remove_server(
@@ -367,10 +384,8 @@ impl Condr {
             .collect();
         self.close_windows(&windows, cx);
         self.connections.remove(index);
-        self.forget_experts_device(key);
         self.save_servers(cx);
-        self.clear_connection_gui_state(key, cx);
-        self.sync_sidebar_workspace_open(cx);
+        self.device_removed(key, cx);
         if was_active {
             self.active_connection = self
                 .connections
@@ -608,18 +623,11 @@ impl Condr {
         connection.connect_generation = connection.connect_generation.wrapping_add(1);
         connection.status = ConnectionStatus::Disconnected;
         connection.forwards.terminal_connected(false);
-        connection.reset_sync_state();
-        connection.resources.clear_pending();
-        connection.resources.connection_closed();
-        connection.device_tasks.connection_closed();
-        connection.device_teams.connection_closed();
         connection.error = Some(message);
         connection.disconnected_at = Some(Instant::now());
         connection.cancellation.cancel();
         connection.io = None;
-        let active_projection_cleared = self.clear_pending_projections_for(key);
-        clear_pending_sizes_for_bootstrap(&mut self.pending_sizes, key);
-        self.forget_file_saves(key);
+        let active_projection_cleared = self.device_closed(key);
         IncomingEffect {
             rebuild: self.presents(key) && active_projection_cleared,
             rebuild_active: false,
