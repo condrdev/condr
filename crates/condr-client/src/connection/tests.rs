@@ -41,3 +41,105 @@ fn a_server_that_never_answers_did_not_answer() {
     assert_eq!(error.kind(), io::ErrorKind::TimedOut);
     assert_eq!(error.to_string(), "the device did not answer");
 }
+
+/// A Server's replies, read in order, after which it stays connected and says nothing.
+struct Replies(io::Cursor<Vec<u8>>);
+
+impl Read for Replies {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        match self.0.read(buffer)? {
+            0 => Err(io::ErrorKind::WouldBlock.into()),
+            read => Ok(read),
+        }
+    }
+}
+
+impl Write for Replies {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl ServerStream for Replies {
+    fn try_clone(&self) -> io::Result<Self> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+
+    fn set_read_timeout(&self, _: Option<Duration>) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn shutdown(&self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+fn answering(replies: &[ServerMessage]) -> ClientConnection<Replies> {
+    let mut bytes = Vec::new();
+    for reply in replies {
+        condr_core::protocol::write_message(&mut bytes, reply).unwrap();
+    }
+    ClientConnection {
+        stream: Replies(io::Cursor::new(bytes)),
+        cancellation: Cancellation::default(),
+        bootstrap: None,
+        overview: SessionOverview {
+            server_id: condr_core::protocol::ServerId(1),
+            runtime_epoch: condr_core::protocol::RuntimeEpoch(1),
+            session_id: condr_core::protocol::SessionId(1),
+            sequence: 0,
+            snapshot: Session::new().snapshot(),
+            terminals: Vec::new(),
+            agents: Vec::new(),
+            zoomed_panes: Vec::new(),
+        },
+        server_build: String::new(),
+        server_device_name: String::new(),
+        next_request_id: 1,
+        notices: Vec::new(),
+    }
+}
+
+/// A Server that stops before it answers fails the request saying so, whichever request
+/// it is, rather than leaving it to read a connection that will only close.
+#[test]
+fn a_stopping_server_fails_every_request_saying_so() {
+    let stopping = || answering(&[ServerMessage::ServerStopping]);
+    let pane = PaneId::from_u64(1);
+    let failed = |result: io::Error| result.to_string();
+    assert_eq!(
+        failed(stopping().read_pane(pane, 10).unwrap_err()),
+        "Server is stopping"
+    );
+    assert_eq!(
+        failed(
+            stopping()
+                .terminal(pane, TerminalCommand::Text("ls".into()))
+                .unwrap_err()
+        ),
+        "Server is stopping"
+    );
+    assert_eq!(
+        failed(
+            stopping()
+                .layout(LayoutCommand::CreateWorkspace {
+                    root_directory: "/".into(),
+                    name: None,
+                })
+                .unwrap_err()
+        ),
+        "Server is stopping"
+    );
+    assert_eq!(
+        failed(
+            stopping()
+                .task(condr_core::TaskCommand::List { archived: false })
+                .unwrap_err()
+        ),
+        "Server is stopping"
+    );
+}

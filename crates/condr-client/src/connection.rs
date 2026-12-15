@@ -391,6 +391,9 @@ impl<S: ServerStream> ClientConnection<S> {
                     nonce: answered, ..
                 } if answered == nonce => return Ok(()),
                 ServerMessage::Error { message } => return Err(io::Error::other(message)),
+                ServerMessage::ServerStopping => {
+                    return Err(io::Error::other("Server is stopping"));
+                }
                 _ => {}
             }
         }
@@ -419,6 +422,9 @@ impl<S: ServerStream> ClientConnection<S> {
                     return Ok(text);
                 }
                 ServerMessage::Error { message } => return Err(io::Error::other(message)),
+                ServerMessage::ServerStopping => {
+                    return Err(io::Error::other("Server is stopping"));
+                }
                 _ => {}
             }
         }
@@ -498,6 +504,9 @@ impl<S: ServerStream> ClientConnection<S> {
                 } if rejected == request_id => return Ok(Err(reason)),
                 ServerMessage::Notice { message } => self.notices.push(message),
                 ServerMessage::Error { message } => return Err(io::Error::other(message)),
+                ServerMessage::ServerStopping => {
+                    return Err(io::Error::other("Server is stopping"));
+                }
                 _ => {}
             }
         }
