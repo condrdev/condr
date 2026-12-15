@@ -3,7 +3,7 @@
 //! look at the Server's own machine. Each reads or writes the disk, which may be a slow
 //! or hung mount, so each runs off the connection's loop.
 
-use super::workspace_git::requests::repository_holding;
+use super::workspace_git::requests::holding;
 use super::*;
 
 /// `ListDirectory`: one level of a Workspace's tree, dimmed by the ignore rules of the
@@ -16,8 +16,14 @@ pub(super) fn list_directory(
     workspace_id: WorkspaceId,
     path: RelativePathBuf,
 ) -> bool {
-    let repository = repository_holding(&requester.state, workspace_id, &path);
-    let root = workspace_root(&requester.state, server_id, session_id, workspace_id);
+    let (root, repository) = {
+        let state = requester.state.lock().or_abort();
+        let root = checked_root(&state, server_id, session_id, workspace_id);
+        let repository = (root.as_ref().ok())
+            .and(holding(&state, workspace_id, &path))
+            .map(|git| git.repository.clone());
+        (root, repository)
+    };
     #[cfg(test)]
     let state = Arc::clone(&requester.state);
     let asked = path.clone();

@@ -422,49 +422,7 @@ pub(super) fn handle_client(
             ),
             ClientMessage::SnapshotRequest { session_id } => requester.layouts.snapshot(session_id),
             ClientMessage::OverviewRequest { session_id } => {
-                let response = {
-                    let state = state.lock().or_abort();
-                    if session_id == state.session_id {
-                        ServerMessage::Overview(SessionOverview {
-                            server_id: state.server_id,
-                            runtime_epoch: state.runtime_epoch,
-                            session_id: state.session_id,
-                            sequence: state.sequence,
-                            snapshot: state.session.snapshot(),
-                            terminals: state
-                                .terminals
-                                .keys()
-                                .filter(|pane_id| !state.closing_terminals.contains(pane_id))
-                                .map(|pane_id| PaneTerminalMetadata {
-                                    pane_id: *pane_id,
-                                    title: state.terminal_titles.get(pane_id).cloned(),
-                                    exited: state.exited_terminals.contains(pane_id),
-                                })
-                                .collect(),
-                            agents: state.pane_agent_snapshots(),
-                            zoomed_panes: state.zoomed_panes(),
-                        })
-                    } else {
-                        ServerMessage::Error {
-                            message: "unknown Session".into(),
-                        }
-                    }
-                };
-                match response {
-                    ServerMessage::Overview(overview) => match frame_overview_messages(overview) {
-                        Ok(frames) => {
-                            outbound.send_reliable_batch(frames)
-                                == Err(ReliableSendError::Disconnected)
-                        }
-                        Err(error) => queue_message(
-                            &outbound,
-                            ServerMessage::Error {
-                                message: format!("cannot encode Session overview: {error}"),
-                            },
-                        ),
-                    },
-                    response => queue_message(&outbound, response),
-                }
+                bootstrap::overview(&requester, session_id)
             }
             ClientMessage::Subscribe {
                 session_id,
@@ -475,104 +433,9 @@ pub(super) fn handle_client(
                 let _ = stream
                     .get_ref()
                     .set_read_timeout(Some(SUBSCRIBER_READ_TIMEOUT));
-                let shared_state = Arc::clone(&state);
-                let mut state = state.lock().or_abort();
-                let (responses, should_subscribe) = {
-                    if session_id != state.session_id {
-                        (
-                            vec![ServerMessage::SubscriptionRejected {
-                                server_id: state.server_id,
-                                session_id: state.session_id,
-                                reason: "unknown Session".into(),
-                            }],
-                            false,
-                        )
-                    } else if after_sequence > state.sequence {
-                        (
-                            vec![ServerMessage::SubscriptionRejected {
-                                server_id: state.server_id,
-                                session_id: state.session_id,
-                                reason: "event cursor is ahead of the server".into(),
-                            }],
-                            false,
-                        )
-                    } else if state
-                        .events
-                        .front()
-                        .is_some_and(|event| after_sequence.saturating_add(1) < event.sequence)
-                    {
-                        (
-                            vec![ServerMessage::SubscriptionRejected {
-                                server_id: state.server_id,
-                                session_id: state.session_id,
-                                reason: "event cursor expired".into(),
-                            }],
-                            false,
-                        )
-                    } else {
-                        let takes_tasks = state.task_clients.contains(&client_id);
-                        let mut responses = state
-                            .events
-                            .iter()
-                            .filter(|event| event.sequence > after_sequence)
-                            .map(|event| ServerMessage::Event {
-                                server_id: state.server_id,
-                                session_id: state.session_id,
-                                sequence: event.sequence,
-                                event: if event.event.is_task() && !takes_tasks {
-                                    SessionEvent::Omitted
-                                } else {
-                                    event.event.clone()
-                                },
-                            })
-                            .collect::<Vec<_>>();
-                        responses.push(ServerMessage::Subscribed {
-                            server_id: state.server_id,
-                            session_id: state.session_id,
-                            sequence: state.sequence,
-                        });
-                        (responses, true)
-                    }
-                };
-                if should_subscribe {
-                    state.ensure_subscriber(client_id, outbound.clone());
-                } else if let Some(subscriber) = state.subscribers.remove(&client_id) {
-                    subscriber.writer.clear_render();
-                }
-                let queued = responses
-                    .into_iter()
-                    .try_for_each(|response| queue_response(&outbound, response));
-                if queued.is_err() {
-                    // Lagged or dead: either way this subscription did not reach the client.
-                    state.subscribers.remove(&client_id);
-                }
-                let should_flush = should_subscribe && queued.is_ok();
-                drop(state);
-                if should_flush {
-                    flush_terminal_render(&shared_state, client_id);
-                }
-                queued == Err(ReliableSendError::Disconnected)
+                subscriptions::subscribe(&requester, session_id, after_sequence)
             }
-            ClientMessage::Ping { server_id, nonce } => {
-                let state = state.lock().or_abort();
-                if server_id != state.server_id {
-                    queue_message(
-                        &outbound,
-                        ServerMessage::Error {
-                            message: "unknown Server".into(),
-                        },
-                    )
-                } else {
-                    queue_message(
-                        &outbound,
-                        ServerMessage::Pong {
-                            server_id,
-                            nonce,
-                            sequence: state.sequence,
-                        },
-                    )
-                }
-            }
+            ClientMessage::Ping { server_id, nonce } => ping(&requester, server_id, nonce),
             ClientMessage::Layout {
                 server_id,
                 session_id,
@@ -828,10 +691,7 @@ pub(super) fn handle_client(
                 server_id,
                 session_id,
                 command: condr_core::protocol::AgentCommand::Hooks { agent, action },
-            } => {
-                agents::handle_hooks(&requester, server_id, session_id, agent, action);
-                false
-            }
+            } => agents::handle_hooks(&requester, server_id, session_id, agent, action),
             ClientMessage::Agent {
                 server_id,
                 session_id,
@@ -970,4 +830,27 @@ fn restart_server(requester: &Requester, server_id: ServerId, stopping_server: &
         }
     };
     requester.answer(response)
+}
+
+/// `Ping`: a subscriber's keep-alive, answered with the Session's sequence.
+fn ping(requester: &Requester, server_id: ServerId, nonce: u64) -> bool {
+    let (state, outbound) = (&requester.state, &requester.outbound);
+    let state = state.lock().or_abort();
+    if server_id != state.server_id {
+        queue_message(
+            outbound,
+            ServerMessage::Error {
+                message: "unknown Server".into(),
+            },
+        )
+    } else {
+        queue_message(
+            outbound,
+            ServerMessage::Pong {
+                server_id,
+                nonce,
+                sequence: state.sequence,
+            },
+        )
+    }
 }

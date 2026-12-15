@@ -19,7 +19,7 @@
 | `crates/condr-server/src/endpoint.rs` | 地址解析与选择；`local` 管理 socket/named pipe 的监听和所有权，`stream` 统一流操作与取消 |
 | `crates/condr-server/src/ssh.rs` | SSH 地址和远端命令；`stream` 管理 SSH 子进程及原生管道 |
 | `crates/condr-server/src/noise.rs` | 本机身份目录：`device-key` 的读写，`identity` 管理已配对设备与 invite，并作为 `Authority` 回答 Noise 与 Peer-to-peer 的接受方 |
-| `crates/condr-server/src/server.rs` | Server 生命周期和权威 RuntimeState；`config` 配置，`recovery` 恢复，`client` 分发请求，`layout`/`agents` 执行操作，`subscriptions` 发布可靠事件，`terminal_stream` 集中处理视觉帧准备、分块与基线提交 |
+| `crates/condr-server/src/server.rs` | Server 生命周期和权威 RuntimeState；`config` 配置，`recovery` 恢复，`client` 管握手、读帧、路由、连接收尾和连接自己的请求（Ping、停止与重启 Server、监看终端与 Team 日志、终端配色），`request` 是请求向连接借用的 `Requester` 和锁外执行的唯一入口；其余请求由所属模块回答：`bootstrap`（Overview）、`subscriptions`（订阅）、`files`、`workspace_git/requests`、`worktree_setup`、`repository_settings`、`agents`、`admin`、`terminal_state`、`clipboard_image`、`layout`、`tasks`、`teams`；`subscriptions` 发布可靠事件并回放订阅，`terminal_stream` 集中处理视觉帧准备、分块与基线提交 |
 | `crates/condr-server/src/persistence.rs` | Session 快照写入与关闭时刷盘；`config` 提供跨进程 TOML 配置事务 |
 | `crates/condr-server/src/cli.rs` | CLI 连接与错误输出；`workspace`、`pane`、`agent` 各自定义参数、执行命令并组织结果 |
 | `crates/condr-gui/src/app.rs` | GUI 根实体与初始化；持有连接、Dock 和功能状态，协调窗口与呈现；`server_management` 管理连接生命周期，`connection` 把 `condr-client` 的读写线程接到 GPUI 并处理剪贴板图片，`events` 消费事件，`presentation` 同步布局呈现 |
@@ -33,7 +33,7 @@
 | `crates/condr-gui/src/app/git_graph.rs` | Git Graph；`GitGraphState` 持有各 Pane 的过滤、选择和表格，`branches` 画分支树，`table` 和 `lanes` 画提交表与提交图，`details` 画选中提交的文件和说明 |
 | `crates/condr-gui/src/app/list_row.rs` | 左右侧栏和 Tasks 共用的行：缩进、高亮、单行右键菜单；`git_marks` 画 Git 状态与行数，`format` 写时间和大小，`icons` 是 Condr 自己的图标 |
 | `crates/condr-gui/src/app/updates.rs` | `UpdateCheck` 管理更新渠道、结果、已读状态及自动检查任务；设置窗口和侧栏读取同一个状态 |
-| `crates/condr-gui/src/app/settings.rs` | 设置窗口；`appearance`、`server`、`shortcuts` 按页面功能组织 |
+| `crates/condr-gui/src/app/settings.rs` | 设置窗口，按 Device 分页（ADR 0038）：`client` 是本机 GUI 的页面（外观、快捷键、通知等），`device` 是每个 Device 的页面（通用、Agent、网络、仓库、配对）；`nav` 是导航，`row`、`text_field` 是页面共用的行与输入框，`qr` 把配对邀请画成二维码 |
 | `crates/condr-gui/src/app/left_sidebar.rs` | 左侧栏树；`drag_drop` 管理拖放，`icon` 定义状态图标，`item` 呈现树节点 |
 | `crates/condr-gui/src/terminal_element.rs` | GPUI Element 及完整的 `prepaint`/`paint` 实现；`cache` 缓存 shaping，`colors` 计算颜色，`geometry` 计算绘制区域，`input` 映射输入 |
 
@@ -46,6 +46,8 @@
 Workspace Git 的文件通知和终端活动都交给同一个后台工作线程处理，扫描和发布由它串行执行；终端 probe 只提交刷新意图。Watcher 的所有者负责显式停止，Server 在 Session 锁外等待退出。GUI Settings 用明确的提交结果区分验证失败、连接不可用、本地暂存与成功入队；Device 切换同时清理提交提示。GUI 启动配置从 Core 读取一次 `[client]` 快照，再独立解码各字段，保留字段级容错。
 
 `gui_state.rs` 保存 Client 的 View、窗口、侧栏宽度，以及每个 Workspace 的侧栏展开、Changes 开关、Files/Changes 选择和比较基准；这些是 GUI 状态文件中的展示记忆，不属于 Server 的 Session Snapshot。目录展开、Editor、请求和终端输入状态只在本次运行中保留。
+
+Server 的请求：`client::handle_client` 的每个分支只解构消息并调用一个函数，分支里不写领域逻辑；只改连接自己状态的几个分支（Subscribe 先设读超时，WatchTerminals、TerminalColors、WatchTeamLog）和 Unknown、Detach 直接写在分支里。函数接收 `&Requester` 和消息字段，返回连接是否必须关闭。要读盘、读 Git 或等网络的请求只经 `Requester::off_loop` 离开连接循环，并用 `Shutdown` 写明停机时是否等它（ADR 0053）：`Waits` 给写下 Server 还须记住的东西（文件、批准）的请求，停机等它、停机中拒绝它；`Abandons` 给只读或等网络的请求，停机不等。例外有三：Task 的启动与归档、Team 的启动与加 Member 回答各自的错误码，在自己的模块里取 operation 并包 `answer_or_fail`；Layout 的外部命令要在同一把锁下回答并释放 `external_running`；Agent 的 Hooks 与 Available 必须在连接循环上回答，因为 `AgentResult` 没有 request id，Client 按发送顺序配对回答。新请求放进它所属的模块，没有就新建一个，不写进 `client.rs`。
 
 按职责拆分，不按固定行数切块。消息枚举、请求分发或一个完整的验收场景可以较长；不要为了缩短文件把同一流程拆成难以追踪的小片段。
 

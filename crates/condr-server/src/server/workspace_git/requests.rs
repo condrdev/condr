@@ -291,15 +291,7 @@ pub(in crate::server) fn commit_branches(
 }
 
 /// The repository of a Workspace that holds `path`, relative to the Root (ADR 0073).
-pub(in crate::server) fn repository_holding(
-    state: &Arc<Mutex<RuntimeState>>,
-    workspace_id: WorkspaceId,
-    path: &relative_path::RelativePath,
-) -> Option<GitRepository> {
-    holding(&state.lock().or_abort(), workspace_id, path).map(|git| git.repository.clone())
-}
-
-fn holding<'a>(
+pub(in crate::server) fn holding<'a>(
     state: &'a RuntimeState,
     workspace_id: WorkspaceId,
     path: &relative_path::RelativePath,

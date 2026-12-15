@@ -26,9 +26,7 @@ pub(super) fn request(
     // A paired Device could otherwise cut its own connection (ADR 0038).
     let reachability = matches!(
         command,
-        ServerAdminCommand::SaveListen { .. }
-            | ServerAdminCommand::SaveP2p { .. }
-            | ServerAdminCommand::Restart
+        ServerAdminCommand::SaveListen { .. } | ServerAdminCommand::SaveP2p { .. }
     );
     let response = if reachability && !requester.may_administer {
         ServerMessage::Error {

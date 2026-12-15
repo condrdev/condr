@@ -69,14 +69,16 @@ fn reply(outbound: &ClientWriter, result: Result<AgentResponse, AgentError>) {
 }
 
 /// Accepts a Hooks operation before touching configuration or invoking an agent CLI.
-/// Once accepted, shutdown waits for its real result; disk I/O holds no Session lock.
+/// Once accepted, shutdown waits for its real result; disk I/O holds no Session lock. It
+/// answers on the loop: `AgentResult` has no request id, so a Client pairs Hooks' and
+/// Available's answers by the order it asked.
 pub(super) fn handle_hooks(
     requester: &Requester,
     server_id: ServerId,
     session_id: SessionId,
     agent: AgentKind,
     action: condr_core::agent_hooks::HooksAction,
-) {
+) -> bool {
     let Requester {
         state,
         lifecycle,
@@ -97,7 +99,7 @@ pub(super) fn handle_hooks(
                 "unknown Server/Session or Server is stopping",
             )),
         );
-        return;
+        return false;
     };
     let result = condr_core::agent_hooks::HookTarget::local()
         .ok_or_else(|| error("no_home_directory", "cannot locate the home directory"))
@@ -115,6 +117,7 @@ pub(super) fn handle_hooks(
                 })
         });
     reply(outbound, result);
+    false
 }
 
 /// Prepares a native resume outside the Session lock, then verifies the same Terminal

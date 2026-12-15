@@ -3,7 +3,7 @@
 
 use super::*;
 
-pub(in crate::server) const SERVER_STOPPING: &str = "the Server is stopping";
+const SERVER_STOPPING: &str = "the Server is stopping";
 
 /// A connection as the requests it reads see it: the Server's state, where the answers go
 /// and what this Client may do. The connection lends it to every request it routes.

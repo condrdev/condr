@@ -206,3 +206,93 @@ fn reconcile_watched_terminals(
     }
     subscriber.render_generation = subscriber.render_generation.wrapping_add(1);
 }
+
+/// `Subscribe`: the events after the Client's cursor, then live ones. A Client that does not
+/// take Tasks hears each Task event as `Omitted`, as `publish_event` tells it live. Says
+/// whether the connection must close.
+pub(super) fn subscribe(requester: &Requester, session_id: SessionId, after_sequence: u64) -> bool {
+    let Requester {
+        state,
+        outbound,
+        client_id,
+        ..
+    } = requester;
+    let client_id = *client_id;
+    let shared_state = &requester.state;
+    let mut state = state.lock().or_abort();
+    let (responses, should_subscribe) = {
+        if session_id != state.session_id {
+            (
+                vec![ServerMessage::SubscriptionRejected {
+                    server_id: state.server_id,
+                    session_id: state.session_id,
+                    reason: "unknown Session".into(),
+                }],
+                false,
+            )
+        } else if after_sequence > state.sequence {
+            (
+                vec![ServerMessage::SubscriptionRejected {
+                    server_id: state.server_id,
+                    session_id: state.session_id,
+                    reason: "event cursor is ahead of the server".into(),
+                }],
+                false,
+            )
+        } else if state
+            .events
+            .front()
+            .is_some_and(|event| after_sequence.saturating_add(1) < event.sequence)
+        {
+            (
+                vec![ServerMessage::SubscriptionRejected {
+                    server_id: state.server_id,
+                    session_id: state.session_id,
+                    reason: "event cursor expired".into(),
+                }],
+                false,
+            )
+        } else {
+            let takes_tasks = state.task_clients.contains(&client_id);
+            let mut responses = state
+                .events
+                .iter()
+                .filter(|event| event.sequence > after_sequence)
+                .map(|event| ServerMessage::Event {
+                    server_id: state.server_id,
+                    session_id: state.session_id,
+                    sequence: event.sequence,
+                    event: if event.event.is_task() && !takes_tasks {
+                        SessionEvent::Omitted
+                    } else {
+                        event.event.clone()
+                    },
+                })
+                .collect::<Vec<_>>();
+            responses.push(ServerMessage::Subscribed {
+                server_id: state.server_id,
+                session_id: state.session_id,
+                sequence: state.sequence,
+            });
+            (responses, true)
+        }
+    };
+    if should_subscribe {
+        state.ensure_subscriber(client_id, outbound.clone());
+    } else if let Some(subscriber) = state.subscribers.remove(&client_id) {
+        subscriber.writer.clear_render();
+    }
+    let queued = responses
+        .into_iter()
+        .try_for_each(|response| queue_response(outbound, response));
+    if queued.is_err() {
+        // Lagged or dead: either way this subscription did not reach the client.
+        state.subscribers.remove(&client_id);
+    }
+    let should_flush = should_subscribe && queued.is_ok();
+    drop(state);
+    if should_flush {
+        flush_terminal_render(shared_state, client_id);
+    }
+    queued == Err(ReliableSendError::Disconnected)
+}

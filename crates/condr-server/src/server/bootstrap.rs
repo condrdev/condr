@@ -368,3 +368,51 @@ impl RuntimeState {
         self.capture_bootstrap(None, true).materialize()
     }
 }
+
+/// `OverviewRequest`: the Session's structure and Pane titles without terminal content, for
+/// a Client that only lists (the CLI, the Companion).
+pub(super) fn overview(requester: &Requester, session_id: SessionId) -> bool {
+    let (state, outbound) = (&requester.state, &requester.outbound);
+    let response = {
+        let state = state.lock().or_abort();
+        if session_id == state.session_id {
+            ServerMessage::Overview(SessionOverview {
+                server_id: state.server_id,
+                runtime_epoch: state.runtime_epoch,
+                session_id: state.session_id,
+                sequence: state.sequence,
+                snapshot: state.session.snapshot(),
+                terminals: state
+                    .terminals
+                    .keys()
+                    .filter(|pane_id| !state.closing_terminals.contains(pane_id))
+                    .map(|pane_id| PaneTerminalMetadata {
+                        pane_id: *pane_id,
+                        title: state.terminal_titles.get(pane_id).cloned(),
+                        exited: state.exited_terminals.contains(pane_id),
+                    })
+                    .collect(),
+                agents: state.pane_agent_snapshots(),
+                zoomed_panes: state.zoomed_panes(),
+            })
+        } else {
+            ServerMessage::Error {
+                message: "unknown Session".into(),
+            }
+        }
+    };
+    match response {
+        ServerMessage::Overview(overview) => match frame_overview_messages(overview) {
+            Ok(frames) => {
+                outbound.send_reliable_batch(frames) == Err(ReliableSendError::Disconnected)
+            }
+            Err(error) => queue_message(
+                outbound,
+                ServerMessage::Error {
+                    message: format!("cannot encode Session overview: {error}"),
+                },
+            ),
+        },
+        response => queue_message(outbound, response),
+    }
+}
