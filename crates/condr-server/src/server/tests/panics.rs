@@ -176,3 +176,48 @@ fn a_request_that_panics_is_answered_with_an_error() {
     drop(stream);
     thread.join().unwrap().unwrap();
 }
+
+/// An Agent start waits for its shell off the Client's loop; a panic there answers the
+/// start with an error, so `condr agent start` does not wait on it forever (ADR 0053).
+#[test]
+fn an_agent_start_that_panics_is_answered_with_an_error() {
+    let (handle, endpoint, thread) = start();
+    let connection = ClientConnection::connect(&endpoint, "agent-start-panics").unwrap();
+    let bootstrap = connection.bootstrap().unwrap().clone();
+    let mut stream = connection.into_stream();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let pane_id = condr_core::PaneId::from_u64(77);
+    handle
+        .state
+        .lock()
+        .unwrap()
+        .injected_panics
+        .insert(("agent-start", pane_id.as_u64()));
+    condr_core::protocol::write_message(
+        &mut stream,
+        &ClientMessage::Agent {
+            server_id: bootstrap.server_id,
+            session_id: bootstrap.session_id,
+            command: condr_core::protocol::AgentCommand::Start {
+                name: "worker".into(),
+                kind: condr_core::AgentKind::Claude,
+                pane_id,
+                args: Vec::new(),
+                timeout_ms: 1_000,
+            },
+        },
+    )
+    .unwrap();
+    let ServerMessage::AgentResult { result } = wait_for_message(&mut stream, |message| {
+        matches!(message, ServerMessage::AgentResult { .. })
+    }) else {
+        unreachable!("the predicate only accepts AgentResult");
+    };
+    assert_eq!(result.unwrap_err().code, "internal_error");
+
+    handle.stop();
+    drop(stream);
+    thread.join().unwrap().unwrap();
+}

@@ -1323,6 +1323,7 @@ pub(super) fn handle_client(
                 session_id,
                 command,
             } => {
+                let answer = outbound.clone();
                 let (state, lifecycle, outbound) =
                     (Arc::clone(&state), Arc::clone(&lifecycle), outbound.clone());
                 let start = matches!(command, condr_core::protocol::AgentCommand::Start { .. });
@@ -1334,7 +1335,19 @@ pub(super) fn handle_client(
                 // A start may wait for a fresh shell's first prompt, which this loop must not
                 // (ADR 0059).
                 if start {
-                    thread::spawn(request);
+                    thread::spawn(move || {
+                        answer_or_fail(request, |message| {
+                            queue_message(
+                                &answer,
+                                ServerMessage::AgentResult {
+                                    result: Err(condr_core::protocol::AgentError {
+                                        code: "internal_error".into(),
+                                        message,
+                                    }),
+                                },
+                            );
+                        });
+                    });
                 } else {
                     request();
                 }
@@ -1525,6 +1538,10 @@ fn agent_request(
     session_id: SessionId,
     command: condr_core::protocol::AgentCommand,
 ) {
+    #[cfg(test)]
+    if let condr_core::protocol::AgentCommand::Start { pane_id, .. } = &command {
+        RuntimeState::panic_if_injected(state, "agent-start", pane_id.as_u64());
+    }
     let installations = if matches!(
         command,
         condr_core::protocol::AgentCommand::Available
