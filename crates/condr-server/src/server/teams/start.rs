@@ -407,15 +407,20 @@ fn add_member(
             direction,
             tab,
         } => {
+            let command = LayoutCommand::SplitPane {
+                pane_id: pane,
+                direction,
+                focus: false,
+            };
+            // It starts where the Pane it splits is now, as a Client's split does (ADR 0005).
+            let probes = state
+                .lock()
+                .or_abort()
+                .terminal_cwd_probes_for_layout(&command);
+            let observations = observe_terminal_cwds(probes);
             let result = commit_layout(state, lifecycle, |state| {
-                apply_layout_command(
-                    state,
-                    LayoutCommand::SplitPane {
-                        pane_id: pane,
-                        direction,
-                        focus: false,
-                    },
-                )
+                state.record_terminal_cwd_observations(observations);
+                apply_layout_command(state, command)
             })
             .map_err(|reason| error(team_error::AGENT_START_FAILED, reason))?;
             let LayoutResult::PaneCreated { pane_id } = result else {

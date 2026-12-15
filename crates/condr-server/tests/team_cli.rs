@@ -38,6 +38,11 @@ struct Server {
 
 impl Server {
     fn start() -> Self {
+        Self::with_agent(AGENT)
+    }
+
+    /// A Server whose `claude` and `codex` are `agent`.
+    fn with_agent(agent: &str) -> Self {
         let root = std::env::temp_dir().join(format!("condr-team-cli-{}", unique_suffix()));
         let bin = root.join("bin");
         let config = root.join("config");
@@ -52,7 +57,7 @@ impl Server {
         .unwrap();
         for kind in ["claude", "codex"] {
             let executable = bin.join(kind);
-            std::fs::write(&executable, AGENT).unwrap();
+            std::fs::write(&executable, agent).unwrap();
             std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
         let path =
@@ -339,4 +344,49 @@ fn a_team_runs_from_a_pane_to_its_stop() {
         to_requester["deliveries"][0]["state"], "undelivered",
         "a shell never took it, and the stop dropped it"
     );
+}
+
+/// ADR 0005: a Member's Pane starts where the Pane it splits is now, as a Client's split
+/// does, while that Pane's Agent keeps printing and so no quiet moment records its cwd.
+#[test]
+fn a_member_starts_in_the_directory_its_leader_is_in() {
+    const BUSY: &str = r#"#!/bin/sh
+[ "$(basename "$0")" = claude ] || exit 0
+cd "$CONDR_TEST_DIR/sub" && touch "$CONDR_TEST_DIR/in-sub"
+while :; do printf .; sleep 0.1; done
+"#;
+    let server = Server::with_agent(BUSY);
+    let sub = server.root.join("sub");
+    std::fs::create_dir(&sub).unwrap();
+    let file = server.root.join("pair.json");
+    std::fs::write(&file, pair().to_string()).unwrap();
+    server.ok(None, &["team", "set", "--file", file.to_str().unwrap()]);
+    let requester = server.pane();
+    let started = server.ok(Some(requester), &["team", "start", "pair"]);
+    let leader = started["member"]["pane"].as_u64().unwrap();
+    server.file("in-sub", |_| true);
+
+    let added = server.ok(Some(leader), &["team", "member", "add", "dev"]);
+    let dev = added["member"]["pane"].as_u64().unwrap();
+    let split = server.ok(
+        None,
+        &["pane", "split", &leader.to_string(), "--direction", "down"],
+    );
+    let panes = server.ok(None, &["pane", "list"])["panes"].clone();
+    let cwd = |pane: u64| {
+        let listed = panes
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|listed| listed["pane_id"] == pane)
+            .unwrap_or_else(|| panic!("no Pane {pane}: {panes}"));
+        std::fs::canonicalize(listed["cwd"].as_str().unwrap()).unwrap()
+    };
+    let sub = std::fs::canonicalize(&sub).unwrap();
+    assert_eq!(
+        cwd(split["pane"]["pane_id"].as_u64().unwrap()),
+        sub,
+        "a Client's split starts where the Leader is"
+    );
+    assert_eq!(cwd(dev), sub, "a Member's split starts there too");
 }
