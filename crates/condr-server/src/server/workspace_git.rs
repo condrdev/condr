@@ -11,6 +11,7 @@ use std::panic::{self, AssertUnwindSafe};
 use std::path::Path;
 use std::sync::Weak;
 
+pub(super) mod requests;
 #[cfg(test)]
 mod tests;
 

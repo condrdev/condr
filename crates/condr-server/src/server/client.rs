@@ -810,54 +810,17 @@ pub(super) fn handle_client(
                 against,
                 full_context,
                 commit,
-            } => {
-                let repository = if commit.is_some() {
-                    // A commit's own changes name a renamed file's old path.
-                    workspace_root(&state, server_id, session_id, workspace_id)
-                        .and_then(|_| {
-                            repository_holding(&state, workspace_id, &path)
-                                .ok_or_else(|| NOT_IN_REPOSITORY.to_string())
-                        })
-                        .map(|repository| (repository, None, None))
-                } else {
-                    compared_side(&state, server_id, session_id, workspace_id, &path, against)
-                };
-                // The diff reads blobs and files, never under the state lock, and a whole
-                // large file takes a while: off this loop, which also carries the Client's
-                // terminal input (ADR 0046).
-                let outbound = outbound.clone();
-                thread::spawn(move || {
-                    let result = answer_or_fail(
-                        || {
-                            repository.and_then(|(repository, old_path, base)| {
-                                match &commit {
-                                    Some(commit) => {
-                                        repository.commit_file_diff(commit, &path, full_context)
-                                    }
-                                    None => repository.file_diff(
-                                        &path,
-                                        old_path.as_deref(),
-                                        base.as_ref(),
-                                        full_context,
-                                    ),
-                                }
-                                .map_err(|error| error.to_string())
-                            })
-                        },
-                        Err,
-                    );
-                    queue_message(
-                        &outbound,
-                        ServerMessage::GitDiff {
-                            request_id,
-                            workspace_id,
-                            path,
-                            result,
-                        },
-                    )
-                });
-                false
-            }
+            } => workspace_git::requests::diff(
+                &requester,
+                server_id,
+                session_id,
+                request_id,
+                workspace_id,
+                path,
+                against,
+                full_context,
+                commit,
+            ),
             ClientMessage::GitOldFile {
                 server_id,
                 session_id,
@@ -865,34 +828,15 @@ pub(super) fn handle_client(
                 workspace_id,
                 path,
                 against,
-            } => {
-                let repository =
-                    compared_side(&state, server_id, session_id, workspace_id, &path, against);
-                // A blob read and a checkout's filters: off this loop, as `GitDiff` (ADR 0050).
-                let outbound = outbound.clone();
-                thread::spawn(move || {
-                    let result = answer_or_fail(
-                        || {
-                            repository.and_then(|(repository, old_path, base)| {
-                                repository
-                                    .old_file(&path, old_path.as_deref(), base.as_ref())
-                                    .map_err(|error| error.to_string())
-                            })
-                        },
-                        Err,
-                    );
-                    queue_message(
-                        &outbound,
-                        ServerMessage::GitOldFile {
-                            request_id,
-                            workspace_id,
-                            path,
-                            result,
-                        },
-                    )
-                });
-                false
-            }
+            } => workspace_git::requests::old_file(
+                &requester,
+                server_id,
+                session_id,
+                request_id,
+                workspace_id,
+                path,
+                against,
+            ),
             ClientMessage::GitLog {
                 server_id,
                 session_id,
@@ -904,42 +848,19 @@ pub(super) fn handle_client(
                 skip,
                 limit,
                 repository,
-            } => {
-                // A long history walks for a while: off this loop (ADR 0046).
-                let repository =
-                    workspace_repository(&state, server_id, session_id, workspace_id, &repository);
-                let outbound = outbound.clone();
-                #[cfg(test)]
-                let state = Arc::clone(&state);
-                thread::spawn(move || {
-                    let limit = limit.min(MAX_LOG_PAGE);
-                    let result = answer_or_fail(
-                        || {
-                            #[cfg(test)]
-                            RuntimeState::panic_if_injected(
-                                &state,
-                                "git-log",
-                                workspace_id.as_u64(),
-                            );
-                            repository.and_then(|repository| {
-                                repository
-                                    .log(&from, &start, &filter, skip, limit)
-                                    .map_err(|error| error.to_string())
-                            })
-                        },
-                        Err,
-                    );
-                    queue_message(
-                        &outbound,
-                        ServerMessage::GitLog {
-                            request_id,
-                            workspace_id,
-                            result,
-                        },
-                    )
-                });
-                false
-            }
+            } => workspace_git::requests::log(
+                &requester,
+                server_id,
+                session_id,
+                request_id,
+                workspace_id,
+                from,
+                start,
+                filter,
+                skip,
+                limit,
+                repository,
+            ),
             ClientMessage::GitCommit {
                 server_id,
                 session_id,
@@ -947,34 +868,15 @@ pub(super) fn handle_client(
                 workspace_id,
                 commit,
                 repository,
-            } => {
-                // Up to a thousand files to count: off this loop (ADR 0046).
-                let repository =
-                    workspace_repository(&state, server_id, session_id, workspace_id, &repository);
-                let outbound = outbound.clone();
-                thread::spawn(move || {
-                    let result = answer_or_fail(
-                        || {
-                            repository.and_then(|repository| {
-                                repository
-                                    .commit(&commit)
-                                    .map_err(|error| error.to_string())
-                            })
-                        },
-                        Err,
-                    );
-                    queue_message(
-                        &outbound,
-                        ServerMessage::GitCommit {
-                            request_id,
-                            workspace_id,
-                            commit,
-                            result,
-                        },
-                    )
-                });
-                false
-            }
+            } => workspace_git::requests::commit(
+                &requester,
+                server_id,
+                session_id,
+                request_id,
+                workspace_id,
+                commit,
+                repository,
+            ),
             ClientMessage::WorktreeSetupStatus {
                 server_id,
                 session_id,
@@ -1150,42 +1052,15 @@ pub(super) fn handle_client(
                 workspace_id,
                 fetch,
                 start,
-            } => {
-                // A fetch waits on the network: off this loop (ADR 0083).
-                let repository = workspace_repository(
-                    &state,
-                    server_id,
-                    session_id,
-                    workspace_id,
-                    &RelativePathBuf::new(),
-                );
-                let outbound = outbound.clone();
-                thread::spawn(move || {
-                    let result = answer_or_fail(
-                        || {
-                            let repository = repository?;
-                            let fetch_error = fetch
-                                .then(|| repository.fetch(start.as_deref()).err())
-                                .flatten()
-                                .map(|error| error.to_string());
-                            let mut branches =
-                                repository.branches().map_err(|error| error.to_string())?;
-                            branches.fetch_error = fetch_error;
-                            Ok(branches)
-                        },
-                        Err,
-                    );
-                    queue_message(
-                        &outbound,
-                        ServerMessage::GitBranches {
-                            request_id,
-                            workspace_id,
-                            result,
-                        },
-                    )
-                });
-                false
-            }
+            } => workspace_git::requests::branches(
+                &requester,
+                server_id,
+                session_id,
+                request_id,
+                workspace_id,
+                fetch,
+                start,
+            ),
             ClientMessage::GitCommitBranches {
                 server_id,
                 session_id,
@@ -1193,34 +1068,15 @@ pub(super) fn handle_client(
                 workspace_id,
                 commit,
                 repository,
-            } => {
-                // One merge base per branch: off this loop (ADR 0079).
-                let repository =
-                    workspace_repository(&state, server_id, session_id, workspace_id, &repository);
-                let outbound = outbound.clone();
-                thread::spawn(move || {
-                    let result = answer_or_fail(
-                        || {
-                            repository.and_then(|repository| {
-                                repository
-                                    .commit_branches(&commit)
-                                    .map_err(|error| error.to_string())
-                            })
-                        },
-                        Err,
-                    );
-                    queue_message(
-                        &outbound,
-                        ServerMessage::GitCommitBranches {
-                            request_id,
-                            workspace_id,
-                            commit,
-                            result,
-                        },
-                    )
-                });
-                false
-            }
+            } => workspace_git::requests::commit_branches(
+                &requester,
+                server_id,
+                session_id,
+                request_id,
+                workspace_id,
+                commit,
+                repository,
+            ),
             ClientMessage::ListDirectory {
                 server_id,
                 session_id,
@@ -1482,9 +1338,6 @@ pub(super) fn handle_client(
     let _ = writer.join();
 }
 
-/// The largest Git History page a Client may ask for; the wire refuses more (ADR 0046).
-const MAX_LOG_PAGE: u32 = 1000;
-
 /// Answers one `AgentCommand`. A start first waits, up to its own timeout, for a fresh
 /// Pane's shell to reach its first prompt (ADR 0059).
 fn agent_request(
@@ -1561,87 +1414,6 @@ fn agent_request(
     } else {
         state.handle_agent(client_id, outbound, command, installations, launch);
     }
-}
-
-const NOT_IN_REPOSITORY: &str = "the path is not in a Git repository of the Workspace";
-
-/// The repository of a Workspace that holds `path`, relative to the Root (ADR 0073).
-pub(super) fn repository_holding(
-    state: &Arc<Mutex<RuntimeState>>,
-    workspace_id: WorkspaceId,
-    path: &relative_path::RelativePath,
-) -> Option<GitRepository> {
-    holding(&state.lock().or_abort(), workspace_id, path).map(|git| git.repository.clone())
-}
-
-fn holding<'a>(
-    state: &'a RuntimeState,
-    workspace_id: WorkspaceId,
-    path: &relative_path::RelativePath,
-) -> Option<&'a RepositoryGit> {
-    state
-        .workspace_git
-        .get(&workspace_id)?
-        .iter()
-        .find(|git| git.repository.to_repository(path).is_some())
-}
-
-/// What a working-tree diff of `path` compares with: the repository, where `against`'s side
-/// has a renamed file, and the base when `against` names one (ADR 0034).
-fn compared_side(
-    state: &Arc<Mutex<RuntimeState>>,
-    server_id: ServerId,
-    session_id: SessionId,
-    workspace_id: WorkspaceId,
-    path: &relative_path::RelativePath,
-    against: DiffBase,
-) -> Result<
-    (
-        GitRepository,
-        Option<RelativePathBuf>,
-        Option<condr_core::GitBase>,
-    ),
-    String,
-> {
-    // One lock: a Workspace closed in between is "unknown", not "not in a repository".
-    let state = state.lock().or_abort();
-    checked_root(&state, server_id, session_id, workspace_id)?;
-    let git = holding(&state, workspace_id, path).ok_or_else(|| NOT_IN_REPOSITORY.to_string())?;
-    let (changes, base) = match (against, &git.base) {
-        (DiffBase::Head, _) => (&git.changes, None),
-        (DiffBase::MergeBase, Some((base, changes))) => (changes, Some(base.clone())),
-        (DiffBase::MergeBase, None) => {
-            return Err("the Workspace has no base branch".to_string());
-        }
-    };
-    // A renamed file compares with where that side has it.
-    let old_path = changes
-        .entries
-        .iter()
-        .find(|entry| entry.path == path)
-        .and_then(|entry| entry.old_path.clone());
-    Ok((git.repository.clone(), old_path, base))
-}
-
-/// The repository whose directory under the Root is `directory`, for Git History's requests.
-fn workspace_repository(
-    state: &Arc<Mutex<RuntimeState>>,
-    server_id: ServerId,
-    session_id: SessionId,
-    workspace_id: WorkspaceId,
-    directory: &relative_path::RelativePath,
-) -> Result<condr_core::GitRepository, String> {
-    workspace_root(state, server_id, session_id, workspace_id)?;
-    state
-        .lock()
-        .or_abort()
-        .workspace_git
-        .get(&workspace_id)
-        .into_iter()
-        .flatten()
-        .find(|git| git.repository.directory() == directory)
-        .map(|git| git.repository.clone())
-        .ok_or_else(|| "the Workspace has no such Git repository".to_string())
 }
 
 /// The root of the Workspace whose repository the Workspace follows (ADR 0086), which

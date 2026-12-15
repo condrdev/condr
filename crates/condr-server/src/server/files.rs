@@ -3,6 +3,7 @@
 //! look at the Server's own machine. Each reads or writes the disk, which may be a slow
 //! or hung mount, so each runs off the connection's loop.
 
+use super::workspace_git::requests::repository_holding;
 use super::*;
 
 /// `ListDirectory`: one level of a Workspace's tree, dimmed by the ignore rules of the
