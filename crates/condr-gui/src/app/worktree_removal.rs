@@ -8,6 +8,13 @@ use condr_core::protocol::{LayoutRejection, RemovalPreview, WorktreeTeardown};
 use gpui_kit::component::checkbox::Checkbox;
 use rust_i18n::t;
 
+/// The open Remove Worktree dialog, and a removal sent from it.
+#[derive(Default)]
+pub(super) struct RemovalState {
+    pub(super) dialog: Option<RemovalDialog>,
+    pub(super) pending: Option<PendingRemoval>,
+}
+
 /// What the open Remove Worktree dialog shows; the next one replaces it.
 pub(super) struct RemovalDialog {
     key: ConnectionKey,
@@ -57,7 +64,7 @@ impl Condr {
                 }
             })
             .unwrap_or_default();
-        self.worktree_removal = Some(RemovalDialog {
+        self.worktree_removal.dialog = Some(RemovalDialog {
             key,
             workspace_id,
             request_id,
@@ -72,7 +79,7 @@ impl Condr {
                 let (body_owner, remove_owner) = (owner.clone(), owner.clone());
                 let forced = owner.upgrade().is_some_and(|condr| {
                     matches!(
-                        condr.read(cx).worktree_removal.as_ref().and_then(|dialog| dialog.preview.as_ref()),
+                        condr.read(cx).worktree_removal.dialog.as_ref().and_then(|dialog| dialog.preview.as_ref()),
                         Some(Ok(preview)) if preview.change_count > 0
                     )
                 });
@@ -121,6 +128,7 @@ impl Condr {
     ) -> bool {
         let Some(dialog) = self
             .worktree_removal
+            .dialog
             .as_mut()
             .filter(|dialog| dialog.key == key && dialog.request_id == request_id)
         else {
@@ -132,11 +140,11 @@ impl Condr {
 
     /// Sends the removal the dialog describes; `false` while there is nothing to send yet.
     fn remove_worktree(&mut self, cx: &mut Context<Self>) -> bool {
-        let Some(dialog) = self.worktree_removal.take() else {
+        let Some(dialog) = self.worktree_removal.dialog.take() else {
             return false;
         };
         let Some(Ok(preview)) = &dialog.preview else {
-            self.worktree_removal = Some(dialog);
+            self.worktree_removal.dialog = Some(dialog);
             return false;
         };
         let command = LayoutCommand::RemoveWorktree {
@@ -156,7 +164,7 @@ impl Condr {
 
     fn send_removal(&mut self, key: ConnectionKey, command: LayoutCommand, cx: &mut Context<Self>) {
         if let Some(request_id) = self.send_layout_to(key, command.clone()) {
-            self.pending_removal = Some(PendingRemoval {
+            self.worktree_removal.pending = Some(PendingRemoval {
                 key,
                 request_id,
                 command,
@@ -177,7 +185,8 @@ impl Condr {
         cx: &mut Context<Self>,
     ) -> bool {
         let Some(pending) = self
-            .pending_removal
+            .worktree_removal
+            .pending
             .take_if(|pending| pending.key == key && pending.request_id == request_id)
         else {
             return false;
@@ -255,7 +264,7 @@ fn render_removal(owner: &WeakEntity<Condr>, cx: &App) -> AnyElement {
             .font_family(theme.mono_font_family.clone())
             .child(text)
     };
-    let Some(dialog) = condr.worktree_removal.as_ref() else {
+    let Some(dialog) = condr.worktree_removal.dialog.as_ref() else {
         return div().into_any_element();
     };
     let preview = match &dialog.preview {
@@ -320,7 +329,7 @@ fn render_removal(owner: &WeakEntity<Condr>, cx: &App) -> AnyElement {
                             .on_click(move |checked, _, cx| {
                                 let checked = *checked;
                                 let _ = owner.update(cx, |this, cx| {
-                                    if let Some(dialog) = this.worktree_removal.as_mut() {
+                                    if let Some(dialog) = this.worktree_removal.dialog.as_mut() {
                                         dialog.delete_branch = Some(checked);
                                     }
                                     cx.notify();

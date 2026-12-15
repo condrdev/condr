@@ -375,8 +375,7 @@ pub(crate) struct Condr {
     /// The Run widget's dropdown and the Run Configurations dialog (ADR 0088).
     run: run::RunState,
     /// The open Remove Worktree dialog, and a removal sent from it (ADR 0085).
-    worktree_removal: Option<worktree_removal::RemovalDialog>,
-    pending_removal: Option<worktree_removal::PendingRemoval>,
+    worktree_removal: worktree_removal::RemovalState,
     /// The open New Workspace chooser or form (ADR 0059); replaced by the next one.
     new_workspace: Option<NewWorkspaceDialog>,
     add_device: Option<AddDeviceDialog>,
@@ -645,8 +644,7 @@ impl Condr {
             branch_source: None,
             new_worktree: None,
             run: Default::default(),
-            worktree_removal: None,
-            pending_removal: None,
+            worktree_removal: Default::default(),
             new_workspace: None,
             add_device: None,
             ports_form: None,

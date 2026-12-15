@@ -1234,6 +1234,7 @@ fn git_graph(
     wait(cx, "the removal previewed", |app| {
         view.read(app)
             .worktree_removal
+            .dialog
             .as_ref()
             .is_some_and(|dialog| dialog.is_previewed())
     });

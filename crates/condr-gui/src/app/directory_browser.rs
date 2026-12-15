@@ -225,7 +225,23 @@ impl Condr {
         }
     }
 
-    pub(super) fn apply_browsed_directory(
+    /// A folder's listing, for whichever asked: New Workspace's path check, New Worktree's
+    /// location, or the browser dialog.
+    pub(super) fn browsed_directory_answered(
+        &mut self,
+        key: ConnectionKey,
+        request_id: u64,
+        result: Result<BrowsedDirectory, String>,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.apply_new_workspace_lookup(key, request_id, &result, cx)
+            && !self.apply_worktree_location_lookup(key, request_id, &result)
+        {
+            self.apply_browsed_directory(key, request_id, result, cx);
+        }
+    }
+
+    fn apply_browsed_directory(
         &mut self,
         key: ConnectionKey,
         request_id: u64,

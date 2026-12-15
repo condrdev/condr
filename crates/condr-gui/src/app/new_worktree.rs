@@ -478,9 +478,24 @@ impl Condr {
 
     /// Settings for the open forms' repository arrived: a form with no location yet takes
     /// the Server's.
-    pub(super) fn follow_worktree_location(&mut self, key: ConnectionKey, parent: WorkspaceId) {
-        for form in self.new_worktree_for(key, parent) {
+    pub(super) fn worktree_settings_landed(
+        &mut self,
+        key: ConnectionKey,
+        workspace_id: WorkspaceId,
+    ) {
+        for form in self.new_worktree_for(key, workspace_id) {
             self.follow_worktree_location_of(&form);
+        }
+        // A form opened from a worktree keys its settings by that Workspace, which a save in
+        // Settings under the repository's own does not replace.
+        if let Some(parent) = self
+            .new_worktree
+            .as_ref()
+            .map(|form| (form.borrow().key, form.borrow().parent))
+            .filter(|&(form_key, parent)| form_key == key && parent != workspace_id)
+            .map(|(_, parent)| parent)
+        {
+            self.request_repository_settings(key, parent);
         }
     }
 

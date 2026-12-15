@@ -283,10 +283,25 @@ impl Condr {
         }
     }
 
+    /// An answer about a repository's settings, then an open New Worktree form following
+    /// it; says whether anything shown changed.
+    pub(in crate::app) fn repository_settings_answered(
+        &mut self,
+        key: ConnectionKey,
+        request_id: u64,
+        workspace_id: WorkspaceId,
+        result: Result<RepositorySettings, String>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let notify = self.land_repository_settings(key, request_id, workspace_id, result, cx);
+        self.worktree_settings_landed(key, workspace_id);
+        notify
+    }
+
     /// An answer about a repository's settings: a save from Run Configurations or from
     /// Settings, or what a page, dialog or Run widget asked for. A save in Settings says
     /// so there, where it was made.
-    pub(in crate::app) fn land_repository_settings(
+    fn land_repository_settings(
         &mut self,
         key: ConnectionKey,
         request_id: u64,
