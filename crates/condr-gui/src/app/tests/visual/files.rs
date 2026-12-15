@@ -430,7 +430,8 @@ fn files_sidebar_lists_the_root_unfolds_a_directory_and_opens_one_preview_pane()
     // A reconnect while a listing is in flight: the old connection's answer never comes
     // and the Bootstrap empties the caches, so the request must be forgotten with it, or
     // the root would say "Loading…" forever. The same-authority Bootstrap is fed directly:
-    // a real reconnect ends in exactly this message, and nothing else may run in between.
+    // a real reconnect runs the same steps after its own, and nothing else may run in
+    // between.
     window.update(|_, cx| {
         view.update(cx, |this, cx| {
             this.connection_mut(1)

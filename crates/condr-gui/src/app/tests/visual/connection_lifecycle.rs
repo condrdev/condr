@@ -107,3 +107,123 @@ fn disconnect_retires_a_bootstrap_already_in_the_batch() {
         })
     });
 }
+
+/// A ■ sent before the connection dropped is not known to have landed: after the GUI
+/// reconnects, the next ■ sends Ctrl+C again rather than closing the Tab.
+#[test]
+fn a_reconnect_forgets_the_stops_sent_before_it() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let pane_id = PaneId::from_u64(7);
+    window.update(|_, cx| {
+        view.update(cx, |this, _| {
+            this.run_stopping.insert((1, pane_id));
+            _ = this.mark_disconnected(1, 0, "the network dropped".into());
+            this.start_connect(1);
+        });
+    });
+    assert!(
+        wait_until(window, |window| {
+            window.read(|app| {
+                view.read(app)
+                    .connection(1)
+                    .is_some_and(ServerConnection::can_mutate)
+            })
+        }),
+        "the GUI did not reconnect"
+    );
+    window.read(|app| assert!(!view.read(app).run_stopping.contains(&(1, pane_id))));
+}
+
+/// A reconnect brings the terminals anew, so a link hovered or pressed before it no longer
+/// names what the terminal shows.
+#[test]
+fn a_reconnect_forgets_the_link_under_the_mouse() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    window.update(|_, cx| {
+        view.update(cx, |this, _| {
+            this.send_layout(LayoutCommand::CreateWorkspace {
+                name: None,
+                root_directory: empty_root(),
+            });
+        });
+    });
+    let mut pane_id = None;
+    assert!(wait_until_event_driven(window, |window| {
+        pane_id = window.read(|app| {
+            let session = view.read(app).active_session()?;
+            let tab = session.workspaces().first()?.tabs().first()?;
+            Some(tab.panes().first()?.id())
+        });
+        pane_id.is_some()
+    }));
+    let pane_id = pane_id.unwrap();
+    let link = crate::terminal_element::HoveredTerminalLink {
+        range: 0..5,
+        uri: "https://example.com".into(),
+        position: TerminalMousePosition { row: 0, column: 0 },
+    };
+    window.update(|_, cx| {
+        view.update(cx, |this, _| {
+            this.terminal_input.hovered_link = Some((1, pane_id, link.clone()));
+            this.terminal_input.pressed_link = Some((1, pane_id, link));
+            _ = this.mark_disconnected(1, 0, "the network dropped".into());
+            this.start_connect(1);
+        });
+    });
+    assert!(
+        wait_until(window, |window| {
+            window.read(|app| {
+                view.read(app)
+                    .connection(1)
+                    .is_some_and(ServerConnection::can_mutate)
+            })
+        }),
+        "the GUI did not reconnect"
+    );
+    window.read(|app| {
+        let input = &view.read(app).terminal_input;
+        assert!(input.hovered_link.is_none());
+        assert!(input.pressed_link.is_none());
+    });
+}
+
+/// A repository save in flight when the connection drops is never answered: once the GUI
+/// reconnects, leaving Settings waits on it no more, as after a refused save.
+#[test]
+fn a_reconnect_forgets_the_saves_it_was_waiting_on() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    window.update(|_, cx| {
+        view.update(cx, |this, _| {
+            this.connection_mut(1)
+                .unwrap()
+                .resources
+                .repository_saves
+                .insert(43, WorkspaceId::from_u64(1));
+            this.settings_leave = Some(crate::app::settings::SettingsLeave::Page(
+                crate::app::window_view::ContentPage::Tasks,
+            ));
+            _ = this.mark_disconnected(1, 0, "the network dropped".into());
+            this.start_connect(1);
+        });
+    });
+    assert!(
+        wait_until(window, |window| {
+            window.read(|app| {
+                view.read(app)
+                    .connection(1)
+                    .is_some_and(ServerConnection::can_mutate)
+            })
+        }),
+        "the GUI did not reconnect"
+    );
+    window.read(|app| assert!(view.read(app).settings_leave.is_none()));
+}

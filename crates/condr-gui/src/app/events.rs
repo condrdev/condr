@@ -40,85 +40,8 @@ impl Condr {
                     // Retrying would fetch the same invalid model; reconnect by hand.
                     Err(error) => return self.mark_protocol_error(key, index, error),
                 };
-                // The Pane in front of the user is being looked at: its Done is seen.
-                if let Some((focused_key, pane_id)) = self.terminal_input.focused
-                    && focused_key == key
-                {
-                    self.connections[index].model.mark_seen(pane_id);
-                }
-                if self
-                    .terminal_input
-                    .hovered_link
-                    .as_ref()
-                    .is_some_and(|(hover_key, _, _)| *hover_key == key)
-                {
-                    self.terminal_input.hovered_link = None;
-                }
-                if self
-                    .terminal_input
-                    .pressed_link
-                    .as_ref()
-                    .is_some_and(|(press_key, _, _)| *press_key == key)
-                {
-                    self.terminal_input.pressed_link = None;
-                }
-                clear_pending_sizes_for_bootstrap(&mut self.pending_sizes, key);
-                if application.authority_changed {
-                    self.clear_connection_gui_state(key, cx);
-                } else {
-                    self.prune_dock_cache(key, cx);
-                }
-                // The Bootstrap replaced every listing, file and diff cache; answers to
-                // requests sent before it were dropped with the old connection.
-                self.clear_pending_requests(key);
-                // A ■ sent before it is not known to have landed: the next one asks again.
-                self.run_stopping
-                    .retain(|(stopping_key, _)| *stopping_key != key);
-                self.sync_local_settings(key, cx);
-                // A recovery Bootstrap from the same Server keeps the colours this Client
-                // sent; repeating them would take them back from another desktop.
-                if application.authority_changed {
-                    self.send_terminal_colors(Some(key), cx);
-                }
-                self.sync_sidebar_workspace_open(cx);
-                if first_bootstrap {
-                    // Now that the Session is known, the file's memory of it applies.
-                    self.restore_server_state(key, cx);
-                }
-                if application.recovery {
-                    // Layout responses may have been lost to writer lag; this Bootstrap is
-                    // the authoritative layout, so nothing stays pending against it.
-                    _ = self.clear_pending_projections_for(key);
-                    // Task and Agent answers too: `tasks_bootstrapped` asks again.
-                    self.connections[index].device_tasks.connection_closed();
-                }
-                // The Team logs watched belong to the connection: watch them again, which
-                // resends each whole (ADR 0082).
-                let teams = &mut self.connections[index].device_teams;
-                if application.recovery {
-                    teams.connection_closed();
-                } else {
-                    teams.watched = None;
-                }
-                self.connections[index].sync_team_log_watch();
-
-                let bootstrap_sequence = self.connections[index].model.sequence;
-                let active_projection_resolved =
-                    self.resolve_projections_at(key, bootstrap_sequence);
-                let target_before_refresh = self.terminal_input.target;
-                if application.recovery || application.resubscribe {
-                    self.connections[index].subscribe();
-                }
-                self.refresh_target_pane(key);
-                self.fetch_terminal_images(key, cx);
-                self.tasks_bootstrapped(key, cx);
-                let target_changed = self.terminal_input.target != target_before_refresh;
                 return IncomingEffect {
-                    rebuild: application.rebuild
-                        || application.recovery
-                        || active_projection_resolved
-                        || target_changed
-                        || first_bootstrap,
+                    rebuild: self.device_bootstrapped(key, application, first_bootstrap, false, cx),
                     rebuild_active: false,
                     notify: true,
                 };

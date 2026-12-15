@@ -471,26 +471,8 @@ impl Condr {
             self.schedule_reconnect(key, cx);
         }
         if let Some(application) = application {
-            _ = self.clear_pending_projections_for(key);
-            clear_pending_sizes_for_bootstrap(&mut self.pending_sizes, key);
-            if application.authority_changed {
-                self.clear_connection_gui_state(key, cx);
-            } else {
-                self.prune_dock_cache(key, cx);
-            }
-            self.sync_sidebar_workspace_open(cx);
-            if first_bootstrap {
-                // The usual way a Server first bootstraps: the connect task, not the
-                // event loop. The state file's memory of it applies here (ADR 0023).
-                self.restore_server_state(key, cx);
-            }
-            if let Some(connection) = self.connection_mut(key) {
-                connection.subscribe();
-            }
-            self.sync_local_settings(key, cx);
-            self.send_terminal_colors(Some(key), cx);
-            self.refresh_target_pane(key);
-            self.tasks_bootstrapped(key, cx);
+            // The usual way a Server first bootstraps: the connect task, not the event loop.
+            self.device_bootstrapped(key, application, first_bootstrap, true, cx);
             if self.presents(key) {
                 self.rebuild_dock(window, cx);
             }
@@ -501,6 +483,104 @@ impl Condr {
                 self.offer_update_restart(key, window, cx);
             }
         }
+    }
+
+    /// What follows a Bootstrap, from a new connection (`fresh_connection`) or on the one
+    /// already open: the one place the GUI catches up with a Device's Session. Says whether
+    /// the Dock needs rebuilding.
+    pub(super) fn device_bootstrapped(
+        &mut self,
+        key: ConnectionKey,
+        application: BootstrapApplication,
+        first_bootstrap: bool,
+        fresh_connection: bool,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        // The Pane in front of the user is being looked at: its Done is seen.
+        if let Some((focused_key, pane_id)) = self.terminal_input.focused
+            && focused_key == key
+            && let Some(connection) = self.connection_mut(key)
+        {
+            connection.model.mark_seen(pane_id);
+        }
+        if self
+            .terminal_input
+            .hovered_link
+            .as_ref()
+            .is_some_and(|(hover_key, _, _)| *hover_key == key)
+        {
+            self.terminal_input.hovered_link = None;
+        }
+        if self
+            .terminal_input
+            .pressed_link
+            .as_ref()
+            .is_some_and(|(press_key, _, _)| *press_key == key)
+        {
+            self.terminal_input.pressed_link = None;
+        }
+        clear_pending_sizes_for_bootstrap(&mut self.pending_sizes, key);
+        if application.authority_changed {
+            self.clear_connection_gui_state(key, cx);
+        } else {
+            self.prune_dock_cache(key, cx);
+        }
+        // The Bootstrap replaced every listing, file and diff cache; answers to requests
+        // sent before it were dropped with the old connection.
+        self.clear_pending_requests(key);
+        // A ■ sent before it is not known to have landed: the next one asks again.
+        self.run_stopping
+            .retain(|(stopping_key, _)| *stopping_key != key);
+        self.sync_local_settings(key, cx);
+        // A recovery Bootstrap from the same Server keeps the colours this Client sent;
+        // repeating them would take them back from another desktop.
+        if fresh_connection || application.authority_changed {
+            self.send_terminal_colors(Some(key), cx);
+        }
+        self.sync_sidebar_workspace_open(cx);
+        if first_bootstrap {
+            // Now that the Session is known, the state file's memory of it applies (ADR
+            // 0023).
+            self.restore_server_state(key, cx);
+        }
+        if fresh_connection || application.recovery {
+            // Layout responses may have been lost with the connection or to writer lag;
+            // this Bootstrap is the authoritative layout, so nothing stays pending against
+            // it.
+            _ = self.clear_pending_projections_for(key);
+        }
+        let Some(connection) = self.connection_mut(key) else {
+            return false;
+        };
+        if application.recovery {
+            // Task and Agent answers too: `tasks_bootstrapped` asks again.
+            connection.device_tasks.connection_closed();
+        }
+        // The Team logs watched belong to the connection: watch them again, which resends
+        // each whole (ADR 0082).
+        if application.recovery {
+            connection.device_teams.connection_closed();
+        } else {
+            connection.device_teams.watched = None;
+        }
+        connection.sync_team_log_watch();
+        let bootstrap_sequence = connection.model.sequence;
+        let active_projection_resolved = self.resolve_projections_at(key, bootstrap_sequence);
+        let target_before_refresh = self.terminal_input.target;
+        if (fresh_connection || application.recovery || application.resubscribe)
+            && let Some(connection) = self.connection_mut(key)
+        {
+            connection.subscribe();
+        }
+        self.refresh_target_pane(key);
+        self.fetch_terminal_images(key, cx);
+        self.tasks_bootstrapped(key, cx);
+        let target_changed = self.terminal_input.target != target_before_refresh;
+        application.rebuild
+            || application.recovery
+            || active_projection_resolved
+            || target_changed
+            || first_bootstrap
     }
 
     /// A protocol failure cannot recover by fetching the same state again. Also cancel
