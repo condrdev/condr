@@ -3,7 +3,7 @@ use super::*;
 /// A Server answer for `README.md` of `workspace_id`, fed the way the connection task does.
 fn readme_answer(this: &mut Condr, workspace_id: WorkspaceId, text: &str) -> Incoming {
     let connection = this.connection_mut(1).unwrap();
-    let request_id = connection.next_request_id();
+    let request_id = connection.outbox.next_request_id();
     connection
         .resources
         .files
@@ -1216,7 +1216,7 @@ fn preview_pane_marks_changed_lines_in_its_gutter_and_on_its_scrollbar() {
     window.update(|window, cx| {
         view.update(cx, |this, cx| {
             let connection = this.connection_mut(1).unwrap();
-            let request_id = connection.next_request_id();
+            let request_id = connection.outbox.next_request_id();
             connection.resources.invalidate_diffs(workspace_id);
             connection.resources.asked_old_file(
                 (workspace_id, "notes.txt".into(), DiffBase::Head),

@@ -12,12 +12,12 @@ use super::terminal_input::{
     prepare_clipboard_image, terminal_key_for,
 };
 use super::{
-    ActivateTab, BELL_SIDEBAR_STATUS, ClientIo, ClosePane, CondrAssets, ConnectionStatus,
-    FocusLeft, NewTab, NextTab, NextWorkspace, OpenSettings, PreviousTab, PreviousWorkspace,
-    ServerConnection, SidebarGlyph, SidebarIconTone, SplitDown, SplitRight, TAB_MODIFIER,
-    TerminalClipboardShortcut, ToggleRightSidebar, ToggleSidebar, ToggleZoom, accepted_text_input,
-    agent_sidebar_status, agent_status_summary, clear_pending_sizes_for_bootstrap,
-    connect_to_server_with, lock_exclusively, reorder_connection, should_defer_to_character_input,
+    ActivateTab, BELL_SIDEBAR_STATUS, ClosePane, CondrAssets, ConnectionStatus, FocusLeft, NewTab,
+    NextTab, NextWorkspace, OpenSettings, PreviousTab, PreviousWorkspace, ServerConnection,
+    SidebarGlyph, SidebarIconTone, SplitDown, SplitRight, TAB_MODIFIER, TerminalClipboardShortcut,
+    ToggleRightSidebar, ToggleSidebar, ToggleZoom, accepted_text_input, agent_sidebar_status,
+    agent_status_summary, clear_pending_sizes_for_bootstrap, connect_to_server_with,
+    lock_exclusively, reorder_connection, should_defer_to_character_input,
     single_instance_lock_path, terminal_clipboard_shortcut, upstream_counts,
 };
 use crate::terminal_element::HoveredTerminalLink;
@@ -33,7 +33,7 @@ use condr_core::{
     TerminalView,
 };
 use condr_server::{DeviceKey, Endpoint, TcpEndpoint};
-use gpui_kit::{AssetSource as _, KeyDownEvent, Keystroke, Task};
+use gpui_kit::{AssetSource as _, KeyDownEvent, Keystroke};
 
 /// The window action a terminal takes `stroke` for, with every shortcut at its default.
 fn default_shortcut(stroke: &Keystroke) -> Option<Box<dyn gpui_kit::Action>> {
@@ -79,12 +79,10 @@ fn connection_with_io() -> ServerConnection {
     connection.model.runtime_epoch = Some(RuntimeEpoch(2));
     connection.model.session_id = Some(SessionId(3));
     connection.model.sequence = 7;
+    connection.outbox.address(ServerId(1), SessionId(3));
     let (outgoing, outgoing_rx) = std::sync::mpsc::channel();
     std::mem::forget(outgoing_rx);
-    connection.io = Some(ClientIo {
-        outgoing,
-        _incoming_task: Task::ready(()),
-    });
+    connection.outbox.queue = Some(outgoing);
     connection
 }
 

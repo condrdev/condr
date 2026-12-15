@@ -64,30 +64,12 @@ pub(super) struct ServerConnection {
     /// What this Client asked about the Device's Teams, and the Team logs it watches
     /// (ADR 0082).
     pub(super) device_teams: super::teams::DeviceTeams,
-    pub(super) listen: Option<String>,
-    /// `[server.p2p] enabled` on the Server, as its last `Status` or `P2pSaved` said.
-    pub(super) p2p: bool,
-    /// What the Server process actually bound, from `Status`; `listen` and `p2p` are
-    /// saved values that only a restart applies.
-    pub(super) running_listen: Option<String>,
-    pub(super) running_p2p: bool,
-    /// The `[network.proxy]` Peer-to-peer started with, from `Status`; `None` until one
-    /// arrives, so a saved proxy is not taken for a pending one.
-    pub(super) running_proxy: Option<ProxySetting>,
-    /// The Server's last `Status` report; `None` until the first one arrives.
-    pub(super) health: Option<ServerHealth>,
-    pub(super) clients: Vec<ServerClientInfo>,
-    pub(super) connected_devices: Vec<String>,
-    pub(super) admin_error: Option<String>,
-    /// The last invite this Server issued, for the Pair device page to show and copy.
-    pub(super) invite: Option<ServerInvite>,
-    /// An invite was asked for and has not come: registering its code with Condr Cloud
-    /// can take seconds (ADR 0098), and the button that asked spins until it does.
-    pub(super) invite_requested: bool,
-    /// The device that paired with that invite while it showed, by the name it gave: the
-    /// pairing card says so until the next invite or Settings window.
-    pub(super) just_paired: Option<String>,
-    pub(super) io: Option<ClientIo>,
+    /// The Device's own Condr as Settings shows it: listener, health, pairing.
+    pub(super) admin: super::server_admin::DeviceAdmin,
+    /// Everything sent to the Server goes through here.
+    pub(super) outbox: super::outbox::Outbox,
+    /// Reads the Server's messages while the connection is up.
+    incoming: Option<Task<()>>,
     pub(super) cancellation: ConnectionCancellation,
     pub(super) connect_generation: u64,
     pub(super) subscribed: bool,
@@ -111,7 +93,6 @@ pub(super) struct ServerConnection {
     pub(super) disconnected_at: Option<Instant>,
     /// When the Ping sent after the machine woke left, until a Pong answers it.
     pub(super) wake_probe: Option<Instant>,
-    pub(super) next_layout_request_id: u64,
     /// The Layout commands sent; the request id counts reads too.
     #[cfg(feature = "test-support")]
     pub(super) layout_commands_sent: usize,
@@ -222,20 +203,10 @@ impl ServerConnection {
             hooks_error: None,
             device_tasks: Default::default(),
             device_teams: Default::default(),
-            listen: None,
-            p2p: false,
-            running_listen: None,
-            running_p2p: false,
-            running_proxy: None,
-            health: None,
-            clients: Vec::new(),
-            connected_devices: Vec::new(),
-            admin_error: None,
-            invite: None,
-            invite_requested: false,
-            just_paired: None,
+            admin: Default::default(),
             reconnect_deadline: None,
-            io: None,
+            outbox: super::outbox::Outbox::default(),
+            incoming: None,
             cancellation: ConnectionCancellation::default(),
             connect_generation: 0,
             subscribed: false,
@@ -247,7 +218,6 @@ impl ServerConnection {
             refusal: None,
             disconnected_at: None,
             wake_probe: None,
-            next_layout_request_id: 1,
             #[cfg(feature = "test-support")]
             layout_commands_sent: 0,
         }
@@ -266,6 +236,8 @@ impl ServerConnection {
         self.resources.connection_closed();
         self.device_tasks.connection_closed();
         self.device_teams.connection_closed();
+        // An answer lost with the connection never comes.
+        self.admin.abandon_requests();
     }
 
     fn reset_sync_state(&mut self) {
@@ -276,8 +248,6 @@ impl ServerConnection {
         self.bootstrap_resync_session_id = None;
         self.recover_after_bootstrap = false;
         self.wake_probe = None;
-        // An answer lost with the connection never comes.
-        self.invite_requested = false;
     }
 
     pub(super) fn is_synchronized(&self) -> bool {
@@ -400,6 +370,9 @@ impl ServerConnection {
         let resubscribe = self.bootstrap_resync_session_id.is_some() && !self.subscribed;
         // Validated before any identity, cursor, terminal or view state changes.
         let change = self.model.apply_bootstrap(bootstrap)?;
+        if let (Some(server_id), Some(session_id)) = (self.model.server_id, self.model.session_id) {
+            self.outbox.address(server_id, session_id);
+        }
         let rejected_recovery = std::mem::take(&mut self.recover_after_bootstrap);
         if change.authority_changed {
             self.subscribed = false;
@@ -477,11 +450,10 @@ impl ServerConnection {
         action: HooksAction,
         request: super::tasks::AgentRequest,
     ) {
-        let (Some(server_id), Some(session_id)) = (self.model.server_id, self.model.session_id)
-        else {
+        let Some((server_id, session_id)) = self.outbox.ids() else {
             return;
         };
-        if self.send(ClientMessage::Agent {
+        if self.outbox.send(ClientMessage::Agent {
             server_id,
             session_id,
             command: AgentCommand::Hooks { agent, action },
@@ -493,11 +465,10 @@ impl ServerConnection {
     /// Asks which Agents the Device has on its PATH; the reply comes back as an
     /// `AgentResult`, which carries no request id, so the order sent tells it apart.
     pub(super) fn send_agents_available(&mut self) {
-        let (Some(server_id), Some(session_id)) = (self.model.server_id, self.model.session_id)
-        else {
+        let Some((server_id, session_id)) = self.outbox.ids() else {
             return;
         };
-        if self.send(ClientMessage::Agent {
+        if self.outbox.send(ClientMessage::Agent {
             server_id,
             session_id,
             command: AgentCommand::Available,
@@ -514,46 +485,48 @@ impl ServerConnection {
         command: condr_core::TaskCommand,
         request: super::tasks::TaskRequest,
     ) -> Option<u64> {
-        let request_id = self.send_request(|server_id, _, request_id| ClientMessage::Task {
-            server_id,
-            request_id,
-            command,
-        })?;
+        let request_id = self
+            .outbox
+            .request(|server_id, _, request_id| ClientMessage::Task {
+                server_id,
+                request_id,
+                command,
+            })?;
         self.device_tasks.pending.insert(request_id, request);
         Some(request_id)
     }
 
-    /// Enqueues a message without changing lifecycle state. The incoming task owns
-    /// disconnect delivery, including when its writer has already closed this queue.
-    /// The next request id, which is never 0.
-    pub(super) fn next_request_id(&mut self) -> u64 {
-        let request_id = self.next_layout_request_id;
-        self.next_layout_request_id = request_id.wrapping_add(1).max(1);
-        request_id
+    /// The connection is up on `io`: the Outbox sends on it and its messages come in. The
+    /// incoming task owns disconnect delivery, including when its writer has already
+    /// closed the Outbox's queue.
+    pub(super) fn attach(&mut self, io: ClientIo) {
+        let ClientIo {
+            outgoing,
+            _incoming_task,
+        } = io;
+        self.outbox.queue = Some(outgoing);
+        self.incoming = Some(_incoming_task);
     }
 
-    /// Sends what `build` makes of this connection's ids and a fresh request id while it
-    /// is connected, and returns that id once the message is on its way.
-    pub(super) fn send_request(
-        &mut self,
-        build: impl FnOnce(ServerId, SessionId, u64) -> ClientMessage,
-    ) -> Option<u64> {
-        let (Some(server_id), Some(session_id)) = (self.model.server_id, self.model.session_id)
-        else {
-            return None;
-        };
-        if self.status != ConnectionStatus::Connected {
-            return None;
-        }
-        let request_id = self.next_request_id();
-        self.send(build(server_id, session_id, request_id))
-            .then_some(request_id)
+    /// Leaves the connection, telling the Server this Client goes rather than dropped.
+    pub(super) fn detach(&mut self) {
+        self.outbox.detach();
+        self.incoming = None;
     }
 
-    pub(super) fn send(&self, message: ClientMessage) -> bool {
-        self.io
-            .as_ref()
-            .is_some_and(|io| io.outgoing.send(message).is_ok())
+    /// Sends to `queue` instead of the Server and stops reading the Server, for a test
+    /// that answers in its place. The writer the old queue fed ends, and no disconnect
+    /// comes of it.
+    #[cfg(test)]
+    pub(super) fn capture_outgoing(&mut self, queue: std::sync::mpsc::Sender<ClientMessage>) {
+        self.outbox.queue = Some(queue);
+        self.incoming = None;
+    }
+
+    /// The transport is gone: nothing goes out or comes in on it.
+    pub(super) fn end_transport(&mut self) {
+        self.outbox.queue = None;
+        self.incoming = None;
     }
 
     pub(super) fn subscribe(&mut self) {
@@ -563,7 +536,7 @@ impl ServerConnection {
         let Some(session_id) = self.model.session_id else {
             return;
         };
-        if self.send(ClientMessage::Subscribe {
+        if self.outbox.send(ClientMessage::Subscribe {
             session_id,
             after_sequence: self.model.sequence,
         }) {
@@ -583,7 +556,10 @@ impl ServerConnection {
         if self.bootstrap_resync_session_id == Some(session_id) {
             return false;
         }
-        if !self.send(ClientMessage::SnapshotRequest { session_id }) {
+        if !self
+            .outbox
+            .send(ClientMessage::SnapshotRequest { session_id })
+        {
             return false;
         }
         self.bootstrap_resync_session_id = Some(session_id);
@@ -659,116 +635,6 @@ impl ServerConnection {
         self.request_snapshot_for(authoritative_session_id);
         true
     }
-}
-
-/// One invite as the Server printed it: a link per enabled transport (ADR 0026).
-#[derive(Clone, Debug, PartialEq)]
-pub(super) struct ServerInvite {
-    /// `tcp://<id>.<invite>@<host>:<port>`, its host left for the GUI to fill in.
-    pub(super) tcp: Option<String>,
-    pub(super) p2p: Option<String>,
-    pub(super) expires_in_secs: u64,
-    /// What the Server offers for the TCP link's host, most likely first (ADR 0040).
-    pub(super) hosts: Vec<String>,
-    /// The Invite's pairing code, `K7QF-2M9X` (ADR 0098); none from a Server that
-    /// predates it or once wrong tries retired it.
-    pub(super) code: Option<String>,
-    /// Whether Condr Cloud holds the code's slot, so the code works without an address.
-    pub(super) code_registered: bool,
-    /// The host picked or typed for the TCP link; the likeliest one to begin with.
-    pub(super) host: String,
-    /// When the reply arrived, which `expires_in_secs` counts from.
-    pub(super) issued: std::time::Instant,
-}
-
-impl ServerInvite {
-    pub(super) fn new(
-        tcp: Option<String>,
-        p2p: Option<String>,
-        expires_in_secs: u64,
-        hosts: Vec<String>,
-        code: Option<String>,
-        code_registered: bool,
-    ) -> Self {
-        Self {
-            host: hosts.first().cloned().unwrap_or_default(),
-            tcp,
-            p2p,
-            expires_in_secs,
-            hosts,
-            code,
-            code_registered,
-            issued: std::time::Instant::now(),
-        }
-    }
-
-    /// The pairing code the card shows for the route it shows: entered beside this
-    /// computer's address over Direct, and over Peer-to-peer only once Condr Cloud took
-    /// it, since that is how another Device finds this one.
-    pub(super) fn code_for(&self, tcp: bool) -> Option<&str> {
-        self.code
-            .as_deref()
-            .filter(|_| self.shows_tcp(tcp) || self.code_registered)
-    }
-
-    /// The Direct port another Device enters beside the host, from the TCP link.
-    pub(super) fn port(&self) -> Option<&str> {
-        Some(self.tcp.as_deref()?.rsplit_once(':')?.1)
-    }
-
-    /// Whole seconds until the Server stops taking the invite.
-    pub(super) fn remaining_secs(&self) -> u64 {
-        self.expires_in_secs
-            .saturating_sub(self.issued.elapsed().as_secs())
-    }
-
-    /// The TCP link with its host filled in, an IPv6 address in brackets; none while
-    /// the host is empty or could not be one.
-    pub(super) fn tcp_link(&self) -> Option<String> {
-        self.tcp_link_at(&self.host)
-    }
-
-    /// The TCP link at `host`, as [`Self::tcp_link`] fills it in.
-    pub(super) fn tcp_link_at(&self, host: &str) -> Option<String> {
-        let host = host.trim();
-        if host.is_empty() || host.contains(|c: char| c.is_whitespace() || "/@[]".contains(c)) {
-            return None;
-        }
-        let host = if host.contains(':') {
-            format!("[{host}]")
-        } else {
-            host.to_owned()
-        };
-        Some(self.tcp.as_ref()?.replace("<host>", &host))
-    }
-
-    /// The link the pairing card shows and copies: Peer-to-peer, which works from any
-    /// network, unless the person picked TCP or TCP is all there is. A TCP link waits for
-    /// its host.
-    pub(super) fn link(&self, tcp: bool) -> Option<String> {
-        match &self.p2p {
-            Some(p2p) if !tcp || self.tcp.is_none() => Some(p2p.clone()),
-            _ => self.tcp_link(),
-        }
-    }
-
-    /// Whether the card shows the TCP link, and so its host and port.
-    pub(super) fn shows_tcp(&self, tcp: bool) -> bool {
-        self.tcp.is_some() && (tcp || self.p2p.is_none())
-    }
-}
-
-/// Runtime figures from the Server's `Status` reply, shown on the General settings page.
-#[derive(Clone, Debug, PartialEq)]
-pub(super) struct ServerHealth {
-    pub(super) version: String,
-    pub(super) uptime_secs: u64,
-    pub(super) workspaces: u32,
-    pub(super) tabs: u32,
-    pub(super) panes: u32,
-    pub(super) agents: u32,
-    pub(super) clients: u32,
-    pub(super) recent_errors: Vec<ServerLogRecord>,
 }
 
 /// This machine's Server runs an older or a different build than this window: what an

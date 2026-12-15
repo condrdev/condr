@@ -38,7 +38,7 @@ fn connections_group(
 ) -> SettingsGroup {
     let allowed = reach_allowed(this, cx);
     let (listening, p2p) = this
-        .selected_connection(cx, |c| (c.listen.is_some(), c.p2p))
+        .selected_connection(cx, |c| (c.admin.listen.is_some(), c.admin.p2p))
         .unwrap_or_default();
     let locked_switch = |id: &'static str, checked: bool| {
         move || {
@@ -136,21 +136,21 @@ fn pairing_state(this: &SettingsView, cx: &App) -> Pairing {
         if c.reconnect_deadline.is_some() {
             return Pairing::Restarting;
         }
-        if let Some(name) = &c.just_paired {
+        if let Some(name) = &c.admin.just_paired {
             return Pairing::Paired(name.clone());
         }
-        if c.health.is_none() {
+        if c.admin.health.is_none() {
             return Pairing::Unknown;
         }
         // What the process bound, not what is saved for the next start.
-        if c.running_listen.is_none() && !c.running_p2p {
-            return if c.listen.is_some() || c.p2p {
+        if c.admin.running_listen.is_none() && !c.admin.running_p2p {
+            return if c.admin.listen.is_some() || c.admin.p2p {
                 Pairing::RestartPending { allowed }
             } else {
                 Pairing::Closed { allowed }
             };
         }
-        match &c.invite {
+        match &c.admin.invite {
             Some(invite) if invite.remaining_secs() == 0 => Pairing::Expired,
             Some(invite) => Pairing::Showing(invite.clone()),
             None => Pairing::Ready,
@@ -198,7 +198,7 @@ fn tile(icon: Icon, color: Hsla, side: Pixels, cx: &App) -> AnyElement {
 fn pairing_group(this: &SettingsView, settings: &Entity<SettingsView>, cx: &App) -> SettingsGroup {
     let state = pairing_state(this, cx);
     let requesting = this
-        .selected_connection(cx, |c| c.invite_requested)
+        .selected_connection(cx, |c| c.admin.invite_requested)
         .unwrap_or(false);
     let settings = settings.clone();
     SettingsGroup::new()
@@ -711,10 +711,7 @@ fn request_invite(settings: &Entity<SettingsView>, cx: &mut App) {
         let key = this.selected_device;
         this.invite_copied = None;
         let _ = this.owner.update(cx, |owner, cx| {
-            if owner.server_admin(key, ServerAdminCommand::Invite)
-                && let Some(connection) = owner.connection_mut(key)
-            {
-                connection.invite_requested = true;
+            if owner.server_admin(key, ServerAdminCommand::Invite) {
                 cx.notify();
             }
         });
@@ -756,6 +753,7 @@ fn invite_host_field(
         let this = settings.read(cx);
         let invite = this.selected_connection(cx, |connection| {
             connection
+                .admin
                 .invite
                 .as_ref()
                 .map(|invite| (invite.host.clone(), invite.hosts.clone()))
@@ -847,7 +845,9 @@ fn devices_group(this: &SettingsView, settings: &Entity<SettingsView>, cx: &App)
         })
         .flatten();
     let (mut clients, connected) = this
-        .selected_connection(cx, |c| (c.clients.clone(), c.connected_devices.clone()))
+        .selected_connection(cx, |c| {
+            (c.admin.clients.clone(), c.admin.connected_devices.clone())
+        })
         .unwrap_or_default();
     let mut group = SettingsGroup::new().title(t!("settings.devices.title"));
     if clients.is_empty() {
@@ -963,7 +963,7 @@ pub(in crate::app) fn connection_listen(
     key: ConnectionKey,
     cx: &App,
 ) -> SharedString {
-    read_connection(owner, key, cx, |connection| connection.listen.clone())
+    read_connection(owner, key, cx, |connection| connection.admin.listen.clone())
         .flatten()
         .unwrap_or_else(|| DEFAULT_LISTEN.to_owned())
         .into()
@@ -976,7 +976,7 @@ pub(in crate::app) fn server_listen(settings: &Entity<SettingsView>, cx: &App) -
 }
 
 fn server_listen_enabled(settings: &Entity<SettingsView>, cx: &App) -> bool {
-    selected_connection(settings, cx, |c| c.listen.is_some()).unwrap_or(false)
+    selected_connection(settings, cx, |c| c.admin.listen.is_some()).unwrap_or(false)
 }
 
 fn set_server_listen_enabled(settings: &Entity<SettingsView>, enabled: bool, cx: &mut App) {
@@ -1012,7 +1012,7 @@ fn set_server_listen_value(settings: &Entity<SettingsView>, address: Option<Stri
 }
 
 fn server_p2p_enabled(settings: &Entity<SettingsView>, cx: &App) -> bool {
-    selected_connection(settings, cx, |c| c.p2p).unwrap_or(false)
+    selected_connection(settings, cx, |c| c.admin.p2p).unwrap_or(false)
 }
 
 /// Saves `[server.p2p] enabled` on the selected Server; the restart row applies it.
@@ -1041,7 +1041,7 @@ impl SettingsView {
             return CommitOutcome::Invalid;
         };
         self.listen_refused = false;
-        let Some(listening) = self.selected_connection(cx, |c| c.listen.is_some()) else {
+        let Some(listening) = self.selected_connection(cx, |c| c.admin.listen.is_some()) else {
             return CommitOutcome::Unavailable;
         };
         if listening {

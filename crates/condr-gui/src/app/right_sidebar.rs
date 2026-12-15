@@ -482,7 +482,7 @@ impl Condr {
             return;
         };
         if connection.status != ConnectionStatus::Connected
-            || !connection.send(ClientMessage::RefreshWorkspace {
+            || !connection.outbox.send(ClientMessage::RefreshWorkspace {
                 server_id,
                 session_id,
                 workspace_id,

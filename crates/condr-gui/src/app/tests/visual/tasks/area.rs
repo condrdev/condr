@@ -37,10 +37,7 @@ fn a_card_opens_its_terminal_beside_the_cards_without_changing_the_view_or_the_l
     let (outgoing, sent) = std::sync::mpsc::channel();
     window.update(|_, cx| {
         view.update(cx, |this, _| {
-            this.connection_mut(1).unwrap().io = Some(ClientIo {
-                outgoing,
-                _incoming_task: Task::ready(()),
-            });
+            this.connection_mut(1).unwrap().capture_outgoing(outgoing);
         });
     });
     let terminal = window.debug_bounds(terminal_selector(pane_id)).unwrap();

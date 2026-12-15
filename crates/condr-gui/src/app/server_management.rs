@@ -24,37 +24,13 @@ impl ConnectionInstallError {
 }
 
 impl Condr {
-    pub(in crate::app) fn server_admin(
-        &mut self,
-        key: ConnectionKey,
-        command: ServerAdminCommand,
-    ) -> bool {
-        let Some(connection) = self.connection_mut(key) else {
-            return false;
-        };
-        let Some(server_id) = connection.model.server_id else {
-            return false;
-        };
-        connection.send(ClientMessage::ServerAdmin { server_id, command })
-    }
-
-    /// The host picked or typed for the TCP invite's link (ADR 0040); whether it changed.
-    pub(in crate::app) fn set_invite_host(&mut self, key: ConnectionKey, host: String) -> bool {
-        match self
-            .connection_mut(key)
-            .and_then(|connection| connection.invite.as_mut())
-        {
-            Some(invite) if invite.host != host => {
-                invite.host = host;
-                true
-            }
-            _ => false,
-        }
-    }
-
-    pub(in crate::app) fn request_server_admin(&mut self, key: ConnectionKey) {
-        self.server_admin(key, ServerAdminCommand::Status);
-        self.server_admin(key, ServerAdminCommand::Clients);
+    /// The Device at `index` refused or failed a command: a restart or an invite it asked
+    /// for is not happening, and the person is told why.
+    pub(super) fn command_refused(&mut self, index: usize, message: String, cx: &mut App) {
+        let connection = &mut self.connections[index];
+        connection.reconnect_deadline = None;
+        connection.admin.abandon_requests();
+        self.report_error(message, cx);
     }
 
     /// Asks the Server to restart and reconnects once it has stopped. The Server replies
@@ -170,7 +146,7 @@ impl Condr {
             let Some(server_id) = connection.model.server_id else {
                 continue;
             };
-            if connection.send(ClientMessage::Ping {
+            if connection.outbox.send(ClientMessage::Ping {
                 server_id,
                 nonce: 0,
             }) {
@@ -238,7 +214,7 @@ impl Condr {
             cx,
         )
         .map_err(|error| ConnectionInstallError::Unavailable(error.to_string()))?;
-        connection.io = Some(io);
+        connection.attach(io);
         connection.connection_closed();
         Ok(application)
     }
@@ -290,9 +266,7 @@ impl Condr {
         // Forwards wait for the new connection; running transfers fail with the Stream
         // connection (ADR 0061).
         connection.forwards.terminal_connected(false);
-        if let Some(io) = connection.io.take() {
-            let _ = io.outgoing.send(ClientMessage::Detach);
-        }
+        connection.detach();
         connection.connect_generation = connection.connect_generation.wrapping_add(1);
         let generation = connection.connect_generation;
         connection.status = ConnectionStatus::Connecting;
@@ -323,9 +297,7 @@ impl Condr {
         connection.cancellation.cancel();
         // Disconnect and Remove end the Device's forwards; nothing restores them (ADR 0061).
         connection.forwards.end();
-        if let Some(io) = connection.io.take() {
-            let _ = io.outgoing.send(ClientMessage::Detach);
-        }
+        connection.detach();
         connection.connect_generation = connection.connect_generation.wrapping_add(1);
         connection.status = ConnectionStatus::Disconnected;
         connection.error = None;
@@ -626,7 +598,7 @@ impl Condr {
         connection.error = Some(message);
         connection.disconnected_at = Some(Instant::now());
         connection.cancellation.cancel();
-        connection.io = None;
+        connection.end_transport();
         let active_projection_cleared = self.device_closed(key);
         IncomingEffect {
             rebuild: self.presents(key) && active_projection_cleared,
@@ -642,6 +614,6 @@ impl Condr {
         key: ConnectionKey,
         build: impl FnOnce(ServerId, SessionId, u64) -> ClientMessage,
     ) -> Option<u64> {
-        self.connection_mut(key)?.send_request(build)
+        self.connection_mut(key)?.outbox.request(build)
     }
 }

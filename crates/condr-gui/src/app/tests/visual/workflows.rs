@@ -89,10 +89,7 @@ fn numbered_tab_shortcuts_follow_order_and_stay_out_of_terminal_input() {
     let (outgoing, received) = std::sync::mpsc::channel();
     window.update(|_, cx| {
         view.update(cx, |this, _| {
-            this.connection_mut(1).unwrap().io = Some(ClientIo {
-                outgoing,
-                _incoming_task: Task::ready(()),
-            });
+            this.connection_mut(1).unwrap().capture_outgoing(outgoing);
         });
     });
     window.simulate_keystrokes(&format!("{TAB_MODIFIER}-9"));

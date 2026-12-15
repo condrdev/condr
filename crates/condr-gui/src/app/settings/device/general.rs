@@ -194,7 +194,9 @@ pub(in crate::app) fn set_shell_integration(
 /// open.
 fn status_group(this: &SettingsView, cx: &App) -> SettingsGroup {
     let group = SettingsGroup::new().title(t!("settings.status.title"));
-    let health = this.selected_connection(cx, |c| c.health.clone()).flatten();
+    let health = this
+        .selected_connection(cx, |c| c.admin.health.clone())
+        .flatten();
     let Some(health) = health else {
         return group.item(lazy(|_, cx| {
             div()

@@ -127,9 +127,10 @@ impl SettingsView {
 /// steps forward.
 fn restart_pending(this: &SettingsView, cx: &App) -> bool {
     this.selected_connection(cx, |c| {
-        c.listen != c.running_listen
-            || c.p2p != c.running_p2p
-            || c.running_proxy
+        c.admin.listen != c.admin.running_listen
+            || c.admin.p2p != c.admin.running_p2p
+            || c.admin
+                .running_proxy
                 .as_ref()
                 .is_some_and(|running| *running != c.model.settings.proxy)
     })
@@ -222,7 +223,9 @@ impl Condr {
         let Some(server_id) = connection.model.server_id else {
             return false;
         };
-        connection.send(ClientMessage::SetServerSettings { server_id, setting })
+        connection
+            .outbox
+            .send(ClientMessage::SetServerSettings { server_id, setting })
     }
 
     /// Asks a Server for the state of every agent's hooks on its machine. The replies

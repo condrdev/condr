@@ -622,126 +622,14 @@ impl Condr {
                 }
             }
             ServerMessage::Error { message } => {
-                // A refused or failed command; a pending restart or invite is not happening.
-                self.connections[index].reconnect_deadline = None;
-                self.connections[index].invite_requested = false;
-                self.report_error(message, cx);
+                self.command_refused(index, message, cx);
                 IncomingEffect {
                     notify: true,
                     ..IncomingEffect::default()
                 }
             }
             ServerMessage::ServerAdmin(response) => {
-                let connection = &mut self.connections[index];
-                connection.admin_error = None;
-                match response {
-                    ServerAdminResponse::Status {
-                        listen,
-                        p2p,
-                        connected,
-                        version,
-                        uptime_secs,
-                        workspaces,
-                        tabs,
-                        panes,
-                        agents,
-                        clients,
-                        // The Ports page shows this Client's own; the count is for the CLI.
-                        streams: _,
-                        recent_errors,
-                        running_listen,
-                        running_p2p,
-                        // The saved proxy arrives with every change as `ServerSettingsChanged`.
-                        proxy: _,
-                        running_proxy,
-                    } => {
-                        connection.listen = listen;
-                        connection.p2p = p2p;
-                        connection.running_listen = running_listen;
-                        connection.running_p2p = running_p2p;
-                        connection.running_proxy = Some(running_proxy);
-                        // A connected device the list does not know has just paired: fetch
-                        // the list for its name.
-                        if connected.iter().any(|fingerprint| {
-                            !connection
-                                .clients
-                                .iter()
-                                .any(|client| client.fingerprint == *fingerprint)
-                        }) {
-                            connection.send(ClientMessage::ServerAdmin {
-                                server_id: connection.model.server_id.unwrap_or(ServerId(0)),
-                                command: ServerAdminCommand::Clients,
-                            });
-                        }
-                        connection.connected_devices = connected;
-                        connection.health = Some(ServerHealth {
-                            version,
-                            uptime_secs,
-                            workspaces,
-                            tabs,
-                            panes,
-                            agents,
-                            clients,
-                            recent_errors,
-                        });
-                    }
-                    ServerAdminResponse::Clients { clients, connected } => {
-                        // A device that was not listed while an invite showed paired with
-                        // it: the card says so, and the invite is spent (ADR 0040).
-                        if connection.invite.is_some()
-                            && let Some(paired) = clients.iter().find(|client| {
-                                !connection
-                                    .clients
-                                    .iter()
-                                    .any(|known| known.fingerprint == client.fingerprint)
-                            })
-                        {
-                            connection.just_paired = Some(paired.name.clone());
-                            connection.invite = None;
-                        }
-                        connection.clients = clients;
-                        connection.connected_devices = connected;
-                    }
-                    ServerAdminResponse::Invite {
-                        tcp,
-                        p2p,
-                        expires_in_secs,
-                        hosts,
-                        code,
-                        code_registered,
-                    } => {
-                        connection.invite = Some(ServerInvite::new(
-                            tcp,
-                            p2p,
-                            expires_in_secs,
-                            hosts,
-                            code,
-                            code_registered,
-                        ));
-                        connection.invite_requested = false;
-                        connection.just_paired = None;
-                    }
-                    // The stored listen address changed: a pending invite still points at
-                    // the old port, and none can be issued without a listener.
-                    ServerAdminResponse::ListenSaved { listen } => {
-                        connection.listen = listen;
-                        connection.invite = None;
-                    }
-                    // Likewise: an invite's p2p link is only good while p2p is enabled.
-                    ServerAdminResponse::P2pSaved { enabled } => {
-                        connection.p2p = enabled;
-                        connection.invite = None;
-                    }
-                    ServerAdminResponse::Revoked { .. } => {
-                        connection.send(ClientMessage::ServerAdmin {
-                            server_id: connection.model.server_id.unwrap_or(ServerId(0)),
-                            command: ServerAdminCommand::Clients,
-                        });
-                    }
-                }
-                if let Some(settings) = &self.settings {
-                    settings.update(cx, |_, cx| cx.notify());
-                }
+                self.server_admin_received(index, response, cx);
                 IncomingEffect {
                     notify: true,
                     ..IncomingEffect::default()

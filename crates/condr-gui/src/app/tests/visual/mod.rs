@@ -22,11 +22,11 @@ mod windows;
 mod workflows;
 
 use super::super::{
-    Appearance, ClientIo, Condr, ConnectionResult, ConnectionStatus, ContentPage,
-    DEFAULT_WINDOW_SIZE, DockSurfaceKey, Incoming, ServerConnection, TAB_MODIFIER, TerminalFont,
-    TerminalPalette, code_font_size, code_theme_is_dirty, color_scheme_is_dirty,
-    default_window_options, reset_code_theme, select_appearance, select_code_theme,
-    select_server_shell, select_settings_device, select_settings_page, select_terminal_font_family,
+    Appearance, Condr, ConnectionResult, ConnectionStatus, ContentPage, DEFAULT_WINDOW_SIZE,
+    DockSurfaceKey, Incoming, ServerConnection, TAB_MODIFIER, TerminalFont, TerminalPalette,
+    code_font_size, code_theme_is_dirty, color_scheme_is_dirty, default_window_options,
+    reset_code_theme, select_appearance, select_code_theme, select_server_shell,
+    select_settings_device, select_settings_page, select_terminal_font_family,
     select_terminal_font_size, selected_appearance, selected_code_theme, server_listen,
     server_shell, set_proxy_mode, set_proxy_url, set_server_listen, step_code_font_size,
     step_terminal_font_size, terminal_font_family, terminal_font_size,
@@ -52,7 +52,7 @@ use gpui_kit::component::dialog::Confirm;
 use gpui_kit::component::{ActiveTheme as _, Root, WindowExt as _};
 use gpui_kit::{
     AppContext as _, Background, ClipboardItem, Entity, Modifiers, MouseButton, MouseDownEvent,
-    MouseUpEvent, Task, TestAppContext, VisualTestContext, point, px, size,
+    MouseUpEvent, TestAppContext, VisualTestContext, point, px, size,
 };
 use std::cell::RefCell;
 use std::ops::Deref;

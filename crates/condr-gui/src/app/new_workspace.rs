@@ -213,8 +213,9 @@ impl Condr {
         else {
             return;
         };
-        let request_id = connection.next_request_id();
-        if connection.send(ClientMessage::BrowseDirectory { request_id, path })
+        if let Some(request_id) = connection
+            .outbox
+            .request(|_, _, request_id| ClientMessage::BrowseDirectory { request_id, path })
             && let Some(dialog) = self.new_workspace.as_mut()
         {
             dialog.lookup = Some((request_id, lookup));

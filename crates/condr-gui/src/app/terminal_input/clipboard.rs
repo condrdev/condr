@@ -139,7 +139,7 @@ impl Condr {
         }
         // The Pane is fixed here; a focus change while the upload is in flight must not
         // retarget it, which the message's own pane_id guarantees.
-        if !connection.send(ClientMessage::PasteImage {
+        if !connection.outbox.send(ClientMessage::PasteImage {
             server_id,
             session_id,
             pane_id,

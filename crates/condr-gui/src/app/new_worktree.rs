@@ -516,11 +516,14 @@ impl Condr {
         else {
             return;
         };
-        let request_id = connection.next_request_id();
-        if connection.send(ClientMessage::BrowseDirectory {
-            request_id,
-            path: location,
-        }) {
+        if let Some(request_id) =
+            connection
+                .outbox
+                .request(|_, _, request_id| ClientMessage::BrowseDirectory {
+                    request_id,
+                    path: location,
+                })
+        {
             form.borrow_mut().lookup = Some(request_id);
         }
     }

@@ -659,15 +659,18 @@ impl Condr {
         let Some(connection) = self.connection_mut(key) else {
             return;
         };
-        if let Some(request_id) = connection.send_request(|server_id, session_id, request_id| {
-            ClientMessage::ListDirectory {
-                server_id,
-                session_id,
-                request_id,
-                workspace_id,
-                path: path.clone(),
-            }
-        }) {
+        if let Some(request_id) = connection
+            .outbox
+            .request(
+                |server_id, session_id, request_id| ClientMessage::ListDirectory {
+                    server_id,
+                    session_id,
+                    request_id,
+                    workspace_id,
+                    path: path.clone(),
+                },
+            )
+        {
             connection
                 .resources
                 .directories

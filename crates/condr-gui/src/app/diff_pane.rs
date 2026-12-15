@@ -611,8 +611,9 @@ impl Condr {
         let Some(connection) = self.connection_mut(key) else {
             return;
         };
-        if let Some(request_id) =
-            connection.send_request(|server_id, session_id, request_id| ClientMessage::GitDiff {
+        if let Some(request_id) = connection
+            .outbox
+            .request(|server_id, session_id, request_id| ClientMessage::GitDiff {
                 server_id,
                 session_id,
                 request_id,

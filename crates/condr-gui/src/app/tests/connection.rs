@@ -8,7 +8,7 @@ fn sending_without_io_preserves_the_connection_attempt_and_its_error() {
     let mut connection = ServerConnection::new(1, "test".into(), tcp("127.0.0.1:9"));
     connection.status = ConnectionStatus::Connecting;
     connection.connect_generation = 9;
-    connection.send(ClientMessage::ServerAdmin {
+    connection.outbox.send(ClientMessage::ServerAdmin {
         server_id: ServerId(1),
         command: condr_core::protocol::ServerAdminCommand::Status,
     });
@@ -18,7 +18,7 @@ fn sending_without_io_preserves_the_connection_attempt_and_its_error() {
 
     connection.status = ConnectionStatus::Disconnected;
     connection.error = Some("update this Device".into());
-    connection.send(ClientMessage::SnapshotRequest {
+    connection.outbox.send(ClientMessage::SnapshotRequest {
         session_id: SessionId(3),
     });
     assert_eq!(connection.error.as_deref(), Some("update this Device"));
@@ -29,13 +29,13 @@ fn a_closed_send_queue_preserves_the_task_that_receives_disconnection() {
     let mut connection = connection_with_io();
     let (outgoing, receiver) = std::sync::mpsc::channel();
     drop(receiver);
-    connection.io.as_mut().unwrap().outgoing = outgoing;
+    connection.outbox.queue = Some(outgoing);
     connection.subscribed = true;
-    connection.send(ClientMessage::SnapshotRequest {
+    connection.outbox.send(ClientMessage::SnapshotRequest {
         session_id: SessionId(3),
     });
     assert!(
-        connection.io.is_some(),
+        connection.outbox.queue.is_some(),
         "the queued Disconnected event must still be consumed"
     );
     assert!(connection.status == ConnectionStatus::Connected);
@@ -73,18 +73,16 @@ fn hooks_actions_go_to_the_server_as_agent_commands() {
     connection.status = ConnectionStatus::Connected;
     connection.model.server_id = Some(ServerId(1));
     connection.model.session_id = Some(SessionId(3));
+    connection.outbox.address(ServerId(1), SessionId(3));
     let (outgoing, outgoing_rx) = std::sync::mpsc::channel();
-    connection.io = Some(ClientIo {
-        outgoing,
-        _incoming_task: Task::ready(()),
-    });
+    connection.outbox.queue = Some(outgoing);
 
     connection.send_agent_hooks(
         condr_core::AgentKind::Codex,
         condr_core::agent_hooks::HooksAction::Install,
     );
     assert_eq!(
-        outgoing_rx.recv().unwrap(),
+        outgoing_rx.try_recv().unwrap(),
         ClientMessage::Agent {
             server_id: ServerId(1),
             session_id: SessionId(3),
@@ -94,8 +92,10 @@ fn hooks_actions_go_to_the_server_as_agent_commands() {
             },
         }
     );
-    // No Session yet: nothing to ask, and no disconnect either.
-    connection.model.session_id = None;
+    // No Bootstrap yet: nothing to ask, and no disconnect either.
+    let (outgoing, outgoing_rx) = std::sync::mpsc::channel();
+    connection.outbox = Default::default();
+    connection.outbox.queue = Some(outgoing);
     connection.send_agent_hooks(
         condr_core::AgentKind::Claude,
         condr_core::agent_hooks::HooksAction::Status,
@@ -129,10 +129,7 @@ fn typed_subscription_rejection_requests_one_authoritative_bootstrap_then_resubs
     connection.model.session_id = Some(SessionId(3));
     connection.model.sequence = 7;
     let (outgoing, outgoing_rx) = std::sync::mpsc::channel();
-    connection.io = Some(ClientIo {
-        outgoing,
-        _incoming_task: Task::ready(()),
-    });
+    connection.outbox.queue = Some(outgoing);
 
     connection.subscribe();
     assert_eq!(
@@ -230,10 +227,7 @@ fn typed_snapshot_rejection_retargets_the_in_flight_resync() {
     connection.subscribed = true;
     connection.bootstrap_resync_session_id = Some(SessionId(3));
     let (outgoing, outgoing_rx) = std::sync::mpsc::channel();
-    connection.io = Some(ClientIo {
-        outgoing,
-        _incoming_task: Task::ready(()),
-    });
+    connection.outbox.queue = Some(outgoing);
 
     assert!(connection.recover_rejected_snapshot(
         ServerId(1),
@@ -264,10 +258,7 @@ fn a_dropped_active_subscription_requests_an_authoritative_bootstrap() {
     connection.model.session_id = Some(SessionId(3));
     connection.subscribed = true;
     let (outgoing, outgoing_rx) = std::sync::mpsc::channel();
-    connection.io = Some(ClientIo {
-        outgoing,
-        _incoming_task: Task::ready(()),
-    });
+    connection.outbox.queue = Some(outgoing);
 
     assert!(connection.recover_rejected_subscription(ServerId(1), SessionId(3)));
     assert_eq!(
@@ -445,10 +436,7 @@ fn a_message_from_a_newer_protocol_resynchronizes_once_then_disconnects() {
     connection.model.session_id = Some(SessionId(3));
     connection.subscribed = true;
     let (outgoing, outgoing_rx) = std::sync::mpsc::channel();
-    connection.io = Some(ClientIo {
-        outgoing,
-        _incoming_task: Task::ready(()),
-    });
+    connection.outbox.queue = Some(outgoing);
     let start = Instant::now();
 
     // An unknown event: one Bootstrap, and the subscription is renewed after it.

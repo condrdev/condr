@@ -698,16 +698,18 @@ impl Condr {
         }
         if let Some((configurations, renamed)) = save {
             let request_id = self.connection_mut(key).and_then(|connection| {
-                connection.send_request(|server_id, session_id, request_id| {
-                    ClientMessage::SaveRunConfigurations {
-                        server_id,
-                        session_id,
-                        request_id,
-                        workspace_id,
-                        configurations,
-                        renamed,
-                    }
-                })
+                connection
+                    .outbox
+                    .request(|server_id, session_id, request_id| {
+                        ClientMessage::SaveRunConfigurations {
+                            server_id,
+                            session_id,
+                            request_id,
+                            workspace_id,
+                            configurations,
+                            renamed,
+                        }
+                    })
             });
             if let (Some(request_id), Some(dialog)) = (request_id, self.run_configurations.as_mut())
             {

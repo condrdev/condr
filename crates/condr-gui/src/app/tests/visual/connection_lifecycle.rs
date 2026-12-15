@@ -13,7 +13,7 @@ fn status_refresh_during_reconnect_does_not_discard_the_new_connection() {
             this.server_admin(1, condr_core::protocol::ServerAdminCommand::Status);
             let connection = this.connection(1).unwrap();
             assert!(connection.status == ConnectionStatus::Connecting);
-            assert!(connection.io.is_none());
+            assert!(connection.outbox.queue.is_none());
         });
     });
     assert!(
@@ -39,7 +39,7 @@ fn failed_enqueue_does_not_register_layout_or_resource_work() {
             let connection = this.connection_mut(1).unwrap();
             let (outgoing, receiver) = std::sync::mpsc::channel();
             drop(receiver);
-            connection.io.as_mut().unwrap().outgoing = outgoing;
+            connection.outbox.queue = Some(outgoing);
             this.request_directory(1, WorkspaceId::from_u64(1), "src".into());
             assert!(
                 this.connection(1)
@@ -67,7 +67,7 @@ fn failed_enqueue_does_not_register_layout_or_resource_work() {
             assert!(!connection.request_snapshot());
             assert!(connection.bootstrap_resync_session_id.is_none());
             assert!(connection.status == ConnectionStatus::Connected);
-            assert!(connection.io.is_some());
+            assert!(connection.outbox.queue.is_some());
         })
     });
 }
@@ -102,7 +102,7 @@ fn disconnect_retires_a_bootstrap_already_in_the_batch() {
             let connection = this.connection(1).unwrap();
             assert!(connection.status == ConnectionStatus::Disconnected);
             assert!(!connection.can_mutate());
-            assert!(connection.io.is_none());
+            assert!(connection.outbox.queue.is_none());
             assert_eq!(connection.error.as_deref(), Some("writer closed"));
         })
     });

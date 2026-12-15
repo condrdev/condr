@@ -15,11 +15,10 @@ fn a_settings_draft_survives_failed_send_and_saved_feedback_stays_on_its_device(
         view.read(cx)
             .connection(1)
             .unwrap()
-            .io
-            .as_ref()
-            .unwrap()
-            .outgoing
+            .outbox
+            .queue
             .clone()
+            .unwrap()
     });
     window.update(|window, cx| {
         view.update(cx, |this, cx| {
@@ -42,12 +41,7 @@ fn a_settings_draft_survives_failed_send_and_saved_feedback_stays_on_its_device(
         view.update(cx, |this, _| {
             let (outgoing, receiver) = std::sync::mpsc::channel();
             drop(receiver);
-            this.connection_mut(1)
-                .unwrap()
-                .io
-                .as_mut()
-                .unwrap()
-                .outgoing = outgoing;
+            this.connection_mut(1).unwrap().outbox.queue = Some(outgoing);
         });
         select_server_shell(&settings_view, "nu".into(), cx);
     });
@@ -59,12 +53,7 @@ fn a_settings_draft_survives_failed_send_and_saved_feedback_stays_on_its_device(
     let (outgoing, receiver) = std::sync::mpsc::channel();
     window.update(|_, cx| {
         view.update(cx, |this, _| {
-            this.connection_mut(1)
-                .unwrap()
-                .io
-                .as_mut()
-                .unwrap()
-                .outgoing = outgoing;
+            this.connection_mut(1).unwrap().outbox.queue = Some(outgoing);
         });
         select_server_shell(&settings_view, "nu".into(), cx);
     });
@@ -221,11 +210,10 @@ fn listen_submission_distinguishes_invalid_unavailable_and_staged_addresses() {
         view.read(cx)
             .connection(1)
             .unwrap()
-            .io
-            .as_ref()
-            .unwrap()
-            .outgoing
+            .outbox
+            .queue
             .clone()
+            .unwrap()
     });
     window.update(|window, cx| view.update(cx, |this, cx| this.open_settings(window, cx)));
     window.run_until_parked();
@@ -237,10 +225,10 @@ fn listen_submission_distinguishes_invalid_unavailable_and_staged_addresses() {
         select_settings_page(&settings_view, SettingsPageId::PairDevice, cx);
         view.update(cx, |this, _| {
             let connection = this.connection_mut(1).unwrap();
-            connection.listen = Some("127.0.0.1:2637".into());
+            connection.admin.listen = Some("127.0.0.1:2637".into());
             let (outgoing, receiver) = std::sync::mpsc::channel();
             drop(receiver);
-            connection.io.as_mut().unwrap().outgoing = outgoing;
+            connection.outbox.queue = Some(outgoing);
         });
     });
     window.update(|window, cx| _ = window.draw(cx));
@@ -263,8 +251,8 @@ fn listen_submission_distinguishes_invalid_unavailable_and_staged_addresses() {
     window.update(|_, cx| {
         view.update(cx, |this, _| {
             let connection = this.connection_mut(1).unwrap();
-            connection.listen = None;
-            connection.io.as_mut().unwrap().outgoing = outgoing;
+            connection.admin.listen = None;
+            connection.outbox.queue = Some(outgoing);
         });
         set_server_listen(&settings_view, "127.0.0.1:2639".into(), cx);
     });
@@ -1148,13 +1136,13 @@ fn the_pairing_card_shows_one_code_and_follows_the_route_the_host_and_the_device
     let settings_view = window.read(|app| view.read(app).settings.clone().unwrap());
     assert!(
         wait_until_event_driven(window, |window| {
-            window.read(|app| view.read(app).connection(1).unwrap().health.is_some())
+            window.read(|app| view.read(app).connection(1).unwrap().admin.health.is_some())
         }),
         "the Server reports its status to a Settings window"
     );
 
     // A partial address stays in the field and never reaches the Server.
-    let before = window.read(|app| view.read(app).connection(1).unwrap().listen.clone());
+    let before = window.read(|app| view.read(app).connection(1).unwrap().admin.listen.clone());
     window.update(|_, cx| set_server_listen(&settings_view, "127.0.0.1:".into(), cx));
     assert_eq!(
         window.read(|app| server_listen(&settings_view, app)),
@@ -1163,7 +1151,7 @@ fn the_pairing_card_shows_one_code_and_follows_the_route_the_host_and_the_device
     window.update(|_, cx| set_server_listen(&settings_view, "not an address".into(), cx));
     window.run_until_parked();
     assert_eq!(
-        window.read(|app| view.read(app).connection(1).unwrap().listen.clone()),
+        window.read(|app| view.read(app).connection(1).unwrap().admin.listen.clone()),
         before,
         "an incomplete address is not saved"
     );
@@ -1173,10 +1161,10 @@ fn the_pairing_card_shows_one_code_and_follows_the_route_the_host_and_the_device
         window.update(|_, cx| {
             view.update(cx, |this, _| {
                 let connection = this.connection_mut(1).unwrap();
-                connection.running_listen = listen.then(|| "0.0.0.0:2637".into());
-                connection.listen = connection.running_listen.clone();
-                connection.running_p2p = p2p;
-                connection.p2p = p2p;
+                connection.admin.running_listen = listen.then(|| "0.0.0.0:2637".into());
+                connection.admin.listen = connection.admin.running_listen.clone();
+                connection.admin.running_p2p = p2p;
+                connection.admin.p2p = p2p;
             });
         });
         window.update(|window, cx| _ = window.draw(cx));
@@ -1191,11 +1179,11 @@ fn the_pairing_card_shows_one_code_and_follows_the_route_the_host_and_the_device
 
     // A refused request stops the button's spinner; so does an answer, below.
     let requested = |window: &mut VisualTestContext| {
-        window.read(|app| view.read(app).connection(1).unwrap().invite_requested)
+        window.read(|app| view.read(app).connection(1).unwrap().admin.invite_requested)
     };
     window.update(|_, cx| {
         view.update(cx, |this, cx| {
-            this.connection_mut(1).unwrap().invite_requested = true;
+            this.connection_mut(1).unwrap().admin.invite_requested = true;
             let generation = this.connection(1).unwrap().connect_generation;
             this.handle_incoming(
                 1,
@@ -1213,7 +1201,7 @@ fn the_pairing_card_shows_one_code_and_follows_the_route_the_host_and_the_device
     window.update(|window, cx| window.clear_notifications(cx));
     window.update(|_, cx| {
         view.update(cx, |this, _| {
-            this.connection_mut(1).unwrap().invite_requested = true
+            this.connection_mut(1).unwrap().admin.invite_requested = true
         })
     });
 
@@ -1400,6 +1388,7 @@ fn the_pairing_card_shows_one_code_and_follows_the_route_the_host_and_the_device
             view.read(app)
                 .connection(1)
                 .unwrap()
+                .admin
                 .invite
                 .clone()
                 .unwrap()
@@ -1461,7 +1450,7 @@ fn the_pairing_card_shows_one_code_and_follows_the_route_the_host_and_the_device
     window.update(|_, cx| {
         view.update(cx, |this, cx| {
             let generation = this.connection(1).unwrap().connect_generation;
-            let mut clients = this.connection(1).unwrap().clients.clone();
+            let mut clients = this.connection(1).unwrap().admin.clients.clone();
             clients.push(ServerClientInfo {
                 name: "Rocky's iPhone".into(),
                 fingerprint: "phonefingerprint".into(),
@@ -1477,8 +1466,11 @@ fn the_pairing_card_shows_one_code_and_follows_the_route_the_host_and_the_device
                 cx,
             );
             let connection = this.connection(1).unwrap();
-            assert_eq!(connection.just_paired.as_deref(), Some("Rocky's iPhone"));
-            assert_eq!(connection.invite, None, "the code is spent");
+            assert_eq!(
+                connection.admin.just_paired.as_deref(),
+                Some("Rocky's iPhone")
+            );
+            assert_eq!(connection.admin.invite, None, "the code is spent");
         });
     });
     window.update(|window, cx| _ = window.draw(cx));
@@ -1488,7 +1480,14 @@ fn the_pairing_card_shows_one_code_and_follows_the_route_the_host_and_the_device
     // An expired code asks for a new one; a Peer-to-peer change voids the shown one.
     window.update(|_, cx| view.update(cx, |this, cx| invite(this, false, true, 0, cx)));
     window.update(|window, cx| _ = window.draw(cx));
-    assert!(window.read(|app| view.read(app).connection(1).unwrap().just_paired.is_none()));
+    assert!(window.read(|app| {
+        view.read(app)
+            .connection(1)
+            .unwrap()
+            .admin
+            .just_paired
+            .is_none()
+    }));
     assert!(window.debug_bounds("pairing-code").is_none());
     assert!(window.debug_bounds("pairing-show-code").is_some());
     window.update(|_, cx| {
@@ -1504,7 +1503,7 @@ fn the_pairing_card_shows_one_code_and_follows_the_route_the_host_and_the_device
                 cx,
             );
             assert_eq!(
-                this.connection(1).unwrap().invite,
+                this.connection(1).unwrap().admin.invite,
                 None,
                 "a p2p change voids the old invite"
             );
@@ -1520,8 +1519,11 @@ fn the_pairing_card_shows_one_code_and_follows_the_route_the_host_and_the_device
                 cx,
             );
             let connection = this.connection(1).unwrap();
-            assert_eq!(connection.listen.as_deref(), Some("127.0.0.1:2638"));
-            assert_eq!(connection.invite, None, "a new port voids the old invite");
+            assert_eq!(connection.admin.listen.as_deref(), Some("127.0.0.1:2638"));
+            assert_eq!(
+                connection.admin.invite, None,
+                "a new port voids the old invite"
+            );
         });
     });
     window.update(|window, cx| _ = window.draw(cx));

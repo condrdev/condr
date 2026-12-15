@@ -633,7 +633,9 @@ impl Condr {
             if key.is_none_or(|key| key == connection.key)
                 && connection.status == ConnectionStatus::Connected
             {
-                connection.send(ClientMessage::TerminalColors(colors));
+                connection
+                    .outbox
+                    .send(ClientMessage::TerminalColors(colors));
             }
         }
     }

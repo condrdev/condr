@@ -202,15 +202,17 @@ impl Condr {
         cx: &mut App,
     ) -> Option<u64> {
         let connection = self.connection_mut(key)?;
-        let request_id = connection.send_request(|server_id, session_id, request_id| {
-            ClientMessage::MutateFile {
-                server_id,
-                session_id,
-                request_id,
-                workspace_id,
-                mutation,
-            }
-        });
+        let request_id = connection
+            .outbox
+            .request(
+                |server_id, session_id, request_id| ClientMessage::MutateFile {
+                    server_id,
+                    session_id,
+                    request_id,
+                    workspace_id,
+                    mutation,
+                },
+            );
         if request_id.is_none() {
             let label = connection.label.clone();
             self.report_error(t!("files.not_connected", device = label), cx);

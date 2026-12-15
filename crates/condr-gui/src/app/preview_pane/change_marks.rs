@@ -180,8 +180,9 @@ impl Condr {
             return;
         };
         let (workspace_id, path, against) = slot.clone();
-        if let Some(request_id) =
-            connection.send_request(
+        if let Some(request_id) = connection
+            .outbox
+            .request(
                 |server_id, session_id, request_id| ClientMessage::GitOldFile {
                     server_id,
                     session_id,

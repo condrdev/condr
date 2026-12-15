@@ -679,7 +679,7 @@ impl Condr {
             return;
         };
         if let Some(request_id) =
-            connection.send_request(
+            connection.outbox.request(
                 |server_id, session_id, request_id| ClientMessage::ReadFile {
                     server_id,
                     session_id,

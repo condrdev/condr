@@ -329,8 +329,9 @@ impl Condr {
         if !connection.can_mutate() {
             return None;
         }
-        let request_id =
-            connection.send_request(|server_id, session_id, request_id| ClientMessage::Layout {
+        let request_id = connection
+            .outbox
+            .request(|server_id, session_id, request_id| ClientMessage::Layout {
                 server_id,
                 session_id,
                 request_id,
@@ -361,7 +362,7 @@ impl Condr {
         if matches!(&command, TerminalCommand::Focus(_))
             || (connection.can_mutate() && !connection.model.exited.contains(&pane_id))
         {
-            connection.send(ClientMessage::Terminal {
+            connection.outbox.send(ClientMessage::Terminal {
                 server_id,
                 session_id,
                 pane_id,

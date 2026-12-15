@@ -599,7 +599,7 @@ fn replacement_server_restores_structure_with_fresh_terminal_state() {
     window.update(|_, cx| {
         view.update(cx, |this, _| {
             let connection = this.connection_mut(1).unwrap();
-            connection.send(ClientMessage::StopServer {
+            connection.outbox.send(ClientMessage::StopServer {
                 server_id: connection.model.server_id.unwrap(),
             });
         });
@@ -668,7 +668,7 @@ fn replacement_server_restores_structure_with_fresh_terminal_state() {
     window.update(|_, cx| {
         view.update(cx, |this, _| {
             let connection = this.connection_mut(1).unwrap();
-            connection.send(ClientMessage::StopServer {
+            connection.outbox.send(ClientMessage::StopServer {
                 server_id: connection.model.server_id.unwrap(),
             });
         });
@@ -1760,7 +1760,7 @@ fn a_reconnect_does_not_take_the_session_of_a_server_that_is_stopping() {
             );
             let connection = this.connection(1).unwrap();
             assert!(connection.status == ConnectionStatus::Disconnected);
-            assert!(connection.io.is_none());
+            assert!(connection.outbox.queue.is_none());
             assert!(
                 connection.reconnect_deadline.is_some(),
                 "the GUI keeps waiting for the restarted Server"
@@ -1864,10 +1864,7 @@ fn a_wake_probe_keeps_an_answering_device_and_reconnects_a_silent_one() {
     let _silent = window.update(|_, cx| {
         view.update(cx, |this, cx| {
             let (outgoing, silent) = mpsc::channel();
-            this.connection_mut(1).unwrap().io = Some(ClientIo {
-                outgoing,
-                _incoming_task: Task::ready(()),
-            });
+            this.connection_mut(1).unwrap().capture_outgoing(outgoing);
             this.probe_connections(cx);
             silent
         })

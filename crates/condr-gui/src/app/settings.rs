@@ -485,7 +485,7 @@ impl SettingsView {
         let _ = owner.update(cx, |owner, _| {
             // A pairing reported while Settings last showed is old news.
             for connection in &mut owner.connections {
-                connection.just_paired = None;
+                connection.admin.just_paired = None;
             }
         });
         Self {
@@ -525,7 +525,7 @@ impl SettingsView {
                     // that pairs with it is noticed at once.
                     let showing = this
                         .update(cx, |this, cx| {
-                            this.selected_connection(cx, |c| c.invite.is_some())
+                            this.selected_connection(cx, |c| c.admin.invite.is_some())
                                 .unwrap_or(false)
                         })
                         .unwrap_or(false);
@@ -575,7 +575,10 @@ impl SettingsView {
         self.proxy_url.follow(proxy_url);
         // With the listener off the Server has no address; the field keeps the last one,
         // staged for when it is switched on.
-        if let Some(listen) = self.selected_connection(cx, |c| c.listen.clone()).flatten() {
+        if let Some(listen) = self
+            .selected_connection(cx, |c| c.admin.listen.clone())
+            .flatten()
+        {
             self.listen.follow(listen.into());
         }
     }

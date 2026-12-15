@@ -690,10 +690,7 @@ fn scrollback_selection_tracks_authoritative_view_offset_for_copy() {
             };
             terminal_view.revision += 1;
             terminal_view.display_offset = 7;
-            this.connection_mut(1).unwrap().io = Some(ClientIo {
-                outgoing,
-                _incoming_task: Task::ready(()),
-            });
+            this.connection_mut(1).unwrap().capture_outgoing(outgoing);
             this.handle_incoming(
                 1,
                 generation,
@@ -1326,10 +1323,7 @@ fn terminal_clipboard_image_gesture_preserves_fallback_and_captures_the_target()
     let (outgoing, received) = std::sync::mpsc::channel();
     window.update(|_, cx| {
         view.update(cx, |this, _| {
-            this.connection_mut(key).unwrap().io = Some(ClientIo {
-                outgoing,
-                _incoming_task: Task::ready(()),
-            });
+            this.connection_mut(key).unwrap().capture_outgoing(outgoing);
         })
     });
     // Alt+F4 is the OS's close chord: it must reach the platform, never the PTY.
@@ -1479,7 +1473,7 @@ fn terminal_link_hover_and_modified_click_open_the_url() {
     window.update(|_, cx| {
         view.update(cx, |this, _| {
             let connection = this.connection_mut(1).unwrap();
-            connection.io = None;
+            connection.outbox.queue = None;
             connection.connect_generation = connection.connect_generation.wrapping_add(1);
         });
     });
@@ -1746,7 +1740,7 @@ fn terminal_focus_changes_report_to_the_pty_without_leasing_the_focused_panel() 
     window.update(|_, cx| {
         view.update(cx, |this, _| {
             let connection = this.connection_mut(1).unwrap();
-            connection.send(ClientMessage::Terminal {
+            connection.outbox.send(ClientMessage::Terminal {
                 server_id: connection.model.server_id.unwrap(),
                 session_id: connection.model.session_id.unwrap(),
                 pane_id,
@@ -1929,12 +1923,7 @@ fn cmd_up_and_down_reach_the_server_for_prompt_jumps() {
     let (outgoing, receiver) = std::sync::mpsc::channel();
     window.update(|_, cx| {
         view.update(cx, |this, _| {
-            this.connection_mut(1)
-                .unwrap()
-                .io
-                .as_mut()
-                .unwrap()
-                .outgoing = outgoing;
+            this.connection_mut(1).unwrap().outbox.queue = Some(outgoing);
         });
     });
     let keys_sent = |receiver: &std::sync::mpsc::Receiver<ClientMessage>| {
@@ -2022,12 +2011,7 @@ fn a_focus_shortcut_moves_the_keyboard_to_the_pane_it_lands_on() {
     let (outgoing, receiver) = std::sync::mpsc::channel();
     window.update(|_, cx| {
         view.update(cx, |this, _| {
-            this.connection_mut(1)
-                .unwrap()
-                .io
-                .as_mut()
-                .unwrap()
-                .outgoing = outgoing;
+            this.connection_mut(1).unwrap().outbox.queue = Some(outgoing);
         });
     });
     window.simulate_keystrokes("ctrl-u");
@@ -2934,7 +2918,7 @@ fn closing_a_preedit_owner_discards_its_late_commit_before_accepting_new_input()
                 .apply_layout(session.snapshot(), Vec::new())
                 .unwrap();
             let (outgoing, received) = std::sync::mpsc::channel();
-            connection.io.as_mut().unwrap().outgoing = outgoing;
+            connection.outbox.queue = Some(outgoing);
             this.sync_sidebar_workspace_open(cx);
             this.terminal_input.target = Some((1, old_pane));
             this.replace_and_mark_text_in_range(None, "old preedit", None, window, cx);

@@ -209,13 +209,16 @@ impl Condr {
         if connection.status != ConnectionStatus::Connected {
             return;
         }
-        let request_id = connection.next_request_id();
-        if !connection.send(ClientMessage::BrowseDirectory {
-            request_id,
-            path: PathBuf::from(&directory),
-        }) {
+        let Some(request_id) =
+            connection
+                .outbox
+                .request(|_, _, request_id| ClientMessage::BrowseDirectory {
+                    request_id,
+                    path: PathBuf::from(&directory),
+                })
+        else {
             return;
-        }
+        };
         if let Some(browser) = self.directory_browser.as_mut() {
             browser.request_id = request_id;
             browser.requested = directory;

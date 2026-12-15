@@ -224,10 +224,11 @@ fn a_new_device_for_a_to_do_task_creates_it_there_and_deletes_it_here() {
             device.model.server_id = Some(condr_core::protocol::ServerId(77));
             device.model.session_id = Some(condr_core::protocol::SessionId(1));
             device.model.tasks = Some(Default::default());
-            device.io = Some(ClientIo {
-                outgoing,
-                _incoming_task: Task::ready(()),
-            });
+            device.outbox.address(
+                condr_core::protocol::ServerId(77),
+                condr_core::protocol::SessionId(1),
+            );
+            device.outbox.queue = Some(outgoing);
             this.connections.push(device);
             this.toggle_tasks(window, cx);
         })
@@ -385,7 +386,9 @@ fn a_new_device_for_a_to_do_task_creates_it_there_and_deletes_it_here() {
     stay(window, 8);
     window.update(|_, cx| {
         view.update(cx, |this, _| {
-            this.connection_mut(2).unwrap().status = ConnectionStatus::Disconnected;
+            let connection = this.connection_mut(2).unwrap();
+            connection.status = ConnectionStatus::Disconnected;
+            connection.end_transport();
         })
     });
     click(window, "task-form-save");
@@ -592,7 +595,9 @@ fn the_leave_dialogs_save_keeps_the_form_until_its_save_is_in() {
     set_title(window, &view, "Fix the login redirect!");
     window.update(|_, cx| {
         view.update(cx, |this, _| {
-            this.connection_mut(1).unwrap().status = ConnectionStatus::Disconnected;
+            let connection = this.connection_mut(1).unwrap();
+            connection.status = ConnectionStatus::Disconnected;
+            connection.end_transport();
         })
     });
     click(window, "task-form-save");

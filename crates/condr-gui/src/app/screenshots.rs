@@ -1356,11 +1356,14 @@ fn git_graph(
     update(cx, window, view, |this, _, cx| {
         use condr_core::protocol::{ServerAdminResponse, ServerMessage};
         let connection = this.connection_mut(1).unwrap();
-        reach = (connection.running_listen.clone(), connection.running_p2p);
-        connection.running_listen = Some("0.0.0.0:2637".into());
-        connection.listen = connection.running_listen.clone();
-        connection.running_p2p = true;
-        connection.p2p = true;
+        reach = (
+            connection.admin.running_listen.clone(),
+            connection.admin.running_p2p,
+        );
+        connection.admin.running_listen = Some("0.0.0.0:2637".into());
+        connection.admin.listen = connection.admin.running_listen.clone();
+        connection.admin.running_p2p = true;
+        connection.admin.p2p = true;
         let generation = connection.connect_generation;
         this.handle_incoming(
             1,
@@ -1396,10 +1399,13 @@ fn git_graph(
     direct(cx, false);
     update(cx, window, view, |this, _, cx| {
         let connection = this.connection_mut(1).unwrap();
-        (connection.running_listen, connection.running_p2p) = reach;
-        connection.listen = connection.running_listen.clone();
-        connection.p2p = connection.running_p2p;
-        connection.invite = None;
+        (
+            connection.admin.running_listen,
+            connection.admin.running_p2p,
+        ) = reach;
+        connection.admin.listen = connection.admin.running_listen.clone();
+        connection.admin.p2p = connection.admin.running_p2p;
+        connection.admin.invite = None;
         cx.notify();
     });
     // Settings > About's Updates row (ADR 0097): a package downloading, then ready.

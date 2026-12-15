@@ -16,7 +16,8 @@ pub(in crate::app) fn network_page(
         .selected_connection(cx, |c| {
             (
                 c.model.settings.proxy.mode,
-                c.running_proxy
+                c.admin
+                    .running_proxy
                     .as_ref()
                     .is_some_and(|running| *running != c.model.settings.proxy),
             )

@@ -61,7 +61,7 @@ fn rejects_invalid_model(as_bootstrap: bool) {
             );
             assert_eq!(connection.session().unwrap().snapshot(), snapshot);
             assert_eq!(connection.model.sequence, sequence);
-            assert!(connection.io.is_none());
+            assert!(connection.outbox.queue.is_none());
             assert!(connection.reconnect_deadline.is_none());
             assert!(connection.bootstrap_resync_session_id.is_none());
         });

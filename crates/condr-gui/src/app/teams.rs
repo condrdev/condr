@@ -83,11 +83,13 @@ impl DeviceTeams {
 impl ServerConnection {
     /// Sends one Team request (ADR 0082) and remembers what it was for.
     pub(super) fn send_team(&mut self, command: TeamCommand, request: TeamRequest) -> Option<u64> {
-        let request_id = self.send_request(|server_id, _, request_id| ClientMessage::Team {
-            server_id,
-            request_id,
-            command,
-        })?;
+        let request_id = self
+            .outbox
+            .request(|server_id, _, request_id| ClientMessage::Team {
+                server_id,
+                request_id,
+                command,
+            })?;
         self.device_teams.pending.insert(request_id, request);
         Some(request_id)
     }
@@ -127,7 +129,7 @@ impl ServerConnection {
             self.device_teams.watched = Some(workspaces);
             return;
         }
-        if self.send(ClientMessage::WatchTeamLog {
+        if self.outbox.send(ClientMessage::WatchTeamLog {
             workspaces: workspaces.iter().copied().collect(),
         }) {
             self.device_teams

@@ -27,6 +27,7 @@ mod new_workspace;
 mod new_worktree;
 mod notifications;
 mod open_in;
+mod outbox;
 mod pages;
 mod pane_drop;
 mod placeholders;
@@ -42,6 +43,7 @@ mod worktree_removal;
 // GPUI renders offscreen on macOS alone.
 #[cfg(all(feature = "test-support", target_os = "macos"))]
 pub(crate) mod screenshots;
+mod server_admin;
 mod server_connection;
 mod server_management;
 mod settings;
@@ -78,17 +80,16 @@ use condr_client::frames::ClientTerminal;
 use condr_core::agent_hooks::{HooksAction, HooksReport, HooksState};
 use condr_core::protocol::{
     AgentCommand, AgentResponse, ClientMessage, LayoutCommand, LayoutResult, RepositoryGitSnapshot,
-    RuntimeEpoch, ServerAdminCommand, ServerAdminResponse, ServerClientInfo, ServerId,
-    ServerLogRecord, ServerMessage, ServerSetting, SessionBootstrap, SessionEvent, SessionId,
-    UnknownMessage, WorkspaceGitSnapshot,
+    RuntimeEpoch, ServerAdminCommand, ServerClientInfo, ServerId, ServerLogRecord, ServerMessage,
+    ServerSetting, SessionBootstrap, SessionEvent, SessionId, UnknownMessage, WorkspaceGitSnapshot,
 };
 use condr_core::{
     AgentAlert, AgentDisplayState, AgentKind, AgentSnapshot, BrowsedDirectory, CommitDetails,
     CommitSummary, DirectoryListing, FileContent, FileDiff, GitLog, PaneDirection, PaneId,
-    PaneLayout, ProxyMode, ProxySetting, Session, SessionSnapshot, SplitDirection, Tab, TabId,
-    TerminalCommand, TerminalKey, TerminalKeyEventKind, TerminalModifiers, TerminalMouseButton,
-    TerminalMouseEvent, TerminalMouseTracking, TerminalPosition, TerminalSelection,
-    TerminalSelectionUnit, TerminalSize, Viewer, ViewerKind, Workspace, WorkspaceId,
+    PaneLayout, ProxyMode, Session, SessionSnapshot, SplitDirection, Tab, TabId, TerminalCommand,
+    TerminalKey, TerminalKeyEventKind, TerminalModifiers, TerminalMouseButton, TerminalMouseEvent,
+    TerminalMouseTracking, TerminalPosition, TerminalSelection, TerminalSelectionUnit,
+    TerminalSize, Viewer, ViewerKind, Workspace, WorkspaceId,
 };
 
 /// What a detached window shows of its Tab: the Tab, its Dock projection, and its viewer
@@ -158,6 +159,7 @@ use new_workspace::{NewWorkspaceDialog, NewWorkspaceWay};
 use preview_pane::*;
 use relative_path::{RelativePath, RelativePathBuf};
 use right_sidebar::*;
+use server_admin::{ServerHealth, ServerInvite};
 use server_connection::*;
 use server_management::AddDeviceDialog;
 use settings::{
