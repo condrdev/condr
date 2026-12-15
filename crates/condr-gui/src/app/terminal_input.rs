@@ -78,6 +78,55 @@ impl TerminalInputState {
         true
     }
 
+    /// Frames for `pane_ids` on `key` were applied: a committed selection the Server now
+    /// carries hands over to it, a drag follows the scroll, a mouse report the program no
+    /// longer tracks ends, and a hovered link is looked up again in the new text.
+    pub(super) fn frames_applied(
+        &mut self,
+        key: ConnectionKey,
+        pane_ids: &[PaneId],
+        terminals: &HashMap<PaneId, ClientTerminal>,
+    ) {
+        if let Some(selection) = &mut self.selection
+            && selection.connection_key == key
+            && pane_ids.contains(&selection.pane_id)
+        {
+            let server_selection = terminals[&selection.pane_id].view.selection;
+            if selection.committed && server_selection.is_some() {
+                // The Server's frame now carries this selection; a frame that was already in
+                // flight before the Select keeps the local bridge.
+                self.selection = None;
+            } else if !selection.committed {
+                selection.range.display_offset = terminals[&selection.pane_id].view.display_offset;
+            }
+        }
+        if self.mouse_motion.is_some_and(|motion| {
+            motion.connection_key == key
+                && pane_ids.contains(&motion.pane_id)
+                && terminals
+                    .get(&motion.pane_id)
+                    .is_some_and(|terminal| terminal.view.mouse_tracking != motion.mouse_tracking)
+        }) {
+            self.mouse_motion = None;
+        }
+        if let Some((hover_key, hover_pane, hovered)) = self.hovered_link.take() {
+            self.hovered_link = if hover_key == key && pane_ids.contains(&hover_pane) {
+                terminals
+                    .get(&hover_pane)
+                    .and_then(|terminal| {
+                        link_at(
+                            &terminal.view,
+                            hovered.position.row,
+                            hovered.position.column,
+                        )
+                    })
+                    .map(|link| (hover_key, hover_pane, link))
+            } else {
+                Some((hover_key, hover_pane, hovered))
+            };
+        }
+    }
+
     /// Used both when Panes close and when a Device's authority changes. No terminal
     /// command is sent to an owner that has gone; normal focus synchronization follows.
     pub(super) fn retain_panes(&mut self, keep: impl Fn(ConnectionKey, PaneId) -> bool) {
@@ -114,6 +163,67 @@ impl TerminalInputState {
 }
 
 impl Condr {
+    /// A batch of terminal frames from the Device at `index`: the model takes them, input
+    /// state and pending sizes follow, and only the Panels they touched repaint.
+    pub(super) fn terminal_frames_received(
+        &mut self,
+        index: usize,
+        batch: condr_core::protocol::TerminalFrameBatch,
+        cx: &mut Context<Self>,
+    ) -> IncomingEffect {
+        let connection = &mut self.connections[index];
+        if !connection.is_session(batch.server_id, batch.session_id) {
+            return IncomingEffect::default();
+        }
+        let key = connection.key;
+        let pane_ids = match connection.model.apply_terminal_frames(batch.panes) {
+            Ok(pane_ids) => pane_ids,
+            Err(()) => {
+                let notify = connection.request_snapshot();
+                return IncomingEffect {
+                    notify,
+                    ..IncomingEffect::default()
+                };
+            }
+        };
+        if pane_ids.iter().any(|pane_id| {
+            self.connections[index]
+                .model
+                .terminals
+                .get(pane_id)
+                .is_some_and(|terminal| !terminal.view.images.is_empty())
+        }) {
+            self.fetch_terminal_images(key, cx);
+        }
+        let terminals = &self.connections[index].model.terminals;
+        self.terminal_input
+            .frames_applied(key, &pane_ids, terminals);
+        for pane_id in &pane_ids {
+            let terminal_size = terminals
+                .get(pane_id)
+                .expect("applied terminal still exists")
+                .view
+                .size;
+            let pending_key = (key, *pane_id);
+            if self
+                .pending_sizes
+                .get(&pending_key)
+                .is_some_and(|pending| pending.size == terminal_size)
+            {
+                self.pending_sizes.remove(&pending_key);
+            }
+        }
+        // A visual frame notifies only the Panels it touched. GPUI still renders their
+        // ancestors up to `Condr` again, so what `Condr` builds must not be rebuilt per
+        // frame: the sidebar is a cached view (ADR 0068).
+        for pane_id in &pane_ids {
+            if let Some(panel) = self.panels.get(&(key, *pane_id)) {
+                panel.update(cx, |_, cx| cx.notify());
+            }
+        }
+        IncomingEffect::default()
+    }
+
     pub(crate) fn resize_terminal(
         &mut self,
         key: ConnectionKey,
