@@ -99,6 +99,8 @@ fn local_server_helper() {
         .map(std::path::PathBuf::from)
         .expect("helper Workspace path is configured");
     std::fs::create_dir_all(&workspace_root).unwrap();
+    // As the Server names a Workspace's root, through no link: macOS's temp directory is one.
+    let workspace_root = condr_core::real_path(&workspace_root).unwrap();
     condr_core::protocol::write_message(
         &mut first_stream,
         &ClientMessage::Layout {

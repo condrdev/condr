@@ -331,7 +331,8 @@ fn sidebar_agent_selector(pane_id: PaneId) -> &'static str {
 fn empty_root() -> std::path::PathBuf {
     let root = std::env::temp_dir().join("condr-empty-root");
     std::fs::create_dir_all(&root).unwrap();
-    root
+    // As the Server names a Workspace's root, through no link: macOS's temp directory is one.
+    condr_core::real_path(&root).unwrap()
 }
 
 struct TestDirectory(std::path::PathBuf);

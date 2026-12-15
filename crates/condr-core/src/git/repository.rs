@@ -270,7 +270,8 @@ pub(super) fn git_error(error: impl std::error::Error + 'static) -> GitError {
 }
 
 /// Absolute, symlink-free and without `..`, so two spellings of one directory compare equal.
-fn real_path(path: &Path) -> Result<PathBuf, GitError> {
+/// Git names a repository's worktrees so, and a Workspace's root is named so too.
+pub fn real_path(path: &Path) -> Result<PathBuf, GitError> {
     gix::path::realpath(path).map_err(|error| GitError(format!("cannot resolve path: {error}")))
 }
 

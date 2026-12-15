@@ -337,6 +337,7 @@ pub(super) fn prepare_external_layout(
         }
         ExternalLayoutPlan::CreateWorkspace { root, name } => {
             validate_root_directory(&root)?;
+            let root = workspace_root(root);
             Ok(PreparedExternalLayout::CreateWorkspace {
                 git: workspace_repositories(&root).unwrap_or_default(),
                 root,
@@ -358,6 +359,7 @@ pub(super) fn prepare_external_layout(
             let root = workspace_directory(&parent, &directory_name)?;
             std::fs::create_dir(&root)
                 .map_err(|error| format!("cannot create {}: {error}", root.display()))?;
+            let root = workspace_root(root);
             Ok(PreparedExternalLayout::CreateWorkspace {
                 git: workspace_repositories(&root).unwrap_or_default(),
                 root,
@@ -492,6 +494,12 @@ fn directory_in(parent: &std::path::Path, name: &str) -> Result<PathBuf, String>
         return Err(format!("{name} is not a directory name"));
     }
     Ok(parent.join(name))
+}
+
+/// A new Workspace's root as Git and the process table name it, through any link, so the
+/// folder is one Workspace however it was reached.
+fn workspace_root(root: PathBuf) -> PathBuf {
+    condr_core::real_path(&root).unwrap_or(root)
 }
 
 pub(super) fn validate_root_directory(root: &std::path::Path) -> Result<(), String> {

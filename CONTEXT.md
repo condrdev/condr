@@ -94,7 +94,7 @@ A project-level container, where the code is, with a stable identity and Root Di
 _Avoid_: Project, space
 
 **Root Directory**:
-An absolute directory on the owning Server, selected when a Workspace is created or opened, or made by the Server one level under a chosen parent for a New Directory or a Clone Repository, which then types `git clone` into the Workspace's first Pane (ADR 0059). It is the fallback cwd for new terminals and remains stable when a shell changes directory. A local Client can choose it with the native directory picker; a Client connected through Direct, Peer-to-peer or SSH types the path in the Server's filesystem namespace, starting at its home directory, while the subdirectories the Server lists under the field narrow to the name being typed and Tab or a click steps into one.
+An absolute directory on the owning Server, selected when a Workspace is created or opened, or made by the Server one level under a chosen parent for a New Directory or a Clone Repository, which then types `git clone` into the Workspace's first Pane (ADR 0059). The Server keeps it as its real path, through no symbolic link, as Git names a repository's worktrees and the process table a shell's cwd, so one folder is one Workspace however it was reached. It is the fallback cwd for new terminals and remains stable when a shell changes directory. A local Client can choose it with the native directory picker; a Client connected through Direct, Peer-to-peer or SSH types the path in the Server's filesystem namespace, starting at its home directory, while the subdirectories the Server lists under the field narrow to the name being typed and Tab or a click steps into one.
 _Avoid_: Current directory, identity cwd
 
 **View**:

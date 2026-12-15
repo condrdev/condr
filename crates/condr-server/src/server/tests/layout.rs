@@ -777,10 +777,26 @@ fn opening_an_already_open_worktree_records_parent_membership() {
         .session
         .create_workspace(repository.clone())
         .expect("Workspace capacity");
-    let child_workspace_id = state
-        .session
-        .create_workspace(worktree.clone())
-        .expect("Workspace capacity");
+    // The worktree is opened as a folder first, through a link to it where there are links,
+    // as macOS's temporary directory is one.
+    #[cfg(unix)]
+    let opened = {
+        let link = temp.join("link");
+        std::os::unix::fs::symlink(&worktree, &link).unwrap();
+        link
+    };
+    #[cfg(not(unix))]
+    let opened = worktree.clone();
+    let mut updates = Vec::new();
+    apply_for_test(
+        &mut state,
+        &mut updates,
+        LayoutCommand::CreateWorkspace {
+            root_directory: opened,
+            name: None,
+        },
+    );
+    let child_workspace_id = state.session.workspaces()[1].id();
     assert!(
         state
             .session
@@ -790,7 +806,6 @@ fn opening_an_already_open_worktree_records_parent_membership() {
             .is_none()
     );
 
-    let mut updates = Vec::new();
     apply_for_test(
         &mut state,
         &mut updates,
@@ -808,6 +823,11 @@ fn opening_an_already_open_worktree_records_parent_membership() {
     assert_eq!(association.parent_workspace_id(), parent_workspace_id);
     assert_eq!(association.parent_root_directory(), repository);
     assert!(!association.is_managed());
+    assert_eq!(
+        state.session.workspaces().len(),
+        2,
+        "the open folder is the worktree's Workspace, not one more"
+    );
 
     drop(state);
     let _ = std::fs::remove_dir_all(temp);
