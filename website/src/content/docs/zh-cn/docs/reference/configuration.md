@@ -78,7 +78,7 @@ fps_monitor = false
 
 ```toml
 [client.terminal]
-font_family = "JetBrains Mono"
+font_family = "Cascadia Mono"
 font_size = 13
 dark_color_scheme = "Dracula"
 light_color_scheme = "Catppuccin Latte"
@@ -87,7 +87,7 @@ macos_option_as_meta = "left"
 
 | 键 | 类型 / 可选值 | 默认值 | 说明 |
 | --- | --- | --- | --- |
-| `font_family` | string | 界面主题等宽字体 | 终端渲染字体。留空时使用界面内置默认字体 |
+| `font_family` | string | `JetBrains Mono NL`（Condr 内置） | 终端以及界面中等宽文字的渲染字体。留空时使用默认字体 |
 | `font_size` | 6 ~ 72 | 界面等宽基准字号 | 像素单位。浮点数自动四舍五入，溢出范围截断至边界值 |
 | `dark_color_scheme` | string | 空 | 深色模式下的终端配色：内置 iTerm2 主题标识，需与 **深色配色**（Dark colors）下拉项严格一致。深色模式下整个界面的颜色都从它推导。缺省、无法识别或是浅色配色时，使用默认深色调色板。程序向终端查询颜色（OSC 10/11，或问终端是深色还是浅色）时，得到的是当前模式的配色；多台桌面端连同一个 Device 时，以最后连上、最后改配色或最后切换模式的那台为准 |
 | `light_color_scheme` | string | 空 | 浅色模式下的终端配色，对应 **浅色配色**（Light colors）下拉项。缺省、无法识别或是深色配色时，使用 GitHub Light Default |

@@ -406,15 +406,19 @@ impl Condr {
         });
     }
 
+    /// The default family is left out of the file, so a later default reaches whoever never
+    /// chose one.
     pub(super) fn save_terminal_font(&mut self, cx: &mut Context<Self>) {
         let font = self.terminal_font.normalized();
+        let family = (font.family != TerminalFont::default().family)
+            .then(|| toml_edit::value(font.family.as_ref()));
         self.save_config(cx, move |path| {
-            write_values(
+            condr_core::update_config_values(
                 path,
                 &TERMINAL_TABLE,
-                vec![
-                    (FONT_FAMILY_KEY, toml_edit::value(font.family.as_ref())),
-                    (FONT_SIZE_KEY, toml_edit::value(f64::from(font.size))),
+                [
+                    (FONT_FAMILY_KEY, family),
+                    (FONT_SIZE_KEY, Some(toml_edit::value(f64::from(font.size)))),
                 ],
             )
         });

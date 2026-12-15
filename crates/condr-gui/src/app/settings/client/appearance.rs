@@ -84,10 +84,9 @@ impl TerminalFont {
 
 impl Default for TerminalFont {
     fn default() -> Self {
-        let theme = Theme::default();
         Self {
-            family: theme.mono_font_family.clone(),
-            size: theme.mono_font_size.as_f32(),
+            family: crate::assets::TERMINAL_FONT_FAMILY.into(),
+            size: Theme::default().mono_font_size.as_f32(),
         }
     }
 }

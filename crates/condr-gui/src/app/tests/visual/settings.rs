@@ -861,6 +861,20 @@ fn font_changes_reach_the_config_once_the_debounce_elapses() {
         saved.contains(&format!("font_size = {:.1}", TerminalFont::MIN_SIZE)),
         "the saved size is the normalized one:\n{saved}"
     );
+
+    // Back to the default family: it leaves the file, so a later default reaches it.
+    window.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            this.set_terminal_font(TerminalFont::default(), cx)
+        });
+    });
+    window.executor().advance_clock(Duration::from_secs(1));
+    window.run_until_parked();
+    let saved = std::fs::read_to_string(&config_path).unwrap();
+    assert!(
+        !saved.contains("font_family") && saved.contains("font_size"),
+        "the default family must not be saved, the size still is:\n{saved}"
+    );
     drop(server);
 }
 

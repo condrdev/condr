@@ -546,6 +546,7 @@ impl Condr {
                 }
             });
         apply_appearance(appearance, Some(window), cx);
+        crate::assets::load_fonts(cx);
         apply_terminal_font(&terminal_font, cx);
         apply_color_schemes(&dark_color_scheme, &light_color_scheme, cx);
         syntax::set_code_theme(code_theme, cx);
