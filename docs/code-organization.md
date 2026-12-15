@@ -22,13 +22,13 @@
 | `crates/condr-server/src/server.rs` | Server 生命周期和权威 RuntimeState；`config` 配置，`recovery` 恢复，`client` 管握手、读帧、路由、连接收尾和连接自己的请求（Ping、停止与重启 Server、监看终端与 Team 日志、终端配色），`request` 是请求向连接借用的 `Requester` 和锁外执行的唯一入口；其余请求由所属模块回答：`bootstrap`（Overview）、`subscriptions`（订阅）、`files`、`workspace_git/requests`、`worktree_setup`、`repository_settings`、`agents`、`admin`、`terminal_state`、`clipboard_image`、`layout`、`tasks`、`teams`；`subscriptions` 发布可靠事件并回放订阅，`terminal_stream` 集中处理视觉帧准备、分块与基线提交 |
 | `crates/condr-server/src/persistence.rs` | Session 快照写入与关闭时刷盘；`config` 提供跨进程 TOML 配置事务 |
 | `crates/condr-server/src/cli.rs` | CLI 连接与错误输出；`workspace`、`pane`、`agent` 各自定义参数、执行命令并组织结果 |
-| `crates/condr-gui/src/app.rs` | GUI 根实体与初始化；持有连接、Dock 和功能状态，协调窗口与呈现；`server_management` 管理连接生命周期，`connection` 把 `condr-client` 的读写线程接到 GPUI 并处理剪贴板图片，`events` 消费事件，`presentation` 同步布局呈现 |
-| `crates/condr-gui/src/app/server_connection.rs` | 一条连接的 GUI 状态：视图、订阅与重连，读取模型放在内嵌的 `SessionModel` 里，各功能的 Device 状态是它的字段；Bootstrap 和 LayoutChanged 由它校验后替换，无效时保留旧状态并交由连接层断开；`outbox` 是这条连接发往 Server 的唯一出口：连接检查、请求编号和 Bootstrap 给出的 Server 与 Session |
+| `crates/condr-gui/src/app.rs` | GUI 根实体与初始化；持有连接、Dock 和功能状态，协调窗口与呈现；`server_management` 管理连接生命周期，`connection` 把 `condr-client` 的读写线程接到 GPUI 并处理剪贴板图片，`events` 把每条 Server 消息和 Session 事件交给所属功能，`presentation` 同步布局呈现并接住 Layout 的回答与结构变化 |
+| `crates/condr-gui/src/app/server_connection.rs` | 一条连接的 GUI 状态：视图、订阅与重连，读取模型放在内嵌的 `SessionModel` 里，各功能的 Device 状态是它的字段；Bootstrap 和 LayoutChanged 由它校验后替换，无效时保留旧状态并交由连接层断开；Session 事件按游标排序（`order_event`），落后的丢弃、跳号的重新订阅；`outbox` 是这条连接发往 Server 的唯一出口：连接检查、请求编号和 Bootstrap 给出的 Server 与 Session |
 | `crates/condr-gui/src/app/agents.rs` | `DeviceAgents`：Device 上各 Agent CLI 的 Hooks 状态与 PATH 上可启动 Task 的 Agent；`AgentResult` 没有 request id，按发送顺序与请求配对，Settings 和 Task 的 Start 读取它 |
 | `crates/condr-gui/src/app/server_admin.rs` | `DeviceAdmin`：Device 上 Condr 自己的状态，监听地址、Peer-to-peer、健康、已配对 Device 与配对邀请；接收 `ServerAdmin` 回答并经 Outbox 发命令，Settings 的 Device 页读取它 |
 | `crates/condr-gui/src/app/workspace_resources.rs` | 连接持有的 `WorkspaceResources`；集中管理 Diff、目录、文件缓存及当前请求编号，处理响应匹配、刷新、折叠、Workspace 移除与连接重置 |
 | `crates/condr-gui/src/app/dock.rs` | Dock 布局投影；`terminal_panel.rs` 负责终端 Pane 的呈现、焦点和光标闪烁，`viewer_panel.rs` 把 Diff、Preview 和 Git Graph 呈现为 viewer Pane |
-| `crates/condr-gui/src/app/terminal_input.rs` | 键盘输入与终端几何；`TerminalInputState` 管理目标、选择、链接、鼠标捕获、焦点、已转发按键和 IME 状态，统一按存活 Pane 清理；子模块处理鼠标、选择、剪贴板，`app/ime.rs` 处理输入法组合文本 |
+| `crates/condr-gui/src/app/terminal_input.rs` | 键盘输入与终端几何；`TerminalInputState` 管理目标、选择、链接、鼠标捕获、焦点、已转发按键和 IME 状态，统一按存活 Pane 清理，终端帧到达后由 `frames_applied` 更新；`terminal_frames_received` 接收视觉帧，只通知被触及的 Panel；子模块处理鼠标、选择、剪贴板，`app/ime.rs` 处理输入法组合文本 |
 | `crates/condr-gui/src/app/right_sidebar.rs` | 右侧栏：开关、视图选择、宽度、标题与 Refresh；`changes`、`files`、`git_history` 各是一个视图，`change_tree` 是 Changes 与 Git History 共用的变更树，`entries` 新建、改名、删除条目；`RightSidebarState` 与各视图自己的状态按 Session 统一保留或清理 |
 | `crates/condr-gui/src/app/diff_pane.rs` | Diff Pane；`DiffPaneState` 持有各 Pane 的 `Diff`、单栏选择和 Git History 选中的提交 |
 | `crates/condr-gui/src/app/preview_pane.rs` | Preview Pane；`PreviewPaneState` 持有 Editor、跳转位置、图片、保存与待问的问题；`rendering` 渲染图片和 Markdown，`edits` 处理保存与冲突，`change_marks` 绘制改动标记 |
@@ -51,6 +51,14 @@
 Workspace Git 的文件通知和终端活动都交给同一个后台工作线程处理，扫描和发布由它串行执行；终端 probe 只提交刷新意图。Watcher 的所有者负责显式停止，Server 在 Session 锁外等待退出。GUI Settings 用明确的提交结果区分验证失败、连接不可用、本地暂存与成功入队；Device 切换同时清理提交提示。GUI 启动配置从 Core 读取一次 `[client]` 快照，再独立解码各字段，保留字段级容错。
 
 `gui_state.rs` 保存 Client 的 View、窗口、侧栏宽度，以及每个 Workspace 的侧栏展开、Changes 开关、Files/Changes 选择和比较基准；这些是 GUI 状态文件中的展示记忆，不属于 Server 的 Session Snapshot。目录展开、Editor、请求和终端输入状态只在本次运行中保留。
+
+GUI 对 Server 消息的反应：`events.rs` 的每个分支只解构消息并调用一个函数，Session 事件由其中的 `session_event` 同样一事件一调用，分支里不写功能逻辑。一个功能按三层放在自己的模块里：
+
+- **Device 核心** `Device<Feature>`（`DeviceAdmin`、`DeviceAgents`、`DeviceTasks`、`DeviceTeams`、`DeviceRuns`）是 `ServerConnection` 的字段，持有这个 Device 的数据和在途请求，经 `Outbox` 发请求，接收 Server 消息（要时间就由调用方传入 `now`），返回领域结果。它不接触 `Condr`、`Context`、窗口或 GPUI 类型，单元测试不需要 GPUI。
+- **呈现状态**：根实体上各窗口共用的叫 `<Feature>Page` 或 `<Feature>State`（`TasksPage`、`RunState`、`RemovalState`），每个窗口自己的叫 `<Feature>Window`，放在 `WindowView` 上（`TasksWindow`，ADR 0043）。纯数据的转换写成它们的方法。
+- **胶水**：需要 `cx` 的部分（`report_error`、计时器、通知实体、转告另一个功能）只写在同一模块里一个薄的 `impl Condr` 函数中，返回是否重绘或 `IncomingEffect`。
+
+连接生命周期只有一份清单：`ServerConnection::connection_closed` 放弃这条连接上的在途请求，`Condr::device_bootstrapped` 是两条 Bootstrap 路径共用的后续，`device_closed`、`device_removed` 处理断开与移除；新功能在这里登记自己的重置，不在调用方各写一份。`Outbox` 是发往 Server 的唯一出口：`queue` 只在连接存活时为 `Some`，Server 与 Session 地址由每次 Bootstrap 设置。测试接缝：Device 核心的测试用 `Outbox::connected()` 拿到已连接的 Outbox 和它的接收端；手工构造的连接要调用 `outbox.address(..)`，只设模型里的 ID 不会发出任何消息；代替 Server 回答的 GPUI 测试用 `capture_outgoing(sender)`，它同时拆掉真实的读取端；模拟离线的 Device 时把 `status` 设为 `Disconnected` 并调用 `end_transport()`。
 
 Server 的请求：`client::handle_client` 的每个分支只解构消息并调用一个函数，分支里不写领域逻辑；只改连接自己状态的几个分支（Subscribe 先设读超时，WatchTerminals、TerminalColors、WatchTeamLog）和 Unknown、Detach 直接写在分支里。函数接收 `&Requester` 和消息字段，返回连接是否必须关闭。要读盘、读 Git 或等网络的请求只经 `Requester::off_loop` 离开连接循环，并用 `Shutdown` 写明停机时是否等它（ADR 0053）：`Waits` 给写下 Server 还须记住的东西（文件、批准）的请求，停机等它、停机中拒绝它；`Abandons` 给只读或等网络的请求，停机不等。例外有三：Task 的启动与归档、Team 的启动与加 Member 回答各自的错误码，在自己的模块里取 operation 并包 `answer_or_fail`；Layout 的外部命令要在同一把锁下回答并释放 `external_running`；Agent 的 Hooks 与 Available 必须在连接循环上回答，因为 `AgentResult` 没有 request id，Client 按发送顺序配对回答。新请求放进它所属的模块，没有就新建一个，不写进 `client.rs`。
 

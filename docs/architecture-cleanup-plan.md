@@ -144,7 +144,7 @@ cargo test --workspace --features condr-gui/test-support --locked --no-fail-fast
 - S3：新增 `ControlDenialReason::{Other, Busy}` 和 protobuf 加法字段；提示与定时重试均按类型判断，包括 Busy 后收到 Other 的情况。
 - S4：`layout::operation::ClientLayouts` 拥有完整事务与每连接一个在途操作；慢准备阶段不阻塞输入/Ping，冲突 Layout 明确拒绝。连接级 Bootstrap 锁防止旧快照覆盖后台提交；失败创建的 Git 补偿在 Session 锁外完成。
 - S5：连接持有唯一的已校验 Session；读取借用，Dock 推演显式复制。非法 Bootstrap/Layout 保留旧模型与游标，进入协议断开路径。
-- S6：`TerminalInputState`、`FilesViewState`、`WorkspaceResources`、`UpdateCheck` 管理自己的状态变更和生命周期。Pane/连接清理共享保留规则，Workspace 关闭清理侧栏选择与 Editor；删除每次 Dock 重建时重复扫描 Editor 的清理流程。
+- S6：`TerminalInputState`、`FilesViewState`（后拆为 `RightSidebarState`、`DiffPaneState`、`PreviewPaneState`）、`WorkspaceResources`、`UpdateCheck` 管理自己的状态变更和生命周期。Pane/连接清理共享保留规则，Workspace 关闭清理侧栏选择与 Editor；删除每次 Dock 重建时重复扫描 Editor 的清理流程。
 
 本轮保留的执行边界：Shell 启动仍按既有同步提交方式执行。Hooks 配置写入、Agent 安装/进程发现、Diff/目录/文件读取、图片暂存没有混入此次并发改动；这些路径需要分别明确序列化及取消语义。`BrowseDirectory` 原有独立线程仍需另行限制并发。没有增加依赖、crate、全局总线或设计模式框架。
 
