@@ -282,7 +282,7 @@ impl Condr {
                             .on_click(move |_, _, cx| {
                                 // A new Task's Cancel discards it without asking.
                                 let _ = cancel_owner.update(cx, |this, cx| {
-                                    this.task_form = None;
+                                    this.tasks.form = None;
                                     cx.notify();
                                 });
                             }),
@@ -562,7 +562,7 @@ impl Condr {
                 let available = available.clone();
                 let chosen = plan.agent;
                 let agent_owner = owner.clone();
-                let last = self.last_task_agent;
+                let last = self.tasks.last_agent;
                 let mut ordered = available.clone();
                 ordered.sort_by_key(|agent| Some(*agent) != last);
                 Button::new("task-start-agent")

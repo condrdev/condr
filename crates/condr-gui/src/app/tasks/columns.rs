@@ -5,13 +5,13 @@ use super::*;
 
 impl Condr {
     pub(super) fn toggle_tasks_column(&mut self, column: TasksColumn, cx: &mut Context<Self>) {
-        self.tasks_view_mut().tasks.folded ^= column.bit();
+        self.tasks_view_mut().tasks.prefs.folded ^= column.bit();
         self.schedule_state_save(cx);
         cx.notify();
     }
 
     pub(in crate::app) fn set_tasks_scope(&mut self, scope: TasksScope, cx: &mut Context<Self>) {
-        self.tasks_view_mut().tasks.scope = scope;
+        self.tasks_view_mut().tasks.prefs.scope = scope;
         self.schedule_state_save(cx);
         cx.notify();
     }
@@ -31,11 +31,11 @@ impl Condr {
         }
         let arrived = now
             .iter()
-            .any(|agent| !self.tasks_needs_you.contains(agent));
-        self.tasks_needs_you = now;
-        let tasks = &mut self.tasks_view_mut().tasks;
-        if arrived && tasks.is_folded(TasksColumn::NeedsYou) {
-            tasks.folded &= !TasksColumn::NeedsYou.bit();
+            .any(|agent| !self.tasks.needs_you.contains(agent));
+        self.tasks.needs_you = now;
+        let prefs = &mut self.tasks_view_mut().tasks.prefs;
+        if arrived && prefs.is_folded(TasksColumn::NeedsYou) {
+            prefs.folded &= !TasksColumn::NeedsYou.bit();
             self.schedule_state_save(cx);
         }
     }

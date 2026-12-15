@@ -94,8 +94,9 @@ impl Render for TasksBoard {
                 }
                 #[cfg(feature = "test-support")]
                 condr
-                    .tasks_board_render_count
-                    .set(condr.tasks_board_render_count.get() + 1);
+                    .tasks
+                    .board_render_count
+                    .set(condr.tasks.board_render_count.get() + 1);
                 let condr = &*condr;
                 condr.render_task_cards(condr.window_view(window), window, cx)
             })
@@ -111,28 +112,28 @@ impl Condr {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let scope = self.effective_tasks_scope(view.tasks.scope);
+        let scope = self.effective_tasks_scope(view.tasks.prefs.scope);
         let columns = self.task_cards(scope);
         let todo = self.offers_todo(scope).then(|| self.todo_cards(scope));
-        let cards = match view.tasks.layout {
+        let cards = match view.tasks.prefs.layout {
             TasksLayout::Board => self.render_tasks_board(
                 &columns,
                 todo,
                 scope,
-                view.tasks,
-                &view.tasks_board_scroll,
+                view.tasks.prefs,
+                &view.tasks.board_scroll,
                 cx,
             ),
             TasksLayout::List => {
-                let fit = ListFit::of(view, self.task_form.is_some(), window);
-                self.render_tasks_list(&columns, todo, scope, view.tasks, fit, cx)
+                let fit = ListFit::of(view, self.tasks.form.is_some(), window);
+                self.render_tasks_list(&columns, todo, scope, view.tasks.prefs, fit, cx)
             }
         };
         v_flex()
             .id("tasks-cards")
             .debug_selector(|| "tasks-cards".into())
             .size_full()
-            .track_focus(&view.tasks_focus)
+            .track_focus(&view.tasks.focus)
             .on_key_down(cx.listener(Self::tasks_key_down))
             .on_mouse_down(
                 MouseButton::Left,
@@ -146,9 +147,9 @@ impl Condr {
                     return;
                 };
                 let moved = (click.up.position - click.down.position).magnitude();
-                let open = match &this.task_form {
+                let open = match &this.tasks.form {
                     Some(form) => form.home.is_some(),
-                    None => this.tasks_view().tasks_selection.is_some(),
+                    None => this.tasks_view().tasks.selection.is_some(),
                 };
                 if moved <= 2. && open {
                     this.close_task_area(window, cx);

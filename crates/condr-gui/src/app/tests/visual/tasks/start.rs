@@ -72,7 +72,7 @@ fn start_takes_its_defaults_and_a_successful_start_selects_the_agent() {
         window.read(|app| {
             let view = view.read(app);
             let plan = view
-                .start_plan(view.task_form.as_ref().unwrap(), app)
+                .start_plan(view.tasks.form.as_ref().unwrap(), app)
                 .unwrap();
             (plan.place, plan.workspace, plan.blocked.is_some())
         })
@@ -95,7 +95,8 @@ fn start_takes_its_defaults_and_a_successful_start_selects_the_agent() {
     assert!(window.debug_bounds("task-start-branch").is_some());
     let branch = window.read(|app| {
         view.read(app)
-            .task_form
+            .tasks
+            .form
             .as_ref()
             .unwrap()
             .start
@@ -111,7 +112,7 @@ fn start_takes_its_defaults_and_a_successful_start_selects_the_agent() {
     assert_eq!(branch, "worktree/fix-the-login-redirect");
     let held = window.read(|app| {
         let view = view.read(app);
-        view.start_plan(view.task_form.as_ref().unwrap(), app)
+        view.start_plan(view.tasks.form.as_ref().unwrap(), app)
             .unwrap()
             .options
             .workspaces
@@ -124,7 +125,8 @@ fn start_takes_its_defaults_and_a_successful_start_selects_the_agent() {
     assert!(wait_until(window, |window| window.read(|app| {
         let view = view.read(app);
         let form = view
-            .task_form
+            .tasks
+            .form
             .as_ref()
             .unwrap()
             .start
@@ -181,7 +183,8 @@ fn start_takes_its_defaults_and_a_successful_start_selects_the_agent() {
     // its branch still names its folder, and Start waits while a field does not hold.
     let task_worktree = window.read(|app| {
         view.read(app)
-            .task_form
+            .tasks
+            .form
             .as_ref()
             .unwrap()
             .start
@@ -216,7 +219,7 @@ fn start_takes_its_defaults_and_a_successful_start_selects_the_agent() {
     retype(window, "");
     assert!(window.read(|app| {
         let view = view.read(app);
-        view.start_plan(view.task_form.as_ref().unwrap(), app)
+        view.start_plan(view.tasks.form.as_ref().unwrap(), app)
             .unwrap()
             .unready
     }));
@@ -344,7 +347,7 @@ fn start_takes_its_defaults_and_a_successful_start_selects_the_agent() {
             }),
         },
     );
-    assert!(window.read(|app| view.read(app).task_form.is_none()));
+    assert!(window.read(|app| view.read(app).tasks.form.is_none()));
     let task_card = leaked_selector(format!("tasks-task-1-{}", task_id));
     assert!(inside(window, task_card, "tasks-column-working"));
     assert_eq!(target(window, &view), Some((1, pane_id)));
@@ -372,7 +375,7 @@ fn start_takes_its_defaults_and_a_successful_start_selects_the_agent() {
     assert!(window.debug_bounds(task_card).is_none());
     assert!(inside(window, agent_card, "tasks-column-working"));
     assert_eq!(
-        window.read(|app| view.read(app).main_view().tasks_selection.unwrap().pane_id),
+        window.read(|app| view.read(app).main_view().tasks.selection.unwrap().pane_id),
         pane_id
     );
     assert!(window.debug_bounds("tasks-archive-task").is_some());
@@ -409,7 +412,8 @@ fn a_new_task_saved_offers_the_new_worktree_form() {
     // Without closing the form first, as opening a saved Task's would.
     assert!(wait_until(window, |window| window.read(|app| {
         view.read(app)
-            .task_form
+            .tasks
+            .form
             .as_ref()
             .and_then(|form| form.start.worktree.clone())
             .is_some_and(|worktree| worktree.borrow().parent == repository_workspace)
@@ -494,7 +498,7 @@ fn a_recovery_bootstrap_forgets_answers_it_dropped_and_asks_again() {
                 .push_front(crate::app::agents::AgentRequest::Hooks);
             connection.recover_after_bootstrap = true;
             connection.request_snapshot();
-            this.task_form.as_mut().unwrap().saving = Some((1, 900));
+            this.tasks.form.as_mut().unwrap().saving = Some((1, 900));
         })
     });
     assert!(wait_until(window, |window| window.read(|app| {
@@ -508,7 +512,7 @@ fn a_recovery_bootstrap_forgets_answers_it_dropped_and_asks_again() {
     })));
     assert!(window.read(|app| {
         let view = view.read(app);
-        view.task_form.as_ref().unwrap().saving.is_none()
+        view.tasks.form.as_ref().unwrap().saving.is_none()
             && !view
                 .connection(1)
                 .unwrap()

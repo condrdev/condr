@@ -829,7 +829,7 @@ impl Condr {
                 ContentPage::Settings => self.settings_return == ContentPage::Tasks,
                 page => page == ContentPage::Tasks,
             },
-            tasks: self.tasks_view().tasks,
+            tasks: self.tasks_view().tasks.prefs,
             tasks_window: self
                 .windows
                 .iter()

@@ -96,7 +96,7 @@ fn terminal_frames_leave_the_sidebar_alone() {
 }
 
 fn task_card_renders(window: &mut VisualTestContext, view: &Entity<Condr>) -> usize {
-    window.read(|app| view.read(app).tasks_board_render_count.get())
+    window.read(|app| view.read(app).tasks.board_render_count.get())
 }
 
 /// ADR 0068: in Tasks mode, frames of the Agent the interaction area shows redraw its

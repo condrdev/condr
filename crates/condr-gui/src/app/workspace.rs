@@ -938,7 +938,8 @@ impl Render for Condr {
         let tasks_board = self.in_tasks_mode(self.window_view(window)).then(|| {
             let owner = cx.entity();
             self.window_view_mut(window)
-                .tasks_board
+                .tasks
+                .board
                 .get_or_insert_with(|| cx.new(|cx| super::tasks::TasksBoard::new(&owner, cx)))
                 .clone()
         });

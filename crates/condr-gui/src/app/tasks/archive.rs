@@ -108,7 +108,7 @@ impl Condr {
         task: TaskId,
         cx: &mut Context<Self>,
     ) {
-        self.task_form = None;
+        self.tasks.form = None;
         self.send_task_change(
             key,
             TaskCommand::Archive {
@@ -138,11 +138,12 @@ impl Condr {
             ),
             move |this, _, cx| {
                 if this
-                    .task_form
+                    .tasks
+                    .form
                     .as_ref()
                     .is_some_and(|form| form.home == Some((key, task)))
                 {
-                    this.task_form = None;
+                    this.tasks.form = None;
                 }
                 this.send_task_change(key, TaskCommand::Delete { task }, cx);
             },
@@ -191,13 +192,14 @@ impl Condr {
 
     /// Folds or unfolds To do's Archived list, fetching it from each Device as it opens.
     pub(in crate::app) fn toggle_archived_tasks(&mut self, cx: &mut Context<Self>) {
-        self.tasks_archived_open = !self.tasks_archived_open;
-        if self.tasks_archived_open {
+        self.tasks.archived_open = !self.tasks.archived_open;
+        if self.tasks.archived_open {
             for connection in &mut self.connections {
                 if connection.status == ConnectionStatus::Connected
                     && connection.model.tasks.is_some()
                 {
-                    connection.send_task(
+                    connection.device_tasks.send(
+                        &mut connection.outbox,
                         TaskCommand::List { archived: true },
                         TaskRequest::ListArchived,
                     );

@@ -37,7 +37,7 @@ impl Condr {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.task_form = None;
+        self.tasks.form = None;
         let Some(connection) = self.connection(key) else {
             return;
         };
@@ -46,7 +46,7 @@ impl Condr {
             .and_then(|session| session.workspace_for_pane(pane_id))
             .is_some_and(|workspace| {
                 Self::tasks_scope_shows(
-                    self.effective_tasks_scope(self.tasks_view().tasks.scope),
+                    self.effective_tasks_scope(self.tasks_view().tasks.prefs.scope),
                     connection,
                     workspace,
                 )
@@ -55,9 +55,9 @@ impl Condr {
         // An Agent outside the scope, such as a Task's just started elsewhere, widens it
         // to All first.
         if !shown {
-            view.tasks.scope = TasksScope::All;
+            view.tasks.prefs.scope = TasksScope::All;
         }
-        view.tasks_selection = Some(TasksSelection {
+        view.tasks.selection = Some(TasksSelection {
             key,
             pane_id,
             task,
@@ -67,7 +67,7 @@ impl Condr {
         if keyboard {
             self.focus_tasks_terminal(key, pane_id, window, cx);
         } else {
-            self.tasks_view().tasks_focus.clone().focus(window, cx);
+            self.tasks_view().tasks.focus.clone().focus(window, cx);
         }
         self.sync_terminal_focus(window, cx);
         self.schedule_state_save(cx);
@@ -107,12 +107,12 @@ impl Condr {
     }
 
     pub(super) fn close_task_area_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.task_form = None;
+        self.tasks.form = None;
         let view = self.tasks_view_mut();
-        view.tasks_selection = None;
-        view.tasks_dock = None;
+        view.tasks.selection = None;
+        view.tasks.dock = None;
         self.terminal_input.target = None;
-        self.tasks_view().tasks_focus.clone().focus(window, cx);
+        self.tasks_view().tasks.focus.clone().focus(window, cx);
         self.sync_terminal_focus(window, cx);
         cx.notify();
     }
@@ -129,7 +129,8 @@ impl Condr {
     ) {
         let selected = self
             .tasks_view()
-            .tasks_selection
+            .tasks
+            .selection
             .is_some_and(|selected| match task {
                 Some(task) => selected.key == key && selected.task == Some(task),
                 None => (selected.key, selected.pane_id) == (key, pane_id),
@@ -151,7 +152,7 @@ impl Condr {
     /// by column, each by urgency.
     pub(super) fn task_card_order(&self) -> Vec<(ConnectionKey, PaneId)> {
         let view = self.tasks_view();
-        self.task_cards(self.effective_tasks_scope(view.tasks.scope))
+        self.task_cards(self.effective_tasks_scope(view.tasks.prefs.scope))
             .into_iter()
             .flat_map(|(_, cards)| cards)
             .filter(|card| card.task.is_none())
@@ -172,7 +173,7 @@ impl Condr {
         if order.is_empty() {
             return;
         }
-        let current = self.tasks_view().tasks_selection.and_then(|selected| {
+        let current = self.tasks_view().tasks.selection.and_then(|selected| {
             order
                 .iter()
                 .position(|card| *card == (selected.key, selected.pane_id))
@@ -203,7 +204,7 @@ impl Condr {
             "up" | "left" => self.step_task_card(-1, false, window, cx),
             "down" | "right" => self.step_task_card(1, false, window, cx),
             "enter" => {
-                if let Some(selected) = self.tasks_view().tasks_selection {
+                if let Some(selected) = self.tasks_view().tasks.selection {
                     let (key, pane_id, task) = (selected.key, selected.pane_id, selected.task);
                     self.select_card(key, pane_id, task, true, window, cx);
                 }
@@ -215,8 +216,8 @@ impl Condr {
 
     /// A press on the card area's background takes the keyboard back from the terminal.
     pub(super) fn focus_task_cards(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let focus = self.tasks_view().tasks_focus.clone();
-        if let Some(selected) = self.tasks_view_mut().tasks_selection.as_mut() {
+        let focus = self.tasks_view().tasks.focus.clone();
+        if let Some(selected) = self.tasks_view_mut().tasks.selection.as_mut() {
             selected.keyboard = false;
         }
         self.terminal_input.target = None;
@@ -232,7 +233,7 @@ impl Condr {
     ) {
         // As its row in the sidebar does; from the Tasks window, in the main window
         // (ADR 0092).
-        if let Some(selected) = self.tasks_view().tasks_selection {
+        if let Some(selected) = self.tasks_view().tasks.selection {
             self.select_pane(selected.key, selected.pane_id, window, cx);
         }
     }
@@ -255,7 +256,7 @@ impl Condr {
         let input_window = self.last_active == window.window_handle();
         self.window_view_mut(window).dock_surface = None;
         // A Pane that closed takes the area with it.
-        if let Some(selected) = self.tasks_view().tasks_selection
+        if let Some(selected) = self.tasks_view().tasks.selection
             && self
                 .connection(selected.key)
                 .and_then(ServerConnection::session)
@@ -263,25 +264,26 @@ impl Condr {
                 .is_none()
         {
             let view = self.tasks_view_mut();
-            view.tasks_selection = None;
-            view.tasks_dock = None;
+            view.tasks.selection = None;
+            view.tasks.dock = None;
         }
-        let selection = self.tasks_view().tasks_selection;
+        let selection = self.tasks_view().tasks.selection;
         if input_window {
             self.terminal_input.target = self.tasks_keyboard_pane();
         }
         let Some(selected) = selection else {
-            self.tasks_view_mut().tasks_dock = None;
+            self.tasks_view_mut().tasks.dock = None;
             return;
         };
         if self.tasks_pane_shown_elsewhere(selected).is_some() {
-            self.tasks_view_mut().tasks_dock = None;
+            self.tasks_view_mut().tasks.dock = None;
             return;
         }
         let pane = (selected.key, selected.pane_id);
         if self
             .tasks_view()
-            .tasks_dock
+            .tasks
+            .dock
             .as_ref()
             .is_some_and(|dock| dock.pane == pane)
         {
@@ -304,7 +306,7 @@ impl Condr {
             dock.set_locked(true, window, cx);
             dock.set_center(layout, window, cx);
         });
-        self.tasks_view_mut().tasks_dock = Some(TasksDock { area, pane });
+        self.tasks_view_mut().tasks.dock = Some(TasksDock { area, pane });
     }
 
     /// The cards, and below the Board or beside the List the interaction area, with a
@@ -317,7 +319,7 @@ impl Condr {
     ) -> AnyElement {
         v_flex()
             .size_full()
-            .child(self.tasks_toolbar(view.tasks, cx))
+            .child(self.tasks_toolbar(view.tasks.prefs, cx))
             .child(
                 div()
                     .flex_1()
@@ -336,16 +338,16 @@ impl Condr {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let cards = AnyView::from(board).cached(StyleRefinement::default().size_full());
-        let area = match (&self.task_form, view.tasks_selection) {
+        let area = match (&self.tasks.form, view.tasks.selection) {
             (Some(form), _) => self.render_task_form_area(form, cx),
             (None, Some(selected)) => self.render_tasks_area(view, selected, cx),
             (None, None) => return div().size_full().child(cards).into_any_element(),
         };
-        let board_layout = view.tasks.layout == TasksLayout::Board;
+        let board_layout = view.tasks.prefs.layout == TasksLayout::Board;
         let split = if board_layout {
-            view.tasks.split_board.unwrap_or(DEFAULT_SPLIT_BOARD)
+            view.tasks.prefs.split_board.unwrap_or(DEFAULT_SPLIT_BOARD)
         } else {
-            view.tasks.split_list.unwrap_or(DEFAULT_SPLIT_LIST)
+            view.tasks.prefs.split_list.unwrap_or(DEFAULT_SPLIT_LIST)
         };
         let fraction = relative(f32::from(split) / 1000.);
         // Kit's handle straddles the area's leading edge and draws the rule, with a band
@@ -373,7 +375,7 @@ impl Condr {
                         (position.x - bounds.left()) / bounds.size.width
                     };
                     let split = Some((fraction.clamp(0.2, 0.8) * 1000.).round() as u16);
-                    let prefs = &mut this.tasks_view_mut().tasks;
+                    let prefs = &mut this.tasks_view_mut().tasks.prefs;
                     if board_layout {
                         prefs.split_board = split;
                     } else {
@@ -552,7 +554,7 @@ impl Condr {
             );
         let body = match self.tasks_pane_shown_elsewhere(selected) {
             Some((scope, handle)) => self.render_shown_elsewhere(scope, handle, cx),
-            None => match &view.tasks_dock {
+            None => match &view.tasks.dock {
                 Some(dock) => div()
                     .debug_selector(|| "tasks-area-dock".into())
                     .size_full()

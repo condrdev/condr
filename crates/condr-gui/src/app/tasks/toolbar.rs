@@ -93,13 +93,13 @@ pub(in crate::app) fn scope_row(
 
 impl Condr {
     pub(super) fn set_tasks_layout(&mut self, layout: TasksLayout, cx: &mut Context<Self>) {
-        self.tasks_view_mut().tasks.layout = layout;
+        self.tasks_view_mut().tasks.prefs.layout = layout;
         self.schedule_state_save(cx);
         cx.notify();
     }
 
     pub(super) fn set_tasks_density(&mut self, density: TasksDensity, cx: &mut Context<Self>) {
-        self.tasks_view_mut().tasks.density = density;
+        self.tasks_view_mut().tasks.prefs.density = density;
         self.schedule_state_save(cx);
         cx.notify();
     }
@@ -174,7 +174,7 @@ impl Condr {
             .content(move |_, _, cx| {
                 let prefs = owner
                     .upgrade()
-                    .map(|owner| owner.read(cx).tasks_view().tasks)
+                    .map(|owner| owner.read(cx).tasks_view().tasks.prefs)
                     .unwrap_or_default();
                 let board = prefs.layout == TasksLayout::Board;
                 let (layout_owner, density_owner) = (owner.clone(), owner.clone());

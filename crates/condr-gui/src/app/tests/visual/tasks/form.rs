@@ -65,7 +65,8 @@ fn a_new_task_saves_with_the_shortcut_and_unsaved_changes_ask_before_they_go() {
     // The form fetched the description; Save from the dialog keeps a change on the way out.
     assert!(wait_until(window, |window| window.read(|app| {
         view.read(app)
-            .task_form
+            .tasks
+            .form
             .as_ref()
             .and_then(|form| form.saved.as_ref())
             .is_some_and(|saved| saved.description.is_some())
@@ -75,8 +76,11 @@ fn a_new_task_saves_with_the_shortcut_and_unsaved_changes_ask_before_they_go() {
     click(window, "tasks-area-close");
     click(window, "file-choice-save");
     // The form goes once its save is in.
-    assert!(wait_until(window, |window| window
-        .read(|app| view.read(app).task_form.is_none())));
+    assert!(wait_until(window, |window| window.read(|app| view
+        .read(app)
+        .tasks
+        .form
+        .is_none())));
     assert!(wait_until(window, |window| gui_tasks(window, &view)
         [&other]
         .title
@@ -100,7 +104,7 @@ fn a_new_task_saves_with_the_shortcut_and_unsaved_changes_ask_before_they_go() {
     click(window, todo_card(other));
     click(window, "task-form-archive");
     assert!(wait_until(window, |window| gui_tasks(window, &view).is_empty()));
-    assert!(window.read(|app| view.read(app).task_form.is_none()));
+    assert!(window.read(|app| view.read(app).tasks.form.is_none()));
 
     // The Archived list unfolds with it, to restore.
     click(window, "tasks-archived");
@@ -189,9 +193,9 @@ fn a_form_closes_when_another_client_deletes_its_task_and_follows_one_that_start
     task.workspace = Some(workspace_id);
     event(window, &view, SessionEvent::TaskChanged(task));
     let card = leaked_selector(format!("tasks-task-1-{}", started));
-    assert!(window.read(|app| view.read(app).task_form.is_none()));
+    assert!(window.read(|app| view.read(app).tasks.form.is_none()));
     assert_eq!(
-        window.read(|app| view.read(app).main_view().tasks_selection.unwrap().task),
+        window.read(|app| view.read(app).main_view().tasks.selection.unwrap().task),
         Some(started)
     );
     assert!(inside(window, card, "tasks-column-working"));
@@ -237,7 +241,8 @@ fn a_new_device_for_a_to_do_task_creates_it_there_and_deletes_it_here() {
     click(window, todo_card(task_id));
     assert!(wait_until(window, |window| window.read(|app| {
         view.read(app)
-            .task_form
+            .tasks
+            .form
             .as_ref()
             .and_then(|form| form.saved.as_ref())
             .is_some_and(|saved| saved.description.is_some())
@@ -520,7 +525,7 @@ fn a_start_answer_never_takes_a_form_that_would_lose_text() {
     started_answer(window, started, workspaces[0], request);
     assert_eq!(form_home(window, &view), Some((1, other)));
     assert_eq!(form_text(window, &view).0, "Write the release notes today");
-    assert!(window.read(|app| view.read(app).main_view().tasks_selection.is_none()));
+    assert!(window.read(|app| view.read(app).main_view().tasks.selection.is_none()));
     assert!(window.read(|app| view.read(app).task_starting(1, started)));
 
     // As does the started Task's own form with a change: it stays to be saved, and
@@ -606,7 +611,7 @@ fn the_leave_dialogs_save_keeps_the_form_until_its_save_is_in() {
     // With the form gone, a refusal is a toast that names the Task.
     window.update(|_, cx| {
         view.update(cx, |this, cx| {
-            this.task_form = None;
+            this.tasks.form = None;
             this.connection_mut(1).unwrap().device_tasks.pending.insert(
                 900,
                 crate::app::tasks::TaskRequest::Edit {
@@ -663,7 +668,8 @@ fn a_form_loads_its_description_before_typing_and_follows_the_server_where_untou
     let loaded = |window: &mut VisualTestContext| {
         window.read(|app| {
             view.read(app)
-                .task_form
+                .tasks
+                .form
                 .as_ref()
                 .unwrap()
                 .description_loaded()
@@ -742,7 +748,8 @@ fn a_form_loads_its_description_before_typing_and_follows_the_server_where_untou
     let repository = |window: &mut VisualTestContext| {
         window.read(|app| {
             view.read(app)
-                .task_form
+                .tasks
+                .form
                 .as_ref()
                 .unwrap()
                 .repository

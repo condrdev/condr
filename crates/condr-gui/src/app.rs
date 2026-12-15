@@ -336,19 +336,8 @@ pub(crate) struct Condr {
     /// How many times the sidebar was built, for the test that frames leave it alone.
     #[cfg(feature = "test-support")]
     sidebar_render_count: std::cell::Cell<usize>,
-    /// The Agents that needed the person when last looked, so a folded Needs you unfolds
-    /// for one that arrives (ADR 0068).
-    tasks_needs_you: HashSet<(ConnectionKey, PaneId)>,
-    /// How many times Tasks mode's card area was built (ADR 0068).
-    #[cfg(feature = "test-support")]
-    tasks_board_render_count: std::cell::Cell<usize>,
-    /// The form of a To do Task, or of a new one, which the interaction area shows in
-    /// place of a terminal (ADR 0068).
-    task_form: Option<tasks::TaskForm>,
-    /// Whether To do's Archived list is unfolded; it is fetched each time it unfolds.
-    tasks_archived_open: bool,
-    /// The Agent a Task was last started with, which Start offers first.
-    last_task_agent: Option<AgentKind>,
+    /// Tasks mode's state that every window showing it shares (ADR 0068).
+    tasks: tasks::TasksPage,
     panels: HashMap<(ConnectionKey, PaneId), Entity<TerminalPanel>>,
     /// The viewer Panes' panels (ADR 0078), beside the terminals'.
     viewer_panels: HashMap<(ConnectionKey, PaneId), Entity<viewer_panel::ViewerPanel>>,
@@ -555,7 +544,7 @@ impl Condr {
             main_view.sidebar_width = px(width).max(MIN_SIDEBAR_WIDTH).min(MAX_SIDEBAR_WIDTH);
         }
         main_view.sidebar_collapsed = restored_state.sidebar_collapsed;
-        main_view.tasks = restored_state.tasks;
+        main_view.tasks.prefs = restored_state.tasks;
         if restored_state.tasks_open {
             main_view.page = ContentPage::Tasks;
         }
@@ -639,12 +628,7 @@ impl Condr {
             dock_rebuild_count: 0,
             #[cfg(feature = "test-support")]
             sidebar_render_count: std::cell::Cell::new(0),
-            tasks_needs_you: HashSet::new(),
-            #[cfg(feature = "test-support")]
-            tasks_board_render_count: std::cell::Cell::new(0),
-            task_form: None,
-            tasks_archived_open: false,
-            last_task_agent: None,
+            tasks: Default::default(),
             panels: HashMap::new(),
             viewer_panels: HashMap::new(),
             windows: vec![main_view],

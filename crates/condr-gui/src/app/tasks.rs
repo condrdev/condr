@@ -109,6 +109,55 @@ pub(super) struct TasksDock {
     pub(super) pane: (ConnectionKey, PaneId),
 }
 
+/// Tasks mode's state that every window showing it shares (ADR 0068).
+#[derive(Default)]
+pub(in crate::app) struct TasksPage {
+    /// The form of a To do Task, or of a new one, which the interaction area shows in
+    /// place of a terminal.
+    pub(in crate::app) form: Option<TaskForm>,
+    /// Whether To do's Archived list is unfolded; it is fetched each time it unfolds.
+    pub(in crate::app) archived_open: bool,
+    /// The Agent a Task was last started with, which Start offers first.
+    pub(in crate::app) last_agent: Option<AgentKind>,
+    /// The Agents that needed the person when last looked, so a folded Needs you unfolds
+    /// for one that arrives.
+    pub(in crate::app) needs_you: HashSet<(ConnectionKey, PaneId)>,
+    /// How many times the card area was built.
+    #[cfg(feature = "test-support")]
+    pub(in crate::app) board_render_count: std::cell::Cell<usize>,
+}
+
+/// Tasks mode as one window shows it, the main window or the Tasks window (ADR 0043,
+/// ADR 0069).
+pub(super) struct TasksWindow {
+    /// How Tasks shows, kept by the window that shows it and moved with it (ADR 0068,
+    /// ADR 0069).
+    pub(super) prefs: TasksPrefs,
+    /// The cached card area, made when the mode first shows.
+    pub(super) board: Option<Entity<TasksBoard>>,
+    /// The card whose Agent the interaction area shows; none while the area is closed.
+    pub(super) selection: Option<TasksSelection>,
+    /// The card area's keyboard focus, where the arrows move the selection.
+    pub(super) focus: FocusHandle,
+    /// The Dock holding only the selected Agent's Pane (ADR 0068).
+    pub(super) dock: Option<TasksDock>,
+    /// Where the Board's columns are scrolled across, which its scrollbar shows.
+    pub(super) board_scroll: ScrollHandle,
+}
+
+impl TasksWindow {
+    pub(super) fn new(cx: &mut App) -> Self {
+        Self {
+            prefs: TasksPrefs::default(),
+            board: None,
+            selection: None,
+            focus: cx.focus_handle(),
+            dock: None,
+            board_scroll: ScrollHandle::new(),
+        }
+    }
+}
+
 /// The drag payload of the handle between the cards and the interaction area.
 #[derive(Clone)]
 pub(super) struct DraggedTasksSplit;
@@ -273,11 +322,11 @@ impl Condr {
         if !self.in_tasks_mode(self.window_view(window)) {
             return;
         }
-        match self.tasks_view().tasks_selection {
+        match self.tasks_view().tasks.selection {
             Some(selected) if selected.keyboard => {
                 self.focus_tasks_terminal(selected.key, selected.pane_id, window, cx);
             }
-            _ => self.tasks_view().tasks_focus.clone().focus(window, cx),
+            _ => self.tasks_view().tasks.focus.clone().focus(window, cx),
         }
         self.sync_terminal_focus(window, cx);
     }
@@ -310,10 +359,10 @@ impl Condr {
             if matches!(
                 self.windows[index].scope,
                 WindowScope::Main | WindowScope::Tasks
-            ) && self.windows[index].tasks_board.is_none()
+            ) && self.windows[index].tasks.board.is_none()
             {
                 let board = cx.new(|cx| TasksBoard::new(&owner, cx));
-                self.windows[index].tasks_board = Some(board);
+                self.windows[index].tasks.board = Some(board);
             }
         }
     }
@@ -325,7 +374,8 @@ impl Condr {
     /// terminal holds the keyboard rather than the card area (ADR 0068).
     pub(super) fn tasks_keyboard_pane(&self) -> Option<(ConnectionKey, PaneId)> {
         self.tasks_view()
-            .tasks_selection
+            .tasks
+            .selection
             .filter(|selected| selected.keyboard)
             .map(|selected| (selected.key, selected.pane_id))
     }
@@ -335,7 +385,7 @@ impl Condr {
     pub(super) fn tasks_previews(&self, key: ConnectionKey, pane_id: PaneId) -> bool {
         let view = self.tasks_view();
         view.page == ContentPage::Tasks
-            && view.tasks_selection.is_some_and(|selected| {
+            && view.tasks.selection.is_some_and(|selected| {
                 (selected.key, selected.pane_id) == (key, pane_id) && !selected.keyboard
             })
     }

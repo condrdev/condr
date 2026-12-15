@@ -83,7 +83,8 @@ impl Condr {
     }
 
     pub(super) fn todo_selected(&self, key: ConnectionKey, task: TaskId) -> bool {
-        self.task_form
+        self.tasks
+            .form
             .as_ref()
             .is_some_and(|form| form.home == Some((key, task)))
     }
@@ -268,7 +269,7 @@ impl Condr {
     /// Restore and Delete on each Task.
     pub(super) fn render_archived(&self, scope: TasksScope, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
-        let open = self.tasks_archived_open;
+        let open = self.tasks.archived_open;
         let owner = cx.weak_entity();
         let toggle = h_flex()
             .id("tasks-archived")
@@ -407,7 +408,8 @@ impl Condr {
 
     pub(super) fn task_card_selected(&self, card: &TaskCard, task: TaskId) -> bool {
         self.tasks_view()
-            .tasks_selection
+            .tasks
+            .selection
             .is_some_and(|selected| selected.key == card.key && selected.task == Some(task))
     }
 

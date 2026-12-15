@@ -244,7 +244,7 @@ fn selecting_a_card_outside_the_scope_widens_it_and_going_to_its_agent_leaves_ta
     window.run_until_parked();
     draw(window);
     assert_eq!(
-        window.read(|app| view.read(app).main_view().tasks.scope),
+        window.read(|app| view.read(app).main_view().tasks.prefs.scope),
         TasksScope::All
     );
     assert!(window.debug_bounds(card).is_some());
@@ -315,7 +315,7 @@ fn the_area_split_takes_a_press_beside_its_line() {
         draw(window);
     }
     window.simulate_mouse_up(to, MouseButton::Left, Modifiers::default());
-    let split = window.read(|app| view.read(app).main_view().tasks.split_board);
+    let split = window.read(|app| view.read(app).main_view().tasks.prefs.split_board);
     assert!(
         split.is_some_and(|split| split < crate::app::tasks::DEFAULT_SPLIT_BOARD),
         "dragging up shrinks the cards: {split:?}"

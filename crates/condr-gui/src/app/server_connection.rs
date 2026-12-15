@@ -434,23 +434,6 @@ impl ServerConnection {
             .find(|pane_id| tab.panes().iter().any(|pane| pane.id() == *pane_id))
     }
 
-    /// Sends one Task request (ADR 0068) and remembers what it was for.
-    pub(super) fn send_task(
-        &mut self,
-        command: condr_core::TaskCommand,
-        request: super::tasks::TaskRequest,
-    ) -> Option<u64> {
-        let request_id = self
-            .outbox
-            .request(|server_id, _, request_id| ClientMessage::Task {
-                server_id,
-                request_id,
-                command,
-            })?;
-        self.device_tasks.pending.insert(request_id, request);
-        Some(request_id)
-    }
-
     /// The connection is up on `io`: the Outbox sends on it and its messages come in. The
     /// incoming task owns disconnect delivery, including when its writer has already
     /// closed the Outbox's queue.

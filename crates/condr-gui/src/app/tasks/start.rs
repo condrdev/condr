@@ -202,7 +202,8 @@ impl Condr {
     pub(in crate::app) fn agent_left_task(&mut self, key: ConnectionKey, pane_id: PaneId) {
         let Some(selected) = self
             .tasks_view()
-            .tasks_selection
+            .tasks
+            .selection
             .filter(|selected| (selected.key, selected.pane_id) == (key, pane_id))
         else {
             return;
@@ -226,7 +227,7 @@ impl Condr {
             .any(|pane| connection.model.agents.contains_key(&pane.id()));
         if !agents_left {
             let task = task.id;
-            if let Some(selection) = self.tasks_view_mut().tasks_selection.as_mut() {
+            if let Some(selection) = self.tasks_view_mut().tasks.selection.as_mut() {
                 *selection = super::tasks::TasksSelection {
                     task: Some(task),
                     ..selected
@@ -244,23 +245,20 @@ impl Condr {
         own: bool,
         cx: &mut Context<Self>,
     ) {
-        let Some(connection) = self.connection_mut(key) else {
+        let Some(started) = self.connection_mut(key).and_then(|connection| {
+            connection
+                .device_tasks
+                .watch_start(task, own, Instant::now())
+        }) else {
             return;
         };
-        if let Some((_, mine)) = connection.device_tasks.waiting.get_mut(&task) {
-            *mine |= own;
-            return;
-        }
-        let started = Instant::now();
-        connection.device_tasks.waiting.insert(task, (started, own));
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(AGENT_WAIT).await;
             let _ = this.update(cx, |this, cx| {
                 // Only this Start's wait: the Task may have gone back and started again.
                 let current = this
                     .connection(key)
-                    .and_then(|connection| connection.device_tasks.waiting.get(&task))
-                    .map(|(at, _)| *at);
+                    .and_then(|connection| connection.device_tasks.waiting_since(task));
                 if current == Some(started) {
                     this.task_start_settled(key, task, cx);
                 }
@@ -280,7 +278,7 @@ impl Condr {
         let Some(connection) = self.connection_mut(key) else {
             return;
         };
-        let Some((_, own)) = connection.device_tasks.waiting.remove(&task_id) else {
+        let Some(own) = connection.device_tasks.settle_start(task_id) else {
             return;
         };
         let no_agent = connection
@@ -301,18 +299,13 @@ impl Condr {
 
     /// Whether a started Task's card still reads "Starting…".
     pub(in crate::app) fn task_starting(&self, key: ConnectionKey, task: TaskId) -> bool {
-        self.connection(key).is_some_and(|connection| {
-            connection
-                .device_tasks
-                .waiting
-                .get(&task)
-                .is_some_and(|(at, _)| at.elapsed() < AGENT_WAIT)
-        })
+        self.connection(key)
+            .is_some_and(|connection| connection.device_tasks.starting(task, Instant::now()))
     }
 
     /// Start: sends the Task, the place chosen and the Agent (ADR 0068).
     pub(super) fn start_task(&mut self, cx: &mut Context<Self>) {
-        let Some(form) = &self.task_form else {
+        let Some(form) = &self.tasks.form else {
             return;
         };
         let Some((key, task_id)) = form.home else {
@@ -357,9 +350,10 @@ impl Condr {
                 }
             }
         };
-        self.last_task_agent = Some(agent);
+        self.tasks.last_agent = Some(agent);
         let request = self.connection_mut(key).and_then(|connection| {
-            connection.send_task(
+            connection.device_tasks.send(
+                &mut connection.outbox,
                 TaskCommand::Start {
                     task: task_id,
                     place: Some(place),
@@ -369,7 +363,7 @@ impl Condr {
                 TaskRequest::Start(task_id),
             )
         });
-        if let Some(form) = &mut self.task_form {
+        if let Some(form) = &mut self.tasks.form {
             form.start.request = request;
             form.start.branch_error = None;
         }
@@ -388,13 +382,14 @@ impl Condr {
             // The started Task's card takes the area only from a form that loses nothing
             // by it: none, or this Task's own without changes.
             let follow = self
-                .task_form
+                .tasks
+                .form
                 .as_ref()
                 .is_none_or(|form| form.home == Some((key, task_id)) && !form.changed(cx));
             if follow {
-                self.task_form = None;
+                self.tasks.form = None;
                 self.in_tasks_window(cx, move |this, window, cx| {
-                    if this.task_form.is_none() {
+                    if this.tasks.form.is_none() {
                         this.select_card(key, pane_id, Some(task_id), true, window, cx);
                     }
                 });
@@ -402,7 +397,8 @@ impl Condr {
             return;
         }
         let form = self
-            .task_form
+            .tasks
+            .form
             .as_mut()
             .filter(|form| form.home == Some((key, task_id)));
         match result {
@@ -431,7 +427,7 @@ impl Condr {
                     self.in_tasks_window(cx, move |this, window, cx| {
                         let worktree =
                             this.new_worktree_form(key, parent, Some(branch), None, window, cx);
-                        if let Some(form) = this.task_form.as_mut() {
+                        if let Some(form) = this.tasks.form.as_mut() {
                             form.start.worktree = worktree;
                         }
                         cx.notify();
@@ -456,7 +452,7 @@ impl Condr {
     }
 
     pub(super) fn choose_task_where(&mut self, place: Where, cx: &mut Context<Self>) {
-        if let Some(form) = &mut self.task_form {
+        if let Some(form) = &mut self.tasks.form {
             form.start.place = Some(place);
             cx.notify();
         }
@@ -467,7 +463,7 @@ impl Condr {
         workspace: WorkspaceId,
         cx: &mut Context<Self>,
     ) {
-        if let Some(form) = &mut self.task_form {
+        if let Some(form) = &mut self.tasks.form {
             form.start.place = Some(Where::Existing);
             form.start.workspace = Some(workspace);
             cx.notify();
@@ -475,7 +471,7 @@ impl Condr {
     }
 
     pub(super) fn choose_task_agent(&mut self, agent: AgentKind, cx: &mut Context<Self>) {
-        if let Some(form) = &mut self.task_form {
+        if let Some(form) = &mut self.tasks.form {
             form.start.agent = Some(agent);
             cx.notify();
         }
@@ -508,7 +504,7 @@ impl Condr {
         let agent = available.as_ref().and_then(|available| {
             form.start
                 .agent
-                .or(self.last_task_agent)
+                .or(self.tasks.last_agent)
                 .filter(|agent| available.contains(agent))
                 .or(available.first().copied())
         });

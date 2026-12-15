@@ -2,6 +2,7 @@
 //! Server's replies, and the Task events and Bootstrap that keep the model (ADR 0068).
 
 use super::*;
+use crate::app::outbox::Outbox;
 use condr_core::{TaskCommand, TaskError, TaskId, TaskResponse};
 use rust_i18n::t;
 
@@ -46,12 +47,108 @@ pub(in crate::app) struct DeviceTasks {
 }
 
 impl DeviceTasks {
+    /// Sends one Task request and remembers what it was for; its id once it is on its
+    /// way.
+    pub(in crate::app) fn send(
+        &mut self,
+        outbox: &mut Outbox,
+        command: TaskCommand,
+        request: TaskRequest,
+    ) -> Option<u64> {
+        let request_id = outbox.request(|server_id, _, request_id| ClientMessage::Task {
+            server_id,
+            request_id,
+            command,
+        })?;
+        self.pending.insert(request_id, request);
+        Some(request_id)
+    }
+
+    /// Takes the answer to `request_id`. The Archived list keeps its own; any other goes
+    /// back with what it was for. An answer nothing waits on is dropped.
+    pub(in crate::app) fn receive(
+        &mut self,
+        request_id: u64,
+        result: Result<TaskResponse, TaskError>,
+    ) -> Option<(TaskRequest, Result<TaskResponse, TaskError>)> {
+        match (self.pending.remove(&request_id)?, result) {
+            (TaskRequest::ListArchived, Ok(TaskResponse::Tasks(tasks))) => {
+                self.archived = Some(tasks);
+                None
+            }
+            answer => Some(answer),
+        }
+    }
+
+    /// A Task changed: the Archived list and a Start's wait follow it, and `model` takes
+    /// it. Says whether it has just started.
+    pub(in crate::app) fn changed(&mut self, model: &mut SessionModel, task: TaskRecord) -> bool {
+        let was_started = model
+            .tasks
+            .as_ref()
+            .and_then(|tasks| tasks.get(&task.id))
+            .is_some_and(|before| before.workspace.is_some());
+        if let Some(archived) = &mut self.archived {
+            archived.retain(|each| each.id != task.id);
+            if task.archived {
+                archived.insert(0, task.clone());
+            }
+        }
+        let (id, started) = (task.id, task.workspace.is_some() && !task.archived);
+        if !started {
+            // Back in To do: a later Start waits afresh.
+            self.waiting.remove(&id);
+        }
+        model.apply_task(task);
+        started && !was_started
+    }
+
+    pub(in crate::app) fn removed(&mut self, model: &mut SessionModel, task: TaskId) {
+        if let Some(archived) = &mut self.archived {
+            archived.retain(|each| each.id != task);
+        }
+        model.remove_task(task);
+    }
+
+    /// Notes that `task` was seen to start at `now`, by this Client when `own`. Returns
+    /// `now` when a new wait for its Agent begins, which the timer that ends it carries.
+    pub(in crate::app) fn watch_start(
+        &mut self,
+        task: TaskId,
+        own: bool,
+        now: Instant,
+    ) -> Option<Instant> {
+        if let Some((_, mine)) = self.waiting.get_mut(&task) {
+            *mine |= own;
+            return None;
+        }
+        self.waiting.insert(task, (now, own));
+        Some(now)
+    }
+
+    /// When the current wait for `task`'s Agent began.
+    pub(in crate::app) fn waiting_since(&self, task: TaskId) -> Option<Instant> {
+        self.waiting.get(&task).map(|(at, _)| *at)
+    }
+
+    /// Ends the wait for `task`'s Agent; whether this Client's own Start began it, or
+    /// `None` without one.
+    pub(in crate::app) fn settle_start(&mut self, task: TaskId) -> Option<bool> {
+        self.waiting.remove(&task).map(|(_, own)| own)
+    }
+
+    /// Whether `task`'s card still reads "Starting…" at `now`.
+    pub(in crate::app) fn starting(&self, task: TaskId, now: Instant) -> bool {
+        self.waiting_since(task)
+            .is_some_and(|at| now.duration_since(at) < AGENT_WAIT)
+    }
+
     /// The stream is gone, and every answer it owed with it.
     pub(in crate::app) fn connection_closed(&mut self) {
         self.pending.clear();
     }
 
-    pub(super) fn asked(&self, request: Option<u64>) -> bool {
+    pub(in crate::app) fn asked(&self, request: Option<u64>) -> bool {
         request.is_some_and(|request| self.pending.contains_key(&request))
     }
 }
@@ -90,13 +187,16 @@ impl Condr {
         let Some(connection) = self.connection_mut(key) else {
             return;
         };
-        let Some(request) = connection.device_tasks.pending.remove(&request_id) else {
+        let Some(answer) = connection.device_tasks.receive(request_id, result) else {
+            cx.notify();
             return;
         };
-        match (request, result) {
+        let label = connection.label.clone();
+        match answer {
             (TaskRequest::Get(task_id), Ok(TaskResponse::Task(task))) => {
                 if let Some(form) = self
-                    .task_form
+                    .tasks
+                    .form
                     .as_mut()
                     .filter(|form| form.home == Some((key, task_id)))
                 {
@@ -106,26 +206,28 @@ impl Condr {
             }
             (TaskRequest::Get(task_id), Err(error)) => {
                 if let Some(form) = self
-                    .task_form
+                    .tasks
+                    .form
                     .as_mut()
                     .filter(|form| form.home == Some((key, task_id)))
                 {
                     form.description_error = Some(error.message);
                 }
             }
-            (TaskRequest::ListArchived, Ok(TaskResponse::Tasks(tasks))) => {
-                connection.device_tasks.archived = Some(tasks);
-            }
             (TaskRequest::Create { moved_from, .. }, Ok(TaskResponse::Task(task))) => {
                 if let Some((old_key, old_task)) = moved_from {
-                    let device = connection.label.clone();
+                    let device = label;
                     let title = task.title.clone();
                     let request = TaskRequest::DeleteMoved {
                         title: title.clone(),
                         device: device.clone(),
                     };
                     let sent = self.connection_mut(old_key).and_then(|old| {
-                        old.send_task(TaskCommand::Delete { task: old_task }, request)
+                        old.device_tasks.send(
+                            &mut old.outbox,
+                            TaskCommand::Delete { task: old_task },
+                            request,
+                        )
                     });
                     // Both copies stay; the person is told (ADR 0068).
                     if sent.is_none() {
@@ -147,10 +249,11 @@ impl Condr {
                     }
                 }
                 let ours = self
-                    .task_form
+                    .tasks
+                    .form
                     .as_ref()
                     .is_some_and(|form| form.saving == Some((key, request_id)));
-                if ours && let Some(form) = &mut self.task_form {
+                if ours && let Some(form) = &mut self.tasks.form {
                     form.saving = None;
                     form.error = None;
                     form.home = Some((key, task.id));
@@ -164,7 +267,7 @@ impl Condr {
                 }
             }
             (TaskRequest::Edit { .. }, Ok(TaskResponse::Task(task))) => {
-                let ours = self.task_form.as_mut().and_then(|form| {
+                let ours = self.tasks.form.as_mut().and_then(|form| {
                     (form.saving == Some((key, request_id))).then(|| {
                         form.saving = None;
                         form.error = None;
@@ -179,7 +282,7 @@ impl Condr {
                 self.task_start_answered(key, task_id, result, cx)
             }
             (TaskRequest::DeleteMoved { title, device }, Err(error)) => {
-                let old = connection.label.clone();
+                let old = label;
                 self.report_error(
                     t!(
                         "tasks.form.move_failed",
@@ -195,7 +298,8 @@ impl Condr {
             // gone, a toast names the Task.
             (TaskRequest::Create { title, .. } | TaskRequest::Edit { title }, Err(error)) => {
                 match self
-                    .task_form
+                    .tasks
+                    .form
                     .as_mut()
                     .filter(|form| form.saving == Some((key, request_id)))
                 {
@@ -244,32 +348,16 @@ impl Condr {
         let Some(connection) = self.connection_mut(key) else {
             return;
         };
-        let was_started = connection
-            .model
-            .tasks
-            .as_ref()
-            .and_then(|tasks| tasks.get(&task.id))
-            .is_some_and(|before| before.workspace.is_some());
-        if let Some(archived) = &mut connection.device_tasks.archived {
-            archived.retain(|each| each.id != task.id);
-            if task.archived {
-                archived.insert(0, task.clone());
-            }
-        }
-        let (id, started) = (task.id, task.workspace.is_some() && !task.archived);
-        if !started {
-            // Back in To do: a later Start waits afresh.
-            connection.device_tasks.waiting.remove(&id);
-        }
-        connection.model.apply_task(task);
-        if started && !was_started {
+        let id = task.id;
+        if connection.device_tasks.changed(&mut connection.model, task) {
             self.watch_task_start(key, id, false, cx);
         }
         self.reconcile_task_form(cx);
         // Another Client may have changed what the form shows, and an event carries no
         // description: the form fetches the Task again.
         if self
-            .task_form
+            .tasks
+            .form
             .as_ref()
             .is_some_and(|form| form.home == Some((key, id)) && form.description_loaded())
         {
@@ -286,10 +374,7 @@ impl Condr {
         let Some(connection) = self.connection_mut(key) else {
             return;
         };
-        if let Some(archived) = &mut connection.device_tasks.archived {
-            archived.retain(|each| each.id != task);
-        }
-        connection.model.remove_task(task);
+        connection.device_tasks.removed(&mut connection.model, task);
         self.reconcile_task_form(cx);
     }
 
@@ -303,7 +388,7 @@ impl Condr {
         self.reconcile_task_form(cx);
         // Answers lost with the old stream, or to writer lag, never come.
         if let (Some(form), Some(connection)) = (
-            &mut self.task_form,
+            &mut self.tasks.form,
             self.connections
                 .iter()
                 .find(|connection| connection.key == key),
@@ -321,23 +406,25 @@ impl Condr {
             }
         }
         if self
-            .task_form
+            .tasks
+            .form
             .as_ref()
             .is_some_and(|form| form.device == key)
         {
             self.ask_task_agents(key);
         }
-        let archived_open = self.tasks_archived_open;
+        let archived_open = self.tasks.archived_open;
         let Some(connection) = self.connection_mut(key) else {
             return;
         };
         if archived_open && connection.model.tasks.is_some() {
-            connection.send_task(
+            connection.device_tasks.send(
+                &mut connection.outbox,
                 TaskCommand::List { archived: true },
                 TaskRequest::ListArchived,
             );
         }
-        let Some(form) = &self.task_form else {
+        let Some(form) = &self.tasks.form else {
             return;
         };
         let refetch = form.home.filter(|(home, _)| *home == key).filter(|_| {
@@ -352,11 +439,12 @@ impl Condr {
         if let Some((_, task_id)) = refetch
             && !connection.device_tasks.asked(asked)
         {
-            let request = connection.send_task(
+            let request = connection.device_tasks.send(
+                &mut connection.outbox,
                 TaskCommand::Get { task: task_id },
                 TaskRequest::Get(task_id),
             );
-            if let Some(form) = &mut self.task_form {
+            if let Some(form) = &mut self.tasks.form {
                 form.description_request = request;
             }
         }
@@ -365,7 +453,7 @@ impl Condr {
     /// A form whose Task another Client deleted or archived closes; one whose Task
     /// started follows it to its card (ADR 0068).
     pub(super) fn reconcile_task_form(&mut self, cx: &mut Context<Self>) {
-        let Some((key, task_id)) = self.task_form.as_ref().and_then(|form| form.home) else {
+        let Some((key, task_id)) = self.tasks.form.as_ref().and_then(|form| form.home) else {
             return;
         };
         let Some(tasks) = self
@@ -376,18 +464,22 @@ impl Condr {
         };
         match tasks.get(&task_id) {
             None => {
-                self.task_form = None;
+                self.tasks.form = None;
                 cx.notify();
             }
             // A form with changes stays for the person to save or leave; it follows the
             // Task once it has none.
             Some(task)
                 if task.workspace.is_some()
-                    && !self.task_form.as_ref().is_some_and(|form| form.changed(cx)) =>
+                    && !self
+                        .tasks
+                        .form
+                        .as_ref()
+                        .is_some_and(|form| form.changed(cx)) =>
             {
-                self.task_form = None;
+                self.tasks.form = None;
                 self.in_tasks_window(cx, move |this, window, cx| {
-                    if this.task_form.is_none() {
+                    if this.tasks.form.is_none() {
                         this.select_started_task(key, task_id, false, window, cx);
                     }
                 });
@@ -403,9 +495,11 @@ impl Condr {
         command: TaskCommand,
         cx: &mut Context<Self>,
     ) {
-        let sent = self
-            .connection_mut(key)
-            .and_then(|connection| connection.send_task(command, TaskRequest::Change));
+        let sent = self.connection_mut(key).and_then(|connection| {
+            connection
+                .device_tasks
+                .send(&mut connection.outbox, command, TaskRequest::Change)
+        });
         if sent.is_none()
             && let Some(connection) = self.connection(key)
         {
@@ -413,5 +507,153 @@ impl Condr {
             self.report_error(t!("tasks.not_connected", device = label), cx);
         }
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // Not `super::*`: the app module's glob brings in GPUI's `#[test]` macro.
+    use super::{AGENT_WAIT, DeviceTasks, TaskRequest};
+    use crate::app::outbox::Outbox;
+    use condr_client::SessionModel;
+    use condr_core::protocol::{ClientMessage, ServerId};
+    use condr_core::{Task, TaskCommand, TaskError, TaskId, TaskResponse, WorkspaceId};
+    use std::time::{Duration, Instant};
+
+    fn task(id: u128, workspace: Option<u64>, archived: bool) -> Task {
+        Task {
+            id: TaskId::from_u128(id),
+            title: format!("Task {id}"),
+            description: None,
+            repository: None,
+            order: 0,
+            archived,
+            workspace: workspace.map(WorkspaceId::from_u64),
+            made_workspace: false,
+            starting: false,
+            last: None,
+        }
+    }
+
+    fn model() -> SessionModel {
+        let mut model = SessionModel::default();
+        model.tasks = Some(Default::default());
+        model
+    }
+
+    #[test]
+    fn an_answer_goes_back_with_what_it_was_for_and_the_archived_list_keeps_its_own() {
+        let (mut outbox, sent) = Outbox::connected();
+        let mut tasks = DeviceTasks::default();
+        let get = tasks
+            .send(
+                &mut outbox,
+                TaskCommand::Get {
+                    task: TaskId::from_u128(1),
+                },
+                TaskRequest::Get(TaskId::from_u128(1)),
+            )
+            .unwrap();
+        let list = tasks
+            .send(
+                &mut outbox,
+                TaskCommand::List { archived: true },
+                TaskRequest::ListArchived,
+            )
+            .unwrap();
+        assert!(matches!(
+            sent.try_recv(),
+            Ok(ClientMessage::Task { server_id: ServerId(7), request_id, .. }) if request_id == get
+        ));
+        assert!(tasks.asked(Some(get)) && tasks.asked(Some(list)));
+
+        let archived = vec![task(2, None, true)];
+        assert!(
+            tasks
+                .receive(list, Ok(TaskResponse::Tasks(archived.clone())))
+                .is_none()
+        );
+        assert_eq!(tasks.archived, Some(archived));
+        let answer = tasks.receive(get, Err(TaskError::new("not_found", "no Task 1")));
+        assert!(matches!(answer, Some((TaskRequest::Get(_), Err(_)))));
+        assert!(
+            tasks
+                .receive(get, Ok(TaskResponse::Tasks(Vec::new())))
+                .is_none(),
+            "an answer is taken once"
+        );
+    }
+
+    #[test]
+    fn a_change_moves_a_task_in_and_out_of_the_archived_list_and_says_when_it_starts() {
+        let mut model = model();
+        let mut tasks = DeviceTasks {
+            archived: Some(Vec::new()),
+            ..DeviceTasks::default()
+        };
+        assert!(!tasks.changed(&mut model, task(1, None, false)));
+        assert!(
+            tasks.changed(&mut model, task(1, Some(3), false)),
+            "it started"
+        );
+        assert!(
+            !tasks.changed(&mut model, task(1, Some(3), false)),
+            "already started"
+        );
+
+        assert!(!tasks.changed(&mut model, task(1, Some(3), true)));
+        assert_eq!(tasks.archived.as_ref().unwrap()[0].id, TaskId::from_u128(1));
+        assert!(model.tasks.as_ref().unwrap().is_empty());
+        tasks.changed(&mut model, task(1, None, false));
+        assert!(tasks.archived.as_ref().unwrap().is_empty(), "restored");
+
+        tasks.removed(&mut model, TaskId::from_u128(1));
+        assert!(model.tasks.as_ref().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_start_waits_for_its_agent_once_and_back_in_to_do_waits_afresh() {
+        let mut model = model();
+        let mut tasks = DeviceTasks::default();
+        let id = TaskId::from_u128(1);
+        let at = Instant::now();
+        assert_eq!(tasks.watch_start(id, false, at), Some(at));
+        // This Client's own Start seen after the event: the same wait, now its own.
+        assert_eq!(
+            tasks.watch_start(id, true, at + Duration::from_secs(1)),
+            None
+        );
+        assert!(tasks.starting(id, at + AGENT_WAIT / 2));
+        assert!(!tasks.starting(id, at + AGENT_WAIT));
+        assert_eq!(tasks.waiting_since(id), Some(at));
+
+        tasks.changed(&mut model, task(1, None, false));
+        assert_eq!(tasks.waiting_since(id), None, "back in To do");
+        tasks.watch_start(id, true, at);
+        assert_eq!(tasks.settle_start(id), Some(true));
+        assert_eq!(tasks.settle_start(id), None);
+    }
+
+    #[test]
+    fn nothing_is_owed_once_the_connection_closes() {
+        let (mut outbox, _sent) = Outbox::connected();
+        let mut tasks = DeviceTasks::default();
+        let request = tasks.send(
+            &mut outbox,
+            TaskCommand::List { archived: false },
+            TaskRequest::Change,
+        );
+        tasks.connection_closed();
+        assert!(!tasks.asked(request));
+        assert!(
+            tasks
+                .send(
+                    &mut Outbox::default(),
+                    TaskCommand::List { archived: false },
+                    TaskRequest::Change
+                )
+                .is_none(),
+            "nothing goes out without a connection"
+        );
     }
 }

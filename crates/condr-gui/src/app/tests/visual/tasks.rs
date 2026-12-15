@@ -180,7 +180,13 @@ fn todo_card(task: TaskId) -> &'static str {
 }
 
 fn form_home(window: &mut VisualTestContext, view: &Entity<Condr>) -> Option<(u64, TaskId)> {
-    window.read(|app| view.read(app).task_form.as_ref().and_then(|form| form.home))
+    window.read(|app| {
+        view.read(app)
+            .tasks
+            .form
+            .as_ref()
+            .and_then(|form| form.home)
+    })
 }
 
 /// A message from the Server, made by hand.
@@ -260,7 +266,8 @@ fn open_form(window: &mut VisualTestContext, view: &Entity<Condr>, task: TaskId)
     click(window, todo_card(task));
     assert!(wait_until(window, |window| window.read(|app| {
         view.read(app)
-            .task_form
+            .tasks
+            .form
             .as_ref()
             .is_some_and(|form| form.description_loaded())
     })));
@@ -269,7 +276,7 @@ fn open_form(window: &mut VisualTestContext, view: &Entity<Condr>, task: TaskId)
 
 fn form_text(window: &mut VisualTestContext, view: &Entity<Condr>) -> (String, String) {
     window.read(|app| {
-        let form = view.read(app).task_form.as_ref().unwrap();
+        let form = view.read(app).tasks.form.as_ref().unwrap();
         (
             form.title.read(app).value().to_string(),
             form.description.read(app).value().to_string(),
@@ -278,7 +285,7 @@ fn form_text(window: &mut VisualTestContext, view: &Entity<Condr>) -> (String, S
 }
 
 fn set_title(window: &mut VisualTestContext, view: &Entity<Condr>, title: &str) {
-    let input = window.read(|app| view.read(app).task_form.as_ref().unwrap().title.clone());
+    let input = window.read(|app| view.read(app).tasks.form.as_ref().unwrap().title.clone());
     let title = title.to_owned();
     window.update(|window, cx| input.update(cx, |input, cx| input.set_value(title, window, cx)));
     draw(window);
@@ -290,7 +297,8 @@ fn form_error(
 ) -> Option<super::super::super::tasks::FormField> {
     window.read(|app| {
         view.read(app)
-            .task_form
+            .tasks
+            .form
             .as_ref()
             .and_then(|form| form.error.as_ref())
             .map(|(field, _)| *field)

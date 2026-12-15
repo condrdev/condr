@@ -425,7 +425,8 @@ impl Condr {
         self.new_worktree
             .iter()
             .chain(
-                self.task_form
+                self.tasks
+                    .form
                     .as_ref()
                     .and_then(|form| form.start.worktree.as_ref()),
             )

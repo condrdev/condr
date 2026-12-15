@@ -24,7 +24,8 @@ fn selected(window: &mut VisualTestContext, view: &Entity<Condr>) -> Option<Pane
     window.read(|app| {
         view.read(app)
             .tasks_view()
-            .tasks_selection
+            .tasks
+            .selection
             .map(|selected| selected.pane_id)
     })
 }
@@ -116,7 +117,8 @@ fn closing_the_tasks_window_keeps_the_main_window_and_the_unsaved_form() {
     let title = |window: &mut VisualTestContext| {
         window.read(|app| {
             view.read(app)
-                .task_form
+                .tasks
+                .form
                 .as_ref()
                 .map(|form| form.title.read(app).value().to_string())
         })

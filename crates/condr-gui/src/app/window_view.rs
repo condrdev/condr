@@ -110,19 +110,8 @@ pub(super) struct WindowView {
     pub(super) page: ContentPage,
     /// The left sidebar's cached view, made at the window's first render.
     pub(super) sidebar: Option<Entity<super::left_sidebar::LeftSidebar>>,
-    /// How Tasks shows, kept by the window that shows it, the main window or the Tasks
-    /// window, and moved with it (ADR 0068, ADR 0069).
-    pub(super) tasks: super::tasks::TasksPrefs,
-    /// Tasks mode's cached card area, made when the mode first shows.
-    pub(super) tasks_board: Option<Entity<super::tasks::TasksBoard>>,
-    /// The card whose Agent the interaction area shows; none while the area is closed.
-    pub(super) tasks_selection: Option<super::tasks::TasksSelection>,
-    /// The card area's keyboard focus, where the arrows move the selection.
-    pub(super) tasks_focus: FocusHandle,
-    /// The Dock holding only the selected Agent's Pane (ADR 0068).
-    pub(super) tasks_dock: Option<super::tasks::TasksDock>,
-    /// Where the Board's columns are scrolled across, which its scrollbar shows.
-    pub(super) tasks_board_scroll: ScrollHandle,
+    /// Tasks mode as this window shows it (ADR 0068, ADR 0069).
+    pub(super) tasks: super::tasks::TasksWindow,
     /// The places this window showed, for Go Back and Go Forward (ADR 0093).
     pub(super) back_forward: super::back_forward::BackForward,
     _activation_subscription: Subscription,
@@ -187,12 +176,7 @@ impl WindowView {
             display: window.display(cx).map(|display| display.id()),
             page: ContentPage::Workspace,
             sidebar: None,
-            tasks: Default::default(),
-            tasks_board: None,
-            tasks_selection: None,
-            tasks_focus: cx.focus_handle(),
-            tasks_dock: None,
-            tasks_board_scroll: ScrollHandle::new(),
+            tasks: super::tasks::TasksWindow::new(cx),
             back_forward: Default::default(),
             _activation_subscription: activation_subscription,
             _bounds_subscription: bounds_subscription,
@@ -233,7 +217,7 @@ impl Condr {
         view.page = page;
         if (shown == ContentPage::Tasks) != (page == ContentPage::Tasks) {
             if page != ContentPage::Tasks {
-                view.tasks_dock = None;
+                view.tasks.dock = None;
             }
             self.rebuild_window_dock(window, cx);
             self.sync_terminal_focus(window, cx);
@@ -589,7 +573,7 @@ impl Condr {
                 if main.page != ContentPage::Settings {
                     main.page = ContentPage::Workspace;
                 }
-                main.tasks_dock = None;
+                main.tasks.dock = None;
                 if self.settings_return == ContentPage::Tasks {
                     self.settings_return = ContentPage::Workspace;
                 }
@@ -668,9 +652,9 @@ impl Condr {
                     // Tasks keeps one set of preferences, and its selection, wherever
                     // it shows (ADR 0069).
                     let main = this.main_view_mut();
-                    view.tasks = main.tasks;
-                    view.tasks_selection = main.tasks_selection.take();
-                    main.tasks_dock = None;
+                    view.tasks.prefs = main.tasks.prefs;
+                    view.tasks.selection = main.tasks.selection.take();
+                    main.tasks.dock = None;
                     view.page = ContentPage::Tasks;
                 }
                 this.windows.push(view);
@@ -725,9 +709,9 @@ impl Condr {
             // showing what it shows (ADR 0069).
             WindowScope::Tasks => {
                 let main = self.main_view_mut();
-                main.tasks = view.tasks;
-                main.tasks_selection = view.tasks_selection;
-                main.tasks_dock = None;
+                main.tasks.prefs = view.tasks.prefs;
+                main.tasks.selection = view.tasks.selection;
+                main.tasks.dock = None;
                 self.in_window(self.main_window(), cx, |this, window, cx| {
                     this.settle_tasks(window, cx);
                 });

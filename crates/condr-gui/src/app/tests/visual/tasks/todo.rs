@@ -85,7 +85,7 @@ fn a_device_whose_server_keeps_no_tasks_offers_no_to_do() {
     window.update(|window, cx| view.update(cx, |this, cx| this.new_task(window, cx)));
     window.run_until_parked();
     assert!(
-        window.read(|app| view.read(app).task_form.is_none()),
+        window.read(|app| view.read(app).tasks.form.is_none()),
         "no Device takes a new Task"
     );
     assert!(window.read(|app| view.read(app).last_error.is_some()));

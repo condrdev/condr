@@ -27,8 +27,8 @@ impl ListFit {
         // under it); beside the interaction area the List takes its share of the split.
         let mut width =
             (window.viewport_size().width - view.sidebar_layout_width()) / window.rem_size();
-        if form_open || view.tasks_selection.is_some() {
-            width *= f32::from(view.tasks.split_list.unwrap_or(DEFAULT_SPLIT_LIST)) / 1000.;
+        if form_open || view.tasks.selection.is_some() {
+            width *= f32::from(view.tasks.prefs.split_list.unwrap_or(DEFAULT_SPLIT_LIST)) / 1000.;
         }
         Self::within(width)
     }

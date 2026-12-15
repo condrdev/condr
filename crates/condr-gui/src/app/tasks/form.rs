@@ -142,11 +142,11 @@ impl Condr {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(form) = &self.task_form else {
+        let Some(form) = &self.tasks.form else {
             return then(self, window, cx);
         };
         if !form.changed(cx) {
-            self.task_form = None;
+            self.tasks.form = None;
             cx.notify();
             return then(self, window, cx);
         }
@@ -167,7 +167,7 @@ impl Condr {
                     ChoiceStyle::Plain,
                     true,
                     move |this, window, cx| {
-                        this.task_form = None;
+                        this.tasks.form = None;
                         cx.notify();
                         if let Some(then) = discard.borrow_mut().take() {
                             then(this, window, cx);
@@ -223,7 +223,7 @@ impl Condr {
     }
 
     fn default_task_device(&self) -> Option<ConnectionKey> {
-        let scope = self.effective_tasks_scope(self.tasks_view().tasks.scope);
+        let scope = self.effective_tasks_scope(self.tasks_view().tasks.prefs.scope);
         let scoped = match scope {
             super::tasks::TasksScope::All => None,
             super::tasks::TasksScope::Device(server)
@@ -245,7 +245,7 @@ impl Condr {
     /// The repository a new Task in the scope's Workspace belongs to.
     fn scope_repository(&self, device: ConnectionKey) -> Option<PathBuf> {
         let super::tasks::TasksScope::Workspace(server, workspace_id) =
-            self.effective_tasks_scope(self.tasks_view().tasks.scope)
+            self.effective_tasks_scope(self.tasks_view().tasks.prefs.scope)
         else {
             return None;
         };
@@ -277,7 +277,7 @@ impl Condr {
         let repository = self.scope_repository(device);
         let form = self.make_task_form(None, device, repository, "", None, window, cx);
         let title = form.title.clone();
-        self.task_form = Some(form);
+        self.tasks.form = Some(form);
         title.update(cx, |input, cx| input.focus(window, cx));
         self.ask_task_agents(device);
         cx.notify();
@@ -351,11 +351,12 @@ impl Condr {
             window,
             cx,
         );
-        self.task_form = Some(form);
+        self.tasks.form = Some(form);
         self.make_task_worktree(window, cx);
         self.fetch_form_description(cx);
         if let Some(form) = self
-            .task_form
+            .tasks
+            .form
             .as_mut()
             .filter(|form| form.description_request.is_none())
         {
@@ -374,7 +375,7 @@ impl Condr {
     /// Makes the open form's inputs again in `window`, with their text: an input belongs
     /// to the window it was made in, and Tasks has just moved to `window` (ADR 0069).
     pub(in crate::app) fn rehome_task_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(form) = &self.task_form else {
+        let Some(form) = &self.tasks.form else {
             return;
         };
         let title = form.title.read(cx).value().to_string();
@@ -385,7 +386,7 @@ impl Condr {
             .is_some_and(|saved| saved.description.is_none());
         let (title, description_input) = form_inputs(title, loading, window, cx);
         description_input.update(cx, |input, cx| input.set_value(description, window, cx));
-        let form = self.task_form.as_mut().expect("checked above");
+        let form = self.tasks.form.as_mut().expect("checked above");
         (form.title, form.description) = (title, description_input);
         form.start.worktree = None;
         self.make_task_worktree(window, cx);
@@ -395,14 +396,14 @@ impl Condr {
     /// once the Task is saved or that Workspace opens, made again for another repository,
     /// gone once it closes.
     pub(in crate::app) fn sync_task_worktree(&self, cx: &mut Context<Self>) {
-        if self.task_form.is_some() {
+        if self.tasks.form.is_some() {
             self.in_tasks_window(cx, Self::make_task_worktree);
         }
     }
 
     /// `sync_task_worktree` in the Tasks window, `window`.
     fn make_task_worktree(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(form) = &self.task_form else {
+        let Some(form) = &self.tasks.form else {
             return;
         };
         // Only a saved Task starts; a new one has no Start half yet.
@@ -430,7 +431,7 @@ impl Condr {
             repository.as_deref().unwrap_or(Path::new("")),
         );
         let worktree = self.task_worktree_form(key, repository.as_deref(), branch, window, cx);
-        if let Some(form) = self.task_form.as_mut() {
+        if let Some(form) = self.tasks.form.as_mut() {
             form.start.worktree = worktree;
         }
         cx.notify();
@@ -439,10 +440,10 @@ impl Condr {
     /// Ends the Agent selection, so the area can show a form.
     fn clear_task_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let view = self.tasks_view_mut();
-        view.tasks_selection = None;
-        view.tasks_dock = None;
+        view.tasks.selection = None;
+        view.tasks.dock = None;
         self.terminal_input.target = None;
-        self.tasks_view().tasks_focus.clone().focus(window, cx);
+        self.tasks_view().tasks.focus.clone().focus(window, cx);
         self.sync_terminal_focus(window, cx);
     }
 
@@ -455,7 +456,8 @@ impl Condr {
         cx: &mut Context<Self>,
     ) {
         let open = self
-            .task_form
+            .tasks
+            .form
             .as_ref()
             .is_some_and(|form| form.home == Some((key, task_id)));
         self.leave_task_form(
@@ -471,7 +473,7 @@ impl Condr {
 
     /// Whether the form's save is still on its way.
     fn save_in_flight(&self) -> bool {
-        self.task_form.as_ref().is_some_and(|form| {
+        self.tasks.form.as_ref().is_some_and(|form| {
             form.saving.is_some_and(|(key, request)| {
                 self.connection(key)
                     .is_some_and(|connection| connection.device_tasks.asked(Some(request)))
@@ -485,7 +487,7 @@ impl Condr {
         if !self.save_in_flight() && !self.save_task_form(cx) {
             return;
         }
-        if let Some(form) = &mut self.task_form {
+        if let Some(form) = &mut self.tasks.form {
             form.after_save = Some(then);
         }
     }
@@ -497,7 +499,7 @@ impl Condr {
         if self.save_in_flight() {
             return false;
         }
-        let Some(form) = &mut self.task_form else {
+        let Some(form) = &mut self.tasks.form else {
             return false;
         };
         if !form.can_save(cx) {
@@ -546,8 +548,10 @@ impl Condr {
             return false;
         };
         let label = connection.label.clone();
-        let sent = connection.send_task(command, request);
-        if let Some(form) = &mut self.task_form {
+        let sent = connection
+            .device_tasks
+            .send(&mut connection.outbox, command, request);
+        if let Some(form) = &mut self.tasks.form {
             match sent {
                 Some(request) => form.saving = Some((device, request)),
                 None => {
@@ -566,7 +570,8 @@ impl Condr {
     /// asking again only about changes made since.
     pub(super) fn leave_after_save(&mut self, cx: &mut Context<Self>) {
         let Some(then) = self
-            .task_form
+            .tasks
+            .form
             .as_mut()
             .and_then(|form| form.after_save.take())
         else {
@@ -579,7 +584,7 @@ impl Condr {
 
     /// Fetches the description of the form's Task again, unless a fetch is on its way.
     pub(in crate::app) fn fetch_form_description(&mut self, cx: &mut Context<Self>) {
-        let Some(form) = &self.task_form else {
+        let Some(form) = &self.tasks.form else {
             return;
         };
         let (Some((key, task_id)), asked) = (form.home, form.description_request) else {
@@ -591,11 +596,12 @@ impl Condr {
         if connection.device_tasks.asked(asked) {
             return;
         }
-        let request = connection.send_task(
+        let request = connection.device_tasks.send(
+            &mut connection.outbox,
             TaskCommand::Get { task: task_id },
             TaskRequest::Get(task_id),
         );
-        if let Some(form) = &mut self.task_form {
+        if let Some(form) = &mut self.tasks.form {
             form.description_request = request;
             if request.is_some() {
                 form.description_error = None;
@@ -613,7 +619,8 @@ impl Condr {
         cx: &mut Context<Self>,
     ) {
         let Some(form) = self
-            .task_form
+            .tasks
+            .form
             .as_mut()
             .filter(|form| form.home == Some((key, task.id)))
         else {
@@ -671,7 +678,7 @@ impl Condr {
         device: ConnectionKey,
         cx: &mut Context<Self>,
     ) {
-        if let Some(form) = &mut self.task_form
+        if let Some(form) = &mut self.tasks.form
             && form.device != device
         {
             // Each Device's repository is its own; coming back gives the choice back.
@@ -689,7 +696,7 @@ impl Condr {
         repository: Option<PathBuf>,
         cx: &mut Context<Self>,
     ) {
-        if let Some(form) = &mut self.task_form {
+        if let Some(form) = &mut self.tasks.form {
             form.repository = repository;
             cx.notify();
         }

@@ -754,7 +754,8 @@ fn tasks(
     });
     wait(cx, "the description arrived", |app| {
         view.read(app)
-            .task_form
+            .tasks
+            .form
             .as_ref()
             .and_then(|form| form.saved.as_ref())
             .is_some_and(|saved| saved.description.is_some())
@@ -768,7 +769,7 @@ fn tasks(
     let mut started = created[1].clone();
     started.workspace = Some(workspace_id);
     update(cx, window, view, move |this, window, cx| {
-        this.task_form = None;
+        this.tasks.form = None;
         this.connection_mut(1).unwrap().model.apply_task(started);
         this.toggle_tasks(window, cx);
         this.toggle_tasks(window, cx);
@@ -840,12 +841,12 @@ fn agents(
     });
     shot(cx, window, directory, "11-tasks-agents");
     update(cx, window, view, |this, _, cx| {
-        this.tasks_view_mut().tasks.density = TasksDensity::Compact;
+        this.tasks_view_mut().tasks.prefs.density = TasksDensity::Compact;
         cx.notify();
     });
     shot(cx, window, directory, "11b-tasks-compact");
     update(cx, window, view, |this, _, cx| {
-        this.tasks_view_mut().tasks.layout = TasksLayout::List;
+        this.tasks_view_mut().tasks.prefs.layout = TasksLayout::List;
         cx.notify();
     });
     shot(cx, window, directory, "11c-tasks-list");
@@ -854,14 +855,15 @@ fn agents(
     });
     shot(cx, window, directory, "11d-tasks-list-open");
     update(cx, window, view, |this, _, cx| {
-        let prefs = &mut this.tasks_view_mut().tasks;
+        let prefs = &mut this.tasks_view_mut().tasks.prefs;
         prefs.layout = TasksLayout::Board;
         prefs.density = TasksDensity::Cards;
         cx.notify();
     });
     shot(cx, window, directory, "11e-tasks-board-open");
     update(cx, window, view, |this, _, cx| {
-        this.tasks_view_mut().tasks.folded = TasksColumn::Done.bit() | TasksColumn::Idle.bit();
+        this.tasks_view_mut().tasks.prefs.folded =
+            TasksColumn::Done.bit() | TasksColumn::Idle.bit();
         cx.notify();
     });
     shot(cx, window, directory, "11f-tasks-folded");

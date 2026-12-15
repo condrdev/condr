@@ -269,7 +269,7 @@ impl Condr {
         if let Some(tasks) = self.window_for(WindowScope::Tasks) {
             self.in_window(tasks, cx, |this, window, cx| {
                 let shown =
-                    |this: &Self| this.tasks_view().tasks_dock.as_ref().map(|dock| dock.pane);
+                    |this: &Self| this.tasks_view().tasks.dock.as_ref().map(|dock| dock.pane);
                 let before = shown(this);
                 this.rebuild_tasks_dock(window, cx);
                 if shown(this) != before {

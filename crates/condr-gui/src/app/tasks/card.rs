@@ -123,7 +123,8 @@ impl Condr {
         let (card_key, card_pane) = (card.key, card.pane_id);
         let selected = self
             .tasks_view()
-            .tasks_selection
+            .tasks
+            .selection
             .is_some_and(|selected| (selected.key, selected.pane_id) == (card_key, card_pane));
         let on_click = cx.listener(move |this, _: &ClickEvent, window, cx| {
             cx.stop_propagation();
@@ -206,7 +207,8 @@ impl Condr {
         let (card_key, card_pane) = (card.key, card.pane_id);
         let selected = self
             .tasks_view()
-            .tasks_selection
+            .tasks
+            .selection
             .is_some_and(|selected| (selected.key, selected.pane_id) == (card_key, card_pane));
         let on_click = cx.listener(move |this, _: &ClickEvent, window, cx| {
             cx.stop_propagation();
@@ -262,7 +264,8 @@ impl Condr {
         let (card_key, card_pane) = (card.key, card.pane_id);
         let selected = self
             .tasks_view()
-            .tasks_selection
+            .tasks
+            .selection
             .is_some_and(|selected| (selected.key, selected.pane_id) == (card_key, card_pane));
         let on_click = cx.listener(move |this, _: &ClickEvent, window, cx| {
             cx.stop_propagation();
