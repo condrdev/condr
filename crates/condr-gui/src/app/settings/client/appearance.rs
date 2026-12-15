@@ -1,6 +1,8 @@
 use super::*;
 use crate::app::syntax::{self, CodeTheme};
+use crate::fonts::{DEFAULT_FAMILY, Substitution};
 use crate::interface_colors;
+use gpui_kit::component::select::SelectItem;
 use rust_i18n::t;
 use std::borrow::Cow;
 use std::rc::Rc;
@@ -50,6 +52,8 @@ impl Appearance {
 /// The font every Terminal renders with. Lives on the Appearance page.
 #[derive(Clone, Debug, PartialEq)]
 pub(in crate::app) struct TerminalFont {
+    /// As chosen, empty for the bundled default; `crate::fonts::drawn` says what it draws
+    /// as (ADR 0101).
     pub family: SharedString,
     pub size: f32,
 }
@@ -85,16 +89,18 @@ impl TerminalFont {
 impl Default for TerminalFont {
     fn default() -> Self {
         Self {
-            family: crate::assets::TERMINAL_FONT_FAMILY.into(),
+            family: SharedString::default(),
             size: Theme::default().mono_font_size.as_f32(),
         }
     }
 }
 
-/// The Terminal reads its font from the theme's mono font, which a mode change keeps.
+/// The Terminal reads its font from the theme's mono font, which a mode change keeps. A
+/// family that cannot be drawn gives the default its place (ADR 0101).
 pub(in crate::app) fn apply_terminal_font(font: &TerminalFont, cx: &mut App) {
+    let (family, _) = crate::fonts::drawn(&font.family, cx);
     let theme = Theme::global_mut(cx);
-    theme.mono_font_family = font.family.clone();
+    theme.mono_font_family = family;
     theme.mono_font_size = px(font.size);
     // The Base layer keeps its own projection of the typography tokens.
     Theme::sync_base(cx);
@@ -239,26 +245,159 @@ pub(in crate::app) fn select_appearance(owner: &WeakEntity<Condr>, value: &str, 
     let _ = owner.update(cx, |this, cx| this.set_appearance(appearance, cx));
 }
 
-/// What the Font field shows; tests read it without the widget.
+/// What the Font dropdown shows, empty for Default; tests read it without the widget.
 #[cfg(all(test, feature = "test-support"))]
 pub(in crate::app) fn terminal_font_family(
     settings: &Entity<SettingsView>,
     cx: &App,
-) -> SharedString {
-    settings.read(cx).font_family.draft.clone()
+) -> Option<SharedString> {
+    settings
+        .read(cx)
+        .font_family
+        .read(cx)
+        .selected_value()
+        .cloned()
 }
 
-/// What typing a family and leaving the Font field does; tests call it without the widget.
+/// What picking a family in the Font dropdown does; tests call it without the widget.
 #[cfg(all(test, feature = "test-support"))]
 pub(in crate::app) fn select_terminal_font_family(
     settings: &Entity<SettingsView>,
     family: SharedString,
     cx: &mut App,
 ) {
+    settings.update(cx, |this, cx| this.choose_font(family, cx));
+}
+
+/// Whether the terminal font is not the default, so its reset button shows.
+pub(in crate::app) fn terminal_font_family_is_dirty(owner: &WeakEntity<Condr>, cx: &App) -> bool {
+    owner
+        .upgrade()
+        .is_some_and(|owner| !owner.read(cx).terminal_font.family.is_empty())
+}
+
+/// What the Font reset button does: back to Default, in the preference and the dropdown.
+pub(in crate::app) fn reset_terminal_font_family(
+    settings: &Entity<SettingsView>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     settings.update(cx, |this, cx| {
-        this.font_family.draft = family;
-        this.commit(TextFieldId::FontFamily, cx);
+        this.choose_font(SharedString::default(), cx);
+        this.font_family.update(cx, |select, cx| {
+            select.set_selected_value(&SharedString::default(), window, cx)
+        });
     });
+}
+
+/// One entry of the Font dropdown: a family, or the default as an empty one. Each shows in
+/// its own font, as herdr's does, unless it would not draw as itself.
+#[derive(Clone)]
+pub(in crate::app) struct FontChoice {
+    family: SharedString,
+    preview: bool,
+}
+
+impl FontChoice {
+    fn shown(&self) -> AnyElement {
+        let family = if self.family.is_empty() {
+            SharedString::new_static(DEFAULT_FAMILY)
+        } else {
+            self.family.clone()
+        };
+        div()
+            .when(self.preview, |this| this.font_family(family))
+            .child(self.title())
+            .into_any_element()
+    }
+}
+
+impl SelectItem for FontChoice {
+    type Value = SharedString;
+
+    fn title(&self) -> SharedString {
+        if self.family.is_empty() {
+            t!("settings.appearance.default_font", family = DEFAULT_FAMILY).into()
+        } else {
+            self.family.clone()
+        }
+    }
+
+    fn display_title(&self) -> Option<AnyElement> {
+        Some(self.shown())
+    }
+
+    fn render(&self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        self.shown()
+    }
+
+    fn value(&self) -> &SharedString {
+        &self.family
+    }
+}
+
+pub(in crate::app) type FontSelect = SelectState<SearchableVec<FontChoice>>;
+
+/// The Font dropdown's entries: Default, then `families`, then `chosen` where they lack it,
+/// as they do a family that is not installed.
+pub(in crate::app) fn font_choices(
+    families: Vec<SharedString>,
+    chosen: &SharedString,
+    cx: &App,
+) -> SearchableVec<FontChoice> {
+    let mut choices: Vec<FontChoice> = std::iter::once(SharedString::default())
+        .chain(families)
+        .map(|family| FontChoice {
+            family,
+            preview: true,
+        })
+        .collect();
+    if !choices.iter().any(|choice| choice.family == *chosen) {
+        choices.push(FontChoice {
+            family: chosen.clone(),
+            preview: crate::fonts::drawn(chosen, cx).0 == *chosen,
+        });
+    }
+    SearchableVec::new(choices)
+}
+
+/// The Font row: the dropdown, its reset, and under it why the terminal draws with another
+/// font than the one chosen, when it does (ADR 0101).
+fn font_family_item(
+    owner: &WeakEntity<Condr>,
+    settings: &Entity<SettingsView>,
+    select: &Entity<FontSelect>,
+    cx: &App,
+) -> SettingRow {
+    let chosen = owner
+        .upgrade()
+        .map(|owner| owner.read(cx).terminal_font.family.clone())
+        .unwrap_or_default();
+    let description = match crate::fonts::drawn(&chosen, cx).1 {
+        None => t!("settings.appearance.font_description"),
+        Some(Substitution::NotInstalled) => t!(
+            "settings.appearance.font_not_installed",
+            family = chosen,
+            default = DEFAULT_FAMILY
+        ),
+        Some(Substitution::Undrawable) => t!(
+            "settings.appearance.font_undrawable",
+            family = chosen,
+            default = DEFAULT_FAMILY
+        ),
+    };
+    let shown = select.clone();
+    let dirty_owner = owner.clone();
+    let reset_settings = settings.clone();
+    SettingRow::new(t!("settings.appearance.font"), move |_, _| {
+        scheme_select_field("terminal-font-family", &shown)
+    })
+    .reset(
+        "terminal-font-family",
+        move |cx| terminal_font_family_is_dirty(&dirty_owner, cx),
+        move |window, cx| reset_terminal_font_family(&reset_settings, window, cx),
+    )
+    .description(description.to_string())
 }
 
 /// What the Font size field shows.
@@ -322,9 +461,11 @@ pub(in crate::app) fn reset_color_scheme(
 pub(in crate::app) fn appearance_page(
     owner: &WeakEntity<Condr>,
     settings: &Entity<SettingsView>,
+    font_family: &Entity<FontSelect>,
     dark_color_scheme: &Entity<ColorSchemeSelect>,
     light_color_scheme: &Entity<ColorSchemeSelect>,
     code_theme: &Entity<ColorSchemeSelect>,
+    cx: &App,
 ) -> SettingsPage {
     let selected_owner = owner.clone();
     let select_owner = owner.clone();
@@ -377,16 +518,7 @@ pub(in crate::app) fn appearance_page(
         .group(
             SettingsGroup::new()
                 .title(t!("settings.terminal"))
-                .item(
-                    SettingRow::text_field(
-                        t!("settings.appearance.font"),
-                        settings,
-                        TextFieldId::FontFamily,
-                        Some(default_font.family.clone()),
-                        false,
-                    )
-                    .description(t!("settings.appearance.font_description").to_string()),
-                )
+                .item(font_family_item(owner, settings, font_family, cx))
                 .item(
                     SettingRow::new(t!("settings.appearance.font_size"), move |_, cx| {
                         let settings = size_get.clone();
@@ -704,7 +836,13 @@ fn color_scheme_item(
 
 /// A searchable Select, as a scheme list needs filtering, which opens scrolled to the
 /// current choice.
-fn scheme_select_field(selector: &'static str, select: &Entity<ColorSchemeSelect>) -> Div {
+fn scheme_select_field<T: SelectItem + 'static>(
+    selector: &'static str,
+    select: &Entity<SelectState<SearchableVec<T>>>,
+) -> Div
+where
+    T::Value: PartialEq + Clone,
+{
     // The field slot shrinks to content, so the trigger and the menu need a width that
     // fits the longest scheme name. Rems, like the window itself; the window's minimum
     // width leaves room for this beside the page sidebar.

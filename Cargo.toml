@@ -63,6 +63,11 @@ sys-locale = "0.3.2"
 # Git Graph's dates in local time and its date filter (ADR 0079); Kit already builds it, with
 # the system time zone, for its date picker. Keep it on Kit's version.
 jiff = "1.0"
+# The fonts GPUI's Linux rasterizer would panic on (ADR 0101): skrifa reads their embedded
+# bitmaps, fontdb lists the system's fonts as GPUI's Linux text system does. Kit already
+# builds both for GPUI's SVG rendering; keep them on its versions.
+skrifa = { version = "0.44", default-features = false, features = ["std"] }
+fontdb = "0.24"
 # Search's fuzzy matching and its highlights (ADR 0064).
 nucleo-matcher = { version = "0.3", default-features = false, features = ["unicode-normalization", "unicode-casefold"] }
 # Which Option key is held, for Option as Meta on one side only (ADR 0063): GPUI's

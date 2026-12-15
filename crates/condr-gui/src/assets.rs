@@ -1,38 +1,8 @@
 use gpui_kit::assets::Assets;
-use gpui_kit::{App, AssetSource, Global, Result, SharedString};
+use gpui_kit::{AssetSource, Result, SharedString};
 use std::borrow::Cow;
 
 pub(crate) const APP_LOGO: &str = "brand/condr.png";
-
-/// The terminal's default font, bundled so a Pane's columns do not depend on what the
-/// machine has installed (ADR 0100). Its four faces are what the terminal draws: bold and
-/// italic each, and both.
-pub(crate) const TERMINAL_FONT_FAMILY: &str = "JetBrains Mono NL";
-
-/// Marks an App whose text system has the bundled fonts.
-struct BundledFonts;
-
-impl Global for BundledFonts {}
-
-/// Adds the bundled fonts to `cx`'s text system, once per App, before any text names them.
-pub(crate) fn load_fonts(cx: &mut App) {
-    if cx.has_global::<BundledFonts>() {
-        return;
-    }
-    cx.text_system()
-        .add_fonts(vec![
-            Cow::Borrowed(include_bytes!(
-                "../assets/fonts/JetBrainsMonoNL-Regular.ttf"
-            )),
-            Cow::Borrowed(include_bytes!("../assets/fonts/JetBrainsMonoNL-Bold.ttf")),
-            Cow::Borrowed(include_bytes!("../assets/fonts/JetBrainsMonoNL-Italic.ttf")),
-            Cow::Borrowed(include_bytes!(
-                "../assets/fonts/JetBrainsMonoNL-BoldItalic.ttf"
-            )),
-        ])
-        .expect("the bundled fonts are valid font files");
-    cx.set_global(BundledFonts);
-}
 
 /// Shared by the main and Settings windows. Wayland looks up condr.desktop;
 /// X11 also accepts pixels directly. Windows uses the executable's icon resource.

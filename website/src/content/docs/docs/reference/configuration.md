@@ -87,7 +87,7 @@ macos_option_as_meta = "left"
 
 | Key | Type / values | Default | Description |
 | --- | --- | --- | --- |
-| `font_family` | string | `JetBrains Mono NL`, bundled with Condr | The font terminals and the interface's monospace text render with. Empty uses the default |
+| `font_family` | string | `JetBrains Mono NL`, bundled with Condr | The font terminals and the interface's monospace text render with, as the **Font** dropdown lists the families installed. Empty uses the default. A family that is not installed, or on Linux one whose embedded bitmaps Linux cannot draw, renders with the default and stays saved; Settings says so under the dropdown |
 | `font_size` | 6 ~ 72 | The interface's base monospace size | In pixels. Fractions are rounded, and out-of-range values are clamped to the nearest bound |
 | `dark_color_scheme` | string | Empty | The terminal colours in dark mode: a built-in iTerm2 scheme name, matching the **Dark colors** dropdown exactly. The whole interface takes its colours from it while dark mode shows. Empty, unrecognized or light schemes use the default dark palette. Programs that ask the terminal for its colours (OSC 10/11, or whether it is dark or light) get the scheme of the mode showing; with several desktops on one Device, the last to connect, change its scheme or switch modes decides |
 | `light_color_scheme` | string | Empty | The same for light mode, from the **Light colors** dropdown. Empty, unrecognized or dark schemes use GitHub Light Default |

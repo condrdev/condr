@@ -29,7 +29,8 @@ use super::super::{
     select_settings_device, select_settings_page, select_terminal_font_family,
     select_terminal_font_size, selected_appearance, selected_code_theme, server_listen,
     server_shell, set_proxy_mode, set_proxy_url, set_server_listen, step_code_font_size,
-    step_terminal_font_size, terminal_font_family, terminal_font_size,
+    step_terminal_font_size, terminal_font_family, terminal_font_family_is_dirty,
+    terminal_font_size,
 };
 use crate::app::config;
 use crate::app::gui_state;

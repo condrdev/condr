@@ -162,7 +162,7 @@ use settings::{
     select_settings_page, select_terminal_font_family, select_terminal_font_size,
     selected_appearance, selected_code_theme, server_listen, server_shell, set_proxy_mode,
     set_proxy_url, set_server_listen, step_code_font_size, step_terminal_font_size,
-    terminal_font_family, terminal_font_size,
+    terminal_font_family, terminal_font_family_is_dirty, terminal_font_size,
 };
 use startup::connect_to_server;
 #[cfg(test)]
@@ -546,8 +546,19 @@ impl Condr {
                 }
             });
         apply_appearance(appearance, Some(window), cx);
-        crate::assets::load_fonts(cx);
+        crate::fonts::load(cx);
         apply_terminal_font(&terminal_font, cx);
+        // On Linux a chosen font draws once the scan finds swash can draw it (ADR 0101).
+        #[cfg(target_os = "linux")]
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .spawn(async {
+                    crate::fonts::linux::undrawable();
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| apply_terminal_font(&this.terminal_font, cx));
+        })
+        .detach();
         apply_color_schemes(&dark_color_scheme, &light_color_scheme, cx);
         syntax::set_code_theme(code_theme, cx);
         let theme_subscription = cx.observe_global::<Theme>(|this, cx| {

@@ -528,7 +528,7 @@ impl Condr {
                     .scrollable(true)
                     .style(markdown_style(
                         theme,
-                        self.terminal_font.family.clone(),
+                        theme.mono_font_family.clone(),
                         px(self.code_font_size),
                     ))
                     .shared_code_block_highlighter(syntax::code_block_highlighter(cx))

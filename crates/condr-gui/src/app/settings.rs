@@ -288,10 +288,12 @@ pub(super) struct SettingsView {
     /// normalized form, so a half-edited value never reaches the theme or the config
     /// file, and reopening Settings starts from what is actually in use.
     pub(super) font_draft: TerminalFont,
+    /// The terminal font's family, Default first, then every family this machine has once
+    /// they are listed (ADR 0101).
+    pub(super) font_family: Entity<FontSelect>,
     /// The Device the Device section shows; this machine whenever Settings opens.
     pub(super) selected_device: ConnectionKey,
     /// The free-text fields; see `TextField` for how they commit.
-    pub(super) font_family: TextField,
     pub(super) shell: TextField,
     pub(super) listen: TextField,
     pub(super) proxy_url: TextField,
@@ -441,12 +443,7 @@ impl SettingsView {
                     .map_or(owner.active_connection, |c| c.key)
             })
             .unwrap_or_default();
-        let font_family = Self::text_field(
-            TextFieldId::FontFamily,
-            font_draft.family.clone(),
-            window,
-            cx,
-        );
+        let font_family = Self::font_select(&font_draft.family, window, cx);
         let shell = Self::text_field(
             TextFieldId::Shell,
             connection_shell(&owner, selected_device, cx),
@@ -612,6 +609,52 @@ impl SettingsView {
         }
     }
 
+    /// The Font dropdown, showing `chosen` at once and every installed family once they are
+    /// listed off the UI thread: listing them all takes a tenth of a second.
+    fn font_select(
+        chosen: &SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<FontSelect> {
+        // Default, then `chosen` unless it is Default.
+        let shown = IndexPath::new(usize::from(!chosen.is_empty()));
+        let choices = font_choices(Vec::new(), chosen, cx);
+        let select =
+            cx.new(|cx| SelectState::new(choices, Some(shown), window, cx).searchable(true));
+        cx.subscribe(
+            &select,
+            |this, _, event: &SelectEvent<SearchableVec<FontChoice>>, cx| {
+                if let SelectEvent::Confirm(Some(family)) = event {
+                    this.choose_font(family.clone(), cx);
+                }
+            },
+        )
+        .detach();
+        let text_system = cx.text_system().clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let families = cx
+                .background_executor()
+                .spawn(async move { crate::fonts::families(&text_system) })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                let chosen = this.font_draft.family.clone();
+                let choices = font_choices(families, &chosen, cx);
+                this.font_family.update(cx, |select, cx| {
+                    select.set_items(choices, window, cx);
+                    select.set_selected_value(&chosen, window, cx);
+                });
+            });
+        })
+        .detach();
+        select
+    }
+
+    /// Commits a family the Font dropdown picked, empty for Default.
+    pub(super) fn choose_font(&mut self, family: SharedString, cx: &mut Context<Self>) {
+        self.font_draft.family = family;
+        self.commit_font(cx);
+    }
+
     /// Pushes the draft to `Condr`, which normalizes and applies it.
     fn commit_font(&self, cx: &mut Context<Self>) -> bool {
         let font = self.font_draft.clone();
@@ -695,9 +738,11 @@ impl SettingsView {
             SettingsPageId::Appearance => appearance_page(
                 &self.owner,
                 settings,
+                &self.font_family,
                 &self.dark_color_scheme,
                 &self.light_color_scheme,
                 &self.code_theme,
+                cx,
             ),
             SettingsPageId::Sidebar => sidebar_page(&self.owner),
             SettingsPageId::Notifications => notifications_page(&self.owner),
@@ -967,14 +1012,18 @@ mod tests {
     fn the_terminal_font_survives_an_appearance_change(cx: &mut gpui_kit::TestAppContext) {
         cx.update(|cx| {
             gpui_kit::init(cx);
+            // The bundled family, not Kit's own default, which a mode change would restore.
             let font = TerminalFont {
-                family: "Cascadia Mono".into(),
+                family: crate::fonts::DEFAULT_FAMILY.into(),
                 size: 17.,
             };
             apply_terminal_font(&font, cx);
             apply_appearance(Appearance::Dark, None, cx);
             apply_appearance(Appearance::Light, None, cx);
-            assert_eq!(cx.theme().mono_font_family.as_ref(), "Cascadia Mono");
+            assert_eq!(
+                cx.theme().mono_font_family.as_ref(),
+                crate::fonts::DEFAULT_FAMILY
+            );
             assert_eq!(cx.theme().mono_font_size, gpui_kit::px(17.));
         });
     }

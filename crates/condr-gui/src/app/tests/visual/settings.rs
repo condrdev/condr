@@ -341,10 +341,11 @@ fn settings_covers_the_main_window_and_each_way_back_returns_to_what_it_showed()
     window.run_until_parked();
     assert!(showing(window));
     // Escape in a field leaves the field, and only then Settings.
-    let field = window.read(|app| {
-        let settings = view.read(app).settings.clone().unwrap();
-        settings.read(app).font_family.input.clone()
-    });
+    let settings = window.read(|app| view.read(app).settings.clone().unwrap());
+    window.update(|_, cx| select_settings_page(&settings, SettingsPageId::General, cx));
+    window.run_until_parked();
+    window.update(|window, cx| _ = window.draw(cx));
+    let field = window.read(|app| settings.read(app).shell.input.clone());
     window.update(|window, cx| field.update(cx, |state, cx| state.focus(window, cx)));
     window.simulate_keystrokes("escape");
     window.run_until_parked();
@@ -485,7 +486,11 @@ fn the_terminal_settings_controls_drive_the_preferences_and_reset() {
         .expect("the Dark colors select should render");
     // Both Selects stay inside the page, ending where the Font size stepper does.
     let stepper = window.debug_bounds("terminal-font-size-increase").unwrap();
-    for selector in ["dark-color-scheme", "light-color-scheme"] {
+    for selector in [
+        "terminal-font-family",
+        "dark-color-scheme",
+        "light-color-scheme",
+    ] {
         let field = window.debug_bounds(selector).unwrap();
         assert!(
             field.right() <= stepper.right() + px(1.),
@@ -572,26 +577,43 @@ fn the_terminal_settings_controls_drive_the_preferences_and_reset() {
         "the code theme Select must show Default after a reset"
     );
 
-    // Font: the field keeps what was typed; the theme gets the normalized value.
-    window.update(|_, cx| select_terminal_font_family(&settings_view, "Cascadia Mono".into(), cx));
+    // Font (ADR 0101): Default shows first; the bundled family named is a choice of its own.
+    let font_family = |app: &gpui_kit::App| view.read(app).terminal_font.family.clone();
     assert_eq!(
         window.read(|app| terminal_font_family(&settings_view, app)),
-        "Cascadia Mono"
+        Some("".into())
     );
+    window.update(|_, cx| {
+        select_terminal_font_family(&settings_view, crate::fonts::DEFAULT_FAMILY.into(), cx)
+    });
+    assert_eq!(window.read(font_family), crate::fonts::DEFAULT_FAMILY);
+    assert!(window.read(|app| terminal_font_family_is_dirty(&owner, app)));
+    // A family this machine lacks stays chosen, says so, and draws with the default.
+    let missing = gpui_kit::SharedString::from("Condr Missing Font");
+    window.update(|_, cx| select_terminal_font_family(&settings_view, missing.clone(), cx));
+    assert_eq!(window.read(font_family), missing);
     assert_eq!(
         window.read(|app| app.theme().mono_font_family.clone()),
-        "Cascadia Mono"
+        crate::fonts::DEFAULT_FAMILY,
+        "a missing family must not leave the grid to a proportional fallback"
     );
-    window.update(|_, cx| select_terminal_font_family(&settings_view, "".into(), cx));
+    assert_eq!(
+        window.read(|app| crate::fonts::drawn(&missing, app).1),
+        Some(crate::fonts::Substitution::NotInstalled)
+    );
+    // Its reset button puts the preference and the dropdown back to Default.
+    window.update(|window, cx| _ = window.draw(cx));
+    let reset = window
+        .debug_bounds("setting-reset-terminal-font-family")
+        .expect("a chosen font shows its reset button");
+    window.simulate_click(reset.center(), Modifiers::default());
+    window.run_until_parked();
+    assert_eq!(window.read(font_family), "");
+    assert!(!window.read(|app| terminal_font_family_is_dirty(&owner, app)));
     assert_eq!(
         window.read(|app| terminal_font_family(&settings_view, app)),
-        "",
-        "a half-edited field must not be rewritten under the user"
-    );
-    assert_eq!(
-        window.read(|app| app.theme().mono_font_family.clone()),
-        TerminalFont::default().family,
-        "an empty family falls back to the default font"
+        Some("".into()),
+        "the dropdown must show Default after a reset"
     );
 
     // Shell: the General page edits the selected Device; the Server stores the value and

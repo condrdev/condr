@@ -46,7 +46,6 @@ impl TextField {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::app) enum TextFieldId {
-    FontFamily,
     Shell,
     Listen,
     ProxyUrl,
@@ -56,7 +55,6 @@ impl TextFieldId {
     /// Its reset button's id, `setting-reset-{id}` to tests.
     fn reset_id(self) -> &'static str {
         match self {
-            Self::FontFamily => "font-family",
             Self::Shell => "shell",
             Self::Listen => "listen",
             Self::ProxyUrl => "proxy-url",
@@ -112,7 +110,6 @@ impl SettingsView {
 
     pub(super) fn field(&self, id: TextFieldId) -> &TextField {
         match id {
-            TextFieldId::FontFamily => &self.font_family,
             TextFieldId::Shell => &self.shell,
             TextFieldId::Listen => &self.listen,
             TextFieldId::ProxyUrl => &self.proxy_url,
@@ -121,7 +118,6 @@ impl SettingsView {
 
     pub(super) fn field_mut(&mut self, id: TextFieldId) -> &mut TextField {
         match id {
-            TextFieldId::FontFamily => &mut self.font_family,
             TextFieldId::Shell => &mut self.shell,
             TextFieldId::Listen => &mut self.listen,
             TextFieldId::ProxyUrl => &mut self.proxy_url,
@@ -144,10 +140,6 @@ impl SettingsView {
     pub(super) fn commit(&mut self, id: TextFieldId, cx: &mut Context<Self>) {
         let draft = self.field(id).draft.clone();
         let outcome = match id {
-            TextFieldId::FontFamily => {
-                self.font_draft.family = draft.clone();
-                CommitOutcome::from_queued(self.commit_font(cx))
-            }
             TextFieldId::Shell => {
                 let key = self.selected_device;
                 let setting = ServerSetting::Shell(draft.to_string());

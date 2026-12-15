@@ -229,6 +229,15 @@ settings:
     font_description:
       en: Font family used in terminals.
       zh-CN: 终端中使用的字体。
+    default_font:
+      en: Default (%{family})
+      zh-CN: 默认（%{family}）
+    font_not_installed:
+      en: "%{family} is not installed, so terminals use %{default}."
+      zh-CN: 未安装 %{family}，终端正在使用 %{default}。
+    font_undrawable:
+      en: "%{family} cannot be drawn on Linux, so terminals use %{default}."
+      zh-CN: "%{family} 在 Linux 上无法绘制，终端正在使用 %{default}。"
     font_size:
       en: Font size
       zh-CN: 字号

@@ -283,7 +283,7 @@ impl Condr {
                             .readonly(editor.version.is_none())
                             .appearance(false)
                             .bordered(false)
-                            .font_family(self.terminal_font.family.clone())
+                            .font_family(theme.mono_font_family.clone())
                             .text_size(px(self.code_font_size))
                             .h(relative(1.)),
                     )
