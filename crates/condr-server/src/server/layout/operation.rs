@@ -170,6 +170,8 @@ impl ClientLayouts {
             state.terminal_cwd_probes_for_layout(&command)
         };
         let observations = observe_terminal_cwds(probes);
+        // `apply` runs off the connection's loop, beside its Bootstrap.
+        let _fence = self.external_running.lock().or_abort();
         let mut state = self.state.lock().or_abort();
         request.validate(&state, self.lifecycle.is_stopping())?;
         state.record_terminal_cwd_observations(observations);
@@ -470,5 +472,65 @@ mod tests {
                 }
             ));
         }
+    }
+
+    /// A change the Server makes for a connection, as archiving a Task closes its Workspace
+    /// (ADR 0068), waits behind that connection's Bootstrap as its own Layout request does.
+    #[test]
+    fn a_change_made_for_a_connection_cannot_overtake_its_bootstrap() {
+        let root = crate::test_support::empty_root();
+        let mut state = RuntimeState::new(&root.join("condr-apply-fence.sock"));
+        state.session.create_workspace(root.clone()).unwrap();
+        let closing = state.session.create_workspace(root.join("b")).unwrap();
+        let session_id = state.session_id;
+        let (outbound, receiver) = ClientWriter::channel();
+        state.ensure_subscriber(1, outbound.clone());
+        let state = Arc::new(Mutex::new(state));
+        let client = ClientLayouts::new(
+            1,
+            Arc::clone(&state),
+            Arc::new(ServerLifecycle::default()),
+            outbound,
+        );
+
+        let fence = client.external_running.lock().unwrap();
+        let worker = client.clone();
+        let (finished_tx, finished_rx) = mpsc::channel();
+        let operation = thread::spawn(move || {
+            worker
+                .apply(LayoutCommand::CloseWorkspace {
+                    workspace_id: closing,
+                })
+                .unwrap();
+            finished_tx.send(()).unwrap();
+        });
+        assert!(matches!(
+            finished_rx.recv_timeout(Duration::from_millis(50)),
+            Err(mpsc::RecvTimeoutError::Timeout)
+        ));
+        assert!(!queue_runtime_bootstrap(
+            &state,
+            1,
+            session_id,
+            &client.outbound
+        ));
+        drop(fence);
+        operation.join().unwrap();
+
+        assert!(
+            matches!(receiver.recv(), Some(ClientWriteItem::ReliableBatch(_))),
+            "Bootstrap goes first"
+        );
+        let Some(ClientWriteItem::Reliable(event)) = receiver.recv() else {
+            panic!("the Layout event follows Bootstrap");
+        };
+        assert!(matches!(
+            condr_core::protocol::read_message(&mut std::io::Cursor::new(event)).unwrap(),
+            ServerMessage::Event {
+                sequence: 1,
+                event: SessionEvent::LayoutChanged { .. },
+                ..
+            }
+        ));
     }
 }
