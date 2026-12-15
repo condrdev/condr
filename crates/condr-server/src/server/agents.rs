@@ -779,6 +779,14 @@ impl RuntimeState {
         }
     }
 
+    /// The Pane closed: its Agent, a `Done` no one looked at, and what the Server meant to
+    /// type into it go.
+    pub(super) fn agent_pane_closed(&mut self, pane_id: PaneId) {
+        self.agents.remove(&pane_id);
+        self.agent_unseen.remove(&pane_id);
+        self.forget_agent_control(pane_id);
+    }
+
     /// Forgets what the Server meant to type into a Pane that is gone, a clone included.
     pub(super) fn forget_agent_control(&mut self, pane_id: PaneId) {
         self.pending_clones.remove(&pane_id);

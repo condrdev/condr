@@ -91,6 +91,20 @@ impl RuntimeState {
         )
     }
 
+    /// The Pane closed: its Terminal goes with all that was kept of it, the runtime coming
+    /// back to end off the lock.
+    pub(super) fn terminal_pane_closed(&mut self, pane_id: PaneId) -> Option<TerminalRuntime> {
+        self.exited_terminals.remove(&pane_id);
+        self.closing_terminals.remove(&pane_id);
+        self.terminal_titles.remove(&pane_id);
+        self.terminal_progress.remove(&pane_id);
+        self.running_commands.remove(&pane_id);
+        self.pending_terminal_bells.remove(&pane_id);
+        self.terminal_views.remove(&pane_id);
+        self.terminal_instances.remove(&pane_id);
+        self.terminals.remove(&pane_id)
+    }
+
     /// Forgets what the Pane's last Terminal reported of itself: its title and progress.
     pub(super) fn clear_terminal_reports(&mut self, pane_id: PaneId) {
         if self.terminal_titles.remove(&pane_id).is_some() {

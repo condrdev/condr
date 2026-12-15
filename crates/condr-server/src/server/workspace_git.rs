@@ -241,8 +241,11 @@ impl RuntimeState {
         }
     }
 
-    /// Drops the watches of Workspaces that left the Session.
-    pub(super) fn unwatch_closed_workspaces(&self) {
+    /// Forgets the Git state of Workspaces that left the Session and drops their watches.
+    pub(super) fn git_workspaces_closed(&mut self) {
+        let session = &self.session;
+        self.workspace_git
+            .retain(|workspace_id, _| session.workspace(*workspace_id).is_some());
         if let Some(watcher) = &self.git_watcher {
             watcher.retain(
                 self.session

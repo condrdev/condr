@@ -1120,28 +1120,13 @@ pub(super) fn commit_layout_candidate(
     for task in released_tasks {
         state.task_changed(task);
     }
-    let session = &state.session;
-    state
-        .workspace_git
-        .retain(|workspace_id, _| session.workspace(*workspace_id).is_some());
-    state.unwatch_closed_workspaces();
+    // Each part of the Server lets go of what it kept for what closed.
+    state.git_workspaces_closed();
     let mut removed_terminals = Vec::new();
     if let Some(closed) = closed {
         for pane_id in closed.panes() {
-            state.exited_terminals.remove(pane_id);
-            state.closing_terminals.remove(pane_id);
-            state.agents.remove(pane_id);
-            state.forget_agent_control(*pane_id);
-            state.terminal_titles.remove(pane_id);
-            state.terminal_progress.remove(pane_id);
-            state.running_commands.remove(pane_id);
-            state.pending_terminal_bells.remove(pane_id);
-            state.agent_unseen.remove(pane_id);
-            state.terminal_views.remove(pane_id);
-            state.terminal_instances.remove(pane_id);
-            if let Some(runtime) = state.terminals.remove(pane_id) {
-                removed_terminals.push(runtime);
-            }
+            removed_terminals.extend(state.terminal_pane_closed(*pane_id));
+            state.agent_pane_closed(*pane_id);
             state.team_pane_closed(*pane_id);
         }
         state.team_workspaces_closed();
