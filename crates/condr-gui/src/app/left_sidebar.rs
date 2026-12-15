@@ -301,6 +301,31 @@ impl Condr {
         }
     }
 
+    /// A new Agent process in `pane_id` reopens its Workspace's row; a repeat does not undo
+    /// a manual collapse.
+    pub(super) fn open_sidebar_workspace_of(
+        &mut self,
+        key: ConnectionKey,
+        pane_id: PaneId,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(workspace_id) = self
+            .connection(key)
+            .and_then(ServerConnection::session)
+            .and_then(|session| session.workspace_for_pane(pane_id))
+            .map(|workspace| workspace.id())
+        else {
+            return;
+        };
+        self.sidebar_workspace_open
+            .entry((key, workspace_id))
+            .or_insert_with(|| cx.new(|_| true))
+            .update(cx, |open, cx| {
+                *open = true;
+                cx.notify();
+            });
+    }
+
     /// Disclosure state lives in the view so both chevron clicks and AgentChanged can
     /// update it, including for Server groups the Sidebar has not rendered yet. Call
     /// after every snapshot change; Workspaces keep their state across reconnects.

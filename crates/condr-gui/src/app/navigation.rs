@@ -57,6 +57,41 @@ impl Condr {
         }
     }
 
+    /// A Pane asked for attention or stopped asking; the one in front of the user needs
+    /// none. Says whether to repaint.
+    pub(super) fn terminal_attention_changed(
+        &mut self,
+        key: ConnectionKey,
+        pane_id: PaneId,
+        attention: bool,
+    ) -> bool {
+        let focused = self.terminal_input.focused == Some((key, pane_id));
+        let Some(connection) = self.connection_mut(key) else {
+            return false;
+        };
+        if attention {
+            !focused && connection.model.attention.insert(pane_id)
+        } else {
+            connection.model.attention.remove(&pane_id)
+        }
+    }
+
+    /// The Server says whether a Pane's Done is still unseen; the one in front of the
+    /// user is seen. Says whether to repaint.
+    pub(super) fn agent_unseen_changed(
+        &mut self,
+        key: ConnectionKey,
+        pane_id: PaneId,
+        unseen: bool,
+    ) -> bool {
+        let focused = self.terminal_input.focused == Some((key, pane_id));
+        self.connection_mut(key).is_some_and(|connection| {
+            connection
+                .model
+                .apply_agent_unseen(pane_id, unseen, focused)
+        })
+    }
+
     pub(super) fn clear_pane_attention(&mut self, key: ConnectionKey, pane_id: PaneId) -> bool {
         self.connection_mut(key)
             .is_some_and(|connection| connection.model.attention.remove(&pane_id))

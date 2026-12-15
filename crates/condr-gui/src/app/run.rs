@@ -311,15 +311,18 @@ impl Condr {
             .is_some_and(|connection| connection.runs.is_starting(workspace_id, name))
     }
 
-    /// The shell said whether `pane_id`'s command runs: a start is seen, and an ended one
-    /// is no longer being stopped.
-    pub(super) fn run_command_running(
+    /// The shell said whether `pane_id`'s command runs: the connection holds it, a start is
+    /// seen, and an ended one is no longer being stopped.
+    pub(super) fn command_running_changed(
         &mut self,
         key: ConnectionKey,
         pane_id: PaneId,
         running: bool,
         cx: &mut Context<Self>,
     ) {
+        if let Some(connection) = self.connection_mut(key) {
+            connection.model.apply_command_running(pane_id, running);
+        }
         if running {
             self.run_seen(key, pane_id, cx);
         } else if let Some(connection) = self.connection_mut(key) {

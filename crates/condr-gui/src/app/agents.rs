@@ -5,10 +5,10 @@
 
 use super::outbox::Outbox;
 use super::{Condr, ConnectionKey};
-use condr_core::AgentKind;
 use condr_core::agent_discovery::AgentInstallation;
 use condr_core::agent_hooks::{HooksAction, HooksReport};
 use condr_core::protocol::{AgentCommand, AgentError, AgentResponse, ClientMessage};
+use condr_core::{AgentKind, AgentSnapshot, PaneId};
 use gpui_kit::Context;
 use std::collections::VecDeque;
 
@@ -187,6 +187,34 @@ impl Condr {
     pub(in crate::app) fn ask_task_agents(&mut self, key: ConnectionKey) {
         if let Some(connection) = self.connection_mut(key) {
             connection.agents.ask_for_start(&connection.outbox);
+        }
+    }
+
+    /// The Agent in a Pane changed: an Agent leaving takes it off its Task, a new process
+    /// reopens its Workspace's row, and one the user is not looking at is announced.
+    pub(super) fn agent_changed(
+        &mut self,
+        key: ConnectionKey,
+        pane_id: PaneId,
+        agent: Option<AgentSnapshot>,
+        cx: &mut Context<Self>,
+    ) {
+        // Terminal focus is None while the window is inactive, so a completion behind
+        // another window still shows as done.
+        let visible = self.terminal_input.focused == Some((key, pane_id));
+        let Some(connection) = self.connection_mut(key) else {
+            return;
+        };
+        let change = connection.model.apply_agent(pane_id, agent.clone());
+        let Some(agent) = agent else {
+            self.agent_left_task(key, pane_id);
+            return;
+        };
+        if change.started {
+            self.open_sidebar_workspace_of(key, pane_id, cx);
+        }
+        if !visible {
+            self.notify_agent_change(key, pane_id, change.previous.as_ref(), &agent, cx);
         }
     }
 

@@ -34,17 +34,7 @@ impl Condr {
         }
         let message = match incoming {
             Incoming::Bootstrap(bootstrap) => {
-                let first_bootstrap = self.connections[index].model.server_id.is_none();
-                let application = match self.connections[index].apply_bootstrap(bootstrap) {
-                    Ok(application) => application,
-                    // Retrying would fetch the same invalid model; reconnect by hand.
-                    Err(error) => return self.mark_protocol_error(key, index, error),
-                };
-                return IncomingEffect {
-                    rebuild: self.device_bootstrapped(key, application, first_bootstrap, false, cx),
-                    rebuild_active: false,
-                    notify: true,
-                };
+                return self.bootstrap_received(key, index, bootstrap, cx);
             }
             Incoming::Message(message) => message,
             Incoming::TerminalResync => {
@@ -61,29 +51,11 @@ impl Condr {
                     ..IncomingEffect::default()
                 };
             }
-            Incoming::Disconnected(error) => {
-                let effect = self.mark_disconnected(key, index, error);
-                self.begin_reconnect(key, cx);
-                return effect;
-            }
+            Incoming::Disconnected(error) => return self.connection_lost(key, index, error, cx),
         };
 
         match message {
-            ServerMessage::Unknown(unknown) => {
-                match self.connections[index].receive_unknown(unknown, Instant::now()) {
-                    Some(notify) => IncomingEffect {
-                        notify,
-                        ..IncomingEffect::default()
-                    },
-                    // No automatic reconnect: it would only fetch the same messages again.
-                    // Connecting by hand retries (ADR 0028).
-                    None => self.mark_protocol_error(
-                        key,
-                        index,
-                        "this Device sends messages this build cannot read; update it".into(),
-                    ),
-                }
-            }
+            ServerMessage::Unknown(unknown) => self.unknown_received(key, index, unknown),
             ServerMessage::Bootstrap(_)
             | ServerMessage::BootstrapBatch(_)
             | ServerMessage::TerminalFrameChunk(_) => {
@@ -110,188 +82,7 @@ impl Condr {
                 session_id,
                 sequence,
                 event,
-            } => {
-                let connection = &mut self.connections[index];
-                if connection.model.server_id != Some(server_id)
-                    || connection.model.session_id != Some(session_id)
-                {
-                    return IncomingEffect::default();
-                }
-                if sequence != connection.model.sequence.saturating_add(1) {
-                    if sequence > connection.model.sequence {
-                        connection.subscribed = false;
-                        connection.subscription_pending = false;
-                        connection.request_snapshot();
-                        return IncomingEffect {
-                            notify: true,
-                            ..IncomingEffect::default()
-                        };
-                    }
-                    return IncomingEffect::default();
-                }
-                // A malformed layout must not advance the last validated model cursor.
-                if !matches!(event, SessionEvent::LayoutChanged { .. }) {
-                    self.connections[index].model.sequence = sequence;
-                }
-                let notify;
-                let mut git_changed = false;
-                match event {
-                    SessionEvent::LayoutChanged {
-                        snapshot,
-                        zoomed_panes,
-                    } => return self.layout_changed(index, sequence, snapshot, zoomed_panes, cx),
-                    // Stands in for an event this build's protocol does not include.
-                    SessionEvent::Omitted => return IncomingEffect::default(),
-                    SessionEvent::TaskChanged(task) => {
-                        self.task_changed(key, task, cx);
-                        notify = true;
-                    }
-                    SessionEvent::TaskRemoved { task } => {
-                        self.task_removed(key, task, cx);
-                        notify = true;
-                    }
-                    SessionEvent::Activated {
-                        workspace_id,
-                        tab_id,
-                    } => {
-                        // Someone (the CLI, an agent) asked every viewer to look here; the
-                        // window drawing it comes forward among this Client's windows.
-                        let changed = self.show_and_bring_forward(key, workspace_id, tab_id, cx);
-                        return IncomingEffect {
-                            rebuild: false,
-                            rebuild_active: changed,
-                            notify: true,
-                        };
-                    }
-                    SessionEvent::TerminalExited { pane_id } => {
-                        let model = &mut self.connections[index].model;
-                        if model.terminals.contains_key(&pane_id) {
-                            model.exited.insert(pane_id);
-                            notify = true;
-                        } else {
-                            notify = self.connections[index].request_snapshot();
-                        }
-                    }
-                    SessionEvent::AgentChanged { pane_id, agent } => {
-                        // Terminal focus is None while the window is inactive, so a
-                        // completion behind another window still shows as done.
-                        let visible = self.terminal_input.focused == Some((key, pane_id));
-                        let change = self.connections[index]
-                            .model
-                            .apply_agent(pane_id, agent.clone());
-                        if agent.is_none() {
-                            self.agent_left_task(key, pane_id);
-                        }
-                        if let Some(agent) = agent {
-                            // A new process reopens the Workspace row; a repeat does not
-                            // undo a manual collapse.
-                            if change.started
-                                && let Some(workspace_id) =
-                                    self.connections[index].session().and_then(|session| {
-                                        session
-                                            .workspace_for_pane(pane_id)
-                                            .map(|workspace| workspace.id())
-                                    })
-                            {
-                                self.sidebar_workspace_open
-                                    .entry((key, workspace_id))
-                                    .or_insert_with(|| cx.new(|_| true))
-                                    .update(cx, |open, cx| {
-                                        *open = true;
-                                        cx.notify();
-                                    });
-                            }
-                            if !visible {
-                                self.notify_agent_change(
-                                    key,
-                                    pane_id,
-                                    change.previous.as_ref(),
-                                    &agent,
-                                    cx,
-                                );
-                            }
-                        }
-                        notify = true;
-                    }
-                    SessionEvent::WorkspaceGitChanged { workspace_id, git } => {
-                        self.workspace_git_changed(key, workspace_id, git);
-                        git_changed = true;
-                        notify = true;
-                    }
-                    SessionEvent::WorkspaceFilesChanged { workspace_id } => {
-                        git_changed |= self.workspace_files_changed(key, workspace_id);
-                        notify = true;
-                    }
-                    SessionEvent::TerminalTitleChanged { pane_id, title } => {
-                        // Reliable metadata can precede a new Pane's first visual frame.
-                        let titles = &mut self.connections[index].model.terminal_titles;
-                        match title {
-                            Some(title) => {
-                                titles.insert(pane_id, title);
-                            }
-                            None => {
-                                titles.remove(&pane_id);
-                            }
-                        }
-                        notify = true;
-                    }
-                    SessionEvent::TerminalNotification {
-                        pane_id,
-                        title,
-                        body,
-                    } => {
-                        self.notify_program(key, pane_id, title, body, cx);
-                        notify = false;
-                    }
-                    SessionEvent::CommandFinished {
-                        pane_id,
-                        exit_code,
-                        duration_secs,
-                    } => {
-                        self.run_seen(key, pane_id, cx);
-                        self.notify_command(key, pane_id, exit_code, duration_secs, cx);
-                        notify = false;
-                    }
-                    SessionEvent::TerminalProgressChanged { pane_id, progress } => {
-                        self.connections[index]
-                            .model
-                            .apply_progress(pane_id, progress);
-                        notify = true;
-                    }
-                    SessionEvent::CommandRunningChanged { pane_id, running } => {
-                        self.connections[index]
-                            .model
-                            .apply_command_running(pane_id, running);
-                        self.run_command_running(key, pane_id, running, cx);
-                        notify = true;
-                    }
-                    SessionEvent::TerminalAttentionChanged { pane_id, attention } => {
-                        let focused = self.terminal_input.focused == Some((key, pane_id));
-                        notify = if attention {
-                            !focused && self.connections[index].model.attention.insert(pane_id)
-                        } else {
-                            self.connections[index].model.attention.remove(&pane_id)
-                        };
-                    }
-                    SessionEvent::AgentUnseenChanged { pane_id, unseen } => {
-                        let focused = self.terminal_input.focused == Some((key, pane_id));
-                        notify = self.connections[index]
-                            .model
-                            .apply_agent_unseen(pane_id, unseen, focused);
-                    }
-                    SessionEvent::ServerSettingsChanged { settings } => {
-                        self.connections[index].model.settings = settings;
-                        self.sync_local_settings(key, cx);
-                        notify = true;
-                    }
-                }
-                IncomingEffect {
-                    // A presented Diff Pane refetches its file on the rebuild.
-                    rebuild: git_changed && self.presents(key),
-                    notify,
-                    ..IncomingEffect::default()
-                }
-            }
+            } => self.session_event(index, (server_id, session_id), sequence, event, cx),
             ServerMessage::TerminalFrame(batch) => {
                 if self.connections[index].model.server_id != Some(batch.server_id)
                     || self.connections[index].model.session_id != Some(batch.session_id)
@@ -405,20 +196,11 @@ impl Condr {
                 server_id,
                 session_id,
                 reason,
-            } => {
-                let connection = &mut self.connections[index];
-                if !connection.recover_rejected_subscription(server_id, session_id) {
-                    return IncomingEffect::default();
-                }
-                tracing::warn!(
-                    reason,
-                    "the Server rejected the subscription; resynchronizing"
-                );
-                IncomingEffect {
-                    notify: true,
-                    ..IncomingEffect::default()
-                }
-            }
+            } => IncomingEffect {
+                notify: self.connections[index]
+                    .subscription_rejected(server_id, session_id, reason),
+                ..IncomingEffect::default()
+            },
             ServerMessage::LayoutApplied {
                 server_id,
                 session_id,
@@ -683,44 +465,134 @@ impl Condr {
             ServerMessage::Overview(_)
             | ServerMessage::OverviewTerminals { .. }
             | ServerMessage::PaneText { .. } => IncomingEffect::default(),
-            ServerMessage::ServerStopping => {
-                let connection = &mut self.connections[index];
-                connection.stopping_runtime = connection.model.runtime_epoch;
-                let effect = self.mark_disconnected(key, index, "Condr stopped".into());
-                self.begin_reconnect(key, cx);
-                effect
-            }
+            ServerMessage::ServerStopping => self.server_stopping(key, index, cx),
             ServerMessage::Subscribed {
                 server_id,
                 session_id,
                 sequence,
-            } => {
-                let connection = &mut self.connections[index];
-                if !connection.subscription_pending {
-                    return IncomingEffect::default();
-                }
-                connection.subscription_pending = false;
-                if connection.model.server_id == Some(server_id)
-                    && connection.model.session_id == Some(session_id)
-                    && connection.model.sequence == sequence
-                {
-                    connection.subscribed = true;
-                } else {
-                    connection.subscribed = false;
-                    tracing::warn!(
-                        "subscription cursor did not match client state; resynchronizing"
-                    );
-                    connection.request_snapshot();
-                }
-                IncomingEffect {
-                    notify: true,
-                    ..IncomingEffect::default()
-                }
-            }
+            } => IncomingEffect {
+                notify: self.connections[index].subscribed_at(server_id, session_id, sequence),
+                ..IncomingEffect::default()
+            },
             ServerMessage::Pong { .. } => {
                 self.connections[index].wake_probe = None;
                 IncomingEffect::default()
             }
+        }
+    }
+
+    /// One Session event, in order: each goes to the feature it changes.
+    fn session_event(
+        &mut self,
+        index: usize,
+        (server_id, session_id): (ServerId, SessionId),
+        sequence: u64,
+        event: SessionEvent,
+        cx: &mut Context<Self>,
+    ) -> IncomingEffect {
+        match self.connections[index].order_event(server_id, session_id, sequence, &event) {
+            EventOrder::Next => {}
+            EventOrder::Stale => return IncomingEffect::default(),
+            EventOrder::Gap => {
+                return IncomingEffect {
+                    notify: true,
+                    ..IncomingEffect::default()
+                };
+            }
+        }
+        let key = self.connections[index].key;
+        let notify;
+        let mut git_changed = false;
+        match event {
+            SessionEvent::LayoutChanged {
+                snapshot,
+                zoomed_panes,
+            } => return self.layout_changed(index, sequence, snapshot, zoomed_panes, cx),
+            // Stands in for an event this build's protocol does not include.
+            SessionEvent::Omitted => return IncomingEffect::default(),
+            SessionEvent::TaskChanged(task) => {
+                self.task_changed(key, task, cx);
+                notify = true;
+            }
+            SessionEvent::TaskRemoved { task } => {
+                self.task_removed(key, task, cx);
+                notify = true;
+            }
+            SessionEvent::Activated {
+                workspace_id,
+                tab_id,
+            } => {
+                // Someone (the CLI, an agent) asked every viewer to look here; the window
+                // drawing it comes forward among this Client's windows.
+                let changed = self.show_and_bring_forward(key, workspace_id, tab_id, cx);
+                return IncomingEffect {
+                    rebuild: false,
+                    rebuild_active: changed,
+                    notify: true,
+                };
+            }
+            SessionEvent::TerminalExited { pane_id } => {
+                notify = self.connections[index].terminal_exited(pane_id);
+            }
+            SessionEvent::AgentChanged { pane_id, agent } => {
+                self.agent_changed(key, pane_id, agent, cx);
+                notify = true;
+            }
+            SessionEvent::WorkspaceGitChanged { workspace_id, git } => {
+                self.workspace_git_changed(key, workspace_id, git);
+                git_changed = true;
+                notify = true;
+            }
+            SessionEvent::WorkspaceFilesChanged { workspace_id } => {
+                git_changed = self.workspace_files_changed(key, workspace_id);
+                notify = true;
+            }
+            SessionEvent::TerminalTitleChanged { pane_id, title } => {
+                self.connections[index].terminal_title_changed(pane_id, title);
+                notify = true;
+            }
+            SessionEvent::TerminalNotification {
+                pane_id,
+                title,
+                body,
+            } => {
+                self.notify_program(key, pane_id, title, body, cx);
+                notify = false;
+            }
+            SessionEvent::CommandFinished {
+                pane_id,
+                exit_code,
+                duration_secs,
+            } => {
+                self.command_finished(key, pane_id, exit_code, duration_secs, cx);
+                notify = false;
+            }
+            SessionEvent::TerminalProgressChanged { pane_id, progress } => {
+                self.connections[index]
+                    .model
+                    .apply_progress(pane_id, progress);
+                notify = true;
+            }
+            SessionEvent::CommandRunningChanged { pane_id, running } => {
+                self.command_running_changed(key, pane_id, running, cx);
+                notify = true;
+            }
+            SessionEvent::TerminalAttentionChanged { pane_id, attention } => {
+                notify = self.terminal_attention_changed(key, pane_id, attention);
+            }
+            SessionEvent::AgentUnseenChanged { pane_id, unseen } => {
+                notify = self.agent_unseen_changed(key, pane_id, unseen);
+            }
+            SessionEvent::ServerSettingsChanged { settings } => {
+                self.server_settings_changed(key, settings, cx);
+                notify = true;
+            }
+        }
+        IncomingEffect {
+            // A presented Diff Pane refetches its file on the rebuild.
+            rebuild: git_changed && self.presents(key),
+            notify,
+            ..IncomingEffect::default()
         }
     }
 }

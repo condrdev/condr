@@ -572,6 +572,75 @@ impl Condr {
             || first_bootstrap
     }
 
+    /// A Bootstrap on the open connection; one the model cannot take ends it.
+    pub(super) fn bootstrap_received(
+        &mut self,
+        key: ConnectionKey,
+        index: usize,
+        bootstrap: SessionBootstrap,
+        cx: &mut Context<Self>,
+    ) -> IncomingEffect {
+        let first_bootstrap = self.connections[index].model.server_id.is_none();
+        let application = match self.connections[index].apply_bootstrap(bootstrap) {
+            Ok(application) => application,
+            // Retrying would fetch the same invalid model; reconnect by hand.
+            Err(error) => return self.mark_protocol_error(key, index, error),
+        };
+        IncomingEffect {
+            rebuild: self.device_bootstrapped(key, application, first_bootstrap, false, cx),
+            rebuild_active: false,
+            notify: true,
+        }
+    }
+
+    /// A message from a newer protocol (ADR 0028); a second in a row ends the connection.
+    pub(super) fn unknown_received(
+        &mut self,
+        key: ConnectionKey,
+        index: usize,
+        unknown: UnknownMessage,
+    ) -> IncomingEffect {
+        match self.connections[index].receive_unknown(unknown, Instant::now()) {
+            Some(notify) => IncomingEffect {
+                notify,
+                ..IncomingEffect::default()
+            },
+            // No automatic reconnect: it would only fetch the same messages again.
+            // Connecting by hand retries (ADR 0028).
+            None => self.mark_protocol_error(
+                key,
+                index,
+                "this Device sends messages this build cannot read; update it".into(),
+            ),
+        }
+    }
+
+    /// The Server said it stops: the runtime that said so is remembered, since it keeps
+    /// accepting until it exits, and the connection retries.
+    pub(super) fn server_stopping(
+        &mut self,
+        key: ConnectionKey,
+        index: usize,
+        cx: &mut Context<Self>,
+    ) -> IncomingEffect {
+        let connection = &mut self.connections[index];
+        connection.stopping_runtime = connection.model.runtime_epoch;
+        self.connection_lost(key, index, "Condr stopped".into(), cx)
+    }
+
+    /// The connection ended; it retries.
+    pub(super) fn connection_lost(
+        &mut self,
+        key: ConnectionKey,
+        index: usize,
+        error: String,
+        cx: &mut Context<Self>,
+    ) -> IncomingEffect {
+        let effect = self.mark_disconnected(key, index, error);
+        self.begin_reconnect(key, cx);
+        effect
+    }
+
     /// A protocol failure cannot recover by fetching the same state again. Also cancel
     /// any reconnect timer already scheduled before this message arrived.
     pub(super) fn mark_protocol_error(

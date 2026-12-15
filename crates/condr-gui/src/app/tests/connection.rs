@@ -1,6 +1,7 @@
 use super::*;
 use crate::app::UNKNOWN_MESSAGE_WINDOW;
-use condr_core::protocol::UnknownMessage;
+use crate::app::server_connection::EventOrder;
+use condr_core::protocol::{SessionEvent, UnknownMessage};
 use std::time::{Duration, Instant};
 
 #[test]
@@ -207,6 +208,39 @@ fn typed_snapshot_rejection_retargets_the_in_flight_resync() {
     assert!(
         connection.error.is_none(),
         "a resync is not a connection failure"
+    );
+}
+
+#[test]
+fn session_events_apply_in_order_and_a_gap_asks_for_a_bootstrap() {
+    let mut connection = connection_with_io();
+    let (outgoing, outgoing_rx) = std::sync::mpsc::channel();
+    connection.outbox.queue = Some(outgoing);
+    connection.subscribed = true;
+    let event = SessionEvent::Omitted;
+
+    let another_session = connection.order_event(ServerId(1), SessionId(4), 8, &event);
+    let already_applied = connection.order_event(ServerId(1), SessionId(3), 7, &event);
+    assert!(matches!(another_session, EventOrder::Stale));
+    assert!(matches!(already_applied, EventOrder::Stale));
+    assert!(matches!(
+        connection.order_event(ServerId(1), SessionId(3), 8, &event),
+        EventOrder::Next
+    ));
+    assert_eq!(connection.model.sequence, 8);
+    assert!(outgoing_rx.try_recv().is_err());
+
+    assert!(matches!(
+        connection.order_event(ServerId(1), SessionId(3), 10, &event),
+        EventOrder::Gap
+    ));
+    assert_eq!(connection.model.sequence, 8);
+    assert!(!connection.subscribed);
+    assert_eq!(
+        outgoing_rx.try_recv().unwrap(),
+        ClientMessage::SnapshotRequest {
+            session_id: SessionId(3),
+        }
     );
 }
 

@@ -507,6 +507,97 @@ impl ServerConnection {
         true
     }
 
+    /// Where a Session event falls against this connection's cursor. A later one than the
+    /// next means events were lost: it resubscribes from a fresh Bootstrap.
+    pub(super) fn order_event(
+        &mut self,
+        server_id: ServerId,
+        session_id: SessionId,
+        sequence: u64,
+        event: &SessionEvent,
+    ) -> EventOrder {
+        if !self.is_session(server_id, session_id) {
+            return EventOrder::Stale;
+        }
+        if sequence != self.model.sequence.saturating_add(1) {
+            if sequence > self.model.sequence {
+                self.subscribed = false;
+                self.subscription_pending = false;
+                self.request_snapshot();
+                return EventOrder::Gap;
+            }
+            return EventOrder::Stale;
+        }
+        // A malformed layout must not advance the last validated model cursor; a valid one
+        // advances it once applied.
+        if !matches!(event, SessionEvent::LayoutChanged { .. }) {
+            self.model.sequence = sequence;
+        }
+        EventOrder::Next
+    }
+
+    /// A Pane's program ended; one this connection never saw means it missed the Pane, so
+    /// it asks for a Bootstrap. Says whether to repaint.
+    pub(super) fn terminal_exited(&mut self, pane_id: PaneId) -> bool {
+        if self.model.terminals.contains_key(&pane_id) {
+            self.model.exited.insert(pane_id);
+            true
+        } else {
+            self.request_snapshot()
+        }
+    }
+
+    /// A Pane's title, which as reliable metadata can precede its first visual frame.
+    pub(super) fn terminal_title_changed(&mut self, pane_id: PaneId, title: Option<String>) {
+        match title {
+            Some(title) => {
+                self.model.terminal_titles.insert(pane_id, title);
+            }
+            None => {
+                self.model.terminal_titles.remove(&pane_id);
+            }
+        }
+    }
+
+    /// The Server confirmed the subscription this connection asked for at `sequence`; one
+    /// that does not match what it holds resynchronizes. Says whether to repaint.
+    pub(super) fn subscribed_at(
+        &mut self,
+        server_id: ServerId,
+        session_id: SessionId,
+        sequence: u64,
+    ) -> bool {
+        if !self.subscription_pending {
+            return false;
+        }
+        self.subscription_pending = false;
+        if self.is_session(server_id, session_id) && self.model.sequence == sequence {
+            self.subscribed = true;
+        } else {
+            self.subscribed = false;
+            tracing::warn!("subscription cursor did not match client state; resynchronizing");
+            self.request_snapshot();
+        }
+        true
+    }
+
+    /// The Server refused the subscription; says whether to repaint.
+    pub(super) fn subscription_rejected(
+        &mut self,
+        server_id: ServerId,
+        session_id: SessionId,
+        reason: String,
+    ) -> bool {
+        if !self.recover_rejected_subscription(server_id, session_id) {
+            return false;
+        }
+        tracing::warn!(
+            reason,
+            "the Server rejected the subscription; resynchronizing"
+        );
+        true
+    }
+
     /// Whether a message names the Session this connection holds; one for another is stale.
     pub(super) fn is_session(&self, server_id: ServerId, session_id: SessionId) -> bool {
         self.model.server_id == Some(server_id) && self.model.session_id == Some(session_id)
@@ -595,7 +686,31 @@ fn local_server_is_stale(endpoint: &Endpoint, this: &str, server: &str) -> bool 
         )
 }
 
+/// Where a Session event falls against a connection's cursor.
+pub(super) enum EventOrder {
+    /// The next one: apply it.
+    Next,
+    /// Another Session's, or one already applied: drop it.
+    Stale,
+    /// Events were lost; a fresh Bootstrap is on its way.
+    Gap,
+}
+
 impl Condr {
+    /// A Device's settings changed: the connection holds them, and this machine's proxy
+    /// follows.
+    pub(super) fn server_settings_changed(
+        &mut self,
+        key: ConnectionKey,
+        settings: condr_core::protocol::ServerSettings,
+        cx: &mut App,
+    ) {
+        if let Some(connection) = self.connection_mut(key) {
+            connection.model.settings = settings;
+        }
+        self.sync_local_settings(key, cx);
+    }
+
     /// This machine's proxy reaches the GUI's own HTTP client; a remote Device's does not.
     pub(super) fn sync_local_settings(&self, key: ConnectionKey, cx: &mut App) {
         if let Some(connection) = self

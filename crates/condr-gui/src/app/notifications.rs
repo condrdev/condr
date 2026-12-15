@@ -93,6 +93,20 @@ impl Condr {
         self.notify_pane(key, pane_id, title, Some(body), cx);
     }
 
+    /// A shell command ended in a Pane: the Run configuration whose Tab it is has stopped
+    /// starting, and a long one is announced.
+    pub(super) fn command_finished(
+        &mut self,
+        key: ConnectionKey,
+        pane_id: PaneId,
+        exit_code: Option<i32>,
+        duration_secs: u64,
+        cx: &mut Context<Self>,
+    ) {
+        self.run_seen(key, pane_id, cx);
+        self.notify_command(key, pane_id, exit_code, duration_secs, cx);
+    }
+
     /// A long shell command ended in a Pane the user is not looking at (ADR 0055).
     pub(super) fn notify_command(
         &self,
