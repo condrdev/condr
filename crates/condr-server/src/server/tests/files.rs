@@ -358,3 +358,237 @@ fn the_repository_a_path_or_a_git_history_request_names_answers() {
     thread.join().unwrap().unwrap();
     let _ = std::fs::remove_dir_all(root);
 }
+
+/// The Preview Pane's reads and writes (ADR 0018, ADR 0045) and the Root Directory chooser
+/// answer through the connection, and a Workspace the Server does not know is refused.
+#[test]
+fn files_are_read_written_and_browsed_through_the_connection() {
+    let root = std::env::temp_dir().join(format!(
+        "condr-server-file-requests-{}-{}",
+        std::process::id(),
+        unique_suffix()
+    ));
+    std::fs::create_dir_all(root.join("dir")).unwrap();
+    std::fs::write(root.join("notes.txt"), "one\n").unwrap();
+
+    let (handle, endpoint, thread) = start();
+    let connection = ClientConnection::connect(&endpoint, "file-requests").unwrap();
+    let bootstrap = connection.bootstrap().unwrap().clone();
+    let mut stream = connection.into_stream();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let workspace_id = handle
+        .state
+        .lock()
+        .unwrap()
+        .session
+        .create_workspace(root.clone())
+        .unwrap();
+    let (server_id, session_id) = (bootstrap.server_id, bootstrap.session_id);
+    let unknown = WorkspaceId::from_u64(999);
+    let mut ask = |message: ClientMessage| {
+        condr_core::protocol::write_message(&mut stream, &message).unwrap();
+        wait_for_message(&mut stream, |reply| {
+            matches!(
+                reply,
+                ServerMessage::FileContent { .. }
+                    | ServerMessage::FileMutated { .. }
+                    | ServerMessage::BrowsedDirectory { .. }
+            )
+        })
+    };
+    let read = |ask: &mut dyn FnMut(ClientMessage) -> ServerMessage, workspace_id| {
+        let ServerMessage::FileContent { result, .. } = ask(ClientMessage::ReadFile {
+            server_id,
+            session_id,
+            request_id: 1,
+            workspace_id,
+            path: "notes.txt".into(),
+        }) else {
+            unreachable!("ReadFile is answered with FileContent");
+        };
+        result
+    };
+    let Ok(condr_core::FileContent::Text {
+        text,
+        version: Some(version),
+        ..
+    }) = read(&mut ask, workspace_id)
+    else {
+        panic!("notes.txt reads as text that can be saved back");
+    };
+    assert_eq!(text, "one\n");
+    assert_eq!(read(&mut ask, unknown), Err("unknown Workspace".into()));
+
+    let mutate = |ask: &mut dyn FnMut(ClientMessage) -> ServerMessage, workspace_id, base| {
+        let ServerMessage::FileMutated { result, .. } = ask(ClientMessage::MutateFile {
+            server_id,
+            session_id,
+            request_id: 2,
+            workspace_id,
+            mutation: FileMutation::Write {
+                path: "notes.txt".into(),
+                text: "two\n".into(),
+                base: Some(base),
+            },
+        }) else {
+            unreachable!("MutateFile is answered with FileMutated");
+        };
+        result
+    };
+    assert_eq!(
+        mutate(&mut ask, workspace_id, version),
+        FileMutationResult::Done {
+            version: Some(condr_core::file_version(b"two\n"))
+        }
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("notes.txt")).unwrap(),
+        "two\n"
+    );
+    assert_eq!(
+        mutate(&mut ask, workspace_id, version),
+        FileMutationResult::Conflict,
+        "a write from a version the file no longer has"
+    );
+    assert_eq!(
+        mutate(&mut ask, unknown, version),
+        FileMutationResult::Failed("unknown Workspace".into())
+    );
+
+    let ServerMessage::BrowsedDirectory { result, .. } = ask(ClientMessage::BrowseDirectory {
+        request_id: 3,
+        path: root.clone(),
+    }) else {
+        unreachable!("BrowseDirectory is answered with BrowsedDirectory");
+    };
+    let names: Vec<String> = result
+        .unwrap()
+        .listing
+        .entries
+        .into_iter()
+        .map(|entry| entry.name)
+        .collect();
+    assert_eq!(names, ["dir"], "the chooser lists directories only");
+
+    handle.stop();
+    thread.join().unwrap().unwrap();
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// Changes' diffs (ADR 0017, ADR 0046), Create Worktree's branches (ADR 0083) and Remove
+/// Worktree's preview (ADR 0085) answer through the connection, and a Workspace the Server
+/// does not know is refused.
+#[test]
+fn diffs_branches_and_a_removal_preview_answer_through_the_connection() {
+    let root = std::env::temp_dir().join(format!(
+        "condr-server-git-requests-{}-{}",
+        std::process::id(),
+        unique_suffix()
+    ));
+    std::fs::create_dir_all(&root).unwrap();
+    run_git(&root, &["init", "-q", "-b", "main"]);
+    run_git(&root, &["config", "user.email", "condr@example.com"]);
+    run_git(&root, &["config", "user.name", "Condr"]);
+    run_git(&root, &["config", "commit.gpgsign", "false"]);
+    run_git(&root, &["config", "core.autocrlf", "false"]);
+    std::fs::write(root.join("notes.txt"), "one\n").unwrap();
+    run_git(&root, &["add", "notes.txt"]);
+    run_git(&root, &["commit", "-q", "-m", "notes"]);
+    std::fs::write(root.join("notes.txt"), "two\n").unwrap();
+
+    let (handle, endpoint, thread) = start();
+    let connection = ClientConnection::connect(&endpoint, "git-requests").unwrap();
+    let bootstrap = connection.bootstrap().unwrap().clone();
+    let mut stream = connection.into_stream();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let (workspace_id, head) = {
+        let mut state = handle.state.lock().unwrap();
+        let workspace_id = state.session.create_workspace(root.clone()).unwrap();
+        let git = discover_repository(&root).unwrap().unwrap();
+        let head = git.head().unwrap().to_owned();
+        state
+            .workspace_git
+            .insert(workspace_id, vec![RepositoryGit::discovered(git)]);
+        (workspace_id, head)
+    };
+    let (server_id, session_id) = (bootstrap.server_id, bootstrap.session_id);
+    let unknown = WorkspaceId::from_u64(999);
+    let mut ask = |message: ClientMessage| {
+        condr_core::protocol::write_message(&mut stream, &message).unwrap();
+        wait_for_message(&mut stream, |reply| {
+            matches!(
+                reply,
+                ServerMessage::GitDiff { .. }
+                    | ServerMessage::GitBranches { .. }
+                    | ServerMessage::WorktreeRemoval { .. }
+            )
+        })
+    };
+    let diff = |ask: &mut dyn FnMut(ClientMessage) -> ServerMessage,
+                workspace_id,
+                commit: Option<String>| {
+        let ServerMessage::GitDiff { result, .. } = ask(ClientMessage::GitDiff {
+            server_id,
+            session_id,
+            request_id: 1,
+            workspace_id,
+            path: "notes.txt".into(),
+            against: DiffBase::Head,
+            full_context: false,
+            commit,
+        }) else {
+            unreachable!("GitDiff is answered with GitDiff");
+        };
+        result
+    };
+    let has_hunks = |diff: condr_core::FileDiff| matches!(diff.content, condr_core::FileDiffContent::Text { hunks } if !hunks.is_empty());
+    assert!(has_hunks(diff(&mut ask, workspace_id, None).unwrap()));
+    assert!(has_hunks(diff(&mut ask, workspace_id, Some(head)).unwrap()));
+    assert_eq!(
+        diff(&mut ask, unknown, None),
+        Err("unknown Workspace".into())
+    );
+
+    let branches = |ask: &mut dyn FnMut(ClientMessage) -> ServerMessage, workspace_id| {
+        let ServerMessage::GitBranches { result, .. } = ask(ClientMessage::GitBranches {
+            server_id,
+            session_id,
+            request_id: 2,
+            workspace_id,
+            fetch: false,
+            start: None,
+        }) else {
+            unreachable!("GitBranches is answered with GitBranches");
+        };
+        result
+    };
+    let listed = branches(&mut ask, workspace_id).unwrap();
+    assert_eq!(listed.local, ["main"]);
+    assert!(listed.remote.is_empty());
+    assert_eq!(branches(&mut ask, unknown), Err("unknown Workspace".into()));
+
+    let removal = |ask: &mut dyn FnMut(ClientMessage) -> ServerMessage, workspace_id| {
+        let ServerMessage::WorktreeRemoval { result, .. } = ask(ClientMessage::WorktreeRemoval {
+            server_id,
+            session_id,
+            request_id: 3,
+            workspace_id,
+        }) else {
+            unreachable!("WorktreeRemoval is answered with WorktreeRemoval");
+        };
+        result
+    };
+    assert_eq!(
+        removal(&mut ask, workspace_id),
+        Err("Condr can only remove worktrees it created".into())
+    );
+    assert_eq!(removal(&mut ask, unknown), Err("unknown Workspace".into()));
+
+    handle.stop();
+    thread.join().unwrap().unwrap();
+    let _ = std::fs::remove_dir_all(root);
+}
