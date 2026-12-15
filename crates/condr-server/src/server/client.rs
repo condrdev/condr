@@ -1217,26 +1217,43 @@ pub(super) fn handle_client(
                 workspace_id,
                 path,
             } => {
-                // The listing reads the disk: never under the state lock. The ignore rules
-                // are those of the repository the directory is in, if any (ADR 0073).
+                // The listing reads the disk, which may be a slow mount: never under the state
+                // lock, nor on this loop, which also carries the Client's terminal input. The
+                // ignore rules are those of the repository the directory is in, if any (ADR
+                // 0073).
                 let repository = repository_holding(&state, workspace_id, &path);
-                let result =
-                    workspace_root(&state, server_id, session_id, workspace_id).and_then(|root| {
-                        let mut listing = condr_core::list_directory(&root, &path)?;
-                        if let Some(repository) = repository {
-                            repository.mark_ignored(&path, &mut listing);
-                        }
-                        Ok(listing)
-                    });
-                queue_message(
-                    &outbound,
-                    ServerMessage::Directory {
-                        request_id,
-                        workspace_id,
-                        path,
-                        result,
-                    },
-                )
+                let root = workspace_root(&state, server_id, session_id, workspace_id);
+                let outbound = outbound.clone();
+                #[cfg(test)]
+                let state = Arc::clone(&state);
+                thread::spawn(move || {
+                    let result = answer_or_fail(
+                        || {
+                            #[cfg(test)]
+                            RuntimeState::panic_if_injected(
+                                &state,
+                                "list-directory",
+                                workspace_id.as_u64(),
+                            );
+                            let mut listing = condr_core::list_directory(&root?, &path)?;
+                            if let Some(repository) = repository {
+                                repository.mark_ignored(&path, &mut listing);
+                            }
+                            Ok(listing)
+                        },
+                        Err,
+                    );
+                    queue_message(
+                        &outbound,
+                        ServerMessage::Directory {
+                            request_id,
+                            workspace_id,
+                            path,
+                            result,
+                        },
+                    )
+                });
+                false
             }
             ClientMessage::ReadFile {
                 server_id,
@@ -1245,17 +1262,35 @@ pub(super) fn handle_client(
                 workspace_id,
                 path,
             } => {
-                let result = workspace_root(&state, server_id, session_id, workspace_id)
-                    .and_then(|root| condr_core::read_file(&root, &path));
-                queue_message(
-                    &outbound,
-                    ServerMessage::FileContent {
-                        request_id,
-                        workspace_id,
-                        path,
-                        result,
-                    },
-                )
+                // As a listing.
+                let root = workspace_root(&state, server_id, session_id, workspace_id);
+                let outbound = outbound.clone();
+                #[cfg(test)]
+                let state = Arc::clone(&state);
+                thread::spawn(move || {
+                    let result = answer_or_fail(
+                        || {
+                            #[cfg(test)]
+                            RuntimeState::panic_if_injected(
+                                &state,
+                                "read-file",
+                                workspace_id.as_u64(),
+                            );
+                            condr_core::read_file(&root?, &path)
+                        },
+                        Err,
+                    );
+                    queue_message(
+                        &outbound,
+                        ServerMessage::FileContent {
+                            request_id,
+                            workspace_id,
+                            path,
+                            result,
+                        },
+                    )
+                });
+                false
             }
             ClientMessage::MutateFile {
                 server_id,

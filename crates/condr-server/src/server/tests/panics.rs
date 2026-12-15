@@ -221,3 +221,66 @@ fn an_agent_start_that_panics_is_answered_with_an_error() {
     drop(stream);
     thread.join().unwrap().unwrap();
 }
+
+/// Files' listings and the Preview Pane's reads run off the Client's loop, since a slow
+/// mount would stall its terminal input; a panic there answers the request with an error
+/// and the connection stays (ADR 0053).
+#[test]
+fn a_listing_or_a_file_read_that_panics_is_answered_with_an_error() {
+    let (handle, endpoint, thread) = start();
+    let connection = ClientConnection::connect(&endpoint, "file-read-panics").unwrap();
+    let bootstrap = connection.bootstrap().unwrap().clone();
+    let mut stream = connection.into_stream();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let root = empty_root();
+    std::fs::write(root.join("notes.txt"), "notes\n").unwrap();
+    let workspace_id = {
+        let mut state = handle.state.lock().unwrap();
+        let workspace_id = state.session.create_workspace(root).unwrap();
+        for site in ["list-directory", "read-file"] {
+            state.injected_panics.insert((site, workspace_id.as_u64()));
+        }
+        workspace_id
+    };
+    let (server_id, session_id) = (bootstrap.server_id, bootstrap.session_id);
+    let mut ask = |message: ClientMessage| {
+        condr_core::protocol::write_message(&mut stream, &message).unwrap();
+        wait_for_message(&mut stream, |reply| {
+            matches!(
+                reply,
+                ServerMessage::Directory { .. } | ServerMessage::FileContent { .. }
+            )
+        })
+    };
+    let list = |ask: &mut dyn FnMut(ClientMessage) -> ServerMessage| {
+        let ServerMessage::Directory { result, .. } = ask(ClientMessage::ListDirectory {
+            server_id,
+            session_id,
+            request_id: 1,
+            workspace_id,
+            path: RelativePathBuf::new(),
+        }) else {
+            unreachable!("ListDirectory is answered with Directory");
+        };
+        result
+    };
+    let ServerMessage::FileContent { result: read, .. } = ask(ClientMessage::ReadFile {
+        server_id,
+        session_id,
+        request_id: 2,
+        workspace_id,
+        path: "notes.txt".into(),
+    }) else {
+        unreachable!("ReadFile is answered with FileContent");
+    };
+    assert!(read.is_err_and(|reason| reason.contains("internal error")));
+    let failed = list(&mut ask).unwrap_err();
+    assert!(failed.contains("internal error"), "{failed}");
+    // The next request is answered as it always was.
+    assert_eq!(list(&mut ask).unwrap().entries[0].name, "notes.txt");
+
+    handle.stop();
+    thread.join().unwrap().unwrap();
+}
