@@ -191,7 +191,8 @@ pub(super) fn files_mutated(
     if let (FileMutation::Rename { from, to }, FileMutationResult::Done { .. }) = (mutation, result)
     {
         let mut candidate = state.session.clone();
-        // A layout change that asks no Client to show it.
+        // A layout change that asks no Client to show it, and follows a file already
+        // moved, so not through `Layouts`, which a stopping Server refuses.
         if candidate.follow_rename(workspace_id, from, to) {
             match commit_layout_candidate(&mut state, candidate, None, None) {
                 Ok(effect) => state.publish_background(effect.event),

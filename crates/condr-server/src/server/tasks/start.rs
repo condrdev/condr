@@ -3,7 +3,7 @@
 //! failure before it undoes only what this Start made, and nothing after it is undone. A
 //! new worktree's setup moves the commit point to its start (ADR 0084).
 
-use super::launch::{LaunchFailure, commit_layout};
+use super::launch::LaunchFailure;
 use super::*;
 use condr_core::WorktreeSetup;
 use condr_core::agent_discovery::AgentInstallation;
@@ -420,17 +420,13 @@ fn prepare(
     };
     match plan {
         Plan::Existing(workspace_id) => {
-            let result = commit_layout(state, lifecycle, |state| {
-                apply_layout_command(
-                    state,
-                    LayoutCommand::CreateTab {
-                        workspace_id: *workspace_id,
-                        name: Some(title.to_owned()),
-                        cwd_from: None,
-                    },
-                )
-            })
-            .map_err(failed)?;
+            let result = Layouts::own(state, lifecycle)
+                .apply(LayoutCommand::CreateTab {
+                    workspace_id: *workspace_id,
+                    name: Some(title.to_owned()),
+                    cwd_from: None,
+                })
+                .map_err(failed)?;
             match result {
                 LayoutResult::TabCreated { tab_id, pane_id } => {
                     made.tab = Some(tab_id);
@@ -465,11 +461,12 @@ fn prepare(
                 })
                 .map_err(|refusal| failed(refusal.into()))?,
             };
-            let result = commit_layout(state, lifecycle, |state| {
-                let effect = apply_prepared_external_layout(state, prepared);
-                claimed(state, id, effect)
-            })
-            .map_err(failed)?;
+            let result = Layouts::own(state, lifecycle)
+                .commit(|state| {
+                    let effect = apply_prepared_external_layout(state, prepared);
+                    claimed(state, id, effect)
+                })
+                .map_err(failed)?;
             created(result, made)
         }
         Plan::NewWorktree {
@@ -517,11 +514,12 @@ fn prepare(
                     made.branch = Some((parent.clone(), branch.clone(), commit.to_owned()));
                 }
             }
-            let result = commit_layout(state, lifecycle, |state| {
-                let effect = apply_prepared_external_layout(state, prepared);
-                claimed(state, id, effect)
-            })
-            .map_err(failed)?;
+            let result = Layouts::own(state, lifecycle)
+                .commit(|state| {
+                    let effect = apply_prepared_external_layout(state, prepared);
+                    claimed(state, id, effect)
+                })
+                .map_err(failed)?;
             created(result, made)
         }
     }
@@ -734,6 +732,7 @@ pub(in crate::server) fn undo_failed(
         }
     };
     if let Some(command) = close {
+        // Not through `Layouts`: an undo happens even as the Server stops.
         let removed = {
             let mut state = state.lock().or_abort();
             match apply_layout_command(&mut state, command) {

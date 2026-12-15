@@ -1,7 +1,7 @@
 mod operation;
 
 use super::*;
-pub(super) use operation::ClientLayouts;
+pub(super) use operation::{ClientLayouts, Layouts};
 
 pub(super) struct LayoutEffect {
     pub(super) result: LayoutResult,
@@ -239,7 +239,29 @@ pub(super) fn external_layout_plan(
             restart: *restart,
             scripts: state.scripts_directory.clone(),
         },
-        _ => return Ok(None),
+        LayoutCommand::CreateTab { .. }
+        | LayoutCommand::RenameWorkspace { .. }
+        | LayoutCommand::RenameTab { .. }
+        | LayoutCommand::ActivateWorkspace { .. }
+        | LayoutCommand::ActivateTab { .. }
+        | LayoutCommand::MoveWorkspace { .. }
+        | LayoutCommand::MoveTab { .. }
+        | LayoutCommand::SplitPane { .. }
+        | LayoutCommand::FocusPane { .. }
+        | LayoutCommand::FocusPaneDirection { .. }
+        | LayoutCommand::ResizePane { .. }
+        | LayoutCommand::SetSplitRatios { .. }
+        | LayoutCommand::SwapPane { .. }
+        | LayoutCommand::SwapPanes { .. }
+        | LayoutCommand::MovePane { .. }
+        | LayoutCommand::TogglePaneZoom { .. }
+        | LayoutCommand::ClosePane { .. }
+        | LayoutCommand::CloseTab { .. }
+        | LayoutCommand::CloseWorkspace { .. }
+        | LayoutCommand::ShowViewer { .. }
+        | LayoutCommand::MoveTabInto { .. }
+        | LayoutCommand::MovePaneToNewTab { .. }
+        | LayoutCommand::MoveTabBeside { .. } => return Ok(None),
     };
     Ok(Some(plan))
 }
@@ -558,7 +580,9 @@ pub(super) fn approve_external_layout(
                 }
             }
         }
-        _ => {}
+        PreparedExternalLayout::RunCommand { .. }
+        | PreparedExternalLayout::CreateWorkspace { .. }
+        | PreparedExternalLayout::RemoveWorktree { .. } => {}
     }
     Ok(())
 }
@@ -680,7 +704,11 @@ pub(super) fn finish_external_layout(
                 }
             }
         }
-        prepared => Ok(prepared),
+        prepared @ (PreparedExternalLayout::RunCommand { .. }
+        | PreparedExternalLayout::CreateWorkspace { .. }
+        | PreparedExternalLayout::CreateWorktree { .. }
+        | PreparedExternalLayout::OpenWorktree { .. }
+        | PreparedExternalLayout::RemoveWorktree { .. }) => Ok(prepared),
     }
 }
 
@@ -698,7 +726,14 @@ pub(super) fn cancel_prepared_external_layout(
             made_directory: true,
             ..
         } => remove_made_directory(&root),
-        _ => {}
+        PreparedExternalLayout::CreateWorkspace {
+            made_directory: false,
+            ..
+        }
+        | PreparedExternalLayout::RunCommand { .. }
+        | PreparedExternalLayout::OpenWorktree { .. }
+        | PreparedExternalLayout::RemoveWorktreeReady { .. }
+        | PreparedExternalLayout::RemoveWorktree { .. } => {}
     }
     Ok(())
 }
@@ -1030,11 +1065,44 @@ pub(super) fn apply_layout_command(
     Ok(effect)
 }
 
-pub(super) fn layout_command_needs_cwd_observation(command: &LayoutCommand) -> bool {
-    matches!(
-        command,
-        LayoutCommand::CreateTab { .. } | LayoutCommand::SplitPane { .. }
-    )
+/// The Pane a new Pane of `command` takes its cwd from (ADR 0005), with the Workspace that
+/// Pane must be in; `None` for a command whose new Pane, if any, inherits none.
+pub(super) fn layout_cwd_source(command: &LayoutCommand) -> Option<(PaneId, Option<WorkspaceId>)> {
+    match command {
+        LayoutCommand::CreateTab {
+            workspace_id,
+            cwd_from,
+            ..
+        } => cwd_from.map(|pane_id| (pane_id, Some(*workspace_id))),
+        LayoutCommand::SplitPane { pane_id, .. } => Some((*pane_id, None)),
+        LayoutCommand::CreateWorkspace { .. }
+        | LayoutCommand::CreateWorkspaceDirectory { .. }
+        | LayoutCommand::CreateWorktree { .. }
+        | LayoutCommand::RunCommand { .. }
+        | LayoutCommand::OpenWorktree { .. }
+        | LayoutCommand::RemoveWorktree { .. }
+        | LayoutCommand::RenameWorkspace { .. }
+        | LayoutCommand::RenameTab { .. }
+        | LayoutCommand::ActivateWorkspace { .. }
+        | LayoutCommand::ActivateTab { .. }
+        | LayoutCommand::MoveWorkspace { .. }
+        | LayoutCommand::MoveTab { .. }
+        | LayoutCommand::FocusPane { .. }
+        | LayoutCommand::FocusPaneDirection { .. }
+        | LayoutCommand::ResizePane { .. }
+        | LayoutCommand::SetSplitRatios { .. }
+        | LayoutCommand::SwapPane { .. }
+        | LayoutCommand::SwapPanes { .. }
+        | LayoutCommand::MovePane { .. }
+        | LayoutCommand::TogglePaneZoom { .. }
+        | LayoutCommand::ClosePane { .. }
+        | LayoutCommand::CloseTab { .. }
+        | LayoutCommand::CloseWorkspace { .. }
+        | LayoutCommand::ShowViewer { .. }
+        | LayoutCommand::MoveTabInto { .. }
+        | LayoutCommand::MovePaneToNewTab { .. }
+        | LayoutCommand::MoveTabBeside { .. } => None,
+    }
 }
 
 pub(super) fn commit_layout_candidate(

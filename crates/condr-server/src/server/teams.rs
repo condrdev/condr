@@ -37,6 +37,10 @@ fn error(code: &str, message: impl Into<String>) -> TeamError {
     TeamError::new(code, message)
 }
 
+fn stopping() -> TeamError {
+    error(team_error::SERVER_STOPPING, "the Server is stopping")
+}
+
 fn now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -223,11 +227,12 @@ impl RuntimeState {
     }
 
     /// What one request on the lock does; `Start` and `AddMember` go to `start` instead.
-    /// Panes it closes come back to be dropped off the lock.
+    /// The Panes it closes come back in `closing`, to close off the lock as any layout
+    /// change closes them.
     pub(super) fn team_command(
         &mut self,
         command: TeamCommand,
-        removed: &mut Vec<TerminalRuntime>,
+        closing: &mut Vec<PaneId>,
     ) -> Result<TeamResponse, TeamError> {
         match command {
             TeamCommand::List => {
@@ -272,10 +277,10 @@ impl RuntimeState {
                     }),
                     RunAction::Send { to, message } => self.team_send(run, caller, &to, message),
                     RunAction::RemoveMember { member } => {
-                        self.team_remove_member(run, caller, &member, removed)
+                        self.team_remove_member(run, caller, &member, closing)
                     }
                     RunAction::Stop { close_members } => {
-                        self.team_stop(run, caller, close_members, removed)
+                        self.team_stop(run, caller, close_members, closing)
                     }
                     RunAction::AddMember { .. } => unreachable!("a Member starts off the lock"),
                 }
@@ -590,7 +595,7 @@ impl RuntimeState {
         run: TeamRunId,
         caller: Option<PaneId>,
         member: &str,
-        removed: &mut Vec<TerminalRuntime>,
+        closing: &mut Vec<PaneId>,
     ) -> Result<TeamResponse, TeamError> {
         let record = self.going_run(run)?;
         self.check_may_lead(run, caller)?;
@@ -606,8 +611,7 @@ impl RuntimeState {
                 "the Leader is not removed; stop the run instead",
             ));
         }
-        let pane_id = found.pane;
-        self.close_team_pane(pane_id, removed)?;
+        closing.push(found.pane);
         Ok(TeamResponse::Done)
     }
 
@@ -616,7 +620,7 @@ impl RuntimeState {
         run: TeamRunId,
         caller: Option<PaneId>,
         close_members: bool,
-        removed: &mut Vec<TerminalRuntime>,
+        closing: &mut Vec<PaneId>,
     ) -> Result<TeamResponse, TeamError> {
         let record = self.going_run(run)?;
         self.check_may_lead(run, caller)?;
@@ -629,26 +633,9 @@ impl RuntimeState {
             .collect::<Vec<_>>();
         self.end_team_run(run);
         if close_members {
-            for pane in members {
-                self.close_team_pane(pane, removed)?;
-            }
+            closing.extend(members);
         }
         Ok(TeamResponse::Run(self.run_status(run)))
-    }
-
-    fn close_team_pane(
-        &mut self,
-        pane_id: PaneId,
-        removed: &mut Vec<TerminalRuntime>,
-    ) -> Result<(), TeamError> {
-        if self.session.pane(pane_id).is_none() {
-            return Ok(());
-        }
-        let effect = apply_layout_command(self, LayoutCommand::ClosePane { pane_id })
-            .map_err(|reason| error(team_error::INTERNAL_ERROR, reason))?;
-        self.publish_background(effect.event);
-        removed.extend(effect.removed_terminals);
-        Ok(())
     }
 
     /// Ends a run: nothing more is delivered, waiting messages are undelivered, and its
@@ -1098,10 +1085,31 @@ pub(super) fn handle_team_request(
         });
         return false;
     }
-    let mut removed = Vec::new();
-    let result = state.lock().or_abort().team_command(command, &mut removed);
-    // The shells end off the lock.
-    drop(removed);
+    let closes = matches!(
+        command,
+        TeamCommand::Run {
+            action: RunAction::RemoveMember { .. }
+                | RunAction::Stop {
+                    close_members: true
+                },
+            ..
+        }
+    );
+    if closes && lifecycle.is_stopping() {
+        return reply_team(outbound, request_id, Err(stopping()));
+    }
+    let mut closing = Vec::new();
+    let result = state.lock().or_abort().team_command(command, &mut closing);
+    let layouts = Layouts::own(state, lifecycle);
+    for pane_id in closing {
+        // Gone already, or the Server began to stop: the Pane is no longer the run's.
+        if let Err(reason) = layouts.apply(LayoutCommand::ClosePane { pane_id }) {
+            tracing::warn!(
+                pane = pane_id.as_u64(),
+                "a Team's Pane stays open: {reason}"
+            );
+        }
+    }
     reply_team(outbound, request_id, result)
 }
 

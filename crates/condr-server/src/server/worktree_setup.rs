@@ -545,14 +545,10 @@ fn restart_in_new_tab(
         tab_id,
         name,
     } = restart;
-    let restarted = launch::commit_layout(state, lifecycle, |state| {
-        apply_layout_command(state, LayoutCommand::CloseTab { tab_id })
-    })
-    .and_then(|_| {
-        launch::commit_layout(state, lifecycle, |state| {
-            open_run_tab(state, workspace_id, name, script)
-        })
-    });
+    let layouts = Layouts::own(state, lifecycle);
+    let restarted = layouts
+        .apply(LayoutCommand::CloseTab { tab_id })
+        .and_then(|_| layouts.commit(|state| open_run_tab(state, workspace_id, name, script)));
     if let Err(error) = restarted {
         tracing::warn!(%error, "could not restart the run configuration in a new Tab");
     }

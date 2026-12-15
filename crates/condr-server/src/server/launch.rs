@@ -67,24 +67,6 @@ pub(super) fn shim_refusal(
     })
 }
 
-/// Commits one layout change under the lock and starts the shells it made.
-pub(super) fn commit_layout(
-    state: &Arc<Mutex<RuntimeState>>,
-    lifecycle: &Arc<ServerLifecycle>,
-    apply: impl FnOnce(&mut RuntimeState) -> Result<LayoutEffect, String>,
-) -> Result<LayoutResult, String> {
-    let mut guard = state.lock().or_abort();
-    if lifecycle.is_stopping() {
-        return Err("the Server is stopping".into());
-    }
-    let effect = apply(&mut guard)?;
-    guard.publish_background(effect.event);
-    drop(guard);
-    start_monitors(state, lifecycle, effect.started_terminals);
-    drop(effect.removed_terminals);
-    Ok(effect.result)
-}
-
 /// Waits for `pane_id`'s shell, types the Agent's command with `args` and, under the same
 /// lock, runs `commit`: nothing after it is undone.
 pub(super) fn type_command(

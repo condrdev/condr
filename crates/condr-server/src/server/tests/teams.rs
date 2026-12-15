@@ -29,8 +29,13 @@ fn team(name: &str) -> Team {
 }
 
 fn command(state: &mut RuntimeState, command: TeamCommand) -> Result<TeamResponse, TeamError> {
-    let mut removed = Vec::new();
-    state.team_command(command, &mut removed)
+    let mut closing = Vec::new();
+    let result = state.team_command(command, &mut closing);
+    // As `handle_team_request` closes them, off the lock.
+    for pane_id in closing {
+        apply_layout_command(state, LayoutCommand::ClosePane { pane_id }).unwrap();
+    }
+    result
 }
 
 fn code(result: Result<TeamResponse, TeamError>) -> String {
@@ -395,6 +400,59 @@ fn only_the_leader_or_an_outsider_changes_the_run() {
         code(send(&mut state, Some(panes[0]), "leader")),
         team_error::TEAM_RUN_ENDED
     );
+}
+
+/// A stopping Server closes no Team's Panes, as it closes none a Client asks it to, and
+/// leaves the run as it was.
+#[test]
+fn a_stopping_server_closes_no_members() {
+    let mut state = RuntimeState::new(test_endpoint().as_local_path().unwrap());
+    let (workspace, panes) = workspace_of_four(&mut state);
+    run_in(&mut state, workspace, panes);
+    let server_id = state.server_id;
+    let state = Arc::new(Mutex::new(state));
+    let lifecycle = Arc::new(ServerLifecycle::default());
+    lifecycle.begin_stop();
+    let (outbound, receiver) = ClientWriter::channel();
+    let requester = Requester {
+        client_id: 1,
+        state: Arc::clone(&state),
+        lifecycle: Arc::clone(&lifecycle),
+        layouts: ClientLayouts::new(1, Arc::clone(&state), lifecycle, outbound.clone()),
+        outbound,
+        may_administer: true,
+        peer_key: None,
+    };
+
+    for action in [
+        RunAction::RemoveMember {
+            member: "dev-1".into(),
+        },
+        RunAction::Stop {
+            close_members: true,
+        },
+    ] {
+        let command = TeamCommand::Run {
+            target: RunTarget::Caller,
+            caller: Some(panes[0]),
+            action,
+        };
+        assert!(!crate::server::teams::handle_team_request(
+            &requester, server_id, 1, command
+        ));
+        let Some(ClientWriteItem::Reliable(reply)) = receiver.recv() else {
+            panic!("a Team request is answered");
+        };
+        let ServerMessage::Team { result, .. } =
+            condr_core::protocol::read_message(&mut std::io::Cursor::new(reply)).unwrap()
+        else {
+            panic!("a Team reply");
+        };
+        assert_eq!(code(result), team_error::SERVER_STOPPING);
+    }
+    let state = state.lock().unwrap();
+    assert!(panes.iter().all(|pane| state.session.pane(*pane).is_some()));
+    assert!(!record(&state).ended);
 }
 
 /// ADR 0082: a Member's Pane closing takes it out and leaves what waited for it

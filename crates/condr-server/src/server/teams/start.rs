@@ -3,7 +3,7 @@
 //! shell and type the Agent's command. Typing is the commit point: a failure before it
 //! closes what this request opened, and nothing after it is undone.
 
-use super::super::launch::{self, LaunchFailure, commit_layout};
+use super::super::launch::{self, LaunchFailure};
 use super::*;
 use condr_core::agent_discovery::AgentInstallation;
 use condr_core::{Role, SplitDirection, TabId};
@@ -36,10 +36,6 @@ pub(in crate::server) fn run(
         },
         |reason| Err(error(team_error::INTERNAL_ERROR, reason)),
     )
-}
-
-fn stopping() -> TeamError {
-    error(team_error::SERVER_STOPPING, "the Server is stopping")
 }
 
 /// What a Brief says besides the reader's own part.
@@ -76,6 +72,7 @@ impl Drop for Opened<'_> {
                 (None, Some(pane_id)) => Some(LayoutCommand::ClosePane { pane_id }),
                 (None, None) => None,
             };
+            // Not through `Layouts`: an undo happens even as the Server stops.
             match command.map(|command| apply_layout_command(&mut state, command)) {
                 Some(Ok(effect)) => {
                     state.publish_background(effect.event);
@@ -163,17 +160,13 @@ fn start(
     };
     let leader = team.leader().expect("a kept Team has a Leader").clone();
     let installation = installation(state, &leader)?;
-    let (tab, pane) = match commit_layout(state, lifecycle, |state| {
-        apply_layout_command(
-            state,
-            LayoutCommand::CreateTab {
-                workspace_id,
-                name: Some(team.name.clone()),
-                cwd_from: None,
-            },
-        )
-    })
-    .map_err(|reason| error(team_error::AGENT_START_FAILED, reason))?
+    let (tab, pane) = match Layouts::own(state, lifecycle)
+        .apply(LayoutCommand::CreateTab {
+            workspace_id,
+            name: Some(team.name.clone()),
+            cwd_from: None,
+        })
+        .map_err(|reason| error(team_error::AGENT_START_FAILED, reason))?
     {
         LayoutResult::TabCreated { tab_id, pane_id } => (tab_id, pane_id),
         other => {
@@ -407,22 +400,13 @@ fn add_member(
             direction,
             tab,
         } => {
-            let command = LayoutCommand::SplitPane {
-                pane_id: pane,
-                direction,
-                focus: false,
-            };
-            // It starts where the Pane it splits is now, as a Client's split does (ADR 0005).
-            let probes = state
-                .lock()
-                .or_abort()
-                .terminal_cwd_probes_for_layout(&command);
-            let observations = observe_terminal_cwds(probes);
-            let result = commit_layout(state, lifecycle, |state| {
-                state.record_terminal_cwd_observations(observations);
-                apply_layout_command(state, command)
-            })
-            .map_err(|reason| error(team_error::AGENT_START_FAILED, reason))?;
+            let result = Layouts::own(state, lifecycle)
+                .apply(LayoutCommand::SplitPane {
+                    pane_id: pane,
+                    direction,
+                    focus: false,
+                })
+                .map_err(|reason| error(team_error::AGENT_START_FAILED, reason))?;
             let LayoutResult::PaneCreated { pane_id } = result else {
                 return Err(error(
                     team_error::INTERNAL_ERROR,
@@ -433,17 +417,13 @@ fn add_member(
             (tab, pane_id)
         }
         Place::NewTab { name } => {
-            let result = commit_layout(state, lifecycle, |state| {
-                apply_layout_command(
-                    state,
-                    LayoutCommand::CreateTab {
-                        workspace_id,
-                        name: Some(name),
-                        cwd_from: None,
-                    },
-                )
-            })
-            .map_err(|reason| error(team_error::AGENT_START_FAILED, reason))?;
+            let result = Layouts::own(state, lifecycle)
+                .apply(LayoutCommand::CreateTab {
+                    workspace_id,
+                    name: Some(name),
+                    cwd_from: None,
+                })
+                .map_err(|reason| error(team_error::AGENT_START_FAILED, reason))?;
             let LayoutResult::TabCreated { tab_id, pane_id } = result else {
                 return Err(error(
                     team_error::INTERNAL_ERROR,
@@ -579,40 +559,36 @@ fn show_team_log(
     workspace_id: WorkspaceId,
     leader: PaneId,
 ) {
-    let shown = commit_layout(state, lifecycle, |state| {
-        apply_layout_command(
-            state,
-            LayoutCommand::ShowViewer {
-                workspace_id,
-                viewer: condr_core::Viewer::TeamLog,
-            },
-        )
+    let layouts = Layouts::own(state, lifecycle);
+    let shown = layouts.apply(LayoutCommand::ShowViewer {
+        workspace_id,
+        viewer: condr_core::Viewer::TeamLog,
     });
     let Ok(LayoutResult::ViewerShown { tab_id, pane_id }) = shown else {
         tracing::warn!("the Team log was not shown: {shown:?}");
         return;
     };
-    let moved = commit_layout(state, lifecycle, |state| {
-        let alone = state
-            .session
-            .tab(tab_id)
-            .is_some_and(|tab| tab.panes().len() == 1);
-        let tab_id = if alone {
-            tab_id
-        } else {
-            match apply_layout_command(state, LayoutCommand::MovePaneToNewTab { pane_id })?.result {
-                LayoutResult::TabCreated { tab_id, .. } => tab_id,
-                other => return Err(format!("moving the Team log answered {other:?}")),
-            }
-        };
-        apply_layout_command(
-            state,
-            LayoutCommand::MoveTabInto {
-                tab_id,
-                target_pane_id: leader,
-                side: condr_core::PaneDirection::Right,
-            },
-        )
+    let alone = state
+        .lock()
+        .or_abort()
+        .session
+        .tab(tab_id)
+        .is_some_and(|tab| tab.panes().len() == 1);
+    let tab = if alone {
+        Ok(tab_id)
+    } else {
+        match layouts.apply(LayoutCommand::MovePaneToNewTab { pane_id }) {
+            Ok(LayoutResult::TabCreated { tab_id, .. }) => Ok(tab_id),
+            Ok(other) => Err(format!("moving the Team log answered {other:?}")),
+            Err(reason) => Err(reason),
+        }
+    };
+    let moved = tab.and_then(|tab_id| {
+        layouts.apply(LayoutCommand::MoveTabInto {
+            tab_id,
+            target_pane_id: leader,
+            side: condr_core::PaneDirection::Right,
+        })
     });
     if let Err(reason) = moved {
         tracing::warn!("the Team log stays in its own Tab: {reason}");

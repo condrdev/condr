@@ -11,6 +11,20 @@ pub(in crate::server) struct ClientLayouts {
     external_running: Arc<Mutex<bool>>,
 }
 
+/// Where every layout change commits, a Client's Layout request and a change the Server
+/// makes for its own reasons alike: refused once the Server stops, the cwd a new Pane
+/// inherits observed first (ADR 0005), then committed and published, and the new shells'
+/// monitors started. A change for a connection waits behind the Bootstrap that connection
+/// is being sent and reaches it first; the Server's own goes to every subscriber.
+///
+/// Only undoing what a failed Start opened, which must happen even as the Server stops,
+/// and a rename in the Files view, which only follows a moved file, commit without it.
+pub(in crate::server) struct Layouts<'a> {
+    state: &'a Arc<Mutex<RuntimeState>>,
+    lifecycle: &'a Arc<ServerLifecycle>,
+    origin: Option<&'a ClientLayouts>,
+}
+
 #[derive(Clone, Copy)]
 struct LayoutRequest {
     server_id: ServerId,
@@ -18,7 +32,22 @@ struct LayoutRequest {
     request_id: u64,
 }
 
+/// A committed change: its event's sequence and its result.
+struct Applied {
+    sequence: u64,
+    result: LayoutResult,
+}
+
 impl LayoutRequest {
+    /// A change no Client asked for by id.
+    fn own(state: &RuntimeState) -> Self {
+        Self {
+            server_id: state.server_id,
+            session_id: state.session_id,
+            request_id: 0,
+        }
+    }
+
     fn reject(self, refusal: impl Into<Refusal>) -> ServerMessage {
         let Refusal { reason, kind } = refusal.into();
         ServerMessage::LayoutRejected {
@@ -27,6 +56,16 @@ impl LayoutRequest {
             request_id: self.request_id,
             reason,
             kind,
+        }
+    }
+
+    fn applied(self, Applied { sequence, result }: Applied) -> ServerMessage {
+        ServerMessage::LayoutApplied {
+            server_id: self.server_id,
+            session_id: self.session_id,
+            request_id: self.request_id,
+            sequence,
+            result,
         }
     }
 
@@ -77,14 +116,10 @@ impl ClientLayouts {
                 request.reject("another layout operation is in progress on this connection"),
             );
         }
-        let mut plan = match external_layout_plan(&state, &command) {
+        let plan = match self.layouts().plan(&state, &command) {
             Ok(plan) => plan,
             Err(reason) => return queue_message(&self.outbound, request.reject(reason)),
         };
-        // A setup that asks asks this connection (ADR 0084).
-        if let Some(ExternalLayoutPlan::CreateWorktree { requester, .. }) = &mut plan {
-            *requester = Some(self.outbound.clone());
-        }
         let launch = state.shell_launch();
         drop(state);
         if let Some(plan) = plan {
@@ -98,10 +133,13 @@ impl ClientLayouts {
                 let _span = span.enter();
                 let _operation = operation;
                 let response = answer_or_fail(
-                    || client.execute_external(request, plan, &launch),
+                    || client.layouts().execute_external(request, plan, &launch),
                     |reason| Err(reason.into()),
                 )
-                .unwrap_or_else(|reason| request.reject(reason));
+                .map_or_else(
+                    |reason| request.reject(reason),
+                    |applied| request.applied(applied),
+                );
                 // A Client may send its next Layout as soon as it reads this response.
                 // Queue it and release the slot under one lock, after all resource work.
                 let mut running = client.external_running.lock().or_abort();
@@ -111,44 +149,19 @@ impl ClientLayouts {
             false
         } else {
             drop(running);
-            let response = self
-                .execute_local(request, command)
-                .unwrap_or_else(|reason| request.reject(reason));
+            let response = self.layouts().execute_local(request, command).map_or_else(
+                |reason| request.reject(reason),
+                |applied| request.applied(applied),
+            );
             queue_message(&self.outbound, response)
         }
     }
 
-    /// Runs `command` for the Server's own reasons, such as archiving a Task (ADR 0068),
-    /// as this connection's Layout request would run it, and returns the result instead of
-    /// answering with `LayoutApplied`.
+    /// Runs `command` for the Server's own reasons on this connection's behalf, such as
+    /// archiving a Task (ADR 0068): it reaches this connection as its own Layout request
+    /// would, and the result comes back instead of a `LayoutApplied`.
     pub(in crate::server) fn apply(&self, command: LayoutCommand) -> Result<LayoutResult, String> {
-        let (request, plan, launch) = {
-            let state = self.state.lock().or_abort();
-            let request = LayoutRequest {
-                server_id: state.server_id,
-                session_id: state.session_id,
-                request_id: 0,
-            };
-            (
-                request,
-                external_layout_plan(&state, &command)?,
-                state.shell_launch(),
-            )
-        };
-        let applied = match plan {
-            Some(plan) => {
-                let _operation = self
-                    .lifecycle
-                    .begin_operation()
-                    .ok_or_else(|| "Server is stopping".to_string())?;
-                self.execute_external(request, plan, &launch)?
-            }
-            None => self.execute_local(request, command)?,
-        };
-        match applied {
-            ServerMessage::LayoutApplied { result, .. } => Ok(result),
-            _ => Err("the layout change was not applied".into()),
-        }
+        self.layouts().apply(command)
     }
 
     pub(in crate::server) fn snapshot(&self, session_id: SessionId) -> bool {
@@ -159,24 +172,101 @@ impl ClientLayouts {
         queue_runtime_bootstrap(&self.state, self.client_id, session_id, &self.outbound)
     }
 
+    fn layouts(&self) -> Layouts<'_> {
+        Layouts {
+            state: &self.state,
+            lifecycle: &self.lifecycle,
+            origin: Some(self),
+        }
+    }
+}
+
+impl<'a> Layouts<'a> {
+    /// The Server's own changes, which no connection asked for: a Task's Start, a Team's
+    /// run, a run configuration's restart.
+    pub(in crate::server) fn own(
+        state: &'a Arc<Mutex<RuntimeState>>,
+        lifecycle: &'a Arc<ServerLifecycle>,
+    ) -> Self {
+        Self {
+            state,
+            lifecycle,
+            origin: None,
+        }
+    }
+
+    /// Commits `command` as an operation the Server's shutdown waits for.
+    pub(in crate::server) fn apply(&self, command: LayoutCommand) -> Result<LayoutResult, String> {
+        let _operation = self.begin_operation()?;
+        let (request, plan, launch) = {
+            let state = self.state.lock().or_abort();
+            let plan = self.plan(&state, &command)?;
+            (LayoutRequest::own(&state), plan, state.shell_launch())
+        };
+        let applied = match plan {
+            Some(plan) => self.execute_external(request, plan, &launch)?,
+            None => self.execute_local(request, command)?,
+        };
+        Ok(applied.result)
+    }
+
+    /// Commits a change that is no one `LayoutCommand` and lands with other state in one
+    /// step: the Workspace a Task's Start prepared, claimed for it as it is made, or a run
+    /// configuration's new Tab. Nothing in it inherits a Pane's cwd.
+    pub(in crate::server) fn commit(
+        &self,
+        change: impl FnOnce(&mut RuntimeState) -> Result<LayoutEffect, String>,
+    ) -> Result<LayoutResult, String> {
+        let _operation = self.begin_operation()?;
+        let _fence = self.fence();
+        let mut state = self.state.lock().or_abort();
+        LayoutRequest::own(&state).validate(&state, self.lifecycle.is_stopping())?;
+        let effect = change(&mut state)?;
+        Ok(self.publish(state, effect).result)
+    }
+
+    fn begin_operation(&self) -> Result<OperationGuard, String> {
+        self.lifecycle
+            .begin_operation()
+            .ok_or_else(|| "Server is stopping".to_string())
+    }
+
+    /// Holds a commit back while the connection it is for is sent a Bootstrap.
+    fn fence(&self) -> Option<std::sync::MutexGuard<'a, bool>> {
+        self.origin
+            .map(|origin| origin.external_running.lock().or_abort())
+    }
+
+    fn plan(
+        &self,
+        state: &RuntimeState,
+        command: &LayoutCommand,
+    ) -> Result<Option<ExternalLayoutPlan>, String> {
+        let mut plan = external_layout_plan(state, command)?;
+        // A setup that asks asks the connection the change is for (ADR 0084).
+        if let Some(ExternalLayoutPlan::CreateWorktree { requester, .. }) = &mut plan {
+            *requester = self.origin.map(|origin| origin.outbound.clone());
+        }
+        Ok(plan)
+    }
+
     fn execute_local(
         &self,
         request: LayoutRequest,
         command: LayoutCommand,
-    ) -> Result<ServerMessage, String> {
+    ) -> Result<Applied, String> {
         let probes = {
             let state = self.state.lock().or_abort();
             request.validate(&state, self.lifecycle.is_stopping())?;
             state.terminal_cwd_probes_for_layout(&command)
         };
         let observations = observe_terminal_cwds(probes);
-        // `apply` runs off the connection's loop, beside its Bootstrap.
-        let _fence = self.external_running.lock().or_abort();
+        let _fence = self.fence();
         let mut state = self.state.lock().or_abort();
         request.validate(&state, self.lifecycle.is_stopping())?;
         state.record_terminal_cwd_observations(observations);
         let effect = apply_layout_command(&mut state, command)?;
-        Ok(self.publish_effect(state, request, effect))
+        Ok(self.publish(state, effect))
     }
 
     fn execute_external(
@@ -184,7 +274,7 @@ impl ClientLayouts {
         request: LayoutRequest,
         plan: ExternalLayoutPlan,
         launch: &ShellLaunch,
-    ) -> Result<ServerMessage, Refusal> {
+    ) -> Result<Applied, Refusal> {
         let mut prepared = prepare_external_layout(plan)?;
         if let Err(reason) = self.approve_prepared(request, &mut prepared) {
             return Err(cancel_with_reason(prepared, reason).into());
@@ -199,8 +289,8 @@ impl ClientLayouts {
         };
         let applied = self.commit_prepared(request, prepared)?;
         // Ahead of the answer, which a CLI stops reading at.
-        if let Some(message) = kept_branch {
-            queue_message(&self.outbound, ServerMessage::Notice { message });
+        if let (Some(message), Some(origin)) = (kept_branch, self.origin) {
+            queue_message(&origin.outbound, ServerMessage::Notice { message });
         }
         Ok(applied)
     }
@@ -209,8 +299,8 @@ impl ClientLayouts {
         &self,
         request: LayoutRequest,
         prepared: PreparedExternalLayout,
-    ) -> Result<ServerMessage, String> {
-        let fence = self.external_running.lock().or_abort();
+    ) -> Result<Applied, String> {
+        let fence = self.fence();
         let mut state = self.state.lock().or_abort();
         // Git removal cannot be rolled back. Its corresponding Session close must
         // commit even when shutdown began while the terminals and worktree were closing.
@@ -249,7 +339,7 @@ impl ClientLayouts {
                 });
             }
         };
-        Ok(self.publish_effect(state, request, effect))
+        Ok(self.publish(state, effect))
     }
 
     fn approve_prepared(
@@ -264,7 +354,11 @@ impl ClientLayouts {
                 PreparedExternalLayout::RemoveWorktreeReady { workspace_id, .. } => {
                     state.terminal_cwd_probes_for_workspace(*workspace_id)
                 }
-                _ => Vec::new(),
+                PreparedExternalLayout::RunCommand { .. }
+                | PreparedExternalLayout::CreateWorkspace { .. }
+                | PreparedExternalLayout::CreateWorktree { .. }
+                | PreparedExternalLayout::OpenWorktree { .. }
+                | PreparedExternalLayout::RemoveWorktree { .. } => Vec::new(),
             }
         };
         let observations = observe_terminal_cwds(probes);
@@ -274,30 +368,27 @@ impl ClientLayouts {
         approve_external_layout(&mut state, prepared)
     }
 
-    fn publish_effect(
+    fn publish(
         &self,
         mut state: std::sync::MutexGuard<'_, RuntimeState>,
-        request: LayoutRequest,
         effect: LayoutEffect,
-    ) -> ServerMessage {
+    ) -> Applied {
         let LayoutEffect {
             result,
             event,
             started_terminals,
             removed_terminals,
         } = effect;
-        state.publish_event(event, Some((self.client_id, &self.outbound)));
-        let response = ServerMessage::LayoutApplied {
-            server_id: state.server_id,
-            session_id: state.session_id,
-            request_id: request.request_id,
-            sequence: state.sequence,
-            result,
-        };
+        state.publish_event(
+            event,
+            self.origin
+                .map(|origin| (origin.client_id, &origin.outbound)),
+        );
+        let sequence = state.sequence;
         drop(state);
-        self.start_monitors(started_terminals);
+        start_monitors(self.state, self.lifecycle, started_terminals);
         drop(removed_terminals);
-        response
+        Applied { sequence, result }
     }
 
     fn restore_failed_removal(&self, failure: ExternalLayoutFinishError) -> String {
@@ -341,16 +432,12 @@ impl ClientLayouts {
         }
         let clients = state.subscribers.keys().copied().collect::<Vec<_>>();
         drop(state);
-        self.start_monitors(started);
+        start_monitors(self.state, self.lifecycle, started);
         drop(discarded);
         for client_id in clients {
-            flush_terminal_render(&self.state, client_id);
+            flush_terminal_render(self.state, client_id);
         }
         message
-    }
-
-    fn start_monitors(&self, started: Vec<StartedTerminal>) {
-        start_monitors(&self.state, &self.lifecycle, started);
     }
 }
 
@@ -405,7 +492,8 @@ mod tests {
             let (finished_tx, finished_rx) = mpsc::channel();
             let operation = thread::spawn(move || {
                 started_tx.send(()).unwrap();
-                let response = worker
+                let applied = worker
+                    .layouts()
                     .commit_prepared(
                         request,
                         PreparedExternalLayout::RemoveWorktree {
@@ -415,7 +503,7 @@ mod tests {
                         },
                     )
                     .unwrap();
-                queue_message(&worker.outbound, response);
+                queue_message(&worker.outbound, request.applied(applied));
                 finished_tx.send(()).unwrap();
             });
             started_rx.recv().unwrap();

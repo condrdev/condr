@@ -247,24 +247,15 @@ impl RuntimeState {
         &self,
         command: &LayoutCommand,
     ) -> Vec<(PaneId, u64, TerminalCwdProbe)> {
-        if !layout_command_needs_cwd_observation(command) {
-            return Vec::new();
-        }
-        let pane_id = match command {
-            LayoutCommand::CreateTab {
-                workspace_id,
-                cwd_from,
-                ..
-            } => cwd_from.filter(|pane_id| {
-                self.session
-                    .workspace_for_pane(*pane_id)
-                    .is_some_and(|workspace| workspace.id() == *workspace_id)
-            }),
-            LayoutCommand::SplitPane { pane_id, .. } => Some(*pane_id),
-            _ => None,
-        };
-        pane_id
-            .and_then(|pane_id| self.terminal_cwd_probe(pane_id))
+        layout_cwd_source(command)
+            .filter(|(pane_id, workspace_id)| {
+                workspace_id.is_none_or(|workspace_id| {
+                    self.session
+                        .workspace_for_pane(*pane_id)
+                        .is_some_and(|workspace| workspace.id() == workspace_id)
+                })
+            })
+            .and_then(|(pane_id, _)| self.terminal_cwd_probe(pane_id))
             .into_iter()
             .collect()
     }

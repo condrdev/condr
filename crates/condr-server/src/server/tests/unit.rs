@@ -82,29 +82,41 @@ fn only_cwd_inheriting_layout_commands_require_process_observation() {
         .unwrap()
         .id();
 
-    assert!(layout_command_needs_cwd_observation(
-        &LayoutCommand::CreateTab {
+    assert_eq!(
+        layout_cwd_source(&LayoutCommand::CreateTab {
             workspace_id,
             name: None,
             cwd_from: Some(pane_id),
-        }
-    ));
-    assert!(layout_command_needs_cwd_observation(
-        &LayoutCommand::SplitPane {
+        }),
+        Some((pane_id, Some(workspace_id)))
+    );
+    assert_eq!(
+        layout_cwd_source(&LayoutCommand::CreateTab {
+            workspace_id,
+            name: None,
+            cwd_from: None,
+        }),
+        None
+    );
+    assert_eq!(
+        layout_cwd_source(&LayoutCommand::SplitPane {
             focus: true,
             pane_id,
             direction: condr_core::SplitDirection::Horizontal,
-        }
-    ));
-    assert!(!layout_command_needs_cwd_observation(
-        &LayoutCommand::SetSplitRatios {
+        }),
+        Some((pane_id, None))
+    );
+    assert_eq!(
+        layout_cwd_source(&LayoutCommand::SetSplitRatios {
             tab_id,
             ratios: Vec::new(),
-        }
-    ));
-    assert!(!layout_command_needs_cwd_observation(
-        &LayoutCommand::FocusPane { pane_id }
-    ));
+        }),
+        None
+    );
+    assert_eq!(
+        layout_cwd_source(&LayoutCommand::FocusPane { pane_id }),
+        None
+    );
 }
 
 #[test]
