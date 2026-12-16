@@ -592,6 +592,20 @@ fn replacement_server_restores_structure_with_fresh_terminal_state() {
         })
     }));
 
+    // How this Client shows the Device is its own, and outlives the Server's restart
+    // (ADR 0023).
+    let workspace_id =
+        window.read(|app| view.read(app).active_session().unwrap().workspaces()[0].id());
+    window.update(|_, cx| {
+        view.update(cx, |this, _| {
+            let shown = this.workspace_view_mut(1, workspace_id).unwrap();
+            shown.right_sidebar_open = true;
+            shown.right_sidebar_view = Some(crate::app::right_sidebar::RightSidebarView::Files);
+            shown.against_base = true;
+            this.connection_mut(1).unwrap().folded = true;
+        });
+    });
+    let shown_before = window.read(|app| *view.read(app).workspace_view(1, workspace_id).unwrap());
     window.update(|_, cx| {
         view.update(cx, |this, _| {
             let connection = this.connection_mut(1).unwrap();
@@ -655,6 +669,12 @@ fn replacement_server_restores_structure_with_fresh_terminal_state() {
                 .root_directory(),
             workspace_root.as_path()
         );
+        assert_eq!(
+            condr.workspace_view(1, workspace_id),
+            Some(&shown_before),
+            "the right sidebar, its view and the Changes base stay"
+        );
+        assert!(connection.folded, "the Device stays folded");
     });
     window.update(|window, cx| _ = window.draw(cx));
     assert!(

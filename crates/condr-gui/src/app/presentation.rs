@@ -240,16 +240,6 @@ impl Condr {
 
     pub(super) fn clear_connection_gui_state(&mut self, key: ConnectionKey, cx: &mut App) {
         self.clear_workspace_views(key, cx);
-        // Another authority's Bootstrap also closes every right sidebar, takes Changes back
-        // to `HEAD` and unfolds the Device; the shown Tabs and left-sidebar folds stay.
-        if let Some(connection) = self.connection_mut(key) {
-            connection.folded = false;
-            for view in connection.workspace_views.values_mut() {
-                view.right_sidebar_open = false;
-                view.right_sidebar_view = None;
-                view.against_base = false;
-            }
-        }
         self.retain_dock_cache(key, &HashSet::new(), &HashSet::new());
     }
 
