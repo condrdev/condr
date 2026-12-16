@@ -54,6 +54,8 @@ struct Opened<'a> {
     state: &'a Arc<Mutex<RuntimeState>>,
     tab: Option<TabId>,
     pane: Option<PaneId>,
+    /// A Start's run directory, its Brief in it: no run is recorded to own it.
+    files: Option<PathBuf>,
     committed: bool,
     /// Gives back what the plan reserved.
     release: Box<dyn FnMut(&mut RuntimeState) + 'a>,
@@ -89,6 +91,12 @@ impl Drop for Opened<'_> {
             }
         };
         drop(removed);
+        if let Some(files) = &self.files
+            && let Err(io) = std::fs::remove_dir_all(files)
+            && io.kind() != io::ErrorKind::NotFound
+        {
+            tracing::warn!("a failed Team Start left {}: {io}", files.display());
+        }
     }
 }
 
@@ -170,6 +178,7 @@ fn start(
         state,
         tab: None,
         pane: None,
+        files: None,
         committed: false,
         release: Box::new(move |state: &mut RuntimeState| {
             if let Some(teams) = state.teams.as_mut() {
@@ -198,6 +207,7 @@ fn start(
     opened.tab = Some(tab);
     show_team_log(state, lifecycle, workspace_id, pane);
     let directory = state.lock().or_abort().teams()?.run_directory(context.run);
+    opened.files = Some(directory.clone());
     let brief = directory.join(format!("{}.md", context.leader));
     write_private(&brief, &leader_brief(&context, &leader, message.as_deref())).map_err(|io| {
         error(
@@ -401,6 +411,7 @@ fn add_member(
         state,
         tab: None,
         pane: None,
+        files: None,
         committed: false,
         release: Box::new(move |state: &mut RuntimeState| {
             if let Some(adding) = state

@@ -111,7 +111,8 @@ fn a_team_start_without_its_agent_opens_nothing() {
 }
 
 /// ADR 0082, ADR 0068: a Brief path an npm `.cmd` shim would refuse fails the Start once
-/// its Tab is open; the Tab closes and no run is recorded.
+/// its Tab is open and its Brief written; the Tab closes, the Brief goes and no run is
+/// recorded.
 #[test]
 fn a_brief_path_a_cmd_shim_refuses_closes_the_leaders_tab() {
     let fixture = Fixture::in_data("team-shim", "R&D (100%)");
@@ -127,6 +128,11 @@ fn a_brief_path_a_cmd_shim_refuses_closes_the_leaders_tab() {
     assert_eq!(refused.code, team_error::UNSUPPORTED_PATH, "{refused:?}");
     assert!(refused.message.contains(".cmd shim"), "{refused:?}");
     assert_eq!(tabs(&fixture, workspace), 1, "the Leader's Tab closed");
+    assert!(
+        std::fs::read_dir(fixture.root.join("R&D (100%)/team-runs"))
+            .map_or(true, |mut runs| runs.next().is_none()),
+        "the Brief it wrote goes with the run"
+    );
     assert_eq!(
         status(&mut connection, workspace).unwrap_err().code,
         team_error::NO_TEAM_RUN
