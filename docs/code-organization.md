@@ -22,7 +22,7 @@
 | `crates/condr-host/src/logging.rs` | `tracing` subscriber、按天滚动的非阻塞文件层、`CONDR_LOG` 过滤和 panic hook；`condr server run` 与 GUI 共用（ADR 0019） |
 | `crates/condr-server/src/endpoint.rs` | Server 的监听：`local` 管理 socket/named pipe 的绑定、所有权与 bind lock，另有 TCP 监听 |
 | `crates/condr-server/src/noise.rs` | 身份库：`identity` 管理已配对设备与 invite，并作为 `Authority` 回答 Noise 与 Peer-to-peer 的接受方 |
-| `crates/condr-server/src/server.rs` | Server 生命周期和权威 RuntimeState；`config` 配置，`recovery` 恢复，`client` 管握手、读帧、路由、连接收尾和连接自己的请求（Ping、停止与重启 Server、监看终端与 Team 日志、终端配色），`request` 是请求向连接借用的 `Requester` 和锁外执行的唯一入口；其余请求由所属模块回答：`bootstrap`（Overview）、`subscriptions`（订阅）、`files`、`workspace_git/requests`、`worktree_setup`、`repository_settings`、`agents`、`admin`、`terminal_state`、`clipboard_image`、`layout`、`tasks`、`teams`；`subscriptions` 发布可靠事件并回放订阅，`terminal_stream` 集中处理视觉帧准备、分块与基线提交 |
+| `crates/condr-server/src/server.rs` | Server 生命周期和权威 RuntimeState；`config` 配置，`recovery` 恢复，`client` 管握手、读帧、路由、连接收尾和连接自己的请求（Ping、停止与重启 Server、监看终端与 Team 日志、终端配色），`request` 是请求向连接借用的 `Requester` 和锁外执行的唯一入口；其余请求由所属模块回答：`bootstrap`（Overview）、`subscriptions`（订阅）、`files`、`workspace_git/requests`、`worktree_setup`、`repository_settings`、`agents`、`admin`、`terminal_state`、`clipboard_image`、`layout`、`tasks`、`teams`；`subscriptions` 发布可靠事件并回放订阅，`terminal_stream` 集中处理视觉帧准备、分块与基线提交；`terminals` 的 `Terminals` 是每个 Pane 终端的唯一拥有者，见下文 |
 | `crates/condr-server/src/persistence.rs` | Session 快照写入与关闭时刷盘；`config` 提供跨进程 TOML 配置事务 |
 | `crates/condr-server/src/cli.rs` | CLI 连接与错误输出；`workspace`、`pane`、`agent` 各自定义参数、执行命令并组织结果 |
 | `crates/condr-gui/src/app.rs` | GUI 根实体与初始化；持有连接、Dock 和功能状态，协调窗口与呈现；`server_management` 管理连接生命周期，`connection` 把 `condr-client` 的读写线程接到 GPUI 并处理剪贴板图片，`events` 把每条 Server 消息和 Session 事件交给所属功能，`presentation` 同步布局呈现并接住 Layout 的回答与结构变化 |
@@ -54,6 +54,8 @@ condr-core 的模块单向依赖，从下到上依次是：`uri`、`network`、`
 涉及资源的多阶段操作从首次取得资源起就拥有失败清理：Core 的 Worktree 创建守卫只回收本次创建的目录；PTY 在启动线程前建立完整所有者，各启动阶段失败复用正常关闭流程。Server 的 Hooks 入口先校验并登记在途操作，再执行锁外 I/O；Core 的 Hooks 模块按实际文件路径串行化读改写，并原子发布结果。
 
 Server 的每个布局改动都经 `layout/operation.rs` 的 `Layouts` 提交：Client 的 Layout 请求（`ClientLayouts`）和 Server 自己发起的改动（Task 的 Start 与归档、Team 的运行、Member 的加入与移除、Run 配置的重启）走同样的步骤，即停止中拒绝、作为关闭要等的操作、先观测新 Pane 继承的 cwd（ADR 0005）、提交、发布，再启动新 shell 的 monitor；替某条连接做的改动排在这条连接的 Bootstrap 之后。一个 `LayoutCommand` 用 `apply`，要和其它状态同一步落地的改动（Task Start 预备好的 Workspace 及其认领、Run 的新 Tab）用 `commit`。只有撤销失败的 Start（停止中也要撤）和 Files 视图的改名（跟随已经移动的文件）直接提交。关闭的 Pane 与 Workspace 由各模块清理自己的表（`git_workspaces_closed`、`terminal_pane_closed`、`agent_pane_closed`、Team 的 `team_pane_closed` 与 `team_workspaces_closed`），`commit_layout_candidate` 按固定顺序调用它们；新加的按 Pane 记录的表在声明它的模块里清理。
+
+Server 对每个 Pane 终端所知的一切都在 `RuntimeState.terminals`（`server/terminals.rs` 的 `Terminals`），字段私有，别的模块只经它的方法：终端处在运行中（带 runtime 和 instance）、关闭中（runtime 已取出到锁外结束，可能还要重启，如删除 worktree 失败时）或已退出（留着 runtime 供最后一帧和回滚区）；只有运行中的终端有当前 instance，`is_current` 即运行中且是同一个。它还持有最后一帧和终端自己报告的标题、进度、运行中的命令与没人看过的铃声：装上新终端时由调用方清空并发布，Pane 关闭时整条一起丢掉。需要「能否输入」的调用方看 `phase`，各自保留自己的线上文案与错误码。
 
 Workspace Git 的文件通知和终端活动都交给同一个后台工作线程处理，扫描和发布由它串行执行；终端 probe 只提交刷新意图。Watcher 的所有者负责显式停止，Server 在 Session 锁外等待退出。GUI Settings 用明确的提交结果区分验证失败、连接不可用、本地暂存与成功入队；Device 切换同时清理提交提示。GUI 启动配置从 Core 读取一次 `[client]` 快照，再独立解码各字段，保留字段级容错。
 

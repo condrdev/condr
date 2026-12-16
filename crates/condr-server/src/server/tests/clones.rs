@@ -83,8 +83,11 @@ fn a_pending_clone_gives_way_to_keys_typed_first() {
         .unwrap_or_else(|failure| panic!("{}", failure.message));
     let effect = apply_prepared_external_layout(&mut state, prepared).unwrap();
     let pane_id = *state.pending_clones.keys().next().expect("a pending clone");
-    let instance_id = state.terminal_instances[&pane_id];
-    state.terminals[&pane_id]
+    let instance_id = state.terminals.running(pane_id).unwrap().0;
+    state
+        .terminals
+        .get(pane_id)
+        .unwrap()
         .execute(TerminalCommand::Text("ls".into()))
         .unwrap();
     let state = Arc::new(Mutex::new(state));
@@ -96,7 +99,10 @@ fn a_pending_clone_gives_way_to_keys_typed_first() {
     let state = state.lock().unwrap();
     assert!(state.pending_clones.is_empty());
     let deadline = Instant::now() + Duration::from_secs(5);
-    while !state.terminals[&pane_id]
+    while !state
+        .terminals
+        .get(pane_id)
+        .unwrap()
         .visible_text()
         .contains("Could not start the clone")
     {
@@ -105,7 +111,10 @@ fn a_pending_clone_gives_way_to_keys_typed_first() {
     }
     // The printed command takes double quotes on Windows, whose cmd has no single ones.
     let quote = if cfg!(windows) { '"' } else { '\'' };
-    let text = state.terminals[&pane_id]
+    let text = state
+        .terminals
+        .get(pane_id)
+        .unwrap()
         .visible_text()
         .replace(['\r', '\n'], "");
     assert!(

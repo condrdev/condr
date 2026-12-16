@@ -308,20 +308,20 @@ impl RuntimeState {
         for workspace in self.session.workspaces() {
             for tab in workspace.tabs() {
                 for pane in tab.panes() {
-                    if (self.terminals.contains_key(&pane.id())
-                        || self.closing_terminals.contains(&pane.id()))
-                        && let Some(latest) = self.terminal_views.get(&pane.id())
+                    let pane_id = pane.id();
+                    if let Some(phase) = self.terminals.phase(pane_id)
+                        && let Some(latest) = self.terminals.view(pane_id)
                     {
                         terminals.push(BootstrapTerminalCapture {
-                            pane_id: pane.id(),
+                            pane_id,
                             view: watched
-                                .is_none_or(|watched| watched.contains(&pane.id()))
+                                .is_none_or(|watched| watched.contains(&pane_id))
                                 .then(|| Arc::clone(&latest.view)),
-                            exited: self.exited_terminals.contains(&pane.id()),
-                            title: self.terminal_titles.get(&pane.id()).cloned(),
-                            attention: self.pending_terminal_bells.contains(&pane.id()),
-                            progress: self.terminal_progress.get(&pane.id()).copied(),
-                            command_running: self.running_commands.contains(&pane.id()),
+                            exited: phase == TerminalPhase::Exited,
+                            title: self.terminals.title(pane_id).map(str::to_owned),
+                            attention: self.terminals.attention(pane_id),
+                            progress: self.terminals.progress(pane_id),
+                            command_running: self.terminals.command_running(pane_id),
                         });
                     }
                 }
@@ -351,10 +351,7 @@ impl RuntimeState {
     pub(super) fn pane_agent_snapshots(&self) -> Vec<PaneAgentSnapshot> {
         self.agents
             .iter()
-            .filter(|(pane_id, _)| {
-                !self.closing_terminals.contains(pane_id)
-                    && !self.exited_terminals.contains(pane_id)
-            })
+            .filter(|(pane_id, _)| !self.terminals.ended(**pane_id))
             .map(|(&pane_id, agent)| PaneAgentSnapshot {
                 pane_id,
                 agent: agent.clone(),
@@ -384,12 +381,11 @@ pub(super) fn overview(requester: &Requester, session_id: SessionId) -> bool {
                 snapshot: state.session.snapshot(),
                 terminals: state
                     .terminals
-                    .keys()
-                    .filter(|pane_id| !state.closing_terminals.contains(pane_id))
-                    .map(|pane_id| PaneTerminalMetadata {
-                        pane_id: *pane_id,
-                        title: state.terminal_titles.get(pane_id).cloned(),
-                        exited: state.exited_terminals.contains(pane_id),
+                    .iter()
+                    .map(|(pane_id, _)| PaneTerminalMetadata {
+                        pane_id,
+                        title: state.terminals.title(pane_id).map(str::to_owned),
+                        exited: state.terminals.phase(pane_id) == Some(TerminalPhase::Exited),
                     })
                     .collect(),
                 agents: state.pane_agent_snapshots(),

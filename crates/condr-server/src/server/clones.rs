@@ -38,16 +38,14 @@ pub(super) fn type_pending_clone(
 ) -> bool {
     let (clone, probe, typed) = {
         let mut state = state.lock().or_abort();
-        if !state.terminal_is_current(pane_id, instance_id)
-            || state.closing_terminals.contains(&pane_id)
-        {
+        if !state.terminal_is_current(pane_id, instance_id) {
             state.pending_clones.remove(&pane_id);
             return false;
         }
         let Some(clone) = state.pending_clones.get(&pane_id).cloned() else {
             return false;
         };
-        let terminal = &state.terminals[&pane_id];
+        let terminal = state.terminals.get(pane_id).expect("current");
         (clone, terminal.launch_probe(), terminal.typed())
     };
     let line = if typed {
@@ -71,7 +69,7 @@ pub(super) fn type_pending_clone(
     {
         return false;
     }
-    let terminal = &state.terminals[&pane_id];
+    let terminal = state.terminals.get(pane_id).expect("current");
     match line.and_then(|line| terminal.submit(&line)) {
         Ok(()) => false,
         // The input queue is full for a moment; the next tick tries again.

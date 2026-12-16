@@ -298,7 +298,7 @@ fn place(state: &RuntimeState, record: &TeamRunRecord) -> Place {
             continue;
         };
         // Split along the longer side, as the terminal measures it on screen.
-        let wide = state.terminals.get(&largest.id).is_none_or(|terminal| {
+        let wide = state.terminals.get(largest.id).is_none_or(|terminal| {
             let size = terminal.size();
             u32::from(size.columns) * u32::from(size.cell_width.max(1))
                 >= u32::from(size.rows) * u32::from(size.cell_height.max(1))

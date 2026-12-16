@@ -22,13 +22,13 @@ fn two_panes(handle: &ServerHandle) -> (PaneId, PaneId) {
         .collect::<Vec<_>>();
     for &pane_id in &panes {
         state
-            .terminal_views
-            .insert(pane_id, latest_terminal_view(screen(1)));
-        state.closing_terminals.insert(pane_id);
+            .terminals
+            .set_view(pane_id, latest_terminal_view(screen(1)));
+        state.terminals.mark(pane_id, Some(TerminalPhase::Closing));
     }
-    state.terminal_titles.insert(panes[0], "build".into());
-    state.exited_terminals.insert(panes[1]);
-    state.pending_terminal_bells.insert(panes[1]);
+    state.terminals.set_title(panes[0], Some("build".into()));
+    state.terminals.mark(panes[1], Some(TerminalPhase::Exited));
+    state.terminals.set_attention(panes[1], true);
     (panes[0], panes[1])
 }
 
@@ -296,9 +296,9 @@ fn a_set_changed_during_a_bootstrap_applies_when_it_finishes() {
     });
     for pane_id in [first, second] {
         state
-            .terminal_views
-            .insert(pane_id, latest_terminal_view(screen(1)));
-        state.closing_terminals.insert(pane_id);
+            .terminals
+            .set_view(pane_id, latest_terminal_view(screen(1)));
+        state.terminals.mark(pane_id, Some(TerminalPhase::Closing));
     }
     let (writer, receiver) = ClientWriter::channel();
     state.watch_terminals(7, [first].into());

@@ -45,7 +45,7 @@ impl RuntimeState {
         match frame {
             TerminalViewFrame::Full(mut view) => {
                 let hyperlinks = TerminalHyperlinkBudget::new(&mut view);
-                self.terminal_views.insert(
+                self.terminals.set_view(
                     pane_id,
                     LatestTerminalView {
                         view: Arc::new(view),
@@ -55,7 +55,7 @@ impl RuntimeState {
                 );
             }
             TerminalViewFrame::Delta(delta) => {
-                let latest = self.terminal_views.get_mut(&pane_id)?;
+                let latest = self.terminals.view_mut(pane_id)?;
                 let delta = latest
                     .hyperlinks
                     .apply_delta(Arc::make_mut(&mut latest.view), delta)
@@ -100,15 +100,15 @@ impl RuntimeState {
         }
         subscriber
             .pending_terminals
-            .retain(|pane_id| self.terminal_views.contains_key(pane_id));
+            .retain(|pane_id| self.terminals.view(*pane_id).is_some());
         subscriber
             .terminal_baselines
-            .retain(|pane_id, _| self.terminal_views.contains_key(pane_id));
+            .retain(|pane_id, _| self.terminals.view(*pane_id).is_some());
         let panes = subscriber
             .pending_terminals
             .iter()
             .filter_map(|pane_id| {
-                let latest = self.terminal_views.get(pane_id)?;
+                let latest = self.terminals.view(*pane_id)?;
                 Some(TerminalRenderPaneSnapshot {
                     pane_id: *pane_id,
                     baseline: subscriber.terminal_baselines.get(pane_id).cloned(),

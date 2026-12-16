@@ -411,11 +411,10 @@ impl<'a> Layouts<'a> {
         }
         let mut cleared_agents = Vec::new();
         for (pane_id, runtime, updates) in restarted {
-            if state.session.pane(pane_id).is_none() || state.terminals.contains_key(&pane_id) {
+            if state.session.pane(pane_id).is_none() || state.terminals.get(pane_id).is_some() {
                 discarded.push(runtime);
                 continue;
             }
-            state.exited_terminals.remove(&pane_id);
             if state.agents.remove(&pane_id).is_some() {
                 cleared_agents.push(pane_id);
             }

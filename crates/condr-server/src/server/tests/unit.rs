@@ -17,7 +17,7 @@ fn an_observed_terminal_exit_cannot_be_undone_by_its_final_hook_drain() {
         state.session.pane(pane_id).unwrap().agent_resume(),
         Some(&resume)
     );
-    state.exited_terminals.insert(pane_id);
+    state.terminals.mark(pane_id, Some(TerminalPhase::Exited));
     state.record_agent_resume(pane_id, None);
     state.record_agent_resume(pane_id, Some(resume));
     assert_eq!(state.session.pane(pane_id).unwrap().agent_resume(), None);
@@ -144,13 +144,13 @@ fn bootstrap_retains_a_closing_terminal_without_inventing_an_exit() {
         .unwrap()
         .id();
     state
-        .terminal_views
-        .insert(pane_id, latest_terminal_view(terminal_test_view(1, "tail")));
-    state.closing_terminals.insert(pane_id);
+        .terminals
+        .set_view(pane_id, latest_terminal_view(terminal_test_view(1, "tail")));
+    state.terminals.mark(pane_id, Some(TerminalPhase::Closing));
     state
-        .terminal_titles
-        .insert(pane_id, "still closing".into());
-    state.pending_terminal_bells.insert(pane_id);
+        .terminals
+        .set_title(pane_id, Some("still closing".into()));
+    state.terminals.set_attention(pane_id, true);
 
     let bootstrap = state.bootstrap();
     assert_eq!(bootstrap.terminals.len(), 1);
@@ -165,7 +165,7 @@ fn bootstrap_retains_a_closing_terminal_without_inventing_an_exit() {
     );
     assert!(bootstrap.terminals[0].attention);
 
-    state.exited_terminals.insert(pane_id);
+    state.terminals.mark(pane_id, Some(TerminalPhase::Exited));
     assert!(state.bootstrap().terminals[0].exited);
 }
 
@@ -321,7 +321,7 @@ fn terminal_progress_is_published_per_change_and_cleared_with_the_terminals_repo
     report(&mut state, Some(progress));
     report(&mut state, Some(progress));
     assert_eq!(changes(&state), [Some(progress)], "a repeat is no change");
-    assert_eq!(state.terminal_progress.get(&pane_id), Some(&progress));
+    assert_eq!(state.terminals.progress(pane_id), Some(progress));
     report(&mut state, None);
     report(&mut state, Some(progress));
     state.clear_terminal_reports(pane_id);
@@ -330,7 +330,7 @@ fn terminal_progress_is_published_per_change_and_cleared_with_the_terminals_repo
         [Some(progress), None, Some(progress), None],
         "a Terminal ending takes its progress with it"
     );
-    assert!(state.terminal_progress.is_empty());
+    assert!(state.terminals.progress(pane_id).is_none());
 }
 
 #[test]
@@ -480,7 +480,7 @@ fn terminal_notices_publish_title_changes_once_and_collapse_bells() {
     );
     assert_eq!(events(&state).len(), 2, "pending bells stay coalesced");
 
-    state.exited_terminals.insert(pane_id);
+    state.terminals.mark(pane_id, Some(TerminalPhase::Exited));
     state.record_terminal_focus(pane_id, 1, true);
     assert_eq!(
         events(&state).last(),
@@ -490,7 +490,7 @@ fn terminal_notices_publish_title_changes_once_and_collapse_bells() {
         }),
         "focusing an exited Pane still acknowledges its final bell"
     );
-    state.exited_terminals.remove(&pane_id);
+    state.terminals.mark(pane_id, None);
     apply_terminal_notices(
         &mut state,
         pane_id,
@@ -833,7 +833,7 @@ fn retained_terminal_hyperlinks_stay_bounded_across_deltas() {
         }),
     );
 
-    let latest = &state.terminal_views[&pane_id];
+    let latest = state.terminals.view(pane_id).unwrap();
     let hyperlinks = latest
         .view
         .cells
@@ -880,7 +880,7 @@ fn retained_terminal_hyperlinks_stay_bounded_across_deltas() {
             images: None,
         }),
     );
-    let latest = &state.terminal_views[&pane_id];
+    let latest = state.terminals.view(pane_id).unwrap();
     assert!(latest.view.cells[0].hyperlink.is_some());
     assert!(latest.view.cells[LINK_COUNT].hyperlink.is_none());
 }
@@ -1067,9 +1067,9 @@ fn full_render_slot_regenerates_the_latest_tail_after_drain() {
     let initial = Arc::new(terminal_test_view(1, "old"));
     let latest = terminal_test_view(3, "oXd");
     state
-        .terminal_views
-        .insert(pane_id, latest_terminal_view(latest.clone()));
-    let latest = Arc::clone(&state.terminal_views[&pane_id].view);
+        .terminals
+        .set_view(pane_id, latest_terminal_view(latest.clone()));
+    let latest = Arc::clone(&state.terminals.view(pane_id).unwrap().view);
     let (writer, receiver) = ClientWriter::channel();
     writer.try_send_render(vec![vec![0]]).unwrap();
     state.subscribers.insert(
@@ -1419,8 +1419,8 @@ fn stale_cwd_observation_cannot_update_a_replaced_terminal() {
     let updates = runtime.take_updates().unwrap();
     let (_, stale_instance, ..) = state.install_terminal(pane_id, runtime, updates);
     state
-        .terminal_instances
-        .insert(pane_id, stale_instance.wrapping_add(1));
+        .terminals
+        .set_instance(pane_id, stale_instance.wrapping_add(1));
 
     assert!(!state.record_terminal_cwd_observations(vec![(pane_id, stale_instance, Some(stale),)]));
     assert_eq!(
@@ -1428,8 +1428,8 @@ fn stale_cwd_observation_cannot_update_a_replaced_terminal() {
         Some(initial.as_path())
     );
 
-    state.terminal_instances.insert(pane_id, stale_instance);
-    state.exited_terminals.insert(pane_id);
+    state.terminals.set_instance(pane_id, stale_instance);
+    state.terminals.mark(pane_id, Some(TerminalPhase::Exited));
     assert!(!state.record_terminal_cwd_observations(vec![(
         pane_id,
         stale_instance,

@@ -84,12 +84,11 @@ pub(super) fn type_command(
         }
         let (instance, probe) = {
             let state = state.lock().or_abort();
-            let instance = state.terminal_instances.get(&pane_id).copied();
-            let probe = state
+            state
                 .terminals
-                .get(&pane_id)
-                .map(TerminalRuntime::launch_probe);
-            instance.zip(probe).ok_or(LaunchFailure::Gone)?
+                .running(pane_id)
+                .map(|(instance, terminal)| (instance, terminal.launch_probe()))
+                .ok_or(LaunchFailure::Gone)?
         };
         // `command` looks at the shell itself: a prompt hook's child still running reads
         // as busy, which passes like a shell still starting.
@@ -120,12 +119,16 @@ pub(super) fn type_command(
         };
         let mut state = state.lock().or_abort();
         if !state.terminal_is_current(pane_id, instance)
-            || state.closing_terminals.contains(&pane_id)
             || state.session.workspace(workspace_id).is_none()
         {
             return Err(LaunchFailure::Gone);
         }
-        match state.terminals[&pane_id].submit(&command) {
+        match state
+            .terminals
+            .get(pane_id)
+            .expect("current")
+            .submit(&command)
+        {
             Ok(()) => {}
             // The input queue is full for a moment.
             Err(io) if io.kind() == io::ErrorKind::WouldBlock && Instant::now() < deadline => {

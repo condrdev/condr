@@ -23,6 +23,7 @@ mod teams;
 mod terminal_monitor;
 mod terminal_state;
 mod terminal_stream;
+mod terminals;
 mod workspace_git;
 mod worktree_setup;
 
@@ -83,6 +84,7 @@ use terminal_stream::{
     TerminalRenderPaneSnapshot, TerminalRenderSnapshot, frame_terminal_batches,
     prepare_terminal_render,
 };
+use terminals::{TerminalPhase, Terminals};
 use workspace_git::*;
 
 pub use config::{ServerConfig, save_listen, save_p2p};
@@ -429,14 +431,11 @@ impl BoundServer {
             for temp in std::mem::take(&mut state.uploads) {
                 let _ = std::fs::remove_file(temp);
             }
-            state.terminal_instances.clear();
-            for runtime in state.terminals.values() {
+            let terminals = state.terminals.take_all();
+            for runtime in terminals.values() {
                 runtime.prepare_agent_shutdown();
             }
-            (
-                std::mem::take(&mut state.terminals),
-                state.git_watcher.take(),
-            )
+            (terminals, state.git_watcher.take())
         };
         if let Some(watcher) = git_watcher {
             watcher.shutdown();
@@ -572,12 +571,8 @@ struct RuntimeState {
     session_id: SessionId,
     sequence: u64,
     session: Session,
-    terminals: std::collections::HashMap<PaneId, TerminalRuntime>,
-    terminal_instances: std::collections::HashMap<PaneId, u64>,
-    next_terminal_instance: u64,
-    terminal_views: std::collections::HashMap<PaneId, LatestTerminalView>,
-    closing_terminals: std::collections::HashSet<PaneId>,
-    exited_terminals: std::collections::HashSet<PaneId>,
+    /// Each Pane's Terminal and what it reported of itself.
+    terminals: Terminals,
     agents: std::collections::HashMap<PaneId, AgentSnapshot>,
     agent_control: AgentControl,
     /// A Clone Repository's `git clone`, until its Pane's shell is ready (ADR 0059).
@@ -586,17 +581,10 @@ struct RuntimeState {
     worktree_setups: std::collections::HashMap<PaneId, worktree_setup::SetupRun>,
     /// A run configuration's command until its Tab's shell is ready (ADR 0088).
     pending_runs: std::collections::HashMap<PaneId, worktree_setup::PendingRun>,
-    /// Panes whose shell runs a command, as it marked it (ADR 0088).
-    running_commands: std::collections::HashSet<PaneId>,
     /// The repository commands the person approved, by key (ADR 0084).
     approvals: std::collections::HashSet<String>,
     /// Where declared scripts are written before they run.
     scripts_directory: PathBuf,
-    terminal_titles: std::collections::HashMap<PaneId, String>,
-    /// Each Pane's progress, from OSC 9;4 or an OSC 7501 percentage (ADR 0054).
-    terminal_progress: std::collections::HashMap<PaneId, TerminalProgress>,
-    /// Panes that rang while no Client had them focused, until one focuses them.
-    pending_terminal_bells: std::collections::HashSet<PaneId>,
     /// Panes whose Agent reported `Done` while no Client had them focused, until one
     /// focuses them or the Agent moves on (ADR 0052).
     agent_unseen: std::collections::HashSet<PaneId>,
@@ -831,23 +819,14 @@ impl RuntimeState {
             session_id: SessionId(1),
             sequence: 0,
             session,
-            terminals: std::collections::HashMap::new(),
-            terminal_instances: std::collections::HashMap::new(),
-            next_terminal_instance: 1,
-            terminal_views: std::collections::HashMap::new(),
-            closing_terminals: std::collections::HashSet::new(),
-            exited_terminals: std::collections::HashSet::new(),
+            terminals: Terminals::new(),
             agents: std::collections::HashMap::new(),
             agent_control: AgentControl::default(),
             pending_clones: std::collections::HashMap::new(),
             worktree_setups: std::collections::HashMap::new(),
             pending_runs: std::collections::HashMap::new(),
-            running_commands: std::collections::HashSet::new(),
             approvals: std::collections::HashSet::new(),
             scripts_directory: std::env::temp_dir().join("condr-scripts"),
-            terminal_titles: std::collections::HashMap::new(),
-            terminal_progress: std::collections::HashMap::new(),
-            pending_terminal_bells: std::collections::HashSet::new(),
             agent_unseen: std::collections::HashSet::new(),
             workspace_git: std::collections::HashMap::new(),
             git_watcher: None,

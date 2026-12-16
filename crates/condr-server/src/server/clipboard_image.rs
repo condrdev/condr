@@ -159,20 +159,26 @@ pub(super) fn paste(
             Err("unknown Session")
         } else if lifecycle.is_stopping() {
             Err("Server is stopping")
-        } else if state.session.pane(pane_id).is_none() || !state.terminals.contains_key(&pane_id) {
+        } else if state.session.pane(pane_id).is_none() {
             Err("unknown Pane")
-        } else if state.exited_terminals.contains(&pane_id) {
-            Err("terminal has exited")
-        } else if state.closing_terminals.contains(&pane_id) {
-            Err("terminal is closing")
         } else {
-            Ok(())
+            match state.terminals.phase(pane_id) {
+                Some(TerminalPhase::Running) => Ok(()),
+                Some(TerminalPhase::Exited) => Err("terminal has exited"),
+                Some(TerminalPhase::Closing) => Err("terminal is closing"),
+                None => Err("unknown Pane"),
+            }
         }
     };
     let checked = {
         let state = state.lock().or_abort();
         target(&state)
-            .map(|()| state.terminal_instances.get(&pane_id).copied())
+            .map(|()| {
+                state
+                    .terminals
+                    .running(pane_id)
+                    .map(|(instance, _)| instance)
+            })
             .map_err(str::to_owned)
     };
     let result = checked
@@ -191,10 +197,18 @@ pub(super) fn paste(
         .and_then(|(path, instance_id)| {
             let mut state = state.lock().or_abort();
             let pasted = target(&state).map_err(str::to_owned).and_then(|()| {
-                if state.terminal_instances.get(&pane_id).copied() != instance_id {
+                if state
+                    .terminals
+                    .running(pane_id)
+                    .map(|(instance, _)| instance)
+                    != instance_id
+                {
                     return Err("terminal changed during image upload".to_owned());
                 }
-                state.terminals[&pane_id]
+                state
+                    .terminals
+                    .get(pane_id)
+                    .expect("checked under this lock")
                     .execute(TerminalCommand::Paste(path.to_string_lossy().into_owned()))
                     .map(|_| ())
                     .map_err(|error| error.to_string())

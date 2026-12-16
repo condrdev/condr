@@ -112,9 +112,9 @@ impl RuntimeState {
                 let watched = self.watched_terminals.get(&client_id);
                 let pending_terminals = self
                     .terminals
-                    .keys()
+                    .iter()
+                    .map(|(pane_id, _)| pane_id)
                     .filter(|pane_id| watched.is_none_or(|watched| watched.contains(pane_id)))
-                    .copied()
                     .collect();
                 entry.insert(ClientSubscriber {
                     writer,
@@ -142,7 +142,7 @@ impl RuntimeState {
         subscriber.terminal_baselines = framed.baselines.into_iter().collect();
         // A set that changed while this Bootstrap was on its way applies now (ADR 0041).
         if let Some(watched) = self.watched_terminals.get(&client_id) {
-            reconcile_watched_terminals(subscriber, watched, &self.terminal_views);
+            reconcile_watched_terminals(subscriber, watched, &self.terminals);
         }
         subscriber.writer.send_reliable_batch(framed.frames)?;
         while let Some(data) = subscriber.deferred_reliable.pop_front() {
@@ -168,7 +168,7 @@ impl RuntimeState {
         if let Some(subscriber) = self.subscribers.get_mut(&client_id)
             && !subscriber.bootstrap_pending
         {
-            reconcile_watched_terminals(subscriber, watched, &self.terminal_views);
+            reconcile_watched_terminals(subscriber, watched, &self.terminals);
         }
     }
 
@@ -191,7 +191,7 @@ impl RuntimeState {
 fn reconcile_watched_terminals(
     subscriber: &mut ClientSubscriber,
     watched: &std::collections::HashSet<PaneId>,
-    views: &std::collections::HashMap<PaneId, LatestTerminalView>,
+    terminals: &Terminals,
 ) {
     subscriber
         .pending_terminals
@@ -200,7 +200,9 @@ fn reconcile_watched_terminals(
         .terminal_baselines
         .retain(|pane_id, _| watched.contains(pane_id));
     for pane_id in watched {
-        if views.contains_key(pane_id) && !subscriber.terminal_baselines.contains_key(pane_id) {
+        if terminals.view(*pane_id).is_some()
+            && !subscriber.terminal_baselines.contains_key(pane_id)
+        {
             subscriber.pending_terminals.insert(*pane_id);
         }
     }

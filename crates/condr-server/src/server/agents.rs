@@ -130,7 +130,6 @@ pub(super) fn resume_agent(
     let (resume, probe) = {
         let state = state.lock().or_abort();
         if !state.terminal_is_current(pane_id, instance_id)
-            || state.closing_terminals.contains(&pane_id)
             || state.agent_control.live.contains_key(&pane_id)
         {
             return false;
@@ -138,7 +137,8 @@ pub(super) fn resume_agent(
         let Some(resume) = state.agent_control.resumes.get(&pane_id) else {
             return false;
         };
-        (resume.clone(), state.terminals[&pane_id].launch_probe())
+        let (_, terminal) = state.terminals.running(pane_id).expect("current");
+        (resume.clone(), terminal.launch_probe())
     };
     let result = if Instant::now() >= resume.deadline {
         Err(io::Error::new(
@@ -157,15 +157,15 @@ pub(super) fn resume_agent(
     };
     let mut state = state.lock().or_abort();
     if !state.terminal_is_current(pane_id, instance_id)
-        || state.closing_terminals.contains(&pane_id)
         || state.agent_control.live.contains_key(&pane_id)
         || !state.agent_control.resumes.contains_key(&pane_id)
     {
         return false;
     }
     let result = result.and_then(|command| {
-        state.terminals[&pane_id].restore_agent(resume.resume);
-        state.terminals[&pane_id].submit(&command)
+        let (_, terminal) = state.terminals.running(pane_id).expect("current");
+        terminal.restore_agent(resume.resume);
+        terminal.submit(&command)
     });
     match result {
         Ok(()) => {
@@ -192,7 +192,12 @@ pub(super) fn resume_agent(
 
 impl RuntimeState {
     pub(super) fn queue_agent_resumes(&mut self) {
-        for &pane_id in self.terminals.keys() {
+        for pane_id in self
+            .terminals
+            .iter()
+            .map(|(pane_id, _)| pane_id)
+            .collect::<Vec<_>>()
+        {
             let Some(resume) = self
                 .session
                 .pane(pane_id)
@@ -226,7 +231,7 @@ impl RuntimeState {
             resume.args().join(" "),
         );
         tracing::info!("Pane {}: {message}", pane_id.as_u64());
-        if let Some(terminal) = self.terminals.get(&pane_id) {
+        if let Some(terminal) = self.terminals.get(pane_id) {
             terminal.print_notice(&message);
         }
     }
@@ -237,7 +242,8 @@ impl RuntimeState {
         resume: Option<condr_core::AgentResume>,
     ) {
         // A final hook drain cannot revive a Terminal whose EOF was already handled.
-        let resume = resume.filter(|_| !self.exited_terminals.contains(&pane_id));
+        let resume =
+            resume.filter(|_| self.terminals.phase(pane_id) != Some(TerminalPhase::Exited));
         let previous = self
             .session
             .pane(pane_id)
@@ -382,7 +388,12 @@ impl RuntimeState {
                     ));
                 }
                 prepared
-                    .and_then(|command| self.terminals[&pane_id].submit(&command))
+                    .and_then(|command| {
+                        self.terminals
+                            .get(pane_id)
+                            .expect("its launch instance")
+                            .submit(&command)
+                    })
                     .map_err(|err| {
                         error(
                             if err.kind() == io::ErrorKind::WouldBlock {
@@ -450,7 +461,10 @@ impl RuntimeState {
                         "agent must be at its prompt before accepting one",
                     ));
                 }
-                let runtime = &self.terminals[&info.pane_id];
+                let runtime = self
+                    .terminals
+                    .get(info.pane_id)
+                    .expect("its Agent's Terminal");
                 if runtime.running_agent() != Some(info.agent.kind) {
                     return Err(error(
                         "agent_not_running",
@@ -501,14 +515,10 @@ impl RuntimeState {
     }
 
     fn agent_terminal_instance(&self, pane_id: PaneId) -> Result<u64, AgentError> {
-        self.terminal_instances
-            .get(&pane_id)
-            .copied()
-            .filter(|_| {
-                self.session.pane(pane_id).is_some()
-                    && !self.exited_terminals.contains(&pane_id)
-                    && !self.closing_terminals.contains(&pane_id)
-            })
+        self.terminals
+            .running(pane_id)
+            .map(|(instance, _)| instance)
+            .filter(|_| self.session.pane(pane_id).is_some())
             .ok_or_else(|| {
                 error(
                     "pane_not_running",
@@ -685,7 +695,12 @@ impl RuntimeState {
             )));
         }
         if !wait.needs_change && !info.launch_pending && wait.until.contains(&info.agent.state) {
-            if self.terminals[&wait.pane_id].running_agent() != Some(wait.kind) {
+            if self
+                .terminals
+                .get(wait.pane_id)
+                .and_then(TerminalRuntime::running_agent)
+                != Some(wait.kind)
+            {
                 return Some(Err(error(
                     "agent_not_running",
                     "agent process exited before becoming ready",
@@ -931,12 +946,10 @@ fn agent_request(
         let probe = loop {
             let probe = {
                 let state = state.lock().or_abort();
-                state.terminal_instances.get(&pane_id).copied().zip(
-                    state
-                        .terminals
-                        .get(&pane_id)
-                        .map(TerminalRuntime::launch_probe),
-                )
+                state
+                    .terminals
+                    .running(pane_id)
+                    .map(|(instance, terminal)| (instance, terminal.launch_probe()))
             };
             match &probe {
                 Some((_, launch))

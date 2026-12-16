@@ -272,7 +272,7 @@ fn a_device_watching_the_pane_is_skipped_and_nobody_left_posts_nothing() {
         let workspaces = state.session.workspaces();
         let pane = |index: usize| workspaces[index].tabs()[0].focused_pane().unwrap().id();
         let panes = (pane(0), pane(1), workspaces[0].name().to_owned());
-        state.terminal_titles.insert(panes.0, "build".into());
+        state.terminals.set_title(panes.0, Some("build".into()));
         panes
     };
 

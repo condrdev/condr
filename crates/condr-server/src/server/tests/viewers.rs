@@ -19,8 +19,8 @@ fn a_client_can_acknowledge_attention_while_terminal_is_closing() {
             .focused_pane()
             .unwrap()
             .id();
-        state.closing_terminals.insert(pane_id);
-        state.pending_terminal_bells.insert(pane_id);
+        state.terminals.mark(pane_id, Some(TerminalPhase::Closing));
+        state.terminals.set_attention(pane_id, true);
         (state.server_id, state.session_id, pane_id)
     };
 
@@ -46,7 +46,7 @@ fn a_client_can_acknowledge_attention_while_terminal_is_closing() {
     {
         let state = handle.state.lock().unwrap();
         assert_eq!(state.focused_terminal.map(|(pane, _)| pane), Some(pane_id));
-        assert!(!state.pending_terminal_bells.contains(&pane_id));
+        assert!(!state.terminals.attention(pane_id));
     }
 
     handle.stop();
@@ -124,7 +124,7 @@ fn focus_follows_the_last_client_and_ends_when_it_leaves() {
             .unwrap()
             .id();
         // Focus is recorded for a closing Pane without a PTY behind it.
-        state.closing_terminals.insert(pane_id);
+        state.terminals.mark(pane_id, Some(TerminalPhase::Closing));
         (state.server_id, state.session_id, pane_id)
     };
     let focus = |stream: &mut EndpointStream, focused: bool, nonce: u64| {

@@ -161,30 +161,38 @@ fn a_pasted_image_is_staged_privately_pasted_as_a_path_and_removed_with_its_clie
         read_server(&mut uploader),
         ServerMessage::Error { message } if message.contains("16 MiB")
     ));
-    handle
-        .state
-        .lock()
-        .unwrap()
-        .closing_terminals
-        .insert(pane_id);
-    paste_image(&mut uploader, server_id, session_id, pane_id, png.clone());
+    // A Pane being stopped has no runtime, and one that exited takes no input.
+    let stopped = {
+        let mut state = handle.state.lock().unwrap();
+        state
+            .session
+            .create_workspace(empty_root())
+            .expect("Workspace capacity");
+        let stopped = state.session.workspaces().last().unwrap().tabs()[0]
+            .focused_pane()
+            .unwrap()
+            .id();
+        state.terminals.mark(stopped, Some(TerminalPhase::Closing));
+        stopped
+    };
+    paste_image(&mut uploader, server_id, session_id, stopped, png.clone());
     assert!(matches!(
         read_server(&mut uploader),
         ServerMessage::Error { message } if message == "terminal is closing"
     ));
-    {
-        let mut state = handle.state.lock().unwrap();
-        state.closing_terminals.remove(&pane_id);
-        state.exited_terminals.insert(pane_id);
-    }
-    paste_image(&mut uploader, server_id, session_id, pane_id, png.clone());
+    handle
+        .state
+        .lock()
+        .unwrap()
+        .terminals
+        .mark(stopped, Some(TerminalPhase::Exited));
+    paste_image(&mut uploader, server_id, session_id, stopped, png.clone());
     assert!(matches!(
         read_server(&mut uploader),
         ServerMessage::Error { message } if message == "terminal has exited"
     ));
     {
-        let mut state = handle.state.lock().unwrap();
-        state.exited_terminals.remove(&pane_id);
+        let state = handle.state.lock().unwrap();
         assert_eq!(state.staged_images.values().flatten().count(), 1);
     }
 
@@ -244,8 +252,9 @@ fn a_pasted_image_is_staged_privately_pasted_as_a_path_and_removed_with_its_clie
     // runtime, so this exercises staging followed by an actual failed paste.
     let client_id = {
         let mut state = handle.state.lock().unwrap();
-        state.terminal_instances.remove(&pane_id);
-        state.terminals.get_mut(&pane_id).unwrap().close().unwrap();
+        // Instance 0 is never given out: the Pane's monitor stops owning it.
+        state.terminals.set_instance(pane_id, 0);
+        state.terminals.get_mut(pane_id).unwrap().close().unwrap();
         *state.staged_images.keys().next().unwrap()
     };
     paste_image(&mut stream, server_id, session_id, pane_id, vec![1]);

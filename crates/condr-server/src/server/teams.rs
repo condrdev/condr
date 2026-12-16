@@ -540,7 +540,7 @@ impl RuntimeState {
         };
         let running = self
             .terminals
-            .get(&pane)
+            .get(pane)
             .and_then(TerminalRuntime::running_agent);
         if info.launch_pending || !info.agent.state.at_prompt() || running != Some(info.agent.kind)
         {
@@ -555,7 +555,12 @@ impl RuntimeState {
             })
             .collect::<Vec<_>>()
             .join("\n");
-        match self.terminals[&pane].submit(&prompt) {
+        match self
+            .terminals
+            .get(pane)
+            .expect("its Agent runs")
+            .submit(&prompt)
+        {
             Ok(()) => {}
             Err(io) => {
                 tracing::debug!(pane = pane.as_u64(), "a Team message waits: {io}");

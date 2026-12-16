@@ -194,16 +194,11 @@ fn end_terminal(
         return;
     };
     let cwd_before_shutdown = cwd_probe.observe();
-    let runtime = {
-        let mut state = state.lock().or_abort();
-        if !state.terminal_is_current(pane_id, instance_id) {
-            None
-        } else {
-            state.terminal_instances.remove(&pane_id);
-            state.closing_terminals.insert(pane_id);
-            state.terminals.remove(&pane_id)
-        }
-    };
+    let runtime = state
+        .lock()
+        .or_abort()
+        .terminals
+        .take_running(pane_id, instance_id);
     let Some(mut runtime) = runtime else {
         return;
     };
@@ -214,19 +209,16 @@ fn end_terminal(
     let final_view = view_source.view();
     let clients = {
         let mut state = state.lock().or_abort();
-        if state.session.pane(pane_id).is_none() || state.terminals.contains_key(&pane_id) {
+        if state.session.pane(pane_id).is_none() || state.terminals.get(pane_id).is_some() {
             return;
         }
-        state.terminals.insert(pane_id, runtime);
-        state.terminal_instances.insert(pane_id, instance_id);
-        state.closing_terminals.remove(&pane_id);
+        state.terminals.exited(pane_id, runtime);
         let clients = state
             .publish_terminal(pane_id, TerminalViewFrame::Full(final_view))
             .unwrap_or_default();
         if let Some(cwd) = cwd {
             state.record_terminal_cwds([(pane_id, cwd)]);
         }
-        state.exited_terminals.insert(pane_id);
         state.record_agent_resume(pane_id, None);
         state.forget_agent_control(pane_id);
         state.publish_background(SessionEvent::TerminalExited { pane_id });
@@ -470,7 +462,7 @@ pub(super) fn apply_agent_refresh(
     }
     // Only ConPTY loses the agent's kitty probe. Elsewhere the agent negotiates, and no
     // kitty mode means it handed the terminal to something else, such as its editor.
-    if let Some(terminal) = state.terminals.get(&pane_id) {
+    if let Some(terminal) = state.terminals.get(pane_id) {
         terminal.set_reads_kitty_keys(
             cfg!(windows)
                 && next
@@ -496,18 +488,14 @@ pub(super) fn apply_terminal_notices(
     pane_id: PaneId,
     notices: TerminalNoticeBatch,
 ) {
-    if let Some(title) = notices.title {
-        let previous = match &title {
-            Some(title) => state.terminal_titles.insert(pane_id, title.clone()),
-            None => state.terminal_titles.remove(&pane_id),
-        };
-        if previous != title {
-            state.publish_background(SessionEvent::TerminalTitleChanged { pane_id, title });
-        }
+    if let Some(title) = notices.title
+        && state.terminals.set_title(pane_id, title.clone())
+    {
+        state.publish_background(SessionEvent::TerminalTitleChanged { pane_id, title });
     }
     if notices.bells > 0
         && !state.is_focused(pane_id)
-        && state.pending_terminal_bells.insert(pane_id)
+        && state.terminals.set_attention(pane_id, true)
     {
         state.publish_background(SessionEvent::TerminalAttentionChanged {
             pane_id,
@@ -539,23 +527,14 @@ pub(super) fn apply_terminal_notices(
             duration_secs: command.duration.as_secs(),
         });
     }
-    if let Some(running) = notices.command_running {
-        let changed = if running {
-            state.running_commands.insert(pane_id)
-        } else {
-            state.running_commands.remove(&pane_id)
-        };
-        if changed {
-            state.publish_background(SessionEvent::CommandRunningChanged { pane_id, running });
-        }
+    if let Some(running) = notices.command_running
+        && state.terminals.set_command_running(pane_id, running)
+    {
+        state.publish_background(SessionEvent::CommandRunningChanged { pane_id, running });
     }
-    if let Some(progress) = notices.progress {
-        let previous = match progress {
-            Some(progress) => state.terminal_progress.insert(pane_id, progress),
-            None => state.terminal_progress.remove(&pane_id),
-        };
-        if previous != progress {
-            state.publish_background(SessionEvent::TerminalProgressChanged { pane_id, progress });
-        }
+    if let Some(progress) = notices.progress
+        && state.terminals.set_progress(pane_id, progress)
+    {
+        state.publish_background(SessionEvent::TerminalProgressChanged { pane_id, progress });
     }
 }

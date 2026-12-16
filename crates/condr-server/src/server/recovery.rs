@@ -311,12 +311,10 @@ impl RuntimeState {
         let cwds = observations
             .into_iter()
             .filter_map(|(pane_id, instance_id, cwd)| {
-                (self.terminal_is_current(pane_id, instance_id)
-                    && !self.closing_terminals.contains(&pane_id)
-                    && !self.exited_terminals.contains(&pane_id))
-                .then_some(cwd)
-                .flatten()
-                .map(|cwd| (pane_id, cwd))
+                self.terminal_is_current(pane_id, instance_id)
+                    .then_some(cwd)
+                    .flatten()
+                    .map(|cwd| (pane_id, cwd))
             })
             .collect::<Vec<_>>();
         self.record_terminal_cwds(cwds)

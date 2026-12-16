@@ -107,7 +107,7 @@ impl RuntimeState {
             body: push_body([
                 agent.detail.as_deref(),
                 workspace,
-                self.terminal_titles.get(&pane_id).map(String::as_str),
+                self.terminals.title(pane_id),
             ]),
             pane: pane_id.as_u64().to_string(),
             server_name: condr_host::device_name(),

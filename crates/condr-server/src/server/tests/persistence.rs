@@ -469,7 +469,7 @@ fn server_restart_restores_structure_with_fresh_terminal_state() {
             let state = first_handle.state.lock().unwrap();
             state
                 .terminals
-                .get(&first_pane)
+                .get(first_pane)
                 .is_some_and(|runtime| !view_text(&runtime.view()).trim().is_empty())
         };
         if prompted {
@@ -540,7 +540,7 @@ fn server_restart_restores_structure_with_fresh_terminal_state() {
     loop {
         let contains_marker = {
             let state = first_handle.state.lock().unwrap();
-            state.terminals.get(&first_pane).is_some_and(|runtime| {
+            state.terminals.get(first_pane).is_some_and(|runtime| {
                 view_text(&runtime.view()).contains("CONDR_OLD_RUNTIME_MARKER")
             })
         };
@@ -653,7 +653,7 @@ fn server_restart_restores_structure_with_fresh_terminal_state() {
             let state = replacement_handle.state.lock().unwrap();
             state
                 .terminals
-                .get(&first_pane)
+                .get(first_pane)
                 .map(|runtime| view_text(&runtime.view()))
                 .unwrap()
         };
@@ -784,7 +784,7 @@ fn terminal_tail_cwd_survives_exit_and_shutdown() {
             let state = handle.state.lock().unwrap();
             let probed = state
                 .terminals
-                .get(&pane_id)
+                .get(pane_id)
                 .and_then(|runtime| runtime.cwd_probe().cwd());
             if probed.as_deref() == Some(final_cwd.as_path()) {
                 assert_ne!(
@@ -827,7 +827,7 @@ fn terminal_tail_cwd_survives_exit_and_shutdown() {
         let deadline = Instant::now() + Duration::from_secs(8);
         loop {
             let state = handle.state.lock().unwrap();
-            if state.exited_terminals.contains(&pane_id) {
+            if state.terminals.phase(pane_id) == Some(TerminalPhase::Exited) {
                 assert_eq!(
                     state.session.pane(pane_id).and_then(|pane| pane.cwd()),
                     Some(final_cwd.as_path())
@@ -837,7 +837,7 @@ fn terminal_tail_cwd_survives_exit_and_shutdown() {
             if Instant::now() >= deadline {
                 let terminal = state
                     .terminals
-                    .get(&pane_id)
+                    .get(pane_id)
                     .map(TerminalRuntime::visible_text)
                     .unwrap_or_default();
                 panic!("terminal never reported exit: {terminal:?}");
@@ -853,7 +853,7 @@ fn terminal_tail_cwd_survives_exit_and_shutdown() {
             let state = handle.state.lock().unwrap();
             let terminal = state
                 .terminals
-                .get(&pane_id)
+                .get(pane_id)
                 .map(TerminalRuntime::visible_text)
                 .unwrap_or_default();
             if terminal.contains("> exit") {

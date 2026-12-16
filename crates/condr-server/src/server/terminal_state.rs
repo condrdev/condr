@@ -10,7 +10,7 @@ impl RuntimeState {
         }
         if self.mouse_client == Some(client_id) {
             self.mouse_client = None;
-            for runtime in self.terminals.values() {
+            for (_, runtime) in self.terminals.iter() {
                 let _ = runtime.release_mouse();
             }
         }
@@ -28,7 +28,7 @@ impl RuntimeState {
         if self.terminal_colors == Some(colors) {
             return;
         }
-        for runtime in self.terminals.values() {
+        for (_, runtime) in self.terminals.iter() {
             let _ = runtime.set_colors(&colors);
         }
         self.terminal_colors = Some(colors);
@@ -36,7 +36,7 @@ impl RuntimeState {
 
     pub(super) fn clear_terminal_focus(&mut self) {
         if let Some((pane_id, _)) = self.focused_terminal.take()
-            && let Some(runtime) = self.terminals.get(&pane_id)
+            && let Some(runtime) = self.terminals.get(pane_id)
         {
             let _ = runtime.execute(TerminalCommand::Focus(false));
         }
@@ -48,8 +48,6 @@ impl RuntimeState {
         runtime: TerminalRuntime,
         updates: mpsc::Receiver<TerminalUpdate>,
     ) -> StartedTerminal {
-        let instance_id = self.next_terminal_instance;
-        self.next_terminal_instance = self.next_terminal_instance.wrapping_add(1).max(1);
         self.forget_agent_control(pane_id);
         if let Some(colors) = &self.terminal_colors {
             let _ = runtime.set_colors(colors);
@@ -62,24 +60,12 @@ impl RuntimeState {
         let view_source = runtime.view_source();
         self.clear_terminal_reports(pane_id);
         self.clear_unseen(pane_id);
-        let mut view = runtime.view();
-        let hyperlinks = TerminalHyperlinkBudget::new(&mut view);
-        self.terminal_views.insert(
-            pane_id,
-            LatestTerminalView {
-                view: Arc::new(view),
-                hyperlinks,
-                producer_frame: None,
-            },
-        );
         for subscriber in self.subscribers.values_mut() {
             subscriber.terminal_baselines.remove(&pane_id);
             subscriber.pending_terminals.insert(pane_id);
             subscriber.render_generation = subscriber.render_generation.wrapping_add(1);
         }
-        self.terminals.insert(pane_id, runtime);
-        self.terminal_instances.insert(pane_id, instance_id);
-        self.closing_terminals.remove(&pane_id);
+        let instance_id = self.terminals.install(pane_id, runtime);
         (
             pane_id,
             instance_id,
@@ -94,36 +80,14 @@ impl RuntimeState {
     /// The Pane closed: its Terminal goes with all that was kept of it, the runtime coming
     /// back to end off the lock.
     pub(super) fn terminal_pane_closed(&mut self, pane_id: PaneId) -> Option<TerminalRuntime> {
-        self.exited_terminals.remove(&pane_id);
-        self.closing_terminals.remove(&pane_id);
-        self.terminal_titles.remove(&pane_id);
-        self.terminal_progress.remove(&pane_id);
-        self.running_commands.remove(&pane_id);
-        self.pending_terminal_bells.remove(&pane_id);
-        self.terminal_views.remove(&pane_id);
-        self.terminal_instances.remove(&pane_id);
-        self.terminals.remove(&pane_id)
+        self.terminals.pane_closed(pane_id)
     }
 
-    /// Forgets what the Pane's last Terminal reported of itself: its title and progress.
+    /// Forgets what the Pane's last Terminal reported of itself: its title, progress and
+    /// running command.
     pub(super) fn clear_terminal_reports(&mut self, pane_id: PaneId) {
-        if self.terminal_titles.remove(&pane_id).is_some() {
-            self.publish_background(SessionEvent::TerminalTitleChanged {
-                pane_id,
-                title: None,
-            });
-        }
-        if self.terminal_progress.remove(&pane_id).is_some() {
-            self.publish_background(SessionEvent::TerminalProgressChanged {
-                pane_id,
-                progress: None,
-            });
-        }
-        if self.running_commands.remove(&pane_id) {
-            self.publish_background(SessionEvent::CommandRunningChanged {
-                pane_id,
-                running: false,
-            });
+        for event in self.terminals.clear_reports(pane_id) {
+            self.publish_background(event);
         }
     }
 
@@ -170,7 +134,7 @@ impl RuntimeState {
     /// What waits for someone to look at the Pane, its bell and its Agent's `Done`, stops
     /// waiting (ADR 0036, ADR 0052).
     pub(super) fn clear_unseen(&mut self, pane_id: PaneId) {
-        if self.pending_terminal_bells.remove(&pane_id) {
+        if self.terminals.set_attention(pane_id, false) {
             self.publish_background(SessionEvent::TerminalAttentionChanged {
                 pane_id,
                 attention: false,
@@ -208,16 +172,14 @@ impl RuntimeState {
         pane_id: PaneId,
         runtime: TerminalRuntime,
     ) -> bool {
-        if self.session.pane(pane_id).is_none() || self.terminals.contains_key(&pane_id) {
+        if self.session.pane(pane_id).is_none() || self.terminals.get(pane_id).is_some() {
             return false;
         }
         let view = runtime.view();
-        self.terminal_instances.remove(&pane_id);
+        let news = self.terminals.exited(pane_id, runtime);
         self.forget_agent_control(pane_id);
-        self.closing_terminals.remove(&pane_id);
-        self.terminals.insert(pane_id, runtime);
         self.publish_terminal(pane_id, TerminalViewFrame::Full(view));
-        if self.exited_terminals.insert(pane_id) {
+        if news {
             self.publish_background(SessionEvent::TerminalExited { pane_id });
         }
         self.clear_terminal_reports(pane_id);
@@ -226,20 +188,13 @@ impl RuntimeState {
     }
 
     pub(super) fn terminal_is_current(&self, pane_id: PaneId, instance_id: u64) -> bool {
-        self.terminal_instances.get(&pane_id) == Some(&instance_id)
+        self.terminals.is_current(pane_id, instance_id)
     }
 
     pub(super) fn terminal_cwd_probes(&self) -> Vec<(PaneId, u64, TerminalCwdProbe)> {
         self.terminals
-            .iter()
-            .filter(|(pane_id, _)| !self.exited_terminals.contains(pane_id))
-            .filter(|(pane_id, _)| !self.closing_terminals.contains(pane_id))
-            .filter_map(|(&pane_id, runtime)| {
-                self.terminal_instances
-                    .get(&pane_id)
-                    .copied()
-                    .map(|instance_id| (pane_id, instance_id, runtime.cwd_probe()))
-            })
+            .all_running()
+            .map(|(pane_id, instance_id, runtime)| (pane_id, instance_id, runtime.cwd_probe()))
             .collect()
     }
 
@@ -247,14 +202,8 @@ impl RuntimeState {
         &self,
         pane_id: PaneId,
     ) -> Option<(PaneId, u64, TerminalCwdProbe)> {
-        if self.exited_terminals.contains(&pane_id) || self.closing_terminals.contains(&pane_id) {
-            return None;
-        }
-        Some((
-            pane_id,
-            *self.terminal_instances.get(&pane_id)?,
-            self.terminals.get(&pane_id)?.cwd_probe(),
-        ))
+        let (instance_id, runtime) = self.terminals.running(pane_id)?;
+        Some((pane_id, instance_id, runtime.cwd_probe()))
     }
 
     pub(super) fn terminal_cwd_probes_for_layout(
@@ -348,14 +297,14 @@ pub(super) fn command(
                 },
             )
         }
-    } else if state.exited_terminals.contains(&pane_id) && focus.is_none() {
+    } else if state.terminals.phase(pane_id) == Some(TerminalPhase::Exited) && focus.is_none() {
         queue_message(
             outbound,
             ServerMessage::Error {
                 message: "terminal has exited".into(),
             },
         )
-    } else if state.closing_terminals.contains(&pane_id) && focus.is_none() {
+    } else if state.terminals.phase(pane_id) == Some(TerminalPhase::Closing) && focus.is_none() {
         queue_message(
             outbound,
             ServerMessage::Error {
@@ -363,9 +312,8 @@ pub(super) fn command(
             },
         )
     } else {
-        let unavailable =
-            state.exited_terminals.contains(&pane_id) || state.closing_terminals.contains(&pane_id);
-        let result = if !unavailable && !state.terminals.contains_key(&pane_id) {
+        let unavailable = state.terminals.ended(pane_id);
+        let result = if !unavailable && state.terminals.get(pane_id).is_none() {
             Err(io::Error::new(io::ErrorKind::NotFound, "unknown Pane"))
         } else {
             let heard = match &command {
@@ -383,7 +331,11 @@ pub(super) fn command(
                 if matches!(&command, TerminalCommand::Mouse(_)) {
                     state.mouse_client = Some(client_id);
                 }
-                state.terminals[&pane_id].execute(command)
+                state
+                    .terminals
+                    .get(pane_id)
+                    .expect("a live Terminal")
+                    .execute(command)
             }
         };
         match result {
@@ -416,7 +368,7 @@ pub(super) fn read_pane(
         Some("unknown Server")
     } else if session_id != state.session_id {
         Some("unknown Session")
-    } else if !state.terminals.contains_key(&pane_id) {
+    } else if state.terminals.get(pane_id).is_none() {
         Some("unknown Pane")
     } else {
         None
@@ -429,7 +381,11 @@ pub(super) fn read_pane(
             },
         ),
         None => {
-            let text = state.terminals[&pane_id].recent_text(lines as usize);
+            let text = state
+                .terminals
+                .get(pane_id)
+                .expect("checked under this lock")
+                .recent_text(lines as usize);
             drop(state);
             queue_message(outbound, ServerMessage::PaneText { pane_id, text })
         }

@@ -531,7 +531,7 @@ fn failed_managed_worktree_removal_restarts_its_live_terminals() {
     let child = state.session.workspace(child_workspace_id).unwrap();
     let child_root = child.root_directory().to_path_buf();
     let pane_id = child.tabs().first().unwrap().focused_pane().unwrap().id();
-    let previous_instance = state.terminal_instances[&pane_id];
+    let previous_instance = state.terminals.running(pane_id).unwrap().0;
 
     let command = LayoutCommand::RemoveWorktree {
         workspace_id: child_workspace_id,
@@ -543,8 +543,8 @@ fn failed_managed_worktree_removal_restarts_its_live_terminals() {
     let mut prepared = prepare_external_layout(plan).unwrap();
     std::fs::write(child_root.join("became-dirty.txt"), "dirty\n").unwrap();
     approve_external_layout(&mut state, &mut prepared).unwrap();
-    assert!(!state.terminals.contains_key(&pane_id));
-    assert!(!state.terminal_instances.contains_key(&pane_id));
+    assert!(state.terminals.get(pane_id).is_none());
+    assert!(state.terminals.running(pane_id).is_none());
     apply_terminal_notices(
         &mut state,
         pane_id,
@@ -553,7 +553,7 @@ fn failed_managed_worktree_removal_restarts_its_live_terminals() {
             ..TerminalNoticeBatch::default()
         },
     );
-    assert!(state.pending_terminal_bells.contains(&pane_id));
+    assert!(state.terminals.attention(pane_id));
 
     let failure = match finish_external_layout(prepared, &ShellLaunch::default()) {
         Ok(_) => panic!("dirty worktree removal unexpectedly succeeded"),
@@ -565,10 +565,13 @@ fn failed_managed_worktree_removal_restarts_its_live_terminals() {
         let started = state.install_terminal(pane_id, runtime, receiver);
         updates.push(started.2);
     }
-    assert!(state.terminals.contains_key(&pane_id));
-    assert_ne!(state.terminal_instances[&pane_id], previous_instance);
+    assert!(state.terminals.get(pane_id).is_some());
+    assert_ne!(
+        state.terminals.running(pane_id).unwrap().0,
+        previous_instance
+    );
     assert!(state.session.workspace(child_workspace_id).is_some());
-    assert!(!state.pending_terminal_bells.contains(&pane_id));
+    assert!(!state.terminals.attention(pane_id));
     assert!(matches!(
         state.events.back().map(|event| &event.event),
         Some(SessionEvent::TerminalAttentionChanged {
@@ -906,7 +909,14 @@ fn pane_terminal_survives_disconnect_and_reconnects_with_live_state() {
     // with it, and the deltas after it have no base here.
     let deadline = Instant::now() + Duration::from_secs(10);
     let first_text = loop {
-        let text = handle.state.lock().unwrap().terminals[&pane_id].visible_text();
+        let text = handle
+            .state
+            .lock()
+            .unwrap()
+            .terminals
+            .get(pane_id)
+            .unwrap()
+            .visible_text();
         if text.contains("condr-pid=") {
             break text;
         }

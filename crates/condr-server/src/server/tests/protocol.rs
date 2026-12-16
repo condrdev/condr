@@ -172,7 +172,7 @@ fn invalid_workspace_roots_preserve_authoritative_layout_focus_and_terminals() {
             state.session.snapshot(),
             state.sequence,
             (workspace.id(), tab.id(), tab.focused_pane().unwrap().id()),
-            state.terminal_instances.clone(),
+            state.terminals.instances(),
         )
     };
     assert_eq!(terminal_instances_before.len(), 1);
@@ -286,7 +286,7 @@ fn invalid_workspace_roots_preserve_authoritative_layout_focus_and_terminals() {
             (workspace.id(), tab.id(), tab.focused_pane().unwrap().id()),
             focus_before
         );
-        assert_eq!(state.terminal_instances, terminal_instances_before);
+        assert_eq!(state.terminals.instances(), terminal_instances_before);
         assert_eq!(state.terminals.len(), terminal_instances_before.len());
     }
     let _ = std::fs::remove_file(regular_file);

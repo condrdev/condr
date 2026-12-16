@@ -185,7 +185,7 @@ impl RuntimeState {
     /// `None` while `pane_id`'s worktree setup is still to run; then whether an Agent may
     /// follow it: after a success or a skip, not after a failure or with the Pane gone.
     pub(super) fn setup_settled(&self, pane_id: PaneId) -> Option<bool> {
-        if !self.terminals.contains_key(&pane_id) {
+        if self.terminals.get(pane_id).is_none() {
             return Some(false);
         }
         match self.worktree_setups.get(&pane_id).map(|setup| &setup.phase) {
@@ -238,7 +238,7 @@ impl RuntimeState {
 
     pub(super) fn print_in_pane(&self, pane_id: PaneId, message: &str) {
         tracing::info!("Pane {}: {message}", pane_id.as_u64());
-        if let Some(terminal) = self.terminals.get(&pane_id) {
+        if let Some(terminal) = self.terminals.get(pane_id) {
             terminal.print_notice(message);
         }
     }
@@ -265,7 +265,7 @@ pub(super) fn drive_worktree_setup(
         if !state.terminal_is_current(pane_id, instance_id) {
             return false;
         }
-        let Some(terminal) = state.terminals.get(&pane_id) else {
+        let Some(terminal) = state.terminals.get(pane_id) else {
             return false;
         };
         (
@@ -326,7 +326,10 @@ pub(super) fn drive_worktree_setup(
                 return false;
             }
             let submitted = line.and_then(|line| {
-                guard.terminals[&pane_id]
+                guard
+                    .terminals
+                    .get(pane_id)
+                    .expect("current")
                     .submit(&line)
                     .map_err(|error| error.to_string())
             });
@@ -453,7 +456,7 @@ impl RuntimeState {
 
     /// Ctrl+C to the program in the Pane, as the person would press it.
     pub(super) fn interrupt(&self, pane_id: PaneId) {
-        let Some(terminal) = self.terminals.get(&pane_id) else {
+        let Some(terminal) = self.terminals.get(pane_id) else {
             return;
         };
         let control = condr_core::TerminalModifiers {
@@ -487,7 +490,7 @@ pub(super) fn type_pending_run(
         if !state.terminal_is_current(pane_id, instance_id) {
             return false;
         }
-        let terminal = &state.terminals[&pane_id];
+        let terminal = state.terminals.get(pane_id).expect("current");
         (run, terminal.launch_probe(), terminal.typed())
     };
     let (_, _, announced) = probe.commands_ended();
@@ -519,7 +522,10 @@ pub(super) fn type_pending_run(
         return false;
     }
     if let Err(reason) = line.and_then(|line| {
-        guard.terminals[&pane_id]
+        guard
+            .terminals
+            .get(pane_id)
+            .expect("current")
             .submit(&line)
             .map_err(|error| error.to_string())
     }) {
