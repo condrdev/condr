@@ -1059,10 +1059,18 @@ fn pane_terminal_survives_disconnect_and_reconnects_with_live_state() {
     let scrolled = wait_for_terminal(&mut second, &mut second_terminal_views, pane_id, |view| {
         view.display_offset > 0
     });
-    let expected = (0..4)
-        .filter_map(|column| scrolled.cell(0, column))
-        .map(|cell| cell.text.as_str())
-        .collect::<String>();
+    // The first row with text: a copy drops trailing spaces, and bash 3.2 on macOS
+    // starts with a blank line.
+    let first_four = |row| {
+        (0..4)
+            .filter_map(|column| scrolled.cell(row, column))
+            .map(|cell| cell.text.as_str())
+            .collect::<String>()
+    };
+    let row = (0..scrolled.size.rows)
+        .find(|row| !first_four(*row).trim().is_empty())
+        .expect("the scrolled view shows text");
+    let expected = first_four(row).trim_end().to_owned();
     send_terminal(
         &mut second,
         server_id,
@@ -1071,12 +1079,12 @@ fn pane_terminal_survives_disconnect_and_reconnects_with_live_state() {
         TerminalCommand::Copy {
             selection: Some(condr_core::TerminalSelection {
                 start: TerminalPosition {
-                    row: 0,
+                    row,
                     column: 0,
                     side: TerminalSide::Left,
                 },
                 end: TerminalPosition {
-                    row: 0,
+                    row,
                     column: 3,
                     side: TerminalSide::Right,
                 },
