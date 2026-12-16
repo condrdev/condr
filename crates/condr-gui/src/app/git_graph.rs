@@ -92,15 +92,6 @@ pub(in crate::app) struct GitGraphLayout {
     pub details_height: Option<f32>,
 }
 
-impl GitGraphState {
-    pub(in crate::app) fn new(layout: GitGraphLayout) -> Self {
-        Self {
-            views: HashMap::new(),
-            layout,
-        }
-    }
-}
-
 impl GitGraphLayout {
     const BRANCHES_WIDTH: f32 = 180.;
     const COMMIT_WIDTH: f32 = 300.;
@@ -212,7 +203,9 @@ impl Condr {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.right_sidebar.open.remove(&(key, workspace_id)) {
+        if let Some(view) = self.workspace_view_mut(key, workspace_id)
+            && std::mem::take(&mut view.right_sidebar_open)
+        {
             self.schedule_state_save(cx);
         }
         self.send_presenting_layout_to(

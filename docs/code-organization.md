@@ -26,13 +26,13 @@
 | `crates/condr-server/src/persistence.rs` | Session 快照写入与关闭时刷盘；`write_private_file` 写只有本用户能读的文件（task file、Team 的 Brief 与长消息）；`config` 提供跨进程 TOML 配置事务 |
 | `crates/condr-server/src/cli.rs` | CLI 连接与错误输出；`workspace`、`pane`、`agent` 各自定义参数、执行命令并组织结果 |
 | `crates/condr-gui/src/app.rs` | GUI 根实体与初始化；持有连接、Dock 和功能状态，协调窗口与呈现；`server_management` 管理连接生命周期，`connection` 把 `condr-client` 的读写线程接到 GPUI 并处理剪贴板图片，`events` 把每条 Server 消息和 Session 事件交给所属功能，`presentation` 同步布局呈现并接住 Layout 的回答与结构变化 |
-| `crates/condr-gui/src/app/server_connection.rs` | 一条连接的 GUI 状态：视图、订阅与重连，读取模型放在内嵌的 `SessionModel` 里，各功能的 Device 状态是它的字段；Bootstrap 和 LayoutChanged 交给模型校验后替换，无效时保留旧状态并交由连接层断开，它只把视图带到新结构上；Session 事件的排序和应用都在模型里；`outbox` 是这条连接发往 Server 的唯一出口：连接检查、请求编号和 Bootstrap 给出的 Server 与 Session |
+| `crates/condr-gui/src/app/server_connection.rs` | 一条连接的 GUI 状态：这个 Client 对它的 Session 的视图（显示的 Workspace、Device 折叠、每个 Workspace 一条 `WorkspaceView`）、订阅与重连，读取模型放在内嵌的 `SessionModel` 里，各功能的 Device 状态是它的字段；Bootstrap 和 LayoutChanged 交给模型校验后替换，无效时保留旧状态并交由连接层断开，它只把视图带到新结构上；Session 事件的排序和应用都在模型里；`outbox` 是这条连接发往 Server 的唯一出口：连接检查、请求编号和 Bootstrap 给出的 Server 与 Session |
 | `crates/condr-gui/src/app/agents.rs` | `DeviceAgents`：Device 上各 Agent CLI 的 Hooks 状态与 PATH 上可启动 Task 的 Agent；`AgentResult` 没有 request id，按发送顺序与请求配对，Settings 和 Task 的 Start 读取它 |
 | `crates/condr-gui/src/app/server_admin.rs` | `DeviceAdmin`：Device 上 Condr 自己的状态，监听地址、Peer-to-peer、健康、已配对 Device 与配对邀请；接收 `ServerAdmin` 回答并经 Outbox 发命令，Settings 的 Device 页读取它 |
 | `crates/condr-gui/src/app/workspace_resources.rs` | Device 对其 Workspace 的回答，按种类各一个 Device 核心，互不依赖：`files` 的 `DeviceFiles` 是目录列表与文件内容，`diffs` 的 `DeviceDiffs` 是工作区与提交的 Diff 和改动标记的旧内容，`git_log` 的 `DeviceGitLog` 是 Git History 与 Git Graph 共用分页规则的 `LogPages`、提交详情与所在分支，`repositories` 的 `DeviceRepositories` 是仓库设置及发出未答的保存；共用的 `Fetched` 只让最新一次请求的回答落定。本文件余下的 `impl Condr` 把它们接到刷新、Workspace 移除与 Bootstrap 上 |
 | `crates/condr-gui/src/app/dock.rs` | Dock 布局投影，Kit 的 `DockArea` 在这里作为 adapter；`pending_layouts.rs` 的 `PendingLayouts` 挂在每条连接上，记着拖动分隔条后发出、还没落定的布局：什么时候显示、什么时候落定、什么时候丢弃只在这里决定，`dock.rs` 只问它某个 Tab 要显示哪份；`terminal_panel.rs` 负责终端 Pane 的呈现、焦点和光标闪烁，`viewer_panel.rs` 把 Diff、Preview 和 Git Graph 呈现为 viewer Pane |
 | `crates/condr-gui/src/app/terminal_input.rs` | 键盘输入与终端几何；`TerminalInputState` 管理目标、选择、链接、鼠标捕获、焦点、已转发按键和 IME 状态，统一按存活 Pane 清理，终端帧到达后由 `frames_applied` 更新；`terminal_frames_received` 接收视觉帧，只通知被触及的 Panel；子模块处理鼠标、选择、剪贴板，`app/ime.rs` 处理输入法组合文本 |
-| `crates/condr-gui/src/app/right_sidebar.rs` | 右侧栏：开关、视图选择、宽度、标题与 Refresh；`changes`、`files`、`git_history` 各是一个视图，`change_tree` 是 Changes 与 Git History 共用的变更树，`entries` 新建、改名、删除条目；`RightSidebarState` 与各视图自己的状态按 Session 统一保留或清理 |
+| `crates/condr-gui/src/app/right_sidebar.rs` | 右侧栏：开关与视图选择（记在 Workspace 的 `WorkspaceView` 上）、宽度、标题与 Refresh；`changes`、`files`、`git_history` 各是一个视图，`change_tree` 是 Changes 与 Git History 共用的变更树，`entries` 新建、改名、删除条目；`RightSidebarState` 与各视图自己的状态按 Session 统一保留或清理 |
 | `crates/condr-gui/src/app/diff_pane.rs` | Diff Pane；`DiffPaneState` 持有各 Pane 的 `Diff`、单栏选择和 Git History 选中的提交 |
 | `crates/condr-gui/src/app/preview_pane.rs` | Preview Pane；`PreviewPaneState` 持有 Editor、跳转位置、图片、保存与待问的问题；`rendering` 渲染图片和 Markdown，`edits` 处理保存与冲突，`change_marks` 绘制改动标记 |
 | `crates/condr-gui/src/app/git_graph.rs` | Git Graph；`GitGraphState` 持有各 Pane 的过滤、选择和表格，`branches` 画分支树，`table` 和 `lanes` 画提交表与提交图，`details` 画选中提交的文件和说明 |
@@ -63,7 +63,12 @@ worktree 的整个生命周期在 `server/worktrees.rs`：新建（找到父仓�
 
 Workspace Git 的文件通知和终端活动都交给同一个后台工作线程处理，扫描和发布由它串行执行；终端 probe 只提交刷新意图。Watcher 的所有者负责显式停止，Server 在 Session 锁外等待退出。GUI Settings 用明确的提交结果区分验证失败、连接不可用、本地暂存与成功入队；Device 切换同时清理提交提示。GUI 启动配置从 Core 读取一次 `[client]` 快照，再独立解码各字段，保留字段级容错。
 
-`gui_state.rs` 保存 Client 的 View、窗口、侧栏宽度，以及每个 Workspace 的侧栏展开、Changes 开关、Files/Changes 选择和比较基准；这些是 GUI 状态文件中的展示记忆，不属于 Server 的 Session Snapshot。目录展开、Editor、请求和终端输入状态只在本次运行中保留。
+GUI 状态文件（ADR 0023）由 `gui_state.rs` 读写，是这个 Client 的展示记忆，不属于 Server 的 Session Snapshot。一个要记住的值按它平时住在哪里选一种存法：
+
+- **界面本来就持有的**（窗口、侧栏的宽度与折叠、页面、每个 Workspace 的视图）住在界面里，保存时收集、启动时恢复，两者都在 `gui_state.rs`。能整体存取的就整体存取：主窗口的侧栏是 `WindowView::sidebars`（`Sidebars`），每个 Device 的视图是它的 `ServerConnection` 上的 `view_workspace`、`folded` 与 `workspace_views`（每个 Workspace 一条 `WorkspaceView`：显示的 Tab、左侧栏展开、右侧栏开关与视图、Changes 比较基准），`ServerState::of` 与 `ServerState::restore` 是它们和文件之间不经 GPUI 的一对；Tasks 的 `TasksPrefs`、Git Graph 的 `GitGraphLayout` 也是这样。新加一项就加进这些结构，收集与恢复不用改。
+- **只是「下次还这样选」的**（Run 选中的配置、worktree 位置、「不再询问」）没有界面持有，只住在 `Condr::remembered` 里，功能直接读它，改动只经 `remember`，它会安排保存。
+
+`WorkspaceView` 的记录由连接自己在每次结构变化时增删；`Condr::sync_workspace_views` 只决定第一次见到的 Workspace 是否展开。面板内部的状态（Files 展开的目录、Changes 折叠的目录、Git History 选中的 commit、在途刷新）留在各自面板，只在本次运行中保留，Editor、请求和终端输入状态也一样。
 
 GUI 对 Server 消息的反应：`events.rs` 的每个分支只解构消息并调用一个函数，Session 事件由其中的 `session_event` 先交给模型应用，再按返回的 `AppliedEvent` 同样一事件一调用，分支里不写功能逻辑。一个功能按三层放在自己的模块里：
 

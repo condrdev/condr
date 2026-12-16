@@ -319,7 +319,7 @@ impl Condr {
         let remembered = connection
             .model
             .server_id()
-            .and_then(|server| self.restored_state.servers.get(&server))
+            .and_then(|server| self.remembered.servers.get(&server))
             .and_then(|server| server.worktree_locations.get(&parent_root))
             .cloned();
         self.list_branches(key, parent, true);
@@ -650,13 +650,14 @@ impl Condr {
         else {
             return;
         };
-        self.restored_state
-            .servers
-            .entry(server)
-            .or_default()
-            .worktree_locations
-            .insert(form.parent_root.clone(), created.folder.location.clone());
-        self.schedule_state_save(cx);
+        self.remember(cx, |state| {
+            state
+                .servers
+                .entry(server)
+                .or_default()
+                .worktree_locations
+                .insert(form.parent_root.clone(), created.folder.location.clone());
+        });
     }
 
     /// A Task's New worktree: the form over the repository's open Workspace, New branch

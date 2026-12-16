@@ -11,6 +11,20 @@ pub(super) struct ConnectionResult {
     pub(super) refusal: Option<condr_core::protocol::Refusal>,
 }
 
+/// This Client's view of one Workspace (ADR 0021): the Tab it shows and how the sidebars
+/// show it. Remembered whole in the GUI state file (ADR 0023).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct WorkspaceView {
+    pub(super) tab: Option<TabId>,
+    /// Unfolded in the left sidebar.
+    pub(super) sidebar_open: bool,
+    /// The right sidebar is open, and which view it shows when the person chose one.
+    pub(super) right_sidebar_open: bool,
+    pub(super) right_sidebar_view: Option<super::right_sidebar::RightSidebarView>,
+    /// Changes compare against the base rather than `HEAD` (ADR 0034).
+    pub(super) against_base: bool,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum ConnectionStatus {
     Connecting,
@@ -46,11 +60,18 @@ pub(super) struct ServerConnection {
     /// The Server process that said `ServerStopping`. It keeps accepting until it exits,
     /// so a reconnect can reach it again; its Bootstrap is refused.
     pub(super) stopping_runtime: Option<RuntimeEpoch>,
-    /// This Client's own view of the Session (ADR 0021): the Workspace it shows and, per
-    /// Workspace, the Tab. Never sent to the Server. A choice that no longer exists falls
-    /// back to the first Workspace or Tab; `reconcile_view` moves it to a neighbour first.
+    /// This Client's own view of the Session (ADR 0021): the Workspace it shows, whether
+    /// the Device is folded in the left sidebar, and how it shows each Workspace. Never
+    /// sent to the Server; remembered in the GUI state file (ADR 0023). A choice that no
+    /// longer exists falls back to the first Workspace or Tab; `reconcile_view` moves it to
+    /// a neighbour first.
     pub(super) view_workspace: Option<WorkspaceId>,
-    pub(super) view_tabs: HashMap<WorkspaceId, TabId>,
+    pub(super) folded: bool,
+    /// One per Workspace of the Session, kept so on every structure change.
+    pub(super) workspace_views: HashMap<WorkspaceId, WorkspaceView>,
+    /// The Workspaces given a view since `Condr::sync_workspace_views` last looked, which
+    /// unfolds the one the active Device shows.
+    pub(super) first_seen: Vec<WorkspaceId>,
     /// Panes with a clipboard image still on its way to the Server; the header says so.
     pub(super) pasting_images: HashSet<PaneId>,
     /// The Workspaces' listings and files the Server answered with (`workspace_resources`).
@@ -204,7 +225,9 @@ impl ServerConnection {
             model: SessionModel::default(),
             stopping_runtime: None,
             view_workspace: None,
-            view_tabs: HashMap::new(),
+            folded: false,
+            workspace_views: HashMap::new(),
+            first_seen: Vec::new(),
             pasting_images: HashSet::new(),
             files: DeviceFiles::default(),
             diffs: DeviceDiffs::default(),
@@ -290,12 +313,26 @@ impl ServerConnection {
             .flatten()
     }
 
-    /// Carries this Client's view across a structure the model just replaced.
+    /// Carries this Client's view across a structure the model just replaced: each
+    /// Workspace that went takes its view along, and each new one gets one.
     fn carry_view(&mut self, previous: Option<&Session>) {
         if let Some(before) = previous
             && let Some(after) = self.model.session().cloned()
         {
             self.reconcile_view(before, &after);
+        }
+        let Some(session) = self.model.session() else {
+            return;
+        };
+        self.workspace_views
+            .retain(|workspace_id, _| session.workspace(*workspace_id).is_some());
+        for workspace in session.workspaces() {
+            if let std::collections::hash_map::Entry::Vacant(view) =
+                self.workspace_views.entry(workspace.id())
+            {
+                view.insert(WorkspaceView::default());
+                self.first_seen.push(workspace.id());
+            }
         }
     }
 
@@ -319,9 +356,9 @@ impl ServerConnection {
         workspace_id: WorkspaceId,
     ) -> Option<TabId> {
         let workspace = session.workspace(workspace_id)?;
-        self.view_tabs
+        self.workspace_views
             .get(&workspace_id)
-            .copied()
+            .and_then(|view| view.tab)
             .filter(|id| workspace.tab(*id).is_some())
             .or_else(|| workspace.tabs().first().map(Tab::id))
     }
@@ -346,8 +383,9 @@ impl ServerConnection {
             && session
                 .workspace(workspace_id)
                 .is_some_and(|workspace| workspace.tab(tab_id).is_some())
+            && let Some(view) = self.workspace_views.get_mut(&workspace_id)
         {
-            self.view_tabs.insert(workspace_id, tab_id);
+            view.tab = Some(tab_id);
         }
         self.viewed(session) != before
     }
@@ -365,10 +403,14 @@ impl ServerConnection {
                 .and_then(|ix| after.workspaces().get(ix).or(after.workspaces().last()))
                 .map(Workspace::id);
         }
-        self.view_tabs
-            .retain(|workspace_id, _| after.workspace(*workspace_id).is_some());
-        for (workspace_id, tab_id) in &mut self.view_tabs {
-            let workspace = after.workspace(*workspace_id).expect("retained above");
+        for (workspace_id, tab_id) in self
+            .workspace_views
+            .iter_mut()
+            .filter_map(|(workspace_id, view)| Some((workspace_id, view.tab.as_mut()?)))
+        {
+            let Some(workspace) = after.workspace(*workspace_id) else {
+                continue;
+            };
             if workspace.tab(*tab_id).is_some() {
                 continue;
             }

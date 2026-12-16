@@ -56,9 +56,6 @@ impl ChangesSection {
 /// How this Client reads each Workspace's changes.
 #[derive(Default)]
 pub(in crate::app) struct ChangesState {
-    /// The Workspaces whose Changes and Diff Pane compare against the base (ADR 0034); the
-    /// others compare against `HEAD`. This Client's view, remembered in the state file.
-    pub(in crate::app) against_base: HashSet<(ConnectionKey, WorkspaceId)>,
     pub(in crate::app) collapsed_sections: HashSet<ChangesSection>,
     /// Directories folded shut in the Changes tree, by connection, Workspace, section and
     /// Root-relative path; Workspace ids repeat across Servers, and a directory with both a
@@ -95,10 +92,8 @@ impl Condr {
             .root_repository()
             .is_some_and(|repository| repository.base.is_some())
             && self
-                .right_sidebar
-                .changes
-                .against_base
-                .contains(&(key, workspace_id))
+                .workspace_view(key, workspace_id)
+                .is_some_and(|view| view.against_base)
         {
             DiffBase::MergeBase
         } else {
@@ -127,21 +122,14 @@ impl Condr {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let changed = match against {
-            DiffBase::MergeBase => self
-                .right_sidebar
-                .changes
-                .against_base
-                .insert((key, workspace_id)),
-            DiffBase::Head => self
-                .right_sidebar
-                .changes
-                .against_base
-                .remove(&(key, workspace_id)),
+        let Some(view) = self.workspace_view_mut(key, workspace_id) else {
+            return;
         };
-        if !changed {
+        let against_base = against == DiffBase::MergeBase;
+        if view.against_base == against_base {
             return;
         }
+        view.against_base = against_base;
         self.forget_workspace_diffs(key, workspace_id);
         self.schedule_state_save(cx);
         self.rebuild_dock(window, cx);

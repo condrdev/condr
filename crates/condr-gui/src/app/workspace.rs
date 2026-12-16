@@ -977,8 +977,8 @@ impl Render for Condr {
         let reduce_motion = cx.reduce_motion();
         let left_open = view
             .left_motion
-            .progress(!view.sidebar_collapsed, reduce_motion);
-        let left_width = width_between(COLLAPSED_SIDEBAR_WIDTH, view.sidebar_width, left_open);
+            .progress(!view.sidebars.collapsed, reduce_motion);
+        let left_width = width_between(COLLAPSED_SIDEBAR_WIDTH, view.sidebars.width, left_open);
         let shown_for = shown_sidebar
             .as_ref()
             .map(|shown| (shown.key, shown.workspace_id));
@@ -988,7 +988,7 @@ impl Render for Condr {
         let right_open = shown_sidebar.as_ref().map_or(0., |shown| {
             view.right_motion.progress(shown.open, reduce_motion)
         });
-        let right_width = view.right_sidebar_width * right_open;
+        let right_width = view.sidebars.right_width * right_open;
         let moving = view.left_motion.moving() || view.right_motion.moving();
         if moving {
             window.request_animation_frame();
@@ -1014,7 +1014,8 @@ impl Render for Condr {
                 .title_bar_end
                 .unwrap_or(viewport - RIGHT_SIDEBAR_STRIP_WIDTH)
                 - left_width;
-            let open = viewport - view.right_sidebar_width - RIGHT_SIDEBAR_STRIP_WIDTH - left_width;
+            let open =
+                viewport - view.sidebars.right_width - RIGHT_SIDEBAR_STRIP_WIDTH - left_width;
             (shut + (open - shut) * right_open).max(px(0.))
         });
         // The Tasks window draws Tasks alone, as a Tab window draws its Tab (ADR 0069).
@@ -1139,7 +1140,7 @@ impl Render for Condr {
                 let title_bar = workspace_title_bar(
                     title,
                     left_width,
-                    view.sidebar_collapsed,
+                    view.sidebars.collapsed,
                     tab_strip,
                     actions,
                     bring_back,
@@ -1159,7 +1160,7 @@ impl Render for Condr {
                         .on_drag_move(cx.listener(
                             |this, event: &DragMoveEvent<DraggedSidebar>, window, cx| {
                                 let width = event.event.position.x - event.bounds.origin.x;
-                                this.window_view_mut(window).sidebar_width =
+                                this.window_view_mut(window).sidebars.width =
                                     width.max(MIN_SIDEBAR_WIDTH).min(MAX_SIDEBAR_WIDTH).round();
                                 this.schedule_state_save(cx);
                                 cx.notify();
@@ -1170,7 +1171,7 @@ impl Render for Condr {
                             |this, event: &DragMoveEvent<DraggedRightSidebar>, window, cx| {
                                 let right = event.bounds.origin.x + event.bounds.size.width;
                                 let width = right - event.event.position.x;
-                                this.window_view_mut(window).right_sidebar_width = width
+                                this.window_view_mut(window).sidebars.right_width = width
                                     .max(MIN_RIGHT_SIDEBAR_WIDTH)
                                     .min(MAX_RIGHT_SIDEBAR_WIDTH)
                                     .round();
@@ -1203,7 +1204,7 @@ impl Render for Condr {
                                 // Kit's handle inside its trailing edge, as Kit's Dock puts
                                 // a left panel's: its line is the sidebar's border. It
                                 // swallows the press so the row under it is not clicked.
-                                .when(!view.sidebar_collapsed, |this| {
+                                .when(!view.sidebars.collapsed, |this| {
                                     this.child(
                                         resize_handle("condr-sidebar-resize", Axis::Horizontal)
                                             .inside(HandleEdge::Trailing)
@@ -1234,7 +1235,7 @@ impl Render for Condr {
                                             .top_0()
                                             .right_0()
                                             .h_full()
-                                            .w(view.right_sidebar_width)
+                                            .w(view.sidebars.right_width)
                                             .child(column),
                                     )
                                     // Inside its leading edge, as Kit's Dock puts a right

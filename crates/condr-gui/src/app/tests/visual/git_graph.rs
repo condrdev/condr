@@ -153,7 +153,7 @@ fn git_graph_columns_keep_their_widths_and_remember_a_drag() {
         window.update(|window, cx| _ = window.draw(cx));
     }
     window.simulate_mouse_up(to, MouseButton::Left, Modifiers::default());
-    let saved = window.read(|app| view.read(app).collect_state(app).git_graph);
+    let saved = window.read(|app| view.read(app).collect_state().git_graph);
     assert!(
         saved.commit_width.is_some_and(|width| near(width, 460.)),
         "{saved:?}"
@@ -219,7 +219,14 @@ fn git_graph_lists_every_branch_filters_and_opens_a_commits_file() {
     };
     assert_eq!(presented_tab(window), Some(graph_tab));
     assert!(
-        window.read(|app| view.read(app).right_sidebar.open.is_empty()),
+        window.read(|app| {
+            view.read(app)
+                .connection(1)
+                .unwrap()
+                .workspace_views
+                .values()
+                .all(|view| !view.right_sidebar_open)
+        }),
         "Git Graph closes the right sidebar it was opened from"
     );
     let subjects = |window: &mut VisualTestContext| {

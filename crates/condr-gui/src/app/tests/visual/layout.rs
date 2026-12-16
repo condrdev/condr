@@ -591,7 +591,7 @@ fn the_sidebar_keeps_its_dragged_width_across_window_resizes() {
     let (view, window, _server) = connected_condr(&mut cx);
     window.update(|window, cx| _ = window.draw(cx));
 
-    let initial = window.read(|app| view.read(app).main_view().sidebar_width);
+    let initial = window.read(|app| view.read(app).main_view().sidebars.width);
     let sidebar = window.debug_bounds("condr-sidebar").unwrap();
     assert_eq!(sidebar.size.width, initial);
 
@@ -651,7 +651,7 @@ fn the_sidebar_keeps_its_dragged_width_across_window_resizes() {
     );
     window.run_until_parked();
     window.update(|window, cx| _ = window.draw(cx));
-    let dragged = window.read(|app| view.read(app).main_view().sidebar_width);
+    let dragged = window.read(|app| view.read(app).main_view().sidebars.width);
     assert_eq!(
         dragged,
         initial + px(80.),
@@ -986,8 +986,11 @@ fn a_tab_strip_wider_than_its_slot_scrolls_and_keeps_open_in_in_place() {
                 connection.session().is_some_and(|session| {
                     session.workspaces().first().is_some_and(|workspace| {
                         connection.view_workspace == Some(workspace.id())
-                            && connection.view_tabs.get(&workspace.id())
-                                == workspace.tabs().first().map(|tab| tab.id()).as_ref()
+                            && connection
+                                .workspace_views
+                                .get(&workspace.id())
+                                .and_then(|view| view.tab)
+                                == workspace.tabs().first().map(|tab| tab.id())
                     })
                 })
             })
@@ -1210,7 +1213,7 @@ fn a_device_folds_its_workspaces_away_and_remembers_it() {
     );
     assert!(window.debug_bounds("device-fold-1").is_some());
     window.read(|app| {
-        let state = view.read(app).collect_state(app);
+        let state = view.read(app).collect_state();
         assert!(!state.servers.is_empty());
         assert!(state.servers.values().all(|server| server.folded));
     });
@@ -1225,7 +1228,7 @@ fn a_device_folds_its_workspaces_away_and_remembers_it() {
         "unfolded, they are back"
     );
     window.read(|app| {
-        let state = view.read(app).collect_state(app);
+        let state = view.read(app).collect_state();
         assert!(state.servers.values().all(|server| !server.folded));
     });
 
@@ -1259,7 +1262,7 @@ fn a_device_folds_its_workspaces_away_and_remembers_it() {
         "the added Workspace shows under its unfolded Device"
     );
     window.read(|app| {
-        let state = view.read(app).collect_state(app);
+        let state = view.read(app).collect_state();
         assert!(state.servers.values().all(|server| !server.folded));
     });
 }

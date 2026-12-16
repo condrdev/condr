@@ -528,7 +528,7 @@ impl Condr {
         if view.scope == WindowScope::Tasks {
             return;
         }
-        view.sidebar_collapsed = !view.sidebar_collapsed;
+        view.sidebars.collapsed = !view.sidebars.collapsed;
         self.schedule_state_save(cx);
         cx.notify();
     }

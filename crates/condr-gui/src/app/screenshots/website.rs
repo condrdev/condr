@@ -153,7 +153,7 @@ pub(crate) fn run(directory: PathBuf) {
     let (window, view) = open(&mut cx, (1280., 800.), devices);
     // The Agents section folded, so the Workspaces under Needs you have the column.
     update(&mut cx, window, &view, |this, window, cx| {
-        this.window_view_mut(window).agents_collapsed = true;
+        this.window_view_mut(window).sidebars.agents_collapsed = true;
         this.select_workspace(1, condr, window, cx)
     });
     wait_for(&mut admin, claude, "Claude Code");
@@ -196,9 +196,9 @@ pub(crate) fn run(directory: PathBuf) {
     {
         let path = path.clone();
         update(&mut cx, window, &view, move |this, window, cx| {
-            this.right_sidebar
-                .views
-                .insert((1, condr), RightSidebarView::Files);
+            this.workspace_view_mut(1, condr)
+                .unwrap()
+                .right_sidebar_view = Some(RightSidebarView::Files);
             for directory in ["crates", "crates/condr-gui", "crates/condr-gui/src"] {
                 this.right_sidebar.files.expanded_dirs.insert((
                     1,
@@ -215,9 +215,9 @@ pub(crate) fn run(directory: PathBuf) {
     save(&image, &directory, "preview", review);
 
     update(&mut cx, window, &view, |this, _, cx| {
-        this.right_sidebar
-            .views
-            .insert((1, condr), RightSidebarView::GitHistory);
+        this.workspace_view_mut(1, condr)
+            .unwrap()
+            .right_sidebar_view = Some(RightSidebarView::GitHistory);
         cx.notify();
     });
     wait(&mut cx, "Git History loaded", |app| {
@@ -286,9 +286,9 @@ pub(crate) fn run(directory: PathBuf) {
     });
     update(&mut cx, window, &view, move |this, window, cx| {
         this.toggle_right_sidebar(cx);
-        this.right_sidebar
-            .views
-            .insert((2, dashboard), RightSidebarView::Files);
+        this.workspace_view_mut(2, dashboard)
+            .unwrap()
+            .right_sidebar_view = Some(RightSidebarView::Files);
         for directory in ["public", "src", "src/pages", "tests"] {
             this.right_sidebar.files.expanded_dirs.insert((
                 2,
@@ -355,9 +355,9 @@ pub(crate) fn run(directory: PathBuf) {
     // window of its own, as it would sit on a second display (ADR 0043).
     update(&mut cx, window, &view, |this, window, cx| {
         this.select_workspace(1, condr, window, cx);
-        this.right_sidebar
-            .views
-            .insert((1, condr), RightSidebarView::Changes);
+        this.workspace_view_mut(1, condr)
+            .unwrap()
+            .right_sidebar_view = Some(RightSidebarView::Changes);
         this.show_diff_on(1, condr, RelativePathBuf::from(DEMO_FILE), window, cx);
     });
     // Before: the Diff Pane still in the main window, where the website's animation starts.
@@ -415,9 +415,9 @@ pub(crate) fn run(directory: PathBuf) {
         this.select_workspace(1, condr, window, cx);
         this.show_view(1, condr, Some(condr_tab));
         this.toggle_right_sidebar(cx);
-        this.right_sidebar
-            .views
-            .insert((1, condr), RightSidebarView::Files);
+        this.workspace_view_mut(1, condr)
+            .unwrap()
+            .right_sidebar_view = Some(RightSidebarView::Files);
         this.rebuild_dock(window, cx);
     });
     settle(&mut cx);
@@ -868,7 +868,10 @@ fn open(
                     config,
                     gui_state::LoadedState {
                         state: gui_state::GuiState {
-                            sidebar_width: Some(SIDEBAR),
+                            sidebars: Sidebars {
+                                width: px(SIDEBAR),
+                                ..Default::default()
+                            },
                             ..Default::default()
                         },
                         ..Default::default()

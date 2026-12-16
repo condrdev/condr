@@ -229,12 +229,12 @@ pub(crate) fn run(directory: PathBuf) {
         .unwrap();
     wait(&mut cx, "the search ended", |app| !search(app).is_active());
     update(&mut cx, window, &view, |this, _, cx| {
-        this.sidebar_folded_devices.insert(1);
+        this.connection_mut(1).unwrap().folded = true;
         cx.notify();
     });
     shot(&mut cx, window, &directory, "01b-device-folded");
     update(&mut cx, window, &view, |this, _, cx| {
-        this.sidebar_folded_devices.remove(&1);
+        this.connection_mut(1).unwrap().folded = false;
         cx.notify();
     });
 
@@ -884,7 +884,7 @@ fn agents(
         ("12c-agents-tree-order", false, true),
     ] {
         update(cx, window, view, move |this, _, cx| {
-            this.main_view_mut().agents_order = super::left_sidebar::AgentsOrder {
+            this.main_view_mut().sidebars.agents_order = super::left_sidebar::AgentsOrder {
                 by_state,
                 tree_order,
             };
@@ -893,7 +893,7 @@ fn agents(
         shot(cx, window, directory, name);
     }
     update(cx, window, view, |this, _, cx| {
-        this.main_view_mut().agents_order = Default::default();
+        this.main_view_mut().sidebars.agents_order = Default::default();
         cx.notify();
     });
 }

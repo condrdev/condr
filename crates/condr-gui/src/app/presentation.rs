@@ -138,7 +138,7 @@ impl Condr {
         let key = self.connections[index].key;
         let layout_changed = shown_before != Some(self.shown_layout(key, index));
         self.prune_dock_cache(key, cx);
-        self.sync_sidebar_workspace_open(cx);
+        self.sync_workspace_views();
         self.sync_task_worktree(cx);
         self.settle_layout(key, sequence, layout_changed)
     }
@@ -184,7 +184,10 @@ impl Condr {
         let view_changed =
             shown.is_some_and(|(workspace_id, tab_id)| self.show_view(key, workspace_id, tab_id));
         // A Workspace this Client added shows in the sidebar too: its Device unfolds.
-        let unfolded = added && self.sidebar_folded_devices.remove(&key);
+        let unfolded = added
+            && self
+                .connection_mut(key)
+                .is_some_and(|connection| std::mem::take(&mut connection.folded));
         self.state_dirty |= unfolded;
         let view_changed = view_changed || unfolded;
         self.connections[index]
@@ -237,7 +240,16 @@ impl Condr {
 
     pub(super) fn clear_connection_gui_state(&mut self, key: ConnectionKey, cx: &mut App) {
         self.clear_workspace_views(key, cx);
-        self.sidebar_folded_devices.remove(&key);
+        // Another authority's Bootstrap also closes every right sidebar, takes Changes back
+        // to `HEAD` and unfolds the Device; the shown Tabs and left-sidebar folds stay.
+        if let Some(connection) = self.connection_mut(key) {
+            connection.folded = false;
+            for view in connection.workspace_views.values_mut() {
+                view.right_sidebar_open = false;
+                view.right_sidebar_view = None;
+                view.against_base = false;
+            }
+        }
         self.retain_dock_cache(key, &HashSet::new(), &HashSet::new());
     }
 

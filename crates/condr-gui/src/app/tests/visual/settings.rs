@@ -2041,7 +2041,7 @@ fn a_recorded_shortcut_drives_the_main_window_and_is_saved() {
     window.simulate_click(back.center(), Modifiers::default());
     window.run_until_parked();
     let collapsed = |window: &mut VisualTestContext| {
-        window.read(|app| view.read(app).main_view().sidebar_collapsed)
+        window.read(|app| view.read(app).main_view().sidebars.collapsed)
     };
     assert!(!collapsed(window));
     // As a Pane would be, something under the window's key context has focus.

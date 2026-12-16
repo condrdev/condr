@@ -81,16 +81,12 @@ pub(super) struct ShownRightSidebar {
     pub(super) git_history: bool,
 }
 
-/// This Client's right sidebar per Workspace, retained against the authoritative
-/// structure.
+/// What this Client keeps inside each Workspace's right sidebar, retained against the
+/// authoritative structure. Whether it is open, the view it shows and what Changes
+/// compare against are the Workspace's view (`WorkspaceView`); a Workspace outside any
+/// repository opens on Files (ADR 0018).
 #[derive(Default)]
 pub(super) struct RightSidebarState {
-    /// Workspaces showing the right sidebar (ADR 0017); remembered in the GUI state
-    /// file alongside `sidebar_workspace_open` (ADR 0023).
-    pub(super) open: HashSet<(ConnectionKey, WorkspaceId)>,
-    /// Which view the right sidebar shows per Workspace (ADR 0018), remembered in the
-    /// GUI state file. Others open on Changes, or Files outside a repository.
-    pub(super) views: HashMap<(ConnectionKey, WorkspaceId), RightSidebarView>,
     /// Refreshes the user asked for and the Server has not answered yet (ADR 0046), each
     /// with the timer that gives up on it.
     pub(super) refreshing: HashMap<(ConnectionKey, WorkspaceId), Task<()>>,
@@ -111,10 +107,6 @@ impl RightSidebarState {
         let workspace_live = |connection_key: ConnectionKey, id: WorkspaceId| {
             connection_key != key || session.is_some_and(|session| session.workspace(id).is_some())
         };
-        self.open
-            .retain(|(connection, id)| workspace_live(*connection, *id));
-        self.views
-            .retain(|(connection, id), _| workspace_live(*connection, *id));
         self.last_presented_tabs.retain(|(connection, id), tab_id| {
             workspace_live(*connection, *id)
                 && (*connection != key
@@ -125,9 +117,6 @@ impl RightSidebarState {
                             .is_some()
                     }))
         });
-        self.changes
-            .against_base
-            .retain(|(connection, id)| workspace_live(*connection, *id));
         self.changes
             .collapsed_dirs
             .retain(|(connection, id, _, _)| workspace_live(*connection, *id));
@@ -150,15 +139,16 @@ impl Condr {
     /// Each Workspace keeps its own right sidebar: opening it here leaves the others
     /// closed, and coming back finds it the way it was left.
     pub(super) fn toggle_right_sidebar(&mut self, cx: &mut Context<Self>) {
-        let Some(workspace) = self.presented_workspace() else {
+        let Some((key, workspace_id)) = self.presented_workspace() else {
             return;
         };
         if !self.draws_workspace(self.active_view()) {
             return;
         }
-        if !self.right_sidebar.open.remove(&workspace) {
-            self.right_sidebar.open.insert(workspace);
-        }
+        let Some(view) = self.workspace_view_mut(key, workspace_id) else {
+            return;
+        };
+        view.right_sidebar_open = !view.right_sidebar_open;
         self.schedule_state_save(cx);
         cx.notify();
     }
@@ -190,7 +180,9 @@ impl Condr {
             key,
             workspace_id,
             view: shown,
-            open: self.right_sidebar.open.contains(&(key, workspace_id)),
+            open: self
+                .workspace_view(key, workspace_id)
+                .is_some_and(|view| view.right_sidebar_open),
             git_history,
         })
     }
@@ -203,10 +195,8 @@ impl Condr {
         workspace_id: WorkspaceId,
         in_repository: bool,
     ) -> RightSidebarView {
-        self.right_sidebar
-            .views
-            .get(&(key, workspace_id))
-            .copied()
+        self.workspace_view(key, workspace_id)
+            .and_then(|view| view.right_sidebar_view)
             .unwrap_or(if in_repository {
                 RightSidebarView::Changes
             } else {
@@ -224,12 +214,14 @@ impl Condr {
         selected: Option<RightSidebarView>,
         cx: &mut Context<Self>,
     ) {
-        let workspace = (key, workspace_id);
+        let Some(shown) = self.workspace_view_mut(key, workspace_id) else {
+            return;
+        };
         if selected == Some(view) {
-            self.right_sidebar.open.remove(&workspace);
+            shown.right_sidebar_open = false;
         } else {
-            self.right_sidebar.open.insert(workspace);
-            self.right_sidebar.views.insert(workspace, view);
+            shown.right_sidebar_open = true;
+            shown.right_sidebar_view = Some(view);
         }
         self.schedule_state_save(cx);
         cx.notify();
@@ -526,25 +518,21 @@ mod tests {
         let tab = workspace.tabs()[0].id();
         let mut state = RightSidebarState::default();
         for key in [1, 2] {
-            state.open.insert((key, id));
-            state.changes.against_base.insert((key, id));
             state.files.expanded_dirs.insert((key, id, "src".into()));
             state.last_presented_tabs.insert((key, id), tab);
         }
         state.retain_session(1, Some(&session));
         assert!(
-            state.open.contains(&(1, id)),
+            state.files.expanded_dirs.contains(&(1, id, "src".into())),
             "reconnect keeps live view choices"
         );
         session.close_workspace(id).unwrap();
         state.retain_session(1, Some(&session));
-        assert!(!state.open.contains(&(1, id)));
+        assert!(!state.files.expanded_dirs.contains(&(1, id, "src".into())));
         assert!(!state.last_presented_tabs.contains_key(&(1, id)));
-        assert!(state.open.contains(&(2, id)));
+        assert!(state.files.expanded_dirs.contains(&(2, id, "src".into())));
         assert!(state.last_presented_tabs.contains_key(&(2, id)));
         state.retain_session(2, None);
-        assert!(state.open.is_empty());
-        assert!(state.changes.against_base.is_empty());
         assert!(state.files.expanded_dirs.is_empty());
         assert!(state.last_presented_tabs.is_empty());
     }

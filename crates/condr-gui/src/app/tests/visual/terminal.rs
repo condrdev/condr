@@ -2938,7 +2938,7 @@ fn closing_a_preedit_owner_discards_its_late_commit_before_accepting_new_input()
                 .unwrap();
             let (outgoing, received) = std::sync::mpsc::channel();
             connection.outbox.queue = Some(outgoing);
-            this.sync_sidebar_workspace_open(cx);
+            this.sync_workspace_views();
             this.terminal_input.target = Some((1, old_pane));
             this.replace_and_mark_text_in_range(None, "old preedit", None, window, cx);
             assert_eq!(

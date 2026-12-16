@@ -184,7 +184,7 @@ use terminal_input::{
 };
 use terminal_panel::TerminalPanel;
 use updates::{PackageState, UpdateChannel, UpdateCheck, UpdateState, channel_label};
-use window_view::{ContentPage, WindowScope, WindowView, workspace_of_tab};
+use window_view::{ContentPage, Sidebars, WindowScope, WindowView, workspace_of_tab};
 use workspace_resources::{DeviceDiffs, DeviceFiles, DeviceGitLog, DeviceRepositories};
 
 pub(crate) use startup::run;
@@ -383,9 +383,6 @@ pub(crate) struct Condr {
     drop_batches: HashMap<u64, transfers::DropBatch>,
     /// Whether the transfer strip lists each file.
     transfer_strip_open: bool,
-    sidebar_workspace_open: HashMap<(ConnectionKey, WorkspaceId), Entity<bool>>,
-    /// Devices folded in the left sidebar, their Workspaces hidden under the heading.
-    sidebar_folded_devices: HashSet<ConnectionKey>,
     terminal_font: TerminalFont,
     /// `[client.keybindings]` as last read or written; `keymap` is what it comes to.
     keybindings: toml::Table,
@@ -436,9 +433,10 @@ pub(crate) struct Condr {
     _system_wake_subscription: Subscription,
     /// The GUI state file (ADR 0023); `None` in tests that want no file.
     state_path: Option<PathBuf>,
-    /// The state as read at startup: Servers not yet connected are restored from it when
-    /// they bootstrap, and Servers never connected are written back from it unchanged.
-    restored_state: gui_state::GuiState,
+    /// What the state file holds: read at startup, it restores each Server when that first
+    /// bootstraps and is written back unchanged for Servers never connected; the choices
+    /// nothing else holds live (ADR 0023) are kept in it, changed through `remember`.
+    remembered: gui_state::GuiState,
     /// A view change noticed where no context could schedule the save; `rebuild_dock`
     /// picks it up.
     state_dirty: bool,
@@ -457,7 +455,7 @@ impl Condr {
     ) -> Self {
         let gui_state::LoadedState {
             path: state_path,
-            state: restored_state,
+            state: remembered,
         } = state;
         let (connect_results_tx, connect_results_rx) =
             async_channel::bounded(CONNECTION_RESULT_BUFFER_CAPACITY);
@@ -518,25 +516,7 @@ impl Condr {
         }
         let next_connection_key = connections.len() as u64 + 1;
 
-        let mut main_view = WindowView::new(window, WindowScope::Main, cx);
-        if let Some(width) = restored_state.sidebar_width {
-            main_view.sidebar_width = px(width).max(MIN_SIDEBAR_WIDTH).min(MAX_SIDEBAR_WIDTH);
-        }
-        main_view.sidebar_collapsed = restored_state.sidebar_collapsed;
-        main_view.tasks.prefs = restored_state.tasks;
-        if restored_state.tasks_open {
-            main_view.page = ContentPage::Tasks;
-        }
-        main_view.agents_height = restored_state
-            .agents_height
-            .map(|height| px(height).max(MIN_AGENTS_HEIGHT));
-        main_view.agents_collapsed = restored_state.agents_collapsed;
-        main_view.agents_order = restored_state.agents_order;
-        if let Some(width) = restored_state.right_sidebar_width {
-            main_view.right_sidebar_width = px(width)
-                .max(MIN_RIGHT_SIDEBAR_WIDTH)
-                .min(MAX_RIGHT_SIDEBAR_WIDTH);
-        }
+        let main_view = WindowView::new(window, WindowScope::Main, cx);
         let window_appearance_subscription =
             cx.observe_window_appearance(window, |this, window, cx| {
                 if this.appearance == Appearance::System {
@@ -635,12 +615,9 @@ impl Condr {
             updates: UpdateCheck::new(auto_check_updates, update_channel),
             _keep_awake: None,
             right_sidebar: RightSidebarState::default(),
-            diff_pane: DiffPaneState {
-                unified: restored_state.diff_unified,
-                ..DiffPaneState::default()
-            },
+            diff_pane: DiffPaneState::default(),
             preview_pane: PreviewPaneState::default(),
-            git_graph: GitGraphState::new(restored_state.git_graph),
+            git_graph: GitGraphState::default(),
             directory_browser: None,
             branch_source: None,
             new_worktree: None,
@@ -656,8 +633,6 @@ impl Condr {
             next_transfer_id: 0,
             drop_batches: HashMap::new(),
             transfer_strip_open: false,
-            sidebar_workspace_open: HashMap::new(),
-            sidebar_folded_devices: HashSet::new(),
             terminal_font,
             keybindings,
             keymap: keymap::Keymap::default(),
@@ -686,11 +661,12 @@ impl Condr {
             _theme_subscription: theme_subscription,
             _system_wake_subscription: system_wake_subscription,
             state_path,
-            restored_state,
+            remembered,
             state_dirty: false,
             state_save: None,
         };
-        this.sync_sidebar_workspace_open(cx);
+        this.restore_app_state();
+        this.sync_workspace_views();
         // Before the first frame, which must not be the one that makes them.
         let owner = cx.weak_entity();
         cx.defer(move |cx| {
@@ -701,20 +677,7 @@ impl Condr {
             this.restore_server_state(1, cx);
         }
         this.refresh_target_pane(1);
-        // The Tasks window after the main window, which then comes forward (ADR 0069).
-        if let Some(saved) = this.restored_state.tasks_window {
-            let bounds = saved.window.window_bounds(DEFAULT_WINDOW_SIZE, cx);
-            this.open_window(
-                WindowScope::Tasks,
-                bounds,
-                saved.display.map(DisplayId::from),
-                cx,
-            );
-            let main = this.main_window();
-            cx.defer(move |cx| {
-                let _ = main.update(cx, |_, window, _| window.activate_window());
-            });
-        }
+        this.restore_tasks_window(cx);
         this.connections[0].subscribe();
         if let Some(error) = config_error {
             this.report_error(error, cx);

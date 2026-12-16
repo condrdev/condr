@@ -49,7 +49,7 @@ fn rejects_invalid_model(as_bootstrap: bool) {
                     },
                 })
             };
-            this.sync_sidebar_workspace_open(cx);
+            this.sync_workspace_views();
             this.schedule_reconnect(1, cx);
             let effect = this.handle_incoming(1, generation, incoming, cx);
             let connection = this.connection(1).unwrap();

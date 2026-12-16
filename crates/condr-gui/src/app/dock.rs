@@ -392,7 +392,7 @@ impl Condr {
             let own = self
                 .shown_right_sidebar(view)
                 .filter(|shown| shown.open)
-                .map_or(px(0.), |_| view.right_sidebar_width);
+                .map_or(px(0.), |_| view.sidebars.right_width);
             size(
                 (measured.width + view.workspace_right_width - own).max(px(1.)),
                 measured.height,

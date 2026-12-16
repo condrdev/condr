@@ -211,9 +211,10 @@ fn device_mark(
 
 impl Condr {
     fn toggle_device_fold(&mut self, key: ConnectionKey, cx: &mut Context<Self>) {
-        if !self.sidebar_folded_devices.remove(&key) {
-            self.sidebar_folded_devices.insert(key);
-        }
+        let Some(connection) = self.connection_mut(key) else {
+            return;
+        };
+        connection.folded = !connection.folded;
         self.schedule_state_save(cx);
         cx.notify();
     }
@@ -317,46 +318,49 @@ impl Condr {
         else {
             return;
         };
-        self.sidebar_workspace_open
-            .entry((key, workspace_id))
-            .or_insert_with(|| cx.new(|_| true))
-            .update(cx, |open, cx| {
-                *open = true;
-                cx.notify();
-            });
+        if let Some(view) = self.workspace_view_mut(key, workspace_id) {
+            view.sidebar_open = true;
+        }
+        self.schedule_state_save(cx);
+        cx.notify();
     }
 
-    /// Disclosure state lives in the view so both chevron clicks and AgentChanged can
-    /// update it, including for Server groups the Sidebar has not rendered yet. Call
-    /// after every snapshot change; Workspaces keep their state across reconnects.
-    pub(super) fn sync_sidebar_workspace_open(&mut self, cx: &mut Context<Self>) {
-        self.sidebar_workspace_open
-            .retain(|(key, workspace_id), _| {
-                self.connections
-                    .iter()
-                    .find(|connection| connection.key == *key)
-                    .and_then(ServerConnection::session)
-                    .is_some_and(|session| session.workspace(*workspace_id).is_some())
-            });
-        for connection in &self.connections {
-            let key = connection.key;
-            let Some(session) = connection.session() else {
+    /// A Workspace row's chevron, or a click on its selected row, folds or unfolds it.
+    fn toggle_sidebar_workspace(
+        &mut self,
+        key: ConnectionKey,
+        workspace_id: WorkspaceId,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(view) = self
+            .connection_mut(key)
+            .and_then(|connection| connection.workspace_views.get_mut(&workspace_id))
+        else {
+            return;
+        };
+        view.sidebar_open = !view.sidebar_open;
+        self.schedule_state_save(cx);
+        cx.notify();
+    }
+
+    /// The Workspaces seen for the first time since the last call start folded, except the
+    /// one the active Device shows. Call after every structure change.
+    pub(super) fn sync_workspace_views(&mut self) {
+        let active = self.active_connection;
+        for connection in &mut self.connections {
+            let first_seen = std::mem::take(&mut connection.first_seen);
+            if connection.key != active {
+                continue;
+            }
+            let Some(shown) = connection
+                .session()
+                .and_then(|session| connection.viewed_workspace_id(session))
+                .filter(|shown| first_seen.contains(shown))
+            else {
                 continue;
             };
-            let active_workspace = self.presented_workspace_id(key, session);
-            for workspace in session.workspaces() {
-                self.sidebar_workspace_open
-                    .entry((key, workspace.id()))
-                    .or_insert_with(|| {
-                        let open = cx.new(|_| {
-                            key == self.active_connection
-                                && active_workspace == Some(workspace.id())
-                        });
-                        // A chevron click or an AgentChanged flips it; both are remembered.
-                        cx.observe(&open, |this, _, cx| this.schedule_state_save(cx))
-                            .detach();
-                        open
-                    });
+            if let Some(view) = connection.workspace_views.get_mut(&shown) {
+                view.sidebar_open = true;
             }
         }
     }
@@ -370,7 +374,7 @@ impl Condr {
         #[cfg(feature = "test-support")]
         self.sidebar_render_count
             .set(self.sidebar_render_count.get() + 1);
-        if view.sidebar_collapsed {
+        if view.sidebars.collapsed {
             return self.render_collapsed_sidebar(view, cx);
         }
         let owner = cx.weak_entity();
@@ -517,7 +521,18 @@ impl Condr {
                                 .active(active_server && active_workspace == Some(workspace_id))
                                 .tree_parent(
                                     format!("workspace-toggle-{key}-{}", workspace_id.as_u64()),
-                                    self.sidebar_workspace_open[&(key, workspace_id)].clone(),
+                                    connection
+                                        .workspace_views
+                                        .get(&workspace_id)
+                                        .is_some_and(|view| view.sidebar_open),
+                                    {
+                                        let owner = owner.clone();
+                                        move |cx| {
+                                            let _ = owner.update(cx, |this, cx| {
+                                                this.toggle_sidebar_workspace(key, workspace_id, cx)
+                                            });
+                                        }
+                                    },
                                 )
                                 .children(agents)
                                 .disable(!connected)
@@ -766,7 +781,7 @@ impl Condr {
                 let new_workspace_label = connection.label.clone();
                 let build_notice_shown = build_notice.is_some();
                 let failed = connect_reason.is_some();
-                let folded = self.sidebar_folded_devices.contains(&key);
+                let folded = connection.folded;
                 // Folded, the heading counts what its Workspaces' rows would show.
                 let device_summary = if folded {
                     let statuses = connection

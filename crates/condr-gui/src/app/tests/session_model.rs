@@ -72,7 +72,13 @@ fn invalid_models_preserve_the_last_valid_structure_and_terminal_state() {
     assert_eq!(connection.model.session_id(), Some(SessionId(3)));
     assert_eq!(connection.model.sequence(), 7);
     assert_eq!(connection.view_workspace, Some(workspace_id));
-    assert_eq!(connection.view_tabs.get(&workspace_id), Some(&tab_id));
+    assert_eq!(
+        connection
+            .workspace_views
+            .get(&workspace_id)
+            .and_then(|view| view.tab),
+        Some(tab_id)
+    );
     assert!(connection.model.zoomed_panes().contains(&pane_id));
     assert_eq!(connection.model.terminal_titles()[&pane_id], "keep title");
     assert!(std::sync::Arc::ptr_eq(
@@ -184,5 +190,58 @@ fn session_model_read_cost() {
     println!(
         "64 Workspaces / {queries} reads: snapshot restore {restore_elapsed:?}; borrowed model {:?}",
         start.elapsed()
+    );
+}
+
+/// ADR 0023: a Device's view as its connection holds it goes through the state file and
+/// comes back onto the next run's connection to that Session; a Tab that closed in between
+/// leaves its Workspace showing what the Session falls back to.
+#[test]
+fn a_devices_view_comes_back_from_the_state_file() {
+    use crate::app::gui_state::{GuiState, ServerState};
+    use crate::app::right_sidebar::RightSidebarView;
+    use crate::app::server_connection::WorkspaceView;
+    use std::collections::HashMap;
+
+    let mut session = Session::new();
+    let first = session.create_workspace(std::env::temp_dir()).unwrap();
+    let second = session.create_workspace(std::env::temp_dir()).unwrap();
+    let second_tab = session.create_tab(second, None).unwrap();
+    let mut shown = connection_with_io();
+    shown.apply_bootstrap(bootstrap(&session)).unwrap();
+    shown.set_view(second, Some(second_tab));
+    shown.folded = true;
+    *shown.workspace_views.get_mut(&first).unwrap() = WorkspaceView {
+        tab: None,
+        sidebar_open: true,
+        right_sidebar_open: true,
+        right_sidebar_view: Some(RightSidebarView::Files),
+        against_base: true,
+    };
+    let file = std::env::temp_dir().join(format!("condr-view-state-{}", std::process::id()));
+    GuiState {
+        servers: HashMap::from([(ServerId(1), ServerState::of(&shown, None))]),
+        ..GuiState::default()
+    }
+    .write(&file)
+    .unwrap();
+    let read = GuiState::read(Some(&file));
+    std::fs::remove_file(&file).unwrap();
+
+    let mut next = connection_with_io();
+    next.apply_bootstrap(bootstrap(&session)).unwrap();
+    read.servers[&ServerId(1)].restore(&mut next);
+    assert_eq!(next.folded, shown.folded);
+    assert_eq!(next.view_workspace, Some(second));
+    assert_eq!(next.workspace_views, shown.workspace_views);
+
+    session.close_tab(second_tab).unwrap();
+    let mut after_close = connection_with_io();
+    after_close.apply_bootstrap(bootstrap(&session)).unwrap();
+    read.servers[&ServerId(1)].restore(&mut after_close);
+    assert_eq!(after_close.workspace_views[&second].tab, None);
+    assert_eq!(
+        after_close.workspace_views[&first],
+        shown.workspace_views[&first]
     );
 }

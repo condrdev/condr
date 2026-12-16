@@ -204,15 +204,16 @@ fn the_agents_section_lists_every_workspaces_agents_most_urgent_first() {
     window.run_until_parked();
     window.simulate_keystrokes("escape");
     window.run_until_parked();
-    assert!(!window.read(|app| view.read(app).main_view().agents_collapsed));
+    assert!(!window.read(|app| view.read(app).main_view().sidebars.agents_collapsed));
 
     let set_order = |window: &mut VisualTestContext, by_state| {
         window.update(|_, cx| {
             view.update(cx, |this, cx| {
-                this.main_view_mut().agents_order = crate::app::left_sidebar::AgentsOrder {
-                    by_state,
-                    tree_order: false,
-                };
+                this.main_view_mut().sidebars.agents_order =
+                    crate::app::left_sidebar::AgentsOrder {
+                        by_state,
+                        tree_order: false,
+                    };
                 cx.notify();
             });
         });
@@ -304,7 +305,7 @@ fn the_agents_section_lists_every_workspaces_agents_most_urgent_first() {
         window.debug_bounds("agents-heading").is_some(),
         "folded, the heading stays"
     );
-    assert!(window.read(|app| view.read(app).main_view().agents_collapsed));
+    assert!(window.read(|app| view.read(app).main_view().sidebars.agents_collapsed));
 }
 
 /// The section's top edge is Kit's resize handle: a press a few pixels off its line still
@@ -333,7 +334,7 @@ fn the_agents_handle_takes_a_press_beside_its_line() {
         window.update(|window, cx| _ = window.draw(cx));
     }
     window.simulate_mouse_up(to, MouseButton::Left, Modifiers::default());
-    assert!(window.read(|app| view.read(app).main_view().agents_height.is_some()));
+    assert!(window.read(|app| view.read(app).main_view().sidebars.agents_height.is_some()));
     assert!(
         window.debug_bounds("agents-section").unwrap().size.height > before,
         "dragging up makes the section taller"

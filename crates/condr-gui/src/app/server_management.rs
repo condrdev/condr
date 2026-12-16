@@ -232,6 +232,25 @@ impl Condr {
             .find(|connection| connection.key == key)
     }
 
+    /// This Client's view of `key`'s Workspace `workspace_id`, once the sync has given it one.
+    pub(super) fn workspace_view(
+        &self,
+        key: ConnectionKey,
+        workspace_id: WorkspaceId,
+    ) -> Option<&WorkspaceView> {
+        self.connection(key)?.workspace_views.get(&workspace_id)
+    }
+
+    pub(super) fn workspace_view_mut(
+        &mut self,
+        key: ConnectionKey,
+        workspace_id: WorkspaceId,
+    ) -> Option<&mut WorkspaceView> {
+        self.connection_mut(key)?
+            .workspace_views
+            .get_mut(&workspace_id)
+    }
+
     pub(super) fn active_connection(&self) -> Option<&ServerConnection> {
         self.connection(self.active_connection)
     }
@@ -327,7 +346,6 @@ impl Condr {
     fn device_removed(&mut self, key: ConnectionKey, cx: &mut Context<Self>) {
         self.forget_experts_device(key);
         self.clear_connection_gui_state(key, cx);
-        self.sync_sidebar_workspace_open(cx);
     }
 
     pub(super) fn remove_server(
@@ -523,7 +541,7 @@ impl Condr {
         if fresh_connection || application.authority_changed {
             self.send_terminal_colors(Some(key), cx);
         }
-        self.sync_sidebar_workspace_open(cx);
+        self.sync_workspace_views();
         if first_bootstrap {
             // Now that the Session is known, the state file's memory of it applies (ADR
             // 0023).

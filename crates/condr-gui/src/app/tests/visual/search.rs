@@ -72,7 +72,7 @@ fn double_shift_opens_search_and_enter_runs_the_chosen_action() {
     );
     window.simulate_keystrokes("enter");
     assert!(wait_until(window, |window| {
-        window.read(|app| view.read(app).main_view().sidebar_collapsed)
+        window.read(|app| view.read(app).main_view().sidebars.collapsed)
     }));
     assert!(!search_open(window), "choosing closes Search");
     let toggle_sidebar = crate::app::keymap::all()

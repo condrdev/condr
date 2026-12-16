@@ -88,7 +88,8 @@ pub(in crate::app) fn rank_agents(rows: &mut [AgentRow], order: AgentsOrder) {
 /// so tall that the tree above loses its room.
 pub(in crate::app) fn agents_height(view: &WindowView) -> Pixels {
     let room = view.workspace_size.height;
-    view.agents_height
+    view.sidebars
+        .agents_height
         .unwrap_or(room / 3.)
         .min(room - MIN_AGENTS_HEIGHT * 2.)
         .max(MIN_AGENTS_HEIGHT)
@@ -168,7 +169,7 @@ impl Condr {
                 }
             }
         }
-        rank_agents(&mut rows, view.agents_order);
+        rank_agents(&mut rows, view.sidebars.agents_order);
         rows
     }
 
@@ -202,14 +203,14 @@ impl Condr {
     }
 
     fn set_agents_order(&mut self, order: AgentsOrder, window: &Window, cx: &mut Context<Self>) {
-        self.window_view_mut(window).agents_order = order;
+        self.window_view_mut(window).sidebars.agents_order = order;
         self.schedule_state_save(cx);
         cx.notify();
     }
 
     fn toggle_agents_section(&mut self, window: &Window, cx: &mut Context<Self>) {
         let view = self.window_view_mut(window);
-        view.agents_collapsed = !view.agents_collapsed;
+        view.sidebars.agents_collapsed = !view.sidebars.agents_collapsed;
         self.schedule_state_save(cx);
         cx.notify();
     }
@@ -221,8 +222,8 @@ impl Condr {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let rows = self.agent_rows(view);
-        let order = view.agents_order;
-        let collapsed = view.agents_collapsed;
+        let order = view.sidebars.agents_order;
+        let collapsed = view.sidebars.agents_collapsed;
         let owner = cx.weak_entity();
         let label = t!("sidebar.agents");
         let summary = if collapsed {
@@ -433,8 +434,8 @@ impl Condr {
                     // The section grows upward from its bottom edge, which stays put.
                     let height = event.bounds.bottom() - event.event.position.y;
                     let view = this.window_view_mut(window);
-                    view.agents_height = Some(height.round());
-                    view.agents_height = Some(agents_height(view));
+                    view.sidebars.agents_height = Some(height.round());
+                    view.sidebars.agents_height = Some(agents_height(view));
                     this.schedule_state_save(cx);
                     cx.notify();
                 }),

@@ -131,7 +131,7 @@ fn tasks_mode_takes_the_window_sorts_agents_into_columns_and_leaves_the_view() {
             .is_some()
     );
     assert_eq!(
-        window.read(|app| view.read(app).collect_state(app).tasks),
+        window.read(|app| view.read(app).collect_state().tasks),
         crate::app::tasks::TasksPrefs {
             layout: crate::app::tasks::TasksLayout::List,
             density: crate::app::tasks::TasksDensity::Compact,
@@ -336,7 +336,7 @@ fn columns_fold_needs_you_unfolds_for_an_arrival_and_the_scope_takes_in_worktree
         assert!(window.debug_bounds(card(pane_id)).is_some());
     }
     assert_eq!(
-        window.read(|app| view.read(app).collect_state(app).tasks.scope),
+        window.read(|app| view.read(app).collect_state().tasks.scope),
         TasksScope::Device(server)
     );
     // A Workspace the Device no longer has falls back to All.
@@ -390,7 +390,7 @@ fn the_sidebar_beside_tasks_mode_leaves_it_for_a_workspace_or_an_agent() {
     let (view, window, _server, pane_id) = tasks_mode_with_workspaces(&mut cx, 2);
     assert!(window.debug_bounds("tasks-mode").is_some());
     let collapsed = |window: &mut VisualTestContext| {
-        window.read(|app| view.read(app).main_view().sidebar_collapsed)
+        window.read(|app| view.read(app).main_view().sidebars.collapsed)
     };
     let before = collapsed(window);
     window.update(|window, cx| window.dispatch_action(Box::new(crate::app::ToggleSidebar), cx));

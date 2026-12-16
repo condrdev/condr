@@ -902,7 +902,7 @@ fn worktree_dialogs_offer_what_the_repository_has() {
     // Where it went is where the repository's next one goes.
     let remembered = window.read(|app| {
         view.read(app)
-            .restored_state
+            .remembered
             .servers
             .values()
             .find_map(|server| server.worktree_locations.get(&repository).cloned())

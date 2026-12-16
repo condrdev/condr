@@ -148,7 +148,7 @@ impl Condr {
         let picked = self
             .connection(key)
             .and_then(|connection| connection.model.server_id())
-            .and_then(|server| self.restored_state.servers.get(&server))
+            .and_then(|server| self.remembered.servers.get(&server))
             .and_then(|server| server.run_selections.get(&settings.repository));
         picked
             .and_then(|name| settings.run.iter().find(|entry| entry.name == *name))
@@ -168,13 +168,14 @@ impl Condr {
         else {
             return;
         };
-        self.restored_state
-            .servers
-            .entry(server)
-            .or_default()
-            .run_selections
-            .insert(repository, name);
-        self.schedule_state_save(cx);
+        self.remember(cx, |state| {
+            state
+                .servers
+                .entry(server)
+                .or_default()
+                .run_selections
+                .insert(repository, name);
+        });
         cx.notify();
     }
 
@@ -235,7 +236,7 @@ impl Condr {
                 .any(|(name, tab)| *name == entry.name && tab.running);
         if !entry.approved {
             self.confirm_run_approval(key, workspace_id, entry, running, window, cx);
-        } else if running && !self.restored_state.rerun_without_asking {
+        } else if running && !self.remembered.rerun_without_asking {
             self.confirm_rerun(key, workspace_id, entry, window, cx);
         } else {
             self.send_run(key, workspace_id, &entry, false, running, window, cx);
@@ -422,8 +423,7 @@ impl Condr {
                         let quiet = ok_quiet.get();
                         let _ = owner.update(cx, |this, cx| {
                             if quiet {
-                                this.restored_state.rerun_without_asking = true;
-                                this.schedule_state_save(cx);
+                                this.remember(cx, |state| state.rerun_without_asking = true);
                             }
                             this.send_run(key, workspace_id, &entry, false, true, window, cx);
                         });

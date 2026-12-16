@@ -30,15 +30,9 @@ impl LoadedState {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct GuiState {
     pub window: Option<WindowState>,
-    /// Logical pixels, as the handles set them; `None` keeps the defaults.
-    pub sidebar_width: Option<f32>,
-    pub sidebar_collapsed: bool,
-    /// The Agents section's height, and whether it is folded to its heading (ADR 0067).
-    pub agents_height: Option<f32>,
-    pub agents_collapsed: bool,
-    /// How the Agents section groups and orders its rows (ADR 0074).
-    pub agents_order: super::left_sidebar::AgentsOrder,
-    pub right_sidebar_width: Option<f32>,
+    /// The main window's sidebars, the Agents section's height, fold and order among
+    /// them (ADR 0067, ADR 0074).
+    pub sidebars: Sidebars,
     /// Diff Panes show one column rather than two (ADR 0046).
     pub diff_unified: bool,
     /// Where Git Graph's dividers were last dragged (ADR 0081).
@@ -86,10 +80,12 @@ pub(super) enum SavedScope {
     Tab(TabId),
 }
 
+/// A Device's view as its connection holds it (`ServerConnection`), and the choices the
+/// file keeps for its Server.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct ServerState {
     pub view_workspace: Option<WorkspaceId>,
-    pub workspaces: HashMap<WorkspaceId, WorkspaceState>,
+    pub workspaces: HashMap<WorkspaceId, WorkspaceView>,
     /// Folded in the left sidebar, its Workspaces hidden.
     pub folded: bool,
     /// Where New Worktree last put a repository's worktree, by the repository's Root
@@ -100,16 +96,46 @@ pub(super) struct ServerState {
     pub run_selections: HashMap<PathBuf, String>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
-pub(super) struct WorkspaceState {
-    pub view_tab: Option<TabId>,
-    /// Unfolded in the left sidebar.
-    pub sidebar_open: bool,
-    /// The right sidebar is open, and which view it shows when the user chose one.
-    pub right_sidebar_open: bool,
-    pub right_sidebar_view: Option<RightSidebarView>,
-    /// Changes compare against the base rather than `HEAD` (ADR 0034).
-    pub against_base: bool,
+impl ServerState {
+    /// What `connection` shows now, beside the choices `remembered` keeps for its Server.
+    pub(super) fn of(connection: &ServerConnection, remembered: Option<&ServerState>) -> Self {
+        Self {
+            view_workspace: connection.view_workspace,
+            workspaces: connection.workspace_views.clone(),
+            folded: connection.folded,
+            ..remembered.cloned().unwrap_or_default()
+        }
+    }
+
+    /// Puts this back on `connection`, which just bootstrapped for the first time this run:
+    /// what its Session no longer has is skipped, a fold already made stays, and a Tab
+    /// that closed leaves the Workspace's view on its own.
+    pub(super) fn restore(&self, connection: &mut ServerConnection) {
+        connection.folded |= self.folded;
+        let Some(session) = connection.model.session() else {
+            return;
+        };
+        for (workspace_id, saved) in &self.workspaces {
+            let Some(workspace) = session.workspace(*workspace_id) else {
+                continue;
+            };
+            let Some(view) = connection.workspace_views.get_mut(workspace_id) else {
+                continue;
+            };
+            *view = WorkspaceView {
+                tab: saved
+                    .tab
+                    .filter(|tab_id| workspace.tab(*tab_id).is_some())
+                    .or(view.tab),
+                right_sidebar_view: saved.right_sidebar_view.or(view.right_sidebar_view),
+                against_base: saved.against_base || view.against_base,
+                ..*saved
+            };
+        }
+        if let Some(workspace_id) = self.view_workspace {
+            connection.set_view(workspace_id, None);
+        }
+    }
 }
 
 /// GPUI's `WindowBounds` with plain numbers, since it has no serde of its own.
@@ -278,11 +304,12 @@ mod wire {
     use super::super::left_sidebar::AgentsOrder;
     use super::super::tasks::{TasksDensity, TasksLayout, TasksPrefs, TasksScope};
     use super::{
-        DetachedWindowState, RightSidebarView, SavedScope, TasksWindowState, WindowRect,
+        DetachedWindowState, RightSidebarView, SavedScope, Sidebars, TasksWindowState, WindowRect,
         WindowState,
     };
     use condr_core::protocol::ServerId;
     use condr_core::{TabId, WorkspaceId};
+    use gpui_kit::px;
     use std::collections::HashMap;
 
     #[derive(Clone, PartialEq, prost::Message)]
@@ -477,12 +504,12 @@ mod wire {
                         }
                     })
                     .collect(),
-                sidebar_width: state.sidebar_width,
-                sidebar_collapsed: state.sidebar_collapsed,
-                agents_height: state.agents_height,
-                agents_collapsed: state.agents_collapsed,
-                agents_by_state: state.agents_order.by_state,
-                agents_tree_order: state.agents_order.tree_order,
+                sidebar_width: Some(state.sidebars.width.into()),
+                sidebar_collapsed: state.sidebars.collapsed,
+                agents_height: state.sidebars.agents_height.map(Into::into),
+                agents_collapsed: state.sidebars.agents_collapsed,
+                agents_by_state: state.sidebars.agents_order.by_state,
+                agents_tree_order: state.sidebars.agents_order.tree_order,
                 tasks: Some({
                     let (scope_server, scope_workspace) = match state.tasks.scope {
                         TasksScope::All => (None, None),
@@ -506,7 +533,7 @@ mod wire {
                     window: Some(window_to_wire(tasks.window)),
                     display: tasks.display,
                 }),
-                right_sidebar_width: state.right_sidebar_width,
+                right_sidebar_width: Some(state.sidebars.right_width.into()),
                 diff_unified: state.diff_unified,
                 git_graph: Some(GitGraph {
                     branches_width: state.git_graph.branches_width,
@@ -524,7 +551,7 @@ mod wire {
                             .iter()
                             .map(|(workspace, state)| {
                                 let workspace_state = Workspace {
-                                    view_tab: state.view_tab.map(TabId::as_u64),
+                                    view_tab: state.tab.map(TabId::as_u64),
                                     sidebar_open: state.sidebar_open,
                                     right_sidebar_open: state.right_sidebar_open,
                                     right_sidebar_view: state.right_sidebar_view.map(|view| {
@@ -590,13 +617,19 @@ mod wire {
                         })
                     })
                     .collect(),
-                sidebar_width: state.sidebar_width,
-                sidebar_collapsed: state.sidebar_collapsed,
-                agents_height: state.agents_height,
-                agents_collapsed: state.agents_collapsed,
-                agents_order: AgentsOrder {
-                    by_state: state.agents_by_state,
-                    tree_order: state.agents_tree_order,
+                sidebars: {
+                    let defaults = Sidebars::default();
+                    Sidebars {
+                        width: state.sidebar_width.map_or(defaults.width, px),
+                        collapsed: state.sidebar_collapsed,
+                        agents_height: state.agents_height.map(px),
+                        agents_collapsed: state.agents_collapsed,
+                        agents_order: AgentsOrder {
+                            by_state: state.agents_by_state,
+                            tree_order: state.agents_tree_order,
+                        },
+                        right_width: state.right_sidebar_width.map_or(defaults.right_width, px),
+                    }
                 },
                 tasks_open: state.tasks.as_ref().is_some_and(|tasks| tasks.on),
                 tasks: state
@@ -632,7 +665,6 @@ mod wire {
                         display: tasks.display,
                     })
                 }),
-                right_sidebar_width: state.right_sidebar_width,
                 diff_unified: state.diff_unified,
                 git_graph: state
                     .git_graph
@@ -651,8 +683,8 @@ mod wire {
                             .workspaces
                             .into_iter()
                             .map(|(workspace, state)| {
-                                let workspace_state = super::WorkspaceState {
-                                    view_tab: state.view_tab.map(TabId::from_u64),
+                                let workspace_state = super::WorkspaceView {
+                                    tab: state.view_tab.map(TabId::from_u64),
                                     sidebar_open: state.sidebar_open,
                                     right_sidebar_open: state.right_sidebar_open,
                                     right_sidebar_view: state.right_sidebar_view.and_then(|view| {
@@ -699,6 +731,13 @@ mod wire {
 }
 
 impl Condr {
+    /// Changes a choice the state file keeps and nothing else holds live (ADR 0023), and
+    /// has it written.
+    pub(super) fn remember(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut GuiState)) {
+        change(&mut self.remembered);
+        self.schedule_state_save(cx);
+    }
+
     /// Something the state file records changed: rewrite it after a quiet half second.
     /// Cheap to call from every presentation change, so callers need not be selective.
     pub(super) fn schedule_state_save(&mut self, cx: &mut Context<Self>) {
@@ -717,7 +756,7 @@ impl Condr {
         let Some(path) = self.state_path.clone() else {
             return;
         };
-        let state = self.collect_state(cx);
+        let state = self.collect_state();
         self.state_save = Some(cx.background_spawn(async move {
             if let Err(error) = state.write(&path) {
                 tracing::warn!(path = %path.display(), %error, "failed to save GUI state");
@@ -727,8 +766,8 @@ impl Condr {
 
     /// Servers with a validated model are written from this Client's current view;
     /// Servers not yet bootstrapped keep what the file had.
-    pub(super) fn collect_state(&self, cx: &App) -> GuiState {
-        let mut servers = self.restored_state.servers.clone();
+    pub(super) fn collect_state(&self) -> GuiState {
+        let mut servers = self.remembered.servers.clone();
         let bootstrapped: HashSet<ServerId> = self
             .connections
             .iter()
@@ -757,73 +796,23 @@ impl Condr {
             })
             .collect();
         detached.extend(
-            self.restored_state
+            self.remembered
                 .detached
                 .iter()
                 .filter(|saved| !bootstrapped.contains(&saved.server))
                 .cloned(),
         );
         for connection in &self.connections {
-            let (Some(server_id), Some(session)) =
-                (connection.model.server_id(), connection.session())
+            let (Some(server_id), Some(_)) = (connection.model.server_id(), connection.session())
             else {
                 continue;
             };
-            let key = connection.key;
-            let workspaces = session
-                .workspaces()
-                .iter()
-                .map(|workspace| {
-                    let workspace_id = workspace.id();
-                    let state = WorkspaceState {
-                        view_tab: connection.view_tabs.get(&workspace_id).copied(),
-                        sidebar_open: self
-                            .sidebar_workspace_open
-                            .get(&(key, workspace_id))
-                            .is_some_and(|open| *open.read(cx)),
-                        right_sidebar_open: self.right_sidebar.open.contains(&(key, workspace_id)),
-                        right_sidebar_view: self
-                            .right_sidebar
-                            .views
-                            .get(&(key, workspace_id))
-                            .copied(),
-                        against_base: self
-                            .right_sidebar
-                            .changes
-                            .against_base
-                            .contains(&(key, workspace_id)),
-                    };
-                    (workspace_id, state)
-                })
-                .collect();
-            servers.insert(
-                server_id,
-                ServerState {
-                    view_workspace: connection.view_workspace,
-                    workspaces,
-                    folded: self.sidebar_folded_devices.contains(&key),
-                    worktree_locations: self
-                        .restored_state
-                        .servers
-                        .get(&server_id)
-                        .map(|saved| saved.worktree_locations.clone())
-                        .unwrap_or_default(),
-                    run_selections: self
-                        .restored_state
-                        .servers
-                        .get(&server_id)
-                        .map(|saved| saved.run_selections.clone())
-                        .unwrap_or_default(),
-                },
-            );
+            let state = ServerState::of(connection, self.remembered.servers.get(&server_id));
+            servers.insert(server_id, state);
         }
         GuiState {
             window: Some(self.main_view().bounds),
-            sidebar_width: Some(self.main_view().sidebar_width.into()),
-            sidebar_collapsed: self.main_view().sidebar_collapsed,
-            agents_height: self.main_view().agents_height.map(Into::into),
-            agents_collapsed: self.main_view().agents_collapsed,
-            agents_order: self.main_view().agents_order,
+            sidebars: self.main_view().sidebars,
             // Settings is not kept, but Tasks under it is (ADR 0089).
             tasks_open: match self.main_view().page {
                 ContentPage::Settings => self.settings_return == ContentPage::Tasks,
@@ -838,7 +827,6 @@ impl Condr {
                     window: view.bounds,
                     display: view.display.map(u64::from),
                 }),
-            right_sidebar_width: Some(self.main_view().right_sidebar_width.into()),
             diff_unified: self.diff_pane.unified,
             git_graph: self.git_graph.layout,
             // Until the active connection has bootstrapped (a slow first start), the
@@ -846,75 +834,69 @@ impl Condr {
             active_server: self
                 .active_connection()
                 .and_then(|connection| connection.model.server_id())
-                .or(self.restored_state.active_server),
+                .or(self.remembered.active_server),
             servers,
             detached,
-            rerun_without_asking: self.restored_state.rerun_without_asking,
+            rerun_without_asking: self.remembered.rerun_without_asking,
         }
+    }
+
+    /// What the file remembers of this Client as a whole, put back before the first frame:
+    /// the main window's sidebars and page, Tasks, the Diff Panes' columns and Git Graph's
+    /// dividers.
+    pub(super) fn restore_app_state(&mut self) {
+        let remembered = &self.remembered;
+        let (sidebars, tasks, tasks_open) = (
+            remembered.sidebars.restored(),
+            remembered.tasks,
+            remembered.tasks_open,
+        );
+        self.diff_pane.unified = remembered.diff_unified;
+        self.git_graph.layout = remembered.git_graph;
+        let main = self.main_view_mut();
+        main.sidebars = sidebars;
+        main.tasks.prefs = tasks;
+        if tasks_open {
+            main.page = ContentPage::Tasks;
+        }
+    }
+
+    /// The Tasks window, opened after the main window, which then comes forward (ADR 0069).
+    pub(super) fn restore_tasks_window(&mut self, cx: &mut Context<Self>) {
+        let Some(saved) = self.remembered.tasks_window else {
+            return;
+        };
+        let bounds = saved.window.window_bounds(DEFAULT_WINDOW_SIZE, cx);
+        self.open_window(
+            WindowScope::Tasks,
+            bounds,
+            saved.display.map(DisplayId::from),
+            cx,
+        );
+        let main = self.main_window();
+        cx.defer(move |cx| {
+            let _ = main.update(cx, |_, window, _| window.activate_window());
+        });
     }
 
     /// A Server's first Bootstrap on this run: put its Workspaces back the way the file
     /// remembers them. Ids the Session no longer has are skipped; `set_view` and the
     /// sidebar sync already run before this, so entries exist for every live Workspace.
     pub(super) fn restore_server_state(&mut self, key: ConnectionKey, cx: &mut Context<Self>) {
-        let Some(connection) = self
-            .connections
-            .iter()
-            .find(|connection| connection.key == key)
+        let Some(server_id) = self
+            .connection(key)
+            .filter(|connection| connection.session().is_some())
+            .and_then(|connection| connection.model.server_id())
         else {
             return;
         };
-        let (Some(server_id), Some(session)) = (connection.model.server_id(), connection.session())
-        else {
+        let Some(saved) = self.remembered.servers.get(&server_id).cloned() else {
             return;
         };
-        let Some(saved) = self.restored_state.servers.get(&server_id).cloned() else {
-            return;
-        };
-        if saved.folded {
-            self.sidebar_folded_devices.insert(key);
-        }
-        let mut view_tabs = Vec::new();
-        for workspace in session.workspaces() {
-            let workspace_id = workspace.id();
-            let Some(state) = saved.workspaces.get(&workspace_id) else {
-                continue;
-            };
-            if let Some(open) = self.sidebar_workspace_open.get(&(key, workspace_id)) {
-                open.update(cx, |open, cx| {
-                    if *open != state.sidebar_open {
-                        *open = state.sidebar_open;
-                        cx.notify();
-                    }
-                });
-            }
-            if state.right_sidebar_open {
-                self.right_sidebar.open.insert((key, workspace_id));
-            } else {
-                self.right_sidebar.open.remove(&(key, workspace_id));
-            }
-            if state.against_base {
-                self.right_sidebar
-                    .changes
-                    .against_base
-                    .insert((key, workspace_id));
-            }
-            if let Some(view) = state.right_sidebar_view {
-                self.right_sidebar.views.insert((key, workspace_id), view);
-            }
-            if let Some(tab_id) = state.view_tab
-                && workspace.tab(tab_id).is_some()
-            {
-                view_tabs.push((workspace_id, tab_id));
-            }
-        }
         if let Some(connection) = self.connection_mut(key) {
-            connection.view_tabs.extend(view_tabs);
-            if let Some(workspace_id) = saved.view_workspace {
-                connection.set_view(workspace_id, None);
-            }
+            saved.restore(connection);
         }
-        if self.restored_state.active_server == Some(server_id) {
+        if self.remembered.active_server == Some(server_id) {
             self.active_connection = key;
         }
         self.refresh_target_pane(key);
@@ -933,7 +915,7 @@ impl Condr {
             return;
         };
         let scopes: Vec<_> = self
-            .restored_state
+            .remembered
             .detached
             .iter()
             .filter(|saved| saved.server == server_id)
@@ -972,8 +954,8 @@ mod tests {
     // Not `super::*`: the app module's glob brings in GPUI's `#[test]` macro.
     use super::super::left_sidebar::AgentsOrder;
     use super::{
-        DetachedWindowState, GuiState, STATE_FILE_NAME, SavedScope, ServerState, TasksWindowState,
-        WindowRect, WindowState, WorkspaceState, on_a_display,
+        DetachedWindowState, GuiState, STATE_FILE_NAME, SavedScope, ServerState, Sidebars,
+        TasksWindowState, WindowRect, WindowState, on_a_display,
     };
     use crate::app::right_sidebar::RightSidebarView;
     use condr_core::protocol::ServerId;
@@ -991,15 +973,18 @@ mod tests {
                 width: 1280.,
                 height: 720.,
             })),
-            sidebar_width: Some(240.),
-            sidebar_collapsed: true,
-            rerun_without_asking: true,
-            agents_height: Some(180.),
-            agents_collapsed: true,
-            agents_order: AgentsOrder {
-                by_state: true,
-                tree_order: true,
+            sidebars: Sidebars {
+                width: px(250.),
+                collapsed: true,
+                agents_height: Some(px(180.)),
+                agents_collapsed: true,
+                agents_order: AgentsOrder {
+                    by_state: true,
+                    tree_order: true,
+                },
+                right_width: px(300.),
             },
+            rerun_without_asking: true,
             tasks_open: true,
             tasks: super::super::tasks::TasksPrefs {
                 layout: super::super::tasks::TasksLayout::List,
@@ -1021,7 +1006,6 @@ mod tests {
                 }),
                 display: Some(2),
             }),
-            right_sidebar_width: Some(300.),
             diff_unified: true,
             git_graph: crate::app::git_graph::GitGraphLayout {
                 branches_width: Some(220.),
@@ -1053,8 +1037,8 @@ mod tests {
         let mut workspaces = HashMap::new();
         workspaces.insert(
             WorkspaceId::from_u64(3),
-            WorkspaceState {
-                view_tab: Some(TabId::from_u64(9)),
+            crate::app::server_connection::WorkspaceView {
+                tab: Some(TabId::from_u64(9)),
                 sidebar_open: true,
                 right_sidebar_open: true,
                 right_sidebar_view: Some(RightSidebarView::Files),

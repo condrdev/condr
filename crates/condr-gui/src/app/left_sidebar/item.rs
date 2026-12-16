@@ -12,6 +12,9 @@ const ROW_GAP: Rems = rems(0.25);
 
 pub(super) type SidebarServerDropHandler = Rc<dyn Fn(&DraggedServer, &mut Window, &mut App)>;
 
+/// Folds or unfolds a tree parent; whoever owns the state flips it.
+pub(super) type SidebarToggleHandler = Rc<dyn Fn(&mut App)>;
+
 pub(super) type SidebarSuffixBuilder = Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>;
 
 pub(super) type SidebarContextMenuBuilder =
@@ -31,7 +34,8 @@ pub(in crate::app) struct CondrSidebarTreeItem {
     pub(super) icon: Option<CondrSidebarIcon>,
     pub(super) handler: SidebarClickHandler,
     pub(super) active: bool,
-    pub(super) open_state: Option<Entity<bool>>,
+    /// A tree parent's: whether it is unfolded, and what folds or unfolds it.
+    pub(super) disclosure: Option<(bool, SidebarToggleHandler)>,
     pub(super) reserve_toggle_space: bool,
     pub(super) children: Vec<Self>,
     pub(super) suffix: Option<SidebarSuffixBuilder>,
@@ -69,7 +73,7 @@ impl CondrSidebarTreeItem {
             icon: None,
             handler: Rc::new(|_, _, _| {}),
             active: false,
-            open_state: None,
+            disclosure: None,
             reserve_toggle_space: false,
             children: Vec::new(),
             suffix: None,
@@ -125,10 +129,11 @@ impl CondrSidebarTreeItem {
     pub(in crate::app) fn tree_parent(
         mut self,
         toggle_selector: impl Into<SharedString>,
-        open_state: Entity<bool>,
+        open: bool,
+        toggle: impl Fn(&mut App) + 'static,
     ) -> Self {
         self.toggle_selector = Some(toggle_selector.into());
-        self.open_state = Some(open_state);
+        self.disclosure = Some((open, Rc::new(toggle)));
         self.reserve_toggle_space = true;
         self
     }
@@ -182,7 +187,7 @@ impl CondrSidebarTreeItem {
             icon,
             handler,
             active,
-            open_state,
+            disclosure,
             reserve_toggle_space,
             children,
             suffix,
@@ -194,7 +199,8 @@ impl CondrSidebarTreeItem {
         } = self;
         let selected = active || children.iter().any(Self::subtree_active);
         let is_submenu = !children.is_empty();
-        let is_open = open_state.as_ref().is_some_and(|state| *state.read(cx));
+        let is_open = disclosure.as_ref().is_some_and(|(open, _)| *open);
+        let toggle = disclosure.map(|(_, toggle)| toggle);
         let show_children = is_open && is_submenu;
         let rendered_children = if show_children {
             children
@@ -244,15 +250,12 @@ impl CondrSidebarTreeItem {
                 } else {
                     t!("sidebar.expand", name = label)
                 };
-                let open_state = open_state
+                let flip = toggle
                     .clone()
                     .expect("tree parents always own disclosure state");
                 let toggle = button.tooltip(toggle_tooltip).on_click(move |_, _, cx| {
                     cx.stop_propagation();
-                    open_state.update(cx, |open, cx| {
-                        *open = !*open;
-                        cx.notify();
-                    });
+                    flip(cx);
                 });
                 // The icon and the chevron share one slot; hovering the row swaps them.
                 this.child(
@@ -375,13 +378,10 @@ impl CondrSidebarTreeItem {
                 // A click on a parent that is selected, itself or through a child, toggles
                 // it, as a folder row does in a file tree; on any other parent it only
                 // selects, so switching never folds.
-                let toggle_state = open_state.clone().filter(|_| selected);
+                let toggle = toggle.clone().filter(|_| selected);
                 this.on_click(move |event, window, cx| {
-                    if let Some(open_state) = &toggle_state {
-                        open_state.update(cx, |open, cx| {
-                            *open = !*open;
-                            cx.notify();
-                        });
+                    if let Some(flip) = &toggle {
+                        flip(cx);
                     }
                     handler(event, window, cx)
                 })

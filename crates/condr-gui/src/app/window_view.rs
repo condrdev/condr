@@ -84,16 +84,8 @@ pub(super) struct WindowView {
     /// Where the title bar's content ends, as last laid out: the window controls start
     /// there. `None` until the title bar is first drawn.
     pub(super) title_bar_end: Option<Pixels>,
-    /// Absolute, as Zed keeps its dock sizes: a window resize never changes it,
-    /// only dragging the handle does.
-    pub(super) sidebar_width: Pixels,
-    pub(super) sidebar_collapsed: bool,
-    /// The Agents section's height as its handle last left it; `None` is a third of the
-    /// window (ADR 0067).
-    pub(super) agents_height: Option<Pixels>,
-    pub(super) agents_collapsed: bool,
-    pub(super) agents_order: left_sidebar::AgentsOrder,
-    pub(super) right_sidebar_width: Pixels,
+    /// How its sidebars are sized and folded; a new window starts from the main one's.
+    pub(super) sidebars: Sidebars,
     /// How far open each sidebar is drawn as it springs to its state, and which
     /// Workspace's right sidebar the right one was last (another's lands at once).
     pub(super) left_motion: SidebarMotion,
@@ -161,12 +153,7 @@ impl WindowView {
             ),
             workspace_right_width: px(0.),
             title_bar_end: None,
-            sidebar_width: INITIAL_SIDEBAR_WIDTH,
-            sidebar_collapsed: false,
-            agents_height: None,
-            agents_collapsed: false,
-            agents_order: left_sidebar::AgentsOrder::default(),
-            right_sidebar_width: INITIAL_RIGHT_SIDEBAR_WIDTH,
+            sidebars: Sidebars::default(),
             left_motion: SidebarMotion::default(),
             right_motion: SidebarMotion::default(),
             right_motion_for: Cell::new(None),
@@ -185,10 +172,56 @@ impl WindowView {
     }
 
     pub(super) fn sidebar_layout_width(&self) -> Pixels {
-        if self.sidebar_collapsed {
+        if self.sidebars.collapsed {
             COLLAPSED_SIDEBAR_WIDTH
         } else {
-            self.sidebar_width
+            self.sidebars.width
+        }
+    }
+}
+
+/// A window's two sidebars as the person sized and folded them. The main window's is
+/// remembered whole in the GUI state file (ADR 0023).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Sidebars {
+    /// Absolute, as Zed keeps its dock sizes: a window resize never changes it,
+    /// only dragging the handle does.
+    pub(super) width: Pixels,
+    pub(super) collapsed: bool,
+    /// The Agents section's height as its handle last left it; `None` is a third of the
+    /// window (ADR 0067).
+    pub(super) agents_height: Option<Pixels>,
+    pub(super) agents_collapsed: bool,
+    pub(super) agents_order: left_sidebar::AgentsOrder,
+    pub(super) right_width: Pixels,
+}
+
+impl Default for Sidebars {
+    fn default() -> Self {
+        Self {
+            width: INITIAL_SIDEBAR_WIDTH,
+            collapsed: false,
+            agents_height: None,
+            agents_collapsed: false,
+            agents_order: left_sidebar::AgentsOrder::default(),
+            right_width: INITIAL_RIGHT_SIDEBAR_WIDTH,
+        }
+    }
+}
+
+impl Sidebars {
+    /// As a state file remembered them, the sizes brought within what the handles allow.
+    pub(super) fn restored(self) -> Self {
+        Self {
+            width: self.width.max(MIN_SIDEBAR_WIDTH).min(MAX_SIDEBAR_WIDTH),
+            agents_height: self
+                .agents_height
+                .map(|height| height.max(MIN_AGENTS_HEIGHT)),
+            right_width: self
+                .right_width
+                .max(MIN_RIGHT_SIDEBAR_WIDTH)
+                .min(MAX_RIGHT_SIDEBAR_WIDTH),
+            ..self
         }
     }
 }
@@ -626,14 +659,7 @@ impl Condr {
         cx: &mut Context<Self>,
     ) {
         let owner = cx.entity();
-        let main = self.main_view();
-        let (sidebar_width, sidebar_collapsed, right_sidebar_width) = (
-            main.sidebar_width,
-            main.sidebar_collapsed,
-            main.right_sidebar_width,
-        );
-        let (agents_height, agents_collapsed, agents_order) =
-            (main.agents_height, main.agents_collapsed, main.agents_order);
+        let sidebars = self.main_view().sidebars;
         let options = WindowOptions {
             window_bounds: Some(bounds),
             display_id,
@@ -642,12 +668,7 @@ impl Condr {
         let opening = cx.open_window(options, move |window, cx| {
             owner.update(cx, |this, cx| {
                 let mut view = WindowView::new(window, scope, cx);
-                view.sidebar_width = sidebar_width;
-                view.sidebar_collapsed = sidebar_collapsed;
-                view.agents_height = agents_height;
-                view.agents_collapsed = agents_collapsed;
-                view.agents_order = agents_order;
-                view.right_sidebar_width = right_sidebar_width;
+                view.sidebars = sidebars;
                 if scope == WindowScope::Tasks {
                     // Tasks keeps one set of preferences, and its selection, wherever
                     // it shows (ADR 0069).

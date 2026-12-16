@@ -666,7 +666,12 @@ fn clicking_a_workspace_row_switches_before_it_toggles() {
         }),
     );
     let open = |window: &mut VisualTestContext| {
-        window.read(|app| *view.read(app).sidebar_workspace_open[&(1, first)].read(app))
+        window.read(|app| {
+            view.read(app)
+                .workspace_view(1, first)
+                .unwrap()
+                .sidebar_open
+        })
     };
     let open_before = open(window);
 
@@ -861,24 +866,27 @@ fn a_second_run_restores_the_sidebars_and_the_view_from_the_state_file() {
     first_window.update(|window, cx| {
         first.update(cx, |this, cx| {
             this.toggle_sidebar(window, cx);
-            this.window_view_mut(window).sidebar_width = px(300.);
+            this.window_view_mut(window).sidebars.width = px(300.);
             this.toggle_right_sidebar(cx);
-            this.right_sidebar.views.insert(
-                (1, second_workspace),
-                crate::app::right_sidebar::RightSidebarView::Files,
-            );
+            this.workspace_view_mut(1, second_workspace)
+                .unwrap()
+                .right_sidebar_view = Some(crate::app::right_sidebar::RightSidebarView::Files);
             // The Workspace not shown is folded by default; unfold it.
-            this.sidebar_workspace_open[&(1, first_workspace)].update(cx, |open, cx| {
-                *open = true;
-                cx.notify();
-            });
+            this.workspace_view_mut(1, first_workspace)
+                .unwrap()
+                .sidebar_open = true;
             this.rebuild_dock(window, cx);
             this.save_state_now(cx);
         });
     });
     // Whatever the first run had for the shown Workspace, folded or not, comes back as is.
-    let second_open = first_window
-        .read(|app| *first.read(app).sidebar_workspace_open[&(1, second_workspace)].read(app));
+    let second_open = first_window.read(|app| {
+        first
+            .read(app)
+            .workspace_view(1, second_workspace)
+            .unwrap()
+            .sidebar_open
+    });
     assert!(
         wait_until(first_window, |_| path.exists()),
         "the state file should be written"
@@ -900,20 +908,22 @@ fn a_second_run_restores_the_sidebars_and_the_view_from_the_state_file() {
     );
     second_window.read(|app| {
         let this = second.read(app);
-        assert!(this.main_view().sidebar_collapsed);
-        assert_eq!(this.main_view().sidebar_width, px(300.));
-        assert!(this.right_sidebar.open.contains(&(1, second_workspace)));
+        assert!(this.main_view().sidebars.collapsed);
+        assert_eq!(this.main_view().sidebars.width, px(300.));
+        let shown = this.workspace_view(1, second_workspace).unwrap();
+        assert!(shown.right_sidebar_open);
         assert_eq!(
-            this.right_sidebar.views.get(&(1, second_workspace)),
-            Some(&crate::app::right_sidebar::RightSidebarView::Files)
+            shown.right_sidebar_view,
+            Some(crate::app::right_sidebar::RightSidebarView::Files)
         );
         assert!(
-            *this.sidebar_workspace_open[&(1, first_workspace)].read(app),
+            this.workspace_view(1, first_workspace)
+                .unwrap()
+                .sidebar_open,
             "the unfolded Workspace stays unfolded"
         );
         assert_eq!(
-            *this.sidebar_workspace_open[&(1, second_workspace)].read(app),
-            second_open,
+            shown.sidebar_open, second_open,
             "the shown Workspace is folded or not as before"
         );
     });

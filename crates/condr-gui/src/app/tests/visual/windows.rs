@@ -31,7 +31,9 @@ fn a_detached_tab_moves_to_its_own_window_and_comes_back() {
 
     window.update(|window, cx| {
         view.update(cx, |this, cx| {
-            this.right_sidebar.open.insert((1, workspace_id));
+            this.workspace_view_mut(1, workspace_id)
+                .unwrap()
+                .right_sidebar_open = true;
             this.open_in_new_window(scope, window, cx);
         })
     });
@@ -88,7 +90,9 @@ fn a_detached_workspace_keeps_its_right_sidebar_and_lists_only_itself() {
 
     window.update(|window, cx| {
         view.update(cx, |this, cx| {
-            this.right_sidebar.open.insert((1, first));
+            this.workspace_view_mut(1, first)
+                .unwrap()
+                .right_sidebar_open = true;
             this.open_in_new_window(scope, window, cx);
         })
     });
