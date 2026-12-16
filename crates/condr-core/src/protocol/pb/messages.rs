@@ -5,18 +5,12 @@ use super::admin::{
 };
 use super::agent::{decode_agent, decode_agent_result, encode_agent, encode_agent_result};
 use super::files::{
-    decode_browsed_directory, decode_mutation, decode_mutation_result, encode_browsed_directory,
-    encode_mutation, encode_mutation_result,
+    decode_browsed_directory, decode_mutation_result, encode_browsed_directory,
+    encode_mutation_result,
 };
-use super::git::{
-    decode_branch_names, decode_branches, decode_diff_base, encode_branch_names, encode_branches,
-    encode_diff_base,
-};
+use super::git::{decode_branch_names, decode_branches, encode_branch_names, encode_branches};
 use super::layout::{decode_layout_rejection, encode_layout_rejection};
-use super::repository::{
-    decode_renames, decode_repository_settings, decode_run_configurations, encode_renames,
-    encode_repository_settings, encode_run_configurations,
-};
+use super::repository::{decode_repository_settings, encode_repository_settings};
 use super::session::MAX_LOG_REFS;
 use super::task::{
     decode_task, decode_task_reply, decode_tasks, encode_task, encode_task_reply, encode_tasks,
@@ -27,6 +21,7 @@ use super::team::{
 use super::terminal::{
     decode_image_format, decode_terminal_colors, encode_image_format, encode_terminal_colors,
 };
+use super::workspace_request;
 use super::worktree::{decode_removal_preview, encode_removal_preview};
 use super::*;
 use crate::protocol::{
@@ -34,10 +29,11 @@ use crate::protocol::{
     PaneAgentSnapshot, PaneTerminalFrame, PaneTerminalMetadata, PaneTerminalSnapshot,
     RepositoryGitSnapshot, RuntimeEpoch, ServerId, ServerMessage, SessionEvent, SessionId,
     SessionOverview, TerminalFrameBatch, TerminalFrameChunk, UnknownMessage, WorkspaceGitSnapshot,
+    WorkspaceRequest,
 };
 use crate::session::MAX_SNAPSHOT_PANES;
 use crate::{
-    CommitDetails, DirectoryListing, FileContent, FileDiff, GitLog, LogStart, OldFile, PaneId,
+    CommitDetails, DirectoryListing, FileContent, FileDiff, GitLog, OldFile, PaneId,
     SessionSnapshot, TabId, TerminalCommand, TerminalProgress, TerminalProgressState, TerminalView,
     TerminalViewFrame, WorkspaceId,
 };
@@ -236,19 +232,6 @@ impl TryFrom<&ClientMessage> for super::ClientMessage {
         let session = |session_id: &SessionId| SessionRequest {
             session_id: session_id.0,
         };
-        let path_request = |server_id: &ServerId,
-                            session_id: &SessionId,
-                            request_id,
-                            workspace_id: &WorkspaceId,
-                            path: &RelativePathBuf| {
-            PathRequest {
-                server_id: server_id.0,
-                session_id: session_id.0,
-                request_id,
-                workspace_id: workspace_id.as_u64(),
-                path: path.to_string(),
-            }
-        };
         let message = match message {
             ClientMessage::SnapshotRequest { session_id } => {
                 Message::SnapshotRequest(session(session_id))
@@ -313,219 +296,19 @@ impl TryFrom<&ClientMessage> for super::ClientMessage {
                 pane_id: pane_id.as_u64(),
                 lines: *lines,
             }),
-            ClientMessage::GitDiff {
+            ClientMessage::Workspace {
                 server_id,
                 session_id,
                 request_id,
                 workspace_id,
-                path,
-                against,
-                full_context,
-                commit,
-            } => Message::GitDiff(GitDiffRequest {
-                server_id: server_id.0,
-                session_id: session_id.0,
-                request_id: *request_id,
-                workspace_id: workspace_id.as_u64(),
-                path: path.to_string(),
-                against: encode_diff_base(*against),
-                full_context: *full_context,
-                commit: commit.clone(),
-            }),
-            ClientMessage::GitOldFile {
-                server_id,
-                session_id,
-                request_id,
-                workspace_id,
-                path,
-                against,
-            } => Message::GitOldFile(super::GitOldFileRequest {
-                server_id: server_id.0,
-                session_id: session_id.0,
-                request_id: *request_id,
-                workspace_id: workspace_id.as_u64(),
-                path: path.to_string(),
-                against: encode_diff_base(*against),
-            }),
-            ClientMessage::GitLog {
-                server_id,
-                session_id,
-                request_id,
-                workspace_id,
-                from,
-                start,
-                filter,
-                skip,
-                limit,
-                repository,
-            } => Message::GitLog(super::GitLogRequest {
-                server_id: server_id.0,
-                session_id: session_id.0,
-                request_id: *request_id,
-                workspace_id: workspace_id.as_u64(),
-                from: from.clone(),
-                skip: *skip,
-                limit: *limit,
-                repository: repository.to_string(),
-                all_refs: *start == LogStart::All,
-                r#ref: match start {
-                    LogStart::Ref(name) => Some(name.clone()),
-                    LogStart::Head | LogStart::All => None,
-                },
-                text: filter.text.clone(),
-                author: filter.author.clone(),
-                since: filter.since,
-                until: filter.until,
-            }),
-            ClientMessage::WorktreeSetupStatus {
-                server_id,
-                session_id,
-                request_id,
-                workspace_id,
-            } => Message::WorktreeSetupStatus(super::WorkspaceQuery {
-                server_id: server_id.0,
-                session_id: session_id.0,
-                request_id: *request_id,
-                workspace_id: workspace_id.as_u64(),
-            }),
-            ClientMessage::WorktreeRemoval {
-                server_id,
-                session_id,
-                request_id,
-                workspace_id,
-            } => Message::WorktreeRemoval(super::WorkspaceQuery {
-                server_id: server_id.0,
-                session_id: session_id.0,
-                request_id: *request_id,
-                workspace_id: workspace_id.as_u64(),
-            }),
-            ClientMessage::RepositorySettings {
-                server_id,
-                session_id,
-                request_id,
-                workspace_id,
-            } => Message::RepositorySettings(super::WorkspaceQuery {
-                server_id: server_id.0,
-                session_id: session_id.0,
-                request_id: *request_id,
-                workspace_id: workspace_id.as_u64(),
-            }),
-            ClientMessage::SaveRepositorySettings {
-                server_id,
-                session_id,
-                request_id,
-                workspace_id,
-                setup,
-                teardown,
-                include,
-            } => Message::SaveRepositorySettings(super::SaveRepositorySettings {
-                server_id: server_id.0,
-                session_id: session_id.0,
-                request_id: *request_id,
-                workspace_id: workspace_id.as_u64(),
-                setup: setup.clone(),
-                teardown: teardown.clone(),
-                include: include.clone(),
-            }),
-            ClientMessage::SaveRunConfigurations {
-                server_id,
-                session_id,
-                request_id,
-                workspace_id,
-                configurations,
-                renamed,
-            } => Message::SaveRunConfigurations(super::SaveRunConfigurations {
-                server_id: server_id.0,
-                session_id: session_id.0,
-                request_id: *request_id,
-                workspace_id: workspace_id.as_u64(),
-                configurations: encode_run_configurations(configurations),
-                renamed: encode_renames(renamed),
-            }),
-            ClientMessage::GitBranches {
-                server_id,
-                session_id,
-                request_id,
-                workspace_id,
-                fetch,
-                start,
-            } => Message::GitBranches(super::GitBranchesRequest {
-                server_id: server_id.0,
-                session_id: session_id.0,
-                request_id: *request_id,
-                workspace_id: workspace_id.as_u64(),
-                fetch: *fetch,
-                start: start.clone(),
-            }),
-            ClientMessage::GitCommitBranches {
-                server_id,
-                session_id,
-                request_id,
-                workspace_id,
-                commit,
-                repository,
-            } => Message::GitCommitBranches(super::GitCommitBranchesRequest {
-                server_id: server_id.0,
-                session_id: session_id.0,
-                request_id: *request_id,
-                workspace_id: workspace_id.as_u64(),
-                commit: commit.clone(),
-                repository: repository.to_string(),
-            }),
-            ClientMessage::GitCommit {
-                server_id,
-                session_id,
-                request_id,
-                workspace_id,
-                commit,
-                repository,
-            } => Message::GitCommit(super::GitCommitRequest {
-                server_id: server_id.0,
-                session_id: session_id.0,
-                request_id: *request_id,
-                workspace_id: workspace_id.as_u64(),
-                commit: commit.clone(),
-                repository: repository.to_string(),
-            }),
-            ClientMessage::ListDirectory {
-                server_id,
-                session_id,
-                request_id,
-                workspace_id,
-                path,
-            } => Message::ListDirectory(path_request(
-                server_id,
-                session_id,
+                request,
+            } => workspace_request::encode(
+                *server_id,
+                *session_id,
                 *request_id,
-                workspace_id,
-                path,
-            )),
-            ClientMessage::ReadFile {
-                server_id,
-                session_id,
-                request_id,
-                workspace_id,
-                path,
-            } => Message::ReadFile(path_request(
-                server_id,
-                session_id,
-                *request_id,
-                workspace_id,
-                path,
-            )),
-            ClientMessage::MutateFile {
-                server_id,
-                session_id,
-                request_id,
-                workspace_id,
-                mutation,
-            } => Message::MutateFile(FileMutationRequest {
-                server_id: server_id.0,
-                session_id: session_id.0,
-                request_id: *request_id,
-                workspace_id: workspace_id.as_u64(),
-                mutation: Some(encode_mutation(mutation)),
-            }),
+                *workspace_id,
+                request,
+            ),
             ClientMessage::RefreshWorkspace {
                 server_id,
                 session_id,
@@ -665,128 +448,34 @@ fn decode_client_message(message: super::ClientMessage) -> WireResult<ClientMess
                 pane_id: pane(read.pane_id),
                 lines: read.lines,
             },
-            Message::GitDiff(diff) => ClientMessage::GitDiff {
-                server_id: ServerId(diff.server_id),
-                session_id: SessionId(diff.session_id),
-                request_id: diff.request_id,
-                workspace_id: workspace(diff.workspace_id),
-                path: relative_path(diff.path)?,
-                against: decode_diff_base(diff.against)?,
-                full_context: diff.full_context,
-                commit: diff.commit,
-            },
-            Message::GitOldFile(request) => ClientMessage::GitOldFile {
-                server_id: ServerId(request.server_id),
-                session_id: SessionId(request.session_id),
-                request_id: request.request_id,
-                workspace_id: workspace(request.workspace_id),
-                path: relative_path(request.path)?,
-                against: decode_diff_base(request.against)?,
-            },
-            Message::GitLog(request) => {
-                bounded(request.from.len(), MAX_LOG_REFS, "log starts")?;
-                ClientMessage::GitLog {
-                    server_id: ServerId(request.server_id),
-                    session_id: SessionId(request.session_id),
-                    request_id: request.request_id,
-                    workspace_id: workspace(request.workspace_id),
-                    from: request.from,
-                    start: match (request.r#ref, request.all_refs) {
-                        (Some(name), _) => LogStart::Ref(name),
-                        (None, true) => LogStart::All,
-                        (None, false) => LogStart::Head,
-                    },
-                    filter: crate::LogFilter {
-                        text: request.text,
-                        author: request.author,
-                        since: request.since,
-                        until: request.until,
-                    },
-                    skip: request.skip,
-                    limit: request.limit,
-                    repository: relative_path(request.repository)?,
-                }
+            Message::GitDiff(request) => workspace_request::git_diff(request)?,
+            Message::GitOldFile(request) => workspace_request::git_old_file(request)?,
+            Message::GitLog(request) => workspace_request::git_log(request)?,
+            Message::GitBranches(request) => workspace_request::git_branches(request)?,
+            Message::GitCommitBranches(request) => workspace_request::git_commit_branches(request)?,
+            Message::GitCommit(request) => workspace_request::git_commit(request)?,
+            Message::WorktreeSetupStatus(query) => {
+                workspace_request::query(query, WorkspaceRequest::WorktreeSetupStatus)?
             }
-            Message::WorktreeSetupStatus(query) => ClientMessage::WorktreeSetupStatus {
-                server_id: ServerId(query.server_id),
-                session_id: SessionId(query.session_id),
-                request_id: query.request_id,
-                workspace_id: workspace(query.workspace_id),
-            },
-            Message::WorktreeRemoval(query) => ClientMessage::WorktreeRemoval {
-                server_id: ServerId(query.server_id),
-                session_id: SessionId(query.session_id),
-                request_id: query.request_id,
-                workspace_id: workspace(query.workspace_id),
-            },
-            Message::RepositorySettings(query) => ClientMessage::RepositorySettings {
-                server_id: ServerId(query.server_id),
-                session_id: SessionId(query.session_id),
-                request_id: query.request_id,
-                workspace_id: workspace(query.workspace_id),
-            },
-            Message::SaveRepositorySettings(save) => ClientMessage::SaveRepositorySettings {
-                server_id: ServerId(save.server_id),
-                session_id: SessionId(save.session_id),
-                request_id: save.request_id,
-                workspace_id: workspace(save.workspace_id),
-                setup: save.setup,
-                teardown: save.teardown,
-                include: save.include,
-            },
-            Message::SaveRunConfigurations(save) => ClientMessage::SaveRunConfigurations {
-                server_id: ServerId(save.server_id),
-                session_id: SessionId(save.session_id),
-                request_id: save.request_id,
-                workspace_id: workspace(save.workspace_id),
-                configurations: decode_run_configurations(save.configurations)?,
-                renamed: decode_renames(save.renamed)?,
-            },
-            Message::GitBranches(request) => ClientMessage::GitBranches {
-                server_id: ServerId(request.server_id),
-                session_id: SessionId(request.session_id),
-                request_id: request.request_id,
-                workspace_id: workspace(request.workspace_id),
-                fetch: request.fetch,
-                start: request.start,
-            },
-            Message::GitCommitBranches(request) => ClientMessage::GitCommitBranches {
-                server_id: ServerId(request.server_id),
-                session_id: SessionId(request.session_id),
-                request_id: request.request_id,
-                workspace_id: workspace(request.workspace_id),
-                commit: request.commit,
-                repository: relative_path(request.repository)?,
-            },
-            Message::GitCommit(request) => ClientMessage::GitCommit {
-                server_id: ServerId(request.server_id),
-                session_id: SessionId(request.session_id),
-                request_id: request.request_id,
-                workspace_id: workspace(request.workspace_id),
-                commit: request.commit,
-                repository: relative_path(request.repository)?,
-            },
-            Message::ListDirectory(request) => ClientMessage::ListDirectory {
-                server_id: ServerId(request.server_id),
-                session_id: SessionId(request.session_id),
-                request_id: request.request_id,
-                workspace_id: workspace(request.workspace_id),
-                path: relative_path(request.path)?,
-            },
-            Message::ReadFile(request) => ClientMessage::ReadFile {
-                server_id: ServerId(request.server_id),
-                session_id: SessionId(request.session_id),
-                request_id: request.request_id,
-                workspace_id: workspace(request.workspace_id),
-                path: relative_path(request.path)?,
-            },
-            Message::MutateFile(request) => ClientMessage::MutateFile {
-                server_id: ServerId(request.server_id),
-                session_id: SessionId(request.session_id),
-                request_id: request.request_id,
-                workspace_id: workspace(request.workspace_id),
-                mutation: decode_mutation(member(request.mutation)?)?,
-            },
+            Message::WorktreeRemoval(query) => {
+                workspace_request::query(query, WorkspaceRequest::WorktreeRemoval)?
+            }
+            Message::RepositorySettings(query) => {
+                workspace_request::query(query, WorkspaceRequest::RepositorySettings)?
+            }
+            Message::SaveRepositorySettings(save) => {
+                workspace_request::save_repository_settings(save)?
+            }
+            Message::SaveRunConfigurations(save) => {
+                workspace_request::save_run_configurations(save)?
+            }
+            Message::ListDirectory(request) => {
+                workspace_request::path(request, |path| WorkspaceRequest::ListDirectory { path })?
+            }
+            Message::ReadFile(request) => {
+                workspace_request::path(request, |path| WorkspaceRequest::ReadFile { path })?
+            }
+            Message::MutateFile(request) => workspace_request::mutate_file(request)?,
             Message::RefreshWorkspace(refresh) => ClientMessage::RefreshWorkspace {
                 server_id: ServerId(refresh.server_id),
                 session_id: SessionId(refresh.session_id),

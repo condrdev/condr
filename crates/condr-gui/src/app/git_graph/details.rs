@@ -50,16 +50,11 @@ impl Condr {
             return;
         }
         let repository = self.git_history_directory(key, workspace_id);
-        if let Some(request_id) = self.send_request(key, |server_id, session_id, request_id| {
-            ClientMessage::GitCommitBranches {
-                server_id,
-                session_id,
-                request_id,
-                workspace_id,
-                commit,
-                repository,
-            }
-        }) && let Some(connection) = self.connection_mut(key)
+        if let Some(request_id) = self.send_workspace_request(
+            key,
+            workspace_id,
+            WorkspaceRequest::GitCommitBranches { commit, repository },
+        ) && let Some(connection) = self.connection_mut(key)
         {
             connection.resources.commit_branches.asked(slot, request_id);
         }

@@ -29,6 +29,7 @@ mod stream;
 mod task;
 mod team;
 mod terminal;
+mod workspace_request;
 mod worktree;
 
 pub(crate) use messages::decode_bootstrap_record;

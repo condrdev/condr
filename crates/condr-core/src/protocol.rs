@@ -12,6 +12,7 @@ mod handshake;
 mod messages;
 pub(crate) mod pb;
 mod stream;
+mod workspace_request;
 
 use crate::{
     AgentSnapshot, PaneDirection, PaneId, SessionSnapshot, SplitDirection, TabId, TerminalColors,
@@ -53,6 +54,7 @@ pub use stream::{
     MAX_STREAM_CHUNK, MAX_STREAM_FRAME_SIZE, MAX_STREAMS, STREAM_WINDOW, StreamClientMessage,
     StreamError, StreamFile, StreamMessage, StreamServerMessage, StreamTarget,
 };
+pub use workspace_request::{WorkspaceRefusal, WorkspaceRequest};
 
 /// This build's protocol (ADR 0028). Fields and oneof members are added without raising
 /// it past what the minimums below accept; only a change an older peer cannot survive

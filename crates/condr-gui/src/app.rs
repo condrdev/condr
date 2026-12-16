@@ -73,6 +73,7 @@ use condr_core::protocol::{
     ClientMessage, LayoutCommand, LayoutResult, RepositoryGitSnapshot, RuntimeEpoch,
     ServerAdminCommand, ServerClientInfo, ServerId, ServerLogRecord, ServerMessage, ServerSetting,
     SessionBootstrap, SessionEvent, SessionId, UnknownMessage, WorkspaceGitSnapshot,
+    WorkspaceRequest,
 };
 use condr_core::{
     AgentAlert, AgentDisplayState, AgentKind, AgentSnapshot, BrowsedDirectory, CommitDetails,

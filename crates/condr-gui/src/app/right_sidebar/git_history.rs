@@ -604,20 +604,18 @@ impl Condr {
             _ => Vec::new(),
         };
         let repository = self.git_history_directory(key, workspace_id);
-        if let Some(request_id) = self.send_request(key, |server_id, session_id, request_id| {
-            ClientMessage::GitLog {
-                server_id,
-                session_id,
-                request_id,
-                workspace_id,
+        if let Some(request_id) = self.send_workspace_request(
+            key,
+            workspace_id,
+            WorkspaceRequest::GitLog {
                 from,
                 start: condr_core::LogStart::Head,
                 filter: condr_core::LogFilter::default(),
                 skip,
                 limit: GIT_LOG_PAGE,
                 repository,
-            }
-        }) && let Some(connection) = self.connection_mut(key)
+            },
+        ) && let Some(connection) = self.connection_mut(key)
         {
             connection
                 .resources
@@ -658,16 +656,11 @@ impl Condr {
         {
             return;
         }
-        if let Some(request_id) = self.send_request(key, |server_id, session_id, request_id| {
-            ClientMessage::GitCommit {
-                server_id,
-                session_id,
-                request_id,
-                workspace_id,
-                commit,
-                repository,
-            }
-        }) && let Some(connection) = self.connection_mut(key)
+        if let Some(request_id) = self.send_workspace_request(
+            key,
+            workspace_id,
+            WorkspaceRequest::GitCommit { commit, repository },
+        ) && let Some(connection) = self.connection_mut(key)
         {
             connection.resources.commits.asked(slot, request_id);
         }

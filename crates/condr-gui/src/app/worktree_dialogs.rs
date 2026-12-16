@@ -27,16 +27,11 @@ impl Condr {
         fetch: bool,
     ) {
         let ask = |this: &mut Self, fetch: bool| {
-            this.send_request(key, |server_id, session_id, request_id| {
-                ClientMessage::GitBranches {
-                    server_id,
-                    session_id,
-                    request_id,
-                    workspace_id,
-                    fetch,
-                    start: None,
-                }
-            })
+            this.send_workspace_request(
+                key,
+                workspace_id,
+                WorkspaceRequest::GitBranches { fetch, start: None },
+            )
         };
         let quick = ask(self, false).unwrap_or_default();
         let fetching = fetch.then(|| ask(self, true)).flatten();

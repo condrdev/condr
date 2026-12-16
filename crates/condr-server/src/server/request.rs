@@ -72,43 +72,26 @@ impl Requester {
 /// lock so the disk is read outside it.
 pub(in crate::server) fn workspace_root(
     state: &Mutex<RuntimeState>,
-    server_id: ServerId,
-    session_id: SessionId,
     workspace_id: WorkspaceId,
 ) -> Result<PathBuf, String> {
-    checked_root(
-        &state.lock().or_abort(),
-        server_id,
-        session_id,
-        workspace_id,
-    )
+    checked_root(&state.lock().or_abort(), workspace_id)
 }
 
 pub(in crate::server) fn checked_root(
     state: &RuntimeState,
-    server_id: ServerId,
-    session_id: SessionId,
     workspace_id: WorkspaceId,
 ) -> Result<PathBuf, String> {
-    checked_workspace(state, server_id, session_id, workspace_id)
-        .map(|workspace| workspace.root_directory().to_path_buf())
+    checked_workspace(state, workspace_id).map(|workspace| workspace.root_directory().to_path_buf())
 }
 
-/// The Workspace a request names, on the Server and Session it names.
+/// The Workspace a request names; [`workspace_request`] has checked its Server and
+/// Session.
 pub(in crate::server) fn checked_workspace(
     state: &RuntimeState,
-    server_id: ServerId,
-    session_id: SessionId,
     workspace_id: WorkspaceId,
 ) -> Result<&condr_core::Workspace, String> {
-    if server_id != state.server_id {
-        Err("unknown Server".into())
-    } else if session_id != state.session_id {
-        Err("unknown Session".into())
-    } else {
-        state
-            .session
-            .workspace(workspace_id)
-            .ok_or_else(|| "unknown Workspace".into())
-    }
+    state
+        .session
+        .workspace(workspace_id)
+        .ok_or_else(|| "unknown Workspace".into())
 }

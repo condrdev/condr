@@ -8,16 +8,16 @@ use super::*;
 /// `RepositorySettings`.
 pub(super) fn read(
     requester: &Requester,
-    server_id: ServerId,
-    session_id: SessionId,
+    refusal: WorkspaceRefusal,
     request_id: u64,
     workspace_id: WorkspaceId,
 ) -> bool {
-    let root = repository_root(&requester.state, server_id, session_id, workspace_id);
+    let root = repository_root(&requester.state, workspace_id);
     let state = Arc::clone(&requester.state);
     in_order(
         requester,
         Shutdown::Abandons,
+        refusal,
         request_id,
         workspace_id,
         move || repository_settings(&state, &condr_core::commands_root(&root?)),
@@ -26,22 +26,21 @@ pub(super) fn read(
 
 /// `SaveRepositorySettings`. Stopping waits for it, so the approvals it records are kept
 /// (ADR 0053).
-#[allow(clippy::too_many_arguments)]
 pub(super) fn save(
     requester: &Requester,
-    server_id: ServerId,
-    session_id: SessionId,
+    refusal: WorkspaceRefusal,
     request_id: u64,
     workspace_id: WorkspaceId,
     setup: Option<String>,
     teardown: Option<String>,
     include: Option<String>,
 ) -> bool {
-    let root = repository_root(&requester.state, server_id, session_id, workspace_id);
+    let root = repository_root(&requester.state, workspace_id);
     let state = Arc::clone(&requester.state);
     in_order(
         requester,
         Shutdown::Waits,
+        refusal,
         request_id,
         workspace_id,
         move || {
@@ -59,21 +58,20 @@ pub(super) fn save(
 }
 
 /// `SaveRunConfigurations`, as [`save`].
-#[allow(clippy::too_many_arguments)]
 pub(super) fn save_run(
     requester: &Requester,
-    server_id: ServerId,
-    session_id: SessionId,
+    refusal: WorkspaceRefusal,
     request_id: u64,
     workspace_id: WorkspaceId,
     configurations: Vec<condr_core::RunConfiguration>,
     renamed: Vec<(String, String)>,
 ) -> bool {
-    let root = repository_root(&requester.state, server_id, session_id, workspace_id);
+    let root = repository_root(&requester.state, workspace_id);
     let state = Arc::clone(&requester.state);
     in_order(
         requester,
         Shutdown::Waits,
+        refusal,
         request_id,
         workspace_id,
         move || {
@@ -90,6 +88,7 @@ pub(super) fn save_run(
 fn in_order(
     requester: &Requester,
     shutdown: Shutdown,
+    refusal: WorkspaceRefusal,
     request_id: u64,
     workspace_id: WorkspaceId,
     work: impl FnOnce() -> Result<condr_core::protocol::RepositorySettings, String> + Send + 'static,
@@ -107,7 +106,7 @@ fn in_order(
             queue_message(&outbound, answer(answer_or_fail(work, Err)));
             None
         },
-        move |error| Some(answer(Err(error))),
+        move |error| Some(refusal.answer(error)),
     )
 }
 
@@ -115,17 +114,10 @@ fn in_order(
 /// [`condr_core::commands_root`] takes to the repository's.
 fn repository_root(
     state: &Arc<Mutex<RuntimeState>>,
-    server_id: ServerId,
-    session_id: SessionId,
     workspace_id: WorkspaceId,
 ) -> Result<PathBuf, String> {
-    checked_workspace(
-        &state.lock().or_abort(),
-        server_id,
-        session_id,
-        workspace_id,
-    )
-    .map(|workspace| workspace.repository_root().to_path_buf())
+    checked_workspace(&state.lock().or_abort(), workspace_id)
+        .map(|workspace| workspace.repository_root().to_path_buf())
 }
 
 /// A repository's settings are read or written, and answered, one request at a time, so

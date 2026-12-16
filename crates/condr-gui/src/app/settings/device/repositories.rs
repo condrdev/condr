@@ -203,14 +203,7 @@ impl Condr {
         };
         if let Some(request_id) = connection
             .outbox
-            .request(
-                |server_id, session_id, request_id| ClientMessage::RepositorySettings {
-                    server_id,
-                    session_id,
-                    request_id,
-                    workspace_id,
-                },
-            )
+            .workspace(workspace_id, WorkspaceRequest::RepositorySettings)
         {
             connection
                 .resources
@@ -231,20 +224,14 @@ impl Condr {
             return;
         };
         let filled = |text: String| (!text.trim().is_empty()).then_some(text);
-        if let Some(request_id) = connection
-            .outbox
-            .request(
-                |server_id, session_id, request_id| ClientMessage::SaveRepositorySettings {
-                    server_id,
-                    session_id,
-                    request_id,
-                    workspace_id,
-                    setup: filled(setup),
-                    teardown: filled(teardown),
-                    include: filled(include),
-                },
-            )
-        {
+        if let Some(request_id) = connection.outbox.workspace(
+            workspace_id,
+            WorkspaceRequest::SaveRepositorySettings {
+                setup: filled(setup),
+                teardown: filled(teardown),
+                include: filled(include),
+            },
+        ) {
             connection
                 .resources
                 .repository_saves
@@ -263,19 +250,13 @@ impl Condr {
         let Some(connection) = self.connection_mut(key) else {
             return;
         };
-        if let Some(request_id) = connection
-            .outbox
-            .request(
-                |server_id, session_id, request_id| ClientMessage::SaveRunConfigurations {
-                    server_id,
-                    session_id,
-                    request_id,
-                    workspace_id,
-                    configurations,
-                    renamed,
-                },
-            )
-        {
+        if let Some(request_id) = connection.outbox.workspace(
+            workspace_id,
+            WorkspaceRequest::SaveRunConfigurations {
+                configurations,
+                renamed,
+            },
+        ) {
             connection
                 .resources
                 .repository_saves

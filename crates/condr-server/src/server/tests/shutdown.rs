@@ -610,15 +610,17 @@ fn a_stopping_server_refuses_file_writes_and_repository_settings_saves() {
     };
     handle.lifecycle.begin_stop();
 
-    let ServerMessage::FileMutated { result, .. } = ask(ClientMessage::MutateFile {
+    let ServerMessage::FileMutated { result, .. } = ask(ClientMessage::Workspace {
         server_id,
         session_id,
         request_id: 1,
         workspace_id,
-        mutation: FileMutation::Write {
-            path: "notes.txt".into(),
-            text: "two\n".into(),
-            base: None,
+        request: WorkspaceRequest::MutateFile {
+            mutation: FileMutation::Write {
+                path: "notes.txt".into(),
+                text: "two\n".into(),
+                base: None,
+            },
         },
     }) else {
         unreachable!("MutateFile is answered with FileMutated");
@@ -633,26 +635,30 @@ fn a_stopping_server_refuses_file_writes_and_repository_settings_saves() {
     );
 
     for save in [
-        ClientMessage::SaveRepositorySettings {
+        ClientMessage::Workspace {
             server_id,
             session_id,
             request_id: 2,
             workspace_id,
-            setup: Some("make setup".into()),
-            teardown: None,
-            include: None,
+            request: WorkspaceRequest::SaveRepositorySettings {
+                setup: Some("make setup".into()),
+                teardown: None,
+                include: None,
+            },
         },
-        ClientMessage::SaveRunConfigurations {
+        ClientMessage::Workspace {
             server_id,
             session_id,
             request_id: 3,
             workspace_id,
-            configurations: vec![condr_core::RunConfiguration {
-                name: "dev".into(),
-                command: "make dev".into(),
-                parallel: false,
-            }],
-            renamed: Vec::new(),
+            request: WorkspaceRequest::SaveRunConfigurations {
+                configurations: vec![condr_core::RunConfiguration {
+                    name: "dev".into(),
+                    command: "make dev".into(),
+                    parallel: false,
+                }],
+                renamed: Vec::new(),
+            },
         },
     ] {
         let ServerMessage::RepositorySettings { result, .. } = ask(save) else {
@@ -696,15 +702,17 @@ fn stopping_waits_for_a_file_write_under_way() {
     };
     let (server_id, session_id) = (bootstrap.server_id, bootstrap.session_id);
     for message in [
-        ClientMessage::MutateFile {
+        ClientMessage::Workspace {
             server_id,
             session_id,
             request_id: 1,
             workspace_id,
-            mutation: FileMutation::Write {
-                path: "notes.txt".into(),
-                text: "two\n".into(),
-                base: None,
+            request: WorkspaceRequest::MutateFile {
+                mutation: FileMutation::Write {
+                    path: "notes.txt".into(),
+                    text: "two\n".into(),
+                    base: None,
+                },
             },
         },
         ClientMessage::Ping {

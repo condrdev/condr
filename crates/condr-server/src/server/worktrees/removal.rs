@@ -511,14 +511,13 @@ fn delete_removed_branch(parent: &GitRepository, child: &GitRepository) -> Optio
 /// read (ADR 0085).
 pub(in crate::server) fn preview(
     requester: &Requester,
-    server_id: ServerId,
-    session_id: SessionId,
+    refusal: WorkspaceRefusal,
     request_id: u64,
     workspace_id: WorkspaceId,
 ) -> bool {
     let planned = {
         let state = requester.state.lock().or_abort();
-        checked_workspace(&state, server_id, session_id, workspace_id).and_then(|workspace| {
+        checked_workspace(&state, workspace_id).and_then(|workspace| {
             let association = workspace
                 .worktree()
                 .filter(|association| association.is_managed())
@@ -543,7 +542,7 @@ pub(in crate::server) fn preview(
                 describe(&root, &parent_root, base.as_deref(), &approvals)
             }))
         },
-        move |error| answer(Err(error)),
+        move |error| refusal.answer(error),
     )
 }
 

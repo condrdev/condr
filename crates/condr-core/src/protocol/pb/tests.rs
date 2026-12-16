@@ -4,6 +4,7 @@
 use super::*;
 use crate::protocol::{
     BootstrapRecord, ClientMessage, ServerId, ServerMessage, SessionEvent, UnknownMessage,
+    WorkspaceRequest,
 };
 use crate::{AgentKind, TerminalMouseTracking, TerminalView};
 
@@ -656,12 +657,12 @@ fn file_mutations_and_their_replies_round_trip() {
         },
     ];
     for mutation in mutations {
-        let message = ClientMessage::MutateFile {
+        let message = ClientMessage::Workspace {
             server_id: crate::protocol::ServerId(1),
             session_id: crate::protocol::SessionId(2),
             request_id: 3,
             workspace_id: WorkspaceId::from_u64(4),
-            mutation,
+            request: WorkspaceRequest::MutateFile { mutation },
         };
         let encoded = super::ClientMessage::try_from(&message).unwrap();
         assert_eq!(ClientMessage::try_from(encoded).unwrap(), message);
@@ -697,15 +698,17 @@ fn file_mutations_and_their_replies_round_trip() {
 fn the_largest_legal_write_fits_one_frame() {
     // Three-byte characters up to the limit, under a long path.
     let text = "€".repeat(crate::MAX_FILE_BYTES as usize / 3);
-    let message = ClientMessage::MutateFile {
+    let message = ClientMessage::Workspace {
         server_id: crate::protocol::ServerId(u64::MAX),
         session_id: crate::protocol::SessionId(u64::MAX),
         request_id: u64::MAX,
         workspace_id: crate::WorkspaceId::from_u64(u64::MAX),
-        mutation: crate::FileMutation::Write {
-            path: "a/".repeat(2000).into(),
-            text,
-            base: Some(u64::MAX),
+        request: WorkspaceRequest::MutateFile {
+            mutation: crate::FileMutation::Write {
+                path: "a/".repeat(2000).into(),
+                text,
+                base: Some(u64::MAX),
+            },
         },
     };
     assert!(crate::protocol::encode_frame(&message, message.frame_limit()).is_ok());
@@ -719,103 +722,120 @@ fn a_refresh_and_a_full_context_diff_round_trip() {
             session_id: crate::protocol::SessionId(2),
             workspace_id: crate::WorkspaceId::from_u64(3),
         },
-        ClientMessage::GitDiff {
+        ClientMessage::Workspace {
             server_id: crate::protocol::ServerId(1),
             session_id: crate::protocol::SessionId(2),
             request_id: 4,
             workspace_id: crate::WorkspaceId::from_u64(3),
-            path: "src/lib.rs".into(),
-            against: crate::protocol::DiffBase::MergeBase,
-            full_context: true,
-            commit: Some("8f3c".into()),
+            request: WorkspaceRequest::GitDiff {
+                path: "src/lib.rs".into(),
+                against: crate::protocol::DiffBase::MergeBase,
+                full_context: true,
+                commit: Some("8f3c".into()),
+            },
         },
-        ClientMessage::GitOldFile {
+        ClientMessage::Workspace {
             server_id: crate::protocol::ServerId(1),
             session_id: crate::protocol::SessionId(2),
             request_id: 7,
             workspace_id: crate::WorkspaceId::from_u64(3),
-            path: "src/lib.rs".into(),
-            against: crate::protocol::DiffBase::MergeBase,
-        },
-        ClientMessage::GitLog {
-            server_id: crate::protocol::ServerId(1),
-            session_id: crate::protocol::SessionId(2),
-            request_id: 5,
-            workspace_id: crate::WorkspaceId::from_u64(3),
-            from: vec!["8f3c".into(), "77aa".into()],
-            start: crate::LogStart::All,
-            filter: crate::LogFilter {
-                text: Some("parser 8f3c1d2".into()),
-                author: Some("ada@example.com".into()),
-                since: Some(1_700_000_000),
-                until: Some(-1),
+            request: WorkspaceRequest::GitOldFile {
+                path: "src/lib.rs".into(),
+                against: crate::protocol::DiffBase::MergeBase,
             },
-            skip: 100,
-            limit: 100,
-            repository: "api".into(),
         },
-        ClientMessage::GitLog {
+        ClientMessage::Workspace {
             server_id: crate::protocol::ServerId(1),
             session_id: crate::protocol::SessionId(2),
             request_id: 5,
             workspace_id: crate::WorkspaceId::from_u64(3),
-            from: Vec::new(),
-            start: crate::LogStart::Ref("refs/remotes/origin/main".into()),
-            filter: crate::LogFilter::default(),
-            skip: 0,
-            limit: 100,
-            repository: "".into(),
+            request: WorkspaceRequest::GitLog {
+                from: vec!["8f3c".into(), "77aa".into()],
+                start: crate::LogStart::All,
+                filter: crate::LogFilter {
+                    text: Some("parser 8f3c1d2".into()),
+                    author: Some("ada@example.com".into()),
+                    since: Some(1_700_000_000),
+                    until: Some(-1),
+                },
+                skip: 100,
+                limit: 100,
+                repository: "api".into(),
+            },
         },
-        ClientMessage::GitLog {
+        ClientMessage::Workspace {
             server_id: crate::protocol::ServerId(1),
             session_id: crate::protocol::SessionId(2),
             request_id: 5,
             workspace_id: crate::WorkspaceId::from_u64(3),
-            from: Vec::new(),
-            start: crate::LogStart::Head,
-            filter: crate::LogFilter::default(),
-            skip: 0,
-            limit: 100,
-            repository: "".into(),
+            request: WorkspaceRequest::GitLog {
+                from: Vec::new(),
+                start: crate::LogStart::Ref("refs/remotes/origin/main".into()),
+                filter: crate::LogFilter::default(),
+                skip: 0,
+                limit: 100,
+                repository: "".into(),
+            },
         },
-        ClientMessage::WorktreeSetupStatus {
+        ClientMessage::Workspace {
+            server_id: crate::protocol::ServerId(1),
+            session_id: crate::protocol::SessionId(2),
+            request_id: 5,
+            workspace_id: crate::WorkspaceId::from_u64(3),
+            request: WorkspaceRequest::GitLog {
+                from: Vec::new(),
+                start: crate::LogStart::Head,
+                filter: crate::LogFilter::default(),
+                skip: 0,
+                limit: 100,
+                repository: "".into(),
+            },
+        },
+        ClientMessage::Workspace {
             server_id: crate::protocol::ServerId(1),
             session_id: crate::protocol::SessionId(2),
             request_id: 11,
             workspace_id: crate::WorkspaceId::from_u64(3),
+            request: WorkspaceRequest::WorktreeSetupStatus,
         },
-        ClientMessage::RepositorySettings {
+        ClientMessage::Workspace {
             server_id: crate::protocol::ServerId(1),
             session_id: crate::protocol::SessionId(2),
             request_id: 12,
             workspace_id: crate::WorkspaceId::from_u64(3),
+            request: WorkspaceRequest::RepositorySettings,
         },
-        ClientMessage::SaveRepositorySettings {
+        ClientMessage::Workspace {
             server_id: crate::protocol::ServerId(1),
             session_id: crate::protocol::SessionId(2),
             request_id: 13,
             workspace_id: crate::WorkspaceId::from_u64(3),
-            setup: Some("pnpm install".into()),
-            teardown: None,
-            include: Some(".env\n".into()),
+            request: WorkspaceRequest::SaveRepositorySettings {
+                setup: Some("pnpm install".into()),
+                teardown: None,
+                include: Some(".env\n".into()),
+            },
         },
-        ClientMessage::SaveRunConfigurations {
+        ClientMessage::Workspace {
             server_id: crate::protocol::ServerId(1),
             session_id: crate::protocol::SessionId(2),
             request_id: 13,
             workspace_id: crate::WorkspaceId::from_u64(3),
-            configurations: vec![crate::RunConfiguration {
-                name: "web".into(),
-                command: "pnpm dev".into(),
-                parallel: true,
-            }],
-            renamed: vec![("dev".into(), "web".into())],
+            request: WorkspaceRequest::SaveRunConfigurations {
+                configurations: vec![crate::RunConfiguration {
+                    name: "web".into(),
+                    command: "pnpm dev".into(),
+                    parallel: true,
+                }],
+                renamed: vec![("dev".into(), "web".into())],
+            },
         },
-        ClientMessage::WorktreeRemoval {
+        ClientMessage::Workspace {
             server_id: crate::protocol::ServerId(1),
             session_id: crate::protocol::SessionId(2),
             request_id: 14,
             workspace_id: crate::WorkspaceId::from_u64(3),
+            request: WorkspaceRequest::WorktreeRemoval,
         },
         ClientMessage::Layout {
             server_id: crate::protocol::ServerId(1),
@@ -864,29 +884,35 @@ fn a_refresh_and_a_full_context_diff_round_trip() {
                 restart: true,
             },
         },
-        ClientMessage::GitBranches {
+        ClientMessage::Workspace {
             server_id: crate::protocol::ServerId(1),
             session_id: crate::protocol::SessionId(2),
             request_id: 10,
             workspace_id: crate::WorkspaceId::from_u64(3),
-            fetch: true,
-            start: Some("upstream/main".into()),
+            request: WorkspaceRequest::GitBranches {
+                fetch: true,
+                start: Some("upstream/main".into()),
+            },
         },
-        ClientMessage::GitCommitBranches {
+        ClientMessage::Workspace {
             server_id: crate::protocol::ServerId(1),
             session_id: crate::protocol::SessionId(2),
             request_id: 9,
             workspace_id: crate::WorkspaceId::from_u64(3),
-            commit: "8f3c".into(),
-            repository: "api".into(),
+            request: WorkspaceRequest::GitCommitBranches {
+                commit: "8f3c".into(),
+                repository: "api".into(),
+            },
         },
-        ClientMessage::GitCommit {
+        ClientMessage::Workspace {
             server_id: crate::protocol::ServerId(1),
             session_id: crate::protocol::SessionId(2),
             request_id: 6,
             workspace_id: crate::WorkspaceId::from_u64(3),
-            commit: "8f3c".into(),
-            repository: "api".into(),
+            request: WorkspaceRequest::GitCommit {
+                commit: "8f3c".into(),
+                repository: "api".into(),
+            },
         },
     ] {
         let encoded = super::ClientMessage::try_from(&message).unwrap();

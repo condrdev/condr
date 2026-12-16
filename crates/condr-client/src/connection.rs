@@ -5,7 +5,7 @@
 use condr_core::protocol::{
     BootstrapAssembler, ClientHandshake, ClientMessage, FramingError, Hello, LayoutCommand,
     LayoutResult, PROTOCOL_VERSION, Refusal, ServerMessage, SessionBootstrap, SessionEvent,
-    SessionOverview, Welcome,
+    SessionOverview, Welcome, WorkspaceRequest,
 };
 use condr_core::{PaneId, Session, TerminalCommand};
 use std::collections::HashSet;
@@ -458,6 +458,25 @@ impl<S: ServerStream> ClientConnection<S> {
         std::mem::take(&mut self.notices)
     }
 
+    /// One request about the Workspace `workspace_id`: `pick` takes the reply with this
+    /// request's id, given that id, and passes over any other message.
+    pub fn workspace<T>(
+        &mut self,
+        workspace_id: condr_core::WorkspaceId,
+        request: WorkspaceRequest,
+        mut pick: impl FnMut(u64, ServerMessage) -> Option<T>,
+    ) -> io::Result<T> {
+        let request_id = self.next_id();
+        let message = ClientMessage::Workspace {
+            server_id: self.overview.server_id,
+            session_id: self.overview.session_id,
+            request_id,
+            workspace_id,
+            request,
+        };
+        self.request(&message, |_, reply| pick(request_id, reply).map(Ok))
+    }
+
     /// A repository Workspace's branches and linked worktrees (ADR 0083); with `fetch`,
     /// after the person's own `git fetch` of the remote `start` names, else the default one.
     pub fn git_branches(
@@ -466,21 +485,13 @@ impl<S: ServerStream> ClientConnection<S> {
         fetch: bool,
         start: Option<String>,
     ) -> io::Result<Result<condr_core::GitBranches, String>> {
-        let request_id = self.next_id();
-        let message = ClientMessage::GitBranches {
-            server_id: self.overview.server_id,
-            session_id: self.overview.session_id,
-            request_id,
-            workspace_id,
-            fetch,
-            start,
-        };
-        self.request(&message, |_, reply| match reply {
+        let request = WorkspaceRequest::GitBranches { fetch, start };
+        self.workspace(workspace_id, request, |request_id, reply| match reply {
             ServerMessage::GitBranches {
                 request_id: answered,
                 result,
                 ..
-            } if answered == request_id => Some(Ok(result)),
+            } if answered == request_id => Some(result),
             _ => None,
         })
     }
@@ -490,89 +501,13 @@ impl<S: ServerStream> ClientConnection<S> {
         &mut self,
         workspace_id: condr_core::WorkspaceId,
     ) -> io::Result<Option<String>> {
-        let request_id = self.next_id();
-        let message = ClientMessage::WorktreeSetupStatus {
-            server_id: self.overview.server_id,
-            session_id: self.overview.session_id,
-            request_id,
-            workspace_id,
-        };
-        self.request(&message, |_, reply| match reply {
+        let request = WorkspaceRequest::WorktreeSetupStatus;
+        self.workspace(workspace_id, request, |request_id, reply| match reply {
             ServerMessage::WorktreeSetupStatus {
                 request_id: answered,
                 status,
                 ..
-            } if answered == request_id => Some(Ok(status)),
-            _ => None,
-        })
-    }
-
-    /// What Repository Settings shows for the repository `workspace_id` follows (ADR 0086);
-    /// with `save`, its setup, teardown and include file written first, approved.
-    pub fn repository_settings(
-        &mut self,
-        workspace_id: condr_core::WorkspaceId,
-        save: Option<[Option<String>; 3]>,
-    ) -> io::Result<Result<condr_core::protocol::RepositorySettings, String>> {
-        self.settings_request(|server_id, session_id, request_id| match save {
-            Some([setup, teardown, include]) => ClientMessage::SaveRepositorySettings {
-                server_id,
-                session_id,
-                request_id,
-                workspace_id,
-                setup,
-                teardown,
-                include,
-            },
-            None => ClientMessage::RepositorySettings {
-                server_id,
-                session_id,
-                request_id,
-                workspace_id,
-            },
-        })
-    }
-
-    /// Writes the run configurations of the repository `workspace_id` follows, in order,
-    /// and answers its settings as they now are (ADR 0088).
-    pub fn save_run_configurations(
-        &mut self,
-        workspace_id: condr_core::WorkspaceId,
-        configurations: Vec<condr_core::RunConfiguration>,
-        renamed: Vec<(String, String)>,
-    ) -> io::Result<Result<condr_core::protocol::RepositorySettings, String>> {
-        self.settings_request(|server_id, session_id, request_id| {
-            ClientMessage::SaveRunConfigurations {
-                server_id,
-                session_id,
-                request_id,
-                workspace_id,
-                configurations,
-                renamed,
-            }
-        })
-    }
-
-    fn settings_request(
-        &mut self,
-        message: impl FnOnce(
-            condr_core::protocol::ServerId,
-            condr_core::protocol::SessionId,
-            u64,
-        ) -> ClientMessage,
-    ) -> io::Result<Result<condr_core::protocol::RepositorySettings, String>> {
-        let request_id = self.next_id();
-        let message = message(
-            self.overview.server_id,
-            self.overview.session_id,
-            request_id,
-        );
-        self.request(&message, |_, reply| match reply {
-            ServerMessage::RepositorySettings {
-                request_id: answered,
-                result,
-                ..
-            } if answered == request_id => Some(Ok(result)),
+            } if answered == request_id => Some(status),
             _ => None,
         })
     }

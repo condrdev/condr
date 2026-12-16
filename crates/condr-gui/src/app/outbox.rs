@@ -2,7 +2,8 @@
 //! it is up, the Server and Session the requests name, and the request ids their answers
 //! carry back. No GPUI in it, so a feature's core sends through it in a unit test too.
 
-use condr_core::protocol::{ClientMessage, ServerId, SessionId};
+use condr_core::WorkspaceId;
+use condr_core::protocol::{ClientMessage, ServerId, SessionId, WorkspaceRequest};
 use std::sync::mpsc::Sender;
 
 pub(in crate::app) struct Outbox {
@@ -48,6 +49,23 @@ impl Outbox {
         let request_id = self.next_request_id();
         self.send(build(server_id, session_id, request_id))
             .then_some(request_id)
+    }
+
+    /// Sends `request` about the Workspace `workspace_id`, as [`Self::request`].
+    pub(in crate::app) fn workspace(
+        &mut self,
+        workspace_id: WorkspaceId,
+        request: WorkspaceRequest,
+    ) -> Option<u64> {
+        self.request(
+            |server_id, session_id, request_id| ClientMessage::Workspace {
+                server_id,
+                session_id,
+                request_id,
+                workspace_id,
+                request,
+            },
+        )
     }
 
     /// The Server and Session a request without a request id names, while the

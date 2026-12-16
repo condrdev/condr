@@ -19,6 +19,7 @@ mod teams;
 mod unit;
 mod viewers;
 mod watch;
+mod workspace_request;
 
 use super::*;
 use crate::test_support::{empty_root, unique_suffix};

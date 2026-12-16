@@ -55,14 +55,7 @@ impl Condr {
         cx: &mut Context<Self>,
     ) {
         let request_id = self
-            .send_request(key, |server_id, session_id, request_id| {
-                ClientMessage::WorktreeRemoval {
-                    server_id,
-                    session_id,
-                    request_id,
-                    workspace_id,
-                }
-            })
+            .send_workspace_request(key, workspace_id, WorkspaceRequest::WorktreeRemoval)
             .unwrap_or_default();
         self.worktree_removal.dialog = Some(RemovalDialog {
             key,

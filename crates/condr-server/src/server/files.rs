@@ -10,15 +10,14 @@ use super::*;
 /// repository the directory is in, if any (ADR 0073).
 pub(super) fn list_directory(
     requester: &Requester,
-    server_id: ServerId,
-    session_id: SessionId,
+    refusal: WorkspaceRefusal,
     request_id: u64,
     workspace_id: WorkspaceId,
     path: RelativePathBuf,
 ) -> bool {
     let (root, repository) = {
         let state = requester.state.lock().or_abort();
-        let root = checked_root(&state, server_id, session_id, workspace_id);
+        let root = checked_root(&state, workspace_id);
         let repository = (root.as_ref().ok())
             .and(holding(&state, workspace_id, &path))
             .map(|git| git.repository.clone());
@@ -26,7 +25,6 @@ pub(super) fn list_directory(
     };
     #[cfg(test)]
     let state = Arc::clone(&requester.state);
-    let asked = path.clone();
     requester.off_loop(
         Shutdown::Abandons,
         move || {
@@ -48,28 +46,21 @@ pub(super) fn list_directory(
                 result,
             }
         },
-        move |error| ServerMessage::Directory {
-            request_id,
-            workspace_id,
-            path: asked,
-            result: Err(error),
-        },
+        move |error| refusal.answer(error),
     )
 }
 
 /// `ReadFile`: one file for the Preview Pane.
 pub(super) fn read_file(
     requester: &Requester,
-    server_id: ServerId,
-    session_id: SessionId,
+    refusal: WorkspaceRefusal,
     request_id: u64,
     workspace_id: WorkspaceId,
     path: RelativePathBuf,
 ) -> bool {
-    let root = workspace_root(&requester.state, server_id, session_id, workspace_id);
+    let root = workspace_root(&requester.state, workspace_id);
     #[cfg(test)]
     let state = Arc::clone(&requester.state);
-    let asked = path.clone();
     requester.off_loop(
         Shutdown::Abandons,
         move || {
@@ -83,12 +74,7 @@ pub(super) fn read_file(
                 result,
             }
         },
-        move |error| ServerMessage::FileContent {
-            request_id,
-            workspace_id,
-            path: asked,
-            result: Err(error),
-        },
+        move |error| refusal.answer(error),
     )
 }
 
@@ -96,8 +82,7 @@ pub(super) fn read_file(
 /// long; stopping waits for it, so a rename it records reaches the Snapshot (ADR 0053).
 pub(super) fn mutate_file(
     requester: &Requester,
-    server_id: ServerId,
-    session_id: SessionId,
+    refusal: WorkspaceRefusal,
     request_id: u64,
     workspace_id: WorkspaceId,
     mutation: FileMutation,
@@ -113,32 +98,17 @@ pub(super) fn mutate_file(
         move || {
             #[cfg(test)]
             RuntimeState::hold_if_injected(&state, "mutate-file", workspace_id.as_u64());
-            answer(
-                match workspace_root(&state, server_id, session_id, workspace_id) {
-                    Ok(root) => {
-                        let result = condr_core::mutate_file(&root, &mutation);
-                        files_mutated(&state, workspace_id, &mutation, &result);
-                        result
-                    }
-                    Err(error) => FileMutationResult::Failed(error),
-                },
-            )
+            answer(match workspace_root(&state, workspace_id) {
+                Ok(root) => {
+                    let result = condr_core::mutate_file(&root, &mutation);
+                    files_mutated(&state, workspace_id, &mutation, &result);
+                    result
+                }
+                Err(error) => FileMutationResult::Failed(error),
+            })
         },
-        move |error| answer(FileMutationResult::Failed(error)),
+        move |error| refusal.answer(error),
     )
-}
-
-/// `RefreshWorkspace`.
-pub(super) fn refresh(
-    requester: &Requester,
-    server_id: ServerId,
-    session_id: SessionId,
-    workspace_id: WorkspaceId,
-) -> bool {
-    match refresh_workspace(&requester.state, server_id, session_id, workspace_id) {
-        Ok(()) => false,
-        Err(message) => requester.answer(ServerMessage::Error { message }),
-    }
 }
 
 /// `BrowseDirectory`: the subdirectories of any path on the Server's machine, for choosing
@@ -161,11 +131,9 @@ pub(super) fn browse_directory(requester: &Requester, request_id: u64, path: Pat
 /// Files and Changes catch up with whatever the watcher missed.
 pub(super) fn refresh_workspace(
     state: &Arc<Mutex<RuntimeState>>,
-    server_id: ServerId,
-    session_id: SessionId,
     workspace_id: WorkspaceId,
 ) -> Result<(), String> {
-    workspace_root(state, server_id, session_id, workspace_id)?;
+    workspace_root(state, workspace_id)?;
     if let Some(watcher) = &state.lock().or_abort().git_watcher {
         watcher.refresh(workspace_id);
     }

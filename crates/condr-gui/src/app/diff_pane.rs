@@ -617,19 +617,15 @@ impl Condr {
         let Some(connection) = self.connection_mut(key) else {
             return;
         };
-        if let Some(request_id) = connection
-            .outbox
-            .request(|server_id, session_id, request_id| ClientMessage::GitDiff {
-                server_id,
-                session_id,
-                request_id,
-                workspace_id,
+        if let Some(request_id) = connection.outbox.workspace(
+            workspace_id,
+            WorkspaceRequest::GitDiff {
                 path: path.clone(),
                 against,
                 full_context: true,
                 commit: None,
-            })
-        {
+            },
+        ) {
             connection
                 .resources
                 .diffs
@@ -685,18 +681,16 @@ impl Condr {
             .map(|repository| repository.directory.clone())
             .unwrap_or_default();
         self.request_commit(key, workspace_id, repository, commit.clone());
-        if let Some(request_id) = self.send_request(key, |server_id, session_id, request_id| {
-            ClientMessage::GitDiff {
-                server_id,
-                session_id,
-                request_id,
-                workspace_id,
+        if let Some(request_id) = self.send_workspace_request(
+            key,
+            workspace_id,
+            WorkspaceRequest::GitDiff {
                 path,
                 against: DiffBase::Head,
                 full_context: true,
                 commit: Some(commit),
-            }
-        }) && let Some(connection) = self.connection_mut(key)
+            },
+        ) && let Some(connection) = self.connection_mut(key)
         {
             connection
                 .resources

@@ -143,17 +143,19 @@ fn a_request_that_panics_is_answered_with_an_error() {
     let log = |stream: &mut EndpointStream, request_id| {
         condr_core::protocol::write_message(
             stream,
-            &ClientMessage::GitLog {
+            &ClientMessage::Workspace {
                 server_id: bootstrap.server_id,
                 session_id: bootstrap.session_id,
                 request_id,
                 workspace_id,
-                from: Vec::new(),
-                start: condr_core::LogStart::Head,
-                filter: condr_core::LogFilter::default(),
-                skip: 0,
-                limit: 10,
-                repository: Default::default(),
+                request: WorkspaceRequest::GitLog {
+                    from: Vec::new(),
+                    start: condr_core::LogStart::Head,
+                    filter: condr_core::LogFilter::default(),
+                    skip: 0,
+                    limit: 10,
+                    repository: Default::default(),
+                },
             },
         )
         .unwrap();
@@ -260,23 +262,27 @@ fn a_listing_or_a_file_read_that_panics_is_answered_with_an_error() {
         })
     };
     let list = |ask: &mut dyn FnMut(ClientMessage) -> ServerMessage| {
-        let ServerMessage::Directory { result, .. } = ask(ClientMessage::ListDirectory {
+        let ServerMessage::Directory { result, .. } = ask(ClientMessage::Workspace {
             server_id,
             session_id,
             request_id: 1,
             workspace_id,
-            path: RelativePathBuf::new(),
+            request: WorkspaceRequest::ListDirectory {
+                path: RelativePathBuf::new(),
+            },
         }) else {
             unreachable!("ListDirectory is answered with Directory");
         };
         result
     };
-    let ServerMessage::FileContent { result: read, .. } = ask(ClientMessage::ReadFile {
+    let ServerMessage::FileContent { result: read, .. } = ask(ClientMessage::Workspace {
         server_id,
         session_id,
         request_id: 2,
         workspace_id,
-        path: "notes.txt".into(),
+        request: WorkspaceRequest::ReadFile {
+            path: "notes.txt".into(),
+        },
     }) else {
         unreachable!("ReadFile is answered with FileContent");
     };

@@ -366,20 +366,18 @@ impl Condr {
         let filter = log_filter(view);
         let workspace_id = view.workspace_id;
         let repository = self.git_history_directory(key, workspace_id);
-        if let Some(request_id) = self.send_request(key, |server_id, session_id, request_id| {
-            ClientMessage::GitLog {
-                server_id,
-                session_id,
-                request_id,
-                workspace_id,
+        if let Some(request_id) = self.send_workspace_request(
+            key,
+            workspace_id,
+            WorkspaceRequest::GitLog {
                 from,
                 start,
                 filter,
                 skip,
                 limit: GIT_LOG_PAGE,
                 repository,
-            }
-        }) && let Some(connection) = self.connection_mut(key)
+            },
+        ) && let Some(connection) = self.connection_mut(key)
         {
             connection
                 .resources

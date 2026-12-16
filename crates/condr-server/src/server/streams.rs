@@ -2,6 +2,7 @@
 //! carries Streams, and each `Open` is answered here. A forward reaches this machine's own
 //! loopback and nothing else.
 
+use super::request::workspace_root;
 use condr_client::{Stream, StreamConnection, isolated, splice};
 use condr_core::WorkspaceId;
 use condr_core::protocol::{MAX_STREAM_CHUNK, StreamError, StreamFile, StreamTarget};
@@ -102,19 +103,8 @@ fn open(state: &Arc<Mutex<RuntimeState>>, stream: Stream, target: StreamTarget) 
     }
 }
 
-/// The Workspace's Root Directory, looked up once at `Open`; the data path then takes no
-/// Server lock.
-fn workspace_root(state: &Arc<Mutex<RuntimeState>>, workspace: WorkspaceId) -> Option<PathBuf> {
-    state
-        .lock()
-        .or_abort()
-        .session
-        .workspace(workspace)
-        .map(|workspace| workspace.root_directory().to_path_buf())
-}
-
 fn download(state: &Arc<Mutex<RuntimeState>>, stream: &Arc<Stream>, file: &StreamFile) {
-    let Some(root) = workspace_root(state, file.workspace) else {
+    let Some(root) = workspace_root(state, file.workspace).ok() else {
         return stream.refuse(StreamError::WorkspaceGone, "");
     };
     let (mut source, size) = match condr_core::open_download(&root, &file.path) {
@@ -169,7 +159,7 @@ fn upload(
     answer_path: bool,
     begin: impl FnOnce(&std::path::Path) -> Result<condr_core::Upload, condr_core::TransferRefusal>,
 ) {
-    let Some(root) = workspace_root(state, workspace) else {
+    let Some(root) = workspace_root(state, workspace).ok() else {
         return stream.refuse(StreamError::WorkspaceGone, "");
     };
     let mut upload = match begin(&root) {
@@ -200,7 +190,7 @@ fn upload(
             Err(_) => return,
         }
     }
-    if workspace_root(state, workspace).is_none() {
+    if workspace_root(state, workspace).is_err() {
         return stream.reset(StreamError::WorkspaceGone, "");
     }
     match upload.commit() {

@@ -182,16 +182,7 @@ impl Condr {
         let (workspace_id, path, against) = slot.clone();
         if let Some(request_id) = connection
             .outbox
-            .request(
-                |server_id, session_id, request_id| ClientMessage::GitOldFile {
-                    server_id,
-                    session_id,
-                    request_id,
-                    workspace_id,
-                    path,
-                    against,
-                },
-            )
+            .workspace(workspace_id, WorkspaceRequest::GitOldFile { path, against })
         {
             connection.resources.asked_old_file(slot, request_id);
         }

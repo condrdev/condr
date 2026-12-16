@@ -56,157 +56,14 @@ pub enum ClientMessage {
         pane_id: PaneId,
         lines: u32,
     },
-    /// One file's working-tree diff against `HEAD` or the base (ADR 0017, ADR 0034),
-    /// answered with [`ServerMessage::GitDiff`].
-    GitDiff {
+    /// A request about one Workspace's repositories, files, worktree or Repository
+    /// Settings; each is answered with its own reply.
+    Workspace {
         server_id: ServerId,
         session_id: SessionId,
         request_id: u64,
         workspace_id: WorkspaceId,
-        /// Relative to the Workspace root.
-        path: RelativePathBuf,
-        against: DiffBase,
-        /// Every line as context rather than three (ADR 0046).
-        full_context: bool,
-        /// The path as this commit changed it, against its first parent, instead of the
-        /// working tree; `against` is then ignored (ADR 0046).
-        commit: Option<String>,
-    },
-    /// The side `GitDiff` compares one file with, as a checkout would write it, for the
-    /// Preview Pane's change marks (ADR 0050); answered with [`ServerMessage::GitOldFile`].
-    GitOldFile {
-        server_id: ServerId,
-        session_id: SessionId,
-        request_id: u64,
-        workspace_id: WorkspaceId,
-        /// Relative to the Workspace root.
-        path: RelativePathBuf,
-        against: DiffBase,
-    },
-    /// A page of a Workspace's log (ADR 0046, ADR 0079): up to `limit` commits after skipping
-    /// `skip`, walking from `from` once a first page named it, else from `start`, only those
-    /// `filter` keeps. Answered with [`ServerMessage::GitLog`]. Only a Server that reports
-    /// [`WorkspaceGitSnapshot::head`] knows it, and one older than ADR 0079 walks from
-    /// `HEAD` whatever `start` and `filter` say.
-    GitLog {
-        server_id: ServerId,
-        session_id: SessionId,
-        request_id: u64,
-        workspace_id: WorkspaceId,
-        from: Vec<String>,
-        start: crate::LogStart,
-        filter: crate::LogFilter,
-        skip: u32,
-        limit: u32,
-        /// [`RepositoryGitSnapshot::directory`]: which repository (ADR 0073).
-        repository: RelativePathBuf,
-    },
-    /// Where a worktree's setup stands, answered with [`ServerMessage::WorktreeSetupStatus`].
-    WorktreeSetupStatus {
-        server_id: ServerId,
-        session_id: SessionId,
-        request_id: u64,
-        workspace_id: WorkspaceId,
-    },
-    /// What removing the Managed Worktree would do, answered with
-    /// [`ServerMessage::WorktreeRemoval`].
-    WorktreeRemoval {
-        server_id: ServerId,
-        session_id: SessionId,
-        request_id: u64,
-        workspace_id: WorkspaceId,
-    },
-    /// What Repository Settings shows for the repository the Workspace follows (ADR
-    /// 0086), answered with [`ServerMessage::RepositorySettings`].
-    RepositorySettings {
-        server_id: ServerId,
-        session_id: SessionId,
-        request_id: u64,
-        workspace_id: WorkspaceId,
-    },
-    /// Writes Repository Settings' fields into that repository and approves the commands
-    /// (ADR 0086); a blank field removes its key or file. Answered with
-    /// [`ServerMessage::RepositorySettings`].
-    SaveRepositorySettings {
-        server_id: ServerId,
-        session_id: SessionId,
-        request_id: u64,
-        workspace_id: WorkspaceId,
-        setup: Option<String>,
-        teardown: Option<String>,
-        include: Option<String>,
-    },
-    /// Writes the run configurations into that repository's `condr.toml` in this order and
-    /// approves them (ADR 0088); `renamed` is each (old, new) name. Answered with
-    /// [`ServerMessage::RepositorySettings`].
-    SaveRunConfigurations {
-        server_id: ServerId,
-        session_id: SessionId,
-        request_id: u64,
-        workspace_id: WorkspaceId,
-        configurations: Vec<crate::RunConfiguration>,
-        renamed: Vec<(String, String)>,
-    },
-    /// What Create Worktree and Open Existing Worktree offer (ADR 0083); with `fetch`, after
-    /// the person's own `git fetch` of the remote `start` names, else of the default one.
-    /// Answered with [`ServerMessage::GitBranches`].
-    GitBranches {
-        server_id: ServerId,
-        session_id: SessionId,
-        request_id: u64,
-        workspace_id: WorkspaceId,
-        fetch: bool,
-        start: Option<String>,
-    },
-    /// The local and remote branches whose tips reach `commit` (ADR 0079), answered with
-    /// [`ServerMessage::GitCommitBranches`].
-    GitCommitBranches {
-        server_id: ServerId,
-        session_id: SessionId,
-        request_id: u64,
-        workspace_id: WorkspaceId,
-        commit: String,
-        /// [`RepositoryGitSnapshot::directory`]: which repository (ADR 0073).
-        repository: RelativePathBuf,
-    },
-    /// One commit's message and files (ADR 0046), answered with [`ServerMessage::GitCommit`].
-    GitCommit {
-        server_id: ServerId,
-        session_id: SessionId,
-        request_id: u64,
-        workspace_id: WorkspaceId,
-        commit: String,
-        /// [`RepositoryGitSnapshot::directory`]: which repository (ADR 0073).
-        repository: RelativePathBuf,
-    },
-    /// One level of a Workspace's directory tree for the Files sidebar (ADR 0018),
-    /// answered with [`ServerMessage::Directory`].
-    ListDirectory {
-        server_id: ServerId,
-        session_id: SessionId,
-        request_id: u64,
-        workspace_id: WorkspaceId,
-        /// Relative to the Workspace root; empty for the root itself.
-        path: RelativePathBuf,
-    },
-    /// One file's content for the Preview Pane (ADR 0018), answered with
-    /// [`ServerMessage::FileContent`].
-    ReadFile {
-        server_id: ServerId,
-        session_id: SessionId,
-        request_id: u64,
-        workspace_id: WorkspaceId,
-        /// Relative to the Workspace root.
-        path: RelativePathBuf,
-    },
-    /// Writes a file, or creates, renames or deletes an entry (ADR 0045); answered with
-    /// [`ServerMessage::FileMutated`].
-    MutateFile {
-        server_id: ServerId,
-        session_id: SessionId,
-        request_id: u64,
-        workspace_id: WorkspaceId,
-        mutation: crate::FileMutation,
+        request: WorkspaceRequest,
     },
     /// The subdirectories of an absolute path on the Server's machine, or of its home
     /// directory when `path` is empty, for choosing a Root Directory; answered with
@@ -1174,7 +1031,7 @@ pub enum ServerMessage {
         pane_id: PaneId,
         text: String,
     },
-    /// The reply to [`ClientMessage::GitDiff`].
+    /// The reply to [`WorkspaceRequest::GitDiff`].
     GitDiff {
         request_id: u64,
         workspace_id: WorkspaceId,
@@ -1182,7 +1039,7 @@ pub enum ServerMessage {
         path: RelativePathBuf,
         result: Result<crate::FileDiff, String>,
     },
-    /// The reply to [`ClientMessage::GitOldFile`].
+    /// The reply to [`WorkspaceRequest::GitOldFile`].
     GitOldFile {
         request_id: u64,
         workspace_id: WorkspaceId,
@@ -1190,13 +1047,13 @@ pub enum ServerMessage {
         path: RelativePathBuf,
         result: Result<crate::OldFile, String>,
     },
-    /// The reply to [`ClientMessage::GitLog`].
+    /// The reply to [`WorkspaceRequest::GitLog`].
     GitLog {
         request_id: u64,
         workspace_id: WorkspaceId,
         result: Result<crate::GitLog, String>,
     },
-    /// The reply to [`ClientMessage::GitCommit`].
+    /// The reply to [`WorkspaceRequest::GitCommit`].
     GitCommit {
         request_id: u64,
         workspace_id: WorkspaceId,
@@ -1209,7 +1066,7 @@ pub enum ServerMessage {
         workspace_id: WorkspaceId,
         copy_failures: Vec<String>,
     },
-    /// The reply to [`ClientMessage::WorktreeSetupStatus`]: `running`, `succeeded`,
+    /// The reply to [`WorkspaceRequest::WorktreeSetupStatus`]: `running`, `succeeded`,
     /// `failed …` or `skipped …`; `None` without a setup.
     WorktreeSetupStatus {
         request_id: u64,
@@ -1220,33 +1077,33 @@ pub enum ServerMessage {
     Notice {
         message: String,
     },
-    /// The reply to [`ClientMessage::WorktreeRemoval`].
+    /// The reply to [`WorkspaceRequest::WorktreeRemoval`].
     WorktreeRemoval {
         request_id: u64,
         workspace_id: WorkspaceId,
         result: Result<RemovalPreview, String>,
     },
-    /// The reply to [`ClientMessage::RepositorySettings`] and
-    /// [`ClientMessage::SaveRepositorySettings`].
+    /// The reply to [`WorkspaceRequest::RepositorySettings`] and
+    /// [`WorkspaceRequest::SaveRepositorySettings`].
     RepositorySettings {
         request_id: u64,
         workspace_id: WorkspaceId,
         result: Result<RepositorySettings, String>,
     },
-    /// The reply to [`ClientMessage::GitBranches`].
+    /// The reply to [`WorkspaceRequest::GitBranches`].
     GitBranches {
         request_id: u64,
         workspace_id: WorkspaceId,
         result: Result<crate::GitBranches, String>,
     },
-    /// The reply to [`ClientMessage::GitCommitBranches`]: full ref names.
+    /// The reply to [`WorkspaceRequest::GitCommitBranches`]: full ref names.
     GitCommitBranches {
         request_id: u64,
         workspace_id: WorkspaceId,
         commit: String,
         result: Result<Vec<String>, String>,
     },
-    /// The reply to [`ClientMessage::ListDirectory`].
+    /// The reply to [`WorkspaceRequest::ListDirectory`].
     Directory {
         request_id: u64,
         workspace_id: WorkspaceId,
@@ -1254,7 +1111,7 @@ pub enum ServerMessage {
         path: RelativePathBuf,
         result: Result<crate::DirectoryListing, String>,
     },
-    /// The reply to [`ClientMessage::ReadFile`].
+    /// The reply to [`WorkspaceRequest::ReadFile`].
     FileContent {
         request_id: u64,
         workspace_id: WorkspaceId,
@@ -1262,7 +1119,7 @@ pub enum ServerMessage {
         path: RelativePathBuf,
         result: Result<crate::FileContent, String>,
     },
-    /// The reply to [`ClientMessage::MutateFile`].
+    /// The reply to [`WorkspaceRequest::MutateFile`].
     FileMutated {
         request_id: u64,
         workspace_id: WorkspaceId,

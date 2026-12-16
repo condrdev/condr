@@ -342,21 +342,17 @@ impl PendingInput for SetupInput {
     }
 }
 
-/// `WorktreeSetupStatus`: where a worktree's setup stands; nothing on another Server or
-/// Session.
+/// `WorktreeSetupStatus`: where a worktree's setup stands.
 pub(in crate::server) fn status(
     requester: &Requester,
-    server_id: ServerId,
-    session_id: SessionId,
     request_id: u64,
     workspace_id: WorkspaceId,
 ) -> bool {
-    let status = {
-        let state = requester.state.lock().or_abort();
-        (state.server_id == server_id && state.session_id == session_id)
-            .then(|| state.worktree_setup_status(workspace_id))
-            .flatten()
-    };
+    let status = requester
+        .state
+        .lock()
+        .or_abort()
+        .worktree_setup_status(workspace_id);
     requester.answer(ServerMessage::WorktreeSetupStatus {
         request_id,
         workspace_id,

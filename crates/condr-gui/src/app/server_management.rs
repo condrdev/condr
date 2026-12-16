@@ -666,11 +666,15 @@ impl Condr {
 }
 
 impl Condr {
-    pub(super) fn send_request(
+    /// Sends `request` about the Workspace `workspace_id` to `key`'s Server.
+    pub(super) fn send_workspace_request(
         &mut self,
         key: ConnectionKey,
-        build: impl FnOnce(ServerId, SessionId, u64) -> ClientMessage,
+        workspace_id: WorkspaceId,
+        request: WorkspaceRequest,
     ) -> Option<u64> {
-        self.connection_mut(key)?.outbox.request(build)
+        self.connection_mut(key)?
+            .outbox
+            .workspace(workspace_id, request)
     }
 }

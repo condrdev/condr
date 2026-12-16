@@ -85,7 +85,6 @@ fn a_refresh_rescans_the_workspace_and_refuses_an_unknown_one() {
     std::fs::create_dir_all(&root).unwrap();
     let mut state = RuntimeState::new(test_endpoint().as_local_path().unwrap());
     let workspace_id = state.session.create_workspace(root.clone()).unwrap();
-    let (server_id, session_id) = (state.server_id, state.session_id);
     let state = Arc::new(Mutex::new(state));
     {
         let mut locked = state.lock().unwrap();
@@ -104,7 +103,7 @@ fn a_refresh_rescans_the_workspace_and_refuses_an_unknown_one() {
     };
     let before = files_changed(&state);
     let deadline = Instant::now() + Duration::from_secs(5);
-    refresh_workspace(&state, server_id, session_id, workspace_id).unwrap();
+    refresh_workspace(&state, workspace_id).unwrap();
     while files_changed(&state) == before {
         assert!(
             Instant::now() < deadline,
@@ -112,7 +111,7 @@ fn a_refresh_rescans_the_workspace_and_refuses_an_unknown_one() {
         );
         thread::sleep(Duration::from_millis(5));
     }
-    assert!(refresh_workspace(&state, server_id, session_id, WorkspaceId::from_u64(999)).is_err());
+    assert!(refresh_workspace(&state, WorkspaceId::from_u64(999)).is_err());
 
     let watcher = state.lock().unwrap().git_watcher.take().unwrap();
     watcher.shutdown();
@@ -160,13 +159,15 @@ fn the_old_side_is_heads_text_and_refuses_an_unknown_workspace_or_a_missing_base
     let mut old_file = |request_id, workspace_id, against| {
         condr_core::protocol::write_message(
             &mut stream,
-            &ClientMessage::GitOldFile {
+            &ClientMessage::Workspace {
                 server_id: bootstrap.server_id,
                 session_id: bootstrap.session_id,
                 request_id,
                 workspace_id,
-                path: "notes.txt".into(),
-                against,
+                request: WorkspaceRequest::GitOldFile {
+                    path: "notes.txt".into(),
+                    against,
+                },
             },
         )
         .unwrap();
@@ -261,13 +262,15 @@ fn the_repository_a_path_or_a_git_history_request_names_answers() {
         })
     };
     let old_file = |ask: &mut dyn FnMut(ClientMessage) -> ServerMessage, path: &str| {
-        let ServerMessage::GitOldFile { result, .. } = ask(ClientMessage::GitOldFile {
+        let ServerMessage::GitOldFile { result, .. } = ask(ClientMessage::Workspace {
             server_id,
             session_id,
             request_id: 1,
             workspace_id,
-            path: path.into(),
-            against: DiffBase::Head,
+            request: WorkspaceRequest::GitOldFile {
+                path: path.into(),
+                against: DiffBase::Head,
+            },
         }) else {
             unreachable!("the predicate only accepts replies");
         };
@@ -284,17 +287,19 @@ fn the_repository_a_path_or_a_git_history_request_names_answers() {
     assert!(old_file(&mut ask, "notes.txt").is_err());
 
     let log = |ask: &mut dyn FnMut(ClientMessage) -> ServerMessage, repository: &str| {
-        let ServerMessage::GitLog { result, .. } = ask(ClientMessage::GitLog {
+        let ServerMessage::GitLog { result, .. } = ask(ClientMessage::Workspace {
             server_id,
             session_id,
             request_id: 2,
             workspace_id,
-            from: Vec::new(),
-            start: condr_core::LogStart::All,
-            filter: condr_core::LogFilter::default(),
-            skip: 0,
-            limit: 10,
-            repository: repository.into(),
+            request: WorkspaceRequest::GitLog {
+                from: Vec::new(),
+                start: condr_core::LogStart::All,
+                filter: condr_core::LogFilter::default(),
+                skip: 0,
+                limit: 10,
+                repository: repository.into(),
+            },
         }) else {
             unreachable!("the predicate only accepts replies");
         };
@@ -306,25 +311,29 @@ fn the_repository_a_path_or_a_git_history_request_names_answers() {
     );
     assert!(log(&mut ask, "").is_err(), "the Root is in no repository");
 
-    let ServerMessage::GitCommitBranches { result, .. } = ask(ClientMessage::GitCommitBranches {
+    let ServerMessage::GitCommitBranches { result, .. } = ask(ClientMessage::Workspace {
         server_id,
         session_id,
         request_id: 5,
         workspace_id,
-        commit: api_head.clone(),
-        repository: "api".into(),
+        request: WorkspaceRequest::GitCommitBranches {
+            commit: api_head.clone(),
+            repository: "api".into(),
+        },
     }) else {
         unreachable!("the predicate only accepts replies");
     };
     assert_eq!(result.unwrap(), ["refs/heads/main"]);
 
-    let ServerMessage::GitCommit { result, .. } = ask(ClientMessage::GitCommit {
+    let ServerMessage::GitCommit { result, .. } = ask(ClientMessage::Workspace {
         server_id,
         session_id,
         request_id: 3,
         workspace_id,
-        commit: api_head,
-        repository: "api".into(),
+        request: WorkspaceRequest::GitCommit {
+            commit: api_head,
+            repository: "api".into(),
+        },
     }) else {
         unreachable!("the predicate only accepts replies");
     };
@@ -338,12 +347,14 @@ fn the_repository_a_path_or_a_git_history_request_names_answers() {
     assert_eq!(paths, ["api/.gitignore", "api/notes.txt"]);
 
     let mut api_log_ignored = |directory: &str| {
-        let ServerMessage::Directory { result, .. } = ask(ClientMessage::ListDirectory {
+        let ServerMessage::Directory { result, .. } = ask(ClientMessage::Workspace {
             server_id,
             session_id,
             request_id: 4,
             workspace_id,
-            path: directory.into(),
+            request: WorkspaceRequest::ListDirectory {
+                path: directory.into(),
+            },
         }) else {
             unreachable!("the predicate only accepts replies");
         };
@@ -399,12 +410,14 @@ fn files_are_read_written_and_browsed_through_the_connection() {
         })
     };
     let read = |ask: &mut dyn FnMut(ClientMessage) -> ServerMessage, workspace_id| {
-        let ServerMessage::FileContent { result, .. } = ask(ClientMessage::ReadFile {
+        let ServerMessage::FileContent { result, .. } = ask(ClientMessage::Workspace {
             server_id,
             session_id,
             request_id: 1,
             workspace_id,
-            path: "notes.txt".into(),
+            request: WorkspaceRequest::ReadFile {
+                path: "notes.txt".into(),
+            },
         }) else {
             unreachable!("ReadFile is answered with FileContent");
         };
@@ -422,15 +435,17 @@ fn files_are_read_written_and_browsed_through_the_connection() {
     assert_eq!(read(&mut ask, unknown), Err("unknown Workspace".into()));
 
     let mutate = |ask: &mut dyn FnMut(ClientMessage) -> ServerMessage, workspace_id, base| {
-        let ServerMessage::FileMutated { result, .. } = ask(ClientMessage::MutateFile {
+        let ServerMessage::FileMutated { result, .. } = ask(ClientMessage::Workspace {
             server_id,
             session_id,
             request_id: 2,
             workspace_id,
-            mutation: FileMutation::Write {
-                path: "notes.txt".into(),
-                text: "two\n".into(),
-                base: Some(base),
+            request: WorkspaceRequest::MutateFile {
+                mutation: FileMutation::Write {
+                    path: "notes.txt".into(),
+                    text: "two\n".into(),
+                    base: Some(base),
+                },
             },
         }) else {
             unreachable!("MutateFile is answered with FileMutated");
@@ -531,15 +546,17 @@ fn diffs_branches_and_a_removal_preview_answer_through_the_connection() {
     let diff = |ask: &mut dyn FnMut(ClientMessage) -> ServerMessage,
                 workspace_id,
                 commit: Option<String>| {
-        let ServerMessage::GitDiff { result, .. } = ask(ClientMessage::GitDiff {
+        let ServerMessage::GitDiff { result, .. } = ask(ClientMessage::Workspace {
             server_id,
             session_id,
             request_id: 1,
             workspace_id,
-            path: "notes.txt".into(),
-            against: DiffBase::Head,
-            full_context: false,
-            commit,
+            request: WorkspaceRequest::GitDiff {
+                path: "notes.txt".into(),
+                against: DiffBase::Head,
+                full_context: false,
+                commit,
+            },
         }) else {
             unreachable!("GitDiff is answered with GitDiff");
         };
@@ -554,13 +571,15 @@ fn diffs_branches_and_a_removal_preview_answer_through_the_connection() {
     );
 
     let branches = |ask: &mut dyn FnMut(ClientMessage) -> ServerMessage, workspace_id| {
-        let ServerMessage::GitBranches { result, .. } = ask(ClientMessage::GitBranches {
+        let ServerMessage::GitBranches { result, .. } = ask(ClientMessage::Workspace {
             server_id,
             session_id,
             request_id: 2,
             workspace_id,
-            fetch: false,
-            start: None,
+            request: WorkspaceRequest::GitBranches {
+                fetch: false,
+                start: None,
+            },
         }) else {
             unreachable!("GitBranches is answered with GitBranches");
         };
@@ -572,11 +591,12 @@ fn diffs_branches_and_a_removal_preview_answer_through_the_connection() {
     assert_eq!(branches(&mut ask, unknown), Err("unknown Workspace".into()));
 
     let removal = |ask: &mut dyn FnMut(ClientMessage) -> ServerMessage, workspace_id| {
-        let ServerMessage::WorktreeRemoval { result, .. } = ask(ClientMessage::WorktreeRemoval {
+        let ServerMessage::WorktreeRemoval { result, .. } = ask(ClientMessage::Workspace {
             server_id,
             session_id,
             request_id: 3,
             workspace_id,
+            request: WorkspaceRequest::WorktreeRemoval,
         }) else {
             unreachable!("WorktreeRemoval is answered with WorktreeRemoval");
         };
@@ -622,12 +642,14 @@ fn a_listing_held_by_a_slow_disk_leaves_the_connection_free() {
     };
     let (server_id, session_id) = (bootstrap.server_id, bootstrap.session_id);
     for message in [
-        ClientMessage::ListDirectory {
+        ClientMessage::Workspace {
             server_id,
             session_id,
             request_id: 1,
             workspace_id,
-            path: RelativePathBuf::new(),
+            request: WorkspaceRequest::ListDirectory {
+                path: RelativePathBuf::new(),
+            },
         },
         ClientMessage::Ping {
             server_id,

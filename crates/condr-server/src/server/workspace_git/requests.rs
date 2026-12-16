@@ -17,8 +17,7 @@ const NOT_IN_REPOSITORY: &str = "the path is not in a Git repository of the Work
 #[allow(clippy::too_many_arguments)]
 pub(in crate::server) fn diff(
     requester: &Requester,
-    server_id: ServerId,
-    session_id: SessionId,
+    refusal: WorkspaceRefusal,
     request_id: u64,
     workspace_id: WorkspaceId,
     path: RelativePathBuf,
@@ -30,22 +29,14 @@ pub(in crate::server) fn diff(
         // A commit's own changes name a renamed file's old path. One lock: a Workspace
         // closed in between is "unknown", not "not in a repository".
         let state = requester.state.lock().or_abort();
-        checked_root(&state, server_id, session_id, workspace_id).and_then(|_| {
+        checked_root(&state, workspace_id).and_then(|_| {
             holding(&state, workspace_id, &path)
                 .map(|git| (git.repository.clone(), None, None))
                 .ok_or_else(|| NOT_IN_REPOSITORY.to_string())
         })
     } else {
-        compared_side(
-            &requester.state,
-            server_id,
-            session_id,
-            workspace_id,
-            &path,
-            against,
-        )
+        compared_side(&requester.state, workspace_id, &path, against)
     };
-    let asked = path.clone();
     requester.off_loop(
         Shutdown::Abandons,
         move || {
@@ -68,12 +59,7 @@ pub(in crate::server) fn diff(
                 result,
             }
         },
-        move |error| ServerMessage::GitDiff {
-            request_id,
-            workspace_id,
-            path: asked,
-            result: Err(error),
-        },
+        move |error| refusal.answer(error),
     )
 }
 
@@ -81,22 +67,13 @@ pub(in crate::server) fn diff(
 /// read and a checkout's filters (ADR 0050).
 pub(in crate::server) fn old_file(
     requester: &Requester,
-    server_id: ServerId,
-    session_id: SessionId,
+    refusal: WorkspaceRefusal,
     request_id: u64,
     workspace_id: WorkspaceId,
     path: RelativePathBuf,
     against: DiffBase,
 ) -> bool {
-    let repository = compared_side(
-        &requester.state,
-        server_id,
-        session_id,
-        workspace_id,
-        &path,
-        against,
-    );
-    let asked = path.clone();
+    let repository = compared_side(&requester.state, workspace_id, &path, against);
     requester.off_loop(
         Shutdown::Abandons,
         move || {
@@ -112,12 +89,7 @@ pub(in crate::server) fn old_file(
                 result,
             }
         },
-        move |error| ServerMessage::GitOldFile {
-            request_id,
-            workspace_id,
-            path: asked,
-            result: Err(error),
-        },
+        move |error| refusal.answer(error),
     )
 }
 
@@ -125,8 +97,7 @@ pub(in crate::server) fn old_file(
 #[allow(clippy::too_many_arguments)]
 pub(in crate::server) fn log(
     requester: &Requester,
-    server_id: ServerId,
-    session_id: SessionId,
+    refusal: WorkspaceRefusal,
     request_id: u64,
     workspace_id: WorkspaceId,
     from: Vec<String>,
@@ -136,13 +107,7 @@ pub(in crate::server) fn log(
     limit: u32,
     repository: RelativePathBuf,
 ) -> bool {
-    let repository = workspace_repository(
-        &requester.state,
-        server_id,
-        session_id,
-        workspace_id,
-        &repository,
-    );
+    let repository = workspace_repository(&requester.state, workspace_id, &repository);
     #[cfg(test)]
     let state = Arc::clone(&requester.state);
     let answer = move |result| ServerMessage::GitLog {
@@ -161,28 +126,20 @@ pub(in crate::server) fn log(
                     .map_err(|error| error.to_string())
             }))
         },
-        move |error| answer(Err(error)),
+        move |error| refusal.answer(error),
     )
 }
 
 /// `GitCommit`: one commit's message and up to a thousand files to count.
 pub(in crate::server) fn commit(
     requester: &Requester,
-    server_id: ServerId,
-    session_id: SessionId,
+    refusal: WorkspaceRefusal,
     request_id: u64,
     workspace_id: WorkspaceId,
     commit: String,
     repository: RelativePathBuf,
 ) -> bool {
-    let repository = workspace_repository(
-        &requester.state,
-        server_id,
-        session_id,
-        workspace_id,
-        &repository,
-    );
-    let asked = commit.clone();
+    let repository = workspace_repository(&requester.state, workspace_id, &repository);
     requester.off_loop(
         Shutdown::Abandons,
         move || {
@@ -198,12 +155,7 @@ pub(in crate::server) fn commit(
                 result,
             }
         },
-        move |error| ServerMessage::GitCommit {
-            request_id,
-            workspace_id,
-            commit: asked,
-            result: Err(error),
-        },
+        move |error| refusal.answer(error),
     )
 }
 
@@ -212,20 +164,13 @@ pub(in crate::server) fn commit(
 /// stopping does not wait for it.
 pub(in crate::server) fn branches(
     requester: &Requester,
-    server_id: ServerId,
-    session_id: SessionId,
+    refusal: WorkspaceRefusal,
     request_id: u64,
     workspace_id: WorkspaceId,
     fetch: bool,
     start: Option<String>,
 ) -> bool {
-    let repository = workspace_repository(
-        &requester.state,
-        server_id,
-        session_id,
-        workspace_id,
-        &RelativePathBuf::new(),
-    );
+    let repository = workspace_repository(&requester.state, workspace_id, &RelativePathBuf::new());
     let answer = move |result| ServerMessage::GitBranches {
         request_id,
         workspace_id,
@@ -244,28 +189,20 @@ pub(in crate::server) fn branches(
                 Ok(branches)
             }))
         },
-        move |error| answer(Err(error)),
+        move |error| refusal.answer(error),
     )
 }
 
 /// `GitCommitBranches`: the branches whose tips reach a commit, one merge base per branch.
 pub(in crate::server) fn commit_branches(
     requester: &Requester,
-    server_id: ServerId,
-    session_id: SessionId,
+    refusal: WorkspaceRefusal,
     request_id: u64,
     workspace_id: WorkspaceId,
     commit: String,
     repository: RelativePathBuf,
 ) -> bool {
-    let repository = workspace_repository(
-        &requester.state,
-        server_id,
-        session_id,
-        workspace_id,
-        &repository,
-    );
-    let asked = commit.clone();
+    let repository = workspace_repository(&requester.state, workspace_id, &repository);
     requester.off_loop(
         Shutdown::Abandons,
         move || {
@@ -281,12 +218,7 @@ pub(in crate::server) fn commit_branches(
                 result,
             }
         },
-        move |error| ServerMessage::GitCommitBranches {
-            request_id,
-            workspace_id,
-            commit: asked,
-            result: Err(error),
-        },
+        move |error| refusal.answer(error),
     )
 }
 
@@ -307,8 +239,6 @@ pub(in crate::server) fn holding<'a>(
 /// has a renamed file, and the base when `against` names one (ADR 0034).
 fn compared_side(
     state: &Arc<Mutex<RuntimeState>>,
-    server_id: ServerId,
-    session_id: SessionId,
     workspace_id: WorkspaceId,
     path: &relative_path::RelativePath,
     against: DiffBase,
@@ -322,7 +252,7 @@ fn compared_side(
 > {
     // One lock: a Workspace closed in between is "unknown", not "not in a repository".
     let state = state.lock().or_abort();
-    checked_root(&state, server_id, session_id, workspace_id)?;
+    checked_root(&state, workspace_id)?;
     let git = holding(&state, workspace_id, path).ok_or_else(|| NOT_IN_REPOSITORY.to_string())?;
     let (changes, base) = match (against, &git.base) {
         (DiffBase::Head, _) => (&git.changes, None),
@@ -344,13 +274,11 @@ fn compared_side(
 /// requests. One lock, as [`compared_side`].
 fn workspace_repository(
     state: &Arc<Mutex<RuntimeState>>,
-    server_id: ServerId,
-    session_id: SessionId,
     workspace_id: WorkspaceId,
     directory: &relative_path::RelativePath,
 ) -> Result<condr_core::GitRepository, String> {
     let state = state.lock().or_abort();
-    checked_root(&state, server_id, session_id, workspace_id)?;
+    checked_root(&state, workspace_id)?;
     state
         .workspace_git
         .get(&workspace_id)
