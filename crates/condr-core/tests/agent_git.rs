@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use condr_core::{
     GitUpstream, Session, create_worktree, discover_repository, open_worktree, remove_worktree,
-    remove_worktree_forced, validate_worktree_removal, worktree_destination,
+    validate_worktree_removal, worktree_destination,
 };
 
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(1);
@@ -71,7 +71,7 @@ fn git_worktree_lifecycle_preserves_branches_and_refuses_dirty_removal() {
             .join("repository.worktrees")
             .join("feature-beside")
     );
-    remove_worktree(&parent, &beside).unwrap();
+    remove_worktree(&parent, &beside, false).unwrap();
 
     let worktree_root = temp.path().join("worktrees");
     let (existing, forked_from, created_existing) =
@@ -103,7 +103,7 @@ fn git_worktree_lifecycle_preserves_branches_and_refuses_dirty_removal() {
             .to_string()
             .contains("already checked out")
     );
-    remove_worktree(&parent, &existing).unwrap();
+    remove_worktree(&parent, &existing, false).unwrap();
     assert!(!existing.root().exists());
     assert!(!git_stdout(&repository, ["worktree", "list", "--porcelain"]).contains("existing"));
     assert!(git_status(
@@ -114,14 +114,14 @@ fn git_worktree_lifecycle_preserves_branches_and_refuses_dirty_removal() {
     let (dirty, _, _) =
         create_worktree(&parent, "feature/dirty", None, Some(&worktree_root)).unwrap();
     fs::write(dirty.root().join("untracked.txt"), "keep me\n").unwrap();
-    let error = remove_worktree(&parent, &dirty).unwrap_err();
+    let error = remove_worktree(&parent, &dirty, false).unwrap_err();
     assert!(
         error.to_string().contains("modified or untracked"),
         "{error}"
     );
     assert!(dirty.root().exists());
     fs::remove_file(dirty.root().join("untracked.txt")).unwrap();
-    remove_worktree(&parent, &dirty).unwrap();
+    remove_worktree(&parent, &dirty, false).unwrap();
     assert!(git_status(
         &repository,
         ["show-ref", "--verify", "refs/heads/feature/dirty"]
@@ -350,8 +350,8 @@ fn a_branch_counts_what_only_it_has_and_a_dirty_worktree_goes_when_forced() {
     assert_eq!(unmerged(&child), Some(0), "merged into its base");
 
     fs::write(child.root().join("scratch.txt"), "unsaved\n").unwrap();
-    assert!(remove_worktree(&parent, &child).is_err());
-    remove_worktree_forced(&parent, &child).unwrap();
+    assert!(remove_worktree(&parent, &child, false).is_err());
+    remove_worktree(&parent, &child, true).unwrap();
     assert!(!child.root().exists());
     assert!(!git_stdout(&repository, ["worktree", "list", "--porcelain"]).contains("feat/x"));
 
@@ -414,9 +414,9 @@ fn a_worktree_with_an_initialized_submodule_goes_only_when_forced() {
     assert_eq!(child.initialized_submodules().unwrap(), ["lib"]);
     let error = validate_worktree_removal(&parent, &child, false).unwrap_err();
     assert!(error.to_string().contains("submodule"), "{error}");
-    assert!(remove_worktree(&parent, &child).is_err());
+    assert!(remove_worktree(&parent, &child, false).is_err());
     validate_worktree_removal(&parent, &child, true).unwrap();
-    remove_worktree_forced(&parent, &child).unwrap();
+    remove_worktree(&parent, &child, true).unwrap();
     assert!(!child.root().exists());
 }
 
@@ -508,7 +508,7 @@ fn a_repository_reached_through_a_link_names_its_worktrees_through_it() {
         real_parent.branches().unwrap().worktrees[0].root,
         real.join("repository.worktrees").join("feature")
     );
-    remove_worktree(&parent, &child).unwrap();
+    remove_worktree(&parent, &child, false).unwrap();
 }
 
 /// A worktree whose folder name is not UTF-8, which only Linux allows, is left out of the
@@ -621,7 +621,7 @@ fn a_removal_stopped_half_way_frees_the_branch() {
     fs::write(held.join("file"), "in use\n").unwrap();
     fs::set_permissions(&held, fs::Permissions::from_mode(0o555)).unwrap();
 
-    let error = remove_worktree_forced(&parent, &child).unwrap_err();
+    let error = remove_worktree(&parent, &child, true).unwrap_err();
     assert!(
         error.to_string().contains("failed to remove worktree"),
         "{error}"

@@ -1,13 +1,18 @@
 //! What the Server types into a Pane's shell on its own, once the shell is at its prompt
-//! (ADR 0059): a clone (`clones`), a new worktree's setup and a run configuration's command
-//! (`worktree_setup`), an Agent's resume (`agents`). Each Pane's running Terminal holds its
-//! own first-in, first-out queue, so a Terminal that ends or is replaced takes what was
-//! waiting with it; the Pane's probe drives the queue (`drive`), deciding off the Session
-//! lock and typing under it. An Agent started on request waits for its shell in its caller
-//! instead (`launch`), and types through the same `type_into`.
+//! (ADR 0059): a clone (`clones`), a new worktree's setup (`worktrees`), a run
+//! configuration's command (`run_configurations`), an Agent's resume (`agents`). Each
+//! Pane's running Terminal holds its own first-in, first-out queue, so a Terminal that ends
+//! or is replaced takes what was waiting with it; the Pane's probe drives the queue
+//! (`drive`), deciding off the Session lock and typing under it. An Agent started on
+//! request waits for its shell in its caller instead (`launch`), and types through the
+//! same `type_into`.
 
 use super::*;
 use condr_core::TerminalLaunchProbe;
+
+/// How long a new shell has to reach its prompt before the Pane gets the command to run
+/// instead (ADR 0059).
+pub(super) const PROMPT_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// One line waiting for a Pane's shell. A Pane holds at most one of each kind; a new one
 /// takes the old one's place.

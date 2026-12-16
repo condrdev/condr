@@ -689,19 +689,11 @@ fn archive_for_close(
     // A worktree with changes stays, never forced, and the Task is archived all the same
     // (ADR 0085).
     let mut kept = None;
-    if let Some((parent_root, root)) = &removal {
-        let checked = discover_repository(parent_root)
-            .and_then(|parent| Ok((parent, discover_repository(root)?)))
-            .map_err(|error| error.to_string())
-            .and_then(|found| match found {
-                (Some(parent), Some(child)) => validate_worktree_removal(&parent, &child, false)
-                    .map_err(|error| error.to_string()),
-                _ => Err("the Workspace is not a Git worktree".into()),
-            });
-        if let Err(reason) = checked {
-            kept = Some(reason);
-            removal = None;
-        }
+    if let Some((parent_root, root)) = &removal
+        && let Err(reason) = super::worktrees::removable(parent_root, root)
+    {
+        kept = Some(reason);
+        removal = None;
     }
     let mut state = state.lock().or_abort();
     if state.task_mut(id)?.starting {

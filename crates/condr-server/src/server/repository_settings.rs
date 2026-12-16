@@ -243,3 +243,13 @@ fn save_run_configurations(
     }
     Ok(())
 }
+
+impl RuntimeState {
+    /// Records `key` as approved, in the database too when there is one (ADR 0084).
+    pub(super) fn approve(&mut self, key: String) {
+        if let Some(tasks) = self.tasks.as_mut() {
+            tasks.record_approval(&key);
+        }
+        self.approvals.insert(key);
+    }
+}

@@ -346,22 +346,6 @@ pub(super) fn observe_terminal_cwds(
         .collect()
 }
 
-fn restored_worktree_is_valid(root: &std::path::Path, parent_root: &std::path::Path) -> bool {
-    let Ok(Some(parent)) = discover_repository(parent_root) else {
-        return false;
-    };
-    let Ok(child) = open_worktree(&parent, root) else {
-        return false;
-    };
-    let Ok(root) = std::fs::canonicalize(root) else {
-        return false;
-    };
-    let Ok(discovered_root) = std::fs::canonicalize(child.root()) else {
-        return false;
-    };
-    root == discovered_root
-}
-
 fn clear_invalid_restored_worktrees(session: &mut Session) -> usize {
     let associations = session
         .workspaces()
@@ -378,7 +362,7 @@ fn clear_invalid_restored_worktrees(session: &mut Session) -> usize {
         .collect::<Vec<_>>();
     let mut cleared = 0;
     for (workspace_id, root, parent_root) in associations {
-        if restored_worktree_is_valid(&root, &parent_root) {
+        if super::worktrees::reopenable(&parent_root, &root).is_some() {
             continue;
         }
         if session.clear_worktree_association(workspace_id) {

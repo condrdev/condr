@@ -34,42 +34,7 @@ pub(super) enum ExternalLayoutPlan {
         name: Option<String>,
         clone_url: Option<String>,
     },
-    CreateWorktree {
-        parent_workspace_id: WorkspaceId,
-        parent_root: PathBuf,
-        branch: String,
-        start: Option<String>,
-        worktree_root: Option<PathBuf>,
-        /// The folder the person chose, else the Server's rule (ADR 0087).
-        root_directory: Option<PathBuf>,
-        /// What its declared setup does (ADR 0084), whether the include file is copied
-        /// (ADR 0087), and who hears what failed to copy.
-        setup: condr_core::WorktreeSetup,
-        copy_include: bool,
-        requester: Option<ClientWriter>,
-    },
-    OpenWorktree {
-        parent_workspace_id: WorkspaceId,
-        parent_root: PathBuf,
-        root: PathBuf,
-    },
-    RemoveWorktree {
-        workspace_id: WorkspaceId,
-        parent_root: PathBuf,
-        root: PathBuf,
-        /// ADR 0085: what goes with it, and what its declared teardown does.
-        force: bool,
-        delete_branch: bool,
-        teardown: condr_core::protocol::WorktreeTeardown,
-        approvals: std::collections::HashSet<String>,
-        scripts: PathBuf,
-    },
-}
-
-pub(super) struct TerminalRestartSpec {
-    pub(super) pane_id: PaneId,
-    pub(super) cwd: PathBuf,
-    pub(super) size: TerminalSize,
+    Worktree(super::worktrees::Plan),
 }
 
 pub(super) enum PreparedExternalLayout {
@@ -92,41 +57,38 @@ pub(super) enum PreparedExternalLayout {
         made_directory: bool,
         clone_url: Option<String>,
     },
-    CreateWorktree {
-        parent_workspace_id: WorkspaceId,
-        parent_root: PathBuf,
-        parent: GitRepository,
-        child: GitRepository,
-        /// The parent's branch the new one forked from, the worktree's base (ADR 0034).
-        base_branch: Option<String>,
-        /// The branch it made and the commit it made it at: a creation that fails deletes
-        /// it again unless something moved it since (ADR 0068, ADR 0083).
-        created_branch: Option<(String, String)>,
-        /// What makes a checkout Condr just made ready (ADR 0084); `None` for one reopened.
-        readiness: Option<super::worktree_setup::Readiness>,
-    },
-    OpenWorktree {
-        parent_workspace_id: WorkspaceId,
-        parent_root: PathBuf,
-        child: GitRepository,
-    },
-    RemoveWorktreeReady {
-        workspace_id: WorkspaceId,
-        parent: GitRepository,
-        child: GitRepository,
-        restart_specs: Vec<TerminalRestartSpec>,
-        stopped_terminals: Vec<(PaneId, TerminalRuntime)>,
-        force: bool,
-        delete_branch: bool,
-        /// A teardown that ran on the strength of this request, approved as it commits.
-        approve: Option<String>,
-    },
-    RemoveWorktree {
-        workspace_id: WorkspaceId,
-        approve: Option<String>,
-        /// Why the branch asked to go with it stays, which the requester hears.
-        kept_branch: Option<String>,
-    },
+    Worktree(Box<super::worktrees::Prepared>),
+}
+
+impl PreparedExternalLayout {
+    /// What takes back a new worktree should the commit fail.
+    pub(super) fn rollback(&self) -> Option<super::worktrees::Rollback> {
+        match self {
+            Self::Worktree(prepared) => prepared.rollback(),
+            Self::RunCommand { .. } | Self::CreateWorkspace { .. } => None,
+        }
+    }
+
+    /// What the requester hears besides the answer.
+    pub(super) fn notice(&self) -> Option<String> {
+        match self {
+            Self::Worktree(prepared) => prepared.notice(),
+            Self::RunCommand { .. } | Self::CreateWorkspace { .. } => None,
+        }
+    }
+
+    /// Whether it commits although the Server began stopping: what Git cannot take back.
+    pub(super) fn commits_while_stopping(&self) -> bool {
+        matches!(self, Self::Worktree(prepared) if prepared.commits_while_stopping())
+    }
+
+    /// The Panes whose cwd is observed before it is approved.
+    pub(super) fn cwd_probes(&self, state: &RuntimeState) -> Vec<(PaneId, u64, TerminalCwdProbe)> {
+        match self {
+            Self::Worktree(prepared) => prepared.cwd_probes(state),
+            Self::RunCommand { .. } | Self::CreateWorkspace { .. } => Vec::new(),
+        }
+    }
 }
 
 pub(super) fn external_layout_plan(
@@ -152,73 +114,10 @@ pub(super) fn external_layout_plan(
             name: name.clone(),
             clone_url: clone_url.clone(),
         },
-        LayoutCommand::CreateWorktree {
-            parent_workspace_id,
-            branch,
-            start,
-            setup,
-            folder,
-            copy_include,
-        } => {
-            let root_directory = folder.as_ref().map(worktree_folder).transpose()?;
-            let parent_root = state
-                .session
-                .workspace(*parent_workspace_id)
-                .ok_or_else(|| "unknown parent Workspace".to_string())?
-                .root_directory()
-                .to_path_buf();
-            ExternalLayoutPlan::CreateWorktree {
-                parent_workspace_id: *parent_workspace_id,
-                parent_root,
-                branch: branch.clone(),
-                start: start.clone(),
-                worktree_root: state.worktree_root.clone(),
-                root_directory,
-                setup: setup.clone(),
-                copy_include: *copy_include,
-                requester: None,
-            }
-        }
-        LayoutCommand::OpenWorktree {
-            parent_workspace_id,
-            root_directory,
-        } => {
-            let parent_root = state
-                .session
-                .workspace(*parent_workspace_id)
-                .ok_or_else(|| "unknown parent Workspace".to_string())?
-                .root_directory()
-                .to_path_buf();
-            ExternalLayoutPlan::OpenWorktree {
-                parent_workspace_id: *parent_workspace_id,
-                parent_root,
-                root: root_directory.clone(),
-            }
-        }
-        LayoutCommand::RemoveWorktree {
-            workspace_id,
-            force,
-            delete_branch,
-            teardown,
-        } => {
-            let workspace = state
-                .session
-                .workspace(*workspace_id)
-                .ok_or_else(|| "unknown Workspace".to_string())?;
-            let association = workspace
-                .worktree()
-                .filter(|association| association.is_managed())
-                .ok_or_else(|| "Condr can only remove worktrees it created".to_string())?;
-            ExternalLayoutPlan::RemoveWorktree {
-                workspace_id: *workspace_id,
-                parent_root: association.parent_root_directory().to_path_buf(),
-                root: workspace.root_directory().to_path_buf(),
-                force: *force,
-                delete_branch: *delete_branch,
-                teardown: teardown.clone(),
-                approvals: state.approvals.clone(),
-                scripts: state.scripts_directory.clone(),
-            }
+        command @ (LayoutCommand::CreateWorktree { .. }
+        | LayoutCommand::OpenWorktree { .. }
+        | LayoutCommand::RemoveWorktree { .. }) => {
+            ExternalLayoutPlan::Worktree(super::worktrees::plan(state, command)?)
         }
         LayoutCommand::RunCommand {
             workspace_id,
@@ -324,7 +223,7 @@ pub(super) fn prepare_external_layout(
             let key = commands
                 .run_approval(&root, &name)
                 .expect("the command is there");
-            let script = super::worktree_setup::write_script(&scripts, "run", &command)
+            let script = super::scripts::write_script(&scripts, "run", &command)
                 .map_err(|error| format!("cannot write the command's script: {error}"))?;
             Ok(PreparedExternalLayout::RunCommand {
                 workspace_id,
@@ -367,106 +266,9 @@ pub(super) fn prepare_external_layout(
                 clone_url,
             })
         }
-        ExternalLayoutPlan::CreateWorktree {
-            parent_workspace_id,
-            parent_root,
-            branch,
-            start,
-            worktree_root,
-            root_directory,
-            setup,
-            copy_include,
-            requester,
-        } => {
-            let parent = discover_repository(&parent_root)
-                .map_err(|error| error.to_string())?
-                .ok_or_else(|| "parent Workspace is not a Git repository".to_string())?;
-            let destination = root_directory.unwrap_or_else(|| {
-                worktree_destination(parent.root(), branch.trim(), worktree_root.as_deref())
-            });
-            let (child, base_branch, created) =
-                create_worktree_at(&parent, &branch, start.as_deref(), &destination)
-                    .map_err(|error| error.to_string())?;
-            let created_branch = created
-                .then(|| {
-                    child
-                        .head()
-                        .map(|commit| (branch.clone(), commit.to_owned()))
-                })
-                .flatten();
-            let readiness = super::worktree_setup::Readiness::prepare(
-                &parent,
-                &child,
-                setup,
-                copy_include,
-                requester,
-            );
-            // The shell starts in `apply_prepared_external_layout`, once the Pane exists
-            // and its id can go into the shell's environment.
-            Ok(PreparedExternalLayout::CreateWorktree {
-                parent_workspace_id,
-                parent_root,
-                parent,
-                child,
-                base_branch,
-                created_branch,
-                readiness: Some(readiness),
-            })
-        }
-        ExternalLayoutPlan::OpenWorktree {
-            parent_workspace_id,
-            parent_root,
-            root,
-        } => {
-            validate_root_directory(&root)?;
-            let parent = discover_repository(&parent_root)
-                .map_err(|error| error.to_string())?
-                .ok_or_else(|| "parent Workspace is not a Git repository".to_string())?;
-            let child = open_worktree(&parent, root).map_err(|error| error.to_string())?;
-            Ok(PreparedExternalLayout::OpenWorktree {
-                parent_workspace_id,
-                parent_root,
-                child,
-            })
-        }
-        ExternalLayoutPlan::RemoveWorktree {
-            workspace_id,
-            parent_root,
-            root,
-            force,
-            delete_branch,
-            teardown,
-            approvals,
-            scripts,
-        } => {
-            let parent = discover_repository(&parent_root)
-                .map_err(|error| error.to_string())?
-                .ok_or_else(|| "parent Workspace is not a Git repository".to_string())?;
-            let child = discover_repository(&root)
-                .map_err(|error| error.to_string())?
-                .ok_or_else(|| "Workspace is not a Git worktree".to_string())?;
-            // Forced or not, before the teardown: a folder a removal stopped in half way is no
-            // longer a worktree, and the repository found above it is not the one to tear down.
-            validate_worktree_removal(&parent, &child, force).map_err(|error| error.to_string())?;
-            // The teardown runs first, while the Panes still run (ADR 0085).
-            let approve = super::worktree_setup::tear_down(
-                parent.root(),
-                child.root(),
-                teardown,
-                &approvals,
-                &scripts,
-            )?;
-            Ok(PreparedExternalLayout::RemoveWorktreeReady {
-                workspace_id,
-                parent,
-                child,
-                restart_specs: Vec::new(),
-                stopped_terminals: Vec::new(),
-                force,
-                delete_branch,
-                approve,
-            })
-        }
+        ExternalLayoutPlan::Worktree(plan) => plan
+            .prepare()
+            .map(|prepared| PreparedExternalLayout::Worktree(Box::new(prepared))),
     }
 }
 
@@ -476,21 +278,9 @@ fn workspace_directory(parent: &std::path::Path, name: &str) -> Result<PathBuf, 
     directory_in(parent, name)
 }
 
-/// A new worktree's folder, joined here with this Server's separator; git makes its
-/// location when it does not exist yet (ADR 0087).
-pub(super) fn worktree_folder(folder: &condr_core::WorktreeFolder) -> Result<PathBuf, String> {
-    if !folder.location.is_absolute() {
-        return Err(format!(
-            "the location must be an absolute path: {}",
-            folder.location.display()
-        ));
-    }
-    directory_in(&folder.location, &folder.name)
-}
-
 /// `parent/name`, where `name` is one plain component: `PathBuf::join` would put a
 /// drive-relative `C:foo` outside the parent on Windows (ADR 0059).
-fn directory_in(parent: &std::path::Path, name: &str) -> Result<PathBuf, String> {
+pub(super) fn directory_in(parent: &std::path::Path, name: &str) -> Result<PathBuf, String> {
     condr_core::validate_directory_name(name)?;
     let mut components = std::path::Path::new(name).components();
     if !matches!(
@@ -525,196 +315,23 @@ pub(super) fn approve_external_layout(
     prepared: &mut PreparedExternalLayout,
 ) -> Result<(), String> {
     match prepared {
-        PreparedExternalLayout::CreateWorktree {
-            parent_workspace_id,
-            parent_root,
-            ..
-        }
-        | PreparedExternalLayout::OpenWorktree {
-            parent_workspace_id,
-            parent_root,
-            ..
-        } => {
-            state
-                .session
-                .workspace(*parent_workspace_id)
-                .filter(|workspace| workspace.root_directory() == parent_root)
-                .ok_or_else(|| {
-                    "parent Workspace changed while preparing its worktree".to_string()
-                })?;
-        }
-        PreparedExternalLayout::RemoveWorktreeReady {
-            workspace_id,
-            child,
-            restart_specs,
-            stopped_terminals,
-            ..
-        } => {
-            let workspace = state
-                .session
-                .workspace(*workspace_id)
-                .filter(|workspace| {
-                    workspace.root_directory() == child.root()
-                        && workspace
-                            .worktree()
-                            .is_some_and(|association| association.is_managed())
-                })
-                .ok_or_else(|| "managed Workspace changed while preparing removal".to_string())?;
-            let root = workspace.root_directory().to_path_buf();
-            let pane_ids = workspace
-                .tabs()
-                .iter()
-                .flat_map(|tab| tab.panes())
-                .map(|pane| pane.id())
-                .collect::<Vec<_>>();
-            for pane_id in pane_ids {
-                if let Some((runtime, exited)) = state.terminals.take(pane_id) {
-                    if !exited {
-                        let cwd = state
-                            .session
-                            .pane(pane_id)
-                            .and_then(|pane| pane.cwd())
-                            .unwrap_or(&root)
-                            .to_path_buf();
-                        restart_specs.push(TerminalRestartSpec {
-                            pane_id,
-                            cwd,
-                            size: runtime.size(),
-                        });
-                    }
-                    stopped_terminals.push((pane_id, runtime));
-                }
-            }
-        }
+        PreparedExternalLayout::Worktree(prepared) => prepared.approve(state),
         PreparedExternalLayout::RunCommand { .. }
-        | PreparedExternalLayout::CreateWorkspace { .. }
-        | PreparedExternalLayout::RemoveWorktree { .. } => {}
+        | PreparedExternalLayout::CreateWorkspace { .. } => Ok(()),
     }
-    Ok(())
 }
 
-pub(super) struct ExternalLayoutFinishError {
-    pub(super) message: String,
-    pub(super) restarted: Vec<(PaneId, TerminalRuntime, mpsc::Receiver<TerminalUpdate>)>,
-    pub(super) exited: Vec<(PaneId, TerminalRuntime)>,
-    pub(super) cwds: Vec<(PaneId, PathBuf)>,
-}
-
+/// Off the lock, after approval: a worktree removal's last step.
 pub(super) fn finish_external_layout(
     prepared: PreparedExternalLayout,
     launch: &ShellLaunch,
-) -> Result<PreparedExternalLayout, ExternalLayoutFinishError> {
+) -> Result<PreparedExternalLayout, super::worktrees::RemovalFailure> {
     match prepared {
-        PreparedExternalLayout::RemoveWorktreeReady {
-            workspace_id,
-            parent,
-            child,
-            restart_specs,
-            mut stopped_terminals,
-            force,
-            delete_branch,
-            approve,
-        } => {
-            let mut close_errors = Vec::new();
-            let mut final_cwds = std::collections::HashMap::new();
-            for (pane_id, runtime) in &mut stopped_terminals {
-                let cwd_probe = runtime.cwd_probe();
-                let before_close = cwd_probe.observe();
-                if let Err(error) = runtime.close() {
-                    close_errors.push(format!("Pane {}: {error}", pane_id.as_u64()));
-                }
-                if let Some(cwd) = shutdown_cwd(before_close, cwd_probe.observe()) {
-                    final_cwds.insert(*pane_id, cwd);
-                }
-            }
-            let removal = if close_errors.is_empty() {
-                if force {
-                    condr_core::remove_worktree_forced(&parent, &child)
-                } else {
-                    remove_worktree(&parent, &child)
-                }
-                .map_err(|error| error.to_string())
-            } else {
-                Err(format!(
-                    "failed to close terminals before removing the worktree: {}",
-                    close_errors.join(", ")
-                ))
-            };
-            match removal {
-                Ok(()) => {
-                    let kept_branch = delete_branch
-                        .then(|| super::worktree_setup::delete_removed_branch(&parent, &child))
-                        .flatten();
-                    Ok(PreparedExternalLayout::RemoveWorktree {
-                        workspace_id,
-                        approve,
-                        kept_branch,
-                    })
-                }
-                Err(mut message) => {
-                    let mut restarted = Vec::new();
-                    let mut exited = Vec::new();
-                    let mut restart_errors = Vec::new();
-                    for spec in restart_specs {
-                        let cwd = final_cwds.get(&spec.pane_id).cloned().unwrap_or(spec.cwd);
-                        match TerminalRuntime::spawn_shell(
-                            &cwd,
-                            spec.size,
-                            launch.shell(),
-                            Some(&launch.pane_environment(
-                                spec.pane_id,
-                                (
-                                    Some(child.root().to_path_buf()),
-                                    Some(parent.root().to_path_buf()),
-                                ),
-                            )),
-                        ) {
-                            Ok(mut runtime) => {
-                                let updates = runtime
-                                    .take_updates()
-                                    .expect("new Terminal update receiver exists");
-                                restarted.push((spec.pane_id, runtime, updates));
-                                if let Some(index) = stopped_terminals
-                                    .iter()
-                                    .position(|(pane_id, _)| *pane_id == spec.pane_id)
-                                {
-                                    stopped_terminals.swap_remove(index);
-                                }
-                            }
-                            Err(restart_error) => {
-                                restart_errors.push(format!(
-                                    "Pane {} in {}: {restart_error}",
-                                    spec.pane_id.as_u64(),
-                                    cwd.display()
-                                ));
-                                if let Some(index) = stopped_terminals
-                                    .iter()
-                                    .position(|(pane_id, _)| *pane_id == spec.pane_id)
-                                {
-                                    exited.push(stopped_terminals.swap_remove(index));
-                                }
-                            }
-                        }
-                    }
-                    exited.extend(stopped_terminals);
-                    if !restart_errors.is_empty() {
-                        message.push_str("; failed to restart terminals after removal failed: ");
-                        message.push_str(&restart_errors.join(", "));
-                    }
-                    Err(ExternalLayoutFinishError {
-                        message,
-                        restarted,
-                        exited,
-                        cwds: final_cwds.into_iter().collect(),
-                    })
-                }
-            }
-        }
+        PreparedExternalLayout::Worktree(prepared) => prepared
+            .finish(launch)
+            .map(|prepared| PreparedExternalLayout::Worktree(Box::new(prepared))),
         prepared @ (PreparedExternalLayout::RunCommand { .. }
-        | PreparedExternalLayout::CreateWorkspace { .. }
-        | PreparedExternalLayout::CreateWorktree { .. }
-        | PreparedExternalLayout::OpenWorktree { .. }
-        | PreparedExternalLayout::RemoveWorktree { .. }) => Ok(prepared),
+        | PreparedExternalLayout::CreateWorkspace { .. }) => Ok(prepared),
     }
 }
 
@@ -722,17 +339,7 @@ pub(super) fn cancel_prepared_external_layout(
     prepared: PreparedExternalLayout,
 ) -> Result<(), String> {
     match prepared {
-        PreparedExternalLayout::CreateWorktree {
-            parent,
-            child,
-            created_branch,
-            ..
-        } => {
-            remove_worktree(&parent, &child).map_err(|error| {
-                format!("failed to remove the prepared worktree during rollback: {error}")
-            })?;
-            delete_created_branch(&parent, created_branch);
-        }
+        PreparedExternalLayout::Worktree(prepared) => prepared.cancel()?,
         PreparedExternalLayout::CreateWorkspace {
             root,
             made_directory: true,
@@ -742,10 +349,7 @@ pub(super) fn cancel_prepared_external_layout(
             made_directory: false,
             ..
         }
-        | PreparedExternalLayout::RunCommand { .. }
-        | PreparedExternalLayout::OpenWorktree { .. }
-        | PreparedExternalLayout::RemoveWorktreeReady { .. }
-        | PreparedExternalLayout::RemoveWorktree { .. } => {}
+        | PreparedExternalLayout::RunCommand { .. } => {}
     }
     Ok(())
 }
@@ -755,31 +359,6 @@ pub(super) fn cancel_prepared_external_layout(
 pub(super) fn remove_made_directory(root: &std::path::Path) {
     if let Err(error) = std::fs::remove_dir(root) {
         tracing::warn!("left {} behind: {error}", root.display());
-    }
-}
-
-pub(super) fn prepared_worktree_failure(
-    parent: &GitRepository,
-    child: &GitRepository,
-    created_branch: Option<(String, String)>,
-    message: String,
-) -> String {
-    match remove_worktree(parent, child) {
-        Ok(()) => {
-            delete_created_branch(parent, created_branch);
-            message
-        }
-        Err(error) => format!("{message}; failed to remove the prepared worktree: {error}"),
-    }
-}
-
-/// Deletes the branch a failed worktree creation made, once its worktree is gone, unless
-/// something moved it since (ADR 0083).
-fn delete_created_branch(parent: &GitRepository, created_branch: Option<(String, String)>) {
-    if let Some((branch, commit)) = created_branch
-        && let Err(error) = condr_core::delete_branch_at(parent, &branch, &commit)
-    {
-        tracing::warn!("a failed worktree creation left its branch {branch}: {error}");
     }
 }
 
@@ -1170,45 +749,6 @@ pub(super) fn commit_layout_candidate(
     })
 }
 
-/// A new Tab for the run configuration `name`, named after it, `dev (2)` beside another
-/// one, where its command runs once the shell is at its prompt (ADR 0088).
-pub(super) fn open_run_tab(
-    state: &mut RuntimeState,
-    workspace_id: WorkspaceId,
-    name: String,
-    script: PathBuf,
-) -> Result<LayoutEffect, String> {
-    let taken: Vec<String> = state
-        .session
-        .workspace(workspace_id)
-        .ok_or_else(|| "unknown Workspace".to_string())?
-        .tabs()
-        .iter()
-        .map(|tab| tab.name().to_owned())
-        .collect();
-    let title = std::iter::once(name.clone())
-        .chain((2..).map(|instance| format!("{name} ({instance})")))
-        .find(|title| !taken.contains(title))
-        .expect("an unbounded sequence has a free name");
-    let mut effect = apply_layout_command(
-        state,
-        LayoutCommand::CreateTab {
-            workspace_id,
-            name: Some(title),
-            cwd_from: None,
-        },
-    )?;
-    if let LayoutResult::TabCreated { tab_id, pane_id } = effect.result {
-        // The Tab's configuration is part of its structure: Clients and the Snapshot hear
-        // of the Tab with it.
-        state.session.set_tab_run(tab_id, Some(name));
-        state.schedule_snapshot(state.session.snapshot());
-        effect.event = state.layout_changed_event();
-        state.queue_run(pane_id, script);
-    }
-    Ok(effect)
-}
-
 /// Starts the monitors of the terminals a layout change started.
 pub(super) fn start_monitors(
     state: &Arc<Mutex<RuntimeState>>,
@@ -1299,7 +839,7 @@ pub(super) fn apply_prepared_external_layout(
                     state.queue_run_again(
                         pane_id,
                         script,
-                        Some(super::worktree_setup::RunRestart {
+                        Some(super::run_configurations::RunRestart {
                             workspace_id,
                             tab_id,
                             name,
@@ -1308,7 +848,7 @@ pub(super) fn apply_prepared_external_layout(
                 }
                 return Ok(shown(tab_id, pane_id));
             }
-            open_run_tab(state, workspace_id, name, script)
+            super::run_configurations::open_run_tab(state, workspace_id, name, script)
         }
         PreparedExternalLayout::CreateWorkspace {
             root,
@@ -1338,189 +878,7 @@ pub(super) fn apply_prepared_external_layout(
             }
             Ok(effect)
         }
-        PreparedExternalLayout::CreateWorktree {
-            parent_workspace_id,
-            parent_root,
-            parent: _,
-            child,
-            base_branch,
-            created_branch: _,
-            readiness,
-        } => {
-            let mut candidate = state.session.clone();
-            if candidate
-                .workspace(parent_workspace_id)
-                .is_none_or(|workspace| workspace.root_directory() != parent_root)
-            {
-                return Err("parent Workspace changed while creating its worktree".into());
-            }
-            let Some(workspace_id) = candidate.create_workspace(child.root().to_path_buf()) else {
-                return Err("Session Workspace limit reached".into());
-            };
-            if !candidate.associate_worktree(
-                workspace_id,
-                parent_workspace_id,
-                parent_root,
-                true,
-                base_branch,
-            ) {
-                return Err("failed to associate the created worktree".into());
-            }
-            let tab_id = candidate
-                .workspace(workspace_id)
-                .expect("created Workspace exists")
-                .tabs()[0]
-                .id();
-            let pane_id = candidate
-                .tab(tab_id)
-                .expect("created Tab exists")
-                .focused_pane()
-                .expect("a new Workspace opens on a terminal Tab")
-                .id();
-            let snapshot = candidate.snapshot();
-            validate_persistable_snapshot(&snapshot)?;
-            let launch = state.shell_launch();
-            let roots = super::workspace_roots(candidate.workspace(workspace_id));
-            let mut runtime = TerminalRuntime::spawn_shell(
-                child.root(),
-                TerminalSize::new(24, 80),
-                launch.shell(),
-                Some(&launch.pane_environment(pane_id, roots)),
-            )
-            .map_err(|error| format!("failed to start terminal: {error}"))?;
-            let updates = runtime
-                .take_updates()
-                .expect("new Terminal update receiver exists");
-            let mut effect =
-                commit_layout_candidate(state, candidate, None, Some((pane_id, runtime, updates)))?;
-            effect.result = LayoutResult::WorkspaceCreated {
-                workspace_id,
-                tab_id,
-                pane_id,
-            };
-            set_workspace_git(state, workspace_id, vec![child]);
-            if let Some(readiness) = readiness {
-                state.begin_worktree_setup(workspace_id, pane_id, readiness);
-            }
-            Ok(effect)
-        }
-        PreparedExternalLayout::OpenWorktree {
-            parent_workspace_id,
-            parent_root,
-            child,
-        } => {
-            let mut candidate = state.session.clone();
-            if candidate
-                .workspace(parent_workspace_id)
-                .is_none_or(|workspace| workspace.root_directory() != parent_root)
-            {
-                return Err("parent Workspace changed while opening its worktree".into());
-            }
-            // The folder is open already when one Workspace reached it, by any spelling.
-            let real = condr_core::real_path(child.root()).ok();
-            let (workspace_id, started, result) = if let Some(workspace_id) = candidate
-                .workspace_by_root(child.root())
-                .or_else(|| {
-                    candidate.workspaces().iter().find(|workspace| {
-                        real.is_some()
-                            && condr_core::real_path(workspace.root_directory()).ok() == real
-                    })
-                })
-                .map(|workspace| workspace.id())
-            {
-                if candidate
-                    .workspace(workspace_id)
-                    .is_some_and(|workspace| workspace.worktree().is_none())
-                {
-                    candidate.associate_worktree(
-                        workspace_id,
-                        parent_workspace_id,
-                        parent_root,
-                        false,
-                        None,
-                    );
-                }
-                (
-                    workspace_id,
-                    None,
-                    LayoutResult::WorkspaceOpened { workspace_id },
-                )
-            } else {
-                let workspace_id = candidate
-                    .create_workspace(child.root().to_path_buf())
-                    .ok_or_else(|| "Session Workspace limit reached".to_string())?;
-                candidate.associate_worktree(
-                    workspace_id,
-                    parent_workspace_id,
-                    parent_root,
-                    false,
-                    None,
-                );
-                let tab_id = candidate
-                    .workspace(workspace_id)
-                    .expect("created Workspace exists")
-                    .tabs()[0]
-                    .id();
-                let pane_id = candidate
-                    .tab(tab_id)
-                    .expect("created Tab exists")
-                    .focused_pane()
-                    .expect("a new Workspace opens on a terminal Tab")
-                    .id();
-                let launch = state.shell_launch();
-                let roots = super::workspace_roots(candidate.workspace(workspace_id));
-                let mut runtime = TerminalRuntime::spawn_shell(
-                    child.root(),
-                    TerminalSize::new(24, 80),
-                    launch.shell(),
-                    Some(&launch.pane_environment(pane_id, roots)),
-                )
-                .map_err(|error| format!("failed to start terminal: {error}"))?;
-                let updates = runtime
-                    .take_updates()
-                    .expect("new Terminal update receiver exists");
-                (
-                    workspace_id,
-                    Some((pane_id, runtime, updates)),
-                    LayoutResult::WorkspaceCreated {
-                        workspace_id,
-                        tab_id,
-                        pane_id,
-                    },
-                )
-            };
-            let mut effect = commit_layout_candidate(state, candidate, None, started)?;
-            effect.result = result;
-            set_workspace_git(state, workspace_id, vec![child]);
-            Ok(effect)
-        }
-        PreparedExternalLayout::RemoveWorktreeReady { .. } => {
-            Err("worktree removal was not finalized".into())
-        }
-        PreparedExternalLayout::RemoveWorktree {
-            workspace_id,
-            approve,
-            ..
-        } => {
-            if let Some(key) = approve {
-                state.approve(key);
-            }
-            let mut candidate = state.session.clone();
-            candidate
-                .workspace(workspace_id)
-                .filter(|workspace| {
-                    workspace
-                        .worktree()
-                        .is_some_and(|association| association.is_managed())
-                })
-                .ok_or_else(|| {
-                    "managed Workspace changed while removing its worktree".to_string()
-                })?;
-            let closed = candidate
-                .close_workspace(workspace_id)
-                .expect("validated Workspace exists");
-            commit_layout_candidate(state, candidate, Some(closed), None)
-        }
+        PreparedExternalLayout::Worktree(prepared) => prepared.commit(state),
     }
 }
 

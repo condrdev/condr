@@ -388,8 +388,11 @@ fn a_stopping_server_undoes_only_a_worktree_no_workspace_was_made_for() {
             crate::server::tasks::start::Made {
                 workspace,
                 tab: None,
-                worktree: Some((parent.clone(), child)),
-                branch: Some((parent.clone(), branch.to_owned(), commit)),
+                worktree: Some(crate::server::worktrees::Rollback::new(
+                    parent.clone(),
+                    child,
+                    Some((branch.to_owned(), commit)),
+                )),
             },
         )
     };

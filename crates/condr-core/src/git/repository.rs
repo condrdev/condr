@@ -887,24 +887,22 @@ pub fn open_worktree(
 }
 
 /// `git worktree remove`: the checkout and its registration go, the branch stays; one with
-/// uncommitted or untracked files stays too.
-pub fn remove_worktree(parent: &GitRepository, child: &GitRepository) -> Result<(), GitError> {
-    let changes = worktree_changes(&parent.common_directory);
-    let _one_at_a_time = changes.lock().unwrap_or_else(PoisonError::into_inner);
-    validate_worktree(parent, child)?;
-    delete_worktree(parent, child, Force::Never)
-}
-
-/// `git worktree remove --force` (ADR 0085): the checkout goes with its uncommitted and
-/// untracked files, which the person was shown first; a locked one still stays.
-pub fn remove_worktree_forced(
+/// uncommitted or untracked files stays too, unless `force`d (ADR 0085), which takes those
+/// files, which the person was shown first. A locked one always stays.
+pub fn remove_worktree(
     parent: &GitRepository,
     child: &GitRepository,
+    force: bool,
 ) -> Result<(), GitError> {
     let changes = worktree_changes(&parent.common_directory);
     let _one_at_a_time = changes.lock().unwrap_or_else(PoisonError::into_inner);
     validate_worktree(parent, child)?;
-    delete_worktree(parent, child, Force::DiscardChanges)
+    let force = if force {
+        Force::DiscardChanges
+    } else {
+        Force::Never
+    };
+    delete_worktree(parent, child, force)
 }
 
 /// One repository's worktrees change one at a time in this process, whichever Client asks:
@@ -940,8 +938,8 @@ fn delete_worktree(
 }
 
 /// Whether `child` may be removed: a linked worktree of `parent`, unlocked, and unless
-/// `force`d, without changes or initialized submodules, which a plain removal refuses.
-/// Checked before the teardown runs, so a refusal comes before the Panes close.
+/// `force`d, with nothing [`GitRepository::removal_blockers`] lists, which a plain removal
+/// refuses. Checked before the teardown runs, so a refusal comes before the Panes close.
 pub fn validate_worktree_removal(
     parent: &GitRepository,
     child: &GitRepository,
@@ -951,13 +949,13 @@ pub fn validate_worktree_removal(
     if force {
         return Ok(());
     }
-    let repo = child.open()?;
-    if is_dirty(&repo)? {
+    let blockers = child.removal_blockers()?;
+    if !blockers.changes.is_empty() {
         return Err(GitError(
             "worktree has modified or untracked files; clean it before removal".into(),
         ));
     }
-    if !initialized_submodules(&repo)?.is_empty() {
+    if !blockers.submodules.is_empty() {
         return Err(GitError(
             "worktree has an initialized submodule; deinit it before removal".into(),
         ));
@@ -965,7 +963,30 @@ pub fn validate_worktree_removal(
     Ok(())
 }
 
+/// What only a forced removal takes from a worktree (ADR 0085, ADR 0099).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RemovalBlockers {
+    /// Its changed and untracked paths, as its changes list them.
+    pub changes: Vec<String>,
+    /// Its initialized submodules, which status shows as nothing.
+    pub submodules: Vec<String>,
+}
+
 impl GitRepository {
+    /// What keeps a plain removal from taking this worktree; the removal preview names it
+    /// and [`validate_worktree_removal`] refuses on it.
+    pub fn removal_blockers(&self) -> Result<RemovalBlockers, GitError> {
+        let (changes, _) = self.changes(None)?;
+        Ok(RemovalBlockers {
+            changes: changes
+                .entries
+                .iter()
+                .map(|entry| entry.path.to_string())
+                .collect(),
+            submodules: self.initialized_submodules()?,
+        })
+    }
+
     /// The submodules initialized in this worktree, which status does not show and gix's
     /// plain removal refuses (ADR 0099).
     pub fn initialized_submodules(&self) -> Result<Vec<String>, GitError> {
@@ -1040,23 +1061,6 @@ impl GitRepository {
 
 /// `git status --porcelain --untracked-files=all` is non-empty: staged changes against HEAD,
 /// or any modified or untracked path in the work tree.
-fn is_dirty(repo: &gix::Repository) -> Result<bool, GitError> {
-    if repo.is_dirty().map_err(git_error)? {
-        return Ok(true);
-    }
-    let mut changes = repo
-        .status(gix::progress::Discard)
-        .map_err(git_error)?
-        .untracked_files(gix::status::UntrackedFiles::Files)
-        .into_index_worktree_iter(Vec::<gix::bstr::BString>::new())
-        .map_err(git_error)?;
-    match changes.next() {
-        None => Ok(false),
-        Some(Ok(_)) => Ok(true),
-        Some(Err(error)) => Err(git_error(error)),
-    }
-}
-
 fn ensure_same_repository(parent: &GitRepository, child: &GitRepository) -> Result<(), GitError> {
     if parent.common_directory == child.common_directory {
         Ok(())

@@ -1,12 +1,8 @@
 //! The `git clone` a Clone Repository types into its new Workspace's first Pane once the
 //! shell reaches its prompt (ADR 0059). Nothing about it is in the Snapshot.
 
-use super::pane_input::{End, InputKind, PendingInput, Step, Then};
+use super::pane_input::{End, InputKind, PROMPT_TIMEOUT, PendingInput, Step, Then};
 use super::*;
-
-/// How long a new shell has to reach its prompt before the Pane gets the command to run
-/// instead.
-const CLONE_PROMPT_TIMEOUT: Duration = Duration::from_secs(30);
 
 struct PendingClone {
     url: String,
@@ -21,7 +17,7 @@ impl RuntimeState {
             Box::new(PendingClone {
                 url,
                 root,
-                deadline: Instant::now() + CLONE_PROMPT_TIMEOUT,
+                deadline: Instant::now() + PROMPT_TIMEOUT,
             }),
         );
     }

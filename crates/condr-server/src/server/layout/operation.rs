@@ -244,8 +244,8 @@ impl<'a> Layouts<'a> {
     ) -> Result<Option<ExternalLayoutPlan>, String> {
         let mut plan = external_layout_plan(state, command)?;
         // A setup that asks asks the connection the change is for (ADR 0084).
-        if let Some(ExternalLayoutPlan::CreateWorktree { requester, .. }) = &mut plan {
-            *requester = self.origin.map(|origin| origin.outbound.clone());
+        if let Some(ExternalLayoutPlan::Worktree(plan)) = &mut plan {
+            plan.set_requester(self.origin.map(|origin| origin.outbound.clone()));
         }
         Ok(plan)
     }
@@ -281,15 +281,19 @@ impl<'a> Layouts<'a> {
         }
         let prepared = match finish_external_layout(prepared, launch) {
             Ok(prepared) => prepared,
-            Err(failure) => return Err(self.restore_failed_removal(failure).into()),
+            Err(failure) => {
+                return Err(super::super::worktrees::restore_failed_removal(
+                    self.state,
+                    self.lifecycle,
+                    failure,
+                )
+                .into());
+            }
         };
-        let kept_branch = match &prepared {
-            PreparedExternalLayout::RemoveWorktree { kept_branch, .. } => kept_branch.clone(),
-            _ => None,
-        };
+        let notice = prepared.notice();
         let applied = self.commit_prepared(request, prepared)?;
         // Ahead of the answer, which a CLI stops reading at.
-        if let (Some(message), Some(origin)) = (kept_branch, self.origin) {
+        if let (Some(message), Some(origin)) = (notice, self.origin) {
             queue_message(&origin.outbound, ServerMessage::Notice { message });
         }
         Ok(applied)
@@ -302,24 +306,13 @@ impl<'a> Layouts<'a> {
     ) -> Result<Applied, String> {
         let fence = self.fence();
         let mut state = self.state.lock().or_abort();
-        // Git removal cannot be rolled back. Its corresponding Session close must
-        // commit even when shutdown began while the terminals and worktree were closing.
-        let stopping = self.lifecycle.is_stopping()
-            && !matches!(&prepared, PreparedExternalLayout::RemoveWorktree { .. });
+        let stopping = self.lifecycle.is_stopping() && !prepared.commits_while_stopping();
         if let Err(reason) = request.validate(&state, stopping) {
             drop(state);
             drop(fence);
             return Err(cancel_with_reason(prepared, reason));
         }
-        let created_worktree = match &prepared {
-            PreparedExternalLayout::CreateWorktree {
-                parent,
-                child,
-                created_branch,
-                ..
-            } => Some((parent.clone(), child.clone(), created_branch.clone())),
-            _ => None,
-        };
+        let rollback = prepared.rollback();
         let made_directory = match &prepared {
             PreparedExternalLayout::CreateWorkspace {
                 root,
@@ -336,10 +329,8 @@ impl<'a> Layouts<'a> {
                 if let Some(root) = made_directory {
                     remove_made_directory(&root);
                 }
-                return Err(match created_worktree {
-                    Some((parent, child, created_branch)) => {
-                        prepared_worktree_failure(&parent, &child, created_branch, reason)
-                    }
+                return Err(match rollback {
+                    Some(rollback) => rollback.undo_after(reason),
                     None => reason,
                 });
             }
@@ -355,16 +346,7 @@ impl<'a> Layouts<'a> {
         let probes = {
             let state = self.state.lock().or_abort();
             request.validate(&state, self.lifecycle.is_stopping())?;
-            match prepared {
-                PreparedExternalLayout::RemoveWorktreeReady { workspace_id, .. } => {
-                    state.terminal_cwd_probes_for_workspace(*workspace_id)
-                }
-                PreparedExternalLayout::RunCommand { .. }
-                | PreparedExternalLayout::CreateWorkspace { .. }
-                | PreparedExternalLayout::CreateWorktree { .. }
-                | PreparedExternalLayout::OpenWorktree { .. }
-                | PreparedExternalLayout::RemoveWorktree { .. } => Vec::new(),
-            }
+            prepared.cwd_probes(&state)
         };
         let observations = observe_terminal_cwds(probes);
         let mut state = self.state.lock().or_abort();
@@ -394,54 +376,6 @@ impl<'a> Layouts<'a> {
         start_monitors(self.state, self.lifecycle, started_terminals);
         drop(removed_terminals);
         Applied { sequence, result }
-    }
-
-    fn restore_failed_removal(&self, failure: ExternalLayoutFinishError) -> String {
-        let ExternalLayoutFinishError {
-            message,
-            restarted,
-            exited,
-            cwds,
-        } = failure;
-        let mut started = Vec::new();
-        let mut discarded = Vec::new();
-        let mut state = self.state.lock().or_abort();
-        state.record_terminal_cwds(cwds);
-        if self.lifecycle.is_stopping() {
-            drop(state);
-            // Shutdown owns the final Snapshot; it must not acquire fresh terminals.
-            drop(restarted);
-            drop(exited);
-            return message;
-        }
-        let mut cleared_agents = Vec::new();
-        for (pane_id, runtime, updates) in restarted {
-            if state.session.pane(pane_id).is_none() || state.terminals.get(pane_id).is_some() {
-                discarded.push(runtime);
-                continue;
-            }
-            if state.agents.remove(&pane_id).is_some() {
-                cleared_agents.push(pane_id);
-            }
-            started.push(state.install_terminal(pane_id, runtime, updates));
-        }
-        for pane_id in cleared_agents {
-            state.publish_background(SessionEvent::AgentChanged {
-                pane_id,
-                agent: None,
-            });
-        }
-        for (pane_id, runtime) in exited {
-            state.restore_exited_terminal(pane_id, runtime);
-        }
-        let clients = state.subscribers.keys().copied().collect::<Vec<_>>();
-        drop(state);
-        start_monitors(self.state, self.lifecycle, started);
-        drop(discarded);
-        for client_id in clients {
-            flush_terminal_render(self.state, client_id);
-        }
-        message
     }
 }
 
@@ -500,11 +434,11 @@ mod tests {
                     .layouts()
                     .commit_prepared(
                         request,
-                        PreparedExternalLayout::RemoveWorktree {
-                            workspace_id: child,
-                            approve: None,
-                            kept_branch: None,
-                        },
+                        PreparedExternalLayout::Worktree(Box::new(
+                            crate::server::worktrees::Prepared::Removed(
+                                crate::server::worktrees::Removed::new(child),
+                            ),
+                        )),
                     )
                     .unwrap();
                 queue_message(&worker.outbound, request.applied(applied));

@@ -544,21 +544,21 @@ pub(super) fn handle_client(
                 session_id,
                 request_id,
                 workspace_id,
-            } => worktree_setup::setup_status(
+            } => {
+                worktrees::setup_status(&requester, server_id, session_id, request_id, workspace_id)
+            }
+            ClientMessage::WorktreeRemoval {
+                server_id,
+                session_id,
+                request_id,
+                workspace_id,
+            } => worktrees::removal_preview(
                 &requester,
                 server_id,
                 session_id,
                 request_id,
                 workspace_id,
             ),
-            ClientMessage::WorktreeRemoval {
-                server_id,
-                session_id,
-                request_id,
-                workspace_id,
-            } => {
-                worktree_setup::removal(&requester, server_id, session_id, request_id, workspace_id)
-            }
             ClientMessage::RepositorySettings {
                 server_id,
                 session_id,

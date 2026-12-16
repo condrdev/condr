@@ -3,13 +3,14 @@
 //! failure before it undoes only what this Start made, and nothing after it is undone. A
 //! new worktree's setup moves the commit point to its start (ADR 0084).
 
+use super::super::worktrees::{self, Rollback};
 use super::launch::LaunchFailure;
 use super::*;
 use condr_core::WorktreeSetup;
 use condr_core::agent_discovery::AgentInstallation;
 use condr_core::{
     AgentKind, StartPlace, TabId, TaskError, TaskId, TaskResponse, branch_is_checked_out,
-    default_task_branch, delete_branch_at, task_error,
+    default_task_branch, task_error,
 };
 
 /// Where the Start runs, as resolved under the lock.
@@ -37,10 +38,8 @@ enum Plan {
 pub(in crate::server) struct Made {
     pub(in crate::server) workspace: Option<WorkspaceId>,
     pub(in crate::server) tab: Option<TabId>,
-    /// The repository and the worktree created in it.
-    pub(in crate::server) worktree: Option<(GitRepository, GitRepository)>,
-    /// A branch created for the worktree, with the commit it was made at.
-    pub(in crate::server) branch: Option<(GitRepository, String, String)>,
+    /// What takes back the worktree it made, and the branch it made for it.
+    pub(in crate::server) worktree: Option<Rollback>,
 }
 
 /// Holds the Task in "Starting" and the Workspace it chose; dropping it before the
@@ -353,7 +352,7 @@ impl RuntimeState {
             } => {
                 let root_directory = folder
                     .as_ref()
-                    .map(super::super::layout::worktree_folder)
+                    .map(super::super::worktrees::folder)
                     .transpose()
                     .map_err(|reason| error(task_error::UNSUPPORTED_PATH, reason))?;
                 let repository = task.repository.as_deref().ok_or_else(|| {
@@ -418,6 +417,15 @@ fn prepare(
         }
         _ => Err(failed("the Workspace was not created".into())),
     };
+    let open = |prepared: PreparedExternalLayout, made: &mut Made| {
+        let result = Layouts::own(state, lifecycle)
+            .commit(|state| {
+                let effect = apply_prepared_external_layout(state, prepared);
+                claimed(state, id, title, effect)
+            })
+            .map_err(failed)?;
+        created(result, made)
+    };
     match plan {
         Plan::Existing(workspace_id) => {
             let result = Layouts::own(state, lifecycle)
@@ -438,36 +446,18 @@ fn prepare(
         Plan::Reopen { path, managed } => {
             // Managed again only when the folder is still a linked worktree of the
             // repository the record names (ADR 0068).
-            let managed = managed.as_ref().and_then(|(parent_id, parent_root, base)| {
-                let parent = discover_repository(parent_root).ok().flatten()?;
-                let child = open_worktree(&parent, path).ok()?;
-                let same = std::fs::canonicalize(child.root()).ok()?
-                    == std::fs::canonicalize(path).ok()?;
-                same.then(|| PreparedExternalLayout::CreateWorktree {
-                    parent_workspace_id: *parent_id,
-                    parent_root: parent_root.clone(),
-                    parent,
-                    child,
-                    base_branch: base.clone(),
-                    created_branch: None,
-                    readiness: None,
-                })
+            let reopened = managed.as_ref().and_then(|(parent_id, parent_root, base)| {
+                worktrees::reopen(*parent_id, parent_root, base.clone(), path)
             });
-            let prepared = match managed {
-                Some(prepared) => prepared,
+            let prepared = match reopened {
+                Some(creation) => creation.into(),
                 None => prepare_external_layout(ExternalLayoutPlan::CreateWorkspace {
                     root: path.clone(),
                     name: None,
                 })
                 .map_err(|refusal| failed(refusal.into()))?,
             };
-            let result = Layouts::own(state, lifecycle)
-                .commit(|state| {
-                    let effect = apply_prepared_external_layout(state, prepared);
-                    claimed(state, id, title, effect)
-                })
-                .map_err(failed)?;
-            created(result, made)
+            open(prepared, made)
         }
         Plan::NewWorktree {
             parent_workspace_id,
@@ -477,9 +467,7 @@ fn prepare(
             root_directory,
             copy_include,
         } => {
-            let parent = discover_repository(parent_root)
-                .map_err(|error| failed(error.to_string()))?
-                .ok_or_else(|| failed(format!("{} is not a repository", parent_root.display())))?;
+            let parent = worktrees::parent(parent_root).map_err(failed)?;
             match branch_is_checked_out(&parent, branch) {
                 Ok(true) => {
                     return Err(error(
@@ -490,7 +478,7 @@ fn prepare(
                 Ok(false) => {}
                 Err(git) => return Err(failed(git.to_string())),
             }
-            let prepared = prepare_external_layout(ExternalLayoutPlan::CreateWorktree {
+            let creation = worktrees::NewWorktree {
                 parent_workspace_id: *parent_workspace_id,
                 parent_root: parent_root.clone(),
                 branch: branch.clone(),
@@ -500,27 +488,11 @@ fn prepare(
                 setup,
                 copy_include: *copy_include,
                 requester,
-            })
-            .map_err(|refusal| failed(refusal.into()))?;
-            if let PreparedExternalLayout::CreateWorktree {
-                parent,
-                child,
-                created_branch,
-                ..
-            } = &prepared
-            {
-                made.worktree = Some((parent.clone(), child.clone()));
-                if let Some((branch, commit)) = created_branch {
-                    made.branch = Some((parent.clone(), branch.clone(), commit.clone()));
-                }
             }
-            let result = Layouts::own(state, lifecycle)
-                .commit(|state| {
-                    let effect = apply_prepared_external_layout(state, prepared);
-                    claimed(state, id, title, effect)
-                })
-                .map_err(failed)?;
-            created(result, made)
+            .create()
+            .map_err(failed)?;
+            made.worktree = creation.rollback();
+            open(creation.into(), made)
         }
     }
 }
@@ -762,17 +734,12 @@ pub(in crate::server) fn undo_failed(
         // The shells end before their worktree goes.
         drop(removed);
     }
-    if let Some((parent, child)) = &made.worktree
-        && let Err(error) = remove_worktree(parent, child)
+    if let Some(rollback) = &made.worktree
+        && let Err(error) = rollback.undo()
     {
         tracing::warn!(
             "a failed Task Start left its worktree {}: {error}",
-            child.root().display()
+            rollback.root().display()
         );
-    }
-    if let Some((repository, branch, commit)) = &made.branch
-        && let Err(error) = delete_branch_at(repository, branch, commit)
-    {
-        tracing::warn!("a failed Task Start left its branch {branch}: {error}");
     }
 }

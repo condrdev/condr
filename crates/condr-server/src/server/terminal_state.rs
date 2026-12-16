@@ -235,6 +235,14 @@ impl RuntimeState {
             .filter_map(|pane| self.terminal_cwd_probe(pane.id()))
             .collect()
     }
+
+    /// Says `message` in the Pane, as Condr's own line, and in the log.
+    pub(super) fn print_in_pane(&self, pane_id: PaneId, message: &str) {
+        tracing::info!("Pane {}: {message}", pane_id.as_u64());
+        if let Some(terminal) = self.terminals.get(pane_id) {
+            terminal.print_notice(message);
+        }
+    }
 }
 
 /// `Terminal`: input, focus, sizing, scrolling, selection or a copy for one Pane. Every

@@ -642,10 +642,11 @@ fn stopping_server_rolls_back_a_prepared_worktree() {
         };
         let plan = external_layout_plan(&state, &command).unwrap().unwrap();
         let prepared = prepare_external_layout(plan).unwrap();
-        let child_root = match &prepared {
-            PreparedExternalLayout::CreateWorktree { child, .. } => child.root().to_path_buf(),
-            _ => panic!("expected a prepared worktree"),
-        };
+        let child_root = prepared
+            .rollback()
+            .expect("expected a prepared worktree")
+            .root()
+            .to_path_buf();
         assert!(child_root.exists());
         assert_eq!(
             layout_authority_error(&state, state.server_id, state.session_id, true),

@@ -16,6 +16,8 @@ mod push;
 mod recovery;
 mod repository_settings;
 mod request;
+mod run_configurations;
+mod scripts;
 mod stored;
 mod streams;
 mod subscriptions;
@@ -26,7 +28,7 @@ mod terminal_state;
 mod terminal_stream;
 mod terminals;
 mod workspace_git;
-mod worktree_setup;
+mod worktrees;
 
 use crate::client_writer::{ClientWriteItem, ClientWriter, ReliableSendError};
 use crate::endpoint::EndpointListener;
@@ -580,7 +582,7 @@ struct RuntimeState {
     agents: std::collections::HashMap<PaneId, AgentSnapshot>,
     agent_control: AgentControl,
     /// Each new worktree's setup, by its first Pane (ADR 0084).
-    worktree_setups: std::collections::HashMap<PaneId, worktree_setup::SetupRun>,
+    worktree_setups: std::collections::HashMap<PaneId, worktrees::SetupRun>,
     /// The repository commands the person approved, by key (ADR 0084).
     approvals: std::collections::HashSet<String>,
     /// Where declared scripts are written before they run.
