@@ -139,55 +139,71 @@ fn run(
     };
 
     let mut made = Made::default();
-    let result = prepare(
-        state,
-        lifecycle,
-        id,
-        &plan,
-        &title,
-        worktree_root,
-        setup,
-        &mut made,
-    )
-    .map_err(|error| error.at("workspace"))
-    .and_then(|(workspace_id, tab_id, pane_id)| {
-        write_task_file(&files, &title, &description).map_err(|error| error.at("task_file"))?;
-        let place = (workspace_id, made.workspace.is_some());
-        if state.lock().or_abort().setup_pending(pane_id) {
-            // A worktree's setup may take minutes and may fail; the Start commits as it
-            // waits, so neither undoes the worktree, and answers once the Agent is typed,
-            // when the 30 seconds an Agent has to appear begin (ADR 0084).
-            {
-                let mut guard = state.lock().or_abort();
-                commit(&mut guard, &mut reservation, id, place, agent);
-            }
-            if wait_for_setup(state, lifecycle, pane_id)
-                && let Err(failure) =
-                    type_agent(state, lifecycle, None, id, agent, &files, place, pane_id)
-            {
-                tracing::info!(task = %id, "the Agent did not start after the setup: {}", failure.message);
-            }
-        } else {
-            type_agent(
+    // A panic fails the Start as an error does, so what it made is undone too (ADR 0053).
+    let result = answer_or_fail(
+        || {
+            prepare(
                 state,
                 lifecycle,
-                Some(&mut reservation),
                 id,
-                agent,
-                &files,
-                place,
-                pane_id,
+                &plan,
+                &title,
+                worktree_root,
+                setup,
+                &mut made,
             )
-            .map_err(|error| error.at("agent"))?;
-        }
-        Ok(TaskResponse::Started {
-            workspace_id,
-            tab_id,
-            pane_id,
-        })
-    });
+            .map_err(|error| error.at("workspace"))
+            .and_then(|(workspace_id, tab_id, pane_id)| {
+                #[cfg(test)]
+                RuntimeState::panic_if_injected(state, "task-start", workspace_id.as_u64());
+                write_task_file(&files, &title, &description)
+                    .map_err(|error| error.at("task_file"))?;
+                let place = (workspace_id, made.workspace.is_some());
+                if state.lock().or_abort().setup_pending(pane_id) {
+                    // A worktree's setup may take minutes and may fail; the Start commits as it
+                    // waits, so neither undoes the worktree, and answers once the Agent is typed,
+                    // when the 30 seconds an Agent has to appear begin (ADR 0084).
+                    {
+                        let mut guard = state.lock().or_abort();
+                        commit(&mut guard, &mut reservation, id, place, agent);
+                    }
+                    if wait_for_setup(state, lifecycle, pane_id)
+                        && let Err(failure) =
+                            type_agent(state, lifecycle, None, id, agent, &files, place, pane_id)
+                    {
+                        tracing::info!(
+                            task = %id,
+                            "the Agent did not start after the setup: {}",
+                            failure.message
+                        );
+                    }
+                } else {
+                    type_agent(
+                        state,
+                        lifecycle,
+                        Some(&mut reservation),
+                        id,
+                        agent,
+                        &files,
+                        place,
+                        pane_id,
+                    )
+                    .map_err(|error| error.at("agent"))?;
+                }
+                Ok(TaskResponse::Started {
+                    workspace_id,
+                    tab_id,
+                    pane_id,
+                })
+            })
+        },
+        |message| Err(error(task_error::INTERNAL_ERROR, message)),
+    );
     if let Err(failure) = &result {
-        undo_failed(state, made, lifecycle.is_stopping());
+        // Past the commit point nothing is undone, even after a panic.
+        if !reservation.committed {
+            undo_failed(state, made, lifecycle.is_stopping());
+        }
         tracing::info!(
             task = %id,
             step = failure.step.as_deref().unwrap_or(""),

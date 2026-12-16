@@ -549,6 +549,41 @@ fn a_data_directory_a_cmd_shim_refuses_fails_the_agent_step() {
     assert_eq!(get(&mut connection, task).workspace, None);
 }
 
+/// ADR 0053, ADR 0068: a Start that panics before the Agent is typed is answered with an
+/// error and undoes what it made, as a failure does.
+#[test]
+fn a_start_that_panics_undoes_what_it_made() {
+    let fixture = Fixture::new("panic");
+    fixture.agent(AgentKind::Claude, "claude");
+    let mut connection = fixture.connect();
+    let folder = fixture.root.join("notes");
+    std::fs::create_dir_all(&folder).unwrap();
+    let workspace = fixture.workspace(&mut connection, &folder);
+    let task = new_task(&mut connection, "Panic", None);
+    fixture
+        .handle
+        .state
+        .lock()
+        .unwrap()
+        .injected_panics
+        .insert(("task-start", workspace.as_u64()));
+
+    let failed = start_task(
+        &mut connection,
+        task,
+        Some(StartPlace::Workspace(workspace)),
+    )
+    .unwrap_err();
+    assert_eq!(failed.code, task_error::INTERNAL_ERROR);
+    assert_eq!(
+        fixture.session().workspace(workspace).unwrap().tabs().len(),
+        1,
+        "the Tab it opened closed"
+    );
+    let todo = get(&mut connection, task);
+    assert!(!todo.starting && todo.workspace.is_none());
+}
+
 fn archive(
     connection: &mut ClientConnection,
     task: TaskId,
