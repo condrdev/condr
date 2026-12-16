@@ -51,7 +51,7 @@ impl TerminalVisualSlot {
     /// Merges a batch into the pending visual, all panes or none: a `take` racing with this
     /// call sees either the previous pending state or the fully merged one, never a batch
     /// with some panes committed and the failing pane removed.
-    pub fn publish(&self, batch: TerminalFrameBatch) -> Result<Option<u64>, ()> {
+    pub(crate) fn publish(&self, batch: TerminalFrameBatch) -> Result<Option<u64>, ()> {
         let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
         if state.pending.as_ref().is_some_and(|pending| {
             pending.server_id != batch.server_id || pending.session_id != batch.session_id
@@ -120,7 +120,7 @@ impl TerminalVisualSlot {
         })
     }
 
-    pub fn advance(&self) {
+    pub(crate) fn advance(&self) {
         let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
         state.generation = state.generation.wrapping_add(1);
         state.pending = None;

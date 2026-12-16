@@ -8,7 +8,7 @@ use crate::views::{
     TerminalScreen, WorkspaceView, screen,
 };
 use crate::{Listener, MobileError, input};
-use condr_client::frames::TerminalVisualSlot;
+use condr_client::TerminalVisualSlot;
 use condr_client::p2p::Network;
 use condr_client::{
     AppliedEvent, Cancellation, ClientConnection, ConnectionIo, DeviceKey, EventOrder, Incoming,

@@ -5,7 +5,7 @@
 pub mod cloud;
 mod connection;
 mod forward;
-pub mod frames;
+mod frames;
 mod io;
 mod key;
 mod model;
@@ -25,6 +25,7 @@ pub use forward::{
     Forward, ForwardEvent, LinkStatus, LocalPort, StreamLink, StreamOpener, bind_loopback,
     describe as describe_stream_error, isolated, splice,
 };
+pub use frames::{ClientTerminal, TerminalVisualSlot, read_bootstrap_batches};
 pub use io::{ConnectionIo, Incoming, disconnect_reason};
 pub use key::{DeviceKey, PublicKey, Secret};
 pub use model::{

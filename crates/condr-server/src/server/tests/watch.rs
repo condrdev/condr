@@ -385,7 +385,7 @@ fn the_set_survives_a_rejected_subscription_and_the_resubscription() {
     }) else {
         unreachable!()
     };
-    let bootstrap = condr_client::frames::read_bootstrap_batches(&mut stream, header).unwrap();
+    let bootstrap = condr_client::read_bootstrap_batches(&mut stream, header).unwrap();
     for terminal in &bootstrap.terminals {
         assert_eq!(terminal.view.is_some(), terminal.pane_id == first);
     }

@@ -67,7 +67,7 @@ use crate::terminal_element::{
     HoveredTerminalLink, MarkedText, PreeditLayout, TerminalElement, TerminalElementProps,
     TerminalPalette, TerminalRenderCache, link_at,
 };
-use condr_client::frames::ClientTerminal;
+use condr_client::ClientTerminal;
 use condr_client::{AppliedEvent, EventOrder, NextEvent, SessionModel};
 use condr_core::agent_hooks::{HooksAction, HooksReport, HooksState};
 use condr_core::protocol::{

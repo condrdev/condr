@@ -20,7 +20,7 @@ use super::{
     single_instance_lock_path, terminal_clipboard_shortcut, upstream_counts,
 };
 use crate::terminal_element::HoveredTerminalLink;
-use condr_client::frames::read_bootstrap_batches;
+use condr_client::read_bootstrap_batches;
 use condr_client::{AppliedEvent, DeviceKey, EventOrder, TcpEndpoint};
 use condr_core::TerminalKey;
 use condr_core::protocol::{
