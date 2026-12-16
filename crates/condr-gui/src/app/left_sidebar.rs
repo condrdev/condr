@@ -148,14 +148,20 @@ pub(super) fn device_status(
         ConnectionStatus::Disconnected if failed => (Glyph::ServerCrash, theme.danger),
         ConnectionStatus::Disconnected => (device, theme.muted_foreground),
     };
-    let icon = div()
+    // Kit's Icon is this SVG, without the fade it cannot take.
+    let icon = svg()
+        .path(glyph.path())
+        .size_3p5()
+        .flex_shrink_0()
+        .text_color(color);
+    div()
         .debug_selector(move || format!("device-status-{key}"))
-        .child(Icon::new(glyph).size_3p5().text_color(color));
-    if status == ConnectionStatus::Connecting {
-        fading(icon)
-    } else {
-        icon.into_any_element()
-    }
+        .child(if status == ConnectionStatus::Connecting {
+            fading(icon)
+        } else {
+            icon
+        })
+        .into_any_element()
 }
 
 /// A mark at the Device heading's right end when there is something to act on: an amber

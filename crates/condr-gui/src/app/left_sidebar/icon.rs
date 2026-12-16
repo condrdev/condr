@@ -61,6 +61,7 @@ pub(in crate::app) const BELL_SIDEBAR_STATUS: SidebarStatusVisual = SidebarStatu
 /// color, fading in and out while working. Only the bell keeps its glyph, which a dot
 /// could not say, and an unknown state shows nothing.
 pub(in crate::app) fn status_badge(status: SidebarStatusVisual, cx: &App) -> Option<AnyElement> {
+    let color = status.tone.color(cx);
     match status.glyph {
         SidebarGlyph::Info => None,
         SidebarGlyph::Bell => Some(
@@ -68,43 +69,52 @@ pub(in crate::app) fn status_badge(status: SidebarStatusVisual, cx: &App) -> Opt
                 .glyph
                 .icon()
                 .size_2()
-                .text_color(status.tone.color(cx))
+                .text_color(color)
                 .into_any_element(),
+        ),
+        // A fade needs a sprite, which only an SVG paints.
+        _ if status.key == "working" => Some(
+            fading(
+                svg()
+                    .data(DOT)
+                    .size(px(6.))
+                    .flex_shrink_0()
+                    .text_color(color),
+            )
+            .into_any_element(),
         ),
         _ => Some(
             div()
                 .size(px(6.))
                 .rounded_full()
-                .bg(status.tone.color(cx))
-                .map(|dot| {
-                    if status.key == "working" {
-                        fading(dot)
-                    } else {
-                        dot.into_any_element()
-                    }
-                }),
+                .bg(color)
+                .into_any_element(),
         ),
     }
 }
 
+/// A filled circle as wide as its box, the badge's dot.
+const DOT: &[u8] =
+    br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 2"><circle cx="1" cy="1" r="1"/></svg>"#;
+
 /// Something under way, a working Agent or a connecting Device: it fades between full and
-/// a third on a slow cosine, every one in step.
-pub(in crate::app) fn fading(element: Div) -> AnyElement {
-    element
-        .with_animation(
-            "working-fade",
-            Animation::new(WORKING_FADE)
-                .repeat_synced()
-                .with_max_fps(WORKING_FADE_FPS),
-            |element, turn| element.opacity(0.65 + 0.35 * (turn * std::f32::consts::TAU).cos()),
-        )
-        .into_any_element()
+/// a third on a slow curve, every one in step. The window moves the alpha in the scene it
+/// already drew and presents it again, so a fade renders no view, however long it runs.
+pub(in crate::app) fn fading(svg: Svg) -> Svg {
+    svg.with_timed_transformation(
+        TimedTransformation::new(WORKING_FADE)
+            .from(Transformation::alpha(1.))
+            .to(Transformation::alpha(0.3))
+            .alternate()
+            .with_alpha_easing(Easing::EaseInOut)
+            .with_max_fps(WORKING_FADE_FPS),
+    )
 }
 
 /// How long a working dot takes to fade out and back in.
 const WORKING_FADE: Duration = Duration::from_millis(2000);
 /// A fade this slow looks smooth at this rate, and a window with an Agent working for
-/// hours does not repaint at the display's.
+/// hours does not present at the display's.
 const WORKING_FADE_FPS: f32 = 30.;
 
 /// A Workspace's agents rolled up by state, ordered by how urgently each wants a person.

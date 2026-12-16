@@ -95,6 +95,47 @@ fn terminal_frames_leave_the_sidebar_alone() {
     );
 }
 
+/// A working Agent's dot fades in the scene the window already drew: a second of it renders
+/// the sidebar it sits in not once.
+#[test]
+fn a_working_agents_fade_renders_no_view_again() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let pane_id = workspace_with_a_pane(window, &view);
+    super::layout::agent_changed(
+        window,
+        &view,
+        pane_id,
+        Some(AgentSnapshot {
+            session_id: None,
+            kind: AgentKind::Codex,
+            state: AgentState::Working,
+            detail: None,
+        }),
+    );
+    window.run_until_parked();
+    window.update(|window, cx| _ = window.draw(cx));
+
+    let before = sidebar_renders(window, &view);
+    for _ in 0..60 {
+        window
+            .executor()
+            .advance_clock(Duration::from_millis(1000 / 60));
+        window.run_until_parked();
+        window.update(|window, cx| {
+            window.simulate_next_frame(cx);
+            _ = window.draw(cx);
+        });
+    }
+    assert_eq!(
+        sidebar_renders(window, &view),
+        before,
+        "the fade rendered the sidebar again"
+    );
+}
+
 fn right_sidebar_renders(window: &mut VisualTestContext, view: &Entity<Condr>) -> usize {
     window.read(|app| view.read(app).right_sidebar_render_count.get())
 }
