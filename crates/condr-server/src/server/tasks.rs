@@ -22,12 +22,6 @@ pub(super) struct Tasks {
     approvals: std::collections::HashSet<String>,
     /// The Workspace each Start under way has chosen, which no other Start may take.
     pub(super) claims: HashMap<TaskId, WorkspaceId>,
-    /// The agents a test starts in place of the ones on PATH.
-    #[cfg(test)]
-    pub(super) agents: Option<Vec<condr_core::agent_discovery::AgentInstallation>>,
-    /// Makes every Pane's shell look busy to a Start, which a test stops the Server under.
-    #[cfg(test)]
-    pub(super) shells_busy: bool,
 }
 
 impl Tasks {
@@ -41,10 +35,6 @@ impl Tasks {
             files,
             approvals: std::collections::HashSet::new(),
             claims: HashMap::new(),
-            #[cfg(test)]
-            agents: None,
-            #[cfg(test)]
-            shells_busy: false,
         }
     }
 

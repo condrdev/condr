@@ -3,6 +3,7 @@
 //! first Pane once the person approved it and the shell is at its prompt, and an Agent
 //! started there waits for it. Nothing about it is in the Snapshot.
 
+use super::pane_input::{End, InputKind, PendingInput, Step, Then};
 use super::*;
 use condr_core::RepositoryCommands;
 use condr_core::WorktreeSetup;
@@ -16,7 +17,6 @@ const PROMPT_TIMEOUT: Duration = Duration::from_secs(30);
 /// One worktree's setup, kept by its first Pane.
 pub(super) struct SetupRun {
     pub(super) workspace_id: WorkspaceId,
-    commands: RepositoryCommands,
     phase: SetupPhase,
     /// A failure `agent start` already reported, so the next one proceeds.
     reported: bool,
@@ -24,10 +24,8 @@ pub(super) struct SetupRun {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum SetupPhase {
-    /// Approved, waiting for the shell's prompt.
-    Queued {
-        deadline: Instant,
-    },
+    /// Approved, waiting in the Pane's input queue for the shell's prompt.
+    Queued,
     /// Typed; done once the shell has said more commands ended than this.
     Running {
         ended: u64,
@@ -45,7 +43,7 @@ impl SetupPhase {
     /// What the CLI says about it.
     pub(super) fn status(&self) -> String {
         match self {
-            Self::Queued { .. } | Self::Running { .. } => "running".into(),
+            Self::Queued | Self::Running { .. } => "running".into(),
             Self::Succeeded => "succeeded".into(),
             Self::Failed(Some(code)) => format!("failed with exit code {code}"),
             Self::Failed(None) => "failed".into(),
@@ -141,9 +139,6 @@ impl RuntimeState {
             return;
         };
         let approved = self.approvals.contains(&key);
-        let queued = || SetupPhase::Queued {
-            deadline: Instant::now() + PROMPT_TIMEOUT,
-        };
         let phase = match setup {
             WorktreeSetup::Skip => SetupPhase::Skipped("Run setup was not ticked".into()),
             // The person ticked what they were shown, not what the file says now.
@@ -154,21 +149,33 @@ impl RuntimeState {
                 if !approved {
                     self.approve(key);
                 }
-                queued()
+                SetupPhase::Queued
             }
-            WorktreeSetup::IfApproved if approved => queued(),
+            WorktreeSetup::IfApproved if approved => SetupPhase::Queued,
             WorktreeSetup::IfApproved => SetupPhase::Skipped(
                 "condr.toml's setup is not approved; pass --trust to run it".into(),
             ),
         };
-        if let SetupPhase::Skipped(reason) = &phase {
-            self.print_in_pane(pane_id, &format!("Condr skipped the setup: {reason}"));
+        match &phase {
+            SetupPhase::Skipped(reason) => {
+                self.print_in_pane(pane_id, &format!("Condr skipped the setup: {reason}"));
+            }
+            SetupPhase::Queued => self.terminals.queue_input(
+                pane_id,
+                Box::new(SetupInput {
+                    deadline: Instant::now() + PROMPT_TIMEOUT,
+                    directory: self.scripts_directory.clone(),
+                    script: command.to_owned(),
+                    file: None,
+                    ended: 0,
+                }),
+            ),
+            _ => {}
         }
         self.worktree_setups.insert(
             pane_id,
             SetupRun {
                 workspace_id,
-                commands,
                 phase,
                 reported: false,
             },
@@ -228,6 +235,27 @@ impl RuntimeState {
         }
     }
 
+    /// A command in `pane_id` ended (OSC 133): a setup it typed that the shell has said
+    /// ended since is done, by its exit code.
+    pub(super) fn setup_command_ended(&mut self, pane_id: PaneId) {
+        let Some(setup) = self.worktree_setups.get_mut(&pane_id) else {
+            return;
+        };
+        let SetupPhase::Running { ended } = setup.phase else {
+            return;
+        };
+        let Some((_, terminal)) = self.terminals.running(pane_id) else {
+            return;
+        };
+        let (now_ended, exit, _) = terminal.launch_probe().commands_ended();
+        if now_ended > ended {
+            setup.phase = match exit {
+                Some(0) => SetupPhase::Succeeded,
+                exit => SetupPhase::Failed(exit),
+            };
+        }
+    }
+
     /// Records `key` as approved, in the database too when there is one (ADR 0084).
     pub(super) fn approve(&mut self, key: String) {
         if let Some(tasks) = self.tasks.as_mut() {
@@ -244,112 +272,90 @@ impl RuntimeState {
     }
 }
 
-/// Moves the setup of `pane_id`'s worktree on, from the Pane's monitor: types an approved
-/// one once its shell is at the prompt, as a clone is (ADR 0059), and notes its end when
-/// the shell says it ended (OSC 133). A shell that marks no command's end, keys the person
-/// typed first or a prompt that never comes leave the command printed for the person.
-/// Whether it still has something to do.
-pub(super) fn drive_worktree_setup(
-    state: &Arc<Mutex<RuntimeState>>,
-    pane_id: PaneId,
-    instance_id: u64,
-) -> bool {
-    let (phase, probe, typed, script) = {
-        let state = state.lock().or_abort();
-        let Some(setup) = state.worktree_setups.get(&pane_id) else {
-            return false;
+/// An approved setup, typed once its Pane's shell is at the prompt, as a clone is
+/// (ADR 0059); its end is noted when the shell says it ended (OSC 133,
+/// `setup_command_ended`). A shell that marks no command's end, keys the person typed first
+/// or a prompt that never comes leave the command printed for the person.
+struct SetupInput {
+    deadline: Instant,
+    directory: PathBuf,
+    script: String,
+    /// The script's file, once written.
+    file: Option<PathBuf>,
+    /// How many commands the shell had said ended when it was typed.
+    ended: u64,
+}
+
+impl PendingInput for SetupInput {
+    fn kind(&self) -> InputKind {
+        InputKind::Setup
+    }
+
+    fn deadline(&self) -> Instant {
+        self.deadline
+    }
+
+    fn step(&mut self, probe: &condr_core::TerminalLaunchProbe, typed: bool) -> Step {
+        let file = match &self.file {
+            Some(file) => file,
+            None => match write_script(&self.directory, "setup", &self.script) {
+                Ok(file) => self.file.insert(file),
+                Err(error) => return Step::Fail(format!("cannot write it: {error}")),
+            },
         };
-        if setup.phase.settled() {
-            return false;
+        let (ended, _, announced) = probe.commands_ended();
+        self.ended = ended;
+        if typed {
+            Step::Fail("keys reached the Pane first".into())
+        } else if Instant::now() >= self.deadline {
+            Step::Expired
+        } else {
+            match probe.readiness() {
+                ShellReadiness::Ready(shell) if announced => {
+                    match condr_core::script_command(&shell, file) {
+                        Ok(line) => Step::Type(line),
+                        Err(error) => Step::Fail(error.to_string()),
+                    }
+                }
+                ShellReadiness::Ready(_) => Step::Fail(
+                    "the shell marks no command's end, so Condr cannot wait for it".into(),
+                ),
+                ShellReadiness::Starting | ShellReadiness::Busy => Step::Wait,
+            }
         }
-        if !state.terminal_is_current(pane_id, instance_id) {
-            return false;
-        }
-        let Some(terminal) = state.terminals.get(pane_id) else {
-            return false;
+    }
+
+    fn finish(
+        self: Box<Self>,
+        state: &mut RuntimeState,
+        pane_id: PaneId,
+        end: End,
+    ) -> Option<Then> {
+        let phase = match end {
+            End::Typed => SetupPhase::Running { ended: self.ended },
+            End::Refused => return None,
+            End::Failed(_) | End::Expired => {
+                let reason = match end {
+                    End::Failed(reason) => reason,
+                    _ => "the shell did not reach its prompt in 30 seconds".into(),
+                };
+                // A script that could not be written leaves nothing to run.
+                if let Some(file) = &self.file {
+                    state.print_in_pane(
+                        pane_id,
+                        &format!(
+                            "Condr did not run the setup: {reason}. Run: {}",
+                            plain_command(file)
+                        ),
+                    );
+                }
+                SetupPhase::Skipped(reason)
+            }
         };
-        (
-            setup.phase.clone(),
-            terminal.launch_probe(),
-            terminal.typed(),
-            (
-                state.scripts_directory.clone(),
-                setup.commands.setup.clone().unwrap_or_default(),
-            ),
-        )
-    };
-    let settle = |phase: SetupPhase| {
-        let mut state = state.lock().or_abort();
         if let Some(setup) = state.worktree_setups.get_mut(&pane_id) {
             setup.phase = phase;
         }
-    };
-    match phase {
-        SetupPhase::Running { ended } => {
-            let (now_ended, exit, _) = probe.commands_ended();
-            if now_ended > ended {
-                settle(match exit {
-                    Some(0) => SetupPhase::Succeeded,
-                    exit => SetupPhase::Failed(exit),
-                });
-                return false;
-            }
-            true
-        }
-        SetupPhase::Queued { deadline } => {
-            let file = match write_script(&script.0, "setup", &script.1) {
-                Ok(file) => file,
-                Err(error) => {
-                    settle(SetupPhase::Skipped(format!("cannot write it: {error}")));
-                    return false;
-                }
-            };
-            let plain = plain_command(&file);
-            let (ended, _, announced) = probe.commands_ended();
-            let line = if typed {
-                Err("keys reached the Pane first".to_owned())
-            } else if Instant::now() >= deadline {
-                Err("the shell did not reach its prompt in 30 seconds".to_owned())
-            } else {
-                match probe.readiness() {
-                    ShellReadiness::Ready(shell) if announced => {
-                        condr_core::script_command(&shell, &file).map_err(|error| error.to_string())
-                    }
-                    ShellReadiness::Ready(_) => Err(
-                        "the shell marks no command's end, so Condr cannot wait for it".to_owned(),
-                    ),
-                    ShellReadiness::Starting | ShellReadiness::Busy => return true,
-                }
-            };
-            let mut guard = state.lock().or_abort();
-            if !guard.terminal_is_current(pane_id, instance_id) {
-                return false;
-            }
-            let submitted = line.and_then(|line| {
-                guard
-                    .terminals
-                    .get(pane_id)
-                    .expect("current")
-                    .submit(&line)
-                    .map_err(|error| error.to_string())
-            });
-            let phase = match submitted {
-                Ok(()) => SetupPhase::Running { ended },
-                Err(reason) => {
-                    guard.print_in_pane(
-                        pane_id,
-                        &format!("Condr did not run the setup: {reason}. Run: {plain}"),
-                    );
-                    SetupPhase::Skipped(reason)
-                }
-            };
-            let running = matches!(phase, SetupPhase::Running { .. });
-            if let Some(setup) = guard.worktree_setups.get_mut(&pane_id) {
-                setup.phase = phase;
-            }
-            running
-        }
-        _ => false,
+        None
     }
 }
 
@@ -398,9 +404,9 @@ fn plain_command(file: &Path) -> String {
 const RESTART_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// A run configuration's command, until its Tab's shell is at the prompt (ADR 0084,
-/// ADR 0088).
-#[derive(Clone)]
-pub(super) struct PendingRun {
+/// ADR 0088). A restart whose command outlasts its Ctrl+C closes the Tab and runs the
+/// command in a new one.
+struct PendingRun {
     script: PathBuf,
     deadline: Instant,
     /// Into the Tab where it ran before: keys typed there since do not stop it, but a
@@ -411,7 +417,6 @@ pub(super) struct PendingRun {
 
 /// The run configuration's Tab, closed for a new one when the command Rerun stopped with
 /// Ctrl+C still runs at the deadline.
-#[derive(Clone)]
 pub(super) struct RunRestart {
     pub(super) workspace_id: WorkspaceId,
     pub(super) tab_id: condr_core::TabId,
@@ -420,14 +425,14 @@ pub(super) struct RunRestart {
 
 impl RuntimeState {
     pub(super) fn queue_run(&mut self, pane_id: PaneId, script: PathBuf) {
-        self.pending_runs.insert(
+        self.terminals.queue_input(
             pane_id,
-            PendingRun {
+            Box::new(PendingRun {
                 script,
                 deadline: Instant::now() + PROMPT_TIMEOUT,
                 again: false,
                 restart: None,
-            },
+            }),
         );
     }
 
@@ -443,14 +448,14 @@ impl RuntimeState {
         } else {
             PROMPT_TIMEOUT
         };
-        self.pending_runs.insert(
+        self.terminals.queue_input(
             pane_id,
-            PendingRun {
+            Box::new(PendingRun {
                 script,
                 deadline: Instant::now() + wait,
                 again: true,
                 restart,
-            },
+            }),
         );
     }
 
@@ -473,69 +478,63 @@ impl RuntimeState {
     }
 }
 
-/// Types the Pane's pending run configuration command once its shell is at the prompt, as
-/// a clone is, and says whether one is still pending. A restart whose command outlasts its
-/// Ctrl+C closes the Tab and runs the command in a new one.
-pub(super) fn type_pending_run(
-    state: &Arc<Mutex<RuntimeState>>,
-    lifecycle: &Arc<ServerLifecycle>,
-    pane_id: PaneId,
-    instance_id: u64,
-) -> bool {
-    let (run, probe, typed) = {
-        let state = state.lock().or_abort();
-        let Some(run) = state.pending_runs.get(&pane_id).cloned() else {
-            return false;
-        };
-        if !state.terminal_is_current(pane_id, instance_id) {
-            return false;
-        }
-        let terminal = state.terminals.get(pane_id).expect("current");
-        (run, terminal.launch_probe(), terminal.typed())
-    };
-    let (_, _, announced) = probe.commands_ended();
-    let line = if run.again && !announced {
-        // Condr cannot tell the command ended: showing its Tab is all Run does.
-        state.lock().or_abort().pending_runs.remove(&pane_id);
-        return false;
-    } else if typed && !run.again {
-        Err("keys reached the Pane first".to_owned())
-    } else if Instant::now() >= run.deadline {
-        if let Some(restart) = run.restart {
-            state.lock().or_abort().pending_runs.remove(&pane_id);
-            restart_in_new_tab(state, lifecycle, restart, run.script);
-            return false;
-        }
-        Err("the shell did not reach its prompt in 30 seconds".to_owned())
-    } else {
-        match probe.readiness() {
-            ShellReadiness::Ready(shell) => {
-                condr_core::script_command(&shell, &run.script).map_err(|error| error.to_string())
-            }
-            ShellReadiness::Starting | ShellReadiness::Busy => return true,
-        }
-    };
-    let mut guard = state.lock().or_abort();
-    if !guard.terminal_is_current(pane_id, instance_id)
-        || guard.pending_runs.remove(&pane_id).is_none()
-    {
-        return false;
+impl PendingInput for PendingRun {
+    fn kind(&self) -> InputKind {
+        InputKind::Run
     }
-    if let Err(reason) = line.and_then(|line| {
-        guard
-            .terminals
-            .get(pane_id)
-            .expect("current")
-            .submit(&line)
-            .map_err(|error| error.to_string())
-    }) {
-        let plain = plain_command(&run.script);
-        guard.print_in_pane(
+
+    fn deadline(&self) -> Instant {
+        self.deadline
+    }
+
+    fn step(&mut self, probe: &condr_core::TerminalLaunchProbe, typed: bool) -> Step {
+        let (_, _, announced) = probe.commands_ended();
+        if self.again && !announced {
+            // Condr cannot tell the command ended: showing its Tab is all Run does.
+            Step::Drop
+        } else if typed && !self.again {
+            Step::Fail("keys reached the Pane first".into())
+        } else if Instant::now() >= self.deadline {
+            Step::Expired
+        } else {
+            match probe.readiness() {
+                ShellReadiness::Ready(shell) => {
+                    match condr_core::script_command(&shell, &self.script) {
+                        Ok(line) => Step::Type(line),
+                        Err(error) => Step::Fail(error.to_string()),
+                    }
+                }
+                ShellReadiness::Starting | ShellReadiness::Busy => Step::Wait,
+            }
+        }
+    }
+
+    fn finish(
+        self: Box<Self>,
+        state: &mut RuntimeState,
+        pane_id: PaneId,
+        end: End,
+    ) -> Option<Then> {
+        let reason = match end {
+            End::Typed | End::Refused => return None,
+            End::Expired => {
+                if let Some(restart) = self.restart {
+                    let script = self.script;
+                    return Some(Box::new(move |state, lifecycle| {
+                        restart_in_new_tab(state, lifecycle, restart, script);
+                    }));
+                }
+                "the shell did not reach its prompt in 30 seconds".into()
+            }
+            End::Failed(reason) => reason,
+        };
+        let plain = plain_command(&self.script);
+        state.print_in_pane(
             pane_id,
             &format!("Condr did not run the command: {reason}. Run: {plain}"),
         );
+        None
     }
-    false
 }
 
 /// Closes the Tab whose command would not stop and runs it in a new one, as IDEA's Rerun

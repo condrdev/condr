@@ -78,14 +78,7 @@ impl Fixture {
     }
 
     fn agents(&self, agents: Vec<AgentInstallation>) {
-        self.handle
-            .state
-            .lock()
-            .unwrap()
-            .tasks
-            .as_mut()
-            .unwrap()
-            .agents = Some(agents);
+        self.handle.state.lock().unwrap().launch_hooks.agents = Some(agents);
     }
 
     fn session(&self) -> Session {
@@ -821,9 +814,7 @@ fn a_server_stopped_mid_start_keeps_the_workspace_without_a_task() {
         .state
         .lock()
         .unwrap()
-        .tasks
-        .as_mut()
-        .unwrap()
+        .launch_hooks
         .shells_busy = true;
 
     let server_id = connection.overview().server_id;

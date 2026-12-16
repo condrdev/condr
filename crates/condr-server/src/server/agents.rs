@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use condr_core::protocol::{AgentCommand, AgentError, AgentInfo, AgentResponse};
 use condr_core::{AgentKind, AgentState};
 
+use super::pane_input::{End, InputKind, PendingInput, Step, Then};
 use super::*;
 
 const MAX_AGENT_TIMEOUT_MS: u64 = 300_000;
@@ -16,9 +17,8 @@ pub(super) struct AgentControl {
     pub(super) waiters: HashMap<u64, AgentWaiter>,
 }
 
-#[derive(Clone)]
+/// A recovered Pane's Agent resume, from its queueing until its Agent appears.
 struct RestoringAgent {
-    resume: condr_core::AgentResume,
     deadline: Instant,
     submitted: bool,
 }
@@ -120,74 +120,96 @@ pub(super) fn handle_hooks(
     false
 }
 
-/// Prepares a native resume outside the Session lock, then verifies the same Terminal
-/// still owns the reservation before enqueueing it once.
-pub(super) fn resume_agent(
+/// A recovered Pane's Agent resume, typed once its shell is at the prompt (ADR 0005). It
+/// looks at the shell only every `RESUME_RETRY_INTERVAL`.
+struct ResumeInput {
+    resume: condr_core::AgentResume,
+    deadline: Instant,
+    next_check: Instant,
+}
+
+impl PendingInput for ResumeInput {
+    fn kind(&self) -> InputKind {
+        InputKind::Resume
+    }
+
+    fn deadline(&self) -> Instant {
+        self.deadline
+    }
+
+    fn step(&mut self, probe: &condr_core::TerminalLaunchProbe, _typed: bool) -> Step {
+        let now = Instant::now();
+        if now >= self.deadline {
+            return Step::Expired;
+        }
+        if now < self.next_check {
+            return Step::Wait;
+        }
+        self.next_check = now + RESUME_RETRY_INTERVAL;
+        if !probe.is_ready() {
+            return Step::Wait;
+        }
+        // Session validation bounds the ID to a plain token; the shell resolves the CLI.
+        Step::Type(format!(
+            "{} {}",
+            self.resume.kind.spec().executable,
+            self.resume.args().join(" "),
+        ))
+    }
+
+    /// Only while the Pane still holds the reservation and no Agent runs there.
+    fn typing(&mut self, state: &RuntimeState, pane_id: PaneId) -> bool {
+        if !state.resume_reserved(pane_id) {
+            return false;
+        }
+        let (_, terminal) = state.terminals.running(pane_id).expect("current");
+        terminal.restore_agent(self.resume.clone());
+        true
+    }
+
+    fn finish(
+        self: Box<Self>,
+        state: &mut RuntimeState,
+        pane_id: PaneId,
+        end: End,
+    ) -> Option<Then> {
+        let reason = match end {
+            End::Typed => {
+                if let Some(restoring) = state.agent_control.resumes.get_mut(&pane_id) {
+                    restoring.submitted = true;
+                }
+                return None;
+            }
+            End::Refused => return None,
+            End::Failed(reason) => reason,
+            End::Expired => "agent resume timed out".into(),
+        };
+        if state.resume_reserved(pane_id) {
+            state.report_resume_failure(pane_id, &reason);
+            state.agent_control.resumes.remove(&pane_id);
+        }
+        None
+    }
+}
+
+/// After a resume was typed, from the Pane's probe: one whose Agent has not appeared by
+/// its deadline is reported. Whether it is still watched.
+pub(super) fn watch_resume(
     state: &Arc<Mutex<RuntimeState>>,
     pane_id: PaneId,
     instance_id: u64,
 ) -> bool {
-    let (resume, probe) = {
-        let state = state.lock().or_abort();
-        if !state.terminal_is_current(pane_id, instance_id)
-            || state.agent_control.live.contains_key(&pane_id)
-        {
-            return false;
-        }
-        let Some(resume) = state.agent_control.resumes.get(&pane_id) else {
-            return false;
-        };
-        let (_, terminal) = state.terminals.running(pane_id).expect("current");
-        (resume.clone(), terminal.launch_probe())
-    };
-    let result = if Instant::now() >= resume.deadline {
-        Err(io::Error::new(
-            io::ErrorKind::TimedOut,
-            "agent resume timed out",
-        ))
-    } else if resume.submitted || !probe.is_ready() {
-        return true;
-    } else {
-        // Session validation bounds the ID to a plain token; the shell resolves the CLI.
-        Ok(format!(
-            "{} {}",
-            resume.resume.kind.spec().executable,
-            resume.resume.args().join(" "),
-        ))
-    };
     let mut state = state.lock().or_abort();
-    if !state.terminal_is_current(pane_id, instance_id)
-        || state.agent_control.live.contains_key(&pane_id)
-        || !state.agent_control.resumes.contains_key(&pane_id)
-    {
+    if !state.terminal_is_current(pane_id, instance_id) || !state.resume_reserved(pane_id) {
         return false;
     }
-    let result = result.and_then(|command| {
-        let (_, terminal) = state.terminals.running(pane_id).expect("current");
-        terminal.restore_agent(resume.resume);
-        terminal.submit(&command)
-    });
-    match result {
-        Ok(()) => {
-            state
-                .agent_control
-                .resumes
-                .get_mut(&pane_id)
-                .expect("reserved resume")
-                .submitted = true;
-            true
-        }
-        Err(error)
-            if error.kind() == io::ErrorKind::WouldBlock && Instant::now() < resume.deadline =>
-        {
-            true
-        }
-        Err(error) => {
-            state.report_resume_failure(pane_id, &error.to_string());
-            state.agent_control.resumes.remove(&pane_id);
-            false
-        }
+    let restoring = &state.agent_control.resumes[&pane_id];
+    if !restoring.submitted || Instant::now() < restoring.deadline {
+        return true;
     }
+    state.report_resume_failure(pane_id, "agent resume timed out");
+    state.agent_control.resumes.remove(&pane_id);
+    false
 }
 
 impl RuntimeState {
@@ -205,15 +227,29 @@ impl RuntimeState {
             else {
                 continue;
             };
+            let deadline = Instant::now() + Duration::from_secs(30);
             self.agent_control.resumes.insert(
                 pane_id,
                 RestoringAgent {
-                    resume: resume.clone(),
-                    deadline: Instant::now() + Duration::from_secs(30),
+                    deadline,
                     submitted: false,
                 },
             );
+            self.terminals.queue_input(
+                pane_id,
+                Box::new(ResumeInput {
+                    resume: resume.clone(),
+                    deadline,
+                    next_check: Instant::now(),
+                }),
+            );
         }
+    }
+
+    /// Whether `pane_id` holds a resume reservation with no Agent running there yet.
+    fn resume_reserved(&self, pane_id: PaneId) -> bool {
+        !self.agent_control.live.contains_key(&pane_id)
+            && self.agent_control.resumes.contains_key(&pane_id)
     }
 
     fn report_resume_failure(&self, pane_id: PaneId, reason: &str) {
@@ -617,6 +653,7 @@ impl RuntimeState {
         let previous = self.agent_control.live.get(&pane_id).copied();
         if next.is_some() {
             self.agent_control.resumes.remove(&pane_id);
+            self.terminals.remove_input(pane_id, InputKind::Resume);
         }
         match next {
             Some(kind) => {
@@ -802,11 +839,10 @@ impl RuntimeState {
         self.forget_agent_control(pane_id);
     }
 
-    /// Forgets what the Server meant to type into a Pane that is gone, a clone included.
+    /// Forgets a Pane's worktree setup and Agent tracking once its Terminal is gone or
+    /// replaced; what waited to be typed went with the Terminal.
     pub(super) fn forget_agent_control(&mut self, pane_id: PaneId) {
-        self.pending_clones.remove(&pane_id);
         self.worktree_setups.remove(&pane_id);
-        self.pending_runs.remove(&pane_id);
         self.agent_control.resumes.remove(&pane_id);
         self.agent_control.names.remove(&pane_id);
         self.agent_control.live.remove(&pane_id);

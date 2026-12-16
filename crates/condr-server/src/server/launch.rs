@@ -2,6 +2,7 @@
 //! (ADR 0068) and a Team run's Leader and Members do (ADR 0082): find the Agent on PATH,
 //! wait for the shell, type its command. Typing is the commit point.
 
+use super::pane_input::TypeError;
 use super::*;
 use condr_core::AgentKind;
 use condr_core::agent_discovery::AgentInstallation;
@@ -21,19 +22,23 @@ pub(super) enum LaunchFailure {
     Failed(String),
 }
 
+/// What a test puts in place of this Device's agents and shells.
+#[cfg(test)]
+#[derive(Default)]
+pub(super) struct TestHooks {
+    /// The agents started in place of the ones on PATH.
+    pub(super) agents: Option<Vec<AgentInstallation>>,
+    /// Makes every Pane's shell look busy, which a test stops the Server under.
+    pub(super) shells_busy: bool,
+}
+
 /// The Agent's installation on this Device's PATH, or a test's stand-in.
 pub(super) fn installation(
     state: &Arc<Mutex<RuntimeState>>,
     agent: AgentKind,
 ) -> Option<AgentInstallation> {
     #[cfg(test)]
-    if let Some(agents) = state
-        .lock()
-        .or_abort()
-        .tasks
-        .as_ref()
-        .and_then(|tasks| tasks.agents.clone())
-    {
+    if let Some(agents) = state.lock().or_abort().launch_hooks.agents.clone() {
         return agents
             .into_iter()
             .find(|installation| installation.kind == agent);
@@ -93,12 +98,7 @@ pub(super) fn type_command(
         // `command` looks at the shell itself: a prompt hook's child still running reads
         // as busy, which passes like a shell still starting.
         #[cfg(test)]
-        let busy = state
-            .lock()
-            .or_abort()
-            .tasks
-            .as_ref()
-            .is_some_and(|tasks| tasks.shells_busy);
+        let busy = state.lock().or_abort().launch_hooks.shells_busy;
         #[cfg(not(test))]
         let busy = false;
         let command = if busy {
@@ -118,25 +118,23 @@ pub(super) fn type_command(
             Err(io) => return Err(LaunchFailure::Failed(io.to_string())),
         };
         let mut state = state.lock().or_abort();
-        if !state.terminal_is_current(pane_id, instance)
-            || state.session.workspace(workspace_id).is_none()
-        {
+        if state.session.workspace(workspace_id).is_none() {
             return Err(LaunchFailure::Gone);
         }
-        match state
-            .terminals
-            .get(pane_id)
-            .expect("current")
-            .submit(&command)
-        {
+        match super::pane_input::type_into(&state, pane_id, instance, &command) {
             Ok(()) => {}
-            // The input queue is full for a moment.
-            Err(io) if io.kind() == io::ErrorKind::WouldBlock && Instant::now() < deadline => {
+            Err(TypeError::Gone) => return Err(LaunchFailure::Gone),
+            Err(TypeError::Full) if Instant::now() < deadline => {
                 drop(state);
                 thread::sleep(PROMPT_POLL_INTERVAL);
                 continue;
             }
-            Err(io) => return Err(LaunchFailure::Failed(io.to_string())),
+            Err(TypeError::Full) => {
+                return Err(LaunchFailure::Failed(
+                    io::Error::from(io::ErrorKind::WouldBlock).to_string(),
+                ));
+            }
+            Err(TypeError::Failed(reason)) => return Err(LaunchFailure::Failed(reason)),
         }
         commit(&mut state);
         return Ok(());

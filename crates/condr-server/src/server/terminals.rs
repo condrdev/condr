@@ -1,9 +1,13 @@
 //! What the Server keeps of each Pane's Terminal: the runtime through running, closing and
-//! exited, the instance that names the running one, its latest view, and what it reported
-//! of itself (title, progress, a running command, a bell no one has looked at). Nothing
-//! else reaches these; a Pane's whole entry goes when the Pane closes.
+//! exited, the instance that names the running one and what waits to be typed into it
+//! (`pane_input`), its latest view, and what it reported of itself (title, progress, a
+//! running command, a bell no one has looked at). Nothing else reaches these; a Pane's
+//! whole entry goes when the Pane closes.
 
+use super::pane_input::{InputKind, PendingInput};
 use super::*;
+use condr_core::TerminalLaunchProbe;
+use std::collections::VecDeque;
 
 pub(super) struct Terminals {
     panes: std::collections::HashMap<PaneId, PaneTerminal>,
@@ -28,11 +32,20 @@ enum Lifecycle {
     Running {
         runtime: TerminalRuntime,
         instance: u64,
+        input: InputQueue,
     },
     /// Taken out to end off the lock; `exited` when its program had already ended.
     Closing { exited: bool },
     /// Its program ended; the runtime stays for its last view and its scrollback.
     Exited { runtime: TerminalRuntime },
+}
+
+/// What waits to be typed into a running Terminal, first in first.
+#[derive(Default)]
+struct InputQueue {
+    waiting: VecDeque<Box<dyn PendingInput>>,
+    /// The kind `take_input` took out, until it goes back or ends.
+    taken: Option<InputKind>,
 }
 
 /// Where a Pane's Terminal is; a Pane that has none has no phase.
@@ -67,8 +80,103 @@ impl Terminals {
             hyperlinks,
             producer_frame: None,
         });
-        pane.lifecycle = Lifecycle::Running { runtime, instance };
+        pane.lifecycle = Lifecycle::Running {
+            runtime,
+            instance,
+            input: InputQueue::default(),
+        };
         instance
+    }
+
+    /// `input` waits for the Pane's running Terminal, in place of one of its kind; a Pane
+    /// with none drops it.
+    pub(super) fn queue_input(&mut self, pane_id: PaneId, input: Box<dyn PendingInput>) {
+        let Some(queue) = self.input_mut(pane_id) else {
+            return;
+        };
+        match queue
+            .waiting
+            .iter_mut()
+            .find(|queued| queued.kind() == input.kind())
+        {
+            Some(queued) => *queued = input,
+            None => queue.waiting.push_back(input),
+        }
+    }
+
+    /// The first input waiting for the running Terminal `instance`, taken out to be
+    /// looked at off the lock, with the shell's probe and whether keys reached it first.
+    /// It still counts as waiting until `return_input` or `input_ended`.
+    pub(super) fn take_input(
+        &mut self,
+        pane_id: PaneId,
+        instance: u64,
+    ) -> Option<(Box<dyn PendingInput>, TerminalLaunchProbe, bool)> {
+        let Some(PaneTerminal {
+            lifecycle:
+                Lifecycle::Running {
+                    runtime,
+                    instance: running,
+                    input,
+                },
+            ..
+        }) = self.panes.get_mut(&pane_id)
+        else {
+            return None;
+        };
+        if *running != instance {
+            return None;
+        }
+        let first = input.waiting.pop_front()?;
+        input.taken = Some(first.kind());
+        Some((first, runtime.launch_probe(), runtime.typed()))
+    }
+
+    /// An input taken out goes back first, unless one of its kind took its place.
+    pub(super) fn return_input(&mut self, pane_id: PaneId, input: Box<dyn PendingInput>) {
+        let Some(queue) = self.input_mut(pane_id) else {
+            return;
+        };
+        queue.taken = None;
+        if !queue
+            .waiting
+            .iter()
+            .any(|queued| queued.kind() == input.kind())
+        {
+            queue.waiting.push_front(input);
+        }
+    }
+
+    /// The input taken out ended.
+    pub(super) fn input_ended(&mut self, pane_id: PaneId) {
+        if let Some(queue) = self.input_mut(pane_id) {
+            queue.taken = None;
+        }
+    }
+
+    /// Whether an input of `kind` waits for the Pane's running Terminal.
+    pub(super) fn has_input(&self, pane_id: PaneId, kind: InputKind) -> bool {
+        matches!(
+            self.panes.get(&pane_id).map(|pane| &pane.lifecycle),
+            Some(Lifecycle::Running { input, .. })
+                if input.taken == Some(kind)
+                    || input.waiting.iter().any(|queued| queued.kind() == kind)
+        )
+    }
+
+    /// An input of `kind` no longer waits; one taken out is still looked at, and decides
+    /// for itself under the lock.
+    pub(super) fn remove_input(&mut self, pane_id: PaneId, kind: InputKind) {
+        if let Some(queue) = self.input_mut(pane_id) {
+            queue.waiting.retain(|queued| queued.kind() != kind);
+        }
+    }
+
+    fn input_mut(&mut self, pane_id: PaneId) -> Option<&mut InputQueue> {
+        match &mut self.panes.get_mut(&pane_id)?.lifecycle {
+            Lifecycle::Running { input, .. } => Some(input),
+            _ => None,
+        }
     }
 
     /// The running Terminal `instance` comes out to end off the lock; the Pane is closing.
@@ -159,7 +267,9 @@ impl Terminals {
     /// The Pane's running Terminal and its instance.
     pub(super) fn running(&self, pane_id: PaneId) -> Option<(u64, &TerminalRuntime)> {
         match &self.panes.get(&pane_id)?.lifecycle {
-            Lifecycle::Running { runtime, instance } => Some((*instance, runtime)),
+            Lifecycle::Running {
+                runtime, instance, ..
+            } => Some((*instance, runtime)),
             _ => None,
         }
     }
@@ -169,7 +279,9 @@ impl Terminals {
         self.panes
             .iter()
             .filter_map(|(&pane_id, pane)| match &pane.lifecycle {
-                Lifecycle::Running { runtime, instance } => Some((pane_id, *instance, runtime)),
+                Lifecycle::Running {
+                    runtime, instance, ..
+                } => Some((pane_id, *instance, runtime)),
                 _ => None,
             })
     }

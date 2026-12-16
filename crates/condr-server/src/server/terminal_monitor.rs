@@ -285,11 +285,10 @@ fn probe_until_closed(
     state: &Arc<Mutex<RuntimeState>>,
     lifecycle: &Arc<ServerLifecycle>,
 ) {
-    let mut resume_pending = true;
-    let mut resume_retry_at = Instant::now();
-    let mut clone_pending = true;
-    // Something waits to be typed at the prompt or for a command's end: an idle Pane's
-    // slow probe would miss the moment (ADR 0084).
+    let mut resume_watched = true;
+    let mut resume_watch_at = Instant::now();
+    // Something waits to be typed at the prompt: an idle Pane's slow probe would miss the
+    // moment (ADR 0084).
     let mut typing_pending = true;
     let mut cwd_scan_due: Option<Instant> = None;
     loop {
@@ -315,17 +314,12 @@ fn probe_until_closed(
         RuntimeState::panic_if_injected(state, "probe", pane_id.as_u64());
 
         let now = Instant::now();
-        if resume_pending && now >= resume_retry_at {
-            resume_pending = agents::resume_agent(state, pane_id, instance_id);
-            resume_retry_at = now + RESUME_RETRY_INTERVAL;
+        if resume_watched && now >= resume_watch_at {
+            resume_watched = agents::watch_resume(state, pane_id, instance_id);
+            resume_watch_at = now + RESUME_RETRY_INTERVAL;
         }
-        if clone_pending {
-            clone_pending = clones::type_pending_clone(state, pane_id, instance_id);
-        }
-        let setup_pending = worktree_setup::drive_worktree_setup(state, pane_id, instance_id);
-        // A run configuration's Run queues its command at any time (ADR 0088).
-        let run_pending = worktree_setup::type_pending_run(state, lifecycle, pane_id, instance_id);
-        typing_pending = clone_pending || run_pending || setup_pending;
+        // Input is queued at any time, as a run configuration's Run's (ADR 0088).
+        typing_pending = pane_input::drive(state, lifecycle, pane_id, instance_id);
         let agent_update = agent_probe.poll();
         let agent_resume = agent_probe.resume();
         // Debounced behind output: a burst must not turn into a process cwd read per
@@ -527,10 +521,11 @@ pub(super) fn apply_terminal_notices(
             duration_secs: command.duration.as_secs(),
         });
     }
-    if let Some(running) = notices.command_running
-        && state.terminals.set_command_running(pane_id, running)
-    {
-        state.publish_background(SessionEvent::CommandRunningChanged { pane_id, running });
+    if let Some(running) = notices.command_running {
+        if state.terminals.set_command_running(pane_id, running) {
+            state.publish_background(SessionEvent::CommandRunningChanged { pane_id, running });
+        }
+        state.setup_command_ended(pane_id);
     }
     if let Some(progress) = notices.progress
         && state.terminals.set_progress(pane_id, progress)

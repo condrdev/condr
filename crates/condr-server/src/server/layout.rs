@@ -1258,7 +1258,9 @@ pub(super) fn apply_prepared_external_layout(
             // or is about to, shows, or is stopped first, unless several may run at once.
             if let Some(&(tab_id, pane_id)) = tabs.iter().find(|(_, pane_id)| {
                 !state.terminals.command_running(*pane_id)
-                    && !state.pending_runs.contains_key(pane_id)
+                    && !state
+                        .terminals
+                        .has_input(*pane_id, super::pane_input::InputKind::Run)
             }) {
                 state.queue_run_again(pane_id, script, None);
                 return Ok(shown(tab_id, pane_id));

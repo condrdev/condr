@@ -1,6 +1,7 @@
 //! A New Directory and a Clone Repository on the Server (ADR 0059).
 
 use super::*;
+use crate::server::pane_input::InputKind;
 
 #[test]
 fn a_workspace_directory_is_one_new_level_and_goes_again_when_the_workspace_does_not() {
@@ -82,7 +83,12 @@ fn a_pending_clone_gives_way_to_keys_typed_first() {
     let prepared = finish_external_layout(prepared, &ShellLaunch::default())
         .unwrap_or_else(|failure| panic!("{}", failure.message));
     let effect = apply_prepared_external_layout(&mut state, prepared).unwrap();
-    let pane_id = *state.pending_clones.keys().next().expect("a pending clone");
+    let pane_id = state
+        .terminals
+        .iter()
+        .map(|(pane_id, _)| pane_id)
+        .find(|pane_id| state.terminals.has_input(*pane_id, InputKind::Clone))
+        .expect("a pending clone");
     let instance_id = state.terminals.running(pane_id).unwrap().0;
     state
         .terminals
@@ -91,13 +97,15 @@ fn a_pending_clone_gives_way_to_keys_typed_first() {
         .execute(TerminalCommand::Text("ls".into()))
         .unwrap();
     let state = Arc::new(Mutex::new(state));
-    assert!(!crate::server::clones::type_pending_clone(
+    let lifecycle = Arc::new(ServerLifecycle::default());
+    assert!(!crate::server::pane_input::drive(
         &state,
+        &lifecycle,
         pane_id,
         instance_id
     ));
     let state = state.lock().unwrap();
-    assert!(state.pending_clones.is_empty());
+    assert!(!state.terminals.has_input(pane_id, InputKind::Clone));
     let deadline = Instant::now() + Duration::from_secs(5);
     while !state
         .terminals

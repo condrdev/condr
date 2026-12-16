@@ -11,6 +11,7 @@ mod launch;
 mod layout;
 mod local;
 mod pairing;
+mod pane_input;
 mod push;
 mod recovery;
 mod repository_settings;
@@ -565,6 +566,9 @@ struct RuntimeState {
     /// sender.
     #[cfg(test)]
     injected_holds: std::collections::HashMap<(&'static str, u64), std::sync::mpsc::Receiver<()>>,
+    /// What a test puts in place of this Device's agents and shells for a launch.
+    #[cfg(test)]
+    launch_hooks: launch::TestHooks,
     // ponytail: one Session behind one lock for MVP; split the registry/locks when concurrency requires it.
     server_id: ServerId,
     runtime_epoch: RuntimeEpoch,
@@ -575,12 +579,8 @@ struct RuntimeState {
     terminals: Terminals,
     agents: std::collections::HashMap<PaneId, AgentSnapshot>,
     agent_control: AgentControl,
-    /// A Clone Repository's `git clone`, until its Pane's shell is ready (ADR 0059).
-    pending_clones: std::collections::HashMap<PaneId, clones::PendingClone>,
     /// Each new worktree's setup, by its first Pane (ADR 0084).
     worktree_setups: std::collections::HashMap<PaneId, worktree_setup::SetupRun>,
-    /// A run configuration's command until its Tab's shell is ready (ADR 0088).
-    pending_runs: std::collections::HashMap<PaneId, worktree_setup::PendingRun>,
     /// The repository commands the person approved, by key (ADR 0084).
     approvals: std::collections::HashSet<String>,
     /// Where declared scripts are written before they run.
@@ -814,6 +814,8 @@ impl RuntimeState {
             injected_panics: std::collections::HashSet::new(),
             #[cfg(test)]
             injected_holds: std::collections::HashMap::new(),
+            #[cfg(test)]
+            launch_hooks: launch::TestHooks::default(),
             server_id: ServerId(stable_endpoint_id(socket_path)),
             runtime_epoch: RuntimeEpoch(runtime_epoch()),
             session_id: SessionId(1),
@@ -822,9 +824,7 @@ impl RuntimeState {
             terminals: Terminals::new(),
             agents: std::collections::HashMap::new(),
             agent_control: AgentControl::default(),
-            pending_clones: std::collections::HashMap::new(),
             worktree_setups: std::collections::HashMap::new(),
-            pending_runs: std::collections::HashMap::new(),
             approvals: std::collections::HashSet::new(),
             scripts_directory: std::env::temp_dir().join("condr-scripts"),
             agent_unseen: std::collections::HashSet::new(),
