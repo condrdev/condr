@@ -1,90 +1,12 @@
 //! `StartTask` against a real Server, shells and Git (ADR 0068). The Agent is a script
 //! that writes the arguments it was started with.
 
+use super::super::launch::{Fixture, agent_args, wait_for_session};
 use super::*;
 use condr_core::StartPlace;
 use condr_core::agent_discovery::AgentInstallation;
 
-struct Fixture {
-    root: PathBuf,
-    handle: ServerHandle,
-    endpoint: Endpoint,
-    thread: Option<thread::JoinHandle<io::Result<()>>>,
-}
-
 impl Fixture {
-    fn new(name: &str) -> Self {
-        Self::in_data(name, "data")
-    }
-
-    fn in_data(name: &str, data: &str) -> Self {
-        let root = temp(name);
-        let (handle, endpoint, thread) = tasks_server(&root.join(data));
-        Self {
-            root,
-            handle,
-            endpoint,
-            thread: Some(thread),
-        }
-    }
-
-    /// One whose shells mark each command's end, which a worktree's setup waits on (ADR
-    /// 0084): zsh on macOS, whose bash 3.2 marks none, bash elsewhere.
-    fn marking_commands(name: &str) -> Self {
-        let root = temp(name);
-        let config = root.join("config.toml");
-        let shell = if cfg!(target_os = "macos") {
-            "/bin/zsh"
-        } else {
-            "/bin/bash"
-        };
-        std::fs::create_dir_all(&root).unwrap();
-        std::fs::write(&config, format!("[server.terminal]\nshell = '{shell}'\n")).unwrap();
-        let (handle, endpoint, thread) = start_with(
-            ServerConfig::ephemeral(test_endpoint().as_local_path().unwrap())
-                .with_data_directory(root.join("data"))
-                .with_config_path(config),
-        );
-        Self {
-            root,
-            handle,
-            endpoint,
-            thread: Some(thread),
-        }
-    }
-
-    fn connect(&self) -> ClientConnection {
-        ClientConnection::connect(&self.endpoint, hinted()).unwrap()
-    }
-
-    /// Starts `kind` as a script that writes its arguments to `args`, one per line.
-    fn agent(&self, kind: AgentKind, executable: &str) -> PathBuf {
-        let bin = self.root.join("bin");
-        std::fs::create_dir_all(&bin).unwrap();
-        let args = self.root.join(format!("{executable}.args"));
-        let script = bin.join(executable);
-        std::fs::write(
-            &script,
-            format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\n", args.display()),
-        )
-        .unwrap();
-        use std::os::unix::fs::PermissionsExt as _;
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-        self.agents(vec![AgentInstallation {
-            kind,
-            executable: script,
-        }]);
-        args
-    }
-
-    fn agents(&self, agents: Vec<AgentInstallation>) {
-        self.handle.state.lock().unwrap().launch_hooks.agents = Some(agents);
-    }
-
-    fn session(&self) -> Session {
-        Session::restore(self.handle.snapshot()).unwrap()
-    }
-
     fn file(&self, task: TaskId) -> PathBuf {
         self.handle
             .state
@@ -94,47 +16,6 @@ impl Fixture {
             .as_ref()
             .unwrap()
             .file(task)
-    }
-
-    /// A repository with one commit, and a Workspace open on it.
-    fn repository(&self, connection: &mut ClientConnection) -> (PathBuf, WorkspaceId) {
-        let repository = self.root.join("api");
-        std::fs::create_dir_all(&repository).unwrap();
-        run_git(&repository, &["init", "-q", "-b", "main"]);
-        run_git(&repository, &["config", "user.name", "Condr Tests"]);
-        run_git(
-            &repository,
-            &["config", "user.email", "condr@example.invalid"],
-        );
-        run_git(&repository, &["config", "commit.gpgsign", "false"]);
-        std::fs::write(repository.join("README.md"), "api\n").unwrap();
-        run_git(&repository, &["add", "README.md"]);
-        run_git(&repository, &["commit", "-q", "-m", "initial"]);
-        let workspace = self.workspace(connection, &repository);
-        (repository, workspace)
-    }
-
-    fn workspace(&self, connection: &mut ClientConnection, root: &std::path::Path) -> WorkspaceId {
-        match connection
-            .layout(LayoutCommand::CreateWorkspace {
-                root_directory: root.to_path_buf(),
-                name: None,
-            })
-            .unwrap()
-        {
-            Ok(LayoutResult::WorkspaceCreated { workspace_id, .. }) => workspace_id,
-            other => panic!("{other:?}"),
-        }
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        self.handle.stop();
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
-        let _ = std::fs::remove_dir_all(&self.root);
     }
 }
 
@@ -175,19 +56,6 @@ fn start_task(
             } => (workspace_id, tab_id, pane_id),
             other => panic!("{other:?}"),
         })
-}
-
-/// What the Agent was started with, once its shell ran it.
-fn agent_args(args: &std::path::Path) -> Vec<String> {
-    for _ in 0..600 {
-        if let Ok(text) = std::fs::read_to_string(args)
-            && text.ends_with('\n')
-        {
-            return text.lines().map(str::to_owned).collect();
-        }
-        thread::sleep(Duration::from_millis(50));
-    }
-    panic!("the Agent never started");
 }
 
 fn get(connection: &mut ClientConnection, task: TaskId) -> Task {
@@ -679,17 +547,6 @@ fn a_data_directory_a_cmd_shim_refuses_fails_the_agent_step() {
         1
     );
     assert_eq!(get(&mut connection, task).workspace, None);
-}
-
-/// Waits until `done` holds of the Session.
-fn wait_for_session(fixture: &Fixture, done: impl Fn(&Session) -> bool) {
-    for _ in 0..400 {
-        if done(&fixture.session()) {
-            return;
-        }
-        thread::sleep(Duration::from_millis(50));
-    }
-    panic!("the Session never got there");
 }
 
 fn archive(

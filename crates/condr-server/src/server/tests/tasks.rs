@@ -7,7 +7,7 @@ use condr_core::{
     AgentKind, LastPlace, Task, TaskCommand, TaskError, TaskId, TaskResponse, task_error,
 };
 
-fn temp(name: &str) -> PathBuf {
+pub(super) fn temp(name: &str) -> PathBuf {
     let path = std::env::temp_dir().join(format!("condr-tasks-{name}-{}", unique_suffix()));
     std::fs::create_dir_all(&path).unwrap();
     path
@@ -442,7 +442,7 @@ fn a_server_with_an_unreadable_task_store_starts_with_no_tasks() {
     let _ = std::fs::remove_dir_all(data);
 }
 
-fn start_with(
+pub(super) fn start_with(
     config: ServerConfig,
 ) -> (ServerHandle, Endpoint, thread::JoinHandle<io::Result<()>>) {
     let endpoint = config.local_endpoint();
@@ -463,7 +463,7 @@ fn wait_for(endpoint: &Endpoint) {
     panic!("server did not start");
 }
 
-fn tasks_server(
+pub(super) fn tasks_server(
     data: &std::path::Path,
 ) -> (ServerHandle, Endpoint, thread::JoinHandle<io::Result<()>>) {
     start_with(
@@ -476,7 +476,7 @@ fn stop(handle: ServerHandle, thread: thread::JoinHandle<io::Result<()>>) {
     thread.join().unwrap().unwrap();
 }
 
-fn hinted() -> Hello {
+pub(super) fn hinted() -> Hello {
     Hello {
         tasks: true,
         ..Hello::new("test")

@@ -30,6 +30,8 @@ pub(super) struct TestHooks {
     pub(super) agents: Option<Vec<AgentInstallation>>,
     /// Makes every Pane's shell look busy, which a test stops the Server under.
     pub(super) shells_busy: bool,
+    /// How long a shell has to reach its prompt, in place of [`SHELL_READY_TIMEOUT`].
+    pub(super) shell_ready_timeout: Option<Duration>,
 }
 
 /// The Agent's installation on this Device's PATH, or a test's stand-in.
@@ -82,7 +84,16 @@ pub(super) fn type_command(
     (workspace_id, pane_id): (WorkspaceId, PaneId),
     commit: impl FnOnce(&mut RuntimeState),
 ) -> Result<(), LaunchFailure> {
-    let deadline = Instant::now() + SHELL_READY_TIMEOUT;
+    #[cfg(test)]
+    let timeout = state
+        .lock()
+        .or_abort()
+        .launch_hooks
+        .shell_ready_timeout
+        .unwrap_or(SHELL_READY_TIMEOUT);
+    #[cfg(not(test))]
+    let timeout = SHELL_READY_TIMEOUT;
+    let deadline = Instant::now() + timeout;
     loop {
         if lifecycle.is_stopping() {
             return Err(LaunchFailure::Stopping);

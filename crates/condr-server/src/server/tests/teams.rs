@@ -1,6 +1,7 @@
 //! The Server's Teams and their runs (ADR 0082), on the lock: the Teams kept, which run a
 //! command means, who may lead, where messages wait, and how Panes leaving end a run.
-//! Starting Agents and delivering to them run against real shells in `tests/team_cli.rs`.
+//! Starting Agents runs against real shells in `start`, and from the CLI to delivery in
+//! `tests/team_cli.rs`.
 
 use super::*;
 use condr_core::{
@@ -513,3 +514,6 @@ fn a_connection_outlives_its_team_requests() {
     handle.stop();
     thread.join().unwrap().unwrap();
 }
+
+#[cfg(unix)]
+mod start;

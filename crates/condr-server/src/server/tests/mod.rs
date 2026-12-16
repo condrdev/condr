@@ -3,6 +3,8 @@ mod clipboard_image;
 mod clones;
 mod files;
 mod hooks;
+#[cfg(unix)]
+mod launch;
 mod layout;
 mod pairing;
 mod panics;
