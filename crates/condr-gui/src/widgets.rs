@@ -18,6 +18,7 @@ pub(crate) mod pages;
 pub(crate) mod placeholders;
 pub(crate) mod sidebar_list;
 pub(crate) mod slide;
+pub(crate) mod spinner;
 pub(crate) mod viewer_header;
 
 #[cfg(test)]

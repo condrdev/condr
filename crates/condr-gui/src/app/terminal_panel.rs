@@ -593,7 +593,12 @@ impl Render for TerminalPanel {
                                         .gap_1()
                                         .text_xs()
                                         .text_color(cx.theme().muted_foreground)
-                                        .child(Spinner::new().xsmall())
+                                        .child(
+                                            crate::widgets::spinner::spinner(
+                                                cx.theme().muted_foreground,
+                                            )
+                                            .size_3(),
+                                        )
                                         .child(t!("terminal.pasting_image")),
                                 )
                             })
@@ -745,7 +750,7 @@ fn progress_bar(
     pane_id: PaneId,
     progress: TerminalProgress,
     cx: &App,
-) -> impl IntoElement {
+) -> AnyElement {
     let palette = cx
         .try_global::<TerminalPalette>()
         .cloned()
@@ -757,15 +762,80 @@ fn progress_bar(
         TerminalProgressState::Error => (palette.normal[1], true),
         TerminalProgressState::Paused => (palette.normal[3], true),
     };
+    let id = SharedString::from(format!("terminal-progress-{key}-{}", pane_id.as_u64()));
+    if progress.state == TerminalProgressState::Indeterminate {
+        return indeterminate_bar(id, color, cx).into_any_element();
+    }
     let fallback = if whole { 100.0 } else { 0.0 };
-    Progress::new(SharedString::from(format!(
-        "terminal-progress-{key}-{}",
-        pane_id.as_u64()
-    )))
-    .with_size(px(2.))
-    .color(color)
-    .loading(progress.state == TerminalProgressState::Indeterminate)
-    .value(progress.percent.map_or(fallback, f32::from))
+    Progress::new(id)
+        .with_size(PROGRESS_HEIGHT)
+        .color(color)
+        .value(progress.percent.map_or(fallback, f32::from))
+        .into_any_element()
+}
+
+/// The bar's height, a hairline.
+const PROGRESS_HEIGHT: Pixels = px(2.);
+/// How wide the sweep's sprite is drawn before it is stretched to the Pane: one small tile
+/// whatever the width, where an SVG drawn at the Pane's would be rasterized per width and
+/// cut at GPUI's 8192 device pixels on a wide Pane.
+const SWEEP_TILE: Pixels = px(16.);
+const SWEEP: &[u8] =
+    br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 2"><rect width="16" height="2"/></svg>"#;
+/// One sweep, from a third of the bar in its middle out to its ends as it fades.
+const SWEEP_PERIOD: std::time::Duration = std::time::Duration::from_millis(1500);
+
+/// An indeterminate progress, as Kit's bar is with its track but sweeping otherwise: a
+/// segment grows from the middle to both ends and fades, again and again. The window
+/// stretches it in the scene it already drew (GPUI's timed transformation), so a program
+/// reporting one for an hour renders its Pane no more than one that does not; Kit's
+/// sweep renders it every frame. With motion reduced it stands still in the middle.
+fn indeterminate_bar(id: SharedString, color: Hsla, cx: &App) -> impl IntoElement {
+    let radius = if cx.theme().radius.is_zero() {
+        px(0.)
+    } else {
+        PROGRESS_HEIGHT / 2.
+    };
+    gpui_kit::base::Progress::new(id)
+        .indeterminate(true)
+        .relative()
+        .w_full()
+        .h(PROGRESS_HEIGHT)
+        .rounded(radius)
+        .overflow_hidden()
+        .child(div().absolute().size_full().bg(color.opacity(0.2)))
+        .child(
+            // The sweep scales a tile to the bar's width, which only its bounds know.
+            canvas(
+                move |bounds, window, cx| {
+                    let full = bounds.size.width / SWEEP_TILE;
+                    let mut sweep = svg()
+                        .data(SWEEP)
+                        .w(SWEEP_TILE)
+                        .h(PROGRESS_HEIGHT)
+                        .text_color(color)
+                        .with_timed_transformation(
+                            TimedTransformation::new(SWEEP_PERIOD)
+                                .from(Transformation::scale(size(full / 3., 1.)))
+                                .to(Transformation::scale(size(full, 1.)).with_alpha(0.))
+                                .with_easing(Easing::EaseInOut)
+                                .with_max_fps(30.),
+                        )
+                        .into_any_element();
+                    let origin = point(bounds.center().x - SWEEP_TILE / 2., bounds.origin.y);
+                    sweep.prepaint_as_root(
+                        origin,
+                        size(SWEEP_TILE, PROGRESS_HEIGHT).map(AvailableSpace::Definite),
+                        window,
+                        cx,
+                    );
+                    sweep
+                },
+                |_, mut sweep, window, cx| sweep.paint(window, cx),
+            )
+            .absolute()
+            .size_full(),
+        )
 }
 
 impl Condr {

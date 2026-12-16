@@ -1,4 +1,5 @@
 use super::*;
+use condr_core::{TerminalProgress, TerminalProgressState};
 
 /// Opens a Workspace on the test Server and waits until its first Pane draws.
 fn workspace_with_a_pane(window: &mut VisualTestContext, view: &Entity<Condr>) -> PaneId {
@@ -196,6 +197,106 @@ fn a_terminal_frame_leaves_the_pane_beside_it_alone() {
         panel_renders(window, &view, second),
         second_before + 1,
         "a change to Condr renders every Pane once"
+    );
+}
+
+/// Draws every frame of a second, as a display asked for them, and answers how many times
+/// the Pane rendered beyond the terminal frames that arrived meanwhile: the test Server's
+/// shell may still be drawing its prompt.
+fn renders_over_a_second(
+    window: &mut VisualTestContext,
+    view: &Entity<Condr>,
+    pane_id: PaneId,
+) -> usize {
+    let revision = |window: &mut VisualTestContext| {
+        window.read(|app| view.read(app).terminal(1, pane_id).unwrap().view.revision)
+    };
+    let (renders, frames) = (panel_renders(window, view, pane_id), revision(window));
+    for _ in 0..60 {
+        window
+            .executor()
+            .advance_clock(Duration::from_millis(1000 / 60));
+        window.run_until_parked();
+        window.update(|window, cx| {
+            window.simulate_next_frame(cx);
+            _ = window.draw(cx);
+        });
+    }
+    let frames = usize::try_from(revision(window) - frames).unwrap();
+    (panel_renders(window, view, pane_id) - renders).saturating_sub(frames)
+}
+
+/// An indeterminate progress sweeps in the scene the window already drew: a second of it
+/// renders its Pane not once.
+#[test]
+fn an_indeterminate_progress_renders_its_pane_no_more() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let pane_id = workspace_with_a_pane(window, &view);
+    window.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            let connection = this.connection(1).unwrap();
+            let generation = connection.connect_generation;
+            let message = ServerMessage::Event {
+                server_id: connection.model.server_id().unwrap(),
+                session_id: connection.model.session_id().unwrap(),
+                sequence: connection.model.sequence() + 1,
+                event: SessionEvent::TerminalProgressChanged {
+                    pane_id,
+                    progress: Some(TerminalProgress {
+                        state: TerminalProgressState::Indeterminate,
+                        percent: None,
+                    }),
+                },
+            };
+            if this
+                .handle_incoming(1, generation, Incoming::Message(message), cx)
+                .notify
+            {
+                cx.notify();
+            }
+        });
+    });
+    window.run_until_parked();
+    window.update(|window, cx| _ = window.draw(cx));
+    let selector = format!("terminal-progress-{}", pane_id.as_u64());
+    assert!(window.debug_bounds(leaked_selector(selector)).is_some());
+
+    assert_eq!(
+        renders_over_a_second(window, &view, pane_id),
+        0,
+        "the sweep rendered its Pane again"
+    );
+}
+
+/// A Pane's "Pasting image" spinner turns in the scene the window already drew.
+#[test]
+fn a_pasting_spinner_renders_its_pane_no_more() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let pane_id = workspace_with_a_pane(window, &view);
+    window.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            this.connection_mut(1)
+                .unwrap()
+                .pasting_images
+                .insert(pane_id);
+            cx.notify();
+        });
+    });
+    window.run_until_parked();
+    window.update(|window, cx| _ = window.draw(cx));
+    let selector = format!("terminal-pane-pasting-{}", pane_id.as_u64());
+    assert!(window.debug_bounds(leaked_selector(selector)).is_some());
+
+    assert_eq!(
+        renders_over_a_second(window, &view, pane_id),
+        0,
+        "the spinner rendered its Pane again"
     );
 }
 

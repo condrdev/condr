@@ -94,7 +94,9 @@ impl Condr {
                             .gap_3()
                             .items_center()
                             .child(if busy {
-                                Spinner::new().small().into_any_element()
+                                crate::widgets::spinner::spinner(cx.theme().foreground)
+                                    .size_3p5()
+                                    .into_any_element()
                             } else if deliberate {
                                 Icon::new(crate::widgets::icons::CondrIconName::Circle)
                                     .size_5()
