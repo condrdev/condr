@@ -203,6 +203,66 @@ fn a_shell_not_ready_undoes_a_start_and_an_added_member() {
     );
 }
 
+/// ADR 0082: a failed Start closes the Tab it opened only while the Workspace keeps another:
+/// with the person's own Tabs closed meanwhile, closing it would close their Workspace.
+#[test]
+fn a_failed_team_start_never_closes_the_workspace_by_its_last_tab() {
+    let fixture = Fixture::new("team-last-tab");
+    fixture.agent(AgentKind::Claude, "claude");
+    let mut connection = fixture.connect();
+    let workspace = notes(&fixture, &mut connection);
+    let own = fixture.session().workspace(workspace).unwrap().tabs()[0].id();
+    set_pair(&mut connection);
+    {
+        // Long enough to close the person's Tab while the Start waits.
+        let mut state = fixture.handle.state.lock().unwrap();
+        state.launch_hooks.shells_busy = true;
+        state.launch_hooks.shell_ready_timeout = Some(Duration::from_secs(3));
+    }
+
+    let mut person = fixture.connect();
+    let server_id = connection.overview().server_id;
+    let mut stream = connection.into_stream();
+    condr_core::protocol::write_message(
+        &mut stream,
+        &ClientMessage::Team {
+            server_id,
+            request_id: 1,
+            command: TeamCommand::Start {
+                team: "pair".into(),
+                workspace: Some(workspace),
+                message: None,
+                caller: None,
+            },
+        },
+    )
+    .unwrap();
+    wait_for_session(&fixture, |session| {
+        session.workspace(workspace).unwrap().tabs().len() == 2
+    });
+    assert!(matches!(
+        person
+            .layout(LayoutCommand::CloseTab { tab_id: own })
+            .unwrap(),
+        Ok(LayoutResult::Changed)
+    ));
+    let answer = loop {
+        match read_server(&mut stream) {
+            ServerMessage::Team { result, .. } => break result,
+            _ => continue,
+        }
+    };
+    assert_eq!(answer.unwrap_err().code, team_error::SHELL_NOT_READY);
+    assert_eq!(
+        fixture
+            .session()
+            .workspace(workspace)
+            .map(|workspace| workspace.tabs().len()),
+        Some(1),
+        "the Workspace stays, with the Tab the Start opened"
+    );
+}
+
 /// ADR 0082: a Server that stops while a Start waits for its shell answers that it stops,
 /// and the Tab the Start opened closes with it.
 #[test]

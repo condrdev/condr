@@ -71,7 +71,10 @@ impl Drop for Opened<'_> {
                 (Some(tab_id), _) => Some(LayoutCommand::CloseTab { tab_id }),
                 (None, Some(pane_id)) => Some(LayoutCommand::ClosePane { pane_id }),
                 (None, None) => None,
-            };
+            }
+            // Closing the Workspace's last Tab, or its last Pane, would close a Workspace
+            // the request did not make: what it opened stays instead.
+            .filter(|_| !closes_workspace(&state, self.tab, self.pane));
             // Not through `Layouts`: an undo happens even as the Server stops.
             match command.map(|command| apply_layout_command(&mut state, command)) {
                 Some(Ok(effect)) => {
@@ -87,6 +90,22 @@ impl Drop for Opened<'_> {
         };
         drop(removed);
     }
+}
+
+/// Whether closing `tab`, or else `pane`, leaves its Workspace with nothing, which closes it.
+fn closes_workspace(state: &RuntimeState, tab: Option<TabId>, pane: Option<PaneId>) -> bool {
+    let workspace = match (tab, pane) {
+        (Some(tab_id), _) => state
+            .session
+            .workspaces()
+            .iter()
+            .find(|workspace| workspace.tab(tab_id).is_some()),
+        (None, Some(pane_id)) => state.session.workspace_for_pane(pane_id),
+        (None, None) => None,
+    };
+    workspace.is_some_and(|workspace| {
+        workspace.tabs().len() == 1 && (tab.is_some() || workspace.tabs()[0].panes().len() == 1)
+    })
 }
 
 fn start(

@@ -59,7 +59,7 @@ The Server, following `StartTask`'s steps (ADR 0068):
 2. Waits for the shell, then writes the Leader's Brief to `team-runs/<run id>/leader.md` in its data directory: the Task's title and the path of its task file, when the Workspace holds a Task; the requester's Pane and Agent and its message, or, in a run the user started, that they talk to the Leader in its Pane, that the run has no `requester`, and their message; every Role as `name · Agent · description`; `max_members`; and the commands below with what they do, `requester` among the recipients only in a run that has one, including that Members share the Workspace's files and each should be given its own.
 3. Types the Leader's Agent command with the prompt "Read ‹Brief› first: it says your task, your team and your role.", through `AgentSpec`'s initial-prompt argument and `check_shim`, as ADR 0068 does.
 
-Typing the command is the commit point: a failure before it closes the Tab and records no run; after it nothing is undone. The answer is the run's id, its Tab, and the Leader's Member name and Pane. The Leader's Member name is its Role's name with `-1`, and `leader` always names it.
+Typing the command is the commit point: a failure before it closes the Tab, unless that would close the Workspace with it, as when the person closed their own Tabs meanwhile, and records no run; after it nothing is undone. The answer is the run's id, its Tab, and the Leader's Member name and Pane. The Leader's Member name is its Role's name with `-1`, and `leader` always names it.
 
 ## Members
 
