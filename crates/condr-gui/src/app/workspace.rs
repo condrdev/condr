@@ -938,6 +938,11 @@ impl Render for Condr {
             .sidebar
             .get_or_insert_with(|| cx.new(|cx| super::left_sidebar::LeftSidebar::new(&owner, cx)))
             .clone();
+        let right_sidebar = self
+            .window_view_mut(window)
+            .right_sidebar
+            .get_or_insert_with(|| cx.new(|cx| super::right_sidebar::RightSidebar::new(&owner, cx)))
+            .clone();
         let tasks_board = self.in_tasks_mode(self.window_view(window)).then(|| {
             let owner = cx.entity();
             self.window_view_mut(window)
@@ -1004,7 +1009,8 @@ impl Render for Condr {
         // Drawn while open or shutting.
         let drawn_sidebar = shown_sidebar.as_ref().filter(|_| right_open > 0.);
         let right_header = drawn_sidebar.map(|shown| self.render_right_sidebar_header(shown, cx));
-        let right_column = drawn_sidebar.map(|shown| self.render_right_sidebar(view, shown, cx));
+        let right_column = drawn_sidebar
+            .map(|_| AnyView::from(right_sidebar).cached(StyleRefinement::default().size_full()));
         // The Tab strip's end springs from beside the open sidebar to where it ends with the
         // sidebar shut, by the same amount open as the column, so the title bar and the column
         // settle together. Its shut end is short of the column's by the window controls.

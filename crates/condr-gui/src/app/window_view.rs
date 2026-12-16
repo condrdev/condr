@@ -102,6 +102,8 @@ pub(super) struct WindowView {
     pub(super) page: ContentPage,
     /// The left sidebar's cached view, made at the window's first render.
     pub(super) sidebar: Option<Entity<super::left_sidebar::LeftSidebar>>,
+    /// The right sidebar's cached view, beside it.
+    pub(super) right_sidebar: Option<Entity<super::right_sidebar::RightSidebar>>,
     /// Tasks mode as this window shows it (ADR 0068, ADR 0069).
     pub(super) tasks: super::tasks::TasksWindow,
     /// The places this window showed, for Go Back and Go Forward (ADR 0093).
@@ -163,6 +165,7 @@ impl WindowView {
             display: window.display(cx).map(|display| display.id()),
             page: ContentPage::Workspace,
             sidebar: None,
+            right_sidebar: None,
             tasks: super::tasks::TasksWindow::new(cx),
             back_forward: Default::default(),
             _activation_subscription: activation_subscription,

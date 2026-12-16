@@ -355,6 +355,10 @@ impl Condr {
                 let sidebar = cx.new(|cx| super::left_sidebar::LeftSidebar::new(&owner, cx));
                 self.windows[index].sidebar = Some(sidebar);
             }
+            if self.windows[index].right_sidebar.is_none() {
+                let sidebar = cx.new(|cx| super::right_sidebar::RightSidebar::new(&owner, cx));
+                self.windows[index].right_sidebar = Some(sidebar);
+            }
             if matches!(
                 self.windows[index].scope,
                 WindowScope::Main | WindowScope::Tasks

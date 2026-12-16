@@ -95,6 +95,45 @@ fn terminal_frames_leave_the_sidebar_alone() {
     );
 }
 
+fn right_sidebar_renders(window: &mut VisualTestContext, view: &Entity<Condr>) -> usize {
+    window.read(|app| view.read(app).right_sidebar_render_count.get())
+}
+
+/// A terminal frame leaves the open right sidebar alone, as it does the left one: its
+/// lists are built again only when `Condr` itself changes.
+#[test]
+fn terminal_frames_leave_the_right_sidebar_alone() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let pane_id = workspace_with_a_pane(window, &view);
+    window.update(|_, cx| view.update(cx, |this, cx| this.toggle_right_sidebar(cx)));
+    settle_sidebars(window, &view);
+    window.run_until_parked();
+    window.update(|window, cx| _ = window.draw(cx));
+
+    let before = right_sidebar_renders(window, &view);
+    assert!(before > 0, "the right sidebar is drawn");
+    for _ in 0..5 {
+        deliver_frame(window, &view, pane_id);
+        window.update(|window, cx| _ = window.draw(cx));
+    }
+    assert_eq!(
+        right_sidebar_renders(window, &view),
+        before,
+        "terminal frames rebuilt the right sidebar"
+    );
+
+    window.update(|_, cx| view.update(cx, |_, cx| cx.notify()));
+    window.update(|window, cx| _ = window.draw(cx));
+    assert_eq!(
+        right_sidebar_renders(window, &view),
+        before + 1,
+        "a change to Condr renders the right sidebar once"
+    );
+}
+
 fn task_card_renders(window: &mut VisualTestContext, view: &Entity<Condr>) -> usize {
     window.read(|app| view.read(app).tasks.board_render_count.get())
 }

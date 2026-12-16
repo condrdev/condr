@@ -81,6 +81,43 @@ pub(super) struct ShownRightSidebar {
     pub(super) git_history: bool,
 }
 
+/// The open right sidebar's body as a view of its own, cached as the left sidebar is: a
+/// terminal frame re-renders `Condr` without building its lists again, which happens only
+/// when `Condr` notifies.
+pub(super) struct RightSidebar {
+    owner: WeakEntity<Condr>,
+    _owner_changed: Subscription,
+}
+
+impl RightSidebar {
+    pub(super) fn new(owner: &Entity<Condr>, cx: &mut Context<Self>) -> Self {
+        Self {
+            owner: owner.downgrade(),
+            // Everything the sidebar shows lives on `Condr`, which notifies when it changes.
+            _owner_changed: cx.observe(owner, |_, _, cx| cx.notify()),
+        }
+    }
+}
+
+impl Render for RightSidebar {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.owner
+            .update(cx, |condr, cx| {
+                // A detached window being closed draws once more after its view went back.
+                if !condr.owns_window(window) {
+                    return None;
+                }
+                let condr = &*condr;
+                let view = condr.window_view(window);
+                let shown = condr.shown_right_sidebar(view)?;
+                Some(condr.render_right_sidebar(view, &shown, cx))
+            })
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| div().into_any_element())
+    }
+}
+
 /// What this Client keeps inside each Workspace's right sidebar, retained against the
 /// authoritative structure. Whether it is open, the view it shows and what Changes
 /// compare against are the Workspace's view (`WorkspaceView`); a Workspace outside any
@@ -371,6 +408,9 @@ impl Condr {
         shown: &ShownRightSidebar,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        #[cfg(feature = "test-support")]
+        self.right_sidebar_render_count
+            .set(self.right_sidebar_render_count.get() + 1);
         let theme = cx.theme();
         let column = v_flex()
             .debug_selector(|| "condr-right-sidebar".into())

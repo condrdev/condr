@@ -32,7 +32,7 @@
 | `crates/condr-gui/src/app/workspace_resources.rs` | Device 对其 Workspace 的回答，按种类各一个 Device 核心，互不依赖：`files` 的 `DeviceFiles` 是目录列表与文件内容，`diffs` 的 `DeviceDiffs` 是工作区与提交的 Diff 和改动标记的旧内容，`git_log` 的 `DeviceGitLog` 是 Git History 与 Git Graph 共用分页规则的 `LogPages`、提交详情与所在分支，`repositories` 的 `DeviceRepositories` 是仓库设置及发出未答的保存；共用的 `Fetched` 只让最新一次请求的回答落定。本文件余下的 `impl Condr` 把它们接到刷新、Workspace 移除与 Bootstrap 上 |
 | `crates/condr-gui/src/app/dock.rs` | Dock 布局投影，Kit 的 `DockArea` 在这里作为 adapter；`pending_layouts.rs` 的 `PendingLayouts` 挂在每条连接上，记着拖动分隔条后发出、还没落定的布局：什么时候显示、什么时候落定、什么时候丢弃只在这里决定，`dock.rs` 只问它某个 Tab 要显示哪份；`terminal_panel.rs` 负责终端 Pane 的呈现、焦点和光标闪烁，`viewer_panel.rs` 把 Diff、Preview 和 Git Graph 呈现为 viewer Pane |
 | `crates/condr-gui/src/app/terminal_input.rs` | 键盘输入与终端几何；`TerminalInputState` 管理目标、选择、链接、鼠标捕获、焦点、已转发按键和 IME 状态，统一按存活 Pane 清理，终端帧到达后由 `frames_applied` 更新；`terminal_frames_received` 接收视觉帧，只通知被触及的 Panel；子模块处理鼠标、选择、剪贴板，`app/ime.rs` 处理输入法组合文本 |
-| `crates/condr-gui/src/app/right_sidebar.rs` | 右侧栏：开关与视图选择（记在 Workspace 的 `WorkspaceView` 上）、宽度、标题与 Refresh；`changes`、`files`、`git_history` 各是一个视图，`change_tree` 是 Changes 与 Git History 共用的变更树，`entries` 新建、改名、删除条目；`RightSidebarState` 与各视图自己的状态按 Session 统一保留或清理 |
+| `crates/condr-gui/src/app/right_sidebar.rs` | 右侧栏：开关与视图选择（记在 Workspace 的 `WorkspaceView` 上）、宽度、标题与 Refresh；正文是与左侧栏一样缓存的 `RightSidebar` view，终端帧不重建它；`changes`、`files`、`git_history` 各是一个视图，`change_tree` 是 Changes 与 Git History 共用的变更树，`entries` 新建、改名、删除条目；`RightSidebarState` 与各视图自己的状态按 Session 统一保留或清理 |
 | `crates/condr-gui/src/app/diff_pane.rs` | Diff Pane；`DiffPaneState` 持有各 Pane 的 `Diff`、单栏选择和 Git History 选中的提交 |
 | `crates/condr-gui/src/app/preview_pane.rs` | Preview Pane；`PreviewPaneState` 持有 Editor、跳转位置、图片、保存与待问的问题；`rendering` 渲染图片和 Markdown，`edits` 处理保存与冲突，`change_marks` 绘制改动标记 |
 | `crates/condr-gui/src/app/git_graph.rs` | Git Graph；`GitGraphState` 持有各 Pane 的过滤、选择和表格，`branches` 画分支树，`table` 和 `lanes` 画提交表与提交图，`details` 画选中提交的文件和说明 |
@@ -41,7 +41,7 @@
 | `crates/condr-gui/src/app/run.rs` | Run 配置（ADR 0088）：`DeviceRuns` 是每个 Device 上 ▶ 尚未看到运行、■ 已发过一次的等待，`RunState` 是根实体上的下拉菜单与 Run Configurations 对话框；`widget` 画标题栏的 Run，`configurations` 是共用的编辑器与对话框 |
 | `crates/condr-gui/src/app/updates.rs` | `UpdateCheck` 管理更新渠道、结果、已读状态及自动检查任务；设置窗口和侧栏读取同一个状态 |
 | `crates/condr-gui/src/app/settings.rs` | 设置窗口，按 Device 分页（ADR 0038）：`client` 是本机 GUI 的页面（外观、快捷键、通知等），`device` 是每个 Device 的页面（通用、Agent、网络、仓库、配对）；`nav` 是导航，`row`、`text_field` 是页面共用的行与输入框，`qr` 把配对邀请画成二维码 |
-| `crates/condr-gui/src/app/left_sidebar.rs` | 左侧栏树；`drag_drop` 管理拖放，`icon` 定义状态图标，`item` 呈现树节点 |
+| `crates/condr-gui/src/app/left_sidebar.rs` | 左侧栏树，缓存的 `LeftSidebar` view；`drag_drop` 管理拖放，`icon` 定义状态图标，`item` 呈现树节点 |
 | `crates/condr-gui/src/widgets.rs` | 与 `app` 并列，放几个功能画法相同的部件：`list_row` 是左右侧栏和 Tasks 共用的行（缩进、高亮、单行右键菜单），`git_marks` 画 Git 状态与行数，`format` 写时间和大小，`icons` 是 Condr 自己的图标，`file_icons` 是文件类型图标；`device_menu` 是 Tasks、Experts 和 Forward Ports 共用的 Device 菜单（ADR 0094），页面只给出它的行和选中后做什么，`dropdown` 让下拉按钮在一行里能缩窄；另有 `placeholders`、`pages`、`slide`、`viewer_header`、`sidebar_list`、`drag_preview`、`avatar`、`choice`、`chooser` 和 `dialogs`（对话框的画法与校验；要 `Condr` 的那一半，打开对话框的 `impl Condr`，留在 `app/dialogs.rs`）。一个部件只管画，至少两个功能用它，不依赖任何功能，也不依赖根实体 `Condr`；只有一个功能用的留在那个功能里。`widgets::tests::widgets_depend_on_no_feature` 读 `src/widgets/` 下的每个文件，代码里出现 `app::`、`Condr` 或 `use super::*` 就失败并指出文件 |
 | `crates/condr-gui/src/terminal_element.rs` | GPUI Element 及完整的 `prepaint`/`paint` 实现；`cache` 缓存 shaping，`colors` 计算颜色，`geometry` 计算绘制区域，`input` 映射输入 |
 

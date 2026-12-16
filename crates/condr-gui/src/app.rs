@@ -325,6 +325,9 @@ pub(crate) struct Condr {
     /// How many times the sidebar was built, for the test that frames leave it alone.
     #[cfg(feature = "test-support")]
     sidebar_render_count: std::cell::Cell<usize>,
+    /// How many times the right sidebar's body was built, for the same test of it.
+    #[cfg(feature = "test-support")]
+    right_sidebar_render_count: std::cell::Cell<usize>,
     /// Tasks mode's state that every window showing it shares (ADR 0068).
     tasks: tasks::TasksPage,
     panels: HashMap<(ConnectionKey, PaneId), Entity<TerminalPanel>>,
@@ -599,6 +602,8 @@ impl Condr {
             dock_rebuild_count: 0,
             #[cfg(feature = "test-support")]
             sidebar_render_count: std::cell::Cell::new(0),
+            #[cfg(feature = "test-support")]
+            right_sidebar_render_count: std::cell::Cell::new(0),
             tasks: Default::default(),
             panels: HashMap::new(),
             viewer_panels: HashMap::new(),
