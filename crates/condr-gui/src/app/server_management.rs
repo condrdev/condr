@@ -516,9 +516,6 @@ impl Condr {
         // The Bootstrap replaced every listing, file and diff cache; answers to requests
         // sent before it were dropped with the old connection.
         self.clear_pending_requests(key);
-        if let Some(connection) = self.connection_mut(key) {
-            connection.runs.bootstrapped();
-        }
         self.sync_local_settings(key, cx);
         // A recovery Bootstrap from the same Server keeps the colours this Client sent;
         // repeating them would take them back from another desktop.
@@ -540,19 +537,7 @@ impl Condr {
         let Some(connection) = self.connection_mut(key) else {
             return false;
         };
-        if application.recovery {
-            // Task and Agent answers too: `tasks_bootstrapped` asks again.
-            connection.device_tasks.connection_closed();
-            connection.agents.connection_closed();
-        }
-        // The Team logs watched belong to the connection: watch them again, which resends
-        // each whole (ADR 0082).
-        if application.recovery {
-            connection.device_teams.connection_closed();
-        } else {
-            connection.device_teams.watched = None;
-        }
-        connection.sync_team_log_watch();
+        connection.bootstrapped(application.recovery);
         let bootstrap_sequence = connection.model.sequence;
         let active_projection_resolved = self.resolve_projections_at(key, bootstrap_sequence);
         let target_before_refresh = self.terminal_input.target;

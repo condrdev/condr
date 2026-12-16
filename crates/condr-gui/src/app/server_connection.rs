@@ -250,6 +250,22 @@ impl ServerConnection {
         self.admin.abandon_requests();
     }
 
+    /// A Bootstrap arrived on this connection: the one list of what each of the Device's
+    /// features does with it. A recovery one, asked for after a gap, also drops the Task,
+    /// Agent and Team answers in flight, which `tasks_bootstrapped` asks again; every one
+    /// has the Team logs watched again, which resends each whole (ADR 0082).
+    pub(super) fn bootstrapped(&mut self, recovery: bool) {
+        self.runs.bootstrapped();
+        if recovery {
+            self.device_tasks.connection_closed();
+            self.agents.connection_closed();
+            self.device_teams.connection_closed();
+        } else {
+            self.device_teams.watched = None;
+        }
+        self.sync_team_log_watch();
+    }
+
     fn reset_sync_state(&mut self) {
         self.model.attention.clear();
         self.pasting_images.clear();
