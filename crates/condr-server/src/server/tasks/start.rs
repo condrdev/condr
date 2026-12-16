@@ -4,10 +4,9 @@
 //! new worktree's setup moves the commit point to its start (ADR 0084).
 
 use super::super::worktrees::{self, Rollback};
-use super::launch::LaunchFailure;
+use super::launch::{self, Placed};
 use super::*;
 use condr_core::WorktreeSetup;
-use condr_core::agent_discovery::AgentInstallation;
 use condr_core::{
     AgentKind, StartPlace, TabId, TaskError, TaskId, TaskResponse, branch_is_checked_out,
     default_task_branch, task_error,
@@ -34,10 +33,9 @@ enum Plan {
 }
 
 /// What this Start made, which a failure before the commit point undoes.
-#[derive(Default)]
-pub(in crate::server) struct Made {
-    pub(in crate::server) workspace: Option<WorkspaceId>,
-    pub(in crate::server) tab: Option<TabId>,
+pub(in crate::server) struct Made<'a> {
+    /// The Workspace or the Tab it opened.
+    pub(in crate::server) placed: Placed<'a>,
     /// What takes back the worktree it made, and the branch it made for it.
     pub(in crate::server) worktree: Option<Rollback>,
 }
@@ -138,7 +136,10 @@ fn run(
         committed: false,
     };
 
-    let mut made = Made::default();
+    let mut made = Made {
+        placed: Placed::new(state),
+        worktree: None,
+    };
     // A panic fails the Start as an error does, so what it made is undone too (ADR 0053).
     let result = answer_or_fail(
         || {
@@ -158,7 +159,7 @@ fn run(
                 RuntimeState::panic_if_injected(state, "task-start", workspace_id.as_u64());
                 write_task_file(&files, &title, &description)
                     .map_err(|error| error.at("task_file"))?;
-                let place = (workspace_id, made.workspace.is_some());
+                let place = (workspace_id, made.placed.workspace().is_some());
                 if state.lock().or_abort().setup_pending(pane_id) {
                     // A worktree's setup may take minutes and may fail; the Start commits as it
                     // waits, so neither undoes the worktree, and answers once the Agent is typed,
@@ -199,11 +200,13 @@ fn run(
         },
         |message| Err(error(task_error::INTERNAL_ERROR, message)),
     );
+    // Past the commit point nothing is undone, even after a panic.
+    if result.is_err() && !reservation.committed {
+        undo_failed(made, lifecycle.is_stopping());
+    } else {
+        made.placed.keep();
+    }
     if let Err(failure) = &result {
-        // Past the commit point nothing is undone, even after a panic.
-        if !reservation.committed {
-            undo_failed(state, made, lifecycle.is_stopping());
-        }
         tracing::info!(
             task = %id,
             step = failure.step.as_deref().unwrap_or(""),
@@ -419,7 +422,7 @@ fn prepare(
     title: &str,
     worktree_root: Option<PathBuf>,
     (setup, requester): (WorktreeSetup, Option<ClientWriter>),
-    made: &mut Made,
+    made: &mut Made<'_>,
 ) -> Result<(WorkspaceId, TabId, PaneId), TaskError> {
     let failed = |message: String| error(task_error::WORKSPACE_FAILED, message);
     let created = |result: LayoutResult, made: &mut Made| match result {
@@ -428,7 +431,7 @@ fn prepare(
             tab_id,
             pane_id,
         } => {
-            made.workspace = Some(workspace_id);
+            made.placed.made_workspace(workspace_id);
             Ok((workspace_id, tab_id, pane_id))
         }
         _ => Err(failed("the Workspace was not created".into())),
@@ -444,20 +447,11 @@ fn prepare(
     };
     match plan {
         Plan::Existing(workspace_id) => {
-            let result = Layouts::own(state, lifecycle)
-                .apply(LayoutCommand::CreateTab {
-                    workspace_id: *workspace_id,
-                    name: Some(title.to_owned()),
-                    cwd_from: None,
-                })
+            let (tab_id, pane_id) = made
+                .placed
+                .open_tab(lifecycle, *workspace_id, title.to_owned())
                 .map_err(failed)?;
-            match result {
-                LayoutResult::TabCreated { tab_id, pane_id } => {
-                    made.tab = Some(tab_id);
-                    Ok((*workspace_id, tab_id, pane_id))
-                }
-                _ => Err(failed("the Tab was not created".into())),
-            }
+            Ok((*workspace_id, tab_id, pane_id))
         }
         Plan::Reopen { path, managed } => {
             // Managed again only when the folder is still a linked worktree of the
@@ -551,56 +545,20 @@ fn write_task_file(
     title: &str,
     description: &str,
 ) -> Result<(), TaskError> {
-    use std::io::Write as _;
     // The person's alone, as the store is: owner-only directory and file.
-    let written = file
-        .parent()
-        .map_or(Ok(()), crate::persistence::create_private_directory)
-        .and_then(|()| {
-            crate::persistence::private_file_options()
-                .truncate(true)
-                .open(file)?
-                .write_all(format!("{title}\n\n{description}").as_bytes())
-        });
-    written.map_err(|io| {
-        error(
-            task_error::TASK_FILE_FAILED,
-            format!("cannot write {}: {io}", file.display()),
-        )
-    })
+    crate::persistence::write_private_file(file, &format!("{title}\n\n{description}")).map_err(
+        |io| {
+            error(
+                task_error::TASK_FILE_FAILED,
+                format!("cannot write {}: {io}", file.display()),
+            )
+        },
+    )
 }
 
 /// The one short sentence the Agent starts on (ADR 0068).
 pub(in crate::server) fn initial_prompt(file: &std::path::Path) -> String {
     format!("Read {} and do the task it describes.", file.display())
-}
-
-/// Refuses a prompt an npm `.cmd` shim would refuse, saying why (ADR 0068).
-pub(in crate::server) fn check_shim(
-    installation: &AgentInstallation,
-    file: &std::path::Path,
-) -> Result<(), TaskError> {
-    match super::launch::shim_refusal(installation, file) {
-        Some(reason) => Err(error(task_error::UNSUPPORTED_PATH, reason)),
-        None => Ok(()),
-    }
-}
-
-fn installation(
-    state: &Arc<Mutex<RuntimeState>>,
-    agent: AgentKind,
-) -> Result<AgentInstallation, TaskError> {
-    super::launch::installation(state, agent).ok_or_else(|| unavailable(agent))
-}
-
-fn unavailable(agent: AgentKind) -> TaskError {
-    error(
-        task_error::AGENT_UNAVAILABLE,
-        format!(
-            "{} is not executable on the Server's PATH",
-            agent.spec().executable
-        ),
-    )
 }
 
 /// Waits until the setup of `pane_id`'s worktree settles; whether an Agent may follow:
@@ -665,18 +623,12 @@ fn type_agent(
     (workspace_id, made_workspace): (WorkspaceId, bool),
     pane_id: PaneId,
 ) -> Result<(), TaskError> {
-    let installation = installation(state, agent)?;
-    check_shim(&installation, file)?;
-    let args = agent
-        .spec()
-        .initial_prompt
-        .args(&initial_prompt(file))
-        .expect("checked before reserving");
-    super::launch::type_command(
+    let installation = launch::installation(state, agent)?;
+    launch::start_agent(
         state,
         lifecycle,
         &installation,
-        &args,
+        (file, &initial_prompt(file)),
         (workspace_id, pane_id),
         |state| {
             if let Some(reservation) = reservation {
@@ -689,68 +641,29 @@ fn type_agent(
                 );
             }
         },
-    )
-    .map_err(|failure| match failure {
-        LaunchFailure::Stopping => error(task_error::SERVER_STOPPING, "the Server is stopping"),
-        LaunchFailure::ShellNotReady => error(
-            task_error::SHELL_NOT_READY,
-            "the shell did not reach its prompt in 30 seconds",
-        ),
-        LaunchFailure::Gone => error(task_error::AGENT_START_FAILED, "the Pane closed"),
-        LaunchFailure::Failed(reason) => error(task_error::AGENT_START_FAILED, reason),
-    })
+    )?;
+    Ok(())
 }
 
-/// Undoes what a failed Start made before its commit point: the Workspace or the Tab, then
-/// the worktree, then a branch still where it was made. A stopping Server keeps a
-/// Workspace it made, which returns without a Task (ADR 0068), and only takes back a
-/// worktree and branch no Workspace was made for.
-pub(in crate::server) fn undo_failed(
-    state: &Arc<Mutex<RuntimeState>>,
-    mut made: Made,
-    stopping: bool,
-) {
+/// Undoes what a failed Start made before its commit point: the Workspace or the Tab,
+/// then the worktree, then a branch still where it was made. A stopping Server keeps the
+/// Tab and a Workspace it made, which returns without a Task (ADR 0068), and only takes
+/// back a worktree and branch no Workspace was made for.
+pub(in crate::server) fn undo_failed(made: Made<'_>, stopping: bool) {
+    let Made {
+        mut placed,
+        worktree,
+    } = made;
     if stopping {
-        if made.workspace.is_some() {
+        let made_workspace = placed.workspace().is_some();
+        placed.keep();
+        if made_workspace {
             return;
         }
-        made.tab = None;
     }
-    let close = {
-        let state = state.lock().or_abort();
-        match (made.workspace, made.tab) {
-            (Some(workspace_id), _) => Some(LayoutCommand::CloseWorkspace { workspace_id }),
-            // Closing a Workspace's last Tab would close the Workspace, which this Start
-            // did not make.
-            (None, Some(tab_id))
-                if state.session.workspaces().iter().any(|workspace| {
-                    workspace.tab(tab_id).is_some() && workspace.tabs().len() > 1
-                }) =>
-            {
-                Some(LayoutCommand::CloseTab { tab_id })
-            }
-            _ => None,
-        }
-    };
-    if let Some(command) = close {
-        // Not through `Layouts`: an undo happens even as the Server stops.
-        let removed = {
-            let mut state = state.lock().or_abort();
-            match apply_layout_command(&mut state, command) {
-                Ok(effect) => {
-                    state.publish_background(effect.event);
-                    effect.removed_terminals
-                }
-                Err(reason) => {
-                    tracing::warn!("a failed Task Start left its Workspace or Tab: {reason}");
-                    Vec::new()
-                }
-            }
-        };
-        // The shells end before their worktree goes.
-        drop(removed);
-    }
-    if let Some(rollback) = &made.worktree
+    // The shells end before their worktree goes.
+    drop(placed);
+    if let Some(rollback) = &worktree
         && let Err(error) = rollback.undo()
     {
         tracing::warn!(

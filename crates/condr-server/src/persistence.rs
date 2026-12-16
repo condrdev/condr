@@ -66,6 +66,18 @@ pub(crate) fn create_private_directory(directory: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// Writes `text` to `file`, replacing what it held; both the file and its directory are
+/// owner-only: a Task's file, a Team run's Brief or long message.
+pub(crate) fn write_private_file(file: &Path, text: &str) -> io::Result<()> {
+    if let Some(parent) = file.parent() {
+        create_private_directory(parent)?;
+    }
+    private_file_options()
+        .truncate(true)
+        .open(file)?
+        .write_all(text.as_bytes())
+}
+
 /// Opens `path` for writing, creating it owner-only (0600 on Unix) when it is missing.
 pub(crate) fn private_file_options() -> OpenOptions {
     let mut options = OpenOptions::new();

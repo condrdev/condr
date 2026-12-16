@@ -3,7 +3,7 @@
 //! shell and type the Agent's command. Typing is the commit point: a failure before it
 //! closes what this request opened, and nothing after it is undone.
 
-use super::super::launch::{self, LaunchFailure};
+use super::super::launch::{self, Placed};
 use super::*;
 use condr_core::agent_discovery::AgentInstallation;
 use condr_core::{Role, SplitDirection, TabId};
@@ -49,11 +49,12 @@ struct Context {
     leader: String,
 }
 
-/// What a failed request opened before its commit point: a Tab, or a Pane it split off.
-struct Opened<'a> {
+/// What a request holds before its commit point: what its plan reserved, the place it
+/// opened and, for a Start, the run's directory. Dropped before the commit, by a failure or
+/// a panic, it gives them all back.
+struct Held<'a> {
     state: &'a Arc<Mutex<RuntimeState>>,
-    tab: Option<TabId>,
-    pane: Option<PaneId>,
+    placed: Placed<'a>,
     /// A Start's run directory, its Brief in it: no run is recorded to own it.
     files: Option<PathBuf>,
     committed: bool,
@@ -61,59 +62,41 @@ struct Opened<'a> {
     release: Box<dyn FnMut(&mut RuntimeState) + 'a>,
 }
 
-impl Drop for Opened<'_> {
+impl<'a> Held<'a> {
+    fn new(
+        state: &'a Arc<Mutex<RuntimeState>>,
+        release: impl FnMut(&mut RuntimeState) + 'a,
+    ) -> Self {
+        Self {
+            state,
+            placed: Placed::new(state),
+            files: None,
+            committed: false,
+            release: Box::new(release),
+        }
+    }
+
+    /// The commit point: nothing is given back.
+    fn commit(&mut self) {
+        self.committed = true;
+        self.placed.keep();
+    }
+}
+
+impl Drop for Held<'_> {
     fn drop(&mut self) {
         if self.committed {
             return;
         }
-        let removed = {
-            let mut state = self.state.lock().or_abort();
-            (self.release)(&mut state);
-            let command = match (self.tab, self.pane) {
-                (Some(tab_id), _) => Some(LayoutCommand::CloseTab { tab_id }),
-                (None, Some(pane_id)) => Some(LayoutCommand::ClosePane { pane_id }),
-                (None, None) => None,
-            }
-            // Closing the Workspace's last Tab, or its last Pane, would close a Workspace
-            // the request did not make: what it opened stays instead.
-            .filter(|_| !closes_workspace(&state, self.tab, self.pane));
-            // Not through `Layouts`: an undo happens even as the Server stops.
-            match command.map(|command| apply_layout_command(&mut state, command)) {
-                Some(Ok(effect)) => {
-                    state.publish_background(effect.event);
-                    effect.removed_terminals
-                }
-                Some(Err(reason)) => {
-                    tracing::warn!("a failed Team request left what it opened: {reason}");
-                    Vec::new()
-                }
-                None => Vec::new(),
-            }
-        };
-        drop(removed);
+        (self.release)(&mut self.state.lock().or_abort());
         if let Some(files) = &self.files
             && let Err(io) = std::fs::remove_dir_all(files)
             && io.kind() != io::ErrorKind::NotFound
         {
             tracing::warn!("a failed Team Start left {}: {io}", files.display());
         }
+        // `placed` closes what was opened as it drops, after this.
     }
-}
-
-/// Whether closing `tab`, or else `pane`, leaves its Workspace with nothing, which closes it.
-fn closes_workspace(state: &RuntimeState, tab: Option<TabId>, pane: Option<PaneId>) -> bool {
-    let workspace = match (tab, pane) {
-        (Some(tab_id), _) => state
-            .session
-            .workspaces()
-            .iter()
-            .find(|workspace| workspace.tab(tab_id).is_some()),
-        (None, Some(pane_id)) => state.session.workspace_for_pane(pane_id),
-        (None, None) => None,
-    };
-    workspace.is_some_and(|workspace| {
-        workspace.tabs().len() == 1 && (tab.is_some() || workspace.tabs()[0].panes().len() == 1)
-    })
 }
 
 fn start(
@@ -174,48 +157,19 @@ fn start(
         state.teams_mut()?.starting.insert(workspace_id);
         (team, workspace_id, context)
     };
-    let mut opened = Opened {
-        state,
-        tab: None,
-        pane: None,
-        files: None,
-        committed: false,
-        release: Box::new(move |state: &mut RuntimeState| {
-            if let Some(teams) = state.teams.as_mut() {
-                teams.starting.remove(&workspace_id);
-            }
-        }),
-    };
-    let leader = team.leader().expect("a kept Team has a Leader").clone();
-    let installation = installation(state, &leader)?;
-    let (tab, pane) = match Layouts::own(state, lifecycle)
-        .apply(LayoutCommand::CreateTab {
-            workspace_id,
-            name: Some(team.name.clone()),
-            cwd_from: None,
-        })
-        .map_err(|reason| error(team_error::AGENT_START_FAILED, reason))?
-    {
-        LayoutResult::TabCreated { tab_id, pane_id } => (tab_id, pane_id),
-        other => {
-            return Err(error(
-                team_error::INTERNAL_ERROR,
-                format!("a new Tab answered {other:?}"),
-            ));
+    let mut held = Held::new(state, move |state: &mut RuntimeState| {
+        if let Some(teams) = state.teams.as_mut() {
+            teams.starting.remove(&workspace_id);
         }
-    };
-    opened.tab = Some(tab);
+    });
+    let leader = team.leader().expect("a kept Team has a Leader").clone();
+    let installation = launch::installation(state, leader.agent)?;
+    let (tab, pane) = held
+        .placed
+        .open_tab(lifecycle, workspace_id, team.name.clone())
+        .map_err(|reason| error(team_error::AGENT_START_FAILED, reason))?;
     show_team_log(state, lifecycle, workspace_id, pane);
-    let directory = state.lock().or_abort().teams()?.run_directory(context.run);
-    opened.files = Some(directory.clone());
-    let brief = directory.join(format!("{}.md", context.leader));
-    write_private(&brief, &leader_brief(&context, &leader, message.as_deref())).map_err(|io| {
-        error(
-            team_error::BRIEF_FAILED,
-            format!("cannot write {}: {io}", brief.display()),
-        )
-    })?;
-    let args = arguments(&installation, &leader, &brief)?;
+    held.files = Some(state.lock().or_abort().teams()?.run_directory(context.run));
     let mut events = vec![
         TeamLogEvent::Started {
             team: team.name.clone(),
@@ -260,30 +214,19 @@ fn start(
         requester_queue: Vec::new(),
         tabs: vec![tab],
     };
-    type_agent(
+    brief_and_start(
         state,
         lifecycle,
+        held,
         &installation,
-        &args,
+        (context.run, tab),
         (workspace_id, pane),
-        |state| {
-            opened.committed = true;
-            state.begin_team_run(record);
-        },
-    )?;
-    let state = state.lock().or_abort();
-    let member = state
-        .run_status(context.run)
-        .members
-        .into_iter()
-        .find(|member| member.name == context.leader)
-        .expect("the Leader just joined");
-    Ok(TeamResponse::Member {
-        run: context.run,
-        tab,
-        member,
-        warnings: hooks_warning(leader.agent).into_iter().collect(),
-    })
+        (
+            &context.leader,
+            leader_brief(&context, &leader, message.as_deref()),
+        ),
+        |state| state.begin_team_run(record),
+    )
 }
 
 /// Where the next Member goes: beside the largest terminal of the run's last Tab with room,
@@ -407,76 +350,33 @@ fn add_member(
         (run, role, name, (place, workspace), context, from)
     };
     let (place, workspace_id) = place;
-    let mut opened = Opened {
-        state,
-        tab: None,
-        pane: None,
-        files: None,
-        committed: false,
-        release: Box::new(move |state: &mut RuntimeState| {
-            if let Some(adding) = state
-                .teams
-                .as_mut()
-                .and_then(|teams| teams.adding.get_mut(&run))
-            {
-                *adding = adding.saturating_sub(1);
-            }
-        }),
-    };
-    let installation = installation(state, &role)?;
+    let mut held = Held::new(state, move |state: &mut RuntimeState| {
+        if let Some(adding) = state
+            .teams
+            .as_mut()
+            .and_then(|teams| teams.adding.get_mut(&run))
+        {
+            *adding = adding.saturating_sub(1);
+        }
+    });
+    let installation = launch::installation(state, role.agent)?;
+    let failed = |reason| error(team_error::AGENT_START_FAILED, reason);
     let (tab, pane) = match place {
         Place::Split {
             pane,
             direction,
             tab,
-        } => {
-            let result = Layouts::own(state, lifecycle)
-                .apply(LayoutCommand::SplitPane {
-                    pane_id: pane,
-                    direction,
-                    focus: false,
-                })
-                .map_err(|reason| error(team_error::AGENT_START_FAILED, reason))?;
-            let LayoutResult::PaneCreated { pane_id } = result else {
-                return Err(error(
-                    team_error::INTERNAL_ERROR,
-                    format!("a split answered {result:?}"),
-                ));
-            };
-            opened.pane = Some(pane_id);
-            (tab, pane_id)
-        }
-        Place::NewTab { name } => {
-            let result = Layouts::own(state, lifecycle)
-                .apply(LayoutCommand::CreateTab {
-                    workspace_id,
-                    name: Some(name),
-                    cwd_from: None,
-                })
-                .map_err(|reason| error(team_error::AGENT_START_FAILED, reason))?;
-            let LayoutResult::TabCreated { tab_id, pane_id } = result else {
-                return Err(error(
-                    team_error::INTERNAL_ERROR,
-                    format!("a new Tab answered {result:?}"),
-                ));
-            };
-            opened.tab = Some(tab_id);
-            (tab_id, pane_id)
-        }
+        } => (
+            tab,
+            held.placed
+                .split(lifecycle, pane, direction)
+                .map_err(failed)?,
+        ),
+        Place::NewTab { name } => held
+            .placed
+            .open_tab(lifecycle, workspace_id, name)
+            .map_err(failed)?,
     };
-    let directory = state.lock().or_abort().teams()?.run_directory(run);
-    let brief = directory.join(format!("{name}.md"));
-    write_private(
-        &brief,
-        &member_brief(&context, &name, &role, message.as_deref()),
-    )
-    .map_err(|io| {
-        error(
-            team_error::BRIEF_FAILED,
-            format!("cannot write {}: {io}", brief.display()),
-        )
-    })?;
-    let args = arguments(&installation, &role, &brief)?;
     let mut events = vec![TeamLogEvent::Joined {
         member: name.clone(),
         role: role.name.clone(),
@@ -491,19 +391,64 @@ fn add_member(
         pane,
         queue: Vec::new(),
     };
-    type_agent(
+    brief_and_start(
         state,
         lifecycle,
+        held,
         &installation,
-        &args,
+        (run, tab),
         (workspace_id, pane),
+        (
+            &name,
+            member_brief(&context, &name, &role, message.as_deref()),
+        ),
+        |state| state.join_team_run(run, tab, member, events),
+    )
+}
+
+/// Writes `name`'s Brief into the run's directory and starts its Agent in `pane` on it,
+/// running `commit` at the commit point. The Member, as the run lists it then.
+#[allow(clippy::too_many_arguments)]
+fn brief_and_start(
+    state: &Arc<Mutex<RuntimeState>>,
+    lifecycle: &ServerLifecycle,
+    mut held: Held<'_>,
+    installation: &AgentInstallation,
+    (run, tab): (TeamRunId, TabId),
+    place: (WorkspaceId, PaneId),
+    (name, brief): (&str, String),
+    commit: impl FnOnce(&mut RuntimeState),
+) -> Result<TeamResponse, TeamError> {
+    let file = state
+        .lock()
+        .or_abort()
+        .teams()?
+        .run_directory(run)
+        .join(format!("{name}.md"));
+    crate::persistence::write_private_file(&file, &brief).map_err(|io| {
+        error(
+            team_error::BRIEF_FAILED,
+            format!("cannot write {}: {io}", file.display()),
+        )
+    })?;
+    let prompt = format!(
+        "Read {} first: it says your task, your team and your role.",
+        file.display()
+    );
+    launch::start_agent(
+        state,
+        lifecycle,
+        installation,
+        (&file, &prompt),
+        place,
         |state| {
-            opened.committed = true;
-            state.join_team_run(run, tab, member, events);
+            held.commit();
+            commit(state);
         },
     )?;
-    let state = state.lock().or_abort();
     let member = state
+        .lock()
+        .or_abort()
         .run_status(run)
         .members
         .into_iter()
@@ -518,67 +463,7 @@ fn add_member(
         run,
         tab,
         member,
-        warnings: hooks_warning(role.agent).into_iter().collect(),
-    })
-}
-
-fn installation(
-    state: &Arc<Mutex<RuntimeState>>,
-    role: &Role,
-) -> Result<AgentInstallation, TeamError> {
-    launch::installation(state, role.agent).ok_or_else(|| {
-        error(
-            team_error::AGENT_UNAVAILABLE,
-            format!(
-                "{} is not executable on the Server's PATH",
-                role.agent.spec().executable
-            ),
-        )
-    })
-}
-
-/// The Agent's command with the one sentence that sends it to its Brief.
-fn arguments(
-    installation: &AgentInstallation,
-    role: &Role,
-    brief: &std::path::Path,
-) -> Result<Vec<String>, TeamError> {
-    if let Some(reason) = launch::shim_refusal(installation, brief) {
-        return Err(error(team_error::UNSUPPORTED_PATH, reason));
-    }
-    role.agent
-        .spec()
-        .initial_prompt
-        .args(&format!(
-            "Read {} first: it says your task, your team and your role.",
-            brief.display()
-        ))
-        .ok_or_else(|| {
-            error(
-                team_error::AGENT_UNAVAILABLE,
-                format!("{} takes no initial prompt", role.agent.label()),
-            )
-        })
-}
-
-fn type_agent(
-    state: &Arc<Mutex<RuntimeState>>,
-    lifecycle: &ServerLifecycle,
-    installation: &AgentInstallation,
-    args: &[String],
-    place: (WorkspaceId, PaneId),
-    commit: impl FnOnce(&mut RuntimeState),
-) -> Result<(), TeamError> {
-    launch::type_command(state, lifecycle, installation, args, place, commit).map_err(|failure| {
-        match failure {
-            LaunchFailure::Stopping => stopping(),
-            LaunchFailure::ShellNotReady => error(
-                team_error::SHELL_NOT_READY,
-                "the shell did not reach its prompt in 30 seconds",
-            ),
-            LaunchFailure::Gone => error(team_error::AGENT_START_FAILED, "the Pane closed"),
-            LaunchFailure::Failed(reason) => error(team_error::AGENT_START_FAILED, reason),
-        }
+        warnings: hooks_warning(installation.kind).into_iter().collect(),
     })
 }
 

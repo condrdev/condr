@@ -458,7 +458,7 @@ impl RuntimeState {
                 .join(format!("{entry}.md"))
         });
         if let Some(file) = &file {
-            write_private(file, &message).map_err(|io| {
+            crate::persistence::write_private_file(file, &message).map_err(|io| {
                 error(
                     team_error::INTERNAL_ERROR,
                     format!("cannot write {}: {io}", file.display()),
@@ -1032,18 +1032,6 @@ fn mark_undelivered(entry: &mut TeamLogEntry, recipient: Option<&str>) {
             }
         }
     }
-}
-
-/// Writes `text` to `file`, both owner-only, as the task file is.
-pub(super) fn write_private(file: &std::path::Path, text: &str) -> io::Result<()> {
-    use std::io::Write as _;
-    if let Some(parent) = file.parent() {
-        crate::persistence::create_private_directory(parent)?;
-    }
-    crate::persistence::private_file_options()
-        .truncate(true)
-        .open(file)?
-        .write_all(text.as_bytes())
 }
 
 /// Routes one request: `Start` and `AddMember` wait for a shell, so they run off the

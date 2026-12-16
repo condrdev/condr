@@ -296,40 +296,41 @@ fn a_second_server_on_a_held_task_store_keeps_its_tasks_in_memory() {
     let _ = std::fs::remove_dir_all(data);
 }
 
-/// Undoing a Start closes the Tab it opened only while its Workspace keeps another one:
-/// closing a last Tab would close a Workspace the Start did not make.
+/// What a Start or a Team request opened closes again only while its Workspace keeps
+/// something else: closing a last Tab, or a last Pane, would close a Workspace it did not
+/// make.
 #[test]
-fn undoing_a_start_never_closes_a_workspace_by_its_last_tab() {
+fn what_a_request_opened_never_closes_a_workspace_by_its_last_tab_or_pane() {
+    use crate::server::launch::{Opened, Placed};
     let mut state = RuntimeState::new(test_endpoint().as_local_path().unwrap());
     let workspace = state.session.create_workspace(empty_root()).unwrap();
     let only = state.session.workspace(workspace).unwrap().tabs()[0].id();
+    let alone = state.session.workspace(workspace).unwrap().tabs()[0].panes()[0].id();
     let opened = state.session.create_tab(workspace, None).unwrap();
+    let split = state
+        .session
+        .split_pane(alone, condr_core::SplitDirection::Horizontal, 0.5)
+        .unwrap();
     let state = Arc::new(Mutex::new(state));
-    let undo = |tab| {
-        crate::server::tasks::start::undo_failed(
-            &state,
-            crate::server::tasks::start::Made {
-                tab: Some(tab),
-                ..Default::default()
-            },
-            false,
-        )
-    };
-    undo(opened);
+    let undo = |opened| drop(Placed::with(&state, opened));
     let tabs = |state: &Arc<Mutex<RuntimeState>>| {
         state
             .lock()
             .unwrap()
             .session
             .workspace(workspace)
-            .map(|workspace| workspace.tabs().len())
+            .map(|workspace| (workspace.tabs().len(), workspace.tabs()[0].panes().len()))
     };
-    assert_eq!(tabs(&state), Some(1), "the Tab it opened closed");
-    undo(only);
+    undo(Opened::Tab(opened));
+    assert_eq!(tabs(&state), Some((1, 2)), "the Tab it opened closed");
+    undo(Opened::Pane(split));
+    assert_eq!(tabs(&state), Some((1, 1)), "the Pane it split off closed");
+    undo(Opened::Pane(alone));
+    undo(Opened::Tab(only));
     assert_eq!(
         tabs(&state),
-        Some(1),
-        "the last Tab, and its Workspace, stay"
+        Some((1, 1)),
+        "the last Pane, the last Tab and their Workspace stay"
     );
 }
 
@@ -337,6 +338,7 @@ fn undoing_a_start_never_closes_a_workspace_by_its_last_tab() {
 /// without a Task, but takes back a worktree and branch no Workspace was made for.
 #[test]
 fn a_stopping_server_undoes_only_a_worktree_no_workspace_was_made_for() {
+    use crate::server::launch::{Opened, Placed};
     let root = temp("stopping-undo");
     let repository = root.join("api");
     std::fs::create_dir_all(&repository).unwrap();
@@ -386,8 +388,10 @@ fn a_stopping_server_undoes_only_a_worktree_no_workspace_was_made_for() {
         (
             child.root().to_path_buf(),
             crate::server::tasks::start::Made {
-                workspace,
-                tab: None,
+                placed: workspace.map_or_else(
+                    || Placed::new(&state),
+                    |workspace| Placed::with(&state, Opened::Workspace(workspace)),
+                ),
                 worktree: Some(crate::server::worktrees::Rollback::new(
                     parent.clone(),
                     child,
@@ -398,12 +402,12 @@ fn a_stopping_server_undoes_only_a_worktree_no_workspace_was_made_for() {
     };
 
     let (folder, without_workspace) = made("worktree/refused", false);
-    crate::server::tasks::start::undo_failed(&state, without_workspace, true);
+    crate::server::tasks::start::undo_failed(without_workspace, true);
     assert!(!folder.exists());
     assert!(!branch_exists("worktree/refused"));
 
     let (folder, with_workspace) = made("worktree/kept", true);
-    crate::server::tasks::start::undo_failed(&state, with_workspace, true);
+    crate::server::tasks::start::undo_failed(with_workspace, true);
     assert!(
         folder.exists(),
         "it comes back as a Workspace without a Task"
@@ -617,11 +621,10 @@ fn a_cmd_shim_refuses_a_task_file_path_with_its_metacharacters() {
     };
     let odd = std::path::Path::new(r"C:\Users\R&D (100%)\condr\tasks\1.md");
     let plain = std::path::Path::new(r"C:\Users\me\condr\tasks\1.md");
-    let refused = crate::server::tasks::start::check_shim(&shim, odd).unwrap_err();
-    assert_eq!(refused.code, task_error::UNSUPPORTED_PATH);
-    assert!(refused.message.contains(".cmd shim"), "{}", refused.message);
-    assert!(crate::server::tasks::start::check_shim(&shim, plain).is_ok());
-    assert!(crate::server::tasks::start::check_shim(&exe, odd).is_ok());
+    let refused = crate::server::launch::shim_refusal(&shim, odd).unwrap();
+    assert!(refused.contains(".cmd shim"), "{refused}");
+    assert!(crate::server::launch::shim_refusal(&shim, plain).is_none());
+    assert!(crate::server::launch::shim_refusal(&exe, odd).is_none());
     assert_eq!(
         crate::server::tasks::start::initial_prompt(plain),
         r"Read C:\Users\me\condr\tasks\1.md and do the task it describes."

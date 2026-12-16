@@ -56,8 +56,8 @@ Members are kept in the run's own records, Member name to Pane id; no Pane, Sess
 The Server, following `StartTask`'s steps (ADR 0068):
 
 1. Opens a new Tab in the Workspace, named after the Team, with the Leader's Pane and the Team log beside it.
-2. Waits for the shell, then writes the Leader's Brief to `team-runs/<run id>/leader.md` in its data directory: the Task's title and the path of its task file, when the Workspace holds a Task; the requester's Pane and Agent and its message, or, in a run the user started, that they talk to the Leader in its Pane, that the run has no `requester`, and their message; every Role as `name · Agent · description`; `max_members`; and the commands below with what they do, `requester` among the recipients only in a run that has one, including that Members share the Workspace's files and each should be given its own.
-3. Types the Leader's Agent command with the prompt "Read ‹Brief› first: it says your task, your team and your role.", through `AgentSpec`'s initial-prompt argument and `check_shim`, as ADR 0068 does.
+2. Writes the Leader's Brief to `team-runs/<run id>/<Leader's Member name>.md` in its data directory: the Task's title and the path of its task file, when the Workspace holds a Task; the requester's Pane and Agent and its message, or, in a run the user started, that they talk to the Leader in its Pane, that the run has no `requester`, and their message; every Role as `name · Agent · description`; `max_members`; and the commands below with what they do, `requester` among the recipients only in a run that has one, including that Members share the Workspace's files and each should be given its own.
+3. Waits for the shell, then types the Leader's Agent command with the prompt "Read ‹Brief› first: it says your task, your team and your role.", through `AgentSpec`'s initial-prompt argument, refusing a Brief path a `.cmd` shim would misread, as ADR 0068 does.
 
 Typing the command is the commit point: a failure before it closes the Tab, unless that would close the Workspace with it, as when the person closed their own Tabs meanwhile, removes the run's directory with its Brief and records no run; after it nothing is undone. The answer is the run's id, its Tab, and the Leader's Member name and Pane. The Leader's Member name is its Role's name with `-1`, and `leader` always names it.
 
@@ -68,7 +68,7 @@ Typing the command is the commit point: a failure before it closes the Tab, unle
 - **Its name** is the Role's name and the next number for that Role in this run, `dev-1`, `dev-2`, never reused within the run.
 - **Its place.** It splits the largest terminal Pane of the run's last Tab with fewer than six terminal Panes, along that Pane's longer side; when every such Tab is full, a new Tab, named after the Team with `· 2`, `· 3`. Nothing already placed moves.
 - **Its Brief**, `team-runs/<run id>/<name>.md`: the Task's path, as the Leader's has it; the Leader and the requester; its name and its Role's prompt; the assignment; and how to report, `condr team send leader …`.
-- **Its start** is the Leader's: shell, Brief, command, the same commit point and the same answer, its name and Pane.
+- **Its start** is the Leader's: Brief, shell, command, the same commit point and the same answer, its name and Pane.
 
 `condr team member remove <member>` closes the Member's Pane, which ends the programs it started; the same callers as `add`, and not the Leader.
 
