@@ -59,6 +59,8 @@ struct PendingRun {
     /// shell that marks no command's end does, since Condr could not tell it ended.
     again: bool,
     restart: Option<RunRestart>,
+    /// Typed into a shell that tells commands' ends: how many it had told.
+    ended_before: Option<u64>,
 }
 
 /// The run configuration's Tab, closed for a new one when the command Rerun stopped with
@@ -78,6 +80,7 @@ impl RuntimeState {
                 deadline: Instant::now() + PROMPT_TIMEOUT,
                 again: false,
                 restart: None,
+                ended_before: None,
             }),
         );
     }
@@ -101,6 +104,7 @@ impl RuntimeState {
                 deadline: Instant::now() + wait,
                 again: true,
                 restart,
+                ended_before: None,
             }),
         );
     }
@@ -134,7 +138,7 @@ impl PendingInput for PendingRun {
     }
 
     fn step(&mut self, probe: &condr_core::TerminalLaunchProbe, typed: bool) -> Step {
-        let (_, _, announced) = probe.commands_ended();
+        let (ended, _, announced) = probe.commands_ended();
         if self.again && !announced {
             // Condr cannot tell the command ended: showing its Tab is all Run does.
             Step::Drop
@@ -146,7 +150,10 @@ impl PendingInput for PendingRun {
             match probe.readiness() {
                 ShellReadiness::Ready(shell) => {
                     match condr_core::script_command(&shell, &self.script) {
-                        Ok(line) => Step::Type(line),
+                        Ok(line) => {
+                            self.ended_before = announced.then_some(ended);
+                            Step::Type(line)
+                        }
                         Err(error) => Step::Fail(error.to_string()),
                     }
                 }
@@ -162,7 +169,13 @@ impl PendingInput for PendingRun {
         end: End,
     ) -> Option<Then> {
         let reason = match end {
-            End::Typed | End::Refused => return None,
+            End::Typed => {
+                if let Some(ended) = self.ended_before {
+                    state.terminals.run_typed(pane_id, ended);
+                }
+                return None;
+            }
+            End::Refused => return None,
             End::Expired => {
                 if let Some(restart) = self.restart {
                     let script = self.script;

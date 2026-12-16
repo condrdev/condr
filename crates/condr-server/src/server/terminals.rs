@@ -46,6 +46,10 @@ struct InputQueue {
     waiting: VecDeque<Box<dyn PendingInput>>,
     /// The kind `take_input` took out, until it goes back or ends.
     taken: Option<InputKind>,
+    /// How many commands the shell had said ended when a run configuration's command was
+    /// typed: it runs until the shell says another did, since the shell tells its start
+    /// only a moment after it is typed (ADR 0088).
+    run_typed: Option<u64>,
 }
 
 /// Where a Pane's Terminal is; a Pane that has none has no phase.
@@ -162,6 +166,28 @@ impl Terminals {
                 if input.taken == Some(kind)
                     || input.waiting.iter().any(|queued| queued.kind() == kind)
         )
+    }
+
+    /// A run configuration's command was typed into the Pane's running Terminal, whose
+    /// shell had said `ended` commands ended.
+    pub(super) fn run_typed(&mut self, pane_id: PaneId, ended: u64) {
+        if let Some(queue) = self.input_mut(pane_id) {
+            queue.run_typed = Some(ended);
+        }
+    }
+
+    /// Whether a command runs in the Pane as far as its shell has said, or a run
+    /// configuration's command waits for it or was typed and has not ended (ADR 0088).
+    pub(super) fn runs_command(&self, pane_id: PaneId) -> bool {
+        self.command_running(pane_id)
+            || self.has_input(pane_id, InputKind::Run)
+            || matches!(
+                self.panes.get(&pane_id).map(|pane| &pane.lifecycle),
+                Some(Lifecycle::Running { runtime, input, .. })
+                    if input.run_typed.is_some_and(|ended| {
+                        runtime.launch_probe().commands_ended().0 <= ended
+                    })
+            )
     }
 
     /// An input of `kind` no longer waits; one taken out is still looked at, and decides

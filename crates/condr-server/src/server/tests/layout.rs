@@ -1105,3 +1105,77 @@ fn pane_terminal_survives_disconnect_and_reconnects_with_live_state() {
     drop(second);
     thread.join().unwrap().unwrap();
 }
+
+/// A run configuration's command typed into its Tab runs there until its shell says it
+/// ended, though the shell tells its start a moment later: another start of one that may
+/// run several times takes a Tab of its own (ADR 0088).
+#[cfg(unix)]
+#[test]
+fn a_typed_run_keeps_its_tab_until_its_shell_says_it_ended() {
+    use crate::server::pane_input::InputKind;
+
+    let root = std::env::temp_dir().join(format!(
+        "condr-server-run-typed-{}-{}",
+        std::process::id(),
+        unique_suffix()
+    ));
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(
+        root.join("condr.toml"),
+        "[run]\ntick = { command = \"sleep 60\", parallel = true }\n",
+    )
+    .unwrap();
+    let mut state = RuntimeState::new(test_endpoint().as_local_path().unwrap());
+    let mut updates = Vec::new();
+    apply_for_test(
+        &mut state,
+        &mut updates,
+        LayoutCommand::CreateWorkspace {
+            name: None,
+            root_directory: root.clone(),
+        },
+    );
+    let workspace_id = state.session.workspaces()[0].id();
+    let run = LayoutCommand::RunCommand {
+        workspace_id,
+        name: "tick".into(),
+        command: "sleep 60".into(),
+        approve: true,
+        restart: false,
+    };
+    let run_panes = |state: &RuntimeState| -> Vec<PaneId> {
+        state.session.workspaces()[0]
+            .tabs()
+            .iter()
+            .filter(|tab| tab.run() == Some("tick"))
+            .filter_map(|tab| Some(tab.focused_pane()?.id()))
+            .collect()
+    };
+    apply_for_test(&mut state, &mut updates, run.clone());
+    let [pane_id] = run_panes(&state)[..] else {
+        panic!("one run Tab")
+    };
+    // Its shell took the command; the start it tells a moment later has not come.
+    state.terminals.remove_input(pane_id, InputKind::Run);
+    state.terminals.run_typed(pane_id, 0);
+    apply_for_test(&mut state, &mut updates, run.clone());
+    assert_eq!(run_panes(&state).len(), 2, "several may run at once");
+
+    state
+        .terminals
+        .get(pane_id)
+        .unwrap()
+        .execute(TerminalCommand::Text(
+            "printf '\\033]133;C\\007\\033]133;D;0\\007'\r".into(),
+        ))
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while state.terminals.runs_command(pane_id) {
+        assert!(Instant::now() < deadline, "the shell never said it ended");
+        thread::sleep(Duration::from_millis(20));
+    }
+    apply_for_test(&mut state, &mut updates, run);
+    assert_eq!(run_panes(&state).len(), 2, "the ended one runs it again");
+    assert!(state.terminals.has_input(pane_id, InputKind::Run));
+    let _ = std::fs::remove_dir_all(root);
+}

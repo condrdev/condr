@@ -824,12 +824,10 @@ pub(super) fn apply_prepared_external_layout(
             };
             // A Tab of its own whose command ended runs it again (ADR 0088); one that runs,
             // or is about to, shows, or is stopped first, unless several may run at once.
-            if let Some(&(tab_id, pane_id)) = tabs.iter().find(|(_, pane_id)| {
-                !state.terminals.command_running(*pane_id)
-                    && !state
-                        .terminals
-                        .has_input(*pane_id, super::pane_input::InputKind::Run)
-            }) {
+            if let Some(&(tab_id, pane_id)) = tabs
+                .iter()
+                .find(|(_, pane_id)| !state.terminals.runs_command(*pane_id))
+            {
                 state.queue_run_again(pane_id, script, None);
                 return Ok(shown(tab_id, pane_id));
             }
