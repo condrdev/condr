@@ -57,44 +57,9 @@ impl Condr {
         }
     }
 
-    /// A Pane asked for attention or stopped asking; the one in front of the user needs
-    /// none. Says whether to repaint.
-    pub(super) fn terminal_attention_changed(
-        &mut self,
-        key: ConnectionKey,
-        pane_id: PaneId,
-        attention: bool,
-    ) -> bool {
-        let focused = self.terminal_input.focused == Some((key, pane_id));
-        let Some(connection) = self.connection_mut(key) else {
-            return false;
-        };
-        if attention {
-            !focused && connection.model.attention.insert(pane_id)
-        } else {
-            connection.model.attention.remove(&pane_id)
-        }
-    }
-
-    /// The Server says whether a Pane's Done is still unseen; the one in front of the
-    /// user is seen. Says whether to repaint.
-    pub(super) fn agent_unseen_changed(
-        &mut self,
-        key: ConnectionKey,
-        pane_id: PaneId,
-        unseen: bool,
-    ) -> bool {
-        let focused = self.terminal_input.focused == Some((key, pane_id));
-        self.connection_mut(key).is_some_and(|connection| {
-            connection
-                .model
-                .apply_agent_unseen(pane_id, unseen, focused)
-        })
-    }
-
     pub(super) fn clear_pane_attention(&mut self, key: ConnectionKey, pane_id: PaneId) -> bool {
         self.connection_mut(key)
-            .is_some_and(|connection| connection.model.attention.remove(&pane_id))
+            .is_some_and(|connection| connection.model.clear_attention(pane_id))
     }
 
     pub(super) fn select_server(
@@ -389,13 +354,13 @@ impl Condr {
             return false;
         };
         let (Some(server_id), Some(session_id)) =
-            (connection.model.server_id, connection.model.session_id)
+            (connection.model.server_id(), connection.model.session_id())
         else {
             return false;
         };
         // Focus is bookkeeping the Server must hear even for an exited Pane or mid-resync.
         if matches!(&command, TerminalCommand::Focus(_))
-            || (connection.can_mutate() && !connection.model.exited.contains(&pane_id))
+            || (connection.can_mutate() && !connection.model.exited().contains(&pane_id))
         {
             connection.outbox.send(ClientMessage::Terminal {
                 server_id,
@@ -759,7 +724,7 @@ impl Condr {
         };
         let agents: Vec<_> = panes
             .iter()
-            .filter_map(|pane_id| connection.model.agents.get(pane_id))
+            .filter_map(|pane_id| connection.model.agents().get(pane_id))
             .collect();
         let description = match (agents.as_slice(), pane) {
             ([], _) => return None,

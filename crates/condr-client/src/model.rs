@@ -1,11 +1,19 @@
 //! What a Client keeps of one connection (ADR 0039): the last validated Session, the
-//! terminals, titles, bells and Agents in it, kept current by the Bootstrap, layout events,
-//! Agent events and terminal frames. Which Workspace a Client shows, and how, is its own.
+//! terminals, titles, bells and Agents in it, and the reliable Session stream that keeps
+//! them current: the Bootstrap, the events after its cursor and the terminal frames. Only
+//! the model writes what it holds; a Client reads it and acts on what each message changed.
+//! Which Workspace a Client shows, and how, is its own.
+
+mod events;
+mod stream;
+
+pub use events::AppliedEvent;
+pub use stream::{EventOrder, NextEvent, UNKNOWN_MESSAGE_WINDOW, UNREADABLE};
 
 use crate::frames::{ClientTerminal, apply_terminal_frame_batch};
 use condr_core::protocol::{
-    PaneTerminalFrame, RuntimeEpoch, ServerId, ServerSettings, SessionBootstrap, SessionId,
-    WorkspaceGitSnapshot,
+    ClientMessage, PaneTerminalFrame, RuntimeEpoch, ServerId, ServerSettings, SessionBootstrap,
+    SessionId, TerminalFrameBatch, WorkspaceGitSnapshot,
 };
 use condr_core::{
     AgentDisplayState, AgentSnapshot, AgentState, PaneId, Session, SessionSnapshot, Task, TaskId,
@@ -13,41 +21,53 @@ use condr_core::{
 };
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
+use std::time::Instant;
+use stream::Subscription;
 
 #[derive(Default)]
 pub struct SessionModel {
-    pub server_id: Option<ServerId>,
-    pub runtime_epoch: Option<RuntimeEpoch>,
-    pub session_id: Option<SessionId>,
-    pub sequence: u64,
+    server_id: Option<ServerId>,
+    runtime_epoch: Option<RuntimeEpoch>,
+    session_id: Option<SessionId>,
+    /// The last event applied; the Bootstrap's until one follows it.
+    sequence: u64,
     /// The last validated structure; absent until the first Bootstrap.
     session: Option<Session>,
     /// The terminals this Client holds a view of: every Pane's, or only the watched ones'
     /// (ADR 0041).
-    pub terminals: HashMap<PaneId, ClientTerminal>,
+    terminals: HashMap<PaneId, ClientTerminal>,
     /// Panes whose terminal exited, whether this Client holds their view or not.
-    pub exited: HashSet<PaneId>,
+    exited: HashSet<PaneId>,
     /// The Panes this Client asked frames for with `WatchTerminals`; `None` is every Pane.
     watched: Option<HashSet<PaneId>>,
-    pub terminal_titles: HashMap<PaneId, String>,
+    terminal_titles: HashMap<PaneId, String>,
     /// Each Pane's progress, from OSC 9;4 or an OSC 7501 percentage (ADR 0054).
-    pub terminal_progress: HashMap<PaneId, TerminalProgress>,
-    pub terminal_hyperlinks: HashMap<PaneId, TerminalHyperlinkBudget>,
-    pub agents: HashMap<PaneId, AgentSnapshot>,
+    terminal_progress: HashMap<PaneId, TerminalProgress>,
+    terminal_hyperlinks: HashMap<PaneId, TerminalHyperlinkBudget>,
+    agents: HashMap<PaneId, AgentSnapshot>,
     /// Panes whose `Done` no Client has looked at yet, as the Server keeps them (ADR 0052).
-    pub agent_unseen: HashSet<PaneId>,
+    agent_unseen: HashSet<PaneId>,
     /// Panes that rang BEL while no Client had them focused.
-    pub attention: HashSet<PaneId>,
+    attention: HashSet<PaneId>,
     /// Panes whose shell runs a command, between its OSC 133 C and D (ADR 0088).
-    pub running_commands: HashSet<PaneId>,
-    pub workspace_git: HashMap<WorkspaceId, WorkspaceGitSnapshot>,
-    pub zoomed_panes: HashSet<PaneId>,
+    running_commands: HashSet<PaneId>,
+    workspace_git: HashMap<WorkspaceId, WorkspaceGitSnapshot>,
+    zoomed_panes: HashSet<PaneId>,
     /// Server-owned preferences from the Bootstrap, kept current by events.
-    pub settings: ServerSettings,
+    settings: ServerSettings,
     /// The Device's To do and started Tasks, without descriptions (ADR 0068); `None` until
     /// a Bootstrap carries them, which only a Server that keeps Tasks sends to a Client
     /// that said `tasks`.
-    pub tasks: Option<BTreeMap<TaskId, Task>>,
+    tasks: Option<BTreeMap<TaskId, Task>>,
+    /// The subscription that carries events past `sequence`.
+    subscription: Subscription,
+    /// The Session a Bootstrap was asked of and has not come yet: one is asked at a time.
+    resync: Option<SessionId>,
+    /// Set when replies may have been lost, to a subscription the Server dropped or to a
+    /// reply this build could not read: the next Bootstrap is a recovery.
+    recover_after_bootstrap: bool,
+    /// When a message this build could not read last asked for a Bootstrap (ADR 0028).
+    unknown_message_at: Option<Instant>,
 }
 
 /// What a Bootstrap changed beyond the model itself.
@@ -57,6 +77,9 @@ pub struct BootstrapChange {
     pub authority_changed: bool,
     /// The structure the Bootstrap replaced, for the Client to carry its view across.
     pub previous: Option<Session>,
+    /// Replies to what was sent before it may be lost: a new authority, or a subscription
+    /// the Server dropped. What waited on them waits no more.
+    pub recovery: bool,
 }
 
 /// What an `AgentChanged` meant.
@@ -70,6 +93,75 @@ pub struct AgentChange {
 impl SessionModel {
     pub fn session(&self) -> Option<&Session> {
         self.session.as_ref()
+    }
+
+    pub fn server_id(&self) -> Option<ServerId> {
+        self.server_id
+    }
+
+    pub fn runtime_epoch(&self) -> Option<RuntimeEpoch> {
+        self.runtime_epoch
+    }
+
+    pub fn session_id(&self) -> Option<SessionId> {
+        self.session_id
+    }
+
+    /// The cursor: the last Session event applied.
+    pub fn sequence(&self) -> u64 {
+        self.sequence
+    }
+
+    pub fn terminals(&self) -> &HashMap<PaneId, ClientTerminal> {
+        &self.terminals
+    }
+
+    pub fn exited(&self) -> &HashSet<PaneId> {
+        &self.exited
+    }
+
+    pub fn terminal_titles(&self) -> &HashMap<PaneId, String> {
+        &self.terminal_titles
+    }
+
+    pub fn terminal_progress(&self) -> &HashMap<PaneId, TerminalProgress> {
+        &self.terminal_progress
+    }
+
+    pub fn terminal_hyperlinks(&self) -> &HashMap<PaneId, TerminalHyperlinkBudget> {
+        &self.terminal_hyperlinks
+    }
+
+    pub fn agents(&self) -> &HashMap<PaneId, AgentSnapshot> {
+        &self.agents
+    }
+
+    pub fn agent_unseen(&self) -> &HashSet<PaneId> {
+        &self.agent_unseen
+    }
+
+    pub fn attention(&self) -> &HashSet<PaneId> {
+        &self.attention
+    }
+
+    pub fn running_commands(&self) -> &HashSet<PaneId> {
+        &self.running_commands
+    }
+
+    pub fn workspace_git(&self) -> &HashMap<WorkspaceId, WorkspaceGitSnapshot> {
+        &self.workspace_git
+    }
+
+    pub fn zoomed_panes(&self) -> &HashSet<PaneId> {
+        &self.zoomed_panes
+    }
+
+    pub fn settings(&self) -> &ServerSettings {
+        &self.settings
+    }
+
+    pub fn tasks(&self) -> Option<&BTreeMap<TaskId, Task>> {
+        self.tasks.as_ref()
     }
 
     /// Replaces everything with the Server's authoritative state. Validates first, so an
@@ -151,16 +243,23 @@ impl SessionModel {
         self.tasks = bootstrap
             .tasks
             .map(|tasks| tasks.into_iter().map(|task| (task.id, task)).collect());
+        // The Bootstrap asked for has come; another authority's events start afresh.
+        self.resync = None;
+        if authority_changed {
+            self.subscription = Subscription::None;
+        }
+        let recovery = std::mem::take(&mut self.recover_after_bootstrap) || authority_changed;
         Ok(BootstrapChange {
             authority_changed,
             previous,
+            recovery,
         })
     }
 
     /// Replaces the structure atomically while keeping live terminals, and returns the one
     /// it replaced. What belonged to a Pane or Workspace that is gone goes with it: the
     /// Server sends no event of its own for those.
-    pub fn apply_layout(
+    fn apply_layout(
         &mut self,
         snapshot: SessionSnapshot,
         zoomed_panes: Vec<PaneId>,
@@ -221,15 +320,28 @@ impl SessionModel {
             .is_none_or(|watched| watched.contains(&pane_id))
     }
 
-    /// Applies one batch of terminal frames, every Pane or none; the Panes it changed.
-    /// `Err(())` asks for a new Bootstrap, as [`crate::frames`] explains. With a watched
-    /// set, frames for other Panes are old ones still on the wire, and so is a delta for a
-    /// watched Pane whose full frame has not arrived: both are ignored, not a gap.
-    #[allow(clippy::result_unit_err)]
+    /// Applies one batch of terminal frames, every Pane or none, and returns the Panes it
+    /// changed; a batch for another Session changes nothing. `None` when the batch could
+    /// not apply, as [`crate::frames`] explains: a Bootstrap was asked for through `send`.
     pub fn apply_terminal_frames(
         &mut self,
-        mut panes: Vec<PaneTerminalFrame>,
-    ) -> Result<Vec<PaneId>, ()> {
+        batch: TerminalFrameBatch,
+        send: impl FnMut(ClientMessage) -> bool,
+    ) -> Option<Vec<PaneId>> {
+        if !self.names(batch.server_id, batch.session_id) {
+            return Some(Vec::new());
+        }
+        let applied = self.apply_frames(batch.panes).ok();
+        if applied.is_none() {
+            self.request_snapshot(send);
+        }
+        applied
+    }
+
+    /// With a watched set, frames for other Panes are old ones still on the wire, and so is
+    /// a delta for a watched Pane whose full frame has not arrived: both are ignored, not a
+    /// gap.
+    fn apply_frames(&mut self, mut panes: Vec<PaneTerminalFrame>) -> Result<Vec<PaneId>, ()> {
         if self.watched.is_some() {
             panes.retain(|pane| {
                 self.watches(pane.pane_id)
@@ -241,7 +353,7 @@ impl SessionModel {
     }
 
     /// Records a `TerminalProgressChanged` (ADR 0054).
-    pub fn apply_progress(&mut self, pane_id: PaneId, progress: Option<TerminalProgress>) {
+    fn apply_progress(&mut self, pane_id: PaneId, progress: Option<TerminalProgress>) {
         match progress {
             Some(progress) => self.terminal_progress.insert(pane_id, progress),
             None => self.terminal_progress.remove(&pane_id),
@@ -249,7 +361,7 @@ impl SessionModel {
     }
 
     /// Records a `CommandRunningChanged` (ADR 0088).
-    pub fn apply_command_running(&mut self, pane_id: PaneId, running: bool) {
+    fn apply_command_running(&mut self, pane_id: PaneId, running: bool) {
         if running {
             self.running_commands.insert(pane_id);
         } else {
@@ -258,7 +370,7 @@ impl SessionModel {
     }
 
     /// Applies an `AgentChanged`.
-    pub fn apply_agent(&mut self, pane_id: PaneId, agent: Option<AgentSnapshot>) -> AgentChange {
+    fn apply_agent(&mut self, pane_id: PaneId, agent: Option<AgentSnapshot>) -> AgentChange {
         let Some(agent) = agent else {
             return AgentChange {
                 previous: self.agents.remove(&pane_id),
@@ -276,7 +388,7 @@ impl SessionModel {
     }
 
     /// Applies a `TaskChanged`: an archived Task leaves, as the Bootstrap leaves it out.
-    pub fn apply_task(&mut self, task: Task) {
+    fn apply_task(&mut self, task: Task) {
         let Some(tasks) = &mut self.tasks else { return };
         if task.archived {
             tasks.remove(&task.id);
@@ -286,7 +398,7 @@ impl SessionModel {
     }
 
     /// Applies a `TaskRemoved`.
-    pub fn remove_task(&mut self, task: TaskId) {
+    fn remove_task(&mut self, task: TaskId) {
         if let Some(tasks) = &mut self.tasks {
             tasks.remove(&task);
         }
@@ -302,7 +414,7 @@ impl SessionModel {
 
     /// Applies an `AgentUnseenChanged` and reports whether it changed anything. The Pane
     /// `in_front` of the person is looked at, whoever reported focus last (ADR 0052).
-    pub fn apply_agent_unseen(&mut self, pane_id: PaneId, unseen: bool, in_front: bool) -> bool {
+    fn apply_agent_unseen(&mut self, pane_id: PaneId, unseen: bool, in_front: bool) -> bool {
         if unseen && !in_front {
             self.agent_unseen.insert(pane_id)
         } else {
@@ -314,6 +426,12 @@ impl SessionModel {
     /// answer to the focus this Client reports.
     pub fn mark_seen(&mut self, pane_id: PaneId) {
         self.agent_unseen.remove(&pane_id);
+    }
+
+    /// The person looked at the Pane: its bell mark goes, ahead of the Server's answer.
+    /// Says whether it had one.
+    pub fn clear_attention(&mut self, pane_id: PaneId) -> bool {
+        self.attention.remove(&pane_id)
     }
 
     /// How the Pane's Agent shows: its state, or Idle for a Done someone looked at.
@@ -362,259 +480,4 @@ impl SessionModel {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use condr_core::{
-        TerminalCell, TerminalCellRun, TerminalColor, TerminalMouseTracking, TerminalSize,
-        TerminalView, TerminalViewDelta,
-    };
-
-    fn full(pane_id: PaneId, revision: u64) -> PaneTerminalFrame {
-        PaneTerminalFrame {
-            pane_id,
-            frame: TerminalViewFrame::Full(TerminalView {
-                selection: None,
-                revision,
-                size: TerminalSize::new(1, 1),
-                display_offset: 0,
-                history_rows: 0,
-                search: Default::default(),
-                mouse_tracking: TerminalMouseTracking::None,
-                cells: vec![cell()],
-                cursor: None,
-                images: Vec::new(),
-            }),
-        }
-    }
-
-    fn delta(pane_id: PaneId, base_revision: u64, revision: u64) -> PaneTerminalFrame {
-        PaneTerminalFrame {
-            pane_id,
-            frame: TerminalViewFrame::Delta(TerminalViewDelta {
-                selection: None,
-                base_revision,
-                revision,
-                display_offset: 0,
-                history_rows: 0,
-                search: None,
-                mouse_tracking: TerminalMouseTracking::None,
-                cursor: None,
-                runs: vec![TerminalCellRun {
-                    start: 0,
-                    cells: vec![cell()],
-                }],
-                images: None,
-            }),
-        }
-    }
-
-    fn cell() -> TerminalCell {
-        TerminalCell {
-            text: "x".into(),
-            foreground: TerminalColor::Default,
-            background: TerminalColor::Default,
-            underline_color: TerminalColor::Default,
-            flags: 0,
-            hyperlink: None,
-        }
-    }
-
-    /// ADR 0041: after a change of set, frames for other Panes and a delta for a Pane
-    /// whose full frame has not come are old frames in flight, not a gap.
-    #[test]
-    fn frames_outside_the_set_and_an_old_delta_for_a_newly_watched_pane_are_ignored() {
-        let (first, second) = (PaneId::from_u64(1), PaneId::from_u64(2));
-        let mut model = SessionModel::default();
-        model.watch_terminals([first].into());
-        assert_eq!(
-            model.apply_terminal_frames(vec![full(first, 1), full(second, 1)]),
-            Ok(vec![first])
-        );
-        assert!(!model.terminals.contains_key(&second));
-
-        model.watch_terminals([first, second].into());
-        assert_eq!(
-            model.apply_terminal_frames(vec![delta(second, 1, 2)]),
-            Ok(Vec::new()),
-            "no Bootstrap for an old delta"
-        );
-        assert_eq!(
-            model.apply_terminal_frames(vec![full(second, 3)]),
-            Ok(vec![second])
-        );
-        assert_eq!(
-            model.apply_terminal_frames(vec![delta(second, 3, 4)]),
-            Ok(vec![second])
-        );
-
-        model.watch_terminals([second].into());
-        assert!(
-            !model.terminals.contains_key(&first),
-            "a Pane that left the set loses its view"
-        );
-        assert_eq!(
-            model.apply_terminal_frames(vec![delta(first, 1, 2)]),
-            Ok(Vec::new())
-        );
-    }
-
-    #[test]
-    fn a_gap_on_a_watched_pane_with_a_view_still_asks_for_a_bootstrap() {
-        let pane_id = PaneId::from_u64(1);
-        let mut model = SessionModel::default();
-        model.watch_terminals([pane_id].into());
-        model.apply_terminal_frames(vec![full(pane_id, 1)]).unwrap();
-        assert_eq!(
-            model.apply_terminal_frames(vec![delta(pane_id, 5, 6)]),
-            Err(())
-        );
-    }
-
-    /// A record without a view still gives the Pane its title, exit and bell, and a view
-    /// for a Pane the set dropped while the Bootstrap was on its way is not kept.
-    #[test]
-    fn a_bootstrap_keeps_every_record_and_only_the_watched_views() {
-        let (first, second) = (PaneId::from_u64(1), PaneId::from_u64(2));
-        let TerminalViewFrame::Full(view) = full(first, 1).frame else {
-            unreachable!()
-        };
-        let record = |pane_id, view| condr_core::protocol::PaneTerminalSnapshot {
-            pane_id,
-            view,
-            exited: true,
-            title: Some("build".into()),
-            attention: true,
-            progress: None,
-            command_running: false,
-        };
-        let mut model = SessionModel::default();
-        model.watch_terminals(HashSet::new());
-        model
-            .apply_bootstrap(SessionBootstrap {
-                server_id: ServerId(1),
-                runtime_epoch: RuntimeEpoch(1),
-                session_id: SessionId(1),
-                sequence: 0,
-                snapshot: Session::new().snapshot(),
-                settings: ServerSettings::default(),
-                terminals: vec![record(first, Some(view)), record(second, None)],
-                agents: Vec::new(),
-                workspace_git: Vec::new(),
-                zoomed_panes: Vec::new(),
-                tasks: None,
-            })
-            .unwrap();
-        assert!(model.terminals.is_empty());
-        for pane_id in [first, second] {
-            assert!(model.exited.contains(&pane_id));
-            assert!(model.attention.contains(&pane_id));
-            assert_eq!(model.pane_title(pane_id).as_deref(), Some("build"));
-        }
-    }
-
-    /// ADR 0044: an agent that cleared its record is the same process with nothing to
-    /// show, not a new one; only a `Cleared` or another kind starts one.
-    #[test]
-    fn losing_a_record_is_not_a_new_process() {
-        let mut model = SessionModel::default();
-        let pane_id = PaneId::from_u64(7);
-        let snapshot = |state| {
-            Some(AgentSnapshot {
-                session_id: None,
-                kind: condr_core::AgentKind::Codex,
-                state,
-                detail: None,
-            })
-        };
-        assert!(
-            model
-                .apply_agent(pane_id, snapshot(AgentState::Unknown))
-                .started
-        );
-        assert!(
-            !model
-                .apply_agent(pane_id, snapshot(AgentState::Done))
-                .started
-        );
-        // The Server says whether anyone looked at the Done; this Client's own look
-        // clears it ahead of the Server's answer.
-        assert_eq!(
-            model.agent_display_state(pane_id),
-            Some(AgentDisplayState::Idle)
-        );
-        model.agent_unseen.insert(pane_id);
-        assert_eq!(
-            model.agent_display_state(pane_id),
-            Some(AgentDisplayState::Done)
-        );
-        model.mark_seen(pane_id);
-        assert_eq!(
-            model.agent_display_state(pane_id),
-            Some(AgentDisplayState::Idle)
-        );
-        assert!(
-            !model
-                .apply_agent(pane_id, snapshot(AgentState::Unknown))
-                .started
-        );
-        assert_eq!(
-            model.agent_display_state(pane_id),
-            Some(AgentDisplayState::Unknown)
-        );
-        assert!(!model.apply_agent(pane_id, None).started);
-        assert!(
-            model
-                .apply_agent(pane_id, snapshot(AgentState::Unknown))
-                .started
-        );
-    }
-
-    /// ADR 0068: the Bootstrap's Tasks, kept current by events; an archived Task leaves
-    /// as it would leave the next Bootstrap, and a Server without Tasks leaves `None`.
-    #[test]
-    fn tasks_follow_the_bootstrap_and_their_events() {
-        let task = |id, archived| Task {
-            id: TaskId::from_u128(id),
-            title: "t".into(),
-            description: None,
-            repository: None,
-            order: 0,
-            archived,
-            workspace: (id == 2).then(|| WorkspaceId::from_u64(9)),
-            made_workspace: false,
-            starting: false,
-            last: None,
-        };
-        let bootstrap = |tasks| SessionBootstrap {
-            server_id: ServerId(1),
-            runtime_epoch: RuntimeEpoch(1),
-            session_id: SessionId(1),
-            sequence: 0,
-            snapshot: Session::new().snapshot(),
-            settings: ServerSettings::default(),
-            terminals: Vec::new(),
-            agents: Vec::new(),
-            workspace_git: Vec::new(),
-            zoomed_panes: Vec::new(),
-            tasks,
-        };
-        let mut model = SessionModel::default();
-        model.apply_bootstrap(bootstrap(None)).unwrap();
-        model.apply_task(task(1, false));
-        assert!(model.tasks.is_none(), "no Tasks from a Server without them");
-
-        model
-            .apply_bootstrap(bootstrap(Some(vec![task(1, false)])))
-            .unwrap();
-        model.apply_task(task(2, false));
-        assert_eq!(
-            model
-                .workspace_task(WorkspaceId::from_u64(9))
-                .map(|task| task.id),
-            Some(TaskId::from_u128(2))
-        );
-        model.apply_task(task(2, true));
-        model.remove_task(TaskId::from_u128(1));
-        assert_eq!(model.tasks, Some(BTreeMap::new()));
-    }
-}
+mod tests;

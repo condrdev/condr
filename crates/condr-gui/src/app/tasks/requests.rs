@@ -80,14 +80,14 @@ impl DeviceTasks {
         }
     }
 
-    /// A Task changed: the Archived list and a Start's wait follow it, and `model` takes
-    /// it. Says whether it has just started.
-    pub(in crate::app) fn changed(&mut self, model: &mut SessionModel, task: TaskRecord) -> bool {
-        let was_started = model
-            .tasks
-            .as_ref()
-            .and_then(|tasks| tasks.get(&task.id))
-            .is_some_and(|before| before.workspace.is_some());
+    /// A Task changed from `previous`: the Archived list and a Start's wait follow it.
+    /// Says whether it has just started.
+    pub(in crate::app) fn changed(
+        &mut self,
+        task: TaskRecord,
+        previous: Option<&TaskRecord>,
+    ) -> bool {
+        let was_started = previous.is_some_and(|before| before.workspace.is_some());
         if let Some(archived) = &mut self.archived {
             archived.retain(|each| each.id != task.id);
             if task.archived {
@@ -99,15 +99,13 @@ impl DeviceTasks {
             // Back in To do: a later Start waits afresh.
             self.waiting.remove(&id);
         }
-        model.apply_task(task);
         started && !was_started
     }
 
-    pub(in crate::app) fn removed(&mut self, model: &mut SessionModel, task: TaskId) {
+    pub(in crate::app) fn removed(&mut self, task: TaskId) {
         if let Some(archived) = &mut self.archived {
             archived.retain(|each| each.id != task);
         }
-        model.remove_task(task);
     }
 
     /// Notes that `task` was seen to start at `now`, by this Client when `own`. Returns
@@ -158,7 +156,7 @@ impl Condr {
     /// or built without them, offers no To do and takes no new Task (ADR 0068).
     pub(in crate::app) fn task_devices(&self) -> impl Iterator<Item = &ServerConnection> {
         self.connections.iter().filter(|connection| {
-            connection.status == ConnectionStatus::Connected && connection.model.tasks.is_some()
+            connection.status == ConnectionStatus::Connected && connection.model.tasks().is_some()
         })
     }
 
@@ -168,8 +166,8 @@ impl Condr {
             .flat_map(|connection| {
                 connection
                     .model
-                    .tasks
-                    .iter()
+                    .tasks()
+                    .into_iter()
                     .flat_map(|tasks| tasks.values())
             })
             .filter(|task| task.workspace.is_none())
@@ -337,19 +335,20 @@ impl Condr {
         self.in_window(self.tasks_view().handle, cx, update);
     }
 
-    /// A Task changed on `key`'s Device: the model follows, as do the Archived list, a
-    /// Start's wait for its Agent and an open form (ADR 0068).
+    /// A Task changed on `key`'s Device from `previous`, and the model took it: the
+    /// Archived list, a Start's wait for its Agent and an open form follow (ADR 0068).
     pub(in crate::app) fn task_changed(
         &mut self,
         key: ConnectionKey,
         task: TaskRecord,
+        previous: Option<&TaskRecord>,
         cx: &mut Context<Self>,
     ) {
         let Some(connection) = self.connection_mut(key) else {
             return;
         };
         let id = task.id;
-        if connection.device_tasks.changed(&mut connection.model, task) {
+        if connection.device_tasks.changed(task, previous) {
             self.watch_task_start(key, id, false, cx);
         }
         self.reconcile_task_form(cx);
@@ -374,7 +373,7 @@ impl Condr {
         let Some(connection) = self.connection_mut(key) else {
             return;
         };
-        connection.device_tasks.removed(&mut connection.model, task);
+        connection.device_tasks.removed(task);
         self.reconcile_task_form(cx);
     }
 
@@ -417,7 +416,7 @@ impl Condr {
         let Some(connection) = self.connection_mut(key) else {
             return;
         };
-        if archived_open && connection.model.tasks.is_some() {
+        if archived_open && connection.model.tasks().is_some() {
             connection.device_tasks.send(
                 &mut connection.outbox,
                 TaskCommand::List { archived: true },
@@ -458,7 +457,7 @@ impl Condr {
         };
         let Some(tasks) = self
             .connection(key)
-            .and_then(|connection| connection.model.tasks.as_ref())
+            .and_then(|connection| connection.model.tasks())
         else {
             return;
         };
@@ -515,8 +514,10 @@ mod tests {
     // Not `super::*`: the app module's glob brings in GPUI's `#[test]` macro.
     use super::{AGENT_WAIT, DeviceTasks, TaskRequest};
     use crate::app::outbox::Outbox;
-    use condr_client::SessionModel;
-    use condr_core::protocol::{ClientMessage, ServerId};
+    use condr_client::{AppliedEvent, SessionModel};
+    use condr_core::protocol::{
+        ClientMessage, RuntimeEpoch, ServerId, SessionBootstrap, SessionEvent, SessionId,
+    };
     use condr_core::{Task, TaskCommand, TaskError, TaskId, TaskResponse, WorkspaceId};
     use std::time::{Duration, Instant};
 
@@ -535,10 +536,35 @@ mod tests {
         }
     }
 
+    /// A Device's model whose Server keeps Tasks, none yet.
     fn model() -> SessionModel {
         let mut model = SessionModel::default();
-        model.tasks = Some(Default::default());
         model
+            .apply_bootstrap(SessionBootstrap {
+                server_id: ServerId(7),
+                runtime_epoch: RuntimeEpoch(1),
+                session_id: SessionId(3),
+                sequence: 0,
+                snapshot: condr_core::Session::new().snapshot(),
+                settings: Default::default(),
+                terminals: Vec::new(),
+                agents: Vec::new(),
+                workspace_git: Vec::new(),
+                zoomed_panes: Vec::new(),
+                tasks: Some(Vec::new()),
+            })
+            .unwrap();
+        model
+    }
+
+    /// A `TaskChanged` as the GUI takes it: the model, then `tasks`.
+    fn change(model: &mut SessionModel, tasks: &mut DeviceTasks, task: Task) -> bool {
+        let Ok(AppliedEvent::Task { task, previous }) =
+            model.put_event(SessionEvent::TaskChanged(task), None)
+        else {
+            panic!("a Task event");
+        };
+        tasks.changed(task, previous.as_deref())
     }
 
     #[test]
@@ -591,24 +617,28 @@ mod tests {
             archived: Some(Vec::new()),
             ..DeviceTasks::default()
         };
-        assert!(!tasks.changed(&mut model, task(1, None, false)));
+        assert!(!change(&mut model, &mut tasks, task(1, None, false)));
         assert!(
-            tasks.changed(&mut model, task(1, Some(3), false)),
+            change(&mut model, &mut tasks, task(1, Some(3), false)),
             "it started"
         );
         assert!(
-            !tasks.changed(&mut model, task(1, Some(3), false)),
+            !change(&mut model, &mut tasks, task(1, Some(3), false)),
             "already started"
         );
 
-        assert!(!tasks.changed(&mut model, task(1, Some(3), true)));
+        assert!(!change(&mut model, &mut tasks, task(1, Some(3), true)));
         assert_eq!(tasks.archived.as_ref().unwrap()[0].id, TaskId::from_u128(1));
-        assert!(model.tasks.as_ref().unwrap().is_empty());
-        tasks.changed(&mut model, task(1, None, false));
+        assert!(model.tasks().unwrap().is_empty());
+        change(&mut model, &mut tasks, task(1, None, false));
         assert!(tasks.archived.as_ref().unwrap().is_empty(), "restored");
 
-        tasks.removed(&mut model, TaskId::from_u128(1));
-        assert!(model.tasks.as_ref().unwrap().is_empty());
+        let task = TaskId::from_u128(1);
+        model
+            .put_event(SessionEvent::TaskRemoved { task }, None)
+            .unwrap();
+        tasks.removed(task);
+        assert!(model.tasks().unwrap().is_empty());
     }
 
     #[test]
@@ -627,7 +657,7 @@ mod tests {
         assert!(!tasks.starting(id, at + AGENT_WAIT));
         assert_eq!(tasks.waiting_since(id), Some(at));
 
-        tasks.changed(&mut model, task(1, None, false));
+        change(&mut model, &mut tasks, task(1, None, false));
         assert_eq!(tasks.waiting_since(id), None, "back in To do");
         tasks.watch_start(id, true, at);
         assert_eq!(tasks.settle_start(id), Some(true));

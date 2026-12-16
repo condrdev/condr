@@ -297,7 +297,7 @@ impl Condr {
                 let in_scope = match scope {
                     TasksScope::All => true,
                     TasksScope::Device(server) | TasksScope::Workspace(server, _) => {
-                        connection.model.server_id == Some(server)
+                        connection.model.server_id() == Some(server)
                     }
                 };
                 let Some(archived) = connection
@@ -382,13 +382,13 @@ impl Condr {
         task: TaskId,
     ) -> Option<(String, String, String, String)> {
         let connection = self.connection(card.key)?;
-        let task = connection.model.tasks.as_ref()?.get(&task)?;
+        let task = connection.model.tasks()?.get(&task)?;
         let workspace = connection.session()?.workspace(card.workspace_id)?;
         let mut place = vec![workspace.name().to_owned()];
         place.extend(
             connection
                 .model
-                .workspace_git
+                .workspace_git()
                 .get(&card.workspace_id)
                 .and_then(WorkspaceGitSnapshot::root_repository)
                 .and_then(|own| own.branch.clone()),
@@ -532,7 +532,7 @@ impl Condr {
             .map(|workspace| workspace.name().to_owned())
             .unwrap_or_default();
         let branch = connection
-            .and_then(|connection| connection.model.workspace_git.get(&card.workspace_id))
+            .and_then(|connection| connection.model.workspace_git().get(&card.workspace_id))
             .and_then(WorkspaceGitSnapshot::root_repository)
             .and_then(|own| own.branch.clone())
             .unwrap_or_default();

@@ -123,13 +123,13 @@ impl Condr {
             return false;
         };
         let (Some(server_id), Some(session_id)) =
-            (connection.model.server_id, connection.model.session_id)
+            (connection.model.server_id(), connection.model.session_id())
         else {
             return false;
         };
         if !connection.can_mutate()
-            || !connection.model.terminals.contains_key(&pane_id)
-            || connection.model.exited.contains(&pane_id)
+            || !connection.model.terminals().contains_key(&pane_id)
+            || connection.model.exited().contains(&pane_id)
         {
             return false;
         }

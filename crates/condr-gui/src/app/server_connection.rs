@@ -72,15 +72,6 @@ pub(super) struct ServerConnection {
     incoming: Option<Task<()>>,
     pub(super) cancellation: ConnectionCancellation,
     pub(super) connect_generation: u64,
-    pub(super) subscribed: bool,
-    pub(super) subscription_pending: bool,
-    pub(super) bootstrap_resync_session_id: Option<SessionId>,
-    /// Set by a subscription rejection: the next Bootstrap must drop pending layout
-    /// projections, because responses may have been lost to writer lag.
-    pub(super) recover_after_bootstrap: bool,
-    /// When a message from a newer protocol last forced a Bootstrap. A second within
-    /// [`UNKNOWN_MESSAGE_WINDOW`] disconnects rather than loop (ADR 0028).
-    pub(super) unknown_message_at: Option<Instant>,
     /// Why the connection is not up: the connect attempt's or the disconnect's reason.
     /// Only that; a refused command is a toast.
     pub(super) error: Option<String>,
@@ -100,9 +91,8 @@ pub(super) struct ServerConnection {
 
 pub(super) struct BootstrapApplication {
     pub(super) rebuild: bool,
-    pub(super) resubscribe: bool,
     /// A new authority or a rejected subscription: drop pending layout projections and
-    /// subscribe afresh.
+    /// the answers other features wait on.
     pub(super) recovery: bool,
     /// A different Server/runtime/Session: cached GUI state for the connection is stale.
     pub(super) authority_changed: bool,
@@ -218,11 +208,6 @@ impl ServerConnection {
             incoming: None,
             cancellation: ConnectionCancellation::default(),
             connect_generation: 0,
-            subscribed: false,
-            subscription_pending: false,
-            bootstrap_resync_session_id: None,
-            recover_after_bootstrap: false,
-            unknown_message_at: None,
             error: None,
             refusal: None,
             disconnected_at: None,
@@ -267,19 +252,13 @@ impl ServerConnection {
     }
 
     fn reset_sync_state(&mut self) {
-        self.model.attention.clear();
+        self.model.connection_closed();
         self.pasting_images.clear();
-        self.subscribed = false;
-        self.subscription_pending = false;
-        self.bootstrap_resync_session_id = None;
-        self.recover_after_bootstrap = false;
         self.wake_probe = None;
     }
 
     pub(super) fn is_synchronized(&self) -> bool {
-        self.status == ConnectionStatus::Connected
-            && self.subscribed
-            && self.bootstrap_resync_session_id.is_none()
+        self.status == ConnectionStatus::Connected && self.model.synchronized()
     }
 
     pub(super) fn session(&self) -> Option<&Session> {
@@ -297,11 +276,11 @@ impl ServerConnection {
     }
 
     /// Carries this Client's view across a structure the model just replaced.
-    fn carry_view(&mut self, previous: Option<Session>) {
+    fn carry_view(&mut self, previous: Option<&Session>) {
         if let Some(before) = previous
             && let Some(after) = self.model.session().cloned()
         {
-            self.reconcile_view(&before, &after);
+            self.reconcile_view(before, &after);
         }
     }
 
@@ -393,44 +372,58 @@ impl ServerConnection {
         bootstrap: SessionBootstrap,
     ) -> Result<BootstrapApplication, String> {
         let previous_layout = self.dock_projection();
-        let resubscribe = self.bootstrap_resync_session_id.is_some() && !self.subscribed;
         // Validated before any identity, cursor, terminal or view state changes.
         let change = self.model.apply_bootstrap(bootstrap)?;
-        if let (Some(server_id), Some(session_id)) = (self.model.server_id, self.model.session_id) {
+        if let (Some(server_id), Some(session_id)) =
+            (self.model.server_id(), self.model.session_id())
+        {
             self.outbox.address(server_id, session_id);
         }
-        let rejected_recovery = std::mem::take(&mut self.recover_after_bootstrap);
-        if change.authority_changed {
-            self.subscribed = false;
-            self.subscription_pending = false;
-        }
-        self.carry_view(change.previous);
+        self.carry_view(change.previous.as_ref());
         self.resources.reset();
         self.status = ConnectionStatus::Connected;
         self.forwards.terminal_connected(true);
-        self.bootstrap_resync_session_id = None;
         self.error = None;
         self.disconnected_at = None;
         Ok(BootstrapApplication {
             rebuild: previous_layout != self.dock_projection(),
-            resubscribe: resubscribe || change.authority_changed,
-            recovery: change.authority_changed || rejected_recovery,
+            recovery: change.recovery,
             authority_changed: change.authority_changed,
         })
     }
 
-    /// Replaces structure atomically while preserving live terminals and the Client's view.
-    pub(super) fn apply_layout(
+    /// Applies the Session event after the cursor, carrying this Client's view across a
+    /// structure it replaces. `in_front` is the Pane in front of the person on this
+    /// Device.
+    pub(super) fn apply_event(
         &mut self,
-        snapshot: SessionSnapshot,
-        zoomed_panes: Vec<PaneId>,
-    ) -> Result<bool, String> {
-        let previous_layout = self.dock_projection();
-        let previous_viewer = self.presented_viewer();
-        let previous = self.model.apply_layout(snapshot, zoomed_panes)?;
-        self.carry_view(previous);
-        // Retargeting a viewer also needs to refresh its Editor, even without a Dock.
-        Ok(self.dock_projection() != previous_layout || self.presented_viewer() != previous_viewer)
+        next: NextEvent,
+        in_front: Option<PaneId>,
+    ) -> Result<AppliedEvent, String> {
+        let applied = self
+            .model
+            .apply_event(next, in_front, |message| self.outbox.send(message))?;
+        if let AppliedEvent::Layout { previous } = &applied {
+            self.carry_view(previous.as_ref());
+        }
+        Ok(applied)
+    }
+
+    /// Applies `event` as if the Server had sent it, without moving the cursor, so the
+    /// Server's own events still follow it.
+    #[cfg(any(test, all(feature = "test-support", target_os = "macos")))]
+    pub(super) fn put_event(&mut self, event: SessionEvent) -> Result<AppliedEvent, String> {
+        let applied = self.model.put_event(event, None)?;
+        if let AppliedEvent::Layout { previous } = &applied {
+            self.carry_view(previous.as_ref());
+        }
+        Ok(applied)
+    }
+
+    /// What this connection shows of the structure: the Dock's layout and the viewers. A
+    /// retarget changes the viewers and nothing the Dock projection sees.
+    pub(super) fn shown(&self) -> (Option<PaneLayout>, Vec<(PaneId, Viewer)>) {
+        (self.dock_projection(), self.presented_viewer())
     }
 
     /// The viewer Panes of the Tab this Client shows, and what each shows (ADR 0078). A
@@ -457,7 +450,7 @@ impl ServerConnection {
     /// The Pane of `tab` this Client shows zoomed, if any.
     pub(super) fn zoomed_pane(&self, tab: &Tab) -> Option<PaneId> {
         self.model
-            .zoomed_panes
+            .zoomed_panes()
             .iter()
             .copied()
             .find(|pane_id| tab.panes().iter().any(|pane| pane.id() == *pane_id))
@@ -497,206 +490,13 @@ impl ServerConnection {
     }
 
     pub(super) fn subscribe(&mut self) {
-        if self.subscription_pending {
-            return;
-        }
-        let Some(session_id) = self.model.session_id else {
-            return;
-        };
-        if self.outbox.send(ClientMessage::Subscribe {
-            session_id,
-            after_sequence: self.model.sequence,
-        }) {
-            self.subscribed = false;
-            self.subscription_pending = true;
-        }
+        self.model.subscribe(|message| self.outbox.send(message));
     }
 
+    /// Asks for one Bootstrap; says whether one went now.
     pub(super) fn request_snapshot(&mut self) -> bool {
-        let Some(session_id) = self.model.session_id else {
-            return false;
-        };
-        self.request_snapshot_for(session_id)
-    }
-
-    pub(super) fn request_snapshot_for(&mut self, session_id: SessionId) -> bool {
-        if self.bootstrap_resync_session_id == Some(session_id) {
-            return false;
-        }
-        if !self
-            .outbox
-            .send(ClientMessage::SnapshotRequest { session_id })
-        {
-            return false;
-        }
-        self.bootstrap_resync_session_id = Some(session_id);
-        true
-    }
-
-    /// Where a Session event falls against this connection's cursor. A later one than the
-    /// next means events were lost: it resubscribes from a fresh Bootstrap.
-    pub(super) fn order_event(
-        &mut self,
-        server_id: ServerId,
-        session_id: SessionId,
-        sequence: u64,
-        event: &SessionEvent,
-    ) -> EventOrder {
-        if !self.is_session(server_id, session_id) {
-            return EventOrder::Stale;
-        }
-        if sequence != self.model.sequence.saturating_add(1) {
-            if sequence > self.model.sequence {
-                self.subscribed = false;
-                self.subscription_pending = false;
-                self.request_snapshot();
-                return EventOrder::Gap;
-            }
-            return EventOrder::Stale;
-        }
-        // A malformed layout must not advance the last validated model cursor; a valid one
-        // advances it once applied.
-        if !matches!(event, SessionEvent::LayoutChanged { .. }) {
-            self.model.sequence = sequence;
-        }
-        EventOrder::Next
-    }
-
-    /// A Pane's program ended; one this connection never saw means it missed the Pane, so
-    /// it asks for a Bootstrap. Says whether to repaint.
-    pub(super) fn terminal_exited(&mut self, pane_id: PaneId) -> bool {
-        if self.model.terminals.contains_key(&pane_id) {
-            self.model.exited.insert(pane_id);
-            true
-        } else {
-            self.request_snapshot()
-        }
-    }
-
-    /// A Pane's title, which as reliable metadata can precede its first visual frame.
-    pub(super) fn terminal_title_changed(&mut self, pane_id: PaneId, title: Option<String>) {
-        match title {
-            Some(title) => {
-                self.model.terminal_titles.insert(pane_id, title);
-            }
-            None => {
-                self.model.terminal_titles.remove(&pane_id);
-            }
-        }
-    }
-
-    /// The Server confirmed the subscription this connection asked for at `sequence`; one
-    /// that does not match what it holds resynchronizes. Says whether to repaint.
-    pub(super) fn subscribed_at(
-        &mut self,
-        server_id: ServerId,
-        session_id: SessionId,
-        sequence: u64,
-    ) -> bool {
-        if !self.subscription_pending {
-            return false;
-        }
-        self.subscription_pending = false;
-        if self.is_session(server_id, session_id) && self.model.sequence == sequence {
-            self.subscribed = true;
-        } else {
-            self.subscribed = false;
-            tracing::warn!("subscription cursor did not match client state; resynchronizing");
-            self.request_snapshot();
-        }
-        true
-    }
-
-    /// The Server refused the subscription; says whether to repaint.
-    pub(super) fn subscription_rejected(
-        &mut self,
-        server_id: ServerId,
-        session_id: SessionId,
-        reason: String,
-    ) -> bool {
-        if !self.recover_rejected_subscription(server_id, session_id) {
-            return false;
-        }
-        tracing::warn!(
-            reason,
-            "the Server rejected the subscription; resynchronizing"
-        );
-        true
-    }
-
-    /// Whether a message names the Session this connection holds; one for another is stale.
-    pub(super) fn is_session(&self, server_id: ServerId, session_id: SessionId) -> bool {
-        self.model.server_id == Some(server_id) && self.model.session_id == Some(session_id)
-    }
-
-    pub(super) fn recover_rejected_snapshot(
-        &mut self,
-        server_id: ServerId,
-        authoritative_session_id: SessionId,
-        reason: String,
-    ) -> bool {
-        if self.model.server_id != Some(server_id) || self.bootstrap_resync_session_id.is_none() {
-            return false;
-        }
-        self.bootstrap_resync_session_id = None;
-        self.subscribed = false;
-        self.subscription_pending = false;
-        tracing::warn!(
-            reason,
-            "the Server rejected the Bootstrap; requesting a fresh snapshot"
-        );
-        self.request_snapshot_for(authoritative_session_id)
-    }
-
-    /// A message from a newer protocol (ADR 0028): recover as its stream requires and
-    /// report whether to repaint, or `None` when it is the second within
-    /// [`UNKNOWN_MESSAGE_WINDOW`] and the connection should end instead of looping.
-    pub(super) fn receive_unknown(
-        &mut self,
-        unknown: UnknownMessage,
-        now: Instant,
-    ) -> Option<bool> {
-        if self
-            .unknown_message_at
-            .is_some_and(|at| now.duration_since(at) < UNKNOWN_MESSAGE_WINDOW)
-        {
-            return None;
-        }
-        self.unknown_message_at = Some(now);
-        Some(match unknown {
-            // The reader already dropped the visual state and asked for a Bootstrap.
-            UnknownMessage::TerminalFrame => false,
-            UnknownMessage::Event { .. } => {
-                self.subscribed = false;
-                self.subscription_pending = false;
-                self.request_snapshot()
-            }
-            // It may have been a reply something waits on: recover as for a reply lost
-            // to writer lag, which also clears projections and reacquires control.
-            UnknownMessage::Reply => match (self.model.server_id, self.model.session_id) {
-                (Some(server_id), Some(session_id)) => {
-                    self.recover_rejected_subscription(server_id, session_id)
-                }
-                _ => false,
-            },
-        })
-    }
-
-    pub(super) fn recover_rejected_subscription(
-        &mut self,
-        server_id: ServerId,
-        authoritative_session_id: SessionId,
-    ) -> bool {
-        // Writer overflow may already have discarded a queued LayoutApplied,
-        // so the rejection is actionable even while a visual-gap snapshot is in flight.
-        if self.model.server_id != Some(server_id) {
-            return false;
-        }
-        self.subscription_pending = false;
-        self.subscribed = false;
-        self.recover_after_bootstrap = true;
-        self.request_snapshot_for(authoritative_session_id);
-        true
+        self.model
+            .request_snapshot(|message| self.outbox.send(message))
     }
 }
 
@@ -712,31 +512,7 @@ fn local_server_is_stale(endpoint: &Endpoint, this: &str, server: &str) -> bool 
         )
 }
 
-/// Where a Session event falls against a connection's cursor.
-pub(super) enum EventOrder {
-    /// The next one: apply it.
-    Next,
-    /// Another Session's, or one already applied: drop it.
-    Stale,
-    /// Events were lost; a fresh Bootstrap is on its way.
-    Gap,
-}
-
 impl Condr {
-    /// A Device's settings changed: the connection holds them, and this machine's proxy
-    /// follows.
-    pub(super) fn server_settings_changed(
-        &mut self,
-        key: ConnectionKey,
-        settings: condr_core::protocol::ServerSettings,
-        cx: &mut App,
-    ) {
-        if let Some(connection) = self.connection_mut(key) {
-            connection.model.settings = settings;
-        }
-        self.sync_local_settings(key, cx);
-    }
-
     /// This machine's proxy reaches the GUI's own HTTP client; a remote Device's does not.
     pub(super) fn sync_local_settings(&self, key: ConnectionKey, cx: &mut App) {
         if let Some(connection) = self
@@ -744,7 +520,7 @@ impl Condr {
             .iter()
             .find(|c| c.key == key && matches!(c.endpoint, Endpoint::Local(_)))
         {
-            crate::http_client::sync_proxy(&connection.model.settings.proxy, cx);
+            crate::http_client::sync_proxy(&connection.model.settings().proxy, cx);
         }
     }
 }

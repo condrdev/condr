@@ -196,7 +196,7 @@ impl Condr {
         if self.tasks.archived_open {
             for connection in &mut self.connections {
                 if connection.status == ConnectionStatus::Connected
-                    && connection.model.tasks.is_some()
+                    && connection.model.tasks().is_some()
                 {
                     connection.device_tasks.send(
                         &mut connection.outbox,
@@ -260,14 +260,14 @@ impl Condr {
         task_id: TaskId,
     ) -> Option<ArchiveFacts> {
         let connection = self.connection(key)?;
-        let task = connection.model.tasks.as_ref()?.get(&task_id)?;
+        let task = connection.model.tasks()?.get(&task_id)?;
         let workspace = connection.session()?.workspace(task.workspace?)?;
         let agents: Vec<(AgentKind, AgentDisplayState)> = workspace
             .tabs()
             .iter()
             .flat_map(|tab| tab.panes())
             .filter_map(|pane| {
-                let agent = connection.model.agents.get(&pane.id())?;
+                let agent = connection.model.agents().get(&pane.id())?;
                 Some((agent.kind, connection.model.agent_display_state(pane.id())?))
             })
             .collect();
@@ -283,7 +283,7 @@ impl Condr {
         let managed = workspace
             .worktree()
             .is_some_and(|association| association.is_managed());
-        let git = connection.model.workspace_git.get(&workspace.id());
+        let git = connection.model.workspace_git().get(&workspace.id());
         Some(ArchiveFacts {
             title: task.title.clone(),
             created: task.made_workspace,

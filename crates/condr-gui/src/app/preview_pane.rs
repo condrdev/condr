@@ -328,7 +328,7 @@ impl Condr {
         let theme = cx.theme();
         let entry = self
             .connection(key)
-            .and_then(|connection| connection.model.workspace_git.get(&workspace_id))
+            .and_then(|connection| connection.model.workspace_git().get(&workspace_id))
             .and_then(|git| git.change_entries().find(|entry| entry.path == path));
         let summary = image.and_then(|image| match image {
             Some(Ok(image)) => Some(image_summary(image)),

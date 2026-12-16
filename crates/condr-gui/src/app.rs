@@ -66,8 +66,8 @@ use crate::terminal_element::{
     HoveredTerminalLink, MarkedText, PreeditLayout, TerminalElement, TerminalElementProps,
     TerminalPalette, TerminalRenderCache, link_at,
 };
-use condr_client::SessionModel;
 use condr_client::frames::ClientTerminal;
+use condr_client::{AppliedEvent, EventOrder, NextEvent, SessionModel};
 use condr_core::agent_hooks::{HooksAction, HooksReport, HooksState};
 use condr_core::protocol::{
     ClientMessage, LayoutCommand, LayoutResult, RepositoryGitSnapshot, RuntimeEpoch,
@@ -77,8 +77,8 @@ use condr_core::protocol::{
 use condr_core::{
     AgentAlert, AgentDisplayState, AgentKind, AgentSnapshot, BrowsedDirectory, CommitDetails,
     CommitSummary, DirectoryListing, FileContent, FileDiff, GitLog, PaneDirection, PaneId,
-    PaneLayout, ProxyMode, Session, SessionSnapshot, SplitDirection, Tab, TabId, TerminalCommand,
-    TerminalKey, TerminalKeyEventKind, TerminalModifiers, TerminalMouseButton, TerminalMouseEvent,
+    PaneLayout, ProxyMode, Session, SplitDirection, Tab, TabId, TerminalCommand, TerminalKey,
+    TerminalKeyEventKind, TerminalModifiers, TerminalMouseButton, TerminalMouseEvent,
     TerminalMouseTracking, TerminalPosition, TerminalSelection, TerminalSelectionUnit,
     TerminalSize, Viewer, ViewerKind, Workspace, WorkspaceId,
 };
@@ -269,7 +269,6 @@ const RESTART_RECONNECT_TIMEOUT: Duration = Duration::from_secs(45);
 const WAKE_PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 /// Two messages from a newer protocol this close together mean the Server keeps sending
 /// what this build cannot read: stop resynchronizing and say to update (ADR 0028).
-const UNKNOWN_MESSAGE_WINDOW: Duration = Duration::from_secs(10);
 const INITIAL_SIDEBAR_WIDTH: Pixels = px(240.);
 const MIN_SIDEBAR_WIDTH: Pixels = px(150.);
 const MAX_SIDEBAR_WIDTH: Pixels = px(360.);
@@ -696,7 +695,7 @@ impl Condr {
             let _ = owner.update(cx, |this, cx| this.prepare_cached_views(cx));
         });
         // A connection handed in ready has bootstrapped already, so restore it here.
-        if this.connections[0].model.server_id.is_some() {
+        if this.connections[0].model.server_id().is_some() {
             this.restore_server_state(1, cx);
         }
         this.refresh_target_pane(1);

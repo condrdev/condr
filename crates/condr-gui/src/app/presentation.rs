@@ -1,6 +1,13 @@
 use super::*;
 use condr_core::protocol::LayoutRejection;
 
+/// What a connection shows of its structure: its Dock and viewers, and the Tabs in windows
+/// of their own.
+pub(super) type ShownLayout = (
+    (Option<PaneLayout>, Vec<(PaneId, Viewer)>),
+    Vec<DetachedPresentation>,
+);
+
 impl Condr {
     /// The Workspace connection `key` shows (ADR 0021).
     pub(super) fn presented_workspace_id(
@@ -123,28 +130,27 @@ impl Condr {
         }
     }
 
-    /// A Session's new structure, from the `LayoutChanged` event: applied in place, with no
-    /// Bootstrap round trip, so the UI never shows "not synchronized" and terminal views
-    /// are untouched.
+    /// What `key`'s connection shows of its structure, in its own windows and in the ones
+    /// a Tab has of its own (ADR 0043).
+    pub(super) fn shown_layout(&self, key: ConnectionKey, index: usize) -> ShownLayout {
+        (
+            self.connections[index].shown(),
+            self.detached_presentations(key),
+        )
+    }
+
+    /// A Session's new structure, from the `LayoutChanged` event, already applied in place
+    /// with no Bootstrap round trip, so the UI never shows "not synchronized" and terminal
+    /// views are untouched. `shown_before` is what the connection showed before it.
     pub(super) fn layout_changed(
         &mut self,
         index: usize,
         sequence: u64,
-        snapshot: SessionSnapshot,
-        zoomed_panes: Vec<PaneId>,
+        shown_before: Option<ShownLayout>,
         cx: &mut Context<Self>,
     ) -> IncomingEffect {
         let key = self.connections[index].key;
-        let detached_before = self.detached_presentations(key);
-        let connection = &mut self.connections[index];
-        let layout_changed = match connection.apply_layout(snapshot, zoomed_panes) {
-            Ok(changed) => changed,
-            Err(error) => return self.mark_protocol_error(key, index, error),
-        };
-        // The connection compares only the Tab it shows itself; a Tab in a window of its own
-        // changes as much (ADR 0043).
-        connection.model.sequence = sequence;
-        let layout_changed = layout_changed || self.detached_presentations(key) != detached_before;
+        let layout_changed = shown_before != Some(self.shown_layout(key, index));
         self.prune_dock_cache(key, cx);
         self.sync_sidebar_workspace_open(cx);
         self.sync_task_worktree(cx);
@@ -162,7 +168,7 @@ impl Condr {
         result: LayoutResult,
     ) -> IncomingEffect {
         let connection = &self.connections[index];
-        if !connection.is_session(server_id, session_id) {
+        if !connection.model.names(server_id, session_id) {
             return IncomingEffect::default();
         }
         let key = connection.key;
@@ -205,7 +211,7 @@ impl Condr {
         // The origin client gets the LayoutChanged event before this reply, so the structure
         // is usually already in; settle against it now rather than waiting for a Bootstrap
         // that no longer comes.
-        let applied = self.connections[index].model.sequence;
+        let applied = self.connections[index].model.sequence();
         if applied >= sequence {
             let mut effect = self.settle_layout(key, applied, false);
             effect.rebuild_active |= view_changed;
@@ -231,7 +237,7 @@ impl Condr {
         cx: &mut Context<Self>,
     ) -> IncomingEffect {
         let connection = &mut self.connections[index];
-        if !connection.is_session(server_id, session_id) {
+        if !connection.model.names(server_id, session_id) {
             return IncomingEffect::default();
         }
         let key = connection.key;

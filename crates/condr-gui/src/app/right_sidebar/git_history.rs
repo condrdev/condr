@@ -170,7 +170,7 @@ impl Condr {
         workspace_id: WorkspaceId,
     ) -> RelativePathBuf {
         self.connection(key)
-            .and_then(|connection| connection.model.workspace_git.get(&workspace_id))
+            .and_then(|connection| connection.model.workspace_git().get(&workspace_id))
             .and_then(|git| self.git_history_repository(key, workspace_id, git))
             .map(|repository| repository.directory.clone())
             .unwrap_or_default()

@@ -15,11 +15,11 @@ pub(in crate::app) fn network_page(
     let (current, pending) = this
         .selected_connection(cx, |c| {
             (
-                c.model.settings.proxy.mode,
+                c.model.settings().proxy.mode,
                 c.admin
                     .running_proxy
                     .as_ref()
-                    .is_some_and(|running| *running != c.model.settings.proxy),
+                    .is_some_and(|running| *running != c.model.settings().proxy),
             )
         })
         .unwrap_or_default();
@@ -34,7 +34,7 @@ pub(in crate::app) fn network_page(
             {
                 let settings = settings.clone();
                 move |cx| {
-                    selected_connection(&settings, cx, |c| c.model.settings.proxy.mode)
+                    selected_connection(&settings, cx, |c| c.model.settings().proxy.mode)
                         .unwrap_or_default()
                         .as_str()
                         .into()
@@ -93,7 +93,7 @@ pub(in crate::app) fn connection_proxy_url(
     cx: &App,
 ) -> SharedString {
     read_connection(owner, key, cx, |connection| {
-        connection.model.settings.proxy.url.clone().into()
+        connection.model.settings().proxy.url.clone().into()
     })
     .unwrap_or_default()
 }

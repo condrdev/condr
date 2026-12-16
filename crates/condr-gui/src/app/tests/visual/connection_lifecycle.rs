@@ -61,11 +61,10 @@ fn failed_enqueue_does_not_register_layout_or_resource_work() {
                 .is_none()
             );
             let connection = this.connection_mut(1).unwrap();
-            connection.subscription_pending = false;
+            connection.model.force_stream(false, false);
             connection.subscribe();
-            assert!(!connection.subscription_pending);
             assert!(!connection.request_snapshot());
-            assert!(connection.bootstrap_resync_session_id.is_none());
+            assert!(!connection.model.resynchronizing());
             assert!(connection.status == ConnectionStatus::Connected);
             assert!(connection.outbox.queue.is_some());
         })
@@ -82,14 +81,14 @@ fn disconnect_retires_a_bootstrap_already_in_the_batch() {
         view.update(cx, |this, cx| {
             let connection = this.connection(1).unwrap();
             let generation = connection.connect_generation;
-            let server_id = connection.model.server_id.unwrap();
-            let session_id = connection.model.session_id.unwrap();
+            let server_id = connection.model.server_id().unwrap();
+            let session_id = connection.model.session_id().unwrap();
             let bootstrap = SessionBootstrap {
-                settings: connection.model.settings.clone(),
+                settings: connection.model.settings().clone(),
                 server_id,
-                runtime_epoch: connection.model.runtime_epoch.unwrap(),
+                runtime_epoch: connection.model.runtime_epoch().unwrap(),
                 session_id,
-                sequence: connection.model.sequence,
+                sequence: connection.model.sequence(),
                 snapshot: connection.session().unwrap().snapshot(),
                 terminals: Vec::new(),
                 agents: Vec::new(),

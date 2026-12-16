@@ -224,14 +224,21 @@ fn a_new_device_for_a_to_do_task_creates_it_there_and_deletes_it_here() {
         view.update(cx, |this, cx| {
             let mut device =
                 ServerConnection::new(2, "box".into(), crate::app::tests::tcp("127.0.0.1:9"));
-            device.status = ConnectionStatus::Connected;
-            device.model.server_id = Some(condr_core::protocol::ServerId(77));
-            device.model.session_id = Some(condr_core::protocol::SessionId(1));
-            device.model.tasks = Some(Default::default());
-            device.outbox.address(
-                condr_core::protocol::ServerId(77),
-                condr_core::protocol::SessionId(1),
-            );
+            device
+                .apply_bootstrap(SessionBootstrap {
+                    settings: Default::default(),
+                    server_id: condr_core::protocol::ServerId(77),
+                    runtime_epoch: condr_core::protocol::RuntimeEpoch(1),
+                    session_id: condr_core::protocol::SessionId(1),
+                    sequence: 0,
+                    snapshot: Session::new().snapshot(),
+                    terminals: Vec::new(),
+                    agents: Vec::new(),
+                    workspace_git: Vec::new(),
+                    zoomed_panes: Vec::new(),
+                    tasks: Some(Vec::new()),
+                })
+                .unwrap();
             device.outbox.queue = Some(outgoing);
             this.connections.push(device);
             this.toggle_tasks(window, cx);
@@ -312,8 +319,8 @@ fn a_new_device_for_a_to_do_task_creates_it_there_and_deletes_it_here() {
         view.update(cx, |this, _| {
             this.connection_mut(2)
                 .unwrap()
-                .model
-                .apply_task(moved.clone());
+                .put_event(SessionEvent::TaskChanged(moved.clone()))
+                .unwrap();
         })
     });
     answer(window, request_id, Ok(TaskResponse::Task(moved)));
@@ -329,7 +336,10 @@ fn a_new_device_for_a_to_do_task_creates_it_there_and_deletes_it_here() {
         task.description = None;
         window.update(|_, cx| {
             view.update(cx, |this, _| {
-                this.connection_mut(2).unwrap().model.apply_task(task);
+                this.connection_mut(2)
+                    .unwrap()
+                    .put_event(SessionEvent::TaskChanged(task))
+                    .unwrap();
             })
         });
         window.update(|window, cx| {
@@ -379,8 +389,7 @@ fn a_new_device_for_a_to_do_task_creates_it_there_and_deletes_it_here() {
             .connection(2)
             .unwrap()
             .model
-            .tasks
-            .as_ref()
+            .tasks()
             .unwrap()
             .contains_key(&TaskId::from_u128(7))
     });

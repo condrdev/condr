@@ -168,7 +168,7 @@ pub(crate) fn run(directory: PathBuf) {
         let Some(terminal) = view
             .read(app)
             .connection(1)
-            .and_then(|connection| connection.model.terminals.get(&pane_id))
+            .and_then(|connection| connection.model.terminals().get(&pane_id))
         else {
             return false;
         };
@@ -192,14 +192,14 @@ pub(crate) fn run(directory: PathBuf) {
     let search = |app: &App| {
         view.read(app)
             .connection(1)
-            .and_then(|connection| connection.model.terminals.get(&pane_id))
+            .and_then(|connection| connection.model.terminals().get(&pane_id))
             .map(|terminal| terminal.view.search.clone())
             .unwrap_or_default()
     };
     wait(&mut cx, "the history printed", |app| {
         view.read(app)
             .connection(1)
-            .and_then(|connection| connection.model.terminals.get(&pane_id))
+            .and_then(|connection| connection.model.terminals().get(&pane_id))
             .is_some_and(|terminal| terminal.view.history_rows > 60)
     });
     admin
@@ -741,7 +741,7 @@ fn tasks(
     wait(cx, "the Tasks arrived", |app| {
         view.read(app)
             .connection(1)
-            .and_then(|connection| connection.model.tasks.as_ref())
+            .and_then(|connection| connection.model.tasks())
             .is_some_and(|tasks| tasks.len() == 2)
     });
     update(cx, window, view, |this, window, cx| {
@@ -770,7 +770,10 @@ fn tasks(
     started.workspace = Some(workspace_id);
     update(cx, window, view, move |this, window, cx| {
         this.tasks.form = None;
-        this.connection_mut(1).unwrap().model.apply_task(started);
+        this.connection_mut(1)
+            .unwrap()
+            .put_event(SessionEvent::TaskChanged(started))
+            .unwrap();
         this.toggle_tasks(window, cx);
         this.toggle_tasks(window, cx);
     });
@@ -824,18 +827,20 @@ fn agents(
         (AgentKind::OpenCode, AgentState::Idle, None, false),
     ];
     update(cx, window, view, move |this, window, cx| {
-        let model = &mut this.connection_mut(1).unwrap().model;
+        let connection = this.connection_mut(1).unwrap();
         for (pane_id, (kind, state, detail, unseen)) in panes.into_iter().zip(agents) {
-            model.apply_agent(
-                pane_id,
-                Some(AgentSnapshot {
-                    session_id: None,
-                    kind,
-                    state,
-                    detail: detail.map(Into::into),
-                }),
-            );
-            model.apply_agent_unseen(pane_id, unseen, false);
+            let agent = Some(AgentSnapshot {
+                session_id: None,
+                kind,
+                state,
+                detail: detail.map(Into::into),
+            });
+            for event in [
+                SessionEvent::AgentChanged { pane_id, agent },
+                SessionEvent::AgentUnseenChanged { pane_id, unseen },
+            ] {
+                connection.put_event(event).unwrap();
+            }
         }
         this.toggle_tasks(window, cx);
     });

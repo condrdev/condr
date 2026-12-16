@@ -419,7 +419,7 @@ impl Condr {
     ) -> AnyElement {
         let (key, pane) = (selected.key, selected.pane_id);
         let connection = self.connection(key);
-        let agent = connection.and_then(|connection| connection.model.agents.get(&pane));
+        let agent = connection.and_then(|connection| connection.model.agents().get(&pane));
         let card = connection.and_then(|connection| {
             let workspace = connection.presented_session()?.workspace_for_pane(pane)?;
             Some(TaskCard {
@@ -458,7 +458,7 @@ impl Condr {
             (Some(facts), Some(_), _) => facts.title.clone(),
             (_, _, Some((_, title, _))) => title.clone(),
             _ => connection
-                .and_then(|connection| connection.model.terminal_titles.get(&pane).cloned())
+                .and_then(|connection| connection.model.terminal_titles().get(&pane).cloned())
                 .unwrap_or_default(),
         };
         let place = match (&facts, &task_card) {

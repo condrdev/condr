@@ -139,7 +139,7 @@ impl Condr {
             connection
                 .session()
                 .is_some_and(|session| session.workspace_for_pane(pane_id).is_some())
-                && !connection.model.exited.contains(&pane_id)
+                && !connection.model.exited().contains(&pane_id)
         });
         if !live || paths.is_empty() {
             return;

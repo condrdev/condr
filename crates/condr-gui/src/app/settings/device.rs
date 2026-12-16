@@ -56,7 +56,7 @@ pub(in crate::app) fn connection_shell(
     cx: &App,
 ) -> SharedString {
     read_connection(owner, key, cx, |connection| {
-        connection.model.settings.shell.clone().into()
+        connection.model.settings().shell.clone().into()
     })
     .unwrap_or_default()
 }
@@ -132,7 +132,7 @@ fn restart_pending(this: &SettingsView, cx: &App) -> bool {
             || c.admin
                 .running_proxy
                 .as_ref()
-                .is_some_and(|running| *running != c.model.settings.proxy)
+                .is_some_and(|running| *running != c.model.settings().proxy)
     })
     .unwrap_or(false)
 }
@@ -220,7 +220,7 @@ impl Condr {
         let Some(connection) = self.connection_mut(key) else {
             return false;
         };
-        let Some(server_id) = connection.model.server_id else {
+        let Some(server_id) = connection.model.server_id() else {
             return false;
         };
         connection

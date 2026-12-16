@@ -118,9 +118,9 @@ pub(super) fn pane_sidebar_status(
     model: &SessionModel,
     pane_id: PaneId,
 ) -> Option<SidebarStatusVisual> {
-    model.agents.get(&pane_id)?;
+    model.agents().get(&pane_id)?;
     let state = model.agent_display_state(pane_id)?;
-    Some(if model.attention.contains(&pane_id) {
+    Some(if model.attention().contains(&pane_id) {
         BELL_SIDEBAR_STATUS
     } else {
         agent_sidebar_status(state)
@@ -405,7 +405,7 @@ impl Condr {
                             .map(|workspace| {
                                 let workspace_id = workspace.id();
                                 let workspace_name = workspace.name().to_owned();
-                                let git = connection.model.workspace_git.get(&workspace_id);
+                                let git = connection.model.workspace_git().get(&workspace_id);
                                 let own = git.and_then(WorkspaceGitSnapshot::root_repository);
                                 // Every Workspace gets its second line, `detached` and no
                                 // repository included, so the rows keep one height. Above
@@ -445,7 +445,7 @@ impl Condr {
                                     .flat_map(|tab| tab.panes())
                                     .filter_map(|pane| {
                                         let pane_id = pane.id();
-                                        let agent = connection.model.agents.get(&pane_id)?;
+                                        let agent = connection.model.agents().get(&pane_id)?;
                                         let status =
                                             pane_sidebar_status(&connection.model, pane_id)?;
                                         statuses.push(status);
@@ -455,7 +455,7 @@ impl Condr {
                                         // the fallback before a title arrives.
                                         let row_label = connection
                                             .model
-                                            .terminal_titles
+                                            .terminal_titles()
                                             .get(&pane_id)
                                             .cloned()
                                             .unwrap_or_else(|| agent_label.to_owned());

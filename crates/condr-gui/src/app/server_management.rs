@@ -143,7 +143,7 @@ impl Condr {
             if connection.status != ConnectionStatus::Connected {
                 continue;
             }
-            let Some(server_id) = connection.model.server_id else {
+            let Some(server_id) = connection.model.server_id() else {
                 continue;
             };
             if connection.outbox.send(ClientMessage::Ping {
@@ -247,7 +247,7 @@ impl Condr {
     ) -> Option<&ClientTerminal> {
         self.connection(connection_key)?
             .model
-            .terminals
+            .terminals()
             .get(&pane_id)
     }
 
@@ -419,7 +419,7 @@ impl Condr {
         let mut paired = false;
         let first_bootstrap = self
             .connection(key)
-            .is_some_and(|connection| connection.model.server_id.is_none());
+            .is_some_and(|connection| connection.model.server_id().is_none());
         let application = if let Some(connection) = self.connection_mut(key) {
             connection.endpoint = endpoint;
             connection.refusal = refusal;
@@ -538,12 +538,12 @@ impl Condr {
             return false;
         };
         connection.bootstrapped(application.recovery);
-        let bootstrap_sequence = connection.model.sequence;
+        let bootstrap_sequence = connection.model.sequence();
         let active_projection_resolved = self.resolve_projections_at(key, bootstrap_sequence);
         let target_before_refresh = self.terminal_input.target;
-        if (fresh_connection || application.recovery || application.resubscribe)
-            && let Some(connection) = self.connection_mut(key)
-        {
+        // A new connection, a new authority and a dropped subscription subscribe again; one
+        // still up stays.
+        if let Some(connection) = self.connection_mut(key) {
             connection.subscribe();
         }
         self.refresh_target_pane(key);
@@ -565,7 +565,7 @@ impl Condr {
         bootstrap: SessionBootstrap,
         cx: &mut Context<Self>,
     ) -> IncomingEffect {
-        let first_bootstrap = self.connections[index].model.server_id.is_none();
+        let first_bootstrap = self.connections[index].model.server_id().is_none();
         let application = match self.connections[index].apply_bootstrap(bootstrap) {
             Ok(application) => application,
             // Retrying would fetch the same invalid model; reconnect by hand.
@@ -585,18 +585,19 @@ impl Condr {
         index: usize,
         unknown: UnknownMessage,
     ) -> IncomingEffect {
-        match self.connections[index].receive_unknown(unknown, Instant::now()) {
+        let connection = &mut self.connections[index];
+        match connection
+            .model
+            .receive_unknown(unknown, Instant::now(), |message| {
+                connection.outbox.send(message)
+            }) {
             Some(notify) => IncomingEffect {
                 notify,
                 ..IncomingEffect::default()
             },
             // No automatic reconnect: it would only fetch the same messages again.
             // Connecting by hand retries (ADR 0028).
-            None => self.mark_protocol_error(
-                key,
-                index,
-                "this Device sends messages this build cannot read; update it".into(),
-            ),
+            None => self.mark_protocol_error(key, index, condr_client::UNREADABLE.into()),
         }
     }
 
@@ -609,7 +610,7 @@ impl Condr {
         cx: &mut Context<Self>,
     ) -> IncomingEffect {
         let connection = &mut self.connections[index];
-        connection.stopping_runtime = connection.model.runtime_epoch;
+        connection.stopping_runtime = connection.model.runtime_epoch();
         self.connection_lost(key, index, "Condr stopped".into(), cx)
     }
 

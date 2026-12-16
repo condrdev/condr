@@ -323,7 +323,7 @@ impl Condr {
             else {
                 continue;
             };
-            let Some(agent) = connection.model.agents.get(&pane_id) else {
+            let Some(agent) = connection.model.agents().get(&pane_id) else {
                 continue;
             };
             let workspace_name = if several_devices {
@@ -365,7 +365,7 @@ impl Condr {
             let kind = agent.kind.label();
             let title = connection
                 .model
-                .terminal_titles
+                .terminal_titles()
                 .get(&pane_id)
                 .cloned()
                 .unwrap_or_else(|| kind.to_owned());

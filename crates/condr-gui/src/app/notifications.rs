@@ -54,7 +54,7 @@ impl Condr {
         let body = [
             agent.detail.clone(),
             workspace,
-            connection.model.terminal_titles.get(&pane_id).cloned(),
+            connection.model.terminal_titles().get(&pane_id).cloned(),
             self.notified_device(connection),
         ]
         .into_iter()

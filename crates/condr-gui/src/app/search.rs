@@ -430,7 +430,7 @@ impl Condr {
                     for pane in tab.panes() {
                         let pane_id = pane.id();
                         let (Some(agent), Some(status)) = (
-                            connection.model.agents.get(&pane_id),
+                            connection.model.agents().get(&pane_id),
                             pane_sidebar_status(&connection.model, pane_id),
                         ) else {
                             continue;
@@ -440,7 +440,7 @@ impl Condr {
                         // fallback before a title arrives, as in the sidebar.
                         let title = connection
                             .model
-                            .terminal_titles
+                            .terminal_titles()
                             .get(&pane_id)
                             .cloned()
                             .unwrap_or_else(|| kind.to_owned());

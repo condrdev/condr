@@ -733,7 +733,7 @@ impl Condr {
             .connections
             .iter()
             .filter(|connection| connection.session().is_some())
-            .filter_map(|connection| connection.model.server_id)
+            .filter_map(|connection| connection.model.server_id())
             .collect();
         // The detached windows open now, then those of Servers not bootstrapped yet as the
         // file had them.
@@ -749,7 +749,7 @@ impl Condr {
                     WindowScope::Tab(key, tab_id) => (key, SavedScope::Tab(tab_id)),
                 };
                 Some(DetachedWindowState {
-                    server: self.connection(key)?.model.server_id?,
+                    server: self.connection(key)?.model.server_id()?,
                     scope,
                     window: view.bounds,
                     display: view.display.map(u64::from),
@@ -765,7 +765,7 @@ impl Condr {
         );
         for connection in &self.connections {
             let (Some(server_id), Some(session)) =
-                (connection.model.server_id, connection.session())
+                (connection.model.server_id(), connection.session())
             else {
                 continue;
             };
@@ -845,7 +845,7 @@ impl Condr {
             // file's answer stands rather than `None`.
             active_server: self
                 .active_connection()
-                .and_then(|connection| connection.model.server_id)
+                .and_then(|connection| connection.model.server_id())
                 .or(self.restored_state.active_server),
             servers,
             detached,
@@ -864,7 +864,7 @@ impl Condr {
         else {
             return;
         };
-        let (Some(server_id), Some(session)) = (connection.model.server_id, connection.session())
+        let (Some(server_id), Some(session)) = (connection.model.server_id(), connection.session())
         else {
             return;
         };

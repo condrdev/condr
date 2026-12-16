@@ -36,9 +36,9 @@ fn deliver_frame(window: &mut VisualTestContext, view: &Entity<Condr>, pane_id: 
                 let connection = this.connection(1).unwrap();
                 (
                     connection.connect_generation,
-                    connection.model.server_id.unwrap(),
-                    connection.model.session_id.unwrap(),
-                    connection.model.terminals[&pane_id].view.as_ref().clone(),
+                    connection.model.server_id().unwrap(),
+                    connection.model.session_id().unwrap(),
+                    connection.model.terminals()[&pane_id].view.as_ref().clone(),
                 )
             };
             terminal_view.revision += 1;
@@ -113,9 +113,9 @@ fn terminal_frames_leave_the_task_cards_alone() {
         view.update(cx, |this, cx| {
             let connection = this.connection(1).unwrap();
             let message = ServerMessage::Event {
-                server_id: connection.model.server_id.unwrap(),
-                session_id: connection.model.session_id.unwrap(),
-                sequence: connection.model.sequence + 1,
+                server_id: connection.model.server_id().unwrap(),
+                session_id: connection.model.session_id().unwrap(),
+                sequence: connection.model.sequence() + 1,
                 event: SessionEvent::AgentChanged {
                     pane_id,
                     agent: Some(AgentSnapshot {

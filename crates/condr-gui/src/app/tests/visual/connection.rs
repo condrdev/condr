@@ -16,9 +16,9 @@ fn a_new_panes_title_survives_its_first_visual_frame_and_is_pruned_on_close() {
         view.update(cx, |this, cx| {
             let connection = this.connection(1).unwrap();
             let generation = connection.connect_generation;
-            let server_id = connection.model.server_id.unwrap();
-            let session_id = connection.model.session_id.unwrap();
-            let sequence = connection.model.sequence;
+            let server_id = connection.model.server_id().unwrap();
+            let session_id = connection.model.session_id().unwrap();
+            let sequence = connection.model.sequence();
             let original = connection.session().unwrap().snapshot();
             let mut session = connection.session().unwrap().clone();
             session.create_workspace(empty_root()).unwrap();
@@ -56,7 +56,7 @@ fn a_new_panes_title_survives_its_first_visual_frame_and_is_pruned_on_close() {
                     .connection(1)
                     .unwrap()
                     .model
-                    .terminals
+                    .terminals()
                     .contains_key(&pane_id)
             );
             this.handle_incoming(
@@ -78,13 +78,13 @@ fn a_new_panes_title_survives_its_first_visual_frame_and_is_pruned_on_close() {
             assert_eq!(
                 connection
                     .model
-                    .terminal_titles
+                    .terminal_titles()
                     .get(&pane_id)
                     .map(String::as_str),
                 Some("agent title")
             );
-            assert!(connection.model.terminals.contains_key(&pane_id));
-            assert!(connection.bootstrap_resync_session_id.is_none());
+            assert!(connection.model.terminals().contains_key(&pane_id));
+            assert!(!connection.model.resynchronizing());
             this.handle_incoming(
                 1,
                 generation,
@@ -104,7 +104,7 @@ fn a_new_panes_title_survives_its_first_visual_frame_and_is_pruned_on_close() {
                     .connection(1)
                     .unwrap()
                     .model
-                    .terminal_titles
+                    .terminal_titles()
                     .contains_key(&pane_id)
             );
         });
@@ -155,15 +155,16 @@ fn reliable_sequence_gap_bootstraps_and_restores_subscription() {
     cx.update(gpui_kit::init);
     let (view, window, _server) = connected_condr(&mut cx);
 
-    let original_sequence = window.read(|app| view.read(app).connection(1).unwrap().model.sequence);
+    let original_sequence =
+        window.read(|app| view.read(app).connection(1).unwrap().model.sequence());
     window.update(|_, cx| {
         view.update(cx, |this, cx| {
             let connection = this.connection(1).unwrap();
             let generation = connection.connect_generation;
-            let server_id = connection.model.server_id.unwrap();
-            let session_id = connection.model.session_id.unwrap();
+            let server_id = connection.model.server_id().unwrap();
+            let session_id = connection.model.session_id().unwrap();
             let snapshot = connection.session().unwrap().snapshot();
-            assert!(connection.subscribed);
+            assert!(connection.model.synchronized());
 
             for sequence in [
                 original_sequence.saturating_add(2),
@@ -186,11 +187,8 @@ fn reliable_sequence_gap_bootstraps_and_restores_subscription() {
             }
 
             let connection = this.connection(1).unwrap();
-            assert_eq!(
-                connection.bootstrap_resync_session_id,
-                connection.model.session_id
-            );
-            assert!(!connection.subscribed);
+            assert!(connection.model.resynchronizing());
+            assert!(!connection.model.synchronized());
             assert!(!connection.can_mutate());
         });
     });
@@ -199,10 +197,7 @@ fn reliable_sequence_gap_bootstraps_and_restores_subscription() {
         wait_until_event_driven(window, |window| {
             window.read(|app| {
                 view.read(app).connection(1).is_some_and(|connection| {
-                    connection.subscribed
-                        && !connection.subscription_pending
-                        && connection.bootstrap_resync_session_id.is_none()
-                        && connection.can_mutate()
+                    connection.model.synchronized() && connection.can_mutate()
                 })
             })
         }),
@@ -223,9 +218,9 @@ fn in_sequence_layout_change_applies_without_a_bootstrap_resync() {
         view.update(cx, |this, cx| {
             let connection = this.connection(1).unwrap();
             let generation = connection.connect_generation;
-            let server_id = connection.model.server_id.unwrap();
-            let session_id = connection.model.session_id.unwrap();
-            let sequence = connection.model.sequence + 1;
+            let server_id = connection.model.server_id().unwrap();
+            let session_id = connection.model.session_id().unwrap();
+            let sequence = connection.model.sequence() + 1;
             // The test Server starts empty; the event may announce a Workspace the GUI
             // has never seen, exactly like a `condr workspace create` from a Pane.
             let mut session = connection.session().unwrap().clone();
@@ -258,9 +253,9 @@ fn in_sequence_layout_change_applies_without_a_bootstrap_resync() {
                 snapshot,
                 "the event's structure is applied"
             );
-            assert_eq!(connection.model.sequence, sequence);
+            assert_eq!(connection.model.sequence(), sequence);
             assert!(
-                connection.bootstrap_resync_session_id.is_none(),
+                !connection.model.resynchronizing(),
                 "an in-sequence layout change must not request a Bootstrap"
             );
             assert!(connection.can_mutate(), "the UI stays enabled throughout");
@@ -412,9 +407,9 @@ fn server_disconnect_reconnect_and_remove_preserve_runtime() {
     let identity = window.read(|app| {
         let connection = view.read(app).connection(1).unwrap();
         (
-            connection.model.server_id,
-            connection.model.runtime_epoch,
-            connection.model.session_id,
+            connection.model.server_id(),
+            connection.model.runtime_epoch(),
+            connection.model.session_id(),
         )
     });
 
@@ -487,9 +482,9 @@ fn server_disconnect_reconnect_and_remove_preserve_runtime() {
         window.read(|app| {
             let connection = view.read(app).connection(1).unwrap();
             (
-                connection.model.server_id,
-                connection.model.runtime_epoch,
-                connection.model.session_id,
+                connection.model.server_id(),
+                connection.model.runtime_epoch(),
+                connection.model.session_id(),
             )
         }),
         identity,
@@ -563,8 +558,8 @@ fn replacement_server_restores_structure_with_fresh_terminal_state() {
             .unwrap()
             .id();
         (
-            connection.model.server_id,
-            connection.model.runtime_epoch,
+            connection.model.server_id(),
+            connection.model.runtime_epoch(),
             connection.session().unwrap().snapshot(),
             pane_id,
         )
@@ -583,7 +578,7 @@ fn replacement_server_restores_structure_with_fresh_terminal_state() {
         window.read(|app| {
             view.read(app)
                 .connection(1)
-                .and_then(|connection| connection.model.terminals.get(&pane_id))
+                .and_then(|connection| connection.model.terminals().get(&pane_id))
                 .is_some_and(|terminal| {
                     terminal
                         .view
@@ -600,7 +595,7 @@ fn replacement_server_restores_structure_with_fresh_terminal_state() {
         view.update(cx, |this, _| {
             let connection = this.connection_mut(1).unwrap();
             connection.outbox.send(ClientMessage::StopServer {
-                server_id: connection.model.server_id.unwrap(),
+                server_id: connection.model.server_id().unwrap(),
             });
         });
     });
@@ -635,13 +630,13 @@ fn replacement_server_restores_structure_with_fresh_terminal_state() {
     window.read(|app| {
         let condr = view.read(app);
         let connection = condr.connection(1).unwrap();
-        assert_eq!(connection.model.server_id, server_id);
-        assert_ne!(connection.model.runtime_epoch, runtime_epoch);
+        assert_eq!(connection.model.server_id(), server_id);
+        assert_ne!(connection.model.runtime_epoch(), runtime_epoch);
         assert_eq!(connection.session().unwrap().snapshot(), expected_snapshot);
-        assert_eq!(connection.model.terminals.len(), 1);
-        assert!(connection.model.agents.is_empty());
+        assert_eq!(connection.model.terminals().len(), 1);
+        assert!(connection.model.agents().is_empty());
         assert!(
-            !connection.model.terminals[&pane_id]
+            !connection.model.terminals()[&pane_id]
                 .view
                 .cells
                 .iter()
@@ -669,7 +664,7 @@ fn replacement_server_restores_structure_with_fresh_terminal_state() {
         view.update(cx, |this, _| {
             let connection = this.connection_mut(1).unwrap();
             connection.outbox.send(ClientMessage::StopServer {
-                server_id: connection.model.server_id.unwrap(),
+                server_id: connection.model.server_id().unwrap(),
             });
         });
     });
@@ -1086,7 +1081,7 @@ fn corrupt_snapshot_connects_to_an_operable_start_page() {
     assert!(window.read(|app| {
         view.read(app)
             .connection(1)
-            .is_some_and(|connection| connection.model.terminals.is_empty())
+            .is_some_and(|connection| connection.model.terminals().is_empty())
     }));
     window.update(|window, cx| _ = window.draw(cx));
     let new_workspace = window
@@ -1529,9 +1524,9 @@ fn an_unwatched_agent_completion_posts_a_system_notification_for_its_pane() {
         view.update(cx, |this, cx| {
             let connection = this.connection(1).unwrap();
             let generation = connection.connect_generation;
-            let server_id = connection.model.server_id.unwrap();
-            let session_id = connection.model.session_id.unwrap();
-            let sequence = connection.model.sequence;
+            let server_id = connection.model.server_id().unwrap();
+            let session_id = connection.model.session_id().unwrap();
+            let sequence = connection.model.sequence();
             let mut session = connection.session().unwrap().clone();
             session.create_workspace(empty_root()).unwrap();
             let pane_id = session.workspaces()[0].tabs()[0]
@@ -1606,9 +1601,9 @@ fn programs_and_long_commands_notify_for_their_pane_unless_the_pane_is_in_front(
                 let connection = this.connection(1).unwrap();
                 let generation = connection.connect_generation;
                 let event = ServerMessage::Event {
-                    server_id: connection.model.server_id.unwrap(),
-                    session_id: connection.model.session_id.unwrap(),
-                    sequence: connection.model.sequence + 1,
+                    server_id: connection.model.server_id().unwrap(),
+                    session_id: connection.model.session_id().unwrap(),
+                    sequence: connection.model.sequence() + 1,
                     event,
                 };
                 this.handle_incoming(1, generation, Incoming::Message(event), cx);

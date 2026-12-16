@@ -648,7 +648,7 @@ fn scrollback_selection_tracks_authoritative_view_offset_for_copy() {
                     .connection(1)
                     .unwrap()
                     .model
-                    .terminals
+                    .terminals()
                     .contains_key(&pane_id)
             })
         })
@@ -683,9 +683,9 @@ fn scrollback_selection_tracks_authoritative_view_offset_for_copy() {
                 let connection = this.connection(1).unwrap();
                 (
                     connection.connect_generation,
-                    connection.model.server_id.unwrap(),
-                    connection.model.session_id.unwrap(),
-                    connection.model.terminals[&pane_id].view.as_ref().clone(),
+                    connection.model.server_id().unwrap(),
+                    connection.model.session_id().unwrap(),
+                    connection.model.terminals()[&pane_id].view.as_ref().clone(),
                 )
             };
             terminal_view.revision += 1;
@@ -850,9 +850,9 @@ fn terminal_right_click_reports_to_the_pty_and_shift_left_drag_selects_locally()
                 let connection = this.connection(1).unwrap();
                 (
                     connection.connect_generation,
-                    connection.model.server_id.unwrap(),
-                    connection.model.session_id.unwrap(),
-                    connection.model.terminals[&pane_id].view.as_ref().clone(),
+                    connection.model.server_id().unwrap(),
+                    connection.model.session_id().unwrap(),
+                    connection.model.terminals()[&pane_id].view.as_ref().clone(),
                 )
             };
             this.terminal_input.mouse_motion = Some(ReportedTerminalMouseMotion {
@@ -1006,9 +1006,10 @@ fn terminal_double_click_and_clipboard_shortcut_copy_a_word() {
 
     window.update(|_, cx| {
         view.update(cx, |this, _| {
-            let connection = this.connection_mut(1).unwrap();
-            connection.subscribed = false;
-            connection.bootstrap_resync_session_id = connection.model.session_id;
+            this.connection_mut(1)
+                .unwrap()
+                .model
+                .force_stream(false, true);
         });
     });
     // Windows copies a selection with plain Ctrl+C, which Kit's Root also binds.
@@ -1030,9 +1031,10 @@ fn terminal_double_click_and_clipboard_shortcut_copy_a_word() {
     );
     window.update(|_, cx| {
         view.update(cx, |this, _| {
-            let connection = this.connection_mut(1).unwrap();
-            connection.subscribed = true;
-            connection.bootstrap_resync_session_id = None;
+            this.connection_mut(1)
+                .unwrap()
+                .model
+                .force_stream(true, false);
         });
     });
     window.simulate_keystrokes(copy_shortcut);
@@ -1177,8 +1179,8 @@ fn terminal_clipboard_shortcuts_paste_through_tcp_server() {
             let condr = view.read(app);
             (
                 condr.connection(1).is_some_and(|connection| {
-                    connection.model.terminals.contains_key(&pane_id)
-                        && !connection.model.exited.contains(&pane_id)
+                    connection.model.terminals().contains_key(&pane_id)
+                        && !connection.model.exited().contains(&pane_id)
                 }),
                 condr
                     .panels
@@ -1309,7 +1311,7 @@ fn terminal_clipboard_image_gesture_preserves_fallback_and_captures_the_target()
                 .connection(key)
                 .unwrap()
                 .model
-                .terminals
+                .terminals()
                 .contains_key(&pane_id)
         }) && window.debug_bounds(terminal_selector(pane_id)).is_some()
             && window.update(|window, cx| {
@@ -1396,7 +1398,7 @@ fn terminal_clipboard_image_gesture_preserves_fallback_and_captures_the_target()
         server_id, session_id, pane_id: target, bytes, ..
     }] if *target == pane_id && *bytes == image.bytes && window.read(|app| {
         let connection = view.read(app).connection(key).unwrap();
-        Some(*server_id) == connection.model.server_id && Some(*session_id) == connection.model.session_id
+        Some(*server_id) == connection.model.server_id() && Some(*session_id) == connection.model.session_id()
     })));
 
     window.update(|_, cx| {
@@ -1484,9 +1486,9 @@ fn terminal_link_hover_and_modified_click_open_the_url() {
                 let connection = this.connection(1).unwrap();
                 (
                     connection.connect_generation,
-                    connection.model.server_id.unwrap(),
-                    connection.model.session_id.unwrap(),
-                    connection.model.terminals[&pane_id].view.as_ref().clone(),
+                    connection.model.server_id().unwrap(),
+                    connection.model.session_id().unwrap(),
+                    connection.model.terminals()[&pane_id].view.as_ref().clone(),
                 )
             };
             assert!(usize::from(terminal_view.size.columns) >= uri.len());
@@ -1612,9 +1614,9 @@ fn terminal_link_hover_and_modified_click_open_the_url() {
                 let connection = this.connection(1).unwrap();
                 (
                     connection.connect_generation,
-                    connection.model.server_id.unwrap(),
-                    connection.model.session_id.unwrap(),
-                    connection.model.terminals[&pane_id].view.as_ref().clone(),
+                    connection.model.server_id().unwrap(),
+                    connection.model.session_id().unwrap(),
+                    connection.model.terminals()[&pane_id].view.as_ref().clone(),
                 )
             };
             // The Server re-detects links per frame, so the blanked cell loses its link too.
@@ -1714,8 +1716,10 @@ fn terminal_focus_changes_report_to_the_pty_without_leasing_the_focused_panel() 
     });
     window.update(|window, cx| {
         view.update(cx, |this, cx| {
-            let session_id = this.connection(1).unwrap().model.session_id.unwrap();
-            this.connection_mut(1).unwrap().bootstrap_resync_session_id = Some(session_id);
+            this.connection_mut(1)
+                .unwrap()
+                .model
+                .force_stream(true, true);
             this.sync_terminal_focus(window, cx);
         });
     });
@@ -1741,8 +1745,8 @@ fn terminal_focus_changes_report_to_the_pty_without_leasing_the_focused_panel() 
         view.update(cx, |this, _| {
             let connection = this.connection_mut(1).unwrap();
             connection.outbox.send(ClientMessage::Terminal {
-                server_id: connection.model.server_id.unwrap(),
-                session_id: connection.model.session_id.unwrap(),
+                server_id: connection.model.server_id().unwrap(),
+                session_id: connection.model.session_id().unwrap(),
                 pane_id,
                 // BEL first, then a marker split so the echoed command line never
                 // matches it. The shell is pwsh on Windows and a POSIX shell elsewhere.
@@ -1774,13 +1778,16 @@ fn terminal_focus_changes_report_to_the_pty_without_leasing_the_focused_panel() 
                 .connection(1)
                 .unwrap()
                 .model
-                .attention
+                .attention()
                 .contains(&pane_id)
         })
     }));
     window.update(|_, cx| {
         view.update(cx, |this, _| {
-            this.connection_mut(1).unwrap().bootstrap_resync_session_id = None;
+            this.connection_mut(1)
+                .unwrap()
+                .model
+                .force_stream(true, false);
         });
     });
     window.update(|window, cx| terminal_focus.focus(window, cx));
@@ -1794,9 +1801,9 @@ fn terminal_focus_changes_report_to_the_pty_without_leasing_the_focused_panel() 
                     let connection = this.connection(1).unwrap();
                     (
                         connection.connect_generation,
-                        connection.model.server_id.unwrap(),
-                        connection.model.session_id.unwrap(),
-                        connection.model.sequence + 1,
+                        connection.model.server_id().unwrap(),
+                        connection.model.session_id().unwrap(),
+                        connection.model.sequence() + 1,
                     )
                 };
                 let effect = this.handle_incoming(
@@ -1823,7 +1830,7 @@ fn terminal_focus_changes_report_to_the_pty_without_leasing_the_focused_panel() 
             .connection(1)
             .unwrap()
             .model
-            .attention
+            .attention()
             .contains(&pane_id)),
         "a bell from the actually focused terminal must not create attention"
     );
@@ -1850,7 +1857,7 @@ fn terminal_focus_changes_report_to_the_pty_without_leasing_the_focused_panel() 
             .connection(1)
             .unwrap()
             .model
-            .attention
+            .attention()
             .contains(&pane_id)),
         "a selected but unfocused terminal must retain bell attention"
     );
@@ -1875,7 +1882,7 @@ fn terminal_focus_changes_report_to_the_pty_without_leasing_the_focused_panel() 
             .connection(1)
             .unwrap()
             .model
-            .attention
+            .attention()
             .contains(&pane_id)),
         "successfully reporting terminal focus must clear bell attention"
     );
@@ -1900,7 +1907,7 @@ fn terminal_focus_changes_report_to_the_pty_without_leasing_the_focused_panel() 
             .connection(1)
             .unwrap()
             .model
-            .attention
+            .attention()
             .contains(&pane_id)),
         "the ordered focus clear must cancel a delayed pre-focus bell"
     );
@@ -2177,14 +2184,23 @@ fn an_active_window_resends_a_size_dropped_for_a_heartbeat() {
     let set_aside = |window: &mut VisualTestContext, sent: Instant| {
         window.update(|_, cx| {
             view.update(cx, |this, _| {
-                let terminal = this
-                    .connection_mut(1)
-                    .unwrap()
-                    .model
-                    .terminals
-                    .get_mut(&pane_id)
-                    .unwrap();
-                std::sync::Arc::make_mut(&mut terminal.view).size = TerminalSize::new(8, 50);
+                let connection = this.connection_mut(1).unwrap();
+                let mut view = (*connection.model.terminals()[&pane_id].view).clone();
+                view.size = TerminalSize::new(8, 50);
+                let batch = condr_core::protocol::TerminalFrameBatch {
+                    server_id: connection.model.server_id().unwrap(),
+                    session_id: connection.model.session_id().unwrap(),
+                    panes: vec![condr_core::protocol::PaneTerminalFrame {
+                        pane_id,
+                        frame: condr_core::TerminalViewFrame::Full(view),
+                    }],
+                };
+                assert!(
+                    connection
+                        .model
+                        .apply_terminal_frames(batch, |_| false)
+                        .is_some()
+                );
                 this.pending_sizes
                     .insert((1, pane_id), PendingSize::sent_at(measured, sent));
             });
@@ -2915,7 +2931,10 @@ fn closing_a_preedit_owner_discards_its_late_commit_before_accepting_new_input()
                 .unwrap();
             let connection = this.connection_mut(1).unwrap();
             connection
-                .apply_layout(session.snapshot(), Vec::new())
+                .put_event(SessionEvent::LayoutChanged {
+                    snapshot: session.snapshot(),
+                    zoomed_panes: Vec::new(),
+                })
                 .unwrap();
             let (outgoing, received) = std::sync::mpsc::channel();
             connection.outbox.queue = Some(outgoing);
@@ -2932,7 +2951,10 @@ fn closing_a_preedit_owner_discards_its_late_commit_before_accepting_new_input()
             session.close_pane(old_pane).unwrap();
             this.connection_mut(1)
                 .unwrap()
-                .apply_layout(session.snapshot(), Vec::new())
+                .put_event(SessionEvent::LayoutChanged {
+                    snapshot: session.snapshot(),
+                    zoomed_panes: Vec::new(),
+                })
                 .unwrap();
             this.prune_dock_cache(1, cx);
             this.refresh_target_pane(1);

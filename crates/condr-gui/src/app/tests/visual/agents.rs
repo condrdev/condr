@@ -99,9 +99,11 @@ fn the_agents_section_lists_every_workspaces_agents_most_urgent_first() {
         view.update(cx, |this, cx| {
             this.connection_mut(1)
                 .unwrap()
-                .model
-                .agent_unseen
-                .insert(done);
+                .put_event(SessionEvent::AgentUnseenChanged {
+                    pane_id: done,
+                    unseen: true,
+                })
+                .unwrap();
             cx.notify();
         });
     });

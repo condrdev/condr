@@ -1,4 +1,5 @@
 use super::*;
+use condr_core::protocol::SessionEvent;
 use std::hint::black_box;
 use std::time::Instant;
 
@@ -36,20 +37,16 @@ fn invalid_models_preserve_the_last_valid_structure_and_terminal_state() {
     let pane_id = workspace.tabs()[0].focused_pane().unwrap().id();
     let mut connection = connection_with_io();
     assert!(connection.session().is_none());
-    connection.apply_bootstrap(bootstrap(&session)).unwrap();
+    let mut valid = bootstrap(&session);
+    valid.terminals = vec![PaneTerminalSnapshot {
+        view: Some(terminal_view(11, "keep terminal")),
+        title: Some("keep title".into()),
+        ..terminal_record(pane_id)
+    }];
+    valid.zoomed_panes = vec![pane_id];
+    connection.apply_bootstrap(valid).unwrap();
     connection.set_view(workspace_id, Some(tab_id));
-    connection
-        .model
-        .terminal_titles
-        .insert(pane_id, "keep title".into());
-    connection.model.terminals.insert(
-        pane_id,
-        ClientTerminal {
-            view: std::sync::Arc::new(terminal_view(11, "keep terminal")),
-        },
-    );
-    connection.model.zoomed_panes.insert(pane_id);
-    let terminal = connection.model.terminals[&pane_id].view.clone();
+    let terminal = connection.model.terminals()[&pane_id].view.clone();
     let mut invalid = bootstrap(&session);
     invalid.server_id = ServerId(100);
     invalid.runtime_epoch = RuntimeEpoch(200);
@@ -59,18 +56,27 @@ fn invalid_models_preserve_the_last_valid_structure_and_terminal_state() {
     let invalid_layout = invalid.snapshot.clone();
 
     assert!(connection.apply_bootstrap(invalid).is_err());
-    assert!(connection.apply_layout(invalid_layout, Vec::new()).is_err());
+    assert!(
+        receive(
+            &mut connection,
+            SessionEvent::LayoutChanged {
+                snapshot: invalid_layout,
+                zoomed_panes: Vec::new(),
+            },
+        )
+        .is_err()
+    );
     assert_eq!(connection.session().unwrap().snapshot(), session.snapshot());
-    assert_eq!(connection.model.server_id, Some(ServerId(1)));
-    assert_eq!(connection.model.runtime_epoch, Some(RuntimeEpoch(2)));
-    assert_eq!(connection.model.session_id, Some(SessionId(3)));
-    assert_eq!(connection.model.sequence, 7);
+    assert_eq!(connection.model.server_id(), Some(ServerId(1)));
+    assert_eq!(connection.model.runtime_epoch(), Some(RuntimeEpoch(2)));
+    assert_eq!(connection.model.session_id(), Some(SessionId(3)));
+    assert_eq!(connection.model.sequence(), 7);
     assert_eq!(connection.view_workspace, Some(workspace_id));
     assert_eq!(connection.view_tabs.get(&workspace_id), Some(&tab_id));
-    assert!(connection.model.zoomed_panes.contains(&pane_id));
-    assert_eq!(connection.model.terminal_titles[&pane_id], "keep title");
+    assert!(connection.model.zoomed_panes().contains(&pane_id));
+    assert_eq!(connection.model.terminal_titles()[&pane_id], "keep title");
     assert!(std::sync::Arc::ptr_eq(
-        &connection.model.terminals[&pane_id].view,
+        &connection.model.terminals()[&pane_id].view,
         &terminal
     ));
 }
@@ -98,11 +104,14 @@ fn borrowed_models_keep_local_dock_edits_out_of_the_authoritative_structure() {
     let mut local = model.clone();
     assert!(local.set_tab_split_ratios(tab_id, &[0.72]));
     assert_eq!(connection.dock_projection(), authoritative_layout);
-    assert!(
-        connection
-            .apply_layout(local.snapshot(), Vec::new())
-            .unwrap()
-    );
+    receive(
+        &mut connection,
+        SessionEvent::LayoutChanged {
+            snapshot: local.snapshot(),
+            zoomed_panes: Vec::new(),
+        },
+    )
+    .unwrap();
     assert_eq!(
         connection.viewed(connection.session().unwrap()),
         Some((workspace_id, tab_id))
@@ -125,14 +134,25 @@ fn a_closed_pane_leaves_no_attention_behind() {
         .split_pane(pane_id, condr_core::SplitDirection::Horizontal, 0.5)
         .unwrap();
     let mut connection = connection_with_io();
-    connection.apply_bootstrap(bootstrap(&session)).unwrap();
-    connection.model.attention.extend([pane_id, split]);
+    let mut rang = bootstrap(&session);
+    rang.terminals = [pane_id, split]
+        .map(|pane_id| PaneTerminalSnapshot {
+            attention: true,
+            ..terminal_record(pane_id)
+        })
+        .into();
+    connection.apply_bootstrap(rang).unwrap();
 
     session.close_pane(split).unwrap();
-    connection
-        .apply_layout(session.snapshot(), Vec::new())
-        .unwrap();
-    assert_eq!(connection.model.attention, [pane_id].into());
+    receive(
+        &mut connection,
+        SessionEvent::LayoutChanged {
+            snapshot: session.snapshot(),
+            zoomed_panes: Vec::new(),
+        },
+    )
+    .unwrap();
+    assert_eq!(connection.model.attention(), &[pane_id].into());
 }
 
 /// Run manually with `cargo test -p condr-gui session_model_read_cost -- --ignored --nocapture`.

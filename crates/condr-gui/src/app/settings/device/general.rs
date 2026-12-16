@@ -57,7 +57,7 @@ pub(in crate::app) fn general_page(
                             let settings = settings.clone();
                             move |cx| {
                                 selected_connection(&settings, cx, |c| {
-                                    c.model.settings.shell_integration
+                                    c.model.settings().shell_integration
                                 })
                                 .unwrap_or_default()
                             }

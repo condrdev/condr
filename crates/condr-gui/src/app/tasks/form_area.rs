@@ -21,14 +21,9 @@ impl Condr {
         let device = connection
             .map(|connection| connection.label.clone())
             .unwrap_or_default();
-        let task = form.home.and_then(|(key, task_id)| {
-            self.connection(key)?
-                .model
-                .tasks
-                .as_ref()?
-                .get(&task_id)
-                .cloned()
-        });
+        let task = form
+            .home
+            .and_then(|(key, task_id)| self.connection(key)?.model.tasks()?.get(&task_id).cloned());
         let heading = match &form.saved {
             Some(saved) => saved.title.clone(),
             None => t!("tasks.form.new_title").into_owned(),
@@ -455,7 +450,7 @@ impl Condr {
                             .tabs()
                             .iter()
                             .flat_map(|tab| tab.panes())
-                            .filter(|pane| connection.model.agents.contains_key(&pane.id()))
+                            .filter(|pane| connection.model.agents().contains_key(&pane.id()))
                             .count(),
                     )
                 })

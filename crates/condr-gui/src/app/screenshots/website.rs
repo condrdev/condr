@@ -555,8 +555,11 @@ pub(crate) fn run(directory: PathBuf) {
         for (key, pane_id) in [(1, claude), (3, sweep)] {
             this.connection_mut(key)
                 .unwrap()
-                .model
-                .apply_agent_unseen(pane_id, true, false);
+                .put_event(SessionEvent::AgentUnseenChanged {
+                    pane_id,
+                    unseen: true,
+                })
+                .unwrap();
         }
         this.toggle_tasks(window, cx);
         this.select_task_card(1, codex, true, window, cx);
@@ -827,9 +830,9 @@ fn stage(
             let connection = this.connection(key).unwrap();
             let generation = connection.connect_generation;
             let message = ServerMessage::Event {
-                server_id: connection.model.server_id.unwrap(),
-                session_id: connection.model.session_id.unwrap(),
-                sequence: connection.model.sequence + 1,
+                server_id: connection.model.server_id().unwrap(),
+                session_id: connection.model.session_id().unwrap(),
+                sequence: connection.model.sequence() + 1,
                 event: SessionEvent::AgentChanged {
                     pane_id,
                     agent: Some(AgentSnapshot {

@@ -11,10 +11,10 @@ use crate::{Listener, MobileError, input};
 use condr_client::frames::TerminalVisualSlot;
 use condr_client::p2p::Network;
 use condr_client::{
-    Cancellation, ClientConnection, ConnectionIo, DeviceKey, Incoming, P2pEndpoint, P2pNode,
-    RemoteEndpoint, RemoteStream, SessionModel, TcpEndpoint,
+    AppliedEvent, Cancellation, ClientConnection, ConnectionIo, DeviceKey, EventOrder, Incoming,
+    P2pEndpoint, P2pNode, RemoteEndpoint, RemoteStream, SessionModel, TcpEndpoint, UNREADABLE,
 };
-use condr_core::protocol::{ClientMessage, Hello, ServerMessage, SessionEvent};
+use condr_core::protocol::{ClientMessage, Hello, ServerMessage};
 use condr_core::{
     PaneId, ProxySetting, TerminalCommand, TerminalPosition, TerminalScroll, TerminalSelectionUnit,
     TerminalSide, TerminalSize,
@@ -23,6 +23,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, mpsc};
 use std::thread;
+use std::time::Instant;
 
 /// How many one-time results wait for the app before the oldest goes.
 const MAX_EVENTS: usize = 64;
@@ -81,20 +82,11 @@ struct Device {
     generation: u64,
     cancellation: Cancellation<RemoteStream>,
     io: Option<ConnectionIo>,
-    subscription: Subscription,
-    snapshot_pending: bool,
     /// What the last connect dialled, for the Stream connection images open.
     endpoint: Option<RemoteEndpoint>,
     /// Images' Stream connection, from the first fetch until the connection ends.
     image_link: Option<Arc<ImageLink>>,
     image_fetches: usize,
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum Subscription {
-    None,
-    Pending,
-    Active,
 }
 
 impl State {
@@ -144,8 +136,6 @@ impl Device {
             generation: 0,
             cancellation: Cancellation::default(),
             io: None,
-            subscription: Subscription::None,
-            snapshot_pending: false,
             endpoint: None,
             image_link: None,
             image_fetches: 0,
@@ -153,13 +143,11 @@ impl Device {
     }
 
     fn send(&self, message: ClientMessage) {
-        if let Some(io) = &self.io {
-            let _ = io.outgoing.send(message);
-        }
+        sender(&self.io)(message);
     }
 
     fn terminal(&self, pane_id: PaneId, command: TerminalCommand) {
-        let (Some(server_id), Some(session_id)) = (self.model.server_id, self.model.session_id)
+        let (Some(server_id), Some(session_id)) = (self.model.server_id(), self.model.session_id())
         else {
             return;
         };
@@ -192,26 +180,11 @@ impl Device {
     }
 
     fn subscribe(&mut self) {
-        if self.subscription != Subscription::None {
-            return;
-        }
-        if let Some(session_id) = self.model.session_id {
-            self.send(ClientMessage::Subscribe {
-                session_id,
-                after_sequence: self.model.sequence,
-            });
-            self.subscription = Subscription::Pending;
-        }
+        self.model.subscribe(sender(&self.io));
     }
 
     fn request_snapshot(&mut self) {
-        if self.snapshot_pending {
-            return;
-        }
-        if let Some(session_id) = self.model.session_id {
-            self.send(ClientMessage::SnapshotRequest { session_id });
-            self.snapshot_pending = true;
-        }
+        self.model.request_snapshot(sender(&self.io));
     }
 
     /// Ends the connection without waiting for the other side (ADR 0040): the Server
@@ -221,8 +194,21 @@ impl Device {
         self.cancellation.cancel();
         self.io = None;
         self.image_link = None;
-        self.subscription = Subscription::None;
-        self.snapshot_pending = false;
+        self.model.connection_closed();
+    }
+
+    /// The connection cannot go on: it ends, saying why.
+    fn fail(&mut self, reason: String) {
+        self.disconnect();
+        self.status = DeviceStatus::Failed { reason };
+    }
+}
+
+/// Sends on the connection while it is up; says whether the message went.
+fn sender(io: &Option<ConnectionIo>) -> impl FnMut(ClientMessage) -> bool + '_ {
+    |message| {
+        io.as_ref()
+            .is_some_and(|io| io.outgoing.send(message).is_ok())
     }
 }
 
@@ -500,7 +486,7 @@ impl Companion {
             let state = self.shared.lock();
             for device in state.devices.values() {
                 // An answer, or the writer's failure, shows whether the path survived.
-                if let Some(server_id) = device.model.server_id {
+                if let Some(server_id) = device.model.server_id() {
                     device.send(ClientMessage::Ping {
                         server_id,
                         nonce: 0,
@@ -599,7 +585,7 @@ impl Companion {
                         PaneView {
                             id: pane_id.as_u64(),
                             title: model.pane_title(pane_id),
-                            agent: model.agents.get(&pane_id).map(|agent| AgentView {
+                            agent: model.agents().get(&pane_id).map(|agent| AgentView {
                                 kind: agent.kind.spec().id.to_owned(),
                                 label: agent.kind.label().to_owned(),
                                 status: model
@@ -607,8 +593,8 @@ impl Companion {
                                     .map_or(crate::AgentStatus::Unknown, Into::into),
                                 detail: agent.detail.clone(),
                             }),
-                            attention: model.attention.contains(&pane_id),
-                            exited: model.exited.contains(&pane_id),
+                            attention: model.attention().contains(&pane_id),
+                            exited: model.exited().contains(&pane_id),
                         }
                     })
                     .collect(),
@@ -624,7 +610,7 @@ impl Companion {
             .devices
             .get(&address)?
             .model
-            .terminals
+            .terminals()
             .get(&PaneId::from_u64(pane))?;
         Some(screen(&terminal.view))
     }
@@ -876,7 +862,7 @@ impl Shared {
         self.lock()
             .devices
             .get(address)
-            .and_then(|device| device.model.terminals.get(&PaneId::from_u64(pane)))
+            .and_then(|device| device.model.terminals().get(&PaneId::from_u64(pane)))
             .map_or(0, |terminal| terminal.view.display_offset)
     }
 
@@ -972,7 +958,7 @@ impl Shared {
                 .apply_bootstrap(bootstrap)
                 .map_err(std::io::Error::other)?;
             let (Some(server_id), Some(session_id)) =
-                (device.model.server_id, device.model.session_id)
+                (device.model.server_id(), device.model.session_id())
             else {
                 return Err(std::io::Error::other("the Bootstrap named no Session"));
             };
@@ -1060,20 +1046,16 @@ impl Shared {
         match message {
             Incoming::Bootstrap(bootstrap) => {
                 match device.model.apply_bootstrap(bootstrap) {
-                    Ok(change) => {
+                    Ok(_) => {
                         // The Pane on screen is being looked at: its Done is seen.
                         if let Some(pane_id) = shown {
                             device.model.mark_seen(pane_id);
-                        }
-                        device.snapshot_pending = false;
-                        if change.authority_changed {
-                            device.subscription = Subscription::None;
                         }
                         device.subscribe();
                         changes.push(Change::Device {
                             address: address.to_owned(),
                         });
-                        changes.extend(device.model.terminals.keys().map(|pane_id| {
+                        changes.extend(device.model.terminals().keys().map(|pane_id| {
                             Change::Terminal {
                                 address: address.to_owned(),
                                 pane: pane_id.as_u64(),
@@ -1081,32 +1063,26 @@ impl Shared {
                         }));
                     }
                     Err(reason) => {
-                        device.disconnect();
-                        device.status = DeviceStatus::Failed { reason };
+                        device.fail(reason);
                         changes.push(Change::Devices);
                     }
                 }
             }
             Incoming::VisualReady(frame_generation) => {
                 if let Some(batch) = visual.take(frame_generation)
-                    && device.model.server_id == Some(batch.server_id)
-                    && device.model.session_id == Some(batch.session_id)
+                    && let Some(panes) = device
+                        .model
+                        .apply_terminal_frames(batch, sender(&device.io))
                 {
-                    match device.model.apply_terminal_frames(batch.panes) {
-                        Ok(panes) => {
-                            changes.extend(panes.into_iter().map(|pane_id| Change::Terminal {
-                                address: address.to_owned(),
-                                pane: pane_id.as_u64(),
-                            }))
-                        }
-                        Err(()) => device.request_snapshot(),
-                    }
+                    changes.extend(panes.into_iter().map(|pane_id| Change::Terminal {
+                        address: address.to_owned(),
+                        pane: pane_id.as_u64(),
+                    }));
                 }
             }
             Incoming::TerminalResync => device.request_snapshot(),
             Incoming::Disconnected(reason) => {
-                device.disconnect();
-                device.status = DeviceStatus::Failed { reason };
+                device.fail(reason);
                 changes.push(Change::Devices);
             }
             Incoming::Message(message) => {
@@ -1153,96 +1129,76 @@ fn apply_message(
             sequence,
             event,
         } => {
-            let model = &mut device.model;
-            if model.server_id != Some(server_id) || model.session_id != Some(session_id) {
+            let EventOrder::Next(next) = device.model.order_event(
+                server_id,
+                session_id,
+                sequence,
+                event,
+                sender(&device.io),
+            ) else {
                 return;
-            }
-            if sequence != model.sequence.saturating_add(1) {
-                if sequence > model.sequence {
-                    device.subscription = Subscription::None;
-                    device.request_snapshot();
-                }
-                return;
-            }
-            // A malformed layout must not advance the cursor past it.
-            if !matches!(event, SessionEvent::LayoutChanged { .. }) {
-                model.sequence = sequence;
-            }
-            match event {
-                SessionEvent::LayoutChanged {
-                    snapshot,
-                    zoomed_panes,
-                } => match model.apply_layout(snapshot, zoomed_panes) {
-                    Ok(_) => {
-                        model.sequence = sequence;
-                        changes.push(device_change());
-                    }
-                    Err(_) => {
-                        device.subscription = Subscription::None;
-                        device.request_snapshot();
-                    }
-                },
-                SessionEvent::AgentChanged { pane_id, agent } => {
-                    model.apply_agent(pane_id, agent);
-                    changes.push(device_change());
-                }
-                SessionEvent::TerminalExited { pane_id } => {
-                    model.exited.insert(pane_id);
+            };
+            match device.model.apply_event(next, shown, sender(&device.io)) {
+                Ok(
+                    AppliedEvent::Layout { .. }
+                    | AppliedEvent::Agent { .. }
+                    | AppliedEvent::Title { .. }
+                    | AppliedEvent::Attention { .. }
+                    | AppliedEvent::Unseen { .. },
+                ) => changes.push(device_change()),
+                Ok(AppliedEvent::Exited { pane_id }) => {
                     changes.push(device_change());
                     changes.push(terminal_change(pane_id));
                 }
-                SessionEvent::TerminalTitleChanged { pane_id, title } => {
-                    match title {
-                        Some(title) => model.terminal_titles.insert(pane_id, title),
-                        None => model.terminal_titles.remove(&pane_id),
-                    };
-                    changes.push(device_change());
+                // A program's own notification reaches the desktop only (ADR 0054); the
+                // run widget is the desktop's (ADR 0088); progress is kept for when the
+                // apps draw it (ADR 0054); the phone's view is its own and it shows one
+                // screen at a time (ADR 0041); the phone does not say `tasks` (ADR 0068).
+                Ok(
+                    AppliedEvent::Notification { .. }
+                    | AppliedEvent::CommandFinished { .. }
+                    | AppliedEvent::CommandRunning { .. }
+                    | AppliedEvent::Progress { .. }
+                    | AppliedEvent::Git { .. }
+                    | AppliedEvent::Settings
+                    | AppliedEvent::Activated { .. }
+                    | AppliedEvent::FilesChanged { .. }
+                    | AppliedEvent::Task { .. }
+                    | AppliedEvent::TaskRemoved { .. }
+                    | AppliedEvent::Omitted,
+                ) => {}
+                Err(reason) => {
+                    device.fail(reason);
+                    changes.push(Change::Devices);
                 }
-                // A program's own notification reaches the desktop only (ADR 0054).
-                SessionEvent::TerminalNotification { .. }
-                | SessionEvent::CommandFinished { .. } => {}
-                // Kept for when the apps draw it (ADR 0054).
-                SessionEvent::TerminalProgressChanged { pane_id, progress } => {
-                    model.apply_progress(pane_id, progress);
-                }
-                // The run widget is the desktop's (ADR 0088).
-                SessionEvent::CommandRunningChanged { pane_id, running } => {
-                    model.apply_command_running(pane_id, running);
-                }
-                SessionEvent::TerminalAttentionChanged { pane_id, attention } => {
-                    if attention {
-                        model.attention.insert(pane_id);
-                    } else {
-                        model.attention.remove(&pane_id);
-                    }
-                    changes.push(device_change());
-                }
-                SessionEvent::AgentUnseenChanged { pane_id, unseen } => {
-                    model.apply_agent_unseen(pane_id, unseen, shown == Some(pane_id));
-                    changes.push(device_change());
-                }
-                SessionEvent::WorkspaceGitChanged { workspace_id, git } => match git {
-                    Some(git) => {
-                        model.workspace_git.insert(workspace_id, git);
-                    }
-                    None => {
-                        model.workspace_git.remove(&workspace_id);
-                    }
-                },
-                SessionEvent::ServerSettingsChanged { settings } => model.settings = settings,
-                // The phone's view is its own and it shows one screen at a time (ADR 0041).
-                SessionEvent::Activated { .. }
-                | SessionEvent::WorkspaceFilesChanged { .. }
-                | SessionEvent::Omitted => {}
-                // The phone does not say `tasks` (ADR 0068).
-                SessionEvent::TaskChanged(_) | SessionEvent::TaskRemoved { .. } => {}
             }
         }
-        ServerMessage::Subscribed { .. } => device.subscription = Subscription::Active,
-        ServerMessage::SubscriptionRejected { .. } | ServerMessage::SnapshotRejected { .. } => {
-            device.subscription = Subscription::None;
-            device.snapshot_pending = false;
-            device.request_snapshot();
+        ServerMessage::Subscribed {
+            server_id,
+            session_id,
+            sequence,
+        } => {
+            device
+                .model
+                .subscribed(server_id, session_id, sequence, sender(&device.io));
+        }
+        ServerMessage::SubscriptionRejected {
+            server_id,
+            session_id,
+            reason,
+        } => {
+            device
+                .model
+                .subscription_rejected(server_id, session_id, &reason, sender(&device.io));
+        }
+        ServerMessage::SnapshotRejected {
+            server_id,
+            session_id,
+            reason,
+        } => {
+            device
+                .model
+                .snapshot_rejected(server_id, session_id, &reason, sender(&device.io));
         }
         ServerMessage::TerminalClipboard { pane_id, text } if shown == Some(pane_id) => {
             events.push(Event::Clipboard { text });
@@ -1261,9 +1217,18 @@ fn apply_message(
             };
             changes.push(Change::Devices);
         }
-        // A message from a newer protocol: the Bootstrap carries what it would have said
-        // (ADR 0028).
-        ServerMessage::Unknown(_) => device.request_snapshot(),
+        // A message from a newer protocol: the Bootstrap carries what it would have said,
+        // and a second soon after ends the connection rather than loop (ADR 0028).
+        ServerMessage::Unknown(unknown) => {
+            let readable =
+                device
+                    .model
+                    .receive_unknown(unknown, Instant::now(), sender(&device.io));
+            if readable.is_none() {
+                device.fail(UNREADABLE.into());
+                changes.push(Change::Devices);
+            }
+        }
         _ => {}
     }
 }
@@ -1297,7 +1262,7 @@ impl Shared {
         let Some(device) = state.devices.get_mut(address) else {
             return;
         };
-        let Some(terminal) = device.model.terminals.get(&pane_id) else {
+        let Some(terminal) = device.model.terminals().get(&pane_id) else {
             return;
         };
         let free = FETCHES_PER_DEVICE.saturating_sub(device.image_fetches);

@@ -220,7 +220,7 @@ fn selecting_a_card_outside_the_scope_widens_it_and_going_to_its_agent_leaves_ta
             .connection(1)
             .unwrap()
             .model
-            .server_id
+            .server_id()
             .unwrap()
     });
     use crate::app::tasks::TasksScope;

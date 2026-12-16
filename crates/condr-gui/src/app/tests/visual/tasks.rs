@@ -161,7 +161,7 @@ fn gui_tasks(
     window.read(|app| {
         view.read(app)
             .connection(1)
-            .and_then(|connection| connection.model.tasks.clone())
+            .and_then(|connection| connection.model.tasks().cloned())
             .unwrap_or_default()
     })
 }
@@ -211,9 +211,9 @@ fn event(window: &mut VisualTestContext, view: &Entity<Condr>, event: SessionEve
     let message = window.read(|app| {
         let connection = view.read(app).connection(1).unwrap();
         ServerMessage::Event {
-            server_id: connection.model.server_id.unwrap(),
-            session_id: connection.model.session_id.unwrap(),
-            sequence: connection.model.sequence + 1,
+            server_id: connection.model.server_id().unwrap(),
+            session_id: connection.model.session_id().unwrap(),
+            sequence: connection.model.sequence() + 1,
             event,
         }
     });
@@ -238,7 +238,10 @@ pub(super) fn capture(
 fn put_task(window: &mut VisualTestContext, view: &Entity<Condr>, task: condr_core::Task) {
     window.update(|_, cx| {
         view.update(cx, |this, cx| {
-            this.connection_mut(1).unwrap().model.apply_task(task);
+            this.connection_mut(1)
+                .unwrap()
+                .put_event(SessionEvent::TaskChanged(task))
+                .unwrap();
             cx.notify();
         });
     });

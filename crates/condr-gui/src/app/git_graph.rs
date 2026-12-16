@@ -198,7 +198,7 @@ impl Condr {
         workspace_id: WorkspaceId,
     ) -> bool {
         self.connection(key)
-            .and_then(|connection| connection.model.workspace_git.get(&workspace_id))
+            .and_then(|connection| connection.model.workspace_git().get(&workspace_id))
             .and_then(|git| git.repositories.first())
             .is_some_and(|repository| repository.head.is_some())
     }
@@ -604,7 +604,7 @@ impl Condr {
         ) else {
             return empty_state(t!("git_history.loading"), cx);
         };
-        let git = connection.model.workspace_git.get(&workspace_id);
+        let git = connection.model.workspace_git().get(&workspace_id);
         let Some((git, repository)) =
             git.and_then(|git| Some((git, self.git_history_repository(key, workspace_id, git)?)))
         else {
@@ -915,7 +915,7 @@ impl Condr {
                 let main_checkout = self.connection(key).is_some_and(|connection| {
                     let own = connection
                         .model
-                        .workspace_git
+                        .workspace_git()
                         .get(&view.workspace_id)
                         .and_then(|git| git.root_repository());
                     let workspace = connection

@@ -283,7 +283,7 @@ fn a_structure_change_keeps_the_keyboard_on_the_card_and_marks_nothing_hidden_se
                 .connection(1)
                 .unwrap()
                 .model
-                .agent_unseen
+                .agent_unseen()
                 .contains(&pane_id)
         })
     };
@@ -291,9 +291,11 @@ fn a_structure_change_keeps_the_keyboard_on_the_card_and_marks_nothing_hidden_se
         view.update(cx, |this, _| {
             this.connection_mut(1)
                 .unwrap()
-                .model
-                .agent_unseen
-                .insert(pane_id);
+                .put_event(SessionEvent::AgentUnseenChanged {
+                    pane_id,
+                    unseen: true,
+                })
+                .unwrap();
         })
     });
 

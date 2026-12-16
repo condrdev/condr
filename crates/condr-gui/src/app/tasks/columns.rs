@@ -21,7 +21,7 @@ impl Condr {
     pub(in crate::app) fn unfold_needs_you_for_arrivals(&mut self, cx: &mut Context<Self>) {
         let mut now = HashSet::new();
         for connection in &self.connections {
-            for pane_id in connection.model.agents.keys() {
+            for pane_id in connection.model.agents().keys() {
                 if pane_sidebar_status(&connection.model, *pane_id)
                     .is_some_and(|status| TasksColumn::of(status) == TasksColumn::NeedsYou)
                 {
@@ -46,7 +46,7 @@ impl Condr {
         let connection = |server: ServerId| {
             self.connections
                 .iter()
-                .find(|connection| connection.model.server_id == Some(server))
+                .find(|connection| connection.model.server_id() == Some(server))
         };
         match scope {
             TasksScope::All => scope,
@@ -71,9 +71,9 @@ impl Condr {
     ) -> bool {
         match scope {
             TasksScope::All => true,
-            TasksScope::Device(server) => connection.model.server_id == Some(server),
+            TasksScope::Device(server) => connection.model.server_id() == Some(server),
             TasksScope::Workspace(server, workspace_id) => {
-                connection.model.server_id == Some(server)
+                connection.model.server_id() == Some(server)
                     && (workspace.id() == workspace_id
                         || workspace.worktree().is_some_and(|association| {
                             association.parent_workspace_id() == workspace_id
@@ -158,9 +158,9 @@ impl Condr {
         for connection in self.task_devices() {
             let shown = |task: &TaskRecord| match scope {
                 TasksScope::All => true,
-                TasksScope::Device(server) => connection.model.server_id == Some(server),
+                TasksScope::Device(server) => connection.model.server_id() == Some(server),
                 TasksScope::Workspace(server, workspace_id) => {
-                    connection.model.server_id == Some(server)
+                    connection.model.server_id() == Some(server)
                         && task.repository.as_deref().is_some_and(|root| {
                             connection
                                 .session()
@@ -184,7 +184,7 @@ impl Condr {
         self.task_devices().any(|connection| match scope {
             TasksScope::All => true,
             TasksScope::Device(server) | TasksScope::Workspace(server, _) => {
-                connection.model.server_id == Some(server)
+                connection.model.server_id() == Some(server)
             }
         })
     }

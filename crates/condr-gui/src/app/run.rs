@@ -132,7 +132,7 @@ impl Condr {
                     RunTab {
                         tab_id: tab.id(),
                         pane_id,
-                        running: connection.model.running_commands.contains(&pane_id),
+                        running: connection.model.running_commands().contains(&pane_id),
                     },
                 ))
             })
@@ -148,7 +148,7 @@ impl Condr {
     ) -> Option<&'a RunEntry> {
         let picked = self
             .connection(key)
-            .and_then(|connection| connection.model.server_id)
+            .and_then(|connection| connection.model.server_id())
             .and_then(|server| self.restored_state.servers.get(&server))
             .and_then(|server| server.run_selections.get(&settings.repository));
         picked
@@ -165,7 +165,7 @@ impl Condr {
     ) {
         let Some(server) = self
             .connection(key)
-            .and_then(|connection| connection.model.server_id)
+            .and_then(|connection| connection.model.server_id())
         else {
             return;
         };
@@ -320,9 +320,6 @@ impl Condr {
         running: bool,
         cx: &mut Context<Self>,
     ) {
-        if let Some(connection) = self.connection_mut(key) {
-            connection.model.apply_command_running(pane_id, running);
-        }
         if running {
             self.run_seen(key, pane_id, cx);
         } else if let Some(connection) = self.connection_mut(key) {

@@ -29,7 +29,7 @@ impl Condr {
         }
         let shown: Vec<TerminalImageKey> = connection
             .model
-            .terminals
+            .terminals()
             .values()
             .flat_map(|terminal| terminal.view.images.iter().map(|image| image.image))
             .collect();

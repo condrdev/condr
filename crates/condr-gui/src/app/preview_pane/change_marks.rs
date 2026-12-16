@@ -124,7 +124,7 @@ impl Condr {
             .shown
             .as_ref()
             .filter(|_| editor.content == FileViewContent::Text)
-            .filter(|_| connection.model.workspace_git.contains_key(&workspace_id))
+            .filter(|_| connection.model.workspace_git().contains_key(&workspace_id))
             .filter(|_| !connection.resources.old_files_unsupported)
             .map(|(path, _)| (workspace_id, path.clone(), against));
         let answer = slot

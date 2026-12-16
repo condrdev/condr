@@ -113,7 +113,7 @@ impl Condr {
         workspace_id: WorkspaceId,
     ) -> DiffBase {
         self.connection(key)
-            .and_then(|connection| connection.model.workspace_git.get(&workspace_id))
+            .and_then(|connection| connection.model.workspace_git().get(&workspace_id))
             .map_or(DiffBase::Head, |git| self.diff_base(key, workspace_id, git))
     }
 

@@ -207,7 +207,7 @@ impl Condr {
             TasksScope::All,
         )]];
         for connection in &self.connections {
-            let Some(server) = connection.model.server_id else {
+            let Some(server) = connection.model.server_id() else {
                 continue;
             };
             // Each Device starts a group under a rule.

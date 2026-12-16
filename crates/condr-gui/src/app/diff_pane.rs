@@ -137,7 +137,7 @@ impl Condr {
                     .changes
             }
             None => {
-                let git = connection.model.workspace_git.get(&workspace_id)?;
+                let git = connection.model.workspace_git().get(&workspace_id)?;
                 let against = self.diff_base(key, workspace_id, git);
                 return shown_entries(git, against).find(|entry| entry.path == path);
             }
@@ -166,7 +166,7 @@ impl Condr {
         let path_text = path.to_string();
         let git = self
             .connection(key)
-            .and_then(|connection| connection.model.workspace_git.get(&workspace_id));
+            .and_then(|connection| connection.model.workspace_git().get(&workspace_id));
         let against = self.workspace_diff_base(key, workspace_id);
         let commit = self.diff_commit(key, workspace_id, path);
         let entry = self.diff_entry(key, workspace_id, path);
@@ -674,7 +674,7 @@ impl Condr {
         // repository the path lies in.
         let repository = self
             .connection(key)
-            .and_then(|connection| connection.model.workspace_git.get(&workspace_id))
+            .and_then(|connection| connection.model.workspace_git().get(&workspace_id))
             .and_then(|git| {
                 // The innermost: the Root's own, first, holds every path.
                 git.repositories

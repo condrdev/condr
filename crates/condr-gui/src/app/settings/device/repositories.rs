@@ -150,7 +150,7 @@ fn repository_workspaces(connection: &ServerConnection) -> Vec<(WorkspaceId, Str
             workspace.worktree().is_none()
                 && connection
                     .model
-                    .workspace_git
+                    .workspace_git()
                     .get(&workspace.id())
                     .and_then(WorkspaceGitSnapshot::root_repository)
                     .is_some_and(|own| !own.linked_worktree)

@@ -5,6 +5,7 @@
 
 use super::outbox::Outbox;
 use super::{Condr, ConnectionKey};
+use condr_client::AgentChange;
 use condr_core::agent_discovery::AgentInstallation;
 use condr_core::agent_hooks::{HooksAction, HooksReport};
 use condr_core::protocol::{AgentCommand, AgentError, AgentResponse, ClientMessage};
@@ -197,15 +198,12 @@ impl Condr {
         key: ConnectionKey,
         pane_id: PaneId,
         agent: Option<AgentSnapshot>,
+        change: AgentChange,
         cx: &mut Context<Self>,
     ) {
         // Terminal focus is None while the window is inactive, so a completion behind
         // another window still shows as done.
         let visible = self.terminal_input.focused == Some((key, pane_id));
-        let Some(connection) = self.connection_mut(key) else {
-            return;
-        };
-        let change = connection.model.apply_agent(pane_id, agent.clone());
         let Some(agent) = agent else {
             self.agent_left_task(key, pane_id);
             return;

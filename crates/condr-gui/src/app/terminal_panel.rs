@@ -159,7 +159,7 @@ impl Render for TerminalPanel {
                 let active = app.terminal_input.target == Some((self.connection_key, self.pane_id));
                 let connection = app.connection(self.connection_key);
                 let zoomed = connection.is_some_and(|connection| {
-                    connection.model.zoomed_panes.contains(&self.pane_id)
+                    connection.model.zoomed_panes().contains(&self.pane_id)
                 });
                 // A zoomed Pane is alone on its surface too, but it is not the Tab's only
                 // Pane: keeping the active border is what says "zoomed".
@@ -182,16 +182,16 @@ impl Render for TerminalPanel {
                     app.marked_text_for(self.connection_key, self.pane_id),
                     app.selection_for(self.connection_key, self.pane_id),
                     app.hovered_link_for(self.connection_key, self.pane_id),
-                    connection.and_then(|connection| connection.model.runtime_epoch),
+                    connection.and_then(|connection| connection.model.runtime_epoch()),
                     pane_title,
                     connection
-                        .and_then(|connection| connection.model.agents.get(&self.pane_id))
+                        .and_then(|connection| connection.model.agents().get(&self.pane_id))
                         .map(|agent| agent.kind),
                     connection
                         .and_then(|connection| connection.model.agent_display_state(self.pane_id))
                         .map(super::left_sidebar::agent_sidebar_status),
                     connection.is_some_and(|connection| {
-                        connection.model.attention.contains(&self.pane_id)
+                        connection.model.attention().contains(&self.pane_id)
                     }),
                     zoomed,
                     connection.is_some_and(|connection| {
@@ -200,7 +200,7 @@ impl Render for TerminalPanel {
                     connection.and_then(|connection| {
                         connection
                             .model
-                            .terminal_progress
+                            .terminal_progress()
                             .get(&self.pane_id)
                             .copied()
                     }),
@@ -409,7 +409,7 @@ impl Render for TerminalPanel {
                 owner
                     .read(cx)
                     .connection(key)
-                    .is_some_and(|connection| !connection.model.exited.contains(&pane_id))
+                    .is_some_and(|connection| !connection.model.exited().contains(&pane_id))
             });
         let title_tooltip = pane_title.clone();
 

@@ -577,7 +577,7 @@ impl Condr {
             .connections
             .iter()
             .filter(|c| matches!(c.endpoint, Endpoint::Local(_)))
-            .flat_map(|c| c.model.agents.values())
+            .flat_map(|c| c.model.agents().values())
             .any(|agent| matches!(agent.state, AgentState::Working | AgentState::Blocked));
         if !(cfg!(windows) && busy) {
             return self.quit_into_installer(path, window, cx);

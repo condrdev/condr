@@ -63,9 +63,11 @@ fn tasks_mode_takes_the_window_sorts_agents_into_columns_and_leaves_the_view() {
         view.update(cx, |this, cx| {
             this.connection_mut(1)
                 .unwrap()
-                .model
-                .agent_unseen
-                .insert(done);
+                .put_event(SessionEvent::AgentUnseenChanged {
+                    pane_id: done,
+                    unseen: true,
+                })
+                .unwrap();
             cx.notify();
         });
     });
@@ -101,7 +103,7 @@ fn tasks_mode_takes_the_window_sorts_agents_into_columns_and_leaves_the_view() {
                 .connection(1)
                 .unwrap()
                 .model
-                .agent_unseen
+                .agent_unseen()
                 .contains(&done)
         }),
         "entering marks nothing seen"
@@ -244,9 +246,9 @@ fn columns_fold_needs_you_unfolds_for_an_arrival_and_the_scope_takes_in_worktree
                 None
             ));
             let message = ServerMessage::Event {
-                server_id: connection.model.server_id.unwrap(),
-                session_id: connection.model.session_id.unwrap(),
-                sequence: connection.model.sequence + 1,
+                server_id: connection.model.server_id().unwrap(),
+                session_id: connection.model.session_id().unwrap(),
+                sequence: connection.model.sequence() + 1,
                 event: SessionEvent::LayoutChanged {
                     snapshot: session.snapshot(),
                     zoomed_panes: Vec::new(),
@@ -314,7 +316,7 @@ fn columns_fold_needs_you_unfolds_for_an_arrival_and_the_scope_takes_in_worktree
             .connection(1)
             .unwrap()
             .model
-            .server_id
+            .server_id()
             .unwrap()
     });
     let scope = |window: &mut VisualTestContext, scope| {

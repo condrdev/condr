@@ -243,7 +243,7 @@ impl Condr {
         // A folded directory still tells whether something under it changed.
         let has_changes = self
             .connection(key)
-            .and_then(|connection| connection.model.workspace_git.get(&workspace_id))
+            .and_then(|connection| connection.model.workspace_git().get(&workspace_id))
             .is_some_and(|git| {
                 git.change_entries()
                     .any(|entry| entry.path.starts_with(path))
@@ -318,7 +318,7 @@ impl Condr {
         // A changed file carries its status glyph, so the two views tell the same story.
         let status = self
             .connection(key)
-            .and_then(|connection| connection.model.workspace_git.get(&workspace_id))
+            .and_then(|connection| connection.model.workspace_git().get(&workspace_id))
             .and_then(|git| git.change_entries().find(|entry| entry.path == path))
             .map(|entry| entry.status);
         tree_row(selector, depth, RowKind::File { selected }, cx)

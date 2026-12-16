@@ -70,8 +70,13 @@ impl Condr {
                 session_id,
                 reason,
             } => {
-                let notify = self.connections[index]
-                    .recover_rejected_snapshot(server_id, session_id, reason);
+                let connection = &mut self.connections[index];
+                let notify =
+                    connection
+                        .model
+                        .snapshot_rejected(server_id, session_id, &reason, |message| {
+                            connection.outbox.send(message)
+                        });
                 IncomingEffect {
                     notify,
                     ..IncomingEffect::default()
@@ -88,11 +93,19 @@ impl Condr {
                 server_id,
                 session_id,
                 reason,
-            } => IncomingEffect {
-                notify: self.connections[index]
-                    .subscription_rejected(server_id, session_id, reason),
-                ..IncomingEffect::default()
-            },
+            } => {
+                let connection = &mut self.connections[index];
+                let notify = connection.model.subscription_rejected(
+                    server_id,
+                    session_id,
+                    &reason,
+                    |message| connection.outbox.send(message),
+                );
+                IncomingEffect {
+                    notify,
+                    ..IncomingEffect::default()
+                }
+            }
             ServerMessage::LayoutApplied {
                 server_id,
                 session_id,
@@ -362,10 +375,19 @@ impl Condr {
                 server_id,
                 session_id,
                 sequence,
-            } => IncomingEffect {
-                notify: self.connections[index].subscribed_at(server_id, session_id, sequence),
-                ..IncomingEffect::default()
-            },
+            } => {
+                let connection = &mut self.connections[index];
+                let notify =
+                    connection
+                        .model
+                        .subscribed(server_id, session_id, sequence, |message| {
+                            connection.outbox.send(message)
+                        });
+                IncomingEffect {
+                    notify,
+                    ..IncomingEffect::default()
+                }
+            }
             ServerMessage::Pong { .. } => {
                 self.connections[index].wake_probe = None;
                 IncomingEffect::default()
@@ -373,7 +395,8 @@ impl Condr {
         }
     }
 
-    /// One Session event, in order: each goes to the feature it changes.
+    /// One Session event, in order: the model applies it, and what it changed goes to the
+    /// feature it concerns.
     fn session_event(
         &mut self,
         index: usize,
@@ -382,35 +405,51 @@ impl Condr {
         event: SessionEvent,
         cx: &mut Context<Self>,
     ) -> IncomingEffect {
-        match self.connections[index].order_event(server_id, session_id, sequence, &event) {
-            EventOrder::Next => {}
-            EventOrder::Stale => return IncomingEffect::default(),
-            EventOrder::Gap => {
-                return IncomingEffect {
-                    notify: true,
-                    ..IncomingEffect::default()
-                };
-            }
-        }
-        let key = self.connections[index].key;
+        let connection = &mut self.connections[index];
+        let next =
+            match connection
+                .model
+                .order_event(server_id, session_id, sequence, event, |message| {
+                    connection.outbox.send(message)
+                }) {
+                EventOrder::Next(next) => next,
+                EventOrder::Stale => return IncomingEffect::default(),
+                EventOrder::Gap => {
+                    return IncomingEffect {
+                        notify: true,
+                        ..IncomingEffect::default()
+                    };
+                }
+            };
+        let key = connection.key;
+        // What a structure changes is what it shows, so that is noted before it applies.
+        let shown_before = matches!(next.event(), SessionEvent::LayoutChanged { .. })
+            .then(|| self.shown_layout(key, index));
+        let in_front = self
+            .terminal_input
+            .focused
+            .filter(|(focused_key, _)| *focused_key == key)
+            .map(|(_, pane_id)| pane_id);
+        let applied = match self.connections[index].apply_event(next, in_front) {
+            Ok(applied) => applied,
+            Err(error) => return self.mark_protocol_error(key, index, error),
+        };
         let notify;
         let mut git_changed = false;
-        match event {
-            SessionEvent::LayoutChanged {
-                snapshot,
-                zoomed_panes,
-            } => return self.layout_changed(index, sequence, snapshot, zoomed_panes, cx),
-            // Stands in for an event this build's protocol does not include.
-            SessionEvent::Omitted => return IncomingEffect::default(),
-            SessionEvent::TaskChanged(task) => {
-                self.task_changed(key, task, cx);
+        match applied {
+            AppliedEvent::Layout { .. } => {
+                return self.layout_changed(index, sequence, shown_before, cx);
+            }
+            AppliedEvent::Omitted => return IncomingEffect::default(),
+            AppliedEvent::Task { task, previous } => {
+                self.task_changed(key, task, previous.as_deref(), cx);
                 notify = true;
             }
-            SessionEvent::TaskRemoved { task } => {
+            AppliedEvent::TaskRemoved { task } => {
                 self.task_removed(key, task, cx);
                 notify = true;
             }
-            SessionEvent::Activated {
+            AppliedEvent::Activated {
                 workspace_id,
                 tab_id,
             } => {
@@ -423,27 +462,30 @@ impl Condr {
                     notify: true,
                 };
             }
-            SessionEvent::TerminalExited { pane_id } => {
-                notify = self.connections[index].terminal_exited(pane_id);
-            }
-            SessionEvent::AgentChanged { pane_id, agent } => {
-                self.agent_changed(key, pane_id, agent, cx);
+            AppliedEvent::Agent {
+                pane_id,
+                agent,
+                change,
+            } => {
+                self.agent_changed(key, pane_id, agent, change, cx);
                 notify = true;
             }
-            SessionEvent::WorkspaceGitChanged { workspace_id, git } => {
-                self.workspace_git_changed(key, workspace_id, git);
+            AppliedEvent::Git {
+                workspace_id,
+                previous,
+            } => {
+                self.workspace_git_changed(key, workspace_id, previous);
                 git_changed = true;
                 notify = true;
             }
-            SessionEvent::WorkspaceFilesChanged { workspace_id } => {
+            AppliedEvent::FilesChanged { workspace_id } => {
                 git_changed = self.workspace_files_changed(key, workspace_id);
                 notify = true;
             }
-            SessionEvent::TerminalTitleChanged { pane_id, title } => {
-                self.connections[index].terminal_title_changed(pane_id, title);
-                notify = true;
-            }
-            SessionEvent::TerminalNotification {
+            AppliedEvent::Exited { .. }
+            | AppliedEvent::Title { .. }
+            | AppliedEvent::Progress { .. } => notify = true,
+            AppliedEvent::Notification {
                 pane_id,
                 title,
                 body,
@@ -451,7 +493,7 @@ impl Condr {
                 self.notify_program(key, pane_id, title, body, cx);
                 notify = false;
             }
-            SessionEvent::CommandFinished {
+            AppliedEvent::CommandFinished {
                 pane_id,
                 exit_code,
                 duration_secs,
@@ -459,24 +501,16 @@ impl Condr {
                 self.command_finished(key, pane_id, exit_code, duration_secs, cx);
                 notify = false;
             }
-            SessionEvent::TerminalProgressChanged { pane_id, progress } => {
-                self.connections[index]
-                    .model
-                    .apply_progress(pane_id, progress);
-                notify = true;
-            }
-            SessionEvent::CommandRunningChanged { pane_id, running } => {
+            AppliedEvent::CommandRunning { pane_id, running } => {
                 self.command_running_changed(key, pane_id, running, cx);
                 notify = true;
             }
-            SessionEvent::TerminalAttentionChanged { pane_id, attention } => {
-                notify = self.terminal_attention_changed(key, pane_id, attention);
+            AppliedEvent::Attention { changed, .. } | AppliedEvent::Unseen { changed, .. } => {
+                notify = changed;
             }
-            SessionEvent::AgentUnseenChanged { pane_id, unseen } => {
-                notify = self.agent_unseen_changed(key, pane_id, unseen);
-            }
-            SessionEvent::ServerSettingsChanged { settings } => {
-                self.server_settings_changed(key, settings, cx);
+            AppliedEvent::Settings => {
+                // This machine's proxy follows its Device's.
+                self.sync_local_settings(key, cx);
                 notify = true;
             }
         }

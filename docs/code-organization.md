@@ -13,7 +13,7 @@
 | `crates/condr-client/src/connection.rs` | `ClientConnection<S>`、`Cancellation<S>` 与 `Refused`；`ServerStream`、`Connector` 两个 trait 把它们与具体传输分开，Host 的 `client.rs` 用别名接上桌面的 `Endpoint` |
 | `crates/condr-client/src/noise.rs` | Noise 握手与加密记录的两端；接受连接的一侧经 `Authority` 读取本机密钥和已配对 Device，`key` 定义密钥类型，`tcp` 定义 `TcpEndpoint` 与拨号 |
 | `crates/condr-client/src/p2p.rs` | `P2pNode`、`P2pStream` 与 `P2pEndpoint`：绑定、拨号、接受和流本身；Server 的 `p2p.rs` 只剩 `Tunnel` 的 `splice` |
-| `crates/condr-client/src/io.rs` | 一条连接的读写线程与心跳，`frames` 处理分块、栅栏、视觉槽与帧合并，`model` 是 `SessionModel`：校验后的 Session、终端、Agent 跟踪与「Needs you」 |
+| `crates/condr-client/src/io.rs` | 一条连接的读写线程与心跳，`frames` 处理分块、栅栏、视觉槽与帧合并，`model` 是 `SessionModel`：校验后的 Session、终端、Agent 跟踪与「Needs you」，以及可靠的 Session 事件流本身，GUI 与 Companion 共用；`stream` 管订阅、游标排序、补要 Bootstrap 与读不懂的消息窗口，`events` 管每个事件对模型的改动并交回 `AppliedEvent` |
 | `crates/condr-mobile/src/companion.rs` | Companion 的 uniffi 接口：每个 Device 的连接与模型、合并通知（`changed` 加 `take_changes`）、一次性结果队列与终端命令；`views` 定义给 Swift/Kotlin 的记录 |
 | `crates/condr-host/src/endpoint.rs` | 地址解析、拨号、`Tunnel` 与配对码兑换；`local` 是本地 socket/named pipe 的连接端，`stream` 统一流操作与取消，`saved` 读写 `[[client.servers]]` |
 | `crates/condr-host/src/ssh.rs` | SSH 地址；`config` 列出 `~/.ssh/config` 里的主机，`stream` 管理 SSH 子进程及原生管道 |
@@ -26,7 +26,7 @@
 | `crates/condr-server/src/persistence.rs` | Session 快照写入与关闭时刷盘；`config` 提供跨进程 TOML 配置事务 |
 | `crates/condr-server/src/cli.rs` | CLI 连接与错误输出；`workspace`、`pane`、`agent` 各自定义参数、执行命令并组织结果 |
 | `crates/condr-gui/src/app.rs` | GUI 根实体与初始化；持有连接、Dock 和功能状态，协调窗口与呈现；`server_management` 管理连接生命周期，`connection` 把 `condr-client` 的读写线程接到 GPUI 并处理剪贴板图片，`events` 把每条 Server 消息和 Session 事件交给所属功能，`presentation` 同步布局呈现并接住 Layout 的回答与结构变化 |
-| `crates/condr-gui/src/app/server_connection.rs` | 一条连接的 GUI 状态：视图、订阅与重连，读取模型放在内嵌的 `SessionModel` 里，各功能的 Device 状态是它的字段；Bootstrap 和 LayoutChanged 由它校验后替换，无效时保留旧状态并交由连接层断开；Session 事件按游标排序（`order_event`），落后的丢弃、跳号的重新订阅；`outbox` 是这条连接发往 Server 的唯一出口：连接检查、请求编号和 Bootstrap 给出的 Server 与 Session |
+| `crates/condr-gui/src/app/server_connection.rs` | 一条连接的 GUI 状态：视图、订阅与重连，读取模型放在内嵌的 `SessionModel` 里，各功能的 Device 状态是它的字段；Bootstrap 和 LayoutChanged 交给模型校验后替换，无效时保留旧状态并交由连接层断开，它只把视图带到新结构上；Session 事件的排序和应用都在模型里；`outbox` 是这条连接发往 Server 的唯一出口：连接检查、请求编号和 Bootstrap 给出的 Server 与 Session |
 | `crates/condr-gui/src/app/agents.rs` | `DeviceAgents`：Device 上各 Agent CLI 的 Hooks 状态与 PATH 上可启动 Task 的 Agent；`AgentResult` 没有 request id，按发送顺序与请求配对，Settings 和 Task 的 Start 读取它 |
 | `crates/condr-gui/src/app/server_admin.rs` | `DeviceAdmin`：Device 上 Condr 自己的状态，监听地址、Peer-to-peer、健康、已配对 Device 与配对邀请；接收 `ServerAdmin` 回答并经 Outbox 发命令，Settings 的 Device 页读取它 |
 | `crates/condr-gui/src/app/workspace_resources.rs` | 连接持有的 `WorkspaceResources`；集中管理 Diff、目录、文件缓存及当前请求编号，处理响应匹配、刷新、折叠、Workspace 移除与连接重置 |
@@ -65,7 +65,7 @@ Workspace Git 的文件通知和终端活动都交给同一个后台工作线程
 
 `gui_state.rs` 保存 Client 的 View、窗口、侧栏宽度，以及每个 Workspace 的侧栏展开、Changes 开关、Files/Changes 选择和比较基准；这些是 GUI 状态文件中的展示记忆，不属于 Server 的 Session Snapshot。目录展开、Editor、请求和终端输入状态只在本次运行中保留。
 
-GUI 对 Server 消息的反应：`events.rs` 的每个分支只解构消息并调用一个函数，Session 事件由其中的 `session_event` 同样一事件一调用，分支里不写功能逻辑。一个功能按三层放在自己的模块里：
+GUI 对 Server 消息的反应：`events.rs` 的每个分支只解构消息并调用一个函数，Session 事件由其中的 `session_event` 先交给模型应用，再按返回的 `AppliedEvent` 同样一事件一调用，分支里不写功能逻辑。一个功能按三层放在自己的模块里：
 
 - **Device 核心** `Device<Feature>`（`DeviceAdmin`、`DeviceAgents`、`DeviceTasks`、`DeviceTeams`、`DeviceRuns`）是 `ServerConnection` 的字段，持有这个 Device 的数据和在途请求，经 `Outbox` 发请求，接收 Server 消息（要时间就由调用方传入 `now`），返回领域结果。它不接触 `Condr`、`Context`、窗口或 GPUI 类型，单元测试不需要 GPUI。
 - **呈现状态**：根实体上各窗口共用的叫 `<Feature>Page` 或 `<Feature>State`（`TasksPage`、`RunState`、`RemovalState`），每个窗口自己的叫 `<Feature>Window`，放在 `WindowView` 上（`TasksWindow`，ADR 0043）。纯数据的转换写成它们的方法。

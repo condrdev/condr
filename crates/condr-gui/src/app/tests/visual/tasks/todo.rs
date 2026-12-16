@@ -70,10 +70,39 @@ fn a_device_whose_server_keeps_no_tasks_offers_no_to_do() {
     let (view, window, _server, mut cli) = tasks_gui(&mut cx);
     create_task(&mut cli, "Fix the login redirect", None);
     assert!(wait_until(window, |window| gui_tasks(window, &view).len() == 1));
-    // An older Server, or one built without Tasks, sends no Tasks record.
+    // An older Server, or one built without Tasks, sends no Tasks record: a Bootstrap of
+    // the same Session without one, keeping the terminals whose frames still come.
     window.update(|window, cx| {
         view.update(cx, |this, cx| {
-            this.connection_mut(1).unwrap().model.tasks = None;
+            let model = &mut this.connection_mut(1).unwrap().model;
+            let bootstrap = condr_core::protocol::SessionBootstrap {
+                settings: model.settings().clone(),
+                server_id: model.server_id().unwrap(),
+                runtime_epoch: model.runtime_epoch().unwrap(),
+                session_id: model.session_id().unwrap(),
+                sequence: model.sequence(),
+                snapshot: model.session().unwrap().snapshot(),
+                terminals: model
+                    .terminals()
+                    .iter()
+                    .map(
+                        |(pane_id, terminal)| condr_core::protocol::PaneTerminalSnapshot {
+                            pane_id: *pane_id,
+                            view: Some((*terminal.view).clone()),
+                            exited: false,
+                            title: None,
+                            attention: false,
+                            progress: None,
+                            command_running: false,
+                        },
+                    )
+                    .collect(),
+                agents: Vec::new(),
+                workspace_git: Vec::new(),
+                zoomed_panes: Vec::new(),
+                tasks: None,
+            };
+            model.apply_bootstrap(bootstrap).unwrap();
             this.toggle_tasks(window, cx);
         })
     });

@@ -11,14 +11,17 @@ fn rejects_invalid_model(as_bootstrap: bool) {
             let mut session = connection.session().unwrap().clone();
             session.create_workspace(empty_root()).unwrap();
             connection
-                .apply_layout(session.snapshot(), Vec::new())
+                .put_event(SessionEvent::LayoutChanged {
+                    snapshot: session.snapshot(),
+                    zoomed_panes: Vec::new(),
+                })
                 .unwrap();
             let snapshot = session.snapshot();
             let generation = connection.connect_generation;
-            let server_id = connection.model.server_id.unwrap();
-            let runtime_epoch = connection.model.runtime_epoch.unwrap();
-            let session_id = connection.model.session_id.unwrap();
-            let sequence = connection.model.sequence;
+            let server_id = connection.model.server_id().unwrap();
+            let runtime_epoch = connection.model.runtime_epoch().unwrap();
+            let session_id = connection.model.session_id().unwrap();
+            let sequence = connection.model.sequence();
             connection.reconnect_deadline = Some(Instant::now() + TEST_TIMEOUT);
             let invalid = crate::app::tests::session_model::duplicate_workspaces(&snapshot);
             let incoming = if as_bootstrap {
@@ -60,10 +63,10 @@ fn rejects_invalid_model(as_bootstrap: bool) {
                     .contains("invalid Session snapshot")
             );
             assert_eq!(connection.session().unwrap().snapshot(), snapshot);
-            assert_eq!(connection.model.sequence, sequence);
+            assert_eq!(connection.model.sequence(), sequence);
             assert!(connection.outbox.queue.is_none());
             assert!(connection.reconnect_deadline.is_none());
-            assert!(connection.bootstrap_resync_session_id.is_none());
+            assert!(!connection.model.resynchronizing());
         });
     });
     window.run_until_parked();

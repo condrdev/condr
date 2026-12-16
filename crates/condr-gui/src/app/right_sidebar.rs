@@ -173,7 +173,11 @@ impl Condr {
             return None;
         }
         let (key, workspace_id) = self.presented_workspace_in(view)?;
-        let git = self.connection(key)?.model.workspace_git.get(&workspace_id);
+        let git = self
+            .connection(key)?
+            .model
+            .workspace_git()
+            .get(&workspace_id);
         // A Server that sends `head` serves Git History (ADR 0046).
         let git_history = git
             .and_then(|git| git.repositories.first())
@@ -291,7 +295,7 @@ impl Condr {
         let title = match shown.view {
             RightSidebarView::Changes => self
                 .connection(key)
-                .and_then(|connection| connection.model.workspace_git.get(&workspace_id))
+                .and_then(|connection| connection.model.workspace_git().get(&workspace_id))
                 .map_or_else(
                     || t!("right_sidebar.changes"),
                     |git| {
@@ -408,7 +412,7 @@ impl Condr {
         let shown_file = shown_path(ViewerKind::File);
         let git = self
             .connection(key)
-            .and_then(|connection| connection.model.workspace_git.get(&workspace_id));
+            .and_then(|connection| connection.model.workspace_git().get(&workspace_id));
         let body = match shown.view {
             RightSidebarView::Files => {
                 self.render_files_list(key, workspace_id, shown_file.as_deref(), cx)
@@ -477,7 +481,7 @@ impl Condr {
             return;
         };
         let (Some(server_id), Some(session_id)) =
-            (connection.model.server_id, connection.model.session_id)
+            (connection.model.server_id(), connection.model.session_id())
         else {
             return;
         };

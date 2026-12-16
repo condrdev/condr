@@ -27,7 +27,10 @@ pub use forward::{
 };
 pub use io::{ConnectionIo, Incoming, disconnect_reason};
 pub use key::{DeviceKey, PublicKey, Secret};
-pub use model::{AgentChange, BootstrapChange, SessionModel};
+pub use model::{
+    AgentChange, AppliedEvent, BootstrapChange, EventOrder, NextEvent, SessionModel,
+    UNKNOWN_MESSAGE_WINDOW, UNREADABLE,
+};
 pub use noise::{Authority, NoiseStream};
 pub use p2p::{P2pEndpoint, P2pNode, P2pStream};
 pub use pairing::{PairingCode, PairingError};

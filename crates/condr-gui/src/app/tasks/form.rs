@@ -234,7 +234,7 @@ impl Condr {
         let devices: Vec<&ServerConnection> = self.task_devices().collect();
         devices
             .iter()
-            .find(|connection| scoped.is_some() && connection.model.server_id == scoped)
+            .find(|connection| scoped.is_some() && connection.model.server_id() == scoped)
             .or_else(|| {
                 devices
                     .iter()
@@ -252,7 +252,7 @@ impl Condr {
             return None;
         };
         let connection = self.connection(device)?;
-        if connection.model.server_id != Some(server) {
+        if connection.model.server_id() != Some(server) {
             return None;
         }
         let session = connection.session()?;
@@ -335,7 +335,7 @@ impl Condr {
     ) {
         let Some(task) = self
             .connection(key)
-            .and_then(|connection| connection.model.tasks.as_ref()?.get(&task_id).cloned())
+            .and_then(|connection| connection.model.tasks()?.get(&task_id).cloned())
         else {
             return;
         };

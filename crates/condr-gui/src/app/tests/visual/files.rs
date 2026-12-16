@@ -450,12 +450,12 @@ fn files_sidebar_lists_the_root_unfolds_a_directory_and_opens_one_preview_pane()
             ));
             let connection = this.connection(1).unwrap();
             let bootstrap = SessionBootstrap {
-                server_id: connection.model.server_id.unwrap(),
-                runtime_epoch: connection.model.runtime_epoch.unwrap(),
-                session_id: connection.model.session_id.unwrap(),
-                sequence: connection.model.sequence,
+                server_id: connection.model.server_id().unwrap(),
+                runtime_epoch: connection.model.runtime_epoch().unwrap(),
+                session_id: connection.model.session_id().unwrap(),
+                sequence: connection.model.sequence(),
                 snapshot: connection.session().unwrap().snapshot(),
-                settings: connection.model.settings.clone(),
+                settings: connection.model.settings().clone(),
                 terminals: Vec::new(),
                 agents: Vec::new(),
                 workspace_git: Vec::new(),
@@ -1076,7 +1076,7 @@ fn preview_pane_marks_changed_lines_in_its_gutter_and_on_its_scrollbar() {
             window.read(|app| {
                 view.read(app)
                     .active_connection()
-                    .and_then(|connection| connection.model.workspace_git.values().next())
+                    .and_then(|connection| connection.model.workspace_git().values().next())
                     .and_then(|git| git.root_repository())
                     .is_some_and(|own| own.base.is_some())
             })

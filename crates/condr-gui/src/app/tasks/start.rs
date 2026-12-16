@@ -166,8 +166,7 @@ impl Condr {
         };
         let Some(workspace_id) = connection
             .model
-            .tasks
-            .as_ref()
+            .tasks()
             .and_then(|tasks| tasks.get(&task_id))
             .and_then(|task| task.workspace)
         else {
@@ -184,7 +183,7 @@ impl Condr {
             .iter()
             .flat_map(|tab| tab.panes())
             .map(|pane| pane.id())
-            .find(|pane_id| connection.model.agents.contains_key(pane_id));
+            .find(|pane_id| connection.model.agents().contains_key(pane_id));
         match agent {
             Some(pane_id) => self.select_card(key, pane_id, None, keyboard, window, cx),
             None => {
@@ -224,7 +223,7 @@ impl Condr {
             .tabs()
             .iter()
             .flat_map(|tab| tab.panes())
-            .any(|pane| connection.model.agents.contains_key(&pane.id()));
+            .any(|pane| connection.model.agents().contains_key(&pane.id()));
         if !agents_left {
             let task = task.id;
             if let Some(selection) = self.tasks_view_mut().tasks.selection.as_mut() {
@@ -283,8 +282,7 @@ impl Condr {
         };
         let no_agent = connection
             .model
-            .tasks
-            .as_ref()
+            .tasks()
             .and_then(|tasks| tasks.get(&task_id))
             .filter(|task| {
                 task.workspace
@@ -420,7 +418,7 @@ impl Condr {
                     .map(|worktree| worktree.borrow().parent);
                 let branch = self
                     .connection(key)
-                    .and_then(|connection| connection.model.tasks.as_ref()?.get(&task_id))
+                    .and_then(|connection| connection.model.tasks()?.get(&task_id))
                     .and_then(|task| task.last.as_ref()?.branch.clone());
                 if let (Some(parent), Some(branch)) = (worktree, branch) {
                     // New worktree's From, which checks the branch out again.
@@ -440,7 +438,7 @@ impl Condr {
                 }
                 let title = self
                     .connection(key)
-                    .and_then(|connection| connection.model.tasks.as_ref()?.get(&task_id))
+                    .and_then(|connection| connection.model.tasks()?.get(&task_id))
                     .map(|task| task.title.clone())
                     .unwrap_or_default();
                 self.report_error(
@@ -481,7 +479,7 @@ impl Condr {
     pub(in crate::app) fn start_plan(&self, form: &TaskForm, cx: &App) -> Option<StartPlan> {
         let (key, task_id) = form.home?;
         let connection = self.connection(key)?;
-        let tasks = connection.model.tasks.as_ref()?;
+        let tasks = connection.model.tasks()?;
         let task = tasks.get(&task_id)?;
         let session = connection.session()?;
         let options = where_options(session, tasks, task, form.start.folder_missing);

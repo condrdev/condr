@@ -312,13 +312,13 @@ impl Condr {
             .to_path_buf();
         let parent_branch = connection
             .model
-            .workspace_git
+            .workspace_git()
             .get(&parent)
             .and_then(|git| git.root_repository())
             .and_then(|own| own.branch.clone());
         let remembered = connection
             .model
-            .server_id
+            .server_id()
             .and_then(|server| self.restored_state.servers.get(&server))
             .and_then(|server| server.worktree_locations.get(&parent_root))
             .cloned();
@@ -647,7 +647,7 @@ impl Condr {
     ) {
         let Some(server) = self
             .connection(form.key)
-            .and_then(|connection| connection.model.server_id)
+            .and_then(|connection| connection.model.server_id())
         else {
             return;
         };

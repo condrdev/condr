@@ -28,5 +28,9 @@ tokio.workspace = true
 tracing.workspace = true
 url.workspace = true
 
+[features]
+# What the GUI's tests need to put a model where they test it, apart from its stream.
+test-support = []
+
 [lints]
 workspace = true

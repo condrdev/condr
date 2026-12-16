@@ -37,7 +37,7 @@ fn start_takes_its_defaults_and_a_successful_start_selects_the_agent() {
     assert!(wait_until(window, |window| window.read(|app| {
         view.read(app)
             .connection(1)
-            .is_some_and(|connection| !connection.model.workspace_git.is_empty())
+            .is_some_and(|connection| !connection.model.workspace_git().is_empty())
     })));
     let (repository_workspace, other_workspace) = window.read(|app| {
         let session = view.read(app).active_session().unwrap();
@@ -251,14 +251,12 @@ fn start_takes_its_defaults_and_a_successful_start_selects_the_agent() {
     put_task(window, &view, second.clone());
     window.update(|_, cx| {
         view.update(cx, |this, cx| {
-            let tasks = this
-                .connection_mut(1)
-                .unwrap()
-                .model
-                .tasks
-                .as_mut()
+            let connection = this.connection_mut(1).unwrap();
+            let mut task = connection.model.tasks().unwrap()[&task_id].clone();
+            task.repository = Some("/nowhere/cli".into());
+            connection
+                .put_event(SessionEvent::TaskChanged(task))
                 .unwrap();
-            tasks.get_mut(&task_id).unwrap().repository = Some("/nowhere/cli".into());
             cx.notify();
         })
     });
@@ -267,16 +265,17 @@ fn start_takes_its_defaults_and_a_successful_start_selects_the_agent() {
     assert!(plan(window).2, "nothing to offer disables Start");
     window.update(|_, cx| {
         view.update(cx, |this, cx| {
-            let tasks = this
-                .connection_mut(1)
-                .unwrap()
-                .model
-                .tasks
-                .as_mut()
+            let connection = this.connection_mut(1).unwrap();
+            for task in [holder.id, second.id] {
+                connection
+                    .put_event(SessionEvent::TaskRemoved { task })
+                    .unwrap();
+            }
+            let mut task = connection.model.tasks().unwrap()[&task_id].clone();
+            task.repository = Some(repository.0.clone());
+            connection
+                .put_event(SessionEvent::TaskChanged(task))
                 .unwrap();
-            tasks.remove(&holder.id);
-            tasks.remove(&second.id);
-            tasks.get_mut(&task_id).unwrap().repository = Some(repository.0.clone());
             cx.notify();
         })
     });
@@ -496,8 +495,16 @@ fn a_recovery_bootstrap_forgets_answers_it_dropped_and_asks_again() {
                 .agents
                 .pending
                 .push_front(crate::app::agents::AgentRequest::Hooks);
-            connection.recover_after_bootstrap = true;
-            connection.request_snapshot();
+            // Writer lag dropped the subscription, and the answers with it.
+            let (server_id, session_id) = (
+                connection.model.server_id().unwrap(),
+                connection.model.session_id().unwrap(),
+            );
+            connection
+                .model
+                .subscription_rejected(server_id, session_id, "lag", |message| {
+                    connection.outbox.send(message)
+                });
             this.tasks.form.as_mut().unwrap().saving = Some((1, 900));
         })
     });

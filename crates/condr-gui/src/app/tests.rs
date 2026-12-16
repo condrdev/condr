@@ -6,7 +6,6 @@ mod startup;
 #[cfg(feature = "test-support")]
 mod visual;
 
-use super::ClientTerminal;
 use super::terminal_input::{
     OptionAsMeta, PendingSize, clipboard_image_format, is_image_paste_gesture, next_hovered_link,
     prepare_clipboard_image, terminal_key_for,
@@ -22,7 +21,7 @@ use super::{
 };
 use crate::terminal_element::HoveredTerminalLink;
 use condr_client::frames::read_bootstrap_batches;
-use condr_client::{DeviceKey, TcpEndpoint};
+use condr_client::{AppliedEvent, DeviceKey, EventOrder, TcpEndpoint};
 use condr_core::TerminalKey;
 use condr_core::protocol::{
     BootstrapBatch, BootstrapHeader, BootstrapRecord, ClientMessage, PaneTerminalSnapshot,
@@ -75,15 +74,42 @@ pub(super) fn tcp(address: &str) -> Endpoint {
 fn connection_with_io() -> ServerConnection {
     let mut connection = ServerConnection::new(1, "test".into(), tcp("127.0.0.1:9"));
     connection.status = ConnectionStatus::Connected;
-    connection.model.server_id = Some(ServerId(1));
-    connection.model.runtime_epoch = Some(RuntimeEpoch(2));
-    connection.model.session_id = Some(SessionId(3));
-    connection.model.sequence = 7;
     connection.outbox.address(ServerId(1), SessionId(3));
     let (outgoing, outgoing_rx) = std::sync::mpsc::channel();
     std::mem::forget(outgoing_rx);
     connection.outbox.queue = Some(outgoing);
     connection
+}
+
+/// Hands `event` to `connection` as its Session's next one.
+fn receive(
+    connection: &mut ServerConnection,
+    event: condr_core::protocol::SessionEvent,
+) -> Result<AppliedEvent, String> {
+    let model = &connection.model;
+    let (server_id, session_id) = (model.server_id().unwrap(), model.session_id().unwrap());
+    let sequence = model.sequence() + 1;
+    let EventOrder::Next(next) =
+        connection
+            .model
+            .order_event(server_id, session_id, sequence, event, |_| true)
+    else {
+        panic!("the next event");
+    };
+    connection.apply_event(next, None)
+}
+
+/// A Bootstrap's record of `pane_id`'s terminal, with nothing in it.
+fn terminal_record(pane_id: condr_core::PaneId) -> PaneTerminalSnapshot {
+    PaneTerminalSnapshot {
+        pane_id,
+        view: None,
+        exited: false,
+        title: None,
+        attention: false,
+        progress: None,
+        command_running: false,
+    }
 }
 
 fn terminal_view(revision: u64, text: &str) -> TerminalView {

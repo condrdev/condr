@@ -172,30 +172,27 @@ impl Condr {
         cx: &mut Context<Self>,
     ) -> IncomingEffect {
         let connection = &mut self.connections[index];
-        if !connection.is_session(batch.server_id, batch.session_id) {
-            return IncomingEffect::default();
-        }
         let key = connection.key;
-        let pane_ids = match connection.model.apply_terminal_frames(batch.panes) {
-            Ok(pane_ids) => pane_ids,
-            Err(()) => {
-                let notify = connection.request_snapshot();
-                return IncomingEffect {
-                    notify,
-                    ..IncomingEffect::default()
-                };
-            }
+        let Some(pane_ids) = connection
+            .model
+            .apply_terminal_frames(batch, |message| connection.outbox.send(message))
+        else {
+            // A Bootstrap is on its way.
+            return IncomingEffect {
+                notify: true,
+                ..IncomingEffect::default()
+            };
         };
         if pane_ids.iter().any(|pane_id| {
             self.connections[index]
                 .model
-                .terminals
+                .terminals()
                 .get(pane_id)
                 .is_some_and(|terminal| !terminal.view.images.is_empty())
         }) {
             self.fetch_terminal_images(key, cx);
         }
-        let terminals = &self.connections[index].model.terminals;
+        let terminals = &self.connections[index].model.terminals();
         self.terminal_input
             .frames_applied(key, &pane_ids, terminals);
         for pane_id in &pane_ids {

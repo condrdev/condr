@@ -479,19 +479,21 @@ impl Condr {
     /// The Workspace's Git state changed: the model takes it, every diff of its working
     /// tree is stale, and Git History and Git Graph ask again when what they walk from
     /// moved.
+    /// The model took a Workspace's new Git state over `previous`: the diffs, Git History
+    /// and Git Graph follow.
     pub(super) fn workspace_git_changed(
         &mut self,
         key: ConnectionKey,
         workspace_id: WorkspaceId,
-        git: Option<WorkspaceGitSnapshot>,
+        previous: Option<WorkspaceGitSnapshot>,
     ) {
         let Some(connection) = self.connection(key) else {
             return;
         };
+        let git = connection.model.workspace_git().get(&workspace_id);
         // `HEAD` moved in the repository Git History shows: it shows the new commits
         // (ADR 0046, ADR 0073).
         let head = git
-            .as_ref()
             .and_then(|git| self.git_history_repository(key, workspace_id, git))
             .and_then(|repository| repository.head.clone());
         let head_moved = connection
@@ -504,15 +506,7 @@ impl Condr {
             git.and_then(|git| self.git_history_repository(key, workspace_id, git))
                 .map(|repository| (repository.head.clone(), repository.upstream))
         };
-        let graph_moved =
-            tips(connection.model.workspace_git.get(&workspace_id)) != tips(git.as_ref());
-        let Some(connection) = self.connection_mut(key) else {
-            return;
-        };
-        match git {
-            Some(git) => connection.model.workspace_git.insert(workspace_id, git),
-            None => connection.model.workspace_git.remove(&workspace_id),
-        };
+        let graph_moved = tips(previous.as_ref()) != tips(git);
         self.forget_workspace_diffs(key, workspace_id);
         if head_moved {
             self.reload_git_history(key, workspace_id);

@@ -94,7 +94,7 @@ impl Condr {
         let workspace_id = workspace.id();
         let content = pane.content().clone();
         let can_mutate = connection.can_mutate();
-        let zoomed = connection.model.zoomed_panes.contains(&pane_id);
+        let zoomed = connection.model.zoomed_panes().contains(&pane_id);
         let active = self.terminal_input.target == Some((key, pane_id));
         // As a terminal's: a Pane alone in its Tab is not outlined (see `TerminalPanel`).
         let solo = !zoomed

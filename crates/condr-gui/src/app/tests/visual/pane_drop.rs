@@ -247,7 +247,10 @@ fn files_dropped_on_a_remote_pane_land_in_its_drops_directory_then_go_in() {
     window.update(|_, cx| {
         view.update(cx, |this, cx| {
             this.drop_files_on_pane(1, pane_id, vec![local.join("notes.txt")], cx);
-            this.connection_mut(1).unwrap().subscribed = false;
+            this.connection_mut(1)
+                .unwrap()
+                .model
+                .force_stream(false, false);
         })
     });
     assert!(wait_until(window, |window| {

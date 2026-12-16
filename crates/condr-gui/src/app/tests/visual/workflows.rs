@@ -223,7 +223,11 @@ fn rename_dialogs_commit_server_workspace_and_tab_names() {
             let pane_id = this.active_session().unwrap().tab(tab_id).unwrap().panes()[0].id();
             this.connection_mut(1)
                 .unwrap()
-                .terminal_title_changed(pane_id, Some("zsh".into()));
+                .put_event(SessionEvent::TerminalTitleChanged {
+                    pane_id,
+                    title: Some("zsh".into()),
+                })
+                .unwrap();
             this.prompt_rename_tab(window, cx);
         });
     });
@@ -350,7 +354,7 @@ fn worktree_actions_use_the_workspace_context_and_real_server() {
             parent_workspace_id.is_some()
                 && condr
                     .connection(1)
-                    .is_some_and(|connection| !connection.model.workspace_git.is_empty())
+                    .is_some_and(|connection| !connection.model.workspace_git().is_empty())
         })
     }));
     window.update(|window, cx| _ = window.draw(cx));
@@ -394,7 +398,7 @@ fn worktree_actions_use_the_workspace_context_and_real_server() {
             managed_workspace.as_ref().is_some_and(|(workspace_id, _)| {
                 condr
                     .connection(1)
-                    .and_then(|connection| connection.model.workspace_git.get(workspace_id))
+                    .and_then(|connection| connection.model.workspace_git().get(workspace_id))
                     .and_then(|git| git.root_repository()?.branch.as_deref())
                     == Some(created_branch.as_str())
             })
@@ -470,7 +474,7 @@ fn worktree_actions_use_the_workspace_context_and_real_server() {
             condr
                 .active_session()
                 .is_some_and(|session| session.workspace(managed_workspace_id).is_some()),
-            connection.model.sequence,
+            connection.model.sequence(),
             condr.last_error.clone(),
         )
     });
@@ -548,7 +552,7 @@ fn worktree_actions_use_the_workspace_context_and_real_server() {
             .connection(1)
             .unwrap()
             .model
-            .workspace_git
+            .workspace_git()
             .values()
             .any(|git| git.repositories[0].branch.as_deref() == Some("feature/ui"))
     }));
@@ -633,7 +637,7 @@ fn detected_agent_sidebar_item_activates_its_real_pty_pane() {
         window.read(|app| {
             view.read(app)
                 .connection(1)
-                .and_then(|connection| connection.model.agents.get(&agent_pane))
+                .and_then(|connection| connection.model.agents().get(&agent_pane))
                 .is_some_and(|agent| agent.state == condr_core::AgentState::Working)
         })
     });
@@ -759,7 +763,7 @@ fn tcp_paths_use_server_side_text_dialogs() {
             parent_workspace_id.is_some()
                 && condr
                     .connection(1)
-                    .is_some_and(|connection| !connection.model.workspace_git.is_empty())
+                    .is_some_and(|connection| !connection.model.workspace_git().is_empty())
         })
     }));
 
@@ -848,7 +852,7 @@ fn worktree_dialogs_offer_what_the_repository_has() {
             parent.is_some()
                 && condr
                     .connection(1)
-                    .is_some_and(|connection| !connection.model.workspace_git.is_empty())
+                    .is_some_and(|connection| !connection.model.workspace_git().is_empty())
         })
     }));
     let parent = parent.unwrap();
@@ -1092,7 +1096,7 @@ fn a_worktree_setup_runs_when_ticked_and_the_run_widget_runs_a_configuration() {
             parent.is_some()
                 && condr
                     .connection(1)
-                    .is_some_and(|connection| !connection.model.workspace_git.is_empty())
+                    .is_some_and(|connection| !connection.model.workspace_git().is_empty())
         })
     }));
     let parent = parent.unwrap();
@@ -1355,9 +1359,9 @@ fn repository_settings_edits_one_repository_from_the_list_and_asks_before_leavin
                 .presented()
                 .map(|(_, _, workspace_id, _)| workspace_id);
             parent.is_some_and(|parent| {
-                condr
-                    .connection(1)
-                    .is_some_and(|connection| connection.model.workspace_git.contains_key(&parent))
+                condr.connection(1).is_some_and(|connection| {
+                    connection.model.workspace_git().contains_key(&parent)
+                })
             })
         })
     }));
@@ -1879,7 +1883,7 @@ fn new_workspace_round_trip_updates_gui_from_real_server() {
             .unwrap()
             .workspaces()
             .len()),
-        window.read(|app| view.read(app).connection(1).unwrap().model.sequence),
+        window.read(|app| view.read(app).connection(1).unwrap().model.sequence()),
         window.read(|app| view.read(app).last_error.clone()),
     );
     assert_eq!(
@@ -1931,8 +1935,8 @@ fn new_workspace_round_trip_updates_gui_from_real_server() {
             let condr = view.read(app);
             (
                 condr.connection(1).is_some_and(|connection| {
-                    connection.model.terminals.contains_key(&new_pane)
-                        && !connection.model.exited.contains(&new_pane)
+                    connection.model.terminals().contains_key(&new_pane)
+                        && !connection.model.exited().contains(&new_pane)
                 }),
                 condr
                     .panels
@@ -1957,7 +1961,7 @@ fn new_workspace_round_trip_updates_gui_from_real_server() {
         window.read(|app| {
             view.read(app)
                 .connection(1)
-                .and_then(|connection| connection.model.terminals.get(&new_pane))
+                .and_then(|connection| connection.model.terminals().get(&new_pane))
                 .is_some_and(|terminal| {
                     terminal
                         .view
@@ -2006,9 +2010,9 @@ fn new_workspace_round_trip_updates_gui_from_real_server() {
             view.read(app).connection(1).is_some_and(|connection| {
                 connection
                     .model
-                    .terminals
+                    .terminals()
                     .keys()
-                    .any(|pane_id| !connection.model.exited.contains(pane_id))
+                    .any(|pane_id| !connection.model.exited().contains(pane_id))
             })
         }) && window.debug_bounds(initial_terminal).is_some()
     });
@@ -2131,7 +2135,7 @@ fn new_workspace_round_trip_updates_gui_from_real_server() {
             (
                 condr
                     .connection(1)
-                    .and_then(|connection| connection.model.terminals.get(&new_pane))
+                    .and_then(|connection| connection.model.terminals().get(&new_pane))
                     .is_some_and(|terminal| {
                         terminal
                             .view
@@ -2158,7 +2162,7 @@ fn new_workspace_round_trip_updates_gui_from_real_server() {
     let output_received = wait_until(window, |window| {
         window.read(|app| {
             view.read(app).connection(1).is_some_and(|connection| {
-                connection.model.terminals.values().any(|terminal| {
+                connection.model.terminals().values().any(|terminal| {
                     terminal
                         .view
                         .cells

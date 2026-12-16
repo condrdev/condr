@@ -395,8 +395,8 @@ impl Condr {
 pub(in crate::app) fn todo_tasks(connection: &ServerConnection) -> Vec<&TaskRecord> {
     let mut todo: Vec<&TaskRecord> = connection
         .model
-        .tasks
-        .iter()
+        .tasks()
+        .into_iter()
         .flat_map(|tasks| tasks.values())
         .filter(|task| task.workspace.is_none())
         .collect();
@@ -417,7 +417,7 @@ pub(in crate::app) fn repository_workspaces(
             workspace.worktree().is_none()
                 && connection
                     .model
-                    .workspace_git
+                    .workspace_git()
                     .get(&workspace.id())
                     .is_some_and(|git| git.root_repository().is_some())
         })
@@ -463,7 +463,7 @@ pub(in crate::app) fn workspace_has_agent(
                 .tabs()
                 .iter()
                 .flat_map(|tab| tab.panes())
-                .any(|pane| connection.model.agents.contains_key(&pane.id()))
+                .any(|pane| connection.model.agents().contains_key(&pane.id()))
         })
 }
 

@@ -11,9 +11,9 @@ pub(super) fn agent_changed(
             let connection = this.connection(1).unwrap();
             let generation = connection.connect_generation;
             let message = ServerMessage::Event {
-                server_id: connection.model.server_id.unwrap(),
-                session_id: connection.model.session_id.unwrap(),
-                sequence: connection.model.sequence + 1,
+                server_id: connection.model.server_id().unwrap(),
+                session_id: connection.model.session_id().unwrap(),
+                sequence: connection.model.sequence() + 1,
                 event: SessionEvent::AgentChanged { pane_id, agent },
             };
             this.handle_incoming(1, generation, Incoming::Message(message), cx);
@@ -198,7 +198,10 @@ fn unsynchronized_dock_resize_restores_the_authoritative_projection() {
             let area = surface.area.clone();
             let dock_layout = this.build_dock_layout(1, &local_layout, available_size, cx);
             // Mid-resync: nothing may be sent against a Session the GUI is re-reading.
-            this.connection_mut(1).unwrap().subscribed = false;
+            this.connection_mut(1)
+                .unwrap()
+                .model
+                .force_stream(false, false);
             area.update(cx, |dock, cx| {
                 dock.set_center(dock_layout, window, cx);
             });
@@ -1118,16 +1121,18 @@ fn closing_a_pane_with_a_running_agent_asks_first() {
         window.update(|window, cx| _ = window.draw(cx));
     };
 
-    // Seeded straight into the map: a forged AgentChanged would advance the event
-    // sequence past the Server's, and the close that follows would then be dropped.
+    // Put in place without moving the cursor: a forged AgentChanged at the next sequence
+    // would advance it past the Server's, and the close that follows would then be dropped.
     let set_agent = |window: &mut VisualTestContext, agent: Option<AgentSnapshot>| {
         window.update(|_, cx| {
             view.update(cx, |this, _| {
-                let agents = &mut this.connection_mut(1).unwrap().model.agents;
-                match agent {
-                    Some(agent) => agents.insert(agent_pane, agent),
-                    None => agents.remove(&agent_pane),
-                };
+                this.connection_mut(1)
+                    .unwrap()
+                    .put_event(SessionEvent::AgentChanged {
+                        pane_id: agent_pane,
+                        agent,
+                    })
+                    .unwrap();
             })
         });
     };

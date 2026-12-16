@@ -236,7 +236,7 @@ fn terminal_contains(
     window.read(|app| {
         view.read(app)
             .connection(connection_key)
-            .and_then(|connection| connection.model.terminals.get(&pane_id))
+            .and_then(|connection| connection.model.terminals().get(&pane_id))
             .is_some_and(|terminal| {
                 terminal
                     .view
@@ -257,7 +257,7 @@ fn terminal_screens(window: &mut VisualTestContext, view: &Entity<Condr>) -> Str
         };
         connection
             .model
-            .terminals
+            .terminals()
             .iter()
             .map(|(pane_id, terminal)| {
                 let screen = &terminal.view;
@@ -301,8 +301,13 @@ fn title_every_pane(window: &mut VisualTestContext, view: &Entity<Condr>, title:
                         .collect()
                 })
                 .unwrap_or_default();
-            for pane in panes {
-                connection.model.terminal_titles.insert(pane, title.clone());
+            for pane_id in panes {
+                connection
+                    .put_event(SessionEvent::TerminalTitleChanged {
+                        pane_id,
+                        title: Some(title.clone()),
+                    })
+                    .unwrap();
             }
         });
     });
