@@ -50,7 +50,9 @@ fn a_monitor_that_panics_ends_its_pane() {
         .injected_panics
         .insert(("monitor", pane_id.as_u64()));
 
-    // Output wakes the monitor, which panics on its next frame.
+    // Output wakes the monitor, which panics on its next frame: this line's, or the
+    // shell's own start when that lands after the injection, and then the Pane refuses
+    // the line as it ends.
     send_terminal(
         &mut stream,
         server_id,
@@ -58,15 +60,22 @@ fn a_monitor_that_panics_ends_its_pane() {
         pane_id,
         TerminalCommand::Text("echo condr-wake\r".into()),
     );
-    wait_for_message(&mut stream, |message| {
-        matches!(
-            message,
+    loop {
+        match read_server(&mut stream) {
             ServerMessage::Event {
                 event: SessionEvent::TerminalExited { pane_id: exited },
                 ..
-            } if *exited == pane_id
-        )
-    });
+            } if exited == pane_id => break,
+            ServerMessage::Error { message } => assert!(
+                matches!(
+                    message.as_str(),
+                    "terminal is closing" | "terminal has exited"
+                ),
+                "server returned an error: {message}"
+            ),
+            _ => {}
+        }
+    }
     let after = ClientConnection::connect(&endpoint, "after-panic").unwrap();
     assert!(
         after
