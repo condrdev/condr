@@ -50,12 +50,13 @@ struct Context {
 }
 
 /// What a request holds before its commit point: what its plan reserved, the place it
-/// opened and, for a Start, the run's directory. Dropped before the commit, by a failure or
-/// a panic, it gives them all back.
+/// opened and the files it wrote. Dropped before the commit, by a failure or a panic, it
+/// gives them all back.
 struct Held<'a> {
     state: &'a Arc<Mutex<RuntimeState>>,
     placed: Placed<'a>,
-    /// A Start's run directory, its Brief in it: no run is recorded to own it.
+    /// What it wrote that no run records: a Start's run directory with its Brief, or an
+    /// added Member's Brief in its run's directory.
     files: Option<PathBuf>,
     committed: bool,
     /// Gives back what the plan reserved.
@@ -90,10 +91,14 @@ impl Drop for Held<'_> {
         }
         (self.release)(&mut self.state.lock().or_abort());
         if let Some(files) = &self.files
-            && let Err(io) = std::fs::remove_dir_all(files)
+            && let Err(io) = if files.is_dir() {
+                std::fs::remove_dir_all(files)
+            } else {
+                std::fs::remove_file(files)
+            }
             && io.kind() != io::ErrorKind::NotFound
         {
-            tracing::warn!("a failed Team Start left {}: {io}", files.display());
+            tracing::warn!("a failed Team request left {}: {io}", files.display());
         }
         // `placed` closes what was opened as it drops, after this.
     }
@@ -425,6 +430,10 @@ fn brief_and_start(
         .teams()?
         .run_directory(run)
         .join(format!("{name}.md"));
+    // A Start holds its whole run directory already; a Member, only its own Brief.
+    if held.files.is_none() {
+        held.files = Some(file.clone());
+    }
     crate::persistence::write_private_file(&file, &brief).map_err(|io| {
         error(
             team_error::BRIEF_FAILED,

@@ -195,6 +195,13 @@ fn a_shell_not_ready_undoes_a_start_and_an_added_member() {
         beside_leader,
         "the Member's Pane closed"
     );
+    assert!(
+        !fixture
+            .root
+            .join(format!("data/team-runs/{run}/dev-2.md"))
+            .exists(),
+        "the Brief it wrote goes, though the run's directory stays"
+    );
 
     shells_busy(&fixture, false);
     let (_, dev_tab, dev, _) = member(add_dev(&mut connection, workspace));

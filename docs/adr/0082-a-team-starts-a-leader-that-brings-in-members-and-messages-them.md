@@ -68,7 +68,7 @@ Typing the command is the commit point: a failure before it closes the Tab, unle
 - **Its name** is the Role's name and the next number for that Role in this run, `dev-1`, `dev-2`, never reused within the run.
 - **Its place.** It splits the largest terminal Pane of the run's last Tab with fewer than six terminal Panes, along that Pane's longer side; when every such Tab is full, a new Tab, named after the Team with `· 2`, `· 3`. Nothing already placed moves.
 - **Its Brief**, `team-runs/<run id>/<name>.md`: the Task's path, as the Leader's has it; the Leader and the requester; its name and its Role's prompt; the assignment; and how to report, `condr team send leader …`.
-- **Its start** is the Leader's: Brief, shell, command, the same commit point and the same answer, its name and Pane.
+- **Its start** is the Leader's: Brief, shell, command, the same commit point and the same answer, its name and Pane. A failure before the commit point closes the Pane or Tab it opened, unless that would close the Workspace, and removes its Brief; the run's directory stays with the run.
 
 `condr team member remove <member>` closes the Member's Pane, which ends the programs it started; the same callers as `add`, and not the Leader.
 
