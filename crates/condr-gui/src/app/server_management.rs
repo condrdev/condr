@@ -195,6 +195,8 @@ impl Condr {
         }
         let server_id = bootstrap.server_id;
         let session_id = bootstrap.session_id;
+        // Nothing from before carries over; what the Bootstrap brings, bells among it, does.
+        connection.connection_closed();
         let application = connection
             .apply_bootstrap(bootstrap)
             .map_err(ConnectionInstallError::InvalidSession)?;
@@ -215,7 +217,6 @@ impl Condr {
         )
         .map_err(|error| ConnectionInstallError::Unavailable(error.to_string()))?;
         connection.attach(io);
-        connection.connection_closed();
         Ok(application)
     }
 
