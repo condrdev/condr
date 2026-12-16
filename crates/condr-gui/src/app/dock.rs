@@ -736,7 +736,14 @@ impl Condr {
         let Some(tab) = session.tab(surface_key.tab_id) else {
             return;
         };
-        let Some(layout) = tab.layout().cloned() else {
+        // What the Dock shows: a drag back to the Server's layout while an earlier one
+        // waits is a drag too.
+        let Some(layout) = connection
+            .pending_layouts
+            .layout(surface_key.tab_id)
+            .or(tab.layout())
+            .cloned()
+        else {
             return;
         };
         if connection.zoomed_pane(tab).is_some() {

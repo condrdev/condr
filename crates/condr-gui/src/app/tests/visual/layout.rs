@@ -1402,3 +1402,131 @@ fn the_right_sidebar_shuts_in_one_motion_inside_the_window() {
     }
     assert!(frames > 0, "the header was drawn shutting");
 }
+
+/// A split dragged and dragged back before the Server answers goes back to the Server too:
+/// the drag is compared with what the Dock shows, the first drag's layout, not with the
+/// Server's layout it happens to equal again, which would leave the Session at the first.
+#[test]
+fn a_split_dragged_back_before_the_server_answers_is_sent_back() {
+    let _serial_guard = acquire_visual_test_lock();
+    let workspace_root = TestDirectory::new("dock-drag-back");
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    window.update(|_, cx| {
+        view.update(cx, |this, _| {
+            this.send_layout(LayoutCommand::CreateWorkspace {
+                name: None,
+                root_directory: workspace_root.0.clone(),
+            });
+        });
+    });
+    let mut initial = None;
+    assert!(wait_until_event_driven(window, |window| {
+        initial = window.read(|app| {
+            let condr = view.read(app);
+            let tab = condr
+                .active_session()?
+                .workspaces()
+                .first()?
+                .tabs()
+                .first()?;
+            let surface_key = DockSurfaceKey {
+                connection_key: 1,
+                tab_id: tab.id(),
+            };
+            condr.dock_surfaces.contains_key(&surface_key).then_some((
+                tab.id(),
+                tab.focused_pane().unwrap().id(),
+                surface_key,
+            ))
+        });
+        initial.is_some()
+    }));
+    let (tab_id, pane_id, surface_key) = initial.unwrap();
+    window.update(|_, cx| {
+        view.update(cx, |this, _| {
+            this.send_layout(LayoutCommand::SplitPane {
+                focus: true,
+                pane_id,
+                direction: SplitDirection::Horizontal,
+            });
+        });
+    });
+    assert!(wait_until(window, |window| {
+        window.read(|app| {
+            let condr = view.read(app);
+            condr
+                .active_session()
+                .unwrap()
+                .tab(tab_id)
+                .is_some_and(|tab| {
+                    tab.panes().len() == 2
+                        && condr.dock_surfaces[&surface_key].installed.as_ref()
+                            == Some(tab.layout().unwrap())
+                })
+        })
+    }));
+    window.update(|window, cx| _ = window.draw(cx));
+    window.run_until_parked();
+
+    // From here the Server answers nothing: both drags land before any answer could.
+    let (outgoing, sent) = std::sync::mpsc::channel();
+    window.update(|_, cx| {
+        view.update(cx, |this, _| {
+            this.connection_mut(1).unwrap().capture_outgoing(outgoing);
+        });
+    });
+    let drag = |window: &mut VisualTestContext, ratio: f32| {
+        window.update(|window, cx| {
+            view.update(cx, |this, cx| {
+                let mut local = this.connection(1).unwrap().session().unwrap().clone();
+                local.set_tab_split_ratios(tab_id, &[ratio]);
+                let layout = local.tab(tab_id).unwrap().layout().unwrap().clone();
+                let surface = &this.dock_surfaces[&surface_key];
+                let size = surface.area.read(cx).bounds().size;
+                let area = surface.area.clone();
+                let dock_layout = this.build_dock_layout(1, &layout, size, cx);
+                // As the person's drag: no echo counted.
+                area.update(cx, |dock, cx| dock.set_center(dock_layout, window, cx));
+            });
+        });
+        window.run_until_parked();
+    };
+    let sent_ratios = |sent: &std::sync::mpsc::Receiver<ClientMessage>| -> Vec<Vec<f32>> {
+        sent.try_iter()
+            .filter_map(|message| match message {
+                ClientMessage::Layout {
+                    command: LayoutCommand::SetSplitRatios { ratios, .. },
+                    ..
+                } => Some(ratios),
+                _ => None,
+            })
+            .collect()
+    };
+    let server_ratio = window.read(|app| {
+        match view
+            .read(app)
+            .active_session()
+            .unwrap()
+            .tab(tab_id)
+            .unwrap()
+            .layout()
+        {
+            Some(condr_core::PaneLayout::Split { ratio, .. }) => *ratio,
+            other => panic!("{other:?}"),
+        }
+    });
+    drag(window, 0.72);
+    let first = sent_ratios(&sent);
+    assert!(
+        matches!(first.as_slice(), [ratios] if (ratios[0] - 0.72).abs() < 0.01),
+        "{first:?}"
+    );
+    drag(window, server_ratio);
+    let back = sent_ratios(&sent);
+    assert!(
+        matches!(back.as_slice(), [ratios] if (ratios[0] - server_ratio).abs() < 0.01),
+        "the drag back never reached the Server: {back:?}"
+    );
+}
