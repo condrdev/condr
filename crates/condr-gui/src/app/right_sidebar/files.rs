@@ -64,7 +64,7 @@ impl Condr {
         self.ensure_directory(key, workspace_id, root.clone(), cx);
         let listing = self
             .connection(key)
-            .and_then(|connection| connection.resources.directories.get(&(workspace_id, root)));
+            .and_then(|connection| connection.files.listing(workspace_id, &root));
         let listing = match listing {
             None => return empty_state(t!("files.loading"), cx),
             Some(Err(reason)) => return failed_state(reason.clone(), cx),
@@ -134,10 +134,10 @@ impl Condr {
         path: RelativePathBuf,
         cx: &mut Context<Self>,
     ) {
-        if self.connection(key).is_some_and(|connection| {
-            let slot = (workspace_id, path.clone());
-            !connection.resources.directories.wants(&slot)
-        }) {
+        if self
+            .connection(key)
+            .is_some_and(|connection| !connection.files.listing_wanted(workspace_id, &path))
+        {
             return;
         }
         let owner = cx.weak_entity();
@@ -180,10 +180,7 @@ impl Condr {
                     }
                     self.ensure_directory(context.key, context.workspace_id, path.clone(), cx);
                     let listing = self.connection(context.key).and_then(|connection| {
-                        connection
-                            .resources
-                            .directories
-                            .get(&(context.workspace_id, path.clone()))
+                        connection.files.listing(context.workspace_id, &path)
                     });
                     match listing {
                         None => rows.push(note_row(t!("files.loading"), depth + 1, cx)),
@@ -643,7 +640,7 @@ impl Condr {
         let dir = (key, workspace_id, path.clone());
         if self.right_sidebar.files.expanded_dirs.remove(&dir) {
             if let Some(connection) = self.connection_mut(key) {
-                connection.resources.fold_directory(workspace_id, &path);
+                connection.files.fold(workspace_id, &path);
             }
         } else {
             self.right_sidebar.files.expanded_dirs.insert(dir);
@@ -661,15 +658,9 @@ impl Condr {
         let Some(connection) = self.connection_mut(key) else {
             return;
         };
-        if let Some(request_id) = connection.outbox.workspace(
-            workspace_id,
-            WorkspaceRequest::ListDirectory { path: path.clone() },
-        ) {
-            connection
-                .resources
-                .directories
-                .asked((workspace_id, path), request_id);
-        }
+        connection
+            .files
+            .list(&mut connection.outbox, workspace_id, path);
     }
 }
 

@@ -124,7 +124,7 @@ impl Condr {
             // so nothing is reported, and the strip they kept goes (ADR 0050).
             ServerMessage::Error { message }
                 if message == condr_core::protocol::UNSUPPORTED_REQUEST
-                    && self.connections[index].resources.refused_old_file() =>
+                    && self.connections[index].diffs.refused_old_file() =>
             {
                 IncomingEffect {
                     rebuild: self.presents(key),
@@ -162,7 +162,7 @@ impl Condr {
                 path,
                 result,
             } => {
-                if !self.connections[index].resources.accept_git_diff(
+                if !self.connections[index].diffs.diff_answered(
                     request_id,
                     workspace_id,
                     path,
@@ -182,7 +182,7 @@ impl Condr {
                 path,
                 result,
             } => {
-                if !self.connections[index].resources.accept_old_file(
+                if !self.connections[index].diffs.old_file_answered(
                     workspace_id,
                     &path,
                     request_id,
@@ -196,15 +196,11 @@ impl Condr {
                 }
             }
             ServerMessage::GitLog {
-                request_id,
-                workspace_id,
-                result,
+                request_id, result, ..
             } => IncomingEffect {
-                notify: self.connections[index].resources.accept_any_log(
-                    workspace_id,
-                    request_id,
-                    result,
-                ),
+                notify: self.connections[index]
+                    .git_log
+                    .log_answered(request_id, result),
                 ..IncomingEffect::default()
             },
             ServerMessage::WorktreeReady { copy_failures, .. } => {
@@ -249,7 +245,7 @@ impl Condr {
                 commit,
                 result,
             } => IncomingEffect {
-                notify: self.connections[index].resources.commit_branches.land(
+                notify: self.connections[index].git_log.commit_branches_answered(
                     (workspace_id, commit),
                     request_id,
                     result,
@@ -262,7 +258,7 @@ impl Condr {
                 commit,
                 result,
             } => {
-                if !self.connections[index].resources.accept_commit(
+                if !self.connections[index].git_log.commit_answered(
                     (workspace_id, commit),
                     request_id,
                     result,
@@ -282,8 +278,9 @@ impl Condr {
                 path,
                 result,
             } => {
-                if !self.connections[index].resources.accept_directory(
-                    (workspace_id, path),
+                if !self.connections[index].files.directory_answered(
+                    workspace_id,
+                    path,
                     request_id,
                     result,
                 ) {
@@ -300,8 +297,9 @@ impl Condr {
                 path,
                 result,
             } => {
-                if !self.connections[index].resources.accept_file(
-                    (workspace_id, path),
+                if !self.connections[index].files.file_answered(
+                    workspace_id,
+                    path,
                     request_id,
                     result,
                 ) {

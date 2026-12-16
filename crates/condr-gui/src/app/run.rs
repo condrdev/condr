@@ -100,9 +100,8 @@ impl Condr {
         workspace_id: WorkspaceId,
     ) -> Option<&RepositorySettings> {
         self.connection(key)?
-            .resources
-            .repository_settings
-            .get(&workspace_id)?
+            .repositories
+            .settings(workspace_id)?
             .as_ref()
             .ok()
     }
@@ -186,11 +185,7 @@ impl Condr {
             return;
         };
         if self.connection(key).is_some_and(|connection| {
-            connection.can_mutate()
-                && connection
-                    .resources
-                    .repository_settings
-                    .wants(&workspace_id)
+            connection.can_mutate() && connection.repositories.wants(workspace_id)
         }) {
             self.request_repository_settings(key, workspace_id);
         }
@@ -206,19 +201,17 @@ impl Condr {
             .session()
             .and_then(|session| session.workspace(workspace_id))
             .map(|workspace| workspace.root_directory().to_path_buf());
-        let resources = &connection.resources.repository_settings;
-        let stale: Vec<WorkspaceId> = resources
-            .keys()
-            .filter(|cached| {
-                !resources.is_pending(cached)
-                    && (**cached == workspace_id
-                        || resources.get(cached).is_some_and(|answer| {
-                            answer
-                                .as_ref()
-                                .is_ok_and(|settings| Some(&settings.repository) == root.as_ref())
-                        }))
+        let repositories = &connection.repositories;
+        let stale: Vec<WorkspaceId> = repositories
+            .answers()
+            .filter(|(cached, answer)| {
+                !repositories.is_pending(*cached)
+                    && (*cached == workspace_id
+                        || answer
+                            .as_ref()
+                            .is_ok_and(|settings| Some(&settings.repository) == root.as_ref()))
             })
-            .copied()
+            .map(|(cached, _)| cached)
             .collect();
         for cached in stale {
             self.request_repository_settings(key, cached);

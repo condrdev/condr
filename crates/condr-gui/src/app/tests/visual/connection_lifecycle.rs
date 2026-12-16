@@ -44,9 +44,8 @@ fn failed_enqueue_does_not_register_layout_or_resource_work() {
             assert!(
                 this.connection(1)
                     .unwrap()
-                    .resources
-                    .directories
-                    .pending_keys()
+                    .files
+                    .listings_pending()
                     .next()
                     .is_none()
             );
@@ -278,9 +277,8 @@ fn a_reconnect_forgets_the_saves_it_was_waiting_on() {
         view.update(cx, |this, _| {
             this.connection_mut(1)
                 .unwrap()
-                .resources
-                .repository_saves
-                .insert(43, WorkspaceId::from_u64(1));
+                .repositories
+                .saving(43, WorkspaceId::from_u64(1));
             this.settings_leave = Some(crate::app::settings::SettingsLeave::Page(
                 crate::app::window_view::ContentPage::Tasks,
             ));

@@ -165,12 +165,9 @@ impl Condr {
         let muted = cx.theme().muted_foreground;
         let workspace_id = view.workspace_id;
         let owner = cx.weak_entity();
-        let loading = self.connection(key).is_some_and(|connection| {
-            connection
-                .resources
-                .pending_graph_logs
-                .contains_key(&pane_id)
-        });
+        let loading = self
+            .connection(key)
+            .is_some_and(|connection| connection.git_log.graph.is_pending(pane_id));
         column_header(cx)
             // In a narrow column the field gives way, not Refresh, which would run over the
             // column beside it.

@@ -77,12 +77,12 @@ use condr_core::protocol::{
     WorkspaceRequest,
 };
 use condr_core::{
-    AgentAlert, AgentDisplayState, AgentKind, AgentSnapshot, BrowsedDirectory, CommitDetails,
-    CommitSummary, DirectoryListing, FileContent, FileDiff, GitLog, PaneDirection, PaneId,
-    PaneLayout, ProxyMode, Session, SplitDirection, Tab, TabId, TerminalCommand, TerminalKey,
-    TerminalKeyEventKind, TerminalModifiers, TerminalMouseButton, TerminalMouseEvent,
-    TerminalMouseTracking, TerminalPosition, TerminalSelection, TerminalSelectionUnit,
-    TerminalSize, Viewer, ViewerKind, Workspace, WorkspaceId,
+    AgentAlert, AgentDisplayState, AgentKind, AgentSnapshot, BrowsedDirectory, CommitSummary,
+    FileContent, GitLog, PaneDirection, PaneId, PaneLayout, ProxyMode, Session, SplitDirection,
+    Tab, TabId, TerminalCommand, TerminalKey, TerminalKeyEventKind, TerminalModifiers,
+    TerminalMouseButton, TerminalMouseEvent, TerminalMouseTracking, TerminalPosition,
+    TerminalSelection, TerminalSelectionUnit, TerminalSize, Viewer, ViewerKind, Workspace,
+    WorkspaceId,
 };
 
 /// What a detached window shows of its Tab: the Tab, its Dock projection, and its viewer
@@ -185,7 +185,7 @@ use terminal_input::{
 use terminal_panel::TerminalPanel;
 use updates::{PackageState, UpdateChannel, UpdateCheck, UpdateState, channel_label};
 use window_view::{ContentPage, WindowScope, WindowView, workspace_of_tab};
-use workspace_resources::WorkspaceResources;
+use workspace_resources::{DeviceDiffs, DeviceFiles, DeviceGitLog, DeviceRepositories};
 
 pub(crate) use startup::run;
 

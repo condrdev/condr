@@ -53,7 +53,14 @@ pub(super) struct ServerConnection {
     pub(super) view_tabs: HashMap<WorkspaceId, TabId>,
     /// Panes with a clipboard image still on its way to the Server; the header says so.
     pub(super) pasting_images: HashSet<PaneId>,
-    pub(super) resources: WorkspaceResources,
+    /// The Workspaces' listings and files the Server answered with (`workspace_resources`).
+    pub(super) files: DeviceFiles,
+    /// Their diffs and the sides change marks compare with.
+    pub(super) diffs: DeviceDiffs,
+    /// Git History's and Git Graph's logs and the commits they unfold.
+    pub(super) git_log: DeviceGitLog,
+    /// What their repositories' settings declare, and the saves on their way.
+    pub(super) repositories: DeviceRepositories,
     /// What its Run widgets wait on: ▶ not seen running yet, ■ sent once (ADR 0088).
     pub(super) runs: super::run::DeviceRuns,
     /// The split ratios this Client dragged, shown until the Server's structure has them.
@@ -199,7 +206,10 @@ impl ServerConnection {
             view_workspace: None,
             view_tabs: HashMap::new(),
             pasting_images: HashSet::new(),
-            resources: WorkspaceResources::default(),
+            files: DeviceFiles::default(),
+            diffs: DeviceDiffs::default(),
+            git_log: DeviceGitLog::default(),
+            repositories: DeviceRepositories::default(),
             runs: Default::default(),
             pending_layouts: Default::default(),
             agents: Default::default(),
@@ -229,8 +239,10 @@ impl ServerConnection {
     /// one list of what each of the Device's features drops with its connection.
     pub(super) fn connection_closed(&mut self) {
         self.reset_sync_state();
-        self.resources.clear_pending();
-        self.resources.connection_closed();
+        self.files.connection_closed();
+        self.diffs.connection_closed();
+        self.git_log.connection_closed();
+        self.repositories.connection_closed();
         self.device_tasks.connection_closed();
         self.device_teams.connection_closed();
         self.agents.connection_closed();
@@ -383,7 +395,12 @@ impl ServerConnection {
             self.outbox.address(server_id, session_id);
         }
         self.carry_view(change.previous.as_ref());
-        self.resources.reset();
+        // Every answer about the Workspaces goes with the structure it was about; what shows
+        // one asks again, the views this Client restores among them.
+        self.files.bootstrapped();
+        self.diffs.bootstrapped();
+        self.git_log.bootstrapped();
+        self.repositories.bootstrapped();
         self.status = ConnectionStatus::Connected;
         self.forwards.terminal_connected(true);
         self.error = None;

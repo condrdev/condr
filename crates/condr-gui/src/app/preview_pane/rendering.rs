@@ -355,9 +355,9 @@ impl Condr {
             let Some(connection) = self.connection(key) else {
                 return;
             };
-            let slot = (workspace_id, path.clone());
-            let Some((generation, answer)) = connection.resources.files.get(&slot).cloned() else {
-                if !connection.resources.files.is_pending(&slot) {
+            let Some((generation, answer)) = connection.files.file(workspace_id, &path).cloned()
+            else {
+                if !connection.files.file_pending(workspace_id, &path) {
                     self.request_file(key, workspace_id, path);
                 }
                 continue;
@@ -608,9 +608,8 @@ impl Condr {
             .unwrap_or(RelativePath::new(""))
             .to_relative_path_buf();
         connection
-            .resources
-            .directories
-            .get(&(workspace_id, parent))
+            .files
+            .listing(workspace_id, &parent)
             .and_then(|listing| listing.as_ref().ok())
             .is_some_and(|listing| {
                 listing.entries.iter().any(|entry| {

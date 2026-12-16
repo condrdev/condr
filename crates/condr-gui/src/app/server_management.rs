@@ -514,9 +514,8 @@ impl Condr {
         } else {
             self.prune_dock_cache(key, cx);
         }
-        // The Bootstrap replaced every listing, file and diff cache; answers to requests
-        // sent before it were dropped with the old connection.
-        self.clear_pending_requests(key);
+        // Answers to saves sent before the Bootstrap went with the caches it replaced.
+        self.forget_repository_saves(key);
         self.sync_local_settings(key, cx);
         // A recovery Bootstrap from the same Server keeps the colours this Client sent;
         // repeating them would take them back from another desktop.

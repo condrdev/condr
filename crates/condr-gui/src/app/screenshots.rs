@@ -1034,7 +1034,7 @@ fn git_graph(
     wait(cx, "the commit's details", |app| {
         view.read(app)
             .connection(1)
-            .is_some_and(|connection| connection.resources.commit_branches.keys().count() > 0)
+            .is_some_and(|connection| connection.git_log.knows_commit_branches())
     });
     shot(cx, window, directory, "05g-git-graph");
     let appearance = cx.read(|app| view.read(app).appearance);
@@ -1044,7 +1044,14 @@ fn git_graph(
 
     // A commit's file in the Diff Pane, merged beside Git Graph (ADR 0078).
     update(cx, window, view, move |this, window, cx| {
-        let commit = match &this.connection(1).unwrap().resources.graph_logs[&pane_id] {
+        let commit = match this
+            .connection(1)
+            .unwrap()
+            .git_log
+            .graph
+            .log(pane_id)
+            .unwrap()
+        {
             Ok(log) => log.commits[5].clone(),
             Err(error) => panic!("the log failed: {error}"),
         };
@@ -1108,13 +1115,9 @@ fn git_graph(
     wait(cx, "the branches and settings listed", |app| {
         let condr = view.read(app);
         condr.listed_branches(1, workspace_id).is_some()
-            && condr.connection(1).is_some_and(|connection| {
-                connection
-                    .resources
-                    .repository_settings
-                    .get(&workspace_id)
-                    .is_some()
-            })
+            && condr
+                .connection(1)
+                .is_some_and(|connection| connection.repositories.settings(workspace_id).is_some())
     });
     cx.update_window(window, |_, window, cx| {
         let form = view
@@ -1259,7 +1262,7 @@ fn git_graph(
     wait(cx, "the repository's settings read", |app| {
         view.read(app)
             .connection(1)
-            .and_then(|connection| connection.resources.repository_settings.get(&workspace_id))
+            .and_then(|connection| connection.repositories.settings(workspace_id))
             .is_some()
     });
     // Settings covers the main window (ADR 0089), its Device a remote one over TCP. It asked

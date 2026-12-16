@@ -572,12 +572,10 @@ impl Condr {
         cx: &mut Context<Self>,
     ) {
         self.run.menu = None;
-        if self.connection(key).is_some_and(|connection| {
-            !connection
-                .resources
-                .repository_settings
-                .is_pending(&workspace_id)
-        }) {
+        if self
+            .connection(key)
+            .is_some_and(|connection| !connection.repositories.is_pending(workspace_id))
+        {
             self.request_repository_settings(key, workspace_id);
         }
         let editor = cx.new(|_| RunEditor::new());
@@ -748,10 +746,7 @@ impl Condr {
         };
         let repository = settings.repository.clone();
         if let Some(connection) = self.connection_mut(key) {
-            connection
-                .resources
-                .repository_settings
-                .replace(workspace_id, Ok(settings));
+            connection.repositories.replace(workspace_id, settings);
         }
         self.ask_repository_again(key, workspace_id, &repository);
         let owner = cx.weak_entity();

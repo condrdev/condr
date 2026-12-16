@@ -186,13 +186,9 @@ pub(crate) fn run(directory: PathBuf) {
         });
     }
     wait(&mut cx, "the diff loaded", |app| {
-        view.read(app).connection(1).is_some_and(|connection| {
-            connection
-                .resources
-                .diffs
-                .get(&(condr, path.clone()))
-                .is_some()
-        })
+        view.read(app)
+            .connection(1)
+            .is_some_and(|connection| connection.diffs.diff(condr, &path).is_some())
     });
     let image = capture(&mut cx, window);
     save(&image, &directory, "diff", review);
@@ -227,11 +223,12 @@ pub(crate) fn run(directory: PathBuf) {
     wait(&mut cx, "Git History loaded", |app| {
         view.read(app)
             .connection(1)
-            .is_some_and(|connection| connection.resources.logs.contains_key(&condr))
+            .is_some_and(|connection| connection.git_log.history.log(condr).is_some())
     });
     // The commit before the change, selected, and one of its files in the Diff Pane.
     update(&mut cx, window, &view, |this, window, cx| {
-        let commit = this.connection(1).unwrap().resources.logs[&condr].commits[0].clone();
+        let history = this.connection(1).unwrap().git_log.history.log(condr);
+        let commit = history.unwrap().as_ref().unwrap().commits[0].clone();
         let path = RelativePathBuf::from("crates/condr-gui/src/app/sidebar.rs");
         this.right_sidebar
             .git_history
@@ -336,8 +333,8 @@ pub(crate) fn run(directory: PathBuf) {
         view.read(app)
             .connection(2)
             .and_then(|connection| {
-                let root = (dashboard, RelativePathBuf::new());
-                connection.resources.directories.get(&root)?.as_ref().ok()
+                let root = RelativePathBuf::new();
+                connection.files.listing(dashboard, &root)?.as_ref().ok()
             })
             .is_some_and(|listing| {
                 listing
@@ -490,7 +487,7 @@ pub(crate) fn run(directory: PathBuf) {
     wait(&mut cx, "the commit's branches", |app| {
         view.read(app)
             .connection(2)
-            .is_some_and(|connection| connection.resources.commit_branches.keys().count() > 0)
+            .is_some_and(|connection| connection.git_log.knows_commit_branches())
     });
     stage(&mut cx, window, &view, &staged);
     let image = capture(&mut cx, window);

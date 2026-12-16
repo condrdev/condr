@@ -29,7 +29,7 @@
 | `crates/condr-gui/src/app/server_connection.rs` | 一条连接的 GUI 状态：视图、订阅与重连，读取模型放在内嵌的 `SessionModel` 里，各功能的 Device 状态是它的字段；Bootstrap 和 LayoutChanged 交给模型校验后替换，无效时保留旧状态并交由连接层断开，它只把视图带到新结构上；Session 事件的排序和应用都在模型里；`outbox` 是这条连接发往 Server 的唯一出口：连接检查、请求编号和 Bootstrap 给出的 Server 与 Session |
 | `crates/condr-gui/src/app/agents.rs` | `DeviceAgents`：Device 上各 Agent CLI 的 Hooks 状态与 PATH 上可启动 Task 的 Agent；`AgentResult` 没有 request id，按发送顺序与请求配对，Settings 和 Task 的 Start 读取它 |
 | `crates/condr-gui/src/app/server_admin.rs` | `DeviceAdmin`：Device 上 Condr 自己的状态，监听地址、Peer-to-peer、健康、已配对 Device 与配对邀请；接收 `ServerAdmin` 回答并经 Outbox 发命令，Settings 的 Device 页读取它 |
-| `crates/condr-gui/src/app/workspace_resources.rs` | 连接持有的 `WorkspaceResources`；集中管理 Diff、目录、文件缓存及当前请求编号，处理响应匹配、刷新、折叠、Workspace 移除与连接重置 |
+| `crates/condr-gui/src/app/workspace_resources.rs` | Device 对其 Workspace 的回答，按种类各一个 Device 核心，互不依赖：`files` 的 `DeviceFiles` 是目录列表与文件内容，`diffs` 的 `DeviceDiffs` 是工作区与提交的 Diff 和改动标记的旧内容，`git_log` 的 `DeviceGitLog` 是 Git History 与 Git Graph 共用分页规则的 `LogPages`、提交详情与所在分支，`repositories` 的 `DeviceRepositories` 是仓库设置及发出未答的保存；共用的 `Fetched` 只让最新一次请求的回答落定。本文件余下的 `impl Condr` 把它们接到刷新、Workspace 移除与 Bootstrap 上 |
 | `crates/condr-gui/src/app/dock.rs` | Dock 布局投影，Kit 的 `DockArea` 在这里作为 adapter；`pending_layouts.rs` 的 `PendingLayouts` 挂在每条连接上，记着拖动分隔条后发出、还没落定的布局：什么时候显示、什么时候落定、什么时候丢弃只在这里决定，`dock.rs` 只问它某个 Tab 要显示哪份；`terminal_panel.rs` 负责终端 Pane 的呈现、焦点和光标闪烁，`viewer_panel.rs` 把 Diff、Preview 和 Git Graph 呈现为 viewer Pane |
 | `crates/condr-gui/src/app/terminal_input.rs` | 键盘输入与终端几何；`TerminalInputState` 管理目标、选择、链接、鼠标捕获、焦点、已转发按键和 IME 状态，统一按存活 Pane 清理，终端帧到达后由 `frames_applied` 更新；`terminal_frames_received` 接收视觉帧，只通知被触及的 Panel；子模块处理鼠标、选择、剪贴板，`app/ime.rs` 处理输入法组合文本 |
 | `crates/condr-gui/src/app/right_sidebar.rs` | 右侧栏：开关、视图选择、宽度、标题与 Refresh；`changes`、`files`、`git_history` 各是一个视图，`change_tree` 是 Changes 与 Git History 共用的变更树，`entries` 新建、改名、删除条目；`RightSidebarState` 与各视图自己的状态按 Session 统一保留或清理 |
@@ -67,7 +67,7 @@ Workspace Git 的文件通知和终端活动都交给同一个后台工作线程
 
 GUI 对 Server 消息的反应：`events.rs` 的每个分支只解构消息并调用一个函数，Session 事件由其中的 `session_event` 先交给模型应用，再按返回的 `AppliedEvent` 同样一事件一调用，分支里不写功能逻辑。一个功能按三层放在自己的模块里：
 
-- **Device 核心** `Device<Feature>`（`DeviceAdmin`、`DeviceAgents`、`DeviceTasks`、`DeviceTeams`、`DeviceRuns`）是 `ServerConnection` 的字段，持有这个 Device 的数据和在途请求，经 `Outbox` 发请求，接收 Server 消息（要时间就由调用方传入 `now`），返回领域结果。它不接触 `Condr`、`Context`、窗口或 GPUI 类型，单元测试不需要 GPUI。
+- **Device 核心** `Device<Feature>`（`DeviceAdmin`、`DeviceAgents`、`DeviceTasks`、`DeviceTeams`、`DeviceRuns`，以及 `workspace_resources` 的四个）是 `ServerConnection` 的字段，持有这个 Device 的数据和在途请求，经 `Outbox` 发请求，接收 Server 消息（要时间就由调用方传入 `now`），返回领域结果。它不接触 `Condr`、`Context`、窗口或 GPUI 类型，单元测试不需要 GPUI。
 - **呈现状态**：根实体上各窗口共用的叫 `<Feature>Page` 或 `<Feature>State`（`TasksPage`、`RunState`、`RemovalState`），每个窗口自己的叫 `<Feature>Window`，放在 `WindowView` 上（`TasksWindow`，ADR 0043）。纯数据的转换写成它们的方法。
 - **胶水**：需要 `cx` 的部分（`report_error`、计时器、通知实体、转告另一个功能）只写在同一模块里一个薄的 `impl Condr` 函数中，返回是否重绘或 `IncomingEffect`。
 

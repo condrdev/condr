@@ -42,21 +42,15 @@ impl Condr {
         workspace_id: WorkspaceId,
         commit: String,
     ) {
-        let slot = (workspace_id, commit.clone());
-        if self
-            .connection(key)
-            .is_none_or(|connection| !connection.resources.commit_branches.wants(&slot))
-        {
-            return;
-        }
         let repository = self.git_history_directory(key, workspace_id);
-        if let Some(request_id) = self.send_workspace_request(
-            key,
-            workspace_id,
-            WorkspaceRequest::GitCommitBranches { commit, repository },
-        ) && let Some(connection) = self.connection_mut(key)
-        {
-            connection.resources.commit_branches.asked(slot, request_id);
+        let Some(connection) = self.connection_mut(key) else {
+            return;
+        };
+        let slot = (workspace_id, commit);
+        if connection.git_log.commit_branches_wanted(&slot) {
+            connection
+                .git_log
+                .request_commit_branches(&mut connection.outbox, slot, repository);
         }
     }
 
@@ -90,12 +84,11 @@ impl Condr {
             return column(None, empty_state(t!("git_graph.select_commit"), cx), cx);
         };
         let workspace_id = view.workspace_id;
-        let resources = &connection.resources;
+        let git_log = &connection.git_log;
         let slot = (workspace_id, id.clone());
         // Asked here rather than on the click, so a reconnect that dropped them asks again.
-        let ask_details =
-            !resources.commits.is_pending(&slot) && resources.commits.get(&slot).is_none();
-        let ask_branches = resources.commit_branches.wants(&slot);
+        let ask_details = git_log.commit_wanted(&slot);
+        let ask_branches = git_log.commit_branches_wanted(&slot);
         if ask_details || ask_branches {
             let owner = cx.weak_entity();
             let id = id.clone();
@@ -108,7 +101,7 @@ impl Condr {
                 });
             });
         }
-        let details = match resources.commits.get(&slot) {
+        let details = match git_log.commit(&slot) {
             None => {
                 return column(None, empty_state(t!("git_history.loading_commit"), cx), cx);
             }
@@ -117,7 +110,7 @@ impl Condr {
             }
             Some(Ok(details)) => details,
         };
-        let branches = resources.commit_branches.get(&slot);
+        let branches = git_log.commit_branches(&slot);
         let header = h_flex()
             .w_full()
             .items_center()

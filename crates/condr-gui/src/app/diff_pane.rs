@@ -9,7 +9,6 @@ use crate::widgets::git_marks::{diff_stat, short_id};
 use crate::widgets::icons::CondrIconName;
 use crate::widgets::placeholders::{Oversized, empty_state, failed_state, too_large};
 use crate::widgets::viewer_header::{header_meta, mode_toggle, viewer_header};
-use condr_core::protocol::DiffBase;
 use condr_core::{DiffHunk, DiffLineKind, FileDiffContent, GitChangeEntry, GitChangeStatus};
 use gpui_kit::base::text::TextView;
 use gpui_kit::component::diff::{Diff, DiffFile, DiffLinePosition, DiffMode, DiffSide, DiffState};
@@ -128,13 +127,7 @@ impl Condr {
         let changes = match self.diff_commit(key, workspace_id, path) {
             Some(commit) => {
                 let slot = (workspace_id, commit.id.clone());
-                &connection
-                    .resources
-                    .commits
-                    .get(&slot)?
-                    .as_ref()
-                    .ok()?
-                    .changes
+                &connection.git_log.commit(&slot)?.as_ref().ok()?.changes
             }
             None => {
                 let git = connection.model.workspace_git().get(&workspace_id)?;
@@ -149,7 +142,7 @@ impl Condr {
     /// rebuild.
     pub(super) fn forget_workspace_diffs(&mut self, key: ConnectionKey, workspace_id: WorkspaceId) {
         if let Some(connection) = self.connection_mut(key) {
-            connection.resources.invalidate_diffs(workspace_id);
+            connection.diffs.invalidate(workspace_id);
         }
     }
 
@@ -293,9 +286,8 @@ impl Condr {
             .connection(key)
             .and_then(|connection| {
                 connection
-                    .resources
-                    .commits
-                    .get(&(workspace_id, commit.id.clone()))
+                    .git_log
+                    .commit(&(workspace_id, commit.id.clone()))
             })
             .and_then(|details| details.as_ref().ok())
             .map(|details| message_body(&details.message))
@@ -419,12 +411,7 @@ impl Condr {
             .and_then(|viewer| viewer.clicked.clone());
         let line = self
             .connection(key)
-            .and_then(|connection| {
-                connection
-                    .resources
-                    .diffs
-                    .get(&(workspace_id, path.clone()))
-            })
+            .and_then(|connection| connection.diffs.diff(workspace_id, &path))
             .and_then(|answer| answer.as_ref().ok())
             .and_then(|diff| match &diff.content {
                 FileDiffContent::Text { hunks } => Some(hunks),
@@ -452,27 +439,22 @@ impl Condr {
         let Some(connection) = self.connection(key) else {
             return;
         };
-        let resources = &connection.resources;
+        let diffs = &connection.diffs;
         let status = self
             .diff_entry(key, workspace_id, &path)
             .map(|entry| entry.status);
         // A commit's answer never changes, so it needs no generation.
         let (answer, generation) = match &commit {
             Some(commit) => (
-                resources
-                    .commit_diffs
-                    .get(&(workspace_id, commit.clone(), path.clone()))
+                diffs
+                    .commit_diff(&(workspace_id, commit.clone(), path.clone()))
                     .cloned(),
                 0,
             ),
-            None => (
-                resources.diffs.get(&(workspace_id, path.clone())).cloned(),
-                resources.diffs_generation,
-            ),
+            None => (diffs.diff(workspace_id, &path).cloned(), diffs.generation()),
         };
-        let request = answer.is_none()
-            && commit.is_none()
-            && !resources.diffs.is_pending(&(workspace_id, path.clone()));
+        let request =
+            answer.is_none() && commit.is_none() && !diffs.diff_pending(workspace_id, &path);
         match &commit {
             Some(commit) if answer.is_none() => {
                 self.request_commit_diff(key, workspace_id, commit.clone(), path.clone());
@@ -617,20 +599,9 @@ impl Condr {
         let Some(connection) = self.connection_mut(key) else {
             return;
         };
-        if let Some(request_id) = connection.outbox.workspace(
-            workspace_id,
-            WorkspaceRequest::GitDiff {
-                path: path.clone(),
-                against,
-                full_context: true,
-                commit: None,
-            },
-        ) {
-            connection
-                .resources
-                .diffs
-                .asked((workspace_id, path), request_id);
-        }
+        connection
+            .diffs
+            .request_diff(&mut connection.outbox, workspace_id, path, against);
     }
 
     /// The commit the Diff Pane shows for `path`, when this Client chose one in Git History.
@@ -656,14 +627,10 @@ impl Condr {
         path: RelativePathBuf,
     ) {
         let slot = (workspace_id, commit.clone(), path.clone());
-        if self.connection(key).is_none_or(|connection| {
-            connection.resources.commit_diffs.contains_key(&slot)
-                || connection
-                    .resources
-                    .pending_commit_diffs
-                    .values()
-                    .any(|pending| *pending == slot)
-        }) {
+        if self
+            .connection(key)
+            .is_none_or(|connection| !connection.diffs.commit_diff_wanted(&slot))
+        {
             return;
         }
         // The message's body for the header comes with the commit's own details, from the
@@ -680,22 +647,11 @@ impl Condr {
             })
             .map(|repository| repository.directory.clone())
             .unwrap_or_default();
-        self.request_commit(key, workspace_id, repository, commit.clone());
-        if let Some(request_id) = self.send_workspace_request(
-            key,
-            workspace_id,
-            WorkspaceRequest::GitDiff {
-                path,
-                against: DiffBase::Head,
-                full_context: true,
-                commit: Some(commit),
-            },
-        ) && let Some(connection) = self.connection_mut(key)
-        {
+        self.request_commit(key, workspace_id, repository, commit);
+        if let Some(connection) = self.connection_mut(key) {
             connection
-                .resources
-                .pending_commit_diffs
-                .insert(request_id, slot);
+                .diffs
+                .request_commit_diff(&mut connection.outbox, slot);
         }
     }
 }

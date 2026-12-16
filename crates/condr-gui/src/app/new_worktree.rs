@@ -507,7 +507,7 @@ impl Condr {
         }
         let location = self
             .connection(key)
-            .and_then(|connection| connection.resources.repository_settings.get(&parent))
+            .and_then(|connection| connection.repositories.settings(parent))
             .and_then(|answer| answer.as_ref().ok())
             .map(|settings| settings.worktree_location.clone());
         if let Some(location) = location {
@@ -631,9 +631,8 @@ impl Condr {
     ) -> Option<Result<&RepositorySettings, &String>> {
         Some(
             self.connection(form.key)?
-                .resources
-                .repository_settings
-                .get(&form.parent)?
+                .repositories
+                .settings(form.parent)?
                 .as_ref(),
         )
     }

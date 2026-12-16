@@ -393,12 +393,11 @@ fn git_graph_lists_every_branch_filters_and_opens_a_commits_file() {
     assert!(
         wait_until(window, |window| {
             window.read(|app| {
-                let resources = &view.read(app).connection(1).unwrap().resources;
-                resources
-                    .commit_branches
-                    .keys()
-                    .find(|(_, id)| *id == feature_work)
-                    .and_then(|slot| resources.commit_branches.get(slot))
+                view.read(app)
+                    .connection(1)
+                    .unwrap()
+                    .git_log
+                    .commit_branches(&(workspace_id, feature_work.clone()))
                     .is_some_and(|branches| {
                         branches.as_ref().is_ok_and(|names| {
                             names.contains(&"refs/heads/feature".to_owned())

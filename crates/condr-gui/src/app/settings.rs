@@ -232,7 +232,7 @@ impl Condr {
         let waiting = self
             .connections
             .iter()
-            .any(|connection| !connection.resources.repository_saves.is_empty());
+            .any(|connection| connection.repositories.saves_waiting() > 0);
         if waiting {
             return;
         }

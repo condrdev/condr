@@ -1420,7 +1420,7 @@ fn repository_settings_edits_one_repository_from_the_list_and_asks_before_leavin
             window.read(|app| {
                 view.read(app)
                     .connection(1)
-                    .and_then(|connection| connection.resources.repository_settings.get(&parent))
+                    .and_then(|connection| connection.repositories.settings(parent))
                     .is_some_and(|answer| {
                         answer.as_ref().is_ok_and(|settings| {
                             settings.setup_approved

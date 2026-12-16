@@ -10,7 +10,7 @@ use crate::widgets::format::age;
 use crate::widgets::git_marks::short_id;
 use crate::widgets::list_row::{row_highlight, row_menu};
 use crate::widgets::placeholders::{empty_state, failed_state, list_note};
-use condr_core::{GIT_LOG_PAGE, GitChangeEntry, GitChangeStatus, MAX_GIT_CHANGES};
+use condr_core::{GitChangeEntry, GitChangeStatus, MAX_GIT_CHANGES};
 use gpui_kit::component::resizable::{resizable_panel, v_resizable};
 
 /// Which commit Git History opens, in which repository, and its folds.
@@ -197,8 +197,7 @@ impl Condr {
             .selected_commits
             .remove(&(key, workspace_id));
         if let Some(connection) = self.connection_mut(key) {
-            connection.resources.logs.remove(&workspace_id);
-            connection.resources.pending_logs.remove(&workspace_id);
+            connection.git_log.history.forget(workspace_id);
         }
         self.forget_git_graph(key, workspace_id, cx);
         cx.notify();
@@ -216,18 +215,27 @@ impl Condr {
         let Some(connection) = self.connection(key) else {
             return empty_state(t!("git_history.no_workspace"), cx);
         };
-        let resources = &connection.resources;
-        let Some(log) = resources.logs.get(&workspace_id) else {
-            if !resources.pending_logs.contains_key(&workspace_id) {
+        let history = &connection.git_log.history;
+        let Some(log) = history.log(workspace_id) else {
+            if !history.is_pending(workspace_id) {
                 let owner = cx.weak_entity();
                 cx.defer(move |cx| {
                     let _ = owner.update(cx, |this, cx| {
-                        this.request_log(key, workspace_id, 0);
+                        // Two renders before this runs ask once.
+                        if this.connection(key).is_some_and(|connection| {
+                            !connection.git_log.history.is_pending(workspace_id)
+                        }) {
+                            this.request_log(key, workspace_id, false);
+                        }
                         cx.notify();
                     });
                 });
             }
             return empty_state(t!("git_history.loading"), cx);
+        };
+        // ponytail: a failed page shows as the end of Git History; the next refresh asks again.
+        let Ok(log) = log else {
+            return empty_state(t!("git_history.no_commits"), cx);
         };
         if log.commits.is_empty() {
             return empty_state(t!("git_history.no_commits"), cx);
@@ -250,9 +258,8 @@ impl Condr {
             list = list.child(self.render_commit_row(key, workspace_id, commit, is_selected, cx));
         }
         if log.more {
-            let loading = resources.pending_logs.contains_key(&workspace_id);
+            let loading = history.is_pending(workspace_id);
             let owner = cx.weak_entity();
-            let skip = log.commits.len() as u32;
             list = list.child(
                 div().px_2().py_1().child(
                     Button::new("git-history-more")
@@ -263,7 +270,7 @@ impl Condr {
                         .loading(loading)
                         .on_click(move |_, _, cx| {
                             let _ = owner.update(cx, |this, cx| {
-                                this.request_log(key, workspace_id, skip);
+                                this.request_log(key, workspace_id, true);
                                 cx.notify();
                             });
                         }),
@@ -390,12 +397,11 @@ impl Condr {
         let Some(connection) = self.connection(key) else {
             return empty_state(t!("git_history.no_workspace"), cx);
         };
-        let resources = &connection.resources;
-        let details = match resources.commits.get(&slot) {
+        let details = match connection.git_log.commit(&slot) {
             None => {
                 // Asked here rather than on the click, so a reconnect that dropped the
                 // answer asks again.
-                if !resources.commits.is_pending(&slot) {
+                if !connection.git_log.commit_pending(&slot) {
                     let owner = cx.weak_entity();
                     let id = commit.id.clone();
                     cx.defer(move |cx| {
@@ -581,47 +587,27 @@ impl Condr {
         cx.notify();
     }
 
-    /// Asks for a page of Git History: the first replaces what is shown once it lands, a later
-    /// one walks on from where the first began.
+    /// Asks for Git History's first page, which replaces what is shown once it lands, or with
+    /// `more` the next, which walks on from where the first began.
     pub(in crate::app) fn request_log(
         &mut self,
         key: ConnectionKey,
         workspace_id: WorkspaceId,
-        skip: u32,
+        more: bool,
     ) {
-        let Some(connection) = self.connection(key) else {
-            return;
-        };
-        if connection
-            .resources
-            .pending_logs
-            .contains_key(&workspace_id)
-        {
-            return;
-        }
-        let from = match connection.resources.logs.get(&workspace_id) {
-            Some(log) if skip > 0 => log.from.clone(),
-            _ => Vec::new(),
-        };
         let repository = self.git_history_directory(key, workspace_id);
-        if let Some(request_id) = self.send_workspace_request(
-            key,
+        let Some(connection) = self.connection_mut(key) else {
+            return;
+        };
+        connection.git_log.history.request(
+            &mut connection.outbox,
             workspace_id,
-            WorkspaceRequest::GitLog {
-                from,
-                start: condr_core::LogStart::Head,
-                filter: condr_core::LogFilter::default(),
-                skip,
-                limit: GIT_LOG_PAGE,
-                repository,
-            },
-        ) && let Some(connection) = self.connection_mut(key)
-        {
-            connection
-                .resources
-                .pending_logs
-                .insert(workspace_id, (request_id, skip));
-        }
+            workspace_id,
+            more,
+            condr_core::LogStart::Head,
+            condr_core::LogFilter::default(),
+            repository,
+        );
     }
 
     /// Git History's first page again, once `HEAD` moved or the user refreshed; only for a
@@ -631,15 +617,14 @@ impl Condr {
         key: ConnectionKey,
         workspace_id: WorkspaceId,
     ) {
-        let Some(connection) = self.connection_mut(key) else {
-            return;
-        };
-        if !connection.resources.logs.contains_key(&workspace_id) {
+        if self
+            .connection(key)
+            .is_none_or(|connection| connection.git_log.history.log(workspace_id).is_none())
+        {
             return;
         }
         // A newer first page wins over a later page in flight.
-        connection.resources.pending_logs.remove(&workspace_id);
-        self.request_log(key, workspace_id, 0);
+        self.request_log(key, workspace_id, false);
     }
 
     pub(in crate::app) fn request_commit(
@@ -649,20 +634,14 @@ impl Condr {
         repository: RelativePathBuf,
         commit: String,
     ) {
-        let slot = (workspace_id, commit.clone());
-        if self
-            .connection(key)
-            .is_none_or(|connection| !connection.resources.commits.wants(&slot))
-        {
+        let Some(connection) = self.connection_mut(key) else {
             return;
-        }
-        if let Some(request_id) = self.send_workspace_request(
-            key,
-            workspace_id,
-            WorkspaceRequest::GitCommit { commit, repository },
-        ) && let Some(connection) = self.connection_mut(key)
-        {
-            connection.resources.commits.asked(slot, request_id);
+        };
+        let slot = (workspace_id, commit);
+        if connection.git_log.commit_wanted(&slot) {
+            connection
+                .git_log
+                .request_commit(&mut connection.outbox, slot, repository);
         }
     }
 }

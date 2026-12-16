@@ -8,6 +8,7 @@
 use super::*;
 use crate::app::left_sidebar::CondrSidebarIcon;
 use crate::app::run::{RunEditor, RunEditorEvent};
+use crate::app::workspace_resources::RepositoryAnswer;
 use condr_core::protocol::{RepositorySettings, RunEntry};
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::component::list::ListItem;
@@ -179,11 +180,11 @@ type ListedRepository = (
 /// answered: one per repository, the first Workspace of each, since two Workspaces in one
 /// repository share its files.
 fn listed_repositories(connection: &ServerConnection) -> Vec<ListedRepository> {
-    let cached = &connection.resources.repository_settings;
+    let cached = &connection.repositories;
     let mut shown = HashSet::new();
     repository_workspaces(connection)
         .into_iter()
-        .map(|(id, name, root)| (id, name, root, cached.get(&id).cloned()))
+        .map(|(id, name, root)| (id, name, root, cached.settings(id).cloned()))
         .filter(|(_, _, _, answer)| match answer {
             Some(Ok(settings)) => shown.insert(settings.repository.clone()),
             _ => true,
@@ -201,15 +202,9 @@ impl Condr {
         let Some(connection) = self.connection_mut(key) else {
             return;
         };
-        if let Some(request_id) = connection
-            .outbox
-            .workspace(workspace_id, WorkspaceRequest::RepositorySettings)
-        {
-            connection
-                .resources
-                .repository_settings
-                .asked(workspace_id, request_id);
-        }
+        connection
+            .repositories
+            .request(&mut connection.outbox, workspace_id);
     }
 
     /// Writes the fields into the repository `workspace_id` follows; the answer replaces
@@ -224,19 +219,15 @@ impl Condr {
             return;
         };
         let filled = |text: String| (!text.trim().is_empty()).then_some(text);
-        if let Some(request_id) = connection.outbox.workspace(
+        connection.repositories.save(
+            &mut connection.outbox,
             workspace_id,
             WorkspaceRequest::SaveRepositorySettings {
                 setup: filled(setup),
                 teardown: filled(teardown),
                 include: filled(include),
             },
-        ) {
-            connection
-                .resources
-                .repository_saves
-                .insert(request_id, workspace_id);
-        }
+        );
     }
 
     /// Writes the run configurations Settings edited; the answer lands as a save does.
@@ -250,18 +241,14 @@ impl Condr {
         let Some(connection) = self.connection_mut(key) else {
             return;
         };
-        if let Some(request_id) = connection.outbox.workspace(
+        connection.repositories.save(
+            &mut connection.outbox,
             workspace_id,
             WorkspaceRequest::SaveRunConfigurations {
                 configurations,
                 renamed,
             },
-        ) {
-            connection
-                .resources
-                .repository_saves
-                .insert(request_id, workspace_id);
-        }
+        );
     }
 
     /// An answer about a repository's settings, then an open New Worktree form following
@@ -304,19 +291,13 @@ impl Condr {
         let Some(connection) = self.connection_mut(key) else {
             return false;
         };
-        let resources = &mut connection.resources;
-        if resources.repository_saves.remove(&request_id).is_none() {
-            return resources
-                .repository_settings
-                .land(workspace_id, request_id, result);
-        }
-        match result {
-            Ok(settings) => {
-                let name = repository_name(&settings.repository);
-                let repository = settings.repository.clone();
-                resources
-                    .repository_settings
-                    .replace(workspace_id, Ok(settings));
+        match connection
+            .repositories
+            .answered(request_id, workspace_id, result)
+        {
+            RepositoryAnswer::Read(landed) => return landed,
+            RepositoryAnswer::Saved(Ok(repository)) => {
+                let name = repository_name(&repository);
                 self.ask_repository_again(key, workspace_id, &repository);
                 if settings_shown {
                     let note =
@@ -328,7 +309,7 @@ impl Condr {
                 }
                 self.finish_settings_leave(cx);
             }
-            Err(error) => {
+            RepositoryAnswer::Saved(Err(error)) => {
                 // A refused save keeps Settings, and its edits, in view (ADR 0089).
                 self.settings_leave = None;
                 self.report_error(t!("settings.repositories.save_failed", error = error), cx);
@@ -356,7 +337,7 @@ impl Condr {
     pub(in crate::app) fn repository_saves_waiting(&self) -> usize {
         self.connections
             .iter()
-            .map(|connection| connection.resources.repository_saves.len())
+            .map(|connection| connection.repositories.saves_waiting())
             .sum()
     }
 
@@ -371,18 +352,16 @@ impl Condr {
         let Some(connection) = self.connection(key) else {
             return;
         };
-        let cached = &connection.resources.repository_settings;
-        let others: Vec<WorkspaceId> = cached
-            .keys()
-            .filter(|other| {
-                **other != saved
-                    && cached.get(other).is_some_and(|answer| {
-                        answer
-                            .as_ref()
-                            .is_ok_and(|settings| settings.repository == repository)
-                    })
+        let others: Vec<WorkspaceId> = connection
+            .repositories
+            .answers()
+            .filter(|(other, answer)| {
+                *other != saved
+                    && answer
+                        .as_ref()
+                        .is_ok_and(|settings| settings.repository == repository)
             })
-            .copied()
+            .map(|(other, _)| other)
             .collect();
         for other in others {
             self.request_repository_settings(key, other);
@@ -457,14 +436,14 @@ pub(in crate::app) fn repositories_page(
 ) -> Option<SettingsPage> {
     let key = this.selected_device;
     let (workspaces, listed, wanted, saving) = this.selected_connection(cx, |connection| {
-        let resources = &connection.resources;
+        let repositories = &connection.repositories;
         let workspaces = repository_workspaces(connection);
         let wanted: Vec<_> = workspaces
             .iter()
-            .filter(|(id, _, _)| resources.repository_settings.wants(id))
+            .filter(|(id, _, _)| repositories.wants(*id))
             .map(|(id, _, _)| *id)
             .collect();
-        let saving = !resources.repository_saves.is_empty();
+        let saving = repositories.saves_waiting() > 0;
         (workspaces, listed_repositories(connection), wanted, saving)
     })?;
     if !wanted.is_empty() {
@@ -477,7 +456,7 @@ pub(in crate::app) fn repositories_page(
     let edited = this.repository.and_then(|id| {
         let (_, name, _) = workspaces.into_iter().find(|(other, _, _)| *other == id)?;
         let answer = this.selected_connection(cx, |connection| {
-            connection.resources.repository_settings.get(&id).cloned()
+            connection.repositories.settings(id).cloned()
         })?;
         Some((name, answer))
     });

@@ -99,13 +99,7 @@ fn changes_sidebar_lists_the_repository_and_opens_one_diff_pane() {
         "a repository with a commit has Git History"
     );
     let diffs_generation = |window: &mut VisualTestContext| {
-        window.read(|app| {
-            view.read(app)
-                .connection(1)
-                .unwrap()
-                .resources
-                .diffs_generation
-        })
+        window.read(|app| view.read(app).connection(1).unwrap().diffs.generation())
     };
     let before = diffs_generation(window);
     window.simulate_click(refresh.center(), Modifiers::default());

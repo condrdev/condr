@@ -14,7 +14,7 @@ use crate::widgets::list_row::{RowKind, row_menu, tree_row};
 use crate::widgets::placeholders::{empty_state, failed_state};
 use crate::widgets::sidebar_list::sidebar_list;
 use branches::{BranchRow, RefKind, branch_rows, short_name};
-use condr_core::{GIT_LOG_PAGE, GitRef, LogStart, Viewer};
+use condr_core::{GitRef, LogStart, Viewer};
 use filters::{AuthorFilter, DateFilter, log_filter};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::resizable::{ResizableState, h_resizable, resizable_panel};
@@ -340,23 +340,8 @@ impl Condr {
         pane_id: PaneId,
         more: bool,
     ) {
-        let (Some(view), Some(connection)) = (
-            self.git_graph.views.get(&(key, pane_id)),
-            self.connection(key),
-        ) else {
+        let Some(view) = self.git_graph.views.get(&(key, pane_id)) else {
             return;
-        };
-        let resources = &connection.resources;
-        let (from, skip) = if more {
-            let Some(Ok(log)) = resources.graph_logs.get(&pane_id) else {
-                return;
-            };
-            if !log.more || resources.pending_graph_logs.contains_key(&pane_id) {
-                return;
-            }
-            (log.from.clone(), log.commits.len() as u32)
-        } else {
-            (Vec::new(), 0)
         };
         // `HEAD` too as a ref: in date order, with the refs (ADR 0079).
         let start = match view.branch.as_deref() {
@@ -366,24 +351,18 @@ impl Condr {
         let filter = log_filter(view);
         let workspace_id = view.workspace_id;
         let repository = self.git_history_directory(key, workspace_id);
-        if let Some(request_id) = self.send_workspace_request(
-            key,
+        let Some(connection) = self.connection_mut(key) else {
+            return;
+        };
+        connection.git_log.graph.request(
+            &mut connection.outbox,
+            pane_id,
             workspace_id,
-            WorkspaceRequest::GitLog {
-                from,
-                start,
-                filter,
-                skip,
-                limit: GIT_LOG_PAGE,
-                repository,
-            },
-        ) && let Some(connection) = self.connection_mut(key)
-        {
-            connection
-                .resources
-                .pending_graph_logs
-                .insert(pane_id, (request_id, skip));
-        }
+            more,
+            start,
+            filter,
+            repository,
+        );
     }
 
     /// The first page again for every Git Graph Pane of the Workspace: `HEAD` or its
@@ -434,10 +413,8 @@ impl Condr {
             .collect();
         if let Some(connection) = self.connection_mut(key) {
             for pane_id in tabs {
-                connection.resources.graph_logs.remove(&pane_id);
-                connection.resources.pending_graph_logs.remove(&pane_id);
+                connection.git_log.graph.forget(pane_id);
             }
-            connection.resources.graph_generation += 1;
         }
     }
 
@@ -608,10 +585,8 @@ impl Condr {
         else {
             return empty_state(t!("git_graph.not_a_repository"), cx);
         };
-        let resources = &connection.resources;
-        if !resources.graph_logs.contains_key(&pane_id)
-            && !resources.pending_graph_logs.contains_key(&pane_id)
-        {
+        let graph = &connection.git_log.graph;
+        if graph.log(pane_id).is_none() && !graph.is_pending(pane_id) {
             // Asked here rather than once, so a reconnect that dropped the answer asks again.
             let owner = cx.weak_entity();
             cx.defer(move |cx| {
@@ -621,11 +596,11 @@ impl Condr {
                 });
             });
         }
-        let log = resources.graph_logs.get(&pane_id);
+        let log = graph.log(pane_id);
         let current = current_branch(repository);
         // The table takes the rows of a page that landed since it last did.
-        let generation = resources.graph_generation;
-        let pending = resources.pending_graph_logs.contains_key(&pane_id);
+        let generation = graph.generation();
+        let pending = graph.is_pending(pane_id);
         let selected = view.selected_commit.clone();
         let filtered = !view.text_filter.is_empty();
         view.table.update(cx, |table, cx| {

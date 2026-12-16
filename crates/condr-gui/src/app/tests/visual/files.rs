@@ -5,9 +5,8 @@ fn readme_answer(this: &mut Condr, workspace_id: WorkspaceId, text: &str) -> Inc
     let connection = this.connection_mut(1).unwrap();
     let request_id = connection.outbox.next_request_id();
     connection
-        .resources
         .files
-        .asked((workspace_id, "README.md".into()), request_id);
+        .asked_file(workspace_id, "README.md".into(), request_id);
     Incoming::Message(condr_core::protocol::ServerMessage::FileContent {
         request_id,
         workspace_id,
@@ -243,7 +242,7 @@ fn files_sidebar_lists_the_root_unfolds_a_directory_and_opens_one_preview_pane()
     window.update(|window, cx| {
         view.update(cx, |this, cx| {
             let connection = this.connection(1).unwrap();
-            let generation = connection.resources.files_generation;
+            let generation = connection.files.generation();
             let connect_generation = connection.connect_generation;
 
             // Applied the way the connection task applies an answer: a rebuild.
@@ -251,7 +250,7 @@ fn files_sidebar_lists_the_root_unfolds_a_directory_and_opens_one_preview_pane()
             this.handle_incoming(1, connect_generation, answer, cx);
             this.rebuild_dock(window, cx);
             assert_eq!(
-                this.connection(1).unwrap().resources.files_generation,
+                this.connection(1).unwrap().files.generation(),
                 generation,
                 "identical content is not a change"
             );
@@ -259,7 +258,7 @@ fn files_sidebar_lists_the_root_unfolds_a_directory_and_opens_one_preview_pane()
             this.handle_incoming(1, connect_generation, answer, cx);
             this.rebuild_dock(window, cx);
             assert_eq!(
-                this.connection(1).unwrap().resources.files_generation,
+                this.connection(1).unwrap().files.generation(),
                 generation + 1,
                 "new content is a change"
             );
@@ -287,9 +286,8 @@ fn files_sidebar_lists_the_root_unfolds_a_directory_and_opens_one_preview_pane()
                 .read(app)
                 .connection(1)
                 .unwrap()
-                .resources
                 .files
-                .keys()
+                .cached_files()
                 .filter(|(cached_workspace, _)| *cached_workspace == workspace_id)
                 .map(|(_, path)| path.to_string())
                 .collect();
@@ -434,17 +432,16 @@ fn files_sidebar_lists_the_root_unfolds_a_directory_and_opens_one_preview_pane()
     // between.
     window.update(|_, cx| {
         view.update(cx, |this, cx| {
-            this.connection_mut(1)
-                .unwrap()
-                .resources
-                .directories
-                .asked((workspace_id, relative_path::RelativePathBuf::new()), 42);
+            this.connection_mut(1).unwrap().files.asked_directory(
+                workspace_id,
+                relative_path::RelativePathBuf::new(),
+                42,
+            );
             // A repository save Settings waits on to leave: it waits no more.
             this.connection_mut(1)
                 .unwrap()
-                .resources
-                .repository_saves
-                .insert(43, workspace_id);
+                .repositories
+                .saving(43, workspace_id);
             this.settings_leave = Some(crate::app::settings::SettingsLeave::Page(
                 crate::app::window_view::ContentPage::Tasks,
             ));
@@ -464,18 +461,18 @@ fn files_sidebar_lists_the_root_unfolds_a_directory_and_opens_one_preview_pane()
             };
             let generation = connection.connect_generation;
             this.handle_incoming(1, generation, Incoming::Bootstrap(bootstrap), cx);
-            let resources = &this.connection(1).unwrap().resources;
+            let connection = this.connection(1).unwrap();
             assert!(
-                resources.directories.pending_keys().next().is_none()
-                    && resources.files.pending_keys().next().is_none(),
+                connection.files.listings_pending().next().is_none()
+                    && connection.files.files_pending().next().is_none(),
                 "a request from before the Bootstrap must be forgotten with it"
             );
             assert!(
-                resources.repository_saves.is_empty() && this.settings_leave.is_none(),
+                connection.repositories.saves_waiting() == 0 && this.settings_leave.is_none(),
                 "Settings stays, as after a refused save"
             );
             assert!(
-                this.connection(1).unwrap().resources.directories.is_empty(),
+                connection.files.cached_listings().next().is_none(),
                 "the Bootstrap replaces every listing"
             );
         });
@@ -646,11 +643,10 @@ fn preview_pane_renders_images_and_the_images_markdown_draws() {
         "a new file starts rendered, and the last one's images go"
     );
     assert!(window.read(|app| {
-        let resources = &view.read(app).connection(1).unwrap().resources;
-        resources
-            .files
-            .keys()
-            .chain(resources.files.pending_keys())
+        let files = &view.read(app).connection(1).unwrap().files;
+        files
+            .cached_files()
+            .chain(files.files_pending())
             .all(|(_, path)| !path.as_str().contains("badge"))
     }));
     let decoded = image(window, "shot.png").unwrap().unwrap();
@@ -659,9 +655,8 @@ fn preview_pane_renders_images_and_the_images_markdown_draws() {
             view.read(app)
                 .connection(1)
                 .unwrap()
-                .resources
                 .files
-                .get(&(workspace_id, "shot.png".into()))
+                .file(workspace_id, relative_path::RelativePath::new("shot.png"))
                 .map(|(generation, _)| *generation)
         })
     };
@@ -1114,8 +1109,11 @@ fn preview_pane_marks_changed_lines_in_its_gutter_and_on_its_scrollbar() {
     };
     let requests = |window: &mut VisualTestContext| {
         window.read(|app| {
-            let resources = &view.read(app).connection(1).unwrap().resources;
-            (resources.old_file_requests, resources.old_files_generation)
+            view.read(app)
+                .connection(1)
+                .unwrap()
+                .diffs
+                .old_file_requests()
         })
     };
 
@@ -1217,8 +1215,8 @@ fn preview_pane_marks_changed_lines_in_its_gutter_and_on_its_scrollbar() {
         view.update(cx, |this, cx| {
             let connection = this.connection_mut(1).unwrap();
             let request_id = connection.outbox.next_request_id();
-            connection.resources.invalidate_diffs(workspace_id);
-            connection.resources.asked_old_file(
+            connection.diffs.invalidate(workspace_id);
+            connection.diffs.asked_old_file(
                 (workspace_id, "notes.txt".into(), DiffBase::Head),
                 request_id,
             );

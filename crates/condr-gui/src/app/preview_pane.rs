@@ -339,12 +339,7 @@ impl Condr {
         let note = editor.and_then(|editor| {
             let gone = self
                 .connection(key)
-                .and_then(|connection| {
-                    connection
-                        .resources
-                        .files
-                        .get(&(workspace_id, path.to_relative_path_buf()))
-                })
+                .and_then(|connection| connection.files.file(workspace_id, path))
                 .is_some_and(|(_, answer)| answer.is_err());
             match () {
                 _ if editor.disk_changed && gone => Some(("files.note.gone", true)),
@@ -428,22 +423,13 @@ impl Condr {
         let Some(connection) = self.connection(key) else {
             return;
         };
-        let answer = connection
-            .resources
-            .files
-            .get(&(workspace_id, path.clone()))
-            .cloned();
+        let answer = connection.files.file(workspace_id, &path).cloned();
         let root = connection
             .session()
             .and_then(|session| session.workspace(workspace_id))
             .map(|workspace| workspace.root_directory().to_path_buf())
             .unwrap_or_default();
-        if answer.is_none()
-            && !connection
-                .resources
-                .files
-                .is_pending(&(workspace_id, path.clone()))
-        {
+        if answer.is_none() && !connection.files.file_pending(workspace_id, &path) {
             self.request_file(key, workspace_id, path.clone());
         }
 
@@ -678,15 +664,9 @@ impl Condr {
         let Some(connection) = self.connection_mut(key) else {
             return;
         };
-        if let Some(request_id) = connection.outbox.workspace(
-            workspace_id,
-            WorkspaceRequest::ReadFile { path: path.clone() },
-        ) {
-            connection
-                .resources
-                .files
-                .asked((workspace_id, path), request_id);
-        }
+        connection
+            .files
+            .read(&mut connection.outbox, workspace_id, path);
     }
 }
 

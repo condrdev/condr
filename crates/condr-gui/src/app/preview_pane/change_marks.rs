@@ -125,14 +125,14 @@ impl Condr {
             .as_ref()
             .filter(|_| editor.content == FileViewContent::Text)
             .filter(|_| connection.model.workspace_git().contains_key(&workspace_id))
-            .filter(|_| !connection.resources.old_files_unsupported)
+            .filter(|_| !connection.diffs.old_files_unsupported())
             .map(|(path, _)| (workspace_id, path.clone(), against));
         let answer = slot
             .as_ref()
-            .and_then(|slot| connection.resources.old_files.get(slot).cloned());
+            .and_then(|slot| connection.diffs.old_file(slot).cloned());
         let ask = slot
             .as_ref()
-            .filter(|slot| connection.resources.old_files.wants(slot))
+            .filter(|slot| connection.diffs.old_file_wanted(slot))
             .cloned();
         if let Some(slot) = ask {
             self.request_old_file(key, slot);
@@ -179,13 +179,9 @@ impl Condr {
         let Some(connection) = self.connection_mut(key) else {
             return;
         };
-        let (workspace_id, path, against) = slot.clone();
-        if let Some(request_id) = connection
-            .outbox
-            .workspace(workspace_id, WorkspaceRequest::GitOldFile { path, against })
-        {
-            connection.resources.asked_old_file(slot, request_id);
-        }
+        connection
+            .diffs
+            .request_old_file(&mut connection.outbox, slot);
     }
 
     /// The text or the old side moved: diffs again, at most once per [`THROTTLE`], on the

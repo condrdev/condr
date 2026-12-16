@@ -283,12 +283,7 @@ impl Condr {
         name: &str,
     ) -> bool {
         self.connection(key)
-            .and_then(|connection| {
-                connection
-                    .resources
-                    .directories
-                    .get(&(workspace_id, directory.to_relative_path_buf()))
-            })
+            .and_then(|connection| connection.files.listing(workspace_id, directory))
             .and_then(|listing| listing.as_ref().ok())
             .is_some_and(|listing| listing.entries.iter().any(|entry| entry.name == name))
     }

@@ -158,12 +158,7 @@ impl Condr {
         }
         let listed: HashSet<String> = self
             .connection(key)
-            .and_then(|connection| {
-                connection
-                    .resources
-                    .directories
-                    .get(&(workspace, directory.clone()))
-            })
+            .and_then(|connection| connection.files.listing(workspace, &directory))
             .and_then(|listing| listing.as_ref().ok())
             .map(|listing| {
                 listing
