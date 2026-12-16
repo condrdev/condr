@@ -449,7 +449,7 @@ fn prepare(
                     parent,
                     child,
                     base_branch: base.clone(),
-                    created_branch: false,
+                    created_branch: None,
                     readiness: None,
                 })
             });
@@ -510,8 +510,8 @@ fn prepare(
             } = &prepared
             {
                 made.worktree = Some((parent.clone(), child.clone()));
-                if *created_branch && let Some(commit) = child.head() {
-                    made.branch = Some((parent.clone(), branch.clone(), commit.to_owned()));
+                if let Some((branch, commit)) = created_branch {
+                    made.branch = Some((parent.clone(), branch.clone(), commit.clone()));
                 }
             }
             let result = Layouts::own(state, lifecycle)

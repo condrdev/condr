@@ -99,8 +99,9 @@ pub(super) enum PreparedExternalLayout {
         child: GitRepository,
         /// The parent's branch the new one forked from, the worktree's base (ADR 0034).
         base_branch: Option<String>,
-        /// The branch is new: a Task's failed Start deletes it again (ADR 0068).
-        created_branch: bool,
+        /// The branch it made and the commit it made it at: a creation that fails deletes
+        /// it again unless something moved it since (ADR 0068, ADR 0083).
+        created_branch: Option<(String, String)>,
         /// What makes a checkout Condr just made ready (ADR 0084); `None` for one reopened.
         readiness: Option<super::worktree_setup::Readiness>,
     },
@@ -383,9 +384,16 @@ pub(super) fn prepare_external_layout(
             let destination = root_directory.unwrap_or_else(|| {
                 worktree_destination(parent.root(), branch.trim(), worktree_root.as_deref())
             });
-            let (child, base_branch, created_branch) =
+            let (child, base_branch, created) =
                 create_worktree_at(&parent, &branch, start.as_deref(), &destination)
                     .map_err(|error| error.to_string())?;
+            let created_branch = created
+                .then(|| {
+                    child
+                        .head()
+                        .map(|commit| (branch.clone(), commit.to_owned()))
+                })
+                .flatten();
             let readiness = super::worktree_setup::Readiness::prepare(
                 &parent,
                 &child,
@@ -714,10 +722,16 @@ pub(super) fn cancel_prepared_external_layout(
     prepared: PreparedExternalLayout,
 ) -> Result<(), String> {
     match prepared {
-        PreparedExternalLayout::CreateWorktree { parent, child, .. } => {
+        PreparedExternalLayout::CreateWorktree {
+            parent,
+            child,
+            created_branch,
+            ..
+        } => {
             remove_worktree(&parent, &child).map_err(|error| {
                 format!("failed to remove the prepared worktree during rollback: {error}")
             })?;
+            delete_created_branch(&parent, created_branch);
         }
         PreparedExternalLayout::CreateWorkspace {
             root,
@@ -747,11 +761,25 @@ pub(super) fn remove_made_directory(root: &std::path::Path) {
 pub(super) fn prepared_worktree_failure(
     parent: &GitRepository,
     child: &GitRepository,
+    created_branch: Option<(String, String)>,
     message: String,
 ) -> String {
     match remove_worktree(parent, child) {
-        Ok(()) => message,
+        Ok(()) => {
+            delete_created_branch(parent, created_branch);
+            message
+        }
         Err(error) => format!("{message}; failed to remove the prepared worktree: {error}"),
+    }
+}
+
+/// Deletes the branch a failed worktree creation made, once its worktree is gone, unless
+/// something moved it since (ADR 0083).
+fn delete_created_branch(parent: &GitRepository, created_branch: Option<(String, String)>) {
+    if let Some((branch, commit)) = created_branch
+        && let Err(error) = condr_core::delete_branch_at(parent, &branch, &commit)
+    {
+        tracing::warn!("a failed worktree creation left its branch {branch}: {error}");
     }
 }
 

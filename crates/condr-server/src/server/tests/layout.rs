@@ -622,38 +622,52 @@ fn stopping_server_rolls_back_a_prepared_worktree() {
     run_git(&repository, &["add", "README.md"]);
     run_git(&repository, &["commit", "-m", "initial"]);
 
+    // A branch that was there already stays; one the creation made goes with its worktree.
+    run_git(&repository, &["branch", "feature/kept"]);
+
     let mut state = RuntimeState::new(test_endpoint().as_local_path().unwrap());
     state.worktree_root = Some(temp.join("worktrees"));
     let parent_workspace_id = state
         .session
         .create_workspace(repository.clone())
         .expect("Workspace capacity");
-    let command = LayoutCommand::CreateWorktree {
-        parent_workspace_id,
-        branch: "feature/cancelled".into(),
-        start: None,
-        setup: condr_core::WorktreeSetup::IfApproved,
-        folder: None,
-        copy_include: true,
-    };
-    let plan = external_layout_plan(&state, &command).unwrap().unwrap();
-    let prepared = prepare_external_layout(plan).unwrap();
-    let child_root = match &prepared {
-        PreparedExternalLayout::CreateWorktree { child, .. } => child.root().to_path_buf(),
-        _ => panic!("expected a prepared worktree"),
-    };
-    assert!(child_root.exists());
-    assert_eq!(
-        layout_authority_error(&state, state.server_id, state.session_id, true),
-        Some("Server is stopping")
-    );
+    for (branch, kept) in [("feature/cancelled", false), ("feature/kept", true)] {
+        let command = LayoutCommand::CreateWorktree {
+            parent_workspace_id,
+            branch: branch.into(),
+            start: None,
+            setup: condr_core::WorktreeSetup::IfApproved,
+            folder: None,
+            copy_include: true,
+        };
+        let plan = external_layout_plan(&state, &command).unwrap().unwrap();
+        let prepared = prepare_external_layout(plan).unwrap();
+        let child_root = match &prepared {
+            PreparedExternalLayout::CreateWorktree { child, .. } => child.root().to_path_buf(),
+            _ => panic!("expected a prepared worktree"),
+        };
+        assert!(child_root.exists());
+        assert_eq!(
+            layout_authority_error(&state, state.server_id, state.session_id, true),
+            Some("Server is stopping")
+        );
 
-    cancel_prepared_external_layout(prepared).unwrap();
-    assert!(!child_root.exists());
-    run_git(
-        &repository,
-        &["show-ref", "--verify", "refs/heads/feature/cancelled"],
-    );
+        cancel_prepared_external_layout(prepared).unwrap();
+        assert!(!child_root.exists());
+        let branch_exists = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&repository)
+            .args([
+                "show-ref",
+                "--verify",
+                "--quiet",
+                &format!("refs/heads/{branch}"),
+            ])
+            .status()
+            .unwrap()
+            .success();
+        assert_eq!(branch_exists, kept, "{branch}");
+    }
 
     let _ = std::fs::remove_dir_all(temp);
 }

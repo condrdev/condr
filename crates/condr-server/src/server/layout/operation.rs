@@ -312,9 +312,12 @@ impl<'a> Layouts<'a> {
             return Err(cancel_with_reason(prepared, reason));
         }
         let created_worktree = match &prepared {
-            PreparedExternalLayout::CreateWorktree { parent, child, .. } => {
-                Some((parent.clone(), child.clone()))
-            }
+            PreparedExternalLayout::CreateWorktree {
+                parent,
+                child,
+                created_branch,
+                ..
+            } => Some((parent.clone(), child.clone(), created_branch.clone())),
             _ => None,
         };
         let made_directory = match &prepared {
@@ -334,7 +337,9 @@ impl<'a> Layouts<'a> {
                     remove_made_directory(&root);
                 }
                 return Err(match created_worktree {
-                    Some((parent, child)) => prepared_worktree_failure(&parent, &child, reason),
+                    Some((parent, child, created_branch)) => {
+                        prepared_worktree_failure(&parent, &child, created_branch, reason)
+                    }
                     None => reason,
                 });
             }
