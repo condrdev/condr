@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use clap::{Parser, Subcommand};
 use condr_core::protocol::{ServerAdminCommand, ServerAdminResponse, relative_age, uptime_text};
 use condr_server::ServerConfig;
-use condr_server::noise::{self, ServerIdentity};
+use condr_server::noise::ServerIdentity;
 use serde_json::json;
 
 mod cli;
@@ -898,7 +898,7 @@ fn config_path() -> io::Result<PathBuf> {
 }
 
 fn identity_directory() -> io::Result<PathBuf> {
-    noise::identity_directory().map_err(|error| {
+    condr_host::identity_directory().map_err(|error| {
         failure(
             "no directory to keep this host's keys in",
             [

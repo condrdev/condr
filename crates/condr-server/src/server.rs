@@ -187,7 +187,7 @@ impl BoundServer {
             let identity = match config.identity {
                 Some(identity) => identity,
                 None => Arc::new(ServerIdentity::load_or_create(
-                    &crate::noise::identity_directory()?,
+                    &condr_host::identity_directory()?,
                 )?),
             };
             resolved_identity = Some(Arc::clone(&identity));

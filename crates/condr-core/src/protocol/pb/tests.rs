@@ -28,14 +28,13 @@ fn view(cells: TerminalCells, rows: u32, columns: u32) -> super::TerminalView {
     }
 }
 
-/// Two cells, "a" and "bc", default colors as a peer from before names them, no flags,
-/// the first linked.
+/// Two cells, "a" and "bc", default colors, no flags, the first linked.
 fn cells() -> TerminalCells {
     TerminalCells {
         text: "abc".into(),
         text_len: vec![1, 2],
-        foreground: vec![256 << 2 | 1, 256 << 2 | 1],
-        background: vec![257 << 2 | 1, 257 << 2 | 1],
+        foreground: vec![0, 0],
+        background: vec![0, 0],
         flags: Vec::new(),
         hyperlink: vec![1, 0],
         underline: Vec::new(),
@@ -56,7 +55,7 @@ fn a_valid_columnar_view_decodes() {
 #[test]
 fn malformed_columnar_views_are_refused_without_a_panic() {
     type Corrupt = fn(&mut TerminalCells);
-    let cases: [(&str, Corrupt, (u32, u32)); 8] = [
+    let cases: [(&str, Corrupt, (u32, u32)); 9] = [
         (
             "unequal columns",
             |cells| {
@@ -82,6 +81,11 @@ fn malformed_columnar_views_are_refused_without_a_panic() {
         (
             "undefined color kind",
             |cells| cells.background[0] = 7 << 2,
+            (1, 2),
+        ),
+        (
+            "a 0.1 peer's named color",
+            |cells| cells.foreground[0] = 256 << 2 | 1,
             (1, 2),
         ),
         (

@@ -61,23 +61,6 @@ fn revoke_requires_a_unique_prefix_without_changing_ambiguous_or_missing_keys() 
     fs::remove_dir_all(directory).unwrap();
 }
 
-/// compat(0.1.13): `clients` as lines of `authorized-clients`, as releases up to 0.1.13
-/// wrote them.
-fn write_legacy_authorized(directory: &Path, clients: &[AuthorizedClient]) {
-    fs::create_dir_all(directory).unwrap();
-    let lines = clients
-        .iter()
-        .map(|client| {
-            let key = client.key.to_hex();
-            format!(
-                "{key} {} {} {}\n",
-                client.paired_at, client.last_seen, client.name
-            )
-        })
-        .collect::<String>();
-    fs::write(directory.join(LEGACY_AUTHORIZED_FILE), lines).unwrap();
-}
-
 /// Runs `f` on the Server side of a pair once its connection is accepted.
 fn serve<T: Send + 'static>(
     server: thread::JoinHandle<io::Result<NoiseStream>>,
@@ -261,7 +244,7 @@ fn authorized_clients_keep_last_seen_and_a_missing_push_reads_false() {
         directory.join(AUTHORIZED_FILE),
         format!(
             r#"[{{"key": "{}", "name": "old laptop", "paired_at": 100, "last_seen": 100}}]"#,
-            old.to_hex()
+            "ab".repeat(32)
         ),
     )
     .unwrap();
@@ -343,46 +326,6 @@ fn authorized_clients_round_trip_as_pretty_json_with_device_ids() {
     assert_eq!(read_authorized(&directory).unwrap(), clients);
     write_authorized(&directory, &[]).unwrap();
     assert!(read_authorized(&directory).unwrap().is_empty());
-    fs::remove_dir_all(directory).unwrap();
-}
-
-// compat(0.1.13): goes with `convert_legacy_list`.
-#[test]
-fn the_line_file_converts_to_json_once_and_is_deleted() {
-    let directory = std::env::temp_dir().join(format!(
-        "condr-noise-convert-{}-{}",
-        std::process::id(),
-        now()
-    ));
-    let clients = [0x33, 0x44].map(|byte| AuthorizedClient {
-        key: PublicKey::from_bytes([byte; 32]),
-        name: format!("device {byte}"),
-        paired_at: 5,
-        last_seen: 6,
-        push: false,
-    });
-    write_legacy_authorized(&directory, &clients);
-    convert_legacy_list(&directory).unwrap();
-    assert_eq!(read_authorized(&directory).unwrap(), clients);
-    assert!(!directory.join(LEGACY_AUTHORIZED_FILE).exists());
-    assert_eq!(
-        revoke(&directory, &clients[0].key.to_string()).unwrap(),
-        Some(clients[0].key)
-    );
-    assert_eq!(read_authorized(&directory).unwrap(), [clients[1].clone()]);
-
-    // Only a missing JSON file triggers it: an old file beside the new one is left alone.
-    write_legacy_authorized(&directory, &clients);
-    convert_legacy_list(&directory).unwrap();
-    assert_eq!(read_authorized(&directory).unwrap(), [clients[1].clone()]);
-    assert!(directory.join(LEGACY_AUTHORIZED_FILE).exists());
-
-    // A file that does not parse stays where it is, and nothing is written.
-    fs::remove_file(directory.join(AUTHORIZED_FILE)).unwrap();
-    fs::write(directory.join(LEGACY_AUTHORIZED_FILE), "stale\n").unwrap();
-    assert!(convert_legacy_list(&directory).is_err());
-    assert!(directory.join(LEGACY_AUTHORIZED_FILE).exists());
-    assert!(!directory.join(AUTHORIZED_FILE).exists());
     fs::remove_dir_all(directory).unwrap();
 }
 

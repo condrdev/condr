@@ -323,10 +323,6 @@ url = "http://user:password@proxy:8080"
 
 > **安全与权限约束**：密钥与 Invite 属于敏感鉴权文件。在 Linux / macOS 下，权限必须限制为 `0600`（所有者读写），任何组读或其他可读权限将导致 Condr 拒绝加载；Windows 环境下程序会自动配置 ACL，将其严格收敛至当前用户上下文。
 
-:::note[配对白名单格式]
-0.1.13 及更早版本以逐行文本 `authorized-clients` 保存配对白名单；新版本首次读取时会将其转换为 `authorized-clients.json`，既有配对不受影响。
-:::
-
 ---
 
 ## 延伸阅读

@@ -16,7 +16,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 pub(crate) use identity::LazyIdentity;
 pub use identity::{
     AuthorizedClient, CODE_TRIES, CodeStatus, CodeTry, INVITE_TTL, Invite, ServerIdentity,
-    identity_directory, invite_hosts, read_authorized, revoke,
+    invite_hosts, read_authorized, revoke,
 };
 
 fn rejected(reason: impl Into<String>) -> io::Error {

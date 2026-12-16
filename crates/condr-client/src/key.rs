@@ -32,17 +32,6 @@ impl PublicKey {
         decode(text).map(Self)
     }
 
-    /// compat(0.1.13): parses the hex form of the line file `authorized-clients`. Delete
-    /// this and `to_hex` with the server's `parse_legacy_authorized` (ADR 0047).
-    pub fn parse_hex(hex: &str) -> io::Result<Self> {
-        hex_decode(hex).map(Self)
-    }
-
-    /// compat(0.1.13): goes with `parse_hex`.
-    pub fn to_hex(&self) -> String {
-        hex_encode(&self.0)
-    }
-
     pub fn from_bytes(bytes: [u8; 32]) -> Self {
         Self(bytes)
     }
@@ -211,12 +200,8 @@ mod tests {
         let fingerprint = key.public().to_string();
         assert_eq!(fingerprint.len(), 43);
         assert_eq!(PublicKey::parse(&fingerprint).unwrap(), key.public());
-        assert_eq!(
-            PublicKey::parse_hex(&key.public().to_hex()).unwrap(),
-            key.public()
-        );
         assert!(PublicKey::parse("abc").is_err());
-        assert!(PublicKey::parse(&key.public().to_hex()).is_err());
+        assert!(PublicKey::parse(&hex_encode(key.public().as_bytes())).is_err());
         assert!(key.public().matches_prefix(&fingerprint[..6]));
         assert!(!key.public().matches_prefix(""));
         let secret = Secret::generate().unwrap();
@@ -234,7 +219,7 @@ mod tests {
             hex_decode("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60").unwrap();
         let key = DeviceKey::from_seed(seed);
         assert_eq!(
-            key.public().to_hex(),
+            hex_encode(key.public().as_bytes()),
             "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
         );
         let noise_public =

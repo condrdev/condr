@@ -63,7 +63,7 @@ pub(super) fn device_endpoint(devices: &[SavedServer], name: &str) -> Result<End
     let key = device
         .is_tcp()
         .then(|| {
-            condr_server::noise::identity_directory()
+            condr_host::identity_directory()
                 .and_then(|directory| condr_host::load_device_key(&directory))
                 .map_err(|error| CliError::new("device_key", error.to_string()))
         })

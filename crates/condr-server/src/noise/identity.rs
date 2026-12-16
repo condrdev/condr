@@ -10,11 +10,6 @@ pub const CODE_TRIES: u8 = 5;
 
 const AUTHORIZED_FILE: &str = "authorized-clients.json";
 
-/// compat(0.1.13): the line file `authorized-clients.json` replaced, which ADR 0033's move
-/// out of the configuration directory still moves by this name. Goes with
-/// `convert_legacy_list` (ADR 0047).
-const LEGACY_AUTHORIZED_FILE: &str = "authorized-clients";
-
 const LOCK_FILE: &str = "identity.lock";
 
 /// The Server host's Device key plus the devices it accepts.
@@ -402,7 +397,9 @@ impl LazyIdentity {
         if let Some(identity) = &*identity {
             return Ok(Arc::clone(identity));
         }
-        let loaded = Arc::new(ServerIdentity::load_or_create(&identity_directory()?)?);
+        let loaded = Arc::new(ServerIdentity::load_or_create(
+            &condr_host::identity_directory()?,
+        )?);
         *identity = Some(Arc::clone(&loaded));
         Ok(loaded)
     }
@@ -438,79 +435,6 @@ impl fmt::Debug for ServerIdentity {
             .field("always_authorized", &self.always_authorized)
             .finish()
     }
-}
-
-/// Where this host keeps `device-key`, the authorized list and the invite, as
-/// [`condr_host::identity_directory`] says. Releases up to 0.1.13 kept the paired devices as
-/// lines in `authorized-clients`, which is converted to `authorized-clients.json` the
-/// first time the Server or the CLI asks.
-pub fn identity_directory() -> io::Result<PathBuf> {
-    let directory = condr_host::identity_directory()?;
-    // compat(0.1.13): releases up to 0.1.13 kept the paired devices as lines in
-    // `authorized-clients`. Delete this call, `convert_legacy_list`,
-    // `parse_legacy_authorized`, `LEGACY_AUTHORIZED_FILE` and their tests once those
-    // installs no longer update in place (ADR 0047). The Server and the CLI convert it
-    // when they open the store; the GUI only reads its device key. A failed conversion
-    // leaves the old file for the next opener rather than failing the command.
-    if let Err(error) = convert_legacy_list(&directory) {
-        tracing::warn!(%error, "could not convert authorized-clients");
-    }
-    Ok(directory)
-}
-
-/// compat(0.1.13): goes with the call in `identity_directory`.
-///
-/// Converts `authorized-clients` to `authorized-clients.json` when only the old file is
-/// there, and deletes it once the new one is written.
-fn convert_legacy_list(directory: &Path) -> io::Result<()> {
-    let legacy = directory.join(LEGACY_AUTHORIZED_FILE);
-    let pending = || legacy.exists() && !directory.join(AUTHORIZED_FILE).exists();
-    if !pending() {
-        return Ok(());
-    }
-    with_store_lock(directory, || {
-        if !pending() {
-            return Ok(());
-        }
-        let clients = parse_legacy_authorized(&fs::read_to_string(&legacy)?)?;
-        write_authorized(directory, &clients)?;
-        fs::remove_file(&legacy)?;
-        tracing::info!(
-            devices = clients.len(),
-            "converted authorized-clients to authorized-clients.json"
-        );
-        Ok(())
-    })
-}
-
-/// compat(0.1.13): goes with `convert_legacy_list`.
-///
-/// The `key paired-at last-seen name` lines of `authorized-clients`, keys in hex.
-fn parse_legacy_authorized(text: &str) -> io::Result<Vec<AuthorizedClient>> {
-    text.lines()
-        .filter(|line| !line.trim().is_empty())
-        .map(|line| {
-            let malformed = || {
-                io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    format!("malformed authorized-clients line: {line}"),
-                )
-            };
-            let mut fields = line.splitn(4, ' ');
-            let (Some(key), Some(paired_at), Some(last_seen), Some(name)) =
-                (fields.next(), fields.next(), fields.next(), fields.next())
-            else {
-                return Err(malformed());
-            };
-            Ok(AuthorizedClient {
-                key: PublicKey::parse_hex(key)?,
-                name: name.to_owned(),
-                paired_at: paired_at.parse().map_err(|_| malformed())?,
-                last_seen: last_seen.parse().map_err(|_| malformed())?,
-                push: false,
-            })
-        })
-        .collect()
 }
 
 /// What a new device might dial for a TCP Invite listening on `listen`, most likely first

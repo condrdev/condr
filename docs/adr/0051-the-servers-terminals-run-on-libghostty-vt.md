@@ -31,3 +31,5 @@ Tests: the existing terminal tests, ported to libghostty-vt, are the regression 
 Delivery: `condr-ghostty-vt` and its build land on `main` first, built and tested on their own, so a Zig or toolchain fault on a development machine or CI runner surfaces apart from the migration. The switch itself lands in one merge, once Condr has been used on it day to day and the Windows acceptance above has passed.
 
 > 2026-11-18: the Zig packages libghostty-vt's build would fetch from anywhere but Ghostty's own mirror, so far `aro`, which `pkg/translate-c` takes from Codeberg over git, are vendored in `crates/condr-ghostty-vt/vendor/` as `<package hash>.tar.gz`. `script/update-libghostty-vt.sh` writes them, and `build.rs` puts them into the source's `zig-pkg/`, where Zig fetches nothing for a package it finds by its hash. CI's Ubuntu machines had stopped resolving Codeberg once their Zig cache was cleared.
+
+> After 0.3.3 the `compat(0.1.16)` reading of a 0.1 peer's named colour, kind 1, as the default is deleted: kind 1 is malformed.
