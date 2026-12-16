@@ -38,11 +38,20 @@ use std::sync::Arc;
 
 const WAIT: Duration = Duration::from_secs(20);
 
+/// Marks the screenshots' app: the system never activates their offscreen windows, and
+/// they show a window in use, its focused terminal's cursor filled and blinking.
+pub(crate) struct ShownInUse;
+
+impl Global for ShownInUse {}
+
 pub(crate) fn run(directory: PathBuf) {
     std::fs::create_dir_all(&directory).expect("the screenshot directory can be made");
     let platform = gpui_kit::platform::current_platform(false);
     let mut cx = VisualTestAppContext::with_asset_source(platform, Arc::new(CondrAssets::new()));
-    cx.update(gpui_kit::init);
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        cx.set_global(ShownInUse);
+    });
 
     let root = std::env::temp_dir().join(format!("condr-shots-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);

@@ -76,7 +76,10 @@ pub(crate) fn run(directory: PathBuf) {
 
     let platform = gpui_kit::platform::current_platform(false);
     let mut cx = VisualTestAppContext::with_asset_source(platform, Arc::new(CondrAssets::new()));
-    cx.update(gpui_kit::init);
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        cx.set_global(super::ShownInUse);
+    });
 
     let local = Running::start();
     let build_box = Running::start();

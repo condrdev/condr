@@ -59,6 +59,12 @@ impl TerminalPanel {
         }
     }
 
+    /// Whether the cursor blinks, for the test that an inactive window's stands still.
+    #[cfg(all(test, feature = "test-support"))]
+    pub(super) fn cursor_blinks(&self) -> bool {
+        self._cursor_blink.is_some()
+    }
+
     /// Shows the cursor and restarts the phase, so input never lands on a hidden cursor.
     fn restart_cursor_blink(&mut self, cx: &mut Context<Self>) {
         self.cursor_blink_hidden = false;
@@ -235,14 +241,14 @@ impl Render for TerminalPanel {
         self.ime_terminal_revision = ime_terminal_revision;
 
         // Blink when the VT's cursor does, by default or as the program asked, and only
-        // in the focused Pane.
+        // in the focused Pane of the active window; activation redraws every Panel.
         let blinking = terminal
             .as_ref()
             .and_then(|terminal| terminal.view.cursor)
             .is_some_and(|cursor| {
                 cursor.blinking && cursor.shape != condr_core::TerminalCursorShape::Hidden
             })
-            && self.focus_handle.is_focused(window);
+            && crate::terminal_element::cursor_has_keyboard(&self.focus_handle, window, cx);
         if !blinking {
             self._cursor_blink = None;
             self.cursor_blink_hidden = false;

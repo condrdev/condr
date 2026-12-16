@@ -55,6 +55,22 @@ pub(crate) use images::{
 };
 pub(crate) use input::link_at;
 
+/// Whether keys typed now reach this Pane: its Panel has focus in the window the person
+/// is using. Its cursor blinks and is filled only then.
+pub(crate) fn cursor_has_keyboard(focus_handle: &FocusHandle, window: &Window, cx: &App) -> bool {
+    focus_handle.is_focused(window) && (window.is_window_active() || shown_in_use(cx))
+}
+
+#[cfg(all(feature = "test-support", target_os = "macos"))]
+fn shown_in_use(cx: &App) -> bool {
+    cx.has_global::<crate::app::screenshots::ShownInUse>()
+}
+
+#[cfg(not(all(feature = "test-support", target_os = "macos")))]
+fn shown_in_use(_: &App) -> bool {
+    false
+}
+
 pub(crate) struct TerminalElement {
     view: Entity<Condr>,
     props: TerminalElementProps,
@@ -512,9 +528,9 @@ impl Element for TerminalElement {
                 )
             };
             let cursor_color = palette.cursor;
-            // Only the focused pane shows a filled cursor; unfocused panes
-            // demote every visible shape to a hollow outline.
-            let focused = self.props.focus_handle.is_focused(window);
+            // Only the focused pane of the active window shows a filled cursor; any
+            // other demotes every visible shape to a hollow outline.
+            let focused = cursor_has_keyboard(&self.props.focus_handle, window, cx);
             let shape = match cursor.shape {
                 TerminalCursorShape::Hidden => TerminalCursorShape::Hidden,
                 TerminalCursorShape::HollowBlock => TerminalCursorShape::HollowBlock,

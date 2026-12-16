@@ -2081,6 +2081,39 @@ fn focused_pane(view: &Entity<Condr>, window: &mut VisualTestContext) -> PaneId 
     pane_id
 }
 
+/// A terminal's cursor blinks only in the window that has the keyboard: in a window behind
+/// another app's its focused Pane's cursor stands still, hollow, as in other terminals.
+#[test]
+fn an_inactive_windows_cursor_stops_blinking() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let pane_id = focused_pane(&view, window);
+    let blinks = |window: &mut VisualTestContext| {
+        window.update(|window, cx| _ = window.draw(cx));
+        window.read(|app| {
+            view.read(app).panels[&(1, pane_id)]
+                .read(app)
+                .cursor_blinks()
+        })
+    };
+    assert!(
+        blinks(window),
+        "the focused Pane of the active window blinks"
+    );
+
+    window.deactivate_window();
+    assert!(
+        !blinks(window),
+        "a window behind another app's stops blinking"
+    );
+
+    window.update(|window, _| window.activate_window());
+    window.run_until_parked();
+    assert!(blinks(window), "coming back to the front blinks again");
+}
+
 /// The size this window measured for the Pane, once the Server carries it: no size of the
 /// window's is pending and two draws in a row see the same grid.
 fn settled_size(
