@@ -466,7 +466,7 @@ impl Condr {
         )
     }
 
-    /// What each detached window shows of connection `key`: its Tab's Dock projection and
+    /// What each detached window shows of connection `key`: its Tab's Dock layout and
     /// what its viewer Panes show. A change there needs a rebuild that the connection, which compares
     /// only the Tab it shows itself, would not ask for.
     pub(super) fn detached_presentations(&self, key: ConnectionKey) -> Vec<DetachedPresentation> {

@@ -389,9 +389,12 @@ fn server_disconnect_reconnect_and_remove_preserve_runtime() {
             let surface = this.dock_surfaces.get_mut(&surface_key).unwrap();
             surface.programmatic_layout_events =
                 surface.programmatic_layout_events.saturating_add(1);
-            surface.projection = Some(local_layout);
-            surface.pending_projection_request = Some(u64::MAX);
-            surface.pending_projection_applied_sequence = None;
+            surface.installed = Some(local_layout.clone());
+            this.connection_mut(1).unwrap().pending_layouts.sent(
+                surface_key.tab_id,
+                u64::MAX,
+                local_layout,
+            );
             area.update(cx, |dock, cx| {
                 dock.set_center(dock_layout, window, cx);
             });
@@ -434,10 +437,9 @@ fn server_disconnect_reconnect_and_remove_preserve_runtime() {
             this.refresh_target_pane(1);
             this.rebuild_dock(window, cx);
             assert!(!this.pending_sizes.contains_key(&(1, pane_id)));
+            assert!(!this.connection(1).unwrap().pending_layouts.any());
             let surface = this.dock_surfaces.get(&surface_key).unwrap();
-            assert!(surface.pending_projection_request.is_none());
-            assert!(surface.pending_projection_applied_sequence.is_none());
-            assert_eq!(surface.projection.as_ref(), Some(&authoritative));
+            assert_eq!(surface.installed.as_ref(), Some(&authoritative));
             assert_eq!(this.dock_rebuild_count, rebuilds + 1);
             cx.notify();
         });
@@ -494,9 +496,8 @@ fn server_disconnect_reconnect_and_remove_preserve_runtime() {
         let condr = view.read(app);
         let session = condr.active_session().unwrap();
         let surface = condr.dock_surfaces.get(&surface_key).unwrap();
-        surface.pending_projection_request.is_none()
-            && surface.pending_projection_applied_sequence.is_none()
-            && surface.projection.as_ref()
+        !condr.connection(1).unwrap().pending_layouts.any()
+            && surface.installed.as_ref()
                 == Some(session.tab(surface_key.tab_id).unwrap().layout().unwrap())
     }));
     window.update(|window, cx| _ = window.draw(cx));

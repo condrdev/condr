@@ -257,7 +257,7 @@ impl Condr {
             .connection(key)
             .is_none_or(|connection| connection.status == ConnectionStatus::Connecting)
         {
-            return self.clear_pending_projections_for(key);
+            return self.drop_pending_layouts(key);
         }
         let needs_active_rebuild = self.device_closed(key);
         let Some(connection) = self.connection_mut(key) else {
@@ -291,9 +291,9 @@ impl Condr {
     }
 
     pub(super) fn disconnect_server(&mut self, key: ConnectionKey) -> bool {
-        let active_projection_cleared = self.device_closed(key);
+        let dropped = self.device_closed(key);
         let Some(connection) = self.connection_mut(key) else {
-            return active_projection_cleared;
+            return dropped;
         };
         connection.cancellation.cancel();
         // Disconnect and Remove end the Device's forwards; nothing restores them (ADR 0061).
@@ -305,20 +305,20 @@ impl Condr {
         // The user chose this: no timer is running to reach the deadline, so an old
         // restart or reconnect must not keep reporting itself.
         connection.reconnect_deadline = None;
-        active_projection_cleared
+        dropped
     }
 
     /// The connection to `key` ended, dropped, closed by hand or replaced by a new attempt:
     /// nothing it waited on is answered. The one list of what each feature drops with a
-    /// Device's connection. Says whether a projection of the active Dock was pending.
+    /// Device's connection. Says whether a drawn Dock showed a dragged layout it dropped.
     pub(super) fn device_closed(&mut self, key: ConnectionKey) -> bool {
         if let Some(connection) = self.connection_mut(key) {
             connection.connection_closed();
         }
-        let active_projection_cleared = self.clear_pending_projections_for(key);
+        let dropped = self.drop_pending_layouts(key);
         clear_pending_sizes_for_bootstrap(&mut self.pending_sizes, key);
         self.forget_file_saves(key);
-        active_projection_cleared
+        dropped
     }
 
     /// The Device `key` is gone from this Client, its connection already closed: what each
@@ -533,14 +533,14 @@ impl Condr {
             // Layout responses may have been lost with the connection or to writer lag;
             // this Bootstrap is the authoritative layout, so nothing stays pending against
             // it.
-            _ = self.clear_pending_projections_for(key);
+            _ = self.drop_pending_layouts(key);
         }
         let Some(connection) = self.connection_mut(key) else {
             return false;
         };
         connection.bootstrapped(application.recovery);
         let bootstrap_sequence = connection.model.sequence();
-        let active_projection_resolved = self.resolve_projections_at(key, bootstrap_sequence);
+        let settled = self.settle_pending_layouts(key, bootstrap_sequence);
         let target_before_refresh = self.terminal_input.target;
         // A new connection, a new authority and a dropped subscription subscribe again; one
         // still up stays.
@@ -551,11 +551,7 @@ impl Condr {
         self.fetch_terminal_images(key, cx);
         self.tasks_bootstrapped(key, cx);
         let target_changed = self.terminal_input.target != target_before_refresh;
-        application.rebuild
-            || application.recovery
-            || active_projection_resolved
-            || target_changed
-            || first_bootstrap
+        application.rebuild || application.recovery || settled || target_changed || first_bootstrap
     }
 
     /// A Bootstrap on the open connection; one the model cannot take ends it.
@@ -656,9 +652,9 @@ impl Condr {
         connection.disconnected_at = Some(Instant::now());
         connection.cancellation.cancel();
         connection.end_transport();
-        let active_projection_cleared = self.device_closed(key);
+        let dropped = self.device_closed(key);
         IncomingEffect {
-            rebuild: self.presents(key) && active_projection_cleared,
+            rebuild: self.presents(key) && dropped,
             rebuild_active: false,
             notify: true,
         }

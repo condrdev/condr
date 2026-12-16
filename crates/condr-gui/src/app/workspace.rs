@@ -145,8 +145,7 @@ impl Condr {
         let Some(connection) = self.connection(self.presented_key(view)) else {
             return WorkspaceChrome::body(div().size_full().into_any_element());
         };
-        let can_mutate =
-            connection.can_mutate() && !self.has_pending_projection_for(connection.key);
+        let can_mutate = connection.can_mutate() && !connection.pending_layouts.any();
         let Some(session) = connection.presented_session() else {
             return WorkspaceChrome::body(self.render_disconnected(connection, cx));
         };

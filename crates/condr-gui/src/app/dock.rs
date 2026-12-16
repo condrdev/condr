@@ -13,10 +13,12 @@ pub(super) struct DockSurface {
     pub(super) window: AnyWindowHandle,
     pub(super) _subscription: Subscription,
     pub(super) pane_ids: HashSet<PaneId>,
-    pub(super) projection: Option<PaneLayout>,
+    /// The layout the Kit holds: the one Condr last gave it, or the one the person dragged
+    /// it to; `None` has the next rebuild give it one whatever it is.
+    pub(super) installed: Option<PaneLayout>,
+    /// `set_center` calls whose `LayoutChanged` the Kit has yet to echo, which are not the
+    /// person's.
     pub(super) programmatic_layout_events: usize,
-    pub(super) pending_projection_request: Option<u64>,
-    pub(super) pending_projection_applied_sequence: Option<u64>,
     /// The Pane this surface last gave the keyboard to. `terminal_input.target` already
     /// names the new Pane by the time the Dock syncs, so it cannot tell that focus moved.
     pub(super) keyboard_pane: Option<PaneId>,
@@ -360,10 +362,9 @@ impl Condr {
             tab_id,
         };
         let layout = self
-            .dock_surfaces
-            .get(&surface_key)
-            .filter(|surface| surface.pending_projection_request.is_some())
-            .and_then(|surface| surface.projection.clone())
+            .connection(key)
+            .and_then(|connection| connection.pending_layouts.layout(tab_id))
+            .cloned()
             .unwrap_or(authoritative_layout);
         let target_size = self
             .dock_surfaces
@@ -429,10 +430,8 @@ impl Condr {
                 window: handle,
                 _subscription: subscription,
                 pane_ids: HashSet::new(),
-                projection: None,
+                installed: None,
                 programmatic_layout_events: 0,
-                pending_projection_request: None,
-                pending_projection_applied_sequence: None,
                 keyboard_pane: None,
                 #[cfg(feature = "test-support")]
                 layout_size: None,
@@ -468,7 +467,7 @@ impl Condr {
         }
         self.window_view_mut(window).dock_surface = Some(surface_key);
         let needs_rebuild = self.dock_surfaces.get(&surface_key).is_none_or(|surface| {
-            surface.projection.as_ref() != Some(&layout)
+            surface.installed.as_ref() != Some(&layout)
                 || target_size.is_some_and(|target_size| {
                     (target_size.width - available_size.width).abs() > px(1.)
                         || (target_size.height - available_size.height).abs() > px(1.)
@@ -496,7 +495,7 @@ impl Condr {
                 .dock_surfaces
                 .get_mut(&surface_key)
                 .expect("Dock surface was installed");
-            surface.projection = Some(layout);
+            surface.installed = Some(layout);
             #[cfg(feature = "test-support")]
             {
                 surface.layout_size = Some(available_size);
@@ -725,11 +724,7 @@ impl Condr {
             surface.programmatic_layout_events -= 1;
             return;
         }
-        if !self
-            .windows
-            .iter()
-            .any(|view| view.dock_surface == Some(surface_key))
-        {
+        if !self.draws_any(surface_key.connection_key, &[surface_key.tab_id]) {
             return;
         }
         let Some(connection) = self.connection(surface_key.connection_key) else {
@@ -757,7 +752,7 @@ impl Condr {
                 .zip(expected)
                 .any(|(actual, expected)| (actual - expected).abs() > 0.001)
         {
-            let projection = session
+            let dragged = session
                 .set_tab_split_ratios(surface_key.tab_id, &ratios)
                 .then(|| {
                     session
@@ -775,15 +770,18 @@ impl Condr {
                 },
             );
             if let Some(request_id) = sent
-                && let Some(projection) = projection
+                && let Some(dragged) = dragged
                 && let Some(surface) = self.dock_surfaces.get_mut(&surface_key)
             {
-                surface.projection = Some(projection);
-                surface.pending_projection_request = Some(request_id);
-                surface.pending_projection_applied_sequence = None;
+                surface.installed = Some(dragged.clone());
+                if let Some(connection) = self.connection_mut(surface_key.connection_key) {
+                    connection
+                        .pending_layouts
+                        .sent(surface_key.tab_id, request_id, dragged);
+                }
             } else if sent.is_none() {
                 if let Some(surface) = self.dock_surfaces.get_mut(&surface_key) {
-                    surface.projection = None;
+                    surface.installed = None;
                 }
                 let owner = cx.weak_entity();
                 window.defer(cx, move |window, cx| {

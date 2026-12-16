@@ -67,47 +67,33 @@ impl Condr {
         view_changed || connection_changed
     }
 
-    pub(super) fn has_pending_projection_for(&self, key: ConnectionKey) -> bool {
-        self.dock_surfaces.iter().any(|(surface_key, surface)| {
-            surface_key.connection_key == key && surface.pending_projection_request.is_some()
+    /// Whether a window draws one of `key`'s Tabs `tab_ids`.
+    pub(super) fn draws_any(&self, key: ConnectionKey, tab_ids: &[TabId]) -> bool {
+        self.windows.iter().any(|view| {
+            view.dock_surface.is_some_and(|surface| {
+                surface.connection_key == key && tab_ids.contains(&surface.tab_id)
+            })
         })
     }
 
-    pub(super) fn clear_pending_projections_for(&mut self, key: ConnectionKey) -> bool {
-        let mut active_projection_cleared = false;
-        for (surface_key, surface) in &mut self.dock_surfaces {
-            if surface_key.connection_key == key && surface.pending_projection_request.is_some() {
-                surface.pending_projection_request = None;
-                surface.pending_projection_applied_sequence = None;
-                surface.projection = None;
-                active_projection_cleared |= self
-                    .windows
-                    .iter()
-                    .any(|view| view.dock_surface == Some(*surface_key));
-            }
-        }
-        active_projection_cleared
+    /// Drops the layouts `key`'s Dock dragged that nothing will answer now; says whether a
+    /// drawn one showed one.
+    pub(super) fn drop_pending_layouts(&mut self, key: ConnectionKey) -> bool {
+        let dropped = self
+            .connection_mut(key)
+            .map(|connection| connection.pending_layouts.clear())
+            .unwrap_or_default();
+        self.draws_any(key, &dropped)
     }
 
-    /// Structure at `sequence` is now authoritative: projections whose Layout command
-    /// landed at or before it are settled. Returns whether a drawn surface's was.
-    pub(super) fn resolve_projections_at(&mut self, key: ConnectionKey, sequence: u64) -> bool {
-        let mut active_projection_resolved = false;
-        for (surface_key, surface) in &mut self.dock_surfaces {
-            if surface_key.connection_key == key
-                && surface
-                    .pending_projection_applied_sequence
-                    .is_some_and(|applied| applied <= sequence)
-            {
-                surface.pending_projection_request = None;
-                surface.pending_projection_applied_sequence = None;
-                active_projection_resolved |= self
-                    .windows
-                    .iter()
-                    .any(|view| view.dock_surface == Some(*surface_key));
-            }
-        }
-        active_projection_resolved
+    /// The structure at `sequence` is authoritative: the dragged layouts it covers settle.
+    /// Says whether a drawn Dock showed one.
+    pub(super) fn settle_pending_layouts(&mut self, key: ConnectionKey, sequence: u64) -> bool {
+        let settled = self
+            .connection_mut(key)
+            .map(|connection| connection.pending_layouts.reached(sequence))
+            .unwrap_or_default();
+        self.draws_any(key, &settled)
     }
 
     /// The structure at `sequence` is applied: settle whatever waited for it, point the
@@ -119,12 +105,12 @@ impl Condr {
         sequence: u64,
         layout_changed: bool,
     ) -> IncomingEffect {
-        let active_projection_resolved = self.resolve_projections_at(key, sequence);
+        let settled = self.settle_pending_layouts(key, sequence);
         let target_before_refresh = self.terminal_input.target;
         self.refresh_target_pane(key);
         let target_changed = self.terminal_input.target != target_before_refresh;
         IncomingEffect {
-            rebuild: layout_changed || active_projection_resolved || target_changed,
+            rebuild: layout_changed || settled || target_changed,
             rebuild_active: false,
             notify: true,
         }
@@ -201,13 +187,9 @@ impl Condr {
         let unfolded = added && self.sidebar_folded_devices.remove(&key);
         self.state_dirty |= unfolded;
         let view_changed = view_changed || unfolded;
-        for (surface_key, surface) in &mut self.dock_surfaces {
-            if surface_key.connection_key == key
-                && surface.pending_projection_request == Some(request_id)
-            {
-                surface.pending_projection_applied_sequence = Some(sequence);
-            }
-        }
+        self.connections[index]
+            .pending_layouts
+            .applied(request_id, sequence);
         // The origin client gets the LayoutChanged event before this reply, so the structure
         // is usually already in; settle against it now rather than waiting for a Bootstrap
         // that no longer comes.
@@ -226,7 +208,7 @@ impl Condr {
 
     /// The Server refused a Layout command this Client sent: one refused request, not a
     /// state of the connection, so a toast, unless a removal's teardown failed, which
-    /// offers to go on without it (ADR 0085); a projection waiting on it goes.
+    /// offers to go on without it (ADR 0085); a dragged layout waiting on it goes.
     pub(super) fn layout_rejected(
         &mut self,
         index: usize,
@@ -245,22 +227,9 @@ impl Condr {
         if !self.removal_refused(key, request_id, &reason, kind, cx) {
             self.report_error(reason, cx);
         }
-        let mut active_projection_rejected = false;
-        for (surface_key, surface) in &mut self.dock_surfaces {
-            if surface_key.connection_key == key
-                && surface.pending_projection_request == Some(request_id)
-            {
-                surface.pending_projection_request = None;
-                surface.pending_projection_applied_sequence = None;
-                surface.projection = None;
-                active_projection_rejected |= self
-                    .windows
-                    .iter()
-                    .any(|view| view.dock_surface == Some(*surface_key));
-            }
-        }
+        let rejected = self.connections[index].pending_layouts.rejected(request_id);
         IncomingEffect {
-            rebuild: self.presents(key) && active_projection_rejected,
+            rebuild: self.presents(key) && self.draws_any(key, rejected.as_slice()),
             rebuild_active: false,
             notify: true,
         }
@@ -282,6 +251,9 @@ impl Condr {
         self.dock_surfaces.retain(|surface, _| {
             surface.connection_key != key || tab_ids.contains(&surface.tab_id)
         });
+        if let Some(connection) = self.connection_mut(key) {
+            connection.pending_layouts.retain(tab_ids);
+        }
         self.panels.retain(|(connection_key, pane_id), _| {
             *connection_key != key || pane_ids.contains(pane_id)
         });

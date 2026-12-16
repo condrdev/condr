@@ -100,10 +100,10 @@ fn borrowed_models_keep_local_dock_edits_out_of_the_authoritative_structure() {
 
     let model = connection.session().unwrap();
     assert!(std::ptr::eq(model, connection.session().unwrap()));
-    let authoritative_layout = connection.dock_projection();
+    let authoritative_layout = connection.viewed_layout();
     let mut local = model.clone();
     assert!(local.set_tab_split_ratios(tab_id, &[0.72]));
-    assert_eq!(connection.dock_projection(), authoritative_layout);
+    assert_eq!(connection.viewed_layout(), authoritative_layout);
     receive(
         &mut connection,
         SessionEvent::LayoutChanged {
@@ -117,7 +117,7 @@ fn borrowed_models_keep_local_dock_edits_out_of_the_authoritative_structure() {
         Some((workspace_id, tab_id))
     );
     assert_eq!(
-        connection.dock_projection(),
+        connection.viewed_layout(),
         local.tab(tab_id).unwrap().layout().cloned()
     );
 }

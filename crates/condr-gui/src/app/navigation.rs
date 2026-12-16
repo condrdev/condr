@@ -316,7 +316,9 @@ impl Condr {
         key: ConnectionKey,
         command: LayoutCommand,
     ) -> Option<u64> {
-        if self.has_pending_projection_for(key)
+        let connection = self.connection_mut(key)?;
+        // While a dragged layout waits, only focus and more dragging go out.
+        if connection.pending_layouts.any()
             && !matches!(
                 &command,
                 LayoutCommand::FocusPane { .. } | LayoutCommand::SetSplitRatios { .. }
@@ -324,7 +326,6 @@ impl Condr {
         {
             return None;
         }
-        let connection = self.connection_mut(key)?;
         // A layout change also waits until the subscription and any resync are done.
         if !connection.can_mutate() {
             return None;

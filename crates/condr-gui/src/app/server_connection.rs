@@ -56,6 +56,8 @@ pub(super) struct ServerConnection {
     pub(super) resources: WorkspaceResources,
     /// What its Run widgets wait on: ▶ not seen running yet, ■ sent once (ADR 0088).
     pub(super) runs: super::run::DeviceRuns,
+    /// The split ratios this Client dragged, shown until the Server's structure has them.
+    pub(super) pending_layouts: super::pending_layouts::PendingLayouts,
     /// What the Device says about its Agent CLIs: their hooks, and which are on its PATH.
     pub(super) agents: super::agents::DeviceAgents,
     /// What this Client asked about the Device's Tasks and Agents, and what came back
@@ -91,7 +93,7 @@ pub(super) struct ServerConnection {
 
 pub(super) struct BootstrapApplication {
     pub(super) rebuild: bool,
-    /// A new authority or a rejected subscription: drop pending layout projections and
+    /// A new authority or a rejected subscription: drop the dragged layouts waiting and
     /// the answers other features wait on.
     pub(super) recovery: bool,
     /// A different Server/runtime/Session: cached GUI state for the connection is stale.
@@ -199,6 +201,7 @@ impl ServerConnection {
             pasting_images: HashSet::new(),
             resources: WorkspaceResources::default(),
             runs: Default::default(),
+            pending_layouts: Default::default(),
             agents: Default::default(),
             device_tasks: Default::default(),
             device_teams: Default::default(),
@@ -371,7 +374,7 @@ impl ServerConnection {
         &mut self,
         bootstrap: SessionBootstrap,
     ) -> Result<BootstrapApplication, String> {
-        let previous_layout = self.dock_projection();
+        let previous_layout = self.viewed_layout();
         // Validated before any identity, cursor, terminal or view state changes.
         let change = self.model.apply_bootstrap(bootstrap)?;
         if let (Some(server_id), Some(session_id)) =
@@ -386,7 +389,7 @@ impl ServerConnection {
         self.error = None;
         self.disconnected_at = None;
         Ok(BootstrapApplication {
-            rebuild: previous_layout != self.dock_projection(),
+            rebuild: previous_layout != self.viewed_layout(),
             recovery: change.recovery,
             authority_changed: change.authority_changed,
         })
@@ -421,13 +424,13 @@ impl ServerConnection {
     }
 
     /// What this connection shows of the structure: the Dock's layout and the viewers. A
-    /// retarget changes the viewers and nothing the Dock projection sees.
+    /// retarget changes the viewers and nothing the Dock's layout has.
     pub(super) fn shown(&self) -> (Option<PaneLayout>, Vec<(PaneId, Viewer)>) {
-        (self.dock_projection(), self.presented_viewer())
+        (self.viewed_layout(), self.presented_viewer())
     }
 
     /// The viewer Panes of the Tab this Client shows, and what each shows (ADR 0078). A
-    /// retarget changes them and nothing the Dock projection sees.
+    /// retarget changes them and nothing the Dock's layout has.
     pub(super) fn presented_viewer(&self) -> Vec<(PaneId, Viewer)> {
         let Some(session) = self.session() else {
             return Vec::new();
@@ -438,7 +441,8 @@ impl ServerConnection {
             .unwrap_or_default()
     }
 
-    pub(super) fn dock_projection(&self) -> Option<PaneLayout> {
+    /// The Server's layout of the Tab this Client shows, or the Pane it shows zoomed.
+    pub(super) fn viewed_layout(&self) -> Option<PaneLayout> {
         let session = self.session()?;
         let (_, tab_id) = self.viewed(session)?;
         let tab = session.tab(tab_id)?;

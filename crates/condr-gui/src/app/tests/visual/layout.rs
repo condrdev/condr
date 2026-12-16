@@ -172,7 +172,7 @@ fn unsynchronized_dock_resize_restores_the_authoritative_projection() {
             let session = condr.active_session().unwrap();
             session.tab(tab_id).is_some_and(|tab| {
                 tab.panes().len() == 2
-                    && condr.dock_surfaces[&surface_key].projection.as_ref()
+                    && condr.dock_surfaces[&surface_key].installed.as_ref()
                         == Some(tab.layout().unwrap())
             })
         })
@@ -233,10 +233,9 @@ fn unsynchronized_dock_resize_restores_the_authoritative_projection() {
         "the rejected local resize should be restored once"
     );
     assert!(window.read(|app| {
-        let surface = &view.read(app).dock_surfaces[&surface_key];
-        surface.pending_projection_request.is_none()
-            && surface.pending_projection_applied_sequence.is_none()
-            && surface.projection.as_ref() == Some(&authoritative_layout)
+        let condr = view.read(app);
+        !condr.connection(1).unwrap().pending_layouts.any()
+            && condr.dock_surfaces[&surface_key].installed.as_ref() == Some(&authoritative_layout)
     }));
     let first = window.debug_bounds(terminal_selector(panes[0])).unwrap();
     let second = window.debug_bounds(terminal_selector(panes[1])).unwrap();

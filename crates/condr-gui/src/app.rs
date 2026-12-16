@@ -24,6 +24,7 @@ mod notifications;
 mod open_in;
 mod outbox;
 mod pane_drop;
+mod pending_layouts;
 mod ports;
 mod power;
 mod presentation;
