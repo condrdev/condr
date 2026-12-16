@@ -18,20 +18,6 @@ fn pastes(received: &std::sync::mpsc::Receiver<ClientMessage>, pane_id: PaneId) 
         .collect()
 }
 
-/// Sends the GUI's messages to the returned receiver instead of the Server.
-fn capture_outgoing(
-    window: &mut VisualTestContext,
-    view: &Entity<Condr>,
-) -> std::sync::mpsc::Receiver<ClientMessage> {
-    let (outgoing, received) = std::sync::mpsc::channel();
-    window.update(|_, cx| {
-        view.update(cx, |this, _| {
-            this.connection_mut(1).unwrap().capture_outgoing(outgoing);
-        });
-    });
-    received
-}
-
 /// On a local Pane, files from the system's file manager go in as their own paths, quoted
 /// where a shell would split them, and a Files row dragged there as the entry's path on the
 /// Device, both through GPUI's own drag and drop (ADR 0096).

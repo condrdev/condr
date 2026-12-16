@@ -265,8 +265,8 @@ fn a_reconnect_forgets_the_link_under_the_mouse() {
     });
 }
 
-/// A repository save in flight when the connection drops is never answered: once the GUI
-/// reconnects, leaving Settings waits on it no more, as after a refused save.
+/// A repository save in flight when the connection drops is never answered: leaving
+/// Settings waits on it no more, as after a refused save, and the GUI reconnects.
 #[test]
 fn a_reconnect_forgets_the_saves_it_was_waiting_on() {
     let _serial_guard = acquire_visual_test_lock();
@@ -297,6 +297,89 @@ fn a_reconnect_forgets_the_saves_it_was_waiting_on() {
         "the GUI did not reconnect"
     );
     window.read(|app| assert!(view.read(app).settings_leave.is_none()));
+}
+
+/// OK's save in Run Configurations is lost with the connection that sent it: OK takes a
+/// click again as soon as the connection drops, as after a refused save, rather than
+/// spinning until the GUI reconnects.
+#[test]
+fn a_dropped_connection_stops_run_configurations_waiting_on_its_save() {
+    let _serial_guard = acquire_visual_test_lock();
+    let temp = TestDirectory::new("run-save-dropped");
+    let repository = temp.0.join("repository");
+    std::fs::create_dir_all(&repository).unwrap();
+    run_git(&repository, ["init", "--initial-branch", "main"]);
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    window.update(|_, cx| {
+        view.update(cx, |this, _| {
+            this.send_layout(LayoutCommand::CreateWorkspace {
+                name: None,
+                root_directory: repository.clone(),
+            });
+        });
+    });
+    let mut workspace = None;
+    assert!(wait_until(window, |window| {
+        window.read(|app| {
+            workspace = view
+                .read(app)
+                .presented()
+                .map(|(_, _, workspace_id, _)| workspace_id);
+            workspace.is_some()
+        })
+    }));
+    let workspace = workspace.unwrap();
+    window.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.open_run_configurations(1, workspace, window, cx)
+        })
+    });
+    let shown = |window: &mut VisualTestContext, selector: &'static str| {
+        window.update(|window, cx| _ = window.draw(cx));
+        window.debug_bounds(selector)
+    };
+    assert!(wait_until(window, |window| {
+        shown(window, "run-configurations-add").is_some()
+    }));
+    let add = shown(window, "run-configurations-add").unwrap();
+    window.simulate_click(add.center(), Modifiers::default());
+    window.simulate_input("dev");
+    let command = shown(window, "run-configuration-command").unwrap();
+    window.simulate_click(command.center(), Modifiers::default());
+    window.simulate_input("echo dev");
+
+    // The Server never sees the save, so only the dropped connection can end the wait.
+    let outgoing = capture_outgoing(window, &view);
+    window.update(|window, cx| window.dispatch_action(Box::new(Confirm { secondary: false }), cx));
+    let request_id = outgoing
+        .try_iter()
+        .find_map(|message| match message {
+            ClientMessage::Workspace {
+                request_id,
+                request: condr_core::protocol::WorkspaceRequest::SaveRunConfigurations { .. },
+                ..
+            } => Some(request_id),
+            _ => None,
+        })
+        .expect("OK sent the save");
+    let waiting = |window: &mut VisualTestContext| {
+        window.read(|app| {
+            view.read(app)
+                .run
+                .configurations
+                .as_ref()
+                .is_some_and(|dialog| dialog.waits_for(1, request_id))
+        })
+    };
+    assert!(waiting(window), "OK waits on its save");
+    window.update(|_, cx| {
+        view.update(cx, |this, _| {
+            _ = this.mark_disconnected(1, 0, "the network dropped".into());
+        });
+    });
+    assert!(!waiting(window), "the save went with the connection");
 }
 
 /// Disconnecting by hand loses the answers to the saves in flight as a dropped connection

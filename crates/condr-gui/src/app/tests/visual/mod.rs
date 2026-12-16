@@ -144,6 +144,20 @@ fn start_server_with_config(config: ServerConfig) -> TestServer {
     }
 }
 
+/// Sends the GUI's messages to the returned receiver instead of the Server.
+fn capture_outgoing(
+    window: &mut VisualTestContext,
+    view: &Entity<Condr>,
+) -> std::sync::mpsc::Receiver<ClientMessage> {
+    let (outgoing, received) = std::sync::mpsc::channel();
+    window.update(|_, cx| {
+        view.update(cx, |this, _| {
+            this.connection_mut(1).unwrap().capture_outgoing(outgoing);
+        });
+    });
+    received
+}
+
 fn connected_condr(cx: &mut TestAppContext) -> (Entity<Condr>, &mut VisualTestContext, TestServer) {
     let (server, endpoint) = start_server();
     connected_condr_with(cx, server, endpoint)

@@ -318,6 +318,7 @@ impl Condr {
         let dropped = self.drop_pending_layouts(key);
         clear_pending_sizes_for_bootstrap(&mut self.pending_sizes, key);
         self.forget_file_saves(key);
+        self.forget_repository_saves(key);
         dropped
     }
 
