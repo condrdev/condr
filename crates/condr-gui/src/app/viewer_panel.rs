@@ -6,12 +6,18 @@ use super::terminal_panel::{INNER_RADIUS, pane_controls};
 use super::*;
 use crate::widgets::viewer_header::pane_header_bar;
 use condr_core::PaneContent;
+use gpui_kit::component::diff::DiffState;
 use rust_i18n::t;
 
 pub(super) struct ViewerPanel {
     connection_key: ConnectionKey,
     pane_id: PaneId,
     owner: WeakEntity<Condr>,
+    /// What the viewer shows lives on `Condr`, which notifies when it changes.
+    _owner_changed: Option<Subscription>,
+    /// A Diff's state is no view: its scrolling, folds and highlighting reach only those
+    /// observing it.
+    diff_changed: Option<(EntityId, Subscription)>,
     pub(super) focus_handle: FocusHandle,
 }
 
@@ -25,8 +31,19 @@ impl ViewerPanel {
         Self {
             connection_key,
             pane_id,
+            _owner_changed: owner
+                .upgrade()
+                .map(|owner| cx.observe(&owner, |_, _, cx| cx.notify())),
             owner,
+            diff_changed: None,
             focus_handle: cx.focus_handle(),
+        }
+    }
+
+    fn observe_diff(&mut self, diff: Option<Entity<DiffState>>, cx: &mut Context<Self>) {
+        if self.diff_changed.as_ref().map(|(id, _)| *id) != diff.as_ref().map(Entity::entity_id) {
+            self.diff_changed =
+                diff.map(|diff| (diff.entity_id(), cx.observe(&diff, |_, _, cx| cx.notify())));
         }
     }
 }
@@ -59,12 +76,18 @@ impl Render for ViewerPanel {
         let focus = self.focus_handle.clone();
         // The viewers draw from Condr's state; a Dock panel renders after Condr has, so
         // Condr is free to update here.
-        let card = self
-            .owner
-            .update(cx, |app, cx| {
-                app.render_viewer_pane(key, pane_id, &focus, window, cx)
-            })
-            .unwrap_or_else(|_| div().into_any_element());
+        let rendered = self.owner.update(cx, |app, cx| {
+            let card = app.render_viewer_pane(key, pane_id, &focus, window, cx);
+            let diff = app.diff_pane.viewers.get(&(key, pane_id));
+            (card, diff.map(|viewer| viewer.state.clone()))
+        });
+        let card = match rendered {
+            Ok((card, diff)) => {
+                self.observe_diff(diff, cx);
+                card
+            }
+            Err(_) => div().into_any_element(),
+        };
         div().size_full().track_focus(&focus).child(card)
     }
 }

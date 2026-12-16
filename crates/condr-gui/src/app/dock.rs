@@ -148,6 +148,21 @@ impl TabGroupRenderer for CondrTabGroupRenderer {
             .overflow_hidden()
     }
 
+    /// Cached, as Kit's own skin places it: a frame of one Pane, or anything else that
+    /// draws the window again, leaves the Panes that did not change as they were drawn.
+    /// Base's default renders every Pane on every frame.
+    fn render_active_panel(
+        &self,
+        panel: AnyView,
+        _: &gpui_kit::component::dock::TabGroupContext,
+        _: &mut Window,
+        _: &mut App,
+    ) -> AnyElement {
+        panel
+            .cached(StyleRefinement::default().size_full())
+            .into_any_element()
+    }
+
     /// The placeholder while a Pane header hovers this group: base picks the half it
     /// covers (or the whole group for a swap), springs carry it from one zone to the
     /// next. Base draws nothing itself and the Kit skin is crate-private, so this is

@@ -136,6 +136,69 @@ fn a_working_agents_fade_renders_no_view_again() {
     );
 }
 
+fn panel_renders(window: &mut VisualTestContext, view: &Entity<Condr>, pane_id: PaneId) -> usize {
+    window.read(|app| view.read(app).panels[&(1, pane_id)].read(app).renders)
+}
+
+/// A terminal frame renders only the Pane it belongs to: the one beside it draws from the
+/// window's last frame until it or `Condr` changes.
+#[test]
+fn a_terminal_frame_leaves_the_pane_beside_it_alone() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let first = workspace_with_a_pane(window, &view);
+    window.update(|_, cx| {
+        view.update(cx, |this, _| {
+            this.send_layout(LayoutCommand::SplitPane {
+                focus: false,
+                pane_id: first,
+                direction: SplitDirection::Horizontal,
+            });
+        });
+    });
+    let mut second = None;
+    assert!(wait_until(window, |window| {
+        second = window.read(|app| {
+            let session = view.read(app).active_session()?;
+            let tab = session.workspaces().first()?.tabs().first()?;
+            tab.panes()
+                .iter()
+                .map(|pane| pane.id())
+                .find(|id| *id != first)
+        });
+        second.is_some_and(|second| {
+            window.debug_bounds(terminal_selector(second)).is_some()
+                && window.read(|app| view.read(app).terminal(1, second).is_some())
+        })
+    }));
+    let second = second.unwrap();
+    window.run_until_parked();
+    window.update(|window, cx| _ = window.draw(cx));
+
+    let first_before = panel_renders(window, &view, first);
+    let second_before = panel_renders(window, &view, second);
+    for _ in 0..5 {
+        deliver_frame(window, &view, first);
+        window.update(|window, cx| _ = window.draw(cx));
+    }
+    assert!(panel_renders(window, &view, first) > first_before);
+    assert_eq!(
+        panel_renders(window, &view, second),
+        second_before,
+        "a frame of one Pane rendered the other"
+    );
+
+    window.update(|_, cx| view.update(cx, |_, cx| cx.notify()));
+    window.update(|window, cx| _ = window.draw(cx));
+    assert_eq!(
+        panel_renders(window, &view, second),
+        second_before + 1,
+        "a change to Condr renders every Pane once"
+    );
+}
+
 fn right_sidebar_renders(window: &mut VisualTestContext, view: &Entity<Condr>) -> usize {
     window.read(|app| view.read(app).right_sidebar_render_count.get())
 }

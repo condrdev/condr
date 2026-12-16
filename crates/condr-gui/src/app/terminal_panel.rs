@@ -13,6 +13,8 @@ pub(super) struct TerminalPanel {
     connection_key: ConnectionKey,
     pane_id: PaneId,
     owner: WeakEntity<Condr>,
+    /// Most of what the Panel shows lives on `Condr`, which notifies when it changes.
+    _owner_changed: Option<Subscription>,
     pub(super) focus_handle: FocusHandle,
     pub(super) render_cache: Rc<RefCell<TerminalRenderCache>>,
     pub(super) scroll_remainder: Rc<RefCell<Point<f32>>>,
@@ -27,6 +29,10 @@ pub(super) struct TerminalPanel {
     cursor_blink_hidden: bool,
     /// Runs only while the focused cursor asks to blink; dropping it stops the blink.
     _cursor_blink: Option<Task<()>>,
+    /// How many times the Panel rendered, for the tests that it renders only when what it
+    /// shows changed.
+    #[cfg(all(test, feature = "test-support"))]
+    pub(super) renders: usize,
 }
 
 /// The gap between the Pane's border and its grid, painted as the terminal's background.
@@ -45,6 +51,9 @@ impl TerminalPanel {
         Self {
             connection_key,
             pane_id,
+            _owner_changed: owner
+                .upgrade()
+                .map(|owner| cx.observe(&owner, |_, _, cx| cx.notify())),
             owner,
             focus_handle: cx.focus_handle(),
             render_cache: Rc::new(RefCell::new(TerminalRenderCache::default())),
@@ -56,6 +65,8 @@ impl TerminalPanel {
             ime_terminal_revision: None,
             cursor_blink_hidden: false,
             _cursor_blink: None,
+            #[cfg(all(test, feature = "test-support"))]
+            renders: 0,
         }
     }
 
@@ -107,6 +118,10 @@ impl BasePanel for TerminalPanel {
 
 impl Render for TerminalPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(all(test, feature = "test-support"))]
+        {
+            self.renders += 1;
+        }
         let handle = window.window_handle();
         if self
             .focus_subscriptions

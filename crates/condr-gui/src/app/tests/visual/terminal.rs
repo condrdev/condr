@@ -1384,7 +1384,13 @@ fn terminal_clipboard_image_gesture_preserves_fallback_and_captures_the_target()
     window.update(|_, cx| {
         view.update(cx, |this, cx| {
             let generation = this.connection(key).unwrap().connect_generation;
-            this.handle_incoming(key, generation, Incoming::ImageSent(pane_id), cx);
+            // As the connection's loop does with what it answers.
+            if this
+                .handle_incoming(key, generation, Incoming::ImageSent(pane_id), cx)
+                .notify
+            {
+                cx.notify();
+            }
         })
     });
     window.update(|window, cx| _ = window.draw(cx));
