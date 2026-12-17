@@ -18,6 +18,7 @@ pub(crate) use generated::*;
 
 mod admin;
 mod agent;
+mod calls;
 mod files;
 mod git;
 mod handshake;

@@ -124,7 +124,7 @@ fn worktree(
                 // A remote start point is only as fresh as its last fetch.
                 let fetched = client
                     .git_branches(parent, true, Some(start.clone()))?
-                    .map_err(|reason| CliError::new("rejected", reason))?;
+                    .map_err(|failure| CliError::new("rejected", failure.message))?;
                 warnings.extend(fetched.fetch_error);
             }
             let LayoutResult::WorkspaceCreated {
@@ -188,7 +188,7 @@ fn worktree(
             let parent = parent_workspace(client, device, parent)?;
             let branches = client
                 .git_branches(parent, false, None)?
-                .map_err(|reason| CliError::new("rejected", reason))?;
+                .map_err(|failure| CliError::new("rejected", failure.message))?;
             let session = client.session()?;
             let worktrees: Vec<Value> = branches
                 .worktrees

@@ -31,3 +31,5 @@ Tests: the handshake decode-golden fixtures, one with an unknown field, and one 
 > ADR 0061 adds `stream.proto`, the messages of a Stream connection, and the `streams` member of `ClientHandshake`. The protocol stays `1`; an older Server refuses that handshake as malformed and closes the connection, and like ADR 0059's request it is not gated until the protocol is raised.
 
 > ADR 0068 keeps a Server's Tasks in SQLite rather than protobuf, renaming an unreadable or newer database aside as this decision does for files it cannot restore. Tasks cross the wire as protobuf only to a Client that says `tasks` in `Hello`, the second Client hint after ADR 0047's `push`, so an older Client never meets a record or event it does not know.
+
+> ADR 0104 puts every request a Client waits on into Calls: methods of a protobuf `service`, one envelope that carries the Server, the Session and an id, one answer each and one `Failure{kind, message, details}`, with `Welcome` listing the methods; the flat request and reply members stay only for a 0.3.3 peer.

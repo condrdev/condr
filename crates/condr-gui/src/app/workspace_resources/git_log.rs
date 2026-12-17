@@ -4,7 +4,7 @@
 
 use super::Fetched;
 use crate::app::outbox::Outbox;
-use condr_core::protocol::WorkspaceRequest;
+use condr_core::protocol::{GitCommitBranchesRequest, GitCommitRequest, GitLogRequest, GitRequest};
 use condr_core::{CommitDetails, GIT_LOG_PAGE, GitLog, LogFilter, LogStart, PaneId, WorkspaceId};
 use relative_path::RelativePathBuf;
 use std::collections::{HashMap, HashSet};
@@ -58,13 +58,11 @@ impl DeviceGitLog {
         (workspace_id, commit): CommitSlot,
         repository: RelativePathBuf,
     ) {
-        if let Some(request_id) = outbox.workspace(
+        if let Some(request_id) = outbox.call(GitRequest::GetGitCommit(GitCommitRequest {
             workspace_id,
-            WorkspaceRequest::GitCommit {
-                commit: commit.clone(),
-                repository,
-            },
-        ) {
+            commit: commit.clone(),
+            repository,
+        })) {
             self.commits.asked((workspace_id, commit), request_id);
         }
     }
@@ -87,13 +85,13 @@ impl DeviceGitLog {
         (workspace_id, commit): CommitSlot,
         repository: RelativePathBuf,
     ) {
-        if let Some(request_id) = outbox.workspace(
-            workspace_id,
-            WorkspaceRequest::GitCommitBranches {
+        if let Some(request_id) =
+            outbox.call(GitRequest::GetGitCommitBranches(GitCommitBranchesRequest {
+                workspace_id,
                 commit: commit.clone(),
                 repository,
-            },
-        ) {
+            }))
+        {
             self.commit_branches
                 .asked((workspace_id, commit), request_id);
         }
@@ -233,17 +231,15 @@ impl<K: Copy + Eq + Hash> LogPages<K> {
         } else {
             (Vec::new(), 0)
         };
-        if let Some(request_id) = outbox.workspace(
+        if let Some(request_id) = outbox.call(GitRequest::GetGitLog(GitLogRequest {
             workspace_id,
-            WorkspaceRequest::GitLog {
-                from,
-                start,
-                filter,
-                skip,
-                limit: GIT_LOG_PAGE,
-                repository,
-            },
-        ) {
+            from,
+            start,
+            filter,
+            skip,
+            limit: GIT_LOG_PAGE,
+            repository,
+        })) {
             self.pending.insert(key, (request_id, skip));
         }
     }

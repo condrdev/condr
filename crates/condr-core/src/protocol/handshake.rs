@@ -104,6 +104,9 @@ pub struct Welcome {
     pub device_name: String,
     /// The Server's step of a pairing code's exchange (ADR 0098).
     pub pairing: Option<PairingStep>,
+    /// Every Call method this Server answers (ADR 0104). Empty from a Server that
+    /// predates Calls, which a Client asks with flat members instead, compat(0.3.3).
+    pub methods: Vec<String>,
 }
 
 impl Welcome {
@@ -123,6 +126,10 @@ impl Welcome {
             min_client_protocol: MIN_CLIENT_PROTOCOL,
             device_name,
             pairing: None,
+            methods: super::METHODS
+                .iter()
+                .map(|method| (*method).to_owned())
+                .collect(),
         }
     }
 }

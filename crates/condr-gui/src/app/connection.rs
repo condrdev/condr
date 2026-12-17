@@ -3,6 +3,10 @@ use super::*;
 pub(super) enum Incoming {
     Bootstrap(SessionBootstrap),
     Message(ServerMessage),
+    /// A Call's answer, with the request it answers (ADR 0104).
+    Answer(Answer),
+    /// A failure that answers no Call.
+    Failure(condr_core::protocol::Failure),
     VisualReady(u64),
     TerminalResync,
     /// A `PasteImage` for this Pane has left the writer, or failed before it could: the
@@ -28,6 +32,8 @@ impl From<condr_client::Incoming> for Incoming {
         match incoming {
             condr_client::Incoming::Bootstrap(bootstrap) => Self::Bootstrap(bootstrap),
             condr_client::Incoming::Message(message) => Self::Message(message),
+            condr_client::Incoming::Answer(answer) => Self::Answer(answer),
+            condr_client::Incoming::Failure(failure) => Self::Failure(failure),
             condr_client::Incoming::VisualReady(generation) => Self::VisualReady(generation),
             condr_client::Incoming::TerminalResync => Self::TerminalResync,
             condr_client::Incoming::Disconnected(reason) => Self::Disconnected(reason),
@@ -101,7 +107,7 @@ impl ClientIo {
             outgoing,
             visual: visual_slot,
         } = condr_client::ConnectionIo::start(
-            connection.into_stream(),
+            connection,
             initial_server_id,
             initial_session_id,
             deliver,

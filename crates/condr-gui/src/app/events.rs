@@ -15,6 +15,109 @@ impl Condr {
         effect
     }
 
+    /// A Call's answer (ADR 0104), to the feature that asked.
+    fn call_answered(
+        &mut self,
+        key: ConnectionKey,
+        index: usize,
+        answer: Answer,
+        cx: &mut Context<Self>,
+    ) -> IncomingEffect {
+        let message = |failure: condr_core::protocol::Failure| failure.message;
+        match answer {
+            Answer::GetGitDiff {
+                id,
+                request,
+                outcome,
+            } => {
+                if !self.connections[index].diffs.diff_answered(
+                    id,
+                    request.workspace_id,
+                    request.path,
+                    outcome.map_err(message),
+                ) {
+                    return IncomingEffect::default();
+                }
+                IncomingEffect {
+                    rebuild: self.presents(key),
+                    notify: true,
+                    ..IncomingEffect::default()
+                }
+            }
+            // An older Server refusing the change marks' request: nobody asked for the marks,
+            // so nothing is reported, and the strip they kept goes (ADR 0050).
+            Answer::GetGitOldFile {
+                outcome: Err(failure),
+                ..
+            } if failure.is(condr_core::protocol::kind::UNSUPPORTED) => {
+                self.connections[index].diffs.refused_old_file();
+                IncomingEffect {
+                    rebuild: self.presents(key),
+                    ..IncomingEffect::default()
+                }
+            }
+            Answer::GetGitOldFile {
+                id,
+                request,
+                outcome,
+            } => {
+                if !self.connections[index].diffs.old_file_answered(
+                    request.workspace_id,
+                    &request.path,
+                    id,
+                    outcome.map_err(message),
+                ) {
+                    return IncomingEffect::default();
+                }
+                IncomingEffect {
+                    rebuild: self.presents(key),
+                    ..IncomingEffect::default()
+                }
+            }
+            Answer::GetGitLog { id, outcome, .. } => IncomingEffect {
+                notify: self.connections[index]
+                    .git_log
+                    .log_answered(id, outcome.map_err(message)),
+                ..IncomingEffect::default()
+            },
+            Answer::GetGitCommit {
+                id,
+                request,
+                outcome,
+            } => {
+                if !self.connections[index].git_log.commit_answered(
+                    (request.workspace_id, request.commit),
+                    id,
+                    outcome.map_err(message),
+                ) {
+                    return IncomingEffect::default();
+                }
+                // A Diff Pane on this commit takes its status and message from it.
+                IncomingEffect {
+                    rebuild: self.presents(key),
+                    notify: true,
+                    ..IncomingEffect::default()
+                }
+            }
+            Answer::GetGitBranches { id, outcome, .. } => IncomingEffect {
+                notify: self.land_branches(key, id, outcome.map_err(message), cx),
+                ..IncomingEffect::default()
+            },
+            Answer::GetGitCommitBranches {
+                id,
+                request,
+                outcome,
+            } => IncomingEffect {
+                notify: self.connections[index].git_log.commit_branches_answered(
+                    (request.workspace_id, request.commit),
+                    id,
+                    outcome.map_err(message),
+                ),
+                ..IncomingEffect::default()
+            },
+        }
+    }
+
     fn apply_incoming(
         &mut self,
         key: ConnectionKey,
@@ -37,6 +140,15 @@ impl Condr {
                 return self.bootstrap_received(key, index, bootstrap, cx);
             }
             Incoming::Message(message) => message,
+            Incoming::Answer(answer) => return self.call_answered(key, index, answer, cx),
+            // A Call sent without an id failed: nothing waits on it.
+            Incoming::Failure(failure) => {
+                self.report_error(failure.message, cx);
+                return IncomingEffect {
+                    notify: true,
+                    ..IncomingEffect::default()
+                };
+            }
             Incoming::TerminalResync => {
                 let notify = self.connections[index].request_snapshot();
                 return IncomingEffect {
@@ -120,17 +232,6 @@ impl Condr {
                 reason,
                 kind,
             } => self.layout_rejected(index, (server_id, session_id), request_id, reason, kind, cx),
-            // An older Server refusing the change marks' request: nobody asked for the marks,
-            // so nothing is reported, and the strip they kept goes (ADR 0050).
-            ServerMessage::Error { message }
-                if message == condr_core::protocol::UNSUPPORTED_REQUEST
-                    && self.connections[index].diffs.refused_old_file() =>
-            {
-                IncomingEffect {
-                    rebuild: self.presents(key),
-                    ..IncomingEffect::default()
-                }
-            }
             // A Server that predates Teams refusing a Team request: the Experts page says so
             // on that Device (ADR 0082).
             ServerMessage::Error { message }
@@ -156,53 +257,15 @@ impl Condr {
                     ..IncomingEffect::default()
                 }
             }
-            ServerMessage::GitDiff {
-                request_id,
-                workspace_id,
-                path,
-                result,
-            } => {
-                if !self.connections[index].diffs.diff_answered(
-                    request_id,
-                    workspace_id,
-                    path,
-                    result,
-                ) {
-                    return IncomingEffect::default();
-                }
-                IncomingEffect {
-                    rebuild: self.presents(key),
-                    notify: true,
-                    ..IncomingEffect::default()
-                }
-            }
-            ServerMessage::GitOldFile {
-                request_id,
-                workspace_id,
-                path,
-                result,
-            } => {
-                if !self.connections[index].diffs.old_file_answered(
-                    workspace_id,
-                    &path,
-                    request_id,
-                    result,
-                ) {
-                    return IncomingEffect::default();
-                }
-                IncomingEffect {
-                    rebuild: self.presents(key),
-                    ..IncomingEffect::default()
-                }
-            }
-            ServerMessage::GitLog {
-                request_id, result, ..
-            } => IncomingEffect {
-                notify: self.connections[index]
-                    .git_log
-                    .log_answered(request_id, result),
-                ..IncomingEffect::default()
-            },
+            // A 0.3.3 Server's answers to Calls, which condr-client turns into Answers, and a
+            // Reply to no Call in flight.
+            ServerMessage::GitDiff { .. }
+            | ServerMessage::GitOldFile { .. }
+            | ServerMessage::GitLog { .. }
+            | ServerMessage::GitCommit { .. }
+            | ServerMessage::GitBranches { .. }
+            | ServerMessage::GitCommitBranches { .. }
+            | ServerMessage::Reply(_) => IncomingEffect::default(),
             ServerMessage::WorktreeReady { copy_failures, .. } => {
                 self.worktree_ready(copy_failures, cx);
                 IncomingEffect::default()
@@ -233,45 +296,6 @@ impl Condr {
                 ),
                 ..IncomingEffect::default()
             },
-            ServerMessage::GitBranches {
-                request_id, result, ..
-            } => IncomingEffect {
-                notify: self.land_branches(key, request_id, result, cx),
-                ..IncomingEffect::default()
-            },
-            ServerMessage::GitCommitBranches {
-                request_id,
-                workspace_id,
-                commit,
-                result,
-            } => IncomingEffect {
-                notify: self.connections[index].git_log.commit_branches_answered(
-                    (workspace_id, commit),
-                    request_id,
-                    result,
-                ),
-                ..IncomingEffect::default()
-            },
-            ServerMessage::GitCommit {
-                request_id,
-                workspace_id,
-                commit,
-                result,
-            } => {
-                if !self.connections[index].git_log.commit_answered(
-                    (workspace_id, commit),
-                    request_id,
-                    result,
-                ) {
-                    return IncomingEffect::default();
-                }
-                // A Diff Pane on this commit takes its status and message from it.
-                IncomingEffect {
-                    rebuild: self.presents(key),
-                    notify: true,
-                    ..IncomingEffect::default()
-                }
-            }
             ServerMessage::Directory {
                 request_id,
                 workspace_id,

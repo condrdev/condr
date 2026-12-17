@@ -1,6 +1,7 @@
 mod admin;
 mod agents;
 mod bootstrap;
+mod calls;
 mod client;
 mod clipboard_image;
 mod clones;

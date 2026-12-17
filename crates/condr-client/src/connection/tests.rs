@@ -100,6 +100,12 @@ fn answering(replies: &[ServerMessage]) -> ClientConnection<Replies> {
         server_build: String::new(),
         server_device_name: String::new(),
         next_request_id: 1,
+        calls: CallTable::new(&Welcome::new(
+            condr_core::protocol::ServerId(1),
+            condr_core::protocol::SessionId(1),
+            None,
+            String::new(),
+        )),
         notices: Vec::new(),
     }
 }

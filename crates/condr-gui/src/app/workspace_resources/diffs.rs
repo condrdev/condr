@@ -4,7 +4,7 @@
 
 use super::{CommitPath, Fetched, OldFilePath, ResourcePath};
 use crate::app::outbox::Outbox;
-use condr_core::protocol::{DiffBase, WorkspaceRequest};
+use condr_core::protocol::{DiffBase, GitDiffRequest, GitOldFileRequest, GitRequest};
 use condr_core::{FileDiff, OldFile, WorkspaceId};
 use relative_path::{RelativePath, RelativePathBuf};
 use std::collections::{HashMap, HashSet};
@@ -23,10 +23,7 @@ pub(in crate::app) struct DeviceDiffs {
     /// at; `None` marks nothing.
     old_files: Fetched<OldFilePath, (u64, Option<Arc<str>>)>,
     old_files_generation: u64,
-    /// `GitOldFile` requests sent and not answered, dropped ones included: an older Server
-    /// answers each with a bare `Error` that names no request.
-    old_files_in_flight: u32,
-    /// The Server refused `GitOldFile`, so it is older; asked no more until a Bootstrap.
+    /// The Server refused `GetGitOldFile`, so it is older; asked no more until a Bootstrap.
     old_files_unsupported: bool,
     #[cfg(test)]
     old_file_requests: u32,
@@ -63,15 +60,13 @@ impl DeviceDiffs {
         path: RelativePathBuf,
         against: DiffBase,
     ) {
-        if let Some(request_id) = outbox.workspace(
+        if let Some(request_id) = outbox.call(GitRequest::GetGitDiff(GitDiffRequest {
             workspace_id,
-            WorkspaceRequest::GitDiff {
-                path: path.clone(),
-                against,
-                full_context: true,
-                commit: None,
-            },
-        ) {
+            path: path.clone(),
+            against,
+            full_context: true,
+            commit: None,
+        })) {
             self.diffs.asked((workspace_id, path), request_id);
         }
     }
@@ -95,15 +90,13 @@ impl DeviceDiffs {
     /// Asks for one file of one commit, with every line as context.
     pub(in crate::app) fn request_commit_diff(&mut self, outbox: &mut Outbox, slot: CommitPath) {
         let (workspace_id, commit, path) = slot.clone();
-        if let Some(request_id) = outbox.workspace(
+        if let Some(request_id) = outbox.call(GitRequest::GetGitDiff(GitDiffRequest {
             workspace_id,
-            WorkspaceRequest::GitDiff {
-                path,
-                against: DiffBase::Head,
-                full_context: true,
-                commit: Some(commit),
-            },
-        ) {
+            path,
+            against: DiffBase::Head,
+            full_context: true,
+            commit: Some(commit),
+        })) {
             self.pending_commit_diffs.insert(request_id, slot);
         }
     }
@@ -133,9 +126,11 @@ impl DeviceDiffs {
     /// Asks for the side `slot` compares its file with.
     pub(in crate::app) fn request_old_file(&mut self, outbox: &mut Outbox, slot: OldFilePath) {
         let (workspace_id, path, against) = slot.clone();
-        if let Some(request_id) =
-            outbox.workspace(workspace_id, WorkspaceRequest::GitOldFile { path, against })
-        {
+        if let Some(request_id) = outbox.call(GitRequest::GetGitOldFile(GitOldFileRequest {
+            workspace_id,
+            path,
+            against,
+        })) {
             self.asked_old_file(slot, request_id);
         }
     }
@@ -143,7 +138,6 @@ impl DeviceDiffs {
     /// `slot`'s old side waits on `request_id`; a test pretends one was sent this way.
     pub(in crate::app) fn asked_old_file(&mut self, slot: OldFilePath, request_id: u64) {
         self.old_files.asked(slot, request_id);
-        self.old_files_in_flight += 1;
         #[cfg(test)]
         {
             self.old_file_requests += 1;
@@ -183,7 +177,6 @@ impl DeviceDiffs {
         request_id: u64,
         result: Result<OldFile, String>,
     ) -> bool {
-        self.old_files_in_flight = self.old_files_in_flight.saturating_sub(1);
         let Some(slot) = self
             .old_files
             .pending
@@ -212,24 +205,16 @@ impl DeviceDiffs {
         true
     }
 
-    /// Whether a bare "does not support" `Error` is an older Server refusing `GitOldFile`:
-    /// one is in flight. That Server is not asked again (ADR 0050).
-    pub(in crate::app) fn refused_old_file(&mut self) -> bool {
-        if self.old_files_in_flight == 0 {
-            return false;
-        }
-        self.old_files_in_flight -= 1;
+    /// An older Server refused `GetGitOldFile`: it is not asked again (ADR 0050).
+    pub(in crate::app) fn refused_old_file(&mut self) {
         self.old_files_unsupported = true;
         self.old_files.clear_pending();
         tracing::debug!("the Server predates change marks");
-        true
     }
 
-    /// Nothing sent on the connection is answered any more. A recovery Bootstrap keeps the
-    /// connection, so only this forgets the `GitOldFile` requests in flight.
+    /// Nothing sent on the connection is answered any more.
     pub(in crate::app) fn connection_closed(&mut self) {
         self.forget_pending();
-        self.old_files_in_flight = 0;
     }
 
     /// A Bootstrap replaced the structure, maybe from another Server: every answer goes, to
@@ -307,7 +292,7 @@ mod tests {
     }
 
     #[test]
-    fn old_files_take_the_latest_answer_and_an_older_servers_refusal_is_theirs() {
+    fn old_files_take_the_latest_answer_and_an_older_server_is_not_asked_again() {
         let workspace = WorkspaceId::from_u64(1);
         let path = RelativePathBuf::from("src/lib.rs");
         let head = (workspace, path.clone(), DiffBase::Head);
@@ -329,25 +314,15 @@ mod tests {
         assert!(diffs.old_file_answered(workspace, &path, 3, Err("gone".into())));
         assert_eq!(diffs.old_file(&head).unwrap().1, None);
 
-        // No request in flight: a bare refusal is someone else's.
-        assert!(!diffs.refused_old_file());
-        // An older Server answers each request with one; it is not asked again.
+        // An older Server refuses the request; it is not asked again.
         diffs.asked_old_file(base.clone(), 4);
-        diffs.invalidate(workspace);
-        assert!(diffs.refused_old_file());
+        diffs.refused_old_file();
         assert!(diffs.old_files_unsupported());
-        assert!(!diffs.refused_old_file());
+        assert!(!diffs.old_file_answered(workspace, &path, 4, Ok(OldFile::None)));
 
         // A Bootstrap may be a different Server.
-        diffs.asked_old_file(head.clone(), 5);
         diffs.bootstrapped();
         assert!(!diffs.old_files_unsupported());
         assert!(diffs.old_file_wanted(&head));
-        // A recovery Bootstrap keeps the connection: a refusal sent before it is still theirs.
-        assert!(diffs.refused_old_file());
-        // A closed connection answers nothing more.
-        diffs.asked_old_file(head.clone(), 6);
-        diffs.connection_closed();
-        assert!(!diffs.refused_old_file());
     }
 }

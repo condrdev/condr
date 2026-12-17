@@ -4,6 +4,7 @@ use super::admin::{
     decode_server_setting, decode_settings, encode_server_setting, encode_settings,
 };
 use super::agent::{decode_agent, decode_agent_result, encode_agent, encode_agent_result};
+use super::calls::{decode_call, decode_reply, encode_call, encode_reply};
 use super::files::{
     decode_browsed_directory, decode_mutation_result, encode_browsed_directory,
     encode_mutation_result,
@@ -380,7 +381,10 @@ impl TryFrom<&ClientMessage> for super::ClientMessage {
                     workspaces: workspaces.iter().map(|id| id.as_u64()).collect(),
                 })
             }
-            ClientMessage::Unknown => return Err("an unknown message cannot be sent".into()),
+            ClientMessage::Call(call) => Message::Call(encode_call(call)?),
+            ClientMessage::UnknownCall { .. } | ClientMessage::Unknown => {
+                return Err("an unknown message cannot be sent".into());
+            }
         };
         Ok(Self {
             message: Some(message),
@@ -535,6 +539,7 @@ fn decode_client_message(message: super::ClientMessage) -> WireResult<ClientMess
             Message::TerminalColors(colors) => {
                 ClientMessage::TerminalColors(decode_terminal_colors(colors)?)
             }
+            Message::Call(call) => decode_call(call)?,
         })
     }
 }
@@ -1170,6 +1175,7 @@ impl TryFrom<&ServerMessage> for super::ServerMessage {
             }
             ServerMessage::ServerStopping => Message::ServerStopping(Empty {}),
             ServerMessage::ServerAdmin(response) => Message::ServerAdmin(response.into()),
+            ServerMessage::Reply(reply) => Message::Reply(encode_reply(reply)),
             ServerMessage::Error { message } => Message::Error(message.clone()),
             ServerMessage::Unknown(_) => return Err("an unknown message cannot be sent".into()),
         };
@@ -1429,6 +1435,7 @@ fn decode_server_message(message: server_message::Message) -> WireResult<ServerM
         },
         Message::ServerStopping(_) => ServerMessage::ServerStopping,
         Message::ServerAdmin(response) => ServerMessage::ServerAdmin(response.try_into()?),
+        Message::Reply(reply) => ServerMessage::Reply(decode_reply(reply)?),
         Message::Error(message) => ServerMessage::Error { message },
     })
 }

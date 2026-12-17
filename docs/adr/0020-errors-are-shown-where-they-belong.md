@@ -13,3 +13,5 @@ Two things are declined. A global Save or an Apply model for Settings was declin
 > ADR 0061 adds the Ports page to the content area's pages, opened from the bottom of the left sidebar and from a remote Device's header; it covers the Tab strip.
 
 > ADR 0068: in Tasks mode, where the sidebar is hidden, a band at the top of the card area names each Device in the scope that is not connected, and the interaction area shows the veil over a retrying Device's Pane.
+
+> ADR 0104: a failed operation is the `Failure` that answers its Call, and goes to the feature that sent it; a Failure that answers no Call, one sent without an id, is a toast and nothing else.

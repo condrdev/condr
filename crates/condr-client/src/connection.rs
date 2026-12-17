@@ -2,10 +2,12 @@
 //! handshake, the initial Bootstrap or overview, and the request/reply helpers the CLI
 //! uses. The transport is the caller's, through [`ServerStream`] and [`Connector`].
 
+use crate::calls::{CallTable, Received};
 use condr_core::protocol::{
-    BootstrapAssembler, ClientHandshake, ClientMessage, FramingError, Hello, LayoutCommand,
-    LayoutResult, PROTOCOL_VERSION, Refusal, ServerMessage, SessionBootstrap, SessionEvent,
-    SessionOverview, Welcome, WorkspaceRequest,
+    Answer, BootstrapAssembler, Call, ClientHandshake, ClientMessage, Failure, FramingError,
+    GitBranchesRequest, GitRequest, Hello, LayoutCommand, LayoutResult, PROTOCOL_VERSION, Refusal,
+    Request, ServerMessage, SessionBootstrap, SessionEvent, SessionOverview, Welcome,
+    WorkspaceRequest,
 };
 use condr_core::{PaneId, Session, TerminalCommand};
 use std::collections::HashSet;
@@ -193,6 +195,8 @@ pub struct ClientConnection<S> {
     /// The Server's machine name, from its `Welcome`; empty from an older Server.
     server_device_name: String,
     next_request_id: u64,
+    /// The Calls sent and not answered (ADR 0104).
+    calls: CallTable,
     /// What the Server said the asker should hear while answering (ADR 0085), until taken.
     notices: Vec<String>,
 }
@@ -282,6 +286,7 @@ impl<S: ServerStream> ClientConnection<S> {
         cancellation: Cancellation<S>,
     ) -> io::Result<Self> {
         let (mut stream, welcome) = Self::welcome(stream, hello)?;
+        let calls = CallTable::new(&welcome);
         let session_id = welcome.session_id;
         let server_build = welcome.build;
         let server_device_name = welcome.device_name;
@@ -348,6 +353,7 @@ impl<S: ServerStream> ClientConnection<S> {
             server_build,
             server_device_name,
             next_request_id: 1,
+            calls,
             notices: Vec::new(),
         })
     }
@@ -477,6 +483,28 @@ impl<S: ServerStream> ClientConnection<S> {
         self.request(&message, |_, reply| pick(request_id, reply).map(Ok))
     }
 
+    /// One Call (ADR 0104), read until its answer, keeping the notices heard meanwhile.
+    pub fn call(&mut self, request: impl Into<Request>) -> io::Result<Answer> {
+        let id = self.next_id();
+        let call = Call {
+            id,
+            server_id: self.overview.server_id,
+            session_id: self.overview.session_id,
+            request: request.into(),
+        };
+        let message = match self.calls.send(call) {
+            Ok(message) => message,
+            Err(answer) => return Ok(answer),
+        };
+        self.request(&message, |connection, reply| {
+            match connection.calls.receive(reply) {
+                Received::Answer(answer) if answer.id() == id => Some(Ok(answer)),
+                Received::Failure(failure) => Some(Err(io::Error::other(failure.message))),
+                _ => None,
+            }
+        })
+    }
+
     /// A repository Workspace's branches and linked worktrees (ADR 0083); with `fetch`,
     /// after the person's own `git fetch` of the remote `start` names, else the default one.
     pub fn git_branches(
@@ -484,16 +512,16 @@ impl<S: ServerStream> ClientConnection<S> {
         workspace_id: condr_core::WorkspaceId,
         fetch: bool,
         start: Option<String>,
-    ) -> io::Result<Result<condr_core::GitBranches, String>> {
-        let request = WorkspaceRequest::GitBranches { fetch, start };
-        self.workspace(workspace_id, request, |request_id, reply| match reply {
-            ServerMessage::GitBranches {
-                request_id: answered,
-                result,
-                ..
-            } if answered == request_id => Some(result),
-            _ => None,
-        })
+    ) -> io::Result<Result<condr_core::GitBranches, Failure>> {
+        let request = GitRequest::GetGitBranches(GitBranchesRequest {
+            workspace_id,
+            fetch,
+            start,
+        });
+        match self.call(request)? {
+            Answer::GetGitBranches { outcome, .. } => Ok(outcome),
+            _ => unreachable!("a Call is answered as its own method"),
+        }
     }
 
     /// Where the setup of the worktree `workspace_id` stands (ADR 0084); `None` without one.
@@ -655,6 +683,11 @@ impl<S: ServerStream> ClientConnection<S> {
 
     pub fn into_stream(self) -> S {
         self.stream
+    }
+
+    /// The stream and the Calls in flight on it, for the threads that keep it open.
+    pub(crate) fn into_parts(self) -> (S, CallTable) {
+        (self.stream, self.calls)
     }
 }
 

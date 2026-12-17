@@ -97,6 +97,7 @@ fn handshake_frames_from_protocol_1_keep_decoding() {
             // Absent on the wire from a Server that predates them.
             device_name: String::new(),
             pairing: None,
+            methods: Vec::new(),
         }
     );
     let mut encoded = Vec::new();

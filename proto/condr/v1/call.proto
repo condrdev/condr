@@ -1,0 +1,41 @@
+// The control plane (ADR 0104): a Call names one method of a domain's `service`, carries
+// its request message as `payload`, and the Server answers it with one Reply. The
+// services are the one table of what a Client may ask; `build.rs` generates the rest.
+syntax = "proto3";
+
+package condr.v1;
+
+message Call {
+  // The Client's number for this Call, which its Reply carries back. 0 asks for no
+  // answer: success is silence, and a failure comes back with id 0.
+  uint64 id = 1;
+  // The Server and Session the Client believes it talks to; the Server checks both once
+  // for every method.
+  uint64 server_id = 2;
+  uint64 session_id = 3;
+  // `/condr.v1.<Service>/<Method>`. One this Server does not serve is answered with the
+  // Failure kind `unsupported`.
+  string method = 4;
+  // The method's request message.
+  bytes payload = 5;
+}
+
+// The one final answer to a Call.
+message Reply {
+  uint64 id = 1;
+  oneof outcome {
+    // The method's response message; empty for a method that returns `Empty`.
+    bytes payload = 2;
+    Failure failure = 3;
+  }
+}
+
+// Why a Call did not do what it asked.
+message Failure {
+  // Stable snake_case, an open set: a Client that does not know one shows the message.
+  string kind = 1;
+  // For people, relayed as it came (ADR 0066).
+  string message = 2;
+  // What else a kind says, such as a Task Start's `step`.
+  map<string, string> details = 3;
+}

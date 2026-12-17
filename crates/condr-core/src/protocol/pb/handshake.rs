@@ -1,6 +1,9 @@
 use super::*;
 use crate::protocol::{ClientHandshake, Hello, PairingStep, Refusal, ServerId, SessionId, Welcome};
 
+/// More Call methods than any Server serves.
+const MAX_METHODS: usize = 4096;
+
 fn key(bytes: Vec<u8>, field: &str) -> WireResult<[u8; 32]> {
     bytes
         .try_into()
@@ -114,6 +117,7 @@ impl From<&Welcome> for super::Welcome {
             min_client_protocol: welcome.min_client_protocol,
             device_name: welcome.device_name.clone(),
             pairing: welcome.pairing.as_ref().map(encode_step),
+            methods: welcome.methods.clone(),
         }
     }
 }
@@ -122,6 +126,7 @@ impl TryFrom<super::Welcome> for Welcome {
     type Error = WireError;
 
     fn try_from(welcome: super::Welcome) -> WireResult<Self> {
+        bounded(welcome.methods.len(), MAX_METHODS, "methods")?;
         Ok(Self {
             protocol: welcome.protocol,
             build: welcome.build,
@@ -131,6 +136,7 @@ impl TryFrom<super::Welcome> for Welcome {
             min_client_protocol: welcome.min_client_protocol,
             device_name: welcome.device_name,
             pairing: welcome.pairing.map(decode_step).transpose()?,
+            methods: welcome.methods,
         })
     }
 }

@@ -420,6 +420,7 @@ fn a_stopping_server_closes_no_members() {
         state: Arc::clone(&state),
         lifecycle: Arc::clone(&lifecycle),
         layouts: ClientLayouts::new(1, Arc::clone(&state), lifecycle, outbound.clone()),
+        replies: Arc::new(outbound.clone()),
         outbound,
         may_administer: true,
         peer_key: None,

@@ -1,0 +1,300 @@
+//! Calls (ADR 0104): the envelope on the wire, the one answer each is owed, and a 0.3.3
+//! peer's flat members in both directions, compat(0.3.3).
+
+use condr_core::WorkspaceId;
+use condr_core::protocol::*;
+use std::sync::{Arc, Mutex};
+
+/// A connection's answers, as the Server queued them.
+#[derive(Default)]
+struct Sent(Mutex<Vec<ServerMessage>>);
+
+impl ReplySink for Sent {
+    fn send(&self, message: ServerMessage) -> bool {
+        self.0.lock().unwrap().push(message);
+        false
+    }
+}
+
+impl Sent {
+    fn take(&self) -> Vec<ServerMessage> {
+        std::mem::take(&mut self.0.lock().unwrap())
+    }
+}
+
+fn sink() -> (Arc<Sent>, Arc<dyn ReplySink>) {
+    let sent = Arc::new(Sent::default());
+    let sink: Arc<dyn ReplySink> = sent.clone();
+    (sent, sink)
+}
+
+fn round_trip<M: WireMessage>(message: &M) -> M {
+    let mut bytes = Vec::new();
+    write_message(&mut bytes, message).unwrap();
+    read_message(&mut bytes.as_slice()).unwrap()
+}
+
+/// A frame holding one length-delimited field of a message: `ClientMessage.call` or
+/// `ServerMessage.reply` built by hand, as a newer peer might send it.
+fn frame(field: u64, body: &[u8]) -> Vec<u8> {
+    let mut message = varint(field << 3 | 2);
+    message.extend(varint(body.len() as u64));
+    message.extend(body);
+    let mut frame = varint(message.len() as u64);
+    frame.extend(message);
+    frame
+}
+
+fn varint(mut value: u64) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    loop {
+        let byte = (value & 0x7f) as u8;
+        value >>= 7;
+        if value == 0 {
+            bytes.push(byte);
+            return bytes;
+        }
+        bytes.push(byte | 0x80);
+    }
+}
+
+fn commit_branches() -> GitCommitBranchesRequest {
+    GitCommitBranchesRequest {
+        workspace_id: WorkspaceId::from_u64(4),
+        commit: "abc".into(),
+        repository: "api".into(),
+    }
+}
+
+fn call(id: u64) -> Call {
+    Call {
+        id,
+        server_id: ServerId(7),
+        session_id: SessionId(1),
+        request: GitRequest::GetGitCommitBranches(commit_branches()).into(),
+    }
+}
+
+/// What the Server hands the method's code for `call`, answered through `sink`.
+fn served(call: Call, sink: Arc<dyn ReplySink>) -> Respond<BranchNames> {
+    let InboundCall {
+        request, responder, ..
+    } = call.inbound(sink);
+    let Request::Git(request) = request;
+    match request.into_call(responder) {
+        GitCall::GetGitCommitBranches(_, respond) => respond,
+        _ => unreachable!("the Call asked for commit branches"),
+    }
+}
+
+#[test]
+fn a_call_and_its_reply_cross_the_wire_and_answer_the_request_they_carry() {
+    let sent_call = call(3);
+    let ClientMessage::Call(received) = round_trip(&ClientMessage::Call(sent_call.clone())) else {
+        panic!("a Call decodes as a Call");
+    };
+    assert_eq!(received, sent_call);
+
+    let (sent, sink) = sink();
+    assert!(!served(received, sink).ok(vec!["refs/heads/main".into()]));
+    let [ServerMessage::Reply(reply)] = &sent.take()[..] else {
+        panic!("one Reply answers the Call");
+    };
+    let ServerMessage::Reply(reply) = round_trip(&ServerMessage::Reply(reply.clone())) else {
+        panic!("a Reply decodes as a Reply");
+    };
+    assert_eq!(
+        sent_call.request.answer(reply.id, reply.outcome),
+        Answer::GetGitCommitBranches {
+            id: 3,
+            request: commit_branches(),
+            outcome: Ok(vec!["refs/heads/main".into()]),
+        }
+    );
+}
+
+#[test]
+fn a_failure_keeps_its_kind_and_details_and_a_dropped_call_is_still_answered() {
+    let (sent, sink) = sink();
+    let failure = Failure::new("start_failed", "no shell").with_detail("step", "agent");
+    served(call(5), Arc::clone(&sink)).fail(failure.clone());
+    let [ServerMessage::Reply(reply)] = &sent.take()[..] else {
+        panic!("one Reply answers the Call");
+    };
+    assert_eq!(
+        round_trip(&ServerMessage::Reply(reply.clone())),
+        ServerMessage::Reply(Reply {
+            id: 5,
+            outcome: Err(failure),
+        })
+    );
+
+    // Dropped by a panic or a forgotten path: the Client is not left waiting.
+    drop(served(call(6), Arc::clone(&sink)));
+    assert_eq!(
+        sent.take(),
+        [ServerMessage::Reply(Reply {
+            id: 6,
+            outcome: Err(Failure::internal()),
+        })]
+    );
+
+    // Id 0 asks for no answer: success is silence, a failure still comes back.
+    served(call(0), Arc::clone(&sink)).ok(Vec::new());
+    drop(served(call(0), Arc::clone(&sink)));
+    assert_eq!(sent.take(), []);
+    served(call(0), sink).fail(Failure::new(kind::REJECTED, "no"));
+    assert_eq!(
+        sent.take(),
+        [ServerMessage::Reply(Reply {
+            id: 0,
+            outcome: Err(Failure::new(kind::REJECTED, "no")),
+        })]
+    );
+}
+
+#[test]
+fn a_newer_peers_method_or_outcome_fails_only_that_call() {
+    // `ClientMessage.call` (40) naming a method this build lacks, with id 9.
+    let mut body = vec![0x08, 9, 0x22];
+    let method = b"/condr.v1.NewService/New";
+    body.extend(varint(method.len() as u64));
+    body.extend(method);
+    assert_eq!(
+        read_message::<_, ClientMessage>(&mut frame(40, &body).as_slice()).unwrap(),
+        ClientMessage::UnknownCall { id: 9 }
+    );
+
+    // `ServerMessage.reply` (45) whose outcome is a member this build lacks.
+    let ServerMessage::Reply(reply) =
+        read_message::<_, ServerMessage>(&mut frame(45, &[0x08, 9, 0x22, 0]).as_slice()).unwrap()
+    else {
+        panic!("a Reply with an unknown outcome is still a Reply");
+    };
+    assert_eq!(reply.id, 9);
+    assert!(reply.outcome.unwrap_err().is(kind::UNDECODABLE));
+
+    // A payload that does not read as the method's response.
+    let ServerMessage::Reply(reply) =
+        read_message::<_, ServerMessage>(&mut frame(45, &[0x08, 9, 0x12, 1, 0xff]).as_slice())
+            .unwrap()
+    else {
+        panic!("a Reply decodes as a Reply");
+    };
+    let answer = call(9).request.answer(reply.id, reply.outcome);
+    assert!(answer.failure().unwrap().is(kind::UNDECODABLE));
+}
+
+#[test]
+fn a_welcome_names_every_method_the_server_answers() {
+    let welcome = Welcome::new(ServerId(7), SessionId(1), None, "desk".into());
+    assert_eq!(welcome.methods, METHODS);
+    assert!(METHODS.contains(&"/condr.v1.GitService/GetGitCommitBranches"));
+    assert_eq!(round_trip(&welcome), welcome);
+}
+
+#[test]
+fn a_0_3_3_clients_flat_request_is_served_as_a_call_and_answered_in_its_own_form() {
+    let (sent, sink) = sink();
+    let flat = ClientMessage::Workspace {
+        server_id: ServerId(7),
+        session_id: SessionId(1),
+        request_id: 12,
+        workspace_id: WorkspaceId::from_u64(4),
+        request: WorkspaceRequest::GitCommitBranches {
+            commit: "abc".into(),
+            repository: "api".into(),
+        },
+    };
+    let serve = |flat: ClientMessage| {
+        let Ok(InboundCall {
+            server_id,
+            request,
+            responder,
+            ..
+        }) = compat::accept(flat, &sink)
+        else {
+            panic!("a flat Git request is a Call");
+        };
+        assert_eq!(server_id, ServerId(7));
+        let Request::Git(request) = request;
+        let GitCall::GetGitCommitBranches(request, respond) = request.into_call(responder) else {
+            panic!("the flat request asked for commit branches");
+        };
+        assert_eq!(request, commit_branches());
+        respond
+    };
+    serve(flat.clone()).ok(vec!["refs/heads/main".into()]);
+    serve(flat.clone()).fail(Failure::new(kind::GIT_FAILED, "no such commit"));
+    drop(serve(flat));
+    let reply = |result| ServerMessage::GitCommitBranches {
+        request_id: 12,
+        workspace_id: WorkspaceId::from_u64(4),
+        commit: "abc".into(),
+        result,
+    };
+    assert_eq!(
+        sent.take(),
+        [
+            reply(Ok(vec!["refs/heads/main".into()])),
+            reply(Err("no such commit".into())),
+            reply(Err(Failure::internal().message)),
+        ]
+    );
+
+    // Anything else passes through untouched.
+    let ping = ClientMessage::Ping {
+        server_id: ServerId(7),
+        nonce: 1,
+    };
+    assert!(matches!(compat::accept(ping.clone(), &sink), Err(message) if message == ping));
+}
+
+#[test]
+fn a_call_to_a_0_3_3_server_goes_as_its_flat_member_and_its_reply_answers_it() {
+    let sent_call = call(21);
+    assert_eq!(
+        compat::request(&sent_call),
+        Some(ClientMessage::Workspace {
+            server_id: ServerId(7),
+            session_id: SessionId(1),
+            request_id: 21,
+            workspace_id: WorkspaceId::from_u64(4),
+            request: WorkspaceRequest::GitCommitBranches {
+                commit: "abc".into(),
+                repository: "api".into(),
+            },
+        })
+    );
+    let reply = |result| ServerMessage::GitCommitBranches {
+        request_id: 21,
+        workspace_id: WorkspaceId::from_u64(4),
+        commit: "abc".into(),
+        result,
+    };
+    let Ok(Reply { id, outcome }) = compat::reply(reply(Ok(vec!["refs/heads/main".into()]))) else {
+        panic!("a flat Git reply answers a Call");
+    };
+    assert_eq!(
+        sent_call.request.clone().answer(id, outcome),
+        Answer::GetGitCommitBranches {
+            id: 21,
+            request: commit_branches(),
+            outcome: Ok(vec!["refs/heads/main".into()]),
+        }
+    );
+    let Ok(Reply { outcome, .. }) = compat::reply(reply(Err("no such commit".into()))) else {
+        panic!("a flat Git reply answers a Call");
+    };
+    assert_eq!(
+        outcome,
+        Err(Failure::new(kind::REJECTED, "no such commit")),
+        "a 0.3.3 error is only its message"
+    );
+    let pong = ServerMessage::Pong {
+        server_id: ServerId(7),
+        nonce: 1,
+        sequence: 0,
+    };
+    assert!(matches!(compat::reply(pong.clone()), Err(message) if message == pong));
+}

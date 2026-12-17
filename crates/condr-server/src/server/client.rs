@@ -1,4 +1,5 @@
 use super::*;
+use condr_core::protocol::{Failure, Responder, compat};
 
 struct PeerRegistration {
     state: Arc<Mutex<RuntimeState>>,
@@ -378,6 +379,7 @@ pub(super) fn handle_client(
         lifecycle: Arc::clone(&lifecycle),
         layouts,
         outbound: outbound.clone(),
+        replies: Arc::new(outbound.clone()),
         may_administer: stream.get_ref().may_administer(),
         peer_key: stream.get_ref().peer_key(),
     };
@@ -412,7 +414,24 @@ pub(super) fn handle_client(
             }
             Err(_) => break,
         };
+        // A 0.3.3 Client's request that is a Call now, compat(0.3.3).
+        let message = match compat::accept(message, &requester.replies) {
+            Ok(call) => {
+                if calls::serve(&requester, call) {
+                    break;
+                }
+                continue;
+            }
+            Err(message) => message,
+        };
         let should_close = match message {
+            ClientMessage::Call(call) => {
+                calls::serve(&requester, call.inbound(Arc::clone(&requester.replies)))
+            }
+            // A method this build does not serve: a newer Client's (ADR 0104).
+            ClientMessage::UnknownCall { id } => {
+                Responder::call(id, Arc::clone(&requester.replies)).fail(Failure::unsupported())
+            }
             // A newer Client should not have sent it (ADR 0028); say so and go on.
             ClientMessage::Unknown => queue_message(
                 &outbound,

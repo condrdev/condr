@@ -129,6 +129,13 @@ pub enum ClientMessage {
     WatchTeamLog {
         workspaces: Vec<WorkspaceId>,
     },
+    /// A request by method (ADR 0104), answered with one [`ServerMessage::Reply`].
+    Call(crate::protocol::Call),
+    /// A [`Self::Call`] whose method or request this build does not know, answered with
+    /// [`crate::protocol::Failure::unsupported`]. Never sent.
+    UnknownCall {
+        id: u64,
+    },
     /// A message from a newer Client that this Server does not know. It is answered with
     /// an error and the connection goes on (ADR 0028). Never sent.
     Unknown,
@@ -1165,6 +1172,8 @@ pub enum ServerMessage {
     },
     ServerStopping,
     ServerAdmin(ServerAdminResponse),
+    /// The one answer to a [`ClientMessage::Call`] (ADR 0104).
+    Reply(crate::protocol::Reply),
     Error {
         message: String,
     },

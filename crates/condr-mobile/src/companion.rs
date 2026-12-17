@@ -964,7 +964,7 @@ impl Shared {
             };
             let (sender, incoming) = mpsc::sync_channel(INCOMING_CAPACITY);
             let io = ConnectionIo::start(
-                connection.into_stream(),
+                connection,
                 server_id,
                 session_id,
                 move |message| sender.send(message).map_err(drop),
@@ -1088,6 +1088,12 @@ impl Shared {
             Incoming::Message(message) => {
                 apply_message(device, address, shown, message, &mut changes, &mut events);
             }
+            // The Companion makes no Calls (ADR 0104), so none is answered.
+            Incoming::Answer(_) => {}
+            Incoming::Failure(failure) => events.push(Event::Error {
+                address: address.to_owned(),
+                message: failure.message,
+            }),
         }
         let touched = !changes.is_empty();
         for change in changes {

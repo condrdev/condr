@@ -7,6 +7,36 @@ package condr.v1;
 import "condr/v1/handshake.proto";
 import "condr/v1/session.proto";
 
+// A Workspace's repositories (ADR 0104). Each request message's `server_id`, `session_id`
+// and `request_id` are only those of its flat `ClientMessage` member, compat(0.3.3): a
+// Call carries its own.
+service GitService {
+  // One file's working-tree diff against HEAD or the base (ADR 0017, ADR 0034), or as a
+  // commit changed it.
+  rpc GetGitDiff(GitDiffRequest) returns (FileDiff);
+  // The side GetGitDiff compares a file with, for the Preview Pane's change marks (ADR 0050).
+  rpc GetGitOldFile(GitOldFileRequest) returns (OldFile);
+  // A page of Git History (ADR 0046, ADR 0079).
+  rpc GetGitLog(GitLogRequest) returns (GitLog);
+  // One commit's message and files (ADR 0046).
+  rpc GetGitCommit(GitCommitRequest) returns (CommitDetails);
+  // What Create Worktree and Open Existing Worktree offer (ADR 0083).
+  rpc GetGitBranches(GitBranchesRequest) returns (GitBranches);
+  // The local and remote branches that reach a commit (ADR 0079).
+  rpc GetGitCommitBranches(GitCommitBranchesRequest) returns (BranchNames);
+}
+
+// The side a file is compared with, as a checkout would write it (ADR 0050).
+message OldFile {
+  oneof side {
+    string text = 1;
+    // That side lacks the path and it is not ignored: every line is new.
+    Empty added = 2;
+    // Ignored, binary, too large, or a symlink on either side: nothing to mark.
+    Empty none = 3;
+  }
+}
+
 // A page of a Workspace's log (ADR 0046, ADR 0079): walking from `from` once a first page
 // named it, else from HEAD, every ref when `all_refs`, or the one ref `ref` names.
 message GitLogRequest {

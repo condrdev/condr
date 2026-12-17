@@ -2,6 +2,7 @@
 //! off that connection's loop (ADR 0053).
 
 use super::*;
+use condr_core::protocol::{Failure, ReplySink, Respond, kind};
 
 const SERVER_STOPPING: &str = "the Server is stopping";
 
@@ -13,6 +14,8 @@ pub(in crate::server) struct Requester {
     pub(in crate::server) lifecycle: Arc<ServerLifecycle>,
     pub(in crate::server) layouts: ClientLayouts,
     pub(in crate::server) outbound: ClientWriter,
+    /// `outbound`, as a Call's answers reach it.
+    pub(in crate::server) replies: Arc<dyn ReplySink>,
     /// A local or SSH connection, which runs on the Server's host (ADR 0038).
     pub(in crate::server) may_administer: bool,
     /// A TCP or Peer-to-peer Device's key; `None` on a local connection.
@@ -68,6 +71,31 @@ impl Requester {
     }
 }
 
+impl Requester {
+    /// Runs `work` on its own thread, as [`Self::off_loop`] does, and answers the Call
+    /// with what it returns; a panic answers with [`Failure::internal`]. Says whether the
+    /// connection must close.
+    pub(in crate::server) fn off_loop_call<T: Send + 'static>(
+        &self,
+        shutdown: Shutdown,
+        respond: Respond<T>,
+        work: impl FnOnce() -> Result<T, Failure> + Send + 'static,
+    ) -> bool {
+        let operation = match shutdown {
+            Shutdown::Waits => match self.lifecycle.begin_operation() {
+                Some(operation) => Some(operation),
+                None => return respond.fail(Failure::new(kind::SERVER_STOPPING, SERVER_STOPPING)),
+            },
+            Shutdown::Abandons => None,
+        };
+        thread::spawn(move || {
+            let _operation = operation;
+            respond.answer(answer_or_fail(work, |_| Err(Failure::internal())));
+        });
+        false
+    }
+}
+
 /// The Root Directory a request reads under, or why it cannot; takes and releases the state
 /// lock so the disk is read outside it.
 pub(in crate::server) fn workspace_root(
@@ -75,6 +103,11 @@ pub(in crate::server) fn workspace_root(
     workspace_id: WorkspaceId,
 ) -> Result<PathBuf, String> {
     checked_root(&state.lock().or_abort(), workspace_id)
+}
+
+/// [`checked_root`]'s only refusal, as a Call's failure.
+pub(in crate::server) fn unknown_workspace(message: String) -> Failure {
+    Failure::new(kind::WORKSPACE_NOT_FOUND, message)
 }
 
 pub(in crate::server) fn checked_root(

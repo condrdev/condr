@@ -81,6 +81,9 @@ message Welcome {
   string device_name = 7;
   // The Server's step of a pairing code's exchange (ADR 0098).
   PairingStep pairing = 8;
+  // Every Call method this Server answers (ADR 0104). Empty from a Server that predates
+  // Calls, which a Client then reaches through the flat members, compat(0.3.3).
+  repeated string methods = 9;
 }
 
 // Why a Server closes a connection after reading its handshake. Members are only added;

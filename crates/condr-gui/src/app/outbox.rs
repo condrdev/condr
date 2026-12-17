@@ -1,9 +1,9 @@
 //! Where everything a Device's features send its Server goes: the connection's queue while
-//! it is up, the Server and Session the requests name, and the request ids their answers
-//! carry back. No GPUI in it, so a feature's core sends through it in a unit test too.
+//! it is up, the Server and Session the requests name, and the request and Call ids their
+//! answers carry back. No GPUI in it, so a feature's core sends through it in a unit test too.
 
 use condr_core::WorkspaceId;
-use condr_core::protocol::{ClientMessage, ServerId, SessionId, WorkspaceRequest};
+use condr_core::protocol::{Call, ClientMessage, Request, ServerId, SessionId, WorkspaceRequest};
 use std::sync::mpsc::Sender;
 
 pub(in crate::app) struct Outbox {
@@ -66,6 +66,19 @@ impl Outbox {
                 request,
             },
         )
+    }
+
+    /// Sends `request` as a Call (ADR 0104), as [`Self::request`]; its answer carries the
+    /// id back.
+    pub(in crate::app) fn call(&mut self, request: impl Into<Request>) -> Option<u64> {
+        self.request(|server_id, session_id, id| {
+            ClientMessage::Call(Call {
+                id,
+                server_id,
+                session_id,
+                request: request.into(),
+            })
+        })
     }
 
     /// The Server and Session a request without a request id names, while the

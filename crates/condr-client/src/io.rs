@@ -3,15 +3,16 @@
 //! terminal frames, which merge into the one [`TerminalVisualSlot`] (ADR 0004); the writer
 //! sends what its owner queues and a `Ping` when the connection has been idle (ADR 0036).
 
-use crate::ServerStream;
+use crate::calls::Received;
 use crate::frames::{
     TerminalVisualSlot, assemble_terminal_frame_chunk, enforce_terminal_chunk_reliable_fence,
     read_bootstrap_batches, terminal_chunk_identity_matches,
 };
+use crate::{ClientConnection, ServerStream};
 use condr_core::PaneId;
 use condr_core::protocol::{
-    ClientMessage, ServerId, ServerMessage, SessionBootstrap, SessionId, TerminalFrameBatch,
-    UnknownMessage,
+    Answer, ClientMessage, Failure, ServerId, ServerMessage, SessionBootstrap, SessionId,
+    TerminalFrameBatch, UnknownMessage,
 };
 use std::collections::HashSet;
 use std::io;
@@ -22,6 +23,10 @@ use std::thread;
 pub enum Incoming {
     Bootstrap(SessionBootstrap),
     Message(ServerMessage),
+    /// A Call's answer, with the request it answers (ADR 0104).
+    Answer(Answer),
+    /// A failure that answers no Call: one sent with id 0 failed.
+    Failure(Failure),
     /// The visual slot holds frames of this generation; take them from it.
     VisualReady(u64),
     /// Frames were lost or could not apply: the owner asks for one new Bootstrap.
@@ -36,20 +41,24 @@ pub struct ConnectionIo {
 }
 
 impl ConnectionIo {
-    /// Starts both threads on `stream`, whose Server and Session are the ones its
+    /// Starts both threads on `connection`, whose Server and Session are the ones its
     /// handshake named. `deliver` receives what the reader reads and returns `Err` once
     /// nothing applies it any more. Before each message the writer calls `prepare`, which
     /// may rewrite it or drop it (`Ok(false)`); after the stream took one it calls
     /// `written`. Either returning `Err` ends the writer, and closing the stream behind it
-    /// ends the connection.
+    /// ends the connection. A Call is answered with [`Incoming::Answer`], here when the
+    /// Server cannot take it.
     pub fn start<S: ServerStream>(
-        stream: S,
+        connection: ClientConnection<S>,
         initial_server_id: ServerId,
         initial_session_id: SessionId,
         deliver: impl Fn(Incoming) -> Result<(), ()> + Clone + Send + 'static,
         mut prepare: impl FnMut(&mut ClientMessage) -> Result<bool, ()> + Send + 'static,
         mut written: impl FnMut(&ClientMessage) -> Result<(), ()> + Send + 'static,
     ) -> io::Result<Self> {
+        let (stream, calls) = connection.into_parts();
+        let calls = Arc::new(calls);
+        let writer_calls = Arc::clone(&calls);
         let mut writer = stream.try_clone()?;
         // Buffered here, where nothing hands the stream on any more (ADR 0028).
         let mut reader = io::BufReader::new(stream);
@@ -81,6 +90,17 @@ impl ConnectionIo {
                         Ok(true) => {}
                         Ok(false) => continue,
                         Err(()) => break,
+                    }
+                    if let ClientMessage::Call(call) = message {
+                        message = match writer_calls.send(call) {
+                            Ok(message) => message,
+                            Err(answer) => {
+                                if writer_deliver(Incoming::Answer(answer)).is_err() {
+                                    break;
+                                }
+                                continue;
+                            }
+                        };
                     }
                     if let ClientMessage::WatchTerminals { panes } = &message {
                         *writer_watched
@@ -261,7 +281,12 @@ impl ConnectionIo {
                             break;
                         }
                         message => {
-                            if deliver(Incoming::Message(message)).is_err() {
+                            let incoming = match calls.receive(message) {
+                                Received::Answer(answer) => Incoming::Answer(answer),
+                                Received::Failure(failure) => Incoming::Failure(failure),
+                                Received::Message(message) => Incoming::Message(message),
+                            };
+                            if deliver(incoming).is_err() {
                                 break;
                             }
                         }

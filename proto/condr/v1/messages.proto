@@ -8,6 +8,7 @@ package condr.v1;
 
 import "condr/v1/admin.proto";
 import "condr/v1/agent.proto";
+import "condr/v1/call.proto";
 import "condr/v1/files.proto";
 import "condr/v1/git.proto";
 import "condr/v1/handshake.proto";
@@ -63,6 +64,9 @@ message ClientMessage {
     WatchTeamLog watch_team_log = 37;
     SaveRepositorySettings save_repository_settings = 38;
     SaveRunConfigurations save_run_configurations = 39;
+    // The control plane (ADR 0104): every request a domain's service names. The flat
+    // members above that a service now covers stay for a 0.3.3 peer, compat(0.3.3).
+    Call call = 40;
   }
 }
 
@@ -140,6 +144,8 @@ message ServerMessage {
     string notice = 41;
     TeamReply team = 42;
     TeamLogUpdate team_log = 43;
+    // The one final answer to a Call (ADR 0104).
+    Reply reply = 45;
   }
 }
 

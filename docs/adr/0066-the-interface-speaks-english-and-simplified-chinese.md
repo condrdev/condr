@@ -34,6 +34,8 @@ No interface font is configured for Chinese: macOS and Windows fall back to thei
 
 Address the reader as 你, as the documentation does. Put a space between Chinese and Latin letters or digits (`打开 Pane`, `3 个 Tab`). Use full-width punctuation and keep `…`. A button or menu item is a verb phrase without a full stop; a sentence ends with 。. A failure reads `无法…：{error}`.
 
+> ADR 0104: a Call's `Failure` carries a `message`, which the GUI relays as it came, and a `kind`, which code branches on instead of the text.
+
 ## Checks
 
 `i18n.rs` tests that every key has both languages and no other, that a translation keeps its English text's placeholders, that every `t!("…")` names a key that exists and that every key is named somewhere in the source. rust-i18n shows a missing key's name instead of failing, so these tests are what catch one. The locale is process-wide, so tests never call `set_locale`: they run in English, and one that needs a Chinese message asks for it with `t!(key, locale = "zh-CN")`. A debug selector or test never finds an element by its text.

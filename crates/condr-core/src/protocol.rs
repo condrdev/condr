@@ -7,6 +7,7 @@
 //! and authenticated, encrypted TCP transports.
 
 mod bootstrap;
+mod calls;
 mod framing;
 mod handshake;
 mod messages;
@@ -27,6 +28,12 @@ use std::path::PathBuf;
 pub use relative_path::{RelativePath, RelativePathBuf};
 
 pub use bootstrap::BootstrapAssembler;
+pub use calls::{
+    Answer, BranchNames, Call, EncodedPayload, Failure, GitBranchesRequest, GitCall,
+    GitCommitBranchesRequest, GitCommitRequest, GitDiffRequest, GitLogRequest, GitOldFileRequest,
+    GitRequest, GitResponse, InboundCall, METHODS, Reply, ReplySink, Request, Respond, Responder,
+    Response, compat, kind,
+};
 pub use framing::{
     FramingError, MAX_FRAME_PREFIX, WireMessage, WirePaneFrame, decode_bootstrap_record,
     decode_pane_terminal_frame, encode_bootstrap_record, encode_frame, encode_pane_terminal_frame,

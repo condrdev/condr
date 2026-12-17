@@ -6,6 +6,12 @@ modules:
 lint:
   use:
     - STANDARD
+  # A Call's request and response are the domain's own messages (ADR 0104), shared where
+  # methods share them and named for what they are, not for the method.
+  except:
+    - RPC_REQUEST_STANDARD_NAME
+    - RPC_RESPONSE_STANDARD_NAME
+    - RPC_REQUEST_RESPONSE_UNIQUE
 breaking:
   use:
     - WIRE

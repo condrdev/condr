@@ -280,7 +280,7 @@ fn task(
                 {
                     let fetched = client
                         .git_branches(parent.id(), true, Some(start.clone()))?
-                        .map_err(|reason| CliError::new("rejected", reason))?;
+                        .map_err(|failure| CliError::new("rejected", failure.message))?;
                     warnings.extend(fetched.fetch_error);
                 }
             }

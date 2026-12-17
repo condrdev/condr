@@ -1209,8 +1209,8 @@ fn preview_pane_marks_changed_lines_in_its_gutter_and_on_its_scrollbar() {
         runs(window) - before
     );
 
-    // A Server too old to know `GitOldFile` answers with a bare refusal: no marks, no strip,
-    // no toast, and it is not asked again.
+    // A Server too old to know `GetGitOldFile` refuses it, which condr-client attributes to
+    // the Call: no marks, no strip, no toast, and it is not asked again.
     window.update(|window, cx| {
         view.update(cx, |this, cx| {
             let connection = this.connection_mut(1).unwrap();
@@ -1221,8 +1221,14 @@ fn preview_pane_marks_changed_lines_in_its_gutter_and_on_its_scrollbar() {
                 request_id,
             );
             let connect_generation = connection.connect_generation;
-            let refusal = Incoming::Message(ServerMessage::Error {
-                message: condr_core::protocol::UNSUPPORTED_REQUEST.into(),
+            let refusal = Incoming::Answer(condr_core::protocol::Answer::GetGitOldFile {
+                id: request_id,
+                request: condr_core::protocol::GitOldFileRequest {
+                    workspace_id,
+                    path: "notes.txt".into(),
+                    against: DiffBase::Head,
+                },
+                outcome: Err(condr_core::protocol::Failure::unsupported()),
             });
             this.handle_incoming(1, connect_generation, refusal, cx);
             this.rebuild_dock(window, cx);

@@ -57,6 +57,14 @@ _Avoid_: Server, runtime owner
 An ordered, reliable byte stream between a Client and a Server for one forwarded connection or one file transfer (ADR 0061). A Client's Streams to one Device share a Stream connection of their own beside its terminal connection, so a transfer never waits in line with the terminal. An engineering term: the interface says forward, download and upload. It is not ADR 0004's visual stream.
 _Avoid_: channel, tunnel, pipe
 
+**Call**:
+A Client's request by method, one of a domain's protobuf services, which the Server answers exactly once with the method's response or a Failure (ADR 0104). An engineering term: the interface never says it.
+_Avoid_: RPC, command, request message
+
+**Failure**:
+Why a Call did not do what it asked: a stable kind for code to branch on, a message for people, and the details a kind adds (ADR 0104). The interface shows the message.
+_Avoid_: error code, refusal
+
 **Drops directory**:
 `.condr/drops/` under a Workspace's Root Directory, where files dropped onto a remote Pane are uploaded before their paths go in (ADR 0096). Made with a `.gitignore` that keeps it out of Git; nothing removes what lands there.
 _Avoid_: attachments, staging directory (ADR 0012's, for clipboard images)

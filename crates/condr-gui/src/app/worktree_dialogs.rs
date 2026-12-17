@@ -4,6 +4,7 @@
 
 use super::*;
 use condr_core::GitBranches;
+use condr_core::protocol::{GitBranchesRequest, GitRequest};
 use rust_i18n::t;
 
 /// What the open worktree dialog or Task form lists; the next one replaces it.
@@ -27,11 +28,13 @@ impl Condr {
         fetch: bool,
     ) {
         let ask = |this: &mut Self, fetch: bool| {
-            this.send_workspace_request(
-                key,
-                workspace_id,
-                WorkspaceRequest::GitBranches { fetch, start: None },
-            )
+            this.connection_mut(key)?
+                .outbox
+                .call(GitRequest::GetGitBranches(GitBranchesRequest {
+                    workspace_id,
+                    fetch,
+                    start: None,
+                }))
         };
         let quick = ask(self, false).unwrap_or_default();
         let fetching = fetch.then(|| ask(self, true)).flatten();
