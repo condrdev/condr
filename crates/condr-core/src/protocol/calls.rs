@@ -10,8 +10,13 @@ use prost::Message as _;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+mod admin;
 mod git;
 
+pub use admin::{
+    DeviceRevoked, RevokeDevice, SaveListen, SaveP2p, ServerClients, ServerInvite, ServerStatus,
+    SetServerSettings,
+};
 pub use git::{
     GitBranchesRequest, GitCommitBranchesRequest, GitCommitRequest, GitDiffRequest, GitLogRequest,
     GitOldFileRequest,
@@ -119,6 +124,18 @@ pub mod kind {
     pub const NO_BASE_BRANCH: &str = "no_base_branch";
     /// Git itself failed: a missing commit, an unreadable object, a fetch.
     pub const GIT_FAILED: &str = "git_failed";
+    /// This connection may not ask it: only a local or SSH one administers the Server
+    /// (ADR 0038), and no Device revokes itself.
+    pub const DENIED: &str = "denied";
+    /// A value the Server does not take: a listen address, a proxy URL, a setting too long.
+    pub const INVALID: &str = "invalid";
+    /// What the request names is not there, such as a paired Device.
+    pub const NOT_FOUND: &str = "not_found";
+    /// What the request needs is off, such as an invite with neither Direct nor
+    /// Peer-to-peer.
+    pub const UNAVAILABLE: &str = "unavailable";
+    /// The Server's own files failed it: `config.toml`, its identity, a process it starts.
+    pub const IO: &str = "io";
 }
 
 /// Where a Server's answers to one connection go.
@@ -130,7 +147,8 @@ pub trait ReplySink: Send + Sync {
 /// A Call as the Server serves it, in whichever form it arrived.
 pub struct InboundCall {
     pub server_id: ServerId,
-    pub session_id: SessionId,
+    /// `None`: a 0.3.3 Client's flat member that names no Session, compat(0.3.3).
+    pub session_id: Option<SessionId>,
     pub request: Request,
     pub responder: Responder,
 }
@@ -140,7 +158,7 @@ impl Call {
     pub fn inbound(self, sink: Arc<dyn ReplySink>) -> InboundCall {
         InboundCall {
             server_id: self.server_id,
-            session_id: self.session_id,
+            session_id: Some(self.session_id),
             request: self.request,
             responder: Responder::call(self.id, sink),
         }
@@ -194,7 +212,10 @@ impl Responder {
                         })
                 }),
             }),
-            Some(Form::Legacy(legacy)) => compat::legacy_answer(legacy, outcome),
+            Some(Form::Legacy(legacy)) => match compat::legacy_answer(legacy, outcome) {
+                Some(message) => message,
+                None => return false,
+            },
         };
         self.sink.send(message)
     }

@@ -3,7 +3,10 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
-use condr_core::protocol::{ServerAdminCommand, ServerAdminResponse, relative_age, uptime_text};
+use condr_core::protocol::{
+    AdminRequest, Answer, RevokeDevice, ServerClients, ServerInvite, ServerStatus, relative_age,
+    uptime_text,
+};
 use condr_server::ServerConfig;
 use condr_server::noise::ServerIdentity;
 use serde_json::json;
@@ -468,7 +471,7 @@ fn run_server_command(command: ServerCommand) -> io::Result<i32> {
                             pending
                         } else if matches!(
                             condr_server::server_status(&endpoint),
-                            Ok(ServerAdminResponse::Status {
+                            Ok(ServerStatus {
                                 running_listen: None,
                                 ..
                             })
@@ -521,7 +524,7 @@ fn run_server_command(command: ServerCommand) -> io::Result<i32> {
                     return Ok(1);
                 }
             };
-            let ServerAdminResponse::Status {
+            let ServerStatus {
                 listen,
                 p2p,
                 connected,
@@ -538,10 +541,7 @@ fn run_server_command(command: ServerCommand) -> io::Result<i32> {
                 running_p2p,
                 proxy,
                 running_proxy,
-            } = status
-            else {
-                unreachable!("server_status only returns Status");
-            };
+            } = status;
             let identity = load_identity(&identity_directory()?)?;
             if json {
                 println!(
@@ -761,18 +761,18 @@ fn run_server_command(command: ServerCommand) -> io::Result<i32> {
                         .to_owned()],
                 ));
             }
-            let response = admin(ServerAdminCommand::Invite)?;
-            let ServerAdminResponse::Invite {
+            let Answer::CreateInvite { outcome, .. } = admin(AdminRequest::CreateInvite(()))?
+            else {
+                unreachable!("a Call is answered as its own method");
+            };
+            let ServerInvite {
                 tcp,
                 p2p,
                 expires_in_secs,
                 hosts,
                 code,
                 code_registered,
-            } = response
-            else {
-                return Err(unexpected(&response));
-            };
+            } = outcome.map_err(refused)?;
             // The QR code holds the link the Companion scans: Peer-to-peer's, else the
             // Direct link at the likeliest host (ADR 0098).
             let scanned = p2p.clone().or_else(|| {
@@ -813,10 +813,10 @@ fn run_server_command(command: ServerCommand) -> io::Result<i32> {
             Ok(0)
         }
         ServerCommand::Clients => {
-            let response = admin(ServerAdminCommand::Clients)?;
-            let ServerAdminResponse::Clients { clients, connected } = response else {
-                return Err(unexpected(&response));
+            let Answer::ListClients { outcome, .. } = admin(AdminRequest::ListClients(()))? else {
+                unreachable!("a Call is answered as its own method");
             };
+            let ServerClients { clients, connected } = outcome.map_err(refused)?;
             if clients.is_empty() {
                 println!("no paired devices");
                 return Ok(0);
@@ -849,10 +849,10 @@ fn run_server_command(command: ServerCommand) -> io::Result<i32> {
                     ["list paired devices with `condr server clients`".to_owned()],
                 )
             };
-            let response = admin(ServerAdminCommand::Clients)?;
-            let ServerAdminResponse::Clients { clients, .. } = response else {
-                return Err(unexpected(&response));
+            let Answer::ListClients { outcome, .. } = admin(AdminRequest::ListClients(()))? else {
+                unreachable!("a Call is answered as its own method");
             };
+            let ServerClients { clients, .. } = outcome.map_err(refused)?;
             // The whole fingerprint, so the Server revokes the device named here.
             let mut matches = clients.into_iter().filter(|client| {
                 condr_client::PublicKey::parse(&client.fingerprint)
@@ -865,28 +865,28 @@ fn run_server_command(command: ServerCommand) -> io::Result<i32> {
                     ["use a longer fingerprint".to_owned()],
                 ));
             }
-            match admin(ServerAdminCommand::Revoke {
+            let request = AdminRequest::RevokeDevice(RevokeDevice {
                 key: device.fingerprint.clone(),
-            })? {
-                ServerAdminResponse::Revoked { disconnected } => {
-                    field(
-                        "Revoked",
-                        format_args!("{} {}", device.fingerprint, device.name),
-                    );
-                    field("Closed", format_args!("{disconnected} live connection(s)"));
-                    Ok(0)
-                }
-                other => Err(unexpected(&other)),
-            }
+            });
+            let Answer::RevokeDevice { outcome, .. } = admin(request)? else {
+                unreachable!("a Call is answered as its own method");
+            };
+            let disconnected = outcome.map_err(refused)?.disconnected;
+            field(
+                "Revoked",
+                format_args!("{} {}", device.fingerprint, device.name),
+            );
+            field("Closed", format_args!("{disconnected} live connection(s)"));
+            Ok(0)
         }
     }
 }
 
-/// Sends `command` to this machine's Server as Settings does: the Server alone manages
-/// the paired devices and the invite (ADR 0011, ADR 0038). Its refusal is the error.
-fn admin(command: ServerAdminCommand) -> io::Result<ServerAdminResponse> {
+/// Asks this machine's Server as Settings does: the Server alone manages the paired
+/// devices and the invite (ADR 0011, ADR 0038). Its refusal is the answer's failure.
+fn admin(request: AdminRequest) -> io::Result<Answer> {
     let endpoint = ServerConfig::default().local_endpoint();
-    condr_server::server_admin(&endpoint, command).map_err(|error| {
+    condr_server::server_admin(&endpoint, request).map_err(|error| {
         if condr_server::not_running(&error) {
             failure(
                 "no Server is running on this machine",
@@ -898,8 +898,9 @@ fn admin(command: ServerAdminCommand) -> io::Result<ServerAdminResponse> {
     })
 }
 
-fn unexpected(response: &ServerAdminResponse) -> io::Error {
-    failure(format!("the Server answered {response:?}"), [])
+/// The Server's refusal of an [`admin`] request.
+fn refused(refusal: condr_core::protocol::Failure) -> io::Error {
+    failure(refusal.message, [])
 }
 
 fn config_path() -> io::Result<PathBuf> {

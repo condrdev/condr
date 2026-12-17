@@ -29,10 +29,12 @@ pub use relative_path::{RelativePath, RelativePathBuf};
 
 pub use bootstrap::BootstrapAssembler;
 pub use calls::{
-    Answer, BranchNames, Call, EncodedPayload, Failure, GitBranchesRequest, GitCall,
-    GitCommitBranchesRequest, GitCommitRequest, GitDiffRequest, GitLogRequest, GitOldFileRequest,
-    GitRequest, GitResponse, InboundCall, METHODS, Reply, ReplySink, Request, Respond, Responder,
-    Response, compat, kind,
+    AdminCall, AdminRequest, AdminResponse, Answer, BranchNames, Call, DeviceRevoked,
+    EncodedPayload, Failure, GitBranchesRequest, GitCall, GitCommitBranchesRequest,
+    GitCommitRequest, GitDiffRequest, GitLogRequest, GitOldFileRequest, GitRequest, GitResponse,
+    InboundCall, METHODS, Reply, ReplySink, Request, Respond, Responder, Response, RevokeDevice,
+    SaveListen, SaveP2p, ServerClients, ServerInvite, ServerStatus, SetServerSettings, compat,
+    kind,
 };
 pub use framing::{
     FramingError, MAX_FRAME_PREFIX, WireMessage, WirePaneFrame, decode_bootstrap_record,

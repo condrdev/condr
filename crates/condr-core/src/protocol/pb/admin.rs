@@ -1,6 +1,8 @@
-//! The Server itself on the wire: its settings (ADR 0038) and administration (ADR 0011).
+//! The Server itself on the wire: its settings (ADR 0038) and administration (ADR 0011),
+//! `AdminService`'s messages (ADR 0104).
 
 use super::*;
+use crate::protocol::calls::{self as domain, CallPayload};
 use crate::protocol::{
     ServerAdminCommand, ServerAdminResponse, ServerClientInfo, ServerLogRecord, ServerSetting,
     ServerSettings,
@@ -129,81 +131,14 @@ impl From<&ServerAdminResponse> for super::ServerAdminResponse {
         use server_admin_response::Response;
         Self {
             response: Some(match response {
-                ServerAdminResponse::Status {
-                    listen,
-                    p2p,
-                    connected,
-                    version,
-                    uptime_secs,
-                    workspaces,
-                    tabs,
-                    panes,
-                    agents,
-                    clients,
-                    streams,
-                    recent_errors,
-                    running_listen,
-                    running_p2p,
-                    proxy,
-                    running_proxy,
-                } => Response::Status(ServerStatus {
-                    listen: listen.clone(),
-                    p2p: *p2p,
-                    running_listen: running_listen.clone(),
-                    running_p2p: *running_p2p,
-                    proxy: Some(encode_proxy(proxy)),
-                    running_proxy: Some(encode_proxy(running_proxy)),
-                    connected: connected.clone(),
-                    version: version.clone(),
-                    uptime_secs: *uptime_secs,
-                    workspaces: *workspaces,
-                    tabs: *tabs,
-                    panes: *panes,
-                    agents: *agents,
-                    clients: *clients,
-                    streams: *streams,
-                    recent_errors: recent_errors
-                        .iter()
-                        .map(|record| super::ServerLogRecord {
-                            at: record.at,
-                            level: record.level.clone(),
-                            message: record.message.clone(),
-                        })
-                        .collect(),
+                ServerAdminResponse::Status(status) => Response::Status(status.into()),
+                ServerAdminResponse::ListenSaved(saved) => Response::ListenSaved(SaveListen {
+                    address: saved.address.clone(),
                 }),
-                ServerAdminResponse::ListenSaved { listen } => Response::ListenSaved(SaveListen {
-                    address: listen.clone(),
-                }),
-                ServerAdminResponse::P2pSaved { enabled } => Response::P2pSaved(*enabled),
-                ServerAdminResponse::Clients { clients, connected } => {
-                    Response::Clients(ServerClients {
-                        clients: clients
-                            .iter()
-                            .map(|client| super::ServerClientInfo {
-                                name: client.name.clone(),
-                                fingerprint: client.fingerprint.clone(),
-                                last_seen: client.last_seen,
-                            })
-                            .collect(),
-                        connected: connected.clone(),
-                    })
-                }
-                ServerAdminResponse::Invite {
-                    tcp,
-                    p2p,
-                    expires_in_secs,
-                    hosts,
-                    code,
-                    code_registered,
-                } => Response::Invite(ServerInvite {
-                    tcp: tcp.clone(),
-                    p2p: p2p.clone(),
-                    expires_in_secs: *expires_in_secs,
-                    hosts: hosts.clone(),
-                    code: code.clone().unwrap_or_default(),
-                    code_registered: *code_registered,
-                }),
-                ServerAdminResponse::Revoked { disconnected } => Response::Revoked(*disconnected),
+                ServerAdminResponse::P2pSaved(saved) => Response::P2pSaved(saved.enabled),
+                ServerAdminResponse::Clients(clients) => Response::Clients(clients.into()),
+                ServerAdminResponse::Invite(invite) => Response::Invite(invite.into()),
+                ServerAdminResponse::Revoked(revoked) => Response::Revoked(revoked.disconnected),
             }),
         }
     }
@@ -215,57 +150,258 @@ impl TryFrom<super::ServerAdminResponse> for ServerAdminResponse {
     fn try_from(response: super::ServerAdminResponse) -> WireResult<Self> {
         use server_admin_response::Response;
         Ok(match member(response.response)? {
-            Response::Status(status) => Self::Status {
-                listen: status.listen,
-                p2p: status.p2p,
-                running_listen: status.running_listen,
-                running_p2p: status.running_p2p,
-                proxy: decode_proxy(status.proxy)?,
-                running_proxy: decode_proxy(status.running_proxy)?,
-                connected: status.connected,
-                version: status.version,
-                uptime_secs: status.uptime_secs,
-                workspaces: status.workspaces,
-                tabs: status.tabs,
-                panes: status.panes,
-                agents: status.agents,
-                clients: status.clients,
-                streams: status.streams,
-                recent_errors: status
-                    .recent_errors
-                    .into_iter()
-                    .map(|record| ServerLogRecord {
-                        at: record.at,
-                        level: record.level,
-                        message: record.message,
-                    })
-                    .collect(),
-            },
-            Response::ListenSaved(saved) => Self::ListenSaved {
-                listen: saved.address,
-            },
-            Response::P2pSaved(enabled) => Self::P2pSaved { enabled },
-            Response::Clients(clients) => Self::Clients {
-                clients: clients
-                    .clients
-                    .into_iter()
-                    .map(|client| ServerClientInfo {
-                        name: client.name,
-                        fingerprint: client.fingerprint,
-                        last_seen: client.last_seen,
-                    })
-                    .collect(),
-                connected: clients.connected,
-            },
-            Response::Invite(invite) => Self::Invite {
-                tcp: invite.tcp,
-                p2p: invite.p2p,
-                expires_in_secs: invite.expires_in_secs,
-                hosts: invite.hosts,
-                code: Some(invite.code).filter(|code| !code.is_empty()),
-                code_registered: invite.code_registered,
-            },
-            Response::Revoked(disconnected) => Self::Revoked { disconnected },
+            Response::Status(status) => Self::Status(status.try_into()?),
+            Response::ListenSaved(saved) => Self::ListenSaved(domain::SaveListen {
+                address: saved.address,
+            }),
+            Response::P2pSaved(enabled) => Self::P2pSaved(domain::SaveP2p { enabled }),
+            Response::Clients(clients) => Self::Clients(clients.into()),
+            Response::Invite(invite) => Self::Invite(invite.into()),
+            Response::Revoked(disconnected) => {
+                Self::Revoked(domain::DeviceRevoked { disconnected })
+            }
         })
+    }
+}
+
+impl From<&domain::ServerStatus> for ServerStatus {
+    fn from(status: &domain::ServerStatus) -> Self {
+        Self {
+            listen: status.listen.clone(),
+            p2p: status.p2p,
+            running_listen: status.running_listen.clone(),
+            running_p2p: status.running_p2p,
+            proxy: Some(encode_proxy(&status.proxy)),
+            running_proxy: Some(encode_proxy(&status.running_proxy)),
+            connected: status.connected.clone(),
+            version: status.version.clone(),
+            uptime_secs: status.uptime_secs,
+            workspaces: status.workspaces,
+            tabs: status.tabs,
+            panes: status.panes,
+            agents: status.agents,
+            clients: status.clients,
+            streams: status.streams,
+            recent_errors: status
+                .recent_errors
+                .iter()
+                .map(|record| super::ServerLogRecord {
+                    at: record.at,
+                    level: record.level.clone(),
+                    message: record.message.clone(),
+                })
+                .collect(),
+        }
+    }
+}
+
+impl TryFrom<ServerStatus> for domain::ServerStatus {
+    type Error = WireError;
+
+    fn try_from(status: ServerStatus) -> WireResult<Self> {
+        Ok(Self {
+            listen: status.listen,
+            p2p: status.p2p,
+            running_listen: status.running_listen,
+            running_p2p: status.running_p2p,
+            proxy: decode_proxy(status.proxy)?,
+            running_proxy: decode_proxy(status.running_proxy)?,
+            connected: status.connected,
+            version: status.version,
+            uptime_secs: status.uptime_secs,
+            workspaces: status.workspaces,
+            tabs: status.tabs,
+            panes: status.panes,
+            agents: status.agents,
+            clients: status.clients,
+            streams: status.streams,
+            recent_errors: status
+                .recent_errors
+                .into_iter()
+                .map(|record| ServerLogRecord {
+                    at: record.at,
+                    level: record.level,
+                    message: record.message,
+                })
+                .collect(),
+        })
+    }
+}
+
+impl From<&domain::ServerClients> for ServerClients {
+    fn from(clients: &domain::ServerClients) -> Self {
+        Self {
+            clients: clients
+                .clients
+                .iter()
+                .map(|client| super::ServerClientInfo {
+                    name: client.name.clone(),
+                    fingerprint: client.fingerprint.clone(),
+                    last_seen: client.last_seen,
+                })
+                .collect(),
+            connected: clients.connected.clone(),
+        }
+    }
+}
+
+impl From<ServerClients> for domain::ServerClients {
+    fn from(clients: ServerClients) -> Self {
+        Self {
+            clients: clients
+                .clients
+                .into_iter()
+                .map(|client| ServerClientInfo {
+                    name: client.name,
+                    fingerprint: client.fingerprint,
+                    last_seen: client.last_seen,
+                })
+                .collect(),
+            connected: clients.connected,
+        }
+    }
+}
+
+impl From<&domain::ServerInvite> for ServerInvite {
+    fn from(invite: &domain::ServerInvite) -> Self {
+        Self {
+            tcp: invite.tcp.clone(),
+            p2p: invite.p2p.clone(),
+            expires_in_secs: invite.expires_in_secs,
+            hosts: invite.hosts.clone(),
+            code: invite.code.clone().unwrap_or_default(),
+            code_registered: invite.code_registered,
+        }
+    }
+}
+
+impl From<ServerInvite> for domain::ServerInvite {
+    fn from(invite: ServerInvite) -> Self {
+        Self {
+            tcp: invite.tcp,
+            p2p: invite.p2p,
+            expires_in_secs: invite.expires_in_secs,
+            hosts: invite.hosts,
+            code: Some(invite.code).filter(|code| !code.is_empty()),
+            code_registered: invite.code_registered,
+        }
+    }
+}
+
+// `AdminService`'s messages (ADR 0104). `SetServerSettings.server_id` belongs to its flat
+// member, compat(0.3.3): a Call carries its own.
+
+impl CallPayload for domain::SaveListen {
+    type Wire = SaveListen;
+
+    fn to_wire(&self) -> Result<SaveListen, String> {
+        Ok(SaveListen {
+            address: self.address.clone(),
+        })
+    }
+
+    fn from_wire(wire: SaveListen) -> WireResult<Self> {
+        Ok(Self {
+            address: wire.address,
+        })
+    }
+}
+
+impl CallPayload for domain::SaveP2p {
+    type Wire = SaveP2p;
+
+    fn to_wire(&self) -> Result<SaveP2p, String> {
+        Ok(SaveP2p {
+            enabled: self.enabled,
+        })
+    }
+
+    fn from_wire(wire: SaveP2p) -> WireResult<Self> {
+        Ok(Self {
+            enabled: wire.enabled,
+        })
+    }
+}
+
+impl CallPayload for domain::RevokeDevice {
+    type Wire = RevokeDevice;
+
+    fn to_wire(&self) -> Result<RevokeDevice, String> {
+        Ok(RevokeDevice {
+            key: self.key.clone(),
+        })
+    }
+
+    fn from_wire(wire: RevokeDevice) -> WireResult<Self> {
+        Ok(Self { key: wire.key })
+    }
+}
+
+impl CallPayload for domain::DeviceRevoked {
+    type Wire = DeviceRevoked;
+
+    fn to_wire(&self) -> Result<DeviceRevoked, String> {
+        Ok(DeviceRevoked {
+            disconnected: self.disconnected,
+        })
+    }
+
+    fn from_wire(wire: DeviceRevoked) -> WireResult<Self> {
+        Ok(Self {
+            disconnected: wire.disconnected,
+        })
+    }
+}
+
+impl CallPayload for domain::SetServerSettings {
+    type Wire = SetServerSettings;
+
+    fn to_wire(&self) -> Result<SetServerSettings, String> {
+        Ok(SetServerSettings {
+            setting: Some(encode_server_setting(&self.setting)),
+            ..Default::default()
+        })
+    }
+
+    fn from_wire(wire: SetServerSettings) -> WireResult<Self> {
+        Ok(Self {
+            setting: decode_server_setting(member(wire.setting)?)?,
+        })
+    }
+}
+
+impl CallPayload for domain::ServerStatus {
+    type Wire = ServerStatus;
+
+    fn to_wire(&self) -> Result<ServerStatus, String> {
+        Ok(self.into())
+    }
+
+    fn from_wire(wire: ServerStatus) -> WireResult<Self> {
+        wire.try_into()
+    }
+}
+
+impl CallPayload for domain::ServerClients {
+    type Wire = ServerClients;
+
+    fn to_wire(&self) -> Result<ServerClients, String> {
+        Ok(self.into())
+    }
+
+    fn from_wire(wire: ServerClients) -> WireResult<Self> {
+        Ok(wire.into())
+    }
+}
+
+impl CallPayload for domain::ServerInvite {
+    type Wire = ServerInvite;
+
+    fn to_wire(&self) -> Result<ServerInvite, String> {
+        Ok(self.into())
+    }
+
+    fn from_wire(wire: ServerInvite) -> WireResult<Self> {
+        Ok(wire.into())
     }
 }

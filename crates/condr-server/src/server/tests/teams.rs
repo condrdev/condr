@@ -424,6 +424,7 @@ fn a_stopping_server_closes_no_members() {
         outbound,
         may_administer: true,
         peer_key: None,
+        stops_server: AtomicBool::new(false),
     };
 
     for action in [

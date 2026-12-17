@@ -18,13 +18,19 @@ pub(super) fn serve(requester: &Requester, call: InboundCall) -> bool {
         request,
         responder,
     } = call;
-    if let Err(message) = addressed(&requester.state, server_id, session_id) {
+    let checked = match session_id {
+        Some(session_id) => addressed(&requester.state, server_id, session_id),
+        // A 0.3.3 Client's request that names only the Server, compat(0.3.3).
+        None => served_here(&requester.state, server_id),
+    };
+    if let Err(message) = checked {
         return responder.fail(Failure::new(kind::STALE_SESSION, message));
     }
     match request {
         Request::Git(request) => {
             workspace_git::requests::serve(requester, request.into_call(responder))
         }
+        Request::Admin(request) => admin::serve(requester, request.into_call(responder)),
     }
 }
 
@@ -42,5 +48,13 @@ pub(super) fn addressed(
         Err("unknown Session".into())
     } else {
         Ok(())
+    }
+}
+
+fn served_here(state: &Mutex<RuntimeState>, server_id: ServerId) -> Result<(), String> {
+    if server_id == state.lock().or_abort().server_id {
+        Ok(())
+    } else {
+        Err("unknown Server".into())
     }
 }

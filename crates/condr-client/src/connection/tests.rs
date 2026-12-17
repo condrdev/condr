@@ -149,3 +149,56 @@ fn a_stopping_server_fails_every_request_saying_so() {
         "Server is stopping"
     );
 }
+
+/// compat(0.3.3): a Server that predates Calls answers the Server's own commands in its
+/// own form: its answer, a bare `Error`, or for a stop only `ServerStopping`.
+#[test]
+fn a_0_3_3_server_answers_a_call_on_a_welcomed_stream_in_its_own_form() {
+    use condr_core::protocol::{AdminRequest, DeviceRevoked, RevokeDevice, ServerAdminResponse};
+    let mut welcome = Welcome::new(
+        condr_core::protocol::ServerId(1),
+        condr_core::protocol::SessionId(1),
+        None,
+        String::new(),
+    );
+    welcome.methods.clear();
+    let call = |reply: ServerMessage, request: AdminRequest| {
+        let mut bytes = Vec::new();
+        condr_core::protocol::write_message(&mut bytes, &reply).unwrap();
+        let mut stream = Replies(io::Cursor::new(bytes));
+        ClientConnection::call_welcomed(&mut stream, &welcome, request).unwrap()
+    };
+    let revoke = || AdminRequest::RevokeDevice(RevokeDevice { key: "ab".into() });
+    assert!(matches!(
+        call(
+            ServerMessage::ServerAdmin(ServerAdminResponse::Revoked(DeviceRevoked {
+                disconnected: 1
+            })),
+            revoke()
+        ),
+        Answer::RevokeDevice {
+            outcome: Ok(DeviceRevoked { disconnected: 1 }),
+            ..
+        }
+    ));
+    let refused = call(
+        ServerMessage::Error {
+            message: "a device cannot revoke itself".into(),
+        },
+        revoke(),
+    );
+    assert_eq!(
+        refused.failure(),
+        Some(&Failure::new(
+            kind::REJECTED,
+            "a device cannot revoke itself"
+        ))
+    );
+    assert!(matches!(
+        call(ServerMessage::ServerStopping, AdminRequest::StopServer(())),
+        Answer::StopServer {
+            outcome: Ok(()),
+            ..
+        }
+    ));
+}

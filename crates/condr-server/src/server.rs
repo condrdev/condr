@@ -44,14 +44,14 @@ use condr_client::{DeviceKey, TcpEndpoint};
 #[cfg(test)]
 use condr_core::protocol::BootstrapAssembler;
 use condr_core::protocol::{
-    BootstrapBatch, BootstrapHeader, BootstrapRecord, ClientHandshake, ClientMessage, DiffBase,
-    FramingError, LayoutCommand, LayoutResult, MAX_BOOTSTRAP_BATCHES, MAX_BOOTSTRAP_TOTAL_SIZE,
-    MAX_CHUNK_PAYLOAD_SIZE, MAX_FRAME_SIZE, MIN_CLIENT_PROTOCOL, PROTOCOL_VERSION, PairingStep,
-    PaneAgentSnapshot, PaneTerminalFrame, PaneTerminalMetadata, PaneTerminalSnapshot, Refusal,
-    RuntimeEpoch, ServerAdminCommand, ServerAdminResponse, ServerId, ServerMessage, ServerSetting,
-    ServerSettings, SessionBootstrap, SessionEvent, SessionId, SessionOverview, TerminalFrameChunk,
-    Welcome, WirePaneFrame, WorkspaceGitSnapshot, WorkspaceRefusal, WorkspaceRequest,
-    encode_bootstrap_record, frame_terminal_batch, terminal_batch_overhead,
+    AdminRequest, Answer, BootstrapBatch, BootstrapHeader, BootstrapRecord, ClientHandshake,
+    ClientMessage, DiffBase, FramingError, LayoutCommand, LayoutResult, MAX_BOOTSTRAP_BATCHES,
+    MAX_BOOTSTRAP_TOTAL_SIZE, MAX_CHUNK_PAYLOAD_SIZE, MAX_FRAME_SIZE, MIN_CLIENT_PROTOCOL,
+    PROTOCOL_VERSION, PairingStep, PaneAgentSnapshot, PaneTerminalFrame, PaneTerminalMetadata,
+    PaneTerminalSnapshot, Refusal, RuntimeEpoch, ServerId, ServerMessage, ServerSetting,
+    ServerSettings, ServerStatus, SessionBootstrap, SessionEvent, SessionId, SessionOverview,
+    TerminalFrameChunk, Welcome, WirePaneFrame, WorkspaceGitSnapshot, WorkspaceRefusal,
+    WorkspaceRequest, encode_bootstrap_record, frame_terminal_batch, terminal_batch_overhead,
 };
 use condr_core::{
     AgentSnapshot, FileMutation, FileMutationResult, GitRepository, PaneEnvironment, PaneId,

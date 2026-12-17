@@ -9,6 +9,7 @@ mod repositories;
 
 use super::*;
 use crate::widgets::dialogs::{DangerConfirm, confirm_danger};
+use condr_core::protocol::SetServerSettings;
 use rust_i18n::t;
 use std::borrow::Cow;
 
@@ -217,15 +218,13 @@ impl Condr {
         key: ConnectionKey,
         setting: ServerSetting,
     ) -> bool {
-        let Some(connection) = self.connection_mut(key) else {
-            return false;
-        };
-        let Some(server_id) = connection.model.server_id() else {
-            return false;
-        };
-        connection
-            .outbox
-            .send(ClientMessage::SetServerSettings { server_id, setting })
+        self.connection_mut(key).is_some_and(|connection| {
+            connection
+                .outbox
+                .call_unanswered(AdminRequest::SetServerSetting(SetServerSettings {
+                    setting,
+                }))
+        })
     }
 }
 

@@ -105,12 +105,9 @@ pub fn wait_for_shutdown(socket_path: &Path) -> io::Result<()> {
     }
 }
 
-/// Sends one `ServerAdmin` command to the running Server, as Settings does (ADR 0038), and
-/// returns its answer; the Server's refusal is the error.
-pub fn server_admin(
-    endpoint: &Endpoint,
-    command: ServerAdminCommand,
-) -> io::Result<ServerAdminResponse> {
+/// Asks the running Server one `AdminService` Call, as Settings does (ADR 0038), and
+/// returns its answer; one that predates Calls takes the flat member, compat(0.3.3).
+pub fn server_admin(endpoint: &Endpoint, request: AdminRequest) -> io::Result<Answer> {
     let (mut stream, welcome) = ClientConnection::welcome(endpoint.connect()?, "condr-admin")?;
     // Invite waits on Condr Cloud before it answers (ADR 0098); the handshake's timeout
     // would end the wait first.
@@ -118,34 +115,16 @@ pub fn server_admin(
         &stream,
         Some(super::pairing::REGISTER_BUDGET + HANDSHAKE_TIMEOUT),
     )?;
-    condr_core::protocol::write_message(
-        &mut stream,
-        &ClientMessage::ServerAdmin {
-            server_id: welcome.server_id,
-            command,
-        },
-    )
-    .map_err(|error| io::Error::other(error.to_string()))?;
-    match condr_core::protocol::read_message(&mut stream)
-        .map_err(|error| io::Error::other(error.to_string()))?
-    {
-        ServerMessage::ServerAdmin(response) => Ok(response),
-        ServerMessage::Error { message } => Err(io::Error::other(message)),
-        other => Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            format!("unexpected admin response: {other:?}"),
-        )),
-    }
+    ClientConnection::call_welcomed(&mut stream, &welcome, request)
 }
 
-/// Asks the running Server for its `Status` admin report.
-pub fn server_status(endpoint: &Endpoint) -> io::Result<ServerAdminResponse> {
-    match server_admin(endpoint, ServerAdminCommand::Status)? {
-        response @ ServerAdminResponse::Status { .. } => Ok(response),
-        other => Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            format!("unexpected status response: {other:?}"),
-        )),
+/// Asks the running Server for its status; the Server's refusal is the error.
+pub fn server_status(endpoint: &Endpoint) -> io::Result<ServerStatus> {
+    match server_admin(endpoint, AdminRequest::GetServerStatus(()))? {
+        Answer::GetServerStatus { outcome, .. } => {
+            outcome.map_err(|failure| io::Error::other(failure.message))
+        }
+        _ => unreachable!("a Call is answered as its own method"),
     }
 }
 
@@ -165,20 +144,23 @@ pub fn not_running(error: &io::Error) -> bool {
 
 pub fn stop_server(endpoint: &Endpoint) -> io::Result<()> {
     let (mut stream, welcome) = ClientConnection::welcome(endpoint.connect()?, "condr-stop")?;
-    condr_core::protocol::write_message(
-        &mut stream,
-        &ClientMessage::StopServer {
-            server_id: welcome.server_id,
-        },
-    )
-    .map_err(|error| io::Error::other(error.to_string()))?;
-    match condr_core::protocol::read_message(&mut stream)
-        .map_err(|error| io::Error::other(error.to_string()))?
-    {
-        ServerMessage::ServerStopping => Ok(()),
-        other => Err(io::Error::new(
+    match ClientConnection::call_welcomed(&mut stream, &welcome, AdminRequest::StopServer(()))? {
+        Answer::StopServer {
+            outcome: Ok(()), ..
+        } => Ok(()),
+        // As a refusal read before Calls.
+        Answer::StopServer {
+            outcome: Err(failure),
+            ..
+        } => Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            format!("unexpected stop response: {other:?}"),
+            format!(
+                "unexpected stop response: {:?}",
+                ServerMessage::Error {
+                    message: failure.message
+                }
+            ),
         )),
+        _ => unreachable!("a Call is answered as its own method"),
     }
 }

@@ -81,6 +81,19 @@ impl Outbox {
         })
     }
 
+    /// Sends `request` as a Call that asks for no answer (id 0): success is silence, and a
+    /// failure comes back as one that answers no Call. Says whether it went.
+    pub(in crate::app) fn call_unanswered(&self, request: impl Into<Request>) -> bool {
+        self.ids().is_some_and(|(server_id, session_id)| {
+            self.send(ClientMessage::Call(Call {
+                id: 0,
+                server_id,
+                session_id,
+                request: request.into(),
+            }))
+        })
+    }
+
     /// The Server and Session a request without a request id names, while the
     /// connection is up.
     pub(in crate::app) fn ids(&self) -> Option<(ServerId, SessionId)> {

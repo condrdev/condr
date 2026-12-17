@@ -6,6 +6,32 @@ package condr.v1;
 
 import "condr/v1/handshake.proto";
 
+// The Server itself (ADR 0104): its settings, who may reach it and how, its paired
+// Devices, and stopping or restarting it. Only a local or SSH connection may change how
+// other devices reach it, restart it or stop it, and no Device may revoke itself (ADR
+// 0038). `SetServerSettings.server_id` is only its flat `ClientMessage` member's,
+// compat(0.3.3): a Call carries its own.
+service AdminService {
+  // What the Server saved, bound and runs, and its recent errors.
+  rpc GetServerStatus(Empty) returns (ServerStatus);
+  // `[server] listen`, applied on the next start.
+  rpc SaveListen(.condr.v1.SaveListen) returns (.condr.v1.SaveListen);
+  // `[server.p2p] enabled` (ADR 0026), applied on the next start.
+  rpc SaveP2p(.condr.v1.SaveP2p) returns (.condr.v1.SaveP2p);
+  // A new Server process takes over; this one answers, says `ServerStopping` and stops.
+  rpc RestartServer(Empty) returns (Empty);
+  // The paired Devices, and which are connected.
+  rpc ListClients(Empty) returns (ServerClients);
+  // One invite for every enabled transport (ADR 0026, ADR 0098).
+  rpc CreateInvite(Empty) returns (ServerInvite);
+  // Forgets the paired Device a fingerprint or its prefix names and drops its connections.
+  rpc RevokeDevice(.condr.v1.RevokeDevice) returns (DeviceRevoked);
+  // Stores one setting (ADR 0038); its value comes back as `ServerSettingsChanged`.
+  rpc SetServerSetting(SetServerSettings) returns (Empty);
+  // This Server answers, says `ServerStopping`, closes the connection and stops.
+  rpc StopServer(Empty) returns (Empty);
+}
+
 // One setting per message (ADR 0038), so a Client never sends back a field it may not
 // change.
 message SetServerSettings {
@@ -37,6 +63,20 @@ message ServerAdminCommand {
 
 message SaveListen {
   optional string address = 1;
+}
+
+message SaveP2p {
+  bool enabled = 1;
+}
+
+message RevokeDevice {
+  // A paired Device's fingerprint, or a prefix that names exactly one.
+  string key = 1;
+}
+
+message DeviceRevoked {
+  // The live connections of that Device the Server closed.
+  uint32 disconnected = 1;
 }
 
 // Unknown decodes to SYSTEM, the default.

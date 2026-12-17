@@ -80,7 +80,9 @@ fn served(call: Call, sink: Arc<dyn ReplySink>) -> Respond<BranchNames> {
     let InboundCall {
         request, responder, ..
     } = call.inbound(sink);
-    let Request::Git(request) = request;
+    let Request::Git(request) = request else {
+        unreachable!("the Call asked for commit branches");
+    };
     match request.into_call(responder) {
         GitCall::GetGitCommitBranches(_, respond) => respond,
         _ => unreachable!("the Call asked for commit branches"),
@@ -217,7 +219,9 @@ fn a_0_3_3_clients_flat_request_is_served_as_a_call_and_answered_in_its_own_form
             panic!("a flat Git request is a Call");
         };
         assert_eq!(server_id, ServerId(7));
-        let Request::Git(request) = request;
+        let Request::Git(request) = request else {
+            panic!("a flat Git request is a Git Call");
+        };
         let GitCall::GetGitCommitBranches(request, respond) = request.into_call(responder) else {
             panic!("the flat request asked for commit branches");
         };
@@ -272,7 +276,9 @@ fn a_call_to_a_0_3_3_server_goes_as_its_flat_member_and_its_reply_answers_it() {
         commit: "abc".into(),
         result,
     };
-    let Ok(Reply { id, outcome }) = compat::reply(reply(Ok(vec!["refs/heads/main".into()]))) else {
+    let Ok(Reply { id, outcome }) =
+        compat::reply(reply(Ok(vec!["refs/heads/main".into()])), |_| None)
+    else {
         panic!("a flat Git reply answers a Call");
     };
     assert_eq!(
@@ -283,7 +289,8 @@ fn a_call_to_a_0_3_3_server_goes_as_its_flat_member_and_its_reply_answers_it() {
             outcome: Ok(vec!["refs/heads/main".into()]),
         }
     );
-    let Ok(Reply { outcome, .. }) = compat::reply(reply(Err("no such commit".into()))) else {
+    let Ok(Reply { outcome, .. }) = compat::reply(reply(Err("no such commit".into())), |_| None)
+    else {
         panic!("a flat Git reply answers a Call");
     };
     assert_eq!(
@@ -296,5 +303,164 @@ fn a_call_to_a_0_3_3_server_goes_as_its_flat_member_and_its_reply_answers_it() {
         nonce: 1,
         sequence: 0,
     };
-    assert!(matches!(compat::reply(pong.clone()), Err(message) if message == pong));
+    assert!(matches!(compat::reply(pong.clone(), |_| None), Err(message) if message == pong));
+}
+
+fn revoke(id: u64) -> Call {
+    Call {
+        id,
+        server_id: ServerId(7),
+        session_id: SessionId(1),
+        request: AdminRequest::RevokeDevice(RevokeDevice { key: "ab12".into() }).into(),
+    }
+}
+
+/// What the Server hands `AdminService`'s code for `call`.
+fn served_admin(call: InboundCall) -> AdminCall {
+    let Request::Admin(request) = call.request else {
+        panic!("an Admin request is an Admin Call");
+    };
+    request.into_call(call.responder)
+}
+
+#[test]
+fn an_admin_call_and_its_reply_answer_the_request_they_carry() {
+    let sent_call = revoke(4);
+    let ClientMessage::Call(received) = round_trip(&ClientMessage::Call(sent_call.clone())) else {
+        panic!("a Call decodes as a Call");
+    };
+    assert_eq!(received, sent_call);
+    let (sent, sink) = sink();
+    let AdminCall::RevokeDevice(request, respond) = served_admin(received.inbound(sink)) else {
+        panic!("the Call asked to revoke a Device");
+    };
+    assert_eq!(request.key, "ab12");
+    respond.ok(DeviceRevoked { disconnected: 2 });
+    let [ServerMessage::Reply(reply)] = &sent.take()[..] else {
+        panic!("one Reply answers the Call");
+    };
+    let ServerMessage::Reply(reply) = round_trip(&ServerMessage::Reply(reply.clone())) else {
+        panic!("a Reply decodes as a Reply");
+    };
+    assert_eq!(
+        sent_call.request.answer(reply.id, reply.outcome),
+        Answer::RevokeDevice {
+            id: 4,
+            request: RevokeDevice { key: "ab12".into() },
+            outcome: Ok(DeviceRevoked { disconnected: 2 }),
+        }
+    );
+}
+
+#[test]
+fn a_0_3_3_clients_admin_request_is_answered_as_it_was() {
+    let (sent, sink) = sink();
+    let accept = |flat: ClientMessage| {
+        let Ok(call) = compat::accept(flat, &sink) else {
+            panic!("a flat Admin request is a Call");
+        };
+        assert_eq!((call.server_id, call.session_id), (ServerId(7), None));
+        served_admin(call)
+    };
+    let revoke = || ClientMessage::ServerAdmin {
+        server_id: ServerId(7),
+        command: ServerAdminCommand::Revoke { key: "ab12".into() },
+    };
+    let AdminCall::RevokeDevice(_, respond) = accept(revoke()) else {
+        panic!("the flat request revokes a Device");
+    };
+    respond.ok(DeviceRevoked { disconnected: 1 });
+    let AdminCall::RevokeDevice(_, respond) = accept(revoke()) else {
+        panic!("the flat request revokes a Device");
+    };
+    respond.fail(Failure::new(kind::DENIED, "a device cannot revoke itself"));
+    assert_eq!(
+        sent.take(),
+        [
+            ServerMessage::ServerAdmin(ServerAdminResponse::Revoked(DeviceRevoked {
+                disconnected: 1
+            })),
+            ServerMessage::Error {
+                message: "a device cannot revoke itself".into()
+            },
+        ]
+    );
+
+    // A setting stored or a stop it heard nothing for, and their failures as bare errors.
+    let AdminCall::SetServerSetting(request, respond) = accept(ClientMessage::SetServerSettings {
+        server_id: ServerId(7),
+        setting: ServerSetting::Shell("fish".into()),
+    }) else {
+        panic!("the flat request stores a setting");
+    };
+    assert_eq!(request.setting, ServerSetting::Shell("fish".into()));
+    respond.ok(());
+    let stop = || ClientMessage::StopServer {
+        server_id: ServerId(7),
+    };
+    let AdminCall::StopServer((), respond) = accept(stop()) else {
+        panic!("the flat request stops the Server");
+    };
+    respond.ok(());
+    assert_eq!(sent.take(), [], "success is the silence it was");
+    let AdminCall::StopServer((), respond) = accept(stop()) else {
+        panic!("the flat request stops the Server");
+    };
+    drop(respond);
+    assert_eq!(
+        sent.take(),
+        [ServerMessage::Error {
+            message: Failure::internal().message
+        }]
+    );
+}
+
+#[test]
+fn an_admin_call_to_a_0_3_3_server_goes_flat_and_its_answer_finds_it() {
+    assert_eq!(
+        compat::request(&revoke(8)),
+        Some(ClientMessage::ServerAdmin {
+            server_id: ServerId(7),
+            command: ServerAdminCommand::Revoke { key: "ab12".into() },
+        })
+    );
+    let stop = Call {
+        request: AdminRequest::StopServer(()).into(),
+        ..revoke(0)
+    };
+    assert_eq!(
+        compat::request(&stop),
+        Some(ClientMessage::StopServer {
+            server_id: ServerId(7)
+        })
+    );
+    assert!(compat::answered_by_stopping(&stop.request));
+
+    // A flat answer carries no id: it answers the oldest Call of its method in flight.
+    let revoked = || {
+        ServerMessage::ServerAdmin(ServerAdminResponse::Revoked(DeviceRevoked {
+            disconnected: 3,
+        }))
+    };
+    let in_flight = [revoke(8).request, stop.request];
+    let Ok(Reply { id, outcome }) = compat::reply(revoked(), |answers| {
+        in_flight
+            .iter()
+            .position(answers)
+            .map(|index| index as u64 + 8)
+    }) else {
+        panic!("the flat answer answers the Call in flight");
+    };
+    assert_eq!(
+        revoke(8).request.answer(id, outcome),
+        Answer::RevokeDevice {
+            id: 8,
+            request: RevokeDevice { key: "ab12".into() },
+            outcome: Ok(DeviceRevoked { disconnected: 3 }),
+        }
+    );
+    assert!(
+        matches!(compat::reply(revoked(), |_| None), Err(message) if message == revoked()),
+        "with no Call of its method in flight it is someone else's"
+    );
 }

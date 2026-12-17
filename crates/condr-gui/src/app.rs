@@ -71,10 +71,10 @@ use condr_client::ClientTerminal;
 use condr_client::{AppliedEvent, EventOrder, NextEvent, SessionModel};
 use condr_core::agent_hooks::{HooksAction, HooksReport, HooksState};
 use condr_core::protocol::{
-    Answer, ClientMessage, LayoutCommand, LayoutResult, RepositoryGitSnapshot, RuntimeEpoch,
-    ServerAdminCommand, ServerClientInfo, ServerId, ServerLogRecord, ServerMessage, ServerSetting,
-    SessionBootstrap, SessionEvent, SessionId, UnknownMessage, WorkspaceGitSnapshot,
-    WorkspaceRequest,
+    AdminRequest, AdminResponse, Answer, ClientMessage, LayoutCommand, LayoutResult,
+    RepositoryGitSnapshot, RuntimeEpoch, ServerClientInfo, ServerId, ServerLogRecord,
+    ServerMessage, ServerSetting, SessionBootstrap, SessionEvent, SessionId, UnknownMessage,
+    WorkspaceGitSnapshot, WorkspaceRequest,
 };
 use condr_core::{
     AgentAlert, AgentDisplayState, AgentKind, AgentSnapshot, BrowsedDirectory, CommitSummary,

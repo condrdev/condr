@@ -5,10 +5,16 @@
 
 use super::*;
 
-/// How a 0.3.3 Client's request is answered: its own reply, built from the outcome.
-pub(crate) struct Legacy(Box<dyn FnOnce(Result<Response, Failure>) -> ServerMessage + Send>);
+/// How a 0.3.3 Client's request is answered: its own reply, built from the outcome, or
+/// nothing for a success it never heard.
+pub(crate) struct Legacy(
+    Box<dyn FnOnce(Result<Response, Failure>) -> Option<ServerMessage> + Send>,
+);
 
-pub(crate) fn legacy_answer(legacy: Legacy, outcome: Result<Response, Failure>) -> ServerMessage {
+pub(crate) fn legacy_answer(
+    legacy: Legacy,
+    outcome: Result<Response, Failure>,
+) -> Option<ServerMessage> {
     (legacy.0)(outcome)
 }
 
@@ -20,17 +26,54 @@ pub fn accept(
     message: ClientMessage,
     sink: &Arc<dyn ReplySink>,
 ) -> Result<InboundCall, ClientMessage> {
-    let ClientMessage::Workspace {
+    let (server_id, session_id, request, legacy) = match message {
+        ClientMessage::Workspace {
+            server_id,
+            session_id,
+            request_id,
+            workspace_id,
+            request,
+        } => {
+            let (request, legacy) =
+                accept_workspace(server_id, session_id, request_id, workspace_id, request)?;
+            (server_id, Some(session_id), request, legacy)
+        }
+        // The Server's own requests name no Session.
+        ClientMessage::ServerAdmin { server_id, command } => {
+            (server_id, None, accept_admin(command), legacy(admin_answer))
+        }
+        ClientMessage::SetServerSettings { server_id, setting } => (
+            server_id,
+            None,
+            AdminRequest::SetServerSetting(SetServerSettings { setting }).into(),
+            legacy(admin_answer),
+        ),
+        ClientMessage::StopServer { server_id } => (
+            server_id,
+            None,
+            AdminRequest::StopServer(()).into(),
+            legacy(admin_answer),
+        ),
+        message => return Err(message),
+    };
+    Ok(InboundCall {
         server_id,
         session_id,
-        request_id,
-        workspace_id,
         request,
-    } = message
-    else {
-        return Err(message);
-    };
-    let (request, legacy): (Request, Legacy) = match request {
+        responder: Responder::legacy(legacy, Arc::clone(sink)),
+    })
+}
+
+// The message goes back as it came, as `accept` hands it.
+#[allow(clippy::result_large_err)]
+fn accept_workspace(
+    server_id: ServerId,
+    session_id: SessionId,
+    request_id: u64,
+    workspace_id: WorkspaceId,
+    request: WorkspaceRequest,
+) -> Result<(Request, Legacy), ClientMessage> {
+    Ok(match request {
         WorkspaceRequest::GitDiff {
             path,
             against,
@@ -45,7 +88,7 @@ pub fn accept(
                 commit,
             })
             .into(),
-            legacy(move |outcome| ServerMessage::GitDiff {
+            heard(move |outcome| ServerMessage::GitDiff {
                 request_id,
                 workspace_id,
                 path,
@@ -62,7 +105,7 @@ pub fn accept(
                 against,
             })
             .into(),
-            legacy(move |outcome| ServerMessage::GitOldFile {
+            heard(move |outcome| ServerMessage::GitOldFile {
                 request_id,
                 workspace_id,
                 path,
@@ -90,7 +133,7 @@ pub fn accept(
                 repository,
             })
             .into(),
-            legacy(move |outcome| ServerMessage::GitLog {
+            heard(move |outcome| ServerMessage::GitLog {
                 request_id,
                 workspace_id,
                 result: legacy_result(outcome, |response| match response {
@@ -106,7 +149,7 @@ pub fn accept(
                 repository,
             })
             .into(),
-            legacy(move |outcome| ServerMessage::GitCommit {
+            heard(move |outcome| ServerMessage::GitCommit {
                 request_id,
                 workspace_id,
                 commit,
@@ -123,7 +166,7 @@ pub fn accept(
                 start,
             })
             .into(),
-            legacy(move |outcome| ServerMessage::GitBranches {
+            heard(move |outcome| ServerMessage::GitBranches {
                 request_id,
                 workspace_id,
                 result: legacy_result(outcome, |response| match response {
@@ -139,7 +182,7 @@ pub fn accept(
                 repository,
             })
             .into(),
-            legacy(move |outcome| ServerMessage::GitCommitBranches {
+            heard(move |outcome| ServerMessage::GitCommitBranches {
                 request_id,
                 workspace_id,
                 commit,
@@ -158,19 +201,61 @@ pub fn accept(
                 request,
             });
         }
-    };
-    Ok(InboundCall {
-        server_id,
-        session_id,
-        request,
-        responder: Responder::legacy(legacy, Arc::clone(sink)),
     })
 }
 
+fn accept_admin(command: ServerAdminCommand) -> Request {
+    match command {
+        ServerAdminCommand::Status => AdminRequest::GetServerStatus(()),
+        ServerAdminCommand::SaveListen { address } => {
+            AdminRequest::SaveListen(SaveListen { address })
+        }
+        ServerAdminCommand::SaveP2p { enabled } => AdminRequest::SaveP2p(SaveP2p { enabled }),
+        ServerAdminCommand::Restart => AdminRequest::RestartServer(()),
+        ServerAdminCommand::Clients => AdminRequest::ListClients(()),
+        ServerAdminCommand::Invite => AdminRequest::CreateInvite(()),
+        ServerAdminCommand::Revoke { key } => AdminRequest::RevokeDevice(RevokeDevice { key }),
+    }
+    .into()
+}
+
+/// A 0.3.3 Client heard `ServerAdmin` or a bare `Error`; a setting stored, or a stop or
+/// restart, which `ServerStopping` follows, it heard nothing for.
+fn admin_answer(outcome: Result<Response, Failure>) -> Option<ServerMessage> {
+    let response = match outcome {
+        Ok(Response::Admin(response)) => response,
+        // A Respond answers only as its own method.
+        Ok(_) => return admin_answer(Err(Failure::internal())),
+        Err(failure) => {
+            return Some(ServerMessage::Error {
+                message: failure.message,
+            });
+        }
+    };
+    Some(ServerMessage::ServerAdmin(match response {
+        AdminResponse::GetServerStatus(status) => ServerAdminResponse::Status(status),
+        AdminResponse::SaveListen(saved) => ServerAdminResponse::ListenSaved(saved),
+        AdminResponse::SaveP2p(saved) => ServerAdminResponse::P2pSaved(saved),
+        AdminResponse::ListClients(clients) => ServerAdminResponse::Clients(clients),
+        AdminResponse::CreateInvite(invite) => ServerAdminResponse::Invite(invite),
+        AdminResponse::RevokeDevice(revoked) => ServerAdminResponse::Revoked(revoked),
+        AdminResponse::RestartServer(())
+        | AdminResponse::SetServerSetting(())
+        | AdminResponse::StopServer(()) => return None,
+    }))
+}
+
 fn legacy(
-    answer: impl FnOnce(Result<Response, Failure>) -> ServerMessage + Send + 'static,
+    answer: impl FnOnce(Result<Response, Failure>) -> Option<ServerMessage> + Send + 'static,
 ) -> Legacy {
     Legacy(Box::new(answer))
+}
+
+/// A Workspace request's own reply, which a 0.3.3 Client always hears.
+fn heard(
+    answer: impl FnOnce(Result<Response, Failure>) -> ServerMessage + Send + 'static,
+) -> Legacy {
+    legacy(move |outcome| Some(answer(outcome)))
 }
 
 /// A 0.3.3 reply's `Result`, whose error is only the message.
@@ -186,7 +271,7 @@ fn legacy_result<T>(
 }
 
 /// What a 0.3.3 Server takes for `call`: its flat member, with the Call's id as the
-/// request's. `None`: a method that Server does not have.
+/// request's where it has one. `None`: a method that Server does not have.
 pub fn request(call: &Call) -> Option<ClientMessage> {
     let Call {
         id,
@@ -201,7 +286,10 @@ pub fn request(call: &Call) -> Option<ClientMessage> {
         workspace_id,
         request,
     };
-    let Request::Git(request) = request;
+    let request = match request {
+        Request::Git(request) => request,
+        Request::Admin(request) => return Some(admin_request(server_id, request)),
+    };
     Some(match request {
         GitRequest::GetGitDiff(request) => workspace(
             request.workspace_id,
@@ -254,12 +342,69 @@ pub fn request(call: &Call) -> Option<ClientMessage> {
     })
 }
 
-/// A 0.3.3 Server's reply as the [`Reply`] to the Call whose id it carries, or the message
-/// back when it is not one. Its error is only a message, so its kind is
-/// [`kind::REJECTED`].
+/// `ServerAdmin`, `SetServerSettings` or `StopServer`, which name only the Server.
+fn admin_request(server_id: ServerId, request: AdminRequest) -> ClientMessage {
+    let command = match request {
+        AdminRequest::GetServerStatus(()) => ServerAdminCommand::Status,
+        AdminRequest::SaveListen(SaveListen { address }) => {
+            ServerAdminCommand::SaveListen { address }
+        }
+        AdminRequest::SaveP2p(SaveP2p { enabled }) => ServerAdminCommand::SaveP2p { enabled },
+        AdminRequest::RestartServer(()) => ServerAdminCommand::Restart,
+        AdminRequest::ListClients(()) => ServerAdminCommand::Clients,
+        AdminRequest::CreateInvite(()) => ServerAdminCommand::Invite,
+        AdminRequest::RevokeDevice(RevokeDevice { key }) => ServerAdminCommand::Revoke { key },
+        AdminRequest::SetServerSetting(SetServerSettings { setting }) => {
+            return ClientMessage::SetServerSettings { server_id, setting };
+        }
+        AdminRequest::StopServer(()) => return ClientMessage::StopServer { server_id },
+    };
+    ClientMessage::ServerAdmin { server_id, command }
+}
+
+/// A 0.3.3 Server's reply as the [`Reply`] to the Call it answers, or the message back
+/// when it is not one: the Call whose id it carries, or for a `ServerAdmin` answer, which
+/// carries none, the oldest of its method that `in_flight` finds. Its error is only a
+/// message, so its kind is [`kind::REJECTED`].
 #[allow(clippy::result_large_err)]
-pub fn reply(message: ServerMessage) -> Result<Reply, ServerMessage> {
+pub fn reply(
+    message: ServerMessage,
+    in_flight: impl FnOnce(fn(&Request) -> bool) -> Option<u64>,
+) -> Result<Reply, ServerMessage> {
     Ok(match message {
+        ServerMessage::ServerAdmin(response) => {
+            let answers: fn(&Request) -> bool = match &response {
+                ServerAdminResponse::Status(_) => {
+                    |request| matches!(request, Request::Admin(AdminRequest::GetServerStatus(_)))
+                }
+                ServerAdminResponse::ListenSaved(_) => {
+                    |request| matches!(request, Request::Admin(AdminRequest::SaveListen(_)))
+                }
+                ServerAdminResponse::P2pSaved(_) => {
+                    |request| matches!(request, Request::Admin(AdminRequest::SaveP2p(_)))
+                }
+                ServerAdminResponse::Clients(_) => {
+                    |request| matches!(request, Request::Admin(AdminRequest::ListClients(_)))
+                }
+                ServerAdminResponse::Invite(_) => {
+                    |request| matches!(request, Request::Admin(AdminRequest::CreateInvite(_)))
+                }
+                ServerAdminResponse::Revoked(_) => {
+                    |request| matches!(request, Request::Admin(AdminRequest::RevokeDevice(_)))
+                }
+            };
+            let Some(id) = in_flight(answers) else {
+                return Err(ServerMessage::ServerAdmin(response));
+            };
+            match response {
+                ServerAdminResponse::Status(status) => legacy_reply(id, Ok(status)),
+                ServerAdminResponse::ListenSaved(saved) => legacy_reply(id, Ok(saved)),
+                ServerAdminResponse::P2pSaved(saved) => legacy_reply(id, Ok(saved)),
+                ServerAdminResponse::Clients(clients) => legacy_reply(id, Ok(clients)),
+                ServerAdminResponse::Invite(invite) => legacy_reply(id, Ok(invite)),
+                ServerAdminResponse::Revoked(revoked) => legacy_reply(id, Ok(revoked)),
+            }
+        }
         ServerMessage::GitDiff {
             request_id, result, ..
         } => legacy_reply(request_id, result),
@@ -292,6 +437,15 @@ fn legacy_reply<T: CallPayload>(id: u64, result: Result<T, String>) -> Reply {
             Err(message) => Err(Failure::new(kind::REJECTED, message)),
         },
     }
+}
+
+/// Whether a 0.3.3 Server's `ServerStopping` answers `request`: that Server says it
+/// instead of answering a stop or a restart, and closes the connection after a stop.
+pub fn answered_by_stopping(request: &Request) -> bool {
+    matches!(
+        request,
+        Request::Admin(AdminRequest::StopServer(()) | AdminRequest::RestartServer(()))
+    )
 }
 
 /// Whether a bare [`UNSUPPORTED_REQUEST`] error may answer `request`: a 0.3.0 Server

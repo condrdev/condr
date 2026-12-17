@@ -59,8 +59,17 @@ fn a_settings_draft_survives_failed_send_and_saved_feedback_stays_on_its_device(
     });
     assert!(matches!(
         receiver.try_recv(),
-        Ok(ClientMessage::SetServerSettings { setting: ServerSetting::Shell(shell), .. })
-            if shell == "nu"
+        Ok(ClientMessage::Call(condr_core::protocol::Call {
+            id: 0,
+            request: condr_core::protocol::Request::Admin(
+                condr_core::protocol::AdminRequest::SetServerSetting(
+                    condr_core::protocol::SetServerSettings {
+                        setting: ServerSetting::Shell(shell),
+                    },
+                ),
+            ),
+            ..
+        })) if shell == "nu"
     ));
     window.update(|window, cx| _ = window.draw(cx));
     assert!(window.debug_bounds("settings-save-Shell").is_none());
@@ -1163,7 +1172,9 @@ fn the_agent_integrations_page_shows_each_agents_hooks_state() {
 
 #[test]
 fn the_pairing_card_shows_one_code_and_follows_the_route_the_host_and_the_device() {
-    use condr_core::protocol::{ServerAdminResponse, ServerClientInfo, ServerMessage};
+    use condr_core::protocol::{
+        Answer, SaveListen, SaveP2p, ServerClientInfo, ServerClients, ServerInvite,
+    };
     let _serial_guard = acquire_visual_test_lock();
     let mut cx = TestAppContext::single();
     cx.update(|cx| {
@@ -1258,20 +1269,24 @@ fn the_pairing_card_shows_one_code_and_follows_the_route_the_host_and_the_device
         this.handle_incoming(
             1,
             generation,
-            Incoming::Message(ServerMessage::ServerAdmin(ServerAdminResponse::Invite {
-                code: Some("K7QF-2M9X".into()),
-                code_registered: p2p && registered,
-                tcp: tcp.then(|| "tcp://key.secret@<host>:2637".into()),
-                p2p: p2p.then(|| "p2p://key.secret".into()),
-                expires_in_secs: secs,
-                hosts: vec![
-                    "192.168.1.20".into(),
-                    "desk.local".into(),
-                    "fd00::5".into(),
-                    // Long enough that its caption, not the title, sets the column's width.
-                    "fd00:1234:5678:9abc:def0:1234:5678:9abc".into(),
-                ],
-            })),
+            Incoming::Answer(Answer::CreateInvite {
+                id: 1,
+                request: (),
+                outcome: Ok(ServerInvite {
+                    code: Some("K7QF-2M9X".into()),
+                    code_registered: p2p && registered,
+                    tcp: tcp.then(|| "tcp://key.secret@<host>:2637".into()),
+                    p2p: p2p.then(|| "p2p://key.secret".into()),
+                    expires_in_secs: secs,
+                    hosts: vec![
+                        "192.168.1.20".into(),
+                        "desk.local".into(),
+                        "fd00::5".into(),
+                        // Long enough that its caption, not the title, sets the column's width.
+                        "fd00:1234:5678:9abc:def0:1234:5678:9abc".into(),
+                    ],
+                }),
+            }),
             cx,
         );
     };
@@ -1501,10 +1516,14 @@ fn the_pairing_card_shows_one_code_and_follows_the_route_the_host_and_the_device
             this.handle_incoming(
                 1,
                 generation,
-                Incoming::Message(ServerMessage::ServerAdmin(ServerAdminResponse::Clients {
-                    clients,
-                    connected: vec!["phonefingerprint".into()],
-                })),
+                Incoming::Answer(Answer::ListClients {
+                    id: 1,
+                    request: (),
+                    outcome: Ok(ServerClients {
+                        clients,
+                        connected: vec!["phonefingerprint".into()],
+                    }),
+                }),
                 cx,
             );
             let connection = this.connection(1).unwrap();
@@ -1539,9 +1558,11 @@ fn the_pairing_card_shows_one_code_and_follows_the_route_the_host_and_the_device
             this.handle_incoming(
                 1,
                 generation,
-                Incoming::Message(ServerMessage::ServerAdmin(ServerAdminResponse::P2pSaved {
-                    enabled: true,
-                })),
+                Incoming::Answer(Answer::SaveP2p {
+                    id: 1,
+                    request: SaveP2p { enabled: true },
+                    outcome: Ok(SaveP2p { enabled: true }),
+                }),
                 cx,
             );
             assert_eq!(
@@ -1553,11 +1574,15 @@ fn the_pairing_card_shows_one_code_and_follows_the_route_the_host_and_the_device
             this.handle_incoming(
                 1,
                 generation,
-                Incoming::Message(ServerMessage::ServerAdmin(
-                    ServerAdminResponse::ListenSaved {
-                        listen: Some("127.0.0.1:2638".into()),
+                Incoming::Answer(Answer::SaveListen {
+                    id: 1,
+                    request: SaveListen {
+                        address: Some("127.0.0.1:2638".into()),
                     },
-                )),
+                    outcome: Ok(SaveListen {
+                        address: Some("127.0.0.1:2638".into()),
+                    }),
+                }),
                 cx,
             );
             let connection = this.connection(1).unwrap();

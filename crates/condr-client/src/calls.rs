@@ -60,13 +60,7 @@ impl CallTable {
             // A 0.3.0 Server refuses a request it lacks with an error that names none.
             // compat(0.3.0)
             ServerMessage::Error { message } if !self.calls && message == UNSUPPORTED_REQUEST => {
-                let oldest = self
-                    .pending()
-                    .iter()
-                    .filter(|(_, request)| compat::refused_by_name(request))
-                    .map(|(id, _)| *id)
-                    .min();
-                match oldest {
+                match self.oldest(compat::refused_by_name) {
                     Some(id) => Reply {
                         id,
                         outcome: Err(Failure::unsupported()),
@@ -74,10 +68,12 @@ impl CallTable {
                     None => return Received::Message(ServerMessage::Error { message }),
                 }
             }
-            message if !self.calls => match compat::reply(message) {
-                Ok(reply) => reply,
-                Err(message) => return Received::Message(message),
-            },
+            message if !self.calls => {
+                match compat::reply(message, |answers| self.oldest(answers)) {
+                    Ok(reply) => reply,
+                    Err(message) => return Received::Message(message),
+                }
+            }
             message => return Received::Message(message),
         };
         let request = self.pending().remove(&reply.id);
@@ -89,6 +85,15 @@ impl CallTable {
                 outcome,
             })),
         }
+    }
+
+    /// The oldest Call in flight that `answers`.
+    fn oldest(&self, answers: fn(&Request) -> bool) -> Option<u64> {
+        self.pending()
+            .iter()
+            .filter(|(_, request)| answers(request))
+            .map(|(id, _)| *id)
+            .min()
     }
 
     fn pending(&self) -> std::sync::MutexGuard<'_, HashMap<u64, Request>> {

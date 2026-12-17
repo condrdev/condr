@@ -1411,7 +1411,7 @@ fn git_graph(
     .unwrap();
     let mut reach = (None, false);
     update(cx, window, view, |this, _, cx| {
-        use condr_core::protocol::{ServerAdminResponse, ServerMessage};
+        use condr_core::protocol::{Answer, ServerInvite};
         let connection = this.connection_mut(1).unwrap();
         reach = (
             connection.admin.running_listen.clone(),
@@ -1425,14 +1425,18 @@ fn git_graph(
         this.handle_incoming(
             1,
             generation,
-            Incoming::Message(ServerMessage::ServerAdmin(ServerAdminResponse::Invite {
-                code: Some("K7QF-2M9X".into()),
-                code_registered: true,
-                tcp: Some("tcp://key.secret@<host>:2637".into()),
-                p2p: Some("p2p://key.secret".into()),
-                expires_in_secs: 600,
-                hosts: vec!["192.168.1.20".into(), "studio.local".into()],
-            })),
+            Incoming::Answer(Answer::CreateInvite {
+                id: 1,
+                request: (),
+                outcome: Ok(ServerInvite {
+                    code: Some("K7QF-2M9X".into()),
+                    code_registered: true,
+                    tcp: Some("tcp://key.secret@<host>:2637".into()),
+                    p2p: Some("p2p://key.secret".into()),
+                    expires_in_secs: 600,
+                    hosts: vec!["192.168.1.20".into(), "studio.local".into()],
+                }),
+            }),
             cx,
         );
     });

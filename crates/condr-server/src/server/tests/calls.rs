@@ -1,5 +1,7 @@
 use super::*;
-use condr_core::protocol::{Answer, Call, Failure, GitOldFileRequest, GitRequest, Reply, kind};
+use condr_core::protocol::{
+    AdminRequest, Answer, Call, EncodedPayload, Failure, GitOldFileRequest, GitRequest, Reply, kind,
+};
 
 /// ADR 0104: a Call is answered once, with its method's response or a Failure whose kind
 /// says why: an unknown Workspace, a Call naming another Session, a method this Server
@@ -104,4 +106,81 @@ fn a_call_is_answered_once_with_its_response_or_a_failure_of_a_kind() {
     drop(stream);
     thread.join().unwrap().unwrap();
     let _ = std::fs::remove_dir_all(root);
+}
+
+/// ADR 0104: the Server's own requests are Calls too. A paired Device is denied what only
+/// the host may ask, in the words it always had, and a stop is answered before the
+/// `ServerStopping` that closes the connection.
+#[test]
+fn an_admin_call_is_answered_and_a_paired_device_is_denied_a_stop() {
+    let config = ServerConfig::ephemeral_tcp("127.0.0.1:0".parse().unwrap()).unwrap();
+    let local = config.local_endpoint();
+    let server = BoundServer::bind(config).unwrap();
+    let tcp = server.endpoint().clone();
+    let thread = thread::spawn(move || server.run());
+
+    let mut host = ClientConnection::connect_overview(&local, "admin").unwrap();
+    let Answer::GetServerStatus {
+        outcome: Ok(status),
+        ..
+    } = host.call(AdminRequest::GetServerStatus(())).unwrap()
+    else {
+        panic!("the host is told the Server's status");
+    };
+    assert_eq!(status.version, condr_core::build_identity());
+
+    let mut paired = ClientConnection::connect_overview(&tcp, "paired").unwrap();
+    assert_eq!(
+        paired.call(AdminRequest::StopServer(())).unwrap().failure(),
+        Some(&Failure::new(
+            kind::DENIED,
+            "only a local or SSH connection may stop the Server"
+        ))
+    );
+
+    let overview = host.overview().clone();
+    let mut stream = host.into_stream();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    condr_core::protocol::write_message(
+        &mut stream,
+        &ClientMessage::Call(Call {
+            id: 9,
+            server_id: overview.server_id,
+            session_id: overview.session_id,
+            request: AdminRequest::StopServer(()).into(),
+        }),
+    )
+    .unwrap();
+    assert_eq!(
+        read_server(&mut stream),
+        ServerMessage::Reply(Reply {
+            id: 9,
+            outcome: Ok(EncodedPayload::default()),
+        })
+    );
+    assert_eq!(read_server(&mut stream), ServerMessage::ServerStopping);
+    assert!(condr_core::protocol::read_message::<_, ServerMessage>(&mut stream).is_err());
+    drop(paired);
+    thread.join().unwrap().unwrap();
+}
+
+/// compat(0.3.3): a 0.3.3 Client's `StopServer` hears `ServerStopping` once, its answer
+/// as it always was, and the connection closes.
+#[test]
+fn a_0_3_3_clients_stop_hears_server_stopping_once() {
+    let (_handle, endpoint, thread) = start();
+    let (mut stream, welcome) =
+        ClientConnection::welcome(endpoint.connect().unwrap(), "flat-stop").unwrap();
+    condr_core::protocol::write_message(
+        &mut stream,
+        &ClientMessage::StopServer {
+            server_id: welcome.server_id,
+        },
+    )
+    .unwrap();
+    assert_eq!(read_server(&mut stream), ServerMessage::ServerStopping);
+    assert!(condr_core::protocol::read_message::<_, ServerMessage>(&mut stream).is_err());
+    thread.join().unwrap().unwrap();
 }

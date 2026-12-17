@@ -20,6 +20,9 @@ pub(in crate::server) struct Requester {
     pub(in crate::server) may_administer: bool,
     /// A TCP or Peer-to-peer Device's key; `None` on a local connection.
     pub(in crate::server) peer_key: Option<condr_client::PublicKey>,
+    /// The Client asked this Server to stop or restart: it stops once this connection is
+    /// closed.
+    pub(in crate::server) stops_server: AtomicBool,
 }
 
 /// Whether stopping the Server waits for a request that runs off the loop.

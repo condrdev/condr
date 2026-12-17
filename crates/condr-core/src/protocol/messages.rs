@@ -591,9 +591,9 @@ pub struct BootstrapHeader {
 }
 
 /// Server-owned preferences and this machine's machine-wide settings, persisted in the
-/// Server's own `config.toml`. Clients change them through
-/// [`ClientMessage::SetServerSettings`] and learn the current values from the Bootstrap
-/// and [`SessionEvent::ServerSettingsChanged`].
+/// Server's own `config.toml`. Clients change them with `AdminService`'s
+/// `SetServerSetting` and learn the current values from the Bootstrap and
+/// [`SessionEvent::ServerSettingsChanged`].
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ServerSettings {
     /// Program started in new terminals; empty means `default_shell`.
@@ -1194,63 +1194,14 @@ pub enum UnknownMessage {
     Reply,
 }
 
+/// A 0.3.3 peer's answer to [`ClientMessage::ServerAdmin`], each `AdminService`
+/// response (ADR 0104), compat(0.3.3).
 #[derive(Clone, Debug, PartialEq)]
 pub enum ServerAdminResponse {
-    Status {
-        listen: Option<String>,
-        /// `[server.p2p] enabled` as saved, like `listen`; a bind that failed is one of
-        /// `recent_errors`.
-        p2p: bool,
-        connected: Vec<String>,
-        /// The Server's [`crate::build_identity`].
-        version: String,
-        uptime_secs: u64,
-        workspaces: u32,
-        tabs: u32,
-        panes: u32,
-        agents: u32,
-        /// Subscribed clients (GUIs and CLIs holding a live subscription).
-        clients: u32,
-        /// Streams open now (ADR 0061); Stream connections are not clients.
-        streams: u32,
-        /// Newest last; `warn` and `error` records the Server kept in memory.
-        recent_errors: Vec<ServerLogRecord>,
-        /// What this Server process bound at startup; differs from `listen` and `p2p`
-        /// until a restart applies the saved values.
-        running_listen: Option<String>,
-        running_p2p: bool,
-        /// Saved and running `[network.proxy]`, like `listen`.
-        proxy: crate::ProxySetting,
-        running_proxy: crate::ProxySetting,
-    },
-    ListenSaved {
-        listen: Option<String>,
-    },
-    P2pSaved {
-        enabled: bool,
-    },
-    Clients {
-        clients: Vec<ServerClientInfo>,
-        connected: Vec<String>,
-    },
-    /// One invite, printed for every enabled transport (ADR 0026).
-    Invite {
-        /// `tcp://<id>.<invite>@<host>:<port>` when a TCP listener is configured.
-        tcp: Option<String>,
-        /// `p2p://<id>.<invite>` when Peer-to-peer is enabled.
-        p2p: Option<String>,
-        expires_in_secs: u64,
-        /// What a new device might dial for the TCP link's `<host>`, most likely first
-        /// (ADR 0040): this machine's addresses, since a Server listening on `0.0.0.0`
-        /// cannot know which one another device reaches. Empty without a TCP link.
-        hosts: Vec<String>,
-        /// The Invite's pairing code (ADR 0098), `K7QF-2M9X`; `None` from a Server that
-        /// predates it, or once five wrong tries retired it.
-        code: Option<String>,
-        /// Whether Condr Cloud holds the code's slot, so a code without an address is found.
-        code_registered: bool,
-    },
-    Revoked {
-        disconnected: u32,
-    },
+    Status(crate::protocol::ServerStatus),
+    ListenSaved(crate::protocol::SaveListen),
+    P2pSaved(crate::protocol::SaveP2p),
+    Clients(crate::protocol::ServerClients),
+    Invite(crate::protocol::ServerInvite),
+    Revoked(crate::protocol::DeviceRevoked),
 }

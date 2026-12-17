@@ -382,8 +382,8 @@ pub(super) fn handle_client(
         replies: Arc::new(outbound.clone()),
         may_administer: stream.get_ref().may_administer(),
         peer_key: stream.get_ref().peer_key(),
+        stops_server: AtomicBool::new(false),
     };
-    let mut stopping_server = false;
     loop {
         let message = match condr_core::protocol::read_message_with_limit::<_, ClientMessage>(
             &mut stream,
@@ -514,18 +514,10 @@ pub(super) fn handle_client(
                 session_id,
                 command,
             } => agents::request(&requester, server_id, session_id, command),
-            ClientMessage::SetServerSettings { server_id, setting } => {
-                admin::set_setting(&requester, server_id, setting)
-            }
-            ClientMessage::StopServer { server_id } => {
-                stop_server(&requester, server_id, &mut stopping_server)
-            }
-            ClientMessage::ServerAdmin {
-                server_id,
-                command: ServerAdminCommand::Restart,
-            } => restart_server(&requester, server_id, &mut stopping_server),
-            ClientMessage::ServerAdmin { server_id, command } => {
-                admin::request(&requester, server_id, command)
+            ClientMessage::SetServerSettings { .. }
+            | ClientMessage::StopServer { .. }
+            | ClientMessage::ServerAdmin { .. } => {
+                unreachable!("the connection serves a 0.3.3 Client's Admin requests as Calls")
             }
             ClientMessage::WatchTerminals { panes } => {
                 state.lock().or_abort().watch_terminals(client_id, panes);
@@ -572,81 +564,13 @@ pub(super) fn handle_client(
     state.release_client_terminal_state(client_id);
     drop(state);
     drop(peer_registration);
-    if stopping_server {
+    if requester.stops_server.load(Ordering::Acquire) {
         stop.store(true, Ordering::Release);
     }
     // The writer ends once every handle on it is gone.
     drop(requester);
     drop(outbound);
     let _ = writer.join();
-}
-
-/// `StopServer`: only a local or SSH connection may stop the Server, since a paired Device
-/// could not start it again. The connection closes once the Client has the notice, and
-/// the Server stops after it.
-fn stop_server(requester: &Requester, server_id: ServerId, stopping_server: &mut bool) -> bool {
-    let known_server = requester.state.lock().or_abort().server_id;
-    if !requester.may_administer {
-        requester.answer(ServerMessage::Error {
-            message: "only a local or SSH connection may stop the Server".into(),
-        })
-    } else if server_id != known_server {
-        requester.answer(ServerMessage::Error {
-            message: "unknown Server".into(),
-        })
-    } else {
-        requester.lifecycle.begin_stop();
-        if let Ok(data) = frame_message(&ServerMessage::ServerStopping)
-            && let Ok(receipt) = requester.outbound.send_closing_reliable(data)
-        {
-            let _ = receipt.wait(STOP_ACK_TIMEOUT);
-        }
-        *stopping_server = true;
-        true
-    }
-}
-
-/// `ServerAdmin`'s `Restart`: a new Server process takes over and this one stops, which
-/// only a local or SSH connection may ask, as it could cut a paired Device's (ADR 0038).
-fn restart_server(requester: &Requester, server_id: ServerId, stopping_server: &mut bool) -> bool {
-    let response = if !requester.may_administer {
-        ServerMessage::Error {
-            message: "only a local or SSH connection may change how other devices reach this one"
-                .into(),
-        }
-    } else if requester.state.lock().or_abort().server_id != server_id {
-        ServerMessage::Error {
-            message: "unknown Server".into(),
-        }
-    } else {
-        // Not `current_exe()`: after an update replaced the binary, Linux reports it as
-        // `condr (deleted)`; the lookup finds the replacement.
-        match condr_host::resolve_server_executable().and_then(|exe| {
-            let mut command = std::process::Command::new(exe);
-            command
-                .args(["server", "restart"])
-                .stdin(std::process::Stdio::null());
-            // The Server runs without a console; a console child would otherwise pop up a
-            // terminal window on the user's desktop.
-            #[cfg(windows)]
-            {
-                use std::os::windows::process::CommandExt as _;
-                const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-                command.creation_flags(CREATE_NO_WINDOW);
-            }
-            command.spawn().map(|_| ())
-        }) {
-            Ok(()) => {
-                requester.lifecycle.begin_stop();
-                *stopping_server = true;
-                ServerMessage::ServerStopping
-            }
-            Err(error) => ServerMessage::Error {
-                message: format!("failed to start Server restart: {error}"),
-            },
-        }
-    };
-    requester.answer(response)
 }
 
 /// `Ping`: a subscriber's keep-alive, answered with the Session's sequence.

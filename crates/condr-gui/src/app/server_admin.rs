@@ -4,10 +4,11 @@
 //! `impl Condr` below is the glue for what needs GPUI.
 
 use super::outbox::Outbox;
-use super::{Condr, ConnectionKey};
+use super::{Condr, ConnectionKey, IncomingEffect};
 use condr_core::ProxySetting;
 use condr_core::protocol::{
-    ClientMessage, ServerAdminCommand, ServerAdminResponse, ServerClientInfo, ServerLogRecord,
+    AdminRequest, AdminResponse, Failure, SaveListen, SaveP2p, ServerClientInfo, ServerClients,
+    ServerLogRecord, ServerStatus,
 };
 use gpui_kit::Context;
 use std::time::Instant;
@@ -40,28 +41,25 @@ pub(in crate::app) struct DeviceAdmin {
 }
 
 impl DeviceAdmin {
-    /// Sends `command` while the connection is up; says whether it went. An invite asked
-    /// for spins its button until the reply, a refusal or the connection's end.
-    pub(in crate::app) fn send(&mut self, outbox: &Outbox, command: ServerAdminCommand) -> bool {
-        let Some((server_id, _)) = outbox.ids() else {
-            return false;
-        };
-        let invite = command == ServerAdminCommand::Invite;
-        let sent = outbox.send(ClientMessage::ServerAdmin { server_id, command });
+    /// Sends `request` while the connection is up; says whether it went. An invite asked
+    /// for spins its button until the answer, a refusal or the connection's end.
+    pub(in crate::app) fn send(&mut self, outbox: &mut Outbox, request: AdminRequest) -> bool {
+        let invite = matches!(request, AdminRequest::CreateInvite(()));
+        let sent = outbox.call(request).is_some();
         self.invite_requested |= sent && invite;
         sent
     }
 
-    /// Takes one `ServerAdmin` reply that arrived at `now`, fetching the paired list
-    /// again when the reply says it is stale.
+    /// Takes one `AdminService` answer that arrived at `now`, fetching the paired list
+    /// again when the answer says it is stale.
     pub(in crate::app) fn receive(
         &mut self,
-        response: ServerAdminResponse,
-        outbox: &Outbox,
+        response: AdminResponse,
+        outbox: &mut Outbox,
         now: Instant,
     ) {
         match response {
-            ServerAdminResponse::Status {
+            AdminResponse::GetServerStatus(ServerStatus {
                 listen,
                 p2p,
                 connected,
@@ -80,7 +78,7 @@ impl DeviceAdmin {
                 // The saved proxy arrives with every change as `ServerSettingsChanged`.
                 proxy: _,
                 running_proxy,
-            } => {
+            }) => {
                 self.listen = listen;
                 self.p2p = p2p;
                 self.running_listen = running_listen;
@@ -89,7 +87,7 @@ impl DeviceAdmin {
                 // A connected device the list does not know has just paired: fetch the
                 // list for its name.
                 if connected.iter().any(|fingerprint| !self.knows(fingerprint)) {
-                    self.send(outbox, ServerAdminCommand::Clients);
+                    self.send(outbox, AdminRequest::ListClients(()));
                 }
                 self.connected_devices = connected;
                 self.health = Some(ServerHealth {
@@ -103,7 +101,7 @@ impl DeviceAdmin {
                     recent_errors,
                 });
             }
-            ServerAdminResponse::Clients { clients, connected } => {
+            AdminResponse::ListClients(ServerClients { clients, connected }) => {
                 // A device that was not listed while an invite showed paired with it: the
                 // card says so, and the invite is spent (ADR 0040).
                 if self.invite.is_some()
@@ -117,14 +115,14 @@ impl DeviceAdmin {
                 self.clients = clients;
                 self.connected_devices = connected;
             }
-            ServerAdminResponse::Invite {
+            AdminResponse::CreateInvite(condr_core::protocol::ServerInvite {
                 tcp,
                 p2p,
                 expires_in_secs,
                 hosts,
                 code,
                 code_registered,
-            } => {
+            }) => {
                 self.invite = Some(ServerInvite::new(
                     tcp,
                     p2p,
@@ -139,18 +137,23 @@ impl DeviceAdmin {
             }
             // The stored listen address changed: a pending invite still points at the old
             // port, and none can be issued without a listener.
-            ServerAdminResponse::ListenSaved { listen } => {
-                self.listen = listen;
+            AdminResponse::SaveListen(SaveListen { address }) => {
+                self.listen = address;
                 self.invite = None;
             }
             // Likewise: an invite's p2p link is only good while p2p is enabled.
-            ServerAdminResponse::P2pSaved { enabled } => {
+            AdminResponse::SaveP2p(SaveP2p { enabled }) => {
                 self.p2p = enabled;
                 self.invite = None;
             }
-            ServerAdminResponse::Revoked { .. } => {
-                self.send(outbox, ServerAdminCommand::Clients);
+            AdminResponse::RevokeDevice(_) => {
+                self.send(outbox, AdminRequest::ListClients(()));
             }
+            // `ServerStopping` follows a restart or a stop, and a stored setting comes back
+            // as `ServerSettingsChanged`.
+            AdminResponse::RestartServer(())
+            | AdminResponse::SetServerSetting(())
+            | AdminResponse::StopServer(()) => {}
         }
     }
 
@@ -182,15 +185,15 @@ impl Condr {
     pub(in crate::app) fn server_admin(
         &mut self,
         key: ConnectionKey,
-        command: ServerAdminCommand,
+        request: AdminRequest,
     ) -> bool {
         self.connection_mut(key)
-            .is_some_and(|connection| connection.admin.send(&connection.outbox, command))
+            .is_some_and(|connection| connection.admin.send(&mut connection.outbox, request))
     }
 
     pub(in crate::app) fn request_server_admin(&mut self, key: ConnectionKey) {
-        self.server_admin(key, ServerAdminCommand::Status);
-        self.server_admin(key, ServerAdminCommand::Clients);
+        self.server_admin(key, AdminRequest::GetServerStatus(()));
+        self.server_admin(key, AdminRequest::ListClients(()));
     }
 
     /// The host picked or typed for the TCP invite's link (ADR 0040); whether it changed.
@@ -199,19 +202,29 @@ impl Condr {
             .is_some_and(|connection| connection.admin.set_invite_host(host))
     }
 
-    /// A `ServerAdmin` reply from the Device at `index`; the Settings window shows it.
-    pub(super) fn server_admin_received(
+    /// An `AdminService` answer from the Device at `index`; the Settings window shows it.
+    /// A refusal is a refused command, as the bare `Error` it was before Calls.
+    pub(super) fn admin_answered(
         &mut self,
         index: usize,
-        response: ServerAdminResponse,
+        outcome: Result<AdminResponse, Failure>,
         cx: &mut Context<Self>,
-    ) {
-        let connection = &mut self.connections[index];
-        connection
-            .admin
-            .receive(response, &connection.outbox, Instant::now());
-        if let Some(settings) = &self.settings {
-            settings.update(cx, |_, cx| cx.notify());
+    ) -> IncomingEffect {
+        match outcome {
+            Ok(response) => {
+                let connection = &mut self.connections[index];
+                connection
+                    .admin
+                    .receive(response, &mut connection.outbox, Instant::now());
+                if let Some(settings) = &self.settings {
+                    settings.update(cx, |_, cx| cx.notify());
+                }
+            }
+            Err(failure) => self.command_refused(index, failure.message, cx),
+        }
+        IncomingEffect {
+            notify: true,
+            ..IncomingEffect::default()
         }
     }
 }
@@ -330,7 +343,9 @@ pub(in crate::app) struct ServerHealth {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use condr_core::protocol::ServerId;
+    use condr_core::protocol::{
+        Call, ClientMessage, DeviceRevoked, Request, ServerId, ServerInvite as Invite,
+    };
     use std::sync::mpsc::Receiver;
 
     fn client(name: &str, fingerprint: &str) -> ServerClientInfo {
@@ -341,8 +356,8 @@ mod tests {
         }
     }
 
-    fn status(connected: &[&str]) -> ServerAdminResponse {
-        ServerAdminResponse::Status {
+    fn status(connected: &[&str]) -> AdminResponse {
+        AdminResponse::GetServerStatus(ServerStatus {
             listen: Some("0.0.0.0:2637".into()),
             p2p: true,
             connected: connected.iter().map(|&f| f.into()).collect(),
@@ -359,18 +374,18 @@ mod tests {
             running_p2p: false,
             proxy: ProxySetting::default(),
             running_proxy: ProxySetting::default(),
-        }
+        })
     }
 
-    fn invite() -> ServerAdminResponse {
-        ServerAdminResponse::Invite {
+    fn invite() -> AdminResponse {
+        AdminResponse::CreateInvite(Invite {
             tcp: Some("tcp://id.inv@<host>:2637".into()),
             p2p: None,
             expires_in_secs: 600,
             hosts: vec!["192.168.1.5".into()],
             code: Some("K7QF-2M9X".into()),
             code_registered: false,
-        }
+        })
     }
 
     fn asked_for_clients(sent: &Receiver<ClientMessage>) -> usize {
@@ -378,10 +393,11 @@ mod tests {
             .filter(|message| {
                 matches!(
                     message,
-                    ClientMessage::ServerAdmin {
+                    ClientMessage::Call(Call {
                         server_id: ServerId(7),
-                        command: ServerAdminCommand::Clients,
-                    }
+                        request: Request::Admin(AdminRequest::ListClients(())),
+                        ..
+                    })
                 )
             })
             .count()
@@ -389,23 +405,23 @@ mod tests {
 
     #[test]
     fn a_connected_device_the_list_does_not_know_fetches_the_list() {
-        let (outbox, sent) = Outbox::connected();
+        let (mut outbox, sent) = Outbox::connected();
         let mut admin = DeviceAdmin {
             clients: vec![client("Mac", "aa")],
             ..DeviceAdmin::default()
         };
-        admin.receive(status(&["aa"]), &outbox, Instant::now());
+        admin.receive(status(&["aa"]), &mut outbox, Instant::now());
         assert_eq!(asked_for_clients(&sent), 0);
         assert_eq!(admin.health.as_ref().map(|h| h.panes), Some(1));
         assert_eq!(admin.running_proxy, Some(ProxySetting::default()));
 
-        admin.receive(status(&["aa", "bb"]), &outbox, Instant::now());
+        admin.receive(status(&["aa", "bb"]), &mut outbox, Instant::now());
         assert_eq!(asked_for_clients(&sent), 1);
         assert_eq!(admin.connected_devices, ["aa", "bb"]);
 
         admin.receive(
-            ServerAdminResponse::Revoked { disconnected: 1 },
-            &outbox,
+            AdminResponse::RevokeDevice(DeviceRevoked { disconnected: 1 }),
+            &mut outbox,
             Instant::now(),
         );
         assert_eq!(asked_for_clients(&sent), 1, "a revoke fetches the list too");
@@ -413,88 +429,90 @@ mod tests {
 
     #[test]
     fn a_device_that_pairs_while_an_invite_shows_spends_it() {
-        let (outbox, _sent) = Outbox::connected();
+        let (mut outbox, _sent) = Outbox::connected();
         let mut admin = DeviceAdmin {
             clients: vec![client("Mac", "aa")],
             ..DeviceAdmin::default()
         };
-        let clients = |list: Vec<ServerClientInfo>| ServerAdminResponse::Clients {
-            clients: list,
-            connected: Vec::new(),
+        let clients = |list: Vec<ServerClientInfo>| {
+            AdminResponse::ListClients(ServerClients {
+                clients: list,
+                connected: Vec::new(),
+            })
         };
         // No invite showing: a new device is only listed.
         admin.receive(
             clients(vec![client("Mac", "aa"), client("Pad", "cc")]),
-            &outbox,
+            &mut outbox,
             Instant::now(),
         );
         assert_eq!(admin.just_paired, None);
 
-        admin.receive(invite(), &outbox, Instant::now());
+        admin.receive(invite(), &mut outbox, Instant::now());
         admin.receive(
             clients(vec![
                 client("Mac", "aa"),
                 client("Pad", "cc"),
                 client("Phone", "bb"),
             ]),
-            &outbox,
+            &mut outbox,
             Instant::now(),
         );
         assert_eq!(admin.just_paired.as_deref(), Some("Phone"));
         assert_eq!(admin.invite, None);
         assert_eq!(admin.clients.len(), 3);
 
-        admin.receive(invite(), &outbox, Instant::now());
+        admin.receive(invite(), &mut outbox, Instant::now());
         assert_eq!(admin.just_paired, None, "a new invite is a new pairing");
     }
 
     #[test]
     fn an_invite_spins_until_it_comes_is_refused_or_the_connection_ends() {
-        let (outbox, sent) = Outbox::connected();
+        let (mut outbox, sent) = Outbox::connected();
         let mut admin = DeviceAdmin::default();
-        assert!(admin.send(&outbox, ServerAdminCommand::Status));
+        assert!(admin.send(&mut outbox, AdminRequest::GetServerStatus(())));
         assert!(!admin.invite_requested);
 
-        assert!(admin.send(&outbox, ServerAdminCommand::Invite));
+        assert!(admin.send(&mut outbox, AdminRequest::CreateInvite(())));
         assert!(admin.invite_requested);
         let issued = Instant::now();
-        admin.receive(invite(), &outbox, issued);
+        admin.receive(invite(), &mut outbox, issued);
         assert!(!admin.invite_requested);
         let shown = admin.invite.as_ref().unwrap();
         assert_eq!((shown.host.as_str(), shown.issued), ("192.168.1.5", issued));
 
-        admin.send(&outbox, ServerAdminCommand::Invite);
+        admin.send(&mut outbox, AdminRequest::CreateInvite(()));
         admin.abandon_requests();
         assert!(!admin.invite_requested);
         assert_eq!(sent.try_iter().count(), 3);
 
         let mut detached = Outbox::default();
         detached.address(ServerId(7), condr_core::protocol::SessionId(3));
-        assert!(!admin.send(&detached, ServerAdminCommand::Invite));
+        assert!(!admin.send(&mut detached, AdminRequest::CreateInvite(())));
         assert!(!admin.invite_requested, "nothing went, so nothing spins");
     }
 
     #[test]
     fn a_new_listen_address_or_p2p_setting_voids_the_invite() {
-        let (outbox, _sent) = Outbox::connected();
+        let (mut outbox, _sent) = Outbox::connected();
         let mut admin = DeviceAdmin::default();
-        admin.receive(invite(), &outbox, Instant::now());
+        admin.receive(invite(), &mut outbox, Instant::now());
         assert!(admin.set_invite_host("fd00::5".into()));
         assert!(!admin.set_invite_host("fd00::5".into()));
         admin.receive(
-            ServerAdminResponse::ListenSaved {
-                listen: Some("127.0.0.1:2638".into()),
-            },
-            &outbox,
+            AdminResponse::SaveListen(SaveListen {
+                address: Some("127.0.0.1:2638".into()),
+            }),
+            &mut outbox,
             Instant::now(),
         );
         assert_eq!(admin.listen.as_deref(), Some("127.0.0.1:2638"));
         assert_eq!(admin.invite, None);
 
-        admin.receive(invite(), &outbox, Instant::now());
+        admin.receive(invite(), &mut outbox, Instant::now());
         admin.receive(
-            ServerAdminResponse::P2pSaved { enabled: true },
-            &outbox,
+            AdminResponse::SaveP2p(SaveP2p { enabled: true }),
+            &mut outbox,
             Instant::now(),
         );
         assert!(admin.p2p);

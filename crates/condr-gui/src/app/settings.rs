@@ -538,7 +538,7 @@ impl SettingsView {
                     let refreshed = this.update(cx, |this, cx| {
                         let key = this.selected_device;
                         let _ = this.owner.update(cx, |owner, _| {
-                            owner.server_admin(key, ServerAdminCommand::Status)
+                            owner.server_admin(key, AdminRequest::GetServerStatus(()))
                         });
                     });
                     if refreshed.is_err() {

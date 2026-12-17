@@ -115,6 +115,33 @@ impl Condr {
                 ),
                 ..IncomingEffect::default()
             },
+            Answer::GetServerStatus { outcome, .. } => {
+                self.admin_answered(index, outcome.map(AdminResponse::GetServerStatus), cx)
+            }
+            Answer::SaveListen { outcome, .. } => {
+                self.admin_answered(index, outcome.map(AdminResponse::SaveListen), cx)
+            }
+            Answer::SaveP2p { outcome, .. } => {
+                self.admin_answered(index, outcome.map(AdminResponse::SaveP2p), cx)
+            }
+            Answer::RestartServer { outcome, .. } => {
+                self.admin_answered(index, outcome.map(AdminResponse::RestartServer), cx)
+            }
+            Answer::ListClients { outcome, .. } => {
+                self.admin_answered(index, outcome.map(AdminResponse::ListClients), cx)
+            }
+            Answer::CreateInvite { outcome, .. } => {
+                self.admin_answered(index, outcome.map(AdminResponse::CreateInvite), cx)
+            }
+            Answer::RevokeDevice { outcome, .. } => {
+                self.admin_answered(index, outcome.map(AdminResponse::RevokeDevice), cx)
+            }
+            Answer::SetServerSetting { outcome, .. } => {
+                self.admin_answered(index, outcome.map(AdminResponse::SetServerSetting), cx)
+            }
+            Answer::StopServer { outcome, .. } => {
+                self.admin_answered(index, outcome.map(AdminResponse::StopServer), cx)
+            }
         }
     }
 
@@ -141,9 +168,10 @@ impl Condr {
             }
             Incoming::Message(message) => message,
             Incoming::Answer(answer) => return self.call_answered(key, index, answer, cx),
-            // A Call sent without an id failed: nothing waits on it.
+            // A Call sent without an id failed, such as a setting's: nothing waits on it,
+            // and it is a refused command, as the bare `Error` it was before Calls.
             Incoming::Failure(failure) => {
-                self.report_error(failure.message, cx);
+                self.command_refused(index, failure.message, cx);
                 return IncomingEffect {
                     notify: true,
                     ..IncomingEffect::default()
@@ -250,16 +278,10 @@ impl Condr {
                     ..IncomingEffect::default()
                 }
             }
-            ServerMessage::ServerAdmin(response) => {
-                self.server_admin_received(index, response, cx);
-                IncomingEffect {
-                    notify: true,
-                    ..IncomingEffect::default()
-                }
-            }
             // A 0.3.3 Server's answers to Calls, which condr-client turns into Answers, and a
             // Reply to no Call in flight.
-            ServerMessage::GitDiff { .. }
+            ServerMessage::ServerAdmin(_)
+            | ServerMessage::GitDiff { .. }
             | ServerMessage::GitOldFile { .. }
             | ServerMessage::GitLog { .. }
             | ServerMessage::GitCommit { .. }

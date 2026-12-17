@@ -5,6 +5,7 @@ use super::*;
 use crate::app::settings::nav::SETTINGS_NAV_WIDTH;
 use crate::widgets::format::relative_age;
 use crate::widgets::icons::CondrIconName;
+use condr_core::protocol::{RevokeDevice, SaveListen, SaveP2p};
 use gpui_kit::component::separator::Separator;
 use gpui_kit::component::switch::Switch;
 use rust_i18n::t;
@@ -711,7 +712,7 @@ fn request_invite(settings: &Entity<SettingsView>, cx: &mut App) {
         let key = this.selected_device;
         this.invite_copied = None;
         let _ = this.owner.update(cx, |owner, cx| {
-            if owner.server_admin(key, ServerAdminCommand::Invite) {
+            if owner.server_admin(key, AdminRequest::CreateInvite(())) {
                 cx.notify();
             }
         });
@@ -949,7 +950,10 @@ fn revoke_button(
                     t!("settings.devices.revoke_ok"),
                 ),
                 move |owner, _, _| {
-                    owner.server_admin(selected, ServerAdminCommand::Revoke { key: key.clone() });
+                    owner.server_admin(
+                        selected,
+                        AdminRequest::RevokeDevice(RevokeDevice { key: key.clone() }),
+                    );
                 },
                 window,
                 cx,
@@ -1023,7 +1027,7 @@ fn set_server_p2p_enabled(settings: &Entity<SettingsView>, enabled: bool, cx: &m
         }
         let key = this.selected_device;
         let _ = this.owner.update(cx, |owner, _| {
-            owner.server_admin(key, ServerAdminCommand::SaveP2p { enabled })
+            owner.server_admin(key, AdminRequest::SaveP2p(SaveP2p { enabled }))
         });
     });
 }
@@ -1056,9 +1060,9 @@ impl SettingsView {
             return false;
         }
         let key = self.selected_device;
-        let command = ServerAdminCommand::SaveListen { address };
+        let request = AdminRequest::SaveListen(SaveListen { address });
         self.owner
-            .update(cx, |owner, _| owner.server_admin(key, command))
+            .update(cx, |owner, _| owner.server_admin(key, request))
             .unwrap_or(false)
     }
 }

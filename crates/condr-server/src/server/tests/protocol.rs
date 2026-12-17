@@ -1,5 +1,7 @@
 use super::*;
-use condr_core::protocol::Hello;
+use condr_core::protocol::{
+    DeviceRevoked, Hello, ServerAdminCommand, ServerAdminResponse, ServerClients,
+};
 
 #[test]
 fn overview_frames_fit_near_the_snapshot_and_terminal_metadata_limits() {
@@ -52,8 +54,8 @@ fn lightweight_queries_and_admin_never_capture_terminal_views() {
     client.read_pane(pane_id, 5).unwrap();
     condr_host::probe_server(&endpoint).unwrap();
     assert!(matches!(
-        server_admin(&endpoint, ServerAdminCommand::Status).unwrap(),
-        ServerAdminResponse::Status { connected, .. } if connected.is_empty()
+        server_status(&endpoint).unwrap(),
+        ServerStatus { connected, .. } if connected.is_empty()
     ));
     let inspector = ClientConnection::connect_overview(&endpoint, "second inspect").unwrap();
     assert_eq!(inspector.overview().terminals.len(), 1);
@@ -658,11 +660,11 @@ fn only_a_local_connection_changes_the_proxy_and_one_field_leaves_the_others() {
     )
     .unwrap();
     let (proxy, running_proxy) = loop {
-        if let ServerMessage::ServerAdmin(ServerAdminResponse::Status {
+        if let ServerMessage::ServerAdmin(ServerAdminResponse::Status(ServerStatus {
             proxy,
             running_proxy,
             ..
-        }) = read_server(&mut stream)
+        })) = read_server(&mut stream)
         {
             break (proxy, running_proxy);
         }
@@ -823,7 +825,7 @@ fn revoking_a_device_drops_its_live_connections_and_refuses_its_return() {
     assert!(
         matches!(
             &listed,
-            ServerMessage::ServerAdmin(ServerAdminResponse::Clients { clients, connected })
+            ServerMessage::ServerAdmin(ServerAdminResponse::Clients(ServerClients { clients, connected }))
                 if clients.len() == 1 && *connected == [device_key.public().to_string()]
         ),
         "{listed:?}"
@@ -847,7 +849,9 @@ fn revoking_a_device_drops_its_live_connections_and_refuses_its_return() {
     assert!(
         matches!(
             revoked,
-            ServerMessage::ServerAdmin(ServerAdminResponse::Revoked { disconnected: 2 })
+            ServerMessage::ServerAdmin(ServerAdminResponse::Revoked(DeviceRevoked {
+                disconnected: 2
+            }))
         ),
         "{revoked:?}"
     );

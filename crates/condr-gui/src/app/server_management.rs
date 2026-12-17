@@ -33,14 +33,15 @@ impl Condr {
         self.report_error(message, cx);
     }
 
-    /// Asks the Server to restart and reconnects once it has stopped. The Server replies
-    /// with `ServerStopping` or an `Error`; either way the Pair device page shows the outcome.
+    /// Asks the Server to restart and reconnects once it has stopped. The Server answers
+    /// and says `ServerStopping`, or refuses; either way the Pair device page shows the
+    /// outcome.
     pub(in crate::app) fn restart_server(&mut self, key: ConnectionKey, cx: &mut Context<Self>) {
         let Some(connection) = self.connection_mut(key) else {
             return;
         };
         connection.reconnect_deadline = Some(Instant::now() + RESTART_RECONNECT_TIMEOUT);
-        self.server_admin(key, ServerAdminCommand::Restart);
+        self.server_admin(key, AdminRequest::RestartServer(()));
         cx.notify();
     }
 

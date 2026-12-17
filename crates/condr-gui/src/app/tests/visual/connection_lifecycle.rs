@@ -10,7 +10,7 @@ fn status_refresh_during_reconnect_does_not_discard_the_new_connection() {
         view.update(cx, |this, _| {
             this.start_connect(1);
             // Settings performs this poll while its selected Device is reconnecting.
-            this.server_admin(1, condr_core::protocol::ServerAdminCommand::Status);
+            this.server_admin(1, condr_core::protocol::AdminRequest::GetServerStatus(()));
             let connection = this.connection(1).unwrap();
             assert!(connection.status == ConnectionStatus::Connecting);
             assert!(connection.outbox.queue.is_none());

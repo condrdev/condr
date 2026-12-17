@@ -4,10 +4,10 @@
 
 use crate::calls::{CallTable, Received};
 use condr_core::protocol::{
-    Answer, BootstrapAssembler, Call, ClientHandshake, ClientMessage, Failure, FramingError,
-    GitBranchesRequest, GitRequest, Hello, LayoutCommand, LayoutResult, PROTOCOL_VERSION, Refusal,
-    Request, ServerMessage, SessionBootstrap, SessionEvent, SessionOverview, Welcome,
-    WorkspaceRequest,
+    Answer, BootstrapAssembler, Call, ClientHandshake, ClientMessage, EncodedPayload, Failure,
+    FramingError, GitBranchesRequest, GitRequest, Hello, LayoutCommand, LayoutResult,
+    PROTOCOL_VERSION, Refusal, Request, ServerMessage, SessionBootstrap, SessionEvent,
+    SessionOverview, Welcome, WorkspaceRequest, compat, kind,
 };
 use condr_core::{PaneId, Session, TerminalCommand};
 use std::collections::HashSet;
@@ -627,6 +627,50 @@ impl<S: ServerStream> ClientConnection<S> {
     /// terminal view once for the probe and again for the real connection.
     pub fn welcome(stream: S, hello: impl Into<Hello>) -> io::Result<(S, Welcome)> {
         handshake_exchange(stream, ClientHandshake::Hello(hello.into()))
+    }
+
+    /// One Call on a stream [`Self::welcome`] opened, read until its answer, as the
+    /// Server's own commands make it. A Server that predates Calls takes its flat member,
+    /// compat(0.3.3): a bare `Error` fails the one Call in flight, and `ServerStopping`
+    /// answers a stop or a restart, which that Server says instead.
+    pub fn call_welcomed(
+        stream: &mut S,
+        welcome: &Welcome,
+        request: impl Into<Request>,
+    ) -> io::Result<Answer> {
+        const ID: u64 = 1;
+        let calls = CallTable::new(welcome);
+        let request = request.into();
+        let call = Call {
+            id: ID,
+            server_id: welcome.server_id,
+            session_id: welcome.session_id,
+            request: request.clone(),
+        };
+        let message = match calls.send(call) {
+            Ok(message) => message,
+            Err(answer) => return Ok(answer),
+        };
+        condr_core::protocol::write_message(stream, &message)
+            .map_err(|error| io::Error::other(error.to_string()))?;
+        loop {
+            let message = condr_core::protocol::read_message(stream)
+                .map_err(|error| io::Error::other(error.to_string()))?;
+            let outcome = match calls.receive(message) {
+                Received::Answer(answer) => return Ok(answer),
+                Received::Failure(failure) => return Err(io::Error::other(failure.message)),
+                Received::Message(ServerMessage::Error { message }) => {
+                    Err(Failure::new(kind::REJECTED, message))
+                }
+                Received::Message(ServerMessage::ServerStopping)
+                    if compat::answered_by_stopping(&request) =>
+                {
+                    Ok(EncodedPayload::default())
+                }
+                Received::Message(_) => continue,
+            };
+            return Ok(request.answer(ID, outcome));
+        }
     }
 
     /// Reads one complete Bootstrap: the header followed by its batches.
