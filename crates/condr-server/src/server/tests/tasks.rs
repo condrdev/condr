@@ -698,7 +698,7 @@ fn a_tasks_watch_sends_its_tasks_whole_then_each_change_until_cancelled() {
     let second = task_of(&mut writer, create("Second"));
     assert_eq!(
         update(reply(&mut stream)),
-        TaskUpdate::Changed(second.summary())
+        TaskUpdate::Changed(Box::new(second.summary()))
     );
     writer
         .task(TaskRequest::DeleteTask(first.id))

@@ -10,7 +10,7 @@ pub enum TaskUpdate {
     /// Every one, in place of what the Client has.
     Reset(Vec<Task>),
     /// One created or changed; an archived one leaves.
-    Changed(Task),
+    Changed(Box<Task>),
     Removed(TaskId),
 }
 

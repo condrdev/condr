@@ -2432,7 +2432,7 @@ fn each_update_of_a_tasks_watch_crosses_the_wire_as_it_was_sent() {
     let updates = [
         TaskUpdate::Reset(Vec::new()),
         TaskUpdate::Reset(vec![task.clone()]),
-        TaskUpdate::Changed(task.clone()),
+        TaskUpdate::Changed(Box::new(task.clone())),
         TaskUpdate::Removed(task.id),
     ];
     let (sent, sink) = sink();

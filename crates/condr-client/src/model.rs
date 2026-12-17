@@ -411,7 +411,7 @@ impl SessionModel {
     /// reset reads as each Task it changed and each it removed.
     pub fn apply_task_update(&mut self, update: TaskUpdate) -> Vec<AppliedEvent> {
         match update {
-            TaskUpdate::Changed(task) => vec![self.changed_task(task)],
+            TaskUpdate::Changed(task) => vec![self.changed_task(*task)],
             TaskUpdate::Removed(task) => {
                 self.remove_task(task);
                 vec![AppliedEvent::TaskRemoved { task }]

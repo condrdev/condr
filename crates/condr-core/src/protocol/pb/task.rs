@@ -404,7 +404,7 @@ impl CallPayload for domain::TaskUpdate {
         use task_update::Update;
         Ok(match member(wire.update)? {
             Update::Reset(tasks) => Self::Reset(decode_tasks(tasks)?),
-            Update::Changed(task) => Self::Changed(decode_task(task)?),
+            Update::Changed(task) => Self::Changed(Box::new(decode_task(task)?)),
             Update::Removed(id) => Self::Removed(decode_task_id(id)?),
         })
     }

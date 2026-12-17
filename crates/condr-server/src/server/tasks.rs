@@ -198,7 +198,7 @@ impl RuntimeState {
             // The event keeps a 0.3.3 Client's Tasks; a newer one has the watch.
             // compat(0.3.3): delete with Hello's `tasks` (ADR 0104).
             self.publish_background(SessionEvent::TaskChanged(summary.clone()));
-            self.send_task_update(TaskUpdate::Changed(summary));
+            self.send_task_update(TaskUpdate::Changed(Box::new(summary)));
         }
     }
 
