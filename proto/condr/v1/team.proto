@@ -8,6 +8,7 @@ package condr.v1;
 
 import "condr/v1/handshake.proto";
 import "condr/v1/session.proto";
+import "condr/v1/worktree.proto";
 
 // The Device's Teams and their runs (ADR 0082, ADR 0104). A Server built without them
 // leaves them out of its Welcome and answers them `unsupported`. Each method's request is
@@ -25,6 +26,8 @@ service TeamService {
   rpc StartTeam(TeamStart) returns (TeamMemberStarted);
   // One action on one Team run; an `add_member` answers once the Member's Agent is typed.
   rpc ActOnTeamRun(TeamRunRequest) returns (TeamRunResponse);
+  // The Workspace's current or last Team run: whole first, then each change (ADR 0082).
+  rpc WatchTeamLog(WorkspaceQuery) returns (stream TeamLogUpdate);
 }
 
 // One Team, by name.
@@ -233,7 +236,9 @@ message TeamDelivery {
 }
 
 // The Workspaces whose Team log this connection wants (ADR 0082), replacing any earlier
-// set; each gets its current or last Team run now and every change after.
+// set; each gets its current or last Team run now and every change after. Only a 0.3.3
+// Client's flat member, compat(0.3.3): a Client now opens one `WatchTeamLog` Call per
+// Workspace.
 message WatchTeamLog {
   repeated uint64 workspaces = 1;
 }

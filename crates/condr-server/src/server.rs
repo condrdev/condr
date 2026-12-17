@@ -618,8 +618,8 @@ struct RuntimeState {
     /// The Device's Teams and their runs (ADR 0082); `None` on a Server built without the
     /// store.
     teams: Option<teams::Teams>,
-    /// The Workspaces whose Team log each connection watches (ADR 0082).
-    watched_team_logs: std::collections::HashMap<u64, std::collections::HashSet<WorkspaceId>>,
+    /// Each connection's Team log watches, by Workspace (ADR 0082, ADR 0104).
+    team_log_watches: std::collections::HashMap<u64, Vec<teams::TeamLogWatch>>,
     /// The Panes each connection limited its terminal frames to (ADR 0041). It is the
     /// connection's, not its subscription's, so it outlives a `SubscriptionRejected`; a
     /// Client absent here gets every Pane.
@@ -845,7 +845,7 @@ impl RuntimeState {
             tasks: None,
             task_clients: std::collections::HashSet::new(),
             teams: None,
-            watched_team_logs: std::collections::HashMap::new(),
+            team_log_watches: std::collections::HashMap::new(),
             terminal_colors: None,
             shell_integration_dir: None,
             tcp_peers: std::collections::HashMap::new(),

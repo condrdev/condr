@@ -5,7 +5,8 @@
 
 use super::*;
 use condr_core::protocol::{
-    Failure, Respond, TeamCall, TeamLog, TeamRunRequest, TeamRunResponse, TeamSent, TeamStart, kind,
+    Failure, Respond, TeamCall, TeamLog, TeamRunRequest, TeamRunResponse, TeamSent, TeamStart,
+    Watch, WorkspaceQuery, kind,
 };
 use condr_core::{
     AgentState, Delivery, DeliveryState, MAX_TEAM_MESSAGE_BYTES, MemberRecord, MemberStatus,
@@ -22,6 +23,12 @@ pub(super) mod start;
 const INLINE_MESSAGE_BYTES: usize = 4 * 1024;
 /// The sender of a request from outside any Pane: the person (ADR 0082).
 const USER: &str = "user";
+
+/// One connection's watch of a Workspace's Team log (ADR 0104).
+pub(super) struct TeamLogWatch {
+    workspace: WorkspaceId,
+    stream: Watch<TeamLogUpdate>,
+}
 
 pub(super) struct Teams {
     items: BTreeMap<TeamId, Team>,
@@ -739,8 +746,19 @@ impl RuntimeState {
         }
     }
 
-    /// Workspaces closed: their runs end, and a run without a Task goes with its Workspace.
+    /// Workspaces closed: their runs end, and a run without a Task goes with its Workspace;
+    /// their Team log watches end with `workspace_not_found`.
     pub(super) fn team_workspaces_closed(&mut self) {
+        for watches in self.team_log_watches.values_mut() {
+            for watch in watches.extract_if(.., |watch| {
+                self.session.workspace(watch.workspace).is_none()
+            }) {
+                // A connection that must close finds out on its own loop.
+                let _ = watch
+                    .stream
+                    .fail(unknown_workspace("the Workspace was closed".into()));
+            }
+        }
         let Some(teams) = self.teams.as_ref() else {
             return;
         };
@@ -821,13 +839,60 @@ impl RuntimeState {
         }
     }
 
-    /// Replaces the Workspaces `client_id` watches, and sends each its run now.
-    pub(super) fn watch_team_logs(&mut self, client_id: u64, workspaces: HashSet<WorkspaceId>) {
-        for workspace in &workspaces {
-            let update = self.team_log_reset(*workspace);
-            self.send_team_log(client_id, &update);
+    /// Watches the Workspace's Team log for `client_id`: its run now, whole, then each
+    /// change. Says whether the connection must close.
+    fn watch_team_log(
+        &mut self,
+        client_id: u64,
+        workspace: WorkspaceId,
+        mut stream: Watch<TeamLogUpdate>,
+    ) -> bool {
+        if self.session.workspace(workspace).is_none() {
+            return stream.fail(unknown_workspace("unknown Workspace".into()));
         }
-        self.watched_team_logs.insert(client_id, workspaces);
+        let close = stream.send(self.team_log_reset(workspace));
+        if stream.is_open() {
+            self.team_log_watches
+                .entry(client_id)
+                .or_default()
+                .push(TeamLogWatch { workspace, stream });
+        }
+        close
+    }
+
+    /// The watch `id` of `client_id`, which its Client cancelled.
+    pub(super) fn take_team_log_watch(
+        &mut self,
+        client_id: u64,
+        id: u64,
+    ) -> Option<Watch<TeamLogUpdate>> {
+        let watches = self.team_log_watches.get_mut(&client_id)?;
+        let index = watches
+            .iter()
+            .position(|watch| watch.stream.id() == Some(id))?;
+        Some(watches.swap_remove(index).stream)
+    }
+
+    /// Drops every Team log watch of `client_id` unanswered: its connection is gone, or a
+    /// 0.3.3 Client replaced its set, which has no end to hear.
+    pub(super) fn forget_team_log_watches(&mut self, client_id: u64) {
+        for watch in self.team_log_watches.remove(&client_id).unwrap_or_default() {
+            watch.stream.forget();
+        }
+    }
+
+    /// Sends `update` to every watch of `workspace`, dropping those it ended.
+    fn send_team_log(&mut self, workspace: WorkspaceId, update: &TeamLogUpdate) {
+        for watches in self.team_log_watches.values_mut() {
+            for watch in watches
+                .iter_mut()
+                .filter(|watch| watch.workspace == workspace)
+            {
+                // A connection that must close finds out on its own loop.
+                let _ = watch.stream.send(update.clone());
+            }
+            watches.retain(|watch| watch.stream.is_open());
+        }
     }
 
     fn team_log_reset(&self, workspace: WorkspaceId) -> TeamLogUpdate {
@@ -853,13 +918,12 @@ impl RuntimeState {
             return;
         };
         let workspace = record.workspace;
-        let watchers = self
-            .watched_team_logs
-            .iter()
-            .filter(|(_, workspaces)| workspaces.contains(&workspace))
-            .map(|(client, _)| *client)
-            .collect::<Vec<_>>();
-        if watchers.is_empty() {
+        let watched = self
+            .team_log_watches
+            .values()
+            .flatten()
+            .any(|watch| watch.workspace == workspace);
+        if !watched {
             return;
         }
         let latest = self
@@ -880,26 +944,7 @@ impl RuntimeState {
                 .collect(),
             reset: false,
         };
-        for client in watchers {
-            self.send_team_log(client, &update);
-        }
-    }
-
-    /// Sends now to a subscriber not in a Bootstrap; one in a Bootstrap watches again
-    /// after it, which resets its log.
-    fn send_team_log(&mut self, client_id: u64, update: &TeamLogUpdate) {
-        let Some(subscriber) = self.subscribers.get(&client_id) else {
-            return;
-        };
-        if subscriber.bootstrap_pending {
-            return;
-        }
-        match frame_message(&ServerMessage::TeamLog(update.clone())) {
-            Ok(frame) => {
-                let _ = subscriber.writer.send_reliable(frame);
-            }
-            Err(error) => tracing::warn!("a Team log update does not fit a frame: {error}"),
-        }
+        self.send_team_log(workspace, &update);
     }
 
     /// Starts a run's record once its Leader's command is typed.
@@ -911,16 +956,8 @@ impl RuntimeState {
         teams.runs.insert(run, record);
         teams.persist_run(run);
         tracing::info!(run = %run, workspace = workspace.as_u64(), "a Team run started");
-        let watchers = self
-            .watched_team_logs
-            .iter()
-            .filter(|(_, workspaces)| workspaces.contains(&workspace))
-            .map(|(client, _)| *client)
-            .collect::<Vec<_>>();
         let update = self.team_log_reset(workspace);
-        for client in watchers {
-            self.send_team_log(client, &update);
-        }
+        self.send_team_log(workspace, &update);
     }
 
     /// Adds a Member whose command was just typed, unless its run ended meanwhile.
@@ -1090,6 +1127,9 @@ pub(super) fn serve(requester: &Requester, call: TeamCall) -> bool {
             false
         }
         TeamCall::ActOnTeamRun(request, respond) => act_on_run(requester, request, respond),
+        TeamCall::WatchTeamLog(WorkspaceQuery { workspace_id }, stream) => {
+            state().watch_team_log(requester.client_id, workspace_id, stream)
+        }
     }
 }
 

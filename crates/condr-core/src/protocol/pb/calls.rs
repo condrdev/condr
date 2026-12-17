@@ -44,6 +44,7 @@ pub(super) fn encode_reply(reply: &Reply) -> super::Reply {
                 details: failure.details.clone().into_iter().collect(),
             }),
         }),
+        more: reply.more,
     }
 }
 
@@ -70,5 +71,6 @@ pub(super) fn decode_reply(reply: super::Reply) -> WireResult<Reply> {
                 "this build cannot read the Server's answer; update it",
             )),
         },
+        more: reply.more,
     })
 }

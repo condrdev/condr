@@ -382,6 +382,7 @@ impl TryFrom<&ClientMessage> for super::ClientMessage {
                 })
             }
             ClientMessage::Call(call) => Message::Call(encode_call(call)?),
+            ClientMessage::Cancel { id } => Message::Cancel(super::Cancel { id: *id }),
             ClientMessage::UnknownCall { .. } | ClientMessage::Unknown => {
                 return Err("an unknown message cannot be sent".into());
             }
@@ -540,6 +541,7 @@ fn decode_client_message(message: super::ClientMessage) -> WireResult<ClientMess
                 ClientMessage::TerminalColors(decode_terminal_colors(colors)?)
             }
             Message::Call(call) => decode_call(call)?,
+            Message::Cancel(cancel) => ClientMessage::Cancel { id: cancel.id },
         })
     }
 }

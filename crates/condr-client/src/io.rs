@@ -101,6 +101,11 @@ impl ConnectionIo {
                                 continue;
                             }
                         };
+                    } else if let ClientMessage::Cancel { id } = message {
+                        let Some(cancel) = writer_calls.cancel(id) else {
+                            continue;
+                        };
+                        message = cancel;
                     }
                     if let ClientMessage::WatchTerminals { panes } = &message {
                         *writer_watched

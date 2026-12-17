@@ -129,13 +129,19 @@ pub enum ClientMessage {
         request_id: u64,
         command: crate::protocol::TeamRequest,
     },
-    /// The Workspaces whose Team log this connection wants, replacing any earlier set
-    /// (ADR 0082); each gets [`ServerMessage::TeamLog`] now and on every change.
+    /// A 0.3.3 Client's Team log watches, the Workspaces it wants, replacing any earlier
+    /// set (ADR 0082); each gets [`ServerMessage::TeamLog`] now and on every change,
+    /// compat(0.3.3).
     WatchTeamLog {
         workspaces: Vec<WorkspaceId>,
     },
-    /// A request by method (ADR 0104), answered with one [`ServerMessage::Reply`].
+    /// A request by method (ADR 0104), answered with one [`ServerMessage::Reply`], or a
+    /// watch's Replies until the final one.
     Call(crate::protocol::Call),
+    /// Ends the watch [`Self::Call`] `id`, which its final Reply then answers.
+    Cancel {
+        id: u64,
+    },
     /// A [`Self::Call`] whose method or request this build does not know, answered with
     /// [`crate::protocol::Failure::unsupported`]. Never sent.
     UnknownCall {
@@ -1132,7 +1138,8 @@ pub enum ServerMessage {
         request_id: u64,
         result: Result<TeamReply, crate::protocol::Failure>,
     },
-    /// A watched Workspace's Team log changed (ADR 0082).
+    /// A watched Workspace's Team log changed (ADR 0082), to a 0.3.3 Client,
+    /// compat(0.3.3).
     TeamLog(crate::TeamLogUpdate),
     /// A program in the Pane copied text with OSC 52; every subscribed client receives it.
     TerminalClipboard {
@@ -1141,7 +1148,7 @@ pub enum ServerMessage {
     },
     ServerStopping,
     ServerAdmin(ServerAdminResponse),
-    /// The one answer to a [`ClientMessage::Call`] (ADR 0104).
+    /// The answer to a [`ClientMessage::Call`] (ADR 0104).
     Reply(crate::protocol::Reply),
     Error {
         message: String,

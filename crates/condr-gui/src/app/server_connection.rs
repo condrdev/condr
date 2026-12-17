@@ -282,10 +282,9 @@ impl ServerConnection {
         if recovery {
             self.device_tasks.connection_closed();
             self.agents.connection_closed();
-            self.device_teams.connection_closed();
-        } else {
-            self.device_teams.watched = None;
+            self.device_teams.pending.clear();
         }
+        self.device_teams.bootstrapped(&self.outbox);
         self.sync_team_log_watch();
     }
 

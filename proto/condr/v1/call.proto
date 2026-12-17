@@ -20,7 +20,9 @@ message Call {
   bytes payload = 5;
 }
 
-// The one final answer to a Call.
+// The one final answer to a Call. A method that returns a `stream` answers with Replies
+// that say `more`, each an update, until the final one: a Failure, or an empty payload
+// once the Client cancelled it.
 message Reply {
   uint64 id = 1;
   oneof outcome {
@@ -28,6 +30,12 @@ message Reply {
     bytes payload = 2;
     Failure failure = 3;
   }
+  bool more = 4;
+}
+
+// Ends the streaming Call `id`; the Server answers with its final Reply.
+message Cancel {
+  uint64 id = 1;
 }
 
 // Why a Call did not do what it asked.

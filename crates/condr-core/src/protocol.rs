@@ -42,8 +42,8 @@ pub use calls::{
     SetServerSettings, TaskArchive, TaskCall, TaskCreate, TaskEdit, TaskList, TaskReorder,
     TaskRequest, TaskResponse, TaskStart, TaskStarted, Tasks, TeamCall, TeamLog, TeamMemberStarted,
     TeamName, TeamRequest, TeamResponse, TeamRunRequest, TeamRunResponse, TeamSent, TeamStart,
-    Teams, WorkspaceQuery, WorktreeCall, WorktreeRequest, WorktreeResponse, WorktreeSetupStatus,
-    compat, kind,
+    Teams, Watch, WorkspaceQuery, WorktreeCall, WorktreeRequest, WorktreeResponse,
+    WorktreeSetupStatus, compat, kind,
 };
 pub use framing::{
     FramingError, MAX_FRAME_PREFIX, WireMessage, WirePaneFrame, decode_bootstrap_record,

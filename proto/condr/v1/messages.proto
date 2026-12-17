@@ -67,6 +67,7 @@ message ClientMessage {
     // The control plane (ADR 0104): every request a domain's service names. The flat
     // members above that a service now covers stay for a 0.3.3 peer, compat(0.3.3).
     Call call = 40;
+    Cancel cancel = 41;
   }
 }
 
@@ -135,8 +136,10 @@ message ServerMessage {
     // toast: a worktree an archive kept (ADR 0085).
     string notice = 41;
     TeamReply team = 42;
+    // A watched Team log's update to a 0.3.3 Client, compat(0.3.3): a Client now gets each
+    // as a `WatchTeamLog` Reply.
     TeamLogUpdate team_log = 43;
-    // The one final answer to a Call (ADR 0104).
+    // The answer to a Call (ADR 0104).
     Reply reply = 45;
   }
 }

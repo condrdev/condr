@@ -45,7 +45,7 @@ use crate::agent::discovery::AgentInstallation;
 use crate::agent_hooks::HooksReport;
 use crate::{
     BrowsedDirectory, CommitDetails, DirectoryListing, FileContent, FileDiff, GitBranches, GitLog,
-    OldFile, Task, TaskId, Team,
+    OldFile, Task, TaskId, Team, TeamLogUpdate,
 };
 /// The Agent CLIs `ListAvailableAgents` finds on the Server's PATH.
 pub type AgentInstallations = Vec<AgentInstallation>;
@@ -79,11 +79,25 @@ pub struct Call {
     pub request: Request,
 }
 
-/// The one final answer to a [`Call`].
+/// The one final answer to a [`Call`], or one update of a watch, which says `more`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Reply {
     pub id: u64,
     pub outcome: Result<EncodedPayload, Failure>,
+    /// An update of a watch, which more follow; the final Reply of one the Client
+    /// cancelled carries an empty payload.
+    pub more: bool,
+}
+
+impl Reply {
+    /// The final answer to the Call `id`.
+    pub fn last(id: u64, outcome: Result<EncodedPayload, Failure>) -> Self {
+        Self {
+            id,
+            outcome,
+            more: false,
+        }
+    }
 }
 
 /// A method's response as it travels, which only the request it answers can read: see
@@ -301,6 +315,8 @@ enum Form {
     Call(u64),
     /// A 0.3.3 Client's flat member, answered with its own reply, compat(0.3.3).
     Legacy(compat::Legacy),
+    /// A 0.3.3 Client's watch, each update its own message and no end, compat(0.3.3).
+    LegacyWatch(compat::LegacyWatch),
 }
 
 /// The one answer a Call is owed, before its type is known: [`Respond`] is the typed
@@ -327,14 +343,21 @@ impl Responder {
         }
     }
 
+    pub(crate) fn legacy_watch(watch: compat::LegacyWatch, sink: Arc<dyn ReplySink>) -> Self {
+        Self {
+            form: Some(Form::LegacyWatch(watch)),
+            sink,
+        }
+    }
+
     fn finish(&mut self, outcome: Result<Response, Failure>) -> bool {
         let message = match self.form.take() {
             None | Some(Form::Call(0)) if outcome.is_ok() => return false,
-            None => return false,
-            Some(Form::Call(id)) => ServerMessage::Reply(Reply {
+            None | Some(Form::LegacyWatch(_)) => return false,
+            Some(Form::Call(id)) => ServerMessage::Reply(Reply::last(
                 id,
-                outcome: outcome.and_then(|response| encoded(&response)),
-            }),
+                outcome.and_then(|response| encoded(&response)),
+            )),
             // Measured as a Call's payload, so a 0.3.3 peer is refused alike.
             Some(Form::Legacy(legacy)) => match compat::legacy_answer(
                 legacy,
@@ -357,7 +380,7 @@ impl Responder {
 impl Drop for Responder {
     fn drop(&mut self) {
         let owed = match &self.form {
-            None | Some(Form::Call(0)) => false,
+            None | Some(Form::Call(0) | Form::LegacyWatch(_)) => false,
             Some(Form::Call(_) | Form::Legacy(_)) => true,
         };
         if owed {
@@ -413,6 +436,80 @@ impl<T> Respond<T> {
     pub fn answer(mut self, outcome: Result<T, Failure>) -> bool {
         let wrap = self.wrap;
         self.responder.finish(outcome.map(wrap))
+    }
+}
+
+/// The typed handle that sends one watch's updates (ADR 0104), each a Reply that says
+/// `more`, until [`Self::end`] or [`Self::fail`] sends the final one. One dropped open
+/// answers like a dropped [`Respond`]; [`Self::forget`] drops one whose connection is gone.
+pub struct Watch<T> {
+    responder: Responder,
+    wrap: fn(T) -> Response,
+}
+
+impl<T> Watch<T> {
+    pub(crate) fn new(responder: Responder, wrap: fn(T) -> Response) -> Self {
+        Self { responder, wrap }
+    }
+
+    /// Sends one update; says whether the connection must close. One too large for a frame
+    /// ends the watch with `internal_error`, as it would a Call's answer.
+    pub fn send(&mut self, update: T) -> bool {
+        if !self.is_open() {
+            return false;
+        }
+        let response = (self.wrap)(update);
+        // Measured as a Call's payload, so a 0.3.3 peer is refused alike.
+        let payload = match encoded(&response) {
+            Ok(payload) => payload,
+            Err(failure) => return self.responder.finish(Err(failure)),
+        };
+        let message = match &self.responder.form {
+            Some(Form::Call(id)) => ServerMessage::Reply(Reply {
+                id: *id,
+                outcome: Ok(payload),
+                more: true,
+            }),
+            Some(Form::LegacyWatch(watch)) => match compat::watch_update(watch, response) {
+                Some(message) => message,
+                None => return false,
+            },
+            _ => return false,
+        };
+        self.responder.sink.send(message)
+    }
+
+    /// Whether updates still go: it has not ended.
+    pub fn is_open(&self) -> bool {
+        self.responder.form.is_some()
+    }
+
+    /// The Call id a `Cancel` names it by; `None` for a 0.3.3 Client's, which has none.
+    pub fn id(&self) -> Option<u64> {
+        match self.responder.form {
+            Some(Form::Call(id)) => Some(id),
+            _ => None,
+        }
+    }
+
+    /// The final Reply to a watch its Client cancelled.
+    pub fn end(mut self) -> bool {
+        match self.responder.form.take() {
+            Some(Form::Call(id)) => self.responder.sink.send(ServerMessage::Reply(Reply::last(
+                id,
+                Ok(EncodedPayload::default()),
+            ))),
+            _ => false,
+        }
+    }
+
+    pub fn fail(mut self, failure: Failure) -> bool {
+        self.responder.finish(Err(failure))
+    }
+
+    /// Drops it unanswered: its connection is gone.
+    pub fn forget(mut self) {
+        self.responder.form = None;
     }
 }
 

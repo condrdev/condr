@@ -1,7 +1,8 @@
 //! The Calls sent on one connection and not answered yet (ADR 0104): each Reply finds the
-//! request it answers here, which reads its payload as that method's response. A Server
-//! that predates Calls takes each as its flat member and answers with that member's
-//! reply, compat(0.3.3).
+//! request it answers here, which reads its payload as that method's response. A watch
+//! stays until its final Reply, and one cancelled has its updates dropped until then. A
+//! Server that predates Calls takes each as its flat member and answers with that
+//! member's reply, compat(0.3.3).
 
 use condr_core::protocol::{
     Answer, Call, ClientMessage, Failure, Reply, Request, ServerMessage, UNSUPPORTED_REQUEST,
@@ -15,7 +16,13 @@ pub struct CallTable {
     calls: bool,
     /// The methods its `Welcome` named; any other is answered here, never sent.
     methods: HashSet<String>,
-    pending: Mutex<HashMap<u64, Request>>,
+    pending: Mutex<HashMap<u64, InFlight>>,
+}
+
+struct InFlight {
+    request: Request,
+    /// A watch the Client cancelled: its Replies go nowhere, the final one included.
+    cancelled: bool,
 }
 
 /// A Server message, as the Calls in flight read it.
@@ -40,6 +47,14 @@ impl CallTable {
     // The answer goes straight to its owner, never kept.
     #[allow(clippy::result_large_err)]
     pub fn send(&self, call: Call) -> Result<ClientMessage, Answer> {
+        // A 0.3.3 Server takes every Team log watch as one set.
+        if !self.calls && compat::watches_team_log(&call.request) {
+            let mut pending = self.pending();
+            pending.insert(call.id, InFlight::new(call.request));
+            return Ok(compat::team_log_watch_set(
+                pending.values().map(|in_flight| &in_flight.request),
+            ));
+        }
         let message = if !self.calls {
             compat::request(&call)
         } else if self.methods.contains(call.request.method()) {
@@ -50,12 +65,27 @@ impl CallTable {
         match message {
             Some(message) => {
                 if call.id != 0 {
-                    self.pending().insert(call.id, call.request);
+                    self.pending().insert(call.id, InFlight::new(call.request));
                 }
                 Ok(message)
             }
             None => Err(call.request.answer(call.id, Err(Failure::unsupported()))),
         }
+    }
+
+    /// What ends the watch `id` on the wire, if it is in flight; its updates and final
+    /// Reply are dropped here. A 0.3.3 Server, which has no final Reply, is sent the Team
+    /// logs still watched.
+    pub fn cancel(&self, id: u64) -> Option<ClientMessage> {
+        let mut pending = self.pending();
+        if !self.calls {
+            let in_flight = pending.remove(&id)?;
+            return compat::watches_team_log(&in_flight.request).then(|| {
+                compat::team_log_watch_set(pending.values().map(|in_flight| &in_flight.request))
+            });
+        }
+        pending.get_mut(&id)?.cancelled = true;
+        Some(ClientMessage::Cancel { id })
     }
 
     /// What `message` means for the Calls in flight.
@@ -66,20 +96,14 @@ impl CallTable {
             // compat(0.3.0)
             ServerMessage::Error { message } if !self.calls && message == UNSUPPORTED_REQUEST => {
                 match self.oldest(&|_, request| compat::refused_by_name(request)) {
-                    Some(id) => Reply {
-                        id,
-                        outcome: Err(Failure::unsupported()),
-                    },
+                    Some(id) => Reply::last(id, Err(Failure::unsupported())),
                     None => return Received::Message(ServerMessage::Error { message }),
                 }
             }
             // A 0.3.3 Server refuses an admin command with an error that names none.
             ServerMessage::Error { message } if !self.calls => {
                 match self.oldest(&|_, request| compat::refused_bare(request)) {
-                    Some(id) => Reply {
-                        id,
-                        outcome: Err(Failure::new(kind::REJECTED, message)),
-                    },
+                    Some(id) => Reply::last(id, Err(Failure::new(kind::REJECTED, message))),
                     None => return Received::Message(ServerMessage::Error { message }),
                 }
             }
@@ -91,14 +115,24 @@ impl CallTable {
             }
             message => return Received::Message(message),
         };
-        let request = self.pending().remove(&reply.id);
-        match (request, reply.outcome) {
-            (Some(request), outcome) => Received::Answer(request.answer(reply.id, outcome)),
-            (None, Err(failure)) => Received::Failure(failure),
-            (None, outcome) => Received::Message(ServerMessage::Reply(Reply {
-                id: reply.id,
-                outcome,
-            })),
+        let mut pending = self.pending();
+        let request = match pending.get(&reply.id) {
+            Some(in_flight) if in_flight.cancelled => None,
+            Some(in_flight) if reply.more => Some(in_flight.request.clone()),
+            Some(_) => pending.remove(&reply.id).map(|in_flight| in_flight.request),
+            None => match reply.outcome {
+                Err(failure) => return Received::Failure(failure),
+                Ok(_) => return Received::Message(ServerMessage::Reply(reply)),
+            },
+        };
+        match request {
+            Some(request) => Received::Answer(request.answer(reply.id, reply.outcome)),
+            None => {
+                if !reply.more {
+                    pending.remove(&reply.id);
+                }
+                Received::Message(ServerMessage::Reply(reply))
+            }
         }
     }
 
@@ -106,22 +140,33 @@ impl CallTable {
     fn oldest(&self, answers: &dyn Fn(u64, &Request) -> bool) -> Option<u64> {
         self.pending()
             .iter()
-            .filter(|(id, request)| answers(**id, request))
+            .filter(|(id, in_flight)| answers(**id, &in_flight.request))
             .map(|(id, _)| *id)
             .min()
     }
 
-    fn pending(&self) -> std::sync::MutexGuard<'_, HashMap<u64, Request>> {
+    fn pending(&self) -> std::sync::MutexGuard<'_, HashMap<u64, InFlight>> {
         self.pending.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl InFlight {
+    fn new(request: Request) -> Self {
+        Self {
+            request,
+            cancelled: false,
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use condr_core::TeamLogUpdate;
     use condr_core::WorkspaceId;
     use condr_core::protocol::{
-        DiffBase, GitOldFileRequest, GitRequest, ServerId, SessionId, WorkspaceRequest,
+        DiffBase, EncodedPayload, GitOldFileRequest, GitRequest, ServerId, SessionId, TeamRequest,
+        WorkspaceQuery, WorkspaceRequest,
     };
 
     fn welcome(calls: bool) -> Welcome {
@@ -146,6 +191,107 @@ mod tests {
         }
     }
 
+    fn watch(id: u64, workspace: u64) -> Call {
+        Call {
+            id,
+            server_id: ServerId(7),
+            session_id: SessionId(1),
+            request: TeamRequest::WatchTeamLog(WorkspaceQuery {
+                workspace_id: WorkspaceId::from_u64(workspace),
+            })
+            .into(),
+        }
+    }
+
+    #[test]
+    fn a_watch_stays_in_flight_until_its_final_reply_and_once_cancelled_hears_nothing() {
+        let table = CallTable::new(&welcome(true));
+        assert!(matches!(
+            table.send(watch(3, 4)),
+            Ok(ClientMessage::Call(_))
+        ));
+        let reply = |outcome, more| {
+            ServerMessage::Reply(Reply {
+                id: 3,
+                outcome,
+                more,
+            })
+        };
+        let update = || reply(Ok(EncodedPayload::default()), true);
+        for _ in 0..2 {
+            let Received::Answer(Answer::WatchTeamLog {
+                id: 3,
+                outcome: Ok(_),
+                ..
+            }) = table.receive(update())
+            else {
+                panic!("each update answers the watch, which stays in flight");
+            };
+        }
+
+        assert_eq!(table.cancel(3), Some(ClientMessage::Cancel { id: 3 }));
+        assert!(matches!(table.receive(update()), Received::Message(_)));
+        assert!(
+            matches!(
+                table.receive(reply(Err(Failure::internal()), false)),
+                Received::Message(_)
+            ),
+            "a cancelled watch's end is no failure to show"
+        );
+        assert!(
+            matches!(
+                table.receive(reply(Err(Failure::internal()), false)),
+                Received::Failure(_)
+            ),
+            "the final Reply took it out of flight"
+        );
+        assert_eq!(table.cancel(3), None);
+    }
+
+    #[test]
+    fn a_0_3_3_server_watches_every_team_log_as_one_set() {
+        let table = CallTable::new(&welcome(false));
+        let set = |message: Option<ClientMessage>| match message {
+            Some(ClientMessage::WatchTeamLog { workspaces }) => workspaces
+                .into_iter()
+                .map(WorkspaceId::as_u64)
+                .collect::<std::collections::BTreeSet<_>>(),
+            other => panic!("the set goes: {other:?}"),
+        };
+        let ids = |ids: &[u64]| {
+            ids.iter()
+                .copied()
+                .collect::<std::collections::BTreeSet<_>>()
+        };
+        assert_eq!(set(table.send(watch(3, 4)).ok()), ids(&[4]));
+        assert_eq!(set(table.send(watch(5, 6)).ok()), ids(&[4, 6]));
+        let log = |workspace| {
+            ServerMessage::TeamLog(TeamLogUpdate {
+                workspace: WorkspaceId::from_u64(workspace),
+                run: None,
+                entries: Vec::new(),
+                reset: true,
+            })
+        };
+        let Received::Answer(Answer::WatchTeamLog {
+            id: 5,
+            outcome: Ok(update),
+            ..
+        }) = table.receive(log(6))
+        else {
+            panic!("a flat update answers its Workspace's watch");
+        };
+        assert_eq!(update.workspace, WorkspaceId::from_u64(6));
+        assert!(
+            matches!(table.receive(log(6)), Received::Answer(_)),
+            "which goes on"
+        );
+
+        assert_eq!(set(table.cancel(3)), ids(&[6]));
+        assert!(matches!(table.receive(log(4)), Received::Message(_)));
+        assert_eq!(set(table.cancel(5)), ids(&[]));
+    }
+
     #[test]
     fn a_reply_answers_its_call_once_and_a_failure_no_call_waits_on_is_its_own() {
         let table = CallTable::new(&welcome(true));
@@ -157,6 +303,7 @@ mod tests {
             ServerMessage::Reply(Reply {
                 id,
                 outcome: Err(Failure::new("git_failed", "gone")),
+                more: false,
             })
         };
         let Received::Answer(answer) = table.receive(reply(3)) else {
@@ -192,6 +339,7 @@ mod tests {
         let reply = ServerMessage::Reply(Reply {
             id: 3,
             outcome: Err(Failure::unsupported()),
+            more: false,
         });
         assert!(matches!(table.receive(reply), Received::Failure(_)));
     }

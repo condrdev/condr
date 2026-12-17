@@ -497,12 +497,13 @@ pub(super) fn handle_client(
                 state.lock().or_abort().set_terminal_colors(colors);
                 false
             }
+            ClientMessage::Cancel { id } => calls::cancel(&requester, id),
+            // A 0.3.3 Client's set replaces the Team logs it watched, compat(0.3.3).
             ClientMessage::WatchTeamLog { workspaces } => {
-                state
-                    .lock()
-                    .or_abort()
-                    .watch_team_logs(client_id, workspaces.into_iter().collect());
-                false
+                state.lock().or_abort().forget_team_log_watches(client_id);
+                compat::accept_team_log_watches(workspaces, &requester.replies)
+                    .into_iter()
+                    .any(|call| calls::serve(&requester, call))
             }
             ClientMessage::Detach => true,
         };
@@ -516,7 +517,7 @@ pub(super) fn handle_client(
     state.subscribers.remove(&client_id);
     state.watched_terminals.remove(&client_id);
     state.task_clients.remove(&client_id);
-    state.watched_team_logs.remove(&client_id);
+    state.forget_team_log_watches(client_id);
     if let Some(staged) = state.staged_images.remove(&client_id) {
         clipboard_image::remove(staged);
     }

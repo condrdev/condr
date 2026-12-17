@@ -250,6 +250,9 @@ impl TryFrom<&TeamRequest> for super::TeamCommand {
                 TeamRequest::DeleteTeam(name) => Command::Delete(name.clone()),
                 TeamRequest::StartTeam(start) => Command::Start(start.to_wire()?),
                 TeamRequest::ActOnTeamRun(run) => Command::Run(run.to_wire()?),
+                TeamRequest::WatchTeamLog(_) => {
+                    return Err("a Team log watch goes as `WatchTeamLog`".into());
+                }
             }),
         })
     }
@@ -525,6 +528,18 @@ impl CallPayload for domain::TeamRunResponse {
             Response::Log(log) => Self::Log(CallPayload::from_wire(log)?),
             Response::Done(_) => Self::Done,
         })
+    }
+}
+
+impl CallPayload for TeamLogUpdate {
+    type Wire = super::TeamLogUpdate;
+
+    fn to_wire(&self) -> Result<super::TeamLogUpdate, String> {
+        encode_team_log_update(self)
+    }
+
+    fn from_wire(wire: super::TeamLogUpdate) -> WireResult<Self> {
+        decode_team_log_update(wire)
     }
 }
 

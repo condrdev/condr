@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::app::outbox::Outbox;
-use condr_core::protocol::{Failure, TeamRequest, TeamResponse, kind};
+use condr_core::protocol::{Failure, TeamRequest, TeamResponse, WorkspaceQuery, kind};
 use condr_core::{Team, TeamLogEntry, TeamLogUpdate, TeamRunStatus, Viewer};
 use rust_i18n::t;
 
@@ -36,9 +36,9 @@ pub(in crate::app) struct DeviceTeams {
     /// built without them.
     pub(in crate::app) unsupported: bool,
     pub(in crate::app) logs: HashMap<WorkspaceId, TeamLogView>,
-    /// The Workspaces this connection last asked the Team logs of; `None` once the
-    /// connection is new, so the next sync asks again.
-    pub(in crate::app) watched: Option<HashSet<WorkspaceId>>,
+    /// The `WatchTeamLog` Call of each Workspace whose Team log this connection watches;
+    /// `None` once the Server ended it, so it is not asked again before a Bootstrap.
+    pub(in crate::app) watches: HashMap<WorkspaceId, Option<u64>>,
 }
 
 impl DeviceTeams {
@@ -46,7 +46,15 @@ impl DeviceTeams {
     pub(in crate::app) fn connection_closed(&mut self) {
         self.pending.clear();
         self.logs.clear();
-        self.watched = None;
+        self.watches.clear();
+    }
+
+    /// A Bootstrap arrived: every watch is cancelled, to be opened again, which resends
+    /// each log whole (ADR 0082).
+    pub(in crate::app) fn bootstrapped(&mut self, outbox: &Outbox) {
+        for id in self.watches.drain().filter_map(|(_, id)| id) {
+            outbox.send(ClientMessage::Cancel { id });
+        }
     }
 
     /// Sends one Team Call (ADR 0082) and remembers what it was for.
@@ -82,25 +90,50 @@ impl DeviceTeams {
         }
     }
 
-    /// Watches the Team logs of `workspaces`, the Workspaces with a Team log viewer,
-    /// when that set changed or the connection is new.
-    pub(in crate::app) fn watch(&mut self, outbox: &Outbox, workspaces: HashSet<WorkspaceId>) {
-        if self.unsupported || self.watched.as_ref() == Some(&workspaces) {
+    /// Watches the Team log of each of `workspaces`, the Workspaces with a Team log
+    /// viewer, and cancels the watch of any other.
+    pub(in crate::app) fn watch(&mut self, outbox: &mut Outbox, workspaces: HashSet<WorkspaceId>) {
+        self.watches.retain(|workspace, id| {
+            let wanted = workspaces.contains(workspace);
+            if let (false, Some(id)) = (wanted, id) {
+                outbox.send(ClientMessage::Cancel { id: *id });
+            }
+            wanted
+        });
+        self.logs
+            .retain(|workspace, _| workspaces.contains(workspace));
+        if self.unsupported {
             return;
         }
-        // Nothing to watch on a connection that never watched: a Server that predates
-        // Teams never sees the message.
-        if workspaces.is_empty() && self.watched.is_none() {
-            self.watched = Some(workspaces);
-            return;
+        for workspace_id in workspaces {
+            if self.watches.contains_key(&workspace_id) {
+                continue;
+            }
+            let Some(id) = outbox.call(TeamRequest::WatchTeamLog(WorkspaceQuery { workspace_id }))
+            else {
+                return;
+            };
+            self.watches.insert(workspace_id, Some(id));
         }
-        if outbox.send(ClientMessage::WatchTeamLog {
-            workspaces: workspaces.iter().copied().collect(),
-        }) {
-            self.logs
-                .retain(|workspace, _| workspaces.contains(workspace));
-            self.watched = Some(workspaces);
+    }
+
+    /// An update or the end of the watch `id` of `workspace`; whether it is this
+    /// connection's current one.
+    pub(in crate::app) fn watch_answered(
+        &mut self,
+        workspace: WorkspaceId,
+        id: u64,
+        outcome: &Result<TeamLogUpdate, Failure>,
+    ) -> bool {
+        if self.watches.get(&workspace) != Some(&Some(id)) {
+            return false;
         }
+        if let Err(failure) = outcome {
+            self.unsupported |= failure.is(kind::UNSUPPORTED);
+            tracing::debug!(%failure, "a Team log watch ended");
+            self.watches.insert(workspace, None);
+        }
+        true
     }
 
     pub(in crate::app) fn apply_log(&mut self, update: TeamLogUpdate) {
@@ -151,11 +184,34 @@ impl ServerConnection {
             return;
         }
         let workspaces = team_log_workspaces(self.presented_session());
-        self.device_teams.watch(&self.outbox, workspaces);
+        self.device_teams.watch(&mut self.outbox, workspaces);
     }
 }
 
 impl Condr {
+    /// A `WatchTeamLog` Reply: an update to the Workspace's log, or the watch's end.
+    pub(in crate::app) fn team_log_answered(
+        &mut self,
+        key: ConnectionKey,
+        id: u64,
+        workspace: WorkspaceId,
+        outcome: Result<TeamLogUpdate, Failure>,
+    ) -> bool {
+        let Some(connection) = self.connection_mut(key) else {
+            return false;
+        };
+        if !connection
+            .device_teams
+            .watch_answered(workspace, id, &outcome)
+        {
+            return false;
+        }
+        if let Ok(update) = outcome {
+            self.team_log_updated(key, update);
+        }
+        true
+    }
+
     /// A watched Team log changed: it follows new messages when it was at the bottom.
     pub(in crate::app) fn team_log_updated(&mut self, key: ConnectionKey, update: TeamLogUpdate) {
         let scroll = self
@@ -218,9 +274,11 @@ mod tests {
     // Not `super::*`: the app module's glob brings in GPUI's `#[test]` macro.
     use super::{DeviceTeams, TeamPurpose};
     use crate::app::outbox::Outbox;
-    use condr_core::protocol::{ClientMessage, Failure, TeamRequest, TeamResponse};
+    use condr_core::protocol::{
+        Call, ClientMessage, Failure, Request, TeamRequest, TeamResponse, kind,
+    };
     use condr_core::{Team, TeamLogEntry, TeamLogEvent, TeamLogUpdate, WorkspaceId};
-    use std::collections::HashSet;
+    use std::collections::{HashMap, HashSet};
 
     fn team(name: &str) -> Team {
         Team {
@@ -285,19 +343,37 @@ mod tests {
         assert!(teams.pending.is_empty(), "nothing in flight to refuse");
     }
 
+    /// The `WatchTeamLog` Calls among `sent`, by Workspace.
+    fn watches_opened(
+        sent: &std::sync::mpsc::Receiver<ClientMessage>,
+    ) -> HashMap<WorkspaceId, u64> {
+        sent.try_iter()
+            .map(|message| match message {
+                ClientMessage::Call(Call {
+                    id,
+                    request: Request::Team(TeamRequest::WatchTeamLog(query)),
+                    ..
+                }) => (query.workspace_id, id),
+                other => panic!("only watches open: {other:?}"),
+            })
+            .collect()
+    }
+
     #[test]
-    fn the_watch_follows_the_viewers_and_says_nothing_to_a_connection_that_never_watched() {
-        let (outbox, sent) = Outbox::connected();
+    fn each_viewed_workspace_has_one_watch_that_ends_with_its_viewer_or_a_bootstrap() {
+        let (mut outbox, sent) = Outbox::connected();
         let mut teams = DeviceTeams::default();
-        teams.watch(&outbox, workspaces(&[]));
+        teams.watch(&mut outbox, workspaces(&[]));
         assert!(sent.try_recv().is_err(), "nothing to watch, nothing said");
 
-        teams.watch(&outbox, workspaces(&[1, 2]));
+        teams.watch(&mut outbox, workspaces(&[1, 2]));
+        let opened = watches_opened(&sent);
+        assert_eq!(opened.len(), 2);
+        teams.watch(&mut outbox, workspaces(&[1, 2]));
         assert!(
-            matches!(sent.try_recv(), Ok(ClientMessage::WatchTeamLog { workspaces }) if workspaces.len() == 2)
+            sent.try_recv().is_err(),
+            "a watched Workspace is not asked again"
         );
-        teams.watch(&outbox, workspaces(&[1, 2]));
-        assert!(sent.try_recv().is_err(), "the same set is not asked again");
 
         for workspace in [1, 2] {
             teams.apply_log(TeamLogUpdate {
@@ -307,20 +383,43 @@ mod tests {
                 reset: true,
             });
         }
-        teams.watch(&outbox, workspaces(&[1]));
-        assert!(sent.try_recv().is_ok());
+        teams.watch(&mut outbox, workspaces(&[1]));
+        let two = opened[&WorkspaceId::from_u64(2)];
+        assert!(matches!(sent.try_recv(), Ok(ClientMessage::Cancel { id }) if id == two));
         assert_eq!(teams.logs.len(), 1, "a log no viewer shows is dropped");
+        assert!(
+            !teams.watch_answered(WorkspaceId::from_u64(2), two, &Err(Failure::internal())),
+            "the cancelled watch's Replies are no one's"
+        );
 
-        // Gone with the connection: the next one asks again.
+        // One the Server ended is not asked again before a Bootstrap.
+        let one = WorkspaceId::from_u64(1);
+        let ended = Err(Failure::new(kind::WORKSPACE_NOT_FOUND, "closed"));
+        assert!(teams.watch_answered(one, opened[&one], &ended));
+        teams.watch(&mut outbox, workspaces(&[1]));
+        assert!(sent.try_recv().is_err());
+        teams.bootstrapped(&outbox);
+        assert!(
+            sent.try_recv().is_err(),
+            "an ended watch has nothing to cancel"
+        );
+
+        // A Bootstrap cancels every open watch, which the sync then opens again.
+        teams.watch(&mut outbox, workspaces(&[1]));
+        let reopened = watches_opened(&sent)[&one];
+        teams.bootstrapped(&outbox);
+        assert!(matches!(sent.try_recv(), Ok(ClientMessage::Cancel { id }) if id == reopened));
+        teams.watch(&mut outbox, workspaces(&[1]));
+        assert_eq!(watches_opened(&sent).len(), 1);
+
+        // Gone with the connection: nothing to cancel, and the next one asks again.
         teams.connection_closed();
-        assert!(teams.logs.is_empty() && teams.watched.is_none());
-        teams.watch(&outbox, workspaces(&[1]));
-        assert!(sent.try_recv().is_ok());
+        assert!(teams.logs.is_empty() && teams.watches.is_empty());
 
-        // Not connected: nothing goes, so the set is asked for once it can be.
+        // Not connected: nothing goes, so it is asked once it can be.
         let mut offline = DeviceTeams::default();
-        offline.watch(&Outbox::default(), workspaces(&[1]));
-        assert!(offline.watched.is_none());
+        offline.watch(&mut Outbox::default(), workspaces(&[1]));
+        assert!(offline.watches.is_empty());
     }
 
     #[test]

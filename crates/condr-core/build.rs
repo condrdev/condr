@@ -37,14 +37,15 @@ fn main() {
                 .iter()
                 .map(|method| {
                     assert!(
-                        !method.client_streaming() && !method.server_streaming(),
-                        "{}: Calls are unary (ADR 0104)",
+                        !method.client_streaming(),
+                        "{}: a Call's request is one message (ADR 0104)",
                         method.name()
                     );
                     Method {
                         name: method.name().to_owned(),
                         input: message_name(method.input_type()),
                         output: message_name(method.output_type()),
+                        streams: method.server_streaming(),
                     }
                 })
                 .collect(),
@@ -70,6 +71,15 @@ struct Method {
     name: String,
     input: String,
     output: String,
+    /// It returns a `stream`: a watch, answered with updates until cancelled.
+    streams: bool,
+}
+
+impl Method {
+    /// The Server's handle that answers it.
+    fn handle(&self) -> &'static str {
+        if self.streams { "Watch" } else { "Respond" }
+    }
 }
 
 impl Service {
@@ -182,9 +192,10 @@ fn calls(services: &[Service]) -> String {
         for method in &service.methods {
             let _ = writeln!(
                 code,
-                "    {}({}, Respond<{}>),",
+                "    {}({}, {}<{}>),",
                 method.name,
                 domain(&method.input),
+                method.handle(),
                 domain(&method.output)
             );
         }
@@ -209,8 +220,9 @@ fn calls(services: &[Service]) -> String {
         for method in &service.methods {
             let _ = writeln!(
                 code,
-                "            Self::{m}(request) => {group}Call::{m}(request, Respond::new(responder, |response| Response::{group}({group}Response::{m}(response)))),",
-                m = method.name
+                "            Self::{m}(request) => {group}Call::{m}(request, {h}::new(responder, |response| Response::{group}({group}Response::{m}(response)))),",
+                m = method.name,
+                h = method.handle()
             );
         }
         code.push_str("        }\n    }\n}\n\n");
@@ -252,6 +264,16 @@ fn calls(services: &[Service]) -> String {
             service.group()
         );
     }
+    code.push_str("        }\n    }\n\n");
+    code.push_str("    /// Whether it is a watch, answered with updates until cancelled.\n    pub fn streams(&self) -> bool {\n        match self {\n");
+    each(&mut code, &|service, method| {
+        format!(
+            "            Self::{g}({g}Request::{m}(_)) => {},\n",
+            method.streams,
+            g = service.group(),
+            m = method.name
+        )
+    });
     code.push_str("        }\n    }\n\n");
     code.push_str("    pub(crate) fn encode_payload(&self) -> Result<Vec<u8>, String> {\n        match self {\n");
     each(&mut code, &|service, method| {

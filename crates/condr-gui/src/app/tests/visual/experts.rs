@@ -1,11 +1,12 @@
 //! The Experts page and the Team log viewer (ADR 0082): a Device's Teams as cards, a Team
 //! read-only and in its form, the template, Start, an older Server, and a Team run's log.
 
-use super::tasks::{answered, capture, incoming};
+use super::tasks::{answered, capture};
 use super::*;
 use crate::app::experts::Shown;
 use condr_core::protocol::{
-    Answer, Call, Failure, Request, TeamMemberStarted, TeamRequest, TeamResponse, TeamStart, kind,
+    Answer, Call, Failure, Request, TeamMemberStarted, TeamRequest, TeamResponse, TeamStart,
+    WorkspaceQuery, kind,
 };
 use condr_core::{
     Delivery, DeliveryState, MemberStatus, Role, Team, TeamLogEntry, TeamLogEvent, TeamLogUpdate,
@@ -49,6 +50,23 @@ fn wait_for_the_watched_log(
                 .is_some_and(|connection| connection.device_teams.logs.contains_key(&workspace))
         }) && window.debug_bounds("team-log-empty").is_some()
     }));
+}
+
+/// The Server's update to the Workspace's Team log watch, made by hand.
+fn team_log(window: &mut VisualTestContext, view: &Entity<Condr>, update: TeamLogUpdate) {
+    let workspace_id = update.workspace;
+    let id = window.read(|app| {
+        view.read(app).connection(1).unwrap().device_teams.watches[&workspace_id].unwrap()
+    });
+    answered(
+        window,
+        view,
+        Answer::WatchTeamLog {
+            id,
+            request: WorkspaceQuery { workspace_id },
+            outcome: Ok(update),
+        },
+    );
 }
 
 fn click(window: &mut VisualTestContext, selector: &'static str) {
@@ -489,9 +507,9 @@ fn the_team_log_viewer_follows_its_workspaces_run() {
             .connection(1)
             .unwrap()
             .device_teams
-            .watched
-            .as_ref()
-            .is_some_and(|watched| watched.contains(&workspace))
+            .watches
+            .get(&workspace)
+            .is_some_and(Option::is_some)
     }));
 
     let run = TeamRunId::from_u128(7);
@@ -530,10 +548,10 @@ fn the_team_log_viewer_follows_its_workspaces_run() {
         ],
         ended: false,
     };
-    incoming(
+    team_log(
         window,
         &view,
-        ServerMessage::TeamLog(TeamLogUpdate {
+        TeamLogUpdate {
             workspace,
             run: Some(status(1)),
             entries: vec![
@@ -568,7 +586,7 @@ fn the_team_log_viewer_follows_its_workspaces_run() {
                 },
             ],
             reset: true,
-        }),
+        },
     );
     for drawn in [
         "team-log",
@@ -589,17 +607,17 @@ fn the_team_log_viewer_follows_its_workspaces_run() {
             .contains(&(1, workspace, 3))
     }));
 
-    incoming(
+    team_log(
         window,
         &view,
-        ServerMessage::TeamLog(TeamLogUpdate {
+        TeamLogUpdate {
             workspace,
             run: Some(status(0)),
             entries: vec![message(DeliveryState::Delivered {
                 at: 1_700_000_001_000,
             })],
             reset: false,
-        }),
+        },
     );
     let log = window.read(|app| {
         let connection = view.read(app).connection(1).unwrap();
@@ -687,15 +705,13 @@ fn the_team_log_follows_new_messages_only_from_its_bottom() {
         members: Vec::new(),
         ended: false,
     };
-    let update = |entries: Vec<TeamLogEntry>, reset| {
-        ServerMessage::TeamLog(TeamLogUpdate {
-            workspace,
-            run: Some(run.clone()),
-            entries,
-            reset,
-        })
+    let update = |entries: Vec<TeamLogEntry>, reset| TeamLogUpdate {
+        workspace,
+        run: Some(run.clone()),
+        entries,
+        reset,
     };
-    incoming(window, &view, update((1..=80).map(entry).collect(), true));
+    team_log(window, &view, update((1..=80).map(entry).collect(), true));
     draw(window);
     let (offset, max) = scroll_of(window, &view, workspace);
     assert!(max > 0., "the log overflows its Pane");
@@ -704,7 +720,7 @@ fn the_team_log_follows_new_messages_only_from_its_bottom() {
         "it opens at the bottom: {offset} of {max}"
     );
 
-    incoming(window, &view, update(vec![entry(81)], false));
+    team_log(window, &view, update(vec![entry(81)], false));
     draw(window);
     let (offset, max) = scroll_of(window, &view, workspace);
     assert!(
@@ -715,7 +731,7 @@ fn the_team_log_follows_new_messages_only_from_its_bottom() {
     window.read(|app| {
         view.read(app).team_log.scroll[&(1, workspace)].set_offset(gpui_kit::point(px(0.), px(0.)))
     });
-    incoming(window, &view, update(vec![entry(82)], false));
+    team_log(window, &view, update(vec![entry(82)], false));
     draw(window);
     assert_eq!(
         scroll_of(window, &view, workspace).0,

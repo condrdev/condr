@@ -277,6 +277,14 @@ impl Condr {
             Answer::ActOnTeamRun { id, outcome, .. } => {
                 self.team_call_answered(key, id, outcome.map(TeamResponse::ActOnTeamRun), cx)
             }
+            Answer::WatchTeamLog {
+                id,
+                request,
+                outcome,
+            } => IncomingEffect {
+                notify: self.team_log_answered(key, id, request.workspace_id, outcome),
+                ..IncomingEffect::default()
+            },
             // The GUI asks about hooks and, for a Task's Start, the Agents on PATH (ADR 0068).
             Answer::ListAvailableAgents { id, outcome, .. } => self.agent_call_answered(
                 index,
@@ -477,6 +485,7 @@ impl Condr {
             | ServerMessage::RepositorySettings { .. }
             | ServerMessage::Task { .. }
             | ServerMessage::Team { .. }
+            | ServerMessage::TeamLog(_)
             | ServerMessage::AgentResult { .. }
             | ServerMessage::Reply(_) => IncomingEffect::default(),
             ServerMessage::WorktreeReady { copy_failures, .. } => {
@@ -496,13 +505,6 @@ impl Condr {
             ServerMessage::TerminalClipboard { text, .. } => {
                 self.write_terminal_copy(text, cx);
                 IncomingEffect::default()
-            }
-            ServerMessage::TeamLog(update) => {
-                self.team_log_updated(key, update);
-                IncomingEffect {
-                    notify: true,
-                    ..IncomingEffect::default()
-                }
             }
             // Only the CLI asks for an overview.
             ServerMessage::Overview(_) | ServerMessage::OverviewTerminals { .. } => {

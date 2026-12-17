@@ -18,6 +18,39 @@ pub(crate) fn legacy_answer(
     (legacy.0)(outcome)
 }
 
+/// How a 0.3.3 Client's watch sends an update: as its own message.
+pub(crate) struct LegacyWatch(fn(Response) -> Option<ServerMessage>);
+
+pub(crate) fn watch_update(watch: &LegacyWatch, response: Response) -> Option<ServerMessage> {
+    (watch.0)(response)
+}
+
+/// A 0.3.3 Client's Team log watches, one set that replaces the last (ADR 0082), as one
+/// `WatchTeamLog` Call per Workspace, each update its `TeamLog` message. The Server ends
+/// the watches the last set opened first.
+pub fn accept_team_log_watches(
+    workspaces: Vec<WorkspaceId>,
+    sink: &Arc<dyn ReplySink>,
+) -> Vec<InboundCall> {
+    workspaces
+        .into_iter()
+        .map(|workspace_id| InboundCall {
+            server_id: None,
+            session_id: None,
+            request: TeamRequest::WatchTeamLog(WorkspaceQuery { workspace_id }).into(),
+            responder: Responder::legacy_watch(
+                LegacyWatch(|response| match response {
+                    Response::Team(TeamResponse::WatchTeamLog(update)) => {
+                        Some(ServerMessage::TeamLog(update))
+                    }
+                    _ => None,
+                }),
+                Arc::clone(sink),
+            ),
+        })
+        .collect()
+}
+
 /// A 0.3.3 Client's flat request as the Call it stands for, or the message back when it
 /// is not one.
 // The message goes back as it came, never copied, on the loop's every message.
@@ -527,6 +560,8 @@ fn team_answer(request_id: u64) -> Legacy {
                 TeamResponse::ActOnTeamRun(TeamRunResponse::Run(run)) => TeamReply::Run(run),
                 TeamResponse::ActOnTeamRun(TeamRunResponse::Sent(sent)) => TeamReply::Sent(sent),
                 TeamResponse::ActOnTeamRun(TeamRunResponse::Log(log)) => TeamReply::Log(log),
+                // A watch has no flat `Team` member to come from.
+                TeamResponse::WatchTeamLog(_) => return None,
             }),
             // A Respond answers only as its own method.
             Ok(_) => Err(Failure::internal()),
@@ -628,6 +663,9 @@ pub fn request(call: &Call) -> Option<ClientMessage> {
                 command,
             });
         }
+        // The Calls in flight send a 0.3.3 Server every Team log watch as one set: see
+        // [`team_log_watch_set`].
+        Request::Team(TeamRequest::WatchTeamLog(_)) => return None,
         Request::Team(command) => {
             return Some(ClientMessage::Team {
                 server_id,
@@ -1006,8 +1044,40 @@ pub fn reply(
                 Err(failure) => answered::<()>(request_id, Err(failure)),
             }
         }
+        // It names only the Workspace: that Workspace's watch, which goes on.
+        ServerMessage::TeamLog(update) => {
+            let workspace = update.workspace;
+            let watch = in_flight(
+                &|_, request| matches!(request, Request::Team(TeamRequest::WatchTeamLog(query)) if query.workspace_id == workspace),
+            );
+            match watch {
+                Some(id) => Reply {
+                    more: true,
+                    ..answered(id, Ok(update))
+                },
+                None => return Err(ServerMessage::TeamLog(update)),
+            }
+        }
         message => return Err(message),
     })
+}
+
+/// Whether `request` is a Team log watch, which a 0.3.3 Server takes as one set.
+pub fn watches_team_log(request: &Request) -> bool {
+    matches!(request, Request::Team(TeamRequest::WatchTeamLog(_)))
+}
+
+/// What a 0.3.3 Server is sent whenever a Team log watch opens or ends: the Workspaces of
+/// every one in `in_flight`, as the one set that replaces the last.
+pub fn team_log_watch_set<'a>(in_flight: impl Iterator<Item = &'a Request>) -> ClientMessage {
+    ClientMessage::WatchTeamLog {
+        workspaces: in_flight
+            .filter_map(|request| match request {
+                Request::Team(TeamRequest::WatchTeamLog(query)) => Some(query.workspace_id),
+                _ => None,
+            })
+            .collect(),
+    }
 }
 
 fn legacy_reply<T: CallPayload>(id: u64, result: Result<T, String>) -> Reply {
@@ -1018,14 +1088,14 @@ fn legacy_reply<T: CallPayload>(id: u64, result: Result<T, String>) -> Reply {
 }
 
 fn answered<T: CallPayload>(id: u64, outcome: Result<T, Failure>) -> Reply {
-    Reply {
+    Reply::last(
         id,
-        outcome: outcome.and_then(|response| {
+        outcome.and_then(|response| {
             encode_payload(&response)
                 .map(EncodedPayload)
                 .map_err(|error| Failure::new(kind::UNDECODABLE, error))
         }),
-    }
+    )
 }
 
 /// Whether a 0.3.3 Server's `ServerStopping` answers `request`: that Server says it

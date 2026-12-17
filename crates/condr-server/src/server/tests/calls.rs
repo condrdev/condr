@@ -2,8 +2,8 @@ use super::*;
 use condr_core::protocol::{
     AdminRequest, AgentRequest, AgentWait, Answer, BrowseDirectory, Call, EncodedPayload, Failure,
     FileMutationRequest, FilesRequest, GitOldFileRequest, GitRequest, LayoutApplied, LayoutRequest,
-    PathRequest, RefreshWorkspace, Reply, RepositoryRequest, SaveRunConfigurations, TaskCreate,
-    TaskList, TaskRequest, TeamRequest, WorkspaceQuery, WorktreeRequest, kind,
+    PathRequest, RefreshWorkspace, Reply, RepositoryRequest, Request, SaveRunConfigurations,
+    TaskCreate, TaskList, TaskRequest, TeamRequest, WorkspaceQuery, WorktreeRequest, kind,
 };
 
 /// ADR 0104: a Call is answered once, with its method's response or a Failure whose kind
@@ -85,6 +85,7 @@ fn a_call_is_answered_once_with_its_response_or_a_failure_of_a_kind() {
         ServerMessage::Reply(Reply {
             id: 3,
             outcome: Err(Failure::new(kind::STALE_SESSION, "unknown Session")),
+            more: false,
         })
     );
 
@@ -102,6 +103,7 @@ fn a_call_is_answered_once_with_its_response_or_a_failure_of_a_kind() {
         ServerMessage::Reply(Reply {
             id: 4,
             outcome: Err(Failure::unsupported()),
+            more: false,
         })
     );
 
@@ -317,6 +319,7 @@ fn an_admin_call_is_answered_and_a_paired_device_is_denied_a_stop() {
         ServerMessage::Reply(Reply {
             id: 9,
             outcome: Ok(EncodedPayload::default()),
+            more: false,
         })
     );
     assert_eq!(read_server(&mut stream), ServerMessage::ServerStopping);
@@ -558,4 +561,136 @@ fn a_layout_call_is_answered_after_its_event_and_a_pane_is_read_by_a_call() {
     handle.stop();
     drop(stream);
     thread.join().unwrap().unwrap();
+}
+
+/// ADR 0104, ADR 0082: a Team log watch answers with the Workspace's run whole, then with
+/// each change, until its Client cancels it, which its final Reply answers; an unknown or
+/// closed Workspace ends it with `workspace_not_found`. A 0.3.3 Client's set still hears
+/// `TeamLog`, compat(0.3.3).
+#[test]
+fn a_team_log_watch_sends_its_run_whole_then_each_change_until_cancelled() {
+    let root = std::env::temp_dir().join(format!(
+        "condr-server-team-log-{}-{}",
+        std::process::id(),
+        unique_suffix()
+    ));
+    std::fs::create_dir_all(&root).unwrap();
+    let (handle, endpoint, thread) = start();
+    let connection = ClientConnection::connect_overview(&endpoint, "team-log").unwrap();
+    let (server_id, session_id, workspace, other) = {
+        let mut state = handle.state.lock().unwrap();
+        let workspace = state.session.create_workspace(root.clone()).unwrap();
+        let other = state.session.create_workspace(root.clone()).unwrap();
+        (state.server_id, state.session_id, workspace, other)
+    };
+    let mut stream = connection.into_stream();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let watch_of = |workspace_id| -> Request {
+        TeamRequest::WatchTeamLog(WorkspaceQuery { workspace_id }).into()
+    };
+    let watch = |stream: &mut EndpointStream, id, workspace_id| {
+        condr_core::protocol::write_message(
+            stream,
+            &ClientMessage::Call(Call {
+                id,
+                server_id,
+                session_id,
+                request: watch_of(workspace_id),
+            }),
+        )
+        .unwrap();
+    };
+    let reply = |stream: &mut EndpointStream| loop {
+        if let ServerMessage::Reply(reply) = read_server(stream) {
+            break reply;
+        }
+    };
+    let update = |reply: Reply, workspace_id| {
+        assert!(reply.more, "an update says more follow");
+        let Answer::WatchTeamLog {
+            outcome: Ok(update),
+            ..
+        } = watch_of(workspace_id).answer(reply.id, reply.outcome)
+        else {
+            panic!("an update reads as the watch's");
+        };
+        update
+    };
+
+    watch(&mut stream, 5, workspace);
+    let first = update(reply(&mut stream), workspace);
+    assert!(first.reset && first.run.is_none() && first.entries.is_empty());
+
+    let run = condr_core::TeamRunId::from_u128(9);
+    handle
+        .state
+        .lock()
+        .unwrap()
+        .begin_team_run(condr_core::TeamRunRecord {
+            id: run,
+            team: condr_core::Team {
+                id: Some(condr_core::TeamId::from_u128(1)),
+                name: "pair".into(),
+                description: String::new(),
+                max_members: 2,
+                roles: Vec::new(),
+            },
+            workspace,
+            task: None,
+            requester: None,
+            members: Vec::new(),
+            log: Vec::new(),
+            ended: false,
+            numbers: Default::default(),
+            requester_queue: Vec::new(),
+            tabs: Vec::new(),
+        });
+    let started = update(reply(&mut stream), workspace);
+    assert!(started.reset);
+    assert_eq!(started.run.map(|status| status.id), Some(run));
+
+    watch(&mut stream, 6, WorkspaceId::from_u64(999));
+    let unknown = reply(&mut stream);
+    assert_eq!((unknown.id, unknown.more), (6, false));
+    assert!(unknown.outcome.unwrap_err().is(kind::WORKSPACE_NOT_FOUND));
+
+    condr_core::protocol::write_message(&mut stream, &ClientMessage::Cancel { id: 5 }).unwrap();
+    assert_eq!(
+        reply(&mut stream),
+        Reply::last(5, Ok(EncodedPayload::default())),
+        "a cancelled watch ends with an empty final Reply"
+    );
+
+    watch(&mut stream, 7, other);
+    update(reply(&mut stream), other);
+    {
+        let mut state = handle.state.lock().unwrap();
+        state.session.close_workspace(other).unwrap();
+        state.team_workspaces_closed();
+    }
+    let closed = reply(&mut stream);
+    assert_eq!((closed.id, closed.more), (7, false));
+    assert!(closed.outcome.unwrap_err().is(kind::WORKSPACE_NOT_FOUND));
+
+    condr_core::protocol::write_message(
+        &mut stream,
+        &ClientMessage::WatchTeamLog {
+            workspaces: vec![workspace],
+        },
+    )
+    .unwrap();
+    let flat = loop {
+        if let ServerMessage::TeamLog(update) = read_server(&mut stream) {
+            break update;
+        }
+    };
+    assert_eq!(flat.workspace, workspace);
+    assert_eq!(flat.run.map(|status| status.id), Some(run));
+
+    handle.stop();
+    drop(stream);
+    thread.join().unwrap().unwrap();
+    let _ = std::fs::remove_dir_all(root);
 }

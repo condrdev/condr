@@ -2,7 +2,7 @@
 //! peer's flat members in both directions, compat(0.3.3).
 
 use condr_core::protocol::*;
-use condr_core::{FileMutation, FileMutationResult, WorkspaceId};
+use condr_core::{FileMutation, FileMutationResult, TeamLogUpdate, WorkspaceId};
 use std::sync::{Arc, Mutex};
 
 /// A connection's answers, as the Server queued them.
@@ -128,6 +128,7 @@ fn a_failure_keeps_its_kind_and_details_and_a_dropped_call_is_still_answered() {
         ServerMessage::Reply(Reply {
             id: 5,
             outcome: Err(failure),
+            more: false,
         })
     );
 
@@ -138,6 +139,7 @@ fn a_failure_keeps_its_kind_and_details_and_a_dropped_call_is_still_answered() {
         [ServerMessage::Reply(Reply {
             id: 6,
             outcome: Err(Failure::internal()),
+            more: false,
         })]
     );
 
@@ -151,6 +153,7 @@ fn a_failure_keeps_its_kind_and_details_and_a_dropped_call_is_still_answered() {
         [ServerMessage::Reply(Reply {
             id: 0,
             outcome: Err(Failure::new(kind::REJECTED, "no")),
+            more: false,
         })]
     );
 }
@@ -167,9 +170,9 @@ fn a_newer_peers_method_or_outcome_fails_only_that_call() {
         ClientMessage::UnknownCall { id: 9 }
     );
 
-    // `ServerMessage.reply` (45) whose outcome is a member this build lacks.
+    // `ServerMessage.reply` (45) whose outcome is a member this build lacks, field 5.
     let ServerMessage::Reply(reply) =
-        read_message::<_, ServerMessage>(&mut frame(45, &[0x08, 9, 0x22, 0]).as_slice()).unwrap()
+        read_message::<_, ServerMessage>(&mut frame(45, &[0x08, 9, 0x2a, 0]).as_slice()).unwrap()
     else {
         panic!("a Reply with an unknown outcome is still a Reply");
     };
@@ -276,7 +279,7 @@ fn a_call_to_a_0_3_3_server_goes_as_its_flat_member_and_its_reply_answers_it() {
         commit: "abc".into(),
         result,
     };
-    let Ok(Reply { id, outcome }) =
+    let Ok(Reply { id, outcome, .. }) =
         compat::reply(reply(Ok(vec!["refs/heads/main".into()])), |_| None)
     else {
         panic!("a flat Git reply answers a Call");
@@ -443,7 +446,7 @@ fn an_admin_call_to_a_0_3_3_server_goes_flat_and_its_answer_finds_it() {
         }))
     };
     let in_flight = [revoke(8).request, stop.request];
-    let Ok(Reply { id, outcome }) = compat::reply(revoked(), |answers| {
+    let Ok(Reply { id, outcome, .. }) = compat::reply(revoked(), |answers| {
         (8..)
             .zip(&in_flight)
             .find(|(id, request)| answers(*id, request))
@@ -629,7 +632,7 @@ fn a_file_call_to_a_0_3_3_server_goes_flat_and_its_reply_keeps_its_kind() {
             workspace_id: WorkspaceId::from_u64(4),
             result,
         };
-        let Ok(Reply { id, outcome }) = compat::reply(flat, |_| None) else {
+        let Ok(Reply { id, outcome, .. }) = compat::reply(flat, |_| None) else {
             panic!("a flat file mutation reply answers a Call");
         };
         let Answer::MutateFile {
@@ -676,7 +679,10 @@ fn a_file_call_to_a_0_3_3_server_goes_flat_and_its_reply_keeps_its_kind() {
         request_id: 22,
         result: Err("gone".into()),
     };
-    let Ok(Reply { id: 22, outcome }) = compat::reply(flat, |_| None) else {
+    let Ok(Reply {
+        id: 22, outcome, ..
+    }) = compat::reply(flat, |_| None)
+    else {
         panic!("a flat browse reply answers its Call");
     };
     assert_eq!(outcome, Err(Failure::new(kind::REJECTED, "gone")));
@@ -991,6 +997,7 @@ fn a_worktree_or_repository_call_and_its_reply_answer_the_request_they_carry() {
         [ServerMessage::Reply(Reply {
             id: 0,
             outcome: Err(Failure::new(kind::WORKSPACE_NOT_FOUND, "unknown Workspace")),
+            more: false,
         })]
     );
 }
@@ -1170,7 +1177,7 @@ fn a_worktree_or_repository_call_to_a_0_3_3_server_goes_flat_and_its_reply_finds
     );
 
     let answer = |call: &Call, flat| {
-        let Ok(Reply { id, outcome }) = compat::reply(flat, |_| None) else {
+        let Ok(Reply { id, outcome, .. }) = compat::reply(flat, |_| None) else {
             panic!("a flat reply answers a Call");
         };
         assert_eq!(id, call.id);
@@ -1403,13 +1410,16 @@ fn a_task_call_to_a_0_3_3_server_goes_flat_and_its_reply_answers_it() {
         (Ok(TaskReply::Started(started())), Ok(started())),
         (Err(agent_unavailable()), Err(agent_unavailable())),
     ] {
-        let Ok(Reply { id, outcome: reply }) = compat::reply(
+        let Ok(Reply {
+            id, outcome: reply, ..
+        }) = compat::reply(
             ServerMessage::Task {
                 request_id: 8,
                 result,
             },
             |_| None,
-        ) else {
+        )
+        else {
             panic!("the flat reply answers the Call its id names");
         };
         assert_eq!(
@@ -1702,7 +1712,7 @@ fn a_team_call_to_a_0_3_3_server_goes_flat_and_its_reply_answers_it() {
     let delete = team_call(9, TeamRequest::DeleteTeam("pair".into()));
     let in_flight = [(8, &run.request), (9, &delete.request)];
     let reply = |request_id, result| {
-        let Ok(Reply { id, outcome }) =
+        let Ok(Reply { id, outcome, .. }) =
             compat::reply(ServerMessage::Team { request_id, result }, |answers| {
                 in_flight
                     .iter()
@@ -1950,7 +1960,7 @@ fn an_agent_call_to_a_0_3_3_server_goes_flat_and_its_id_less_reply_finds_it() {
         (8, &wait.request),
     ];
     let reply = |result| {
-        let Ok(Reply { id, outcome }) =
+        let Ok(Reply { id, outcome, .. }) =
             compat::reply(ServerMessage::AgentResult { result }, |answers| {
                 in_flight
                     .iter()
@@ -2241,7 +2251,7 @@ fn a_layout_or_read_call_to_a_0_3_3_server_goes_flat_and_its_reply_finds_it() {
         (10, &other.request),
     ];
     let reply = |message| {
-        let Ok(Reply { id, outcome }) = compat::reply(message, |answers| {
+        let Ok(Reply { id, outcome, .. }) = compat::reply(message, |answers| {
             in_flight
                 .iter()
                 .filter(|(id, request)| answers(*id, request))
@@ -2310,4 +2320,97 @@ fn a_layout_or_read_call_to_a_0_3_3_server_goes_flat_and_its_reply_finds_it() {
     // Its refusal is a bare error, which answers the oldest read in flight.
     assert!(compat::refused_bare(&one.request));
     assert!(!compat::refused_bare(&layout.request));
+}
+
+/// ADR 0104: a watch answers with a Reply that says `more` per update until its final one:
+/// an empty payload once its Client cancelled it, a Failure, or `internal_error` when it
+/// is dropped open; one forgotten with its connection says nothing. A 0.3.3 Client's
+/// watch hears each update as `TeamLog` and nothing at its end, compat(0.3.3).
+#[test]
+fn a_watch_sends_updates_that_say_more_until_its_final_reply() {
+    let workspace_id = WorkspaceId::from_u64(4);
+    let update = TeamLogUpdate {
+        workspace: workspace_id,
+        run: None,
+        entries: Vec::new(),
+        reset: true,
+    };
+    let request = TeamRequest::WatchTeamLog(WorkspaceQuery { workspace_id });
+    let open = |id, sink: &Arc<dyn ReplySink>| match request
+        .clone()
+        .into_call(Responder::call(id, Arc::clone(sink)))
+    {
+        TeamCall::WatchTeamLog(_, watch) => watch,
+        _ => unreachable!("a request is served as its own method"),
+    };
+    let (sent, sink) = sink();
+    let mut watch = open(3, &sink);
+    assert_eq!(watch.id(), Some(3));
+    watch.send(update.clone());
+    watch.send(update.clone());
+    watch.end();
+    let replies = sent.take();
+    assert_eq!(replies.len(), 3);
+    for reply in &replies[..2] {
+        let ServerMessage::Reply(reply) = reply.clone() else {
+            panic!("an update is a Reply");
+        };
+        assert!(reply.more);
+        assert_eq!(
+            Request::from(request.clone()).answer(reply.id, reply.outcome),
+            Answer::WatchTeamLog {
+                id: 3,
+                request: WorkspaceQuery { workspace_id },
+                outcome: Ok(update.clone()),
+            }
+        );
+    }
+    assert_eq!(
+        replies[2],
+        ServerMessage::Reply(Reply::last(3, Ok(EncodedPayload::default())))
+    );
+
+    let closed = Failure::new(kind::WORKSPACE_NOT_FOUND, "closed");
+    open(4, &sink).fail(closed.clone());
+    drop(open(5, &sink));
+    open(6, &sink).forget();
+    assert_eq!(
+        sent.take(),
+        [
+            ServerMessage::Reply(Reply::last(4, Err(closed))),
+            ServerMessage::Reply(Reply::last(5, Err(Failure::internal()))),
+        ]
+    );
+
+    let mut calls = compat::accept_team_log_watches(vec![workspace_id], &sink);
+    assert_eq!(calls.len(), 1);
+    let InboundCall {
+        request: Request::Team(legacy),
+        responder,
+        ..
+    } = calls.remove(0)
+    else {
+        panic!("a 0.3.3 Client's watch is a Team log watch");
+    };
+    let TeamCall::WatchTeamLog(_, mut watch) = legacy.into_call(responder) else {
+        panic!("a request is served as its own method");
+    };
+    assert_eq!(watch.id(), None);
+    watch.send(update.clone());
+    watch.end();
+    assert_eq!(sent.take(), [ServerMessage::TeamLog(update)]);
+
+    let reply = Reply {
+        id: 3,
+        outcome: Ok(EncodedPayload::default()),
+        more: true,
+    };
+    assert_eq!(
+        round_trip(&ServerMessage::Reply(reply.clone())),
+        ServerMessage::Reply(reply)
+    );
+    assert_eq!(
+        round_trip(&ClientMessage::Cancel { id: 3 }),
+        ClientMessage::Cancel { id: 3 }
+    );
 }
