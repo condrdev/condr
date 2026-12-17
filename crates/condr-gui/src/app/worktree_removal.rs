@@ -4,7 +4,9 @@
 //! worktree and offers to remove it without the teardown.
 
 use super::*;
-use condr_core::protocol::{LayoutRejection, RemovalPreview, WorktreeTeardown};
+use condr_core::protocol::{
+    LayoutRejection, RemovalPreview, WorkspaceQuery, WorktreeRequest, WorktreeTeardown,
+};
 use gpui_kit::component::checkbox::Checkbox;
 use rust_i18n::t;
 
@@ -55,7 +57,14 @@ impl Condr {
         cx: &mut Context<Self>,
     ) {
         let request_id = self
-            .send_workspace_request(key, workspace_id, WorkspaceRequest::WorktreeRemoval)
+            .connection_mut(key)
+            .and_then(|connection| {
+                connection
+                    .outbox
+                    .call(WorktreeRequest::PreviewWorktreeRemoval(WorkspaceQuery {
+                        workspace_id,
+                    }))
+            })
             .unwrap_or_default();
         self.worktree_removal.dialog = Some(RemovalDialog {
             key,

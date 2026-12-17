@@ -482,27 +482,10 @@ pub(super) fn handle_client(
                 pane_id,
                 lines,
             } => terminal_state::read_pane(&requester, server_id, session_id, pane_id, lines),
-            ClientMessage::Workspace {
-                server_id,
-                session_id,
-                request_id,
-                workspace_id,
-                request,
-            } => workspace_request::handle(
-                &requester,
-                server_id,
-                session_id,
-                request_id,
-                workspace_id,
-                request,
-            ),
-            ClientMessage::RefreshWorkspace {
-                server_id,
-                session_id,
-                workspace_id,
-            } => workspace_request::refresh(&requester, server_id, session_id, workspace_id),
-            ClientMessage::BrowseDirectory { .. } => {
-                unreachable!("the connection serves a 0.3.3 Client's Files requests as Calls")
+            ClientMessage::Workspace { .. }
+            | ClientMessage::RefreshWorkspace { .. }
+            | ClientMessage::BrowseDirectory { .. } => {
+                unreachable!("the connection serves a 0.3.3 Client's Workspace requests as Calls")
             }
             ClientMessage::Agent {
                 server_id,

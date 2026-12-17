@@ -33,9 +33,11 @@ pub use calls::{
     DeviceRevoked, EncodedPayload, Failure, FileMutationDone, FileMutationRequest, FilesCall,
     FilesRequest, FilesResponse, GitBranchesRequest, GitCall, GitCommitBranchesRequest,
     GitCommitRequest, GitDiffRequest, GitLogRequest, GitOldFileRequest, GitRequest, GitResponse,
-    InboundCall, METHODS, PathRequest, Reply, ReplySink, Request, Respond, Responder, Response,
-    RevokeDevice, SaveListen, SaveP2p, ServerClients, ServerInvite, ServerStatus,
-    SetServerSettings, compat, kind,
+    InboundCall, METHODS, PathRequest, RefreshWorkspace, Reply, ReplySink, RepositoryCall,
+    RepositoryRequest, RepositoryResponse, Request, Respond, Responder, Response, RevokeDevice,
+    SaveListen, SaveP2p, SaveRepositorySettings, SaveRunConfigurations, ServerClients,
+    ServerInvite, ServerStatus, SetServerSettings, WorkspaceQuery, WorktreeCall, WorktreeRequest,
+    WorktreeResponse, WorktreeSetupStatus, compat, kind,
 };
 pub use framing::{
     FramingError, MAX_FRAME_PREFIX, WireMessage, WirePaneFrame, decode_bootstrap_record,
@@ -64,7 +66,7 @@ pub use stream::{
     MAX_STREAM_CHUNK, MAX_STREAM_FRAME_SIZE, MAX_STREAMS, STREAM_WINDOW, StreamClientMessage,
     StreamError, StreamFile, StreamMessage, StreamServerMessage, StreamTarget,
 };
-pub use workspace_request::{WorkspaceRefusal, WorkspaceRequest};
+pub use workspace_request::WorkspaceRequest;
 
 /// This build's protocol (ADR 0028). Fields and oneof members are added without raising
 /// it past what the minimums below accept; only a change an older peer cannot survive

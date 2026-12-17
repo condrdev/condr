@@ -670,17 +670,3 @@ impl Condr {
         }
     }
 }
-
-impl Condr {
-    /// Sends `request` about the Workspace `workspace_id` to `key`'s Server.
-    pub(super) fn send_workspace_request(
-        &mut self,
-        key: ConnectionKey,
-        workspace_id: WorkspaceId,
-        request: WorkspaceRequest,
-    ) -> Option<u64> {
-        self.connection_mut(key)?
-            .outbox
-            .workspace(workspace_id, request)
-    }
-}

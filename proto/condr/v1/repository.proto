@@ -4,6 +4,20 @@ syntax = "proto3";
 
 package condr.v1;
 
+import "condr/v1/worktree.proto";
+
+// Repository Settings of the repository a Workspace follows (ADR 0104). Each request
+// message's `server_id`, `session_id` and `request_id` are only those of its flat
+// `ClientMessage` member, compat(0.3.3): a Call carries its own.
+service RepositoryService {
+  // What Repository Settings shows (ADR 0086).
+  rpc GetRepositorySettings(WorkspaceQuery) returns (RepositorySettings);
+  // Writes `[worktree]` and the include file and approves the commands (ADR 0086).
+  rpc SaveRepositorySettings(.condr.v1.SaveRepositorySettings) returns (RepositorySettings);
+  // Writes the run configurations and approves them (ADR 0088).
+  rpc SaveRunConfigurations(.condr.v1.SaveRunConfigurations) returns (RepositorySettings);
+}
+
 // Writes the run configurations of the repository the Workspace follows into its
 // `condr.toml`, in this order, kept otherwise as written (ADR 0088). `renamed` names each
 // configuration that had another name, whose comments and Windows namesake follow it. The

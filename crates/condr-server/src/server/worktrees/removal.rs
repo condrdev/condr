@@ -6,6 +6,7 @@
 use super::super::layout::{LayoutEffect, Refusal};
 use super::*;
 use condr_core::RepositoryCommands;
+use condr_core::protocol::{Failure, RemovalPreview, Respond, WorkspaceQuery, kind};
 
 /// A removal planned under the Session lock.
 pub(in crate::server) struct RemovalPlan {
@@ -507,43 +508,36 @@ fn delete_removed_branch(parent: &GitRepository, child: &GitRepository) -> Optio
     Some(kept)
 }
 
-/// `WorktreeRemoval`: what removing the Managed Worktree would do; Git status and a file
-/// read (ADR 0085).
-pub(in crate::server) fn preview(
+/// `PreviewWorktreeRemoval`: what removing the Managed Worktree would do; Git status and a
+/// file read (ADR 0085).
+pub(super) fn preview(
     requester: &Requester,
-    refusal: WorkspaceRefusal,
-    request_id: u64,
-    workspace_id: WorkspaceId,
+    request: WorkspaceQuery,
+    respond: Respond<RemovalPreview>,
 ) -> bool {
     let planned = {
         let state = requester.state.lock().or_abort();
-        checked_workspace(&state, workspace_id).and_then(|workspace| {
-            let association = workspace
-                .worktree()
-                .filter(|association| association.is_managed())
-                .ok_or_else(|| "Condr can only remove worktrees it created".to_string())?;
-            Ok((
-                workspace.root_directory().to_path_buf(),
-                association.parent_root_directory().to_path_buf(),
-                association.base_branch().map(str::to_owned),
-                state.approvals.clone(),
-            ))
-        })
+        checked_workspace(&state, request.workspace_id)
+            .map_err(unknown_workspace)
+            .and_then(|workspace| {
+                let association = workspace
+                    .worktree()
+                    .filter(|association| association.is_managed())
+                    .ok_or_else(|| {
+                        Failure::new(kind::REJECTED, "Condr can only remove worktrees it created")
+                    })?;
+                Ok((
+                    workspace.root_directory().to_path_buf(),
+                    association.parent_root_directory().to_path_buf(),
+                    association.base_branch().map(str::to_owned),
+                    state.approvals.clone(),
+                ))
+            })
     };
-    let answer = move |result| ServerMessage::WorktreeRemoval {
-        request_id,
-        workspace_id,
-        result,
-    };
-    requester.off_loop(
-        Shutdown::Abandons,
-        move || {
-            answer(planned.and_then(|(root, parent_root, base, approvals)| {
-                describe(&root, &parent_root, base.as_deref(), &approvals)
-            }))
-        },
-        move |error| refusal.answer(error),
-    )
+    requester.off_loop_call(Shutdown::Abandons, respond, move || {
+        let (root, parent_root, base, approvals) = planned?;
+        describe(&root, &parent_root, base.as_deref(), &approvals)
+    })
 }
 
 /// The paths a removal preview names before it counts the rest (ADR 0085).
@@ -555,27 +549,29 @@ fn describe(
     parent_root: &Path,
     base: Option<&str>,
     approvals: &std::collections::HashSet<String>,
-) -> Result<condr_core::protocol::RemovalPreview, String> {
-    let (_, child) = super::linked(parent_root, root)?;
+) -> Result<RemovalPreview, Failure> {
+    let git = |error: String| Failure::new(kind::GIT_FAILED, error);
+    let (_, child) = super::linked(parent_root, root).map_err(git)?;
     let blockers = child
         .removal_blockers()
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| git(error.to_string()))?;
     let changes: Vec<String> = blockers
         .changes
         .into_iter()
         .chain(blockers.submodules)
         .collect();
     let parent_root = condr_core::commands_root(parent_root);
-    let commands = condr_core::RepositoryCommands::read(&parent_root)?;
+    let commands = condr_core::RepositoryCommands::read(&parent_root)
+        .map_err(|error| Failure::new(kind::IO, error))?;
     let teardown_approved = commands
         .teardown_approval(&parent_root)
         .is_some_and(|key| approvals.contains(&key));
-    Ok(condr_core::protocol::RemovalPreview {
+    Ok(RemovalPreview {
         root_directory: root.to_path_buf(),
         branch: child.branch().map(str::to_owned),
         unmerged: child
             .unmerged_commits(base)
-            .map_err(|error| error.to_string())?,
+            .map_err(|error| git(error.to_string()))?,
         change_count: changes.len() as u32,
         changes: changes.into_iter().take(REMOVAL_PREVIEW_PATHS).collect(),
         teardown: commands.teardown,

@@ -4,6 +4,25 @@ syntax = "proto3";
 
 package condr.v1;
 
+// A Managed Worktree's setup and removal (ADR 0104). `WorkspaceQuery`'s `server_id`,
+// `session_id` and `request_id`, and `WorktreeSetupStatus`'s `request_id` and
+// `workspace_id`, are only those of its flat `ClientMessage` or `ServerMessage` member,
+// compat(0.3.3): a Call carries its own.
+service WorktreeService {
+  // Where a worktree's setup stands (ADR 0084).
+  rpc GetWorktreeSetupStatus(WorkspaceQuery) returns (WorktreeSetupStatus);
+  // What removing a Managed Worktree would do (ADR 0085).
+  rpc PreviewWorktreeRemoval(WorkspaceQuery) returns (WorktreeRemoval);
+}
+
+// A question about one Workspace that names nothing else.
+message WorkspaceQuery {
+  uint64 server_id = 1;
+  uint64 session_id = 2;
+  uint64 request_id = 3;
+  uint64 workspace_id = 4;
+}
+
 // What a new worktree's `condr.toml` setup does (ADR 0084, ADR 0087). Unspecified, which a
 // Client older than ADR 0084 sends, and an unknown value are IF_APPROVED.
 enum WorktreeSetup {

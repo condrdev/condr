@@ -1,7 +1,8 @@
 use super::*;
 use condr_core::protocol::{
     AdminRequest, Answer, BrowseDirectory, Call, EncodedPayload, Failure, FileMutationRequest,
-    FilesRequest, GitOldFileRequest, GitRequest, PathRequest, Reply, kind,
+    FilesRequest, GitOldFileRequest, GitRequest, PathRequest, RefreshWorkspace, Reply,
+    RepositoryRequest, SaveRunConfigurations, WorkspaceQuery, WorktreeRequest, kind,
 };
 
 /// ADR 0104: a Call is answered once, with its method's response or a Failure whose kind
@@ -172,6 +173,92 @@ fn a_files_call_reads_a_file_and_a_stale_write_fails_with_a_conflict() {
         panic!("the directory is browsed");
     };
     assert_eq!(browsed.path, root);
+
+    handle.stop();
+    drop(connection);
+    thread.join().unwrap().unwrap();
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// ADR 0104: a Workspace's Repository Settings, its worktree's setup and removal, and a
+/// refresh are Calls: a run configuration without a command is `invalid`, a Workspace
+/// Condr did not make is no removal's, and a setup's status is only ever an answer.
+#[test]
+fn worktree_and_repository_calls_answer_with_their_response_or_a_failure_of_a_kind() {
+    let root = std::env::temp_dir().join(format!(
+        "condr-server-worktree-calls-{}-{}",
+        std::process::id(),
+        unique_suffix()
+    ));
+    std::fs::create_dir_all(&root).unwrap();
+
+    let (handle, endpoint, thread) = start();
+    let mut connection = ClientConnection::connect(&endpoint, "worktree-calls").unwrap();
+    let workspace_id = handle
+        .state
+        .lock()
+        .unwrap()
+        .session
+        .create_workspace(root.clone())
+        .unwrap();
+    let query = WorkspaceQuery { workspace_id };
+    let Answer::GetRepositorySettings {
+        outcome: Ok(settings),
+        ..
+    } = connection
+        .call(RepositoryRequest::GetRepositorySettings(query))
+        .unwrap()
+    else {
+        panic!("the settings are read");
+    };
+    assert!(settings.run.is_empty(), "{settings:?}");
+
+    let commandless = SaveRunConfigurations {
+        workspace_id,
+        configurations: vec![condr_core::RunConfiguration {
+            name: "dev".into(),
+            command: " ".into(),
+            parallel: false,
+        }],
+        renamed: Vec::new(),
+    };
+    let answer = connection
+        .call(RepositoryRequest::SaveRunConfigurations(commandless))
+        .unwrap();
+    assert_eq!(
+        answer.failure(),
+        Some(&Failure::new(
+            kind::INVALID,
+            "a run configuration needs a name and a command"
+        ))
+    );
+    assert!(!root.join("condr.toml").exists());
+
+    assert!(matches!(
+        connection
+            .call(WorktreeRequest::GetWorktreeSetupStatus(query))
+            .unwrap(),
+        Answer::GetWorktreeSetupStatus {
+            outcome: Ok(None),
+            ..
+        }
+    ));
+    let answer = connection
+        .call(WorktreeRequest::PreviewWorktreeRemoval(query))
+        .unwrap();
+    assert_eq!(
+        answer.failure(),
+        Some(&Failure::new(
+            kind::REJECTED,
+            "Condr can only remove worktrees it created"
+        ))
+    );
+    let answer = connection
+        .call(FilesRequest::RefreshWorkspace(RefreshWorkspace {
+            workspace_id: WorkspaceId::from_u64(999),
+        }))
+        .unwrap();
+    assert!(answer.failure().unwrap().is(kind::WORKSPACE_NOT_FOUND));
 
     handle.stop();
     drop(connection);

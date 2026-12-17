@@ -356,11 +356,14 @@ fn a_dropped_connection_stops_run_configurations_waiting_on_its_save() {
     let request_id = outgoing
         .try_iter()
         .find_map(|message| match message {
-            ClientMessage::Workspace {
-                request_id,
-                request: condr_core::protocol::WorkspaceRequest::SaveRunConfigurations { .. },
+            ClientMessage::Call(condr_core::protocol::Call {
+                id,
+                request:
+                    condr_core::protocol::Request::Repository(
+                        condr_core::protocol::RepositoryRequest::SaveRunConfigurations(_),
+                    ),
                 ..
-            } => Some(request_id),
+            }) => Some(id),
             _ => None,
         })
         .expect("OK sent the save");

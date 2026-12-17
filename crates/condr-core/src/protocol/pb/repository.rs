@@ -4,6 +4,7 @@
 use super::session::MAX_LOG_REFS;
 use super::*;
 use crate::RunConfiguration;
+use crate::protocol::calls::{self as domain, CallPayload};
 use crate::protocol::{RepositorySettings, RunEntry};
 
 pub(super) fn encode_run_configurations(
@@ -102,4 +103,63 @@ pub(super) fn decode_repository_settings(
         worktree_location: PathBuf::from(settings.worktree_location),
         runs_setup: settings.runs_setup,
     })
+}
+
+// `RepositoryService`'s messages (ADR 0104). A request's `server_id`, `session_id` and
+// `request_id` belong to its flat member, compat(0.3.3): a Call carries its own.
+
+impl CallPayload for domain::SaveRepositorySettings {
+    type Wire = SaveRepositorySettings;
+
+    fn to_wire(&self) -> Result<SaveRepositorySettings, String> {
+        Ok(SaveRepositorySettings {
+            workspace_id: self.workspace_id.as_u64(),
+            setup: self.setup.clone(),
+            teardown: self.teardown.clone(),
+            include: self.include.clone(),
+            ..Default::default()
+        })
+    }
+
+    fn from_wire(m: SaveRepositorySettings) -> WireResult<Self> {
+        Ok(Self {
+            workspace_id: workspace(m.workspace_id),
+            setup: m.setup,
+            teardown: m.teardown,
+            include: m.include,
+        })
+    }
+}
+
+impl CallPayload for domain::SaveRunConfigurations {
+    type Wire = SaveRunConfigurations;
+
+    fn to_wire(&self) -> Result<SaveRunConfigurations, String> {
+        Ok(SaveRunConfigurations {
+            workspace_id: self.workspace_id.as_u64(),
+            configurations: encode_run_configurations(&self.configurations),
+            renamed: encode_renames(&self.renamed),
+            ..Default::default()
+        })
+    }
+
+    fn from_wire(m: SaveRunConfigurations) -> WireResult<Self> {
+        Ok(Self {
+            workspace_id: workspace(m.workspace_id),
+            configurations: decode_run_configurations(m.configurations)?,
+            renamed: decode_renames(m.renamed)?,
+        })
+    }
+}
+
+impl CallPayload for RepositorySettings {
+    type Wire = super::RepositorySettings;
+
+    fn to_wire(&self) -> Result<super::RepositorySettings, String> {
+        encode_repository_settings(self)
+    }
+
+    fn from_wire(wire: super::RepositorySettings) -> WireResult<Self> {
+        decode_repository_settings(wire)
+    }
 }

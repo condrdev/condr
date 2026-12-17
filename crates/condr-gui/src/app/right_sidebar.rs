@@ -13,6 +13,7 @@ use super::*;
 use crate::widgets::icons::CondrIconName;
 use crate::widgets::placeholders::empty_state;
 use crate::widgets::sidebar_list::sidebar_list;
+use condr_core::protocol::{FilesRequest, RefreshWorkspace};
 use rust_i18n::t;
 use std::borrow::Cow;
 
@@ -508,17 +509,12 @@ impl Condr {
         let Some(connection) = self.connection_mut(key) else {
             return;
         };
-        let (Some(server_id), Some(session_id)) =
-            (connection.model.server_id(), connection.model.session_id())
-        else {
-            return;
-        };
         if connection.status != ConnectionStatus::Connected
-            || !connection.outbox.send(ClientMessage::RefreshWorkspace {
-                server_id,
-                session_id,
-                workspace_id,
-            })
+            || !connection
+                .outbox
+                .call_unanswered(FilesRequest::RefreshWorkspace(RefreshWorkspace {
+                    workspace_id,
+                }))
         {
             return;
         }

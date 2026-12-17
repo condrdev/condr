@@ -29,7 +29,6 @@ mod terminal_state;
 mod terminal_stream;
 mod terminals;
 mod workspace_git;
-mod workspace_request;
 mod worktrees;
 
 use crate::client_writer::{ClientWriteItem, ClientWriter, ReliableSendError};
@@ -41,8 +40,6 @@ use agents::AgentControl;
 use bootstrap::*;
 use client::*;
 use condr_client::{DeviceKey, TcpEndpoint};
-#[cfg(test)]
-use condr_core::protocol::BootstrapAssembler;
 use condr_core::protocol::{
     AdminRequest, Answer, BootstrapBatch, BootstrapHeader, BootstrapRecord, ClientHandshake,
     ClientMessage, DiffBase, FramingError, LayoutCommand, LayoutResult, MAX_BOOTSTRAP_BATCHES,
@@ -50,9 +47,11 @@ use condr_core::protocol::{
     PROTOCOL_VERSION, PairingStep, PaneAgentSnapshot, PaneTerminalFrame, PaneTerminalMetadata,
     PaneTerminalSnapshot, Refusal, RuntimeEpoch, ServerId, ServerMessage, ServerSetting,
     ServerSettings, ServerStatus, SessionBootstrap, SessionEvent, SessionId, SessionOverview,
-    TerminalFrameChunk, Welcome, WirePaneFrame, WorkspaceGitSnapshot, WorkspaceRefusal,
-    WorkspaceRequest, encode_bootstrap_record, frame_terminal_batch, terminal_batch_overhead,
+    TerminalFrameChunk, Welcome, WirePaneFrame, WorkspaceGitSnapshot, encode_bootstrap_record,
+    frame_terminal_batch, terminal_batch_overhead,
 };
+#[cfg(test)]
+use condr_core::protocol::{BootstrapAssembler, WorkspaceRequest};
 use condr_core::{
     AgentSnapshot, FileMutation, FileMutationResult, GitRepository, PaneEnvironment, PaneId,
     Session, ShellReadiness, TerminalAgentProbe, TerminalColors, TerminalCommand, TerminalCwdProbe,
@@ -70,8 +69,7 @@ use config::{
     save_shell_integration,
 };
 #[cfg(test)]
-use files::files_mutated;
-use files::refresh_workspace;
+use files::{files_mutated, refresh_workspace};
 use layout::*;
 use local::{default_data_directory, runtime_epoch, temporary_task_files, temporary_team_files};
 use recovery::{observe_terminal_cwds, shutdown_cwd};

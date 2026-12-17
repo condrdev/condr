@@ -4,6 +4,7 @@
 use super::session::MAX_LOG_REFS;
 use super::*;
 use crate::protocol::RemovalPreview;
+use crate::protocol::calls::{self as domain, CallPayload};
 
 /// Unspecified and any value this build does not know are `IfApproved`: a declared setup
 /// never runs without the person's approval (ADR 0084). `command` is what the person saw.
@@ -70,4 +71,52 @@ pub(super) fn decode_removal_preview(
         teardown: preview.teardown,
         teardown_approved: preview.teardown_approved,
     })
+}
+
+// `WorktreeService`'s messages (ADR 0104). A query's `server_id`, `session_id` and
+// `request_id`, and a setup status's `request_id` and `workspace_id`, belong to their flat
+// members, compat(0.3.3): a Call carries its own.
+
+impl CallPayload for domain::WorkspaceQuery {
+    type Wire = WorkspaceQuery;
+
+    fn to_wire(&self) -> Result<WorkspaceQuery, String> {
+        Ok(WorkspaceQuery {
+            workspace_id: self.workspace_id.as_u64(),
+            ..Default::default()
+        })
+    }
+
+    fn from_wire(m: WorkspaceQuery) -> WireResult<Self> {
+        Ok(Self {
+            workspace_id: workspace(m.workspace_id),
+        })
+    }
+}
+
+impl CallPayload for domain::WorktreeSetupStatus {
+    type Wire = WorktreeSetupStatus;
+
+    fn to_wire(&self) -> Result<WorktreeSetupStatus, String> {
+        Ok(WorktreeSetupStatus {
+            status: self.clone(),
+            ..Default::default()
+        })
+    }
+
+    fn from_wire(wire: WorktreeSetupStatus) -> WireResult<Self> {
+        Ok(wire.status)
+    }
+}
+
+impl CallPayload for RemovalPreview {
+    type Wire = WorktreeRemoval;
+
+    fn to_wire(&self) -> Result<WorktreeRemoval, String> {
+        encode_removal_preview(self)
+    }
+
+    fn from_wire(wire: WorktreeRemoval) -> WireResult<Self> {
+        decode_removal_preview(wire)
+    }
 }

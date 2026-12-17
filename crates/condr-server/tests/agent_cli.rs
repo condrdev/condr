@@ -798,13 +798,16 @@ fn a_worktree_is_made_ready_before_its_agent_and_runs_its_declared_commands() {
 
     // ADR 0086: Repository Settings reads the repository's files from a worktree too, and
     // what it saves is approved, so the next worktree runs it without --trust.
-    use condr_core::protocol::WorkspaceRequest;
+    use condr_core::protocol::{
+        RepositoryRequest, SaveRepositorySettings, SaveRunConfigurations, WorkspaceQuery,
+    };
     let worktree =
         condr_core::WorkspaceId::from_u64(approved["workspace"]["workspace_id"].as_u64().unwrap());
     let settings = repository_settings(
         &mut connection,
-        worktree,
-        WorkspaceRequest::RepositorySettings,
+        RepositoryRequest::GetRepositorySettings(WorkspaceQuery {
+            workspace_id: worktree,
+        }),
     )
     .unwrap();
     assert!(settings.repository.ends_with("repository"), "{settings:?}");
@@ -818,12 +821,12 @@ fn a_worktree_is_made_ready_before_its_agent_and_runs_its_declared_commands() {
     );
     let saved = repository_settings(
         &mut connection,
-        worktree,
-        WorkspaceRequest::SaveRepositorySettings {
+        RepositoryRequest::SaveRepositorySettings(SaveRepositorySettings {
+            workspace_id: worktree,
             setup: Some("printf saved > setup-ran".into()),
             teardown: None,
             include: None,
-        },
+        }),
     )
     .unwrap();
     assert!(saved.setup_approved, "{saved:?}");
@@ -847,8 +850,8 @@ fn a_worktree_is_made_ready_before_its_agent_and_runs_its_declared_commands() {
     };
     let saved = repository_settings(
         &mut connection,
-        workspace,
-        WorkspaceRequest::SaveRunConfigurations {
+        RepositoryRequest::SaveRunConfigurations(SaveRunConfigurations {
+            workspace_id: workspace,
             configurations: vec![
                 configuration("greet", "printf hi > run-ran", false),
                 configuration("serve", SERVE, false),
@@ -856,7 +859,7 @@ fn a_worktree_is_made_ready_before_its_agent_and_runs_its_declared_commands() {
                 configuration("stubborn", STUBBORN, false),
             ],
             renamed: vec![("hello".into(), "greet".into())],
-        },
+        }),
     )
     .unwrap();
     let names: Vec<_> = saved.run.iter().map(|run| run.name.as_str()).collect();
@@ -918,23 +921,21 @@ const SERVE: &str = "sleep 1; printf x >> served; sleep 60";
 #[cfg(unix)]
 const STUBBORN: &str = "trap '' INT; sleep 1; printf y >> stubborn; sleep 60";
 
-/// What Repository Settings answers `request` about `workspace_id` with (ADR 0086).
+/// What Repository Settings answers `request` with (ADR 0086).
 #[cfg(unix)]
 fn repository_settings(
     connection: &mut ClientConnection,
-    workspace_id: condr_core::WorkspaceId,
-    request: condr_core::protocol::WorkspaceRequest,
+    request: condr_core::protocol::RepositoryRequest,
 ) -> Result<condr_core::protocol::RepositorySettings, String> {
-    connection
-        .workspace(workspace_id, request, |request_id, reply| match reply {
-            ServerMessage::RepositorySettings {
-                request_id: answered,
-                result,
-                ..
-            } if answered == request_id => Some(result),
-            _ => None,
-        })
-        .unwrap()
+    use condr_core::protocol::Answer;
+    match connection.call(request).unwrap() {
+        Answer::GetRepositorySettings { outcome, .. }
+        | Answer::SaveRepositorySettings { outcome, .. }
+        | Answer::SaveRunConfigurations { outcome, .. } => {
+            outcome.map_err(|failure| failure.message)
+        }
+        answer => panic!("{answer:?}"),
+    }
 }
 
 #[test]

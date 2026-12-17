@@ -13,16 +13,22 @@ use std::sync::Arc;
 mod admin;
 mod files;
 mod git;
+mod repository;
+mod worktree;
 
 pub use admin::{
     DeviceRevoked, RevokeDevice, SaveListen, SaveP2p, ServerClients, ServerInvite, ServerStatus,
     SetServerSettings,
 };
-pub use files::{BrowseDirectory, FileMutationDone, FileMutationRequest, PathRequest};
+pub use files::{
+    BrowseDirectory, FileMutationDone, FileMutationRequest, PathRequest, RefreshWorkspace,
+};
 pub use git::{
     GitBranchesRequest, GitCommitBranchesRequest, GitCommitRequest, GitDiffRequest, GitLogRequest,
     GitOldFileRequest,
 };
+pub use repository::{SaveRepositorySettings, SaveRunConfigurations};
+pub use worktree::WorkspaceQuery;
 
 // The responses' domain types; a message whose domain type has another name is aliased.
 use crate::{
@@ -31,6 +37,11 @@ use crate::{
 };
 /// The full ref names `GetGitCommitBranches` answers.
 pub type BranchNames = Vec<String>;
+/// Where a worktree's setup stands: `running`, `succeeded`, `failed …` or `skipped …`;
+/// `None` when it has none.
+pub type WorktreeSetupStatus = Option<String>;
+/// What removing a Managed Worktree would do.
+pub type WorktreeRemoval = RemovalPreview;
 
 include!(concat!(env!("OUT_DIR"), "/condr.v1.calls.rs"));
 

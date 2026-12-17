@@ -1,4 +1,5 @@
 use super::*;
+use condr_core::protocol::{SaveRepositorySettings, SaveRunConfigurations, WorkspaceQuery};
 
 impl Condr {
     pub(super) fn handle_incoming(
@@ -166,6 +167,40 @@ impl Condr {
                     notify: true,
                     ..IncomingEffect::default()
                 }
+            }
+            Answer::PreviewWorktreeRemoval { id, outcome, .. } => IncomingEffect {
+                notify: self.land_worktree_removal(key, id, outcome.map_err(message)),
+                ..IncomingEffect::default()
+            },
+            // Repository Settings' answers land alike, whichever of its requests asked.
+            Answer::GetRepositorySettings {
+                id,
+                request: WorkspaceQuery { workspace_id },
+                outcome,
+            }
+            | Answer::SaveRepositorySettings {
+                id,
+                request: SaveRepositorySettings { workspace_id, .. },
+                outcome,
+            }
+            | Answer::SaveRunConfigurations {
+                id,
+                request: SaveRunConfigurations { workspace_id, .. },
+                outcome,
+            } => IncomingEffect {
+                notify: self.repository_settings_answered(
+                    key,
+                    id,
+                    workspace_id,
+                    outcome.map_err(message),
+                    cx,
+                ),
+                ..IncomingEffect::default()
+            },
+            // The CLI asks how a setup stands, and a refresh asks for no answer: the GUI
+            // waits on neither.
+            Answer::GetWorktreeSetupStatus { .. } | Answer::RefreshWorkspace { .. } => {
+                IncomingEffect::default()
             }
             Answer::GetServerStatus { outcome, .. } => {
                 self.admin_answered(index, outcome.map(AdminResponse::GetServerStatus), cx)
@@ -342,37 +377,18 @@ impl Condr {
             | ServerMessage::FileContent { .. }
             | ServerMessage::FileMutated { .. }
             | ServerMessage::BrowsedDirectory { .. }
+            | ServerMessage::WorktreeSetupStatus { .. }
+            | ServerMessage::WorktreeRemoval { .. }
+            | ServerMessage::RepositorySettings { .. }
             | ServerMessage::Reply(_) => IncomingEffect::default(),
             ServerMessage::WorktreeReady { copy_failures, .. } => {
                 self.worktree_ready(copy_failures, cx);
                 IncomingEffect::default()
             }
-            ServerMessage::WorktreeRemoval {
-                request_id, result, ..
-            } => IncomingEffect {
-                notify: self.land_worktree_removal(key, request_id, result),
-                ..IncomingEffect::default()
-            },
             ServerMessage::Notice { message } => {
                 self.report_error(message, cx);
                 IncomingEffect::default()
             }
-            // The CLI asks how a setup stands; the GUI never does.
-            ServerMessage::WorktreeSetupStatus { .. } => IncomingEffect::default(),
-            ServerMessage::RepositorySettings {
-                request_id,
-                workspace_id,
-                result,
-            } => IncomingEffect {
-                notify: self.repository_settings_answered(
-                    key,
-                    request_id,
-                    workspace_id,
-                    result,
-                    cx,
-                ),
-                ..IncomingEffect::default()
-            },
             ServerMessage::TerminalCopied { text, .. } => {
                 if let Some(text) = text {
                     self.write_terminal_copy(text, cx);

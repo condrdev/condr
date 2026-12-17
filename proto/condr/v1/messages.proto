@@ -70,14 +70,6 @@ message ClientMessage {
   }
 }
 
-// A question about one Workspace, answered with the reply of the same name.
-message WorkspaceQuery {
-  uint64 server_id = 1;
-  uint64 session_id = 2;
-  uint64 request_id = 3;
-  uint64 workspace_id = 4;
-}
-
 message SessionRequest {
   uint64 session_id = 1;
 }

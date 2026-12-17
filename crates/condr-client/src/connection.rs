@@ -7,7 +7,7 @@ use condr_core::protocol::{
     Answer, BootstrapAssembler, Call, ClientHandshake, ClientMessage, EncodedPayload, Failure,
     FramingError, GitBranchesRequest, GitRequest, Hello, LayoutCommand, LayoutResult,
     PROTOCOL_VERSION, Refusal, Request, ServerMessage, SessionBootstrap, SessionEvent,
-    SessionOverview, Welcome, WorkspaceRequest, compat, kind,
+    SessionOverview, Welcome, WorkspaceQuery, WorktreeRequest, compat, kind,
 };
 use condr_core::{PaneId, Session, TerminalCommand};
 use std::collections::HashSet;
@@ -464,25 +464,6 @@ impl<S: ServerStream> ClientConnection<S> {
         std::mem::take(&mut self.notices)
     }
 
-    /// One request about the Workspace `workspace_id`: `pick` takes the reply with this
-    /// request's id, given that id, and passes over any other message.
-    pub fn workspace<T>(
-        &mut self,
-        workspace_id: condr_core::WorkspaceId,
-        request: WorkspaceRequest,
-        mut pick: impl FnMut(u64, ServerMessage) -> Option<T>,
-    ) -> io::Result<T> {
-        let request_id = self.next_id();
-        let message = ClientMessage::Workspace {
-            server_id: self.overview.server_id,
-            session_id: self.overview.session_id,
-            request_id,
-            workspace_id,
-            request,
-        };
-        self.request(&message, |_, reply| pick(request_id, reply).map(Ok))
-    }
-
     /// One Call (ADR 0104), read until its answer, keeping the notices heard meanwhile.
     pub fn call(&mut self, request: impl Into<Request>) -> io::Result<Answer> {
         let id = self.next_id();
@@ -529,15 +510,12 @@ impl<S: ServerStream> ClientConnection<S> {
         &mut self,
         workspace_id: condr_core::WorkspaceId,
     ) -> io::Result<Option<String>> {
-        let request = WorkspaceRequest::WorktreeSetupStatus;
-        self.workspace(workspace_id, request, |request_id, reply| match reply {
-            ServerMessage::WorktreeSetupStatus {
-                request_id: answered,
-                status,
-                ..
-            } if answered == request_id => Some(status),
-            _ => None,
-        })
+        let request = WorktreeRequest::GetWorktreeSetupStatus(WorkspaceQuery { workspace_id });
+        match self.call(request)? {
+            // A setup's status has no failure: a refused one has no setup to report.
+            Answer::GetWorktreeSetupStatus { outcome, .. } => Ok(outcome.ok().flatten()),
+            _ => unreachable!("a Call is answered as its own method"),
+        }
     }
 
     /// One request about the Server's Tasks (ADR 0068). A Server that predates Tasks, or

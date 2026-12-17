@@ -1,113 +1,108 @@
-//! Repository Settings' requests (ADR 0086, ADR 0088): the `condr.toml` and include file
+//! `RepositoryService` (ADR 0086, ADR 0088, ADR 0104): the `condr.toml` and include file
 //! of the repository a Workspace follows, as written, and saving them, which approves the
 //! commands as the person saw them. Each reads or writes the repository's files off the
 //! connection's loop.
 
 use super::*;
+use condr_core::protocol::{
+    Failure, RepositoryCall, Respond, SaveRepositorySettings, SaveRunConfigurations,
+    WorkspaceQuery, kind,
+};
 
-/// `RepositorySettings`.
-pub(super) fn read(
+/// `RepositoryService` (ADR 0104).
+pub(super) fn serve(requester: &Requester, call: RepositoryCall) -> bool {
+    match call {
+        RepositoryCall::GetRepositorySettings(request, respond) => {
+            read(requester, request, respond)
+        }
+        RepositoryCall::SaveRepositorySettings(request, respond) => {
+            save(requester, request, respond)
+        }
+        RepositoryCall::SaveRunConfigurations(request, respond) => {
+            save_run(requester, request, respond)
+        }
+    }
+}
+
+/// A repository's file could not be read or written.
+fn io(message: String) -> Failure {
+    Failure::new(kind::IO, message)
+}
+
+/// `GetRepositorySettings`.
+fn read(
     requester: &Requester,
-    refusal: WorkspaceRefusal,
-    request_id: u64,
-    workspace_id: WorkspaceId,
+    request: WorkspaceQuery,
+    respond: Respond<condr_core::protocol::RepositorySettings>,
 ) -> bool {
-    let root = repository_root(&requester.state, workspace_id);
+    let root = repository_root(&requester.state, request.workspace_id);
     let state = Arc::clone(&requester.state);
-    in_order(
-        requester,
-        Shutdown::Abandons,
-        refusal,
-        request_id,
-        workspace_id,
-        move || repository_settings(&state, &condr_core::commands_root(&root?)),
-    )
+    in_order(requester, Shutdown::Abandons, respond, move || {
+        repository_settings(&state, &condr_core::commands_root(&root?))
+    })
 }
 
 /// `SaveRepositorySettings`. Stopping waits for it, so the approvals it records are kept
 /// (ADR 0053).
-pub(super) fn save(
+fn save(
     requester: &Requester,
-    refusal: WorkspaceRefusal,
-    request_id: u64,
-    workspace_id: WorkspaceId,
-    setup: Option<String>,
-    teardown: Option<String>,
-    include: Option<String>,
+    request: SaveRepositorySettings,
+    respond: Respond<condr_core::protocol::RepositorySettings>,
 ) -> bool {
+    let SaveRepositorySettings {
+        workspace_id,
+        setup,
+        teardown,
+        include,
+    } = request;
     let root = repository_root(&requester.state, workspace_id);
     let state = Arc::clone(&requester.state);
-    in_order(
-        requester,
-        Shutdown::Waits,
-        refusal,
-        request_id,
-        workspace_id,
-        move || {
-            let root = condr_core::commands_root(&root?);
-            save_repository_settings(
-                &state,
-                &root,
-                setup.as_deref(),
-                teardown.as_deref(),
-                include.as_deref().unwrap_or_default(),
-            )?;
-            repository_settings(&state, &root)
-        },
-    )
+    in_order(requester, Shutdown::Waits, respond, move || {
+        let root = condr_core::commands_root(&root?);
+        save_repository_settings(
+            &state,
+            &root,
+            setup.as_deref(),
+            teardown.as_deref(),
+            include.as_deref().unwrap_or_default(),
+        )?;
+        repository_settings(&state, &root)
+    })
 }
 
 /// `SaveRunConfigurations`, as [`save`].
-pub(super) fn save_run(
+fn save_run(
     requester: &Requester,
-    refusal: WorkspaceRefusal,
-    request_id: u64,
-    workspace_id: WorkspaceId,
-    configurations: Vec<condr_core::RunConfiguration>,
-    renamed: Vec<(String, String)>,
+    request: SaveRunConfigurations,
+    respond: Respond<condr_core::protocol::RepositorySettings>,
 ) -> bool {
+    let SaveRunConfigurations {
+        workspace_id,
+        configurations,
+        renamed,
+    } = request;
     let root = repository_root(&requester.state, workspace_id);
     let state = Arc::clone(&requester.state);
-    in_order(
-        requester,
-        Shutdown::Waits,
-        refusal,
-        request_id,
-        workspace_id,
-        move || {
-            let root = condr_core::commands_root(&root?);
-            save_run_configurations(&state, &root, &configurations, &renamed)?;
-            repository_settings(&state, &root)
-        },
-    )
+    in_order(requester, Shutdown::Waits, respond, move || {
+        let root = condr_core::commands_root(&root?);
+        save_run_configurations(&state, &root, &configurations, &renamed)?;
+        repository_settings(&state, &root)
+    })
 }
 
-/// Runs `work` off the loop with the repository files to itself and queues its answer
-/// before letting them go ([`REPOSITORY_FILES`]). The files are taken outside
-/// `answer_or_fail`, so a panic in `work` cannot poison them.
+/// Runs `work` off the loop with the repository files to itself and answers before
+/// letting them go ([`REPOSITORY_FILES`]). The files are taken outside `answer_or_fail`,
+/// so a panic in `work` cannot poison them.
 fn in_order(
     requester: &Requester,
     shutdown: Shutdown,
-    refusal: WorkspaceRefusal,
-    request_id: u64,
-    workspace_id: WorkspaceId,
-    work: impl FnOnce() -> Result<condr_core::protocol::RepositorySettings, String> + Send + 'static,
+    respond: Respond<condr_core::protocol::RepositorySettings>,
+    work: impl FnOnce() -> Result<condr_core::protocol::RepositorySettings, Failure> + Send + 'static,
 ) -> bool {
-    let outbound = requester.outbound.clone();
-    let answer = move |result| ServerMessage::RepositorySettings {
-        request_id,
-        workspace_id,
-        result,
-    };
-    requester.off_loop(
-        shutdown,
-        move || {
-            let _files = REPOSITORY_FILES.lock().or_abort();
-            queue_message(&outbound, answer(answer_or_fail(work, Err)));
-            None
-        },
-        move |error| Some(refusal.answer(error)),
-    )
+    requester.off_loop_respond(shutdown, respond, move |respond| {
+        let _files = REPOSITORY_FILES.lock().or_abort();
+        respond.answer(answer_or_fail(work, |_| Err(Failure::internal())));
+    })
 }
 
 /// The root of the Workspace whose repository the Workspace follows (ADR 0086), which
@@ -115,9 +110,10 @@ fn in_order(
 fn repository_root(
     state: &Arc<Mutex<RuntimeState>>,
     workspace_id: WorkspaceId,
-) -> Result<PathBuf, String> {
+) -> Result<PathBuf, Failure> {
     checked_workspace(&state.lock().or_abort(), workspace_id)
         .map(|workspace| workspace.repository_root().to_path_buf())
+        .map_err(unknown_workspace)
 }
 
 /// A repository's settings are read or written, and answered, one request at a time, so
@@ -129,11 +125,12 @@ static REPOSITORY_FILES: Mutex<()> = Mutex::new(());
 fn repository_settings(
     state: &Arc<Mutex<RuntimeState>>,
     root: &std::path::Path,
-) -> Result<condr_core::protocol::RepositorySettings, String> {
-    let (declared, windows_overrides) = condr_core::RepositoryCommands::read_declared(root)?;
-    let effective = condr_core::RepositoryCommands::read(root)?;
+) -> Result<condr_core::protocol::RepositorySettings, Failure> {
+    let (declared, windows_overrides) =
+        condr_core::RepositoryCommands::read_declared(root).map_err(io)?;
+    let effective = condr_core::RepositoryCommands::read(root).map_err(io)?;
     let include = condr_core::read_include_file(root)
-        .map_err(|error| format!("cannot read {}: {error}", condr_core::INCLUDE_FILE))?;
+        .map_err(|error| io(format!("cannot read {}: {error}", condr_core::INCLUDE_FILE)))?;
     let state = state.lock().or_abort();
     let approved = |key: Option<String>| key.is_some_and(|key| state.approvals.contains(&key));
     Ok(condr_core::protocol::RepositorySettings {
@@ -180,12 +177,16 @@ fn save_repository_settings(
     setup: Option<&str>,
     teardown: Option<&str>,
     include: &str,
-) -> Result<(), String> {
-    condr_core::RepositoryCommands::write_worktree(root, setup, teardown)?;
-    condr_core::write_include_file(root, include)
-        .map_err(|error| format!("cannot write {}: {error}", condr_core::INCLUDE_FILE))?;
-    let (declared, _) = condr_core::RepositoryCommands::read_declared(root)?;
-    let effective = condr_core::RepositoryCommands::read(root)?;
+) -> Result<(), Failure> {
+    condr_core::RepositoryCommands::write_worktree(root, setup, teardown).map_err(io)?;
+    condr_core::write_include_file(root, include).map_err(|error| {
+        io(format!(
+            "cannot write {}: {error}",
+            condr_core::INCLUDE_FILE
+        ))
+    })?;
+    let (declared, _) = condr_core::RepositoryCommands::read_declared(root).map_err(io)?;
+    let effective = condr_core::RepositoryCommands::read(root).map_err(io)?;
     let mut state = state.lock().or_abort();
     if declared.setup == effective.setup
         && let Some(key) = effective.setup_approval(root)
@@ -208,21 +209,24 @@ fn save_run_configurations(
     root: &std::path::Path,
     configurations: &[condr_core::RunConfiguration],
     renamed: &[(String, String)],
-) -> Result<(), String> {
+) -> Result<(), Failure> {
     let mut names = std::collections::HashSet::new();
     for configuration in configurations {
         if configuration.name.trim().is_empty() || configuration.command.trim().is_empty() {
-            return Err("a run configuration needs a name and a command".into());
+            return Err(Failure::new(
+                kind::INVALID,
+                "a run configuration needs a name and a command",
+            ));
         }
         if !names.insert(configuration.name.as_str()) {
-            return Err(format!(
-                "two run configurations are named {}",
-                configuration.name
+            return Err(Failure::new(
+                kind::INVALID,
+                format!("two run configurations are named {}", configuration.name),
             ));
         }
     }
-    condr_core::RepositoryCommands::write_run(root, configurations, renamed)?;
-    let effective = condr_core::RepositoryCommands::read(root)?;
+    condr_core::RepositoryCommands::write_run(root, configurations, renamed).map_err(io)?;
+    let effective = condr_core::RepositoryCommands::read(root).map_err(io)?;
     let mut state = state.lock().or_abort();
     for configuration in configurations {
         if effective

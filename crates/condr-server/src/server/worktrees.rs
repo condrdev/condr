@@ -11,16 +11,27 @@ mod setup;
 
 #[cfg(test)]
 pub(in crate::server) use removal::Removed;
-pub(super) use removal::preview as removal_preview;
 pub(in crate::server) use removal::{RemovalFailure, removable, restore_failed_removal};
 pub(in crate::server) use setup::SetupRun;
-pub(super) use setup::status as setup_status;
 
 use super::layout::{LayoutEffect, Refusal, validate_root_directory};
 use super::*;
+use condr_core::protocol::WorktreeCall;
 use condr_core::{GitError, WorktreeSetup, delete_branch_at};
 use setup::Readiness;
 use std::path::Path;
+
+/// `WorktreeService` (ADR 0104).
+pub(super) fn serve(requester: &Requester, call: WorktreeCall) -> bool {
+    match call {
+        WorktreeCall::GetWorktreeSetupStatus(request, respond) => {
+            setup::status(requester, request, respond)
+        }
+        WorktreeCall::PreviewWorktreeRemoval(request, respond) => {
+            removal::preview(requester, request, respond)
+        }
+    }
+}
 
 /// The repository a worktree is made in or belongs to, from its parent Workspace's root.
 pub(in crate::server) fn parent(parent_root: &Path) -> Result<GitRepository, String> {

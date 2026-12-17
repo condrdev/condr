@@ -160,6 +160,23 @@ impl CallPayload for domain::BrowseDirectory {
     }
 }
 
+impl CallPayload for domain::RefreshWorkspace {
+    type Wire = RefreshWorkspace;
+
+    fn to_wire(&self) -> Result<RefreshWorkspace, String> {
+        Ok(RefreshWorkspace {
+            workspace_id: self.workspace_id.as_u64(),
+            ..Default::default()
+        })
+    }
+
+    fn from_wire(m: RefreshWorkspace) -> WireResult<Self> {
+        Ok(Self {
+            workspace_id: workspace(m.workspace_id),
+        })
+    }
+}
+
 impl CallPayload for DirectoryListing {
     type Wire = super::DirectoryListing;
 

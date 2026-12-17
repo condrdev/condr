@@ -84,6 +84,21 @@ impl Requester {
         respond: Respond<T>,
         work: impl FnOnce() -> Result<T, Failure> + Send + 'static,
     ) -> bool {
+        self.off_loop_respond(shutdown, respond, move |respond| {
+            respond.answer(answer_or_fail(work, |_| Err(Failure::internal())));
+        })
+    }
+
+    /// Hands the Call's `respond` to `serve` on its own thread, as [`Self::off_loop_call`]
+    /// does, for work that answers before it lets go of what it holds; a panic in it is
+    /// answered as [`Respond`] answers one dropped. Says whether the connection must
+    /// close.
+    pub(in crate::server) fn off_loop_respond<T: Send + 'static>(
+        &self,
+        shutdown: Shutdown,
+        respond: Respond<T>,
+        serve: impl FnOnce(Respond<T>) + Send + 'static,
+    ) -> bool {
         let operation = match shutdown {
             Shutdown::Waits => match self.lifecycle.begin_operation() {
                 Some(operation) => Some(operation),
@@ -93,7 +108,7 @@ impl Requester {
         };
         thread::spawn(move || {
             let _operation = operation;
-            respond.answer(answer_or_fail(work, |_| Err(Failure::internal())));
+            serve(respond);
         });
         false
     }
@@ -120,8 +135,7 @@ pub(in crate::server) fn checked_root(
     checked_workspace(state, workspace_id).map(|workspace| workspace.root_directory().to_path_buf())
 }
 
-/// The Workspace a request names; [`workspace_request`] has checked its Server and
-/// Session.
+/// The Workspace a request names; [`calls`] has checked its Server and Session.
 pub(in crate::server) fn checked_workspace(
     state: &RuntimeState,
     workspace_id: WorkspaceId,

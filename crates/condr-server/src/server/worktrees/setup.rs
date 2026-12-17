@@ -7,7 +7,7 @@ use super::super::pane_input::{End, InputKind, PROMPT_TIMEOUT, PendingInput, Ste
 use super::super::scripts::{plain_command, write_script};
 use super::*;
 use condr_core::RepositoryCommands;
-use condr_core::protocol::AgentError;
+use condr_core::protocol::{AgentError, Respond, WorkspaceQuery, WorktreeSetupStatus};
 
 /// One worktree's setup, kept by its first Pane.
 pub(in crate::server) struct SetupRun {
@@ -342,20 +342,16 @@ impl PendingInput for SetupInput {
     }
 }
 
-/// `WorktreeSetupStatus`: where a worktree's setup stands.
-pub(in crate::server) fn status(
+/// `GetWorktreeSetupStatus`: where a worktree's setup stands.
+pub(super) fn status(
     requester: &Requester,
-    request_id: u64,
-    workspace_id: WorkspaceId,
+    request: WorkspaceQuery,
+    respond: Respond<WorktreeSetupStatus>,
 ) -> bool {
     let status = requester
         .state
         .lock()
         .or_abort()
-        .worktree_setup_status(workspace_id);
-    requester.answer(ServerMessage::WorktreeSetupStatus {
-        request_id,
-        workspace_id,
-        status,
-    })
+        .worktree_setup_status(request.workspace_id);
+    respond.ok(status)
 }

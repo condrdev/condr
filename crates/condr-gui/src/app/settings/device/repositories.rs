@@ -9,7 +9,9 @@ use super::*;
 use crate::app::left_sidebar::CondrSidebarIcon;
 use crate::app::run::{RunEditor, RunEditorEvent};
 use crate::app::workspace_resources::RepositoryAnswer;
-use condr_core::protocol::{RepositorySettings, RunEntry};
+use condr_core::protocol::{
+    RepositoryRequest, RepositorySettings, RunEntry, SaveRepositorySettings, SaveRunConfigurations,
+};
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::component::list::ListItem;
 
@@ -222,11 +224,12 @@ impl Condr {
         connection.repositories.save(
             &mut connection.outbox,
             workspace_id,
-            WorkspaceRequest::SaveRepositorySettings {
+            RepositoryRequest::SaveRepositorySettings(SaveRepositorySettings {
+                workspace_id,
                 setup: filled(setup),
                 teardown: filled(teardown),
                 include: filled(include),
-            },
+            }),
         );
     }
 
@@ -244,10 +247,11 @@ impl Condr {
         connection.repositories.save(
             &mut connection.outbox,
             workspace_id,
-            WorkspaceRequest::SaveRunConfigurations {
+            RepositoryRequest::SaveRunConfigurations(SaveRunConfigurations {
+                workspace_id,
                 configurations,
                 renamed,
-            },
+            }),
         );
     }
 

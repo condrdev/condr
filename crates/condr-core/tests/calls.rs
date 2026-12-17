@@ -681,3 +681,544 @@ fn a_file_call_to_a_0_3_3_server_goes_flat_and_its_reply_keeps_its_kind() {
     };
     assert_eq!(outcome, Err(Failure::new(kind::REJECTED, "gone")));
 }
+
+/// A 0.3.3 Client's Workspace request that fails as a whole is answered in the reply that
+/// answers it, with its request id, Workspace and what that reply repeats back.
+#[test]
+fn a_refused_workspace_request_is_answered_in_its_own_reply() {
+    let workspace_id = WorkspaceId::from_u64(4);
+    let path = RelativePathBuf::from("src/lib.rs");
+    let repository = RelativePathBuf::new();
+    fn reason<T>() -> Result<T, String> {
+        Err("unknown Server".into())
+    }
+    let cases = [
+        (
+            WorkspaceRequest::GitDiff {
+                path: path.clone(),
+                against: DiffBase::Head,
+                full_context: false,
+                commit: None,
+            },
+            ServerMessage::GitDiff {
+                request_id: 7,
+                workspace_id,
+                path: path.clone(),
+                result: reason(),
+            },
+        ),
+        (
+            WorkspaceRequest::GitOldFile {
+                path: path.clone(),
+                against: DiffBase::MergeBase,
+            },
+            ServerMessage::GitOldFile {
+                request_id: 7,
+                workspace_id,
+                path: path.clone(),
+                result: reason(),
+            },
+        ),
+        (
+            WorkspaceRequest::GitLog {
+                from: Vec::new(),
+                start: condr_core::LogStart::Head,
+                filter: condr_core::LogFilter::default(),
+                skip: 0,
+                limit: 10,
+                repository: repository.clone(),
+            },
+            ServerMessage::GitLog {
+                request_id: 7,
+                workspace_id,
+                result: reason(),
+            },
+        ),
+        (
+            WorkspaceRequest::GitBranches {
+                fetch: true,
+                start: None,
+            },
+            ServerMessage::GitBranches {
+                request_id: 7,
+                workspace_id,
+                result: reason(),
+            },
+        ),
+        (
+            WorkspaceRequest::GitCommitBranches {
+                commit: "abc".into(),
+                repository: repository.clone(),
+            },
+            ServerMessage::GitCommitBranches {
+                request_id: 7,
+                workspace_id,
+                commit: "abc".into(),
+                result: reason(),
+            },
+        ),
+        (
+            WorkspaceRequest::GitCommit {
+                commit: "abc".into(),
+                repository,
+            },
+            ServerMessage::GitCommit {
+                request_id: 7,
+                workspace_id,
+                commit: "abc".into(),
+                result: reason(),
+            },
+        ),
+        (
+            WorkspaceRequest::WorktreeSetupStatus,
+            ServerMessage::WorktreeSetupStatus {
+                request_id: 7,
+                workspace_id,
+                status: None,
+            },
+        ),
+        (
+            WorkspaceRequest::WorktreeRemoval,
+            ServerMessage::WorktreeRemoval {
+                request_id: 7,
+                workspace_id,
+                result: reason(),
+            },
+        ),
+        (
+            WorkspaceRequest::RepositorySettings,
+            ServerMessage::RepositorySettings {
+                request_id: 7,
+                workspace_id,
+                result: reason(),
+            },
+        ),
+        (
+            WorkspaceRequest::SaveRepositorySettings {
+                setup: Some("make".into()),
+                teardown: None,
+                include: None,
+            },
+            ServerMessage::RepositorySettings {
+                request_id: 7,
+                workspace_id,
+                result: reason(),
+            },
+        ),
+        (
+            WorkspaceRequest::SaveRunConfigurations {
+                configurations: Vec::new(),
+                renamed: Vec::new(),
+            },
+            ServerMessage::RepositorySettings {
+                request_id: 7,
+                workspace_id,
+                result: reason(),
+            },
+        ),
+        (
+            WorkspaceRequest::ListDirectory { path: path.clone() },
+            ServerMessage::Directory {
+                request_id: 7,
+                workspace_id,
+                path: path.clone(),
+                result: reason(),
+            },
+        ),
+        (
+            WorkspaceRequest::ReadFile { path: path.clone() },
+            ServerMessage::FileContent {
+                request_id: 7,
+                workspace_id,
+                path: path.clone(),
+                result: reason(),
+            },
+        ),
+        (
+            WorkspaceRequest::MutateFile {
+                mutation: condr_core::FileMutation::Delete { path },
+            },
+            ServerMessage::FileMutated {
+                request_id: 7,
+                workspace_id,
+                result: condr_core::FileMutationResult::Failed("unknown Server".into()),
+            },
+        ),
+    ];
+    let (sent, sink) = sink();
+    for (request, reply) in cases {
+        let flat = ClientMessage::Workspace {
+            server_id: ServerId(7),
+            session_id: SessionId(1),
+            request_id: 7,
+            workspace_id,
+            request: request.clone(),
+        };
+        let Ok(call) = compat::accept(flat, &sink) else {
+            panic!("every flat Workspace request is a Call: {request:?}");
+        };
+        call.responder
+            .fail(Failure::new(kind::STALE_SESSION, "unknown Server"));
+        assert_eq!(sent.take(), [reply], "{request:?}");
+    }
+}
+
+fn run_save() -> SaveRunConfigurations {
+    SaveRunConfigurations {
+        workspace_id: WorkspaceId::from_u64(4),
+        configurations: vec![condr_core::RunConfiguration {
+            name: "dev".into(),
+            command: "pnpm dev".into(),
+            parallel: true,
+        }],
+        renamed: vec![("serve".into(), "dev".into())],
+    }
+}
+
+fn worktree_call(id: u64, request: impl Into<Request>) -> Call {
+    Call {
+        id,
+        server_id: ServerId(7),
+        session_id: SessionId(1),
+        request: request.into(),
+    }
+}
+
+fn query() -> WorkspaceQuery {
+    WorkspaceQuery {
+        workspace_id: WorkspaceId::from_u64(4),
+    }
+}
+
+#[test]
+fn a_worktree_or_repository_call_and_its_reply_answer_the_request_they_carry() {
+    let (sent, sink) = sink();
+    let served = |call: Call| {
+        let ClientMessage::Call(received) = round_trip(&ClientMessage::Call(call)) else {
+            panic!("a Call decodes as a Call");
+        };
+        received.inbound(Arc::clone(&sink))
+    };
+    let answer = |call: &Call| {
+        let [ServerMessage::Reply(reply)] = &sent.take()[..] else {
+            panic!("one Reply answers the Call");
+        };
+        let ServerMessage::Reply(reply) = round_trip(&ServerMessage::Reply(reply.clone())) else {
+            panic!("a Reply decodes as a Reply");
+        };
+        call.request.clone().answer(reply.id, reply.outcome)
+    };
+
+    let save = worktree_call(3, RepositoryRequest::SaveRunConfigurations(run_save()));
+    let InboundCall {
+        request: Request::Repository(request),
+        responder,
+        ..
+    } = served(save.clone())
+    else {
+        panic!("a Repository request is a Repository Call");
+    };
+    let RepositoryCall::SaveRunConfigurations(request, respond) = request.into_call(responder)
+    else {
+        panic!("the Call saves run configurations");
+    };
+    assert_eq!(request, run_save());
+    let settings = RepositorySettings {
+        repository: "/srv/api".into(),
+        include: Some(".env\n".into()),
+        worktree_location: "/srv/worktrees".into(),
+        ..RepositorySettings::default()
+    };
+    respond.ok(settings.clone());
+    assert_eq!(
+        answer(&save),
+        Answer::SaveRunConfigurations {
+            id: 3,
+            request: run_save(),
+            outcome: Ok(settings),
+        }
+    );
+
+    let status = worktree_call(4, WorktreeRequest::GetWorktreeSetupStatus(query()));
+    let InboundCall {
+        request: Request::Worktree(request),
+        responder,
+        ..
+    } = served(status.clone())
+    else {
+        panic!("a Worktree request is a Worktree Call");
+    };
+    let WorktreeCall::GetWorktreeSetupStatus(request, respond) = request.into_call(responder)
+    else {
+        panic!("the Call asks for a setup's status");
+    };
+    assert_eq!(request, query());
+    respond.ok(Some("running".into()));
+    assert_eq!(
+        answer(&status),
+        Answer::GetWorktreeSetupStatus {
+            id: 4,
+            request: query(),
+            outcome: Ok(Some("running".into())),
+        }
+    );
+
+    // A refresh asks for no answer: only its failure comes back, with id 0.
+    let refresh = |workspace_id| {
+        let call = worktree_call(
+            0,
+            FilesRequest::RefreshWorkspace(RefreshWorkspace { workspace_id }),
+        );
+        let InboundCall {
+            request: Request::Files(request),
+            responder,
+            ..
+        } = served(call)
+        else {
+            panic!("a refresh is a Files Call");
+        };
+        let FilesCall::RefreshWorkspace(_, respond) = request.into_call(responder) else {
+            panic!("the Call refreshes a Workspace");
+        };
+        respond
+    };
+    refresh(WorkspaceId::from_u64(4)).ok(());
+    assert_eq!(sent.take(), []);
+    refresh(WorkspaceId::from_u64(9))
+        .fail(Failure::new(kind::WORKSPACE_NOT_FOUND, "unknown Workspace"));
+    assert_eq!(
+        sent.take(),
+        [ServerMessage::Reply(Reply {
+            id: 0,
+            outcome: Err(Failure::new(kind::WORKSPACE_NOT_FOUND, "unknown Workspace")),
+        })]
+    );
+}
+
+#[test]
+fn a_0_3_3_clients_worktree_and_repository_requests_are_answered_as_they_were() {
+    let (sent, sink) = sink();
+    let flat = |request| ClientMessage::Workspace {
+        server_id: ServerId(7),
+        session_id: SessionId(1),
+        request_id: 12,
+        workspace_id: WorkspaceId::from_u64(4),
+        request,
+    };
+    let accepted = |message| {
+        let Ok(call) = compat::accept(message, &sink) else {
+            panic!("a flat request is a Call");
+        };
+        call
+    };
+
+    let call = accepted(flat(WorkspaceRequest::WorktreeSetupStatus));
+    let Request::Worktree(request) = call.request else {
+        panic!("a setup's status is a Worktree Call");
+    };
+    let WorktreeCall::GetWorktreeSetupStatus(_, respond) = request.into_call(call.responder) else {
+        panic!("the flat request asks for a setup's status");
+    };
+    respond.ok(Some("succeeded".into()));
+    assert_eq!(
+        sent.take(),
+        [ServerMessage::WorktreeSetupStatus {
+            request_id: 12,
+            workspace_id: WorkspaceId::from_u64(4),
+            status: Some("succeeded".into()),
+        }]
+    );
+
+    // Each of Repository Settings' three requests is answered with its one reply.
+    for request in [
+        WorkspaceRequest::RepositorySettings,
+        WorkspaceRequest::SaveRepositorySettings {
+            setup: Some("make".into()),
+            teardown: None,
+            include: None,
+        },
+        WorkspaceRequest::SaveRunConfigurations {
+            configurations: run_save().configurations,
+            renamed: run_save().renamed,
+        },
+    ] {
+        let call = accepted(flat(request.clone()));
+        let Request::Repository(served) = call.request else {
+            panic!("{request:?} is a Repository Call");
+        };
+        let settings = RepositorySettings {
+            repository: "/srv/api".into(),
+            ..RepositorySettings::default()
+        };
+        let respond = call.responder;
+        match served.into_call(respond) {
+            RepositoryCall::GetRepositorySettings(asked, respond) => {
+                assert_eq!(asked, query());
+                respond.ok(settings.clone())
+            }
+            RepositoryCall::SaveRepositorySettings(asked, respond) => {
+                assert_eq!(asked.setup.as_deref(), Some("make"));
+                respond.ok(settings.clone())
+            }
+            RepositoryCall::SaveRunConfigurations(asked, respond) => {
+                assert_eq!(asked, run_save());
+                respond.fail(Failure::new(
+                    kind::INVALID,
+                    "two run configurations are named dev",
+                ))
+            }
+        };
+        let result = match request {
+            WorkspaceRequest::SaveRunConfigurations { .. } => {
+                Err("two run configurations are named dev".into())
+            }
+            _ => Ok(settings),
+        };
+        assert_eq!(
+            sent.take(),
+            [ServerMessage::RepositorySettings {
+                request_id: 12,
+                workspace_id: WorkspaceId::from_u64(4),
+                result,
+            }]
+        );
+    }
+
+    // A refresh has no reply: success is silence and a refusal a bare error.
+    let refresh = || ClientMessage::RefreshWorkspace {
+        server_id: ServerId(7),
+        session_id: SessionId(1),
+        workspace_id: WorkspaceId::from_u64(4),
+    };
+    for failure in [None, Some("unknown Workspace")] {
+        let call = accepted(refresh());
+        assert_eq!(
+            (call.server_id, call.session_id),
+            (Some(ServerId(7)), Some(SessionId(1)))
+        );
+        let Request::Files(request) = call.request else {
+            panic!("a refresh is a Files Call");
+        };
+        let FilesCall::RefreshWorkspace(asked, respond) = request.into_call(call.responder) else {
+            panic!("the flat request refreshes a Workspace");
+        };
+        assert_eq!(asked.workspace_id, WorkspaceId::from_u64(4));
+        match failure {
+            None => respond.ok(()),
+            Some(message) => respond.fail(Failure::new(kind::WORKSPACE_NOT_FOUND, message)),
+        };
+        assert_eq!(
+            sent.take(),
+            failure
+                .map(|message| ServerMessage::Error {
+                    message: message.into(),
+                })
+                .into_iter()
+                .collect::<Vec<_>>()
+        );
+    }
+}
+
+#[test]
+fn a_worktree_or_repository_call_to_a_0_3_3_server_goes_flat_and_its_reply_finds_it() {
+    let flat = |request_id, request| ClientMessage::Workspace {
+        server_id: ServerId(7),
+        session_id: SessionId(1),
+        request_id,
+        workspace_id: WorkspaceId::from_u64(4),
+        request,
+    };
+    let status = worktree_call(21, WorktreeRequest::GetWorktreeSetupStatus(query()));
+    let removal = worktree_call(22, WorktreeRequest::PreviewWorktreeRemoval(query()));
+    let read = worktree_call(23, RepositoryRequest::GetRepositorySettings(query()));
+    let save = worktree_call(24, RepositoryRequest::SaveRunConfigurations(run_save()));
+    assert_eq!(
+        compat::request(&status),
+        Some(flat(21, WorkspaceRequest::WorktreeSetupStatus))
+    );
+    assert_eq!(
+        compat::request(&removal),
+        Some(flat(22, WorkspaceRequest::WorktreeRemoval))
+    );
+    assert_eq!(
+        compat::request(&read),
+        Some(flat(23, WorkspaceRequest::RepositorySettings))
+    );
+    assert_eq!(
+        compat::request(&save),
+        Some(flat(
+            24,
+            WorkspaceRequest::SaveRunConfigurations {
+                configurations: run_save().configurations,
+                renamed: run_save().renamed,
+            }
+        ))
+    );
+    let refresh = worktree_call(
+        0,
+        FilesRequest::RefreshWorkspace(RefreshWorkspace {
+            workspace_id: WorkspaceId::from_u64(4),
+        }),
+    );
+    assert_eq!(
+        compat::request(&refresh),
+        Some(ClientMessage::RefreshWorkspace {
+            server_id: ServerId(7),
+            session_id: SessionId(1),
+            workspace_id: WorkspaceId::from_u64(4),
+        })
+    );
+
+    let answer = |call: &Call, flat| {
+        let Ok(Reply { id, outcome }) = compat::reply(flat, |_| None) else {
+            panic!("a flat reply answers a Call");
+        };
+        assert_eq!(id, call.id);
+        call.request.clone().answer(id, outcome)
+    };
+    assert_eq!(
+        answer(
+            &status,
+            ServerMessage::WorktreeSetupStatus {
+                request_id: 21,
+                workspace_id: WorkspaceId::from_u64(4),
+                status: None,
+            }
+        ),
+        Answer::GetWorktreeSetupStatus {
+            id: 21,
+            request: query(),
+            outcome: Ok(None),
+        }
+    );
+    assert_eq!(
+        answer(
+            &removal,
+            ServerMessage::WorktreeRemoval {
+                request_id: 22,
+                workspace_id: WorkspaceId::from_u64(4),
+                result: Err("Condr can only remove worktrees it created".into()),
+            }
+        )
+        .failure(),
+        Some(&Failure::new(
+            kind::REJECTED,
+            "Condr can only remove worktrees it created"
+        ))
+    );
+    // One reply member answers Repository Settings' three requests, each by its id.
+    let settings = RepositorySettings {
+        repository: "/srv/api".into(),
+        ..RepositorySettings::default()
+    };
+    for call in [&read, &save] {
+        let flat = ServerMessage::RepositorySettings {
+            request_id: call.id,
+            workspace_id: WorkspaceId::from_u64(4),
+            result: Ok(settings.clone()),
+        };
+        let answered = answer(call, flat);
+        assert_eq!(answered.id(), call.id);
+        assert_eq!(answered.failure(), None);
+    }
+}

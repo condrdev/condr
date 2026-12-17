@@ -19,6 +19,9 @@ service FilesService {
   rpc MutateFile(FileMutationRequest) returns (FileMutationDone);
   // The subdirectories of any path on the Server's machine, for choosing a Root Directory.
   rpc BrowseDirectory(.condr.v1.BrowseDirectory) returns (BrowsedDirectory);
+  // Rescans a Workspace's files and Git status now (ADR 0046); `WorkspaceFilesChanged`
+  // follows. Sent without an id, so only a failure is answered.
+  rpc RefreshWorkspace(.condr.v1.RefreshWorkspace) returns (Empty);
 }
 
 // Rescans a Workspace's files and Git status now, as its watcher would (ADR 0046). There

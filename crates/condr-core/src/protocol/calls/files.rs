@@ -35,6 +35,13 @@ pub struct BrowseDirectory {
     pub path: PathBuf,
 }
 
+/// Rescans a Workspace's files and Git status now, as its watcher would (ADR 0046);
+/// `WorkspaceFilesChanged` follows the scan.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RefreshWorkspace {
+    pub workspace_id: WorkspaceId,
+}
+
 /// What a write whose file changed under it says to people; the GUI asks its own question.
 const CONFLICT: &str = "the file no longer has the version the write started from";
 

@@ -6,6 +6,7 @@
 use super::*;
 use crate::widgets::dialogs::field_error;
 use condr_core::RunConfiguration;
+use condr_core::protocol::{RepositoryRequest, SaveRunConfigurations};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Textarea, TextareaState};
 
@@ -698,13 +699,15 @@ impl Condr {
         }
         if let Some((configurations, renamed)) = save {
             let request_id = self.connection_mut(key).and_then(|connection| {
-                connection.outbox.workspace(
-                    workspace_id,
-                    WorkspaceRequest::SaveRunConfigurations {
-                        configurations,
-                        renamed,
-                    },
-                )
+                connection
+                    .outbox
+                    .call(RepositoryRequest::SaveRunConfigurations(
+                        SaveRunConfigurations {
+                            workspace_id,
+                            configurations,
+                            renamed,
+                        },
+                    ))
             });
             if let (Some(request_id), Some(dialog)) = (request_id, self.run.configurations.as_mut())
             {

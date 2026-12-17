@@ -34,10 +34,24 @@ pub fn accept(
             workspace_id,
             request,
         } => {
-            let (request, legacy) =
-                accept_workspace(server_id, session_id, request_id, workspace_id, request)?;
+            let (request, legacy) = accept_workspace(request_id, workspace_id, request);
             (Some(server_id), Some(session_id), request, legacy)
         }
+        // It has no reply: a refusal is an error that names no request.
+        ClientMessage::RefreshWorkspace {
+            server_id,
+            session_id,
+            workspace_id,
+        } => (
+            Some(server_id),
+            Some(session_id),
+            FilesRequest::RefreshWorkspace(RefreshWorkspace { workspace_id }).into(),
+            legacy(|outcome| {
+                outcome.err().map(|failure| ServerMessage::Error {
+                    message: failure.message,
+                })
+            }),
+        ),
         // The Server's own requests name no Session.
         ClientMessage::ServerAdmin { server_id, command } => (
             Some(server_id),
@@ -80,16 +94,12 @@ pub fn accept(
     })
 }
 
-// The message goes back as it came, as `accept` hands it.
-#[allow(clippy::result_large_err)]
 fn accept_workspace(
-    server_id: ServerId,
-    session_id: SessionId,
     request_id: u64,
     workspace_id: WorkspaceId,
     request: WorkspaceRequest,
-) -> Result<(Request, Legacy), ClientMessage> {
-    Ok(match request {
+) -> (Request, Legacy) {
+    match request {
         WorkspaceRequest::GitDiff {
             path,
             against,
@@ -257,15 +267,81 @@ fn accept_workspace(
                 .into(),
             }),
         ),
-        request => {
-            return Err(ClientMessage::Workspace {
-                server_id,
-                session_id,
+        // A setup's status has no failure: a refused one has no setup.
+        WorkspaceRequest::WorktreeSetupStatus => (
+            WorktreeRequest::GetWorktreeSetupStatus(WorkspaceQuery { workspace_id }).into(),
+            heard(move |outcome| ServerMessage::WorktreeSetupStatus {
                 request_id,
                 workspace_id,
-                request,
-            });
-        }
+                status: legacy_result(outcome, |response| match response {
+                    Response::Worktree(WorktreeResponse::GetWorktreeSetupStatus(status)) => {
+                        Some(status)
+                    }
+                    _ => None,
+                })
+                .ok()
+                .flatten(),
+            }),
+        ),
+        WorkspaceRequest::WorktreeRemoval => (
+            WorktreeRequest::PreviewWorktreeRemoval(WorkspaceQuery { workspace_id }).into(),
+            heard(move |outcome| ServerMessage::WorktreeRemoval {
+                request_id,
+                workspace_id,
+                result: legacy_result(outcome, |response| match response {
+                    Response::Worktree(WorktreeResponse::PreviewWorktreeRemoval(preview)) => {
+                        Some(preview)
+                    }
+                    _ => None,
+                }),
+            }),
+        ),
+        WorkspaceRequest::RepositorySettings => (
+            RepositoryRequest::GetRepositorySettings(WorkspaceQuery { workspace_id }).into(),
+            repository_settings_answer(request_id, workspace_id),
+        ),
+        WorkspaceRequest::SaveRepositorySettings {
+            setup,
+            teardown,
+            include,
+        } => (
+            RepositoryRequest::SaveRepositorySettings(SaveRepositorySettings {
+                workspace_id,
+                setup,
+                teardown,
+                include,
+            })
+            .into(),
+            repository_settings_answer(request_id, workspace_id),
+        ),
+        WorkspaceRequest::SaveRunConfigurations {
+            configurations,
+            renamed,
+        } => (
+            RepositoryRequest::SaveRunConfigurations(SaveRunConfigurations {
+                workspace_id,
+                configurations,
+                renamed,
+            })
+            .into(),
+            repository_settings_answer(request_id, workspace_id),
+        ),
+    }
+}
+
+/// Repository Settings' one reply, whichever of its three requests it answers.
+fn repository_settings_answer(request_id: u64, workspace_id: WorkspaceId) -> Legacy {
+    heard(move |outcome| ServerMessage::RepositorySettings {
+        request_id,
+        workspace_id,
+        result: legacy_result(outcome, |response| match response {
+            Response::Repository(
+                RepositoryResponse::GetRepositorySettings(settings)
+                | RepositoryResponse::SaveRepositorySettings(settings)
+                | RepositoryResponse::SaveRunConfigurations(settings),
+            ) => Some(settings),
+            _ => None,
+        }),
     })
 }
 
@@ -358,7 +434,11 @@ pub fn request(call: &Call) -> Option<ClientMessage> {
     };
     let request = match request {
         Request::Git(request) => request,
-        Request::Files(request) => return Some(files_request(id, request, workspace)),
+        Request::Files(request) => {
+            return Some(files_request(id, server_id, session_id, request, workspace));
+        }
+        Request::Worktree(request) => return Some(worktree_request(request, workspace)),
+        Request::Repository(request) => return Some(repository_request(request, workspace)),
         Request::Admin(request) => return Some(admin_request(server_id, request)),
     };
     Some(match request {
@@ -413,10 +493,12 @@ pub fn request(call: &Call) -> Option<ClientMessage> {
     })
 }
 
-/// A Workspace's flat member, made by `workspace`, or `BrowseDirectory`, which names
-/// neither the Server nor the Session.
+/// A Workspace's flat member, made by `workspace`, `BrowseDirectory`, which names neither
+/// the Server nor the Session, or `RefreshWorkspace`, which has no request id.
 fn files_request(
     id: u64,
+    server_id: ServerId,
+    session_id: SessionId,
     request: FilesRequest,
     workspace: impl FnOnce(WorkspaceId, WorkspaceRequest) -> ClientMessage,
 ) -> ClientMessage {
@@ -435,6 +517,62 @@ fn files_request(
             request_id: id,
             path,
         },
+        FilesRequest::RefreshWorkspace(RefreshWorkspace { workspace_id }) => {
+            ClientMessage::RefreshWorkspace {
+                server_id,
+                session_id,
+                workspace_id,
+            }
+        }
+    }
+}
+
+fn worktree_request(
+    request: WorktreeRequest,
+    workspace: impl FnOnce(WorkspaceId, WorkspaceRequest) -> ClientMessage,
+) -> ClientMessage {
+    match request {
+        WorktreeRequest::GetWorktreeSetupStatus(WorkspaceQuery { workspace_id }) => {
+            workspace(workspace_id, WorkspaceRequest::WorktreeSetupStatus)
+        }
+        WorktreeRequest::PreviewWorktreeRemoval(WorkspaceQuery { workspace_id }) => {
+            workspace(workspace_id, WorkspaceRequest::WorktreeRemoval)
+        }
+    }
+}
+
+fn repository_request(
+    request: RepositoryRequest,
+    workspace: impl FnOnce(WorkspaceId, WorkspaceRequest) -> ClientMessage,
+) -> ClientMessage {
+    match request {
+        RepositoryRequest::GetRepositorySettings(WorkspaceQuery { workspace_id }) => {
+            workspace(workspace_id, WorkspaceRequest::RepositorySettings)
+        }
+        RepositoryRequest::SaveRepositorySettings(SaveRepositorySettings {
+            workspace_id,
+            setup,
+            teardown,
+            include,
+        }) => workspace(
+            workspace_id,
+            WorkspaceRequest::SaveRepositorySettings {
+                setup,
+                teardown,
+                include,
+            },
+        ),
+        RepositoryRequest::SaveRunConfigurations(SaveRunConfigurations {
+            workspace_id,
+            configurations,
+            renamed,
+        }) => workspace(
+            workspace_id,
+            WorkspaceRequest::SaveRunConfigurations {
+                configurations,
+                renamed,
+            },
+        ),
     }
 }
 
@@ -533,6 +671,16 @@ pub fn reply(
             Result::<FileMutationDone, Failure>::from(result),
         ),
         ServerMessage::BrowsedDirectory { request_id, result } => legacy_reply(request_id, result),
+        ServerMessage::WorktreeSetupStatus {
+            request_id, status, ..
+        } => answered(request_id, Ok(status)),
+        ServerMessage::WorktreeRemoval {
+            request_id, result, ..
+        } => legacy_reply(request_id, result),
+        // Whichever of Repository Settings' three requests it answers, by its id.
+        ServerMessage::RepositorySettings {
+            request_id, result, ..
+        } => legacy_reply(request_id, result),
         message => return Err(message),
     })
 }

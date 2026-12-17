@@ -32,6 +32,10 @@ pub(super) fn serve(requester: &Requester, call: InboundCall) -> bool {
             workspace_git::requests::serve(requester, request.into_call(responder))
         }
         Request::Files(request) => files::serve(requester, request.into_call(responder)),
+        Request::Worktree(request) => worktrees::serve(requester, request.into_call(responder)),
+        Request::Repository(request) => {
+            repository_settings::serve(requester, request.into_call(responder))
+        }
         Request::Admin(request) => admin::serve(requester, request.into_call(responder)),
     }
 }

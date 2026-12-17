@@ -5,7 +5,7 @@
 use super::Fetched;
 use crate::app::outbox::Outbox;
 use condr_core::WorkspaceId;
-use condr_core::protocol::{RepositorySettings, WorkspaceRequest};
+use condr_core::protocol::{RepositoryRequest, RepositorySettings, WorkspaceQuery};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
@@ -53,7 +53,9 @@ impl DeviceRepositories {
     /// Asks what the repository `workspace_id` follows declares.
     pub(in crate::app) fn request(&mut self, outbox: &mut Outbox, workspace_id: WorkspaceId) {
         if let Some(request_id) =
-            outbox.workspace(workspace_id, WorkspaceRequest::RepositorySettings)
+            outbox.call(RepositoryRequest::GetRepositorySettings(WorkspaceQuery {
+                workspace_id,
+            }))
         {
             self.settings.asked(workspace_id, request_id);
         }
@@ -65,9 +67,9 @@ impl DeviceRepositories {
         &mut self,
         outbox: &mut Outbox,
         workspace_id: WorkspaceId,
-        request: WorkspaceRequest,
+        request: RepositoryRequest,
     ) {
-        if let Some(request_id) = outbox.workspace(workspace_id, request) {
+        if let Some(request_id) = outbox.call(request) {
             self.saves.insert(request_id, workspace_id);
         }
     }

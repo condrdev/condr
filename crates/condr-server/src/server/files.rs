@@ -20,6 +20,9 @@ pub(super) fn serve(requester: &Requester, call: FilesCall) -> bool {
         FilesCall::BrowseDirectory(request, respond) => {
             browse_directory(requester, request, respond)
         }
+        FilesCall::RefreshWorkspace(request, respond) => respond.answer(
+            refresh_workspace(&requester.state, request.workspace_id).map_err(unknown_workspace),
+        ),
     }
 }
 
