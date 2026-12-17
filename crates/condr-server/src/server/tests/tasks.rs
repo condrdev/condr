@@ -640,3 +640,78 @@ fn a_cmd_shim_refuses_a_task_file_path_with_its_metacharacters() {
 
 #[cfg(unix)]
 mod start;
+
+/// ADR 0104: a Tasks watch sends the To do and started Tasks whole, then each change and
+/// removal, until its Client cancels it.
+#[test]
+fn a_tasks_watch_sends_its_tasks_whole_then_each_change_until_cancelled() {
+    use condr_core::protocol::{Answer, Call, EncodedPayload, Reply, Request, TaskUpdate};
+    let data = temp("watch");
+    let (handle, endpoint, thread) = tasks_server(&data);
+    let mut writer = ClientConnection::connect(&endpoint, "writer").unwrap();
+    let create = |title: &str| {
+        TaskRequest::CreateTask(TaskCreate {
+            title: title.into(),
+            description: "details".into(),
+            repository: None,
+        })
+    };
+    let first = task_of(&mut writer, create("First"));
+    let watcher = ClientConnection::connect(&endpoint, "watcher").unwrap();
+    let bootstrap = watcher.bootstrap().unwrap().clone();
+    let mut stream = watcher.into_stream();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let watch: Request = TaskRequest::WatchTasks(()).into();
+    condr_core::protocol::write_message(
+        &mut stream,
+        &ClientMessage::Call(Call {
+            id: 3,
+            server_id: bootstrap.server_id,
+            session_id: bootstrap.session_id,
+            request: watch.clone(),
+        }),
+    )
+    .unwrap();
+    let reply = |stream: &mut EndpointStream| loop {
+        if let ServerMessage::Reply(reply) = read_server(stream) {
+            break reply;
+        }
+    };
+    let update = |reply: Reply| {
+        assert!(reply.more, "an update says more follow");
+        let Answer::WatchTasks {
+            outcome: Ok(update),
+            ..
+        } = watch.clone().answer(reply.id, reply.outcome)
+        else {
+            panic!("an update reads as the watch's");
+        };
+        update
+    };
+
+    assert_eq!(
+        update(reply(&mut stream)),
+        TaskUpdate::Reset(vec![first.summary()])
+    );
+    let second = task_of(&mut writer, create("Second"));
+    assert_eq!(
+        update(reply(&mut stream)),
+        TaskUpdate::Changed(second.summary())
+    );
+    writer
+        .task(TaskRequest::DeleteTask(first.id))
+        .unwrap()
+        .unwrap();
+    assert_eq!(update(reply(&mut stream)), TaskUpdate::Removed(first.id));
+
+    condr_core::protocol::write_message(&mut stream, &ClientMessage::Cancel { id: 3 }).unwrap();
+    assert_eq!(
+        reply(&mut stream),
+        Reply::last(3, Ok(EncodedPayload::default())),
+        "a cancelled watch ends with an empty final Reply"
+    );
+    drop(stream);
+    stop(handle, thread);
+}

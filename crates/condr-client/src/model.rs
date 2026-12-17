@@ -13,7 +13,7 @@ pub use stream::{EventOrder, NextEvent, UNKNOWN_MESSAGE_WINDOW, UNREADABLE};
 use crate::frames::{ClientTerminal, apply_terminal_frame_batch};
 use condr_core::protocol::{
     ClientMessage, PaneTerminalFrame, RuntimeEpoch, ServerId, ServerSettings, SessionBootstrap,
-    SessionId, TerminalFrameBatch, WorkspaceGitSnapshot,
+    SessionId, TaskUpdate, TerminalFrameBatch, WorkspaceGitSnapshot,
 };
 use condr_core::{
     AgentDisplayState, AgentSnapshot, AgentState, PaneId, Session, SessionSnapshot, Task, TaskId,
@@ -387,13 +387,57 @@ impl SessionModel {
         AgentChange { previous, started }
     }
 
-    /// Applies a `TaskChanged`: an archived Task leaves, as the Bootstrap leaves it out.
-    fn apply_task(&mut self, task: Task) {
-        let Some(tasks) = &mut self.tasks else { return };
-        if task.archived {
-            tasks.remove(&task.id);
+    /// Applies a changed Task, as an `AppliedEvent` with the one it replaced: an archived
+    /// Task leaves, as the Bootstrap leaves it out.
+    fn changed_task(&mut self, task: Task) -> AppliedEvent {
+        let Some(tasks) = &mut self.tasks else {
+            return AppliedEvent::Task {
+                task,
+                previous: None,
+            };
+        };
+        let previous = if task.archived {
+            tasks.remove(&task.id)
         } else {
-            tasks.insert(task.id, task);
+            tasks.insert(task.id, task.clone())
+        };
+        AppliedEvent::Task {
+            task,
+            previous: previous.map(Box::new),
+        }
+    }
+
+    /// Applies one update of the Tasks watch (ADR 0068), as the events it stands for: a
+    /// reset reads as each Task it changed and each it removed.
+    pub fn apply_task_update(&mut self, update: TaskUpdate) -> Vec<AppliedEvent> {
+        match update {
+            TaskUpdate::Changed(task) => vec![self.changed_task(task)],
+            TaskUpdate::Removed(task) => {
+                self.remove_task(task);
+                vec![AppliedEvent::TaskRemoved { task }]
+            }
+            TaskUpdate::Reset(tasks) => {
+                let mut known = self.tasks.take().unwrap_or_default();
+                let mut applied = Vec::new();
+                let mut next = BTreeMap::new();
+                for task in tasks {
+                    let previous = known.remove(&task.id);
+                    if previous.as_ref() != Some(&task) {
+                        applied.push(AppliedEvent::Task {
+                            task: task.clone(),
+                            previous: previous.map(Box::new),
+                        });
+                    }
+                    next.insert(task.id, task);
+                }
+                applied.extend(
+                    known
+                        .into_keys()
+                        .map(|task| AppliedEvent::TaskRemoved { task }),
+                );
+                self.tasks = Some(next);
+                applied
+            }
         }
     }
 

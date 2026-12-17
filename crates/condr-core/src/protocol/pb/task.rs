@@ -103,6 +103,9 @@ impl TryFrom<&TaskRequest> for super::TaskCommand {
                 TaskRequest::GetTask(id) => Command::Get(task_id_bytes(id)),
                 TaskRequest::ListTasks(list) => Command::List(list.to_wire()?),
                 TaskRequest::StartTask(start) => Command::Start(start.to_wire()?),
+                TaskRequest::WatchTasks(()) => {
+                    return Err("a Tasks watch has no flat `Task` member".into());
+                }
             }),
         })
     }
@@ -380,6 +383,30 @@ impl CallPayload for Vec<Task> {
 
     fn from_wire(wire: Tasks) -> WireResult<Self> {
         decode_tasks(wire)
+    }
+}
+
+impl CallPayload for domain::TaskUpdate {
+    type Wire = TaskUpdate;
+
+    fn to_wire(&self) -> Result<TaskUpdate, String> {
+        use task_update::Update;
+        Ok(TaskUpdate {
+            update: Some(match self {
+                Self::Reset(tasks) => Update::Reset(encode_tasks(tasks)?),
+                Self::Changed(task) => Update::Changed(encode_task(task)?),
+                Self::Removed(id) => Update::Removed(task_id_bytes(id)),
+            }),
+        })
+    }
+
+    fn from_wire(wire: TaskUpdate) -> WireResult<Self> {
+        use task_update::Update;
+        Ok(match member(wire.update)? {
+            Update::Reset(tasks) => Self::Reset(decode_tasks(tasks)?),
+            Update::Changed(task) => Self::Changed(decode_task(task)?),
+            Update::Removed(id) => Self::Removed(decode_task_id(id)?),
+        })
     }
 }
 

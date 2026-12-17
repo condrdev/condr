@@ -30,6 +30,21 @@ service TaskService {
   rpc ListTasks(TaskList) returns (Tasks);
   // Answers once the Agent is typed into its new Pane.
   rpc StartTask(TaskStart) returns (TaskStarted);
+  // The To do and started Tasks, without descriptions: all of them first, then each
+  // change (ADR 0068).
+  rpc WatchTasks(Empty) returns (stream TaskUpdate);
+}
+
+// One update of a Tasks watch.
+message TaskUpdate {
+  oneof update {
+    // Every To do and started Task, in place of what the Client has.
+    Tasks reset = 1;
+    // A Task created or changed; an archived one leaves.
+    Task changed = 2;
+    // A Task deleted, by its id.
+    bytes removed = 3;
+  }
 }
 
 // One Task, by its id.

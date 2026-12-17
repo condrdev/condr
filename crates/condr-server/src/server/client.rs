@@ -518,6 +518,7 @@ pub(super) fn handle_client(
     state.watched_terminals.remove(&client_id);
     state.task_clients.remove(&client_id);
     state.forget_team_log_watches(client_id);
+    state.forget_task_watches(client_id);
     if let Some(staged) = state.staged_images.remove(&client_id) {
         clipboard_image::remove(staged);
     }

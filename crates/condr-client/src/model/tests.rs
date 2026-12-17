@@ -226,22 +226,77 @@ fn tasks_follow_the_bootstrap_and_their_events() {
     };
     let mut model = SessionModel::default();
     model.apply_bootstrap(bootstrap(None)).unwrap();
-    model.apply_task(task(1, false));
+    model.changed_task(task(1, false));
     assert!(model.tasks.is_none(), "no Tasks from a Server without them");
 
     model
         .apply_bootstrap(bootstrap(Some(vec![task(1, false)])))
         .unwrap();
-    model.apply_task(task(2, false));
+    model.changed_task(task(2, false));
     assert_eq!(
         model
             .workspace_task(WorkspaceId::from_u64(9))
             .map(|task| task.id),
         Some(TaskId::from_u128(2))
     );
-    model.apply_task(task(2, true));
+    model.changed_task(task(2, true));
     model.remove_task(TaskId::from_u128(1));
     assert_eq!(model.tasks, Some(BTreeMap::new()));
+}
+
+/// ADR 0104: a Tasks watch's reset stands in for the Tasks the model held, and reads as
+/// each Task it changed and each it removed; one that changes nothing reads as nothing.
+#[test]
+fn a_tasks_reset_reads_as_the_changes_it_makes() {
+    let task = |id, title: &str| Task {
+        id: TaskId::from_u128(id),
+        title: title.into(),
+        description: None,
+        repository: None,
+        order: 0,
+        archived: false,
+        workspace: None,
+        made_workspace: false,
+        starting: false,
+        last: None,
+    };
+    let mut model = SessionModel {
+        tasks: Some(BTreeMap::from([
+            (TaskId::from_u128(1), task(1, "gone")),
+            (TaskId::from_u128(2), task(2, "old")),
+            (TaskId::from_u128(3), task(3, "same")),
+        ])),
+        ..SessionModel::default()
+    };
+    let reset = || TaskUpdate::Reset(vec![task(2, "new"), task(3, "same"), task(4, "added")]);
+    let applied = model
+        .apply_task_update(reset())
+        .into_iter()
+        .map(|event| match event {
+            AppliedEvent::Task { task, previous } => (
+                task.id,
+                Some(task.title),
+                previous.map(|previous| previous.title),
+            ),
+            AppliedEvent::TaskRemoved { task } => (task, None, None),
+            _ => panic!("a reset reads as Task events"),
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        applied,
+        [
+            (TaskId::from_u128(2), Some("new".into()), Some("old".into())),
+            (TaskId::from_u128(4), Some("added".into()), None),
+            (TaskId::from_u128(1), None, None),
+        ]
+    );
+    assert!(model.apply_task_update(reset()).is_empty());
+    assert_eq!(
+        model
+            .tasks
+            .map(|tasks| tasks.into_keys().collect::<Vec<_>>()),
+        Some([2, 3, 4].map(TaskId::from_u128).to_vec())
+    );
 }
 
 mod stream;

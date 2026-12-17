@@ -91,6 +91,9 @@ pub(super) struct ServerConnection {
     /// What this Client asked about the Device's Tasks and Agents, and what came back
     /// beyond the Session model (ADR 0068).
     pub(super) device_tasks: super::tasks::DeviceTasks,
+    /// The `WatchTasks` Call that keeps the Session model's Tasks (ADR 0104); `None` before
+    /// a Bootstrap or once the Server ended it, as one without the watch does.
+    pub(super) tasks_watch: Option<u64>,
     /// What this Client asked about the Device's Teams, and the Team logs it watches
     /// (ADR 0082).
     pub(super) device_teams: super::teams::DeviceTeams,
@@ -237,6 +240,7 @@ impl ServerConnection {
             pending_layouts: Default::default(),
             agents: Default::default(),
             device_tasks: Default::default(),
+            tasks_watch: None,
             device_teams: Default::default(),
             admin: Default::default(),
             reconnect_deadline: None,
@@ -267,6 +271,7 @@ impl ServerConnection {
         self.git_log.connection_closed();
         self.repositories.connection_closed();
         self.device_tasks.connection_closed();
+        self.tasks_watch = None;
         self.device_teams.connection_closed();
         self.agents.connection_closed();
         // An answer lost with the connection never comes.
@@ -276,9 +281,16 @@ impl ServerConnection {
     /// A Bootstrap arrived on this connection: the one list of what each of the Device's
     /// features does with it. A recovery one, asked for after a gap, also drops the Task,
     /// Agent and Team answers in flight, which `tasks_bootstrapped` asks again; every one
-    /// has the Team logs watched again, which resends each whole (ADR 0082).
+    /// has the Tasks and the Team logs watched again, which resends each whole (ADR 0082,
+    /// ADR 0104).
     pub(super) fn bootstrapped(&mut self, recovery: bool) {
         self.runs.bootstrapped();
+        if let Some(id) = self.tasks_watch.take() {
+            self.outbox.send(ClientMessage::Cancel { id });
+        }
+        self.tasks_watch = self
+            .outbox
+            .call(condr_core::protocol::TaskRequest::WatchTasks(()));
         if recovery {
             self.device_tasks.connection_closed();
             self.agents.connection_closed();

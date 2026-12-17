@@ -6,7 +6,7 @@
 use super::*;
 use condr_core::protocol::{
     Failure, Respond, TaskArchive, TaskCall, TaskCreate, TaskEdit, TaskList, TaskReorder,
-    TaskStart, kind,
+    TaskStart, TaskUpdate, Watch, kind,
 };
 use condr_core::{LastPlace, MAX_TASK_DESCRIPTION_BYTES, MAX_TASK_TITLE_BYTES, Task, TaskId};
 use std::collections::{BTreeMap, HashMap};
@@ -194,8 +194,49 @@ impl RuntimeState {
         let Some(tasks) = &self.tasks else { return };
         tasks.persist(id);
         if let Some(task) = tasks.items.get(&id) {
-            let event = SessionEvent::TaskChanged(task.summary());
-            self.publish_background(event);
+            let summary = task.summary();
+            // The event keeps a 0.3.3 Client's Tasks; a newer one has the watch.
+            // compat(0.3.3): delete with Hello's `tasks` (ADR 0104).
+            self.publish_background(SessionEvent::TaskChanged(summary.clone()));
+            self.send_task_update(TaskUpdate::Changed(summary));
+        }
+    }
+
+    /// Watches the To do and started Tasks for `client_id`: all of them now, then each
+    /// change. Says whether the connection must close.
+    fn watch_tasks(&mut self, client_id: u64, mut watch: Watch<TaskUpdate>) -> bool {
+        let Some(tasks) = &self.tasks else {
+            return watch.fail(Failure::unsupported());
+        };
+        let close = watch.send(TaskUpdate::Reset(tasks.summaries(false)));
+        if watch.is_open() {
+            self.task_watches.entry(client_id).or_default().push(watch);
+        }
+        close
+    }
+
+    /// The Tasks watch `id` of `client_id`, which its Client cancelled.
+    pub(super) fn take_task_watch(&mut self, client_id: u64, id: u64) -> Option<Watch<TaskUpdate>> {
+        let watches = self.task_watches.get_mut(&client_id)?;
+        let index = watches.iter().position(|watch| watch.id() == Some(id))?;
+        Some(watches.swap_remove(index))
+    }
+
+    /// Drops every Tasks watch of `client_id` unanswered: its connection is gone.
+    pub(super) fn forget_task_watches(&mut self, client_id: u64) {
+        for watch in self.task_watches.remove(&client_id).unwrap_or_default() {
+            watch.forget();
+        }
+    }
+
+    /// Sends `update` to every Tasks watch, dropping those it ended.
+    fn send_task_update(&mut self, update: TaskUpdate) {
+        for watches in self.task_watches.values_mut() {
+            for watch in watches.iter_mut() {
+                // A connection that must close finds out on its own loop.
+                let _ = watch.send(update.clone());
+            }
+            watches.retain(Watch::is_open);
         }
     }
 
@@ -338,6 +379,7 @@ impl RuntimeState {
         self.tasks_mut().persist(id);
         self.forget_task_team_runs(id);
         self.publish_background(SessionEvent::TaskRemoved { task: id });
+        self.send_task_update(TaskUpdate::Removed(id));
         Ok(())
     }
 
@@ -533,6 +575,7 @@ pub(super) fn serve(requester: &Requester, call: TaskCall) -> bool {
             let result = state().list_tasks(archived);
             respond.answer(result)
         }
+        TaskCall::WatchTasks((), watch) => state().watch_tasks(requester.client_id, watch),
         TaskCall::StartTask(
             TaskStart {
                 task,

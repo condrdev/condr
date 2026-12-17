@@ -2414,3 +2414,52 @@ fn a_watch_sends_updates_that_say_more_until_its_final_reply() {
         ClientMessage::Cancel { id: 3 }
     );
 }
+
+#[test]
+fn each_update_of_a_tasks_watch_crosses_the_wire_as_it_was_sent() {
+    let task = condr_core::Task {
+        id: condr_core::TaskId::from_u128(1),
+        title: "Ship".into(),
+        description: None,
+        repository: Some("/work/condr".into()),
+        order: 2,
+        archived: false,
+        workspace: Some(WorkspaceId::from_u64(4)),
+        made_workspace: true,
+        starting: false,
+        last: None,
+    };
+    let updates = [
+        TaskUpdate::Reset(Vec::new()),
+        TaskUpdate::Reset(vec![task.clone()]),
+        TaskUpdate::Changed(task.clone()),
+        TaskUpdate::Removed(task.id),
+    ];
+    let (sent, sink) = sink();
+    let TaskCall::WatchTasks((), mut watch) =
+        TaskRequest::WatchTasks(()).into_call(Responder::call(3, sink))
+    else {
+        unreachable!("a request is served as its own method");
+    };
+    for update in &updates {
+        watch.send(update.clone());
+    }
+    let received = sent
+        .take()
+        .into_iter()
+        .map(|message| {
+            let ServerMessage::Reply(reply) = round_trip(&message) else {
+                panic!("an update is a Reply");
+            };
+            match Request::from(TaskRequest::WatchTasks(())).answer(reply.id, reply.outcome) {
+                Answer::WatchTasks {
+                    outcome: Ok(update),
+                    ..
+                } => update,
+                other => panic!("an update answers the watch: {other:?}"),
+            }
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(received, updates);
+    watch.forget();
+}

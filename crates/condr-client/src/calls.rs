@@ -5,8 +5,8 @@
 //! member's reply, compat(0.3.3).
 
 use condr_core::protocol::{
-    Answer, Call, ClientMessage, Failure, Reply, Request, ServerMessage, UNSUPPORTED_REQUEST,
-    Welcome, compat, kind,
+    Answer, Call, ClientMessage, Failure, Reply, Request, ServerMessage, SessionEvent, TaskRequest,
+    UNSUPPORTED_REQUEST, Welcome, compat, kind,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, PoisonError};
@@ -92,6 +92,22 @@ impl CallTable {
     pub fn receive(&self, message: ServerMessage) -> Received {
         let reply = match message {
             ServerMessage::Reply(reply) => reply,
+            // A Server with the Tasks watch still sends its Tasks in the Session's events
+            // for a 0.3.3 Client that said `tasks`; this Client has them from the watch.
+            // compat(0.3.3)
+            ServerMessage::Event {
+                server_id,
+                session_id,
+                sequence,
+                event,
+            } if event.is_task() && self.methods.contains(TaskRequest::WatchTasks(()).method()) => {
+                return Received::Message(ServerMessage::Event {
+                    server_id,
+                    session_id,
+                    sequence,
+                    event: SessionEvent::Omitted,
+                });
+            }
             // A 0.3.0 Server refuses a request it lacks with an error that names none.
             // compat(0.3.0)
             ServerMessage::Error { message } if !self.calls && message == UNSUPPORTED_REQUEST => {
@@ -290,6 +306,33 @@ mod tests {
         assert_eq!(set(table.cancel(3)), ids(&[6]));
         assert!(matches!(table.receive(log(4)), Received::Message(_)));
         assert_eq!(set(table.cancel(5)), ids(&[]));
+    }
+
+    #[test]
+    fn a_task_event_is_omitted_from_a_server_that_watches_tasks() {
+        let removed = || ServerMessage::Event {
+            server_id: ServerId(7),
+            session_id: SessionId(1),
+            sequence: 3,
+            event: SessionEvent::TaskRemoved {
+                task: condr_core::TaskId::from_u128(1),
+            },
+        };
+        let event = |table: CallTable| match table.receive(removed()) {
+            Received::Message(ServerMessage::Event {
+                sequence: 3, event, ..
+            }) => event,
+            _ => panic!("the event keeps its sequence"),
+        };
+        assert_eq!(
+            event(CallTable::new(&welcome(true))),
+            SessionEvent::Omitted,
+            "the watch has it"
+        );
+        assert!(matches!(
+            event(CallTable::new(&welcome(false))),
+            SessionEvent::TaskRemoved { .. }
+        ));
     }
 
     #[test]

@@ -145,16 +145,7 @@ impl SessionModel {
                 self.settings = settings;
                 AppliedEvent::Settings
             }
-            SessionEvent::TaskChanged(task) => {
-                let previous = self
-                    .tasks
-                    .as_ref()
-                    .and_then(|tasks| tasks.get(&task.id))
-                    .cloned()
-                    .map(Box::new);
-                self.apply_task(task.clone());
-                AppliedEvent::Task { task, previous }
-            }
+            SessionEvent::TaskChanged(task) => self.changed_task(task),
             SessionEvent::TaskRemoved { task } => {
                 self.remove_task(task);
                 AppliedEvent::TaskRemoved { task }

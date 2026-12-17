@@ -1,8 +1,18 @@
 //! `TaskService`'s requests and responses (ADR 0068): the Tasks a Server keeps and starts.
 //! A request that names only its Task is the [`crate::TaskId`] itself.
 
-use crate::{AgentKind, PaneId, StartPlace, TabId, TaskId, WorkspaceId, WorktreeSetup};
+use crate::{AgentKind, PaneId, StartPlace, TabId, Task, TaskId, WorkspaceId, WorktreeSetup};
 use std::path::PathBuf;
+
+/// One update of a Tasks watch: the To do and started Tasks, without descriptions.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum TaskUpdate {
+    /// Every one, in place of what the Client has.
+    Reset(Vec<Task>),
+    /// One created or changed; an archived one leaves.
+    Changed(Task),
+    Removed(TaskId),
+}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TaskCreate {

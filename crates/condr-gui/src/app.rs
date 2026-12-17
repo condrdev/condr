@@ -676,9 +676,11 @@ impl Condr {
         cx.defer(move |cx| {
             let _ = owner.update(cx, |this, cx| this.prepare_cached_views(cx));
         });
-        // A connection handed in ready has bootstrapped already, so restore it here.
+        // A connection handed in ready has bootstrapped already, so restore it here and
+        // let each feature take its Bootstrap as a new connection's would.
         if this.connections[0].model.server_id().is_some() {
             this.restore_server_state(1, cx);
+            this.connections[0].bootstrapped(false);
         }
         this.refresh_target_pane(1);
         this.restore_tasks_window(cx);

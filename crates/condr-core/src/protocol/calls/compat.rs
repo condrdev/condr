@@ -524,6 +524,8 @@ fn task_answer(request_id: u64) -> Legacy {
                 TaskResponse::ListTasks(tasks) => TaskReply::Tasks(tasks),
                 TaskResponse::StartTask(started) => TaskReply::Started(started),
                 TaskResponse::DeleteTask(()) | TaskResponse::ReorderTask(()) => TaskReply::Done,
+                // A watch has no flat `Task` member to come from.
+                TaskResponse::WatchTasks(_) => return None,
             }),
             // A Respond answers only as its own method.
             Ok(_) => Err(Failure::internal()),
@@ -656,6 +658,8 @@ pub fn request(call: &Call) -> Option<ClientMessage> {
         Request::Worktree(request) => return Some(worktree_request(request, workspace)),
         Request::Repository(request) => return Some(repository_request(request, workspace)),
         Request::Admin(request) => return Some(admin_request(server_id, request)),
+        // A 0.3.3 Server sends its Tasks in the Session's events instead.
+        Request::Task(TaskRequest::WatchTasks(())) => return None,
         Request::Task(command) => {
             return Some(ClientMessage::Task {
                 server_id,

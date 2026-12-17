@@ -259,6 +259,9 @@ impl Condr {
             Answer::StartTask { id, outcome, .. } => {
                 self.task_call_answered(key, id, outcome.map(TaskResponse::StartTask), cx)
             }
+            Answer::WatchTasks { id, outcome, .. } => {
+                self.tasks_watch_answered(index, id, outcome, cx)
+            }
             Answer::ListTeams { id, outcome, .. } => {
                 self.team_call_answered(key, id, outcome.map(TeamResponse::ListTeams), cx)
             }

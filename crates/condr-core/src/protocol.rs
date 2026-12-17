@@ -40,10 +40,10 @@ pub use calls::{
     Request, Respond, Responder, Response, RevokeDevice, SaveListen, SaveP2p,
     SaveRepositorySettings, SaveRunConfigurations, ServerClients, ServerInvite, ServerStatus,
     SetServerSettings, TaskArchive, TaskCall, TaskCreate, TaskEdit, TaskList, TaskReorder,
-    TaskRequest, TaskResponse, TaskStart, TaskStarted, Tasks, TeamCall, TeamLog, TeamMemberStarted,
-    TeamName, TeamRequest, TeamResponse, TeamRunRequest, TeamRunResponse, TeamSent, TeamStart,
-    Teams, Watch, WorkspaceQuery, WorktreeCall, WorktreeRequest, WorktreeResponse,
-    WorktreeSetupStatus, compat, kind,
+    TaskRequest, TaskResponse, TaskStart, TaskStarted, TaskUpdate, Tasks, TeamCall, TeamLog,
+    TeamMemberStarted, TeamName, TeamRequest, TeamResponse, TeamRunRequest, TeamRunResponse,
+    TeamSent, TeamStart, Teams, Watch, WorkspaceQuery, WorktreeCall, WorktreeRequest,
+    WorktreeResponse, WorktreeSetupStatus, compat, kind,
 };
 pub use framing::{
     FramingError, MAX_FRAME_PREFIX, WireMessage, WirePaneFrame, decode_bootstrap_record,

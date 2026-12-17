@@ -328,7 +328,10 @@ message SessionEvent {
     TerminalNotification terminal_notification = 13;
     CommandFinished command_finished = 14;
     // A Task was created or changed, without its description; only to a Client that said
-    // `tasks` in Hello, every other one receives `omitted` in its place (ADR 0068).
+    // `tasks` in Hello, every other one receives `omitted` in its place (ADR 0068). A
+    // Client whose Server names `TaskService.WatchTasks` reads it as `omitted` too and
+    // keeps its Tasks by that watch; it is sent for a 0.3.3 Client, compat(0.3.3) (ADR
+    // 0104).
     Task task_changed = 15;
     // A Task was deleted, by its id. Sent like `task_changed`.
     bytes task_removed = 16;

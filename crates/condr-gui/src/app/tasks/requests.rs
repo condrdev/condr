@@ -3,8 +3,9 @@
 
 use super::*;
 use crate::app::outbox::Outbox;
+use condr_client::AppliedEvent;
 use condr_core::TaskId;
-use condr_core::protocol::{Failure, TaskList, TaskRequest, TaskResponse};
+use condr_core::protocol::{Failure, TaskList, TaskRequest, TaskResponse, TaskUpdate};
 use rust_i18n::t;
 
 /// How long a started Task's card reads "Starting…" before, with still no Agent in its
@@ -357,6 +358,43 @@ impl Condr {
             .is_some_and(|form| form.home == Some((key, id)) && form.description_loaded())
         {
             self.fetch_form_description(cx);
+        }
+    }
+
+    /// A `WatchTasks` Reply: the Tasks it changed, as their events would, or the watch's
+    /// end, after which a Server without it keeps them current through the Session's.
+    pub(in crate::app) fn tasks_watch_answered(
+        &mut self,
+        index: usize,
+        id: u64,
+        outcome: Result<TaskUpdate, Failure>,
+        cx: &mut Context<Self>,
+    ) -> IncomingEffect {
+        let connection = &mut self.connections[index];
+        if connection.tasks_watch != Some(id) {
+            return IncomingEffect::default();
+        }
+        let key = connection.key;
+        let update = match outcome {
+            Ok(update) => update,
+            Err(failure) => {
+                tracing::debug!(%failure, "the Tasks watch ended");
+                connection.tasks_watch = None;
+                return IncomingEffect::default();
+            }
+        };
+        for applied in connection.model.apply_task_update(update) {
+            match applied {
+                AppliedEvent::Task { task, previous } => {
+                    self.task_changed(key, task, previous.as_deref(), cx);
+                }
+                AppliedEvent::TaskRemoved { task } => self.task_removed(key, task, cx),
+                _ => {}
+            }
+        }
+        IncomingEffect {
+            notify: true,
+            ..IncomingEffect::default()
         }
     }
 

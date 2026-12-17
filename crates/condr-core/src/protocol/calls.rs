@@ -36,7 +36,9 @@ pub use git::{
 pub use layout::LayoutApplied;
 pub use pane::{PaneText, ReadPane};
 pub use repository::{SaveRepositorySettings, SaveRunConfigurations};
-pub use task::{TaskArchive, TaskCreate, TaskEdit, TaskList, TaskReorder, TaskStart, TaskStarted};
+pub use task::{
+    TaskArchive, TaskCreate, TaskEdit, TaskList, TaskReorder, TaskStart, TaskStarted, TaskUpdate,
+};
 pub use team::{TeamLog, TeamMemberStarted, TeamRunRequest, TeamRunResponse, TeamSent, TeamStart};
 pub use worktree::WorkspaceQuery;
 

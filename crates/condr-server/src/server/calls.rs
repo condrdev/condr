@@ -56,8 +56,11 @@ pub(super) fn serve(requester: &Requester, call: InboundCall) -> bool {
 /// Ends the watch `id` with its final Reply; one already ended is answered already.
 pub(super) fn cancel(requester: &Requester, id: u64) -> bool {
     let mut state = requester.state.lock().or_abort();
-    match state.take_team_log_watch(requester.client_id, id) {
-        Some(stream) => stream.end(),
+    if let Some(watch) = state.take_team_log_watch(requester.client_id, id) {
+        return watch.end();
+    }
+    match state.take_task_watch(requester.client_id, id) {
+        Some(watch) => watch.end(),
         None => false,
     }
 }
