@@ -7,7 +7,8 @@ use condr_core::protocol::{
     Answer, BootstrapAssembler, Call, ClientHandshake, ClientMessage, EncodedPayload, Failure,
     FramingError, GitBranchesRequest, GitRequest, Hello, LayoutCommand, LayoutResult,
     PROTOCOL_VERSION, Refusal, Request, ServerMessage, SessionBootstrap, SessionEvent,
-    SessionOverview, Welcome, WorkspaceQuery, WorktreeRequest, compat, kind,
+    SessionOverview, TaskRequest, TaskResponse, Welcome, WorkspaceQuery, WorktreeRequest, compat,
+    kind,
 };
 use condr_core::{PaneId, Session, TerminalCommand};
 use std::collections::HashSet;
@@ -477,10 +478,14 @@ impl<S: ServerStream> ClientConnection<S> {
             Ok(message) => message,
             Err(answer) => return Ok(answer),
         };
-        self.request(&message, |connection, reply| {
+        self.exchange(&message, |connection, reply| {
             match connection.calls.receive(reply) {
                 Received::Answer(answer) if answer.id() == id => Some(Ok(answer)),
                 Received::Failure(failure) => Some(Err(io::Error::other(failure.message))),
+                // One Call is in flight, so an error that answers none is its answer.
+                Received::Message(ServerMessage::Error { message }) => {
+                    Some(Err(io::Error::other(message)))
+                }
                 _ => None,
             }
         })
@@ -518,25 +523,20 @@ impl<S: ServerStream> ClientConnection<S> {
         }
     }
 
-    /// One request about the Server's Tasks (ADR 0068). A Server that predates Tasks, or
-    /// one built without them, answers with an `Err` whose message is
-    /// [`condr_core::protocol::UNSUPPORTED_REQUEST`].
-    pub fn task(
-        &mut self,
-        command: condr_core::TaskCommand,
-    ) -> io::Result<Result<condr_core::TaskResponse, condr_core::TaskError>> {
-        let request_id = self.next_id();
-        let message = ClientMessage::Task {
-            server_id: self.overview.server_id,
-            request_id,
-            command,
-        };
-        self.request(&message, |_, reply| match reply {
-            ServerMessage::Task {
-                request_id: answered,
-                result,
-            } if answered == request_id => Some(Ok(result)),
-            _ => None,
+    /// One Call to the Server's Tasks (ADR 0068). A Server that predates Tasks, or one
+    /// built without them, fails it with the kind [`kind::UNSUPPORTED`].
+    pub fn task(&mut self, request: TaskRequest) -> io::Result<Result<TaskResponse, Failure>> {
+        Ok(match self.call(request)? {
+            Answer::CreateTask { outcome, .. } => outcome.map(TaskResponse::CreateTask),
+            Answer::EditTask { outcome, .. } => outcome.map(TaskResponse::EditTask),
+            Answer::DeleteTask { outcome, .. } => outcome.map(TaskResponse::DeleteTask),
+            Answer::ArchiveTask { outcome, .. } => outcome.map(TaskResponse::ArchiveTask),
+            Answer::RestoreTask { outcome, .. } => outcome.map(TaskResponse::RestoreTask),
+            Answer::ReorderTask { outcome, .. } => outcome.map(TaskResponse::ReorderTask),
+            Answer::GetTask { outcome, .. } => outcome.map(TaskResponse::GetTask),
+            Answer::ListTasks { outcome, .. } => outcome.map(TaskResponse::ListTasks),
+            Answer::StartTask { outcome, .. } => outcome.map(TaskResponse::StartTask),
+            _ => unreachable!("a Call is answered as its own method"),
         })
     }
 
@@ -581,12 +581,23 @@ impl<S: ServerStream> ClientConnection<S> {
         message: &ClientMessage,
         mut answer: impl FnMut(&mut Self, ServerMessage) -> Option<io::Result<T>>,
     ) -> io::Result<T> {
+        self.exchange(message, |connection, reply| match reply {
+            ServerMessage::Error { message } => Some(Err(io::Error::other(message))),
+            reply => answer(connection, reply),
+        })
+    }
+
+    /// [`Self::request`], with an `Error` handed to `answer` too.
+    fn exchange<T>(
+        &mut self,
+        message: &ClientMessage,
+        mut answer: impl FnMut(&mut Self, ServerMessage) -> Option<io::Result<T>>,
+    ) -> io::Result<T> {
         self.send(message)?;
         loop {
             match condr_core::protocol::read_message(&mut self.stream)
                 .map_err(|error| io::Error::other(error.to_string()))?
             {
-                ServerMessage::Error { message } => return Err(io::Error::other(message)),
                 ServerMessage::ServerStopping => {
                     return Err(io::Error::other("Server is stopping"));
                 }

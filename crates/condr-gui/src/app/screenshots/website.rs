@@ -444,13 +444,13 @@ pub(crate) fn run(directory: PathBuf) {
         (&mut remote, "Add dark mode to the dashboard"),
         (&mut gpu, "Upgrade the loader to Arrow"),
     ] {
-        let Ok(Ok(condr_core::TaskResponse::Task(_))) =
-            server.task(condr_core::TaskCommand::Create {
+        let Ok(Ok(condr_core::protocol::TaskResponse::CreateTask(_))) = server.task(
+            condr_core::protocol::TaskRequest::CreateTask(condr_core::protocol::TaskCreate {
                 title: title.into(),
                 description: String::new(),
                 repository: None,
-            })
-        else {
+            }),
+        ) else {
             panic!("the Server keeps Tasks");
         };
     }

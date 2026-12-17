@@ -113,15 +113,15 @@ fn archiving_a_started_task_closes_a_workspace_its_start_made_and_keeps_a_borrow
     );
     let archived = |sent: &std::sync::mpsc::Receiver<ClientMessage>| {
         sent.try_iter().find_map(|message| match message {
-            ClientMessage::Task {
-                command:
-                    TaskCommand::Archive {
+            ClientMessage::Call(Call {
+                request:
+                    Request::Task(TaskRequest::ArchiveTask(TaskArchive {
                         task,
                         close_workspace,
                         remove_worktree,
-                    },
+                    })),
                 ..
-            } => Some((task, close_workspace, remove_worktree)),
+            }) => Some((task, close_workspace, remove_worktree)),
             _ => None,
         })
     };

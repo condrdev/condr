@@ -143,11 +143,42 @@ fn a_stopping_server_fails_every_request_saying_so() {
     assert_eq!(
         failed(
             stopping()
-                .task(condr_core::TaskCommand::List { archived: false })
+                .task(TaskRequest::ListTasks(condr_core::protocol::TaskList {
+                    archived: false
+                }))
                 .unwrap_err()
         ),
         "Server is stopping"
     );
+}
+
+/// A Server that predates Tasks, or a 0.3.3 one built without them, refuses a Task Call
+/// with the frozen bare error, which fails it as `unsupported`, compat(0.3.0); any other
+/// bare error is still the request's own.
+#[test]
+fn a_bare_refusal_fails_a_task_call_as_unsupported() {
+    let old = |reply: ServerMessage| {
+        let mut welcome = Welcome::new(
+            condr_core::protocol::ServerId(1),
+            condr_core::protocol::SessionId(1),
+            None,
+            String::new(),
+        );
+        welcome.methods.clear();
+        let mut connection = answering(&[reply]);
+        connection.calls = CallTable::new(&welcome);
+        connection.task(TaskRequest::ListTasks(condr_core::protocol::TaskList {
+            archived: false,
+        }))
+    };
+    let refused = old(ServerMessage::Error {
+        message: condr_core::protocol::UNSUPPORTED_REQUEST.into(),
+    });
+    assert_eq!(refused.unwrap().unwrap_err(), Failure::unsupported());
+    let failed = old(ServerMessage::Error {
+        message: "broken".into(),
+    });
+    assert_eq!(failed.unwrap_err().to_string(), "broken");
 }
 
 /// compat(0.3.3): a Server that predates Calls answers the Server's own commands in its

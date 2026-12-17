@@ -37,6 +37,11 @@ pub(super) fn serve(requester: &Requester, call: InboundCall) -> bool {
             repository_settings::serve(requester, request.into_call(responder))
         }
         Request::Admin(request) => admin::serve(requester, request.into_call(responder)),
+        // A build without the store serves no Tasks, as a Server that predates them.
+        Request::Task(_) if requester.state.lock().or_abort().tasks.is_none() => {
+            responder.fail(Failure::unsupported())
+        }
+        Request::Task(request) => tasks::serve(requester, request.into_call(responder)),
     }
 }
 

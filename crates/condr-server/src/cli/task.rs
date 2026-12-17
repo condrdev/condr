@@ -1,6 +1,10 @@
 use super::workspace::{tab_info, workspace_info};
 use super::*;
-use condr_core::{StartPlace, Task, TaskCommand as Request, TaskId, TaskResponse};
+use condr_core::protocol::{
+    TaskArchive, TaskCreate, TaskEdit, TaskList, TaskRequest as Request, TaskResponse, TaskStart,
+    TaskStarted, kind,
+};
+use condr_core::{StartPlace, Task, TaskId};
 use std::io::Read as _;
 
 #[derive(Subcommand)]
@@ -120,22 +124,20 @@ pub(crate) fn run_task(device: Option<&str>, command: TaskCommand) -> i32 {
     run(device, |client| task(client, device, command))
 }
 
-/// One Task request; an older Server, or one built without Tasks, answers the frozen
-/// `UNSUPPORTED_REQUEST` (ADR 0068).
-fn request(client: &mut ClientConnection, command: Request) -> Result<TaskResponse, CliError> {
-    match client.task(command) {
-        Ok(result) => result.map_err(|error| CliError {
-            code: error.code,
-            message: error.message,
-            step: error.step,
+/// One Task Call; an older Server, or one built without Tasks, fails it as `unsupported`
+/// (ADR 0068).
+fn request(client: &mut ClientConnection, request: Request) -> Result<TaskResponse, CliError> {
+    match client.task(request)? {
+        Ok(response) => Ok(response),
+        Err(failure) if failure.is(kind::UNSUPPORTED) => Err(CliError::new(
+            "feature_unavailable",
+            "this Server keeps no Tasks: it predates them or was built without them",
+        )),
+        Err(mut failure) => Err(CliError {
+            step: failure.details.remove("step"),
+            code: failure.kind,
+            message: failure.message,
         }),
-        Err(error) if error.to_string() == condr_core::protocol::UNSUPPORTED_REQUEST => {
-            Err(CliError::new(
-                "feature_unavailable",
-                "this Server keeps no Tasks: it predates them or was built without them",
-            ))
-        }
-        Err(error) => Err(error.into()),
     }
 }
 
@@ -145,7 +147,11 @@ fn unexpected() -> CliError {
 
 fn one(response: TaskResponse) -> Result<Value, CliError> {
     match response {
-        TaskResponse::Task(task) => Ok(task_info(&task)),
+        TaskResponse::CreateTask(task)
+        | TaskResponse::EditTask(task)
+        | TaskResponse::ArchiveTask(task)
+        | TaskResponse::RestoreTask(task)
+        | TaskResponse::GetTask(task) => Ok(task_info(&task)),
         _ => Err(unexpected()),
     }
 }
@@ -186,7 +192,9 @@ fn task_id(
         .session()?
         .workspace_for_pane(pane)
         .map(Workspace::id);
-    let TaskResponse::Tasks(tasks) = request(client, Request::List { archived: false })? else {
+    let TaskResponse::ListTasks(tasks) =
+        request(client, Request::ListTasks(TaskList { archived: false }))?
+    else {
         return Err(unexpected());
     };
     tasks
@@ -195,7 +203,7 @@ fn task_id(
         .map(|task| task.id)
         .ok_or_else(|| {
             CliError::new(
-                "no_task",
+                kind::NO_TASK,
                 "no Task holds the calling Pane's Workspace; pass a task id",
             )
         })
@@ -214,26 +222,28 @@ fn task(
     command: TaskCommand,
 ) -> Result<Value, CliError> {
     match command {
-        TaskCommand::List { archived } => match request(client, Request::List { archived })? {
-            TaskResponse::Tasks(tasks) => Ok(json!({
-                "tasks": tasks.iter().map(task_info).collect::<Vec<_>>()
-            })),
-            _ => Err(unexpected()),
-        },
+        TaskCommand::List { archived } => {
+            match request(client, Request::ListTasks(TaskList { archived }))? {
+                TaskResponse::ListTasks(tasks) => Ok(json!({
+                    "tasks": tasks.iter().map(task_info).collect::<Vec<_>>()
+                })),
+                _ => Err(unexpected()),
+            }
+        }
         TaskCommand::Get { task } => {
             let task = task_id(client, device, task)?;
-            one(request(client, Request::Get { task })?)
+            one(request(client, Request::GetTask(task))?)
         }
         TaskCommand::Create {
             title,
             description,
             repository: workspace,
         } => {
-            let command = Request::Create {
+            let command = Request::CreateTask(TaskCreate {
                 title,
                 description: description.read()?.unwrap_or_default(),
                 repository: workspace.map(|id| repository(client, id)).transpose()?,
-            };
+            });
             one(request(client, command)?)
         }
         TaskCommand::Edit {
@@ -242,14 +252,14 @@ fn task(
             description,
             repository: workspace,
         } => {
-            let command = Request::Edit {
+            let command = Request::EditTask(TaskEdit {
                 task: task_id(client, device, task)?,
                 title,
                 description: description.read()?,
                 repository: workspace
                     .map(|id| repository(client, id).map(Some))
                     .transpose()?,
-            };
+            });
             one(request(client, command)?)
         }
         TaskCommand::Start {
@@ -269,7 +279,7 @@ fn task(
             let mut warnings = Vec::new();
             if let Some(start) = &from {
                 // A remote start point is only as fresh as its last fetch (ADR 0083).
-                let TaskResponse::Task(record) = request(client, Request::Get { task })? else {
+                let TaskResponse::GetTask(record) = request(client, Request::GetTask(task))? else {
                     return Err(unexpected());
                 };
                 let session = client.session()?;
@@ -295,13 +305,13 @@ fn task(
                 (_, _, true) => Some(StartPlace::Continue),
                 _ => None,
             };
-            let TaskResponse::Started {
+            let TaskResponse::StartTask(TaskStarted {
                 workspace_id,
                 tab_id,
                 pane_id,
-            } = request(
+            }) = request(
                 client,
-                Request::Start {
+                Request::StartTask(TaskStart {
                     task,
                     place,
                     agent,
@@ -310,7 +320,7 @@ fn task(
                     } else {
                         condr_core::WorktreeSetup::IfApproved
                     },
-                },
+                }),
             )?
             else {
                 return Err(unexpected());
@@ -341,20 +351,20 @@ fn task(
             let task = task_id(client, device, task)?;
             one(request(
                 client,
-                Request::Archive {
+                Request::ArchiveTask(TaskArchive {
                     task,
                     close_workspace,
                     remove_worktree,
-                },
+                }),
             )?)
         }
         TaskCommand::Restore { task } => {
             let task = task_id(client, device, task)?;
-            one(request(client, Request::Restore { task })?)
+            one(request(client, Request::RestoreTask(task))?)
         }
         TaskCommand::Delete { task } => {
             let task = task_id(client, device, task)?;
-            request(client, Request::Delete { task })?;
+            request(client, Request::DeleteTask(task))?;
             Ok(json!({ "ok": true }))
         }
     }

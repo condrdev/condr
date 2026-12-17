@@ -2,10 +2,10 @@
 //! them, and `StartTask`.
 
 use super::*;
-use condr_core::protocol::Hello;
-use condr_core::{
-    AgentKind, LastPlace, Task, TaskCommand, TaskError, TaskId, TaskResponse, task_error,
+use condr_core::protocol::{
+    Failure, Hello, TaskCreate, TaskEdit, TaskList, TaskReorder, TaskRequest, TaskResponse, kind,
 };
+use condr_core::{AgentKind, LastPlace, Task, TaskId};
 
 pub(super) fn temp(name: &str) -> PathBuf {
     let path = std::env::temp_dir().join(format!("condr-tasks-{name}-{}", unique_suffix()));
@@ -14,28 +14,23 @@ pub(super) fn temp(name: &str) -> PathBuf {
 }
 
 fn create(state: &mut RuntimeState, title: &str) -> Task {
-    match state.task_command(TaskCommand::Create {
-        title: title.into(),
-        description: format!("{title}: the details"),
-        repository: None,
-    }) {
-        Ok(TaskResponse::Task(task)) => task,
-        other => panic!("{other:?}"),
-    }
+    state
+        .create_task(TaskCreate {
+            title: title.into(),
+            description: format!("{title}: the details"),
+            repository: None,
+        })
+        .unwrap()
 }
 
 fn listed(state: &mut RuntimeState, archived: bool) -> Vec<TaskId> {
-    match state.task_command(TaskCommand::List { archived }) {
-        Ok(TaskResponse::Tasks(tasks)) => {
-            assert!(tasks.iter().all(|task| task.description.is_none()));
-            tasks.into_iter().map(|task| task.id).collect()
-        }
-        other => panic!("{other:?}"),
-    }
+    let tasks = state.list_tasks(archived).unwrap();
+    assert!(tasks.iter().all(|task| task.description.is_none()));
+    tasks.into_iter().map(|task| task.id).collect()
 }
 
-fn code(result: Result<TaskResponse, TaskError>) -> String {
-    result.expect_err("refused").code
+fn code<T: std::fmt::Debug>(result: Result<T, Failure>) -> String {
+    result.expect_err("refused").kind
 }
 
 /// ADR 0068: create, edit, order, archive, restore and delete, each told to Clients as
@@ -49,100 +44,82 @@ fn task_requests_create_edit_order_archive_restore_and_delete() {
     assert_eq!(listed(&mut state, false), [c, b, a], "new ones on top");
 
     for refused in [
-        TaskCommand::Create {
+        TaskCreate {
             title: "  ".into(),
             description: String::new(),
             repository: None,
         },
-        TaskCommand::Create {
+        TaskCreate {
             title: "two\nlines".into(),
             description: String::new(),
             repository: None,
         },
-        TaskCommand::Create {
+        TaskCreate {
             title: "t".into(),
             description: "x".repeat(condr_core::MAX_TASK_DESCRIPTION_BYTES + 1),
             repository: None,
         },
-        TaskCommand::Create {
+        TaskCreate {
             title: "t".into(),
             description: String::new(),
             repository: Some("/nowhere/open".into()),
         },
     ] {
-        assert_eq!(code(state.task_command(refused)), task_error::INVALID_TASK);
+        assert_eq!(code(state.create_task(refused)), kind::INVALID_TASK);
     }
 
-    let edited = state.task_command(TaskCommand::Edit {
+    let edited = state.edit_task(TaskEdit {
         task: a,
         title: Some(" A, renamed ".into()),
         description: None,
         repository: None,
     });
-    let Ok(TaskResponse::Task(edited)) = edited else {
+    let Ok(edited) = edited else {
         panic!("{edited:?}")
     };
     assert_eq!(edited.title, "A, renamed");
     assert_eq!(edited.description.as_deref(), Some("A: the details"));
 
     state
-        .task_command(TaskCommand::Reorder { task: a, index: 0 })
+        .reorder_task(TaskReorder { task: a, index: 0 })
         .unwrap();
     assert_eq!(listed(&mut state, false), [a, c, b]);
     state
-        .task_command(TaskCommand::Reorder { task: a, index: 9 })
+        .reorder_task(TaskReorder { task: a, index: 9 })
         .unwrap();
     assert_eq!(listed(&mut state, false), [c, b, a]);
 
-    state
-        .task_command(TaskCommand::Archive {
-            task: b,
-            close_workspace: false,
-            remove_worktree: false,
-        })
-        .unwrap();
+    state.archive_task(b).unwrap();
     assert_eq!(listed(&mut state, false), [c, a]);
     assert_eq!(listed(&mut state, true), [b]);
     assert_eq!(
-        code(state.task_command(TaskCommand::Reorder { task: b, index: 0 })),
-        task_error::TASK_ARCHIVED
+        code(state.reorder_task(TaskReorder { task: b, index: 0 })),
+        kind::TASK_ARCHIVED
     );
-    state
-        .task_command(TaskCommand::Restore { task: b })
-        .unwrap();
+    state.restore_task(b).unwrap();
     assert_eq!(listed(&mut state, false), [b, c, a], "restored on top");
 
     // A started Task is deleted only once archived.
     let workspace = state.session.create_workspace(empty_root()).unwrap();
     state.task_mut(c).unwrap().workspace = Some(workspace);
-    for command in [
-        TaskCommand::Delete { task: c },
-        TaskCommand::Reorder { task: c, index: 0 },
-    ] {
-        assert_eq!(code(state.task_command(command)), task_error::TASK_STARTED);
-    }
-    state.task_mut(a).unwrap().starting = true;
+    assert_eq!(code(state.delete_task(c)), kind::TASK_STARTED);
     assert_eq!(
-        code(state.task_command(TaskCommand::Delete { task: a })),
-        task_error::TASK_STARTING
+        code(state.reorder_task(TaskReorder { task: c, index: 0 })),
+        kind::TASK_STARTED
     );
+    state.task_mut(a).unwrap().starting = true;
+    assert_eq!(code(state.delete_task(a)), kind::TASK_STARTING);
     state.task_mut(a).unwrap().starting = false;
 
     let events_before = state.events.len();
-    assert_eq!(
-        state.task_command(TaskCommand::Delete { task: a }),
-        Ok(TaskResponse::Done)
-    );
-    assert_eq!(
-        code(state.task_command(TaskCommand::Get { task: a })),
-        task_error::TASK_NOT_FOUND
-    );
+    assert_eq!(state.delete_task(a), Ok(()));
+    assert_eq!(code(state.get_task(a)), kind::TASK_NOT_FOUND);
     assert!(matches!(
         state.events.back().map(|event| &event.event),
         Some(SessionEvent::TaskRemoved { task }) if *task == a
     ));
     assert_eq!(state.events.len(), events_before + 1);
-    let Ok(TaskResponse::Task(full)) = state.task_command(TaskCommand::Get { task: b }) else {
+    let Ok(full) = state.get_task(b) else {
         panic!("Get answers with the Task")
     };
     assert_eq!(full.description.as_deref(), Some("B: the details"));
@@ -177,7 +154,7 @@ fn a_closing_workspace_clears_its_tasks_link_and_records_the_last_place() {
         },
     )
     .unwrap();
-    let Ok(TaskResponse::Task(task)) = state.task_command(TaskCommand::Get { task }) else {
+    let Ok(task) = state.get_task(task) else {
         panic!("the Task stays")
     };
     assert_eq!(task.workspace, None);
@@ -234,7 +211,7 @@ fn tasks_survive_a_restart_and_one_whose_workspace_did_not_returns_to_todo() {
     };
     let mut state = recover();
     assert_eq!(listed(&mut state, false), [linked, kept]);
-    let Ok(TaskResponse::Task(task)) = state.task_command(TaskCommand::Get { task: linked }) else {
+    let Ok(task) = state.get_task(linked) else {
         panic!("the Task came back")
     };
     assert_eq!(task.workspace, None, "its Workspace did not come back");
@@ -487,9 +464,15 @@ pub(super) fn hinted() -> Hello {
     }
 }
 
-fn task_of(connection: &mut ClientConnection, command: TaskCommand) -> Task {
-    match connection.task(command).unwrap() {
-        Ok(TaskResponse::Task(task)) => task,
+fn task_of(connection: &mut ClientConnection, request: TaskRequest) -> Task {
+    match connection.task(request).unwrap() {
+        Ok(
+            TaskResponse::CreateTask(task)
+            | TaskResponse::EditTask(task)
+            | TaskResponse::GetTask(task)
+            | TaskResponse::ArchiveTask(task)
+            | TaskResponse::RestoreTask(task),
+        ) => task,
         other => panic!("{other:?}"),
     }
 }
@@ -515,11 +498,11 @@ fn only_clients_that_said_tasks_receive_them_and_the_last_save_wins() {
     let mut writer = ClientConnection::connect(&endpoint, "writer").unwrap();
     let first = task_of(
         &mut writer,
-        TaskCommand::Create {
+        TaskRequest::CreateTask(TaskCreate {
             title: "First".into(),
             description: "secret details".into(),
             repository: None,
-        },
+        }),
     );
 
     let mut subscribed = Vec::new();
@@ -538,29 +521,29 @@ fn only_clients_that_said_tasks_receive_them_and_the_last_save_wins() {
     }
     let second = task_of(
         &mut writer,
-        TaskCommand::Create {
+        TaskRequest::CreateTask(TaskCreate {
             title: "Second".into(),
             description: "more".into(),
             repository: None,
-        },
+        }),
     );
     task_of(
         &mut writer,
-        TaskCommand::Edit {
+        TaskRequest::EditTask(TaskEdit {
             task: second.id,
             title: Some("Second, by one".into()),
             description: None,
             repository: None,
-        },
+        }),
     );
     task_of(
         &mut writer,
-        TaskCommand::Edit {
+        TaskRequest::EditTask(TaskEdit {
             task: second.id,
             title: Some("Second, by another".into()),
             description: None,
             repository: None,
-        },
+        }),
     );
     for (index, (stream, sequence)) in subscribed.iter_mut().enumerate() {
         let events = (1..=3)
@@ -582,7 +565,7 @@ fn only_clients_that_said_tasks_receive_them_and_the_last_save_wins() {
             assert!(events.iter().all(|event| *event == SessionEvent::Omitted));
         }
     }
-    let last = task_of(&mut writer, TaskCommand::Get { task: second.id });
+    let last = task_of(&mut writer, TaskRequest::GetTask(second.id));
     assert_eq!(last.title, "Second, by another");
     assert_eq!(last.description.as_deref(), Some("more"));
     drop(subscribed);
@@ -591,21 +574,45 @@ fn only_clients_that_said_tasks_receive_them_and_the_last_save_wins() {
 }
 
 /// ADR 0068: a Server without Tasks, as an older one, sends no Tasks record to a Client
-/// that asks and answers a Task request with the frozen `UNSUPPORTED_REQUEST`, which the
-/// CLI turns into `feature_unavailable`.
+/// that asks, leaves `TaskService` out of its Welcome and fails a Task Call as
+/// `unsupported`, which the CLI turns into `feature_unavailable`; a 0.3.3 Client's flat
+/// request still hears the frozen `UNSUPPORTED_REQUEST`.
 #[test]
 fn a_server_without_tasks_answers_as_an_older_one() {
     let (handle, endpoint, thread) = start();
     handle.state.lock().unwrap().tasks = None;
+    let (_, welcome) = ClientConnection::welcome(endpoint.connect().unwrap(), "old").unwrap();
+    assert!(!welcome.methods.is_empty());
+    assert!(
+        welcome
+            .methods
+            .iter()
+            .all(|method| !method.contains("TaskService"))
+    );
     let mut connection = ClientConnection::connect(&endpoint, hinted()).unwrap();
     assert_eq!(connection.bootstrap().unwrap().tasks, None);
     let refused = connection
-        .task(TaskCommand::List { archived: false })
-        .unwrap_err();
-    assert_eq!(
-        refused.to_string(),
-        condr_core::protocol::UNSUPPORTED_REQUEST
-    );
+        .task(TaskRequest::ListTasks(TaskList { archived: false }))
+        .unwrap();
+    assert_eq!(refused, Err(Failure::unsupported()));
+
+    let server_id = connection.overview().server_id;
+    let mut stream = connection.into_stream();
+    condr_core::protocol::write_message(
+        &mut stream,
+        &ClientMessage::Task {
+            server_id,
+            request_id: 1,
+            command: TaskRequest::ListTasks(TaskList { archived: false }),
+        },
+    )
+    .unwrap();
+    let refused = loop {
+        if let ServerMessage::Error { message } = read_server(&mut stream) {
+            break message;
+        }
+    };
+    assert_eq!(refused, condr_core::protocol::UNSUPPORTED_REQUEST);
     stop(handle, thread);
 }
 

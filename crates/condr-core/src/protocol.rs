@@ -36,8 +36,10 @@ pub use calls::{
     InboundCall, METHODS, PathRequest, RefreshWorkspace, Reply, ReplySink, RepositoryCall,
     RepositoryRequest, RepositoryResponse, Request, Respond, Responder, Response, RevokeDevice,
     SaveListen, SaveP2p, SaveRepositorySettings, SaveRunConfigurations, ServerClients,
-    ServerInvite, ServerStatus, SetServerSettings, WorkspaceQuery, WorktreeCall, WorktreeRequest,
-    WorktreeResponse, WorktreeSetupStatus, compat, kind,
+    ServerInvite, ServerStatus, SetServerSettings, TaskArchive, TaskCall, TaskCreate, TaskEdit,
+    TaskList, TaskReorder, TaskRequest, TaskResponse, TaskStart, TaskStarted, Tasks,
+    WorkspaceQuery, WorktreeCall, WorktreeRequest, WorktreeResponse, WorktreeSetupStatus, compat,
+    kind,
 };
 pub use framing::{
     FramingError, MAX_FRAME_PREFIX, WireMessage, WirePaneFrame, decode_bootstrap_record,
@@ -52,8 +54,9 @@ pub use messages::{
     LayoutCommand, LayoutResult, PaneAgentSnapshot, PaneTerminalFrame, PaneTerminalMetadata,
     PaneTerminalSnapshot, RelativeAge, RepositoryGitSnapshot, RuntimeEpoch, ServerAdminCommand,
     ServerAdminResponse, ServerClientInfo, ServerId, ServerLogRecord, ServerMessage, ServerSetting,
-    ServerSettings, SessionBootstrap, SessionEvent, SessionId, SessionOverview, TerminalFrameBatch,
-    TerminalFrameChunk, UnknownMessage, Uptime, WorkspaceGitSnapshot, relative_age, uptime_text,
+    ServerSettings, SessionBootstrap, SessionEvent, SessionId, SessionOverview, TaskReply,
+    TerminalFrameBatch, TerminalFrameChunk, UnknownMessage, Uptime, WorkspaceGitSnapshot,
+    relative_age, uptime_text,
 };
 pub use messages::{
     LayoutRejection, RemovalPreview, RepositorySettings, RunConfiguration, RunEntry,

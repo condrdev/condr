@@ -2,7 +2,8 @@
 //! deleting, restoring, and moving one within To do (ADR 0068).
 
 use super::*;
-use condr_core::{TaskCommand, TaskId};
+use condr_core::TaskId;
+use condr_core::protocol::{TaskArchive, TaskList, TaskReorder, TaskRequest};
 use gpui_kit::component::checkbox::Checkbox;
 use rust_i18n::t;
 
@@ -111,11 +112,11 @@ impl Condr {
         self.tasks.form = None;
         self.send_task_change(
             key,
-            TaskCommand::Archive {
+            TaskRequest::ArchiveTask(TaskArchive {
                 task,
                 close_workspace: false,
                 remove_worktree: false,
-            },
+            }),
             cx,
         );
     }
@@ -145,7 +146,7 @@ impl Condr {
                 {
                     this.tasks.form = None;
                 }
-                this.send_task_change(key, TaskCommand::Delete { task }, cx);
+                this.send_task_change(key, TaskRequest::DeleteTask(task), cx);
             },
             window,
             cx,
@@ -158,7 +159,7 @@ impl Condr {
         task: TaskId,
         cx: &mut Context<Self>,
     ) {
-        self.send_task_change(key, TaskCommand::Restore { task }, cx);
+        self.send_task_change(key, TaskRequest::RestoreTask(task), cx);
     }
 
     /// Drops a To do Task where another of the same Device was: the Server counts the
@@ -182,10 +183,10 @@ impl Condr {
         };
         self.send_task_change(
             key,
-            TaskCommand::Reorder {
+            TaskRequest::ReorderTask(TaskReorder {
                 task,
                 index: index as u32,
-            },
+            }),
             cx,
         );
     }
@@ -200,8 +201,8 @@ impl Condr {
                 {
                     connection.device_tasks.send(
                         &mut connection.outbox,
-                        TaskCommand::List { archived: true },
-                        TaskRequest::ListArchived,
+                        TaskRequest::ListTasks(TaskList { archived: true }),
+                        TaskPurpose::ListArchived,
                     );
                 }
             }
@@ -231,11 +232,11 @@ impl Condr {
         let owner = cx.weak_entity();
         let submit = move |_: &mut Window, cx: &mut App| {
             let (close_workspace, remove_worktree) = *choice.read(cx);
-            let command = TaskCommand::Archive {
+            let command = TaskRequest::ArchiveTask(TaskArchive {
                 task: task_id,
                 close_workspace,
                 remove_worktree: close_workspace && remove_worktree,
-            };
+            });
             let _ = owner.update(cx, |this, cx| this.send_task_change(key, command, cx));
             Ok::<(), String>(())
         };

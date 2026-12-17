@@ -85,7 +85,7 @@ fn a_new_task_saves_with_the_shortcut_and_unsaved_changes_ask_before_they_go() {
         [&other]
         .title
         .ends_with('!')));
-    let Ok(Ok(TaskResponse::Task(task))) = cli.task(TaskCommand::Get { task: other }) else {
+    let Ok(Ok(TaskResponse::GetTask(task))) = cli.task(TaskRequest::GetTask(other)) else {
         panic!("the Task is there");
     };
     assert_eq!(
@@ -181,7 +181,7 @@ fn a_form_closes_when_another_client_deletes_its_task_and_follows_one_that_start
 
     click(window, todo_card(deleted));
     assert_eq!(form_home(window, &view), Some((1, deleted)));
-    let Ok(Ok(_)) = cli.task(TaskCommand::Delete { task: deleted }) else {
+    let Ok(Ok(_)) = cli.task(TaskRequest::DeleteTask(deleted)) else {
         panic!("the other Client deletes it");
     };
     assert!(wait_until(window, |window| form_home(window, &view).is_none()));
@@ -272,27 +272,27 @@ fn a_new_device_for_a_to_do_task_creates_it_there_and_deletes_it_here() {
         )),
         "the Device the Task moves to is asked for its Agents"
     );
-    let (request_id, title, description) = to_box
+    let (request_id, create) = to_box
         .into_iter()
         .find_map(|message| match message {
-            ClientMessage::Task {
-                request_id,
-                command:
-                    TaskCommand::Create {
-                        title,
-                        description,
-                        repository: None,
-                    },
+            ClientMessage::Call(Call {
+                id: request_id,
+                request:
+                    Request::Task(TaskRequest::CreateTask(
+                        create @ TaskCreate {
+                            repository: None, ..
+                        },
+                    )),
                 ..
-            } => Some((request_id, title, description)),
+            }) => Some((request_id, create)),
             _ => None,
         })
         .expect("the new Device is asked to create it");
-    assert_eq!(description, "Fix the login redirect, described");
+    assert_eq!(create.description, "Fix the login redirect, described");
     let moved = condr_core::Task {
         id: TaskId::from_u128(5),
-        title,
-        description: Some(description),
+        title: create.title.clone(),
+        description: Some(create.description.clone()),
         repository: None,
         order: 0,
         archived: false,
@@ -301,15 +301,10 @@ fn a_new_device_for_a_to_do_task_creates_it_there_and_deletes_it_here() {
         starting: false,
         last: None,
     };
-    let answer = |window: &mut VisualTestContext, request_id, result| {
+    let answer = |window: &mut VisualTestContext, answer: Answer| {
         window.update(|_, cx| {
             view.update(cx, |this, cx| {
-                this.handle_incoming(
-                    2,
-                    0,
-                    Incoming::Message(ServerMessage::Task { request_id, result }),
-                    cx,
-                );
+                this.handle_incoming(2, 0, Incoming::Answer(answer), cx);
             })
         });
         window.run_until_parked();
@@ -323,7 +318,14 @@ fn a_new_device_for_a_to_do_task_creates_it_there_and_deletes_it_here() {
                 .unwrap();
         })
     });
-    answer(window, request_id, Ok(TaskResponse::Task(moved)));
+    answer(
+        window,
+        Answer::CreateTask {
+            id: request_id,
+            request: create,
+            outcome: Ok(moved),
+        },
+    );
     assert_eq!(form_home(window, &view), Some((2, TaskId::from_u128(5))));
     assert!(
         wait_until(window, |window| gui_tasks(window, &view).is_empty()),
@@ -350,15 +352,22 @@ fn a_new_device_for_a_to_do_task_creates_it_there_and_deletes_it_here() {
         let get = box_sent
             .try_iter()
             .find_map(|message| match message {
-                ClientMessage::Task {
-                    request_id,
-                    command: TaskCommand::Get { .. },
+                ClientMessage::Call(Call {
+                    id: request_id,
+                    request: Request::Task(TaskRequest::GetTask(..)),
                     ..
-                } => Some(request_id),
+                }) => Some(request_id),
                 _ => None,
             })
             .expect("the form fetches its description");
-        answer(window, get, Ok(TaskResponse::Task(moved_task(id))));
+        answer(
+            window,
+            Answer::GetTask {
+                id: get,
+                request: TaskId::from_u128(id),
+                outcome: Ok(moved_task(id)),
+            },
+        );
         window.update(|_, cx| view.update(cx, |this, cx| this.choose_task_device(1, cx)));
     };
     stay(window, 7);
@@ -367,21 +376,24 @@ fn a_new_device_for_a_to_do_task_creates_it_there_and_deletes_it_here() {
     let delete = box_sent
         .try_iter()
         .find_map(|message| match message {
-            ClientMessage::Task {
-                request_id,
-                command: TaskCommand::Delete { task },
+            ClientMessage::Call(Call {
+                id: request_id,
+                request: Request::Task(TaskRequest::DeleteTask(task)),
                 ..
-            } if task == TaskId::from_u128(7) => Some(request_id),
+            }) if task == TaskId::from_u128(7) => Some(request_id),
             _ => None,
         })
         .expect("the old Device is asked to delete its copy");
     answer(
         window,
-        delete,
-        Err(condr_core::TaskError::new(
-            condr_core::task_error::TASK_STARTED,
-            "Task 7 is started; archive it first",
-        )),
+        Answer::DeleteTask {
+            id: delete,
+            request: TaskId::from_u128(7),
+            outcome: Err(Failure::new(
+                kind::TASK_STARTED,
+                "Task 7 is started; archive it first",
+            )),
+        },
     );
     assert!(window.read(|app| view.read(app).last_error.is_some()));
     let both = window.read(|app| {
@@ -456,22 +468,23 @@ fn a_start_answer_never_takes_a_form_that_would_lose_text() {
         let request_id = sent
             .try_iter()
             .find_map(|message| match message {
-                ClientMessage::Task {
-                    request_id,
-                    command: TaskCommand::Get { .. },
+                ClientMessage::Call(Call {
+                    id: request_id,
+                    request: Request::Task(TaskRequest::GetTask(..)),
                     ..
-                } => Some(request_id),
+                }) => Some(request_id),
                 _ => None,
             })
             .expect("the form fetches its description");
         let mut full = gui_tasks(window, &view)[&task].clone();
         full.description = Some(String::new());
-        incoming(
+        answered(
             window,
             &view,
-            ServerMessage::Task {
-                request_id,
-                result: Ok(TaskResponse::Task(full)),
+            Answer::GetTask {
+                id: request_id,
+                request: task,
+                outcome: Ok(full),
             },
         );
     };
@@ -487,11 +500,11 @@ fn a_start_answer_never_takes_a_form_that_would_lose_text() {
         click(window, "task-start-button");
         sent.try_iter()
             .find_map(|message| match message {
-                ClientMessage::Task {
-                    request_id,
-                    command: TaskCommand::Start { .. },
+                ClientMessage::Call(Call {
+                    id: request_id,
+                    request: Request::Task(TaskRequest::StartTask(start)),
                     ..
-                } => Some(request_id),
+                }) => Some((request_id, start)),
                 _ => None,
             })
             .expect("Start is sent")
@@ -499,7 +512,7 @@ fn a_start_answer_never_takes_a_form_that_would_lose_text() {
     let started_answer = |window: &mut VisualTestContext,
                           task: TaskId,
                           workspace_id: WorkspaceId,
-                          request_id: u64| {
+                          (request_id, request): (u64, TaskStart)| {
         let mut record = gui_tasks(window, &view)[&task].clone();
         record.workspace = Some(workspace_id);
         event(window, &view, SessionEvent::TaskChanged(record));
@@ -513,12 +526,13 @@ fn a_start_answer_never_takes_a_form_that_would_lose_text() {
                 .tabs()[0];
             (tab.id(), tab.panes()[0].id())
         });
-        incoming(
+        answered(
             window,
             &view,
-            ServerMessage::Task {
-                request_id,
-                result: Ok(TaskResponse::Started {
+            Answer::StartTask {
+                id: request_id,
+                request,
+                outcome: Ok(TaskStarted {
                     workspace_id,
                     tab_id,
                     pane_id,
@@ -570,24 +584,25 @@ fn the_leave_dialogs_save_keeps_the_form_until_its_save_is_in() {
         Some((1, task)),
         "waiting for the answer"
     );
-    let request_id = sent
+    let (request_id, edit) = sent
         .try_iter()
         .find_map(|message| match message {
-            ClientMessage::Task {
-                request_id,
-                command: TaskCommand::Edit { .. },
+            ClientMessage::Call(Call {
+                id: request_id,
+                request: Request::Task(TaskRequest::EditTask(edit)),
                 ..
-            } => Some(request_id),
+            }) => Some((request_id, edit)),
             _ => None,
         })
         .expect("the save is sent");
-    incoming(
+    answered(
         window,
         &view,
-        ServerMessage::Task {
-            request_id,
-            result: Err(condr_core::TaskError::new(
-                condr_core::task_error::INVALID_TASK,
+        Answer::EditTask {
+            id: request_id,
+            request: edit.clone(),
+            outcome: Err(Failure::new(
+                kind::INVALID_TASK,
                 "no repository Workspace is open at /src/api",
             )),
         },
@@ -623,22 +638,20 @@ fn the_leave_dialogs_save_keeps_the_form_until_its_save_is_in() {
             this.tasks.form = None;
             this.connection_mut(1).unwrap().device_tasks.pending.insert(
                 900,
-                crate::app::tasks::TaskRequest::Edit {
+                crate::app::tasks::TaskPurpose::Edit {
                     title: "Fix the login redirect".into(),
                 },
             );
             cx.notify();
         })
     });
-    incoming(
+    answered(
         window,
         &view,
-        ServerMessage::Task {
-            request_id: 900,
-            result: Err(condr_core::TaskError::new(
-                condr_core::task_error::TASK_NOT_FOUND,
-                "no Task 1",
-            )),
+        Answer::EditTask {
+            id: 900,
+            request: edit,
+            outcome: Err(Failure::new(kind::TASK_NOT_FOUND, "no Task 1")),
         },
     );
     assert!(
@@ -664,11 +677,11 @@ fn a_form_loads_its_description_before_typing_and_follows_the_server_where_untou
     let get = |sent: &std::sync::mpsc::Receiver<ClientMessage>| {
         sent.try_iter()
             .find_map(|message| match message {
-                ClientMessage::Task {
-                    request_id,
-                    command: TaskCommand::Get { .. },
+                ClientMessage::Call(Call {
+                    id: request_id,
+                    request: Request::Task(TaskRequest::GetTask(..)),
                     ..
-                } => Some(request_id),
+                }) => Some(request_id),
                 _ => None,
             })
             .expect("the form fetches its description")
@@ -685,15 +698,13 @@ fn a_form_loads_its_description_before_typing_and_follows_the_server_where_untou
         })
     };
     assert!(!loaded(window), "the description waits disabled");
-    incoming(
+    answered(
         window,
         &view,
-        ServerMessage::Task {
-            request_id,
-            result: Err(condr_core::TaskError::new(
-                condr_core::task_error::INTERNAL_ERROR,
-                "the store is busy",
-            )),
+        Answer::GetTask {
+            id: request_id,
+            request: task,
+            outcome: Err(Failure::new(kind::INTERNAL_ERROR, "the store is busy")),
         },
     );
     assert!(window.debug_bounds("task-form-description-error").is_some());
@@ -701,12 +712,13 @@ fn a_form_loads_its_description_before_typing_and_follows_the_server_where_untou
     let request_id = get(&sent);
     let mut full = gui_tasks(window, &view)[&task].clone();
     full.description = Some("Users land on /home.".into());
-    incoming(
+    answered(
         window,
         &view,
-        ServerMessage::Task {
-            request_id,
-            result: Ok(TaskResponse::Task(full.clone())),
+        Answer::GetTask {
+            id: request_id,
+            request: task,
+            outcome: Ok(full.clone()),
         },
     );
     assert!(loaded(window));
@@ -718,12 +730,13 @@ fn a_form_loads_its_description_before_typing_and_follows_the_server_where_untou
     full.description = Some("Users land on /home after signing in.".into());
     event(window, &view, SessionEvent::TaskChanged(full.clone()));
     let request_id = get(&sent);
-    incoming(
+    answered(
         window,
         &view,
-        ServerMessage::Task {
-            request_id,
-            result: Ok(TaskResponse::Task(full.clone())),
+        Answer::GetTask {
+            id: request_id,
+            request: task,
+            outcome: Ok(full.clone()),
         },
     );
     assert_eq!(
@@ -733,12 +746,13 @@ fn a_form_loads_its_description_before_typing_and_follows_the_server_where_untou
     set_title(window, &view, "Fix the login redirect on Safari");
     click(window, "task-form-save");
     let edit = sent.try_iter().find_map(|message| match message {
-        ClientMessage::Task {
-            command: TaskCommand::Edit {
-                title, description, ..
-            },
+        ClientMessage::Call(Call {
+            request:
+                Request::Task(TaskRequest::EditTask(TaskEdit {
+                    title, description, ..
+                })),
             ..
-        } => Some((title, description)),
+        }) => Some((title, description)),
         _ => None,
     });
     assert_eq!(

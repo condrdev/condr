@@ -490,61 +490,65 @@ fn tasks_round_trip_in_records_events_requests_and_replies() {
         assert_eq!(SessionEvent::try_from(wire).unwrap(), event);
     }
     let id = crate::TaskId::from_u128(4);
+    use crate::protocol::{
+        Failure, TaskArchive, TaskCreate, TaskEdit, TaskList, TaskReorder, TaskReply, TaskRequest,
+        TaskStart, TaskStarted, kind,
+    };
     for command in [
-        crate::TaskCommand::Create {
+        TaskRequest::CreateTask(TaskCreate {
             title: "t".into(),
             description: "d".into(),
             repository: None,
-        },
-        crate::TaskCommand::Edit {
+        }),
+        TaskRequest::EditTask(TaskEdit {
             task: id,
             title: None,
             description: Some("d".into()),
             repository: Some(None),
-        },
-        crate::TaskCommand::Edit {
+        }),
+        TaskRequest::EditTask(TaskEdit {
             task: id,
             title: Some("t".into()),
             description: None,
             repository: Some(Some("/src/api".into())),
-        },
-        crate::TaskCommand::Edit {
+        }),
+        TaskRequest::EditTask(TaskEdit {
             task: id,
             title: None,
             description: None,
             repository: None,
-        },
-        crate::TaskCommand::Delete { task: id },
-        crate::TaskCommand::Archive {
+        }),
+        TaskRequest::DeleteTask(id),
+        TaskRequest::ArchiveTask(TaskArchive {
             task: id,
             close_workspace: true,
             remove_worktree: false,
-        },
-        crate::TaskCommand::Restore { task: id },
-        crate::TaskCommand::Reorder { task: id, index: 3 },
-        crate::TaskCommand::Get { task: id },
-        crate::TaskCommand::List { archived: true },
-        crate::TaskCommand::Start {
+        }),
+        TaskRequest::RestoreTask(id),
+        TaskRequest::ReorderTask(TaskReorder { task: id, index: 3 }),
+        TaskRequest::GetTask(id),
+        TaskRequest::ListTasks(TaskList { archived: true }),
+        TaskRequest::StartTask(TaskStart {
             task: id,
             place: None,
             agent: crate::AgentKind::Codex,
             setup: crate::WorktreeSetup::Skip,
-        },
-        crate::TaskCommand::Start {
+        }),
+        TaskRequest::StartTask(TaskStart {
             task: id,
             place: Some(crate::StartPlace::Continue),
             agent: crate::AgentKind::Claude,
             setup: crate::WorktreeSetup::IfApproved,
-        },
-        crate::TaskCommand::Start {
+        }),
+        TaskRequest::StartTask(TaskStart {
             task: id,
             place: Some(crate::StartPlace::Workspace(crate::WorkspaceId::from_u64(
                 2,
             ))),
             agent: crate::AgentKind::OpenCode,
             setup: crate::WorktreeSetup::Run(None),
-        },
-        crate::TaskCommand::Start {
+        }),
+        TaskRequest::StartTask(TaskStart {
             task: id,
             place: Some(crate::StartPlace::NewWorktree {
                 branch: Some("worktree/x".into()),
@@ -557,8 +561,8 @@ fn tasks_round_trip_in_records_events_requests_and_replies() {
             }),
             agent: crate::AgentKind::Copilot,
             setup: crate::WorktreeSetup::Skip,
-        },
-        crate::TaskCommand::Start {
+        }),
+        TaskRequest::StartTask(TaskStart {
             task: id,
             place: Some(crate::StartPlace::NewWorktree {
                 branch: None,
@@ -568,7 +572,7 @@ fn tasks_round_trip_in_records_events_requests_and_replies() {
             }),
             agent: crate::AgentKind::Copilot,
             setup: crate::WorktreeSetup::Run(Some("pnpm install\nmake".into())),
-        },
+        }),
     ] {
         let message = ClientMessage::Task {
             server_id: ServerId(1),
@@ -579,15 +583,19 @@ fn tasks_round_trip_in_records_events_requests_and_replies() {
         assert_eq!(ClientMessage::try_from(wire).unwrap(), message);
     }
     for result in [
-        Ok(crate::TaskResponse::Task(task(1, Some("body")))),
-        Ok(crate::TaskResponse::Tasks(vec![task(1, None)])),
-        Ok(crate::TaskResponse::Started {
+        Ok(TaskReply::Task(task(1, Some("body")))),
+        Ok(TaskReply::Tasks(vec![task(1, None)])),
+        Ok(TaskReply::Started(TaskStarted {
             workspace_id: crate::WorkspaceId::from_u64(1),
             tab_id: crate::TabId::from_u64(2),
             pane_id: crate::PaneId::from_u64(3),
-        }),
-        Ok(crate::TaskResponse::Done),
-        Err(crate::TaskError::new(crate::task_error::TASK_STARTING, "busy").at("workspace")),
+        })),
+        Ok(TaskReply::Done),
+        Err(Failure::new(kind::TASK_STARTING, "busy").with_detail("step", "workspace")),
+        Err(Failure::new(
+            kind::TASK_NOT_FOUND,
+            "no Task 4 on this Device",
+        )),
     ] {
         let message = ServerMessage::Task {
             request_id: 7,

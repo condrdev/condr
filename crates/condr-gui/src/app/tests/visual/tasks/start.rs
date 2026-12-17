@@ -140,10 +140,10 @@ fn start_takes_its_defaults_and_a_successful_start_selects_the_agent() {
     let request_id = sent
         .try_iter()
         .find_map(|message| match message {
-            ClientMessage::Task {
-                request_id,
-                command:
-                    TaskCommand::Start {
+            ClientMessage::Call(Call {
+                id: request_id,
+                request:
+                    Request::Task(TaskRequest::StartTask(TaskStart {
                         task,
                         place:
                             Some(StartPlace::NewWorktree {
@@ -154,9 +154,9 @@ fn start_takes_its_defaults_and_a_successful_start_selects_the_agent() {
                             }),
                         agent: AgentKind::Claude,
                         setup: condr_core::WorktreeSetup::Skip,
-                    },
+                    })),
                 ..
-            } if task == task_id
+            }) if task == task_id
                 && branch.as_deref() == Some("worktree/fix-the-login-redirect")
                 && start.as_deref() == Some("main") =>
             {
@@ -165,13 +165,14 @@ fn start_takes_its_defaults_and_a_successful_start_selects_the_agent() {
             _ => None,
         })
         .expect("Start sends the place and the Agent");
-    incoming(
+    answered(
         window,
         &view,
-        ServerMessage::Task {
-            request_id,
-            result: Err(condr_core::TaskError::new(
-                condr_core::task_error::BRANCH_CHECKED_OUT,
+        Answer::StartTask {
+            id: request_id,
+            request: claude_start(task_id),
+            outcome: Err(Failure::new(
+                kind::BRANCH_CHECKED_OUT,
                 "worktree/fix-the-login-redirect is checked out elsewhere",
             )),
         },
@@ -293,15 +294,15 @@ fn start_takes_its_defaults_and_a_successful_start_selects_the_agent() {
     let request_id = sent
         .try_iter()
         .find_map(|message| match message {
-            ClientMessage::Task {
-                request_id,
-                command:
-                    TaskCommand::Start {
+            ClientMessage::Call(Call {
+                id: request_id,
+                request:
+                    Request::Task(TaskRequest::StartTask(TaskStart {
                         place: Some(StartPlace::Workspace(workspace)),
                         ..
-                    },
+                    })),
                 ..
-            } if workspace == repository_workspace => Some(request_id),
+            }) if workspace == repository_workspace => Some(request_id),
             _ => None,
         })
         .expect("Start sends the Workspace chosen");
@@ -334,12 +335,13 @@ fn start_takes_its_defaults_and_a_successful_start_selects_the_agent() {
     started.starting = false;
     started.workspace = Some(repository_workspace);
     event(window, &view, SessionEvent::TaskChanged(started));
-    incoming(
+    answered(
         window,
         &view,
-        ServerMessage::Task {
-            request_id,
-            result: Ok(TaskResponse::Started {
+        Answer::StartTask {
+            id: request_id,
+            request: claude_start(task_id),
+            outcome: Ok(TaskStarted {
                 workspace_id: repository_workspace,
                 tab_id,
                 pane_id,
@@ -487,7 +489,7 @@ fn a_recovery_bootstrap_forgets_answers_it_dropped_and_asks_again() {
             let connection = this.connection_mut(1).unwrap();
             connection.device_tasks.pending.insert(
                 900,
-                crate::app::tasks::TaskRequest::Edit {
+                crate::app::tasks::TaskPurpose::Edit {
                     title: "Fix the login redirect!".into(),
                 },
             );
@@ -593,4 +595,14 @@ fn agent_answers_land_where_they_were_asked() {
         (true, false),
         "Start's Install: a toast"
     );
+}
+
+/// The request a hand-made Start answer carries; the GUI reads only its id.
+fn claude_start(task: TaskId) -> TaskStart {
+    TaskStart {
+        task,
+        place: None,
+        agent: AgentKind::Claude,
+        setup: condr_core::WorktreeSetup::Skip,
+    }
 }

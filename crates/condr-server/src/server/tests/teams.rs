@@ -4,6 +4,7 @@
 //! `tests/team_cli.rs`.
 
 use super::*;
+use condr_core::protocol::kind;
 use condr_core::{
     AgentKind, DeliveryState, MemberRecord, Role, RunAction, RunTarget, Team, TeamCommand,
     TeamError, TeamLogEvent, TeamResponse, TeamRunId, TeamRunRecord, team_error,
@@ -451,7 +452,7 @@ fn a_stopping_server_closes_no_members() {
         else {
             panic!("a Team reply");
         };
-        assert_eq!(code(result), team_error::SERVER_STOPPING);
+        assert_eq!(code(result), kind::SERVER_STOPPING);
     }
     let state = state.lock().unwrap();
     assert!(panes.iter().all(|pane| state.session.pane(*pane).is_some()));

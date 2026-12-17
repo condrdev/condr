@@ -3,7 +3,11 @@
 
 use super::layout::agent_changed;
 use super::*;
-use condr_core::{StartPlace, TaskCommand, TaskId, TaskResponse};
+use condr_core::protocol::{
+    Answer, Call, Failure, Request, TaskArchive, TaskCreate, TaskEdit, TaskRequest, TaskResponse,
+    TaskStart, TaskStarted, kind,
+};
+use condr_core::{StartPlace, TaskId};
 
 mod archive;
 mod area;
@@ -144,11 +148,11 @@ fn create_task(
     title: &str,
     repository: Option<std::path::PathBuf>,
 ) -> TaskId {
-    let Ok(Ok(TaskResponse::Task(task))) = cli.task(TaskCommand::Create {
+    let Ok(Ok(TaskResponse::CreateTask(task))) = cli.task(TaskRequest::CreateTask(TaskCreate {
         title: title.into(),
         description: format!("{title}, described"),
         repository,
-    }) else {
+    })) else {
         panic!("the Server keeps Tasks");
     };
     task.id
@@ -195,10 +199,19 @@ pub(super) fn incoming(
     view: &Entity<Condr>,
     message: ServerMessage,
 ) {
+    deliver(window, view, Incoming::Message(message));
+}
+
+/// A Call's answer from the Server, made by hand.
+pub(super) fn answered(window: &mut VisualTestContext, view: &Entity<Condr>, answer: Answer) {
+    deliver(window, view, Incoming::Answer(answer));
+}
+
+fn deliver(window: &mut VisualTestContext, view: &Entity<Condr>, incoming: Incoming) {
     window.update(|_, cx| {
         view.update(cx, |this, cx| {
             let generation = this.connection(1).unwrap().connect_generation;
-            this.handle_incoming(1, generation, Incoming::Message(message), cx);
+            this.handle_incoming(1, generation, incoming, cx);
             cx.notify();
         });
     });

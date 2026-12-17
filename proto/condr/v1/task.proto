@@ -8,9 +8,38 @@ import "condr/v1/handshake.proto";
 import "condr/v1/session.proto";
 import "condr/v1/worktree.proto";
 
-// A request about the Server's Tasks (ADR 0068), answered with TaskReply. Any Client may
-// send one, whether or not it said `tasks` in Hello. A Server that predates it answers
-// with the frozen UNSUPPORTED_REQUEST error.
+// The Server's Tasks (ADR 0068, ADR 0104). Any Client may call them, whether or not it
+// said `tasks` in Hello; a Server built without them leaves them out of its Welcome and
+// answers them `unsupported`. Each method's request is the member of `TaskCommand` it
+// stands for, and `TaskRequest`'s `server_id` and `request_id` are only those of its flat
+// `ClientMessage` member, compat(0.3.3): a Call carries its own.
+service TaskService {
+  // A new Task heads To do.
+  rpc CreateTask(TaskCreate) returns (Task);
+  rpc EditTask(TaskEdit) returns (Task);
+  // Only a To do or archived Task.
+  rpc DeleteTask(TaskId) returns (Empty);
+  // Lets go of its Workspace, which closes, with its Managed Worktree, only when asked.
+  rpc ArchiveTask(TaskArchive) returns (Task);
+  // Back in To do.
+  rpc RestoreTask(TaskId) returns (Task);
+  rpc ReorderTask(TaskReorder) returns (Empty);
+  // With its description.
+  rpc GetTask(TaskId) returns (Task);
+  // Without descriptions.
+  rpc ListTasks(TaskList) returns (Tasks);
+  // Answers once the Agent is typed into its new Pane.
+  rpc StartTask(TaskStart) returns (TaskStarted);
+}
+
+// One Task, by its id.
+message TaskId {
+  bytes id = 1;
+}
+
+// A request about the Server's Tasks (ADR 0068), answered with TaskReply: a 0.3.3 Client's
+// flat `TaskService` Call, compat(0.3.3). A Server that predates it answers with the
+// frozen UNSUPPORTED_REQUEST error.
 message TaskRequest {
   uint64 server_id = 1;
   uint64 request_id = 2;

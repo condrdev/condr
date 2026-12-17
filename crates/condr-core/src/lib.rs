@@ -84,8 +84,8 @@ pub use session::{
 #[cfg(feature = "runtime")]
 pub use task::default_task_branch;
 pub use task::{
-    LastPlace, MAX_TASK_DESCRIPTION_BYTES, MAX_TASK_TITLE_BYTES, StartPlace, Task, TaskCommand,
-    TaskError, TaskId, TaskResponse, TaskStatus, task_error,
+    LastPlace, MAX_TASK_DESCRIPTION_BYTES, MAX_TASK_TITLE_BYTES, StartPlace, Task, TaskId,
+    TaskStatus,
 };
 pub use team::{
     DEFAULT_TEAM_MEMBERS, Delivery, DeliveryState, MAX_ROLE_NAME_BYTES, MAX_ROLE_PROMPT_BYTES,

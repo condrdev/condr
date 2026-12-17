@@ -21,13 +21,13 @@ pub const MAX_ROLE_PROMPT_BYTES: usize = 64 * 1024;
 /// A message, in bytes, as `agent prompt` takes one.
 pub const MAX_TEAM_MESSAGE_BYTES: usize = 1024 * 1024;
 
-/// What a failed Team request answers with, as `.error.code` (ADR 0082).
+/// What a failed Team request answers with, as `.error.code` (ADR 0082); a code a Task
+/// shares is one of `protocol::kind`.
 pub mod team_error {
     pub const TEAM_NOT_FOUND: &str = "team_not_found";
     /// A field breaks its rule; the message names it.
     pub const INVALID_TEAM: &str = "invalid_team";
     pub const NAME_TAKEN: &str = "name_taken";
-    pub const WORKSPACE_NOT_FOUND: &str = "workspace_not_found";
     /// The command names no run and the caller's Workspace has none.
     pub const NO_TEAM_RUN: &str = "no_team_run";
     pub const TEAM_RUN_ENDED: &str = "team_run_ended";
@@ -39,14 +39,8 @@ pub mod team_error {
     pub const MEMBER_NOT_FOUND: &str = "member_not_found";
     /// `max_members` Members are running already.
     pub const TEAM_FULL: &str = "team_full";
-    pub const AGENT_UNAVAILABLE: &str = "agent_unavailable";
     pub const INVALID_MESSAGE: &str = "invalid_message";
-    pub const SHELL_NOT_READY: &str = "shell_not_ready";
-    pub const AGENT_START_FAILED: &str = "agent_start_failed";
     pub const BRIEF_FAILED: &str = "brief_failed";
-    pub const UNSUPPORTED_PATH: &str = "unsupported_path";
-    pub const SERVER_STOPPING: &str = "server_stopping";
-    pub const INTERNAL_ERROR: &str = "internal_error";
 }
 
 macro_rules! uuid_id {

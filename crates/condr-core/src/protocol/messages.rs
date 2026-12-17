@@ -111,11 +111,12 @@ pub enum ClientMessage {
         session_id: SessionId,
         workspace_id: WorkspaceId,
     },
-    /// A request about the Server's Tasks (ADR 0068), answered with [`ServerMessage::Task`].
+    /// A 0.3.3 Client's `TaskService` Call (ADR 0068), answered with
+    /// [`ServerMessage::Task`], compat(0.3.3).
     Task {
         server_id: ServerId,
         request_id: u64,
-        command: crate::TaskCommand,
+        command: crate::protocol::TaskRequest,
     },
     /// A request about the Device's Teams or a Team run (ADR 0082), answered with
     /// [`ServerMessage::Team`].
@@ -1153,10 +1154,11 @@ pub enum ServerMessage {
     AgentResult {
         result: Result<AgentResponse, AgentError>,
     },
-    /// The reply to [`ClientMessage::Task`].
+    /// The reply to [`ClientMessage::Task`], compat(0.3.3): its error is a Task's code,
+    /// message and Start's `step`.
     Task {
         request_id: u64,
-        result: Result<crate::TaskResponse, crate::TaskError>,
+        result: Result<TaskReply, crate::protocol::Failure>,
     },
     /// The reply to [`ClientMessage::Team`].
     Team {
@@ -1192,6 +1194,18 @@ pub enum UnknownMessage {
     /// Anything else, possibly the reply something is waiting on: the stronger recovery
     /// that also clears pending requests.
     Reply,
+}
+
+/// A 0.3.3 peer's answer to [`ClientMessage::Task`], each `TaskService` response (ADR
+/// 0104), compat(0.3.3).
+// A one-off reply, never stored in bulk; Windows' larger `PathBuf` is what trips the lint.
+#[allow(clippy::large_enum_variant)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum TaskReply {
+    Task(crate::Task),
+    Tasks(Vec<crate::Task>),
+    Started(crate::protocol::TaskStarted),
+    Done,
 }
 
 /// A 0.3.3 peer's answer to [`ClientMessage::ServerAdmin`], each `AdminService`

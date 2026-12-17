@@ -2,45 +2,13 @@
 //! keeps and starts. A started Task holds one Workspace; nothing stores a state, since To
 //! do, started and archived follow from the fields.
 
-use crate::{AgentKind, PaneId, TabId, WorkspaceId};
+use crate::WorkspaceId;
 use std::path::PathBuf;
 
 /// The largest description a Task holds, in bytes.
 pub const MAX_TASK_DESCRIPTION_BYTES: usize = 64 * 1024;
 /// The longest title, in bytes.
 pub const MAX_TASK_TITLE_BYTES: usize = 1024;
-
-/// What a failed Task request answers with, as `.error.code` (ADR 0068). Messages are for
-/// people; Clients match on these.
-pub mod task_error {
-    pub const TASK_NOT_FOUND: &str = "task_not_found";
-    /// The CLI's: no Task holds the Workspace of the Pane it runs in.
-    pub const NO_TASK: &str = "no_task";
-    pub const TASK_STARTING: &str = "task_starting";
-    pub const TASK_STARTED: &str = "task_started";
-    pub const TASK_ARCHIVED: &str = "task_archived";
-    pub const WORKSPACE_HAS_TASK: &str = "workspace_has_task";
-    pub const WHERE_REQUIRED: &str = "where_required";
-    pub const INVALID_TASK: &str = "invalid_task";
-    pub const WORKSPACE_NOT_FOUND: &str = "workspace_not_found";
-    pub const NO_REPOSITORY: &str = "no_repository";
-    pub const REPOSITORY_NOT_OPEN: &str = "repository_not_open";
-    pub const NO_LAST_PLACE: &str = "no_last_place";
-    pub const FOLDER_MISSING: &str = "folder_missing";
-    pub const BRANCH_CHECKED_OUT: &str = "branch_checked_out";
-    pub const AGENT_UNAVAILABLE: &str = "agent_unavailable";
-    pub const AGENT_UNSUPPORTED: &str = "agent_unsupported";
-    /// The task file's path holds a character an npm `.cmd` shim refuses.
-    pub const UNSUPPORTED_PATH: &str = "unsupported_path";
-    pub const WORKSPACE_FAILED: &str = "workspace_failed";
-    pub const TASK_FILE_FAILED: &str = "task_file_failed";
-    pub const SHELL_NOT_READY: &str = "shell_not_ready";
-    pub const AGENT_START_FAILED: &str = "agent_start_failed";
-    pub const WORKTREE_NOT_REMOVABLE: &str = "worktree_not_removable";
-    pub const SERVER_STOPPING: &str = "server_stopping";
-    /// The Server hit an error of its own; its log has the details.
-    pub const INTERNAL_ERROR: &str = "internal_error";
-}
 
 /// A Task's id: a UUIDv7 its Server gives it, unique across Devices and ordered by when
 /// it was made (ADR 0068). It reads as the hyphenated lowercase form.
@@ -175,93 +143,6 @@ pub enum StartPlace {
         folder: Option<crate::WorktreeFolder>,
         copy_include: bool,
     },
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum TaskCommand {
-    Create {
-        title: String,
-        description: String,
-        repository: Option<PathBuf>,
-    },
-    /// `None` leaves a field as it is; `Some(None)` clears the repository.
-    Edit {
-        task: TaskId,
-        title: Option<String>,
-        description: Option<String>,
-        repository: Option<Option<PathBuf>>,
-    },
-    /// Only a To do or archived Task.
-    Delete {
-        task: TaskId,
-    },
-    Archive {
-        task: TaskId,
-        close_workspace: bool,
-        remove_worktree: bool,
-    },
-    Restore {
-        task: TaskId,
-    },
-    /// Moves a To do Task to `index` among the To do Tasks.
-    Reorder {
-        task: TaskId,
-        index: u32,
-    },
-    /// With its description.
-    Get {
-        task: TaskId,
-    },
-    /// The archived Tasks, or the others; without descriptions.
-    List {
-        archived: bool,
-    },
-    /// `place: None` takes the Server's default (ADR 0068).
-    Start {
-        task: TaskId,
-        place: Option<StartPlace>,
-        agent: AgentKind,
-        /// What a new worktree's declared setup does (ADR 0084).
-        setup: crate::WorktreeSetup,
-    },
-}
-
-// A one-off reply, never stored in bulk; Windows' larger `PathBuf` is what trips the lint.
-#[allow(clippy::large_enum_variant)]
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum TaskResponse {
-    Task(Task),
-    Tasks(Vec<Task>),
-    Started {
-        workspace_id: WorkspaceId,
-        tab_id: TabId,
-        pane_id: PaneId,
-    },
-    Done,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct TaskError {
-    /// One of [`task_error`].
-    pub code: String,
-    pub message: String,
-    /// Which step of a Start failed: `workspace`, `task_file` or `agent`.
-    pub step: Option<String>,
-}
-
-impl TaskError {
-    pub fn new(code: &str, message: impl Into<String>) -> Self {
-        Self {
-            code: code.into(),
-            message: message.into(),
-            step: None,
-        }
-    }
-
-    pub fn at(mut self, step: &str) -> Self {
-        self.step = Some(step.into());
-        self
-    }
 }
 
 /// The branch a New worktree takes by default (ADR 0068): `worktree/<slug>` of the title,

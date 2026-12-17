@@ -1222,3 +1222,205 @@ fn a_worktree_or_repository_call_to_a_0_3_3_server_goes_flat_and_its_reply_finds
         assert_eq!(answered.failure(), None);
     }
 }
+
+fn task_start() -> TaskStart {
+    TaskStart {
+        task: condr_core::TaskId::from_u128(4),
+        place: Some(condr_core::StartPlace::Continue),
+        agent: condr_core::AgentKind::Claude,
+        setup: condr_core::WorktreeSetup::IfApproved,
+    }
+}
+
+fn start_call(id: u64) -> Call {
+    Call {
+        id,
+        server_id: ServerId(7),
+        session_id: SessionId(1),
+        request: TaskRequest::StartTask(task_start()).into(),
+    }
+}
+
+fn started() -> TaskStarted {
+    TaskStarted {
+        workspace_id: WorkspaceId::from_u64(2),
+        tab_id: condr_core::TabId::from_u64(3),
+        pane_id: condr_core::PaneId::from_u64(5),
+    }
+}
+
+/// A Start's failure: the Agent is not on PATH, at the step `agent`.
+fn agent_unavailable() -> Failure {
+    Failure::new(
+        kind::AGENT_UNAVAILABLE,
+        "claude is not executable on the Server's PATH",
+    )
+    .with_detail("step", "agent")
+}
+
+fn written_task() -> condr_core::Task {
+    condr_core::Task {
+        id: condr_core::TaskId::from_u128(4),
+        title: "Write it".into(),
+        description: Some("the details".into()),
+        repository: None,
+        order: 0,
+        archived: false,
+        workspace: None,
+        made_workspace: false,
+        starting: false,
+        last: None,
+    }
+}
+
+/// What the Server hands `TaskService`'s code for `call`.
+fn served_task(call: InboundCall) -> TaskCall {
+    let Request::Task(request) = call.request else {
+        panic!("a Task request is a Task Call");
+    };
+    request.into_call(call.responder)
+}
+
+#[test]
+fn a_task_call_and_its_reply_answer_the_request_they_carry_and_a_failure_keeps_its_step() {
+    for (id, outcome) in [(3, Ok(started())), (4, Err(agent_unavailable()))] {
+        let sent_call = start_call(id);
+        let ClientMessage::Call(received) = round_trip(&ClientMessage::Call(sent_call.clone()))
+        else {
+            panic!("a Call decodes as a Call");
+        };
+        assert_eq!(received, sent_call);
+        let (sent, sink) = sink();
+        let TaskCall::StartTask(request, respond) = served_task(received.inbound(sink)) else {
+            panic!("the Call starts a Task");
+        };
+        assert_eq!(request, task_start());
+        respond.answer(outcome.clone());
+        let [ServerMessage::Reply(reply)] = &sent.take()[..] else {
+            panic!("one Reply answers the Call");
+        };
+        let ServerMessage::Reply(reply) = round_trip(&ServerMessage::Reply(reply.clone())) else {
+            panic!("a Reply decodes as a Reply");
+        };
+        assert_eq!(
+            sent_call.request.answer(reply.id, reply.outcome),
+            Answer::StartTask {
+                id,
+                request: task_start(),
+                outcome,
+            }
+        );
+    }
+}
+
+#[test]
+fn a_0_3_3_clients_task_request_is_answered_as_it_was() {
+    let (sent, sink) = sink();
+    let accept = |command: TaskRequest| {
+        let flat = ClientMessage::Task {
+            server_id: ServerId(7),
+            request_id: 5,
+            command,
+        };
+        let Ok(call) = compat::accept(flat, &sink) else {
+            panic!("a flat Task request is a Call");
+        };
+        assert_eq!((call.server_id, call.session_id), (Some(ServerId(7)), None));
+        call
+    };
+    let task = || TaskRequest::GetTask(condr_core::TaskId::from_u128(4));
+    let TaskCall::GetTask(_, respond) = served_task(accept(task())) else {
+        panic!("the flat request gets a Task");
+    };
+    respond.ok(written_task());
+    let TaskCall::ListTasks(_, respond) =
+        served_task(accept(TaskRequest::ListTasks(TaskList { archived: false })))
+    else {
+        panic!("the flat request lists the Tasks");
+    };
+    respond.ok(vec![written_task().summary()]);
+    let TaskCall::DeleteTask(_, respond) = served_task(accept(TaskRequest::DeleteTask(
+        condr_core::TaskId::from_u128(4),
+    ))) else {
+        panic!("the flat request deletes a Task");
+    };
+    respond.ok(());
+    let TaskCall::StartTask(_, respond) = served_task(accept(TaskRequest::StartTask(task_start())))
+    else {
+        panic!("the flat request starts a Task");
+    };
+    respond.fail(agent_unavailable());
+    // Refused before its method's code: another Server's, or one without Tasks.
+    accept(task())
+        .responder
+        .fail(Failure::new(kind::STALE_SESSION, "unknown Server"));
+    accept(task()).responder.fail(Failure::unsupported());
+    let answers = sent.take();
+    assert_eq!(
+        answers,
+        [
+            ServerMessage::Task {
+                request_id: 5,
+                result: Ok(TaskReply::Task(written_task())),
+            },
+            ServerMessage::Task {
+                request_id: 5,
+                result: Ok(TaskReply::Tasks(vec![written_task().summary()])),
+            },
+            ServerMessage::Task {
+                request_id: 5,
+                result: Ok(TaskReply::Done),
+            },
+            ServerMessage::Task {
+                request_id: 5,
+                result: Err(agent_unavailable()),
+            },
+            ServerMessage::Task {
+                request_id: 5,
+                result: Err(Failure::new(kind::INVALID_TASK, "unknown Server")),
+            },
+            ServerMessage::Error {
+                message: UNSUPPORTED_REQUEST.into(),
+            },
+        ]
+    );
+    for answer in &answers {
+        assert_eq!(&round_trip(answer), answer, "the step crosses the wire");
+    }
+}
+
+#[test]
+fn a_task_call_to_a_0_3_3_server_goes_flat_and_its_reply_answers_it() {
+    assert_eq!(
+        compat::request(&start_call(8)),
+        Some(ClientMessage::Task {
+            server_id: ServerId(7),
+            request_id: 8,
+            command: TaskRequest::StartTask(task_start()),
+        })
+    );
+    for (result, outcome) in [
+        (Ok(TaskReply::Started(started())), Ok(started())),
+        (Err(agent_unavailable()), Err(agent_unavailable())),
+    ] {
+        let Ok(Reply { id, outcome: reply }) = compat::reply(
+            ServerMessage::Task {
+                request_id: 8,
+                result,
+            },
+            |_| None,
+        ) else {
+            panic!("the flat reply answers the Call its id names");
+        };
+        assert_eq!(
+            start_call(8).request.answer(id, reply),
+            Answer::StartTask {
+                id: 8,
+                request: task_start(),
+                outcome,
+            }
+        );
+    }
+    // A Server that predates Tasks refuses them with the bare error that names none.
+    assert!(compat::refused_by_name(&start_call(8).request));
+}

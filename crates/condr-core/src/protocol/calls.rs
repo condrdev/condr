@@ -14,6 +14,7 @@ mod admin;
 mod files;
 mod git;
 mod repository;
+mod task;
 mod worktree;
 
 pub use admin::{
@@ -28,15 +29,18 @@ pub use git::{
     GitOldFileRequest,
 };
 pub use repository::{SaveRepositorySettings, SaveRunConfigurations};
+pub use task::{TaskArchive, TaskCreate, TaskEdit, TaskList, TaskReorder, TaskStart, TaskStarted};
 pub use worktree::WorkspaceQuery;
 
 // The responses' domain types; a message whose domain type has another name is aliased.
 use crate::{
     BrowsedDirectory, CommitDetails, DirectoryListing, FileContent, FileDiff, GitBranches, GitLog,
-    OldFile,
+    OldFile, Task, TaskId,
 };
 /// The full ref names `GetGitCommitBranches` answers.
 pub type BranchNames = Vec<String>;
+/// The Tasks `ListTasks` answers, in order and without descriptions.
+pub type Tasks = Vec<Task>;
 /// Where a worktree's setup stands: `running`, `succeeded`, `failed …` or `skipped …`;
 /// `None` when it has none.
 pub type WorktreeSetupStatus = Option<String>;
@@ -158,6 +162,34 @@ pub mod kind {
     /// A name or entry a file mutation does not take, which a dialog shows under its field
     /// (ADR 0020).
     pub const INVALID_NAME: &str = "invalid_name";
+
+    // A Task's (ADR 0068), which the CLI documents as `.error.code`; a Start's say which
+    // step failed in the detail `step`: `workspace`, `task_file` or `agent`.
+    pub const TASK_NOT_FOUND: &str = "task_not_found";
+    /// The CLI's own: no Task holds the Workspace of the Pane it runs in.
+    pub const NO_TASK: &str = "no_task";
+    pub const TASK_STARTING: &str = "task_starting";
+    pub const TASK_STARTED: &str = "task_started";
+    pub const TASK_ARCHIVED: &str = "task_archived";
+    pub const WORKSPACE_HAS_TASK: &str = "workspace_has_task";
+    pub const WHERE_REQUIRED: &str = "where_required";
+    pub const INVALID_TASK: &str = "invalid_task";
+    pub const NO_REPOSITORY: &str = "no_repository";
+    pub const REPOSITORY_NOT_OPEN: &str = "repository_not_open";
+    pub const NO_LAST_PLACE: &str = "no_last_place";
+    pub const FOLDER_MISSING: &str = "folder_missing";
+    pub const BRANCH_CHECKED_OUT: &str = "branch_checked_out";
+    pub const AGENT_UNSUPPORTED: &str = "agent_unsupported";
+    pub const WORKSPACE_FAILED: &str = "workspace_failed";
+    pub const TASK_FILE_FAILED: &str = "task_file_failed";
+    pub const WORKTREE_NOT_REMOVABLE: &str = "worktree_not_removable";
+
+    // What starting an Agent fails with, a Task's Start or a Team's (ADR 0068, ADR 0082).
+    pub const AGENT_UNAVAILABLE: &str = "agent_unavailable";
+    /// The task file's path holds a character an npm `.cmd` shim refuses.
+    pub const UNSUPPORTED_PATH: &str = "unsupported_path";
+    pub const SHELL_NOT_READY: &str = "shell_not_ready";
+    pub const AGENT_START_FAILED: &str = "agent_start_failed";
 }
 
 /// Where a Server's answers to one connection go.

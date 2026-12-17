@@ -2,7 +2,8 @@ use super::*;
 use condr_core::protocol::{
     AdminRequest, Answer, BrowseDirectory, Call, EncodedPayload, Failure, FileMutationRequest,
     FilesRequest, GitOldFileRequest, GitRequest, PathRequest, RefreshWorkspace, Reply,
-    RepositoryRequest, SaveRunConfigurations, WorkspaceQuery, WorktreeRequest, kind,
+    RepositoryRequest, SaveRunConfigurations, TaskCreate, TaskList, TaskRequest, WorkspaceQuery,
+    WorktreeRequest, kind,
 };
 
 /// ADR 0104: a Call is answered once, with its method's response or a Failure whose kind
@@ -340,5 +341,54 @@ fn a_0_3_3_clients_stop_hears_server_stopping_once() {
     .unwrap();
     assert_eq!(read_server(&mut stream), ServerMessage::ServerStopping);
     assert!(condr_core::protocol::read_message::<_, ServerMessage>(&mut stream).is_err());
+    thread.join().unwrap().unwrap();
+}
+
+/// ADR 0104: a Task Call is answered with its method's response, and a refused one with
+/// a Failure whose kind is the Task's code (ADR 0068).
+#[test]
+fn a_task_call_is_answered_with_its_response_or_its_code() {
+    let (handle, endpoint, thread) = start();
+    let mut connection = ClientConnection::connect_overview(&endpoint, "tasks").unwrap();
+    let create = TaskCreate {
+        title: "Write it".into(),
+        description: "the details".into(),
+        repository: None,
+    };
+    let Answer::CreateTask {
+        request,
+        outcome: Ok(task),
+        ..
+    } = connection
+        .call(TaskRequest::CreateTask(create.clone()))
+        .unwrap()
+    else {
+        panic!("the Task is created");
+    };
+    assert_eq!(request, create);
+    assert_eq!(task.description.as_deref(), Some("the details"));
+    assert_eq!(
+        connection
+            .call(TaskRequest::ListTasks(TaskList { archived: false }))
+            .unwrap(),
+        Answer::ListTasks {
+            id: 2,
+            request: TaskList { archived: false },
+            outcome: Ok(vec![task.summary()]),
+        }
+    );
+    let missing = condr_core::TaskId::from_u128(9);
+    assert_eq!(
+        connection
+            .call(TaskRequest::GetTask(missing))
+            .unwrap()
+            .failure(),
+        Some(&Failure::new(
+            kind::TASK_NOT_FOUND,
+            format!("no Task {missing} on this Device")
+        ))
+    );
+    drop(connection);
+    handle.stop();
     thread.join().unwrap().unwrap();
 }

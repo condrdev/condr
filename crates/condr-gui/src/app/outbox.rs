@@ -122,7 +122,9 @@ mod tests {
                 outbox.request(|server_id, _, request_id| ClientMessage::Task {
                     server_id,
                     request_id,
-                    command: condr_core::TaskCommand::List { archived: false },
+                    command: condr_core::protocol::TaskRequest::ListTasks(
+                        condr_core::protocol::TaskList { archived: false },
+                    ),
                 })
             })
             .collect();

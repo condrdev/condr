@@ -6,7 +6,8 @@
 use super::pane_input::TypeError;
 use super::*;
 use condr_core::agent_discovery::AgentInstallation;
-use condr_core::{AgentKind, SplitDirection, TabId, TaskError, TeamError, task_error};
+use condr_core::protocol::{Failure, kind};
+use condr_core::{AgentKind, SplitDirection, TabId, TeamError};
 
 /// How long a new Pane's shell has to reach its prompt.
 pub(super) const SHELL_READY_TIMEOUT: Duration = Duration::from_secs(30);
@@ -35,32 +36,32 @@ impl LaunchFailure {
     fn answer(self) -> (&'static str, String) {
         match self {
             Self::Unavailable(agent) => (
-                task_error::AGENT_UNAVAILABLE,
+                kind::AGENT_UNAVAILABLE,
                 format!(
                     "{} is not executable on the Server's PATH",
                     agent.spec().executable
                 ),
             ),
             Self::NoInitialPrompt(agent) => (
-                task_error::AGENT_UNAVAILABLE,
+                kind::AGENT_UNAVAILABLE,
                 format!("{} takes no initial prompt", agent.label()),
             ),
-            Self::UnsupportedPath(reason) => (task_error::UNSUPPORTED_PATH, reason),
-            Self::Stopping => (task_error::SERVER_STOPPING, "the Server is stopping".into()),
+            Self::UnsupportedPath(reason) => (kind::UNSUPPORTED_PATH, reason),
+            Self::Stopping => (kind::SERVER_STOPPING, "the Server is stopping".into()),
             Self::ShellNotReady => (
-                task_error::SHELL_NOT_READY,
+                kind::SHELL_NOT_READY,
                 "the shell did not reach its prompt in 30 seconds".into(),
             ),
-            Self::Gone => (task_error::AGENT_START_FAILED, "the Pane closed".into()),
-            Self::Failed(reason) => (task_error::AGENT_START_FAILED, reason),
+            Self::Gone => (kind::AGENT_START_FAILED, "the Pane closed".into()),
+            Self::Failed(reason) => (kind::AGENT_START_FAILED, reason),
         }
     }
 }
 
-impl From<LaunchFailure> for TaskError {
+impl From<LaunchFailure> for Failure {
     fn from(failure: LaunchFailure) -> Self {
         let (code, message) = failure.answer();
-        TaskError::new(code, message)
+        Failure::new(code, message)
     }
 }
 

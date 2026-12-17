@@ -130,11 +130,17 @@ pub(super) fn send_welcome(
     state: &Arc<Mutex<RuntimeState>>,
     refusal: Option<Refusal>,
 ) -> io::Result<()> {
-    let (server_id, session_id) = {
+    let (server_id, session_id, keeps_tasks) = {
         let state = state.lock().or_abort();
-        (state.server_id, state.session_id)
+        (state.server_id, state.session_id, state.tasks.is_some())
     };
-    let welcome = Welcome::new(server_id, session_id, refusal, condr_host::device_name());
+    let mut welcome = Welcome::new(server_id, session_id, refusal, condr_host::device_name());
+    // A build without the store serves no Tasks (ADR 0068).
+    if !keeps_tasks {
+        welcome
+            .methods
+            .retain(|method| !method.starts_with("/condr.v1.TaskService/"));
+    }
     condr_core::protocol::write_message(stream, &welcome)
         .map_err(|error| io::Error::other(error.to_string()))
 }

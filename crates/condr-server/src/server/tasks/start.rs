@@ -7,9 +7,9 @@ use super::super::worktrees::{self, Rollback};
 use super::launch::{self, Placed};
 use super::*;
 use condr_core::WorktreeSetup;
+use condr_core::protocol::{Failure, TaskStarted, kind};
 use condr_core::{
-    AgentKind, StartPlace, TabId, TaskError, TaskId, TaskResponse, branch_is_checked_out,
-    default_task_branch, task_error,
+    AgentKind, StartPlace, TabId, TaskId, branch_is_checked_out, default_task_branch,
 };
 
 /// Where the Start runs, as resolved under the lock.
@@ -64,8 +64,8 @@ impl Drop for Reservation<'_> {
     }
 }
 
-fn error(code: &str, message: impl Into<String>) -> TaskError {
-    TaskError::new(code, message)
+fn error(code: &str, message: impl Into<String>) -> Failure {
+    Failure::new(code, message)
 }
 
 /// Runs one Start to its answer. It belongs to the Server, not to the connection that
@@ -77,13 +77,13 @@ pub(in crate::server) fn start(
     place: Option<StartPlace>,
     agent: AgentKind,
     setup: (WorktreeSetup, Option<ClientWriter>),
-) -> Result<TaskResponse, TaskError> {
+) -> Result<TaskStarted, Failure> {
     let Some(_operation) = lifecycle.begin_operation() else {
-        return Err(error(task_error::SERVER_STOPPING, "the Server is stopping"));
+        return Err(error(kind::SERVER_STOPPING, "the Server is stopping"));
     };
     answer_or_fail(
         || run(state, lifecycle, task, place, agent, setup),
-        |message| Err(error(task_error::INTERNAL_ERROR, message)),
+        |message| Err(error(kind::INTERNAL_ERROR, message)),
     )
 }
 
@@ -94,10 +94,10 @@ fn run(
     place: Option<StartPlace>,
     agent: AgentKind,
     setup: (WorktreeSetup, Option<ClientWriter>),
-) -> Result<TaskResponse, TaskError> {
+) -> Result<TaskStarted, Failure> {
     if agent.spec().initial_prompt.args("").is_none() {
         return Err(error(
-            task_error::AGENT_UNSUPPORTED,
+            kind::AGENT_UNSUPPORTED,
             format!("{} cannot be started on a Task", agent.label()),
         ));
     }
@@ -153,12 +153,12 @@ fn run(
                 setup,
                 &mut made,
             )
-            .map_err(|error| error.at("workspace"))
+            .map_err(|error| error.with_detail("step", "workspace"))
             .and_then(|(workspace_id, tab_id, pane_id)| {
                 #[cfg(test)]
                 RuntimeState::panic_if_injected(state, "task-start", workspace_id.as_u64());
                 write_task_file(&files, &title, &description)
-                    .map_err(|error| error.at("task_file"))?;
+                    .map_err(|error| error.with_detail("step", "task_file"))?;
                 let place = (workspace_id, made.placed.workspace().is_some());
                 if state.lock().or_abort().setup_pending(pane_id) {
                     // A worktree's setup may take minutes and may fail; the Start commits as it
@@ -189,16 +189,16 @@ fn run(
                         place,
                         pane_id,
                     )
-                    .map_err(|error| error.at("agent"))?;
+                    .map_err(|error| error.with_detail("step", "agent"))?;
                 }
-                Ok(TaskResponse::Started {
+                Ok(TaskStarted {
                     workspace_id,
                     tab_id,
                     pane_id,
                 })
             })
         },
-        |message| Err(error(task_error::INTERNAL_ERROR, message)),
+        |message| Err(error(kind::INTERNAL_ERROR, message)),
     );
     // Past the commit point nothing is undone, even after a panic.
     if result.is_err() && !reservation.committed {
@@ -209,8 +209,8 @@ fn run(
     if let Err(failure) = &result {
         tracing::info!(
             task = %id,
-            step = failure.step.as_deref().unwrap_or(""),
-            code = %failure.code,
+            step = failure.details.get("step").map_or("", String::as_str),
+            code = %failure.kind,
             "a Task did not start: {}",
             failure.message
         );
@@ -219,22 +219,22 @@ fn run(
 }
 
 /// A Task a Start may take: neither archived, started nor already starting.
-fn startable(task: &condr_core::Task) -> Result<(), TaskError> {
+fn startable(task: &condr_core::Task) -> Result<(), Failure> {
     if task.archived {
         return Err(error(
-            task_error::TASK_ARCHIVED,
+            kind::TASK_ARCHIVED,
             "restore the Task before starting it",
         ));
     }
     if task.starting {
         return Err(error(
-            task_error::TASK_STARTING,
+            kind::TASK_STARTING,
             format!("Task {} is already starting", task.id),
         ));
     }
     if task.workspace.is_some() {
         return Err(error(
-            task_error::TASK_STARTED,
+            kind::TASK_STARTED,
             format!("Task {} is already started", task.id),
         ));
     }
@@ -251,7 +251,7 @@ impl RuntimeState {
         task: &condr_core::Task,
         place: Option<StartPlace>,
         last_exists: bool,
-    ) -> Result<Plan, TaskError> {
+    ) -> Result<Plan, Failure> {
         let tasks = self.tasks.as_ref().expect("checked by the request");
         let held = |workspace_id: WorkspaceId| {
             tasks
@@ -306,7 +306,7 @@ impl RuntimeState {
         };
         let held_error = |workspace_id: WorkspaceId| {
             error(
-                task_error::WORKSPACE_HAS_TASK,
+                kind::WORKSPACE_HAS_TASK,
                 format!(
                     "Workspace {} belongs to another Task",
                     workspace_id.as_u64()
@@ -317,7 +317,7 @@ impl RuntimeState {
             StartPlace::Continue => {
                 let last = task.last.as_ref().ok_or_else(|| {
                     error(
-                        task_error::NO_LAST_PLACE,
+                        kind::NO_LAST_PLACE,
                         "the Task was never worked, so there is nothing to continue",
                     )
                 })?;
@@ -329,7 +329,7 @@ impl RuntimeState {
                 }
                 if !last_exists {
                     return Err(error(
-                        task_error::FOLDER_MISSING,
+                        kind::FOLDER_MISSING,
                         format!("the folder no longer exists: {}", last.path.display()),
                     ));
                 }
@@ -354,7 +354,7 @@ impl RuntimeState {
             StartPlace::Workspace(workspace_id) => {
                 if self.session.workspace(workspace_id).is_none() {
                     return Err(error(
-                        task_error::WORKSPACE_NOT_FOUND,
+                        kind::WORKSPACE_NOT_FOUND,
                         format!("no Workspace {}", workspace_id.as_u64()),
                     ));
                 }
@@ -373,16 +373,16 @@ impl RuntimeState {
                     .as_ref()
                     .map(super::super::worktrees::folder)
                     .transpose()
-                    .map_err(|reason| error(task_error::UNSUPPORTED_PATH, reason))?;
+                    .map_err(|reason| error(kind::UNSUPPORTED_PATH, reason))?;
                 let repository = task.repository.as_deref().ok_or_else(|| {
                     error(
-                        task_error::NO_REPOSITORY,
+                        kind::NO_REPOSITORY,
                         "a new worktree needs the Task's repository",
                     )
                 })?;
                 let parent = repository_workspace.ok_or_else(|| {
                     error(
-                        task_error::REPOSITORY_NOT_OPEN,
+                        kind::REPOSITORY_NOT_OPEN,
                         format!("open {} first", repository.display()),
                     )
                 })?;
@@ -402,9 +402,9 @@ impl RuntimeState {
     }
 }
 
-fn where_required(task: &condr_core::Task) -> TaskError {
+fn where_required(task: &condr_core::Task) -> Failure {
     error(
-        task_error::WHERE_REQUIRED,
+        kind::WHERE_REQUIRED,
         match &task.repository {
             Some(repository) => format!("open {} first", repository.display()),
             None => "open a Workspace on this Device first".into(),
@@ -423,8 +423,8 @@ fn prepare(
     worktree_root: Option<PathBuf>,
     (setup, requester): (WorktreeSetup, Option<ClientWriter>),
     made: &mut Made<'_>,
-) -> Result<(WorkspaceId, TabId, PaneId), TaskError> {
-    let failed = |message: String| error(task_error::WORKSPACE_FAILED, message);
+) -> Result<(WorkspaceId, TabId, PaneId), Failure> {
+    let failed = |message: String| error(kind::WORKSPACE_FAILED, message);
     let created = |result: LayoutResult, made: &mut Made| match result {
         LayoutResult::WorkspaceCreated {
             workspace_id,
@@ -481,7 +481,7 @@ fn prepare(
             match branch_is_checked_out(&parent, branch) {
                 Ok(true) => {
                     return Err(error(
-                        task_error::BRANCH_CHECKED_OUT,
+                        kind::BRANCH_CHECKED_OUT,
                         format!("branch {branch} is already checked out"),
                     ));
                 }
@@ -540,16 +540,12 @@ fn claimed(
 
 /// `tasks/<id>.md` in the data directory: the title, a blank line and the description,
 /// outside the worktree so `git status` does not show it.
-fn write_task_file(
-    file: &std::path::Path,
-    title: &str,
-    description: &str,
-) -> Result<(), TaskError> {
+fn write_task_file(file: &std::path::Path, title: &str, description: &str) -> Result<(), Failure> {
     // The person's alone, as the store is: owner-only directory and file.
     crate::persistence::write_private_file(file, &format!("{title}\n\n{description}")).map_err(
         |io| {
             error(
-                task_error::TASK_FILE_FAILED,
+                kind::TASK_FILE_FAILED,
                 format!("cannot write {}: {io}", file.display()),
             )
         },
@@ -622,7 +618,7 @@ fn type_agent(
     // The Workspace, and whether this Start made it rather than borrowing it.
     (workspace_id, made_workspace): (WorkspaceId, bool),
     pane_id: PaneId,
-) -> Result<(), TaskError> {
+) -> Result<(), Failure> {
     let installation = launch::installation(state, agent)?;
     launch::start_agent(
         state,

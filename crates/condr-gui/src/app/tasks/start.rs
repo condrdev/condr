@@ -2,7 +2,8 @@
 //! request to the Agent taking it (ADR 0068).
 
 use super::*;
-use condr_core::{StartPlace, TaskCommand, TaskError, TaskId, TaskResponse, task_error};
+use condr_core::protocol::{Failure, TaskRequest, TaskResponse, TaskStart, TaskStarted, kind};
+use condr_core::{StartPlace, TaskId};
 use rust_i18n::t;
 use std::path::Path;
 
@@ -352,13 +353,13 @@ impl Condr {
         let request = self.connection_mut(key).and_then(|connection| {
             connection.device_tasks.send(
                 &mut connection.outbox,
-                TaskCommand::Start {
+                TaskRequest::StartTask(TaskStart {
                     task: task_id,
                     place: Some(place),
                     agent,
                     setup,
-                },
-                TaskRequest::Start(task_id),
+                }),
+                TaskPurpose::Start(task_id),
             )
         });
         if let Some(form) = &mut self.tasks.form {
@@ -372,10 +373,10 @@ impl Condr {
         &mut self,
         key: ConnectionKey,
         task_id: TaskId,
-        result: Result<TaskResponse, TaskError>,
+        result: Result<TaskResponse, Failure>,
         cx: &mut Context<Self>,
     ) {
-        if let Ok(TaskResponse::Started { pane_id, .. }) = result {
+        if let Ok(TaskResponse::StartTask(TaskStarted { pane_id, .. })) = result {
             self.watch_task_start(key, task_id, true, cx);
             // The started Task's card takes the area only from a form that loses nothing
             // by it: none, or this Task's own without changes.
@@ -401,12 +402,12 @@ impl Condr {
             .filter(|form| form.home == Some((key, task_id)));
         match result {
             Ok(_) => {}
-            Err(error) if error.code == task_error::BRANCH_CHECKED_OUT && form.is_some() => {
+            Err(error) if error.is(kind::BRANCH_CHECKED_OUT) && form.is_some() => {
                 let form = form.expect("checked above");
                 form.start.request = None;
                 form.start.branch_error = Some(error.message);
             }
-            Err(error) if error.code == task_error::FOLDER_MISSING && form.is_some() => {
+            Err(error) if error.is(kind::FOLDER_MISSING) && form.is_some() => {
                 let form = form.expect("checked above");
                 form.start.request = None;
                 form.start.folder_missing = true;

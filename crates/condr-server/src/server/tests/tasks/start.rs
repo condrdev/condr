@@ -5,6 +5,7 @@ use super::super::launch::{Fixture, agent_args, wait_for_session};
 use super::*;
 use condr_core::StartPlace;
 use condr_core::agent_discovery::AgentInstallation;
+use condr_core::protocol::{TaskArchive, TaskStart, TaskStarted};
 
 impl Fixture {
     fn file(&self, task: TaskId) -> PathBuf {
@@ -26,11 +27,11 @@ fn new_task(
 ) -> TaskId {
     task_of(
         connection,
-        TaskCommand::Create {
+        TaskRequest::CreateTask(TaskCreate {
             title: title.into(),
             description: "Make it work.\nThen test it.".into(),
             repository: repository.map(std::path::Path::to_path_buf),
-        },
+        }),
     )
     .id
 }
@@ -39,27 +40,27 @@ fn start_task(
     connection: &mut ClientConnection,
     task: TaskId,
     place: Option<StartPlace>,
-) -> Result<(WorkspaceId, condr_core::TabId, PaneId), TaskError> {
+) -> Result<(WorkspaceId, condr_core::TabId, PaneId), Failure> {
     connection
-        .task(TaskCommand::Start {
+        .task(TaskRequest::StartTask(TaskStart {
             task,
             place,
             agent: AgentKind::Claude,
             setup: condr_core::WorktreeSetup::IfApproved,
-        })
+        }))
         .unwrap()
         .map(|response| match response {
-            TaskResponse::Started {
+            TaskResponse::StartTask(TaskStarted {
                 workspace_id,
                 tab_id,
                 pane_id,
-            } => (workspace_id, tab_id, pane_id),
+            }) => (workspace_id, tab_id, pane_id),
             other => panic!("{other:?}"),
         })
 }
 
 fn get(connection: &mut ClientConnection, task: TaskId) -> Task {
-    task_of(connection, TaskCommand::Get { task })
+    task_of(connection, TaskRequest::GetTask(task))
 }
 
 fn branch_exists(repository: &std::path::Path, branch: &str) -> bool {
@@ -139,26 +140,26 @@ fn a_task_starts_in_a_new_tab_with_its_file_and_one_sentence() {
             Some(StartPlace::Workspace(workspace))
         )
         .unwrap_err()
-        .code,
-        task_error::WORKSPACE_HAS_TASK
+        .kind,
+        kind::WORKSPACE_HAS_TASK
     );
     assert_eq!(
-        start_task(&mut connection, other, None).unwrap_err().code,
-        task_error::WHERE_REQUIRED,
+        start_task(&mut connection, other, None).unwrap_err().kind,
+        kind::WHERE_REQUIRED,
         "no Workspace is free"
     );
     assert_eq!(
-        start_task(&mut connection, task, None).unwrap_err().code,
-        task_error::TASK_STARTED
+        start_task(&mut connection, task, None).unwrap_err().kind,
+        kind::TASK_STARTED
     );
 
     let archived = task_of(
         &mut connection,
-        TaskCommand::Archive {
+        TaskRequest::ArchiveTask(TaskArchive {
             task,
             close_workspace: false,
             remove_worktree: false,
-        },
+        }),
     );
     assert!(archived.archived && archived.workspace.is_none() && !archived.made_workspace);
     assert!(!file.exists(), "archiving removes the task file");
@@ -167,8 +168,8 @@ fn a_task_starts_in_a_new_tab_with_its_file_and_one_sentence() {
         "left open"
     );
     assert_eq!(
-        connection.task(TaskCommand::Delete { task }).unwrap(),
-        Ok(TaskResponse::Done)
+        connection.task(TaskRequest::DeleteTask(task)).unwrap(),
+        Ok(TaskResponse::DeleteTask(()))
     );
 }
 
@@ -189,7 +190,7 @@ fn a_new_worktree_runs_its_setup_before_the_agent_and_a_failed_one_keeps_it() {
     run_git(&repository, &["commit", "-q", "-m", "setup"]);
     let start = |connection: &mut ClientConnection, task: TaskId| {
         connection
-            .task(TaskCommand::Start {
+            .task(TaskRequest::StartTask(TaskStart {
                 task,
                 place: Some(StartPlace::NewWorktree {
                     branch: None,
@@ -199,12 +200,14 @@ fn a_new_worktree_runs_its_setup_before_the_agent_and_a_failed_one_keeps_it() {
                 }),
                 agent: AgentKind::Claude,
                 setup: condr_core::WorktreeSetup::Run(None),
-            })
+            }))
             .unwrap()
     };
 
     let task = new_task(&mut connection, "Fix the login bug", Some(&repository));
-    let Ok(TaskResponse::Started { workspace_id, .. }) = start(&mut connection, task) else {
+    let Ok(TaskResponse::StartTask(TaskStarted { workspace_id, .. })) =
+        start(&mut connection, task)
+    else {
         panic!("the Task starts");
     };
     let folder = fixture
@@ -230,7 +233,9 @@ fn a_new_worktree_runs_its_setup_before_the_agent_and_a_failed_one_keeps_it() {
     run_git(&repository, &["commit", "-q", "-am", "failing"]);
     std::fs::remove_file(&args).unwrap();
     let failing = new_task(&mut connection, "Fix the logout bug", Some(&repository));
-    let Ok(TaskResponse::Started { workspace_id, .. }) = start(&mut connection, failing) else {
+    let Ok(TaskResponse::StartTask(TaskStarted { workspace_id, .. })) =
+        start(&mut connection, failing)
+    else {
         panic!("a failed setup still starts the Task");
     };
     assert!(fixture.session().workspace(workspace_id).is_some());
@@ -260,8 +265,11 @@ fn a_start_that_fails_before_typing_undoes_what_it_made() {
         }),
     )
     .unwrap_err();
-    assert_eq!(failed.code, task_error::AGENT_UNAVAILABLE);
-    assert_eq!(failed.step.as_deref(), Some("agent"));
+    assert_eq!(failed.kind, kind::AGENT_UNAVAILABLE);
+    assert_eq!(
+        failed.details.get("step").map(String::as_str),
+        Some("agent")
+    );
     let session = fixture.session();
     assert_eq!(session.workspaces().len(), 1, "the new Workspace closed");
     assert!(!branch_exists(&repository, "worktree/fix-the-login-bug"));
@@ -294,7 +302,10 @@ fn a_start_that_fails_before_typing_undoes_what_it_made() {
         Some(StartPlace::Workspace(repository_workspace)),
     )
     .unwrap_err();
-    assert_eq!(failed.step.as_deref(), Some("agent"));
+    assert_eq!(
+        failed.details.get("step").map(String::as_str),
+        Some("agent")
+    );
     assert_eq!(
         fixture
             .session()
@@ -316,8 +327,8 @@ fn a_start_that_fails_before_typing_undoes_what_it_made() {
             })
         )
         .unwrap_err()
-        .code,
-        task_error::BRANCH_CHECKED_OUT
+        .kind,
+        kind::BRANCH_CHECKED_OUT
     );
     assert!(!get(&mut connection, task).starting);
 }
@@ -435,16 +446,16 @@ fn a_new_worktree_start_commits_and_continue_follows_the_record() {
     assert_eq!(
         start_task(&mut connection, task, Some(StartPlace::Continue))
             .unwrap_err()
-            .code,
-        task_error::FOLDER_MISSING
+            .kind,
+        kind::FOLDER_MISSING
     );
 
     // Back in To do, its file stays until it is deleted.
     let file = fixture.file(task);
     assert!(file.exists());
     assert_eq!(
-        connection.task(TaskCommand::Delete { task }).unwrap(),
-        Ok(TaskResponse::Done)
+        connection.task(TaskRequest::DeleteTask(task)).unwrap(),
+        Ok(TaskResponse::DeleteTask(()))
     );
     assert!(!file.exists(), "deleting removes the task file");
 }
@@ -469,12 +480,12 @@ fn a_second_start_is_refused_and_a_start_outlives_its_requester() {
             &ClientMessage::Task {
                 server_id,
                 request_id,
-                command: TaskCommand::Start {
+                command: TaskRequest::StartTask(TaskStart {
                     task,
                     place: None,
                     agent: AgentKind::Claude,
                     setup: condr_core::WorktreeSetup::IfApproved,
-                },
+                }),
             },
         )
         .unwrap();
@@ -488,7 +499,7 @@ fn a_second_start_is_refused_and_a_start_outlives_its_requester() {
     assert_eq!(answers.iter().filter(|answer| answer.is_ok()).count(), 1);
     assert!(answers.iter().any(|answer| matches!(
         answer,
-        Err(error) if error.code == task_error::TASK_STARTING
+        Err(error) if error.kind == kind::TASK_STARTING
     )));
     agent_args(&args);
     drop(stream);
@@ -505,12 +516,12 @@ fn a_second_start_is_refused_and_a_start_outlives_its_requester() {
         &ClientMessage::Task {
             server_id,
             request_id: 1,
-            command: TaskCommand::Start {
+            command: TaskRequest::StartTask(TaskStart {
                 task: later,
                 place: None,
                 agent: AgentKind::Claude,
                 setup: condr_core::WorktreeSetup::IfApproved,
-            },
+            }),
         },
     )
     .unwrap();
@@ -539,8 +550,11 @@ fn a_data_directory_a_cmd_shim_refuses_fails_the_agent_step() {
     let workspace = fixture.workspace(&mut connection, &folder);
     let task = new_task(&mut connection, "Shim", None);
     let failed = start_task(&mut connection, task, None).unwrap_err();
-    assert_eq!(failed.code, task_error::UNSUPPORTED_PATH);
-    assert_eq!(failed.step.as_deref(), Some("agent"));
+    assert_eq!(failed.kind, kind::UNSUPPORTED_PATH);
+    assert_eq!(
+        failed.details.get("step").map(String::as_str),
+        Some("agent")
+    );
     assert!(failed.message.contains(".cmd shim"));
     assert_eq!(
         fixture.session().workspace(workspace).unwrap().tabs().len(),
@@ -574,7 +588,7 @@ fn a_start_that_panics_undoes_what_it_made() {
         Some(StartPlace::Workspace(workspace)),
     )
     .unwrap_err();
-    assert_eq!(failed.code, task_error::INTERNAL_ERROR);
+    assert_eq!(failed.kind, kind::INTERNAL_ERROR);
     assert_eq!(
         fixture.session().workspace(workspace).unwrap().tabs().len(),
         1,
@@ -588,13 +602,13 @@ fn archive(
     connection: &mut ClientConnection,
     task: TaskId,
     remove_worktree: bool,
-) -> Result<TaskResponse, TaskError> {
+) -> Result<TaskResponse, Failure> {
     connection
-        .task(TaskCommand::Archive {
+        .task(TaskRequest::ArchiveTask(TaskArchive {
             task,
             close_workspace: true,
             remove_worktree,
-        })
+        }))
         .unwrap()
 }
 
@@ -648,7 +662,7 @@ fn archiving_closes_the_workspace_and_removes_a_clean_managed_worktree() {
         .root_directory()
         .to_path_buf();
     std::fs::write(kept_folder.join("notes.txt"), "keep me\n").unwrap();
-    let Ok(TaskResponse::Task(archived)) = archive(&mut connection, kept, true) else {
+    let Ok(TaskResponse::ArchiveTask(archived)) = archive(&mut connection, kept, true) else {
         panic!("archived with its worktree kept")
     };
     assert!(archived.archived);
@@ -657,7 +671,7 @@ fn archiving_closes_the_workspace_and_removes_a_clean_managed_worktree() {
     });
     assert!(kept_folder.join("notes.txt").is_file(), "the changes stay");
 
-    let Ok(TaskResponse::Task(archived)) = archive(&mut connection, task, true) else {
+    let Ok(TaskResponse::ArchiveTask(archived)) = archive(&mut connection, task, true) else {
         panic!("archived")
     };
     assert!(archived.archived && archived.workspace.is_none());
@@ -679,13 +693,13 @@ fn archiving_closes_the_workspace_and_removes_a_clean_managed_worktree() {
     let other = new_task(&mut connection, "Write the notes", None);
     start_task(&mut connection, other, Some(StartPlace::Workspace(plain))).unwrap();
     assert_eq!(
-        archive(&mut connection, other, true).unwrap_err().code,
-        task_error::WORKTREE_NOT_REMOVABLE,
+        archive(&mut connection, other, true).unwrap_err().kind,
+        kind::WORKTREE_NOT_REMOVABLE,
         "only a Managed Worktree is removed"
     );
     assert!(matches!(
         archive(&mut connection, other, false),
-        Ok(TaskResponse::Task(task)) if task.archived
+        Ok(TaskResponse::ArchiveTask(task)) if task.archived
     ));
     wait_for_session(&fixture, |session| session.workspace(plain).is_none());
     assert!(notes.is_dir());
@@ -716,7 +730,7 @@ fn a_server_stopped_mid_start_keeps_the_workspace_without_a_task() {
         &ClientMessage::Task {
             server_id,
             request_id: 1,
-            command: TaskCommand::Start {
+            command: TaskRequest::StartTask(TaskStart {
                 task,
                 place: Some(StartPlace::NewWorktree {
                     branch: None,
@@ -726,7 +740,7 @@ fn a_server_stopped_mid_start_keeps_the_workspace_without_a_task() {
                 }),
                 agent: AgentKind::Claude,
                 setup: condr_core::WorktreeSetup::IfApproved,
-            },
+            }),
         },
     )
     .unwrap();
@@ -743,7 +757,7 @@ fn a_server_stopped_mid_start_keeps_the_workspace_without_a_task() {
             _ => continue,
         }
     };
-    assert_eq!(answer.unwrap_err().code, task_error::SERVER_STOPPING);
+    assert_eq!(answer.unwrap_err().kind, kind::SERVER_STOPPING);
     assert!(folder.is_dir(), "the Workspace it made stays");
     assert!(branch_exists(&repository, "worktree/never-typed"));
     let stored = crate::store_writer::StoreWriter::open(&fixture.root.join("data/server.sqlite"))

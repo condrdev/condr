@@ -34,7 +34,7 @@ pub(in crate::server) fn run(
             } => add_member(state, lifecycle, target, caller, &role, message),
             _ => unreachable!("only a Start and an AddMember run here"),
         },
-        |reason| Err(error(team_error::INTERNAL_ERROR, reason)),
+        |reason| Err(error(kind::INTERNAL_ERROR, reason)),
     )
 }
 
@@ -128,13 +128,13 @@ fn start(
             })
             .ok_or_else(|| {
                 error(
-                    team_error::WORKSPACE_NOT_FOUND,
+                    kind::WORKSPACE_NOT_FOUND,
                     "name the Workspace with --workspace outside a Pane",
                 )
             })?;
         if state.session.workspace(workspace_id).is_none() {
             return Err(error(
-                team_error::WORKSPACE_NOT_FOUND,
+                kind::WORKSPACE_NOT_FOUND,
                 format!("no Workspace has the id {}", workspace_id.as_u64()),
             ));
         }
@@ -172,7 +172,7 @@ fn start(
     let (tab, pane) = held
         .placed
         .open_tab(lifecycle, workspace_id, team.name.clone())
-        .map_err(|reason| error(team_error::AGENT_START_FAILED, reason))?;
+        .map_err(|reason| error(kind::AGENT_START_FAILED, reason))?;
     show_team_log(state, lifecycle, workspace_id, pane);
     held.files = Some(state.lock().or_abort().teams()?.run_directory(context.run));
     let mut events = vec![
@@ -365,7 +365,7 @@ fn add_member(
         }
     });
     let installation = launch::installation(state, role.agent)?;
-    let failed = |reason| error(team_error::AGENT_START_FAILED, reason);
+    let failed = |reason| error(kind::AGENT_START_FAILED, reason);
     let (tab, pane) = match place {
         Place::Split {
             pane,

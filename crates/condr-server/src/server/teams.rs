@@ -4,6 +4,7 @@
 //! when its Agent is at its prompt; the Team log goes only to connections watching it.
 
 use super::*;
+use condr_core::protocol::kind;
 use condr_core::{
     AgentState, Delivery, DeliveryState, MAX_TEAM_MESSAGE_BYTES, MemberRecord, MemberStatus,
     RunAction, RunTarget, TabId, Team, TeamCommand, TeamError, TeamId, TeamLogEntry, TeamLogEvent,
@@ -38,7 +39,7 @@ fn error(code: &str, message: impl Into<String>) -> TeamError {
 }
 
 fn stopping() -> TeamError {
-    error(team_error::SERVER_STOPPING, "the Server is stopping")
+    error(kind::SERVER_STOPPING, "the Server is stopping")
 }
 
 fn now_ms() -> u64 {
@@ -209,21 +210,15 @@ fn check_message(text: &str) -> Result<(), TeamError> {
 
 impl RuntimeState {
     fn teams(&self) -> Result<&Teams, TeamError> {
-        self.teams.as_ref().ok_or_else(|| {
-            error(
-                team_error::INTERNAL_ERROR,
-                "this Server was built without Teams",
-            )
-        })
+        self.teams
+            .as_ref()
+            .ok_or_else(|| error(kind::INTERNAL_ERROR, "this Server was built without Teams"))
     }
 
     fn teams_mut(&mut self) -> Result<&mut Teams, TeamError> {
-        self.teams.as_mut().ok_or_else(|| {
-            error(
-                team_error::INTERNAL_ERROR,
-                "this Server was built without Teams",
-            )
-        })
+        self.teams
+            .as_mut()
+            .ok_or_else(|| error(kind::INTERNAL_ERROR, "this Server was built without Teams"))
     }
 
     /// What one request on the lock does; `Start` and `AddMember` go to `start` instead.
@@ -460,7 +455,7 @@ impl RuntimeState {
         if let Some(file) = &file {
             crate::persistence::write_private_file(file, &message).map_err(|io| {
                 error(
-                    team_error::INTERNAL_ERROR,
+                    kind::INTERNAL_ERROR,
                     format!("cannot write {}: {io}", file.display()),
                 )
             })?;
@@ -1119,7 +1114,7 @@ fn reply_team(
             ServerMessage::Team {
                 request_id,
                 result: Err(TeamError::new(
-                    team_error::INTERNAL_ERROR,
+                    kind::INTERNAL_ERROR,
                     format!("the answer cannot be sent: {error}"),
                 )),
             },

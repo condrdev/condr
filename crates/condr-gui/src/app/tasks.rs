@@ -29,7 +29,7 @@ mod toolbar;
 
 pub(in crate::app) use board::TasksBoard;
 pub(in crate::app) use form::{FormField, TaskForm};
-pub(in crate::app) use requests::{AGENT_WAIT, DeviceTasks, TaskRequest};
+pub(in crate::app) use requests::{AGENT_WAIT, DeviceTasks, TaskPurpose};
 pub(in crate::app) use start::Where;
 // What the submodules share with one another.
 use card::device_tag;

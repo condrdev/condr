@@ -4,7 +4,8 @@
 
 use super::*;
 use crate::widgets::choice::{Choice, ChoiceStyle, open_choice};
-use condr_core::{TaskCommand, TaskId};
+use condr_core::TaskId;
+use condr_core::protocol::{TaskCreate, TaskEdit, TaskRequest};
 use gpui_kit::component::input::TextareaState;
 use rust_i18n::t;
 
@@ -517,30 +518,30 @@ impl Condr {
         let (device, repository, home) = (form.device, form.repository.clone(), form.home);
         let edit = match (home, &form.saved) {
             (Some((home_key, task)), Some(saved)) if home_key == device => {
-                Some(TaskCommand::Edit {
+                Some(TaskRequest::EditTask(TaskEdit {
                     task,
                     title: (title != saved.title).then(|| title.clone()),
                     description: (saved.description.as_ref() != Some(&description))
                         .then(|| description.clone()),
                     repository: (repository != saved.repository).then(|| repository.clone()),
-                })
+                }))
             }
             _ => None,
         };
-        let (command, request) = match edit {
+        let (request, purpose) = match edit {
             Some(edit) => (
                 edit,
-                TaskRequest::Edit {
+                TaskPurpose::Edit {
                     title: title.clone(),
                 },
             ),
             None => (
-                TaskCommand::Create {
+                TaskRequest::CreateTask(TaskCreate {
                     title: title.clone(),
                     description,
                     repository,
-                },
-                TaskRequest::Create {
+                }),
+                TaskPurpose::Create {
                     moved_from: home,
                     title,
                 },
@@ -552,7 +553,7 @@ impl Condr {
         let label = connection.label.clone();
         let sent = connection
             .device_tasks
-            .send(&mut connection.outbox, command, request);
+            .send(&mut connection.outbox, request, purpose);
         if let Some(form) = &mut self.tasks.form {
             match sent {
                 Some(request) => form.saving = Some((device, request)),
@@ -600,8 +601,8 @@ impl Condr {
         }
         let request = connection.device_tasks.send(
             &mut connection.outbox,
-            TaskCommand::Get { task: task_id },
-            TaskRequest::Get(task_id),
+            TaskRequest::GetTask(task_id),
+            TaskPurpose::Get(task_id),
         );
         if let Some(form) = &mut self.tasks.form {
             form.description_request = request;

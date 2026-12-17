@@ -1,5 +1,7 @@
 use super::*;
-use condr_core::protocol::{SaveRepositorySettings, SaveRunConfigurations, WorkspaceQuery};
+use condr_core::protocol::{
+    SaveRepositorySettings, SaveRunConfigurations, TaskResponse, WorkspaceQuery,
+};
 
 impl Condr {
     pub(super) fn handle_incoming(
@@ -229,6 +231,48 @@ impl Condr {
             Answer::StopServer { outcome, .. } => {
                 self.admin_answered(index, outcome.map(AdminResponse::StopServer), cx)
             }
+            Answer::CreateTask { id, outcome, .. } => {
+                self.task_call_answered(key, id, outcome.map(TaskResponse::CreateTask), cx)
+            }
+            Answer::EditTask { id, outcome, .. } => {
+                self.task_call_answered(key, id, outcome.map(TaskResponse::EditTask), cx)
+            }
+            Answer::DeleteTask { id, outcome, .. } => {
+                self.task_call_answered(key, id, outcome.map(TaskResponse::DeleteTask), cx)
+            }
+            Answer::ArchiveTask { id, outcome, .. } => {
+                self.task_call_answered(key, id, outcome.map(TaskResponse::ArchiveTask), cx)
+            }
+            Answer::RestoreTask { id, outcome, .. } => {
+                self.task_call_answered(key, id, outcome.map(TaskResponse::RestoreTask), cx)
+            }
+            Answer::ReorderTask { id, outcome, .. } => {
+                self.task_call_answered(key, id, outcome.map(TaskResponse::ReorderTask), cx)
+            }
+            Answer::GetTask { id, outcome, .. } => {
+                self.task_call_answered(key, id, outcome.map(TaskResponse::GetTask), cx)
+            }
+            Answer::ListTasks { id, outcome, .. } => {
+                self.task_call_answered(key, id, outcome.map(TaskResponse::ListTasks), cx)
+            }
+            Answer::StartTask { id, outcome, .. } => {
+                self.task_call_answered(key, id, outcome.map(TaskResponse::StartTask), cx)
+            }
+        }
+    }
+
+    /// A Task Call's answer, which the Tasks page takes (ADR 0068).
+    fn task_call_answered(
+        &mut self,
+        key: ConnectionKey,
+        id: u64,
+        outcome: Result<TaskResponse, condr_core::protocol::Failure>,
+        cx: &mut Context<Self>,
+    ) -> IncomingEffect {
+        self.task_answered(key, id, outcome, cx);
+        IncomingEffect {
+            notify: true,
+            ..IncomingEffect::default()
         }
     }
 
@@ -380,6 +424,7 @@ impl Condr {
             | ServerMessage::WorktreeSetupStatus { .. }
             | ServerMessage::WorktreeRemoval { .. }
             | ServerMessage::RepositorySettings { .. }
+            | ServerMessage::Task { .. }
             | ServerMessage::Reply(_) => IncomingEffect::default(),
             ServerMessage::WorktreeReady { copy_failures, .. } => {
                 self.worktree_ready(copy_failures, cx);
@@ -405,13 +450,6 @@ impl Condr {
                 notify: self.agent_answered(index, result, cx),
                 ..IncomingEffect::default()
             },
-            ServerMessage::Task { request_id, result } => {
-                self.task_answered(key, request_id, result, cx);
-                IncomingEffect {
-                    notify: true,
-                    ..IncomingEffect::default()
-                }
-            }
             ServerMessage::Team { request_id, result } => {
                 self.team_answered(key, request_id, result, cx);
                 IncomingEffect {

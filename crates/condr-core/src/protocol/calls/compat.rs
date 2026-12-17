@@ -71,6 +71,17 @@ pub fn accept(
             AdminRequest::StopServer(()).into(),
             legacy(admin_answer),
         ),
+        // The Server's Tasks name no Session.
+        ClientMessage::Task {
+            server_id,
+            request_id,
+            command,
+        } => (
+            Some(server_id),
+            None,
+            command.into(),
+            task_answer(request_id),
+        ),
         // The Root Directory chooser's look at the Server's machine names neither.
         ClientMessage::BrowseDirectory { request_id, path } => (
             None,
@@ -386,6 +397,38 @@ fn admin_answer(outcome: Result<Response, Failure>) -> Option<ServerMessage> {
     }))
 }
 
+/// A 0.3.3 Client heard `Task`, its error a Task's code, message and a Start's `step`; a
+/// Server without Tasks refused it with the frozen bare error, as one that predates them.
+fn task_answer(request_id: u64) -> Legacy {
+    legacy(move |outcome| {
+        let result = match outcome {
+            Ok(Response::Task(response)) => Ok(match response {
+                TaskResponse::CreateTask(task)
+                | TaskResponse::EditTask(task)
+                | TaskResponse::ArchiveTask(task)
+                | TaskResponse::RestoreTask(task)
+                | TaskResponse::GetTask(task) => TaskReply::Task(task),
+                TaskResponse::ListTasks(tasks) => TaskReply::Tasks(tasks),
+                TaskResponse::StartTask(started) => TaskReply::Started(started),
+                TaskResponse::DeleteTask(()) | TaskResponse::ReorderTask(()) => TaskReply::Done,
+            }),
+            // A Respond answers only as its own method.
+            Ok(_) => Err(Failure::internal()),
+            Err(failure) if failure.is(kind::UNSUPPORTED) => {
+                return Some(ServerMessage::Error {
+                    message: failure.message,
+                });
+            }
+            // It named another Server, which a Task request refused as invalid.
+            Err(failure) if failure.is(kind::STALE_SESSION) => {
+                Err(Failure::new(kind::INVALID_TASK, failure.message))
+            }
+            Err(failure) => Err(failure),
+        };
+        Some(ServerMessage::Task { request_id, result })
+    })
+}
+
 fn legacy(
     answer: impl FnOnce(Result<Response, Failure>) -> Option<ServerMessage> + Send + 'static,
 ) -> Legacy {
@@ -440,6 +483,13 @@ pub fn request(call: &Call) -> Option<ClientMessage> {
         Request::Worktree(request) => return Some(worktree_request(request, workspace)),
         Request::Repository(request) => return Some(repository_request(request, workspace)),
         Request::Admin(request) => return Some(admin_request(server_id, request)),
+        Request::Task(command) => {
+            return Some(ClientMessage::Task {
+                server_id,
+                request_id: id,
+                command,
+            });
+        }
     };
     Some(match request {
         GitRequest::GetGitDiff(request) => workspace(
@@ -600,7 +650,7 @@ fn admin_request(server_id: ServerId, request: AdminRequest) -> ClientMessage {
 /// when it is not one: the Call whose id it carries, or for a `ServerAdmin` answer, which
 /// carries none, the oldest of its method that `in_flight` finds. Its error is only a
 /// message, so its kind is [`kind::REJECTED`], but for a file mutation's, whose variant
-/// names its kind.
+/// names its kind, and a Task's, which carries its code.
 #[allow(clippy::result_large_err)]
 pub fn reply(
     message: ServerMessage,
@@ -681,6 +731,14 @@ pub fn reply(
         ServerMessage::RepositorySettings {
             request_id, result, ..
         } => legacy_reply(request_id, result),
+        // Its error carries the Task's code as its kind, and a Start's `step`.
+        ServerMessage::Task { request_id, result } => match result {
+            Ok(TaskReply::Task(task)) => answered(request_id, Ok(task)),
+            Ok(TaskReply::Tasks(tasks)) => answered(request_id, Ok(tasks)),
+            Ok(TaskReply::Started(started)) => answered(request_id, Ok(started)),
+            Ok(TaskReply::Done) => answered(request_id, Ok(())),
+            Err(failure) => answered::<()>(request_id, Err(failure)),
+        },
         message => return Err(message),
     })
 }
@@ -720,7 +778,11 @@ pub fn refused_bare(request: &Request) -> bool {
 
 /// Whether a bare [`UNSUPPORTED_REQUEST`] error may answer `request`: a 0.3.0 Server
 /// refuses a request it lacks with one that names no request, and it lacks the change
-/// marks' old side (ADR 0050), compat(0.3.0).
+/// marks' old side (ADR 0050) and Tasks (ADR 0068), compat(0.3.0); a 0.3.3 Server built
+/// without Tasks refuses theirs alike.
 pub fn refused_by_name(request: &Request) -> bool {
-    matches!(request, Request::Git(GitRequest::GetGitOldFile(_)))
+    matches!(
+        request,
+        Request::Git(GitRequest::GetGitOldFile(_)) | Request::Task(_)
+    )
 }

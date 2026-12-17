@@ -737,13 +737,13 @@ fn tasks(
         ),
         ("修复输入法的候选框位置", ""),
     ] {
-        let Ok(Ok(condr_core::TaskResponse::Task(task))) =
-            admin.task(condr_core::TaskCommand::Create {
+        let Ok(Ok(condr_core::protocol::TaskResponse::CreateTask(task))) = admin.task(
+            condr_core::protocol::TaskRequest::CreateTask(condr_core::protocol::TaskCreate {
                 title: title.into(),
                 description: description.into(),
                 repository: None,
-            })
-        else {
+            }),
+        ) else {
             panic!("the Server keeps Tasks");
         };
         created.push(task);

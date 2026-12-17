@@ -4,8 +4,11 @@
 //! Workspace closes.
 
 use super::*;
-use condr_core::{LastPlace, Task, TaskCommand, TaskError, TaskId, TaskResponse};
-use condr_core::{MAX_TASK_DESCRIPTION_BYTES, MAX_TASK_TITLE_BYTES, task_error};
+use condr_core::protocol::{
+    Failure, Respond, TaskArchive, TaskCall, TaskCreate, TaskEdit, TaskList, TaskReorder,
+    TaskStart, kind,
+};
+use condr_core::{LastPlace, MAX_TASK_DESCRIPTION_BYTES, MAX_TASK_TITLE_BYTES, Task, TaskId};
 use std::collections::{BTreeMap, HashMap};
 
 /// A Start, from reserving its Task to the Agent taking it (ADR 0068).
@@ -134,19 +137,16 @@ impl Tasks {
     }
 }
 
-fn not_found(id: TaskId) -> TaskError {
-    TaskError::new(
-        task_error::TASK_NOT_FOUND,
-        format!("no Task {id} on this Device"),
-    )
+fn not_found(id: TaskId) -> Failure {
+    Failure::new(kind::TASK_NOT_FOUND, format!("no Task {id} on this Device"))
 }
 
-fn invalid(message: impl Into<String>) -> TaskError {
-    TaskError::new(task_error::INVALID_TASK, message)
+fn invalid(message: impl Into<String>) -> Failure {
+    Failure::new(kind::INVALID_TASK, message)
 }
 
 /// A title as kept: trimmed, one line, and not too long.
-fn valid_title(title: &str) -> Result<String, TaskError> {
+fn valid_title(title: &str) -> Result<String, Failure> {
     let title = title.trim();
     if title.is_empty() {
         return Err(invalid("a Task needs a title"));
@@ -162,7 +162,7 @@ fn valid_title(title: &str) -> Result<String, TaskError> {
     Ok(title.to_owned())
 }
 
-fn valid_description(description: &str) -> Result<(), TaskError> {
+fn valid_description(description: &str) -> Result<(), Failure> {
     if description.len() > MAX_TASK_DESCRIPTION_BYTES {
         return Err(invalid("a description is at most 64 KiB"));
     }
@@ -176,11 +176,14 @@ impl RuntimeState {
             .expect("Task requests reach only a Server that keeps Tasks")
     }
 
+    /// The Server's Tasks; once a stopping Server has taken them, none.
+    fn kept_tasks(&mut self) -> Result<&mut Tasks, Failure> {
+        self.tasks.as_mut().ok_or_else(stopping_server)
+    }
+
     /// The Task `id`; once a stopping Server has taken its Tasks, none.
-    pub(super) fn task_mut(&mut self, id: TaskId) -> Result<&mut Task, TaskError> {
-        self.tasks
-            .as_mut()
-            .ok_or_else(stopping_server)?
+    pub(super) fn task_mut(&mut self, id: TaskId) -> Result<&mut Task, Failure> {
+        self.kept_tasks()?
             .items
             .get_mut(&id)
             .ok_or_else(|| not_found(id))
@@ -264,111 +267,119 @@ impl RuntimeState {
             .flatten()
     }
 
-    /// Answers every Task command but Start and an Archive that closes its Workspace,
-    /// which take their time off the lock.
-    pub(super) fn task_command(&mut self, command: TaskCommand) -> Result<TaskResponse, TaskError> {
-        if self.tasks.is_none() {
-            return Err(stopping_server());
+    // The Task requests answered under the lock: every one but Start and an Archive that
+    // closes its Workspace, which take their time off it.
+
+    pub(super) fn create_task(&mut self, request: TaskCreate) -> Result<Task, Failure> {
+        let TaskCreate {
+            title,
+            description,
+            repository,
+        } = request;
+        self.kept_tasks()?;
+        let title = valid_title(&title)?;
+        valid_description(&description)?;
+        if let Some(repository) = &repository {
+            self.valid_repository(repository)?;
         }
-        match command {
-            TaskCommand::Create {
-                title,
-                description,
-                repository,
-            } => {
-                let title = valid_title(&title)?;
-                valid_description(&description)?;
-                if let Some(repository) = &repository {
-                    self.valid_repository(repository)?;
-                }
-                let tasks = self.tasks_mut();
-                let id = TaskId::from_uuid(uuid::Uuid::now_v7());
-                let task = Task {
-                    id,
-                    title,
-                    description: Some(description),
-                    repository,
-                    order: tasks.top(),
-                    archived: false,
-                    workspace: None,
-                    made_workspace: false,
-                    starting: false,
-                    last: None,
-                };
-                tasks.items.insert(id, task.clone());
-                self.task_changed(id);
-                Ok(TaskResponse::Task(task))
-            }
-            TaskCommand::Edit {
-                task: id,
-                title,
-                description,
-                repository,
-            } => {
-                let title = title.as_deref().map(valid_title).transpose()?;
-                if let Some(description) = &description {
-                    valid_description(description)?;
-                }
-                if let Some(Some(repository)) = &repository {
-                    self.valid_repository(repository)?;
-                }
-                let task = self.task_mut(id)?;
-                if let Some(title) = title {
-                    task.title = title;
-                }
-                if let Some(description) = description {
-                    task.description = Some(description);
-                }
-                if let Some(repository) = repository {
-                    task.repository = repository;
-                }
-                let task = task.clone();
-                self.task_changed(id);
-                Ok(TaskResponse::Task(task))
-            }
-            TaskCommand::Delete { task: id } => {
-                let task = self.task_mut(id)?;
-                refuse_busy(task)?;
-                self.tasks_mut().items.remove(&id);
-                self.tasks_mut().persist(id);
-                self.forget_task_team_runs(id);
-                self.publish_background(SessionEvent::TaskRemoved { task: id });
-                Ok(TaskResponse::Done)
-            }
-            TaskCommand::Archive { task: id, .. } => {
-                if self.task_mut(id)?.starting {
-                    return Err(starting(id));
-                }
-                Ok(TaskResponse::Task(self.archive(id)))
-            }
-            TaskCommand::Restore { task: id } => {
-                let top = self.tasks_mut().top();
-                let task = self.task_mut(id)?;
-                if task.archived {
-                    task.archived = false;
-                    task.order = top;
-                    self.task_changed(id);
-                }
-                Ok(TaskResponse::Task(self.task_mut(id)?.clone()))
-            }
-            TaskCommand::Reorder { task: id, index } => {
-                let task = self.task_mut(id)?;
-                if task.archived {
-                    return Err(TaskError::new(
-                        task_error::TASK_ARCHIVED,
-                        "only a Task in To do moves",
-                    ));
-                }
-                refuse_busy(task)?;
-                self.reorder(id, index as usize);
-                Ok(TaskResponse::Done)
-            }
-            TaskCommand::Get { task: id } => Ok(TaskResponse::Task(self.task_mut(id)?.clone())),
-            TaskCommand::List { archived } => {
-                Ok(TaskResponse::Tasks(self.tasks_mut().summaries(archived)))
-            }
-            TaskCommand::Start { .. } => Err(invalid("a Start is answered off the lock")),
+        let tasks = self.tasks_mut();
+        let id = TaskId::from_uuid(uuid::Uuid::now_v7());
+        let task = Task {
+            id,
+            title,
+            description: Some(description),
+            repository,
+            order: tasks.top(),
+            archived: false,
+            workspace: None,
+            made_workspace: false,
+            starting: false,
+            last: None,
+        };
+        tasks.items.insert(id, task.clone());
+        self.task_changed(id);
+        Ok(task)
+    }
+
+    pub(super) fn edit_task(&mut self, request: TaskEdit) -> Result<Task, Failure> {
+        let TaskEdit {
+            task: id,
+            title,
+            description,
+            repository,
+        } = request;
+        self.kept_tasks()?;
+        let title = title.as_deref().map(valid_title).transpose()?;
+        if let Some(description) = &description {
+            valid_description(description)?;
         }
+        if let Some(Some(repository)) = &repository {
+            self.valid_repository(repository)?;
+        }
+        let task = self.task_mut(id)?;
+        if let Some(title) = title {
+            task.title = title;
+        }
+        if let Some(description) = description {
+            task.description = Some(description);
+        }
+        if let Some(repository) = repository {
+            task.repository = repository;
+        }
+        let task = task.clone();
+        self.task_changed(id);
+        Ok(task)
+    }
+
+    pub(super) fn delete_task(&mut self, id: TaskId) -> Result<(), Failure> {
+        let task = self.task_mut(id)?;
+        refuse_busy(task)?;
+        self.tasks_mut().items.remove(&id);
+        self.tasks_mut().persist(id);
+        self.forget_task_team_runs(id);
+        self.publish_background(SessionEvent::TaskRemoved { task: id });
+        Ok(())
+    }
+
+    /// Archives `id`; its Workspace stays open.
+    pub(super) fn archive_task(&mut self, id: TaskId) -> Result<Task, Failure> {
+        if self.task_mut(id)?.starting {
+            return Err(starting(id));
+        }
+        Ok(self.archive(id))
+    }
+
+    pub(super) fn restore_task(&mut self, id: TaskId) -> Result<Task, Failure> {
+        let top = self.kept_tasks()?.top();
+        let task = self.task_mut(id)?;
+        if task.archived {
+            task.archived = false;
+            task.order = top;
+            self.task_changed(id);
+        }
+        Ok(self.task_mut(id)?.clone())
+    }
+
+    pub(super) fn reorder_task(&mut self, request: TaskReorder) -> Result<(), Failure> {
+        let TaskReorder { task: id, index } = request;
+        let task = self.task_mut(id)?;
+        if task.archived {
+            return Err(Failure::new(
+                kind::TASK_ARCHIVED,
+                "only a Task in To do moves",
+            ));
+        }
+        refuse_busy(task)?;
+        self.reorder(id, index as usize);
+        Ok(())
+    }
+
+    pub(super) fn get_task(&mut self, id: TaskId) -> Result<Task, Failure> {
+        Ok(self.task_mut(id)?.clone())
+    }
+
+    pub(super) fn list_tasks(&mut self, archived: bool) -> Result<Vec<Task>, Failure> {
+        Ok(self.kept_tasks()?.summaries(archived))
     }
 
     /// Archives `id`, letting go of its Workspace, which stays open (ADR 0068).
@@ -421,7 +432,7 @@ impl RuntimeState {
     }
 
     /// A Task's repository: the root of a repository Workspace open on this Device.
-    fn valid_repository(&self, path: &std::path::Path) -> Result<(), TaskError> {
+    fn valid_repository(&self, path: &std::path::Path) -> Result<(), Failure> {
         let open = path.is_absolute()
             && self
                 .session
@@ -438,101 +449,57 @@ impl RuntimeState {
     }
 }
 
-fn stopping_server() -> TaskError {
-    TaskError::new(task_error::SERVER_STOPPING, "the Server is stopping")
+fn stopping_server() -> Failure {
+    Failure::new(kind::SERVER_STOPPING, "the Server is stopping")
 }
 
-fn starting(id: TaskId) -> TaskError {
-    TaskError::new(task_error::TASK_STARTING, format!("Task {id} is starting"))
+fn starting(id: TaskId) -> Failure {
+    Failure::new(kind::TASK_STARTING, format!("Task {id} is starting"))
 }
 
 /// Refuses a Task that is starting or started, which only archiving ends.
-fn refuse_busy(task: &Task) -> Result<(), TaskError> {
+fn refuse_busy(task: &Task) -> Result<(), Failure> {
     if task.starting {
         return Err(starting(task.id));
     }
     if task.workspace.is_some() {
-        return Err(TaskError::new(
-            task_error::TASK_STARTED,
+        return Err(Failure::new(
+            kind::TASK_STARTED,
             format!("Task {} is started; archive it first", task.id),
         ));
     }
     Ok(())
 }
 
-pub(super) fn reply_task(
-    outbound: &ClientWriter,
-    request_id: u64,
-    result: Result<TaskResponse, TaskError>,
-) -> bool {
-    let message = ServerMessage::Task { request_id, result };
-    match frame_message(&message) {
-        Ok(data) => outbound.send_reliable(data) == Err(ReliableSendError::Disconnected),
-        Err(error) => queue_message(
-            outbound,
-            ServerMessage::Task {
-                request_id,
-                result: Err(invalid(format!("the answer cannot be sent: {error}"))),
+/// One `TaskService` Call (ADR 0104), to a Server that keeps Tasks: `calls` answers the
+/// others. Says whether the connection must close.
+pub(super) fn serve(requester: &Requester, call: TaskCall) -> bool {
+    let state = || requester.state.lock().or_abort();
+    match call {
+        TaskCall::CreateTask(request, respond) => {
+            let result = state().create_task(request);
+            respond.answer(result)
+        }
+        TaskCall::EditTask(request, respond) => {
+            let result = state().edit_task(request);
+            respond.answer(result)
+        }
+        TaskCall::DeleteTask(task, respond) => {
+            respond.answer(removing(requester, task, |state| state.delete_task(task)))
+        }
+        TaskCall::ArchiveTask(
+            TaskArchive {
+                task,
+                close_workspace: true,
+                remove_worktree,
             },
-        ),
-    }
-}
-
-/// One `ClientMessage::Task`. Says whether the connection must close.
-pub(super) fn handle_task_request(
-    requester: &Requester,
-    server_id: ServerId,
-    request_id: u64,
-    command: TaskCommand,
-) -> bool {
-    let Requester {
-        state,
-        lifecycle,
-        layouts,
-        outbound,
-        ..
-    } = requester;
-    {
-        let state = state.lock().or_abort();
-        // A build without the store answers as a Server that predates Tasks.
-        if state.tasks.is_none() {
-            return queue_message(
-                outbound,
-                ServerMessage::Error {
-                    message: condr_core::protocol::UNSUPPORTED_REQUEST.into(),
-                },
-            );
-        }
-        if server_id != state.server_id {
-            return reply_task(outbound, request_id, Err(invalid("unknown Server")));
-        }
-    }
-    match command {
-        TaskCommand::Start {
-            task,
-            place,
-            agent,
-            setup,
-        } => {
-            let (state, lifecycle, outbound) =
-                (Arc::clone(state), Arc::clone(lifecycle), outbound.clone());
-            thread::spawn(move || {
-                let asks = Some(outbound.clone());
-                let result = start::start(&state, &lifecycle, task, place, agent, (setup, asks));
-                reply_task(&outbound, request_id, result);
-            });
-            false
-        }
-        TaskCommand::Archive {
-            task,
-            close_workspace: true,
-            remove_worktree,
-        } => {
+            respond,
+        ) => {
             let (state, lifecycle, layouts, outbound) = (
-                Arc::clone(state),
-                Arc::clone(lifecycle),
-                layouts.clone(),
-                outbound.clone(),
+                Arc::clone(&requester.state),
+                Arc::clone(&requester.lifecycle),
+                requester.layouts.clone(),
+                requester.outbound.clone(),
             );
             thread::spawn(move || {
                 archive_and_close(
@@ -540,32 +507,81 @@ pub(super) fn handle_task_request(
                     &lifecycle,
                     &layouts,
                     &outbound,
-                    request_id,
+                    respond,
                     task,
                     remove_worktree,
                 )
             });
             false
         }
-        command => {
-            let removed = match &command {
-                TaskCommand::Delete { task } | TaskCommand::Archive { task, .. } => Some(*task),
-                _ => None,
-            };
-            let (result, file) = {
-                let mut state = state.lock().or_abort();
-                let result = state.task_command(command);
-                let file = removed.and_then(|task| Some(state.tasks.as_ref()?.file(task)));
-                (result, file)
-            };
-            if result.is_ok()
-                && let Some(file) = file
-            {
-                remove_task_file(&file);
-            }
-            reply_task(outbound, request_id, result)
+        TaskCall::ArchiveTask(TaskArchive { task, .. }, respond) => {
+            respond.answer(removing(requester, task, |state| state.archive_task(task)))
+        }
+        TaskCall::RestoreTask(task, respond) => {
+            let result = state().restore_task(task);
+            respond.answer(result)
+        }
+        TaskCall::ReorderTask(request, respond) => {
+            let result = state().reorder_task(request);
+            respond.answer(result)
+        }
+        TaskCall::GetTask(task, respond) => {
+            let result = state().get_task(task);
+            respond.answer(result)
+        }
+        TaskCall::ListTasks(TaskList { archived }, respond) => {
+            let result = state().list_tasks(archived);
+            respond.answer(result)
+        }
+        TaskCall::StartTask(
+            TaskStart {
+                task,
+                place,
+                agent,
+                setup,
+            },
+            respond,
+        ) => {
+            let (state, lifecycle, outbound) = (
+                Arc::clone(&requester.state),
+                Arc::clone(&requester.lifecycle),
+                requester.outbound.clone(),
+            );
+            thread::spawn(move || {
+                let asks = Some(outbound);
+                respond.answer(start::start(
+                    &state,
+                    &lifecycle,
+                    task,
+                    place,
+                    agent,
+                    (setup, asks),
+                ));
+            });
+            false
         }
     }
+}
+
+/// `change`, a Delete or an Archive of `task`, under the lock; once it is done the Task's
+/// file goes too.
+fn removing<T>(
+    requester: &Requester,
+    task: TaskId,
+    change: impl FnOnce(&mut RuntimeState) -> Result<T, Failure>,
+) -> Result<T, Failure> {
+    let (result, file) = {
+        let mut state = requester.state.lock().or_abort();
+        let result = change(&mut state);
+        let file = state.tasks.as_ref().map(|tasks| tasks.file(task));
+        (result, file)
+    };
+    if result.is_ok()
+        && let Some(file) = file
+    {
+        remove_task_file(&file);
+    }
+    result
 }
 
 /// An archived or deleted Task's file goes with it (ADR 0068).
@@ -585,27 +601,27 @@ pub(super) fn archive_and_close(
     lifecycle: &Arc<ServerLifecycle>,
     layouts: &ClientLayouts,
     outbound: &ClientWriter,
-    request_id: u64,
+    respond: Respond<Task>,
     id: TaskId,
     remove_worktree: bool,
 ) {
     let Some(_operation) = lifecycle.begin_operation() else {
-        reply_task(outbound, request_id, Err(stopping_server()));
+        respond.fail(stopping_server());
         return;
     };
     let archived = answer_or_fail(
         || archive_for_close(state, id, remove_worktree),
-        |message| Err(TaskError::new(task_error::INTERNAL_ERROR, message)),
+        |message| Err(Failure::new(kind::INTERNAL_ERROR, message)),
     );
     let (task, close, file, kept) = match archived {
         Ok(archived) => archived,
-        Err(error) => {
-            reply_task(outbound, request_id, Err(error));
+        Err(failure) => {
+            respond.fail(failure);
             return;
         }
     };
     remove_task_file(&file);
-    reply_task(outbound, request_id, Ok(TaskResponse::Task(task)));
+    respond.ok(task);
     // A worktree that cannot go stays, and its Workspace closes all the same (ADR 0085).
     let mut kept = kept;
     if let Some(command) = close {
@@ -648,7 +664,7 @@ fn archive_for_close(
     state: &Arc<Mutex<RuntimeState>>,
     id: TaskId,
     remove_worktree: bool,
-) -> Result<(Task, Option<LayoutCommand>, PathBuf, Option<String>), TaskError> {
+) -> Result<(Task, Option<LayoutCommand>, PathBuf, Option<String>), Failure> {
     let planned = {
         let mut state = state.lock().or_abort();
         state
@@ -667,8 +683,8 @@ fn archive_for_close(
                             .and_then(|workspace| workspace.worktree())
                             .filter(|association| association.is_managed())
                             .ok_or_else(|| {
-                                TaskError::new(
-                                    task_error::WORKTREE_NOT_REMOVABLE,
+                                Failure::new(
+                                    kind::WORKTREE_NOT_REMOVABLE,
                                     "only a Managed Worktree is removed",
                                 )
                             })?;

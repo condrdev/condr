@@ -534,11 +534,10 @@ fn an_older_server_answers_feature_unavailable() {
         let (mut stream, _) = listener.accept().unwrap();
         let _: ClientHandshake = read_message(&mut stream).unwrap();
         let (server_id, session_id) = (ServerId(1), SessionId(1));
-        write_message(
-            &mut stream,
-            &Welcome::new(server_id, session_id, None, "old".into()),
-        )
-        .unwrap();
+        // A Welcome without methods: a Server that predates Calls.
+        let mut welcome = Welcome::new(server_id, session_id, None, "old".into());
+        welcome.methods.clear();
+        write_message(&mut stream, &welcome).unwrap();
         let request: ClientMessage = read_message(&mut stream).unwrap();
         assert!(matches!(request, ClientMessage::OverviewRequest { .. }));
         write_message(
