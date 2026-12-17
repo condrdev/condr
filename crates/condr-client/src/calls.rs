@@ -7,12 +7,14 @@ use condr_core::protocol::{
     Answer, Call, ClientMessage, Failure, Reply, Request, ServerMessage, UNSUPPORTED_REQUEST,
     Welcome, compat, kind,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, PoisonError};
 
 pub struct CallTable {
     /// The Server's `Welcome` named its methods, so it takes Calls.
     calls: bool,
+    /// The methods its `Welcome` named; any other is answered here, never sent.
+    methods: HashSet<String>,
     pending: Mutex<HashMap<u64, Request>>,
 }
 
@@ -29,6 +31,7 @@ impl CallTable {
     pub fn new(welcome: &Welcome) -> Self {
         Self {
             calls: !welcome.methods.is_empty(),
+            methods: welcome.methods.iter().cloned().collect(),
             pending: Mutex::default(),
         }
     }
@@ -37,10 +40,12 @@ impl CallTable {
     // The answer goes straight to its owner, never kept.
     #[allow(clippy::result_large_err)]
     pub fn send(&self, call: Call) -> Result<ClientMessage, Answer> {
-        let message = if self.calls {
+        let message = if !self.calls {
+            compat::request(&call)
+        } else if self.methods.contains(call.request.method()) {
             Some(ClientMessage::Call(call.clone()))
         } else {
-            compat::request(&call)
+            None
         };
         match message {
             Some(message) => {
@@ -169,6 +174,26 @@ mod tests {
             result: Ok(condr_core::OldFile::None),
         };
         assert!(matches!(table.receive(legacy), Received::Message(_)));
+    }
+
+    #[test]
+    fn a_method_the_servers_welcome_did_not_name_is_answered_unsent() {
+        let mut welcome = welcome(true);
+        welcome
+            .methods
+            .retain(|method| method != old_file(0).request.method());
+        let table = CallTable::new(&welcome);
+        let Err(answer) = table.send(old_file(3)) else {
+            panic!("a method the Server lacks is not sent");
+        };
+        assert_eq!(answer.id(), 3);
+        assert!(answer.failure().unwrap().is(kind::UNSUPPORTED));
+        // Nothing waits on it: a Reply with its id is no Call's.
+        let reply = ServerMessage::Reply(Reply {
+            id: 3,
+            outcome: Err(Failure::unsupported()),
+        });
+        assert!(matches!(table.receive(reply), Received::Failure(_)));
     }
 
     #[test]
