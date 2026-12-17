@@ -1173,7 +1173,7 @@ fn the_agent_integrations_page_shows_each_agents_hooks_state() {
 #[test]
 fn the_pairing_card_shows_one_code_and_follows_the_route_the_host_and_the_device() {
     use condr_core::protocol::{
-        Answer, SaveListen, SaveP2p, ServerClientInfo, ServerClients, ServerInvite,
+        Answer, Failure, SaveListen, SaveP2p, ServerClientInfo, ServerClients, ServerInvite,
     };
     let _serial_guard = acquire_visual_test_lock();
     let mut cx = TestAppContext::single();
@@ -1230,25 +1230,62 @@ fn the_pairing_card_shows_one_code_and_follows_the_route_the_host_and_the_device
     reach(window, true, true);
     assert!(window.debug_bounds("pairing-show-code").is_some());
 
-    // A refused request stops the button's spinner; so does an answer, below.
+    // Another command's failure leaves the button's spinner and a restart's reconnect be.
     let requested = |window: &mut VisualTestContext| {
         window.read(|app| view.read(app).connection(1).unwrap().admin.invite_requested)
     };
+    let restarting = |window: &mut VisualTestContext| {
+        window.read(|app| {
+            view.read(app)
+                .connection(1)
+                .unwrap()
+                .reconnect_deadline
+                .is_some()
+        })
+    };
     window.update(|_, cx| {
         view.update(cx, |this, cx| {
-            this.connection_mut(1).unwrap().admin.invite_requested = true;
-            let generation = this.connection(1).unwrap().connect_generation;
+            let connection = this.connection_mut(1).unwrap();
+            connection.admin.invite_requested = true;
+            connection.reconnect_deadline = Some(Instant::now() + TEST_TIMEOUT);
+            let generation = connection.connect_generation;
             this.handle_incoming(
                 1,
                 generation,
                 Incoming::Message(ServerMessage::Error {
-                    message: "Condr Cloud could not be reached".into(),
+                    message: "Workspace not found".into(),
+                }),
+                cx,
+            );
+            this.handle_incoming(
+                1,
+                generation,
+                Incoming::Failure(Failure::new("invalid", "not a valid setting")),
+                cx,
+            );
+        })
+    });
+    assert!(requested(window) && restarting(window));
+    // A refused admin request stops both; so does an answer, below.
+    window.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            let generation = this.connection(1).unwrap().connect_generation;
+            this.handle_incoming(
+                1,
+                generation,
+                Incoming::Answer(Answer::CreateInvite {
+                    id: 1,
+                    request: (),
+                    outcome: Err(Failure::new(
+                        "unavailable",
+                        "Condr Cloud could not be reached",
+                    )),
                 }),
                 cx,
             );
         })
     });
-    assert!(!requested(window));
+    assert!(!requested(window) && !restarting(window));
     // The refusal's toast would cover the card's buttons clicked below.
     window.run_until_parked();
     window.update(|window, cx| window.clear_notifications(cx));

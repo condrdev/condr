@@ -448,6 +448,12 @@ pub fn answered_by_stopping(request: &Request) -> bool {
     )
 }
 
+/// Whether a 0.3.3 Server's bare error may answer `request`: that Server refuses an admin
+/// command with one that names no request.
+pub fn refused_bare(request: &Request) -> bool {
+    matches!(request, Request::Admin(_))
+}
+
 /// Whether a bare [`UNSUPPORTED_REQUEST`] error may answer `request`: a 0.3.0 Server
 /// refuses a request it lacks with one that names no request, and it lacks the change
 /// marks' old side (ADR 0050), compat(0.3.0).

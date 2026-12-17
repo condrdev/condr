@@ -24,15 +24,6 @@ impl ConnectionInstallError {
 }
 
 impl Condr {
-    /// The Device at `index` refused or failed a command: a restart or an invite it asked
-    /// for is not happening, and the person is told why.
-    pub(super) fn command_refused(&mut self, index: usize, message: String, cx: &mut App) {
-        let connection = &mut self.connections[index];
-        connection.reconnect_deadline = None;
-        connection.admin.abandon_requests();
-        self.report_error(message, cx);
-    }
-
     /// Asks the Server to restart and reconnects once it has stopped. The Server answers
     /// and says `ServerStopping`, or refuses; either way the Pair device page shows the
     /// outcome.

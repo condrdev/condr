@@ -163,7 +163,7 @@ impl DeviceAdmin {
             .any(|client| client.fingerprint == fingerprint)
     }
 
-    /// The Server refused a command, or the connection ended: an invite asked for is not
+    /// An admin command failed, or the connection ended: an invite asked for is not
     /// coming.
     pub(in crate::app) fn abandon_requests(&mut self) {
         self.invite_requested = false;
@@ -203,7 +203,8 @@ impl Condr {
     }
 
     /// An `AdminService` answer from the Device at `index`; the Settings window shows it.
-    /// A refusal is a refused command, as the bare `Error` it was before Calls.
+    /// After a failure, a restart or an invite asked for is not happening, and the person
+    /// is told why.
     pub(super) fn admin_answered(
         &mut self,
         index: usize,
@@ -220,7 +221,12 @@ impl Condr {
                     settings.update(cx, |_, cx| cx.notify());
                 }
             }
-            Err(failure) => self.command_refused(index, failure.message, cx),
+            Err(failure) => {
+                let connection = &mut self.connections[index];
+                connection.reconnect_deadline = None;
+                connection.admin.abandon_requests();
+                self.report_error(failure.message, cx);
+            }
         }
         IncomingEffect {
             notify: true,

@@ -5,7 +5,7 @@
 
 use condr_core::protocol::{
     Answer, Call, ClientMessage, Failure, Reply, Request, ServerMessage, UNSUPPORTED_REQUEST,
-    Welcome, compat,
+    Welcome, compat, kind,
 };
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
@@ -64,6 +64,16 @@ impl CallTable {
                     Some(id) => Reply {
                         id,
                         outcome: Err(Failure::unsupported()),
+                    },
+                    None => return Received::Message(ServerMessage::Error { message }),
+                }
+            }
+            // A 0.3.3 Server refuses an admin command with an error that names none.
+            ServerMessage::Error { message } if !self.calls => {
+                match self.oldest(compat::refused_bare) {
+                    Some(id) => Reply {
+                        id,
+                        outcome: Err(Failure::new(kind::REJECTED, message)),
                     },
                     None => return Received::Message(ServerMessage::Error { message }),
                 }
@@ -188,6 +198,31 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn a_0_3_3_servers_bare_error_answers_the_oldest_admin_call() {
+        use condr_core::protocol::AdminRequest;
+        let table = CallTable::new(&welcome(false));
+        let error = || ServerMessage::Error {
+            message: "no invite now".into(),
+        };
+        table.send(old_file(2)).unwrap();
+        assert!(
+            matches!(table.receive(error()), Received::Message(_)),
+            "a Git Call's errors carry its id, so the bare one is someone else's"
+        );
+        let invite = Call {
+            request: AdminRequest::CreateInvite(()).into(),
+            ..old_file(4)
+        };
+        table.send(invite).unwrap();
+        let Received::Answer(answer) = table.receive(error()) else {
+            panic!("the error answers the admin Call in flight");
+        };
+        assert!(matches!(answer, Answer::CreateInvite { id: 4, .. }));
+        assert!(answer.failure().unwrap().is(kind::REJECTED));
+        assert!(matches!(table.receive(error()), Received::Message(_)));
     }
 
     /// compat(0.3.0)

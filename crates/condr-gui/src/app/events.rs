@@ -168,10 +168,9 @@ impl Condr {
             }
             Incoming::Message(message) => message,
             Incoming::Answer(answer) => return self.call_answered(key, index, answer, cx),
-            // A Call sent without an id failed, such as a setting's: nothing waits on it,
-            // and it is a refused command, as the bare `Error` it was before Calls.
+            // A Call sent without an id failed, such as a setting's: nothing waits on it.
             Incoming::Failure(failure) => {
-                self.command_refused(index, failure.message, cx);
+                self.report_error(failure.message, cx);
                 return IncomingEffect {
                     notify: true,
                     ..IncomingEffect::default()
@@ -272,7 +271,7 @@ impl Condr {
                 }
             }
             ServerMessage::Error { message } => {
-                self.command_refused(index, message, cx);
+                self.report_error(message, cx);
                 IncomingEffect {
                     notify: true,
                     ..IncomingEffect::default()
