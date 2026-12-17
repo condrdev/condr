@@ -562,8 +562,10 @@ fn server_restart_restores_structure_with_fresh_terminal_state() {
         expected
     );
 
-    // The first server's socket path and bind lock are released as its thread winds down;
-    // under parallel test load that can trail the join briefly, so retry the address race.
+    // The first server's socket path and bind lock are released as its thread winds down,
+    // and on Windows its connection's pipe instance as that connection's thread does, which
+    // `run` does not wait for: a new listener is denied while one is open. Under parallel
+    // test load that can trail the join briefly, so retry the address race.
     let replacement_config = ServerConfig::at_socket(endpoint.as_local_path().unwrap())
         .with_snapshot_path(snapshot_path)
         .with_data_directory(directory.join("data"));
@@ -572,7 +574,9 @@ fn server_restart_restores_structure_with_fresh_terminal_state() {
         match BoundServer::bind(replacement_config.clone()) {
             Ok(server) => break server,
             Err(error)
-                if error.kind() == io::ErrorKind::AddrInUse && Instant::now() < bind_deadline =>
+                if (error.kind() == io::ErrorKind::AddrInUse
+                    || (cfg!(windows) && error.kind() == io::ErrorKind::PermissionDenied))
+                    && Instant::now() < bind_deadline =>
             {
                 thread::sleep(Duration::from_millis(20));
             }
