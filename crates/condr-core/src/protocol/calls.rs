@@ -14,6 +14,8 @@ mod admin;
 mod agent;
 mod files;
 mod git;
+mod layout;
+mod pane;
 mod repository;
 mod task;
 mod team;
@@ -31,6 +33,8 @@ pub use git::{
     GitBranchesRequest, GitCommitBranchesRequest, GitCommitRequest, GitDiffRequest, GitLogRequest,
     GitOldFileRequest,
 };
+pub use layout::LayoutApplied;
+pub use pane::{PaneText, ReadPane};
 pub use repository::{SaveRepositorySettings, SaveRunConfigurations};
 pub use task::{TaskArchive, TaskCreate, TaskEdit, TaskList, TaskReorder, TaskStart, TaskStarted};
 pub use team::{TeamLog, TeamMemberStarted, TeamRunRequest, TeamRunResponse, TeamSent, TeamStart};
@@ -176,6 +180,11 @@ pub mod kind {
     /// A name or entry a file mutation does not take, which a dialog shows under its field
     /// (ADR 0020).
     pub const INVALID_NAME: &str = "invalid_name";
+    /// A Managed Worktree's teardown ran and failed or ran out of time, so its removal may
+    /// go on without it (ADR 0085).
+    pub const TEARDOWN_FAILED: &str = "teardown_failed";
+    /// The Pane is not there, or no longer.
+    pub const PANE_NOT_FOUND: &str = "pane_not_found";
 
     // A Task's (ADR 0068), which the CLI documents as `.error.code`; a Start's say which
     // step failed in the detail `step`: `workspace`, `task_file` or `agent`.

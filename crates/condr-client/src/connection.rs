@@ -6,9 +6,9 @@ use crate::calls::{CallTable, Received};
 use condr_core::protocol::{
     AgentRequest, AgentResponse, Answer, BootstrapAssembler, Call, ClientHandshake, ClientMessage,
     EncodedPayload, Failure, FramingError, GitBranchesRequest, GitRequest, Hello, LayoutCommand,
-    LayoutResult, PROTOCOL_VERSION, Refusal, Request, ServerMessage, SessionBootstrap,
-    SessionEvent, SessionOverview, TaskRequest, TaskResponse, TeamRequest, TeamResponse, Welcome,
-    WorkspaceQuery, WorktreeRequest, compat, kind,
+    LayoutRequest, LayoutResult, PROTOCOL_VERSION, PaneRequest, ReadPane, Refusal, Request,
+    ServerMessage, SessionBootstrap, SessionEvent, SessionOverview, TaskRequest, TaskResponse,
+    TeamRequest, TeamResponse, Welcome, WorkspaceQuery, WorktreeRequest, compat, kind,
 };
 use condr_core::{PaneId, Session, TerminalCommand};
 use std::collections::HashSet;
@@ -387,20 +387,15 @@ impl<S: ServerStream> ClientConnection<S> {
     }
 
     /// The last `lines` rows of a Pane, scrollback included.
-    pub fn read_pane(&mut self, pane_id: PaneId, lines: u32) -> io::Result<String> {
-        let message = ClientMessage::ReadPane {
-            server_id: self.overview.server_id,
-            session_id: self.overview.session_id,
-            pane_id,
-            lines,
-        };
-        self.request(&message, |_, reply| match reply {
-            ServerMessage::PaneText {
-                pane_id: read,
-                text,
-            } if read == pane_id => Some(Ok(text)),
-            _ => None,
-        })
+    pub fn read_pane(
+        &mut self,
+        pane_id: PaneId,
+        lines: u32,
+    ) -> io::Result<Result<String, Failure>> {
+        match self.call(PaneRequest::ReadPane(ReadPane { pane_id, lines }))? {
+            Answer::ReadPane { outcome, .. } => Ok(outcome.map(|read| read.text)),
+            _ => unreachable!("a Call is answered as its own method"),
+        }
     }
 
     /// One Call to the Agents; a start, a wait, or a prompt that waits answers once the
@@ -419,42 +414,32 @@ impl<S: ServerStream> ClientConnection<S> {
         })
     }
 
-    /// Returns the command's actual created IDs, retaining its authoritative layout event.
-    pub fn layout(&mut self, command: LayoutCommand) -> io::Result<Result<LayoutResult, String>> {
-        let request_id = self.next_id();
-        let message = ClientMessage::Layout {
-            server_id: self.overview.server_id,
-            session_id: self.overview.session_id,
-            request_id,
-            command,
-        };
-        self.request(&message, |connection, reply| match reply {
-            ServerMessage::LayoutApplied {
-                request_id: applied,
-                result,
-                ..
-            } if applied == request_id => Some(Ok(Ok(result))),
-            ServerMessage::LayoutRejected {
-                request_id: rejected,
-                reason,
-                ..
-            } if rejected == request_id => Some(Ok(Err(reason))),
-            ServerMessage::Event {
-                sequence,
-                event:
-                    SessionEvent::LayoutChanged {
-                        snapshot,
-                        zoomed_panes,
-                    },
-                ..
-            } => {
-                connection.overview.sequence = sequence;
-                connection.overview.snapshot = snapshot;
-                connection.overview.zoomed_panes = zoomed_panes;
-                None
-            }
-            _ => None,
-        })
+    /// Returns the command's actual created IDs, retaining its authoritative layout event,
+    /// which comes before the answer (ADR 0010).
+    pub fn layout(&mut self, command: LayoutCommand) -> io::Result<Result<LayoutResult, Failure>> {
+        let answer = self.call_with(
+            LayoutRequest::ApplyLayout(command),
+            |connection, message| {
+                if let ServerMessage::Event {
+                    sequence,
+                    event:
+                        SessionEvent::LayoutChanged {
+                            snapshot,
+                            zoomed_panes,
+                        },
+                    ..
+                } = message
+                {
+                    connection.overview.sequence = sequence;
+                    connection.overview.snapshot = snapshot;
+                    connection.overview.zoomed_panes = zoomed_panes;
+                }
+            },
+        )?;
+        match answer {
+            Answer::ApplyLayout { outcome, .. } => Ok(outcome.map(|applied| applied.result)),
+            _ => unreachable!("a Call is answered as its own method"),
+        }
     }
 
     /// The notices heard since last taken, such as a branch a removal kept.
@@ -464,6 +449,15 @@ impl<S: ServerStream> ClientConnection<S> {
 
     /// One Call (ADR 0104), read until its answer, keeping the notices heard meanwhile.
     pub fn call(&mut self, request: impl Into<Request>) -> io::Result<Answer> {
+        self.call_with(request, |_, _| {})
+    }
+
+    /// [`Self::call`], handing `heard` each other message that arrives before the answer.
+    fn call_with(
+        &mut self,
+        request: impl Into<Request>,
+        mut heard: impl FnMut(&mut Self, ServerMessage),
+    ) -> io::Result<Answer> {
         let id = self.next_id();
         let call = Call {
             id,
@@ -488,7 +482,11 @@ impl<S: ServerStream> ClientConnection<S> {
                 Received::Message(ServerMessage::SubscriptionRejected { reason, .. }) => {
                     Some(Err(io::Error::other(reason)))
                 }
-                _ => None,
+                Received::Message(message) => {
+                    heard(connection, message);
+                    None
+                }
+                Received::Answer(_) => None,
             }
         })
     }

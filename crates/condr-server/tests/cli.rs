@@ -707,7 +707,10 @@ fn worktree_remove_forces_deletes_the_branch_and_runs_an_approved_teardown() {
         })
         .unwrap()
         .unwrap_err();
-    assert!(refused.contains("changed after the dialog"), "{refused}");
+    assert!(
+        refused.message.contains("changed after the dialog"),
+        "{refused}"
+    );
     assert!(folder.is_dir());
     assert!(!repository.join("torn-down").exists());
     std::fs::write(folder.join("scratch.txt"), "unsaved\n").unwrap();

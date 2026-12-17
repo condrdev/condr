@@ -26,6 +26,8 @@ pub enum ClientMessage {
         server_id: ServerId,
         nonce: u64,
     },
+    /// A 0.3.3 Client's `LayoutService` Call (ADR 0104), answered with
+    /// [`ServerMessage::LayoutApplied`] or [`ServerMessage::LayoutRejected`], compat(0.3.3).
     Layout {
         server_id: ServerId,
         session_id: SessionId,
@@ -48,8 +50,9 @@ pub enum ClientMessage {
         format: ClipboardImageFormat,
         bytes: Vec<u8>,
     },
-    /// The last `lines` rows of a Pane as plain text, scrollback included: how the CLI
-    /// and agents read a terminal.
+    /// A 0.3.3 Client's `PaneService` Call (ADR 0104), answered with
+    /// [`ServerMessage::PaneText`] or refused with a bare [`ServerMessage::Error`],
+    /// compat(0.3.3).
     ReadPane {
         server_id: ServerId,
         session_id: SessionId,
@@ -688,7 +691,8 @@ pub struct GitBaseChanges {
     pub behind: u32,
 }
 
-/// What a Client may do about a refused Layout request beyond showing its reason.
+/// What a Client may do about a refused Layout request beyond showing its reason: the
+/// kind of a 0.3.3 peer's Layout Failure, compat(0.3.3).
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum LayoutRejection {
     #[default]
@@ -985,6 +989,7 @@ pub enum ServerMessage {
         nonce: u64,
         sequence: u64,
     },
+    /// The refusal of [`ClientMessage::Layout`], compat(0.3.3).
     LayoutRejected {
         server_id: ServerId,
         session_id: SessionId,
@@ -992,6 +997,8 @@ pub enum ServerMessage {
         reason: String,
         kind: LayoutRejection,
     },
+    /// The reply to [`ClientMessage::Layout`], after its `LayoutChanged` event (ADR 0010),
+    /// compat(0.3.3).
     LayoutApplied {
         server_id: ServerId,
         session_id: SessionId,
@@ -1004,7 +1011,7 @@ pub enum ServerMessage {
         text: Option<String>,
     },
     /// The reply to [`ClientMessage::ReadPane`]: rows joined by newline, trailing blank
-    /// rows dropped.
+    /// rows dropped, compat(0.3.3).
     PaneText {
         pane_id: PaneId,
         text: String,

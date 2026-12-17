@@ -1,11 +1,12 @@
 //! Layout on the wire: the commands that change Workspaces, Tabs and Panes, and their
-//! answers.
+//! answers, `LayoutService`'s messages (ADR 0104).
 
 use super::session::{pane_direction, split_direction};
 use super::worktree::{
     decode_worktree_folder, decode_worktree_setup, encode_worktree_folder, encode_worktree_setup,
 };
 use super::*;
+use crate::protocol::calls::{self as domain, CallPayload};
 use crate::protocol::{LayoutCommand, LayoutResult};
 use crate::{PaneId, TabId, Viewer, WorkspaceId};
 
@@ -532,4 +533,35 @@ pub(super) fn encode_layout_rejection(kind: crate::protocol::LayoutRejection) ->
         crate::protocol::LayoutRejection::Other => super::LayoutRejection::Unspecified,
         crate::protocol::LayoutRejection::TeardownFailed => super::LayoutRejection::TeardownFailed,
     }) as i32
+}
+
+impl CallPayload for LayoutCommand {
+    type Wire = super::LayoutCommand;
+
+    fn to_wire(&self) -> Result<super::LayoutCommand, String> {
+        self.try_into()
+    }
+
+    fn from_wire(wire: super::LayoutCommand) -> WireResult<Self> {
+        wire.try_into()
+    }
+}
+
+impl CallPayload for domain::LayoutApplied {
+    type Wire = LayoutApplied;
+
+    fn to_wire(&self) -> Result<LayoutApplied, String> {
+        Ok(LayoutApplied {
+            sequence: self.sequence,
+            result: Some((&self.result).into()),
+            ..Default::default()
+        })
+    }
+
+    fn from_wire(wire: LayoutApplied) -> WireResult<Self> {
+        Ok(Self {
+            sequence: wire.sequence,
+            result: required(wire.result, "layout result")?.try_into()?,
+        })
+    }
 }

@@ -1,4 +1,5 @@
 use super::*;
+use condr_core::protocol::{Failure, PaneCall, PaneText, ReadPane, Respond, kind};
 
 impl RuntimeState {
     /// What a leaving Client held: its focus is lost, its held mouse button released and
@@ -361,41 +362,24 @@ pub(super) fn command(
     }
 }
 
-/// `ReadPane`: the last `lines` rows of a Pane as plain text, scrollback included.
-pub(super) fn read_pane(
-    requester: &Requester,
-    server_id: ServerId,
-    session_id: SessionId,
-    pane_id: PaneId,
-    lines: u32,
-) -> bool {
-    let outbound = &requester.outbound;
-    let state = &requester.state;
-    let state = state.lock().or_abort();
-    let error = if server_id != state.server_id {
-        Some("unknown Server")
-    } else if session_id != state.session_id {
-        Some("unknown Session")
-    } else if state.terminals.get(pane_id).is_none() {
-        Some("unknown Pane")
-    } else {
-        None
-    };
-    match error {
-        Some(message) => queue_message(
-            outbound,
-            ServerMessage::Error {
-                message: message.into(),
-            },
-        ),
-        None => {
-            let text = state
-                .terminals
-                .get(pane_id)
-                .expect("checked under this lock")
-                .recent_text(lines as usize);
-            drop(state);
-            queue_message(outbound, ServerMessage::PaneText { pane_id, text })
-        }
+/// `PaneService` (ADR 0104).
+pub(super) fn serve(requester: &Requester, call: PaneCall) -> bool {
+    match call {
+        PaneCall::ReadPane(request, respond) => read_pane(requester, request, respond),
     }
+}
+
+/// `ReadPane`: the last `lines` rows of a Pane as plain text, scrollback included.
+fn read_pane(
+    requester: &Requester,
+    ReadPane { pane_id, lines }: ReadPane,
+    respond: Respond<PaneText>,
+) -> bool {
+    let state = requester.state.lock().or_abort();
+    let Some(terminal) = state.terminals.get(pane_id) else {
+        return respond.fail(Failure::new(kind::PANE_NOT_FOUND, "unknown Pane"));
+    };
+    let text = terminal.recent_text(lines as usize);
+    drop(state);
+    respond.ok(PaneText { pane_id, text })
 }

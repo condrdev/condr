@@ -1,7 +1,15 @@
 mod operation;
 
 use super::*;
+use condr_core::protocol::{Failure, LayoutCall, kind};
 pub(super) use operation::{ClientLayouts, Layouts};
+
+/// `LayoutService` (ADR 0104).
+pub(super) fn serve(requester: &Requester, call: LayoutCall) -> bool {
+    match call {
+        LayoutCall::ApplyLayout(command, respond) => requester.layouts.handle(command, respond),
+    }
+}
 
 pub(super) struct LayoutEffect {
     pub(super) result: LayoutResult,
@@ -169,18 +177,18 @@ pub(super) fn external_layout_plan(
 }
 
 /// A refused Layout request: its reason, and what a Client may do about it beyond
-/// showing it. Any `String` error is one of kind `Other`.
+/// showing it, as a Failure's kind. Any `String` error is one of kind `rejected`.
 #[derive(Debug)]
 pub(super) struct Refusal {
     pub(super) reason: String,
-    pub(super) kind: condr_core::protocol::LayoutRejection,
+    pub(super) kind: &'static str,
 }
 
 impl From<String> for Refusal {
     fn from(reason: String) -> Self {
         Self {
             reason,
-            kind: condr_core::protocol::LayoutRejection::Other,
+            kind: kind::REJECTED,
         }
     }
 }
@@ -194,6 +202,12 @@ impl From<&str> for Refusal {
 impl From<Refusal> for String {
     fn from(refusal: Refusal) -> Self {
         refusal.reason
+    }
+}
+
+impl From<Refusal> for Failure {
+    fn from(Refusal { reason, kind }: Refusal) -> Self {
+        Failure::new(kind, reason)
     }
 }
 

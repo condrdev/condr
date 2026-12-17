@@ -57,8 +57,13 @@ fn a_card_opens_its_terminal_beside_the_cards_without_changing_the_view_or_the_l
     window.simulate_mouse_up(end, MouseButton::Left, Modifiers::default());
     window.run_until_parked();
     assert!(
-        sent.try_iter()
-            .all(|message| !matches!(message, ClientMessage::Layout { .. })),
+        sent.try_iter().all(|message| !matches!(
+            message,
+            ClientMessage::Call(condr_core::protocol::Call {
+                request: condr_core::protocol::Request::Layout(_),
+                ..
+            })
+        )),
         "the interaction area's Dock sends no Layout command"
     );
     assert_eq!(

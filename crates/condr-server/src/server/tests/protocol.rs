@@ -51,7 +51,7 @@ fn lightweight_queries_and_admin_never_capture_terminal_views() {
         panic!("Workspace result")
     };
     assert!(client.bootstrap().is_none());
-    client.read_pane(pane_id, 5).unwrap();
+    client.read_pane(pane_id, 5).unwrap().unwrap();
     condr_host::probe_server(&endpoint).unwrap();
     assert!(matches!(
         server_status(&endpoint).unwrap(),

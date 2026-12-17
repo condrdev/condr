@@ -376,7 +376,7 @@ fn tear_down(
     approvals: &std::collections::HashSet<String>,
     scripts: &Path,
 ) -> Result<Option<String>, Refusal> {
-    use condr_core::protocol::{LayoutRejection, WorktreeTeardown};
+    use condr_core::protocol::WorktreeTeardown;
     if teardown == WorktreeTeardown::Skip {
         return Ok(None);
     }
@@ -409,7 +409,7 @@ fn tear_down(
         .map_err(|error| format!("cannot write the teardown's script: {error}"))?;
     run_script(&script, worktree, repository, TEARDOWN_TIMEOUT).map_err(|reason| Refusal {
         reason: format!("the teardown failed, so the worktree stays: {reason}"),
-        kind: LayoutRejection::TeardownFailed,
+        kind: kind::TEARDOWN_FAILED,
     })?;
     Ok((!approved).then_some(key))
 }

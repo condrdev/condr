@@ -1,5 +1,5 @@
 use super::*;
-use condr_core::protocol::LayoutRejection;
+use condr_core::protocol::{Failure, LayoutApplied};
 
 /// What a connection shows of its structure: its Dock and viewers, and the Tabs in windows
 /// of their own.
@@ -143,20 +143,34 @@ impl Condr {
         self.settle_layout(key, sequence, layout_changed)
     }
 
-    /// The Server applied a Layout command this Client sent: what it asked for, it shows
-    /// (ADR 0021); the structure already arrived in the `LayoutChanged` event before this.
-    pub(super) fn layout_applied(
+    /// A Layout command this Client sent was answered. The answer is for the Session the
+    /// model holds: the command went only once this connection's Bootstrap made it
+    /// Connected, and the Server refused one naming another Session (`stale_session`).
+    pub(super) fn layout_answered(
         &mut self,
         index: usize,
-        (server_id, session_id): (ServerId, SessionId),
+        request_id: u64,
+        outcome: Result<LayoutApplied, Failure>,
+        cx: &mut Context<Self>,
+    ) -> IncomingEffect {
+        match outcome {
+            Ok(LayoutApplied { sequence, result }) => {
+                self.layout_applied(index, request_id, sequence, result)
+            }
+            Err(failure) => self.layout_rejected(index, request_id, failure, cx),
+        }
+    }
+
+    /// The Server applied a Layout command this Client sent: what it asked for, it shows
+    /// (ADR 0021); the structure already arrived in the `LayoutChanged` event before this.
+    fn layout_applied(
+        &mut self,
+        index: usize,
         request_id: u64,
         sequence: u64,
         result: LayoutResult,
     ) -> IncomingEffect {
         let connection = &self.connections[index];
-        if !connection.model.names(server_id, session_id) {
-            return IncomingEffect::default();
-        }
         let key = connection.key;
         let session = connection.session();
         let added = matches!(
@@ -212,23 +226,18 @@ impl Condr {
     /// The Server refused a Layout command this Client sent: one refused request, not a
     /// state of the connection, so a toast, unless a removal's teardown failed, which
     /// offers to go on without it (ADR 0085); a dragged layout waiting on it goes.
-    pub(super) fn layout_rejected(
+    fn layout_rejected(
         &mut self,
         index: usize,
-        (server_id, session_id): (ServerId, SessionId),
         request_id: u64,
-        reason: String,
-        kind: LayoutRejection,
+        failure: Failure,
         cx: &mut Context<Self>,
     ) -> IncomingEffect {
         let connection = &mut self.connections[index];
-        if !connection.model.names(server_id, session_id) {
-            return IncomingEffect::default();
-        }
         let key = connection.key;
         connection.runs.refused(request_id);
-        if !self.removal_refused(key, request_id, &reason, kind, cx) {
-            self.report_error(reason, cx);
+        if !self.removal_refused(key, request_id, &failure, cx) {
+            self.report_error(failure.message, cx);
         }
         let rejected = self.connections[index].pending_layouts.rejected(request_id);
         IncomingEffect {

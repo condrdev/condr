@@ -1499,10 +1499,15 @@ fn a_split_dragged_back_before_the_server_answers_is_sent_back() {
     let sent_ratios = |sent: &std::sync::mpsc::Receiver<ClientMessage>| -> Vec<Vec<f32>> {
         sent.try_iter()
             .filter_map(|message| match message {
-                ClientMessage::Layout {
-                    command: LayoutCommand::SetSplitRatios { ratios, .. },
+                ClientMessage::Call(condr_core::protocol::Call {
+                    request:
+                        condr_core::protocol::Request::Layout(
+                            condr_core::protocol::LayoutRequest::ApplyLayout(
+                                LayoutCommand::SetSplitRatios { ratios, .. },
+                            ),
+                        ),
                     ..
-                } => Some(ratios),
+                }) => Some(ratios),
                 _ => None,
             })
             .collect()

@@ -805,7 +805,7 @@ fn title(admin: &mut ClientConnection, pane_id: PaneId, name: &str) {
 fn wait_for(admin: &mut ClientConnection, pane_id: PaneId, needle: &str) {
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
-        let text = admin.read_pane(pane_id, 200).unwrap();
+        let text = admin.read_pane(pane_id, 200).unwrap().unwrap();
         if text.contains(needle) {
             return;
         }

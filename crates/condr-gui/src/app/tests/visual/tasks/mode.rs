@@ -189,8 +189,13 @@ fn the_sidebar_enters_tasks_mode_where_layout_actions_do_nothing() {
     window.simulate_keystrokes(SPLIT_RIGHT);
     window.run_until_parked();
     assert!(
-        sent.try_iter()
-            .all(|message| !matches!(message, ClientMessage::Layout { .. })),
+        sent.try_iter().all(|message| !matches!(
+            message,
+            ClientMessage::Call(condr_core::protocol::Call {
+                request: condr_core::protocol::Request::Layout(_),
+                ..
+            })
+        )),
         "splitting a Tab Tasks mode does not show sends nothing"
     );
 

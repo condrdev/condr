@@ -103,6 +103,65 @@ pub fn accept(
             command.into(),
             legacy(agent_answer),
         ),
+        // Its reply names the Server and Session, which a served request names too.
+        ClientMessage::Layout {
+            server_id,
+            session_id,
+            request_id,
+            command,
+        } => (
+            Some(server_id),
+            Some(session_id),
+            LayoutRequest::ApplyLayout(command).into(),
+            heard(move |outcome| {
+                let applied = legacy_outcome(outcome, |response| match response {
+                    Response::Layout(LayoutResponse::ApplyLayout(applied)) => Some(applied),
+                    _ => None,
+                });
+                match applied {
+                    Ok(LayoutApplied { sequence, result }) => ServerMessage::LayoutApplied {
+                        server_id,
+                        session_id,
+                        request_id,
+                        sequence,
+                        result,
+                    },
+                    Err(failure) => ServerMessage::LayoutRejected {
+                        server_id,
+                        session_id,
+                        request_id,
+                        kind: if failure.is(kind::TEARDOWN_FAILED) {
+                            LayoutRejection::TeardownFailed
+                        } else {
+                            LayoutRejection::Other
+                        },
+                        reason: failure.message,
+                    },
+                }
+            }),
+        ),
+        // Its reply names only the Pane, and a refusal is an error that names no request.
+        ClientMessage::ReadPane {
+            server_id,
+            session_id,
+            pane_id,
+            lines,
+        } => (
+            Some(server_id),
+            Some(session_id),
+            PaneRequest::ReadPane(ReadPane { pane_id, lines }).into(),
+            heard(|outcome| {
+                match legacy_outcome(outcome, |response| match response {
+                    Response::Pane(PaneResponse::ReadPane(read)) => Some(read),
+                    _ => None,
+                }) {
+                    Ok(PaneText { pane_id, text }) => ServerMessage::PaneText { pane_id, text },
+                    Err(failure) => ServerMessage::Error {
+                        message: failure.message,
+                    },
+                }
+            }),
+        ),
         // The Root Directory chooser's look at the Server's machine names neither.
         ClientMessage::BrowseDirectory { request_id, path } => (
             None,
@@ -584,6 +643,22 @@ pub fn request(call: &Call) -> Option<ClientMessage> {
                 command,
             });
         }
+        Request::Layout(LayoutRequest::ApplyLayout(command)) => {
+            return Some(ClientMessage::Layout {
+                server_id,
+                session_id,
+                request_id: id,
+                command,
+            });
+        }
+        Request::Pane(PaneRequest::ReadPane(ReadPane { pane_id, lines })) => {
+            return Some(ClientMessage::ReadPane {
+                server_id,
+                session_id,
+                pane_id,
+                lines,
+            });
+        }
     };
     Some(match request {
         GitRequest::GetGitDiff(request) => workspace(
@@ -742,11 +817,12 @@ fn admin_request(server_id: ServerId, request: AdminRequest) -> ClientMessage {
 
 /// A 0.3.3 Server's reply as the [`Reply`] to the Call it answers, or the message back
 /// when it is not one: the Call whose id it carries, or for a `ServerAdmin` or
-/// `AgentResult` answer, which carries none, the oldest of its method that `in_flight`
-/// finds, given each Call's id and request; an Agent's error, which names no method, the
-/// oldest Agent Call. Its error is only a message, so its kind is [`kind::REJECTED`], but
-/// for a file mutation's, whose variant names its kind, and a Task's, a Team's or an
-/// Agent's, which carries its code.
+/// `AgentResult` answer or a Pane's text, which carry none, the oldest of its method that
+/// `in_flight` finds, given each Call's id and request; an Agent's error, which names no
+/// method, the oldest Agent Call. Its error is only a message, so its kind is
+/// [`kind::REJECTED`], but for a file mutation's, whose variant names its kind, a Layout
+/// rejection's, which names a failed teardown, and a Task's, a Team's or an Agent's, which
+/// carries its code.
 #[allow(clippy::result_large_err)]
 pub fn reply(
     message: ServerMessage,
@@ -823,6 +899,38 @@ pub fn reply(
                 Ok(AgentReply::Ready(agent)) => answered(id, Ok(agent)),
                 Ok(AgentReply::Hooks(report)) => answered(id, Ok(report)),
                 Err(failure) => answered::<()>(id, Err(failure)),
+            }
+        }
+        // Its rejection's kind names a failed teardown.
+        ServerMessage::LayoutApplied {
+            request_id,
+            sequence,
+            result,
+            ..
+        } => answered(request_id, Ok(LayoutApplied { sequence, result })),
+        ServerMessage::LayoutRejected {
+            request_id,
+            reason,
+            kind: rejection,
+            ..
+        } => answered::<LayoutApplied>(
+            request_id,
+            Err(Failure::new(
+                match rejection {
+                    LayoutRejection::TeardownFailed => kind::TEARDOWN_FAILED,
+                    LayoutRejection::Other => kind::REJECTED,
+                },
+                reason,
+            )),
+        ),
+        // It names only the Pane: the oldest read of that Pane.
+        ServerMessage::PaneText { pane_id, text } => {
+            let read = in_flight(
+                &|_, request| matches!(request, Request::Pane(PaneRequest::ReadPane(read)) if read.pane_id == pane_id),
+            );
+            match read {
+                Some(id) => answered(id, Ok(PaneText { pane_id, text })),
+                None => return Err(ServerMessage::PaneText { pane_id, text }),
             }
         }
         ServerMessage::GitDiff {
@@ -930,9 +1038,12 @@ pub fn answered_by_stopping(request: &Request) -> bool {
 }
 
 /// Whether a 0.3.3 Server's bare error may answer `request`: that Server refuses an admin
-/// command with one that names no request.
+/// command and a Pane's read with one that names no request.
 pub fn refused_bare(request: &Request) -> bool {
-    matches!(request, Request::Admin(_))
+    matches!(
+        request,
+        Request::Admin(_) | Request::Pane(PaneRequest::ReadPane(_))
+    )
 }
 
 /// Whether a bare [`UNSUPPORTED_REQUEST`] error may answer `request`: a 0.3.0 Server

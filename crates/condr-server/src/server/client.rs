@@ -455,14 +455,6 @@ pub(super) fn handle_client(
                 subscriptions::subscribe(&requester, session_id, after_sequence)
             }
             ClientMessage::Ping { server_id, nonce } => ping(&requester, server_id, nonce),
-            ClientMessage::Layout {
-                server_id,
-                session_id,
-                request_id,
-                command,
-            } => requester
-                .layouts
-                .handle(server_id, session_id, request_id, command),
             ClientMessage::Terminal {
                 server_id,
                 session_id,
@@ -476,12 +468,9 @@ pub(super) fn handle_client(
                 format,
                 bytes,
             } => clipboard_image::paste(&requester, server_id, session_id, pane_id, format, bytes),
-            ClientMessage::ReadPane {
-                server_id,
-                session_id,
-                pane_id,
-                lines,
-            } => terminal_state::read_pane(&requester, server_id, session_id, pane_id, lines),
+            ClientMessage::Layout { .. } | ClientMessage::ReadPane { .. } => {
+                unreachable!("the connection serves a 0.3.3 Client's Layout and ReadPane as Calls")
+            }
             ClientMessage::Workspace { .. }
             | ClientMessage::RefreshWorkspace { .. }
             | ClientMessage::BrowseDirectory { .. } => {

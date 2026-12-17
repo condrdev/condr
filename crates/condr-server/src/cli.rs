@@ -108,7 +108,7 @@ fn connect_to(endpoint: &Endpoint) -> Result<ClientConnection, CliError> {
 fn apply(client: &mut ClientConnection, command: LayoutCommand) -> Result<LayoutResult, CliError> {
     client
         .layout(command)?
-        .map_err(|reason| CliError::new("rejected", reason))
+        .map_err(|failure| CliError::new("rejected", failure.message))
 }
 
 /// Runs a command against the target Server's Session and prints its JSON; the

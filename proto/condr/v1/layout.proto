@@ -8,6 +8,18 @@ import "condr/v1/handshake.proto";
 import "condr/v1/session.proto";
 import "condr/v1/worktree.proto";
 
+// The Session's structure (ADR 0009, ADR 0104): one method, since a command commits under
+// one lock and answers with the sequence of the one `LayoutChanged` event it published,
+// which reaches the asker first (ADR 0010). `LayoutApplied`'s `server_id`, `session_id`
+// and `request_id` are only those of its flat `ServerMessage` member, compat(0.3.3): a
+// Call carries its own.
+service LayoutService {
+  // Creates, renames, moves, splits or closes Workspaces, Tabs and Panes, makes or removes
+  // worktrees, runs a run configuration, or asks every Client to show a target (ADR 0021).
+  rpc ApplyLayout(LayoutCommand) returns (LayoutApplied);
+}
+
+// A Layout command and its ids: a 0.3.3 Client's flat `LayoutService` Call, compat(0.3.3).
 message LayoutRequest {
   uint64 server_id = 1;
   uint64 session_id = 2;
@@ -236,14 +248,16 @@ message MovePane {
   PaneDirection side = 3;
 }
 
-// What a Client may do about a refused Layout request beyond showing `reason`. A value this
-// build does not know reads as unspecified.
+// What a Client may do about a refused Layout request beyond showing `reason`, the kind
+// `teardown_failed` of a 0.3.3 peer's Layout Call, compat(0.3.3). A value this build does
+// not know reads as unspecified.
 enum LayoutRejection {
   LAYOUT_REJECTION_UNSPECIFIED = 0;
   // A Managed Worktree's teardown ran and failed or ran out of time (ADR 0085).
   LAYOUT_REJECTION_TEARDOWN_FAILED = 1;
 }
 
+// A refused Layout request: a 0.3.3 peer's Layout Call's Failure, compat(0.3.3).
 message LayoutRejected {
   uint64 server_id = 1;
   uint64 session_id = 2;

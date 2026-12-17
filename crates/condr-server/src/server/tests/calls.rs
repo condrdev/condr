@@ -1,9 +1,9 @@
 use super::*;
 use condr_core::protocol::{
     AdminRequest, AgentRequest, AgentWait, Answer, BrowseDirectory, Call, EncodedPayload, Failure,
-    FileMutationRequest, FilesRequest, GitOldFileRequest, GitRequest, PathRequest,
-    RefreshWorkspace, Reply, RepositoryRequest, SaveRunConfigurations, TaskCreate, TaskList,
-    TaskRequest, TeamRequest, WorkspaceQuery, WorktreeRequest, kind,
+    FileMutationRequest, FilesRequest, GitOldFileRequest, GitRequest, LayoutApplied, LayoutRequest,
+    PathRequest, RefreshWorkspace, Reply, RepositoryRequest, SaveRunConfigurations, TaskCreate,
+    TaskList, TaskRequest, TeamRequest, WorkspaceQuery, WorktreeRequest, kind,
 };
 
 /// ADR 0104: a Call is answered once, with its method's response or a Failure whose kind
@@ -470,5 +470,92 @@ fn an_agent_call_is_answered_with_its_response_or_its_code() {
     );
     drop(connection);
     handle.stop();
+    thread.join().unwrap().unwrap();
+}
+
+/// ADR 0104: a Layout Call is answered after the `LayoutChanged` event its commit
+/// published (ADR 0010), a refused one with a Failure, and a Pane's text is a Call whose
+/// unknown Pane is `pane_not_found`.
+#[test]
+fn a_layout_call_is_answered_after_its_event_and_a_pane_is_read_by_a_call() {
+    let (handle, endpoint, thread) = start();
+    let mut connection = ClientConnection::connect_overview(&endpoint, "layout-calls").unwrap();
+    let Ok(LayoutResult::WorkspaceCreated { pane_id, .. }) = connection
+        .layout(LayoutCommand::CreateWorkspace {
+            root_directory: empty_root(),
+            name: None,
+        })
+        .unwrap()
+    else {
+        panic!("the Workspace is created");
+    };
+    assert_eq!(connection.session().unwrap().workspaces().len(), 1);
+    assert!(connection.read_pane(pane_id, 5).unwrap().is_ok());
+    assert_eq!(
+        connection
+            .read_pane(PaneId::from_u64(999), 5)
+            .unwrap()
+            .unwrap_err(),
+        Failure::new(kind::PANE_NOT_FOUND, "unknown Pane")
+    );
+    let refused = connection
+        .layout(LayoutCommand::CloseWorkspace {
+            workspace_id: WorkspaceId::from_u64(999),
+        })
+        .unwrap()
+        .unwrap_err();
+    assert!(refused.is(kind::REJECTED), "{refused:?}");
+
+    let overview = connection.overview().clone();
+    let workspace_id = connection.session().unwrap().workspaces()[0].id();
+    let mut stream = connection.into_stream();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let rename = LayoutCommand::RenameWorkspace {
+        workspace_id,
+        name: "renamed".into(),
+    };
+    condr_core::protocol::write_message(
+        &mut stream,
+        &ClientMessage::Call(Call {
+            id: 9,
+            server_id: overview.server_id,
+            session_id: overview.session_id,
+            request: LayoutRequest::ApplyLayout(rename.clone()).into(),
+        }),
+    )
+    .unwrap();
+    let sequence = loop {
+        match read_server(&mut stream) {
+            ServerMessage::Event {
+                sequence,
+                event: SessionEvent::LayoutChanged { .. },
+                ..
+            } => break sequence,
+            ServerMessage::Reply(reply) => panic!("the answer came before its event: {reply:?}"),
+            _ => {}
+        }
+    };
+    let reply = loop {
+        if let ServerMessage::Reply(reply) = read_server(&mut stream) {
+            break reply;
+        }
+    };
+    assert_eq!(
+        condr_core::protocol::Request::from(LayoutRequest::ApplyLayout(rename.clone()))
+            .answer(reply.id, reply.outcome),
+        Answer::ApplyLayout {
+            id: 9,
+            request: rename,
+            outcome: Ok(LayoutApplied {
+                sequence,
+                result: LayoutResult::Changed,
+            }),
+        }
+    );
+
+    handle.stop();
+    drop(stream);
     thread.join().unwrap().unwrap();
 }

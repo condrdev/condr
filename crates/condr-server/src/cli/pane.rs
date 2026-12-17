@@ -135,7 +135,9 @@ pub(crate) fn run_pane(device: Option<&str>, command: PaneCommand) -> i32 {
     if let PaneCommand::Read { pane_id, lines } = command {
         return match connect(device).and_then(|mut client| {
             terminal_pane(&client.session()?, pane_id)?;
-            Ok(client.read_pane(PaneId::from_u64(pane_id), lines)?)
+            client
+                .read_pane(PaneId::from_u64(pane_id), lines)?
+                .map_err(|failure| CliError::new("io", failure.message))
         }) {
             Ok(text) => {
                 if !text.is_empty() {

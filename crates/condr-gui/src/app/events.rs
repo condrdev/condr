@@ -299,6 +299,9 @@ impl Condr {
             Answer::AgentHooks { id, outcome, .. } => {
                 self.agent_call_answered(index, id, outcome.map(AgentResponse::AgentHooks), cx)
             }
+            Answer::ApplyLayout { id, outcome, .. } => self.layout_answered(index, id, outcome, cx),
+            // Only the CLI reads a Pane's text.
+            Answer::ReadPane { .. } => IncomingEffect::default(),
         }
     }
 
@@ -446,20 +449,6 @@ impl Condr {
                     ..IncomingEffect::default()
                 }
             }
-            ServerMessage::LayoutApplied {
-                server_id,
-                session_id,
-                request_id,
-                sequence,
-                result,
-            } => self.layout_applied(index, (server_id, session_id), request_id, sequence, result),
-            ServerMessage::LayoutRejected {
-                server_id,
-                session_id,
-                request_id,
-                reason,
-                kind,
-            } => self.layout_rejected(index, (server_id, session_id), request_id, reason, kind, cx),
             ServerMessage::Error { message } => {
                 self.report_error(message, cx);
                 IncomingEffect {
@@ -469,7 +458,10 @@ impl Condr {
             }
             // A 0.3.3 Server's answers to Calls, which condr-client turns into Answers, and a
             // Reply to no Call in flight.
-            ServerMessage::ServerAdmin(_)
+            ServerMessage::LayoutApplied { .. }
+            | ServerMessage::LayoutRejected { .. }
+            | ServerMessage::PaneText { .. }
+            | ServerMessage::ServerAdmin(_)
             | ServerMessage::GitDiff { .. }
             | ServerMessage::GitOldFile { .. }
             | ServerMessage::GitLog { .. }
@@ -512,10 +504,10 @@ impl Condr {
                     ..IncomingEffect::default()
                 }
             }
-            // Only the CLI asks for Pane text.
-            ServerMessage::Overview(_)
-            | ServerMessage::OverviewTerminals { .. }
-            | ServerMessage::PaneText { .. } => IncomingEffect::default(),
+            // Only the CLI asks for an overview.
+            ServerMessage::Overview(_) | ServerMessage::OverviewTerminals { .. } => {
+                IncomingEffect::default()
+            }
             ServerMessage::ServerStopping => self.server_stopping(key, index, cx),
             ServerMessage::Subscribed {
                 server_id,

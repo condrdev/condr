@@ -1,4 +1,5 @@
 use super::*;
+use condr_core::protocol::{LayoutApplied, Respond};
 
 /// A connection admits one external Layout operation at a time. The operation owns its
 /// lifecycle guard and finishes even if the requesting connection leaves.
@@ -29,43 +30,15 @@ pub(in crate::server) struct Layouts<'a> {
 struct LayoutRequest {
     server_id: ServerId,
     session_id: SessionId,
-    request_id: u64,
-}
-
-/// A committed change: its event's sequence and its result.
-struct Applied {
-    sequence: u64,
-    result: LayoutResult,
 }
 
 impl LayoutRequest {
-    /// A change no Client asked for by id.
-    fn own(state: &RuntimeState) -> Self {
+    /// A change to the Session `state` holds, which only a stop refuses: a Call's Server and
+    /// Session were checked before it was served.
+    fn new(state: &RuntimeState) -> Self {
         Self {
             server_id: state.server_id,
             session_id: state.session_id,
-            request_id: 0,
-        }
-    }
-
-    fn reject(self, refusal: impl Into<Refusal>) -> ServerMessage {
-        let Refusal { reason, kind } = refusal.into();
-        ServerMessage::LayoutRejected {
-            server_id: self.server_id,
-            session_id: self.session_id,
-            request_id: self.request_id,
-            reason,
-            kind,
-        }
-    }
-
-    fn applied(self, Applied { sequence, result }: Applied) -> ServerMessage {
-        ServerMessage::LayoutApplied {
-            server_id: self.server_id,
-            session_id: self.session_id,
-            request_id: self.request_id,
-            sequence,
-            result,
         }
     }
 
@@ -91,40 +64,33 @@ impl ClientLayouts {
         }
     }
 
+    /// `ApplyLayout`: its answer goes on this connection's queue after the `LayoutChanged`
+    /// event its commit published (ADR 0010).
     pub(in crate::server) fn handle(
         &self,
-        server_id: ServerId,
-        session_id: SessionId,
-        request_id: u64,
         command: LayoutCommand,
+        respond: Respond<LayoutApplied>,
     ) -> bool {
         let mut running = self.external_running.lock().or_abort();
         let state = self.state.lock().or_abort();
-        let request = LayoutRequest {
-            server_id: state.server_id,
-            session_id: state.session_id,
-            request_id,
-        };
-        if let Some(reason) =
-            layout_authority_error(&state, server_id, session_id, self.lifecycle.is_stopping())
-        {
-            return queue_message(&self.outbound, request.reject(reason));
+        let request = LayoutRequest::new(&state);
+        if let Err(reason) = request.validate(&state, self.lifecycle.is_stopping()) {
+            return respond.fail(Failure::new(kind::SERVER_STOPPING, reason));
         }
         if *running {
-            return queue_message(
-                &self.outbound,
-                request.reject("another layout operation is in progress on this connection"),
+            return respond.fail(
+                Refusal::from("another layout operation is in progress on this connection").into(),
             );
         }
         let plan = match self.layouts().plan(&state, &command) {
             Ok(plan) => plan,
-            Err(reason) => return queue_message(&self.outbound, request.reject(reason)),
+            Err(reason) => return respond.fail(Refusal::from(reason).into()),
         };
         let launch = state.shell_launch();
         drop(state);
         if let Some(plan) = plan {
             let Some(operation) = self.lifecycle.begin_operation() else {
-                return queue_message(&self.outbound, request.reject("Server is stopping"));
+                return respond.fail(Failure::new(kind::SERVER_STOPPING, "Server is stopping"));
             };
             *running = true;
             let client = self.clone();
@@ -132,34 +98,32 @@ impl ClientLayouts {
             thread::spawn(move || {
                 let _span = span.enter();
                 let _operation = operation;
-                let response = answer_or_fail(
-                    || client.layouts().execute_external(request, plan, &launch),
-                    |reason| Err(reason.into()),
-                )
-                .map_or_else(
-                    |reason| request.reject(reason),
-                    |applied| request.applied(applied),
+                let outcome = answer_or_fail(
+                    || {
+                        client
+                            .layouts()
+                            .execute_external(request, plan, &launch)
+                            .map_err(Failure::from)
+                    },
+                    |_| Err(Failure::internal()),
                 );
-                // A Client may send its next Layout as soon as it reads this response.
+                // A Client may send its next Layout as soon as it reads this answer.
                 // Queue it and release the slot under one lock, after all resource work.
                 let mut running = client.external_running.lock().or_abort();
-                queue_message(&client.outbound, response);
+                respond.answer(outcome);
                 *running = false;
             });
             false
         } else {
             drop(running);
-            let response = self.layouts().execute_local(request, command).map_or_else(
-                |reason| request.reject(reason),
-                |applied| request.applied(applied),
-            );
-            queue_message(&self.outbound, response)
+            let outcome = self.layouts().execute_local(request, command);
+            respond.answer(outcome.map_err(|reason| Refusal::from(reason).into()))
         }
     }
 
     /// Runs `command` for the Server's own reasons on this connection's behalf, such as
     /// archiving a Task (ADR 0068): it reaches this connection as its own Layout request
-    /// would, and the result comes back instead of a `LayoutApplied`.
+    /// would, and the result comes back instead of an answer.
     pub(in crate::server) fn apply(&self, command: LayoutCommand) -> Result<LayoutResult, String> {
         self.layouts().apply(command)
     }
@@ -201,7 +165,7 @@ impl<'a> Layouts<'a> {
         let (request, plan, launch) = {
             let state = self.state.lock().or_abort();
             let plan = self.plan(&state, &command)?;
-            (LayoutRequest::own(&state), plan, state.shell_launch())
+            (LayoutRequest::new(&state), plan, state.shell_launch())
         };
         let applied = match plan {
             Some(plan) => self.execute_external(request, plan, &launch)?,
@@ -220,7 +184,7 @@ impl<'a> Layouts<'a> {
         let _operation = self.begin_operation()?;
         let _fence = self.fence();
         let mut state = self.state.lock().or_abort();
-        LayoutRequest::own(&state).validate(&state, self.lifecycle.is_stopping())?;
+        LayoutRequest::new(&state).validate(&state, self.lifecycle.is_stopping())?;
         let effect = change(&mut state)?;
         Ok(self.publish(state, effect).result)
     }
@@ -254,7 +218,7 @@ impl<'a> Layouts<'a> {
         &self,
         request: LayoutRequest,
         command: LayoutCommand,
-    ) -> Result<Applied, String> {
+    ) -> Result<LayoutApplied, String> {
         let probes = {
             let state = self.state.lock().or_abort();
             request.validate(&state, self.lifecycle.is_stopping())?;
@@ -274,7 +238,7 @@ impl<'a> Layouts<'a> {
         request: LayoutRequest,
         plan: ExternalLayoutPlan,
         launch: &ShellLaunch,
-    ) -> Result<Applied, Refusal> {
+    ) -> Result<LayoutApplied, Refusal> {
         let mut prepared = prepare_external_layout(plan)?;
         if let Err(reason) = self.approve_prepared(request, &mut prepared) {
             return Err(cancel_with_reason(prepared, reason).into());
@@ -303,7 +267,7 @@ impl<'a> Layouts<'a> {
         &self,
         request: LayoutRequest,
         prepared: PreparedExternalLayout,
-    ) -> Result<Applied, String> {
+    ) -> Result<LayoutApplied, String> {
         let fence = self.fence();
         let mut state = self.state.lock().or_abort();
         let stopping = self.lifecycle.is_stopping() && !prepared.commits_while_stopping();
@@ -359,7 +323,7 @@ impl<'a> Layouts<'a> {
         &self,
         mut state: std::sync::MutexGuard<'_, RuntimeState>,
         effect: LayoutEffect,
-    ) -> Applied {
+    ) -> LayoutApplied {
         let LayoutEffect {
             result,
             event,
@@ -375,7 +339,7 @@ impl<'a> Layouts<'a> {
         drop(state);
         start_monitors(self.state, self.lifecycle, started_terminals);
         drop(removed_terminals);
-        Applied { sequence, result }
+        LayoutApplied { sequence, result }
     }
 }
 
@@ -405,10 +369,10 @@ mod tests {
                     .session
                     .associate_worktree(child, parent, root, true, None)
             );
-            let request = LayoutRequest {
-                server_id: state.server_id,
-                session_id: state.session_id,
-                request_id: 1,
+            let request = LayoutRequest::new(&state);
+            // What the answer is read as; the commit below is a removal's last step.
+            let command = move || LayoutCommand::CloseWorkspace {
+                workspace_id: child,
             };
             let (outbound, receiver) = ClientWriter::channel();
             if subscribed {
@@ -441,7 +405,11 @@ mod tests {
                         )),
                     )
                     .unwrap();
-                queue_message(&worker.outbound, request.applied(applied));
+                let condr_core::protocol::LayoutCall::ApplyLayout(_, respond) =
+                    condr_core::protocol::LayoutRequest::ApplyLayout(command()).into_call(
+                        condr_core::protocol::Responder::call(1, Arc::new(worker.outbound.clone())),
+                    );
+                respond.ok(applied);
                 finished_tx.send(()).unwrap();
             });
             started_rx.recv().unwrap();
@@ -487,13 +455,21 @@ mod tests {
                 }
             ));
             let Some(ClientWriteItem::Reliable(applied)) = receiver.recv() else {
-                panic!("LayoutApplied follows its event");
+                panic!("the answer follows its event");
+            };
+            let ServerMessage::Reply(reply) =
+                condr_core::protocol::read_message(&mut std::io::Cursor::new(applied)).unwrap()
+            else {
+                panic!("the answer is the Call's Reply");
             };
             assert!(matches!(
-                condr_core::protocol::read_message(&mut std::io::Cursor::new(applied)).unwrap(),
-                ServerMessage::LayoutApplied {
-                    request_id: 1,
-                    sequence: 1,
+                condr_core::protocol::Request::from(
+                    condr_core::protocol::LayoutRequest::ApplyLayout(command())
+                )
+                .answer(reply.id, reply.outcome),
+                Answer::ApplyLayout {
+                    id: 1,
+                    outcome: Ok(LayoutApplied { sequence: 1, .. }),
                     ..
                 }
             ));

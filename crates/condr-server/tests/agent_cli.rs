@@ -775,6 +775,7 @@ fn a_worktree_is_made_ready_before_its_agent_and_runs_its_declared_commands() {
     assert!(
         run(&mut connection, false)
             .unwrap_err()
+            .message
             .contains("not approved")
     );
     let condr_core::protocol::LayoutResult::TabCreated { tab_id, .. } =
@@ -1228,7 +1229,7 @@ fn hooks_persist_the_conversation_and_a_cold_restart_resumes_it_once() {
             std::fs::read_to_string(server.root.join("args")).unwrap(),
             format!("{flag}\nfixture\n")
         );
-        let text = server.connect().read_pane(pane_id, 20).unwrap();
+        let text = server.connect().read_pane(pane_id, 20).unwrap().unwrap();
         assert!(
             text.lines()
                 .any(|line| line.ends_with(&format!("{kind} {flag} fixture"))),

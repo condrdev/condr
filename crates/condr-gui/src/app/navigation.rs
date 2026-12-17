@@ -295,7 +295,7 @@ impl Condr {
     }
 
     /// Sends a command whose result this Client will show: the created Workspace or Tab,
-    /// the shown diff or file. The view moves when `LayoutApplied` names it.
+    /// the shown diff or file. The view moves when its answer names it.
     pub(super) fn send_presenting_layout_to(
         &mut self,
         key: ConnectionKey,
@@ -332,12 +332,7 @@ impl Condr {
         }
         let request_id = connection
             .outbox
-            .request(|server_id, session_id, request_id| ClientMessage::Layout {
-                server_id,
-                session_id,
-                request_id,
-                command,
-            })?;
+            .call(condr_core::protocol::LayoutRequest::ApplyLayout(command))?;
         #[cfg(feature = "test-support")]
         {
             connection.layout_commands_sent += 1;

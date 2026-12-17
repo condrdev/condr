@@ -1,8 +1,10 @@
-//! Terminal frames, input and the other requests about a Pane's terminal. The view and
-//! delta columns live beside the hyperlink interning in `terminal/view/wire.rs`.
+//! Terminal frames, input and the other requests about a Pane's terminal, and
+//! `PaneService`'s messages (ADR 0104). The view and delta columns live beside the
+//! hyperlink interning in `terminal/view/wire.rs`.
 
 use super::*;
 use crate::protocol::ClipboardImageFormat;
+use crate::protocol::calls::{self as domain, CallPayload};
 use crate::terminal::{
     decode_position, decode_selection, decode_size, encode_position, encode_selection,
 };
@@ -409,4 +411,41 @@ pub(super) fn decode_terminal_colors(colors: super::TerminalColors) -> WireResul
             .ok_or_else(|| malformed("terminal colours need 16 ANSI colours"))?
             .map(rgb),
     })
+}
+
+impl CallPayload for domain::ReadPane {
+    type Wire = ReadPane;
+
+    fn to_wire(&self) -> Result<ReadPane, String> {
+        Ok(ReadPane {
+            pane_id: self.pane_id.as_u64(),
+            lines: self.lines,
+            ..Default::default()
+        })
+    }
+
+    fn from_wire(wire: ReadPane) -> WireResult<Self> {
+        Ok(Self {
+            pane_id: pane(wire.pane_id),
+            lines: wire.lines,
+        })
+    }
+}
+
+impl CallPayload for domain::PaneText {
+    type Wire = PaneText;
+
+    fn to_wire(&self) -> Result<PaneText, String> {
+        Ok(PaneText {
+            pane_id: self.pane_id.as_u64(),
+            text: self.text.clone(),
+        })
+    }
+
+    fn from_wire(wire: PaneText) -> WireResult<Self> {
+        Ok(Self {
+            pane_id: pane(wire.pane_id),
+            text: wire.text,
+        })
+    }
 }

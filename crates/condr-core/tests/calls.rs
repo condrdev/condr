@@ -2009,3 +2009,305 @@ fn an_agent_call_to_a_0_3_3_server_goes_flat_and_its_id_less_reply_finds_it() {
         .is_err()
     );
 }
+
+fn rename(workspace: u64) -> LayoutCommand {
+    LayoutCommand::RenameWorkspace {
+        workspace_id: WorkspaceId::from_u64(workspace),
+        name: "api".into(),
+    }
+}
+
+fn layout_call(id: u64) -> Call {
+    Call {
+        id,
+        server_id: ServerId(7),
+        session_id: SessionId(1),
+        request: LayoutRequest::ApplyLayout(rename(4)).into(),
+    }
+}
+
+fn read_call(id: u64, pane: u64) -> Call {
+    Call {
+        id,
+        server_id: ServerId(7),
+        session_id: SessionId(1),
+        request: PaneRequest::ReadPane(ReadPane {
+            pane_id: condr_core::PaneId::from_u64(pane),
+            lines: 20,
+        })
+        .into(),
+    }
+}
+
+fn applied() -> LayoutApplied {
+    LayoutApplied {
+        sequence: 12,
+        result: LayoutResult::Changed,
+    }
+}
+
+fn pane_text(pane: u64) -> PaneText {
+    PaneText {
+        pane_id: condr_core::PaneId::from_u64(pane),
+        text: "$ ls".into(),
+    }
+}
+
+fn served_layout(call: InboundCall) -> Respond<LayoutApplied> {
+    let InboundCall {
+        request, responder, ..
+    } = call;
+    let Request::Layout(request) = request else {
+        panic!("the Call applies a Layout command");
+    };
+    let LayoutCall::ApplyLayout(_, respond) = request.into_call(responder);
+    respond
+}
+
+fn served_read(call: InboundCall) -> Respond<PaneText> {
+    let InboundCall {
+        request, responder, ..
+    } = call;
+    let Request::Pane(request) = request else {
+        panic!("the Call reads a Pane");
+    };
+    let PaneCall::ReadPane(_, respond) = request.into_call(responder);
+    respond
+}
+
+#[test]
+fn a_layout_or_read_call_and_its_reply_answer_the_request_they_carry() {
+    let teardown = Failure::new(
+        kind::TEARDOWN_FAILED,
+        "the teardown failed, so the worktree stays",
+    );
+    for (id, outcome) in [(3, Ok(applied())), (4, Err(teardown))] {
+        let sent_call = layout_call(id);
+        let ClientMessage::Call(received) = round_trip(&ClientMessage::Call(sent_call.clone()))
+        else {
+            panic!("a Call decodes as a Call");
+        };
+        assert_eq!(received, sent_call);
+        let (sent, sink) = sink();
+        served_layout(received.inbound(sink)).answer(outcome.clone());
+        let [ServerMessage::Reply(reply)] = &sent.take()[..] else {
+            panic!("one Reply answers the Call");
+        };
+        let ServerMessage::Reply(reply) = round_trip(&ServerMessage::Reply(reply.clone())) else {
+            panic!("a Reply decodes as a Reply");
+        };
+        assert_eq!(
+            sent_call.request.answer(reply.id, reply.outcome),
+            Answer::ApplyLayout {
+                id,
+                request: rename(4),
+                outcome,
+            }
+        );
+    }
+
+    let sent_call = read_call(5, 2);
+    let ClientMessage::Call(received) = round_trip(&ClientMessage::Call(sent_call.clone())) else {
+        panic!("a Call decodes as a Call");
+    };
+    assert_eq!(received, sent_call);
+    let (sent, sink) = sink();
+    served_read(received.inbound(sink)).ok(pane_text(2));
+    let [ServerMessage::Reply(reply)] = &sent.take()[..] else {
+        panic!("one Reply answers the Call");
+    };
+    let ServerMessage::Reply(reply) = round_trip(&ServerMessage::Reply(reply.clone())) else {
+        panic!("a Reply decodes as a Reply");
+    };
+    assert!(matches!(
+        sent_call.request.answer(reply.id, reply.outcome),
+        Answer::ReadPane { id: 5, outcome: Ok(text), .. } if text == pane_text(2)
+    ));
+}
+
+#[test]
+fn a_0_3_3_clients_layout_and_read_requests_are_answered_as_they_were() {
+    let (sent, sink) = sink();
+    let layout = || {
+        let flat = ClientMessage::Layout {
+            server_id: ServerId(7),
+            session_id: SessionId(1),
+            request_id: 5,
+            command: rename(4),
+        };
+        let Ok(call) = compat::accept(flat, &sink) else {
+            panic!("a flat Layout request is a Call");
+        };
+        assert_eq!(
+            (call.server_id, call.session_id),
+            (Some(ServerId(7)), Some(SessionId(1)))
+        );
+        call
+    };
+    served_layout(layout()).ok(applied());
+    served_layout(layout()).fail(Failure::new(
+        kind::TEARDOWN_FAILED,
+        "the teardown failed, so the worktree stays",
+    ));
+    served_layout(layout()).fail(Failure::new(kind::SERVER_STOPPING, "Server is stopping"));
+    // Refused before its method's code: another Session's.
+    layout()
+        .responder
+        .fail(Failure::new(kind::STALE_SESSION, "unknown Session"));
+
+    let read = || {
+        let flat = ClientMessage::ReadPane {
+            server_id: ServerId(7),
+            session_id: SessionId(1),
+            pane_id: condr_core::PaneId::from_u64(2),
+            lines: 20,
+        };
+        let Ok(call) = compat::accept(flat, &sink) else {
+            panic!("a flat ReadPane is a Call");
+        };
+        call
+    };
+    served_read(read()).ok(pane_text(2));
+    served_read(read()).fail(Failure::new(kind::PANE_NOT_FOUND, "unknown Pane"));
+    read()
+        .responder
+        .fail(Failure::new(kind::STALE_SESSION, "unknown Server"));
+
+    let rejected = |reason: &str, kind| ServerMessage::LayoutRejected {
+        server_id: ServerId(7),
+        session_id: SessionId(1),
+        request_id: 5,
+        reason: reason.into(),
+        kind,
+    };
+    let error = |message: &str| ServerMessage::Error {
+        message: message.into(),
+    };
+    let answers = sent.take();
+    assert_eq!(
+        answers,
+        [
+            ServerMessage::LayoutApplied {
+                server_id: ServerId(7),
+                session_id: SessionId(1),
+                request_id: 5,
+                sequence: 12,
+                result: LayoutResult::Changed,
+            },
+            rejected(
+                "the teardown failed, so the worktree stays",
+                LayoutRejection::TeardownFailed
+            ),
+            rejected("Server is stopping", LayoutRejection::Other),
+            rejected("unknown Session", LayoutRejection::Other),
+            ServerMessage::PaneText {
+                pane_id: condr_core::PaneId::from_u64(2),
+                text: "$ ls".into(),
+            },
+            error("unknown Pane"),
+            error("unknown Server"),
+        ]
+    );
+    for answer in &answers {
+        assert_eq!(&round_trip(answer), answer, "the kind crosses the wire");
+    }
+}
+
+#[test]
+fn a_layout_or_read_call_to_a_0_3_3_server_goes_flat_and_its_reply_finds_it() {
+    let layout = layout_call(8);
+    assert_eq!(
+        compat::request(&layout),
+        Some(ClientMessage::Layout {
+            server_id: ServerId(7),
+            session_id: SessionId(1),
+            request_id: 8,
+            command: rename(4),
+        })
+    );
+    let (one, other) = (read_call(9, 2), read_call(10, 3));
+    assert_eq!(
+        compat::request(&one),
+        Some(ClientMessage::ReadPane {
+            server_id: ServerId(7),
+            session_id: SessionId(1),
+            pane_id: condr_core::PaneId::from_u64(2),
+            lines: 20,
+        })
+    );
+    let in_flight = [
+        (8, &layout.request),
+        (9, &one.request),
+        (10, &other.request),
+    ];
+    let reply = |message| {
+        let Ok(Reply { id, outcome }) = compat::reply(message, |answers| {
+            in_flight
+                .iter()
+                .filter(|(id, request)| answers(*id, request))
+                .map(|(id, _)| *id)
+                .min()
+        }) else {
+            panic!("the flat reply answers a Call in flight");
+        };
+        (id, outcome)
+    };
+
+    let (id, outcome) = reply(ServerMessage::LayoutApplied {
+        server_id: ServerId(7),
+        session_id: SessionId(1),
+        request_id: 8,
+        sequence: 12,
+        result: LayoutResult::Changed,
+    });
+    assert_eq!(
+        layout.request.clone().answer(id, outcome),
+        Answer::ApplyLayout {
+            id: 8,
+            request: rename(4),
+            outcome: Ok(applied()),
+        }
+    );
+    for (rejection, kind) in [
+        (LayoutRejection::TeardownFailed, kind::TEARDOWN_FAILED),
+        (LayoutRejection::Other, kind::REJECTED),
+    ] {
+        let (id, outcome) = reply(ServerMessage::LayoutRejected {
+            server_id: ServerId(7),
+            session_id: SessionId(1),
+            request_id: 8,
+            reason: "no".into(),
+            kind: rejection,
+        });
+        assert_eq!(
+            layout.request.clone().answer(id, outcome),
+            Answer::ApplyLayout {
+                id: 8,
+                request: rename(4),
+                outcome: Err(Failure::new(kind, "no")),
+            }
+        );
+    }
+
+    // Pane text names only its Pane: the oldest read of that Pane takes it.
+    let (id, outcome) = reply(ServerMessage::PaneText {
+        pane_id: condr_core::PaneId::from_u64(3),
+        text: "$ ls".into(),
+    });
+    assert!(matches!(
+        other.request.clone().answer(id, outcome),
+        Answer::ReadPane { id: 10, outcome: Ok(text), .. } if text == pane_text(3)
+    ));
+    let unread = ServerMessage::PaneText {
+        pane_id: condr_core::PaneId::from_u64(6),
+        text: String::new(),
+    };
+    assert_eq!(
+        compat::reply(unread.clone(), |_| None),
+        Err(unread),
+        "no read of that Pane is in flight"
+    );
+    // Its refusal is a bare error, which answers the oldest read in flight.
+    assert!(compat::refused_bare(&one.request));
+    assert!(!compat::refused_bare(&layout.request));
+}

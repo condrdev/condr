@@ -5,7 +5,7 @@
 
 use super::*;
 use condr_core::protocol::{
-    LayoutRejection, RemovalPreview, WorkspaceQuery, WorktreeRequest, WorktreeTeardown,
+    Failure, RemovalPreview, WorkspaceQuery, WorktreeRequest, WorktreeTeardown, kind,
 };
 use gpui_kit::component::checkbox::Checkbox;
 use rust_i18n::t;
@@ -182,8 +182,7 @@ impl Condr {
         &mut self,
         key: ConnectionKey,
         request_id: u64,
-        reason: &str,
-        kind: LayoutRejection,
+        failure: &Failure,
         cx: &mut Context<Self>,
     ) -> bool {
         let Some(pending) = self
@@ -193,7 +192,7 @@ impl Condr {
         else {
             return false;
         };
-        if kind != LayoutRejection::TeardownFailed {
+        if !failure.is(kind::TEARDOWN_FAILED) {
             return false;
         }
         let LayoutCommand::RemoveWorktree {
@@ -207,7 +206,7 @@ impl Condr {
         };
         let owner = cx.weak_entity();
         let handle = self.active_view().handle;
-        let reason: SharedString = reason.to_owned().into();
+        let reason: SharedString = failure.message.clone().into();
         cx.defer(move |cx| {
             let _ = handle.update(cx, |_, window, cx| {
                 window.open_alert(cx, move |alert, _, cx| {

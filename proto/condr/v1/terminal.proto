@@ -379,6 +379,14 @@ message PasteImage {
   bytes bytes = 5;
 }
 
+// A Pane's terminal as text (ADR 0104). `ReadPane`'s `server_id` and `session_id` are
+// only those of its flat `ClientMessage` member, compat(0.3.3): a Call carries its own.
+service PaneService {
+  // The last `lines` rows of a Pane as plain text, scrollback included: how the CLI and
+  // agents read a terminal.
+  rpc ReadPane(.condr.v1.ReadPane) returns (PaneText);
+}
+
 message ReadPane {
   uint64 server_id = 1;
   uint64 session_id = 2;
