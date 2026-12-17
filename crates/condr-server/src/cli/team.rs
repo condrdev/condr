@@ -3,9 +3,13 @@
 //! is also who starts, sends and brings in.
 
 use super::*;
+use condr_core::protocol::{
+    TeamLog, TeamMemberStarted, TeamRequest as Request, TeamResponse, TeamRunRequest,
+    TeamRunResponse, TeamSent, TeamStart, kind,
+};
 use condr_core::{
-    DeliveryState, MemberStatus, Role, RunAction, RunTarget, Team, TeamCommand as Request, TeamId,
-    TeamLogEntry, TeamLogEvent, TeamResponse, TeamRunId, TeamRunStatus,
+    DeliveryState, MemberStatus, Role, RunAction, RunTarget, Team, TeamId, TeamLogEntry,
+    TeamLogEvent, TeamRunId, TeamRunStatus,
 };
 use std::io::Read as _;
 
@@ -135,22 +139,20 @@ fn caller(device: Option<&str>) -> Option<PaneId> {
     super::pane::caller_pane(device).ok().map(PaneId::from_u64)
 }
 
-/// One Team request; an older Server, or one built without Teams, answers the frozen
-/// `UNSUPPORTED_REQUEST` (ADR 0082).
-fn request(client: &mut ClientConnection, command: Request) -> Result<TeamResponse, CliError> {
-    match client.team(command) {
-        Ok(result) => result.map_err(|error| CliError {
-            code: error.code,
-            message: error.message,
+/// One Team Call; an older Server, or one built without Teams, fails it as `unsupported`
+/// (ADR 0082).
+fn request(client: &mut ClientConnection, request: Request) -> Result<TeamResponse, CliError> {
+    match client.team(request)? {
+        Ok(response) => Ok(response),
+        Err(failure) if failure.is(kind::UNSUPPORTED) => Err(CliError::new(
+            "feature_unavailable",
+            "this Server keeps no Teams: it predates them or was built without them",
+        )),
+        Err(failure) => Err(CliError {
+            code: failure.kind,
+            message: failure.message,
             step: None,
         }),
-        Err(error) if error.to_string() == condr_core::protocol::UNSUPPORTED_REQUEST => {
-            Err(CliError::new(
-                "feature_unavailable",
-                "this Server keeps no Teams: it predates them or was built without them",
-            ))
-        }
-        Err(error) => Err(error.into()),
     }
 }
 
@@ -175,7 +177,7 @@ fn team_info(team: &Team) -> Value {
 }
 
 fn invalid(message: impl Into<String>) -> CliError {
-    CliError::new("invalid_team", message)
+    CliError::new(kind::INVALID_TEAM, message)
 }
 
 /// A Team from `get`'s JSON; the Server checks the rest of its rules.
@@ -290,33 +292,32 @@ fn run_request(
     device: Option<&str>,
     run: Run,
     action: RunAction,
-) -> Result<TeamResponse, CliError> {
-    request(
-        client,
-        Request::Run {
-            target: run.target(),
-            caller: caller(device),
-            action,
-        },
-    )
+) -> Result<TeamRunResponse, CliError> {
+    let request = Request::ActOnTeamRun(TeamRunRequest {
+        target: run.target(),
+        caller: caller(device),
+        action,
+    });
+    match self::request(client, request)? {
+        TeamResponse::ActOnTeamRun(response) => Ok(response),
+        _ => Err(unexpected()),
+    }
 }
 
 /// The Leader or Member a request started, with where it went.
-fn started(response: TeamResponse) -> Result<Value, CliError> {
-    match response {
-        TeamResponse::Member {
-            run,
-            tab,
-            member,
-            warnings,
-        } => Ok(json!({
-            "run": run.to_string(),
-            "tab": tab.as_u64(),
-            "member": member_info(&member),
-            "warnings": warnings,
-        })),
-        _ => Err(unexpected()),
-    }
+fn started(started: TeamMemberStarted) -> Value {
+    let TeamMemberStarted {
+        run,
+        tab,
+        member,
+        warnings,
+    } = started;
+    json!({
+        "run": run.to_string(),
+        "tab": tab.as_u64(),
+        "member": member_info(&member),
+        "warnings": warnings,
+    })
 }
 
 fn team(
@@ -325,14 +326,14 @@ fn team(
     command: TeamCommand,
 ) -> Result<Value, CliError> {
     match command {
-        TeamCommand::List => match request(client, Request::List)? {
-            TeamResponse::Teams(teams) => Ok(json!({
+        TeamCommand::List => match request(client, Request::ListTeams(()))? {
+            TeamResponse::ListTeams(teams) => Ok(json!({
                 "teams": teams.iter().map(team_info).collect::<Vec<_>>()
             })),
             _ => Err(unexpected()),
         },
-        TeamCommand::Get { team } => match request(client, Request::Get { team })? {
-            TeamResponse::Team(team) => Ok(team_info(&team)),
+        TeamCommand::Get { team } => match request(client, Request::GetTeam(team))? {
+            TeamResponse::GetTeam(team) => Ok(team_info(&team)),
             _ => Err(unexpected()),
         },
         TeamCommand::Set { file } => {
@@ -345,45 +346,41 @@ fn team(
             };
             let value: Value = serde_json::from_str(&text)
                 .map_err(|error| invalid(format!("not JSON: {error}")))?;
-            match request(
-                client,
-                Request::Set {
-                    team: parse_team(&value)?,
-                },
-            )? {
-                TeamResponse::Team(team) => Ok(team_info(&team)),
+            match request(client, Request::SetTeam(parse_team(&value)?))? {
+                TeamResponse::SetTeam(team) => Ok(team_info(&team)),
                 _ => Err(unexpected()),
             }
         }
         TeamCommand::Delete { team } => {
-            request(client, Request::Delete { team })?;
+            request(client, Request::DeleteTeam(team))?;
             Ok(json!({ "ok": true }))
         }
         TeamCommand::Start {
             team,
             message,
             workspace,
-        } => started(request(
-            client,
-            Request::Start {
+        } => {
+            let start = Request::StartTeam(TeamStart {
                 team,
                 workspace: workspace.map(WorkspaceId::from_u64),
                 message: message.read()?,
                 caller: caller(device),
-            },
-        )?),
+            });
+            match request(client, start)? {
+                TeamResponse::StartTeam(member) => Ok(started(member)),
+                _ => Err(unexpected()),
+            }
+        }
         TeamCommand::Status { run } => match run_request(client, device, run, RunAction::Status)? {
-            TeamResponse::Run(run) => Ok(run_info(&run)),
+            TeamRunResponse::Run(run) => Ok(run_info(&run)),
             _ => Err(unexpected()),
         },
         TeamCommand::Member(MemberCommand::Add { role, message, run }) => {
             let message = message.read()?;
-            started(run_request(
-                client,
-                device,
-                run,
-                RunAction::AddMember { role, message },
-            )?)
+            match run_request(client, device, run, RunAction::AddMember { role, message })? {
+                TeamRunResponse::Member(member) => Ok(started(member)),
+                _ => Err(unexpected()),
+            }
         }
         TeamCommand::Member(MemberCommand::Remove { member, run }) => {
             run_request(client, device, run, RunAction::RemoveMember { member })?;
@@ -391,10 +388,10 @@ fn team(
         }
         TeamCommand::Send { to, message, run } => {
             let message = message.read()?.ok_or_else(|| {
-                CliError::new("invalid_message", "give the text or --message-file")
+                CliError::new(kind::INVALID_MESSAGE, "give the text or --message-file")
             })?;
             match run_request(client, device, run, RunAction::Send { to, message })? {
-                TeamResponse::Sent { run, recipients } => Ok(json!({
+                TeamRunResponse::Sent(TeamSent { run, recipients }) => Ok(json!({
                     "run": run.to_string(),
                     "recipients": recipients,
                 })),
@@ -402,7 +399,7 @@ fn team(
             }
         }
         TeamCommand::Log { run } => match run_request(client, device, run, RunAction::Log)? {
-            TeamResponse::Log { run, entries } => Ok(json!({
+            TeamRunResponse::Log(TeamLog { run, entries }) => Ok(json!({
                 "run": run.to_string(),
                 "entries": entries.iter().map(entry_info).collect::<Vec<_>>(),
             })),
@@ -410,7 +407,7 @@ fn team(
         },
         TeamCommand::Stop { close_members, run } => {
             match run_request(client, device, run, RunAction::Stop { close_members })? {
-                TeamResponse::Run(run) => Ok(run_info(&run)),
+                TeamRunResponse::Run(run) => Ok(run_info(&run)),
                 _ => Err(unexpected()),
             }
         }

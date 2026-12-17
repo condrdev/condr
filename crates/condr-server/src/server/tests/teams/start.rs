@@ -6,63 +6,70 @@ use super::super::launch::{Fixture, agent_args, wait_for_session};
 use super::*;
 use condr_core::TabId;
 use condr_core::agent_discovery::AgentInstallation;
+use condr_core::protocol::{TeamMemberStarted, TeamStart};
 
 fn set_pair(connection: &mut ClientConnection) {
-    let set = connection
-        .team(TeamCommand::Set { team: team("pair") })
-        .unwrap();
-    assert!(matches!(set, Ok(TeamResponse::Team(_))), "{set:?}");
+    let set = connection.team(TeamRequest::SetTeam(team("pair"))).unwrap();
+    assert!(matches!(set, Ok(TeamResponse::SetTeam(_))), "{set:?}");
 }
 
 fn start_pair(
     connection: &mut ClientConnection,
     workspace: WorkspaceId,
-) -> Result<TeamResponse, TeamError> {
+) -> Result<TeamResponse, Failure> {
     connection
-        .team(TeamCommand::Start {
+        .team(TeamRequest::StartTeam(TeamStart {
             team: "pair".into(),
             workspace: Some(workspace),
             message: Some("build the parser".into()),
             caller: None,
-        })
+        }))
         .unwrap()
 }
 
 fn add_dev(
     connection: &mut ClientConnection,
     workspace: WorkspaceId,
-) -> Result<TeamResponse, TeamError> {
+) -> Result<TeamResponse, Failure> {
     connection
-        .team(TeamCommand::Run {
+        .team(TeamRequest::ActOnTeamRun(TeamRunRequest {
             target: RunTarget::Workspace(workspace),
             caller: None,
             action: RunAction::AddMember {
                 role: "dev".into(),
                 message: Some("write the tests".into()),
             },
-        })
+        }))
         .unwrap()
 }
 
 fn status(
     connection: &mut ClientConnection,
     workspace: WorkspaceId,
-) -> Result<TeamResponse, TeamError> {
+) -> Result<TeamResponse, Failure> {
     connection
-        .team(TeamCommand::Run {
+        .team(TeamRequest::ActOnTeamRun(TeamRunRequest {
             target: RunTarget::Workspace(workspace),
             caller: None,
             action: RunAction::Status,
-        })
+        }))
         .unwrap()
 }
 
 /// The run, its Tab and the Member's name and Pane a Start or AddMember answered.
-fn member(answer: Result<TeamResponse, TeamError>) -> (TeamRunId, TabId, String, PaneId) {
+fn member(answer: Result<TeamResponse, Failure>) -> (TeamRunId, TabId, String, PaneId) {
     match answer {
-        Ok(TeamResponse::Member {
-            run, tab, member, ..
-        }) => (run, tab, member.name, member.pane),
+        Ok(
+            TeamResponse::StartTeam(TeamMemberStarted {
+                run, tab, member, ..
+            })
+            | TeamResponse::ActOnTeamRun(TeamRunResponse::Member(TeamMemberStarted {
+                run,
+                tab,
+                member,
+                ..
+            })),
+        ) => (run, tab, member.name, member.pane),
         other => panic!("{other:?}"),
     }
 }
@@ -101,12 +108,12 @@ fn a_team_start_without_its_agent_opens_nothing() {
 
     for _ in 0..2 {
         let refused = start_pair(&mut connection, workspace).unwrap_err();
-        assert_eq!(refused.code, kind::AGENT_UNAVAILABLE, "{refused:?}");
+        assert_eq!(refused.kind, kind::AGENT_UNAVAILABLE, "{refused:?}");
     }
     assert_eq!(tabs(&fixture, workspace), 1);
     assert_eq!(
-        status(&mut connection, workspace).unwrap_err().code,
-        team_error::NO_TEAM_RUN
+        status(&mut connection, workspace).unwrap_err().kind,
+        kind::NO_TEAM_RUN
     );
 }
 
@@ -125,7 +132,7 @@ fn a_brief_path_a_cmd_shim_refuses_closes_the_leaders_tab() {
     set_pair(&mut connection);
 
     let refused = start_pair(&mut connection, workspace).unwrap_err();
-    assert_eq!(refused.code, kind::UNSUPPORTED_PATH, "{refused:?}");
+    assert_eq!(refused.kind, kind::UNSUPPORTED_PATH, "{refused:?}");
     assert!(refused.message.contains(".cmd shim"), "{refused:?}");
     assert_eq!(tabs(&fixture, workspace), 1, "the Leader's Tab closed");
     assert!(
@@ -134,8 +141,8 @@ fn a_brief_path_a_cmd_shim_refuses_closes_the_leaders_tab() {
         "the Brief it wrote goes with the run"
     );
     assert_eq!(
-        status(&mut connection, workspace).unwrap_err().code,
-        team_error::NO_TEAM_RUN
+        status(&mut connection, workspace).unwrap_err().kind,
+        kind::NO_TEAM_RUN
     );
 }
 
@@ -152,11 +159,11 @@ fn a_shell_not_ready_undoes_a_start_and_an_added_member() {
 
     shells_busy(&fixture, true);
     let refused = start_pair(&mut connection, workspace).unwrap_err();
-    assert_eq!(refused.code, kind::SHELL_NOT_READY, "{refused:?}");
+    assert_eq!(refused.kind, kind::SHELL_NOT_READY, "{refused:?}");
     assert_eq!(tabs(&fixture, workspace), 1, "the Leader's Tab closed");
     assert_eq!(
-        status(&mut connection, workspace).unwrap_err().code,
-        team_error::NO_TEAM_RUN
+        status(&mut connection, workspace).unwrap_err().kind,
+        kind::NO_TEAM_RUN
     );
 
     shells_busy(&fixture, false);
@@ -179,7 +186,7 @@ fn a_shell_not_ready_undoes_a_start_and_an_added_member() {
 
     // The dev's Agent is not on the PATH: refused before any Pane opens.
     assert_eq!(
-        add_dev(&mut connection, workspace).unwrap_err().code,
+        add_dev(&mut connection, workspace).unwrap_err().kind,
         kind::AGENT_UNAVAILABLE
     );
     assert_eq!(panes(&fixture, tab), beside_leader);
@@ -187,7 +194,7 @@ fn a_shell_not_ready_undoes_a_start_and_an_added_member() {
     let dev_args = fixture.agent(AgentKind::Codex, "codex");
     shells_busy(&fixture, true);
     assert_eq!(
-        add_dev(&mut connection, workspace).unwrap_err().code,
+        add_dev(&mut connection, workspace).unwrap_err().kind,
         kind::SHELL_NOT_READY
     );
     assert_eq!(
@@ -241,12 +248,12 @@ fn a_failed_team_start_never_closes_the_workspace_by_its_last_tab() {
         &ClientMessage::Team {
             server_id,
             request_id: 1,
-            command: TeamCommand::Start {
+            command: TeamRequest::StartTeam(TeamStart {
                 team: "pair".into(),
                 workspace: Some(workspace),
                 message: None,
                 caller: None,
-            },
+            }),
         },
     )
     .unwrap();
@@ -265,7 +272,7 @@ fn a_failed_team_start_never_closes_the_workspace_by_its_last_tab() {
             _ => continue,
         }
     };
-    assert_eq!(answer.unwrap_err().code, kind::SHELL_NOT_READY);
+    assert_eq!(answer.unwrap_err().kind, kind::SHELL_NOT_READY);
     assert_eq!(
         fixture
             .session()
@@ -301,12 +308,12 @@ fn a_server_stopped_mid_team_start_closes_its_tab() {
         &ClientMessage::Team {
             server_id,
             request_id: 1,
-            command: TeamCommand::Start {
+            command: TeamRequest::StartTeam(TeamStart {
                 team: "pair".into(),
                 workspace: Some(workspace),
                 message: None,
                 caller: None,
-            },
+            }),
         },
     )
     .unwrap();
@@ -322,6 +329,6 @@ fn a_server_stopped_mid_team_start_closes_its_tab() {
             _ => continue,
         }
     };
-    assert_eq!(answer.unwrap_err().code, kind::SERVER_STOPPING);
+    assert_eq!(answer.unwrap_err().kind, kind::SERVER_STOPPING);
     assert_eq!(tabs(&fixture, workspace), 1, "the Leader's Tab closed");
 }

@@ -444,10 +444,10 @@ fn an_admin_call_to_a_0_3_3_server_goes_flat_and_its_answer_finds_it() {
     };
     let in_flight = [revoke(8).request, stop.request];
     let Ok(Reply { id, outcome }) = compat::reply(revoked(), |answers| {
-        in_flight
-            .iter()
-            .position(answers)
-            .map(|index| index as u64 + 8)
+        (8..)
+            .zip(&in_flight)
+            .find(|(id, request)| answers(*id, request))
+            .map(|(id, _)| id)
     }) else {
         panic!("the flat answer answers the Call in flight");
     };
@@ -1423,4 +1423,335 @@ fn a_task_call_to_a_0_3_3_server_goes_flat_and_its_reply_answers_it() {
     }
     // A Server that predates Tasks refuses them with the bare error that names none.
     assert!(compat::refused_by_name(&start_call(8).request));
+}
+
+fn team_call(id: u64, request: TeamRequest) -> Call {
+    Call {
+        id,
+        server_id: ServerId(7),
+        session_id: SessionId(1),
+        request: request.into(),
+    }
+}
+
+fn send_to_dev() -> TeamRunRequest {
+    TeamRunRequest {
+        target: condr_core::RunTarget::Run(condr_core::TeamRunId::from_u128(3)),
+        caller: Some(condr_core::PaneId::from_u64(2)),
+        action: condr_core::RunAction::Send {
+            to: "dev".into(),
+            message: "do it".into(),
+        },
+    }
+}
+
+fn sent_to_dev() -> TeamSent {
+    TeamSent {
+        run: condr_core::TeamRunId::from_u128(3),
+        recipients: vec!["dev-1".into()],
+    }
+}
+
+fn pair() -> condr_core::Team {
+    condr_core::Team {
+        id: Some(condr_core::TeamId::from_u128(9)),
+        name: "pair".into(),
+        description: String::new(),
+        max_members: 2,
+        roles: vec![condr_core::Role {
+            name: "lead".into(),
+            agent: condr_core::AgentKind::Claude,
+            description: String::new(),
+            prompt: String::new(),
+            leader: true,
+        }],
+    }
+}
+
+fn member_started() -> TeamMemberStarted {
+    TeamMemberStarted {
+        run: condr_core::TeamRunId::from_u128(3),
+        tab: condr_core::TabId::from_u64(4),
+        member: condr_core::MemberStatus {
+            name: "lead-1".into(),
+            role: "lead".into(),
+            agent: condr_core::AgentKind::Claude,
+            pane: condr_core::PaneId::from_u64(5),
+            leader: true,
+            state: condr_core::AgentState::Working,
+            queued: 0,
+        },
+        warnings: vec![],
+    }
+}
+
+/// What the Server hands `TeamService`'s code for `call`.
+fn served_team(call: InboundCall) -> TeamCall {
+    let Request::Team(request) = call.request else {
+        panic!("a Team request is a Team Call");
+    };
+    request.into_call(call.responder)
+}
+
+#[test]
+fn a_team_call_and_its_reply_answer_the_run_action_they_carry() {
+    let no_run = Failure::new(kind::NO_TEAM_RUN, "no Team run here");
+    for (id, outcome) in [
+        (3, Ok(TeamRunResponse::Sent(sent_to_dev()))),
+        (4, Err(no_run)),
+    ] {
+        let sent_call = team_call(id, TeamRequest::ActOnTeamRun(send_to_dev()));
+        let ClientMessage::Call(received) = round_trip(&ClientMessage::Call(sent_call.clone()))
+        else {
+            panic!("a Call decodes as a Call");
+        };
+        assert_eq!(received, sent_call);
+        let (sent, sink) = sink();
+        let TeamCall::ActOnTeamRun(request, respond) = served_team(received.inbound(sink)) else {
+            panic!("the Call acts on a run");
+        };
+        assert_eq!(request, send_to_dev());
+        respond.answer(outcome.clone());
+        let [ServerMessage::Reply(reply)] = &sent.take()[..] else {
+            panic!("one Reply answers the Call");
+        };
+        let ServerMessage::Reply(reply) = round_trip(&ServerMessage::Reply(reply.clone())) else {
+            panic!("a Reply decodes as a Reply");
+        };
+        assert_eq!(
+            sent_call.request.answer(reply.id, reply.outcome),
+            Answer::ActOnTeamRun {
+                id,
+                request: send_to_dev(),
+                outcome,
+            }
+        );
+    }
+}
+
+#[test]
+fn a_team_answer_too_big_for_a_frame_fails_rather_than_closing_the_connection() {
+    let entry = |id| condr_core::TeamLogEntry {
+        id,
+        at: 0,
+        event: condr_core::TeamLogEvent::Message(condr_core::TeamMessage {
+            from: "lead-1".into(),
+            to: "dev-1".into(),
+            text: "x".repeat(1024 * 1024),
+            file: None,
+            deliveries: vec![],
+        }),
+    };
+    let log = TeamLog {
+        run: condr_core::TeamRunId::from_u128(3),
+        entries: (1..=3).map(entry).collect(),
+    };
+    let request = TeamRunRequest {
+        action: condr_core::RunAction::Log,
+        ..send_to_dev()
+    };
+    let (sent, replies) = sink();
+    let TeamCall::ActOnTeamRun(_, respond) =
+        served_team(team_call(3, TeamRequest::ActOnTeamRun(request)).inbound(replies))
+    else {
+        panic!("the Call acts on a run");
+    };
+    respond.ok(TeamRunResponse::Log(log.clone()));
+    let [
+        ServerMessage::Reply(Reply {
+            outcome: Err(failure),
+            ..
+        }),
+    ] = &sent.take()[..]
+    else {
+        panic!("the oversized answer is a failure");
+    };
+    assert_eq!(failure.kind, kind::INTERNAL_ERROR);
+    assert!(failure.message.starts_with("the answer cannot be sent"));
+
+    // A 0.3.3 Client hears it as its Team error.
+    let flat = ClientMessage::Team {
+        server_id: ServerId(7),
+        request_id: 5,
+        command: TeamRequest::ActOnTeamRun(TeamRunRequest {
+            action: condr_core::RunAction::Log,
+            ..send_to_dev()
+        }),
+    };
+    let (sent, replies) = sink();
+    let Ok(call) = compat::accept(flat, &replies) else {
+        panic!("a flat Team request is a Call");
+    };
+    let TeamCall::ActOnTeamRun(_, respond) = served_team(call) else {
+        panic!("the flat request acts on a run");
+    };
+    respond.ok(TeamRunResponse::Log(log));
+    let [
+        ServerMessage::Team {
+            request_id: 5,
+            result: Err(failure),
+        },
+    ] = &sent.take()[..]
+    else {
+        panic!("the oversized answer is a Team error");
+    };
+    assert_eq!(failure.kind, kind::INTERNAL_ERROR);
+}
+
+#[test]
+fn a_0_3_3_clients_team_request_is_answered_as_it_was() {
+    let (sent, sink) = sink();
+    let accept = |command: TeamRequest| {
+        let flat = ClientMessage::Team {
+            server_id: ServerId(7),
+            request_id: 5,
+            command,
+        };
+        let Ok(call) = compat::accept(flat, &sink) else {
+            panic!("a flat Team request is a Call");
+        };
+        assert_eq!((call.server_id, call.session_id), (Some(ServerId(7)), None));
+        call
+    };
+    let TeamCall::ListTeams((), respond) = served_team(accept(TeamRequest::ListTeams(()))) else {
+        panic!("the flat request lists the Teams");
+    };
+    respond.ok(vec![pair()]);
+    let TeamCall::DeleteTeam(_, respond) =
+        served_team(accept(TeamRequest::DeleteTeam("pair".into())))
+    else {
+        panic!("the flat request deletes a Team");
+    };
+    respond.ok(());
+    let start = TeamStart {
+        team: "pair".into(),
+        workspace: None,
+        message: None,
+        caller: None,
+    };
+    let TeamCall::StartTeam(_, respond) = served_team(accept(TeamRequest::StartTeam(start))) else {
+        panic!("the flat request starts a run");
+    };
+    respond.ok(member_started());
+    let TeamCall::ActOnTeamRun(_, respond) =
+        served_team(accept(TeamRequest::ActOnTeamRun(send_to_dev())))
+    else {
+        panic!("the flat request acts on a run");
+    };
+    respond.ok(TeamRunResponse::Sent(sent_to_dev()));
+    let TeamCall::ActOnTeamRun(_, respond) =
+        served_team(accept(TeamRequest::ActOnTeamRun(send_to_dev())))
+    else {
+        panic!("the flat request acts on a run");
+    };
+    respond.fail(Failure::new(kind::MEMBER_NOT_FOUND, "no Member dev"));
+    // Refused before its method's code: another Server's, or one without Teams.
+    accept(TeamRequest::ListTeams(()))
+        .responder
+        .fail(Failure::new(kind::STALE_SESSION, "unknown Server"));
+    accept(TeamRequest::ListTeams(()))
+        .responder
+        .fail(Failure::unsupported());
+    let refused = || ServerMessage::Error {
+        message: UNSUPPORTED_REQUEST.into(),
+    };
+    let answers = sent.take();
+    assert_eq!(
+        answers,
+        [
+            ServerMessage::Team {
+                request_id: 5,
+                result: Ok(TeamReply::Teams(vec![pair()])),
+            },
+            ServerMessage::Team {
+                request_id: 5,
+                result: Ok(TeamReply::Done),
+            },
+            ServerMessage::Team {
+                request_id: 5,
+                result: Ok(TeamReply::Member(member_started())),
+            },
+            ServerMessage::Team {
+                request_id: 5,
+                result: Ok(TeamReply::Sent(sent_to_dev())),
+            },
+            ServerMessage::Team {
+                request_id: 5,
+                result: Err(Failure::new(kind::MEMBER_NOT_FOUND, "no Member dev")),
+            },
+            refused(),
+            refused(),
+        ]
+    );
+    for answer in &answers {
+        assert_eq!(&round_trip(answer), answer, "the code crosses the wire");
+    }
+}
+
+#[test]
+fn a_team_call_to_a_0_3_3_server_goes_flat_and_its_reply_answers_it() {
+    let run = team_call(8, TeamRequest::ActOnTeamRun(send_to_dev()));
+    assert_eq!(
+        compat::request(&run),
+        Some(ClientMessage::Team {
+            server_id: ServerId(7),
+            request_id: 8,
+            command: TeamRequest::ActOnTeamRun(send_to_dev()),
+        })
+    );
+    let delete = team_call(9, TeamRequest::DeleteTeam("pair".into()));
+    let in_flight = [(8, &run.request), (9, &delete.request)];
+    let reply = |request_id, result| {
+        let Ok(Reply { id, outcome }) =
+            compat::reply(ServerMessage::Team { request_id, result }, |answers| {
+                in_flight
+                    .iter()
+                    .find(|(id, request)| answers(*id, request))
+                    .map(|(id, _)| *id)
+            })
+        else {
+            panic!("the flat reply answers the Call its id names");
+        };
+        (id, outcome)
+    };
+    // A bare Done answers a run's action or a Delete; the Call its id names tells which.
+    let (id, outcome) = reply(8, Ok(TeamReply::Done));
+    assert_eq!(
+        run.request.clone().answer(id, outcome),
+        Answer::ActOnTeamRun {
+            id: 8,
+            request: send_to_dev(),
+            outcome: Ok(TeamRunResponse::Done),
+        }
+    );
+    let (id, outcome) = reply(9, Ok(TeamReply::Done));
+    assert_eq!(
+        delete.request.clone().answer(id, outcome),
+        Answer::DeleteTeam {
+            id: 9,
+            request: "pair".into(),
+            outcome: Ok(()),
+        }
+    );
+    let (id, outcome) = reply(8, Ok(TeamReply::Member(member_started())));
+    assert_eq!(
+        run.request.clone().answer(id, outcome),
+        Answer::ActOnTeamRun {
+            id: 8,
+            request: send_to_dev(),
+            outcome: Ok(TeamRunResponse::Member(member_started())),
+        }
+    );
+    let no_run = Failure::new(kind::NO_TEAM_RUN, "no Team run here");
+    let (id, outcome) = reply(8, Err(no_run.clone()));
+    assert_eq!(
+        run.request.clone().answer(id, outcome),
+        Answer::ActOnTeamRun {
+            id: 8,
+            request: send_to_dev(),
+            outcome: Err(no_run),
+        }
+    );
+    // A Server that predates Teams, or keeps none, refuses them with the bare error.
+    assert!(compat::refused_by_name(&run.request));
 }

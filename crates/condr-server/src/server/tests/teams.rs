@@ -4,10 +4,12 @@
 //! `tests/team_cli.rs`.
 
 use super::*;
-use condr_core::protocol::kind;
+use condr_core::protocol::{
+    Failure, TeamRequest, TeamResponse, TeamRunRequest, TeamRunResponse, TeamSent, kind,
+};
 use condr_core::{
-    AgentKind, DeliveryState, MemberRecord, Role, RunAction, RunTarget, Team, TeamCommand,
-    TeamError, TeamLogEvent, TeamResponse, TeamRunId, TeamRunRecord, team_error,
+    AgentKind, DeliveryState, MemberRecord, Role, RunAction, RunTarget, Team, TeamLogEvent,
+    TeamRunId, TeamRunRecord,
 };
 
 fn team(name: &str) -> Team {
@@ -30,25 +32,22 @@ fn team(name: &str) -> Team {
     }
 }
 
-fn command(state: &mut RuntimeState, command: TeamCommand) -> Result<TeamResponse, TeamError> {
+fn act(state: &mut RuntimeState, request: TeamRunRequest) -> Result<TeamRunResponse, Failure> {
     let mut closing = Vec::new();
-    let result = state.team_command(command, &mut closing);
-    // As `handle_team_request` closes them, off the lock.
+    let result = state.act_on_team_run(request, &mut closing);
+    // As `teams::serve` closes them, off the lock.
     for pane_id in closing {
         apply_layout_command(state, LayoutCommand::ClosePane { pane_id }).unwrap();
     }
     result
 }
 
-fn code(result: Result<TeamResponse, TeamError>) -> String {
-    result.expect_err("refused").code
+fn code<T: std::fmt::Debug>(result: Result<T, Failure>) -> String {
+    result.expect_err("refused").kind
 }
 
 fn set(state: &mut RuntimeState, team: Team) -> Team {
-    match command(state, TeamCommand::Set { team }) {
-        Ok(TeamResponse::Team(team)) => team,
-        other => panic!("{other:?}"),
-    }
+    state.set_team(team).unwrap()
 }
 
 /// ADR 0082: a Team is kept by name, its rules checked, listed without prompts, replaced
@@ -60,79 +59,33 @@ fn teams_are_kept_by_name_under_their_rules() {
     let id = full.id.expect("the Server gives it an id");
     set(&mut state, team("a review pair"));
 
-    match command(&mut state, TeamCommand::List).unwrap() {
-        TeamResponse::Teams(teams) => {
-            assert_eq!(
-                teams
-                    .iter()
-                    .map(|team| team.name.as_str())
-                    .collect::<Vec<_>>(),
-                ["a review pair", "全栈小队"]
-            );
-            assert!(
-                teams
-                    .iter()
-                    .flat_map(|team| &team.roles)
-                    .all(|role| role.prompt.is_empty())
-            );
-        }
-        other => panic!("{other:?}"),
-    }
+    let teams = state.list_teams().unwrap();
     assert_eq!(
-        command(
-            &mut state,
-            TeamCommand::Get {
-                team: "全栈小队".into()
-            }
-        )
-        .unwrap(),
-        TeamResponse::Team(full.clone())
+        teams
+            .iter()
+            .map(|team| team.name.as_str())
+            .collect::<Vec<_>>(),
+        ["a review pair", "全栈小队"]
     );
-    assert_eq!(
-        code(command(
-            &mut state,
-            TeamCommand::Set {
-                team: team("全栈小队")
-            }
-        )),
-        team_error::NAME_TAKEN
+    assert!(
+        teams
+            .iter()
+            .flat_map(|team| &team.roles)
+            .all(|role| role.prompt.is_empty())
     );
+    assert_eq!(state.get_team("全栈小队").unwrap(), full);
+    assert_eq!(code(state.set_team(team("全栈小队"))), kind::NAME_TAKEN);
     let mut leaderless = team("x");
     leaderless.roles[0].leader = false;
-    assert_eq!(
-        code(command(&mut state, TeamCommand::Set { team: leaderless })),
-        team_error::INVALID_TEAM
-    );
+    assert_eq!(code(state.set_team(leaderless)), kind::INVALID_TEAM);
 
     let mut renamed = full;
     renamed.name = "full stack".into();
     renamed.max_members = 3;
     assert_eq!(set(&mut state, renamed.clone()).id, Some(id));
-    assert_eq!(
-        code(command(
-            &mut state,
-            TeamCommand::Get {
-                team: "全栈小队".into()
-            }
-        )),
-        team_error::TEAM_NOT_FOUND
-    );
-    command(
-        &mut state,
-        TeamCommand::Delete {
-            team: "full stack".into(),
-        },
-    )
-    .unwrap();
-    assert_eq!(
-        code(command(
-            &mut state,
-            TeamCommand::Delete {
-                team: "full stack".into()
-            }
-        )),
-        team_error::TEAM_NOT_FOUND
-    );
+    assert_eq!(code(state.get_team("全栈小队")), kind::TEAM_NOT_FOUND);
+    state.delete_team("full stack").unwrap();
+    assert_eq!(code(state.delete_team("full stack")), kind::TEAM_NOT_FOUND);
 }
 
 /// A Workspace with one Tab of four Panes: the Leader's, two Members' and the requester's.
@@ -187,10 +140,10 @@ fn run_command(
     state: &mut RuntimeState,
     caller: Option<PaneId>,
     action: RunAction,
-) -> Result<TeamResponse, TeamError> {
-    command(
+) -> Result<TeamRunResponse, Failure> {
+    act(
         state,
-        TeamCommand::Run {
+        TeamRunRequest {
             target: RunTarget::Caller,
             caller,
             action,
@@ -202,7 +155,7 @@ fn send(
     state: &mut RuntimeState,
     caller: Option<PaneId>,
     to: &str,
-) -> Result<TeamResponse, TeamError> {
+) -> Result<TeamRunResponse, Failure> {
     run_command(
         state,
         caller,
@@ -247,38 +200,42 @@ fn commands_find_their_run_and_messages_wait_for_their_recipients() {
 
     for target in [RunTarget::Run(RUN), RunTarget::Workspace(workspace)] {
         assert!(matches!(
-            command(
+            act(
                 &mut state,
-                TeamCommand::Run {
+                TeamRunRequest {
                     target,
                     caller: None,
                     action: RunAction::Status,
                 },
             ),
-            Ok(TeamResponse::Run(status)) if status.id == RUN
+            Ok(TeamRunResponse::Run(status)) if status.id == RUN
         ));
     }
     assert_eq!(
         code(run_command(&mut state, None, RunAction::Status)),
-        team_error::NO_TEAM_RUN,
+        kind::NO_TEAM_RUN,
         "outside a Pane, a run is named"
     );
 
     match send(&mut state, Some(panes[0]), "dev").unwrap() {
-        TeamResponse::Sent { recipients, .. } => assert_eq!(recipients, ["dev-1", "dev-2"]),
+        TeamRunResponse::Sent(TeamSent { recipients, .. }) => {
+            assert_eq!(recipients, ["dev-1", "dev-2"])
+        }
         other => panic!("{other:?}"),
     }
     match send(&mut state, Some(panes[1]), "dev").unwrap() {
-        TeamResponse::Sent { recipients, .. } => assert_eq!(recipients, ["dev-2"], "not itself"),
+        TeamRunResponse::Sent(TeamSent { recipients, .. }) => {
+            assert_eq!(recipients, ["dev-2"], "not itself")
+        }
         other => panic!("{other:?}"),
     }
     send(&mut state, Some(panes[2]), "leader").unwrap();
     send(&mut state, Some(panes[0]), "requester").unwrap();
     send(&mut state, Some(panes[3]), "leader").unwrap();
     // From outside any Pane, the GUI's way: the user's.
-    command(
+    act(
         &mut state,
-        TeamCommand::Run {
+        TeamRunRequest {
             target: RunTarget::Run(RUN),
             caller: None,
             action: RunAction::Send {
@@ -291,7 +248,7 @@ fn commands_find_their_run_and_messages_wait_for_their_recipients() {
     for unknown in ["dev-9", "reviewer"] {
         assert_eq!(
             code(send(&mut state, Some(panes[0]), unknown)),
-            team_error::MEMBER_NOT_FOUND
+            kind::MEMBER_NOT_FOUND
         );
     }
     assert_eq!(
@@ -303,7 +260,7 @@ fn commands_find_their_run_and_messages_wait_for_their_recipients() {
                 message: "a bell\u{7}".into(),
             },
         )),
-        team_error::INVALID_MESSAGE
+        kind::INVALID_MESSAGE
     );
 
     assert_eq!(
@@ -331,7 +288,7 @@ fn commands_find_their_run_and_messages_wait_for_their_recipients() {
         ["lead-1", "dev-1", "dev-2", "lead-1", "requester", "user"]
     );
     match run_command(&mut state, Some(panes[3]), RunAction::Status).unwrap() {
-        TeamResponse::Run(status) => assert_eq!(
+        TeamRunResponse::Run(status) => assert_eq!(
             status
                 .members
                 .iter()
@@ -360,7 +317,7 @@ fn only_the_leader_or_an_outsider_changes_the_run() {
 
     assert_eq!(
         code(run_command(&mut state, Some(panes[1]), remove("dev-2"))),
-        team_error::NOT_ALLOWED
+        kind::NOT_ALLOWED
     );
     assert_eq!(
         code(run_command(
@@ -370,11 +327,11 @@ fn only_the_leader_or_an_outsider_changes_the_run() {
                 close_members: false
             }
         )),
-        team_error::NOT_ALLOWED
+        kind::NOT_ALLOWED
     );
     assert_eq!(
         code(run_command(&mut state, Some(panes[0]), remove("lead-1"))),
-        team_error::NOT_ALLOWED
+        kind::NOT_ALLOWED
     );
     run_command(&mut state, Some(panes[3]), remove("dev-2")).unwrap();
     assert!(state.session.pane(panes[2]).is_none(), "its Pane closed");
@@ -400,7 +357,7 @@ fn only_the_leader_or_an_outsider_changes_the_run() {
     assert!(state.session.pane(panes[1]).is_none());
     assert_eq!(
         code(send(&mut state, Some(panes[0]), "leader")),
-        team_error::TEAM_RUN_ENDED
+        kind::TEAM_RUN_ENDED
     );
 }
 
@@ -436,14 +393,20 @@ fn a_stopping_server_closes_no_members() {
             close_members: true,
         },
     ] {
-        let command = TeamCommand::Run {
-            target: RunTarget::Caller,
-            caller: Some(panes[0]),
-            action,
+        // As a 0.3.3 Client asks, whose answer is the flat one the test reads back.
+        let flat = ClientMessage::Team {
+            server_id,
+            request_id: 1,
+            command: TeamRequest::ActOnTeamRun(TeamRunRequest {
+                target: RunTarget::Caller,
+                caller: Some(panes[0]),
+                action,
+            }),
         };
-        assert!(!crate::server::teams::handle_team_request(
-            &requester, server_id, 1, command
-        ));
+        let Ok(call) = condr_core::protocol::compat::accept(flat, &requester.replies) else {
+            panic!("a flat Team request is a Call");
+        };
+        assert!(!crate::server::calls::serve(&requester, call));
         let Some(ClientWriteItem::Reliable(reply)) = receiver.recv() else {
             panic!("a Team request is answered");
         };
@@ -510,10 +473,50 @@ fn a_connection_outlives_its_team_requests() {
     let mut client = ClientConnection::connect_overview(&endpoint, "test").unwrap();
     for _ in 0..3 {
         assert!(matches!(
-            client.team(TeamCommand::List).unwrap(),
-            Ok(TeamResponse::Teams(_))
+            client.team(TeamRequest::ListTeams(())).unwrap(),
+            Ok(TeamResponse::ListTeams(_))
         ));
     }
+    handle.stop();
+    thread.join().unwrap().unwrap();
+}
+
+/// ADR 0082: a Server without Teams, as an older one, leaves `TeamService` out of its
+/// Welcome and fails a Team Call as `unsupported`; a 0.3.3 Client's flat request still
+/// hears the frozen `UNSUPPORTED_REQUEST`.
+#[test]
+fn a_server_without_teams_answers_as_an_older_one() {
+    let (handle, endpoint, thread) = start();
+    handle.state.lock().unwrap().teams = None;
+    let (_, welcome) = ClientConnection::welcome(endpoint.connect().unwrap(), "old").unwrap();
+    assert!(!welcome.methods.is_empty());
+    assert!(
+        welcome
+            .methods
+            .iter()
+            .all(|method| !method.contains("TeamService"))
+    );
+    let mut connection = ClientConnection::connect_overview(&endpoint, "old").unwrap();
+    let refused = connection.team(TeamRequest::ListTeams(())).unwrap();
+    assert_eq!(refused, Err(Failure::unsupported()));
+
+    let server_id = connection.overview().server_id;
+    let mut stream = connection.into_stream();
+    condr_core::protocol::write_message(
+        &mut stream,
+        &ClientMessage::Team {
+            server_id,
+            request_id: 1,
+            command: TeamRequest::ListTeams(()),
+        },
+    )
+    .unwrap();
+    let refused = loop {
+        if let ServerMessage::Error { message } = read_server(&mut stream) {
+            break message;
+        }
+    };
+    assert_eq!(refused, condr_core::protocol::UNSUPPORTED_REQUEST);
     handle.stop();
     thread.join().unwrap().unwrap();
 }

@@ -1,6 +1,6 @@
 use super::*;
 use condr_core::protocol::{
-    SaveRepositorySettings, SaveRunConfigurations, TaskResponse, WorkspaceQuery,
+    SaveRepositorySettings, SaveRunConfigurations, TaskResponse, TeamResponse, WorkspaceQuery,
 };
 
 impl Condr {
@@ -258,6 +258,39 @@ impl Condr {
             Answer::StartTask { id, outcome, .. } => {
                 self.task_call_answered(key, id, outcome.map(TaskResponse::StartTask), cx)
             }
+            Answer::ListTeams { id, outcome, .. } => {
+                self.team_call_answered(key, id, outcome.map(TeamResponse::ListTeams), cx)
+            }
+            Answer::GetTeam { id, outcome, .. } => {
+                self.team_call_answered(key, id, outcome.map(TeamResponse::GetTeam), cx)
+            }
+            Answer::SetTeam { id, outcome, .. } => {
+                self.team_call_answered(key, id, outcome.map(TeamResponse::SetTeam), cx)
+            }
+            Answer::DeleteTeam { id, outcome, .. } => {
+                self.team_call_answered(key, id, outcome.map(TeamResponse::DeleteTeam), cx)
+            }
+            Answer::StartTeam { id, outcome, .. } => {
+                self.team_call_answered(key, id, outcome.map(TeamResponse::StartTeam), cx)
+            }
+            Answer::ActOnTeamRun { id, outcome, .. } => {
+                self.team_call_answered(key, id, outcome.map(TeamResponse::ActOnTeamRun), cx)
+            }
+        }
+    }
+
+    /// A Team Call's answer, which the Experts page takes (ADR 0082).
+    fn team_call_answered(
+        &mut self,
+        key: ConnectionKey,
+        id: u64,
+        outcome: Result<TeamResponse, condr_core::protocol::Failure>,
+        cx: &mut Context<Self>,
+    ) -> IncomingEffect {
+        self.team_answered(key, id, outcome, cx);
+        IncomingEffect {
+            notify: true,
+            ..IncomingEffect::default()
         }
     }
 
@@ -390,17 +423,6 @@ impl Condr {
                 reason,
                 kind,
             } => self.layout_rejected(index, (server_id, session_id), request_id, reason, kind, cx),
-            // A Server that predates Teams refusing a Team request: the Experts page says so
-            // on that Device (ADR 0082).
-            ServerMessage::Error { message }
-                if message == condr_core::protocol::UNSUPPORTED_REQUEST
-                    && self.connections[index].device_teams.refused() =>
-            {
-                IncomingEffect {
-                    notify: true,
-                    ..IncomingEffect::default()
-                }
-            }
             ServerMessage::Error { message } => {
                 self.report_error(message, cx);
                 IncomingEffect {
@@ -425,6 +447,7 @@ impl Condr {
             | ServerMessage::WorktreeRemoval { .. }
             | ServerMessage::RepositorySettings { .. }
             | ServerMessage::Task { .. }
+            | ServerMessage::Team { .. }
             | ServerMessage::Reply(_) => IncomingEffect::default(),
             ServerMessage::WorktreeReady { copy_failures, .. } => {
                 self.worktree_ready(copy_failures, cx);
@@ -450,13 +473,6 @@ impl Condr {
                 notify: self.agent_answered(index, result, cx),
                 ..IncomingEffect::default()
             },
-            ServerMessage::Team { request_id, result } => {
-                self.team_answered(key, request_id, result, cx);
-                IncomingEffect {
-                    notify: true,
-                    ..IncomingEffect::default()
-                }
-            }
             ServerMessage::TeamLog(update) => {
                 self.team_log_updated(key, update);
                 IncomingEffect {

@@ -4,11 +4,13 @@
 //! when its Agent is at its prompt; the Team log goes only to connections watching it.
 
 use super::*;
-use condr_core::protocol::kind;
+use condr_core::protocol::{
+    Failure, Respond, TeamCall, TeamLog, TeamRunRequest, TeamRunResponse, TeamSent, TeamStart, kind,
+};
 use condr_core::{
     AgentState, Delivery, DeliveryState, MAX_TEAM_MESSAGE_BYTES, MemberRecord, MemberStatus,
-    RunAction, RunTarget, TabId, Team, TeamCommand, TeamError, TeamId, TeamLogEntry, TeamLogEvent,
-    TeamLogUpdate, TeamMessage, TeamResponse, TeamRunId, TeamRunRecord, TeamRunStatus, team_error,
+    RunAction, RunTarget, TabId, Team, TeamId, TeamLogEntry, TeamLogEvent, TeamLogUpdate,
+    TeamMessage, TeamRunId, TeamRunRecord, TeamRunStatus,
 };
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -34,11 +36,11 @@ pub(super) struct Teams {
     adding: HashMap<TeamRunId, u32>,
 }
 
-fn error(code: &str, message: impl Into<String>) -> TeamError {
-    TeamError::new(code, message)
+fn error(code: &str, message: impl Into<String>) -> Failure {
+    Failure::new(code, message)
 }
 
-fn stopping() -> TeamError {
+fn stopping() -> Failure {
     error(kind::SERVER_STOPPING, "the Server is stopping")
 }
 
@@ -193,7 +195,7 @@ fn inline_prefix(text: &str) -> &str {
 }
 
 /// A message is plain text an Agent's prompt can take, as `agent prompt` checks it.
-fn check_message(text: &str) -> Result<(), TeamError> {
+fn check_message(text: &str) -> Result<(), Failure> {
     if text.trim().is_empty()
         || text.len() > MAX_TEAM_MESSAGE_BYTES
         || text
@@ -201,7 +203,7 @@ fn check_message(text: &str) -> Result<(), TeamError> {
             .any(|ch| ch.is_control() && !matches!(ch, '\n' | '\r' | '\t'))
     {
         return Err(error(
-            team_error::INVALID_MESSAGE,
+            kind::INVALID_MESSAGE,
             "a message is 1 byte to 1 MiB of text without terminal control characters",
         ));
     }
@@ -209,88 +211,90 @@ fn check_message(text: &str) -> Result<(), TeamError> {
 }
 
 impl RuntimeState {
-    fn teams(&self) -> Result<&Teams, TeamError> {
+    fn teams(&self) -> Result<&Teams, Failure> {
         self.teams
             .as_ref()
             .ok_or_else(|| error(kind::INTERNAL_ERROR, "this Server was built without Teams"))
     }
 
-    fn teams_mut(&mut self) -> Result<&mut Teams, TeamError> {
+    fn teams_mut(&mut self) -> Result<&mut Teams, Failure> {
         self.teams
             .as_mut()
             .ok_or_else(|| error(kind::INTERNAL_ERROR, "this Server was built without Teams"))
     }
 
-    /// What one request on the lock does; `Start` and `AddMember` go to `start` instead.
-    /// The Panes it closes come back in `closing`, to close off the lock as any layout
-    /// change closes them.
-    pub(super) fn team_command(
+    // The Team requests answered under the lock: every one but `StartTeam` and an
+    // `AddMember`, which go to `start`.
+
+    /// Every Team, without its Roles' prompts, by name.
+    pub(super) fn list_teams(&self) -> Result<Vec<Team>, Failure> {
+        let mut teams = self
+            .teams()?
+            .items
+            .values()
+            .map(Team::summary)
+            .collect::<Vec<_>>();
+        teams.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(teams)
+    }
+
+    pub(super) fn get_team(&self, name: &str) -> Result<Team, Failure> {
+        self.teams()?
+            .by_name(name)
+            .cloned()
+            .ok_or_else(|| not_found(name))
+    }
+
+    pub(super) fn delete_team(&mut self, name: &str) -> Result<(), Failure> {
+        let teams = self.teams_mut()?;
+        let id = teams
+            .by_name(name)
+            .and_then(|team| team.id)
+            .ok_or_else(|| not_found(name))?;
+        teams.items.remove(&id);
+        teams.persist_team(id);
+        Ok(())
+    }
+
+    /// One action on a run, but `AddMember`. The Panes it closes come back in `closing`,
+    /// to close off the lock as any layout change closes them.
+    pub(super) fn act_on_team_run(
         &mut self,
-        command: TeamCommand,
+        request: TeamRunRequest,
         closing: &mut Vec<PaneId>,
-    ) -> Result<TeamResponse, TeamError> {
-        match command {
-            TeamCommand::List => {
-                let mut teams = self
-                    .teams()?
-                    .items
-                    .values()
-                    .map(Team::summary)
-                    .collect::<Vec<_>>();
-                teams.sort_by(|a, b| a.name.cmp(&b.name));
-                Ok(TeamResponse::Teams(teams))
+    ) -> Result<TeamRunResponse, Failure> {
+        let TeamRunRequest {
+            target,
+            caller,
+            action,
+        } = request;
+        let run = self.resolve_run(target, caller)?;
+        match action {
+            RunAction::Status => Ok(TeamRunResponse::Run(self.run_status(run))),
+            RunAction::Log => Ok(TeamRunResponse::Log(TeamLog {
+                run,
+                entries: self.teams()?.runs[&run].log.clone(),
+            })),
+            RunAction::Send { to, message } => self.team_send(run, caller, &to, message),
+            RunAction::RemoveMember { member } => {
+                self.team_remove_member(run, caller, &member, closing)
             }
-            TeamCommand::Get { team } => self
-                .teams()?
-                .by_name(&team)
-                .cloned()
-                .map(TeamResponse::Team)
-                .ok_or_else(|| not_found(&team)),
-            TeamCommand::Set { team } => self.set_team(team).map(TeamResponse::Team),
-            TeamCommand::Delete { team } => {
-                let teams = self.teams_mut()?;
-                let id = teams
-                    .by_name(&team)
-                    .and_then(|team| team.id)
-                    .ok_or_else(|| not_found(&team))?;
-                teams.items.remove(&id);
-                teams.persist_team(id);
-                Ok(TeamResponse::Done)
+            RunAction::Stop { close_members } => {
+                self.team_stop(run, caller, close_members, closing)
             }
-            TeamCommand::Start { .. } => unreachable!("a Start runs off the lock"),
-            TeamCommand::Run {
-                target,
-                caller,
-                action,
-            } => {
-                let run = self.resolve_run(target, caller)?;
-                match action {
-                    RunAction::Status => Ok(TeamResponse::Run(self.run_status(run))),
-                    RunAction::Log => Ok(TeamResponse::Log {
-                        run,
-                        entries: self.teams()?.runs[&run].log.clone(),
-                    }),
-                    RunAction::Send { to, message } => self.team_send(run, caller, &to, message),
-                    RunAction::RemoveMember { member } => {
-                        self.team_remove_member(run, caller, &member, closing)
-                    }
-                    RunAction::Stop { close_members } => {
-                        self.team_stop(run, caller, close_members, closing)
-                    }
-                    RunAction::AddMember { .. } => unreachable!("a Member starts off the lock"),
-                }
-            }
+            RunAction::AddMember { .. } => unreachable!("a Member starts off the lock"),
         }
     }
 
-    fn set_team(&mut self, mut team: Team) -> Result<Team, TeamError> {
-        team.validate()?;
+    pub(super) fn set_team(&mut self, mut team: Team) -> Result<Team, Failure> {
+        team.validate()
+            .map_err(|message| error(kind::INVALID_TEAM, message))?;
         let teams = self.teams_mut()?;
         if let Some(id) = team.id
             && !teams.items.contains_key(&id)
         {
             return Err(error(
-                team_error::TEAM_NOT_FOUND,
+                kind::TEAM_NOT_FOUND,
                 format!("no Team has the id {id}"),
             ));
         }
@@ -300,7 +304,7 @@ impl RuntimeState {
             .any(|other| other.name == team.name && other.id != team.id)
         {
             return Err(error(
-                team_error::NAME_TAKEN,
+                kind::NAME_TAKEN,
                 format!("another Team is named {}", team.name),
             ));
         }
@@ -318,21 +322,20 @@ impl RuntimeState {
         &self,
         target: RunTarget,
         caller: Option<PaneId>,
-    ) -> Result<TeamRunId, TeamError> {
+    ) -> Result<TeamRunId, Failure> {
         let teams = self.teams()?;
         let none = || {
             error(
-                team_error::NO_TEAM_RUN,
+                kind::NO_TEAM_RUN,
                 "no Team run here; name one with --run or --workspace",
             )
         };
         match target {
-            RunTarget::Run(id) => teams.runs.contains_key(&id).then_some(id).ok_or_else(|| {
-                error(
-                    team_error::NO_TEAM_RUN,
-                    format!("no Team run has the id {id}"),
-                )
-            }),
+            RunTarget::Run(id) => teams
+                .runs
+                .contains_key(&id)
+                .then_some(id)
+                .ok_or_else(|| error(kind::NO_TEAM_RUN, format!("no Team run has the id {id}"))),
             RunTarget::Workspace(workspace) => teams.latest(workspace).ok_or_else(none),
             RunTarget::Caller => {
                 let caller = caller.ok_or_else(none)?;
@@ -347,11 +350,11 @@ impl RuntimeState {
         }
     }
 
-    fn going_run(&self, run: TeamRunId) -> Result<&TeamRunRecord, TeamError> {
+    fn going_run(&self, run: TeamRunId) -> Result<&TeamRunRecord, Failure> {
         let record = &self.teams()?.runs[&run];
         if record.ended {
             return Err(error(
-                team_error::TEAM_RUN_ENDED,
+                kind::TEAM_RUN_ENDED,
                 format!("Team run {run} has ended"),
             ));
         }
@@ -360,7 +363,7 @@ impl RuntimeState {
 
     /// Only the Leader, or someone who is none of the run's Members, may change who is in
     /// it.
-    fn check_may_lead(&self, run: TeamRunId, caller: Option<PaneId>) -> Result<(), TeamError> {
+    fn check_may_lead(&self, run: TeamRunId, caller: Option<PaneId>) -> Result<(), Failure> {
         let record = &self.teams()?.runs[&run];
         let Some(caller) = caller else {
             return Ok(());
@@ -369,7 +372,7 @@ impl RuntimeState {
         let leader = leader_of(record).map(|leader| leader.pane);
         match member {
             Some(member) if Some(member.pane) != leader => Err(error(
-                team_error::NOT_ALLOWED,
+                kind::NOT_ALLOWED,
                 "only the Leader may do this; send it a message instead",
             )),
             _ => Ok(()),
@@ -438,7 +441,7 @@ impl RuntimeState {
         caller: Option<PaneId>,
         to: &str,
         message: String,
-    ) -> Result<TeamResponse, TeamError> {
+    ) -> Result<TeamRunResponse, Failure> {
         check_message(&message)?;
         let record = self.going_run(run)?;
         let from = self.sender(record, caller);
@@ -498,10 +501,10 @@ impl RuntimeState {
         for recipient in recipients {
             self.deliver(run, recipient);
         }
-        Ok(TeamResponse::Sent {
+        Ok(TeamRunResponse::Sent(TeamSent {
             run,
             recipients: names,
-        })
+        }))
     }
 
     /// Types every message waiting for `recipient` into its Agent, as one prompt, when the
@@ -596,23 +599,23 @@ impl RuntimeState {
         caller: Option<PaneId>,
         member: &str,
         closing: &mut Vec<PaneId>,
-    ) -> Result<TeamResponse, TeamError> {
+    ) -> Result<TeamRunResponse, Failure> {
         let record = self.going_run(run)?;
         self.check_may_lead(run, caller)?;
         let Some(found) = record.members.iter().find(|m| m.name == member) else {
             return Err(error(
-                team_error::MEMBER_NOT_FOUND,
+                kind::MEMBER_NOT_FOUND,
                 format!("Team run {run} has no Member {member}"),
             ));
         };
         if leader_of(record).is_some_and(|leader| leader.name == found.name) {
             return Err(error(
-                team_error::NOT_ALLOWED,
+                kind::NOT_ALLOWED,
                 "the Leader is not removed; stop the run instead",
             ));
         }
         closing.push(found.pane);
-        Ok(TeamResponse::Done)
+        Ok(TeamRunResponse::Done)
     }
 
     fn team_stop(
@@ -621,7 +624,7 @@ impl RuntimeState {
         caller: Option<PaneId>,
         close_members: bool,
         closing: &mut Vec<PaneId>,
-    ) -> Result<TeamResponse, TeamError> {
+    ) -> Result<TeamRunResponse, Failure> {
         let record = self.going_run(run)?;
         self.check_may_lead(run, caller)?;
         let leader = leader_of(record).map(|leader| leader.pane);
@@ -635,7 +638,7 @@ impl RuntimeState {
         if close_members {
             closing.extend(members);
         }
-        Ok(TeamResponse::Run(self.run_status(run)))
+        Ok(TeamRunResponse::Run(self.run_status(run)))
     }
 
     /// Ends a run: nothing more is delivered, waiting messages are undelivered, and its
@@ -954,18 +957,15 @@ impl RuntimeState {
     }
 }
 
-fn not_found(team: &str) -> TeamError {
-    error(
-        team_error::TEAM_NOT_FOUND,
-        format!("no Team is named {team}"),
-    )
+fn not_found(team: &str) -> Failure {
+    error(kind::TEAM_NOT_FOUND, format!("no Team is named {team}"))
 }
 
 /// Who `to` names in `run`, without the sender itself.
-fn recipients(run: &TeamRunRecord, to: &str, from: &str) -> Result<Vec<Recipient>, TeamError> {
+fn recipients(run: &TeamRunRecord, to: &str, from: &str) -> Result<Vec<Recipient>, Failure> {
     let missing = || {
         error(
-            team_error::MEMBER_NOT_FOUND,
+            kind::MEMBER_NOT_FOUND,
             format!("Team run {} has no {to} to send to", run.id),
         )
     };
@@ -1029,65 +1029,94 @@ fn mark_undelivered(entry: &mut TeamLogEntry, recipient: Option<&str>) {
     }
 }
 
-/// Routes one request: `Start` and `AddMember` wait for a shell, so they run off the
-/// Client's loop; everything else answers under the lock. Says whether the connection
-/// must close.
-pub(super) fn handle_team_request(
+/// One `TeamService` Call (ADR 0104), to a Server that keeps Teams: `calls` answers the
+/// others. `StartTeam` and an `AddMember` wait for a shell, so they run off the Client's
+/// loop; everything else answers under the lock. Says whether the connection must close.
+pub(super) fn serve(requester: &Requester, call: TeamCall) -> bool {
+    let state = || requester.state.lock().or_abort();
+    match call {
+        TeamCall::ListTeams((), respond) => {
+            let result = state().list_teams();
+            respond.answer(result)
+        }
+        TeamCall::GetTeam(name, respond) => {
+            let result = state().get_team(&name);
+            respond.answer(result)
+        }
+        TeamCall::SetTeam(team, respond) => {
+            let result = state().set_team(team);
+            respond.answer(result)
+        }
+        TeamCall::DeleteTeam(name, respond) => {
+            let result = state().delete_team(&name);
+            respond.answer(result)
+        }
+        TeamCall::StartTeam(start, respond) => {
+            let (state, lifecycle) = (
+                Arc::clone(&requester.state),
+                Arc::clone(&requester.lifecycle),
+            );
+            thread::spawn(move || {
+                let TeamStart {
+                    team,
+                    workspace,
+                    message,
+                    caller,
+                } = start;
+                respond.answer(start::run(&lifecycle, || {
+                    start::start(&state, &lifecycle, &team, workspace, message, caller)
+                }));
+            });
+            false
+        }
+        TeamCall::ActOnTeamRun(
+            TeamRunRequest {
+                target,
+                caller,
+                action: RunAction::AddMember { role, message },
+            },
+            respond,
+        ) => {
+            let (state, lifecycle) = (
+                Arc::clone(&requester.state),
+                Arc::clone(&requester.lifecycle),
+            );
+            thread::spawn(move || {
+                let added = start::run(&lifecycle, || {
+                    start::add_member(&state, &lifecycle, target, caller, &role, message)
+                });
+                respond.answer(added.map(TeamRunResponse::Member));
+            });
+            false
+        }
+        TeamCall::ActOnTeamRun(request, respond) => act_on_run(requester, request, respond),
+    }
+}
+
+/// An action on a run under the lock; the Panes it closes close after it, off the lock.
+fn act_on_run(
     requester: &Requester,
-    server_id: ServerId,
-    request_id: u64,
-    command: TeamCommand,
+    request: TeamRunRequest,
+    respond: Respond<TeamRunResponse>,
 ) -> bool {
     let Requester {
-        state,
-        lifecycle,
-        outbound,
-        ..
+        state, lifecycle, ..
     } = requester;
-    {
-        let state = state.lock().or_abort();
-        if state.teams.is_none() || state.server_id != server_id {
-            return queue_message(
-                outbound,
-                ServerMessage::Error {
-                    message: condr_core::protocol::UNSUPPORTED_REQUEST.into(),
-                },
-            );
-        }
-    }
-    let off_loop = matches!(
-        command,
-        TeamCommand::Start { .. }
-            | TeamCommand::Run {
-                action: RunAction::AddMember { .. },
-                ..
+    let closes = matches!(
+        request.action,
+        RunAction::RemoveMember { .. }
+            | RunAction::Stop {
+                close_members: true
             }
     );
-    if off_loop {
-        let state = Arc::clone(state);
-        let lifecycle = Arc::clone(lifecycle);
-        let outbound = outbound.clone();
-        thread::spawn(move || {
-            let result = start::run(&state, &lifecycle, command);
-            reply_team(&outbound, request_id, result);
-        });
-        return false;
-    }
-    let closes = matches!(
-        command,
-        TeamCommand::Run {
-            action: RunAction::RemoveMember { .. }
-                | RunAction::Stop {
-                    close_members: true
-                },
-            ..
-        }
-    );
     if closes && lifecycle.is_stopping() {
-        return reply_team(outbound, request_id, Err(stopping()));
+        return respond.fail(stopping());
     }
     let mut closing = Vec::new();
-    let result = state.lock().or_abort().team_command(command, &mut closing);
+    let result = state
+        .lock()
+        .or_abort()
+        .act_on_team_run(request, &mut closing);
     let layouts = Layouts::own(state, lifecycle);
     for pane_id in closing {
         // Gone already, or the Server began to stop: the Pane is no longer the run's.
@@ -1098,26 +1127,5 @@ pub(super) fn handle_team_request(
             );
         }
     }
-    reply_team(outbound, request_id, result)
-}
-
-/// Sends a Team reply; says whether the connection must close.
-fn reply_team(
-    outbound: &ClientWriter,
-    request_id: u64,
-    result: Result<TeamResponse, TeamError>,
-) -> bool {
-    match frame_message(&ServerMessage::Team { request_id, result }) {
-        Ok(frame) => outbound.send_reliable(frame) == Err(ReliableSendError::Disconnected),
-        Err(error) => queue_message(
-            outbound,
-            ServerMessage::Team {
-                request_id,
-                result: Err(TeamError::new(
-                    kind::INTERNAL_ERROR,
-                    format!("the answer cannot be sent: {error}"),
-                )),
-            },
-        ),
-    }
+    respond.answer(result)
 }

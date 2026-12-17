@@ -3,7 +3,8 @@
 //! started Team shows its new Tab, the Leader beside the Team log.
 
 use super::*;
-use condr_core::{TeamError, TeamResponse, WorkspaceId};
+use condr_core::WorkspaceId;
+use condr_core::protocol::{Failure, TeamMemberStarted, TeamResponse, TeamStart};
 use gpui_kit::component::input::{Textarea, TextareaState};
 use gpui_kit::component::select::{SearchableVec, Select, SelectItem, SelectState};
 
@@ -169,13 +170,13 @@ impl Condr {
         let sent = self.connection_mut(key).and_then(|connection| {
             connection.device_teams.send(
                 &mut connection.outbox,
-                TeamCommand::Start {
+                TeamRequest::StartTeam(TeamStart {
                     team,
                     workspace: Some(workspace),
                     message,
                     caller: None,
-                },
-                TeamRequest::Start,
+                }),
+                TeamPurpose::Start,
             )
         });
         let device = self
@@ -198,7 +199,7 @@ impl Condr {
     pub(in crate::app) fn team_started(
         &mut self,
         key: ConnectionKey,
-        result: Result<TeamResponse, TeamError>,
+        result: Result<TeamResponse, Failure>,
         cx: &mut Context<Self>,
     ) {
         let open = self
@@ -207,9 +208,9 @@ impl Condr {
             .as_ref()
             .is_some_and(|start| start.key == key && start.pending);
         match result {
-            Ok(TeamResponse::Member {
+            Ok(TeamResponse::StartTeam(TeamMemberStarted {
                 member, warnings, ..
-            }) if open => {
+            })) if open => {
                 self.experts.start = None;
                 self.in_window(self.main_window(), cx, move |this, window, cx| {
                     // `close_dialog` skips the dialog's own `on_close`; `start` is gone already.

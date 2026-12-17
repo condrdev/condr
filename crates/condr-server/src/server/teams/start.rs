@@ -6,36 +6,22 @@
 use super::super::launch::{self, Placed};
 use super::*;
 use condr_core::agent_discovery::AgentInstallation;
+use condr_core::protocol::TeamMemberStarted;
 use condr_core::{Role, SplitDirection, TabId};
 
 /// A Tab of a run holds at most this many terminal Panes; another Member opens a new one.
 const TAB_TERMINALS: usize = 6;
 
-pub(in crate::server) fn run(
-    state: &Arc<Mutex<RuntimeState>>,
+/// `work`, a Start or an AddMember, as an operation a stopping Server waits for; a panic in
+/// it fails the request.
+pub(in crate::server) fn run<T>(
     lifecycle: &Arc<ServerLifecycle>,
-    command: TeamCommand,
-) -> Result<TeamResponse, TeamError> {
+    work: impl FnOnce() -> Result<T, Failure>,
+) -> Result<T, Failure> {
     let Some(_operation) = lifecycle.begin_operation() else {
         return Err(stopping());
     };
-    answer_or_fail(
-        || match command {
-            TeamCommand::Start {
-                team,
-                workspace,
-                message,
-                caller,
-            } => start(state, lifecycle, &team, workspace, message, caller),
-            TeamCommand::Run {
-                target,
-                caller,
-                action: RunAction::AddMember { role, message },
-            } => add_member(state, lifecycle, target, caller, &role, message),
-            _ => unreachable!("only a Start and an AddMember run here"),
-        },
-        |reason| Err(error(kind::INTERNAL_ERROR, reason)),
-    )
+    answer_or_fail(work, |reason| Err(error(kind::INTERNAL_ERROR, reason)))
 }
 
 /// What a Brief says besides the reader's own part.
@@ -104,14 +90,14 @@ impl Drop for Held<'_> {
     }
 }
 
-fn start(
+pub(in crate::server) fn start(
     state: &Arc<Mutex<RuntimeState>>,
     lifecycle: &Arc<ServerLifecycle>,
     name: &str,
     workspace: Option<WorkspaceId>,
     message: Option<String>,
     caller: Option<PaneId>,
-) -> Result<TeamResponse, TeamError> {
+) -> Result<TeamMemberStarted, Failure> {
     if let Some(message) = &message {
         check_message(message)?;
     }
@@ -140,15 +126,12 @@ fn start(
         }
         if teams.going(workspace_id).is_some() || teams.starting.contains(&workspace_id) {
             return Err(error(
-                team_error::TEAM_RUN_GOING,
+                kind::TEAM_RUN_GOING,
                 "this Workspace has a Team run going; stop it first",
             ));
         }
         if caller.is_some_and(|pane| teams.member_run(pane).is_some()) {
-            return Err(error(
-                team_error::NOT_ALLOWED,
-                "a Member cannot start a Team run",
-            ));
+            return Err(error(kind::NOT_ALLOWED, "a Member cannot start a Team run"));
         }
         let run = TeamRunId::from_uuid(uuid::Uuid::now_v7());
         let leader = team.leader().expect("a kept Team has a Leader");
@@ -295,14 +278,14 @@ fn place(state: &RuntimeState, record: &TeamRunRecord) -> Place {
     }
 }
 
-fn add_member(
+pub(in crate::server) fn add_member(
     state: &Arc<Mutex<RuntimeState>>,
     lifecycle: &Arc<ServerLifecycle>,
     target: RunTarget,
     caller: Option<PaneId>,
     role_name: &str,
     message: Option<String>,
-) -> Result<TeamResponse, TeamError> {
+) -> Result<TeamMemberStarted, Failure> {
     if let Some(message) = &message {
         check_message(message)?;
     }
@@ -313,13 +296,13 @@ fn add_member(
         state.check_may_lead(run, caller)?;
         let role = record.team.role(role_name).cloned().ok_or_else(|| {
             error(
-                team_error::ROLE_NOT_FOUND,
+                kind::ROLE_NOT_FOUND,
                 format!("{} has no Role {role_name}", record.team.name),
             )
         })?;
         if role.leader {
             return Err(error(
-                team_error::NOT_ALLOWED,
+                kind::NOT_ALLOWED,
                 "a run has one Leader; bring in another Role",
             ));
         }
@@ -327,7 +310,7 @@ fn add_member(
         let adding = teams.adding.get(&run).copied().unwrap_or_default();
         if record.members.len() as u32 + adding >= record.team.max_members {
             return Err(error(
-                team_error::TEAM_FULL,
+                kind::TEAM_FULL,
                 format!(
                     "{} runs at most {} Members at once",
                     record.team.name, record.team.max_members
@@ -423,7 +406,7 @@ fn brief_and_start(
     place: (WorkspaceId, PaneId),
     (name, brief): (&str, String),
     commit: impl FnOnce(&mut RuntimeState),
-) -> Result<TeamResponse, TeamError> {
+) -> Result<TeamMemberStarted, Failure> {
     let file = state
         .lock()
         .or_abort()
@@ -436,7 +419,7 @@ fn brief_and_start(
     }
     crate::persistence::write_private_file(&file, &brief).map_err(|io| {
         error(
-            team_error::BRIEF_FAILED,
+            kind::BRIEF_FAILED,
             format!("cannot write {}: {io}", file.display()),
         )
     })?;
@@ -462,13 +445,8 @@ fn brief_and_start(
         .members
         .into_iter()
         .find(|member| member.name == name)
-        .ok_or_else(|| {
-            error(
-                team_error::TEAM_RUN_ENDED,
-                "the run ended as the Member started",
-            )
-        })?;
-    Ok(TeamResponse::Member {
+        .ok_or_else(|| error(kind::TEAM_RUN_ENDED, "the run ended as the Member started"))?;
+    Ok(TeamMemberStarted {
         run,
         tab,
         member,

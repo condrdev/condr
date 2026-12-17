@@ -3,11 +3,12 @@
 //! the Ports page does. It opens on the Device's Teams as cards above the templates; a card
 //! shows its Team read-only, with Start, and Edit turns the same page into its form.
 
-use super::teams::TeamRequest;
+use super::teams::TeamPurpose;
 use super::*;
 use crate::widgets::device_menu::{DeviceMenu, DeviceMenuRow};
 use crate::widgets::pages::{CARDS_WIDTH, card_grid, centered, page_toolbar};
-use condr_core::{Role, Team, TeamCommand};
+use condr_core::protocol::TeamRequest;
+use condr_core::{Role, Team};
 use rust_i18n::t;
 use std::borrow::Cow;
 
@@ -239,8 +240,8 @@ impl Condr {
         if let Some(connection) = self.connection_mut(key) {
             connection.device_teams.send(
                 &mut connection.outbox,
-                TeamCommand::List,
-                TeamRequest::List,
+                TeamRequest::ListTeams(()),
+                TeamPurpose::List,
             );
         }
     }
@@ -302,8 +303,8 @@ impl Condr {
                         if let Some(connection) = this.connection_mut(key) {
                             connection.device_teams.send(
                                 &mut connection.outbox,
-                                TeamCommand::Get { team: name.clone() },
-                                TeamRequest::Get(name.clone()),
+                                TeamRequest::GetTeam(name.clone()),
+                                TeamPurpose::Get(name.clone()),
                             );
                         }
                         None
@@ -395,7 +396,7 @@ impl Condr {
         &mut self,
         key: ConnectionKey,
         name: &str,
-        error: condr_core::TeamError,
+        error: condr_core::protocol::Failure,
         cx: &mut Context<Self>,
     ) {
         if self.experts.device == Some(key)

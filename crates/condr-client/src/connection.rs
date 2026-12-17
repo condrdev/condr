@@ -7,8 +7,8 @@ use condr_core::protocol::{
     Answer, BootstrapAssembler, Call, ClientHandshake, ClientMessage, EncodedPayload, Failure,
     FramingError, GitBranchesRequest, GitRequest, Hello, LayoutCommand, LayoutResult,
     PROTOCOL_VERSION, Refusal, Request, ServerMessage, SessionBootstrap, SessionEvent,
-    SessionOverview, TaskRequest, TaskResponse, Welcome, WorkspaceQuery, WorktreeRequest, compat,
-    kind,
+    SessionOverview, TaskRequest, TaskResponse, TeamRequest, TeamResponse, Welcome, WorkspaceQuery,
+    WorktreeRequest, compat, kind,
 };
 use condr_core::{PaneId, Session, TerminalCommand};
 use std::collections::HashSet;
@@ -540,25 +540,17 @@ impl<S: ServerStream> ClientConnection<S> {
         })
     }
 
-    /// One request about the Device's Teams or a Team run (ADR 0082). A Server that
-    /// predates Teams, or one built without them, answers with an `Err` whose message is
-    /// [`condr_core::protocol::UNSUPPORTED_REQUEST`].
-    pub fn team(
-        &mut self,
-        command: condr_core::TeamCommand,
-    ) -> io::Result<Result<condr_core::TeamResponse, condr_core::TeamError>> {
-        let request_id = self.next_id();
-        let message = ClientMessage::Team {
-            server_id: self.overview.server_id,
-            request_id,
-            command,
-        };
-        self.request(&message, |_, reply| match reply {
-            ServerMessage::Team {
-                request_id: answered,
-                result,
-            } if answered == request_id => Some(Ok(result)),
-            _ => None,
+    /// One Call to the Device's Teams or a Team run (ADR 0082). A Server that predates
+    /// Teams, or one built without them, fails it with the kind [`kind::UNSUPPORTED`].
+    pub fn team(&mut self, request: TeamRequest) -> io::Result<Result<TeamResponse, Failure>> {
+        Ok(match self.call(request)? {
+            Answer::ListTeams { outcome, .. } => outcome.map(TeamResponse::ListTeams),
+            Answer::GetTeam { outcome, .. } => outcome.map(TeamResponse::GetTeam),
+            Answer::SetTeam { outcome, .. } => outcome.map(TeamResponse::SetTeam),
+            Answer::DeleteTeam { outcome, .. } => outcome.map(TeamResponse::DeleteTeam),
+            Answer::StartTeam { outcome, .. } => outcome.map(TeamResponse::StartTeam),
+            Answer::ActOnTeamRun { outcome, .. } => outcome.map(TeamResponse::ActOnTeamRun),
+            _ => unreachable!("a Call is answered as its own method"),
         })
     }
 

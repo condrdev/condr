@@ -82,6 +82,17 @@ pub fn accept(
             command.into(),
             task_answer(request_id),
         ),
+        // The Device's Teams name no Session.
+        ClientMessage::Team {
+            server_id,
+            request_id,
+            command,
+        } => (
+            Some(server_id),
+            None,
+            command.into(),
+            team_answer(request_id),
+        ),
         // The Root Directory chooser's look at the Server's machine names neither.
         ClientMessage::BrowseDirectory { request_id, path } => (
             None,
@@ -429,6 +440,45 @@ fn task_answer(request_id: u64) -> Legacy {
     })
 }
 
+/// A 0.3.3 Client heard `Team`, its error a Team's code and message, and an answer too big
+/// for a frame as `internal_error`; a Server without Teams, or a request naming another
+/// Server, it heard refused with the frozen bare error, as by one that predates Teams.
+fn team_answer(request_id: u64) -> Legacy {
+    legacy(move |outcome| {
+        let result = match outcome {
+            Ok(Response::Team(response)) => Ok(match response {
+                TeamResponse::ListTeams(teams) => TeamReply::Teams(teams),
+                TeamResponse::GetTeam(team) | TeamResponse::SetTeam(team) => TeamReply::Team(team),
+                TeamResponse::DeleteTeam(())
+                | TeamResponse::ActOnTeamRun(TeamRunResponse::Done) => TeamReply::Done,
+                TeamResponse::StartTeam(started)
+                | TeamResponse::ActOnTeamRun(TeamRunResponse::Member(started)) => {
+                    TeamReply::Member(started)
+                }
+                TeamResponse::ActOnTeamRun(TeamRunResponse::Run(run)) => TeamReply::Run(run),
+                TeamResponse::ActOnTeamRun(TeamRunResponse::Sent(sent)) => TeamReply::Sent(sent),
+                TeamResponse::ActOnTeamRun(TeamRunResponse::Log(log)) => TeamReply::Log(log),
+            }),
+            // A Respond answers only as its own method.
+            Ok(_) => Err(Failure::internal()),
+            Err(failure) if failure.is(kind::UNSUPPORTED) || failure.is(kind::STALE_SESSION) => {
+                return Some(ServerMessage::Error {
+                    message: UNSUPPORTED_REQUEST.into(),
+                });
+            }
+            Err(failure) => Err(failure),
+        };
+        let message = ServerMessage::Team { request_id, result };
+        Some(match unsendable(&message) {
+            Some(failure) => ServerMessage::Team {
+                request_id,
+                result: Err(failure),
+            },
+            None => message,
+        })
+    })
+}
+
 fn legacy(
     answer: impl FnOnce(Result<Response, Failure>) -> Option<ServerMessage> + Send + 'static,
 ) -> Legacy {
@@ -485,6 +535,13 @@ pub fn request(call: &Call) -> Option<ClientMessage> {
         Request::Admin(request) => return Some(admin_request(server_id, request)),
         Request::Task(command) => {
             return Some(ClientMessage::Task {
+                server_id,
+                request_id: id,
+                command,
+            });
+        }
+        Request::Team(command) => {
+            return Some(ClientMessage::Team {
                 server_id,
                 request_id: id,
                 command,
@@ -648,13 +705,14 @@ fn admin_request(server_id: ServerId, request: AdminRequest) -> ClientMessage {
 
 /// A 0.3.3 Server's reply as the [`Reply`] to the Call it answers, or the message back
 /// when it is not one: the Call whose id it carries, or for a `ServerAdmin` answer, which
-/// carries none, the oldest of its method that `in_flight` finds. Its error is only a
-/// message, so its kind is [`kind::REJECTED`], but for a file mutation's, whose variant
-/// names its kind, and a Task's, which carries its code.
+/// carries none, the oldest of its method that `in_flight` finds, given each Call's id and
+/// request. Its error is only a message, so its kind is [`kind::REJECTED`], but for a file
+/// mutation's, whose variant names its kind, and a Task's or a Team's, which carries its
+/// code.
 #[allow(clippy::result_large_err)]
 pub fn reply(
     message: ServerMessage,
-    in_flight: impl FnOnce(fn(&Request) -> bool) -> Option<u64>,
+    in_flight: impl FnOnce(&dyn Fn(u64, &Request) -> bool) -> Option<u64>,
 ) -> Result<Reply, ServerMessage> {
     Ok(match message {
         ServerMessage::ServerAdmin(response) => {
@@ -678,7 +736,7 @@ pub fn reply(
                     |request| matches!(request, Request::Admin(AdminRequest::RevokeDevice(_)))
                 }
             };
-            let Some(id) = in_flight(answers) else {
+            let Some(id) = in_flight(&|_, request| answers(request)) else {
                 return Err(ServerMessage::ServerAdmin(response));
             };
             match response {
@@ -739,6 +797,30 @@ pub fn reply(
             Ok(TaskReply::Done) => answered(request_id, Ok(())),
             Err(failure) => answered::<()>(request_id, Err(failure)),
         },
+        // Its error carries the Team's code as its kind. A Done or a Member answers a run's
+        // action as that action's response, and another method as its own.
+        ServerMessage::Team { request_id, result } => {
+            let run = in_flight(&|id, request| {
+                id == request_id && matches!(request, Request::Team(TeamRequest::ActOnTeamRun(_)))
+            })
+            .is_some();
+            match result {
+                Ok(TeamReply::Teams(teams)) => answered(request_id, Ok(teams)),
+                Ok(TeamReply::Team(team)) => answered(request_id, Ok(team)),
+                Ok(TeamReply::Done) if run => answered(request_id, Ok(TeamRunResponse::Done)),
+                Ok(TeamReply::Done) => answered(request_id, Ok(())),
+                Ok(TeamReply::Member(started)) if run => {
+                    answered(request_id, Ok(TeamRunResponse::Member(started)))
+                }
+                Ok(TeamReply::Member(started)) => answered(request_id, Ok(started)),
+                Ok(TeamReply::Run(status)) => {
+                    answered(request_id, Ok(TeamRunResponse::Run(status)))
+                }
+                Ok(TeamReply::Sent(sent)) => answered(request_id, Ok(TeamRunResponse::Sent(sent))),
+                Ok(TeamReply::Log(log)) => answered(request_id, Ok(TeamRunResponse::Log(log))),
+                Err(failure) => answered::<()>(request_id, Err(failure)),
+            }
+        }
         message => return Err(message),
     })
 }
@@ -778,11 +860,12 @@ pub fn refused_bare(request: &Request) -> bool {
 
 /// Whether a bare [`UNSUPPORTED_REQUEST`] error may answer `request`: a 0.3.0 Server
 /// refuses a request it lacks with one that names no request, and it lacks the change
-/// marks' old side (ADR 0050) and Tasks (ADR 0068), compat(0.3.0); a 0.3.3 Server built
-/// without Tasks refuses theirs alike.
+/// marks' old side (ADR 0050), Tasks (ADR 0068) and Teams (ADR 0082), compat(0.3.0); a
+/// 0.3.3 Server built without Tasks and Teams refuses theirs alike, and a Team request
+/// naming another Server.
 pub fn refused_by_name(request: &Request) -> bool {
     matches!(
         request,
-        Request::Git(GitRequest::GetGitOldFile(_)) | Request::Task(_)
+        Request::Git(GitRequest::GetGitOldFile(_)) | Request::Task(_) | Request::Team(_)
     )
 }

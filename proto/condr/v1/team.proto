@@ -9,8 +9,32 @@ package condr.v1;
 import "condr/v1/handshake.proto";
 import "condr/v1/session.proto";
 
+// The Device's Teams and their runs (ADR 0082, ADR 0104). A Server built without them
+// leaves them out of its Welcome and answers them `unsupported`. Each method's request is
+// the member of `TeamCommand` it stands for, and `TeamRequest`'s `server_id` and
+// `request_id` are only those of its flat `ClientMessage` member, compat(0.3.3): a Call
+// carries its own.
+service TeamService {
+  // Every Team, its Roles without their prompts.
+  rpc ListTeams(Empty) returns (Teams);
+  rpc GetTeam(TeamName) returns (Team);
+  // Creates the Team when it has no id, else replaces the one with that id.
+  rpc SetTeam(Team) returns (Team);
+  rpc DeleteTeam(TeamName) returns (Empty);
+  // Starts a run: its Leader in a new Tab. Answers once the Leader's Agent is typed.
+  rpc StartTeam(TeamStart) returns (TeamMemberStarted);
+  // One action on one Team run; an `add_member` answers once the Member's Agent is typed.
+  rpc ActOnTeamRun(TeamRunRequest) returns (TeamRunResponse);
+}
+
+// One Team, by name.
+message TeamName {
+  string name = 1;
+}
+
 // A request about the Device's Teams or a Team run, answered with TeamReply carrying the
-// same `request_id`. A Server that predates Teams answers `UNSUPPORTED_REQUEST`.
+// same `request_id`: a 0.3.3 Client's flat `TeamService` Call, compat(0.3.3). A Server that
+// predates Teams answers `UNSUPPORTED_REQUEST`.
 message TeamRequest {
   uint64 server_id = 1;
   uint64 request_id = 2;
@@ -118,6 +142,18 @@ message TeamResponse {
 message TeamError {
   string code = 1;
   string message = 2;
+}
+
+// What `ActOnTeamRun` answers, by its action: `status` and `stop` the run, `add_member`
+// the Member brought in, `send` who it reached, `log` the run's log, `remove_member` done.
+message TeamRunResponse {
+  oneof response {
+    TeamRunStatus run = 1;
+    TeamMemberStarted member = 2;
+    TeamSent sent = 3;
+    TeamLog log = 4;
+    Empty done = 5;
+  }
 }
 
 message TeamMemberStarted {

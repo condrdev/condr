@@ -60,7 +60,7 @@ impl CallTable {
             // A 0.3.0 Server refuses a request it lacks with an error that names none.
             // compat(0.3.0)
             ServerMessage::Error { message } if !self.calls && message == UNSUPPORTED_REQUEST => {
-                match self.oldest(compat::refused_by_name) {
+                match self.oldest(&|_, request| compat::refused_by_name(request)) {
                     Some(id) => Reply {
                         id,
                         outcome: Err(Failure::unsupported()),
@@ -70,7 +70,7 @@ impl CallTable {
             }
             // A 0.3.3 Server refuses an admin command with an error that names none.
             ServerMessage::Error { message } if !self.calls => {
-                match self.oldest(compat::refused_bare) {
+                match self.oldest(&|_, request| compat::refused_bare(request)) {
                     Some(id) => Reply {
                         id,
                         outcome: Err(Failure::new(kind::REJECTED, message)),
@@ -97,11 +97,11 @@ impl CallTable {
         }
     }
 
-    /// The oldest Call in flight that `answers`.
-    fn oldest(&self, answers: fn(&Request) -> bool) -> Option<u64> {
+    /// The oldest Call in flight that `answers`, given its id and request.
+    fn oldest(&self, answers: &dyn Fn(u64, &Request) -> bool) -> Option<u64> {
         self.pending()
             .iter()
-            .filter(|(_, request)| answers(request))
+            .filter(|(id, request)| answers(**id, request))
             .map(|(id, _)| *id)
             .min()
     }

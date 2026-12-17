@@ -4,13 +4,12 @@
 
 use super::*;
 use crate::app::outbox::Outbox;
-use condr_core::{
-    Team, TeamCommand, TeamError, TeamLogEntry, TeamLogUpdate, TeamResponse, TeamRunStatus, Viewer,
-};
+use condr_core::protocol::{Failure, TeamRequest, TeamResponse, kind};
+use condr_core::{Team, TeamLogEntry, TeamLogUpdate, TeamRunStatus, Viewer};
 use rust_i18n::t;
 
 /// What a Team request was for, so its answer lands where it belongs.
-pub(in crate::app) enum TeamRequest {
+pub(in crate::app) enum TeamPurpose {
     List,
     /// The Team the Experts page shows, by name.
     Get(String),
@@ -30,10 +29,11 @@ pub(in crate::app) struct TeamLogView {
 
 #[derive(Default)]
 pub(in crate::app) struct DeviceTeams {
-    pub(in crate::app) pending: HashMap<u64, TeamRequest>,
+    pub(in crate::app) pending: HashMap<u64, TeamPurpose>,
     /// The Device's Teams without prompts, by name, as last listed; `None` until asked.
     pub(in crate::app) listed: Option<Vec<Team>>,
-    /// The Device's Server refused a Team request as one that predates Teams.
+    /// The Device's Server failed a Team Call as `unsupported`: it predates Teams or was
+    /// built without them.
     pub(in crate::app) unsupported: bool,
     pub(in crate::app) logs: HashMap<WorkspaceId, TeamLogView>,
     /// The Workspaces this connection last asked the Team logs of; `None` once the
@@ -49,42 +49,32 @@ impl DeviceTeams {
         self.watched = None;
     }
 
-    /// An `UNSUPPORTED_REQUEST` answers the Team request in flight, when there is one:
-    /// the Server predates Teams.
-    pub(in crate::app) fn refused(&mut self) -> bool {
-        if self.pending.is_empty() {
-            return false;
-        }
-        self.pending.clear();
-        self.unsupported = true;
-        true
-    }
-
-    /// Sends one Team request (ADR 0082) and remembers what it was for.
+    /// Sends one Team Call (ADR 0082) and remembers what it was for.
     pub(in crate::app) fn send(
         &mut self,
         outbox: &mut Outbox,
-        command: TeamCommand,
         request: TeamRequest,
+        purpose: TeamPurpose,
     ) -> Option<u64> {
-        let request_id = outbox.request(|server_id, _, request_id| ClientMessage::Team {
-            server_id,
-            request_id,
-            command,
-        })?;
-        self.pending.insert(request_id, request);
-        Some(request_id)
+        let id = outbox.call(request)?;
+        self.pending.insert(id, purpose);
+        Some(id)
     }
 
-    /// Takes the answer to `request_id`. The listed Teams keep their own; any other goes
-    /// back with what it was for. An answer nothing waits on is dropped.
+    /// Takes the answer to the Call `id`. The listed Teams keep their own, and an
+    /// `unsupported` says the Server keeps no Teams; any other goes back with what it was
+    /// for. An answer nothing waits on is dropped.
     pub(in crate::app) fn receive(
         &mut self,
-        request_id: u64,
-        result: Result<TeamResponse, TeamError>,
-    ) -> Option<(TeamRequest, Result<TeamResponse, TeamError>)> {
-        match (self.pending.remove(&request_id)?, result) {
-            (TeamRequest::List, Ok(TeamResponse::Teams(teams))) => {
+        id: u64,
+        result: Result<TeamResponse, Failure>,
+    ) -> Option<(TeamPurpose, Result<TeamResponse, Failure>)> {
+        match (self.pending.remove(&id)?, result) {
+            (_, Err(failure)) if failure.is(kind::UNSUPPORTED) => {
+                self.unsupported = true;
+                None
+            }
+            (TeamPurpose::List, Ok(TeamResponse::ListTeams(teams))) => {
                 self.listed = Some(teams);
                 None
             }
@@ -182,36 +172,37 @@ impl Condr {
         }
     }
 
+    /// A Team Call's answer.
     pub(in crate::app) fn team_answered(
         &mut self,
         key: ConnectionKey,
-        request_id: u64,
-        result: Result<TeamResponse, TeamError>,
+        id: u64,
+        result: Result<TeamResponse, Failure>,
         cx: &mut Context<Self>,
     ) {
         let Some(connection) = self.connection_mut(key) else {
             return;
         };
-        let Some(answer) = connection.device_teams.receive(request_id, result) else {
+        let Some(answer) = connection.device_teams.receive(id, result) else {
             return;
         };
         match answer {
-            (TeamRequest::Get(name), Ok(TeamResponse::Team(team))) => {
+            (TeamPurpose::Get(name), Ok(TeamResponse::GetTeam(team))) => {
                 self.team_fetched(key, &name, team, cx);
             }
-            (TeamRequest::Save, Ok(TeamResponse::Team(team))) => {
+            (TeamPurpose::Save, Ok(TeamResponse::SetTeam(team))) => {
                 self.team_saved(key, team, cx);
             }
-            (TeamRequest::Delete(name), Ok(_)) => {
+            (TeamPurpose::Delete(name), Ok(_)) => {
                 self.team_deleted(key, &name, cx);
             }
-            (TeamRequest::Save, Err(error)) => {
+            (TeamPurpose::Save, Err(error)) => {
                 self.team_form_refused(key, error, cx);
             }
-            (TeamRequest::Get(name), Err(error)) => {
+            (TeamPurpose::Get(name), Err(error)) => {
                 self.team_missing(key, &name, error, cx);
             }
-            (TeamRequest::Start, result) => {
+            (TeamPurpose::Start, result) => {
                 self.team_started(key, result, cx);
             }
             (_, Err(error)) => {
@@ -225,12 +216,10 @@ impl Condr {
 #[cfg(test)]
 mod tests {
     // Not `super::*`: the app module's glob brings in GPUI's `#[test]` macro.
-    use super::{DeviceTeams, TeamRequest};
+    use super::{DeviceTeams, TeamPurpose};
     use crate::app::outbox::Outbox;
-    use condr_core::protocol::ClientMessage;
-    use condr_core::{
-        Team, TeamCommand, TeamLogEntry, TeamLogEvent, TeamLogUpdate, TeamResponse, WorkspaceId,
-    };
+    use condr_core::protocol::{ClientMessage, Failure, TeamRequest, TeamResponse};
+    use condr_core::{Team, TeamLogEntry, TeamLogEvent, TeamLogUpdate, WorkspaceId};
     use std::collections::HashSet;
 
     fn team(name: &str) -> Team {
@@ -262,34 +251,38 @@ mod tests {
         let (mut outbox, _sent) = Outbox::connected();
         let mut teams = DeviceTeams::default();
         let list = teams
-            .send(&mut outbox, TeamCommand::List, TeamRequest::List)
+            .send(&mut outbox, TeamRequest::ListTeams(()), TeamPurpose::List)
             .unwrap();
         let get = teams
             .send(
                 &mut outbox,
-                TeamCommand::Get {
-                    team: "Review".into(),
-                },
-                TeamRequest::Get("Review".into()),
+                TeamRequest::GetTeam("Review".into()),
+                TeamPurpose::Get("Review".into()),
             )
             .unwrap();
         assert!(
             teams
-                .receive(list, Ok(TeamResponse::Teams(vec![team("Review")])))
+                .receive(list, Ok(TeamResponse::ListTeams(vec![team("Review")])))
                 .is_none()
         );
         assert_eq!(teams.listed.as_ref().map(Vec::len), Some(1));
         assert!(matches!(
-            teams.receive(get, Ok(TeamResponse::Team(team("Review")))),
-            Some((TeamRequest::Get(name), Ok(_))) if name == "Review"
+            teams.receive(get, Ok(TeamResponse::GetTeam(team("Review")))),
+            Some((TeamPurpose::Get(name), Ok(_))) if name == "Review"
         ));
-        assert!(teams.receive(get, Ok(TeamResponse::Done)).is_none());
+        assert!(
+            teams
+                .receive(get, Ok(TeamResponse::DeleteTeam(())))
+                .is_none()
+        );
 
         // A Server that predates Teams refuses the next one.
-        teams.send(&mut outbox, TeamCommand::List, TeamRequest::List);
-        assert!(teams.refused());
+        let list = teams
+            .send(&mut outbox, TeamRequest::ListTeams(()), TeamPurpose::List)
+            .unwrap();
+        assert!(teams.receive(list, Err(Failure::unsupported())).is_none());
         assert!(teams.unsupported);
-        assert!(!teams.refused(), "nothing in flight to refuse");
+        assert!(teams.pending.is_empty(), "nothing in flight to refuse");
     }
 
     #[test]

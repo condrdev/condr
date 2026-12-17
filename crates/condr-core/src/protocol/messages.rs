@@ -118,12 +118,12 @@ pub enum ClientMessage {
         request_id: u64,
         command: crate::protocol::TaskRequest,
     },
-    /// A request about the Device's Teams or a Team run (ADR 0082), answered with
-    /// [`ServerMessage::Team`].
+    /// A 0.3.3 Client's `TeamService` Call (ADR 0082), answered with
+    /// [`ServerMessage::Team`], compat(0.3.3).
     Team {
         server_id: ServerId,
         request_id: u64,
-        command: crate::TeamCommand,
+        command: crate::protocol::TeamRequest,
     },
     /// The Workspaces whose Team log this connection wants, replacing any earlier set
     /// (ADR 0082); each gets [`ServerMessage::TeamLog`] now and on every change.
@@ -1160,10 +1160,11 @@ pub enum ServerMessage {
         request_id: u64,
         result: Result<TaskReply, crate::protocol::Failure>,
     },
-    /// The reply to [`ClientMessage::Team`].
+    /// The reply to [`ClientMessage::Team`], compat(0.3.3): its error is a Team's code and
+    /// message.
     Team {
         request_id: u64,
-        result: Result<crate::TeamResponse, crate::TeamError>,
+        result: Result<TeamReply, crate::protocol::Failure>,
     },
     /// A watched Workspace's Team log changed (ADR 0082).
     TeamLog(crate::TeamLogUpdate),
@@ -1206,6 +1207,19 @@ pub enum TaskReply {
     Tasks(Vec<crate::Task>),
     Started(crate::protocol::TaskStarted),
     Done,
+}
+
+/// A 0.3.3 peer's answer to [`ClientMessage::Team`], each `TeamService` response (ADR
+/// 0104), compat(0.3.3): a Done or a Member answers a run's action and another method alike.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum TeamReply {
+    Teams(Vec<crate::Team>),
+    Team(crate::Team),
+    Done,
+    Run(crate::TeamRunStatus),
+    Member(crate::protocol::TeamMemberStarted),
+    Sent(crate::protocol::TeamSent),
+    Log(crate::protocol::TeamLog),
 }
 
 /// A 0.3.3 peer's answer to [`ClientMessage::ServerAdmin`], each `AdminService`

@@ -21,28 +21,6 @@ pub const MAX_ROLE_PROMPT_BYTES: usize = 64 * 1024;
 /// A message, in bytes, as `agent prompt` takes one.
 pub const MAX_TEAM_MESSAGE_BYTES: usize = 1024 * 1024;
 
-/// What a failed Team request answers with, as `.error.code` (ADR 0082); a code a Task
-/// shares is one of `protocol::kind`.
-pub mod team_error {
-    pub const TEAM_NOT_FOUND: &str = "team_not_found";
-    /// A field breaks its rule; the message names it.
-    pub const INVALID_TEAM: &str = "invalid_team";
-    pub const NAME_TAKEN: &str = "name_taken";
-    /// The command names no run and the caller's Workspace has none.
-    pub const NO_TEAM_RUN: &str = "no_team_run";
-    pub const TEAM_RUN_ENDED: &str = "team_run_ended";
-    /// The Workspace already has a Team run going, or one starting.
-    pub const TEAM_RUN_GOING: &str = "team_run_going";
-    /// Only the Leader, or someone who is no Member, may do this.
-    pub const NOT_ALLOWED: &str = "not_allowed";
-    pub const ROLE_NOT_FOUND: &str = "role_not_found";
-    pub const MEMBER_NOT_FOUND: &str = "member_not_found";
-    /// `max_members` Members are running already.
-    pub const TEAM_FULL: &str = "team_full";
-    pub const INVALID_MESSAGE: &str = "invalid_message";
-    pub const BRIEF_FAILED: &str = "brief_failed";
-}
-
 macro_rules! uuid_id {
     ($(#[$doc:meta])* $name:ident) => {
         $(#[$doc])*
@@ -134,30 +112,29 @@ impl Team {
     }
 
     /// Every rule ADR 0082 gives its fields, the first one broken naming its field.
-    pub fn validate(&self) -> Result<(), TeamError> {
-        let invalid = |message: String| Err(TeamError::new(team_error::INVALID_TEAM, message));
+    pub fn validate(&self) -> Result<(), String> {
         if self.name.trim().is_empty() || self.name.len() > MAX_TEAM_NAME_BYTES {
-            return invalid(format!(
+            return Err(format!(
                 "name: required, at most {MAX_TEAM_NAME_BYTES} bytes"
             ));
         }
         if self.description.len() > MAX_TEAM_DESCRIPTION_BYTES {
-            return invalid(format!(
+            return Err(format!(
                 "description: at most {MAX_TEAM_DESCRIPTION_BYTES} bytes"
             ));
         }
         if !(1..=MAX_TEAM_MEMBERS).contains(&self.max_members) {
-            return invalid(format!("max_members: 1 to {MAX_TEAM_MEMBERS}"));
+            return Err(format!("max_members: 1 to {MAX_TEAM_MEMBERS}"));
         }
         if self.roles.is_empty() || self.roles.len() > MAX_TEAM_ROLES {
-            return invalid(format!("roles: 1 to {MAX_TEAM_ROLES}"));
+            return Err(format!("roles: 1 to {MAX_TEAM_ROLES}"));
         }
         if self.roles.iter().filter(|role| role.leader).count() != 1 {
-            return invalid("roles: exactly one is the Leader".into());
+            return Err("roles: exactly one is the Leader".into());
         }
         for (index, role) in self.roles.iter().enumerate() {
             if !valid_role_name(&role.name) {
-                return invalid(format!(
+                return Err(format!(
                     "roles[{index}].name: a lowercase letter, then lowercase letters, digits \
                      and -, at most {MAX_ROLE_NAME_BYTES} bytes, not ending in - and digits, \
                      neither leader nor requester"
@@ -167,21 +144,21 @@ impl Team {
                 .iter()
                 .any(|other| other.name == role.name)
             {
-                return invalid(format!("roles[{index}].name: {} is taken", role.name));
+                return Err(format!("roles[{index}].name: {} is taken", role.name));
             }
             if !can_join_team(role.agent) {
-                return invalid(format!(
+                return Err(format!(
                     "roles[{index}].agent: {} is not fully supported",
                     role.agent.label()
                 ));
             }
             if role.description.len() > MAX_TEAM_DESCRIPTION_BYTES {
-                return invalid(format!(
+                return Err(format!(
                     "roles[{index}].description: at most {MAX_TEAM_DESCRIPTION_BYTES} bytes"
                 ));
             }
             if role.prompt.len() > MAX_ROLE_PROMPT_BYTES {
-                return invalid(format!(
+                return Err(format!(
                     "roles[{index}].prompt: at most {MAX_ROLE_PROMPT_BYTES} bytes"
                 ));
             }
@@ -224,33 +201,6 @@ pub enum RunTarget {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub enum TeamCommand {
-    /// Every Team, without prompts.
-    List,
-    Get {
-        team: String,
-    },
-    Set {
-        team: Team,
-    },
-    Delete {
-        team: String,
-    },
-    Start {
-        team: String,
-        /// `None`: the caller's Workspace.
-        workspace: Option<WorkspaceId>,
-        message: Option<String>,
-        caller: Option<PaneId>,
-    },
-    Run {
-        target: RunTarget,
-        caller: Option<PaneId>,
-        action: RunAction,
-    },
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum RunAction {
     Status,
     AddMember {
@@ -268,45 +218,6 @@ pub enum RunAction {
     Stop {
         close_members: bool,
     },
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum TeamResponse {
-    Teams(Vec<Team>),
-    Team(Team),
-    Done,
-    Run(TeamRunStatus),
-    /// The Leader a `Start` started, or the Member an `AddMember` brought in.
-    Member {
-        run: TeamRunId,
-        tab: TabId,
-        member: MemberStatus,
-        warnings: Vec<String>,
-    },
-    Sent {
-        run: TeamRunId,
-        recipients: Vec<String>,
-    },
-    Log {
-        run: TeamRunId,
-        entries: Vec<TeamLogEntry>,
-    },
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct TeamError {
-    /// One of [`team_error`].
-    pub code: String,
-    pub message: String,
-}
-
-impl TeamError {
-    pub fn new(code: &str, message: impl Into<String>) -> Self {
-        Self {
-            code: code.into(),
-            message: message.into(),
-        }
-    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -476,10 +387,7 @@ mod tests {
             vec![role("lead", true), role("dev", true)],
             vec![role("lead", true), role("lead", false)],
         ] {
-            assert_eq!(
-                team(roles).validate().unwrap_err().code,
-                team_error::INVALID_TEAM
-            );
+            assert!(team(roles).validate().is_err());
         }
         let mut crowded = team(vec![role("lead", true)]);
         crowded.max_members = MAX_TEAM_MEMBERS + 1;

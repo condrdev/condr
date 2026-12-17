@@ -7,7 +7,7 @@ use super::pane_input::TypeError;
 use super::*;
 use condr_core::agent_discovery::AgentInstallation;
 use condr_core::protocol::{Failure, kind};
-use condr_core::{AgentKind, SplitDirection, TabId, TeamError};
+use condr_core::{AgentKind, SplitDirection, TabId};
 
 /// How long a new Pane's shell has to reach its prompt.
 pub(super) const SHELL_READY_TIMEOUT: Duration = Duration::from_secs(30);
@@ -62,13 +62,6 @@ impl From<LaunchFailure> for Failure {
     fn from(failure: LaunchFailure) -> Self {
         let (code, message) = failure.answer();
         Failure::new(code, message)
-    }
-}
-
-impl From<LaunchFailure> for TeamError {
-    fn from(failure: LaunchFailure) -> Self {
-        let (code, message) = failure.answer();
-        TeamError::new(code, message)
     }
 }
 

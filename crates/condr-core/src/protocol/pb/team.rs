@@ -1,12 +1,15 @@
-//! Teams and their runs on the wire, and the records a Server keeps of them (ADR 0082).
+//! Teams and their runs on the wire, `TeamService`'s messages (ADR 0104), and the records a
+//! Server keeps of them (ADR 0082).
 
 use super::session::{agent_state, command_agent_kind};
 use super::*;
+use crate::protocol::calls::{self as domain, CallPayload};
+use crate::protocol::{Failure, TeamReply, TeamRequest};
 use crate::{
     AgentState, Delivery, DeliveryState, MAX_ROLE_PROMPT_BYTES, MAX_TEAM_MEMBERS,
     MAX_TEAM_MESSAGE_BYTES, MAX_TEAM_ROLES, MemberRecord, MemberStatus, PaneId, Role, RunAction,
-    RunTarget, TabId, TaskId, Team, TeamCommand, TeamError, TeamId, TeamLogEntry, TeamLogEvent,
-    TeamLogUpdate, TeamMessage, TeamResponse, TeamRunId, TeamRunRecord, TeamRunStatus, WorkspaceId,
+    RunTarget, TabId, TaskId, Team, TeamId, TeamLogEntry, TeamLogEvent, TeamLogUpdate, TeamMessage,
+    TeamRunId, TeamRunRecord, TeamRunStatus, WorkspaceId,
 };
 use prost::Message as _;
 
@@ -231,198 +234,298 @@ fn encode_entries(entries: &[TeamLogEntry]) -> Result<Vec<super::TeamLogEntry>, 
     entries.iter().map(encode_entry).collect()
 }
 
-impl TryFrom<&TeamCommand> for super::TeamCommand {
+/// The flat `TeamCommand` a 0.3.3 peer sends for a `TeamService` Call, compat(0.3.3): each
+/// member is the method's own request message, but a bare name for those that name only
+/// their Team.
+impl TryFrom<&TeamRequest> for super::TeamCommand {
     type Error = String;
 
-    fn try_from(command: &TeamCommand) -> Result<Self, String> {
+    fn try_from(request: &TeamRequest) -> Result<Self, String> {
         use team_command::Command;
-        use team_run_request::Action;
         Ok(Self {
-            command: Some(match command {
-                TeamCommand::List => Command::List(super::Empty {}),
-                TeamCommand::Get { team } => Command::Get(team.clone()),
-                TeamCommand::Set { team } => Command::Set(encode_team(team)),
-                TeamCommand::Delete { team } => Command::Delete(team.clone()),
-                TeamCommand::Start {
-                    team,
-                    workspace,
-                    message,
-                    caller,
-                } => Command::Start(TeamStart {
-                    team: team.clone(),
-                    workspace: workspace.map(WorkspaceId::as_u64),
-                    message: message.clone(),
-                    caller: caller.map(PaneId::as_u64),
-                }),
-                TeamCommand::Run {
-                    target,
-                    caller,
-                    action,
-                } => Command::Run(TeamRunRequest {
-                    run: match target {
-                        RunTarget::Run(id) => Some(id.as_bytes().to_vec()),
-                        _ => None,
-                    },
-                    workspace: match target {
-                        RunTarget::Workspace(id) => Some(id.as_u64()),
-                        _ => None,
-                    },
-                    caller: caller.map(PaneId::as_u64),
-                    action: Some(match action {
-                        RunAction::Status => Action::Status(super::Empty {}),
-                        RunAction::AddMember { role, message } => {
-                            Action::AddMember(TeamMemberAdd {
-                                role: role.clone(),
-                                message: message.clone(),
-                            })
-                        }
-                        RunAction::RemoveMember { member } => Action::RemoveMember(member.clone()),
-                        RunAction::Send { to, message } => Action::Send(TeamSend {
-                            to: to.clone(),
-                            message: message.clone(),
-                        }),
-                        RunAction::Log => Action::Log(super::Empty {}),
-                        RunAction::Stop { close_members } => Action::Stop(TeamStop {
-                            close_members: *close_members,
-                        }),
-                    }),
-                }),
+            command: Some(match request {
+                TeamRequest::ListTeams(()) => Command::List(super::Empty {}),
+                TeamRequest::GetTeam(name) => Command::Get(name.clone()),
+                TeamRequest::SetTeam(team) => Command::Set(encode_team(team)),
+                TeamRequest::DeleteTeam(name) => Command::Delete(name.clone()),
+                TeamRequest::StartTeam(start) => Command::Start(start.to_wire()?),
+                TeamRequest::ActOnTeamRun(run) => Command::Run(run.to_wire()?),
             }),
         })
     }
 }
 
-impl TryFrom<super::TeamCommand> for TeamCommand {
+impl TryFrom<super::TeamCommand> for TeamRequest {
     type Error = WireError;
 
     fn try_from(command: super::TeamCommand) -> WireResult<Self> {
         use team_command::Command;
-        use team_run_request::Action;
         Ok(match member(command.command)? {
-            Command::List(_) => Self::List,
-            Command::Get(team) => Self::Get { team },
-            Command::Set(team) => Self::Set {
-                team: decode_team(team)?,
-            },
-            Command::Delete(team) => Self::Delete { team },
-            Command::Start(start) => Self::Start {
-                team: start.team,
-                workspace: start.workspace.map(WorkspaceId::from_u64),
-                message: start.message,
-                caller: start.caller.map(PaneId::from_u64),
-            },
-            Command::Run(run) => Self::Run {
-                target: match (run.run, run.workspace) {
-                    (Some(id), _) => RunTarget::Run(decode_run_id(id)?),
-                    (None, Some(id)) => RunTarget::Workspace(WorkspaceId::from_u64(id)),
-                    (None, None) => RunTarget::Caller,
-                },
-                caller: run.caller.map(PaneId::from_u64),
-                action: match member(run.action)? {
-                    Action::Status(_) => RunAction::Status,
-                    Action::AddMember(add) => RunAction::AddMember {
-                        role: add.role,
-                        message: add.message,
-                    },
-                    Action::RemoveMember(member) => RunAction::RemoveMember { member },
-                    Action::Send(send) => RunAction::Send {
-                        to: send.to,
-                        message: send.message,
-                    },
-                    Action::Log(_) => RunAction::Log,
-                    Action::Stop(stop) => RunAction::Stop {
-                        close_members: stop.close_members,
-                    },
-                },
-            },
+            Command::List(_) => Self::ListTeams(()),
+            Command::Get(name) => Self::GetTeam(name),
+            Command::Set(team) => Self::SetTeam(decode_team(team)?),
+            Command::Delete(name) => Self::DeleteTeam(name),
+            Command::Start(start) => Self::StartTeam(CallPayload::from_wire(start)?),
+            Command::Run(run) => Self::ActOnTeamRun(CallPayload::from_wire(run)?),
         })
     }
 }
 
 pub(super) fn encode_team_reply(
     request_id: u64,
-    result: &Result<TeamResponse, TeamError>,
-) -> Result<TeamReply, String> {
+    result: &Result<TeamReply, Failure>,
+) -> Result<super::TeamReply, String> {
     use team_reply::Result as Wire;
     use team_response::Response;
-    Ok(TeamReply {
+    Ok(super::TeamReply {
         request_id,
         result: Some(match result {
             Ok(response) => Wire::Ok(super::TeamResponse {
                 response: Some(match response {
-                    TeamResponse::Teams(teams) => Response::Teams(Teams {
-                        teams: teams.iter().map(encode_team).collect(),
-                    }),
-                    TeamResponse::Team(team) => Response::Team(encode_team(team)),
-                    TeamResponse::Done => Response::Done(super::Empty {}),
-                    TeamResponse::Run(run) => Response::Run(encode_status(run)),
-                    TeamResponse::Member {
-                        run,
-                        tab,
-                        member,
-                        warnings,
-                    } => Response::Member(TeamMemberStarted {
-                        run: run.as_bytes().to_vec(),
-                        tab: tab.as_u64(),
-                        member: Some(encode_member(member)),
-                        warnings: warnings.clone(),
-                    }),
-                    TeamResponse::Sent { run, recipients } => Response::Sent(TeamSent {
-                        run: run.as_bytes().to_vec(),
-                        recipients: recipients.clone(),
-                    }),
-                    TeamResponse::Log { run, entries } => Response::Log(TeamLog {
-                        run: run.as_bytes().to_vec(),
-                        entries: encode_entries(entries)?,
-                    }),
+                    TeamReply::Teams(teams) => Response::Teams(teams.to_wire()?),
+                    TeamReply::Team(team) => Response::Team(encode_team(team)),
+                    TeamReply::Done => Response::Done(super::Empty {}),
+                    TeamReply::Run(run) => Response::Run(encode_status(run)),
+                    TeamReply::Member(started) => Response::Member(started.to_wire()?),
+                    TeamReply::Sent(sent) => Response::Sent(sent.to_wire()?),
+                    TeamReply::Log(log) => Response::Log(log.to_wire()?),
                 }),
             }),
-            Err(error) => Wire::Err(super::TeamError {
-                code: error.code.clone(),
-                message: error.message.clone(),
+            Err(failure) => Wire::Err(super::TeamError {
+                code: failure.kind.clone(),
+                message: failure.message.clone(),
             }),
         }),
     })
 }
 
-pub(super) fn decode_team_reply(reply: TeamReply) -> WireResult<Result<TeamResponse, TeamError>> {
+pub(super) fn decode_team_reply(reply: super::TeamReply) -> WireResult<Result<TeamReply, Failure>> {
     use team_reply::Result as Wire;
     use team_response::Response;
     Ok(match member(reply.result)? {
         Wire::Ok(response) => Ok(match member(response.response)? {
-            Response::Teams(teams) => {
-                bounded(teams.teams.len(), MAX_LOG_ENTRIES, "Teams")?;
-                TeamResponse::Teams(
-                    teams
-                        .teams
-                        .into_iter()
-                        .map(decode_team)
-                        .collect::<WireResult<_>>()?,
-                )
-            }
-            Response::Team(team) => TeamResponse::Team(decode_team(team)?),
-            Response::Done(_) => TeamResponse::Done,
-            Response::Run(run) => TeamResponse::Run(decode_status(run)?),
-            Response::Member(started) => TeamResponse::Member {
-                run: decode_run_id(started.run)?,
-                tab: TabId::from_u64(started.tab),
-                member: decode_member(required(started.member, "member")?)?,
-                warnings: started.warnings,
-            },
-            Response::Sent(sent) => TeamResponse::Sent {
-                run: decode_run_id(sent.run)?,
-                recipients: sent.recipients,
-            },
-            Response::Log(log) => TeamResponse::Log {
-                run: decode_run_id(log.run)?,
-                entries: decode_entries(log.entries)?,
-            },
+            Response::Teams(teams) => TeamReply::Teams(CallPayload::from_wire(teams)?),
+            Response::Team(team) => TeamReply::Team(decode_team(team)?),
+            Response::Done(_) => TeamReply::Done,
+            Response::Run(run) => TeamReply::Run(decode_status(run)?),
+            Response::Member(started) => TeamReply::Member(CallPayload::from_wire(started)?),
+            Response::Sent(sent) => TeamReply::Sent(CallPayload::from_wire(sent)?),
+            Response::Log(log) => TeamReply::Log(CallPayload::from_wire(log)?),
         }),
-        Wire::Err(error) => Err(TeamError {
-            code: error.code,
-            message: error.message,
-        }),
+        Wire::Err(error) => Err(Failure::new(&error.code, error.message)),
     })
+}
+
+// `TeamService`'s messages (ADR 0104).
+
+impl CallPayload for Team {
+    type Wire = super::Team;
+
+    fn to_wire(&self) -> Result<super::Team, String> {
+        Ok(encode_team(self))
+    }
+
+    fn from_wire(wire: super::Team) -> WireResult<Self> {
+        decode_team(wire)
+    }
+}
+
+impl CallPayload for Vec<Team> {
+    type Wire = Teams;
+
+    fn to_wire(&self) -> Result<Teams, String> {
+        Ok(Teams {
+            teams: self.iter().map(encode_team).collect(),
+        })
+    }
+
+    fn from_wire(wire: Teams) -> WireResult<Self> {
+        bounded(wire.teams.len(), MAX_LOG_ENTRIES, "Teams")?;
+        wire.teams.into_iter().map(decode_team).collect()
+    }
+}
+
+impl CallPayload for String {
+    type Wire = TeamName;
+
+    fn to_wire(&self) -> Result<TeamName, String> {
+        Ok(TeamName { name: self.clone() })
+    }
+
+    fn from_wire(wire: TeamName) -> WireResult<Self> {
+        Ok(wire.name)
+    }
+}
+
+impl CallPayload for domain::TeamStart {
+    type Wire = TeamStart;
+
+    fn to_wire(&self) -> Result<TeamStart, String> {
+        Ok(TeamStart {
+            team: self.team.clone(),
+            workspace: self.workspace.map(WorkspaceId::as_u64),
+            message: self.message.clone(),
+            caller: self.caller.map(PaneId::as_u64),
+        })
+    }
+
+    fn from_wire(wire: TeamStart) -> WireResult<Self> {
+        Ok(Self {
+            team: wire.team,
+            workspace: wire.workspace.map(WorkspaceId::from_u64),
+            message: wire.message,
+            caller: wire.caller.map(PaneId::from_u64),
+        })
+    }
+}
+
+impl CallPayload for domain::TeamRunRequest {
+    type Wire = TeamRunRequest;
+
+    fn to_wire(&self) -> Result<TeamRunRequest, String> {
+        use team_run_request::Action;
+        Ok(TeamRunRequest {
+            run: match self.target {
+                RunTarget::Run(id) => Some(id.as_bytes().to_vec()),
+                _ => None,
+            },
+            workspace: match self.target {
+                RunTarget::Workspace(id) => Some(id.as_u64()),
+                _ => None,
+            },
+            caller: self.caller.map(PaneId::as_u64),
+            action: Some(match &self.action {
+                RunAction::Status => Action::Status(super::Empty {}),
+                RunAction::AddMember { role, message } => Action::AddMember(TeamMemberAdd {
+                    role: role.clone(),
+                    message: message.clone(),
+                }),
+                RunAction::RemoveMember { member } => Action::RemoveMember(member.clone()),
+                RunAction::Send { to, message } => Action::Send(TeamSend {
+                    to: to.clone(),
+                    message: message.clone(),
+                }),
+                RunAction::Log => Action::Log(super::Empty {}),
+                RunAction::Stop { close_members } => Action::Stop(TeamStop {
+                    close_members: *close_members,
+                }),
+            }),
+        })
+    }
+
+    fn from_wire(wire: TeamRunRequest) -> WireResult<Self> {
+        use team_run_request::Action;
+        Ok(Self {
+            target: match (wire.run, wire.workspace) {
+                (Some(id), _) => RunTarget::Run(decode_run_id(id)?),
+                (None, Some(id)) => RunTarget::Workspace(WorkspaceId::from_u64(id)),
+                (None, None) => RunTarget::Caller,
+            },
+            caller: wire.caller.map(PaneId::from_u64),
+            action: match member(wire.action)? {
+                Action::Status(_) => RunAction::Status,
+                Action::AddMember(add) => RunAction::AddMember {
+                    role: add.role,
+                    message: add.message,
+                },
+                Action::RemoveMember(member) => RunAction::RemoveMember { member },
+                Action::Send(send) => RunAction::Send {
+                    to: send.to,
+                    message: send.message,
+                },
+                Action::Log(_) => RunAction::Log,
+                Action::Stop(stop) => RunAction::Stop {
+                    close_members: stop.close_members,
+                },
+            },
+        })
+    }
+}
+
+impl CallPayload for domain::TeamMemberStarted {
+    type Wire = TeamMemberStarted;
+
+    fn to_wire(&self) -> Result<TeamMemberStarted, String> {
+        Ok(TeamMemberStarted {
+            run: self.run.as_bytes().to_vec(),
+            tab: self.tab.as_u64(),
+            member: Some(encode_member(&self.member)),
+            warnings: self.warnings.clone(),
+        })
+    }
+
+    fn from_wire(wire: TeamMemberStarted) -> WireResult<Self> {
+        Ok(Self {
+            run: decode_run_id(wire.run)?,
+            tab: TabId::from_u64(wire.tab),
+            member: decode_member(required(wire.member, "member")?)?,
+            warnings: wire.warnings,
+        })
+    }
+}
+
+impl CallPayload for domain::TeamSent {
+    type Wire = TeamSent;
+
+    fn to_wire(&self) -> Result<TeamSent, String> {
+        Ok(TeamSent {
+            run: self.run.as_bytes().to_vec(),
+            recipients: self.recipients.clone(),
+        })
+    }
+
+    fn from_wire(wire: TeamSent) -> WireResult<Self> {
+        Ok(Self {
+            run: decode_run_id(wire.run)?,
+            recipients: wire.recipients,
+        })
+    }
+}
+
+impl CallPayload for domain::TeamLog {
+    type Wire = TeamLog;
+
+    fn to_wire(&self) -> Result<TeamLog, String> {
+        Ok(TeamLog {
+            run: self.run.as_bytes().to_vec(),
+            entries: encode_entries(&self.entries)?,
+        })
+    }
+
+    fn from_wire(wire: TeamLog) -> WireResult<Self> {
+        Ok(Self {
+            run: decode_run_id(wire.run)?,
+            entries: decode_entries(wire.entries)?,
+        })
+    }
+}
+
+impl CallPayload for domain::TeamRunResponse {
+    type Wire = TeamRunResponse;
+
+    fn to_wire(&self) -> Result<TeamRunResponse, String> {
+        use team_run_response::Response;
+        Ok(TeamRunResponse {
+            response: Some(match self {
+                Self::Run(run) => Response::Run(encode_status(run)),
+                Self::Member(started) => Response::Member(started.to_wire()?),
+                Self::Sent(sent) => Response::Sent(sent.to_wire()?),
+                Self::Log(log) => Response::Log(log.to_wire()?),
+                Self::Done => Response::Done(super::Empty {}),
+            }),
+        })
+    }
+
+    fn from_wire(wire: TeamRunResponse) -> WireResult<Self> {
+        use team_run_response::Response;
+        Ok(match member(wire.response)? {
+            Response::Run(run) => Self::Run(decode_status(run)?),
+            Response::Member(started) => Self::Member(CallPayload::from_wire(started)?),
+            Response::Sent(sent) => Self::Sent(CallPayload::from_wire(sent)?),
+            Response::Log(log) => Self::Log(CallPayload::from_wire(log)?),
+            Response::Done(_) => Self::Done,
+        })
+    }
 }
 
 pub(super) fn encode_team_log_update(
@@ -605,37 +708,40 @@ mod tests {
     }
 
     #[test]
-    fn every_command_and_reply_round_trips() {
-        let commands = [
-            TeamCommand::List,
-            TeamCommand::Set { team: team() },
-            TeamCommand::Start {
+    fn every_flat_request_and_reply_round_trips() {
+        use crate::protocol::calls::{TeamMemberStarted, TeamRunRequest, TeamStart};
+        let requests = [
+            TeamRequest::ListTeams(()),
+            TeamRequest::GetTeam("x".into()),
+            TeamRequest::SetTeam(team()),
+            TeamRequest::DeleteTeam("x".into()),
+            TeamRequest::StartTeam(TeamStart {
                 team: "x".into(),
                 workspace: Some(WorkspaceId::from_u64(1)),
                 message: Some("hi".into()),
                 caller: Some(PaneId::from_u64(2)),
-            },
-            TeamCommand::Run {
+            }),
+            TeamRequest::ActOnTeamRun(TeamRunRequest {
                 target: RunTarget::Run(TeamRunId::from_u128(3)),
                 caller: None,
                 action: RunAction::Send {
                     to: "dev".into(),
                     message: "do it".into(),
                 },
-            },
-            TeamCommand::Run {
+            }),
+            TeamRequest::ActOnTeamRun(TeamRunRequest {
                 target: RunTarget::Caller,
                 caller: Some(PaneId::from_u64(2)),
                 action: RunAction::Stop {
                     close_members: true,
                 },
-            },
+            }),
         ];
-        for command in commands {
-            let wire = super::super::TeamCommand::try_from(&command).unwrap();
-            assert_eq!(TeamCommand::try_from(wire).unwrap(), command);
+        for request in requests {
+            let wire = super::super::TeamCommand::try_from(&request).unwrap();
+            assert_eq!(TeamRequest::try_from(wire).unwrap(), request);
         }
-        let reply: Result<TeamResponse, TeamError> = Ok(TeamResponse::Member {
+        let reply: Result<TeamReply, Failure> = Ok(TeamReply::Member(TeamMemberStarted {
             run: TeamRunId::from_u128(3),
             tab: TabId::from_u64(4),
             member: MemberStatus {
@@ -648,8 +754,11 @@ mod tests {
                 queued: 1,
             },
             warnings: vec!["hooks".into()],
-        });
+        }));
         let wire = encode_team_reply(1, &reply).unwrap();
         assert_eq!(decode_team_reply(wire).unwrap(), reply);
+        let refused = Err(Failure::new(crate::protocol::kind::NO_TEAM_RUN, "no run"));
+        let wire = encode_team_reply(2, &refused).unwrap();
+        assert_eq!(decode_team_reply(wire).unwrap(), refused);
     }
 }

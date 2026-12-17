@@ -2,8 +2,8 @@ use super::*;
 use condr_core::protocol::{
     AdminRequest, Answer, BrowseDirectory, Call, EncodedPayload, Failure, FileMutationRequest,
     FilesRequest, GitOldFileRequest, GitRequest, PathRequest, RefreshWorkspace, Reply,
-    RepositoryRequest, SaveRunConfigurations, TaskCreate, TaskList, TaskRequest, WorkspaceQuery,
-    WorktreeRequest, kind,
+    RepositoryRequest, SaveRunConfigurations, TaskCreate, TaskList, TaskRequest, TeamRequest,
+    WorkspaceQuery, WorktreeRequest, kind,
 };
 
 /// ADR 0104: a Call is answered once, with its method's response or a Failure whose kind
@@ -387,6 +387,52 @@ fn a_task_call_is_answered_with_its_response_or_its_code() {
             kind::TASK_NOT_FOUND,
             format!("no Task {missing} on this Device")
         ))
+    );
+    drop(connection);
+    handle.stop();
+    thread.join().unwrap().unwrap();
+}
+
+/// ADR 0104: a Team Call is answered with its method's response, and a refused one with
+/// a Failure whose kind is the Team's code (ADR 0082).
+#[test]
+fn a_team_call_is_answered_with_its_response_or_its_code() {
+    let (handle, endpoint, thread) = start();
+    let mut connection = ClientConnection::connect_overview(&endpoint, "teams").unwrap();
+    let pair = condr_core::Team {
+        id: None,
+        name: "pair".into(),
+        description: String::new(),
+        max_members: 2,
+        roles: vec![condr_core::Role {
+            name: "lead".into(),
+            agent: condr_core::AgentKind::Claude,
+            description: String::new(),
+            prompt: "You lead.".into(),
+            leader: true,
+        }],
+    };
+    let Answer::SetTeam {
+        outcome: Ok(kept), ..
+    } = connection.call(TeamRequest::SetTeam(pair)).unwrap()
+    else {
+        panic!("the Team is kept");
+    };
+    assert!(kept.id.is_some());
+    assert_eq!(
+        connection.call(TeamRequest::ListTeams(())).unwrap(),
+        Answer::ListTeams {
+            id: 2,
+            request: (),
+            outcome: Ok(vec![kept.summary()]),
+        }
+    );
+    assert_eq!(
+        connection
+            .call(TeamRequest::GetTeam("trio".into()))
+            .unwrap()
+            .failure(),
+        Some(&Failure::new(kind::TEAM_NOT_FOUND, "no Team is named trio"))
     );
     drop(connection);
     handle.stop();

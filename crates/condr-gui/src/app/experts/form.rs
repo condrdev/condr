@@ -6,8 +6,7 @@ use super::*;
 use crate::widgets::choice::{Choice, ChoiceStyle, open_choice};
 use condr_core::{
     DEFAULT_TEAM_MEMBERS, MAX_ROLE_PROMPT_BYTES, MAX_TEAM_DESCRIPTION_BYTES, MAX_TEAM_MEMBERS,
-    MAX_TEAM_NAME_BYTES, MAX_TEAM_ROLES, Role, Team, TeamCommand, TeamId, can_join_team,
-    valid_role_name,
+    MAX_TEAM_NAME_BYTES, MAX_TEAM_ROLES, Role, Team, TeamId, can_join_team, valid_role_name,
 };
 use gpui_kit::component::input::{NumberInput, Textarea, TextareaState};
 use rust_i18n::t;
@@ -259,8 +258,8 @@ impl Condr {
         let sent = self.connection_mut(key).and_then(|connection| {
             connection.device_teams.send(
                 &mut connection.outbox,
-                TeamCommand::Set { team },
-                TeamRequest::Save,
+                TeamRequest::SetTeam(team),
+                TeamPurpose::Save,
             )
         });
         let device = self
@@ -308,7 +307,7 @@ impl Condr {
     pub(in crate::app) fn team_form_refused(
         &mut self,
         key: ConnectionKey,
-        error: condr_core::TeamError,
+        error: condr_core::protocol::Failure,
         cx: &mut Context<Self>,
     ) {
         if let Some(form) = self.experts.form.as_mut().filter(|form| form.key == key) {
@@ -360,8 +359,8 @@ impl Condr {
                 if let Some(connection) = this.connection_mut(key) {
                     connection.device_teams.send(
                         &mut connection.outbox,
-                        TeamCommand::Delete { team: name.clone() },
-                        TeamRequest::Delete(name),
+                        TeamRequest::DeleteTeam(name.clone()),
+                        TeamPurpose::Delete(name),
                     );
                 }
                 cx.notify();

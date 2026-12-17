@@ -502,8 +502,10 @@ pub(super) fn handle_client(
             | ClientMessage::ServerAdmin { .. } => {
                 unreachable!("the connection serves a 0.3.3 Client's Admin requests as Calls")
             }
-            ClientMessage::Task { .. } => {
-                unreachable!("the connection serves a 0.3.3 Client's Task requests as Calls")
+            ClientMessage::Task { .. } | ClientMessage::Team { .. } => {
+                unreachable!(
+                    "the connection serves a 0.3.3 Client's Task and Team requests as Calls"
+                )
             }
             ClientMessage::WatchTerminals { panes } => {
                 state.lock().or_abort().watch_terminals(client_id, panes);
@@ -514,11 +516,6 @@ pub(super) fn handle_client(
                 state.lock().or_abort().set_terminal_colors(colors);
                 false
             }
-            ClientMessage::Team {
-                server_id,
-                request_id,
-                command,
-            } => teams::handle_team_request(&requester, server_id, request_id, command),
             ClientMessage::WatchTeamLog { workspaces } => {
                 state
                     .lock()

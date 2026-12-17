@@ -15,6 +15,7 @@ mod files;
 mod git;
 mod repository;
 mod task;
+mod team;
 mod worktree;
 
 pub use admin::{
@@ -30,17 +31,22 @@ pub use git::{
 };
 pub use repository::{SaveRepositorySettings, SaveRunConfigurations};
 pub use task::{TaskArchive, TaskCreate, TaskEdit, TaskList, TaskReorder, TaskStart, TaskStarted};
+pub use team::{TeamLog, TeamMemberStarted, TeamRunRequest, TeamRunResponse, TeamSent, TeamStart};
 pub use worktree::WorkspaceQuery;
 
 // The responses' domain types; a message whose domain type has another name is aliased.
 use crate::{
     BrowsedDirectory, CommitDetails, DirectoryListing, FileContent, FileDiff, GitBranches, GitLog,
-    OldFile, Task, TaskId,
+    OldFile, Task, TaskId, Team,
 };
 /// The full ref names `GetGitCommitBranches` answers.
 pub type BranchNames = Vec<String>;
 /// The Tasks `ListTasks` answers, in order and without descriptions.
 pub type Tasks = Vec<Task>;
+/// One Team, by name.
+pub type TeamName = String;
+/// The Teams `ListTeams` answers, by name and without their Roles' prompts.
+pub type Teams = Vec<Team>;
 /// Where a worktree's setup stands: `running`, `succeeded`, `failed …` or `skipped …`;
 /// `None` when it has none.
 pub type WorktreeSetupStatus = Option<String>;
@@ -190,6 +196,25 @@ pub mod kind {
     pub const UNSUPPORTED_PATH: &str = "unsupported_path";
     pub const SHELL_NOT_READY: &str = "shell_not_ready";
     pub const AGENT_START_FAILED: &str = "agent_start_failed";
+
+    // A Team's (ADR 0082), which the CLI documents as `.error.code`.
+    pub const TEAM_NOT_FOUND: &str = "team_not_found";
+    /// A field breaks its rule; the message names it.
+    pub const INVALID_TEAM: &str = "invalid_team";
+    pub const NAME_TAKEN: &str = "name_taken";
+    /// The request names no run and the caller's Workspace has none.
+    pub const NO_TEAM_RUN: &str = "no_team_run";
+    pub const TEAM_RUN_ENDED: &str = "team_run_ended";
+    /// The Workspace already has a Team run going, or one starting.
+    pub const TEAM_RUN_GOING: &str = "team_run_going";
+    /// Only the Leader, or someone who is no Member, may do this.
+    pub const NOT_ALLOWED: &str = "not_allowed";
+    pub const ROLE_NOT_FOUND: &str = "role_not_found";
+    pub const MEMBER_NOT_FOUND: &str = "member_not_found";
+    /// `max_members` Members are running already.
+    pub const TEAM_FULL: &str = "team_full";
+    pub const INVALID_MESSAGE: &str = "invalid_message";
+    pub const BRIEF_FAILED: &str = "brief_failed";
 }
 
 /// Where a Server's answers to one connection go.
@@ -255,18 +280,29 @@ impl Responder {
         let message = match self.form.take() {
             None | Some(Form::Call(0)) if outcome.is_ok() => return false,
             None => return false,
-            Some(Form::Call(id)) => ServerMessage::Reply(Reply {
-                id,
-                outcome: outcome.and_then(|response| {
-                    response
-                        .encode_payload()
-                        .map(EncodedPayload)
-                        .map_err(|error| {
-                            tracing::error!(%error, "a Call's response does not encode");
-                            Failure::internal()
-                        })
-                }),
-            }),
+            Some(Form::Call(id)) => {
+                let reply = ServerMessage::Reply(Reply {
+                    id,
+                    outcome: outcome.and_then(|response| {
+                        response
+                            .encode_payload()
+                            .map(EncodedPayload)
+                            .map_err(|error| {
+                                tracing::error!(%error, "a Call's response does not encode");
+                                Failure::internal()
+                            })
+                    }),
+                });
+                // shortcut: frames each Reply once here and again in the sink; hand the
+                // sink this frame if Replies ever get hot.
+                match unsendable(&reply) {
+                    Some(failure) => ServerMessage::Reply(Reply {
+                        id,
+                        outcome: Err(failure),
+                    }),
+                    None => reply,
+                }
+            }
             Some(Form::Legacy(legacy)) => match compat::legacy_answer(legacy, outcome) {
                 Some(message) => message,
                 None => return false,
@@ -293,6 +329,16 @@ impl Drop for Responder {
             self.finish(Err(Failure::internal()));
         }
     }
+}
+
+/// Why an answer does not fit a frame: such an answer fails with `internal_error` rather
+/// than closing the connection, so its Call is still answered once.
+pub(crate) fn unsendable(message: &ServerMessage) -> Option<Failure> {
+    let error = encode_frame(message, MAX_FRAME_SIZE).err()?;
+    Some(Failure::new(
+        kind::INTERNAL_ERROR,
+        format!("the answer cannot be sent: {error}"),
+    ))
 }
 
 /// The typed handle that answers one Call with its method's response.

@@ -42,6 +42,11 @@ pub(super) fn serve(requester: &Requester, call: InboundCall) -> bool {
             responder.fail(Failure::unsupported())
         }
         Request::Task(request) => tasks::serve(requester, request.into_call(responder)),
+        // A build without the store serves no Teams, as a Server that predates them.
+        Request::Team(_) if requester.state.lock().or_abort().teams.is_none() => {
+            responder.fail(Failure::unsupported())
+        }
+        Request::Team(request) => teams::serve(requester, request.into_call(responder)),
     }
 }
 

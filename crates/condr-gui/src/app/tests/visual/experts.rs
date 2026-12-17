@@ -1,12 +1,15 @@
 //! The Experts page and the Team log viewer (ADR 0082): a Device's Teams as cards, a Team
 //! read-only and in its form, the template, Start, an older Server, and a Team run's log.
 
-use super::tasks::{capture, incoming};
+use super::tasks::{answered, capture, incoming};
 use super::*;
 use crate::app::experts::Shown;
+use condr_core::protocol::{
+    Answer, Call, Failure, Request, TeamMemberStarted, TeamRequest, TeamResponse, TeamStart, kind,
+};
 use condr_core::{
-    Delivery, DeliveryState, MemberStatus, Role, Team, TeamCommand, TeamError, TeamLogEntry,
-    TeamLogEvent, TeamLogUpdate, TeamMessage, TeamResponse, TeamRunId, TeamRunStatus, Viewer,
+    Delivery, DeliveryState, MemberStatus, Role, Team, TeamLogEntry, TeamLogEvent, TeamLogUpdate,
+    TeamMessage, TeamRunId, TeamRunStatus, Viewer,
 };
 
 fn experts_gui(
@@ -107,15 +110,15 @@ fn pair() -> Team {
 
 /// The Team named `name` as the Server keeps it, if it does.
 fn kept(cli: &mut ClientConnection, name: &str) -> Option<Team> {
-    match cli.team(TeamCommand::Get { team: name.into() }).unwrap() {
-        Ok(TeamResponse::Team(team)) => Some(team),
+    match cli.team(TeamRequest::GetTeam(name.into())).unwrap() {
+        Ok(TeamResponse::GetTeam(team)) => Some(team),
         _ => None,
     }
 }
 
 fn count_kept(cli: &mut ClientConnection) -> usize {
-    match cli.team(TeamCommand::List).unwrap() {
-        Ok(TeamResponse::Teams(teams)) => teams.len(),
+    match cli.team(TeamRequest::ListTeams(())).unwrap() {
+        Ok(TeamResponse::ListTeams(teams)) => teams.len(),
         other => panic!("{other:?}"),
     }
 }
@@ -129,7 +132,7 @@ fn the_experts_page_keeps_a_devices_teams() {
     let _serial_guard = acquire_visual_test_lock();
     let mut cx = TestAppContext::single();
     let (view, window, _server, mut cli) = experts_gui(&mut cx);
-    let Ok(Ok(TeamResponse::Team(_))) = cli.team(TeamCommand::Set { team: pair() }) else {
+    let Ok(Ok(TeamResponse::SetTeam(_))) = cli.team(TeamRequest::SetTeam(pair())) else {
         panic!("the Server keeps Teams");
     };
     draw(window);
@@ -292,7 +295,7 @@ fn start_starts_a_team_in_a_workspace() {
     let _serial_guard = acquire_visual_test_lock();
     let mut cx = TestAppContext::single();
     let (view, window, _server, mut cli) = experts_gui(&mut cx);
-    let Ok(Ok(TeamResponse::Team(_))) = cli.team(TeamCommand::Set { team: pair() }) else {
+    let Ok(Ok(TeamResponse::SetTeam(_))) = cli.team(TeamRequest::SetTeam(pair())) else {
         panic!("the Server keeps Teams");
     };
     window.update(|_, cx| {
@@ -333,59 +336,51 @@ fn start_starts_a_team_in_a_workspace() {
     click(window, "team-start-message");
     window.simulate_input("Fix the login page");
     click(window, "dialog-primary-action");
-    let request_id = sent
+    let start = |message: ClientMessage| match message {
+        ClientMessage::Call(Call {
+            id,
+            request: Request::Team(TeamRequest::StartTeam(start)),
+            ..
+        }) => Some((id, start)),
+        _ => None,
+    };
+    let (id, request) = sent
         .try_iter()
-        .find_map(|message| match message {
-            ClientMessage::Team {
-                request_id,
-                command:
-                    TeamCommand::Start {
-                        team,
-                        workspace: chosen,
-                        message,
-                        caller,
-                    },
-                ..
-            } => {
-                assert_eq!(team, "pair");
-                assert_eq!(chosen, Some(workspace), "the Workspace the window shows");
-                assert_eq!(message.as_deref(), Some("Fix the login page"));
-                assert_eq!(caller, None);
-                Some(request_id)
-            }
-            _ => None,
-        })
+        .find_map(start)
         .expect("Start asks the Server");
+    assert_eq!(
+        request,
+        TeamStart {
+            team: "pair".into(),
+            workspace: Some(workspace),
+            message: Some("Fix the login page".into()),
+            caller: None,
+        },
+        "the Workspace the window shows, with what was typed"
+    );
     assert!(has_dialog(window), "the answer closes it");
 
-    incoming(
+    answered(
         window,
         &view,
-        ServerMessage::Team {
-            request_id,
-            result: Err(TeamError::new(
-                condr_core::team_error::TEAM_RUN_GOING,
-                "a Team run is going",
-            )),
+        Answer::StartTeam {
+            id,
+            request: request.clone(),
+            outcome: Err(Failure::new(kind::TEAM_RUN_GOING, "a Team run is going")),
         },
     );
     assert!(has_dialog(window));
     assert!(window.debug_bounds("field-error").is_some());
 
     click(window, "dialog-primary-action");
-    let request_id = sent
-        .try_iter()
-        .find_map(|message| match message {
-            ClientMessage::Team { request_id, .. } => Some(request_id),
-            _ => None,
-        })
-        .expect("Start asks again");
-    incoming(
+    let (id, request) = sent.try_iter().find_map(start).expect("Start asks again");
+    answered(
         window,
         &view,
-        ServerMessage::Team {
-            request_id,
-            result: Ok(TeamResponse::Member {
+        Answer::StartTeam {
+            id,
+            request,
+            outcome: Ok(TeamMemberStarted {
                 run: TeamRunId::from_u128(1),
                 tab,
                 member: member("lead-1", "lead", pane.as_u64(), AgentState::Idle, 0),
@@ -398,8 +393,8 @@ fn start_starts_a_team_in_a_workspace() {
     }));
 }
 
-/// ADR 0082: a Server that predates Teams refuses the list, and the page says to update
-/// it rather than reporting an error.
+/// ADR 0082: a Server that predates Teams, or keeps none, fails the list as `unsupported`,
+/// and the page says to update it rather than reporting an error.
 #[test]
 fn an_older_server_says_to_update_it() {
     let _serial_guard = acquire_visual_test_lock();
@@ -407,21 +402,24 @@ fn an_older_server_says_to_update_it() {
     let (view, window, _server, _cli) = experts_gui(&mut cx);
     let sent = capture(window, &view);
     click(window, "sidebar-experts");
-    assert!(
-        sent.try_iter().any(|message| matches!(
-            message,
-            ClientMessage::Team {
-                command: TeamCommand::List,
+    let id = sent
+        .try_iter()
+        .find_map(|message| match message {
+            ClientMessage::Call(Call {
+                id,
+                request: Request::Team(TeamRequest::ListTeams(())),
                 ..
-            }
-        )),
-        "the page asks for the Device's Teams"
-    );
-    incoming(
+            }) => Some(id),
+            _ => None,
+        })
+        .expect("the page asks for the Device's Teams");
+    answered(
         window,
         &view,
-        ServerMessage::Error {
-            message: condr_core::protocol::UNSUPPORTED_REQUEST.into(),
+        Answer::ListTeams {
+            id,
+            request: (),
+            outcome: Err(Failure::unsupported()),
         },
     );
     assert!(window.read(|app| {

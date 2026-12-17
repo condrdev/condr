@@ -37,9 +37,10 @@ pub use calls::{
     RepositoryRequest, RepositoryResponse, Request, Respond, Responder, Response, RevokeDevice,
     SaveListen, SaveP2p, SaveRepositorySettings, SaveRunConfigurations, ServerClients,
     ServerInvite, ServerStatus, SetServerSettings, TaskArchive, TaskCall, TaskCreate, TaskEdit,
-    TaskList, TaskReorder, TaskRequest, TaskResponse, TaskStart, TaskStarted, Tasks,
-    WorkspaceQuery, WorktreeCall, WorktreeRequest, WorktreeResponse, WorktreeSetupStatus, compat,
-    kind,
+    TaskList, TaskReorder, TaskRequest, TaskResponse, TaskStart, TaskStarted, Tasks, TeamCall,
+    TeamLog, TeamMemberStarted, TeamName, TeamRequest, TeamResponse, TeamRunRequest,
+    TeamRunResponse, TeamSent, TeamStart, Teams, WorkspaceQuery, WorktreeCall, WorktreeRequest,
+    WorktreeResponse, WorktreeSetupStatus, compat, kind,
 };
 pub use framing::{
     FramingError, MAX_FRAME_PREFIX, WireMessage, WirePaneFrame, decode_bootstrap_record,
@@ -55,8 +56,8 @@ pub use messages::{
     PaneTerminalSnapshot, RelativeAge, RepositoryGitSnapshot, RuntimeEpoch, ServerAdminCommand,
     ServerAdminResponse, ServerClientInfo, ServerId, ServerLogRecord, ServerMessage, ServerSetting,
     ServerSettings, SessionBootstrap, SessionEvent, SessionId, SessionOverview, TaskReply,
-    TerminalFrameBatch, TerminalFrameChunk, UnknownMessage, Uptime, WorkspaceGitSnapshot,
-    relative_age, uptime_text,
+    TeamReply, TerminalFrameBatch, TerminalFrameChunk, UnknownMessage, Uptime,
+    WorkspaceGitSnapshot, relative_age, uptime_text,
 };
 pub use messages::{
     LayoutRejection, RemovalPreview, RepositorySettings, RunConfiguration, RunEntry,

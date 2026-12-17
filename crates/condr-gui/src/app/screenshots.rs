@@ -461,8 +461,8 @@ fn experts(
     directory: &std::path::Path,
 ) {
     use condr_core::{
-        AgentState, Delivery, DeliveryState, MemberStatus, Role, Team, TeamCommand, TeamLogEntry,
-        TeamLogEvent, TeamLogUpdate, TeamMessage, TeamRunId, TeamRunStatus,
+        AgentState, Delivery, DeliveryState, MemberStatus, Role, Team, TeamLogEntry, TeamLogEvent,
+        TeamLogUpdate, TeamMessage, TeamRunId, TeamRunStatus,
     };
     let role = |name: &str, agent, description: &str, prompt: &str, leader| Role {
         name: name.into(),
@@ -501,7 +501,7 @@ fn experts(
             ),
         ],
     };
-    let Ok(Ok(_)) = admin.team(TeamCommand::Set { team }) else {
+    let Ok(Ok(_)) = admin.team(condr_core::protocol::TeamRequest::SetTeam(team)) else {
         panic!("the Server keeps Teams");
     };
     update(cx, window, view, |this, window, cx| {
