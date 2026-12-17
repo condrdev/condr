@@ -2492,7 +2492,10 @@ fn holds_word(text: &str, word: &str) -> bool {
 #[test]
 fn every_kind_in_the_catalogue_is_given_outside_it() {
     let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    let calls = std::fs::read_to_string(crates.join("condr-core/src/protocol/calls.rs")).unwrap();
+    // A Windows checkout ends its lines with CRLF.
+    let calls = std::fs::read_to_string(crates.join("condr-core/src/protocol/calls.rs"))
+        .unwrap()
+        .replace("\r\n", "\n");
     let start = calls.find("pub mod kind {").unwrap();
     let end = start + calls[start..].find("\n}\n").unwrap();
     let names = calls[start..end]
@@ -2510,7 +2513,13 @@ fn every_kind_in_the_catalogue_is_given_outside_it() {
         }
     }
     // Its own definitions are no use of a kind.
-    let sources = sources.replacen(&calls[start..end], "", 1);
+    let sources = sources
+        .replace("\r\n", "\n")
+        .replacen(&calls[start..end], "", 1);
+    assert!(
+        !holds_word(&sources, "STALE_SESSION: &str"),
+        "the catalogue is left out"
+    );
     let unused = names
         .into_iter()
         .filter(|name| !holds_word(&sources, name))
