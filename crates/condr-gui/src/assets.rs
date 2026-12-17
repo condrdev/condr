@@ -114,9 +114,11 @@ gpui_kit::assets::icon_assets!(
         // The right sidebar's strip of views (ADR 0076).
         FolderTree,
         GitCommitHorizontal,
-        // Git Graph's button, its tags and its file tree's Expand All and Collapse All (ADR 0079).
+        // Git Graph's button and its tags (ADR 0079), and a changed-file tree's Locate in
+        // Files, Expand All and Collapse All (ADR 0102).
         GitGraph,
         Tag,
+        Locate,
         ChevronsUpDown,
         ChevronsDownUp,
         // A commit's file's Show Diff, and a branch's Show Only.

@@ -22,6 +22,9 @@ files:
     show_file:
       en: Show File
       zh-CN: 显示文件
+    locate:
+      en: Locate in Files
+      zh-CN: 在文件视图中定位
     download:
       en: Download
       zh-CN: 下载

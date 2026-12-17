@@ -19,6 +19,13 @@ changes:
   none:
     en: No changes
     zh-CN: 没有变更
+  tree:
+    expand_all:
+      en: Expand All
+      zh-CN: 全部展开
+    collapse_all:
+      en: Collapse All
+      zh-CN: 全部收起
   truncated:
     en: 'Only the first %{count} changes are listed here.'
     zh-CN: '此处只列出前 %{count} 项变更。'

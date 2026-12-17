@@ -6,6 +6,7 @@ use crate::widgets::git_marks::{diff_stat, status_glyph};
 use crate::widgets::list_row::{RowKind, tree_row};
 use condr_core::{GitChangeEntry, GitChangeStatus};
 use gpui_kit::component::tag::Tag;
+use std::borrow::Cow;
 
 /// Changed files as a directory tree, the way Zed's git panel shows them: a
 /// directory that holds nothing but one directory folds into it (`src/app`), files sort after
@@ -176,6 +177,69 @@ pub(in crate::app) fn tree_rows<'a>(
     let mut rows = Vec::new();
     walk(change_tree(entries, repositories), 0, &folded, &mut rows);
     rows
+}
+
+/// Every directory the tree of `entries` draws, repository nodes included: what Collapse All
+/// folds.
+pub(in crate::app) fn tree_directories(
+    entries: &[&GitChangeEntry],
+    repositories: &[&RelativePath],
+) -> Vec<RelativePathBuf> {
+    tree_rows(entries, repositories, |_| false)
+        .into_iter()
+        .filter_map(|row| match row {
+            TreeRow::Directory { path, .. } => Some(path),
+            TreeRow::File { .. } => None,
+        })
+        .collect()
+}
+
+/// Locate in Files, Expand All and Collapse All at the end of a change tree's header row, as
+/// IntelliJ's Project view has them (ADR 0102); their ids start with `prefix`. `locate` is
+/// `None` while the tree has no selected file Files could show.
+pub(in crate::app) fn tree_actions(
+    prefix: &'static str,
+    locate: Option<impl Fn(&mut Window, &mut App) + 'static>,
+    expand: impl Fn(&mut Window, &mut App) + 'static,
+    collapse: impl Fn(&mut Window, &mut App) + 'static,
+) -> Div {
+    let button = |name: &str, icon: Glyph, label: Cow<'static, str>| {
+        let id = format!("{prefix}-{name}");
+        Button::new(SharedString::from(id.clone()))
+            .debug_selector(move || id.clone())
+            .ghost()
+            .xsmall()
+            .icon(Icon::new(icon))
+            .tooltip(label.clone())
+            .accessibility_label(label)
+    };
+    let disabled = locate.is_none();
+    h_flex()
+        .flex_none()
+        .items_center()
+        .child(
+            button("locate", Glyph::Locate, t!("files.menu.locate"))
+                .disabled(disabled)
+                .when_some(locate, |this, locate| {
+                    this.on_click(move |_, window, cx| locate(window, cx))
+                }),
+        )
+        .child(
+            button(
+                "expand-all",
+                Glyph::ChevronsUpDown,
+                t!("changes.tree.expand_all"),
+            )
+            .on_click(move |_, window, cx| expand(window, cx)),
+        )
+        .child(
+            button(
+                "collapse-all",
+                Glyph::ChevronsDownUp,
+                t!("changes.tree.collapse_all"),
+            )
+            .on_click(move |_, window, cx| collapse(window, cx)),
+        )
 }
 
 /// A directory row: a chevron, a folder and the label.

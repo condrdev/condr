@@ -77,12 +77,6 @@ git_graph:
     clear:
       en: Show every date
       zh-CN: 显示所有日期
-  expand_all:
-    en: Expand All
-    zh-CN: 全部展开
-  collapse_all:
-    en: Collapse All
-    zh-CN: 全部收起
   no_matches:
     en: No commits match
     zh-CN: 没有匹配的提交

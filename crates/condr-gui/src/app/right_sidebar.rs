@@ -13,11 +13,12 @@ use super::*;
 use crate::widgets::icons::CondrIconName;
 use crate::widgets::placeholders::empty_state;
 use crate::widgets::sidebar_list::sidebar_list;
-use condr_core::GitDiffStat;
 use rust_i18n::t;
 use std::borrow::Cow;
 
-pub(super) use change_tree::{TreeRow, directory_row, file_row, tree_rows};
+pub(super) use change_tree::{
+    TreeRow, directory_row, file_row, tree_actions, tree_directories, tree_rows,
+};
 pub(super) use changes::*;
 pub(super) use entries::*;
 pub(super) use files::*;
@@ -86,6 +87,8 @@ pub(super) struct ShownRightSidebar {
 /// when `Condr` notifies.
 pub(super) struct RightSidebar {
     owner: WeakEntity<Condr>,
+    /// This window's Files tree, which Locate in Files scrolls (ADR 0102).
+    files_scroll: ScrollHandle,
     _owner_changed: Subscription,
 }
 
@@ -93,6 +96,7 @@ impl RightSidebar {
     pub(super) fn new(owner: &Entity<Condr>, cx: &mut Context<Self>) -> Self {
         Self {
             owner: owner.downgrade(),
+            files_scroll: ScrollHandle::default(),
             // Everything the sidebar shows lives on `Condr`, which notifies when it changes.
             _owner_changed: cx.observe(owner, |_, _, cx| cx.notify()),
         }
@@ -101,6 +105,7 @@ impl RightSidebar {
 
 impl Render for RightSidebar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let files_scroll = self.files_scroll.clone();
         self.owner
             .update(cx, |condr, cx| {
                 // A detached window being closed draws once more after its view went back.
@@ -110,7 +115,7 @@ impl Render for RightSidebar {
                 let condr = &*condr;
                 let view = condr.window_view(window);
                 let shown = condr.shown_right_sidebar(view)?;
-                Some(condr.render_right_sidebar(view, &shown, cx))
+                Some(condr.render_right_sidebar(view, &shown, &files_scroll, cx))
             })
             .ok()
             .flatten()
@@ -169,6 +174,9 @@ impl RightSidebarState {
         self.git_history
             .collapsed_dirs
             .retain(|(connection, id, _)| workspace_live(*connection, *id));
+        self.files
+            .located
+            .retain(|(connection, id), _| workspace_live(*connection, *id));
     }
 }
 
@@ -401,11 +409,12 @@ impl Condr {
     }
 
     /// The open sidebar's body below its header: the view `shown` names, and the transfers
-    /// in flight at its foot.
+    /// in flight at its foot. `files_scroll` is the window's Files tree's.
     pub(super) fn render_right_sidebar(
         &self,
         view: &WindowView,
         shown: &ShownRightSidebar,
+        files_scroll: &ScrollHandle,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         #[cfg(feature = "test-support")]
@@ -447,29 +456,16 @@ impl Condr {
             .and_then(|connection| connection.model.workspace_git().get(&workspace_id));
         let body = match shown.view {
             RightSidebarView::Files => {
-                self.render_files_list(key, workspace_id, shown_file.as_deref(), cx)
+                self.render_files_list(key, workspace_id, shown_file.as_deref(), files_scroll, cx)
             }
             RightSidebarView::Changes => match git {
                 Some(git) => {
                     let against = self.workspace_diff_base(key, workspace_id);
-                    let total = shown_entries(git, against)
-                        .filter_map(|entry| entry.stat)
-                        .reduce(|sum, stat| GitDiffStat {
-                            added: sum.added + stat.added,
-                            deleted: sum.deleted + stat.deleted,
-                        });
                     v_flex()
                         .flex_1()
                         .min_h_0()
                         .w_full()
-                        .child(self.render_changes_comparison(
-                            key,
-                            workspace_id,
-                            git,
-                            against,
-                            total,
-                            cx,
-                        ))
+                        .child(self.render_changes_comparison(key, workspace_id, git, against, cx))
                         .child(self.render_changes_list(
                             key,
                             workspace_id,

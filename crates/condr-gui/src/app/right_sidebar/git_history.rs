@@ -2,7 +2,9 @@
 //! the files a selected one changed; clicking one shows it in the Workspace's Diff Pane. It
 //! reads only; nothing here acts on the repository.
 
-use super::change_tree::{TreeRow, directory_row, file_row, tree_rows};
+use super::change_tree::{
+    TreeRow, directory_row, file_row, tree_actions, tree_directories, tree_rows,
+};
 use super::*;
 use crate::app::left_sidebar::{upstream_counts, upstream_label};
 use crate::widgets::dropdown::capped_dropdown;
@@ -380,7 +382,8 @@ impl Condr {
             .into_any_element()
     }
 
-    /// The files the selected commit changed, as Changes draws its tree, under a count.
+    /// The files the selected commit changed, as Changes draws its tree, under a count and
+    /// the tree's Locate in Files, Expand All and Collapse All (ADR 0102).
     fn render_commit_files(
         &self,
         key: ConnectionKey,
@@ -439,21 +442,45 @@ impl Condr {
             list =
                 list.child(self.render_commit_file_row(key, workspace_id, commit, row, shown, cx));
         }
+        // Locate in Files finds the file the Diff Pane shows.
+        let locate = self.locate_action(key, workspace_id, entries.iter().copied(), shown, cx);
+        let directories = tree_directories(&entries, &[]);
+        let (expand_owner, collapse_owner) = (cx.weak_entity(), cx.weak_entity());
+        let expand = move |_: &mut Window, cx: &mut App| {
+            let _ = expand_owner.update(cx, |this, cx| {
+                this.right_sidebar
+                    .git_history
+                    .collapsed_dirs
+                    .retain(|(connection, id, _)| (*connection, *id) != (key, workspace_id));
+                cx.notify();
+            });
+        };
+        let collapse = move |_: &mut Window, cx: &mut App| {
+            let _ = collapse_owner.update(cx, |this, cx| {
+                this.right_sidebar.git_history.collapsed_dirs.extend(
+                    directories
+                        .iter()
+                        .map(|path| (key, workspace_id, path.clone())),
+                );
+                cx.notify();
+            });
+        };
         v_flex()
             .size_full()
             .child(
-                div()
+                h_flex()
                     .flex_none()
                     .h_7()
                     .px_2()
-                    .flex()
+                    .gap_2()
                     .items_center()
                     .text_xs()
                     .text_color(muted)
-                    .child(t!(
+                    .child(div().flex_1().min_w_0().truncate().child(t!(
                         "git_history.changed_files",
                         count = details.changes.entries.len()
-                    )),
+                    )))
+                    .child(tree_actions("git-history", locate, expand, collapse)),
             )
             .child(
                 sidebar_list("condr-commit-files", list)
@@ -520,8 +547,8 @@ impl Condr {
     }
 
     /// The right-click menu of a file a commit changed, in Git History and Git Graph alike:
-    /// its diff as the commit changed it, the file as it is now, which one the commit
-    /// deleted lacks (ADR 0046), and its paths.
+    /// its diff as the commit changed it, the file as it is now and where it is in Files,
+    /// which one the commit deleted lacks (ADR 0046, ADR 0102), and its paths.
     pub(in crate::app) fn commit_file_menu(
         &self,
         key: ConnectionKey,
@@ -535,8 +562,10 @@ impl Condr {
         let deleted = entry.status == GitChangeStatus::Deleted;
         let (absolute, _) = self.entry_locations(key, workspace_id, &path);
         move |menu, _, _| {
-            let (diff_owner, file_owner) = (owner.clone(), owner.clone());
+            let (diff_owner, file_owner, locate_owner) =
+                (owner.clone(), owner.clone(), owner.clone());
             let (diff_path, file_path, commit) = (path.clone(), path.clone(), commit.clone());
+            let locate_path = path.clone();
             let menu = menu
                 .item(
                     PopupMenuItem::new(t!("git_history.show_diff"))
@@ -559,6 +588,16 @@ impl Condr {
                         .on_click(move |_, window, cx| {
                             let _ = file_owner.update(cx, |this, cx| {
                                 this.show_file_on(key, workspace_id, file_path.clone(), window, cx);
+                            });
+                        }),
+                )
+                .item(
+                    PopupMenuItem::new(t!("files.menu.locate"))
+                        .icon(menu_icon(Glyph::Locate))
+                        .disabled(deleted)
+                        .on_click(move |_, _, cx| {
+                            let _ = locate_owner.update(cx, |this, cx| {
+                                this.locate_in_files(key, workspace_id, locate_path.clone(), cx);
                             });
                         }),
                 )

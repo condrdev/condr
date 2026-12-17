@@ -12,6 +12,7 @@ pub(crate) struct SidebarList {
     id: ElementId,
     root: Stateful<Div>,
     content: Div,
+    handle: Option<ScrollHandle>,
 }
 
 pub(crate) fn sidebar_list(id: impl Into<ElementId>, content: Div) -> SidebarList {
@@ -20,6 +21,15 @@ pub(crate) fn sidebar_list(id: impl Into<ElementId>, content: Div) -> SidebarLis
         root: div().id(id.clone()),
         id,
         content,
+        handle: None,
+    }
+}
+
+impl SidebarList {
+    /// Scrolls by the caller's `handle` instead of its own, for a caller that scrolls it.
+    pub(crate) fn track_scroll(mut self, handle: &ScrollHandle) -> Self {
+        self.handle = Some(handle.clone());
+        self
     }
 }
 
@@ -31,10 +41,12 @@ impl Styled for SidebarList {
 
 impl RenderOnce for SidebarList {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let handle = window
-            .use_keyed_state(self.id.clone(), cx, |_, _| ScrollHandle::default())
-            .read(cx)
-            .clone();
+        let handle = self.handle.unwrap_or_else(|| {
+            window
+                .use_keyed_state(self.id.clone(), cx, |_, _| ScrollHandle::default())
+                .read(cx)
+                .clone()
+        });
         self.root
             .relative()
             .overflow_hidden()

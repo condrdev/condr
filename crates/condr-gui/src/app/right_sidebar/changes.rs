@@ -3,14 +3,16 @@
 //! node of its own (ADR 0073). Everything shown here is Server data; the Client only asks
 //! and draws.
 
-use super::change_tree::{TreeRow, directory_row, file_row, repository_row, tree_rows};
+use super::change_tree::{
+    TreeRow, directory_row, file_row, repository_row, tree_actions, tree_directories, tree_rows,
+};
 use super::*;
 use crate::widgets::dropdown::capped_dropdown;
 use crate::widgets::git_marks::diff_stat;
 use crate::widgets::list_row::{disclosure, row_highlight, row_menu};
 use crate::widgets::placeholders::list_note;
 use condr_core::protocol::DiffBase;
-use condr_core::{GitChangeEntry, GitChangeStatus, GitChanges, MAX_GIT_CHANGES};
+use condr_core::{GitChangeEntry, GitChangeStatus, GitChanges, GitDiffStat, MAX_GIT_CHANGES};
 use std::borrow::Cow;
 
 /// The three sections of the list, in display order, as Zed's git panel groups them.
@@ -145,7 +147,6 @@ impl Condr {
         workspace_id: WorkspaceId,
         git: &WorkspaceGitSnapshot,
         against: DiffBase,
-        total: Option<GitDiffStat>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let button = Button::new("changes-comparison")
@@ -219,22 +220,10 @@ impl Condr {
             // padding puts its label where the section chevrons start.
             .px_1()
             .py_1()
-            .gap_2()
-            .justify_between()
+            .gap_1()
             .items_center()
-            .child(
-                h_flex()
-                    .min_w_0()
-                    .gap_1()
-                    .items_center()
-                    .child(control)
-                    .children(divergence),
-            )
-            // The summed `+N −N` of what this comparison shows, the way Zed totals a branch;
-            // `pr_2` inside the row's `px_1` lines it up with the rows' own stats.
-            .when_some(total, |this, total| {
-                this.child(div().pr_2().child(diff_stat(total, cx)))
-            })
+            .child(control)
+            .children(divergence)
             .into_any_element()
     }
 
@@ -280,6 +269,8 @@ impl Condr {
             .map(|repository| repository.directory.as_relative_path())
             .filter(|directory| !directory.as_str().is_empty() || git.repositories.len() > 1)
             .collect();
+        let toolbar =
+            self.render_changes_toolbar(key, workspace_id, &entries, &nodes, shown.as_deref(), cx);
 
         let mut list = v_flex().w_full().px_1().pb_1();
         if git
@@ -376,10 +367,86 @@ impl Condr {
                 ));
             }
         }
-        sidebar_list("condr-changes-list", list)
+        v_flex()
             .flex_1()
             .min_h_0()
             .w_full()
+            .child(toolbar)
+            .child(
+                sidebar_list("condr-changes-list", list)
+                    .flex_1()
+                    .min_h_0()
+                    .w_full(),
+            )
+            .into_any_element()
+    }
+
+    /// The row above the Changes tree (ADR 0102): the summed `+N −N` of what the comparison
+    /// shows, the way Zed totals a branch, then Locate in Files for the file the Diff Pane
+    /// shows, Expand All and Collapse All. Collapse All folds every directory and repository
+    /// node and leaves the sections open; Expand All opens them too.
+    fn render_changes_toolbar(
+        &self,
+        key: ConnectionKey,
+        workspace_id: WorkspaceId,
+        entries: &[&GitChangeEntry],
+        nodes: &[&RelativePath],
+        shown: Option<&RelativePath>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let total = entries
+            .iter()
+            .filter_map(|entry| entry.stat)
+            .reduce(|sum, stat| GitDiffStat {
+                added: sum.added + stat.added,
+                deleted: sum.deleted + stat.deleted,
+            });
+        let locate = self.locate_action(key, workspace_id, entries.iter().copied(), shown, cx);
+        let directories: Vec<(ChangesSection, RelativePathBuf)> = ChangesSection::ORDER
+            .into_iter()
+            .flat_map(|section| {
+                let rows: Vec<&GitChangeEntry> = entries
+                    .iter()
+                    .copied()
+                    .filter(|entry| ChangesSection::of(entry.status) == section)
+                    .collect();
+                tree_directories(&rows, nodes)
+                    .into_iter()
+                    .map(move |path| (section, path))
+            })
+            .collect();
+        let (expand_owner, collapse_owner) = (cx.weak_entity(), cx.weak_entity());
+        let expand = move |_: &mut Window, cx: &mut App| {
+            let _ = expand_owner.update(cx, |this, cx| {
+                let changes = &mut this.right_sidebar.changes;
+                changes
+                    .collapsed_dirs
+                    .retain(|(connection, id, _, _)| (*connection, *id) != (key, workspace_id));
+                changes.collapsed_sections.clear();
+                cx.notify();
+            });
+        };
+        let collapse = move |_: &mut Window, cx: &mut App| {
+            let _ = collapse_owner.update(cx, |this, cx| {
+                this.right_sidebar.changes.collapsed_dirs.extend(
+                    directories
+                        .iter()
+                        .map(|(section, path)| (key, workspace_id, *section, path.clone())),
+                );
+                cx.notify();
+            });
+        };
+        h_flex()
+            .debug_selector(|| "changes-toolbar".into())
+            .flex_none()
+            .w_full()
+            .h_7()
+            .px_2()
+            .gap_2()
+            .justify_between()
+            .items_center()
+            .child(div().children(total.map(|total| diff_stat(total, cx))))
+            .child(tree_actions("changes", locate, expand, collapse))
             .into_any_element()
     }
 

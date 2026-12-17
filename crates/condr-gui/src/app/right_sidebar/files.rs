@@ -5,15 +5,26 @@ use super::*;
 use crate::widgets::git_marks::status_color;
 use crate::widgets::list_row::{RowKind, row_menu, tree_indent, tree_row};
 use crate::widgets::placeholders::{empty_state, failed_state, list_note};
-use condr_core::{DirectoryEntry, FileKind};
+use condr_core::{DirectoryEntry, FileKind, GitChangeEntry, GitChangeStatus};
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 
-/// The Files tree's folds.
+/// The Files tree's folds, and the file Locate in Files found.
 #[derive(Default)]
 pub(in crate::app) struct FilesTreeState {
     /// Directories unfolded in the Files tree, by connection, Workspace and root-relative
     /// path.
     pub(in crate::app) expanded_dirs: HashSet<(ConnectionKey, WorkspaceId, RelativePathBuf)>,
+    /// The file Locate in Files last found in each Workspace (ADR 0102).
+    pub(in crate::app) located: HashMap<(ConnectionKey, WorkspaceId), Located>,
+}
+
+/// A file Locate in Files found: drawn selected in place of the Preview Pane's file until a
+/// row of the tree is clicked.
+pub(in crate::app) struct Located {
+    pub(in crate::app) path: RelativePathBuf,
+    /// The tree has yet to scroll to it, which waits for its directory's listing.
+    pub(in crate::app) reveal: bool,
 }
 
 /// What every row of the Files tree shares.
@@ -21,10 +32,12 @@ pub(in crate::app) struct FilesTreeState {
 struct FilesContext<'a> {
     key: ConnectionKey,
     workspace_id: WorkspaceId,
-    /// The file the Preview Pane shows, drawn selected.
-    shown: Option<&'a RelativePath>,
+    /// The file drawn selected: the located one, else the one the Preview Pane shows.
+    selected: Option<&'a RelativePath>,
     /// The Root Directory on the Device, which a row dragged onto a Pane is named under.
     root: Option<&'a Path>,
+    /// While a located file waits to be scrolled to, where its row lands among the rows.
+    reveal: Option<&'a Cell<Option<usize>>>,
 }
 
 /// `relative` under the Workspace root, spelled the way the root is: the root is the
@@ -52,12 +65,14 @@ fn type_icon(path: String, ignored: bool) -> impl IntoElement {
 }
 
 impl Condr {
-    /// The Files view's body: the root listing unfolded as far as the user opened it.
+    /// The Files view's body: the root listing unfolded as far as the user opened it, and to
+    /// the file Locate in Files found, which `scroll` brings into view.
     pub(in crate::app) fn render_files_list(
         &self,
         key: ConnectionKey,
         workspace_id: WorkspaceId,
         shown: Option<&RelativePath>,
+        scroll: &ScrollHandle,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let root = RelativePathBuf::new();
@@ -84,11 +99,16 @@ impl Condr {
             .and_then(|connection| connection.session())
             .and_then(|session| session.workspace(workspace_id))
             .map(|workspace| workspace.root_directory().to_path_buf());
+        let located = self.right_sidebar.files.located.get(&(key, workspace_id));
+        let revealed = Cell::new(None);
         let context = FilesContext {
             key,
             workspace_id,
-            shown,
+            selected: located.map_or(shown, |located| Some(located.path.as_relative_path())),
             root: root.as_deref(),
+            reveal: located
+                .is_some_and(|located| located.reveal)
+                .then_some(&revealed),
         };
         let mut rows = Vec::new();
         self.render_directory_rows(
@@ -107,6 +127,11 @@ impl Condr {
         if listing.truncated {
             list = list.child(truncated_note(cx));
         }
+        if let Some(index) = revealed.get() {
+            let index = index + usize::from(listing.truncated);
+            list =
+                list.on_children_prepainted(self.reveal_row(key, workspace_id, index, scroll, cx));
+        }
         // The empty area below the tree creates in the Root Directory.
         let list = list.children(rows).child(
             div()
@@ -119,6 +144,7 @@ impl Condr {
                 .context_menu(self.root_context_menu(key, workspace_id, cx)),
         );
         sidebar_list("condr-files-list", list)
+            .track_scroll(scroll)
             .flex_1()
             .min_h_0()
             .w_full()
@@ -202,7 +228,10 @@ impl Condr {
                     }
                 }
                 FileKind::File => {
-                    let selected = context.shown == Some(path.as_relative_path());
+                    let selected = context.selected == Some(path.as_relative_path());
+                    if let Some(revealed) = context.reveal.filter(|_| selected) {
+                        revealed.set(Some(rows.len()));
+                    }
                     rows.push(self.render_file_row(
                         context,
                         &entry.name,
@@ -321,6 +350,10 @@ impl Condr {
         tree_row(selector, depth, RowKind::File { selected }, cx)
             .on_click(move |_, window, cx| {
                 let _ = owner.update(cx, |this, cx| {
+                    this.right_sidebar
+                        .files
+                        .located
+                        .remove(&(key, workspace_id));
                     this.show_file_on(key, workspace_id, path.clone(), window, cx);
                 });
             })
@@ -371,8 +404,9 @@ impl Condr {
     /// affords, then the edits ADR 0045 adds. Opening and revealing run on the GUI's
     /// machine, so they need a local Server like "Open in"; inserting goes to the
     /// Workspace's terminal on any Server. `show_file` is `Some(enabled)` in the Changes
-    /// view, whose click opens the diff, so the menu offers the Preview Pane (ADR 0017);
-    /// the Files view's click already does. Disabled there, the file is gone from disk.
+    /// view, whose click opens the diff, so the menu offers the Preview Pane (ADR 0017) and
+    /// Locate in Files (ADR 0102); the Files view's click already does. Disabled there, the
+    /// file is gone from disk.
     pub(in crate::app) fn file_context_menu(
         &self,
         key: ConnectionKey,
@@ -419,8 +453,8 @@ impl Condr {
             let open_absolute = absolute.clone();
             let open_owner = owner.clone();
             let menu = menu.when_some(show_file, |menu, enabled| {
-                let show_owner = owner.clone();
-                let show_path = show_path.clone();
+                let (show_owner, locate_owner) = (owner.clone(), owner.clone());
+                let (show_path, locate_path) = (show_path.clone(), show_path.clone());
                 menu.item(
                     PopupMenuItem::new(t!("files.menu.show_file"))
                         .icon(menu_icon(Glyph::FileText))
@@ -428,6 +462,16 @@ impl Condr {
                         .on_click(move |_, window, cx| {
                             let _ = show_owner.update(cx, |this, cx| {
                                 this.show_file_on(key, workspace_id, show_path.clone(), window, cx);
+                            });
+                        }),
+                )
+                .item(
+                    PopupMenuItem::new(t!("files.menu.locate"))
+                        .icon(menu_icon(Glyph::Locate))
+                        .disabled(!enabled)
+                        .on_click(move |_, _, cx| {
+                            let _ = locate_owner.update(cx, |this, cx| {
+                                this.locate_in_files(key, workspace_id, locate_path.clone(), cx);
                             });
                         }),
                 )
@@ -637,6 +681,10 @@ impl Condr {
         path: RelativePathBuf,
         cx: &mut Context<Self>,
     ) {
+        self.right_sidebar
+            .files
+            .located
+            .remove(&(key, workspace_id));
         let dir = (key, workspace_id, path.clone());
         if self.right_sidebar.files.expanded_dirs.remove(&dir) {
             if let Some(connection) = self.connection_mut(key) {
@@ -646,6 +694,104 @@ impl Condr {
             self.right_sidebar.files.expanded_dirs.insert(dir);
             self.request_directory(key, workspace_id, path);
         }
+        cx.notify();
+    }
+
+    /// Once the rows are laid out, scrolls the list just enough to show row `index`, the
+    /// located file's, and stops waiting to.
+    fn reveal_row(
+        &self,
+        key: ConnectionKey,
+        workspace_id: WorkspaceId,
+        index: usize,
+        scroll: &ScrollHandle,
+        cx: &Context<Self>,
+    ) -> impl Fn(Vec<Bounds<Pixels>>, &mut Window, &mut App) + 'static {
+        let (owner, scroll) = (cx.weak_entity(), scroll.clone());
+        move |rows, window, cx| {
+            let viewport = scroll.bounds();
+            let Some(row) = rows.get(index).filter(|_| viewport.size.height > px(0.)) else {
+                return;
+            };
+            let shift = if row.top() < viewport.top() {
+                viewport.top() - row.top()
+            } else if row.bottom() > viewport.bottom() {
+                viewport.bottom() - row.bottom()
+            } else {
+                px(0.)
+            };
+            if shift != px(0.) {
+                let offset = scroll.offset();
+                scroll.set_offset(point(offset.x, offset.y + shift));
+            }
+            let owner = owner.clone();
+            window.defer(cx, move |_, cx| {
+                let _ = owner.update(cx, |this, cx| {
+                    if let Some(located) = this
+                        .right_sidebar
+                        .files
+                        .located
+                        .get_mut(&(key, workspace_id))
+                    {
+                        located.reveal = false;
+                    }
+                    // The frame that draws the new offset.
+                    cx.notify();
+                });
+            });
+        }
+    }
+
+    /// What a change tree's Locate in Files button does: locate `selected` among `entries`,
+    /// or nothing while no file is selected or the change deleted it.
+    pub(in crate::app) fn locate_action<'a>(
+        &self,
+        key: ConnectionKey,
+        workspace_id: WorkspaceId,
+        entries: impl IntoIterator<Item = &'a GitChangeEntry>,
+        selected: Option<&RelativePath>,
+        cx: &Context<Self>,
+    ) -> Option<impl Fn(&mut Window, &mut App) + 'static> {
+        let entry = entries.into_iter().find(|entry| {
+            selected == Some(entry.path.as_relative_path())
+                && entry.status != GitChangeStatus::Deleted
+        })?;
+        let (owner, path) = (cx.weak_entity(), entry.path.clone());
+        Some(move |_: &mut Window, cx: &mut App| {
+            let _ = owner.update(cx, |this, cx| {
+                this.locate_in_files(key, workspace_id, path.clone(), cx);
+            });
+        })
+    }
+
+    /// Locate in Files (ADR 0102): the right sidebar opens on Files with every directory
+    /// above `path` unfolded, and the file drawn selected once its listing lands, scrolled
+    /// into view.
+    pub(in crate::app) fn locate_in_files(
+        &mut self,
+        key: ConnectionKey,
+        workspace_id: WorkspaceId,
+        path: RelativePathBuf,
+        cx: &mut Context<Self>,
+    ) {
+        let mut directory = path.parent();
+        while let Some(parent) = directory.filter(|parent| !parent.as_str().is_empty()) {
+            self.right_sidebar.files.expanded_dirs.insert((
+                key,
+                workspace_id,
+                parent.to_relative_path_buf(),
+            ));
+            directory = parent.parent();
+        }
+        self.right_sidebar
+            .files
+            .located
+            .insert((key, workspace_id), Located { path, reveal: true });
+        if let Some(view) = self.workspace_view_mut(key, workspace_id) {
+            view.right_sidebar_open = true;
+            view.right_sidebar_view = Some(RightSidebarView::Files);
+        }
+        self.schedule_state_save(cx);
         cx.notify();
     }
 

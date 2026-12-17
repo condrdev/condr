@@ -13,7 +13,8 @@
 //! Agent in every column and with columns folded, the same Agents in the sidebar's Agents
 //! section by Workspace, by state and in the tree's order, the Ports page empty, with forwards, for one Device, the right
 //! sidebar's transfer strip, Git Graph on a repository with branches in dark and light and
-//! with a commit's Diff Pane beside it, the
+//! with a commit's Diff Pane beside it, Changes, Git History's commit files and a located
+//! file in Files, the
 //! left sidebar with its Device folded, Settings over the main window on a repository, on
 //! Appearance, on Sidebar and asking before it is left, in dark and light, the sidebar
 //! without the rows Settings hides, and a finished download's toast. The website's screenshots come from the same window, in `website`.
@@ -1110,6 +1111,7 @@ fn git_graph(
             .any(|viewer| viewer.patch.contains("+Search: rank"))
     });
     shot(cx, window, directory, "05i-git-graph-beside-diff");
+    change_trees(cx, window, view, &repository, workspace_id, directory);
     // New Worktree on the same repository (ADR 0087): a new branch from `main`, and the
     // repository's own setup, its include file copied and its unapproved setup, every line of it, not run.
     std::fs::write(
@@ -1511,6 +1513,123 @@ fn git_graph(
 }
 
 /// Waits until a dialog opened deferred is up and drawn.
+/// The right sidebar's change trees (ADR 0102): Changes with its row of totals and buttons,
+/// a commit's files under Git History's count, and Files on the file Locate in Files found.
+/// The repository and the sidebar are left as they were.
+fn change_trees(
+    cx: &mut VisualTestAppContext,
+    window: AnyWindowHandle,
+    view: &Entity<Condr>,
+    repository: &std::path::Path,
+    workspace_id: WorkspaceId,
+    directory: &std::path::Path,
+) {
+    use super::right_sidebar::RightSidebarView;
+    let edited = ["src/parser.rs", "src/search/rank.rs"];
+    let originals: Vec<String> = edited
+        .iter()
+        .map(|path| std::fs::read_to_string(repository.join(path)).unwrap())
+        .collect();
+    for path in edited {
+        std::fs::write(repository.join(path), "Edited by an Agent\n").unwrap();
+    }
+    wait(cx, "the edits in Changes", |app| {
+        view.read(app)
+            .connection(1)
+            .and_then(|connection| connection.model.workspace_git().get(&workspace_id))
+            .is_some_and(|git| git.change_entries().count() == edited.len())
+    });
+    let show = move |shown: RightSidebarView| {
+        move |this: &mut Condr, _: &mut Window, cx: &mut Context<Condr>| {
+            let sidebar = this.workspace_view_mut(1, workspace_id).unwrap();
+            sidebar.right_sidebar_open = true;
+            sidebar.right_sidebar_view = Some(shown);
+            cx.notify();
+        }
+    };
+    update(cx, window, view, show(RightSidebarView::Changes));
+    shot(cx, window, directory, "05i2-changes-toolbar");
+
+    update(cx, window, view, show(RightSidebarView::GitHistory));
+    wait(cx, "Git History loaded", |app| {
+        view.read(app)
+            .connection(1)
+            .is_some_and(|connection| connection.git_log.history.log(workspace_id).is_some())
+    });
+    // The commit whose file the Diff Pane beside Git Graph shows.
+    let id = cx.read(|app| {
+        let connection = view.read(app).connection(1).unwrap();
+        let log = connection.git_log.history.log(workspace_id).unwrap();
+        log.as_ref()
+            .unwrap()
+            .commits
+            .iter()
+            .find(|commit| commit.subject == "Search: rank results by recency")
+            .unwrap()
+            .id
+            .clone()
+    });
+    {
+        let id = id.clone();
+        update(cx, window, view, move |this, _, cx| {
+            this.right_sidebar
+                .git_history
+                .selected_commits
+                .insert((1, workspace_id), id.clone());
+            cx.notify();
+        });
+    }
+    wait(cx, "the commit's files", |app| {
+        view.read(app).connection(1).is_some_and(|connection| {
+            connection
+                .git_log
+                .commit(&(workspace_id, id.clone()))
+                .is_some()
+        })
+    });
+    shot(cx, window, directory, "05i3-git-history-files");
+
+    update(cx, window, view, move |this, _, cx| {
+        this.locate_in_files(
+            1,
+            workspace_id,
+            RelativePathBuf::from("src/search/rank.rs"),
+            cx,
+        );
+    });
+    wait(cx, "the located file scrolled to", |app| {
+        let condr = view.read(app);
+        condr
+            .right_sidebar
+            .files
+            .located
+            .get(&(1, workspace_id))
+            .is_some_and(|located| !located.reveal)
+    });
+    shot(cx, window, directory, "05i4-files-located");
+
+    update(cx, window, view, move |this, _, cx| {
+        this.right_sidebar.files.located.remove(&(1, workspace_id));
+        this.right_sidebar
+            .git_history
+            .selected_commits
+            .remove(&(1, workspace_id));
+        this.workspace_view_mut(1, workspace_id)
+            .unwrap()
+            .right_sidebar_open = false;
+        cx.notify();
+    });
+    for (path, original) in edited.iter().zip(originals) {
+        std::fs::write(repository.join(path), original).unwrap();
+    }
+    wait(cx, "the edits undone", |app| {
+        view.read(app)
+            .connection(1)
+            .and_then(|connection| connection.model.workspace_git().get(&workspace_id))
+            .is_some_and(|git| git.change_entries().count() == 0)
+    });
+}
+
 fn wait_for_dialog(cx: &mut VisualTestAppContext, window: AnyWindowHandle) {
     let deadline = Instant::now() + WAIT;
     loop {

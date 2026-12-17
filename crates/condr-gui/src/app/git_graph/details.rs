@@ -4,7 +4,9 @@
 use super::table::{label_chip, label_color, ref_labels};
 use super::*;
 use crate::app::diff_pane::escaped_markdown;
-use crate::app::right_sidebar::{TreeRow, directory_row, file_row, tree_rows};
+use crate::app::right_sidebar::{
+    TreeRow, directory_row, file_row, tree_actions, tree_directories, tree_rows,
+};
 use crate::widgets::format::commit_day_and_clock;
 use condr_core::{CommitDetails, GitChangeEntry};
 use gpui_kit::base::text::TextView;
@@ -118,8 +120,7 @@ impl Condr {
                 "git_history.changed_files",
                 count = details.changes.entries.len()
             )))
-            .child(self.git_graph_fold_button(key, pane_id, details, false, cx))
-            .child(self.git_graph_fold_button(key, pane_id, details, true, cx))
+            .child(self.git_graph_tree_actions(view, key, pane_id, details, cx))
             .into_any_element();
         // The details keep their height as the column resizes; the files take the rest.
         let height = self.git_graph.layout.details_height;
@@ -148,58 +149,38 @@ impl Condr {
         column(Some(header), body, cx)
     }
 
-    /// Expand All, or with `fold` Collapse All, for the commit's file tree, as IntelliJ has
-    /// them over its Changes.
-    fn git_graph_fold_button(
+    /// Locate in Files for the selected file, then Expand All and Collapse All for the
+    /// commit's file tree, as IntelliJ has them (ADR 0102).
+    fn git_graph_tree_actions(
         &self,
+        view: &GitGraphView,
         key: ConnectionKey,
         pane_id: PaneId,
         details: &CommitDetails,
-        fold: bool,
         cx: &mut Context<Self>,
-    ) -> Button {
-        let (id, icon, label) = if fold {
-            (
-                "git-graph-collapse-all",
-                Glyph::ChevronsDownUp,
-                t!("git_graph.collapse_all"),
-            )
-        } else {
-            (
-                "git-graph-expand-all",
-                Glyph::ChevronsUpDown,
-                t!("git_graph.expand_all"),
-            )
-        };
-        // Every directory the tree draws, unfolded, is one Collapse All folds.
-        let directories: Vec<RelativePathBuf> = if fold {
-            let entries: Vec<&GitChangeEntry> = details.changes.entries.iter().collect();
-            tree_rows(&entries, &[], |_| false)
-                .into_iter()
-                .filter_map(|row| match row {
-                    TreeRow::Directory { path, .. } => Some(path),
-                    TreeRow::File { .. } => None,
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
+    ) -> Div {
+        let locate = self.locate_action(
+            key,
+            view.workspace_id,
+            &details.changes.entries,
+            view.selected_file.as_deref(),
+            cx,
+        );
+        let entries: Vec<&GitChangeEntry> = details.changes.entries.iter().collect();
+        let directories = tree_directories(&entries, &[]);
         let owner = cx.weak_entity();
-        Button::new(id)
-            .debug_selector(move || id.into())
-            .ghost()
-            .xsmall()
-            .icon(Icon::new(icon))
-            .tooltip(label.clone())
-            .accessibility_label(label)
-            .on_click(move |_, _, cx| {
+        let fold = |directories: Vec<RelativePathBuf>| {
+            let owner = owner.clone();
+            move |_: &mut Window, cx: &mut App| {
                 let _ = owner.update(cx, |this, cx| {
                     if let Some(view) = this.git_graph.views.get_mut(&(key, pane_id)) {
                         view.collapsed_dirs = directories.iter().cloned().collect();
                         cx.notify();
                     }
                 });
-            })
+            }
+        };
+        tree_actions("git-graph", locate, fold(Vec::new()), fold(directories))
     }
 
     /// The files the commit changed, as Git History draws them, each folder counting its

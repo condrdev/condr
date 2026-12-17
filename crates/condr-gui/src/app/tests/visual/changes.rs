@@ -285,6 +285,127 @@ fn changes_sidebar_lists_the_repository_and_opens_one_diff_pane() {
     assert!(window.debug_bounds("condr-right-sidebar").is_none());
 }
 
+/// Changes' toolbar folds and unfolds the whole tree, and Locate in Files opens Files on the
+/// file the Diff Pane shows: its directories unfolded, its row selected and scrolled into
+/// view until a click in Files lets it go (ADR 0102).
+#[test]
+fn the_changes_toolbar_folds_the_tree_and_locates_a_file_in_files() {
+    let _serial_guard = acquire_visual_test_lock();
+    let directory = TestDirectory::new("gui-changes-locate");
+    let repository = directory.0.clone();
+    run_git(&repository, ["init", "-q", "-b", "main"]);
+    run_git(&repository, ["config", "user.email", "condr@example.com"]);
+    run_git(&repository, ["config", "user.name", "Condr"]);
+    run_git(&repository, ["config", "commit.gpgsign", "false"]);
+    // Enough files sorting before it that the located row starts below the sidebar's fold.
+    std::fs::create_dir_all(repository.join("zz/deep")).unwrap();
+    for index in 0..80 {
+        std::fs::write(repository.join(format!("zz/deep/a{index:02}.txt")), "x\n").unwrap();
+    }
+    std::fs::write(repository.join("zz/deep/notes.txt"), "alpha\n").unwrap();
+    run_git(&repository, ["add", "-A"]);
+    run_git(&repository, ["commit", "-q", "-m", "files"]);
+    std::fs::write(repository.join("zz/deep/notes.txt"), "alpha\nbeta\n").unwrap();
+
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    window.update(|window, cx| _ = window.draw(cx));
+    let button = window.debug_bounds("open-project").unwrap();
+    window.simulate_click(button.center(), Modifiers::default());
+    let selected_root = repository.clone();
+    window.simulate_path_prompt_response(move |_| Some(vec![selected_root]));
+    assert!(wait_until(window, |window| {
+        window.read(|app| {
+            view.read(app)
+                .active_session()
+                .is_some_and(|session| !session.workspaces().is_empty())
+        })
+    }));
+    window.update(|window, cx| _ = window.draw(cx));
+    let toggle = window.debug_bounds("right-sidebar-changes").unwrap();
+    window.simulate_click(toggle.center(), Modifiers::default());
+    settle_sidebars(window, &view);
+    let change = "change-zz/deep/notes.txt";
+    assert!(wait_until(window, |window| {
+        window.update(|window, cx| _ = window.draw(cx));
+        window.debug_bounds(change).is_some()
+    }));
+
+    // Collapse All folds the lone chain's row; Expand All unfolds it again.
+    let collapse = window.debug_bounds("changes-collapse-all").unwrap();
+    window.simulate_click(collapse.center(), Modifiers::default());
+    window.update(|window, cx| _ = window.draw(cx));
+    assert!(window.debug_bounds(change).is_none());
+    assert!(window.debug_bounds("changes-tracked-dir-zz/deep").is_some());
+    let expand = window.debug_bounds("changes-expand-all").unwrap();
+    window.simulate_click(expand.center(), Modifiers::default());
+    window.update(|window, cx| _ = window.draw(cx));
+    assert!(window.debug_bounds(change).is_some());
+
+    // Locate in Files waits for a file the Diff Pane shows.
+    let locate = window.debug_bounds("changes-locate").unwrap();
+    window.simulate_click(locate.center(), Modifiers::default());
+    window.update(|window, cx| _ = window.draw(cx));
+    assert!(window.debug_bounds("condr-files-list").is_none());
+    let row = window.debug_bounds(change).unwrap();
+    window.simulate_click(row.center(), Modifiers::default());
+    assert!(wait_until(window, |window| {
+        window.read(|app| !view.read(app).diff_pane.viewers.is_empty())
+    }));
+    window.update(|window, cx| _ = window.draw(cx));
+    let locate = window.debug_bounds("changes-locate").unwrap();
+    window.simulate_click(locate.center(), Modifiers::default());
+
+    let file = "file-zz/deep/notes.txt";
+    assert!(
+        wait_until(window, |window| {
+            window.update(|window, cx| _ = window.draw(cx));
+            let sidebar = window.debug_bounds("condr-right-sidebar");
+            let row = window.debug_bounds(file);
+            sidebar.zip(row).is_some_and(|(sidebar, row)| {
+                row.top() >= sidebar.top() && row.bottom() <= sidebar.bottom()
+            })
+        }),
+        "Files unfolds to the file and scrolls it into view"
+    );
+    let (key, workspace_id) = window.read(|app| {
+        let view = view.read(app);
+        (
+            view.active_connection().unwrap().key,
+            view.active_session().unwrap().workspaces()[0].id(),
+        )
+    });
+    window.read(|app| {
+        let files = &view.read(app).right_sidebar.files;
+        assert!(
+            files
+                .expanded_dirs
+                .contains(&(key, workspace_id, "zz/deep".into()))
+        );
+        assert_eq!(
+            files
+                .located
+                .get(&(key, workspace_id))
+                .map(|located| located.path.as_str()),
+            Some("zz/deep/notes.txt")
+        );
+    });
+
+    // A click in Files lets the located file go.
+    let row = window.debug_bounds("file-zz/deep/a79.txt").unwrap();
+    window.simulate_click(row.center(), Modifiers::default());
+    window.update(|window, cx| _ = window.draw(cx));
+    assert!(window.read(|app| {
+        !view
+            .read(app)
+            .right_sidebar
+            .files
+            .located
+            .contains_key(&(key, workspace_id))
+    }));
+}
+
 /// The Changes header switches a Workspace between `HEAD` and its base, and the Diff Pane
 /// follows: a committed file is only in the base list (ADR 0034).
 #[test]
@@ -763,6 +884,20 @@ fn git_history_lists_commits_and_shows_one_commits_file_in_the_diff_pane() {
     window.simulate_click(message.center(), Modifiers::default());
     window.update(|window, cx| _ = window.draw(cx));
     assert!(window.debug_bounds("diff-commit-body").is_some());
+
+    // Locate in Files finds the file the Diff Pane shows; Git History is a click away again.
+    let locate = window.debug_bounds("git-history-locate").unwrap();
+    window.simulate_click(locate.center(), Modifiers::default());
+    assert!(
+        wait_until(window, |window| {
+            window.update(|window, cx| _ = window.draw(cx));
+            window.debug_bounds("file-notes.txt").is_some()
+        }),
+        "Locate in Files opens Files on the commit's file"
+    );
+    let tab = window.debug_bounds("right-sidebar-git-history").unwrap();
+    window.simulate_click(tab.center(), Modifiers::default());
+    window.update(|window, cx| _ = window.draw(cx));
 
     // Another click on the commit lets it go, and its files go with it.
     let row = window.debug_bounds(commit_row).unwrap();
