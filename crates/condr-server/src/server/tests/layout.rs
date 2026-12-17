@@ -961,7 +961,8 @@ fn pane_terminal_survives_disconnect_and_reconnects_with_live_state() {
         TerminalCommand::Text(pid_command.into()),
     );
     // Read from the Server: a full frame that arrived before LayoutApplied was skipped
-    // with it, and the deltas after it have no base here.
+    // with it, and the deltas after it have no base here. The view it last published,
+    // which a reconnect's bootstrap carries: the VT's own text can be ahead of it.
     let deadline = Instant::now() + Duration::from_secs(10);
     let first_text = loop {
         let text = handle
@@ -969,9 +970,9 @@ fn pane_terminal_survives_disconnect_and_reconnects_with_live_state() {
             .lock()
             .unwrap()
             .terminals
-            .get(pane_id)
-            .unwrap()
-            .visible_text();
+            .view(pane_id)
+            .map(|latest| view_text(&latest.view))
+            .unwrap_or_default();
         if text.contains("condr-pid=") {
             break text;
         }
