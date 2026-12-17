@@ -722,6 +722,7 @@ fn preview_pane_saves_edits_and_never_drops_unsaved_text() {
         window.update(|window, cx| _ = window.draw(cx));
         window.debug_bounds("file-plan.txt").is_some()
     }));
+    settle_sidebars(window, &view);
     let plan = window.debug_bounds("file-plan.txt").unwrap();
     window.simulate_click(plan.center(), Modifiers::default());
     assert!(wait_until(window, |window| {
@@ -895,6 +896,7 @@ fn files_view_creates_renames_and_deletes_entries() {
         window.update(|window, cx| _ = window.draw(cx));
         window.debug_bounds("file-dir-docs").is_some()
     }));
+    settle_sidebars(window, &view);
     let docs = window.debug_bounds("file-dir-docs").unwrap();
     window.simulate_click(docs.center(), Modifiers::default());
     assert!(wait_until(window, |window| {
