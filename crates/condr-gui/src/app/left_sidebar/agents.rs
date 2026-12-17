@@ -1,7 +1,7 @@
 //! The Agents section at the bottom of the left sidebar (ADR 0067): every Agent the
 //! window's tree lists, grouped by Workspace or by state and most urgent first or in the
-//! tree's order (ADR 0074), each row sliding to where its state moves it (ADR 0075), in a
-//! height its top-edge handle sets.
+//! tree's order (ADR 0074), the pinned in a group of their own (ADR 0103), each row sliding
+//! to where its state moves it (ADR 0075), in a height its top-edge handle sets.
 
 use super::*;
 use crate::widgets::list_row::row_highlight;
@@ -41,46 +41,72 @@ pub(in crate::app) struct AgentRow {
     pub(in crate::app) status: SidebarStatusVisual,
     /// Its place in `URGENCY`; `rank_agents` sets it, and by state it is the row's group.
     pub(in crate::app) rank: usize,
+    /// Its Pane is pinned, so it sits in the Pinned group (ADR 0103).
+    pub(in crate::app) pinned: bool,
 }
 
-/// By state, the rows sort by rank. By Workspace, each Workspace's Agents form a group,
-/// the group with the most urgent Agent first and the most urgent first within it; in
-/// the tree's order only `Blocked` and `Error` rank ahead of the rest. Ties keep Session
-/// order, the rows coming in it. The selected Agent ranks as what it is now, as every
-/// other does (ADR 0075).
+/// The group a row sits under, which a muted heading names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::app) enum AgentGroup {
+    Pinned,
+    Workspace(ConnectionKey, WorkspaceId),
+    /// By state, its rank in `URGENCY`.
+    State(usize),
+}
+
+pub(in crate::app) fn agent_group(row: &AgentRow, order: AgentsOrder) -> AgentGroup {
+    if row.pinned {
+        AgentGroup::Pinned
+    } else if order.by_state {
+        AgentGroup::State(row.rank)
+    } else {
+        AgentGroup::Workspace(row.key, row.workspace_id)
+    }
+}
+
+/// By state, the rows fall under their states. By Workspace, each Workspace's Agents
+/// form a group, the group with the most urgent Agent first and the most urgent first
+/// within it; in the tree's order only `Blocked` and `Error` rank ahead of the rest. The
+/// pinned form a group of their own, in the tree's order but for `Blocked` and `Error`,
+/// right after every group holding a `Blocked` or `Error` Agent, or among them first
+/// when it holds one too (ADR 0103). Ties keep Session order, the rows coming in it. The
+/// selected Agent ranks as what it is now, as every other does (ADR 0075).
 pub(in crate::app) fn rank_agents(rows: &mut [AgentRow], order: AgentsOrder) {
     for row in rows.iter_mut() {
         row.rank = urgency(row.status);
     }
-    if order.by_state {
-        rows.sort_by_key(|row| row.rank);
-        return;
-    }
     let rank = |row: &AgentRow| {
-        if order.tree_order {
+        if row.pinned || (order.tree_order && !order.by_state) {
             row.rank.min(NEEDS_YOU_RANKS)
         } else {
             row.rank
         }
     };
-    // Each Workspace in Session order, with its most urgent rank.
-    let mut groups: Vec<((ConnectionKey, WorkspaceId), usize)> = Vec::new();
+    // Each group in Session order, with its most urgent rank.
+    let mut groups: Vec<(AgentGroup, usize)> = Vec::new();
     for row in rows.iter() {
-        let workspace = (row.key, row.workspace_id);
-        match groups.iter_mut().find(|(group, _)| *group == workspace) {
+        let group = agent_group(row, order);
+        match groups.iter_mut().find(|(known, _)| *known == group) {
             Some((_, best)) => *best = (*best).min(rank(row)),
-            None => groups.push((workspace, rank(row))),
+            None => groups.push((group, rank(row))),
         }
     }
     rows.sort_by_key(|row| {
+        let group = agent_group(row, order);
         let (ix, best) = groups
             .iter()
             .enumerate()
-            .find_map(|(ix, (group, best))| {
-                (*group == (row.key, row.workspace_id)).then_some((ix, *best))
-            })
-            .expect("every row's Workspace is a group");
-        (best, ix, rank(row))
+            .find_map(|(ix, (known, best))| (*known == group).then_some((ix, *best)))
+            .expect("every row's group is listed");
+        let pinned = group == AgentGroup::Pinned;
+        let tier = if best < NEEDS_YOU_RANKS {
+            0
+        } else if pinned {
+            1
+        } else {
+            2
+        };
+        (tier, best, !pinned, ix, rank(row))
     });
 }
 
@@ -164,6 +190,7 @@ impl Condr {
                             pane_id: pane.id(),
                             status,
                             rank: 0,
+                            pinned: pane.pinned(),
                         });
                     }
                 }
@@ -314,6 +341,7 @@ impl Condr {
                 pane_id,
                 status,
                 rank,
+                pinned,
             } = *row;
             let Some(connection) = self.connection(key) else {
                 continue;
@@ -333,22 +361,22 @@ impl Condr {
                 workspace.name().to_owned()
             };
             // A muted heading over each group's Agents; it does nothing when clicked.
-            let this_group = if order.by_state {
-                (None, rank)
-            } else {
-                (Some((key, workspace_id)), 0)
-            };
+            let this_group = agent_group(row, order);
             if group != Some(this_group) {
                 group = Some(this_group);
-                let (selector, name) = if order.by_state {
-                    let state = urgency_status(rank);
-                    (
-                        format!("agents-state-{}", state.key),
-                        state.label.to_owned(),
-                    )
-                } else {
-                    let selector = format!("agents-group-{key}-{}", workspace_id.as_u64());
-                    (selector, workspace_name.clone())
+                let (selector, name) = match this_group {
+                    AgentGroup::Pinned => ("agents-pinned".to_owned(), t!("sidebar.pinned").into()),
+                    AgentGroup::State(_) => {
+                        let state = urgency_status(rank);
+                        (
+                            format!("agents-state-{}", state.key),
+                            state.label.to_owned(),
+                        )
+                    }
+                    AgentGroup::Workspace(..) => {
+                        let selector = format!("agents-group-{key}-{}", workspace_id.as_u64());
+                        (selector, workspace_name.clone())
+                    }
                 };
                 items.push((
                     ElementId::from(SharedString::from(selector.clone())),
@@ -388,13 +416,14 @@ impl Condr {
                 ))
                 // What it waits for or why it halted, while it says so (ADR 0024).
                 .when_some(agent.detail.clone(), |item, text| item.detail(text))
-                // By state its heading names the state, so the row names its Workspace.
-                .when(order.by_state, |item| {
+                // By state, or pinned, its heading does not name its Workspace, so the row
+                // does, and its mark's badge its state.
+                .when(order.by_state || pinned, |item| {
                     item.label_end(workspace_name, cx.theme().muted_foreground)
                 })
                 // Named only while it wants something or works; a quiet row stays quiet.
                 .when(
-                    !order.by_state && !matches!(status.key, "idle" | "unknown"),
+                    !order.by_state && !pinned && !matches!(status.key, "idle" | "unknown"),
                     |item| item.label_end(status.label, status.tone.color(cx)),
                 )
                 .active(
@@ -402,6 +431,13 @@ impl Condr {
                         && self.terminal_input.target == Some((key, pane_id)),
                 )
                 .disable(!connection.can_mutate())
+                .context_menu(agent_menu(
+                    owner.clone(),
+                    key,
+                    pane_id,
+                    pinned,
+                    connection.can_mutate(),
+                ))
                 .on_click(move |_, window, cx| {
                     let _ =
                         row_owner.update(cx, |this, cx| this.select_pane(key, pane_id, window, cx));
@@ -491,7 +527,7 @@ impl Condr {
 
 #[cfg(test)]
 mod tests {
-    use super::{AgentRow, AgentsOrder, rank_agents};
+    use super::{AgentGroup, AgentRow, AgentsOrder, agent_group, rank_agents};
     use crate::app::left_sidebar::{BELL_SIDEBAR_STATUS, agent_sidebar_status, urgency_status};
     use condr_core::{AgentDisplayState, PaneId, WorkspaceId};
 
@@ -506,6 +542,14 @@ mod tests {
             pane_id: PaneId::from_u64(pane),
             status: agent_sidebar_status(state),
             rank: 0,
+            pinned: false,
+        }
+    }
+
+    fn pinned(row: AgentRow) -> AgentRow {
+        AgentRow {
+            pinned: true,
+            ..row
         }
     }
 
@@ -604,5 +648,76 @@ mod tests {
                 "an Unknown Agent sits with the Idle ones"
             );
         }
+    }
+
+    #[test]
+    fn the_pinned_follow_what_needs_a_person_and_stay_in_the_trees_order() {
+        let session = || {
+            vec![
+                in_workspace(1, 1, AgentDisplayState::Working),
+                pinned(in_workspace(1, 2, AgentDisplayState::Idle)),
+                in_workspace(2, 3, AgentDisplayState::Blocked),
+                pinned(in_workspace(2, 4, AgentDisplayState::Done)),
+                pinned(in_workspace(3, 5, AgentDisplayState::Working)),
+                in_workspace(3, 6, AgentDisplayState::Idle),
+            ]
+        };
+        let orders = [
+            AgentsOrder::default(),
+            AgentsOrder {
+                by_state: false,
+                tree_order: true,
+            },
+            AgentsOrder {
+                by_state: true,
+                tree_order: false,
+            },
+        ];
+        let expected: [&[u64]; 3] = [
+            // Workspace 2's Blocked first, then the pinned in the tree's order, Done not
+            // ahead of Idle, then the rest by urgency.
+            &[3, 2, 4, 5, 1, 6],
+            &[3, 2, 4, 5, 1, 6],
+            // By state: Blocked, then Pinned, then the other states.
+            &[3, 2, 4, 5, 1, 6],
+        ];
+        for (order, expected) in orders.into_iter().zip(expected) {
+            let mut rows = session();
+            rank_agents(&mut rows, order);
+            assert_eq!(panes(&rows), expected, "{order:?}");
+            assert!(
+                rows.iter()
+                    .filter(|row| row.pinned)
+                    .all(|row| agent_group(row, order) == AgentGroup::Pinned)
+            );
+        }
+    }
+
+    #[test]
+    fn a_pinned_agent_that_needs_a_person_takes_its_group_to_the_top() {
+        let mut rows = vec![
+            in_workspace(1, 1, AgentDisplayState::Error),
+            pinned(in_workspace(2, 2, AgentDisplayState::Working)),
+            pinned(in_workspace(2, 3, AgentDisplayState::Blocked)),
+            in_workspace(3, 4, AgentDisplayState::Blocked),
+        ];
+        rank_agents(&mut rows, AgentsOrder::default());
+        // Pinned holds a Blocked, ties with Workspace 3 and goes first; its Blocked leads
+        // it; Workspace 1's Error follows.
+        assert_eq!(panes(&rows), [3, 2, 4, 1]);
+        let mut rows = vec![
+            in_workspace(1, 1, AgentDisplayState::Blocked),
+            pinned(in_workspace(2, 2, AgentDisplayState::Error)),
+            in_workspace(3, 3, AgentDisplayState::Error),
+        ];
+        rank_agents(
+            &mut rows,
+            AgentsOrder {
+                by_state: true,
+                tree_order: false,
+            },
+        );
+        // By state: Blocked, then Pinned with its Error ahead of the Error heading.
+        assert_eq!(panes(&rows), [1, 2, 3]);
     }
 }

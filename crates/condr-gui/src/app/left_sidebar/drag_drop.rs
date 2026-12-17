@@ -25,7 +25,8 @@ impl Condr {
     }
 
     /// Moves `dragged` to the slot the insertion line shows, wherever over its Device's
-    /// list it is let go.
+    /// list it is let go. Let go beside a pinned Workspace it is pinned, beside one that is
+    /// not it is unpinned (ADR 0103).
     pub(in crate::app) fn drop_workspace(&mut self, dragged: &DraggedWorkspace) {
         let Some(DropTarget::Workspace {
             key,
@@ -49,12 +50,16 @@ impl Condr {
         else {
             return;
         };
-        if let Some(index) = drop_index(source, target, after) {
+        let pinned = |ix: usize| session.workspaces()[ix].pinned();
+        let pin = (pinned(source) != pinned(target)).then_some(pinned(target));
+        let index = drop_index(source, target, after).or(pin.map(|_| source));
+        if let Some(index) = index {
             self.send_layout_to(
                 key,
                 LayoutCommand::MoveWorkspace {
                     workspace_id: dragged.workspace_id,
                     target_index: index as u32,
+                    pinned: pin,
                 },
             );
         }

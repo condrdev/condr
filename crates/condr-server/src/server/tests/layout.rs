@@ -213,7 +213,47 @@ fn layout_commands_keep_structure_zoom_and_terminals_in_sync() {
         LayoutCommand::MoveWorkspace {
             workspace_id: workspace_two,
             target_index: 0,
+            pinned: None,
         },
+    );
+    // Pinning puts the first Workspace back ahead of the second (ADR 0103), and an
+    // unpinned one dragged ahead of it stays behind.
+    apply_for_test(
+        &mut state,
+        &mut updates,
+        LayoutCommand::PinWorkspace {
+            workspace_id,
+            pinned: true,
+        },
+    );
+    apply_for_test(
+        &mut state,
+        &mut updates,
+        LayoutCommand::MoveWorkspace {
+            workspace_id: workspace_two,
+            target_index: 0,
+            pinned: None,
+        },
+    );
+    assert_eq!(state.session.workspaces()[0].id(), workspace_id);
+    apply_for_test(
+        &mut state,
+        &mut updates,
+        LayoutCommand::PinPane {
+            pane_id: pane_three,
+            pinned: true,
+        },
+    );
+    assert!(state.session.pane(pane_three).unwrap().pinned());
+    assert!(
+        apply_layout_command(
+            &mut state,
+            LayoutCommand::PinPane {
+                pane_id: PaneId::from_u64(u64::MAX),
+                pinned: true,
+            },
+        )
+        .is_err()
     );
     apply_for_test(
         &mut state,

@@ -101,6 +101,47 @@ fn workspace_suffix(
         .into_any_element()
 }
 
+/// Pin or Unpin, in a Workspace's menu or an Agent's (ADR 0103).
+fn pin_menu_item(
+    pinned: bool,
+    connected: bool,
+    toggle: impl Fn(&mut App) + 'static,
+) -> PopupMenuItem {
+    let (label, icon) = if pinned {
+        (t!("sidebar.unpin"), Glyph::PinOff)
+    } else {
+        (t!("sidebar.pin"), Glyph::Pin)
+    };
+    PopupMenuItem::new(label)
+        .icon(menu_icon(icon))
+        .disabled(!connected)
+        .on_click(move |_, _, cx| toggle(cx))
+}
+
+/// An Agent row's menu, in the tree and in the Agents section: Pin or Unpin its Pane.
+pub(super) fn agent_menu(
+    owner: WeakEntity<Condr>,
+    key: ConnectionKey,
+    pane_id: PaneId,
+    pinned: bool,
+    connected: bool,
+) -> impl Fn(PopupMenu, &mut Window, &mut App) -> PopupMenu + 'static {
+    move |menu, _, _| {
+        let owner = owner.clone();
+        menu.item(pin_menu_item(pinned, connected, move |cx| {
+            let _ = owner.update(cx, |this, _| {
+                this.send_layout_to(
+                    key,
+                    LayoutCommand::PinPane {
+                        pane_id,
+                        pinned: !pinned,
+                    },
+                )
+            });
+        }))
+    }
+}
+
 /// "Open in Finder" and its counterparts, for a local Workspace's folder.
 fn open_in_file_manager_label() -> std::borrow::Cow<'static, str> {
     if cfg!(target_os = "macos") {
@@ -446,6 +487,7 @@ impl Condr {
                                     .worktree()
                                     .is_some_and(|association| association.is_managed());
                                 let in_worktree = workspace.worktree().is_some();
+                                let pinned = workspace.pinned();
                                 let root_path = workspace.root_directory().display().to_string();
                                 let branch = own.and_then(|own| own.branch.clone());
                                 let local_root = self.local_root(key, workspace_id);
@@ -498,6 +540,13 @@ impl Condr {
                                                         == Some((key, pane_id)),
                                             )
                                             .disable(!connected)
+                                            .context_menu(agent_menu(
+                                                owner.clone(),
+                                                key,
+                                                pane_id,
+                                                pane.pinned(),
+                                                connected,
+                                            ))
                                             .on_click(
                                                 move |_, window, cx| {
                                                     let _ = agent_owner.update(cx, |this, cx| {
@@ -517,6 +566,7 @@ impl Condr {
                                     format!("workspace-label-{key}-{}", workspace_id.as_u64()),
                                     workspace_name.clone(),
                                 )
+                                .pinned(pinned)
                                 .icon(CondrSidebarIcon::avatar(
                                     &workspace_name,
                                     &workspace.root_directory().to_string_lossy(),
@@ -574,23 +624,36 @@ impl Condr {
                                     let open_name = workspace_name.clone();
                                     let remove_name = workspace_name.clone();
                                     let settings_owner = menu_owner.clone();
-                                    let menu = menu.item(
-                                        PopupMenuItem::new(t!("sidebar.workspace_menu.rename"))
-                                            .icon(menu_icon(Glyph::Pencil))
-                                            .disabled(!connected)
-                                            .on_click(move |_, window, cx| {
-                                                let name = rename_name.clone();
-                                                let _ = rename_owner.update(cx, |this, cx| {
-                                                    this.prompt_rename_workspace_on(
-                                                        key,
+                                    let pin_owner = menu_owner.clone();
+                                    let menu = menu
+                                        .item(
+                                            PopupMenuItem::new(t!("sidebar.workspace_menu.rename"))
+                                                .icon(menu_icon(Glyph::Pencil))
+                                                .disabled(!connected)
+                                                .on_click(move |_, window, cx| {
+                                                    let name = rename_name.clone();
+                                                    let _ = rename_owner.update(cx, |this, cx| {
+                                                        this.prompt_rename_workspace_on(
+                                                            key,
+                                                            workspace_id,
+                                                            name,
+                                                            window,
+                                                            cx,
+                                                        )
+                                                    });
+                                                }),
+                                        )
+                                        .item(pin_menu_item(pinned, connected, move |cx| {
+                                            let _ = pin_owner.update(cx, |this, _| {
+                                                this.send_layout_to(
+                                                    key,
+                                                    LayoutCommand::PinWorkspace {
                                                         workspace_id,
-                                                        name,
-                                                        window,
-                                                        cx,
-                                                    )
-                                                });
-                                            }),
-                                    );
+                                                        pinned: !pinned,
+                                                    },
+                                                )
+                                            });
+                                        }));
                                     // A repository's own Workspace and its worktrees'
                                     // (ADR 0086).
                                     let menu = if supports_worktrees || in_worktree {

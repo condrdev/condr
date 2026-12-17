@@ -1530,6 +1530,25 @@ fn viewer_and_cross_tab_layout_commands_round_trip() {
             other_tab_id: crate::TabId::from_u64(8),
             side: crate::PaneDirection::Right,
         },
+        // ADR 0103's pins, and a move that pins on the way.
+        LayoutCommand::PinWorkspace {
+            workspace_id,
+            pinned: true,
+        },
+        LayoutCommand::PinPane {
+            pane_id: crate::PaneId::from_u64(11),
+            pinned: false,
+        },
+        LayoutCommand::MoveWorkspace {
+            workspace_id,
+            target_index: 2,
+            pinned: Some(true),
+        },
+        LayoutCommand::MoveWorkspace {
+            workspace_id,
+            target_index: 0,
+            pinned: None,
+        },
     ] {
         let encoded = super::LayoutCommand::try_from(&command).unwrap();
         assert_eq!(LayoutCommand::try_from(encoded).unwrap(), command);
@@ -1542,4 +1561,17 @@ fn viewer_and_cross_tab_layout_commands_round_trip() {
         LayoutResult::try_from(super::LayoutResult::from(&shown)).unwrap(),
         shown
     );
+}
+
+#[test]
+fn a_snapshot_with_a_pinned_workspace_after_others_restores_it_first() {
+    let mut session = crate::Session::new();
+    let first = session.create_workspace("/first".into()).unwrap();
+    let second = session.create_workspace("/second".into()).unwrap();
+    // A writer that kept no order: the pinned one comes second on the wire.
+    let mut encoded = super::SessionSnapshot::try_from(&session.snapshot()).unwrap();
+    encoded.workspaces[1].pinned = true;
+    let restored = crate::Session::restore(encoded.try_into().unwrap()).unwrap();
+    let order: Vec<_> = restored.workspaces().iter().map(|w| w.id()).collect();
+    assert_eq!(order, [second, first], "the pinned come first (ADR 0103)");
 }

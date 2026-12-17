@@ -165,7 +165,7 @@ fn reordering_workspaces_and_tabs_keeps_their_identities() {
         .create_tab(second_workspace_id, None)
         .expect("workspace exists");
 
-    assert!(session.move_workspace(second_workspace_id, 0));
+    assert!(session.move_workspace(second_workspace_id, 0, None));
     assert!(session.move_tab(second_tab_id, 0));
 
     assert_eq!(
@@ -185,6 +185,56 @@ fn reordering_workspaces_and_tabs_keeps_their_identities() {
             .collect::<Vec<_>>(),
         [second_tab_id, first_tab_id]
     );
+}
+
+#[test]
+fn pinned_workspaces_come_first_and_keep_their_own_order() {
+    let mut session = Session::new();
+    let ids = ["a", "b", "c", "d"].map(|name| {
+        session
+            .create_workspace(PathBuf::from(format!("projects/{name}")))
+            .expect("Workspace capacity")
+    });
+    let [a, b, c, d] = ids;
+    let order = |session: &Session| -> Vec<WorkspaceId> {
+        session.workspaces().iter().map(|w| w.id()).collect()
+    };
+
+    // Pinning puts each last among the pinned.
+    assert!(session.pin_workspace(c, true));
+    assert!(session.pin_workspace(a, true));
+    assert_eq!(order(&session), [c, a, b, d]);
+    assert!(session.workspace(c).unwrap().pinned());
+
+    // A move stays within its part of the list.
+    assert!(session.move_workspace(d, 0, None));
+    assert_eq!(order(&session), [c, a, d, b]);
+    assert!(session.move_workspace(c, 3, None));
+    assert_eq!(order(&session), [a, c, d, b]);
+
+    // A drag across the edge pins or unpins it where it lands.
+    assert!(session.move_workspace(b, 1, Some(true)));
+    assert_eq!(order(&session), [a, b, c, d]);
+    assert!(session.move_workspace(a, 2, Some(false)));
+    assert_eq!(order(&session), [b, c, a, d]);
+    assert!(!session.workspace(a).unwrap().pinned());
+
+    // Unpinning puts it first among the rest; pinning what is pinned changes nothing.
+    assert!(session.pin_workspace(b, false));
+    assert_eq!(order(&session), [c, b, a, d]);
+    assert!(session.pin_workspace(c, true));
+    assert_eq!(order(&session), [c, b, a, d]);
+
+    let pane = session.workspace(d).unwrap().tabs()[0].panes()[0].id();
+    assert!(session.pin_pane(pane, true));
+    let restored = Session::restore(
+        SessionSnapshot::from_bytes(&session.snapshot().to_bytes().unwrap()).unwrap(),
+    )
+    .expect("snapshot is valid");
+    assert_eq!(order(&restored), [c, b, a, d]);
+    assert!(restored.workspace(c).unwrap().pinned());
+    assert!(restored.pane(pane).unwrap().pinned());
+    assert!(!session.pin_workspace(WorkspaceId::from_u64(u64::MAX), true));
 }
 
 #[test]
@@ -226,7 +276,7 @@ fn snapshot_round_trip_preserves_structural_domain_state() {
         true,
         None,
     ));
-    session.move_workspace(second_workspace_id, 0);
+    session.move_workspace(second_workspace_id, 0, None);
 
     let snapshot = session.snapshot();
     let bytes = snapshot.to_bytes().expect("snapshot encodes");

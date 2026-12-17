@@ -9,6 +9,7 @@ mod files;
 mod git_graph;
 mod layout;
 mod pane_drop;
+mod pins;
 mod ports;
 mod rendering;
 mod search;

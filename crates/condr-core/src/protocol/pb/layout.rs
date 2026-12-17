@@ -133,9 +133,22 @@ impl TryFrom<&LayoutCommand> for super::LayoutCommand {
             LayoutCommand::MoveWorkspace {
                 workspace_id,
                 target_index,
+                pinned,
             } => Command::MoveWorkspace(super::MoveWorkspace {
                 workspace_id: workspace_id.as_u64(),
                 target_index: *target_index,
+                pinned: *pinned,
+            }),
+            LayoutCommand::PinWorkspace {
+                workspace_id,
+                pinned,
+            } => Command::PinWorkspace(super::PinWorkspace {
+                workspace_id: workspace_id.as_u64(),
+                pinned: *pinned,
+            }),
+            LayoutCommand::PinPane { pane_id, pinned } => Command::PinPane(super::PinPane {
+                pane_id: pane_id.as_u64(),
+                pinned: *pinned,
             }),
             LayoutCommand::MoveTab {
                 tab_id,
@@ -319,6 +332,15 @@ impl TryFrom<super::LayoutCommand> for LayoutCommand {
             Command::MoveWorkspace(target) => Self::MoveWorkspace {
                 workspace_id: workspace(target.workspace_id),
                 target_index: target.target_index,
+                pinned: target.pinned,
+            },
+            Command::PinWorkspace(pin) => Self::PinWorkspace {
+                workspace_id: workspace(pin.workspace_id),
+                pinned: pin.pinned,
+            },
+            Command::PinPane(pin) => Self::PinPane {
+                pane_id: pane(pin.pane_id),
+                pinned: pin.pinned,
             },
             Command::MoveTab(target) => Self::MoveTab {
                 tab_id: tab(target.tab_id),

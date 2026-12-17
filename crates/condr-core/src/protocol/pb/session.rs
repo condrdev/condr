@@ -105,6 +105,7 @@ impl TryFrom<&WorkspaceSnapshot> for super::WorkspaceSnapshot {
                 .iter()
                 .map(super::TabSnapshot::try_from)
                 .collect::<Result<_, _>>()?,
+            pinned: workspace.pinned,
         })
     }
 }
@@ -134,6 +135,7 @@ impl TryFrom<super::WorkspaceSnapshot> for WorkspaceSnapshot {
                 .filter(|tab| tab.layout.is_some())
                 .map(TabSnapshot::try_from)
                 .collect::<WireResult<_>>()?,
+            pinned: workspace.pinned,
         })
     }
 }
@@ -225,6 +227,7 @@ impl TryFrom<&PaneSnapshot> for super::PaneSnapshot {
             agent_resume,
             viewer: !matches!(pane.content, PaneContent::Terminal { .. }),
             kind,
+            pinned: pane.pinned,
         })
     }
 }
@@ -258,6 +261,7 @@ impl TryFrom<super::PaneSnapshot> for PaneSnapshot {
         Ok(Self {
             id: PaneId::from_u64(pane.id),
             content,
+            pinned: pane.pinned,
         })
     }
 }

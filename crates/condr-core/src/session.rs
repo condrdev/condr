@@ -113,6 +113,9 @@ pub struct Workspace {
     root_directory: PathBuf,
     worktree: Option<WorktreeAssociation>,
     tabs: Vec<Tab>,
+    /// Pinned at the top of its Device's list: the pinned Workspaces always come first in
+    /// the Session's order (ADR 0103).
+    pinned: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -196,6 +199,8 @@ struct TabLayout {
 pub struct Pane {
     id: PaneId,
     content: PaneContent,
+    /// Its Agent heads the Agents section's Pinned group while one runs here (ADR 0103).
+    pinned: bool,
 }
 
 /// What a Pane holds (ADR 0078).
@@ -382,6 +387,10 @@ impl Workspace {
     pub fn tab(&self, tab_id: TabId) -> Option<&Tab> {
         self.tabs.iter().find(|tab| tab.id == tab_id)
     }
+
+    pub fn pinned(&self) -> bool {
+        self.pinned
+    }
 }
 
 impl Tab {
@@ -463,13 +472,25 @@ pub fn valid_diff_path(path: &RelativePath) -> bool {
 
 impl Pane {
     fn terminal(id: PaneId, cwd: PathBuf) -> Self {
-        Self {
+        Self::new(
             id,
-            content: PaneContent::Terminal {
+            PaneContent::Terminal {
                 cwd: Some(cwd),
                 agent_resume: None,
             },
+        )
+    }
+
+    fn new(id: PaneId, content: PaneContent) -> Self {
+        Self {
+            id,
+            content,
+            pinned: false,
         }
+    }
+
+    pub fn pinned(&self) -> bool {
+        self.pinned
     }
 
     pub fn id(&self) -> PaneId {

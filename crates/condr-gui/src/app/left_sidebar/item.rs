@@ -29,6 +29,8 @@ pub(in crate::app) struct CondrSidebarTreeItem {
     pub(super) label: SharedString,
     /// A short word at the label line's end, in the colour given; the label truncates.
     pub(super) label_end: Option<(SharedString, Hsla)>,
+    /// A muted pin right after the label: a pinned Workspace (ADR 0103).
+    pub(super) pinned: bool,
     /// A muted second line under the label; the row grows to hold it.
     pub(super) detail: Option<SharedString>,
     pub(super) icon: Option<CondrSidebarIcon>,
@@ -69,6 +71,7 @@ impl CondrSidebarTreeItem {
             toggle_selector: None,
             label: label.into(),
             label_end: None,
+            pinned: false,
             detail: None,
             icon: None,
             handler: Rc::new(|_, _, _| {}),
@@ -109,6 +112,11 @@ impl CondrSidebarTreeItem {
 
     pub(in crate::app) fn label_end(mut self, text: impl Into<SharedString>, color: Hsla) -> Self {
         self.label_end = Some((text.into(), color));
+        self
+    }
+
+    pub(in crate::app) fn pinned(mut self, pinned: bool) -> Self {
+        self.pinned = pinned;
         self
     }
 
@@ -183,6 +191,7 @@ impl CondrSidebarTreeItem {
             toggle_selector,
             label,
             label_end,
+            pinned,
             detail,
             icon,
             handler,
@@ -308,6 +317,23 @@ impl CondrSidebarTreeItem {
                             .min_w_0()
                             .truncate()
                             .child(label);
+                        let label = if pinned {
+                            h_flex().min_w_0().gap_1().child(label).child(
+                                div()
+                                    .debug_selector({
+                                        let row_selector = row_selector.clone();
+                                        move || format!("{row_selector}-pinned")
+                                    })
+                                    .flex_none()
+                                    .child(
+                                        Icon::new(Glyph::Pin)
+                                            .size_3()
+                                            .text_color(cx.theme().muted_foreground),
+                                    ),
+                            )
+                        } else {
+                            label
+                        };
                         let end = label_end
                             .map(|(text, color)| div().text_xs().text_color(color).child(text));
                         line_with_end(label, end)

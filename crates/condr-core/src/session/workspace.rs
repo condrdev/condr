@@ -52,6 +52,7 @@ impl Session {
                 run: None,
                 layout: TabLayout::single(Pane::terminal(pane_id, root_directory)),
             }],
+            pinned: false,
         };
 
         self.workspaces.push(workspace);
@@ -137,10 +138,7 @@ impl Session {
             id: tab_id,
             name: String::new(),
             run: None,
-            layout: TabLayout::single(Pane {
-                id: pane_id,
-                content: PaneContent::Viewer(viewer),
-            }),
+            layout: TabLayout::single(Pane::new(pane_id, PaneContent::Viewer(viewer))),
         });
         Some((tab_id, pane_id))
     }
@@ -277,7 +275,15 @@ impl Session {
         })
     }
 
-    pub fn move_workspace(&mut self, workspace_id: WorkspaceId, target_ix: usize) -> bool {
+    /// Moves the Workspace to `target_ix`, pinning or unpinning it first when `pinned`
+    /// says so. The pinned always come first (ADR 0103), so the index is kept within the
+    /// Workspace's own part of the list.
+    pub fn move_workspace(
+        &mut self,
+        workspace_id: WorkspaceId,
+        target_ix: usize,
+        pinned: Option<bool>,
+    ) -> bool {
         let Some(source_ix) = self
             .workspaces
             .iter()
@@ -285,11 +291,49 @@ impl Session {
         else {
             return false;
         };
-        if target_ix >= self.workspaces.len() || source_ix == target_ix {
+        if target_ix >= self.workspaces.len() {
             return false;
         }
-        let workspace = self.workspaces.remove(source_ix);
+        let mut workspace = self.workspaces.remove(source_ix);
+        workspace.pinned = pinned.unwrap_or(workspace.pinned);
+        let pinned_count = self.pinned_workspaces();
+        let target_ix = if workspace.pinned {
+            target_ix.min(pinned_count)
+        } else {
+            target_ix.max(pinned_count)
+        };
         self.workspaces.insert(target_ix, workspace);
+        true
+    }
+
+    /// Pinning puts the Workspace last among the pinned, unpinning first among the rest
+    /// (ADR 0103).
+    pub fn pin_workspace(&mut self, workspace_id: WorkspaceId, pinned: bool) -> bool {
+        let Some(workspace) = self.workspace(workspace_id) else {
+            return false;
+        };
+        if workspace.pinned == pinned {
+            return true;
+        }
+        let edge = self.pinned_workspaces() - usize::from(!pinned);
+        self.move_workspace(workspace_id, edge, Some(pinned))
+    }
+
+    fn pinned_workspaces(&self) -> usize {
+        self.workspaces.iter().filter(|w| w.pinned).count()
+    }
+
+    pub fn pin_pane(&mut self, pane_id: PaneId, pinned: bool) -> bool {
+        let Some(pane) = self
+            .workspaces
+            .iter_mut()
+            .flat_map(|workspace| &mut workspace.tabs)
+            .flat_map(|tab| &mut tab.layout.panes)
+            .find(|pane| pane.id == pane_id)
+        else {
+            return false;
+        };
+        pane.pinned = pinned;
         true
     }
 

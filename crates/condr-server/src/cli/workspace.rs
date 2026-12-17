@@ -82,6 +82,8 @@ pub(super) struct WorkspaceInfo {
     pub(super) root_directory: PathBuf,
     pub(super) tab_count: usize,
     pub(super) pane_count: usize,
+    /// Pinned at the top of its Device's list (ADR 0103).
+    pub(super) pinned: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     worktree: Option<WorktreeInfo>,
 }
@@ -111,6 +113,7 @@ pub(super) fn workspace_info(workspace: &Workspace) -> WorkspaceInfo {
         root_directory: workspace.root_directory().to_path_buf(),
         tab_count: workspace.tabs().len(),
         pane_count: workspace.tabs().iter().map(|tab| tab.panes().len()).sum(),
+        pinned: workspace.pinned(),
         worktree: workspace.worktree().map(|worktree| WorktreeInfo {
             parent_workspace_id: worktree.parent_workspace_id().as_u64(),
             parent_root_directory: worktree.parent_root_directory().to_path_buf(),

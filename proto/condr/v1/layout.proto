@@ -47,6 +47,8 @@ message LayoutCommand {
     MoveTabBeside move_tab_beside = 30;
     RunCommand run_command = 31;
     RemoveWorktree remove_worktree_as = 32;
+    PinWorkspace pin_workspace = 33;
+    PinPane pin_pane = 34;
   }
   // 0.2's `show_diff` and `show_file`, which `show_viewer` replaced (ADR 0078).
   reserved 24, 25;
@@ -180,6 +182,20 @@ message RenameTab {
 message MoveWorkspace {
   uint64 workspace_id = 1;
   uint32 target_index = 2;
+  // Pins or unpins it on the way, as a drag across the pinned ones' edge does (ADR 0103).
+  optional bool pinned = 3;
+}
+
+// Pinning puts the Workspace last among its Device's pinned ones, unpinning first among
+// the rest (ADR 0103).
+message PinWorkspace {
+  uint64 workspace_id = 1;
+  bool pinned = 2;
+}
+
+message PinPane {
+  uint64 pane_id = 1;
+  bool pinned = 2;
 }
 
 message MoveTab {

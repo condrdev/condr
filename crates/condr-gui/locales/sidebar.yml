@@ -19,6 +19,16 @@ sidebar:
     other:
       en: '%{count} repositories'
       zh-CN: '%{count} 个仓库'
+  # Pinning a Workspace or an Agent (ADR 0103).
+  pin:
+    en: Pin
+    zh-CN: 置顶
+  unpin:
+    en: Unpin
+    zh-CN: 取消置顶
+  pinned:
+    en: Pinned
+    zh-CN: 置顶
   workspace_menu:
     rename:
       en: Rename

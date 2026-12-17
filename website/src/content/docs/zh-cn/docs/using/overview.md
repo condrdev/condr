@@ -36,9 +36,10 @@ Condr 界面划分为四个功能区：
 * **Workspace（工作区）**：
   * 显示项目图标、名称与 Git 分支（非仓库显示 `no git`）。
   * 状态标识：分支落后/超前上游时标注提交数（`↑N ↓N`）。
-  * 右键菜单：支持重命名、新建 Git Worktree 或关闭工作区。
-* **Agent 状态列**：按工作区归类列出所有 Agent，图标角标反映实时生命周期。
-* **Agent 分段**：侧栏底部标题为 **Agent** 的分段，列出所有 Workspace 和设备上的 Agent，按 Workspace 分组，最需要处理的排在前面（Blocked 与 Error，其次是响铃，然后是还没看过的 Done，再次是 Working，最后是 Idle）；有 Agent 需要你处理的 Workspace 排到最上面。标题右侧的按钮可以改为按状态分组，也可以改为保持侧栏顺序，这样状态变化不会让行移动；无论怎么选，Blocked 与 Error 都排在最前。每行显示 Agent 的任务，处于 Blocked、Error、Done 或 Working 时右侧显示状态（按状态分组时显示所在 Workspace）；Agent 说明了在等什么时，下一行显示它在等什么。点击一行即可直达对应 Pane。Agent 的状态一变，它的行就会滑到新位置，包括你刚选中的那一行。拖动标题上方的分隔线可以调整高度，点击标题可以收起到只剩标题，此时标题旁按状态显示 Agent 数量。`Cmd + ]` / `Cmd + [`（Windows 和 Linux 上为 `Alt + ]` / `Alt + [`）按它的顺序逐个切换。
+  * 右键菜单：支持重命名、置顶、新建 Git Worktree 或关闭工作区。
+  * **置顶**：置顶的 Workspace 固定排在所属设备列表的最前面，名字后带一个图钉，连接这台设备的每台电脑上都一样。新置顶的排在已置顶的后面。把 Workspace 拖到某个已置顶的 Workspace 旁边就会在那里置顶，拖到未置顶的旁边就会取消置顶。
+* **Agent 状态列**：按工作区归类列出所有 Agent，图标角标反映实时生命周期。右键一行可以置顶。
+* **Agent 分段**：侧栏底部标题为 **Agent** 的分段，列出所有 Workspace 和设备上的 Agent，按 Workspace 分组，最需要处理的排在前面（Blocked 与 Error，其次是响铃，然后是还没看过的 Done，再次是 Working，最后是 Idle）；有 Agent 需要你处理的 Workspace 排到最上面。标题右侧的按钮可以改为按状态分组，也可以改为保持侧栏顺序，这样状态变化不会让行移动；无论怎么选，Blocked 与 Error 都排在最前。置顶的 Agent 放在 **置顶** 分组里：排在含有 Blocked 或 Error 的分组之后、其余分组之前；置顶的 Agent 自己是 Blocked 或 Error 时，整个分组排到最前。分组内只有 Blocked 与 Error 会往前排。置顶跟着 Agent 所在的 Pane，在同一个 Pane 里重启的 Agent 仍然是置顶的。右键一行即可置顶或取消置顶。每行显示 Agent 的任务，处于 Blocked、Error、Done 或 Working 时右侧显示状态（按状态分组或置顶时显示所在 Workspace）；Agent 说明了在等什么时，下一行显示它在等什么。点击一行即可直达对应 Pane。Agent 的状态一变，它的行就会滑到新位置，包括你刚选中的那一行。拖动标题上方的分隔线可以调整高度，点击标题可以收起到只剩标题，此时标题旁按状态显示 Agent 数量。`Cmd + ]` / `Cmd + [`（Windows 和 Linux 上为 `Alt + ]` / `Alt + [`）按它的顺序逐个切换。
 * **辅助工具**：
   * 底部咖啡图标：一键保持屏幕常亮（防休眠）。
   * 底部齿轮图标：系统设置（有新版本可用时显示红点）。

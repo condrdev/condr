@@ -164,6 +164,8 @@ pub(super) struct PaneInfo {
     pub(super) focused: bool,
     /// Fills its Tab, hiding the other Panes.
     pub(super) zoomed: bool,
+    /// Its Agent heads the GUI's Pinned group while one runs here (ADR 0103).
+    pub(super) pinned: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) cwd: Option<PathBuf>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -195,11 +197,8 @@ pub(super) fn pane_info(
         .iter()
         .find(|agent| agent.pane_id == pane_id)
         .map(|agent| &agent.agent);
-    let content = tab
-        .panes()
-        .iter()
-        .find(|pane| pane.id() == pane_id)
-        .map(Pane::content);
+    let pane = tab.panes().iter().find(|pane| pane.id() == pane_id);
+    let content = pane.map(Pane::content);
     PaneInfo {
         pane_id: pane_id.as_u64(),
         tab_id: tab.id().as_u64(),
@@ -215,12 +214,8 @@ pub(super) fn pane_info(
         focused: tab.focused_pane().is_some_and(|pane| pane.id() == pane_id),
         // Zoom is live state, not part of the structural Snapshot (ADR 0005).
         zoomed: overview.zoomed_panes.contains(&pane_id),
-        cwd: tab
-            .panes()
-            .iter()
-            .find(|pane| pane.id() == pane_id)
-            .and_then(|pane| pane.cwd())
-            .map(Path::to_path_buf),
+        pinned: pane.is_some_and(Pane::pinned),
+        cwd: pane.and_then(Pane::cwd).map(Path::to_path_buf),
         title: terminal.and_then(|terminal| terminal.title.clone()),
         exited: terminal.is_some_and(|terminal| terminal.exited),
         agent: agent.map(|agent| agent.kind.id()),

@@ -822,6 +822,7 @@ fn agents(
         panes.push(pane_id);
     }
     let blocked = panes[1];
+    let idle = panes[3];
     wait(cx, "the Workspaces arrived", |app| {
         view.read(app).terminal(1, blocked).is_some()
     });
@@ -905,6 +906,39 @@ fn agents(
     update(cx, window, view, |this, _, cx| {
         this.main_view_mut().sidebars.agents_order = Default::default();
         cx.notify();
+    });
+
+    // Pinned (ADR 0103): the first Workspace, which keeps its place, and the idle Agent,
+    // which heads the section after the Workspace with the Blocked one.
+    let first_workspace = cx.read(|app| {
+        let session = view.read(app).connection(1).unwrap().session().unwrap();
+        session.workspace_for_pane(first_pane).unwrap().id()
+    });
+    let pin = |admin: &mut ClientConnection, pinned| {
+        for command in [
+            LayoutCommand::PinWorkspace {
+                workspace_id: first_workspace,
+                pinned,
+            },
+            LayoutCommand::PinPane {
+                pane_id: idle,
+                pinned,
+            },
+        ] {
+            admin.layout(command).unwrap().unwrap();
+        }
+    };
+    pin(admin, true);
+    wait(cx, "the pins arrived", |app| {
+        let session = view.read(app).connection(1).unwrap().session().unwrap();
+        session.pane(idle).is_some_and(|pane| pane.pinned())
+            && session.workspace(first_workspace).unwrap().pinned()
+    });
+    shot(cx, window, directory, "12d-agents-pinned");
+    pin(admin, false);
+    wait(cx, "the pins left", |app| {
+        let session = view.read(app).connection(1).unwrap().session().unwrap();
+        !session.workspace(first_workspace).unwrap().pinned()
     });
 }
 

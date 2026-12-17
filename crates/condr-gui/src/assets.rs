@@ -124,6 +124,9 @@ gpui_kit::assets::icon_assets!(
         // A commit's file's Show Diff, and a branch's Show Only.
         FileDiff,
         Funnel,
+        // A pinned Workspace's mark, and Pin and Unpin in the sidebar's menus (ADR 0103).
+        Pin,
+        PinOff,
     ]
 );
 

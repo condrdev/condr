@@ -18,6 +18,7 @@ A Workspace is the basic unit Condr uses to manage a project. Each Workspace map
 The project list in the sidebar shows each project's status directly:
 
 - **Project name**: the folder name by default. Right-click → **Rename** to rename it.
+- **Pin**: right-click → **Pin** keeps a project at the top of its device's list, marked with a pin; **Unpin** puts it back first among the rest. Dragging a project next to a pinned one pins it too.
 - **Git status**: the second line shows the current branch and how many commits it is ahead of and behind its upstream, for example `main ↑1 ↓2`. Outside a Git repository it shows `no git`.
 - **Quick actions**: right-click a project → **Copy Path**, **Copy Branch Name**, **Open in Finder** (File Explorer on Windows; only for a project on this machine) or **Open in New Window**.
 - **Fold a device**: hover a device's heading and click the arrow before its name to hide its projects. A folded device counts its Agents by state beside its name, stays folded after a restart, and lights up while the project you are looking at is inside it.

@@ -145,6 +145,8 @@ pub(super) fn external_layout_plan(
         | LayoutCommand::ActivateWorkspace { .. }
         | LayoutCommand::ActivateTab { .. }
         | LayoutCommand::MoveWorkspace { .. }
+        | LayoutCommand::PinWorkspace { .. }
+        | LayoutCommand::PinPane { .. }
         | LayoutCommand::MoveTab { .. }
         | LayoutCommand::SplitPane { .. }
         | LayoutCommand::FocusPane { .. }
@@ -464,6 +466,7 @@ pub(super) fn apply_layout_command(
         LayoutCommand::MoveWorkspace {
             workspace_id,
             target_index,
+            pinned,
         } => {
             if candidate.workspace(workspace_id).is_none() {
                 return Err("unknown Workspace".into());
@@ -471,7 +474,20 @@ pub(super) fn apply_layout_command(
             if target_index as usize >= candidate.workspaces().len() {
                 return Err("Workspace target index is out of range".into());
             }
-            candidate.move_workspace(workspace_id, target_index as usize);
+            candidate.move_workspace(workspace_id, target_index as usize, pinned);
+        }
+        LayoutCommand::PinWorkspace {
+            workspace_id,
+            pinned,
+        } => {
+            if !candidate.pin_workspace(workspace_id, pinned) {
+                return Err("unknown Workspace".into());
+            }
+        }
+        LayoutCommand::PinPane { pane_id, pinned } => {
+            if !candidate.pin_pane(pane_id, pinned) {
+                return Err("unknown Pane".into());
+            }
         }
         LayoutCommand::MoveTab {
             tab_id,
@@ -691,6 +707,8 @@ pub(super) fn layout_cwd_source(command: &LayoutCommand) -> Option<(PaneId, Opti
         | LayoutCommand::ActivateWorkspace { .. }
         | LayoutCommand::ActivateTab { .. }
         | LayoutCommand::MoveWorkspace { .. }
+        | LayoutCommand::PinWorkspace { .. }
+        | LayoutCommand::PinPane { .. }
         | LayoutCommand::MoveTab { .. }
         | LayoutCommand::FocusPane { .. }
         | LayoutCommand::FocusPaneDirection { .. }

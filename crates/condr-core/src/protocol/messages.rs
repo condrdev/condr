@@ -407,9 +407,22 @@ pub enum LayoutCommand {
     ActivateTab {
         tab_id: TabId,
     },
+    /// `pinned` pins or unpins it on the way, as a drag across the pinned ones' edge does;
+    /// the index stays within its part of the list, the pinned first (ADR 0103).
     MoveWorkspace {
         workspace_id: WorkspaceId,
         target_index: u32,
+        pinned: Option<bool>,
+    },
+    /// Pinning puts it last among the pinned, unpinning first among the rest (ADR 0103).
+    PinWorkspace {
+        workspace_id: WorkspaceId,
+        pinned: bool,
+    },
+    /// Its Agent heads the Agents section's Pinned group while one runs (ADR 0103).
+    PinPane {
+        pane_id: PaneId,
+        pinned: bool,
     },
     MoveTab {
         tab_id: TabId,

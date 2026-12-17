@@ -64,3 +64,5 @@ A blocked Agent now shows three times while the section is expanded: in "Needs y
 > ADR 0074 lets the section group by state or keep the tree's order from a button on its heading, puts `Blocked` and `Error` first whatever its order, and moves a bell after them in the urgency order.
 
 > ADR 0075 drops the sticky selection: the selected row moves with its Agent's state at once, and every row slides to its new place.
+
+> ADR 0103 gives a row a menu, Pin or Unpin, and puts the pinned Agents in a Pinned group of their own.

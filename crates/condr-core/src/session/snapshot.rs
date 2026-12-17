@@ -21,6 +21,7 @@ pub(crate) struct WorkspaceSnapshot {
     pub(crate) root_directory: PathBuf,
     pub(crate) worktree: Option<WorktreeAssociation>,
     pub(crate) tabs: Vec<TabSnapshot>,
+    pub(crate) pinned: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -38,6 +39,7 @@ pub(crate) struct TabSnapshot {
 pub(crate) struct PaneSnapshot {
     pub(crate) id: PaneId,
     pub(crate) content: crate::PaneContent,
+    pub(crate) pinned: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -147,6 +149,7 @@ impl Session {
                                 .map(|pane| PaneSnapshot {
                                     id: pane.id,
                                     content: pane.content.clone(),
+                                    pinned: pane.pinned,
                                 })
                                 .collect(),
                             focused_pane: tab.layout.focused_pane,
@@ -154,6 +157,7 @@ impl Session {
                             layout: LayoutSnapshot::from_layout(&tab.layout.layout),
                         })
                         .collect(),
+                    pinned: workspace.pinned,
                 })
                 .collect(),
         }
@@ -177,6 +181,7 @@ impl Session {
                             .map(|pane| Pane {
                                 id: pane.id,
                                 content: pane.content,
+                                pinned: pane.pinned,
                             })
                             .collect(),
                         focused_pane: tab.focused_pane,
@@ -192,8 +197,11 @@ impl Session {
                 root_directory: workspace.root_directory,
                 worktree: workspace.worktree,
                 tabs,
+                pinned: workspace.pinned,
             });
         }
+        // The pinned come first (ADR 0103), whatever wrote the Snapshot.
+        workspaces.sort_by_key(|workspace| !workspace.pinned);
         let session = Self { workspaces };
         let max_id = session.validate()?;
         let next_id = max_id
