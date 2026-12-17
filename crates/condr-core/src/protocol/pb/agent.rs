@@ -1,12 +1,13 @@
 //! Agents on the wire: the Agents in Panes, the Agent CLIs on the Server's PATH, and their
-//! hooks.
+//! hooks; `AgentService`'s messages (ADR 0104).
 
 use super::session::{agent_state, command_agent_kind, hooks_action};
 use super::*;
 use crate::agent::discovery::AgentInstallation;
 use crate::agent_hooks::HooksReport;
-use crate::protocol::{AgentCommand, AgentError, AgentInfo, AgentResponse};
-use crate::{AgentKind, AgentSnapshot};
+use crate::protocol::calls::{self as domain, CallPayload};
+use crate::protocol::{AgentInfo, AgentReply, AgentRequest, Failure};
+use crate::{AgentKind, AgentSnapshot, AgentState};
 
 fn encode_kind(kind: AgentKind) -> i32 {
     super::AgentKind::from(kind) as i32
@@ -20,101 +21,51 @@ pub(super) fn decode_agent(agent: Option<super::AgentSnapshot>) -> WireResult<Ag
     required(agent, "agent")?.try_into()
 }
 
-impl From<&AgentCommand> for super::AgentCommand {
-    fn from(command: &AgentCommand) -> Self {
+/// The flat `AgentCommand` a 0.3.3 peer sends for an `AgentService` Call, compat(0.3.3):
+/// each member is the method's own request message.
+impl TryFrom<&AgentRequest> for super::AgentCommand {
+    type Error = String;
+
+    fn try_from(request: &AgentRequest) -> Result<Self, String> {
         use agent_command::Command;
-        let states = |states: &[crate::AgentState]| {
-            states
-                .iter()
-                .map(|state| super::AgentState::from(*state) as i32)
-                .collect()
-        };
-        Self {
-            command: Some(match command {
-                AgentCommand::Available => Command::Available(Empty {}),
-                AgentCommand::List => Command::List(Empty {}),
-                AgentCommand::Start {
-                    name,
-                    kind,
-                    pane_id,
-                    args,
-                    timeout_ms,
-                } => Command::Start(AgentStart {
-                    name: name.clone(),
-                    kind: encode_kind(*kind),
-                    pane_id: pane_id.as_u64(),
-                    args: args.clone(),
-                    timeout_ms: *timeout_ms,
-                }),
-                AgentCommand::Prompt {
-                    target,
-                    text,
-                    until,
-                    timeout_ms,
-                } => Command::Prompt(AgentPrompt {
-                    target: target.clone(),
-                    text: text.clone(),
-                    until: until.as_ref().map(|until| AgentStates {
-                        states: states(until),
-                    }),
-                    timeout_ms: *timeout_ms,
-                }),
-                AgentCommand::Wait {
-                    target,
-                    until,
-                    timeout_ms,
-                } => Command::Wait(AgentWait {
-                    target: target.clone(),
-                    until: states(until),
-                    timeout_ms: *timeout_ms,
-                }),
-                AgentCommand::Hooks { agent, action } => Command::Hooks(AgentHooks {
-                    agent: encode_kind(*agent),
-                    action: super::HooksAction::from(*action) as i32,
-                }),
+        Ok(Self {
+            command: Some(match request {
+                AgentRequest::ListAvailableAgents(()) => Command::Available(Empty {}),
+                AgentRequest::ListAgents(()) => Command::List(Empty {}),
+                AgentRequest::StartAgent(start) => Command::Start(start.to_wire()?),
+                AgentRequest::PromptAgent(prompt) => Command::Prompt(prompt.to_wire()?),
+                AgentRequest::WaitAgent(wait) => Command::Wait(wait.to_wire()?),
+                AgentRequest::AgentHooks(hooks) => Command::Hooks(hooks.to_wire()?),
             }),
-        }
+        })
     }
 }
 
-impl TryFrom<super::AgentCommand> for AgentCommand {
+impl TryFrom<super::AgentCommand> for AgentRequest {
     type Error = WireError;
 
     fn try_from(command: super::AgentCommand) -> WireResult<Self> {
         use agent_command::Command;
-        let states = |states: Vec<i32>| {
-            states
-                .into_iter()
-                .map(agent_state)
-                .collect::<WireResult<Vec<_>>>()
-        };
         Ok(match member(command.command)? {
-            Command::Available(_) => Self::Available,
-            Command::List(_) => Self::List,
-            Command::Start(start) => Self::Start {
-                name: start.name,
-                kind: command_agent_kind(start.kind)?,
-                pane_id: pane(start.pane_id),
-                args: start.args,
-                timeout_ms: start.timeout_ms,
-            },
-            Command::Prompt(prompt) => Self::Prompt {
-                target: prompt.target,
-                text: prompt.text,
-                until: prompt.until.map(|until| states(until.states)).transpose()?,
-                timeout_ms: prompt.timeout_ms,
-            },
-            Command::Wait(wait) => Self::Wait {
-                target: wait.target,
-                until: states(wait.until)?,
-                timeout_ms: wait.timeout_ms,
-            },
-            Command::Hooks(hooks) => Self::Hooks {
-                agent: command_agent_kind(hooks.agent)?,
-                action: hooks_action(hooks.action)?,
-            },
+            Command::Available(_) => Self::ListAvailableAgents(()),
+            Command::List(_) => Self::ListAgents(()),
+            Command::Start(start) => Self::StartAgent(CallPayload::from_wire(start)?),
+            Command::Prompt(prompt) => Self::PromptAgent(CallPayload::from_wire(prompt)?),
+            Command::Wait(wait) => Self::WaitAgent(CallPayload::from_wire(wait)?),
+            Command::Hooks(hooks) => Self::AgentHooks(CallPayload::from_wire(hooks)?),
         })
     }
+}
+
+fn encode_states(states: &[AgentState]) -> Vec<i32> {
+    states
+        .iter()
+        .map(|state| super::AgentState::from(*state) as i32)
+        .collect()
+}
+
+fn decode_states(states: Vec<i32>) -> WireResult<Vec<AgentState>> {
+    states.into_iter().map(agent_state).collect()
 }
 
 fn encode_agent_info(info: &AgentInfo) -> super::AgentInfo {
@@ -135,32 +86,56 @@ fn decode_agent_info(info: super::AgentInfo) -> WireResult<AgentInfo> {
     })
 }
 
+fn encode_installations(
+    installations: &[AgentInstallation],
+) -> Result<super::AgentInstallations, String> {
+    Ok(super::AgentInstallations {
+        installations: installations
+            .iter()
+            .map(super::AgentInstallation::try_from)
+            .collect::<Result<_, _>>()?,
+    })
+}
+
+fn decode_installations(
+    installations: super::AgentInstallations,
+) -> WireResult<Vec<AgentInstallation>> {
+    installations
+        .installations
+        .into_iter()
+        .map(AgentInstallation::try_from)
+        .collect()
+}
+
+fn encode_agent_infos(agents: &[AgentInfo]) -> super::AgentInfos {
+    super::AgentInfos {
+        agents: agents.iter().map(encode_agent_info).collect(),
+    }
+}
+
+fn decode_agent_infos(agents: super::AgentInfos) -> WireResult<Vec<AgentInfo>> {
+    agents.agents.into_iter().map(decode_agent_info).collect()
+}
+
 pub(super) fn encode_agent_result(
-    result: &Result<AgentResponse, AgentError>,
+    result: &Result<AgentReply, Failure>,
 ) -> Result<super::AgentResult, String> {
     use agent_response::Response;
     use agent_result::Result as Wire;
     let result = match result {
         Ok(response) => Wire::Ok(super::AgentResponse {
             response: Some(match response {
-                AgentResponse::Available(installations) => {
-                    Response::Available(AgentInstallations {
-                        installations: installations
-                            .iter()
-                            .map(super::AgentInstallation::try_from)
-                            .collect::<Result<_, _>>()?,
-                    })
+                AgentReply::Available(installations) => {
+                    Response::Available(encode_installations(installations)?)
                 }
-                AgentResponse::List(agents) => Response::List(AgentInfos {
-                    agents: agents.iter().map(encode_agent_info).collect(),
-                }),
-                AgentResponse::Ready(info) => Response::Ready(encode_agent_info(info)),
-                AgentResponse::Hooks(report) => Response::Hooks(report.try_into()?),
+                AgentReply::List(agents) => Response::List(encode_agent_infos(agents)),
+                AgentReply::Ready(info) => Response::Ready(encode_agent_info(info)),
+                AgentReply::Hooks(report) => Response::Hooks(report.try_into()?),
             }),
         }),
-        Err(error) => Wire::Err(super::AgentError {
-            code: error.code.clone(),
-            message: error.message.clone(),
+        Err(failure) => Wire::Err(super::AgentError {
+            code: failure.kind.clone(),
+            message: failure.message.clone(),
         }),
     };
     Ok(super::AgentResult {
@@ -170,30 +145,157 @@ pub(super) fn encode_agent_result(
 
 pub(super) fn decode_agent_result(
     result: super::AgentResult,
-) -> WireResult<Result<AgentResponse, AgentError>> {
+) -> WireResult<Result<AgentReply, Failure>> {
     use agent_response::Response;
     use agent_result::Result as Wire;
     Ok(match member(result.result)? {
         Wire::Ok(response) => Ok(match member(response.response)? {
-            Response::Available(available) => AgentResponse::Available(
-                available
-                    .installations
-                    .into_iter()
-                    .map(AgentInstallation::try_from)
-                    .collect::<WireResult<_>>()?,
-            ),
-            Response::List(list) => AgentResponse::List(
-                list.agents
-                    .into_iter()
-                    .map(decode_agent_info)
-                    .collect::<WireResult<_>>()?,
-            ),
-            Response::Ready(info) => AgentResponse::Ready(decode_agent_info(info)?),
-            Response::Hooks(report) => AgentResponse::Hooks(HooksReport::try_from(report)?),
+            Response::Available(available) => {
+                AgentReply::Available(decode_installations(available)?)
+            }
+            Response::List(list) => AgentReply::List(decode_agent_infos(list)?),
+            Response::Ready(info) => AgentReply::Ready(decode_agent_info(info)?),
+            Response::Hooks(report) => AgentReply::Hooks(HooksReport::try_from(report)?),
         }),
-        Wire::Err(error) => Err(AgentError {
-            code: error.code,
-            message: error.message,
-        }),
+        Wire::Err(error) => Err(Failure::new(&error.code, error.message)),
     })
+}
+
+// `AgentService`'s messages (ADR 0104).
+
+impl CallPayload for domain::AgentStart {
+    type Wire = AgentStart;
+
+    fn to_wire(&self) -> Result<AgentStart, String> {
+        Ok(AgentStart {
+            name: self.name.clone(),
+            kind: encode_kind(self.kind),
+            pane_id: self.pane_id.as_u64(),
+            args: self.args.clone(),
+            timeout_ms: self.timeout_ms,
+        })
+    }
+
+    fn from_wire(wire: AgentStart) -> WireResult<Self> {
+        Ok(Self {
+            name: wire.name,
+            kind: command_agent_kind(wire.kind)?,
+            pane_id: pane(wire.pane_id),
+            args: wire.args,
+            timeout_ms: wire.timeout_ms,
+        })
+    }
+}
+
+impl CallPayload for domain::AgentPrompt {
+    type Wire = AgentPrompt;
+
+    fn to_wire(&self) -> Result<AgentPrompt, String> {
+        Ok(AgentPrompt {
+            target: self.target.clone(),
+            text: self.text.clone(),
+            until: self.until.as_ref().map(|until| AgentStates {
+                states: encode_states(until),
+            }),
+            timeout_ms: self.timeout_ms,
+        })
+    }
+
+    fn from_wire(wire: AgentPrompt) -> WireResult<Self> {
+        Ok(Self {
+            target: wire.target,
+            text: wire.text,
+            until: wire
+                .until
+                .map(|until| decode_states(until.states))
+                .transpose()?,
+            timeout_ms: wire.timeout_ms,
+        })
+    }
+}
+
+impl CallPayload for domain::AgentWait {
+    type Wire = AgentWait;
+
+    fn to_wire(&self) -> Result<AgentWait, String> {
+        Ok(AgentWait {
+            target: self.target.clone(),
+            until: encode_states(&self.until),
+            timeout_ms: self.timeout_ms,
+        })
+    }
+
+    fn from_wire(wire: AgentWait) -> WireResult<Self> {
+        Ok(Self {
+            target: wire.target,
+            until: decode_states(wire.until)?,
+            timeout_ms: wire.timeout_ms,
+        })
+    }
+}
+
+impl CallPayload for domain::AgentHooks {
+    type Wire = AgentHooks;
+
+    fn to_wire(&self) -> Result<AgentHooks, String> {
+        Ok(AgentHooks {
+            agent: encode_kind(self.agent),
+            action: super::HooksAction::from(self.action) as i32,
+        })
+    }
+
+    fn from_wire(wire: AgentHooks) -> WireResult<Self> {
+        Ok(Self {
+            agent: command_agent_kind(wire.agent)?,
+            action: hooks_action(wire.action)?,
+        })
+    }
+}
+
+impl CallPayload for Vec<AgentInstallation> {
+    type Wire = AgentInstallations;
+
+    fn to_wire(&self) -> Result<AgentInstallations, String> {
+        encode_installations(self)
+    }
+
+    fn from_wire(wire: AgentInstallations) -> WireResult<Self> {
+        decode_installations(wire)
+    }
+}
+
+impl CallPayload for Vec<AgentInfo> {
+    type Wire = AgentInfos;
+
+    fn to_wire(&self) -> Result<AgentInfos, String> {
+        Ok(encode_agent_infos(self))
+    }
+
+    fn from_wire(wire: AgentInfos) -> WireResult<Self> {
+        decode_agent_infos(wire)
+    }
+}
+
+impl CallPayload for AgentInfo {
+    type Wire = super::AgentInfo;
+
+    fn to_wire(&self) -> Result<super::AgentInfo, String> {
+        Ok(encode_agent_info(self))
+    }
+
+    fn from_wire(wire: super::AgentInfo) -> WireResult<Self> {
+        decode_agent_info(wire)
+    }
+}
+
+impl CallPayload for HooksReport {
+    type Wire = super::HooksReport;
+
+    fn to_wire(&self) -> Result<super::HooksReport, String> {
+        self.try_into()
+    }
+
+    fn from_wire(wire: super::HooksReport) -> WireResult<Self> {
+        wire.try_into()
+    }
 }

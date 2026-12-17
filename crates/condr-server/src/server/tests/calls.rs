@@ -1,9 +1,9 @@
 use super::*;
 use condr_core::protocol::{
-    AdminRequest, Answer, BrowseDirectory, Call, EncodedPayload, Failure, FileMutationRequest,
-    FilesRequest, GitOldFileRequest, GitRequest, PathRequest, RefreshWorkspace, Reply,
-    RepositoryRequest, SaveRunConfigurations, TaskCreate, TaskList, TaskRequest, TeamRequest,
-    WorkspaceQuery, WorktreeRequest, kind,
+    AdminRequest, AgentRequest, AgentWait, Answer, BrowseDirectory, Call, EncodedPayload, Failure,
+    FileMutationRequest, FilesRequest, GitOldFileRequest, GitRequest, PathRequest,
+    RefreshWorkspace, Reply, RepositoryRequest, SaveRunConfigurations, TaskCreate, TaskList,
+    TaskRequest, TeamRequest, WorkspaceQuery, WorktreeRequest, kind,
 };
 
 /// ADR 0104: a Call is answered once, with its method's response or a Failure whose kind
@@ -433,6 +433,40 @@ fn a_team_call_is_answered_with_its_response_or_its_code() {
             .unwrap()
             .failure(),
         Some(&Failure::new(kind::TEAM_NOT_FOUND, "no Team is named trio"))
+    );
+    drop(connection);
+    handle.stop();
+    thread.join().unwrap().unwrap();
+}
+
+/// ADR 0104: an Agent Call is answered with its method's response, and a refused one with
+/// a Failure whose kind is the Agent's code.
+#[test]
+fn an_agent_call_is_answered_with_its_response_or_its_code() {
+    let (handle, endpoint, thread) = start();
+    let mut connection = ClientConnection::connect_overview(&endpoint, "agents").unwrap();
+    assert_eq!(
+        connection.call(AgentRequest::ListAgents(())).unwrap(),
+        Answer::ListAgents {
+            id: 1,
+            request: (),
+            outcome: Ok(Vec::new()),
+        }
+    );
+    let wait = AgentWait {
+        target: "nobody".into(),
+        until: vec![condr_core::AgentState::Idle],
+        timeout_ms: 1_000,
+    };
+    assert_eq!(
+        connection
+            .call(AgentRequest::WaitAgent(wait))
+            .unwrap()
+            .failure(),
+        Some(&Failure::new(
+            kind::AGENT_NOT_FOUND,
+            "no agent named nobody or in that Pane"
+        ))
     );
     drop(connection);
     handle.stop();

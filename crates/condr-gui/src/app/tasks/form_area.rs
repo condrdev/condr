@@ -2,7 +2,7 @@
 //! right once it is saved (ADR 0068).
 
 use super::*;
-use crate::app::agents::AgentRequest;
+use crate::app::agents::AgentPurpose;
 use gpui_kit::component::input::Textarea;
 use gpui_kit::component::radio::Radio;
 use rust_i18n::t;
@@ -614,7 +614,7 @@ impl Condr {
                                     key,
                                     agent,
                                     HooksAction::Install,
-                                    AgentRequest::InstallHooks,
+                                    AgentPurpose::InstallHooks,
                                 );
                                 cx.notify();
                             });

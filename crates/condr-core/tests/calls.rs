@@ -1755,3 +1755,257 @@ fn a_team_call_to_a_0_3_3_server_goes_flat_and_its_reply_answers_it() {
     // A Server that predates Teams, or keeps none, refuses them with the bare error.
     assert!(compat::refused_by_name(&run.request));
 }
+
+fn agent_call(id: u64, request: AgentRequest) -> Call {
+    Call {
+        id,
+        server_id: ServerId(7),
+        session_id: SessionId(1),
+        request: request.into(),
+    }
+}
+
+fn wait_for_idle() -> AgentWait {
+    AgentWait {
+        target: "worker".into(),
+        until: vec![condr_core::AgentState::Idle],
+        timeout_ms: 60_000,
+    }
+}
+
+fn worker() -> AgentInfo {
+    AgentInfo {
+        pane_id: condr_core::PaneId::from_u64(5),
+        name: Some("worker".into()),
+        agent: condr_core::AgentSnapshot {
+            session_id: Some("fixture".into()),
+            kind: condr_core::AgentKind::Claude,
+            state: condr_core::AgentState::Idle,
+            detail: None,
+        },
+        launch_pending: false,
+    }
+}
+
+fn codex_hooks() -> AgentHooks {
+    AgentHooks {
+        agent: condr_core::AgentKind::Codex,
+        action: condr_core::agent_hooks::HooksAction::Status,
+    }
+}
+
+fn hooks_report() -> condr_core::agent_hooks::HooksReport {
+    condr_core::agent_hooks::HooksReport {
+        agent: condr_core::AgentKind::Codex,
+        path: "/home/me/.codex/hooks.json".into(),
+        state: condr_core::agent_hooks::HooksState::Installed,
+        note: None,
+        warning: None,
+    }
+}
+
+fn claude_on_path() -> AgentInstallations {
+    vec![condr_core::agent_discovery::AgentInstallation {
+        kind: condr_core::AgentKind::Claude,
+        executable: "/usr/bin/claude".into(),
+    }]
+}
+
+fn timed_out() -> Failure {
+    Failure::new(kind::AGENT_TIMEOUT, "timed out waiting for Pane 5")
+}
+
+/// What the Server hands `AgentService`'s code for `call`.
+fn served_agent(call: InboundCall) -> AgentCall {
+    let Request::Agent(request) = call.request else {
+        panic!("an Agent request is an Agent Call");
+    };
+    request.into_call(call.responder)
+}
+
+#[test]
+fn an_agent_call_and_its_reply_answer_the_request_they_carry_and_a_failure_keeps_its_code() {
+    for (id, outcome) in [(3, Ok(worker())), (4, Err(timed_out()))] {
+        let sent_call = agent_call(id, AgentRequest::WaitAgent(wait_for_idle()));
+        let ClientMessage::Call(received) = round_trip(&ClientMessage::Call(sent_call.clone()))
+        else {
+            panic!("a Call decodes as a Call");
+        };
+        assert_eq!(received, sent_call);
+        let (sent, sink) = sink();
+        let AgentCall::WaitAgent(request, respond) = served_agent(received.inbound(sink)) else {
+            panic!("the Call waits on an Agent");
+        };
+        assert_eq!(request, wait_for_idle());
+        respond.answer(outcome.clone());
+        let [ServerMessage::Reply(reply)] = &sent.take()[..] else {
+            panic!("one Reply answers the Call");
+        };
+        let ServerMessage::Reply(reply) = round_trip(&ServerMessage::Reply(reply.clone())) else {
+            panic!("a Reply decodes as a Reply");
+        };
+        assert_eq!(
+            sent_call.request.answer(reply.id, reply.outcome),
+            Answer::WaitAgent {
+                id,
+                request: wait_for_idle(),
+                outcome,
+            }
+        );
+    }
+}
+
+#[test]
+fn a_0_3_3_clients_agent_request_is_answered_as_it_was() {
+    let (sent, sink) = sink();
+    let accept = |command: AgentRequest| {
+        let flat = round_trip(&ClientMessage::Agent {
+            server_id: ServerId(7),
+            session_id: SessionId(1),
+            command,
+        });
+        let Ok(call) = compat::accept(flat, &sink) else {
+            panic!("a flat Agent request is a Call");
+        };
+        assert_eq!(
+            (call.server_id, call.session_id),
+            (Some(ServerId(7)), Some(SessionId(1)))
+        );
+        call
+    };
+    let AgentCall::AgentHooks(request, respond) =
+        served_agent(accept(AgentRequest::AgentHooks(codex_hooks())))
+    else {
+        panic!("the flat request reports an agent's hooks");
+    };
+    assert_eq!(request, codex_hooks());
+    respond.ok(hooks_report());
+    let AgentCall::ListAvailableAgents((), respond) =
+        served_agent(accept(AgentRequest::ListAvailableAgents(())))
+    else {
+        panic!("the flat request lists the Agents on PATH");
+    };
+    respond.ok(claude_on_path());
+    let AgentCall::WaitAgent(_, respond) =
+        served_agent(accept(AgentRequest::WaitAgent(wait_for_idle())))
+    else {
+        panic!("the flat request waits on an Agent");
+    };
+    respond.ok(worker());
+    let AgentCall::WaitAgent(_, respond) =
+        served_agent(accept(AgentRequest::WaitAgent(wait_for_idle())))
+    else {
+        panic!("the flat request waits on an Agent");
+    };
+    respond.fail(timed_out());
+    // Refused before its method's code: another Server's or Session's.
+    accept(AgentRequest::ListAgents(()))
+        .responder
+        .fail(Failure::new(kind::STALE_SESSION, "unknown Session"));
+    let answers = sent.take();
+    assert_eq!(
+        answers,
+        [
+            ServerMessage::AgentResult {
+                result: Ok(AgentReply::Hooks(hooks_report())),
+            },
+            ServerMessage::AgentResult {
+                result: Ok(AgentReply::Available(claude_on_path())),
+            },
+            ServerMessage::AgentResult {
+                result: Ok(AgentReply::Ready(worker())),
+            },
+            ServerMessage::AgentResult {
+                result: Err(timed_out()),
+            },
+            ServerMessage::AgentResult {
+                result: Err(Failure::new(
+                    kind::INVALID_AGENT_REQUEST,
+                    "unknown Server/Session or Server is stopping",
+                )),
+            },
+        ]
+    );
+    for answer in &answers {
+        assert_eq!(&round_trip(answer), answer, "the code crosses the wire");
+    }
+}
+
+#[test]
+fn an_agent_call_to_a_0_3_3_server_goes_flat_and_its_id_less_reply_finds_it() {
+    let wait = agent_call(8, AgentRequest::WaitAgent(wait_for_idle()));
+    assert_eq!(
+        compat::request(&wait),
+        Some(ClientMessage::Agent {
+            server_id: ServerId(7),
+            session_id: SessionId(1),
+            command: AgentRequest::WaitAgent(wait_for_idle()),
+        })
+    );
+    let available = agent_call(5, AgentRequest::ListAvailableAgents(()));
+    let hooks = agent_call(6, AgentRequest::AgentHooks(codex_hooks()));
+    let in_flight = [
+        (5, &available.request),
+        (6, &hooks.request),
+        (8, &wait.request),
+    ];
+    let reply = |result| {
+        let Ok(Reply { id, outcome }) =
+            compat::reply(ServerMessage::AgentResult { result }, |answers| {
+                in_flight
+                    .iter()
+                    .filter(|(id, request)| answers(*id, request))
+                    .map(|(id, _)| *id)
+                    .min()
+            })
+        else {
+            panic!("the flat reply answers a Call in flight");
+        };
+        (id, outcome)
+    };
+    // An answer finds the oldest Call of the method it answers.
+    let (id, outcome) = reply(Ok(AgentReply::Ready(worker())));
+    assert_eq!(
+        wait.request.clone().answer(id, outcome),
+        Answer::WaitAgent {
+            id: 8,
+            request: wait_for_idle(),
+            outcome: Ok(worker()),
+        }
+    );
+    let (id, outcome) = reply(Ok(AgentReply::Hooks(hooks_report())));
+    assert_eq!(
+        hooks.request.clone().answer(id, outcome),
+        Answer::AgentHooks {
+            id: 6,
+            request: codex_hooks(),
+            outcome: Ok(hooks_report()),
+        }
+    );
+    // An error names no method: it is the oldest Agent Call's, its code its kind.
+    let (id, outcome) = reply(Err(timed_out()));
+    assert_eq!(
+        available.request.clone().answer(id, outcome),
+        Answer::ListAvailableAgents {
+            id: 5,
+            request: (),
+            outcome: Err(timed_out()),
+        }
+    );
+    // With no Call of its method in flight it is no Call's.
+    assert!(
+        compat::reply(
+            ServerMessage::AgentResult {
+                result: Ok(AgentReply::List(vec![worker()])),
+            },
+            |answers| {
+                in_flight
+                    .iter()
+                    .filter(|(id, request)| answers(*id, request))
+                    .map(|(id, _)| *id)
+                    .min()
+            },
+        )
+        .is_err()
+    );
+}

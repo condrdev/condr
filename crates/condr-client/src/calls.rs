@@ -225,6 +225,62 @@ mod tests {
         assert!(matches!(table.receive(error()), Received::Message(_)));
     }
 
+    #[test]
+    fn a_0_3_3_servers_agent_results_answer_its_agent_calls_in_the_order_asked() {
+        use condr_core::AgentKind;
+        use condr_core::agent_hooks::{HooksAction, HooksReport, HooksState};
+        use condr_core::protocol::{AgentHooks, AgentReply, AgentRequest};
+        let table = CallTable::new(&welcome(false));
+        let call = |id, request: AgentRequest| Call {
+            request: request.into(),
+            ..old_file(id)
+        };
+        let hooks = |agent| {
+            AgentRequest::AgentHooks(AgentHooks {
+                agent,
+                action: HooksAction::Status,
+            })
+        };
+        let report = |agent| ServerMessage::AgentResult {
+            result: Ok(AgentReply::Hooks(HooksReport {
+                agent,
+                path: "hooks.json".into(),
+                state: HooksState::Missing,
+                note: None,
+                warning: None,
+            })),
+        };
+        assert!(matches!(
+            table.send(call(2, AgentRequest::ListAvailableAgents(()))),
+            Ok(ClientMessage::Agent { .. })
+        ));
+        table.send(call(3, hooks(AgentKind::Claude))).unwrap();
+        table.send(call(4, hooks(AgentKind::Codex))).unwrap();
+        // That Server answers in the order asked; an error names no method.
+        let Received::Answer(answer) = table.receive(ServerMessage::AgentResult {
+            result: Err(Failure::new("io", "no PATH")),
+        }) else {
+            panic!("the error answers the oldest Agent Call");
+        };
+        assert!(matches!(answer, Answer::ListAvailableAgents { id: 2, .. }));
+        assert!(answer.failure().unwrap().is("io"));
+        for (id, agent) in [(3, AgentKind::Claude), (4, AgentKind::Codex)] {
+            let Received::Answer(Answer::AgentHooks {
+                id: answered,
+                outcome: Ok(report),
+                ..
+            }) = table.receive(report(agent))
+            else {
+                panic!("the report answers the oldest hooks Call");
+            };
+            assert_eq!((answered, report.agent), (id, agent));
+        }
+        assert!(matches!(
+            table.receive(report(AgentKind::Claude)),
+            Received::Message(_)
+        ));
+    }
+
     /// compat(0.3.0)
     #[test]
     fn a_0_3_0_servers_bare_refusal_answers_the_oldest_call_it_may_lack() {

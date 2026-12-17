@@ -47,6 +47,7 @@ pub(super) fn serve(requester: &Requester, call: InboundCall) -> bool {
             responder.fail(Failure::unsupported())
         }
         Request::Team(request) => teams::serve(requester, request.into_call(responder)),
+        Request::Agent(request) => agents::serve(requester, request.into_call(responder)),
     }
 }
 

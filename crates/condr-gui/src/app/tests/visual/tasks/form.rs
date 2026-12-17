@@ -265,10 +265,12 @@ fn a_new_device_for_a_to_do_task_creates_it_there_and_deletes_it_here() {
     assert!(
         to_box.iter().any(|message| matches!(
             message,
-            ClientMessage::Agent {
-                command: condr_core::protocol::AgentCommand::Available,
+            ClientMessage::Call(Call {
+                request: Request::Agent(
+                    condr_core::protocol::AgentRequest::ListAvailableAgents(())
+                ),
                 ..
-            }
+            })
         )),
         "the Device the Task moves to is asked for its Agents"
     );

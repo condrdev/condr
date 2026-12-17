@@ -72,11 +72,12 @@ pub enum ClientMessage {
         request_id: u64,
         path: PathBuf,
     },
-    /// Agent orchestration is owned by the Server, including name resolution and waits.
+    /// A 0.3.3 Client's `AgentService` Call, answered with [`ServerMessage::AgentResult`],
+    /// compat(0.3.3).
     Agent {
         server_id: ServerId,
         session_id: SessionId,
-        command: AgentCommand,
+        command: crate::protocol::AgentRequest,
     },
     /// Replaces one of the Server's settings (ADR 0038).
     SetServerSettings {
@@ -287,55 +288,11 @@ mod relative_age_tests {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub enum AgentCommand {
-    Available,
-    List,
-    Start {
-        name: String,
-        kind: crate::AgentKind,
-        pane_id: PaneId,
-        args: Vec<String>,
-        timeout_ms: u64,
-    },
-    Prompt {
-        target: String,
-        text: String,
-        until: Option<Vec<crate::AgentState>>,
-        timeout_ms: u64,
-    },
-    Wait {
-        target: String,
-        until: Vec<crate::AgentState>,
-        timeout_ms: u64,
-    },
-    /// Installs, removes or inspects an agent's status hooks on the Server's machine,
-    /// where the agents run and their configuration lives.
-    Hooks {
-        agent: crate::AgentKind,
-        action: crate::agent_hooks::HooksAction,
-    },
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AgentInfo {
     pub pane_id: PaneId,
     pub name: Option<String>,
     pub agent: AgentSnapshot,
     pub launch_pending: bool,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum AgentResponse {
-    Available(Vec<crate::agent::discovery::AgentInstallation>),
-    List(Vec<AgentInfo>),
-    Ready(AgentInfo),
-    Hooks(crate::agent_hooks::HooksReport),
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct AgentError {
-    pub code: String,
-    pub message: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1151,8 +1108,10 @@ pub enum ServerMessage {
         request_id: u64,
         result: Result<crate::BrowsedDirectory, String>,
     },
+    /// The reply to [`ClientMessage::Agent`], compat(0.3.3): it carries no request id, and
+    /// its error is an Agent's code and message.
     AgentResult {
-        result: Result<AgentResponse, AgentError>,
+        result: Result<AgentReply, crate::protocol::Failure>,
     },
     /// The reply to [`ClientMessage::Task`], compat(0.3.3): its error is a Task's code,
     /// message and Start's `step`.
@@ -1207,6 +1166,16 @@ pub enum TaskReply {
     Tasks(Vec<crate::Task>),
     Started(crate::protocol::TaskStarted),
     Done,
+}
+
+/// A 0.3.3 peer's answer to [`ClientMessage::Agent`], each `AgentService` response (ADR
+/// 0104), compat(0.3.3): a start, a prompt and a wait each answer with the Agent.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum AgentReply {
+    Available(Vec<crate::agent::discovery::AgentInstallation>),
+    List(Vec<AgentInfo>),
+    Ready(AgentInfo),
+    Hooks(crate::agent_hooks::HooksReport),
 }
 
 /// A 0.3.3 peer's answer to [`ClientMessage::Team`], each `TeamService` response (ADR

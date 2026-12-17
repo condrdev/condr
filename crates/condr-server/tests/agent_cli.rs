@@ -6,7 +6,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use condr_core::protocol::{
-    AgentCommand, AgentResponse, ClientMessage, ServerMessage, read_message, write_message,
+    AgentRequest, AgentResponse, AgentStart, AgentWait, ClientMessage, ServerMessage, read_message,
+    write_message,
 };
 use condr_host::{ClientConnection, Endpoint};
 use serde_json::Value;
@@ -423,16 +424,16 @@ fn discovers_on_server_starts_once_and_prompts_by_name() {
     }
     let rejected = server
         .connect()
-        .agent(AgentCommand::Start {
+        .agent(AgentRequest::StartAgent(AgentStart {
             name: "competitor".into(),
             kind: condr_core::AgentKind::Claude,
             pane_id: condr_core::PaneId::from_u64(pane.parse().unwrap()),
             args: Vec::new(),
             timeout_ms: 30_000,
-        })
+        }))
         .unwrap()
         .unwrap_err();
-    assert_eq!(rejected.code, "pane_busy");
+    assert_eq!(rejected.kind, "pane_busy");
     let output = pending.wait_with_output().unwrap();
     assert!(
         output.status.success(),
@@ -1020,11 +1021,11 @@ fn blocked_timeout_exit_and_disconnect_do_not_report_false_readiness() {
         &ClientMessage::Agent {
             server_id: overview.server_id,
             session_id: overview.session_id,
-            command: AgentCommand::Wait {
+            command: AgentRequest::WaitAgent(AgentWait {
                 target: "blocked".into(),
                 until: vec![condr_core::AgentState::Idle],
                 timeout_ms: 300_000,
-            },
+            }),
         },
     )
     .unwrap();
@@ -1043,8 +1044,12 @@ fn blocked_timeout_exit_and_disconnect_do_not_report_false_readiness() {
     ));
     drop(stream);
     assert!(matches!(
-        server.connect().agent(AgentCommand::List).unwrap().unwrap(),
-        AgentResponse::List(_)
+        server
+            .connect()
+            .agent(AgentRequest::ListAgents(()))
+            .unwrap()
+            .unwrap(),
+        AgentResponse::ListAgents(_)
     ));
 
     let working = server.pane();
@@ -1206,7 +1211,8 @@ fn hooks_persist_the_conversation_and_a_cold_restart_resumes_it_once() {
         loop {
             if let Ok(mut connection) =
                 ClientConnection::connect_overview(&server.endpoint, "resume-test")
-                && let Ok(Ok(AgentResponse::List(agents))) = connection.agent(AgentCommand::List)
+                && let Ok(Ok(AgentResponse::ListAgents(agents))) =
+                    connection.agent(AgentRequest::ListAgents(()))
                 && agents.iter().any(|a| {
                     a.agent.session_id.as_deref() == Some("fixture")
                         // The saved ID is seeded before Claude's first ready hook arrives.

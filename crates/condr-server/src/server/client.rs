@@ -487,24 +487,16 @@ pub(super) fn handle_client(
             | ClientMessage::BrowseDirectory { .. } => {
                 unreachable!("the connection serves a 0.3.3 Client's Workspace requests as Calls")
             }
-            ClientMessage::Agent {
-                server_id,
-                session_id,
-                command: condr_core::protocol::AgentCommand::Hooks { agent, action },
-            } => agents::handle_hooks(&requester, server_id, session_id, agent, action),
-            ClientMessage::Agent {
-                server_id,
-                session_id,
-                command,
-            } => agents::request(&requester, server_id, session_id, command),
             ClientMessage::SetServerSettings { .. }
             | ClientMessage::StopServer { .. }
             | ClientMessage::ServerAdmin { .. } => {
                 unreachable!("the connection serves a 0.3.3 Client's Admin requests as Calls")
             }
-            ClientMessage::Task { .. } | ClientMessage::Team { .. } => {
+            ClientMessage::Task { .. }
+            | ClientMessage::Team { .. }
+            | ClientMessage::Agent { .. } => {
                 unreachable!(
-                    "the connection serves a 0.3.3 Client's Task and Team requests as Calls"
+                    "the connection serves a 0.3.3 Client's Task, Team and Agent requests as Calls"
                 )
             }
             ClientMessage::WatchTerminals { panes } => {
@@ -531,7 +523,7 @@ pub(super) fn handle_client(
     }
 
     let mut state = state.lock().or_abort();
-    state.agent_control.waiters.remove(&client_id);
+    state.agent_connection_closed(client_id);
     state.subscribers.remove(&client_id);
     state.watched_terminals.remove(&client_id);
     state.task_clients.remove(&client_id);

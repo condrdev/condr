@@ -93,6 +93,16 @@ pub fn accept(
             command.into(),
             team_answer(request_id),
         ),
+        ClientMessage::Agent {
+            server_id,
+            session_id,
+            command,
+        } => (
+            Some(server_id),
+            Some(session_id),
+            command.into(),
+            legacy(agent_answer),
+        ),
         // The Root Directory chooser's look at the Server's machine names neither.
         ClientMessage::BrowseDirectory { request_id, path } => (
             None,
@@ -479,6 +489,38 @@ fn team_answer(request_id: u64) -> Legacy {
     })
 }
 
+/// A 0.3.3 Client heard `AgentResult`, which names no request, its error an Agent's code
+/// and message, and an answer too big for a frame as `internal_error`; a request naming
+/// another Server or Session it heard refused as invalid, as when the Server stops.
+fn agent_answer(outcome: Result<Response, Failure>) -> Option<ServerMessage> {
+    let result = match outcome {
+        Ok(Response::Agent(response)) => Ok(match response {
+            AgentResponse::ListAvailableAgents(installations) => {
+                AgentReply::Available(installations)
+            }
+            AgentResponse::ListAgents(agents) => AgentReply::List(agents),
+            AgentResponse::StartAgent(agent)
+            | AgentResponse::PromptAgent(agent)
+            | AgentResponse::WaitAgent(agent) => AgentReply::Ready(agent),
+            AgentResponse::AgentHooks(report) => AgentReply::Hooks(report),
+        }),
+        // A Respond answers only as its own method.
+        Ok(_) => Err(Failure::internal()),
+        Err(failure) if failure.is(kind::STALE_SESSION) => Err(Failure::new(
+            kind::INVALID_AGENT_REQUEST,
+            "unknown Server/Session or Server is stopping",
+        )),
+        Err(failure) => Err(failure),
+    };
+    let message = ServerMessage::AgentResult { result };
+    Some(match unsendable(&message) {
+        Some(failure) => ServerMessage::AgentResult {
+            result: Err(failure),
+        },
+        None => message,
+    })
+}
+
 fn legacy(
     answer: impl FnOnce(Result<Response, Failure>) -> Option<ServerMessage> + Send + 'static,
 ) -> Legacy {
@@ -544,6 +586,14 @@ pub fn request(call: &Call) -> Option<ClientMessage> {
             return Some(ClientMessage::Team {
                 server_id,
                 request_id: id,
+                command,
+            });
+        }
+        // It carries no request id: its reply answers the oldest Call it can.
+        Request::Agent(command) => {
+            return Some(ClientMessage::Agent {
+                server_id,
+                session_id,
                 command,
             });
         }
@@ -704,11 +754,12 @@ fn admin_request(server_id: ServerId, request: AdminRequest) -> ClientMessage {
 }
 
 /// A 0.3.3 Server's reply as the [`Reply`] to the Call it answers, or the message back
-/// when it is not one: the Call whose id it carries, or for a `ServerAdmin` answer, which
-/// carries none, the oldest of its method that `in_flight` finds, given each Call's id and
-/// request. Its error is only a message, so its kind is [`kind::REJECTED`], but for a file
-/// mutation's, whose variant names its kind, and a Task's or a Team's, which carries its
-/// code.
+/// when it is not one: the Call whose id it carries, or for a `ServerAdmin` or
+/// `AgentResult` answer, which carries none, the oldest of its method that `in_flight`
+/// finds, given each Call's id and request; an Agent's error, which names no method, the
+/// oldest Agent Call. Its error is only a message, so its kind is [`kind::REJECTED`], but
+/// for a file mutation's, whose variant names its kind, and a Task's, a Team's or an
+/// Agent's, which carries its code.
 #[allow(clippy::result_large_err)]
 pub fn reply(
     message: ServerMessage,
@@ -746,6 +797,45 @@ pub fn reply(
                 ServerAdminResponse::Clients(clients) => legacy_reply(id, Ok(clients)),
                 ServerAdminResponse::Invite(invite) => legacy_reply(id, Ok(invite)),
                 ServerAdminResponse::Revoked(revoked) => legacy_reply(id, Ok(revoked)),
+            }
+        }
+        // That Server answers an Agent's requests in the order asked, but for a start and
+        // the waits, which no Client asks alongside another.
+        ServerMessage::AgentResult { result } => {
+            let answers: fn(&Request) -> bool = match &result {
+                Ok(AgentReply::Available(_)) => |request| {
+                    matches!(
+                        request,
+                        Request::Agent(AgentRequest::ListAvailableAgents(_))
+                    )
+                },
+                Ok(AgentReply::List(_)) => {
+                    |request| matches!(request, Request::Agent(AgentRequest::ListAgents(_)))
+                }
+                Ok(AgentReply::Ready(_)) => |request| {
+                    matches!(
+                        request,
+                        Request::Agent(
+                            AgentRequest::StartAgent(_)
+                                | AgentRequest::PromptAgent(_)
+                                | AgentRequest::WaitAgent(_)
+                        )
+                    )
+                },
+                Ok(AgentReply::Hooks(_)) => {
+                    |request| matches!(request, Request::Agent(AgentRequest::AgentHooks(_)))
+                }
+                Err(_) => |request| matches!(request, Request::Agent(_)),
+            };
+            let Some(id) = in_flight(&|_, request| answers(request)) else {
+                return Err(ServerMessage::AgentResult { result });
+            };
+            match result {
+                Ok(AgentReply::Available(installations)) => answered(id, Ok(installations)),
+                Ok(AgentReply::List(agents)) => answered(id, Ok(agents)),
+                Ok(AgentReply::Ready(agent)) => answered(id, Ok(agent)),
+                Ok(AgentReply::Hooks(report)) => answered(id, Ok(report)),
+                Err(failure) => answered::<()>(id, Err(failure)),
             }
         }
         ServerMessage::GitDiff {

@@ -332,7 +332,7 @@ impl TryFrom<&ClientMessage> for super::ClientMessage {
             } => Message::Agent(AgentRequest {
                 server_id: server_id.0,
                 session_id: session_id.0,
-                command: Some(command.into()),
+                command: Some(command.try_into()?),
             }),
             ClientMessage::SetServerSettings { server_id, setting } => {
                 Message::SetServerSettings(super::SetServerSettings {

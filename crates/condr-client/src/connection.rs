@@ -4,11 +4,11 @@
 
 use crate::calls::{CallTable, Received};
 use condr_core::protocol::{
-    Answer, BootstrapAssembler, Call, ClientHandshake, ClientMessage, EncodedPayload, Failure,
-    FramingError, GitBranchesRequest, GitRequest, Hello, LayoutCommand, LayoutResult,
-    PROTOCOL_VERSION, Refusal, Request, ServerMessage, SessionBootstrap, SessionEvent,
-    SessionOverview, TaskRequest, TaskResponse, TeamRequest, TeamResponse, Welcome, WorkspaceQuery,
-    WorktreeRequest, compat, kind,
+    AgentRequest, AgentResponse, Answer, BootstrapAssembler, Call, ClientHandshake, ClientMessage,
+    EncodedPayload, Failure, FramingError, GitBranchesRequest, GitRequest, Hello, LayoutCommand,
+    LayoutResult, PROTOCOL_VERSION, Refusal, Request, ServerMessage, SessionBootstrap,
+    SessionEvent, SessionOverview, TaskRequest, TaskResponse, TeamRequest, TeamResponse, Welcome,
+    WorkspaceQuery, WorktreeRequest, compat, kind,
 };
 use condr_core::{PaneId, Session, TerminalCommand};
 use std::collections::HashSet;
@@ -403,22 +403,19 @@ impl<S: ServerStream> ClientConnection<S> {
         })
     }
 
-    pub fn agent(
-        &mut self,
-        command: condr_core::protocol::AgentCommand,
-    ) -> io::Result<Result<condr_core::protocol::AgentResponse, condr_core::protocol::AgentError>>
-    {
-        let message = ClientMessage::Agent {
-            server_id: self.overview.server_id,
-            session_id: self.overview.session_id,
-            command,
-        };
-        self.request(&message, |_, reply| match reply {
-            ServerMessage::AgentResult { result } => Some(Ok(result)),
-            ServerMessage::SubscriptionRejected { reason, .. } => {
-                Some(Err(io::Error::other(reason)))
+    /// One Call to the Agents; a start, a wait, or a prompt that waits answers once the
+    /// Agent reaches its state.
+    pub fn agent(&mut self, request: AgentRequest) -> io::Result<Result<AgentResponse, Failure>> {
+        Ok(match self.call(request)? {
+            Answer::ListAvailableAgents { outcome, .. } => {
+                outcome.map(AgentResponse::ListAvailableAgents)
             }
-            _ => None,
+            Answer::ListAgents { outcome, .. } => outcome.map(AgentResponse::ListAgents),
+            Answer::StartAgent { outcome, .. } => outcome.map(AgentResponse::StartAgent),
+            Answer::PromptAgent { outcome, .. } => outcome.map(AgentResponse::PromptAgent),
+            Answer::WaitAgent { outcome, .. } => outcome.map(AgentResponse::WaitAgent),
+            Answer::AgentHooks { outcome, .. } => outcome.map(AgentResponse::AgentHooks),
+            _ => unreachable!("a Call is answered as its own method"),
         })
     }
 
@@ -485,6 +482,11 @@ impl<S: ServerStream> ClientConnection<S> {
                 // One Call is in flight, so an error that answers none is its answer.
                 Received::Message(ServerMessage::Error { message }) => {
                     Some(Err(io::Error::other(message)))
+                }
+                // A writer that fell behind dropped what it had queued, the answer perhaps
+                // with it.
+                Received::Message(ServerMessage::SubscriptionRejected { reason, .. }) => {
+                    Some(Err(io::Error::other(reason)))
                 }
                 _ => None,
             }

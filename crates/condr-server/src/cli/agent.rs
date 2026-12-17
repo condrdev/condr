@@ -113,17 +113,19 @@ pub(super) fn agent(
     client: &mut ClientConnection,
     command: AgentCommand,
 ) -> Result<Value, CliError> {
-    use condr_core::protocol::{AgentCommand as Request, AgentResponse};
+    use condr_core::protocol::{
+        AgentPrompt, AgentRequest as Request, AgentResponse, AgentStart, AgentWait, kind,
+    };
     let request = match command {
-        AgentCommand::Available => Request::Available,
-        AgentCommand::List => Request::List,
+        AgentCommand::Available => Request::ListAvailableAgents(()),
+        AgentCommand::List => Request::ListAgents(()),
         AgentCommand::Start {
             name,
             kind,
             pane,
             timeout,
             args,
-        } => Request::Start {
+        } => Request::StartAgent(AgentStart {
             name,
             kind: AgentKind::parse_label(&kind).ok_or_else(|| {
                 CliError::new("unknown_agent_kind", format!("unknown agent kind {kind}"))
@@ -131,57 +133,57 @@ pub(super) fn agent(
             pane_id: PaneId::from_u64(pane),
             args,
             timeout_ms: timeout,
-        },
+        }),
         AgentCommand::Prompt {
             target,
             text,
             wait,
             until,
             timeout,
-        } => Request::Prompt {
+        } => Request::PromptAgent(AgentPrompt {
             target,
             text,
             until: wait.then(|| parse_until(&until)).transpose()?,
             timeout_ms: timeout.unwrap_or(DEFAULT_AGENT_WAIT_MS),
-        },
+        }),
         AgentCommand::Wait {
             target,
             until,
             timeout,
-        } => Request::Wait {
+        } => Request::WaitAgent(AgentWait {
             target,
             until: parse_until(&until)?,
             timeout_ms: timeout,
-        },
+        }),
         AgentCommand::Hooks { .. } => unreachable!("handled locally by run_agent"),
     };
     let mut retry_until = std::time::Instant::now() + std::time::Duration::from_secs(2);
     let response = loop {
         let response = client.agent(request.clone())?;
-        let code = response.as_ref().err().map(|error| error.code.as_str());
-        let starting = matches!(request, Request::Start { .. });
+        let failed = |code| response.as_ref().is_err_and(|failure| failure.is(code));
+        let starting = matches!(request, Request::StartAgent(_));
         // A worktree's setup may take minutes: the Agent waits for it however long, and
         // the shell's own wait starts after it (ADR 0084).
-        if starting && code == Some("setup_running") {
+        if starting && failed(kind::SETUP_RUNNING) {
             std::thread::sleep(std::time::Duration::from_millis(500));
             retry_until = std::time::Instant::now() + std::time::Duration::from_secs(2);
             continue;
         }
         // A new shell can still be initializing. Retrying is safe only when the
         // Server explicitly rejected the launch before enqueueing any input.
-        if starting && code == Some("pane_busy") && std::time::Instant::now() < retry_until {
+        if starting && failed(kind::PANE_BUSY) && std::time::Instant::now() < retry_until {
             std::thread::sleep(std::time::Duration::from_millis(100));
             continue;
         }
         break response;
     }
-    .map_err(|error| CliError {
-        code: error.code,
-        message: error.message,
+    .map_err(|failure| CliError {
+        code: failure.kind,
+        message: failure.message,
         step: None,
     })?;
     match response {
-        AgentResponse::Available(agents) => Ok(json!({
+        AgentResponse::ListAvailableAgents(agents) => Ok(json!({
             "agents": agents.into_iter().map(|entry| json!({
                 "agent": entry.kind.id(),
                 "label": entry.kind.label(),
@@ -189,12 +191,14 @@ pub(super) fn agent(
                 "executable": entry.executable,
             })).collect::<Vec<_>>()
         })),
-        AgentResponse::List(agents) => Ok(json!({
+        AgentResponse::ListAgents(agents) => Ok(json!({
             "agents": agents.into_iter().map(agent_info).collect::<Vec<_>>()
         })),
-        AgentResponse::Ready(agent) => Ok(json!({ "agent": agent_info(agent) })),
+        AgentResponse::StartAgent(agent)
+        | AgentResponse::PromptAgent(agent)
+        | AgentResponse::WaitAgent(agent) => Ok(json!({ "agent": agent_info(agent) })),
         // The CLI never asks a Server for hooks; `agent hooks` runs them locally.
-        AgentResponse::Hooks(report) => {
+        AgentResponse::AgentHooks(report) => {
             serde_json::to_value(report).map_err(|error| CliError::new("io", error.to_string()))
         }
     }

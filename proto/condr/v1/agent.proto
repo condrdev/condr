@@ -7,6 +7,28 @@ package condr.v1;
 import "condr/v1/handshake.proto";
 import "condr/v1/session.proto";
 
+// The Agents in Panes, the Agent CLIs on the Server's PATH, and their hooks (ADR 0104).
+// Each method's request is the member of `AgentCommand` it stands for, and
+// `AgentRequest`'s `server_id` and `session_id` are only those of its flat
+// `ClientMessage` member, compat(0.3.3): a Call carries its own. A connection waits on one
+// Agent at a time: a start, a prompt with `until` or a wait.
+service AgentService {
+  // The Agent CLIs on the Server's PATH.
+  rpc ListAvailableAgents(Empty) returns (AgentInstallations);
+  // The Agents in Panes, and the ones Condr is starting.
+  rpc ListAgents(Empty) returns (AgentInfos);
+  // Types a named Agent into an idle shell; answers once it is ready.
+  rpc StartAgent(AgentStart) returns (AgentInfo);
+  // Submits a prompt; with `until`, answers once the Agent reaches one of those states.
+  rpc PromptAgent(AgentPrompt) returns (AgentInfo);
+  // Answers once the Agent reaches one of `until`'s states.
+  rpc WaitAgent(AgentWait) returns (AgentInfo);
+  // Installs, removes or reports an agent's status hooks on the Server's machine.
+  rpc AgentHooks(.condr.v1.AgentHooks) returns (HooksReport);
+}
+
+// A 0.3.3 Client's flat `AgentService` Call, answered with AgentResult, which carries no
+// request id, compat(0.3.3).
 message AgentRequest {
   uint64 server_id = 1;
   uint64 session_id = 2;
@@ -79,6 +101,7 @@ message AgentResponse {
   }
 }
 
+// An Agent's code and message, a 0.3.3 peer's Failure, compat(0.3.3).
 message AgentError {
   string code = 1;
   string message = 2;

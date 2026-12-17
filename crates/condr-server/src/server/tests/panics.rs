@@ -211,13 +211,15 @@ fn an_agent_start_that_panics_is_answered_with_an_error() {
         &ClientMessage::Agent {
             server_id: bootstrap.server_id,
             session_id: bootstrap.session_id,
-            command: condr_core::protocol::AgentCommand::Start {
-                name: "worker".into(),
-                kind: condr_core::AgentKind::Claude,
-                pane_id,
-                args: Vec::new(),
-                timeout_ms: 1_000,
-            },
+            command: condr_core::protocol::AgentRequest::StartAgent(
+                condr_core::protocol::AgentStart {
+                    name: "worker".into(),
+                    kind: condr_core::AgentKind::Claude,
+                    pane_id,
+                    args: Vec::new(),
+                    timeout_ms: 1_000,
+                },
+            ),
         },
     )
     .unwrap();
@@ -226,7 +228,7 @@ fn an_agent_start_that_panics_is_answered_with_an_error() {
     }) else {
         unreachable!("the predicate only accepts AgentResult");
     };
-    assert_eq!(result.unwrap_err().code, "internal_error");
+    assert_eq!(result.unwrap_err().kind, "internal_error");
 
     handle.stop();
     drop(stream);

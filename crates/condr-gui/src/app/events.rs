@@ -1,6 +1,7 @@
 use super::*;
 use condr_core::protocol::{
-    SaveRepositorySettings, SaveRunConfigurations, TaskResponse, TeamResponse, WorkspaceQuery,
+    AgentResponse, SaveRepositorySettings, SaveRunConfigurations, TaskResponse, TeamResponse,
+    WorkspaceQuery,
 };
 
 impl Condr {
@@ -276,6 +277,42 @@ impl Condr {
             Answer::ActOnTeamRun { id, outcome, .. } => {
                 self.team_call_answered(key, id, outcome.map(TeamResponse::ActOnTeamRun), cx)
             }
+            // The GUI asks about hooks and, for a Task's Start, the Agents on PATH (ADR 0068).
+            Answer::ListAvailableAgents { id, outcome, .. } => self.agent_call_answered(
+                index,
+                id,
+                outcome.map(AgentResponse::ListAvailableAgents),
+                cx,
+            ),
+            Answer::ListAgents { id, outcome, .. } => {
+                self.agent_call_answered(index, id, outcome.map(AgentResponse::ListAgents), cx)
+            }
+            Answer::StartAgent { id, outcome, .. } => {
+                self.agent_call_answered(index, id, outcome.map(AgentResponse::StartAgent), cx)
+            }
+            Answer::PromptAgent { id, outcome, .. } => {
+                self.agent_call_answered(index, id, outcome.map(AgentResponse::PromptAgent), cx)
+            }
+            Answer::WaitAgent { id, outcome, .. } => {
+                self.agent_call_answered(index, id, outcome.map(AgentResponse::WaitAgent), cx)
+            }
+            Answer::AgentHooks { id, outcome, .. } => {
+                self.agent_call_answered(index, id, outcome.map(AgentResponse::AgentHooks), cx)
+            }
+        }
+    }
+
+    /// An Agent Call's answer, which Settings and a Task's Start take.
+    fn agent_call_answered(
+        &mut self,
+        index: usize,
+        id: u64,
+        outcome: Result<AgentResponse, condr_core::protocol::Failure>,
+        cx: &mut Context<Self>,
+    ) -> IncomingEffect {
+        IncomingEffect {
+            notify: self.agent_answered(index, id, outcome, cx),
+            ..IncomingEffect::default()
         }
     }
 
@@ -448,6 +485,7 @@ impl Condr {
             | ServerMessage::RepositorySettings { .. }
             | ServerMessage::Task { .. }
             | ServerMessage::Team { .. }
+            | ServerMessage::AgentResult { .. }
             | ServerMessage::Reply(_) => IncomingEffect::default(),
             ServerMessage::WorktreeReady { copy_failures, .. } => {
                 self.worktree_ready(copy_failures, cx);
@@ -467,12 +505,6 @@ impl Condr {
                 self.write_terminal_copy(text, cx);
                 IncomingEffect::default()
             }
-            // The GUI asks about hooks and, for a Task's Start, the Agents on PATH; the
-            // Server answers both in the order asked (ADR 0068).
-            ServerMessage::AgentResult { result } => IncomingEffect {
-                notify: self.agent_answered(index, result, cx),
-                ..IncomingEffect::default()
-            },
             ServerMessage::TeamLog(update) => {
                 self.team_log_updated(key, update);
                 IncomingEffect {

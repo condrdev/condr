@@ -496,7 +496,7 @@ fn a_recovery_bootstrap_forgets_answers_it_dropped_and_asks_again() {
             connection
                 .agents
                 .pending
-                .push_front(crate::app::agents::AgentRequest::Hooks);
+                .insert(901, crate::app::agents::AgentPurpose::Hooks);
             // Writer lag dropped the subscription, and the answers with it.
             let (server_id, session_id) = (
                 connection.model.server_id().unwrap(),
@@ -527,7 +527,7 @@ fn a_recovery_bootstrap_forgets_answers_it_dropped_and_asks_again() {
                 .unwrap()
                 .agents
                 .pending
-                .contains(&crate::app::agents::AgentRequest::Hooks)
+                .contains_key(&901)
     }));
     // Save works again, and the Agents are asked for again.
     click(window, "task-form-save");
@@ -550,26 +550,37 @@ fn agent_answers_land_where_they_were_asked() {
     let mut cx = TestAppContext::single();
     let (view, window, _server, _cli) = tasks_gui(&mut cx);
     let _sent = capture(window, &view);
-    use crate::app::agents::AgentRequest;
-    let answer = |window: &mut VisualTestContext, request: AgentRequest| {
+    use crate::app::agents::AgentPurpose;
+    use condr_core::protocol::{AgentHooks, Failure};
+    let answer = |window: &mut VisualTestContext, purpose: AgentPurpose| {
         window.update(|_, cx| {
             view.update(cx, |this, cx| {
                 let connection = this.connection_mut(1).unwrap();
                 connection.agents.pending.clear();
-                connection.agents.pending.push_back(request);
+                connection.agents.pending.insert(900, purpose);
                 connection.agents.hooks_error = None;
                 this.last_error = None;
                 cx.notify();
             })
         });
-        incoming(
+        let failure = || Failure::new("io", "permission denied");
+        answered(
             window,
             &view,
-            ServerMessage::AgentResult {
-                result: Err(condr_core::protocol::AgentError {
-                    code: "io".into(),
-                    message: "permission denied".into(),
-                }),
+            match purpose {
+                AgentPurpose::Available => Answer::ListAvailableAgents {
+                    id: 900,
+                    request: (),
+                    outcome: Err(failure()),
+                },
+                AgentPurpose::Hooks | AgentPurpose::InstallHooks => Answer::AgentHooks {
+                    id: 900,
+                    request: AgentHooks {
+                        agent: AgentKind::Claude,
+                        action: condr_core::agent_hooks::HooksAction::Install,
+                    },
+                    outcome: Err(failure()),
+                },
             },
         );
         window.read(|app| {
@@ -581,17 +592,17 @@ fn agent_answers_land_where_they_were_asked() {
         })
     };
     assert_eq!(
-        answer(window, AgentRequest::Available),
+        answer(window, AgentPurpose::Available),
         (true, false),
         "the Agents on PATH: a toast"
     );
     assert_eq!(
-        answer(window, AgentRequest::Hooks),
+        answer(window, AgentPurpose::Hooks),
         (false, true),
         "Settings' hooks: its page"
     );
     assert_eq!(
-        answer(window, AgentRequest::InstallHooks),
+        answer(window, AgentPurpose::InstallHooks),
         (true, false),
         "Start's Install: a toast"
     );

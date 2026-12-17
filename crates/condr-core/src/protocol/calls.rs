@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 mod admin;
+mod agent;
 mod files;
 mod git;
 mod repository;
@@ -22,6 +23,7 @@ pub use admin::{
     DeviceRevoked, RevokeDevice, SaveListen, SaveP2p, ServerClients, ServerInvite, ServerStatus,
     SetServerSettings,
 };
+pub use agent::{AgentHooks, AgentPrompt, AgentStart, AgentWait};
 pub use files::{
     BrowseDirectory, FileMutationDone, FileMutationRequest, PathRequest, RefreshWorkspace,
 };
@@ -35,10 +37,16 @@ pub use team::{TeamLog, TeamMemberStarted, TeamRunRequest, TeamRunResponse, Team
 pub use worktree::WorkspaceQuery;
 
 // The responses' domain types; a message whose domain type has another name is aliased.
+use crate::agent::discovery::AgentInstallation;
+use crate::agent_hooks::HooksReport;
 use crate::{
     BrowsedDirectory, CommitDetails, DirectoryListing, FileContent, FileDiff, GitBranches, GitLog,
     OldFile, Task, TaskId, Team,
 };
+/// The Agent CLIs `ListAvailableAgents` finds on the Server's PATH.
+pub type AgentInstallations = Vec<AgentInstallation>;
+/// The Agents `ListAgents` answers, by Pane.
+pub type AgentInfos = Vec<AgentInfo>;
 /// The full ref names `GetGitCommitBranches` answers.
 pub type BranchNames = Vec<String>;
 /// The Tasks `ListTasks` answers, in order and without descriptions.
@@ -215,6 +223,40 @@ pub mod kind {
     pub const TEAM_FULL: &str = "team_full";
     pub const INVALID_MESSAGE: &str = "invalid_message";
     pub const BRIEF_FAILED: &str = "brief_failed";
+
+    // An Agent's (ADR 0035), which the CLI prints as `.error.code`.
+    /// The Server is stopping; a 0.3.3 Client also heard it for a request naming another
+    /// Server or Session.
+    pub const INVALID_AGENT_REQUEST: &str = "invalid_agent_request";
+    /// This connection already waits on an Agent: one at a time.
+    pub const AGENT_WAIT_PENDING: &str = "agent_wait_pending";
+    pub const NO_HOME_DIRECTORY: &str = "no_home_directory";
+    /// The agent's own configuration file does not parse.
+    pub const HOOKS_CONFIG_INVALID: &str = "hooks_config_invalid";
+    pub const INVALID_AGENT_NAME: &str = "invalid_agent_name";
+    pub const INVALID_AGENT_TIMEOUT: &str = "invalid_agent_timeout";
+    pub const INVALID_AGENT_ARGS: &str = "invalid_agent_args";
+    pub const INVALID_AGENT_PROMPT: &str = "invalid_agent_prompt";
+    pub const INVALID_AGENT_STATE: &str = "invalid_agent_state";
+    pub const AGENT_NAME_IN_USE: &str = "agent_name_in_use";
+    /// The Pane holds an Agent or a pending launch, or its shell is not ready yet.
+    pub const PANE_BUSY: &str = "pane_busy";
+    pub const PANE_NOT_RUNNING: &str = "pane_not_running";
+    pub const AGENT_NOT_FOUND: &str = "agent_not_found";
+    /// The Agent is not at its prompt, or started needing input or failed.
+    pub const AGENT_NOT_READY: &str = "agent_not_ready";
+    pub const AGENT_NOT_RUNNING: &str = "agent_not_running";
+    /// Another Agent took the Pane during a wait.
+    pub const AGENT_CHANGED: &str = "agent_changed";
+    pub const AGENT_PROMPT_FAILED: &str = "agent_prompt_failed";
+    /// A wait on an Agent recognized only, which reports no state (ADR 0035).
+    pub const AGENT_REPORTS_NO_STATE: &str = "agent_reports_no_state";
+    /// The state was not reached within the timeout.
+    pub const AGENT_TIMEOUT: &str = "agent_timeout";
+    /// The worktree's setup still runs (ADR 0084): the CLI tries again.
+    pub const SETUP_RUNNING: &str = "setup_running";
+    /// The worktree's setup failed, said once.
+    pub const SETUP_FAILED: &str = "setup_failed";
 }
 
 /// Where a Server's answers to one connection go.

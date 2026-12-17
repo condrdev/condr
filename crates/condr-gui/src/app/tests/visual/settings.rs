@@ -1065,8 +1065,8 @@ fn the_code_theme_dropdown_reaches_the_editor_and_default_follows_the_mode() {
 
 #[test]
 fn hooks_reports_replace_their_agents_row_and_errors_clear_on_the_next_report() {
-    use condr_core::agent_hooks::{HooksReport, HooksState};
-    use condr_core::protocol::{AgentError, AgentResponse};
+    use condr_core::agent_hooks::{HooksAction, HooksReport, HooksState};
+    use condr_core::protocol::{AgentHooks, Answer, Failure};
     let _serial_guard = acquire_visual_test_lock();
     let mut cx = TestAppContext::single();
     cx.update(gpui_kit::init);
@@ -1074,11 +1074,18 @@ fn hooks_reports_replace_their_agents_row_and_errors_clear_on_the_next_report() 
     window.update(|_, cx| {
         view.update(cx, |this, cx| {
             let generation = this.connection(1).unwrap().connect_generation;
-            let mut deliver = |result| {
+            let mut deliver = |outcome| {
                 this.handle_incoming(
                     1,
                     generation,
-                    Incoming::Message(ServerMessage::AgentResult { result }),
+                    Incoming::Answer(Answer::AgentHooks {
+                        id: 900,
+                        request: AgentHooks {
+                            agent: AgentKind::Codex,
+                            action: HooksAction::Status,
+                        },
+                        outcome,
+                    }),
                     cx,
                 );
             };
@@ -1089,19 +1096,16 @@ fn hooks_reports_replace_their_agents_row_and_errors_clear_on_the_next_report() 
                 note: None,
                 warning: warning.map(str::to_owned),
             };
-            deliver(Err(AgentError {
-                code: "io".into(),
-                message: "disk full".into(),
-            }));
-            deliver(Ok(AgentResponse::Hooks(report(HooksState::Missing, None))));
-            deliver(Ok(AgentResponse::Hooks(HooksReport {
+            deliver(Err(Failure::new("io", "disk full")));
+            deliver(Ok(report(HooksState::Missing, None)));
+            deliver(Ok(HooksReport {
                 agent: AgentKind::Claude,
                 ..report(HooksState::Installed, None)
-            })));
-            deliver(Ok(AgentResponse::Hooks(report(
+            }));
+            deliver(Ok(report(
                 HooksState::Installed,
                 Some("enable hooks by hand"),
-            ))));
+            )));
             let connection = this.connection(1).unwrap();
             assert_eq!(
                 connection.agents.hooks_error, None,
@@ -1122,8 +1126,8 @@ fn hooks_reports_replace_their_agents_row_and_errors_clear_on_the_next_report() 
 
 #[test]
 fn the_agent_integrations_page_shows_each_agents_hooks_state() {
-    use condr_core::agent_hooks::{HooksReport, HooksState};
-    use condr_core::protocol::AgentResponse;
+    use condr_core::agent_hooks::{HooksAction, HooksReport, HooksState};
+    use condr_core::protocol::{AgentHooks, Answer};
     let _serial_guard = acquire_visual_test_lock();
     let mut cx = TestAppContext::single();
     cx.update(|cx| {
@@ -1145,14 +1149,19 @@ fn the_agent_integrations_page_shows_each_agents_hooks_state() {
                 this.handle_incoming(
                     1,
                     generation,
-                    Incoming::Message(ServerMessage::AgentResult {
-                        result: Ok(AgentResponse::Hooks(HooksReport {
+                    Incoming::Answer(Answer::AgentHooks {
+                        id: 900,
+                        request: AgentHooks {
+                            agent,
+                            action: HooksAction::Status,
+                        },
+                        outcome: Ok(HooksReport {
                             agent,
                             path: std::path::PathBuf::new(),
                             state,
                             note: note.map(str::to_owned),
                             warning: None,
-                        })),
+                        }),
                     }),
                     cx,
                 );

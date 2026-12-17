@@ -1,22 +1,21 @@
 //! What a Device says about its Agent CLIs: how each one's status hooks stand on its
 //! machine, for Settings and a Task's Start, and which Agents are on its PATH (ADR 0068).
-//! `AgentResult` carries no request id, so `DeviceAgents` pairs each answer with the
-//! request asked first; the `impl Condr` below is the glue for what needs GPUI.
+//! `DeviceAgents` remembers what each Call was for by its id; the `impl Condr` below is the
+//! glue for what needs GPUI.
 
 use super::outbox::Outbox;
 use super::{Condr, ConnectionKey};
 use condr_client::AgentChange;
 use condr_core::agent_discovery::AgentInstallation;
 use condr_core::agent_hooks::{HooksAction, HooksReport};
-use condr_core::protocol::{AgentCommand, AgentError, AgentResponse, ClientMessage};
+use condr_core::protocol::{AgentHooks, AgentRequest, AgentResponse, Failure};
 use condr_core::{AgentKind, AgentSnapshot, PaneId};
 use gpui_kit::Context;
-use std::collections::VecDeque;
+use std::collections::HashMap;
 
-/// An Agent request still owed an `AgentResult`; the Server answers these in the order
-/// asked.
+/// What an Agent Call still owed an answer was for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::app) enum AgentRequest {
+pub(in crate::app) enum AgentPurpose {
     Hooks,
     Available,
     /// Install from the Start half, whose failure is a toast there (ADR 0020).
@@ -25,8 +24,8 @@ pub(in crate::app) enum AgentRequest {
 
 #[derive(Default)]
 pub(in crate::app) struct DeviceAgents {
-    /// The requests still owed an answer, oldest first.
-    pub(in crate::app) pending: VecDeque<AgentRequest>,
+    /// The Calls still owed an answer, by id.
+    pub(in crate::app) pending: HashMap<u64, AgentPurpose>,
     /// The Agents on the Device's PATH that can start a Task, in `AgentKind::ALL`'s
     /// order; `None` until asked.
     pub(in crate::app) available: Option<Vec<AgentKind>>,
@@ -36,7 +35,7 @@ pub(in crate::app) struct DeviceAgents {
     pub(in crate::app) hooks_error: Option<String>,
 }
 
-/// What an `AgentResult` means beyond the state `DeviceAgents` keeps.
+/// What an Agent Call's answer means beyond the state `DeviceAgents` keeps.
 #[derive(Debug, PartialEq)]
 pub(in crate::app) enum AgentAnswer {
     /// Nothing shown changed.
@@ -55,73 +54,76 @@ fn starts_tasks(kind: AgentKind) -> bool {
 }
 
 impl DeviceAgents {
-    /// Asks to install, remove or report `agent`'s hooks, remembered as `request` so its
+    /// Asks to install, remove or report `agent`'s hooks, remembered as `purpose` so its
     /// answer lands where it was asked; says whether it went.
     pub(in crate::app) fn send_hooks(
         &mut self,
-        outbox: &Outbox,
+        outbox: &mut Outbox,
         agent: AgentKind,
         action: HooksAction,
-        request: AgentRequest,
+        purpose: AgentPurpose,
     ) -> bool {
-        self.send(outbox, AgentCommand::Hooks { agent, action }, request)
+        self.send(
+            outbox,
+            AgentRequest::AgentHooks(AgentHooks { agent, action }),
+            purpose,
+        )
     }
 
     /// Asks how every agent's hooks stand.
-    pub(in crate::app) fn ask_hooks(&mut self, outbox: &Outbox) {
+    pub(in crate::app) fn ask_hooks(&mut self, outbox: &mut Outbox) {
         for agent in AgentKind::ALL {
-            self.send_hooks(outbox, agent, HooksAction::Status, AgentRequest::Hooks);
+            self.send_hooks(outbox, agent, HooksAction::Status, AgentPurpose::Hooks);
         }
     }
 
     /// Asks what a Task's Start needs, which Agents are on PATH and how their hooks
     /// stand, unless known or already asked.
-    pub(in crate::app) fn ask_for_start(&mut self, outbox: &Outbox) {
+    pub(in crate::app) fn ask_for_start(&mut self, outbox: &mut Outbox) {
+        let asked = |agents: &Self, purpose| agents.pending.values().any(|asked| *asked == purpose);
         let ask_hooks = self.hooks.is_empty()
-            && !self.pending.contains(&AgentRequest::Hooks)
-            && !self.pending.contains(&AgentRequest::InstallHooks);
-        if self.available.is_none() && !self.pending.contains(&AgentRequest::Available) {
-            self.send(outbox, AgentCommand::Available, AgentRequest::Available);
+            && !asked(self, AgentPurpose::Hooks)
+            && !asked(self, AgentPurpose::InstallHooks);
+        if self.available.is_none() && !asked(self, AgentPurpose::Available) {
+            self.send(
+                outbox,
+                AgentRequest::ListAvailableAgents(()),
+                AgentPurpose::Available,
+            );
         }
         if ask_hooks {
             self.ask_hooks(outbox);
         }
     }
 
-    fn send(&mut self, outbox: &Outbox, command: AgentCommand, request: AgentRequest) -> bool {
-        let Some((server_id, session_id)) = outbox.ids() else {
+    fn send(&mut self, outbox: &mut Outbox, request: AgentRequest, purpose: AgentPurpose) -> bool {
+        let Some(id) = outbox.call(request) else {
             return false;
         };
-        let sent = outbox.send(ClientMessage::Agent {
-            server_id,
-            session_id,
-            command,
-        });
-        if sent {
-            self.pending.push_back(request);
-        }
-        sent
+        self.pending.insert(id, purpose);
+        true
     }
 
-    /// Takes the answer to the oldest request still owed one.
+    /// Takes the answer to the Call `id`.
     pub(in crate::app) fn receive(
         &mut self,
-        result: Result<AgentResponse, AgentError>,
+        id: u64,
+        result: Result<AgentResponse, Failure>,
     ) -> AgentAnswer {
-        let request = self.pending.pop_front();
+        let purpose = self.pending.remove(&id);
         match result {
-            Ok(AgentResponse::Available(installations)) => {
+            Ok(AgentResponse::ListAvailableAgents(installations)) => {
                 self.agents_available(&installations);
             }
-            Err(error) if request == Some(AgentRequest::Available) => {
+            Err(failure) if purpose == Some(AgentPurpose::Available) => {
                 self.available = Some(Vec::new());
-                return AgentAnswer::AvailableFailed(error.message);
+                return AgentAnswer::AvailableFailed(failure.message);
             }
             // Installed from a Task's Start, which has no place for it but a toast.
-            Err(error) if request == Some(AgentRequest::InstallHooks) => {
-                return AgentAnswer::InstallFailed(error.message);
+            Err(failure) if purpose == Some(AgentPurpose::InstallHooks) => {
+                return AgentAnswer::InstallFailed(failure.message);
             }
-            Ok(AgentResponse::Hooks(report)) => {
+            Ok(AgentResponse::AgentHooks(report)) => {
                 self.hooks_error = None;
                 match self
                     .hooks
@@ -133,7 +135,7 @@ impl DeviceAgents {
                 }
             }
             Ok(_) => return AgentAnswer::Unchanged,
-            Err(error) => self.hooks_error = Some(error.message),
+            Err(failure) => self.hooks_error = Some(failure.message),
         }
         AgentAnswer::Changed
     }
@@ -160,34 +162,34 @@ impl DeviceAgents {
 }
 
 impl Condr {
-    /// Asks a Device for the state of every agent's hooks on its machine. The replies
-    /// arrive as `AgentResult`s and land on the connection, one row per agent.
+    /// Asks a Device for the state of every agent's hooks on its machine. The answers
+    /// land on the connection, one row per agent.
     pub(in crate::app) fn request_agent_hooks(&mut self, key: ConnectionKey) {
         if let Some(connection) = self.connection_mut(key) {
-            connection.agents.ask_hooks(&connection.outbox);
+            connection.agents.ask_hooks(&mut connection.outbox);
         }
     }
 
     /// Installs or removes one agent's hooks on a Device's machine, for Settings or, as
-    /// `request` says, a Task's Start; the reply replaces that agent's row.
+    /// `purpose` says, a Task's Start; the answer replaces that agent's row.
     pub(in crate::app) fn set_agent_hooks(
         &mut self,
         key: ConnectionKey,
         agent: AgentKind,
         action: HooksAction,
-        request: AgentRequest,
+        purpose: AgentPurpose,
     ) {
         if let Some(connection) = self.connection_mut(key) {
             connection
                 .agents
-                .send_hooks(&connection.outbox, agent, action, request);
+                .send_hooks(&mut connection.outbox, agent, action, purpose);
         }
     }
 
     /// Asks the Device which Agents can start, and how their hooks stand, unless known.
     pub(in crate::app) fn ask_task_agents(&mut self, key: ConnectionKey) {
         if let Some(connection) = self.connection_mut(key) {
-            connection.agents.ask_for_start(&connection.outbox);
+            connection.agents.ask_for_start(&mut connection.outbox);
         }
     }
 
@@ -216,14 +218,16 @@ impl Condr {
         }
     }
 
-    /// An `AgentResult` from the Device at `index`; says whether anything shown changed.
+    /// An Agent Call's answer from the Device at `index`; says whether anything shown
+    /// changed.
     pub(super) fn agent_answered(
         &mut self,
         index: usize,
-        result: Result<AgentResponse, AgentError>,
+        id: u64,
+        result: Result<AgentResponse, Failure>,
         cx: &mut Context<Self>,
     ) -> bool {
-        match self.connections[index].agents.receive(result) {
+        match self.connections[index].agents.receive(id, result) {
             AgentAnswer::Unchanged => return false,
             AgentAnswer::Changed => {}
             AgentAnswer::AvailableFailed(error) => self.report_error(error, cx),
@@ -244,17 +248,14 @@ impl Condr {
 mod tests {
     use super::*;
     use condr_core::agent_hooks::HooksState;
-    use condr_core::protocol::{ServerId, SessionId};
+    use condr_core::protocol::{Call, ClientMessage, Request, ServerId, SessionId};
 
-    fn error(message: &str) -> Result<AgentResponse, AgentError> {
-        Err(AgentError {
-            code: "failed".into(),
-            message: message.into(),
-        })
+    fn error(message: &str) -> Result<AgentResponse, Failure> {
+        Err(Failure::new("failed", message))
     }
 
-    fn report(agent: AgentKind, state: HooksState) -> Result<AgentResponse, AgentError> {
-        Ok(AgentResponse::Hooks(HooksReport {
+    fn report(agent: AgentKind, state: HooksState) -> Result<AgentResponse, Failure> {
+        Ok(AgentResponse::AgentHooks(HooksReport {
             agent,
             path: "/home/me/.codex/hooks.json".into(),
             state,
@@ -263,65 +264,85 @@ mod tests {
         }))
     }
 
+    /// The Calls `agents` still waits on for `purpose`, oldest first.
+    fn asked(agents: &DeviceAgents, purpose: AgentPurpose) -> Vec<u64> {
+        let mut ids: Vec<u64> = agents
+            .pending
+            .iter()
+            .filter(|(_, asked)| **asked == purpose)
+            .map(|(id, _)| *id)
+            .collect();
+        ids.sort_unstable();
+        ids
+    }
+
     #[test]
-    fn hooks_actions_go_to_the_server_as_agent_commands() {
-        let (outbox, sent) = Outbox::connected();
+    fn hooks_actions_go_to_the_server_as_agent_calls() {
+        let (mut outbox, sent) = Outbox::connected();
         let mut agents = DeviceAgents::default();
         agents.send_hooks(
-            &outbox,
+            &mut outbox,
             AgentKind::Codex,
             HooksAction::Install,
-            AgentRequest::Hooks,
+            AgentPurpose::Hooks,
         );
         assert_eq!(
             sent.try_recv().unwrap(),
-            ClientMessage::Agent {
+            ClientMessage::Call(Call {
+                id: 1,
                 server_id: ServerId(7),
                 session_id: SessionId(3),
-                command: AgentCommand::Hooks {
+                request: Request::Agent(AgentRequest::AgentHooks(AgentHooks {
                     agent: AgentKind::Codex,
                     action: HooksAction::Install,
-                },
-            }
+                })),
+            })
         );
         // No Bootstrap yet: nothing to ask, and nothing owed.
         let (outgoing, sent) = std::sync::mpsc::channel();
         let mut unaddressed = Outbox::default();
         unaddressed.queue = Some(outgoing);
         assert!(!agents.send_hooks(
-            &unaddressed,
+            &mut unaddressed,
             AgentKind::Claude,
             HooksAction::Status,
-            AgentRequest::Hooks
+            AgentPurpose::Hooks
         ));
         assert!(sent.try_recv().is_err());
-        assert_eq!(agents.pending, [AgentRequest::Hooks]);
+        assert_eq!(agents.pending, HashMap::from([(1, AgentPurpose::Hooks)]));
     }
 
     #[test]
-    fn answers_land_where_they_were_asked_in_the_order_asked() {
-        let (outbox, _sent) = Outbox::connected();
+    fn answers_land_where_they_were_asked() {
+        let (mut outbox, _sent) = Outbox::connected();
         let mut agents = DeviceAgents::default();
-        agents.ask_for_start(&outbox);
+        agents.ask_for_start(&mut outbox);
         assert_eq!(agents.pending.len(), 1 + AgentKind::ALL.len());
-        assert_eq!(agents.pending[0], AgentRequest::Available);
+        let [available] = asked(&agents, AgentPurpose::Available)[..] else {
+            panic!("Start asks for the Agents on PATH once");
+        };
+        let hooks = asked(&agents, AgentPurpose::Hooks);
 
+        // A hooks request failing shows in Settings, and the next report clears it,
+        // whichever answer comes first.
+        assert_eq!(
+            agents.receive(hooks[0], error("denied")),
+            AgentAnswer::Changed
+        );
+        assert_eq!(agents.hooks_error.as_deref(), Some("denied"));
         // Listing failed: Start offers no Agent and says why.
         assert_eq!(
-            agents.receive(error("no PATH")),
+            agents.receive(available, error("no PATH")),
             AgentAnswer::AvailableFailed("no PATH".into())
         );
         assert_eq!(agents.available, Some(Vec::new()));
-        // A hooks request failing shows in Settings, and the next report clears it.
-        assert_eq!(agents.receive(error("denied")), AgentAnswer::Changed);
-        assert_eq!(agents.hooks_error.as_deref(), Some("denied"));
         assert_eq!(
-            agents.receive(report(AgentKind::Codex, HooksState::Missing)),
+            agents.receive(hooks[1], report(AgentKind::Codex, HooksState::Missing)),
             AgentAnswer::Changed
         );
         assert_eq!(agents.hooks_error, None);
         assert_eq!(
-            agents.receive(report(AgentKind::Codex, HooksState::Installed)),
+            agents.receive(hooks[2], report(AgentKind::Codex, HooksState::Installed)),
             AgentAnswer::Changed
         );
         assert_eq!(agents.hooks.len(), 1, "one row per agent");
@@ -330,16 +351,16 @@ mod tests {
 
     #[test]
     fn an_install_from_start_that_fails_is_a_toast_not_a_settings_error() {
-        let (outbox, _sent) = Outbox::connected();
+        let (mut outbox, _sent) = Outbox::connected();
         let mut agents = DeviceAgents::default();
         agents.send_hooks(
-            &outbox,
+            &mut outbox,
             AgentKind::Claude,
             HooksAction::Install,
-            AgentRequest::InstallHooks,
+            AgentPurpose::InstallHooks,
         );
         assert_eq!(
-            agents.receive(error("read-only")),
+            agents.receive(1, error("read-only")),
             AgentAnswer::InstallFailed("read-only".into())
         );
         assert_eq!(agents.hooks_error, None);
@@ -347,25 +368,29 @@ mod tests {
 
     #[test]
     fn start_asks_once_and_a_closed_connection_forgets_what_it_owed() {
-        let (outbox, sent) = Outbox::connected();
+        let (mut outbox, sent) = Outbox::connected();
         let mut agents = DeviceAgents::default();
-        agents.ask_for_start(&outbox);
-        let asked = sent.try_iter().count();
-        agents.ask_for_start(&outbox);
+        agents.ask_for_start(&mut outbox);
+        let asked_once = sent.try_iter().count();
+        agents.ask_for_start(&mut outbox);
         assert_eq!(sent.try_iter().count(), 0, "already asked");
 
-        agents.receive(Ok(AgentResponse::Available(vec![
-            condr_core::agent_discovery::AgentInstallation {
-                kind: AgentKind::Claude,
-                executable: "/usr/bin/claude".into(),
-            },
-        ])));
+        let available = asked(&agents, AgentPurpose::Available)[0];
+        agents.receive(
+            available,
+            Ok(AgentResponse::ListAvailableAgents(vec![
+                condr_core::agent_discovery::AgentInstallation {
+                    kind: AgentKind::Claude,
+                    executable: "/usr/bin/claude".into(),
+                },
+            ])),
+        );
         assert_eq!(agents.available, Some(vec![AgentKind::Claude]));
 
         agents.connection_closed();
         assert!(agents.pending.is_empty());
         assert_eq!(agents.available, None);
-        agents.ask_for_start(&outbox);
-        assert_eq!(sent.try_iter().count(), asked, "asked afresh");
+        agents.ask_for_start(&mut outbox);
+        assert_eq!(sent.try_iter().count(), asked_once, "asked afresh");
     }
 }

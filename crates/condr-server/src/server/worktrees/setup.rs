@@ -7,7 +7,7 @@ use super::super::pane_input::{End, InputKind, PROMPT_TIMEOUT, PendingInput, Ste
 use super::super::scripts::{plain_command, write_script};
 use super::*;
 use condr_core::RepositoryCommands;
-use condr_core::protocol::{AgentError, Respond, WorkspaceQuery, WorktreeSetupStatus};
+use condr_core::protocol::{Failure, Respond, WorkspaceQuery, WorktreeSetupStatus, kind};
 
 /// One worktree's setup, kept by its first Pane.
 pub(in crate::server) struct SetupRun {
@@ -207,27 +207,24 @@ impl RuntimeState {
 
     /// Whether an Agent may start in `pane_id` now (ADR 0084): not while its worktree's
     /// setup is still to run, and not, once, after it failed.
-    pub(in crate::server) fn setup_allows_agent(
-        &mut self,
-        pane_id: PaneId,
-    ) -> Result<(), AgentError> {
+    pub(in crate::server) fn setup_allows_agent(&mut self, pane_id: PaneId) -> Result<(), Failure> {
         let Some(setup) = self.worktree_setups.get_mut(&pane_id) else {
             return Ok(());
         };
         match &setup.phase {
-            phase if !phase.settled() => Err(AgentError {
-                code: "setup_running".into(),
-                message: format!("the worktree's setup is {}", phase.status()),
-            }),
+            phase if !phase.settled() => Err(Failure::new(
+                kind::SETUP_RUNNING,
+                format!("the worktree's setup is {}", phase.status()),
+            )),
             SetupPhase::Failed(_) if !setup.reported => {
                 setup.reported = true;
-                Err(AgentError {
-                    code: "setup_failed".into(),
-                    message: format!(
+                Err(Failure::new(
+                    kind::SETUP_FAILED,
+                    format!(
                         "the worktree's setup {}; see the Pane",
                         setup.phase.status()
                     ),
-                })
+                ))
             }
             _ => Ok(()),
         }

@@ -29,18 +29,19 @@ pub use relative_path::{RelativePath, RelativePathBuf};
 
 pub use bootstrap::BootstrapAssembler;
 pub use calls::{
-    AdminCall, AdminRequest, AdminResponse, Answer, BranchNames, BrowseDirectory, Call,
-    DeviceRevoked, EncodedPayload, Failure, FileMutationDone, FileMutationRequest, FilesCall,
-    FilesRequest, FilesResponse, GitBranchesRequest, GitCall, GitCommitBranchesRequest,
-    GitCommitRequest, GitDiffRequest, GitLogRequest, GitOldFileRequest, GitRequest, GitResponse,
-    InboundCall, METHODS, PathRequest, RefreshWorkspace, Reply, ReplySink, RepositoryCall,
-    RepositoryRequest, RepositoryResponse, Request, Respond, Responder, Response, RevokeDevice,
-    SaveListen, SaveP2p, SaveRepositorySettings, SaveRunConfigurations, ServerClients,
-    ServerInvite, ServerStatus, SetServerSettings, TaskArchive, TaskCall, TaskCreate, TaskEdit,
-    TaskList, TaskReorder, TaskRequest, TaskResponse, TaskStart, TaskStarted, Tasks, TeamCall,
-    TeamLog, TeamMemberStarted, TeamName, TeamRequest, TeamResponse, TeamRunRequest,
-    TeamRunResponse, TeamSent, TeamStart, Teams, WorkspaceQuery, WorktreeCall, WorktreeRequest,
-    WorktreeResponse, WorktreeSetupStatus, compat, kind,
+    AdminCall, AdminRequest, AdminResponse, AgentCall, AgentHooks, AgentInfos, AgentInstallations,
+    AgentPrompt, AgentRequest, AgentResponse, AgentStart, AgentWait, Answer, BranchNames,
+    BrowseDirectory, Call, DeviceRevoked, EncodedPayload, Failure, FileMutationDone,
+    FileMutationRequest, FilesCall, FilesRequest, FilesResponse, GitBranchesRequest, GitCall,
+    GitCommitBranchesRequest, GitCommitRequest, GitDiffRequest, GitLogRequest, GitOldFileRequest,
+    GitRequest, GitResponse, InboundCall, METHODS, PathRequest, RefreshWorkspace, Reply, ReplySink,
+    RepositoryCall, RepositoryRequest, RepositoryResponse, Request, Respond, Responder, Response,
+    RevokeDevice, SaveListen, SaveP2p, SaveRepositorySettings, SaveRunConfigurations,
+    ServerClients, ServerInvite, ServerStatus, SetServerSettings, TaskArchive, TaskCall,
+    TaskCreate, TaskEdit, TaskList, TaskReorder, TaskRequest, TaskResponse, TaskStart, TaskStarted,
+    Tasks, TeamCall, TeamLog, TeamMemberStarted, TeamName, TeamRequest, TeamResponse,
+    TeamRunRequest, TeamRunResponse, TeamSent, TeamStart, Teams, WorkspaceQuery, WorktreeCall,
+    WorktreeRequest, WorktreeResponse, WorktreeSetupStatus, compat, kind,
 };
 pub use framing::{
     FramingError, MAX_FRAME_PREFIX, WireMessage, WirePaneFrame, decode_bootstrap_record,
@@ -50,14 +51,13 @@ pub use framing::{
 };
 pub use handshake::{ClientHandshake, Hello, PairingStep, Refusal, Welcome};
 pub use messages::{
-    AgentCommand, AgentError, AgentInfo, AgentResponse, BootstrapBatch, BootstrapHeader,
-    BootstrapRecord, ClientMessage, ClipboardImageFormat, DiffBase, GitBaseChanges, GitHead,
-    LayoutCommand, LayoutResult, PaneAgentSnapshot, PaneTerminalFrame, PaneTerminalMetadata,
-    PaneTerminalSnapshot, RelativeAge, RepositoryGitSnapshot, RuntimeEpoch, ServerAdminCommand,
-    ServerAdminResponse, ServerClientInfo, ServerId, ServerLogRecord, ServerMessage, ServerSetting,
-    ServerSettings, SessionBootstrap, SessionEvent, SessionId, SessionOverview, TaskReply,
-    TeamReply, TerminalFrameBatch, TerminalFrameChunk, UnknownMessage, Uptime,
-    WorkspaceGitSnapshot, relative_age, uptime_text,
+    AgentInfo, AgentReply, BootstrapBatch, BootstrapHeader, BootstrapRecord, ClientMessage,
+    ClipboardImageFormat, DiffBase, GitBaseChanges, GitHead, LayoutCommand, LayoutResult,
+    PaneAgentSnapshot, PaneTerminalFrame, PaneTerminalMetadata, PaneTerminalSnapshot, RelativeAge,
+    RepositoryGitSnapshot, RuntimeEpoch, ServerAdminCommand, ServerAdminResponse, ServerClientInfo,
+    ServerId, ServerLogRecord, ServerMessage, ServerSetting, ServerSettings, SessionBootstrap,
+    SessionEvent, SessionId, SessionOverview, TaskReply, TeamReply, TerminalFrameBatch,
+    TerminalFrameChunk, UnknownMessage, Uptime, WorkspaceGitSnapshot, relative_age, uptime_text,
 };
 pub use messages::{
     LayoutRejection, RemovalPreview, RepositorySettings, RunConfiguration, RunEntry,

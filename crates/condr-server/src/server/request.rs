@@ -43,41 +43,9 @@ impl Requester {
 
     /// Runs `work` on its own thread, since a request that reads the disk, Git or the
     /// network must not stall the loop that also carries the Client's terminal input, and
-    /// queues what it returns. A panic in it answers with `failed` instead, never with
-    /// silence the Client would wait on. `None` from either means the work answered
-    /// itself. Says whether the connection must close.
-    pub(in crate::server) fn off_loop<T: Into<Option<ServerMessage>>>(
-        &self,
-        shutdown: Shutdown,
-        work: impl FnOnce() -> T + Send + 'static,
-        failed: impl FnOnce(String) -> T + Send + 'static,
-    ) -> bool {
-        let operation = match shutdown {
-            Shutdown::Waits => match self.lifecycle.begin_operation() {
-                Some(operation) => Some(operation),
-                None => {
-                    return failed(SERVER_STOPPING.into())
-                        .into()
-                        .is_some_and(|message| self.answer(message));
-                }
-            },
-            Shutdown::Abandons => None,
-        };
-        let outbound = self.outbound.clone();
-        thread::spawn(move || {
-            let _operation = operation;
-            if let Some(message) = answer_or_fail(work, failed).into() {
-                queue_message(&outbound, message);
-            }
-        });
-        false
-    }
-}
-
-impl Requester {
-    /// Runs `work` on its own thread, as [`Self::off_loop`] does, and answers the Call
-    /// with what it returns; a panic answers with [`Failure::internal`]. Says whether the
-    /// connection must close.
+    /// answers the Call with what it returns; a panic answers with [`Failure::internal`],
+    /// never with silence the Client would wait on. Says whether the connection must
+    /// close.
     pub(in crate::server) fn off_loop_call<T: Send + 'static>(
         &self,
         shutdown: Shutdown,

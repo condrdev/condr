@@ -1,7 +1,7 @@
 use super::*;
 use condr_core::AgentKind;
 use condr_core::agent_hooks::{HooksAction, HooksState};
-use condr_core::protocol::{AgentCommand, AgentResponse};
+use condr_core::protocol::{AgentHooks, AgentReply, AgentRequest};
 
 /// Only this child sees the fixture agent directory; parallel tests and the real
 /// user's configuration must never observe a changed process environment.
@@ -52,10 +52,10 @@ fn install(stream: &mut EndpointStream, server_id: ServerId, session_id: Session
         &ClientMessage::Agent {
             server_id,
             session_id,
-            command: AgentCommand::Hooks {
+            command: AgentRequest::AgentHooks(AgentHooks {
                 agent: AgentKind::Claude,
                 action: HooksAction::Install,
-            },
+            }),
         },
     )
     .unwrap();
@@ -84,7 +84,7 @@ fn hooks_server_child() {
             assert!(
                 matches!(read_server(&mut stream), ServerMessage::AgentResult {
                 result: Err(error),
-            } if error.code == "invalid_agent_request")
+            } if error.kind == "invalid_agent_request")
             );
             assert!(
                 !root.exists(),
@@ -96,7 +96,7 @@ fn hooks_server_child() {
         assert!(
             matches!(read_server(&mut stream), ServerMessage::AgentResult {
             result: Err(error),
-        } if error.code == "invalid_agent_request")
+        } if error.kind == "invalid_agent_request")
         );
         assert!(!root.exists(), "a stopping Server still installed hooks");
         handle.stop();
@@ -157,12 +157,12 @@ fn hooks_server_child() {
         if case == "failed" {
             assert!(
                 matches!(result, ServerMessage::AgentResult { result: Err(error) }
-                if error.code == "hooks_config_invalid")
+                if error.kind == "hooks_config_invalid")
             );
             assert_eq!(std::fs::read_to_string(path).unwrap(), "{ invalid JSON");
         } else {
             assert!(matches!(result, ServerMessage::AgentResult {
-                result: Ok(AgentResponse::Hooks(report))
+                result: Ok(AgentReply::Hooks(report))
             } if report.state == HooksState::Installed));
             let config: serde_json::Value =
                 serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
