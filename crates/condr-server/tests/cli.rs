@@ -1024,3 +1024,52 @@ fn agent_hooks_refuse_a_device_target() {
     );
     assert_eq!(error["code"], "local_only");
 }
+
+/// The codes of the CLI reference's error table under `heading`, in order.
+fn documented_codes(reference: &str, heading: &str) -> Vec<String> {
+    let table = &reference[reference.find(heading).unwrap()..];
+    let table = &table[..table[heading.len()..]
+        .find("\n#")
+        .map_or(table.len(), |end| end + heading.len())];
+    table
+        .lines()
+        .filter_map(|line| line.strip_prefix("| `"))
+        .flat_map(|row| row.split(" |").next().unwrap().split(" / "))
+        .map(|code| code.trim_matches('`').to_owned())
+        .collect()
+}
+
+/// ADR 0104: each code the CLI reference documents is a Failure kind or one the CLI
+/// gives itself, and both languages document the same ones.
+#[test]
+fn every_documented_error_code_is_a_kind_or_one_the_cli_gives() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let read = |path: &str| std::fs::read_to_string(root.join(path)).unwrap();
+    let english = documented_codes(
+        &read("website/src/content/docs/docs/reference/cli.md"),
+        "### Common Error Codes",
+    );
+    let chinese = documented_codes(
+        &read("website/src/content/docs/zh-cn/docs/reference/cli.md"),
+        "### 常见错误码列表",
+    );
+    assert!(
+        english.contains(&"server_not_running".to_owned()),
+        "the table reads"
+    );
+    assert_eq!(chinese, english);
+
+    let mut given = read("crates/condr-core/src/protocol/calls.rs");
+    given.push_str(&read("crates/condr-server/src/cli.rs"));
+    for entry in std::fs::read_dir(root.join("crates/condr-server/src/cli")).unwrap() {
+        given.push_str(&std::fs::read_to_string(entry.unwrap().path()).unwrap());
+    }
+    let unknown = english
+        .iter()
+        .filter(|code| !given.contains(&format!("\"{code}\"")))
+        .collect::<Vec<_>>();
+    assert!(
+        unknown.is_empty(),
+        "documented codes nothing gives: {unknown:?}"
+    );
+}

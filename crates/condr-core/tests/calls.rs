@@ -2463,3 +2463,57 @@ fn each_update_of_a_tasks_watch_crosses_the_wire_as_it_was_sent() {
     assert_eq!(received, updates);
     watch.forget();
 }
+
+/// The `.rs` files under each crate's `src`, tests left out, appended to `sources`.
+fn read_sources(directory: &std::path::Path, sources: &mut String) {
+    for entry in std::fs::read_dir(directory).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy();
+        if path.is_dir() {
+            if name != "tests" {
+                read_sources(&path, sources);
+            }
+        } else if name.ends_with(".rs") && name != "tests.rs" {
+            sources.push_str(&std::fs::read_to_string(&path).unwrap());
+        }
+    }
+}
+
+/// Whether `text` holds `word` with no identifier character on either side.
+fn holds_word(text: &str, word: &str) -> bool {
+    let part = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+    text.match_indices(word).any(|(at, _)| {
+        !part(text[..at].chars().next_back()) && !part(text[at + word.len()..].chars().next())
+    })
+}
+
+/// ADR 0104: the catalogue names only kinds some code gives, so a kind no longer given
+/// goes with its last use.
+#[test]
+fn every_kind_in_the_catalogue_is_given_outside_it() {
+    let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let calls = std::fs::read_to_string(crates.join("condr-core/src/protocol/calls.rs")).unwrap();
+    let start = calls.find("pub mod kind {").unwrap();
+    let end = start + calls[start..].find("\n}\n").unwrap();
+    let names = calls[start..end]
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("pub const "))
+        .map(|rest| rest.split(':').next().unwrap())
+        .collect::<Vec<_>>();
+    assert!(names.contains(&"STALE_SESSION"), "the catalogue reads");
+
+    let mut sources = String::new();
+    for entry in std::fs::read_dir(&crates).unwrap() {
+        let src = entry.unwrap().path().join("src");
+        if src.is_dir() {
+            read_sources(&src, &mut sources);
+        }
+    }
+    // Its own definitions are no use of a kind.
+    let sources = sources.replacen(&calls[start..end], "", 1);
+    let unused = names
+        .into_iter()
+        .filter(|name| !holds_word(&sources, name))
+        .collect::<Vec<_>>();
+    assert!(unused.is_empty(), "kinds no code gives: {unused:?}");
+}
