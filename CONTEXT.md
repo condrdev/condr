@@ -58,8 +58,12 @@ An ordered, reliable byte stream between a Client and a Server for one forwarded
 _Avoid_: channel, tunnel, pipe
 
 **Call**:
-A Client's request by method, one of a domain's protobuf services, which the Server answers exactly once with the method's response or a Failure (ADR 0104). An engineering term: the interface never says it.
+A Client's request by method, one of a domain's protobuf services, which the Server answers exactly once with the method's response or a Failure, or, for a Watch, once per update until its final answer (ADR 0104). An engineering term: the interface never says it.
 _Avoid_: RPC, command, request message
+
+**Watch**:
+A Call whose method returns a stream: the Server answers with the whole of what it watches, then each change, until its final answer, a Failure or the end of the Client's cancel (ADR 0104). It ends silently with its connection, and the Client opens each again after every Bootstrap. A Workspace's Team log and the Tasks are watched. An engineering term: the interface never says it.
+_Avoid_: subscription (the Session's events), stream (ADR 0061's Stream)
 
 **Failure**:
 Why a Call did not do what it asked: a stable kind for code to branch on, a message for people, and the details a kind adds (ADR 0104). The interface shows the message.
