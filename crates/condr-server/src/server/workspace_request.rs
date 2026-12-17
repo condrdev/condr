@@ -62,14 +62,10 @@ pub(super) fn handle(
             configurations,
             renamed,
         ),
-        WorkspaceRequest::ListDirectory { path } => {
-            files::list_directory(requester, refusal, request_id, workspace_id, path)
-        }
-        WorkspaceRequest::ReadFile { path } => {
-            files::read_file(requester, refusal, request_id, workspace_id, path)
-        }
-        WorkspaceRequest::MutateFile { mutation } => {
-            files::mutate_file(requester, refusal, request_id, workspace_id, mutation)
+        WorkspaceRequest::ListDirectory { .. }
+        | WorkspaceRequest::ReadFile { .. }
+        | WorkspaceRequest::MutateFile { .. } => {
+            unreachable!("the connection serves a 0.3.3 Client's Files requests as Calls")
         }
     }
 }

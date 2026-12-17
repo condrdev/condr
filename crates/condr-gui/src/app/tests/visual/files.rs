@@ -7,11 +7,13 @@ fn readme_answer(this: &mut Condr, workspace_id: WorkspaceId, text: &str) -> Inc
     connection
         .files
         .asked_file(workspace_id, "README.md".into(), request_id);
-    Incoming::Message(condr_core::protocol::ServerMessage::FileContent {
-        request_id,
-        workspace_id,
-        path: relative_path::RelativePathBuf::from("README.md"),
-        result: Ok(condr_core::FileContent::Text {
+    Incoming::Answer(condr_core::protocol::Answer::ReadFile {
+        id: request_id,
+        request: condr_core::protocol::PathRequest {
+            workspace_id,
+            path: "README.md".into(),
+        },
+        outcome: Ok(condr_core::FileContent::Text {
             text: text.to_owned(),
             version: Some(condr_core::file_version(text.as_bytes())),
             lossy: false,

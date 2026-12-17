@@ -5,6 +5,7 @@ use super::*;
 use crate::widgets::chooser::{Chooser, ChooserRow, chooser_footer, render_chooser};
 use crate::widgets::dialogs::field_error;
 use crate::widgets::icons::CondrIconName;
+use condr_core::protocol::{BrowseDirectory, FilesRequest};
 use rust_i18n::t;
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -215,7 +216,7 @@ impl Condr {
         };
         if let Some(request_id) = connection
             .outbox
-            .request(|_, _, request_id| ClientMessage::BrowseDirectory { request_id, path })
+            .call(FilesRequest::BrowseDirectory(BrowseDirectory { path }))
             && let Some(dialog) = self.new_workspace.as_mut()
         {
             dialog.lookup = Some((request_id, lookup));

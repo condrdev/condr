@@ -1,8 +1,8 @@
 //! Calls (ADR 0104): the envelope on the wire, the one answer each is owed, and a 0.3.3
 //! peer's flat members in both directions, compat(0.3.3).
 
-use condr_core::WorkspaceId;
 use condr_core::protocol::*;
+use condr_core::{FileMutation, FileMutationResult, WorkspaceId};
 use std::sync::{Arc, Mutex};
 
 /// A connection's answers, as the Server queued them.
@@ -218,7 +218,7 @@ fn a_0_3_3_clients_flat_request_is_served_as_a_call_and_answered_in_its_own_form
         else {
             panic!("a flat Git request is a Call");
         };
-        assert_eq!(server_id, ServerId(7));
+        assert_eq!(server_id, Some(ServerId(7)));
         let Request::Git(request) = request else {
             panic!("a flat Git request is a Git Call");
         };
@@ -359,7 +359,7 @@ fn a_0_3_3_clients_admin_request_is_answered_as_it_was() {
         let Ok(call) = compat::accept(flat, &sink) else {
             panic!("a flat Admin request is a Call");
         };
-        assert_eq!((call.server_id, call.session_id), (ServerId(7), None));
+        assert_eq!((call.server_id, call.session_id), (Some(ServerId(7)), None));
         served_admin(call)
     };
     let revoke = || ClientMessage::ServerAdmin {
@@ -463,4 +463,221 @@ fn an_admin_call_to_a_0_3_3_server_goes_flat_and_its_answer_finds_it() {
         matches!(compat::reply(revoked(), |_| None), Err(message) if message == revoked()),
         "with no Call of its method in flight it is someone else's"
     );
+}
+
+fn notes_write() -> FileMutationRequest {
+    FileMutationRequest {
+        workspace_id: WorkspaceId::from_u64(4),
+        mutation: FileMutation::Write {
+            path: "notes.txt".into(),
+            text: "two\n".into(),
+            base: Some(1),
+        },
+    }
+}
+
+fn write(id: u64) -> Call {
+    Call {
+        id,
+        server_id: ServerId(7),
+        session_id: SessionId(1),
+        request: FilesRequest::MutateFile(notes_write()).into(),
+    }
+}
+
+/// What the Server hands `FilesService`'s code for `call`.
+fn served_files(call: InboundCall) -> FilesCall {
+    let Request::Files(request) = call.request else {
+        panic!("a Files request is a Files Call");
+    };
+    request.into_call(call.responder)
+}
+
+#[test]
+fn a_file_mutations_conflict_refused_name_and_failure_are_failures_of_their_kinds() {
+    let (sent, sink) = sink();
+    for (id, result) in [
+        (3, FileMutationResult::Done { version: Some(2) }),
+        (4, FileMutationResult::Conflict),
+    ] {
+        let ClientMessage::Call(received) = round_trip(&ClientMessage::Call(write(id))) else {
+            panic!("a Call decodes as a Call");
+        };
+        let FilesCall::MutateFile(request, respond) =
+            served_files(received.inbound(Arc::clone(&sink)))
+        else {
+            panic!("the Call asked to write a file");
+        };
+        assert_eq!(request, notes_write());
+        respond.answer(result.clone().into());
+        let [ServerMessage::Reply(reply)] = &sent.take()[..] else {
+            panic!("one Reply answers the Call");
+        };
+        let ServerMessage::Reply(reply) = round_trip(&ServerMessage::Reply(reply.clone())) else {
+            panic!("a Reply decodes as a Reply");
+        };
+        let Answer::MutateFile { outcome, .. } = write(id).request.answer(reply.id, reply.outcome)
+        else {
+            panic!("the Reply answers the write");
+        };
+        assert_eq!(FileMutationResult::from(outcome), result);
+    }
+
+    let failure = |result| Result::<FileMutationDone, Failure>::from(result).unwrap_err();
+    assert!(failure(FileMutationResult::Conflict).is(kind::CONFLICT));
+    assert_eq!(
+        failure(FileMutationResult::Invalid("a name cannot be empty".into())),
+        Failure::new(kind::INVALID_NAME, "a name cannot be empty")
+    );
+    assert_eq!(
+        failure(FileMutationResult::Failed("permission denied".into())),
+        Failure::new(kind::IO, "permission denied")
+    );
+    // Any other kind failed the mutation, in its own words.
+    assert_eq!(
+        FileMutationResult::from(Err(Failure::new(
+            kind::WORKSPACE_NOT_FOUND,
+            "unknown Workspace"
+        ))),
+        FileMutationResult::Failed("unknown Workspace".into())
+    );
+}
+
+#[test]
+fn a_0_3_3_clients_file_requests_are_answered_with_their_own_replies() {
+    let (sent, sink) = sink();
+    let flat = ClientMessage::Workspace {
+        server_id: ServerId(7),
+        session_id: SessionId(1),
+        request_id: 12,
+        workspace_id: WorkspaceId::from_u64(4),
+        request: WorkspaceRequest::MutateFile {
+            mutation: notes_write().mutation,
+        },
+    };
+    let serve = |flat: ClientMessage| {
+        let Ok(call) = compat::accept(flat, &sink) else {
+            panic!("a flat Files request is a Call");
+        };
+        let FilesCall::MutateFile(request, respond) = served_files(call) else {
+            panic!("the flat request writes a file");
+        };
+        assert_eq!(request, notes_write());
+        respond
+    };
+    serve(flat.clone()).ok(FileMutationDone { version: Some(2) });
+    serve(flat.clone()).fail(Failure::new(kind::CONFLICT, "changed"));
+    serve(flat.clone()).fail(Failure::new(kind::INVALID_NAME, "a name cannot be empty"));
+    serve(flat.clone()).fail(Failure::new(kind::STALE_SESSION, "unknown Session"));
+    drop(serve(flat));
+    let reply = |result| ServerMessage::FileMutated {
+        request_id: 12,
+        workspace_id: WorkspaceId::from_u64(4),
+        result,
+    };
+    assert_eq!(
+        sent.take(),
+        [
+            reply(FileMutationResult::Done { version: Some(2) }),
+            reply(FileMutationResult::Conflict),
+            reply(FileMutationResult::Invalid("a name cannot be empty".into())),
+            reply(FileMutationResult::Failed("unknown Session".into())),
+            reply(FileMutationResult::Failed(Failure::internal().message)),
+        ]
+    );
+
+    // The Root Directory chooser's request names neither the Server nor the Session.
+    let browse = ClientMessage::BrowseDirectory {
+        request_id: 13,
+        path: "/srv".into(),
+    };
+    let Ok(call) = compat::accept(browse, &sink) else {
+        panic!("a flat Files request is a Call");
+    };
+    assert_eq!((call.server_id, call.session_id), (None, None));
+    let FilesCall::BrowseDirectory(request, respond) = served_files(call) else {
+        panic!("the flat request browses a directory");
+    };
+    assert_eq!(request.path, std::path::Path::new("/srv"));
+    respond.fail(Failure::new(kind::IO, "No such file or directory"));
+    assert_eq!(
+        sent.take(),
+        [ServerMessage::BrowsedDirectory {
+            request_id: 13,
+            result: Err("No such file or directory".into()),
+        }]
+    );
+}
+
+#[test]
+fn a_file_call_to_a_0_3_3_server_goes_flat_and_its_reply_keeps_its_kind() {
+    assert_eq!(
+        compat::request(&write(21)),
+        Some(ClientMessage::Workspace {
+            server_id: ServerId(7),
+            session_id: SessionId(1),
+            request_id: 21,
+            workspace_id: WorkspaceId::from_u64(4),
+            request: WorkspaceRequest::MutateFile {
+                mutation: notes_write().mutation,
+            },
+        })
+    );
+    let answer = |result| {
+        let flat = ServerMessage::FileMutated {
+            request_id: 21,
+            workspace_id: WorkspaceId::from_u64(4),
+            result,
+        };
+        let Ok(Reply { id, outcome }) = compat::reply(flat, |_| None) else {
+            panic!("a flat file mutation reply answers a Call");
+        };
+        let Answer::MutateFile {
+            id: 21, outcome, ..
+        } = write(21).request.answer(id, outcome)
+        else {
+            panic!("the flat reply answers the write");
+        };
+        outcome
+    };
+    assert_eq!(
+        answer(FileMutationResult::Done { version: Some(2) }),
+        Ok(FileMutationDone { version: Some(2) })
+    );
+    assert!(
+        answer(FileMutationResult::Conflict)
+            .unwrap_err()
+            .is(kind::CONFLICT)
+    );
+    assert_eq!(
+        answer(FileMutationResult::Invalid("a name cannot be empty".into())),
+        Err(Failure::new(kind::INVALID_NAME, "a name cannot be empty"))
+    );
+    assert_eq!(
+        answer(FileMutationResult::Failed("permission denied".into())),
+        Err(Failure::new(kind::IO, "permission denied"))
+    );
+
+    let browse = Call {
+        request: FilesRequest::BrowseDirectory(BrowseDirectory {
+            path: "/srv".into(),
+        })
+        .into(),
+        ..write(22)
+    };
+    assert_eq!(
+        compat::request(&browse),
+        Some(ClientMessage::BrowseDirectory {
+            request_id: 22,
+            path: "/srv".into(),
+        })
+    );
+    let flat = ServerMessage::BrowsedDirectory {
+        request_id: 22,
+        result: Err("gone".into()),
+    };
+    let Ok(Reply { id: 22, outcome }) = compat::reply(flat, |_| None) else {
+        panic!("a flat browse reply answers its Call");
+    };
+    assert_eq!(outcome, Err(Failure::new(kind::REJECTED, "gone")));
 }

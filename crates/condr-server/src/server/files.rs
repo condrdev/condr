@@ -5,16 +5,37 @@
 
 use super::workspace_git::requests::holding;
 use super::*;
+use condr_core::protocol::{
+    BrowseDirectory, Failure, FileMutationDone, FileMutationRequest, FilesCall, PathRequest,
+    Respond, kind,
+};
+use condr_core::{BrowsedDirectory, DirectoryListing, FileContent};
+
+/// `FilesService` (ADR 0104).
+pub(super) fn serve(requester: &Requester, call: FilesCall) -> bool {
+    match call {
+        FilesCall::ListDirectory(request, respond) => list_directory(requester, request, respond),
+        FilesCall::ReadFile(request, respond) => read_file(requester, request, respond),
+        FilesCall::MutateFile(request, respond) => mutate_file(requester, request, respond),
+        FilesCall::BrowseDirectory(request, respond) => {
+            browse_directory(requester, request, respond)
+        }
+    }
+}
+
+/// The disk refused a read.
+fn io(message: String) -> Failure {
+    Failure::new(kind::IO, message)
+}
 
 /// `ListDirectory`: one level of a Workspace's tree, dimmed by the ignore rules of the
 /// repository the directory is in, if any (ADR 0073).
-pub(super) fn list_directory(
+fn list_directory(
     requester: &Requester,
-    refusal: WorkspaceRefusal,
-    request_id: u64,
-    workspace_id: WorkspaceId,
-    path: RelativePathBuf,
+    request: PathRequest,
+    respond: Respond<DirectoryListing>,
 ) -> bool {
+    let PathRequest { workspace_id, path } = request;
     let (root, repository) = {
         let state = requester.state.lock().or_abort();
         let root = checked_root(&state, workspace_id);
@@ -25,106 +46,65 @@ pub(super) fn list_directory(
     };
     #[cfg(test)]
     let state = Arc::clone(&requester.state);
-    requester.off_loop(
-        Shutdown::Abandons,
-        move || {
-            #[cfg(test)]
-            RuntimeState::panic_if_injected(&state, "list-directory", workspace_id.as_u64());
-            #[cfg(test)]
-            RuntimeState::hold_if_injected(&state, "list-directory", workspace_id.as_u64());
-            let result = root.and_then(|root| {
-                let mut listing = condr_core::list_directory(&root, &path)?;
-                if let Some(repository) = repository {
-                    repository.mark_ignored(&path, &mut listing);
-                }
-                Ok(listing)
-            });
-            ServerMessage::Directory {
-                request_id,
-                workspace_id,
-                path,
-                result,
-            }
-        },
-        move |error| refusal.answer(error),
-    )
+    requester.off_loop_call(Shutdown::Abandons, respond, move || {
+        #[cfg(test)]
+        RuntimeState::panic_if_injected(&state, "list-directory", workspace_id.as_u64());
+        #[cfg(test)]
+        RuntimeState::hold_if_injected(&state, "list-directory", workspace_id.as_u64());
+        let root = root.map_err(unknown_workspace)?;
+        let mut listing = condr_core::list_directory(&root, &path).map_err(io)?;
+        if let Some(repository) = repository {
+            repository.mark_ignored(&path, &mut listing);
+        }
+        Ok(listing)
+    })
 }
 
 /// `ReadFile`: one file for the Preview Pane.
-pub(super) fn read_file(
-    requester: &Requester,
-    refusal: WorkspaceRefusal,
-    request_id: u64,
-    workspace_id: WorkspaceId,
-    path: RelativePathBuf,
-) -> bool {
+fn read_file(requester: &Requester, request: PathRequest, respond: Respond<FileContent>) -> bool {
+    let PathRequest { workspace_id, path } = request;
     let root = workspace_root(&requester.state, workspace_id);
     #[cfg(test)]
     let state = Arc::clone(&requester.state);
-    requester.off_loop(
-        Shutdown::Abandons,
-        move || {
-            #[cfg(test)]
-            RuntimeState::panic_if_injected(&state, "read-file", workspace_id.as_u64());
-            let result = root.and_then(|root| condr_core::read_file(&root, &path));
-            ServerMessage::FileContent {
-                request_id,
-                workspace_id,
-                path,
-                result,
-            }
-        },
-        move |error| refusal.answer(error),
-    )
+    requester.off_loop_call(Shutdown::Abandons, respond, move || {
+        #[cfg(test)]
+        RuntimeState::panic_if_injected(&state, "read-file", workspace_id.as_u64());
+        condr_core::read_file(&root.map_err(unknown_workspace)?, &path).map_err(io)
+    })
 }
 
 /// `MutateFile`: a write, or a new, renamed or deleted entry. A recursive delete can take
 /// long; stopping waits for it, so a rename it records reaches the Snapshot (ADR 0053).
-pub(super) fn mutate_file(
+fn mutate_file(
     requester: &Requester,
-    refusal: WorkspaceRefusal,
-    request_id: u64,
-    workspace_id: WorkspaceId,
-    mutation: FileMutation,
+    request: FileMutationRequest,
+    respond: Respond<FileMutationDone>,
 ) -> bool {
-    let state = Arc::clone(&requester.state);
-    let answer = move |result| ServerMessage::FileMutated {
-        request_id,
+    let FileMutationRequest {
         workspace_id,
-        result,
-    };
-    requester.off_loop(
-        Shutdown::Waits,
-        move || {
-            #[cfg(test)]
-            RuntimeState::hold_if_injected(&state, "mutate-file", workspace_id.as_u64());
-            answer(match workspace_root(&state, workspace_id) {
-                Ok(root) => {
-                    let result = condr_core::mutate_file(&root, &mutation);
-                    files_mutated(&state, workspace_id, &mutation, &result);
-                    result
-                }
-                Err(error) => FileMutationResult::Failed(error),
-            })
-        },
-        move |error| refusal.answer(error),
-    )
+        mutation,
+    } = request;
+    let state = Arc::clone(&requester.state);
+    requester.off_loop_call(Shutdown::Waits, respond, move || {
+        #[cfg(test)]
+        RuntimeState::hold_if_injected(&state, "mutate-file", workspace_id.as_u64());
+        let root = workspace_root(&state, workspace_id).map_err(unknown_workspace)?;
+        let result = condr_core::mutate_file(&root, &mutation);
+        files_mutated(&state, workspace_id, &mutation, &result);
+        result.into()
+    })
 }
 
 /// `BrowseDirectory`: the subdirectories of any path on the Server's machine, for choosing
 /// a Root Directory.
-pub(super) fn browse_directory(requester: &Requester, request_id: u64, path: PathBuf) -> bool {
-    requester.off_loop(
-        Shutdown::Abandons,
-        move || ServerMessage::BrowsedDirectory {
-            request_id,
-            result: condr_core::browse_directory(&path),
-        },
-        move |error| ServerMessage::BrowsedDirectory {
-            request_id,
-            result: Err(error),
-        },
-    )
+fn browse_directory(
+    requester: &Requester,
+    request: BrowseDirectory,
+    respond: Respond<BrowsedDirectory>,
+) -> bool {
+    requester.off_loop_call(Shutdown::Abandons, respond, move || {
+        condr_core::browse_directory(&request.path).map_err(io)
+    })
 }
 
 /// `RefreshWorkspace` (ADR 0046): the forced scan a file mutation asks for (ADR 0045), so

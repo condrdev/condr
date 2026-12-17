@@ -3,7 +3,7 @@
 
 use super::{Fetched, ResourcePath};
 use crate::app::outbox::Outbox;
-use condr_core::protocol::WorkspaceRequest;
+use condr_core::protocol::{FilesRequest, PathRequest};
 use condr_core::{DirectoryListing, FileContent, WorkspaceId};
 use relative_path::{RelativePath, RelativePathBuf};
 use std::collections::HashSet;
@@ -45,10 +45,10 @@ impl DeviceFiles {
         workspace_id: WorkspaceId,
         path: RelativePathBuf,
     ) {
-        if let Some(request_id) = outbox.workspace(
+        if let Some(request_id) = outbox.call(FilesRequest::ListDirectory(PathRequest {
             workspace_id,
-            WorkspaceRequest::ListDirectory { path: path.clone() },
-        ) {
+            path: path.clone(),
+        })) {
             self.directories.asked((workspace_id, path), request_id);
         }
     }
@@ -84,10 +84,10 @@ impl DeviceFiles {
         workspace_id: WorkspaceId,
         path: RelativePathBuf,
     ) {
-        if let Some(request_id) = outbox.workspace(
+        if let Some(request_id) = outbox.call(FilesRequest::ReadFile(PathRequest {
             workspace_id,
-            WorkspaceRequest::ReadFile { path: path.clone() },
-        ) {
+            path: path.clone(),
+        })) {
             self.files.asked((workspace_id, path), request_id);
         }
     }

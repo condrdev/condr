@@ -1,8 +1,12 @@
 //! A Workspace's files on the wire (ADR 0045, 0046), and the directories a Client browses on
-//! the Server. The listings and contents they carry are Session types, in `session.rs`.
+//! the Server: `FilesService`'s messages (ADR 0104). The listings and contents they carry
+//! are Session types, in `session.rs`.
 
 use super::*;
-use crate::{BrowsedDirectory, FileKind, FileMutation, FileMutationResult};
+use crate::protocol::calls::{self as domain, CallPayload};
+use crate::{
+    BrowsedDirectory, DirectoryListing, FileContent, FileKind, FileMutation, FileMutationResult,
+};
 
 pub(super) fn encode_mutation(mutation: &FileMutation) -> file_mutation_request::Mutation {
     use file_mutation_request::Mutation;
@@ -96,4 +100,114 @@ pub(super) fn decode_browsed_directory(
         parent: browsed.parent.map(PathBuf::from),
         listing: required(browsed.listing, "directory listing")?.try_into()?,
     })
+}
+
+// `FilesService`'s messages (ADR 0104). A request's `server_id`, `session_id` and
+// `request_id` belong to its flat member, compat(0.3.3): a Call carries its own.
+
+impl CallPayload for domain::PathRequest {
+    type Wire = PathRequest;
+
+    fn to_wire(&self) -> Result<PathRequest, String> {
+        Ok(PathRequest {
+            workspace_id: self.workspace_id.as_u64(),
+            path: self.path.to_string(),
+            ..Default::default()
+        })
+    }
+
+    fn from_wire(m: PathRequest) -> WireResult<Self> {
+        Ok(Self {
+            workspace_id: workspace(m.workspace_id),
+            path: relative_path(m.path)?,
+        })
+    }
+}
+
+impl CallPayload for domain::FileMutationRequest {
+    type Wire = FileMutationRequest;
+
+    fn to_wire(&self) -> Result<FileMutationRequest, String> {
+        Ok(FileMutationRequest {
+            workspace_id: self.workspace_id.as_u64(),
+            mutation: Some(encode_mutation(&self.mutation)),
+            ..Default::default()
+        })
+    }
+
+    fn from_wire(m: FileMutationRequest) -> WireResult<Self> {
+        Ok(Self {
+            workspace_id: workspace(m.workspace_id),
+            mutation: decode_mutation(member(m.mutation)?)?,
+        })
+    }
+}
+
+impl CallPayload for domain::BrowseDirectory {
+    type Wire = super::BrowseDirectory;
+
+    fn to_wire(&self) -> Result<super::BrowseDirectory, String> {
+        Ok(super::BrowseDirectory {
+            path: path_text(&self.path)?,
+            ..Default::default()
+        })
+    }
+
+    fn from_wire(m: super::BrowseDirectory) -> WireResult<Self> {
+        Ok(Self {
+            path: PathBuf::from(m.path),
+        })
+    }
+}
+
+impl CallPayload for DirectoryListing {
+    type Wire = super::DirectoryListing;
+
+    fn to_wire(&self) -> Result<super::DirectoryListing, String> {
+        Ok(self.into())
+    }
+
+    fn from_wire(wire: super::DirectoryListing) -> WireResult<Self> {
+        wire.try_into()
+    }
+}
+
+impl CallPayload for FileContent {
+    type Wire = super::FileContent;
+
+    fn to_wire(&self) -> Result<super::FileContent, String> {
+        Ok(self.into())
+    }
+
+    fn from_wire(wire: super::FileContent) -> WireResult<Self> {
+        wire.try_into()
+    }
+}
+
+impl CallPayload for domain::FileMutationDone {
+    type Wire = FileMutationDone;
+
+    fn to_wire(&self) -> Result<FileMutationDone, String> {
+        Ok(FileMutationDone {
+            version: self.version,
+        })
+    }
+
+    fn from_wire(wire: FileMutationDone) -> WireResult<Self> {
+        Ok(Self {
+            version: wire.version,
+        })
+    }
+}
+
+impl CallPayload for BrowsedDirectory {
+    type Wire = super::BrowsedDirectory;
+
+    fn to_wire(&self) -> Result<super::BrowsedDirectory, String> {
+        encode_browsed_directory(self)
+    }
+
+    fn from_wire(wire: super::BrowsedDirectory) -> WireResult<Self> {
+        decode_browsed_directory(wire)
+    }
 }

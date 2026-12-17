@@ -11,19 +11,24 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 mod admin;
+mod files;
 mod git;
 
 pub use admin::{
     DeviceRevoked, RevokeDevice, SaveListen, SaveP2p, ServerClients, ServerInvite, ServerStatus,
     SetServerSettings,
 };
+pub use files::{BrowseDirectory, FileMutationDone, FileMutationRequest, PathRequest};
 pub use git::{
     GitBranchesRequest, GitCommitBranchesRequest, GitCommitRequest, GitDiffRequest, GitLogRequest,
     GitOldFileRequest,
 };
 
 // The responses' domain types; a message whose domain type has another name is aliased.
-use crate::{CommitDetails, FileDiff, GitBranches, GitLog, OldFile};
+use crate::{
+    BrowsedDirectory, CommitDetails, DirectoryListing, FileContent, FileDiff, GitBranches, GitLog,
+    OldFile,
+};
 /// The full ref names `GetGitCommitBranches` answers.
 pub type BranchNames = Vec<String>;
 
@@ -134,8 +139,14 @@ pub mod kind {
     /// What the request needs is off, such as an invite with neither Direct nor
     /// Peer-to-peer.
     pub const UNAVAILABLE: &str = "unavailable";
-    /// The Server's own files failed it: `config.toml`, its identity, a process it starts.
+    /// The disk failed it: a Workspace's file or directory, one on the Server's machine,
+    /// or the Server's own `config.toml`, its identity, a process it starts.
     pub const IO: &str = "io";
+    /// A write whose file no longer has the version it started from (ADR 0045).
+    pub const CONFLICT: &str = "conflict";
+    /// A name or entry a file mutation does not take, which a dialog shows under its field
+    /// (ADR 0020).
+    pub const INVALID_NAME: &str = "invalid_name";
 }
 
 /// Where a Server's answers to one connection go.
@@ -146,7 +157,8 @@ pub trait ReplySink: Send + Sync {
 
 /// A Call as the Server serves it, in whichever form it arrived.
 pub struct InboundCall {
-    pub server_id: ServerId,
+    /// `None`: a 0.3.3 Client's `BrowseDirectory`, which names neither, compat(0.3.3).
+    pub server_id: Option<ServerId>,
     /// `None`: a 0.3.3 Client's flat member that names no Session, compat(0.3.3).
     pub session_id: Option<SessionId>,
     pub request: Request,
@@ -157,7 +169,7 @@ impl Call {
     /// This Call, answered with a [`Reply`] to `sink`.
     pub fn inbound(self, sink: Arc<dyn ReplySink>) -> InboundCall {
         InboundCall {
-            server_id: self.server_id,
+            server_id: Some(self.server_id),
             session_id: Some(self.session_id),
             request: self.request,
             responder: Responder::call(self.id, sink),

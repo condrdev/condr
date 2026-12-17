@@ -7,6 +7,20 @@ package condr.v1;
 import "condr/v1/handshake.proto";
 import "condr/v1/session.proto";
 
+// A Workspace's files and the directories of the Server's machine (ADR 0104). Each request
+// message's `server_id`, `session_id` and `request_id` are only those of its flat
+// `ClientMessage` member, compat(0.3.3): a Call carries its own.
+service FilesService {
+  // One level of a Workspace's tree for the Files view (ADR 0018).
+  rpc ListDirectory(PathRequest) returns (DirectoryListing);
+  // One file for the Preview Pane (ADR 0018).
+  rpc ReadFile(PathRequest) returns (FileContent);
+  // Writes a file, or creates, renames or deletes an entry (ADR 0045).
+  rpc MutateFile(FileMutationRequest) returns (FileMutationDone);
+  // The subdirectories of any path on the Server's machine, for choosing a Root Directory.
+  rpc BrowseDirectory(.condr.v1.BrowseDirectory) returns (BrowsedDirectory);
+}
+
 // Rescans a Workspace's files and Git status now, as its watcher would (ADR 0046). There
 // is no reply: `WorkspaceFilesChanged` follows the scan.
 message RefreshWorkspace {

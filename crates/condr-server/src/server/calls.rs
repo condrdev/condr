@@ -18,10 +18,11 @@ pub(super) fn serve(requester: &Requester, call: InboundCall) -> bool {
         request,
         responder,
     } = call;
-    let checked = match session_id {
-        Some(session_id) => addressed(&requester.state, server_id, session_id),
-        // A 0.3.3 Client's request that names only the Server, compat(0.3.3).
-        None => served_here(&requester.state, server_id),
+    let checked = match (server_id, session_id) {
+        (Some(server_id), Some(session_id)) => addressed(&requester.state, server_id, session_id),
+        // A 0.3.3 Client's request that names only the Server, or neither, compat(0.3.3).
+        (Some(server_id), None) => served_here(&requester.state, server_id),
+        (None, _) => Ok(()),
     };
     if let Err(message) = checked {
         return responder.fail(Failure::new(kind::STALE_SESSION, message));
@@ -30,6 +31,7 @@ pub(super) fn serve(requester: &Requester, call: InboundCall) -> bool {
         Request::Git(request) => {
             workspace_git::requests::serve(requester, request.into_call(responder))
         }
+        Request::Files(request) => files::serve(requester, request.into_call(responder)),
         Request::Admin(request) => admin::serve(requester, request.into_call(responder)),
     }
 }

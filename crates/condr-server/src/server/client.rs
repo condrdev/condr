@@ -501,8 +501,8 @@ pub(super) fn handle_client(
                 session_id,
                 workspace_id,
             } => workspace_request::refresh(&requester, server_id, session_id, workspace_id),
-            ClientMessage::BrowseDirectory { request_id, path } => {
-                files::browse_directory(&requester, request_id, path)
+            ClientMessage::BrowseDirectory { .. } => {
+                unreachable!("the connection serves a 0.3.3 Client's Files requests as Calls")
             }
             ClientMessage::Agent {
                 server_id,

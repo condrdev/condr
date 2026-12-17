@@ -1,6 +1,7 @@
 use super::*;
 use condr_core::protocol::{
-    AdminRequest, Answer, Call, EncodedPayload, Failure, GitOldFileRequest, GitRequest, Reply, kind,
+    AdminRequest, Answer, BrowseDirectory, Call, EncodedPayload, Failure, FileMutationRequest,
+    FilesRequest, GitOldFileRequest, GitRequest, PathRequest, Reply, kind,
 };
 
 /// ADR 0104: a Call is answered once, with its method's response or a Failure whose kind
@@ -104,6 +105,76 @@ fn a_call_is_answered_once_with_its_response_or_a_failure_of_a_kind() {
 
     handle.stop();
     drop(stream);
+    thread.join().unwrap().unwrap();
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// ADR 0104: a Files Call reads a Workspace's file, a write that started from another
+/// version fails with `conflict` and leaves the file as it was, and the Root Directory
+/// chooser's look at the Server's machine is a Call too.
+#[test]
+fn a_files_call_reads_a_file_and_a_stale_write_fails_with_a_conflict() {
+    let root = std::env::temp_dir().join(format!(
+        "condr-server-files-calls-{}-{}",
+        std::process::id(),
+        unique_suffix()
+    ));
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("notes.txt"), "one\n").unwrap();
+
+    let (handle, endpoint, thread) = start();
+    let mut connection = ClientConnection::connect(&endpoint, "files-calls").unwrap();
+    let workspace_id = handle
+        .state
+        .lock()
+        .unwrap()
+        .session
+        .create_workspace(root.clone())
+        .unwrap();
+    let Answer::ReadFile {
+        outcome: Ok(condr_core::FileContent::Text { text, .. }),
+        ..
+    } = connection
+        .call(FilesRequest::ReadFile(PathRequest {
+            workspace_id,
+            path: "notes.txt".into(),
+        }))
+        .unwrap()
+    else {
+        panic!("the file is read");
+    };
+    assert_eq!(text, "one\n");
+
+    let stale = FileMutationRequest {
+        workspace_id,
+        mutation: condr_core::FileMutation::Write {
+            path: "notes.txt".into(),
+            text: "two\n".into(),
+            base: Some(condr_core::file_version(b"zero\n")),
+        },
+    };
+    let answer = connection.call(FilesRequest::MutateFile(stale)).unwrap();
+    assert!(answer.failure().unwrap().is(kind::CONFLICT));
+    assert_eq!(
+        std::fs::read_to_string(root.join("notes.txt")).unwrap(),
+        "one\n"
+    );
+
+    let Answer::BrowseDirectory {
+        outcome: Ok(browsed),
+        ..
+    } = connection
+        .call(FilesRequest::BrowseDirectory(BrowseDirectory {
+            path: root.clone(),
+        }))
+        .unwrap()
+    else {
+        panic!("the directory is browsed");
+    };
+    assert_eq!(browsed.path, root);
+
+    handle.stop();
+    drop(connection);
     thread.join().unwrap().unwrap();
     let _ = std::fs::remove_dir_all(root);
 }

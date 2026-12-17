@@ -6,7 +6,7 @@
 use super::*;
 use crate::widgets::dialogs::field_error;
 use condr_core::GitBranches;
-use condr_core::protocol::RepositorySettings;
+use condr_core::protocol::{BrowseDirectory, FilesRequest, RepositorySettings};
 use condr_core::{WorktreeFolder, WorktreeSetup};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectItem, SelectState};
@@ -536,10 +536,9 @@ impl Condr {
         if let Some(request_id) =
             connection
                 .outbox
-                .request(|_, _, request_id| ClientMessage::BrowseDirectory {
-                    request_id,
+                .call(FilesRequest::BrowseDirectory(BrowseDirectory {
                     path: location,
-                })
+                }))
         {
             form.borrow_mut().lookup = Some(request_id);
         }

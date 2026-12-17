@@ -115,6 +115,58 @@ impl Condr {
                 ),
                 ..IncomingEffect::default()
             },
+            Answer::ListDirectory {
+                id,
+                request,
+                outcome,
+            } => {
+                if !self.connections[index].files.directory_answered(
+                    request.workspace_id,
+                    request.path,
+                    id,
+                    outcome.map_err(message),
+                ) {
+                    return IncomingEffect::default();
+                }
+                IncomingEffect {
+                    notify: true,
+                    ..IncomingEffect::default()
+                }
+            }
+            Answer::ReadFile {
+                id,
+                request,
+                outcome,
+            } => {
+                if !self.connections[index].files.file_answered(
+                    request.workspace_id,
+                    request.path,
+                    id,
+                    outcome.map_err(message),
+                ) {
+                    return IncomingEffect::default();
+                }
+                IncomingEffect {
+                    rebuild: self.presents(key),
+                    notify: true,
+                    ..IncomingEffect::default()
+                }
+            }
+            // The features tell a conflict, a refused name and a failure apart by result.
+            Answer::MutateFile { id, outcome, .. } => {
+                self.file_mutated(key, id, outcome.into(), cx);
+                IncomingEffect {
+                    notify: true,
+                    ..IncomingEffect::default()
+                }
+            }
+            Answer::BrowseDirectory { id, outcome, .. } => {
+                self.browsed_directory_answered(key, id, outcome.map_err(message), cx);
+                IncomingEffect {
+                    notify: true,
+                    ..IncomingEffect::default()
+                }
+            }
             Answer::GetServerStatus { outcome, .. } => {
                 self.admin_answered(index, outcome.map(AdminResponse::GetServerStatus), cx)
             }
@@ -286,6 +338,10 @@ impl Condr {
             | ServerMessage::GitCommit { .. }
             | ServerMessage::GitBranches { .. }
             | ServerMessage::GitCommitBranches { .. }
+            | ServerMessage::Directory { .. }
+            | ServerMessage::FileContent { .. }
+            | ServerMessage::FileMutated { .. }
+            | ServerMessage::BrowsedDirectory { .. }
             | ServerMessage::Reply(_) => IncomingEffect::default(),
             ServerMessage::WorktreeReady { copy_failures, .. } => {
                 self.worktree_ready(copy_failures, cx);
@@ -317,61 +373,6 @@ impl Condr {
                 ),
                 ..IncomingEffect::default()
             },
-            ServerMessage::Directory {
-                request_id,
-                workspace_id,
-                path,
-                result,
-            } => {
-                if !self.connections[index].files.directory_answered(
-                    workspace_id,
-                    path,
-                    request_id,
-                    result,
-                ) {
-                    return IncomingEffect::default();
-                }
-                IncomingEffect {
-                    notify: true,
-                    ..IncomingEffect::default()
-                }
-            }
-            ServerMessage::FileContent {
-                request_id,
-                workspace_id,
-                path,
-                result,
-            } => {
-                if !self.connections[index].files.file_answered(
-                    workspace_id,
-                    path,
-                    request_id,
-                    result,
-                ) {
-                    return IncomingEffect::default();
-                }
-                IncomingEffect {
-                    rebuild: self.presents(key),
-                    notify: true,
-                    ..IncomingEffect::default()
-                }
-            }
-            ServerMessage::FileMutated {
-                request_id, result, ..
-            } => {
-                self.file_mutated(key, request_id, result, cx);
-                IncomingEffect {
-                    notify: true,
-                    ..IncomingEffect::default()
-                }
-            }
-            ServerMessage::BrowsedDirectory { request_id, result } => {
-                self.browsed_directory_answered(key, request_id, result, cx);
-                IncomingEffect {
-                    notify: true,
-                    ..IncomingEffect::default()
-                }
-            }
             ServerMessage::TerminalCopied { text, .. } => {
                 if let Some(text) = text {
                     self.write_terminal_copy(text, cx);

@@ -36,23 +36,39 @@ pub fn accept(
         } => {
             let (request, legacy) =
                 accept_workspace(server_id, session_id, request_id, workspace_id, request)?;
-            (server_id, Some(session_id), request, legacy)
+            (Some(server_id), Some(session_id), request, legacy)
         }
         // The Server's own requests name no Session.
-        ClientMessage::ServerAdmin { server_id, command } => {
-            (server_id, None, accept_admin(command), legacy(admin_answer))
-        }
+        ClientMessage::ServerAdmin { server_id, command } => (
+            Some(server_id),
+            None,
+            accept_admin(command),
+            legacy(admin_answer),
+        ),
         ClientMessage::SetServerSettings { server_id, setting } => (
-            server_id,
+            Some(server_id),
             None,
             AdminRequest::SetServerSetting(SetServerSettings { setting }).into(),
             legacy(admin_answer),
         ),
         ClientMessage::StopServer { server_id } => (
-            server_id,
+            Some(server_id),
             None,
             AdminRequest::StopServer(()).into(),
             legacy(admin_answer),
+        ),
+        // The Root Directory chooser's look at the Server's machine names neither.
+        ClientMessage::BrowseDirectory { request_id, path } => (
+            None,
+            None,
+            FilesRequest::BrowseDirectory(BrowseDirectory { path }).into(),
+            heard(move |outcome| ServerMessage::BrowsedDirectory {
+                request_id,
+                result: legacy_result(outcome, |response| match response {
+                    Response::Files(FilesResponse::BrowseDirectory(browsed)) => Some(browsed),
+                    _ => None,
+                }),
+            }),
         ),
         message => return Err(message),
     };
@@ -192,6 +208,55 @@ fn accept_workspace(
                 }),
             }),
         ),
+        WorkspaceRequest::ListDirectory { path } => (
+            FilesRequest::ListDirectory(PathRequest {
+                workspace_id,
+                path: path.clone(),
+            })
+            .into(),
+            heard(move |outcome| ServerMessage::Directory {
+                request_id,
+                workspace_id,
+                path,
+                result: legacy_result(outcome, |response| match response {
+                    Response::Files(FilesResponse::ListDirectory(listing)) => Some(listing),
+                    _ => None,
+                }),
+            }),
+        ),
+        WorkspaceRequest::ReadFile { path } => (
+            FilesRequest::ReadFile(PathRequest {
+                workspace_id,
+                path: path.clone(),
+            })
+            .into(),
+            heard(move |outcome| ServerMessage::FileContent {
+                request_id,
+                workspace_id,
+                path,
+                result: legacy_result(outcome, |response| match response {
+                    Response::Files(FilesResponse::ReadFile(content)) => Some(content),
+                    _ => None,
+                }),
+            }),
+        ),
+        // Its reply tells a conflict, a refused name and a failure apart by variant.
+        WorkspaceRequest::MutateFile { mutation } => (
+            FilesRequest::MutateFile(FileMutationRequest {
+                workspace_id,
+                mutation,
+            })
+            .into(),
+            heard(move |outcome| ServerMessage::FileMutated {
+                request_id,
+                workspace_id,
+                result: legacy_outcome(outcome, |response| match response {
+                    Response::Files(FilesResponse::MutateFile(done)) => Some(done),
+                    _ => None,
+                })
+                .into(),
+            }),
+        ),
         request => {
             return Err(ClientMessage::Workspace {
                 server_id,
@@ -263,11 +328,16 @@ fn legacy_result<T>(
     outcome: Result<Response, Failure>,
     pick: fn(Response) -> Option<T>,
 ) -> Result<T, String> {
-    match outcome {
-        // A Respond answers only as its own method, so `pick` always finds it.
-        Ok(response) => pick(response).ok_or_else(|| Failure::internal().message),
-        Err(failure) => Err(failure.message),
-    }
+    legacy_outcome(outcome, pick).map_err(|failure| failure.message)
+}
+
+/// The method's own response out of `outcome`.
+fn legacy_outcome<T>(
+    outcome: Result<Response, Failure>,
+    pick: fn(Response) -> Option<T>,
+) -> Result<T, Failure> {
+    // A Respond answers only as its own method, so `pick` always finds it.
+    outcome.and_then(|response| pick(response).ok_or_else(Failure::internal))
 }
 
 /// What a 0.3.3 Server takes for `call`: its flat member, with the Call's id as the
@@ -288,6 +358,7 @@ pub fn request(call: &Call) -> Option<ClientMessage> {
     };
     let request = match request {
         Request::Git(request) => request,
+        Request::Files(request) => return Some(files_request(id, request, workspace)),
         Request::Admin(request) => return Some(admin_request(server_id, request)),
     };
     Some(match request {
@@ -342,6 +413,31 @@ pub fn request(call: &Call) -> Option<ClientMessage> {
     })
 }
 
+/// A Workspace's flat member, made by `workspace`, or `BrowseDirectory`, which names
+/// neither the Server nor the Session.
+fn files_request(
+    id: u64,
+    request: FilesRequest,
+    workspace: impl FnOnce(WorkspaceId, WorkspaceRequest) -> ClientMessage,
+) -> ClientMessage {
+    match request {
+        FilesRequest::ListDirectory(PathRequest { workspace_id, path }) => {
+            workspace(workspace_id, WorkspaceRequest::ListDirectory { path })
+        }
+        FilesRequest::ReadFile(PathRequest { workspace_id, path }) => {
+            workspace(workspace_id, WorkspaceRequest::ReadFile { path })
+        }
+        FilesRequest::MutateFile(FileMutationRequest {
+            workspace_id,
+            mutation,
+        }) => workspace(workspace_id, WorkspaceRequest::MutateFile { mutation }),
+        FilesRequest::BrowseDirectory(BrowseDirectory { path }) => ClientMessage::BrowseDirectory {
+            request_id: id,
+            path,
+        },
+    }
+}
+
 /// `ServerAdmin`, `SetServerSettings` or `StopServer`, which name only the Server.
 fn admin_request(server_id: ServerId, request: AdminRequest) -> ClientMessage {
     let command = match request {
@@ -365,7 +461,8 @@ fn admin_request(server_id: ServerId, request: AdminRequest) -> ClientMessage {
 /// A 0.3.3 Server's reply as the [`Reply`] to the Call it answers, or the message back
 /// when it is not one: the Call whose id it carries, or for a `ServerAdmin` answer, which
 /// carries none, the oldest of its method that `in_flight` finds. Its error is only a
-/// message, so its kind is [`kind::REJECTED`].
+/// message, so its kind is [`kind::REJECTED`], but for a file mutation's, whose variant
+/// names its kind.
 #[allow(clippy::result_large_err)]
 pub fn reply(
     message: ServerMessage,
@@ -423,19 +520,38 @@ pub fn reply(
         ServerMessage::GitCommitBranches {
             request_id, result, ..
         } => legacy_reply(request_id, result),
+        ServerMessage::Directory {
+            request_id, result, ..
+        } => legacy_reply(request_id, result),
+        ServerMessage::FileContent {
+            request_id, result, ..
+        } => legacy_reply(request_id, result),
+        ServerMessage::FileMutated {
+            request_id, result, ..
+        } => answered(
+            request_id,
+            Result::<FileMutationDone, Failure>::from(result),
+        ),
+        ServerMessage::BrowsedDirectory { request_id, result } => legacy_reply(request_id, result),
         message => return Err(message),
     })
 }
 
 fn legacy_reply<T: CallPayload>(id: u64, result: Result<T, String>) -> Reply {
+    answered(
+        id,
+        result.map_err(|message| Failure::new(kind::REJECTED, message)),
+    )
+}
+
+fn answered<T: CallPayload>(id: u64, outcome: Result<T, Failure>) -> Reply {
     Reply {
         id,
-        outcome: match result {
-            Ok(response) => encode_payload(&response)
+        outcome: outcome.and_then(|response| {
+            encode_payload(&response)
                 .map(EncodedPayload)
-                .map_err(|error| Failure::new(kind::UNDECODABLE, error)),
-            Err(message) => Err(Failure::new(kind::REJECTED, message)),
-        },
+                .map_err(|error| Failure::new(kind::UNDECODABLE, error))
+        }),
     }
 }
 

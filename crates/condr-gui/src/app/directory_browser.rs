@@ -3,6 +3,7 @@
 //! lists the directory once, and each keystroke filters that listing here.
 
 use super::*;
+use condr_core::protocol::{BrowseDirectory, FilesRequest};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use rust_i18n::t;
 use std::ops::Range;
@@ -212,10 +213,9 @@ impl Condr {
         let Some(request_id) =
             connection
                 .outbox
-                .request(|_, _, request_id| ClientMessage::BrowseDirectory {
-                    request_id,
+                .call(FilesRequest::BrowseDirectory(BrowseDirectory {
                     path: PathBuf::from(&directory),
-                })
+                }))
         else {
             return;
         };

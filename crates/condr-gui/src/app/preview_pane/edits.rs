@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::widgets::choice::{Choice, ChoiceStyle, open_choice};
+use condr_core::protocol::{FileMutationRequest, FilesRequest};
 use condr_core::{FileMutation, FileMutationResult, MAX_FILE_BYTES};
 use rust_i18n::t;
 
@@ -117,7 +118,10 @@ impl Condr {
         let connection = self.connection_mut(key)?;
         let request_id = connection
             .outbox
-            .workspace(workspace_id, WorkspaceRequest::MutateFile { mutation });
+            .call(FilesRequest::MutateFile(FileMutationRequest {
+                workspace_id,
+                mutation,
+            }));
         if request_id.is_none() {
             let label = connection.label.clone();
             self.report_error(t!("files.not_connected", device = label), cx);
