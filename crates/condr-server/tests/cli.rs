@@ -155,6 +155,14 @@ fn workspace_and_tab_commands_drive_a_live_server() {
         err(&endpoint_path, &["tab", "create"])["code"],
         "workspace_not_found"
     );
+    // A Server's Failure prints its kind (ADR 0104): this folder is in no repository.
+    assert_eq!(
+        err(
+            &endpoint_path,
+            &["worktree", "list", "--parent", &workspace_arg]
+        )["code"],
+        "not_in_repository"
+    );
     let tab = ok(
         &endpoint_path,
         &[

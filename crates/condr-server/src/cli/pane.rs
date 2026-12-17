@@ -137,7 +137,7 @@ pub(crate) fn run_pane(device: Option<&str>, command: PaneCommand) -> i32 {
             terminal_pane(&client.session()?, pane_id)?;
             client
                 .read_pane(PaneId::from_u64(pane_id), lines)?
-                .map_err(|failure| CliError::new("io", failure.message))
+                .map_err(CliError::from)
         }) {
             Ok(text) => {
                 if !text.is_empty() {

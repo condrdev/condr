@@ -133,11 +133,7 @@ fn request(client: &mut ClientConnection, request: Request) -> Result<TaskRespon
             "feature_unavailable",
             "this Server keeps no Tasks: it predates them or was built without them",
         )),
-        Err(mut failure) => Err(CliError {
-            step: failure.details.remove("step"),
-            code: failure.kind,
-            message: failure.message,
-        }),
+        Err(failure) => Err(failure.into()),
     }
 }
 
@@ -288,9 +284,7 @@ fn task(
                     .as_deref()
                     .and_then(|root| session.workspace_by_root(root))
                 {
-                    let fetched = client
-                        .git_branches(parent.id(), true, Some(start.clone()))?
-                        .map_err(|failure| CliError::new("rejected", failure.message))?;
+                    let fetched = client.git_branches(parent.id(), true, Some(start.clone()))??;
                     warnings.extend(fetched.fetch_error);
                 }
             }

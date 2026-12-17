@@ -122,9 +122,7 @@ fn worktree(
             let mut warnings = Vec::new();
             if let Some(start) = &from {
                 // A remote start point is only as fresh as its last fetch.
-                let fetched = client
-                    .git_branches(parent, true, Some(start.clone()))?
-                    .map_err(|failure| CliError::new("rejected", failure.message))?;
+                let fetched = client.git_branches(parent, true, Some(start.clone()))??;
                 warnings.extend(fetched.fetch_error);
             }
             let LayoutResult::WorkspaceCreated {
@@ -186,9 +184,7 @@ fn worktree(
         }
         WorktreeCommand::List { parent } => {
             let parent = parent_workspace(client, device, parent)?;
-            let branches = client
-                .git_branches(parent, false, None)?
-                .map_err(|failure| CliError::new("rejected", failure.message))?;
+            let branches = client.git_branches(parent, false, None)??;
             let session = client.session()?;
             let worktrees: Vec<Value> = branches
                 .worktrees

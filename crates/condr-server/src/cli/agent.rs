@@ -176,12 +176,7 @@ pub(super) fn agent(
             continue;
         }
         break response;
-    }
-    .map_err(|failure| CliError {
-        code: failure.kind,
-        message: failure.message,
-        step: None,
-    })?;
+    }?;
     match response {
         AgentResponse::ListAvailableAgents(agents) => Ok(json!({
             "agents": agents.into_iter().map(|entry| json!({

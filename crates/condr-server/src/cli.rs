@@ -15,7 +15,7 @@ mod workspace;
 mod worktree;
 
 use clap::{Subcommand, ValueEnum};
-use condr_core::protocol::{LayoutCommand, LayoutResult, Refusal};
+use condr_core::protocol::{Failure, LayoutCommand, LayoutResult, Refusal};
 use condr_core::{
     AgentKind, AgentState, PaneDirection, PaneEnvironment, PaneId, PaneLayout, Session,
     SplitDirection, Tab, TabId, TerminalCommand, TerminalKey, TerminalKeyEventKind,
@@ -63,6 +63,18 @@ impl CliError {
     }
 }
 
+/// A Server's Failure prints its kind as the code, the name every Client branches on
+/// (ADR 0104), and a Task Start's `step`.
+impl From<Failure> for CliError {
+    fn from(mut failure: Failure) -> Self {
+        Self {
+            step: failure.details.remove("step"),
+            code: failure.kind,
+            message: failure.message,
+        }
+    }
+}
+
 impl From<io::Error> for CliError {
     fn from(error: io::Error) -> Self {
         Self::new("io", error.to_string())
@@ -106,9 +118,7 @@ fn connect_to(endpoint: &Endpoint) -> Result<ClientConnection, CliError> {
 }
 
 fn apply(client: &mut ClientConnection, command: LayoutCommand) -> Result<LayoutResult, CliError> {
-    client
-        .layout(command)?
-        .map_err(|failure| CliError::new("rejected", failure.message))
+    Ok(client.layout(command)??)
 }
 
 /// Runs a command against the target Server's Session and prints its JSON; the

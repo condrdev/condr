@@ -454,7 +454,7 @@ condr device list
 
 ### Common Error Codes
 
-In scripts, parse `error.code` for targeted fault handling:
+In scripts, parse `error.code` for targeted fault handling. A code the Server gives is the kind of its failure, the same name every Condr client acts on; one this table does not list comes with a `message` to show:
 
 | Code | Cause and suggested handling |
 | --- | --- |
@@ -470,3 +470,7 @@ In scripts, parse `error.code` for targeted fault handling:
 | `agent_timeout` | The target state was not reached within the timeout set for `agent start`, `agent prompt` or `agent wait`. |
 | `not_authorized` | This machine's Device key is not on the target device's paired list, or has been revoked. |
 | `local_only` | Tried to run `agent hooks` remotely through `--device`; it only runs locally on the target machine. |
+| `not_in_repository` | `worktree create` or `worktree list` named a Workspace that is in no Git repository. |
+| `git_failed` | Git itself failed, such as on a missing commit or an unreadable object; `message` carries its reason. |
+| `server_stopping` | The Server is stopping and takes no more changes. Run the command again once it is back. |
+| `internal_error` | The Server failed to answer; its log holds the reason. |

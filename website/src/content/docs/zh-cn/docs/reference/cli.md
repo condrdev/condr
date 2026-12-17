@@ -451,11 +451,13 @@ condr device list
 
 ### 常见错误码列表
 
-在脚本编写中，建议通过解析 `error.code` 做针对性容错：
+在脚本编写中，建议通过解析 `error.code` 做针对性容错。来自 Server 的错误码就是这次失败的 kind，与 Condr 各客户端据以判断的名字相同；表中没有列出的错误码会附带可展示的 `message`：
 
 | 错误码 | 触发原因及处理建议 |
 | --- | --- |
 | `server_not_running` | Server 未启动。可通过 `condr server start` 先行拉起。 |
+| `feature_unavailable` | 该设备上的 Condr 版本太旧，不支持 `port forward` 或 `file`，请先更新。 |
+| `already_exists` | `file download` 或 `file upload` 的目标已存在；传入 `--replace` 覆盖它。 |
 | `no_current_pane` | 运行于 Condr 外部或附加了 `--device`，且未显式指定 Pane ID。 |
 | `cwd_required` | 使用 `--device` 跨机创建 Workspace 时未传入 `--cwd` 绝对路径。 |
 | `directory_required` | `workspace clone` 带 `--device`，或从 URL 推不出目录名时，没有给出 `<目录>`。 |
@@ -465,3 +467,7 @@ condr device list
 | `agent_timeout` | 在 `agent start`、`agent prompt` 或 `agent wait` 设定的超时时间内未等到指定状态。 |
 | `not_authorized` | 本机 Device key 不在目标设备的配对名单中，或已被吊销。 |
 | `local_only` | 尝试通过 `--device` 远程执行 `agent hooks`，该命令只能在目标机器本地运行。 |
+| `not_in_repository` | `worktree create` 或 `worktree list` 指定的 Workspace 不在任何 Git 仓库中。 |
+| `git_failed` | Git 自身出错，例如提交不存在或对象无法读取；`message` 中附有原因。 |
+| `server_stopping` | Server 正在停止，不再接受改动。待它恢复后重新执行命令。 |
+| `internal_error` | Server 未能给出回答，原因见它的日志。 |

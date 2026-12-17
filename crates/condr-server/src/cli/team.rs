@@ -148,11 +148,7 @@ fn request(client: &mut ClientConnection, request: Request) -> Result<TeamRespon
             "feature_unavailable",
             "this Server keeps no Teams: it predates them or was built without them",
         )),
-        Err(failure) => Err(CliError {
-            code: failure.kind,
-            message: failure.message,
-            step: None,
-        }),
+        Err(failure) => Err(failure.into()),
     }
 }
 
