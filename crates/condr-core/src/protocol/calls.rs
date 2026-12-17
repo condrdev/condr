@@ -322,30 +322,15 @@ impl Responder {
         let message = match self.form.take() {
             None | Some(Form::Call(0)) if outcome.is_ok() => return false,
             None => return false,
-            Some(Form::Call(id)) => {
-                let reply = ServerMessage::Reply(Reply {
-                    id,
-                    outcome: outcome.and_then(|response| {
-                        response
-                            .encode_payload()
-                            .map(EncodedPayload)
-                            .map_err(|error| {
-                                tracing::error!(%error, "a Call's response does not encode");
-                                Failure::internal()
-                            })
-                    }),
-                });
-                // shortcut: frames each Reply once here and again in the sink; hand the
-                // sink this frame if Replies ever get hot.
-                match unsendable(&reply) {
-                    Some(failure) => ServerMessage::Reply(Reply {
-                        id,
-                        outcome: Err(failure),
-                    }),
-                    None => reply,
-                }
-            }
-            Some(Form::Legacy(legacy)) => match compat::legacy_answer(legacy, outcome) {
+            Some(Form::Call(id)) => ServerMessage::Reply(Reply {
+                id,
+                outcome: outcome.and_then(|response| encoded(&response)),
+            }),
+            // Measured as a Call's payload, so a 0.3.3 peer is refused alike.
+            Some(Form::Legacy(legacy)) => match compat::legacy_answer(
+                legacy,
+                outcome.and_then(|response| encoded(&response).map(|_| response)),
+            ) {
                 Some(message) => message,
                 None => return false,
             },
@@ -373,14 +358,27 @@ impl Drop for Responder {
     }
 }
 
-/// Why an answer does not fit a frame: such an answer fails with `internal_error` rather
-/// than closing the connection, so its Call is still answered once.
-pub(crate) fn unsendable(message: &ServerMessage) -> Option<Failure> {
-    let error = encode_frame(message, MAX_FRAME_SIZE).err()?;
-    Some(Failure::new(
-        kind::INTERNAL_ERROR,
-        format!("the answer cannot be sent: {error}"),
-    ))
+/// What a Reply, or a 0.3.3 peer's own reply, adds around a payload stays well under this.
+const REPLY_ENVELOPE_BYTES: usize = 64 * 1024;
+
+/// `response` as a Reply's payload. One too big for a frame fails with `internal_error`
+/// rather than closing the connection, so its Call is still answered once.
+fn encoded(response: &Response) -> Result<EncodedPayload, Failure> {
+    let payload = response.encode_payload().map_err(|error| {
+        tracing::error!(%error, "a Call's response does not encode");
+        Failure::internal()
+    })?;
+    let max = MAX_FRAME_SIZE - REPLY_ENVELOPE_BYTES;
+    if payload.len() > max {
+        return Err(Failure::new(
+            kind::INTERNAL_ERROR,
+            format!(
+                "the answer cannot be sent: its {} bytes exceed the {max} a frame carries",
+                payload.len()
+            ),
+        ));
+    }
+    Ok(EncodedPayload(payload))
 }
 
 /// The typed handle that answers one Call with its method's response.

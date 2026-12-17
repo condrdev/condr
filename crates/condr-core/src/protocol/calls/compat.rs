@@ -478,14 +478,7 @@ fn team_answer(request_id: u64) -> Legacy {
             }
             Err(failure) => Err(failure),
         };
-        let message = ServerMessage::Team { request_id, result };
-        Some(match unsendable(&message) {
-            Some(failure) => ServerMessage::Team {
-                request_id,
-                result: Err(failure),
-            },
-            None => message,
-        })
+        Some(ServerMessage::Team { request_id, result })
     })
 }
 
@@ -512,13 +505,7 @@ fn agent_answer(outcome: Result<Response, Failure>) -> Option<ServerMessage> {
         )),
         Err(failure) => Err(failure),
     };
-    let message = ServerMessage::AgentResult { result };
-    Some(match unsendable(&message) {
-        Some(failure) => ServerMessage::AgentResult {
-            result: Err(failure),
-        },
-        None => message,
-    })
+    Some(ServerMessage::AgentResult { result })
 }
 
 fn legacy(
