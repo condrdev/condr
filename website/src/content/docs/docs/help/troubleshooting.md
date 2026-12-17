@@ -60,11 +60,10 @@ The Condr server could not start on this device. Click Connect to try again.
 
 The detailed reason under it includes `condr-server did not become ready`, the path of the `.stderr` file, and that file's output since this start. Common causes:
 
-* **The Direct listen address cannot be bound**: `.stderr` shows `failed to listen on tcp://…`, and the Server does not start at all. Change the port, or remove `[server] listen` from `config.toml`.
 * **Device key permissions too broad**: with Direct turned on, the Server must read this machine's Device key. On Linux and macOS, if the key file grants access to the group or other users, `.stderr` records `… is readable by other users (mode …); make it 0600 or delete it`. Follow the prompt and reset the permissions to `0600`.
 * **The `condr` binary is missing**: the error says `condr is not installed beside condr-gui`. The released desktop app bundles `condr`; this usually happens when you build the window yourself without also building the `condr` CLI.
 
-If `[server] listen` is malformed, the Server does not fail; it treats it as no listener configured. A Peer-to-peer startup failure does not bring the whole Server down either; it is written to the log as `p2p endpoint not bound`.
+If `[server] listen` is malformed, the Server does not fail; it treats it as no listener configured. If the Direct address is taken by another program or is not this machine's, the Server starts without Direct and records `failed to listen on tcp://…` among the recent errors under **Settings › General** and in `condr server status`; change the port or free it, then restart. A Peer-to-peer startup failure does not bring the whole Server down either; it is written to the log as `p2p endpoint not bound`.
 
 ---
 

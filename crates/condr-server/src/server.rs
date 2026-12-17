@@ -198,24 +198,26 @@ impl BoundServer {
                 )?),
             };
             resolved_identity = Some(Arc::clone(&identity));
-            let listener = match EndpointListener::tcp(address, Arc::clone(&identity)) {
-                Ok(listener) => listener,
-                Err(error) => {
-                    let _ = local.cleanup();
-                    return Err(io::Error::new(
-                        error.kind(),
-                        format!("failed to listen on tcp://{address}: {error}"),
-                    ));
+            // A taken or foreign address costs only Direct, never the Server, whose
+            // Supervisor would not start it again (ADR 0058).
+            match EndpointListener::tcp(address, Arc::clone(&identity)) {
+                Ok(listener) => {
+                    listener.set_nonblocking(true)?;
+                    if let (Some(client_key), Ok(Some(address))) =
+                        (config.test_device, listener.local_addr())
+                    {
+                        endpoint = Endpoint::tcp(TcpEndpoint::at(
+                            address,
+                            identity.public_key(),
+                            client_key,
+                        ));
+                    }
+                    tcp = Some(listener);
                 }
-            };
-            listener.set_nonblocking(true)?;
-            if let (Some(client_key), Ok(Some(address))) =
-                (config.test_device, listener.local_addr())
-            {
-                endpoint =
-                    Endpoint::tcp(TcpEndpoint::at(address, identity.public_key(), client_key));
+                Err(error) => tracing::error!(
+                    "failed to listen on tcp://{address}: {error}; Direct stays off until a restart"
+                ),
             }
-            tcp = Some(listener);
         }
         let identity = Arc::new(match resolved_identity {
             Some(identity) => crate::noise::LazyIdentity::loaded(identity),
@@ -236,7 +238,7 @@ impl BoundServer {
         let state = Arc::new(Mutex::new(state));
         {
             let mut runtime = state.lock().or_abort();
-            runtime.running_listen = config.listen.map(|address| address.to_string());
+            runtime.running_listen = tcp.as_ref().and(config.listen).map(|a| a.to_string());
             runtime.identity = Arc::clone(&identity);
             runtime.start_git_watcher(Arc::downgrade(&state));
         }

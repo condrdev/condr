@@ -60,11 +60,10 @@ The Condr server could not start on this device. Click Connect to try again.
 
 面板伴随的具体错误诊断中会包含 `condr-server did not become ready`、对应 `.stderr` 文件的路径，以及该文件中本次启动以来的输出。常见故障诱因包括：
 
-* **Direct 监听地址绑定失败**：`.stderr` 出现 `failed to listen on tcp://…`，导致 Server 初始化流程阻断。解决方案为变更端口，或直接移除 `config.toml` 内的 `[server] listen` 字段。
 * **设备密钥文件权限过宽**：开启 Direct 时 Server 需校验并读取本机设备密钥。在 Linux 及 macOS 操作系统下，若密钥文件具备组或其他用户读取权限，`.stderr` 将记录 `… is readable by other users (mode …); make it 0600 or delete it`。依照提示执行权限变更，将其重置为 `0600`。
 * **缺少 `condr` 可执行程序**：报错明确指出 `condr is not installed beside condr-gui`。发行版桌面应用已默认打包 `condr`。此问题通常发生在自行编译了窗口客户端但未配套编译 `condr` CLI 的场景。
 
-若 `[server] listen` 配置的格式解析异常，Server 不会报错阻断，而是将其降级视为未配置监听。Peer-to-peer 组件启动异常亦不会导致整个 Server 崩溃，对应事件将以 `p2p endpoint not bound` 写入日志。
+若 `[server] listen` 配置的格式解析异常，Server 不会报错阻断，而是将其降级视为未配置监听。若 Direct 地址已被其他程序占用或不属于本机，Server 照常启动但不开启 Direct，并在 **设置 › 通用** 的最近错误和 `condr server status` 中记录 `failed to listen on tcp://…`；更换端口或释放该端口后重启即可。Peer-to-peer 组件启动异常亦不会导致整个 Server 崩溃，对应事件将以 `p2p endpoint not bound` 写入日志。
 
 ---
 

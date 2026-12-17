@@ -464,7 +464,21 @@ fn run_server_command(command: ServerCommand) -> io::Result<i32> {
                     "Listen",
                     format_args!(
                         "tcp://{address}{}",
-                        if listen.is_some() { pending } else { "" }
+                        if listen.is_some() && already_running {
+                            pending
+                        } else if matches!(
+                            condr_server::server_status(&endpoint),
+                            Ok(ServerAdminResponse::Status {
+                                running_listen: None,
+                                ..
+                            })
+                        ) {
+                            // The address was taken or not this machine's: the Server
+                            // started without Direct and logged why.
+                            " (not listening; see `condr server status`)"
+                        } else {
+                            ""
+                        }
                     ),
                 ),
                 None => field("Listen", "off"),

@@ -1,6 +1,6 @@
 # A Supervisor Restarts a Crashed Server
 
-Status: accepted 2026-11-02. Builds on ADR 0053, whose abort it recovers from, answering its "has no one to start it until Server autostart lands"; ADR 0057, whose service managers only start the Server; and ADR 0031, whose desktop-shell parent the Supervisor takes in the Server's place. Detecting a Server that hangs rather than exits was considered and left out.
+Status: accepted 2026-11-02. Builds on ADR 0053, whose abort it recovers from, answering its "has no one to start it until Server autostart lands"; ADR 0057, whose service managers only start the Server; and ADR 0031, whose desktop-shell parent the Supervisor takes in the Server's place. Detecting a Server that hangs rather than exits was considered and left out. Amended 2026-12-17: a TCP address that cannot be bound no longer ends the Server, which starts without Direct and logs why.
 
 A poisoned Server lock aborts the Server (ADR 0053). Its Panes' programs end with it, and the Session comes back from the Snapshot with its Agent Conversations resumed once something starts a new Server (ADR 0005). Locally, the GUI's reconnect does that. A Device reached only over TCP, Peer-to-peer or from the Companion has no one to do it, and ADR 0057's service managers only start the Server at login. Condr now starts every local Server through a Supervisor, which starts it again when it crashes.
 
@@ -11,11 +11,11 @@ How the Server ended decides what the Supervisor does:
 | The Server | The Supervisor |
 | --- | --- |
 | exits with 0: `condr server stop`, or the old Server of a restart | exits |
-| returns an error and exits with 1: another Server holds the endpoint, the TCP address is taken | exits |
+| returns an error and exits with 1: another Server holds the endpoint | exits |
 | on Unix, is ended by SIGTERM, SIGKILL, SIGINT or SIGHUP: shutdown, `kill`, `systemctl --user stop`, the OOM killer | exits |
 | crashes: on Unix another signal, SIGABRT from ADR 0053's abort above all; exit code 101, a panic on its main thread or on the task that runs it, which is unwound out of `main`; on Windows an exception code, `0xC0000000` to `0xCFFFFFFF`, which `process::abort` and an access violation give and `Stop-Process`'s `0xFFFFFFFF` is not | waits one second, then starts it again |
 
-An error the Server returns is not a crash. Restarting it would only find the same taken port again, and a Server that exits with 1 because another one won the bind needs no restart. This also settles the race with the GUI. Ending `condr.exe` in Task Manager gives exit code 1 too, so it is not started again.
+An error the Server returns is not a crash. Restarting it would only find the same error again, and a Server that exits with 1 because another one won the bind needs no restart. A TCP address that is taken or not this machine's is not such an error: the Server starts without Direct and logs `failed to listen on tcp://…`, which `condr server status` and the GUI show among its recent errors, so a taken port can never keep Condr from starting or restarting. This also settles the race with the GUI. Ending `condr.exe` in Task Manager gives exit code 1 too, so it is not started again.
 
 After four restarts within 60 seconds, a fifth crash is not restarted: the Supervisor logs that it gave up and exits. These are Syncthing's numbers. Every restart restores the Panes and resumes their Agents, so a Server that crashes at startup must not do that forever.
 

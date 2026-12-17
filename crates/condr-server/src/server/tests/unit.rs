@@ -46,6 +46,23 @@ fn a_tcp_listener_does_not_change_the_server_identity_or_snapshot() {
     );
 }
 
+/// A taken listen address costs Direct only: the Server still starts and answers on its
+/// local socket, and reports nothing running on TCP.
+#[test]
+fn a_taken_listen_address_starts_the_server_without_direct() {
+    let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let config = ServerConfig::ephemeral_tcp(taken.local_addr().unwrap()).unwrap();
+    let server = BoundServer::bind(config).unwrap();
+    assert!(server.local_addr().unwrap().is_none());
+    let endpoint = server.endpoint().clone();
+    let handle = server.handle();
+    assert_eq!(handle.state.lock().unwrap().running_listen, None);
+    let thread = thread::spawn(move || server.run());
+    condr_host::probe_server(&endpoint).unwrap();
+    handle.stop();
+    thread.join().unwrap().unwrap();
+}
+
 #[test]
 fn only_cwd_inheriting_layout_commands_require_process_observation() {
     let mut session = Session::new();
