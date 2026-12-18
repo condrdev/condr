@@ -1,22 +1,21 @@
 ---
 import { Image } from "astro:assets";
-import tasks from "../../../assets/screenshots/tasks.png";
-import gitGraph from "../../../assets/screenshots/git-graph.png";
-import beside from "../../../assets/screenshots/beside.png";
 import phoneWelcome from "../../../assets/screenshots/phone-welcome.png";
 import phoneAgents from "../../../assets/screenshots/phone-agents.png";
 import phoneDevice from "../../../assets/screenshots/phone-device.png";
 import Site from "../layouts/Site.astro";
 import AppWindow from "../components/AppWindow.astro";
+import TasksWindow from "../components/TasksWindow.astro";
+import GraphWindow from "../components/GraphWindow.astro";
+import DiffWindow from "../components/DiffWindow.astro";
 import { counts, create, DEVICES } from "../scripts/session";
-import { dot, mark } from "../scripts/render";
+import { deviceAgents, dot, mark } from "../scripts/render";
 import { companionVersion, version } from "../version";
 import "../styles/index.css";
 
 // The first frame of the simulated Session; src/scripts/home.ts keeps it running.
 const session = create();
 const tally = counts(session);
-const agents = session.agents.filter((a) => a.def.kind !== "shell");
 
 const repo = "https://github.com/condrdev/condr";
 const app = (target: string) => `${repo}/releases/download/v${version}/condr-${version}-${target}`;
@@ -99,7 +98,7 @@ const copyIcon = `<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5
         <div class="app-frame">
           <AppWindow session={session} />
         </div>
-        <p class="app-demo">A simulated Session, running live in this page</p>
+        <p class="app-demo">A simulated Session, live in this page. Open a Workspace, answer who needs you, or type to an agent.</p>
       </div>
 
       <div class="show-panel" id="show-panes" role="tabpanel" aria-labelledby="tab-panes">
@@ -130,18 +129,20 @@ const copyIcon = `<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5
         </div>
       </div>
 
-      <figure class="show-panel shot" id="show-tasks" role="tabpanel" aria-labelledby="tab-tasks">
-        <Image src={tasks} alt="Tasks: To do, Needs you, Done, Working and Idle columns across three Devices, with Codex's card open and its terminal under the board" widths={[800, 1280, 1800, tasks.width]} sizes="(max-width: 760px) 100vw, 1320px" loading="eager" />
-      </figure>
+      <div class="show-panel" id="show-tasks" role="tabpanel" aria-labelledby="tab-tasks">
+        <div class="app-frame"><TasksWindow session={session} /></div>
+        <p class="app-demo">The same simulated Session. Open a card, answer the one that is Blocked, or add a task.</p>
+      </div>
 
-      <figure class="show-panel shot" id="show-graph" role="tabpanel" aria-labelledby="tab-graph">
-        <Image src={gitGraph} alt="Git Graph on admin-dashboard: main, feat/statistics, feat/csv-export and fix/date-range with their merges, a merge selected with its changed files" widths={[800, 1280, 1800, gitGraph.width]} sizes="(max-width: 760px) 100vw, 1320px" />
-      </figure>
+      <div class="show-panel" id="show-graph" role="tabpanel" aria-labelledby="tab-graph">
+        <div class="app-frame"><GraphWindow /></div>
+        <p class="app-demo">A sample repository. Pick a commit, a branch or an author, or search.</p>
+      </div>
 
-      <figure class="show-panel shot" id="show-diff" role="tabpanel" aria-labelledby="tab-diff">
-        <Image src={beside} alt="One Tab with Claude Code on the left and the Diff of ports.rs it changed on the right" widths={[800, 1280, 1800, beside.width]} sizes="(max-width: 760px) 100vw, 1320px" />
-      </figure>
-
+      <div class="show-panel" id="show-diff" role="tabpanel" aria-labelledby="tab-diff">
+        <div class="app-frame"><DiffWindow session={session} /></div>
+        <p class="app-demo">The change the simulated agents made. Pick a file, switch to Split, open the folded lines.</p>
+      </div>
     </div>
   </section>
 
@@ -165,7 +166,7 @@ const copyIcon = `<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5
             <p class="frame-title">
               <b>{"local" in d ? "MacBook" : d.name}</b> · {"local" in d ? "this window" : d.via}
             </p>
-            <ul data-node-agents set:html={agents.filter((a) => a.def.device === d.name).map((a) => `<li>${dot(a.state)}${mark(a.def.kind)}<span>${a.def.tasks[a.task].title}</span></li>`).join("") || `<li class="node-quiet">a shell, nothing running</li>`} />
+            <ul data-node-agents set:html={deviceAgents(session, d.name)} />
           </div>
         ))
       }

@@ -1,9 +1,9 @@
 // HTML for the parts of the simulated Session the page draws: a Pane's screen and the sidebar.
 // Strings, no DOM, so the build writes the first frame and the browser redraws it from the
 // same code.
-import { DEVICES, KIND_NAME, WORKSPACES, elapsed, type Agent, type AgentState, type Line, type Session } from "./session";
+import { DEVICES, KIND_NAME, WORKSPACES, elapsed, taskOf, type Agent, type AgentState, type Line, type Session } from "./session";
 
-const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+export const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 export const STATE_LABEL: Record<AgentState, string> = { working: "Working", blocked: "Blocked", done: "Done", error: "Error", idle: "Idle" };
 
@@ -39,12 +39,12 @@ const live = (a: Agent, t: number): string => {
       row(`  ${cmd}`),
       row(),
       row("Do you want to proceed?"),
-      row("❯ 1. Yes", "accent"),
+      // The answer a visitor can click, as they would press 1 in the real CLI.
+      `<span class="t-box">│</span> <button type="button" class="t-answer t-accent" data-answer="${a.def.id}">${esc("❯ 1. Yes".padEnd(w - 3))}</button><span class="t-box">│</span>`,
       row("  2. No, and tell Claude what to do differently", "dim"),
       `<span class="t-box">╰${"─".repeat(w - 1)}╯</span>`,
     ].join("\n");
   }
-  if (a.def.kind === "shell" && a.state === "idle") return `<span class="t-accent">~/condr forward-port-form ❯</span> <span class="cursor"></span>`;
   return "";
 };
 
@@ -55,13 +55,17 @@ export const screen = (a: Agent, t: number) => {
   return a.lines.map(line).join("\n") + (status ? `${a.def.kind === "shell" ? "\n" : "\n\n"}${status}` : "");
 };
 
+/** Where a visitor types to the agent; home.ts sends it on Enter. */
+const input = (a: Agent, placeholder = "") =>
+  `<input class="pane-type" data-type="${a.def.id}" placeholder="${esc(placeholder)}" aria-label="Type to ${a.def.kind === "shell" ? "the shell" : KIND_NAME[a.def.kind]}" autocomplete="off" spellcheck="false">`;
+
 /** The input line at the bottom of an agent's Pane. */
 export const footer = (a: Agent) => {
   if (a.def.kind === "claude")
-    return `<div class="pane-input"><span class="t-dim">&gt;</span> <span class="cursor"></span></div><div class="pane-hint t-dim">⏵⏵ accept edits on <span class="t-faint">(shift+tab to cycle)</span></div>`;
-  if (a.def.kind === "codex") return `<div class="pane-input pane-input-codex"><span class="t-dim">›</span> <span class="t-faint">Ask Codex to do anything</span></div><div class="pane-hint t-dim">~/code/${a.def.workspace} · ${WORKSPACES[a.def.workspace].branch}</div>`;
-  if (a.def.kind === "opencode") return `<div class="pane-input"><span class="t-dim">&gt;</span> <span class="cursor"></span></div>`;
-  return "";
+    return `<div class="pane-input"><span class="t-dim">&gt;</span> ${input(a, 'Try "add a test for the form"')}</div><div class="pane-hint t-dim">⏵⏵ accept edits on <span class="t-faint">(shift+tab to cycle)</span></div>`;
+  if (a.def.kind === "codex") return `<div class="pane-input pane-input-codex"><span class="t-dim">›</span> ${input(a, "Ask Codex to do anything")}</div><div class="pane-hint t-dim">~/code/${a.def.workspace} · ${WORKSPACES[a.def.workspace].branch}</div>`;
+  if (a.def.kind === "opencode") return `<div class="pane-input"><span class="t-dim">&gt;</span> ${input(a)}</div>`;
+  return `<div class="pane-input pane-input-shell"><span class="t-accent">~/condr forward-port-form ❯</span> ${input(a)}</div>`;
 };
 
 /** The heading of a Pane: its state dot, the agent's mark and name. */
@@ -69,47 +73,46 @@ export const paneTitle = (a: Agent) =>
   `${a.def.kind === "shell" ? "" : dot(a.state)}${mark(a.def.kind)}<span>${a.def.kind === "shell" ? "Terminal" : KIND_NAME[a.def.kind]}</span>`;
 
 const needs = (a: Agent) => a.state === "blocked" || a.state === "error";
-const title = (a: Agent) => a.def.tasks[a.task].title;
 
 const avatar = (ws: string) => `<i class="avatar" style="--c:${WORKSPACES[ws].color}">${ws[0].toUpperCase()}</i>`;
 
-const agentRow = (a: Agent, t: number) =>
-  `<li class="sb-agent${needs(a) ? " is-needs" : ""}" data-key="${a.def.id}">${mark(a.def.kind)}<span class="sb-text"><b>${esc(title(a))}</b>${needs(a) ? `<small>${esc(a.detail)}</small>` : ""}</span>${dot(a.state)}<span class="sb-age">${elapsed(t - a.since)}</span></li>`;
+const agentRow = (a: Agent, t: number, focus?: string) =>
+  `<li data-key="${a.def.id}"><button type="button" class="sb-agent${a.def.id === focus ? " is-current" : ""}" data-agent="${a.def.id}">${mark(a.def.kind)}<span class="sb-text"><b>${esc(taskOf(a).title)}</b></span>${dot(a.state)}<span class="sb-age">${elapsed(t - a.since)}</span></button></li>`;
 
-/** A row at the top of the sidebar: its icon, its name and what sits at its end. */
-const topRow = (ico: string, name: string, end = "") => `<div class="sb-row"><i class="ico ico-${ico}"></i><span>${name}</span>${end}</div>`;
-
-/** The left sidebar: Search, Tasks, Experts and Forward Ports, Needs you, then each Device's Workspaces and their agents. */
-export const sidebar = (s: Session, opts: { focus?: string } = {}) => {
+/**
+ * The left sidebar, kept to what a glance needs: who needs you, then each Device's
+ * Workspaces, only the open one listing its agents. Every row is a button (home.ts).
+ */
+export const sidebar = (s: Session, opts: { focus: string; agent?: string }) => {
   const agents = s.agents.filter((a) => a.def.kind !== "shell");
   const waiting = agents.filter(needs);
-  const parts: string[] = [
-    `<div class="sb-top">${topRow("search", "Search", `<kbd class="sb-keys" title="Shift twice">⇧⇧</kbd>`)}${topRow("tasks", "Tasks")}${topRow("experts", "Experts")}${topRow("ports", "Forward Ports")}</div>`,
-  ];
-  parts.push(
-    `<div class="sb-head">Needs you</div><ul class="sb-needs">${
-      waiting.length
-        ? waiting.map((a) => `<li data-key="n-${a.def.id}">${mark(a.def.kind)}<span class="sb-text"><b>${a.def.workspace} · ${a.def.device}</b><small>${esc(a.detail)}</small></span></li>`).join("")
-        : `<li class="sb-empty">Nobody is waiting on you.</li>`
-    }</ul>`,
-  );
+  const parts: string[] = [];
+  if (waiting.length)
+    parts.push(
+      `<div class="sb-head">Needs you</div><ul class="sb-needs">${waiting
+        .map((a) => `<li data-key="n-${a.def.id}"><button type="button" data-agent="${a.def.id}">${mark(a.def.kind)}<span class="sb-text"><b>${a.def.workspace} · ${a.def.device}</b><small>${esc(a.detail)}</small></span></button></li>`)
+        .join("")}</ul>`,
+    );
   for (const d of DEVICES) {
-    const spaces = Object.entries(WORKSPACES).filter(([, w]) => w.device === d.name);
-    parts.push(`<div class="sb-device"><i class="ico ico-server"></i><span>${"local" in d ? "Local" : d.name}</span></div><ul class="sb-spaces">`);
-    for (const [ws, w] of spaces) {
+    parts.push(`<div class="sb-head" data-key="d-${d.name}">${"local" in d ? "Local" : d.name}</div><ul class="sb-spaces">`);
+    for (const [ws, w] of Object.entries(WORKSPACES).filter(([, w]) => w.device === d.name)) {
       const mine = agents.filter((a) => a.def.workspace === ws);
+      const open = ws === opts.focus;
       const c = (st: AgentState[]) => mine.filter((a) => st.includes(a.state)).length;
-      const badges = [
-        [c(["blocked", "error"]), "blocked"],
-        [c(["working"]), "working"],
-        [c(["done"]), "done"],
-      ]
+      const badges = (
+        [
+          [c(["blocked", "error"]), "blocked"],
+          [c(["working"]), "working"],
+          [c(["done"]), "done"],
+        ] as const
+      )
         .filter(([n]) => n)
-        .map(([n, st]) => `<span class="sb-count">${dot(st as AgentState)}${n}</span>`)
+        .map(([n, st]) => `<span class="sb-count">${dot(st)}${n}</span>`)
         .join("");
       parts.push(
-        `<li class="sb-space${ws === opts.focus ? " is-current" : ""}">${avatar(ws)}<span class="sb-text"><b>${ws}</b><small>${w.branch}</small></span>${badges}</li>`,
-        mine.length ? `<ul class="sb-agents">${mine.map((a) => agentRow(a, s.t)).join("")}</ul>` : "",
+        `<li data-key="w-${ws}"><button type="button" class="sb-space${open ? " is-current" : ""}" data-ws="${ws}">${avatar(ws)}<span class="sb-text"><b>${ws}</b>${open ? `<small>${w.branch}</small>` : ""}</span>${open ? "" : badges}</button>${
+          open && mine.length ? `<ul class="sb-agents">${mine.map((a) => agentRow(a, s.t, opts.agent)).join("")}</ul>` : ""
+        }</li>`,
       );
     }
     parts.push(`</ul>`);
@@ -117,3 +120,25 @@ export const sidebar = (s: Session, opts: { focus?: string } = {}) => {
   return parts.join("");
 };
 
+const tools = `<span class="pane-tools"><i class="ico ico-expand"></i><i class="ico ico-more"></i></span>`;
+
+/** One agent's Pane: its heading, its screen and where to type to it. */
+export const pane = (a: Agent, t: number, cls = "") =>
+  `<section class="pane ${cls}" data-pane="${a.def.id}"><header class="pane-head"><span class="pane-title" data-title>${paneTitle(a)}</span>${tools}</header><pre class="pane-screen" data-screen>${screen(a, t)}</pre><div class="pane-foot">${footer(a)}</div></section>`;
+
+export const workspaceAgents = (s: Session, ws: string) => s.agents.filter((a) => a.def.workspace === ws);
+
+/** The open Workspace's Tab: its first agent large on the left, the rest stacked beside it. */
+export const workspacePanes = (s: Session, ws: string, focus: string) => {
+  const mine = workspaceAgents(s, ws);
+  if (!mine.length)
+    return `<section class="pane pane-main is-focused"><header class="pane-head"><span class="pane-title">${mark("shell")}<span>Terminal</span></span>${tools}</header><pre class="pane-screen"><span class="t-accent">~/code/${ws} ${WORKSPACES[ws].branch} ❯</span> <span class="cursor"></span></pre></section>`;
+  return mine.map((a, i) => pane(a, s.t, `${i ? "pane-side" : "pane-main"}${a.def.id === focus ? " is-focused" : ""}`)).join("");
+};
+
+/** A Device's agents on the network map. */
+export const deviceAgents = (s: Session, device: string) =>
+  s.agents
+    .filter((a) => a.def.kind !== "shell" && a.def.device === device)
+    .map((a) => `<li>${dot(a.state)}${mark(a.def.kind)}<span>${esc(taskOf(a).title)}</span></li>`)
+    .join("") || `<li class="node-quiet">a shell, nothing running</li>`;

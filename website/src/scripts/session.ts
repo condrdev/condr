@@ -45,6 +45,8 @@ export interface Agent {
   /** Seconds spent in the current stopped state, for answering and retrying. */
   timer: number;
   lines: Line[];
+  /** What a visitor typed into the agent's Pane, run in place of its script's task. */
+  custom?: Task;
 }
 
 export interface Session {
@@ -306,9 +308,12 @@ const set = (s: Session, a: Agent, state: AgentState, detail = "") => {
   a.timer = 0;
 };
 
+/** The task an agent is on: its script's, or the one a visitor typed. */
+export const taskOf = (a: Agent) => a.custom ?? a.def.tasks[a.task];
+
 /** Runs one step; false when the agent stopped on it. */
 const run = (s: Session, a: Agent): boolean => {
-  const steps = a.def.tasks[a.task].steps;
+  const steps = taskOf(a).steps;
   const step = steps[a.step];
   // Agent CLIs leave a blank line before each block; a line that starts with a space goes on the one above.
   if (a.def.kind !== "shell" && a.lines.length && step.out?.length && !step.out[0][0].startsWith(" ")) push(a, [[""]]);
@@ -327,6 +332,7 @@ const run = (s: Session, a: Agent): boolean => {
 
 const begin = (s: Session, a: Agent, task: number) => {
   a.task = task % a.def.tasks.length;
+  a.custom = undefined;
   a.step = 0;
   a.wait = 0;
   if (a.def.kind === "shell") a.lines = [];
@@ -346,6 +352,32 @@ export const create = (): Session => {
   }
   s.t = 0;
   return s;
+};
+
+/**
+ * A visitor typed `text` into the agent's Pane. The agent takes it up at once, and says
+ * plainly that nothing really runs here.
+ */
+export const send = (s: Session, a: Agent, text: string) => {
+  const honest = `This Session is simulated, so nothing ran. In Condr, ${a.def.kind === "shell" ? "your own shell" : KIND_NAME[a.def.kind]} runs here.`;
+  const steps: Step[] =
+    a.def.kind === "shell"
+      ? [{ after: 0, out: [[`~/condr forward-port-form ❯ ${text}`, "accent"]] }, { after: 0.4, out: [[honest, "dim"]] }]
+      : a.def.kind === "claude"
+        ? [
+            { after: 0, out: [[`> ${text}`, "prompt"]] },
+            { after: 1.4, out: [["● Read(crates/condr-gui/src/app/ports.rs)", "bold"], ["  ⎿  Read 412 lines", "dim"]] },
+            { after: 2, out: [[`● ${honest}`]] },
+          ]
+        : [
+            { after: 0, out: [[`${a.def.kind === "codex" ? "›" : ">"} ${text}`, "prompt"]] },
+            { after: 1.8, out: [[a.def.kind === "codex" ? "• Explored" : "◇ Read ports.rs", "bold"], ["  └ Read ports.rs", "dim"]] },
+            { after: 2, out: [[honest]] },
+          ];
+  a.custom = { title: text, steps };
+  a.step = 0;
+  a.wait = 0;
+  set(s, a, "working");
 };
 
 /** Answers a Blocked agent (Allow) or retries an Error. */
@@ -381,7 +413,8 @@ export const tick = (s: Session, dt: number, live = true) => {
       left = 0;
       if (a.state === "blocked" && a.timer >= ANSWER_AFTER) answer(s, a);
       else if (a.state === "error" && a.timer >= RETRY_AFTER) answer(s, a);
-      else if (a.state === "idle" && a.timer >= 3) begin(s, a, 0);
+      // A shell runs its tests again soon, but leaves what a visitor typed up a while.
+      else if (a.state === "idle" && a.timer >= (a.custom ? 20 : 3)) begin(s, a, 0);
       else if (a.state === "done" && a.timer >= NEXT_AFTER + 2.5 * i) begin(s, a, a.task + 1);
     }
   }
@@ -412,13 +445,13 @@ export const elapsed = (seconds: number) => {
 interface Saved {
   at: number;
   t: number;
-  agents: Pick<Agent, "task" | "step" | "wait" | "state" | "detail" | "since" | "timer" | "lines">[];
+  agents: Pick<Agent, "task" | "step" | "wait" | "state" | "detail" | "since" | "timer" | "lines" | "custom">[];
 }
 
 export const save = (s: Session): Saved => ({
   at: Date.now(),
   t: s.t,
-  agents: s.agents.map(({ task, step, wait, state, detail, since, timer, lines }) => ({ task, step, wait, state, detail, since, timer, lines: lines.slice(-24) })),
+  agents: s.agents.map(({ task, step, wait, state, detail, since, timer, lines, custom }) => ({ task, step, wait, state, detail, since, timer, lines: lines.slice(-24), custom })),
 });
 
 export const restore = (saved: Saved): Session | undefined => {

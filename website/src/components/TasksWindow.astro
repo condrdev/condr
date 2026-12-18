@@ -1,0 +1,49 @@
+---
+// The Tasks view: every agent on one board in columns by state, and the selected card's agent
+// in a Pane under it. First frame from the simulated Session; home.ts keeps it running.
+import AppFrame from "./AppFrame.astro";
+import { DEVICES, byId, type Session } from "../scripts/session";
+import { COLUMNS, TODOS, columns, termFoot, termHead } from "../scripts/tasks";
+import { dot, paneTitle, screen } from "../scripts/render";
+
+interface Props {
+  session: Session;
+}
+const { session: s } = Astro.props;
+const selected = byId(s, "stats");
+const cols = columns(s, TODOS, "all", selected.def.id);
+---
+
+<AppFrame tabs={`<span class="app-tab is-active"><i class="ico ico-tasks"></i>Tasks</span>`} data-tasks>
+  <div class="tk-body">
+    <div class="tk-bar">
+      <label class="tk-select"><i class="ico ico-filter"></i><select data-tk-device aria-label="Show the tasks of">
+        <option value="all">All Devices</option>
+        {DEVICES.map((d) => <option value={d.name}>{"local" in d ? "Local" : d.name}</option>)}
+      </select><i class="ico ico-chevron"></i></label>
+    </div>
+    <div class="tk-board" data-tk-board>
+      {
+        COLUMNS.map(([id, name, st], i) => (
+          <section class="tk-col">
+            <header><Fragment set:html={dot(st)} /><b>{name}</b><span class="tk-n" data-tk-n={id}>{cols[i].n}</span></header>
+            {id === "todo" && (
+              <form class="tk-new" data-tk-new>
+                <input name="title" placeholder="+ New task" aria-label="New task" autocomplete="off" maxlength="60" />
+              </form>
+            )}
+            <div class="tk-cards" data-tk-col={id} set:html={cols[i].html} />
+          </section>
+        ))
+      }
+    </div>
+    <div class="tk-term">
+      <header class="tk-term-head" data-tk-head set:html={termHead(selected)} />
+      <section class="pane is-focused">
+        <header class="pane-head"><span class="pane-title" data-tk-title set:html={paneTitle(selected)} /></header>
+        <pre class="pane-screen" data-tk-screen set:html={screen(selected, s.t)} />
+        <div class="pane-foot" data-tk-foot set:html={termFoot(selected)} />
+      </section>
+    </div>
+  </div>
+</AppFrame>
