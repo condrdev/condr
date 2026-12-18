@@ -335,7 +335,8 @@ const begin = (s: Session, a: Agent, task: number) => {
   a.custom = undefined;
   a.step = 0;
   a.wait = 0;
-  if (a.def.kind === "shell") a.lines = [];
+  // Once its script has played through, an agent starts over on a clear screen, as after /clear.
+  if (a.def.kind === "shell" || task >= a.def.tasks.length) a.lines = [];
   set(s, a, "working");
 };
 

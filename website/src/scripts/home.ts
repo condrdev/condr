@@ -1,11 +1,9 @@
 // The home page's behaviour: the simulated Session running in the window, the status line,
 // and each chapter's demo. Everything here enhances markup that already shows a complete first
 // frame; with reduced motion the demos only answer clicks.
-import { DEVICES, KIND_NAME, answer, byId, counts, create, restore, save, send, tick, type Session } from "./session";
-import { deviceAgents, dot, mark, paneTitle, screen, sidebar, workspaceAgents, workspacePanes } from "./render";
-import { TODOS, columns, termFoot, termHead } from "./tasks";
-import { details, rows, visible } from "./graph";
-import { FILES, changes, diff, diffHead } from "./diff";
+import { KIND_NAME, answer, byId, counts, create, restore, save, tick, type Session } from "./session";
+import { deviceAgents, dot, mark } from "./render";
+import { mountWindow } from "./app";
 
 const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const $ = <T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector<T>(sel)!;
@@ -87,83 +85,16 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 
-/* ---- Live Panes: an agent's screen, redrawn as it prints ---- */
+const sig = (s: Session) => s.agents.map((a) => `${a.state}${a.task}${a.detail}${a.custom?.title ?? ""}`).join() + Math.floor(s.t / 30);
 
 // The showcase view on screen, set by the showcase (below); only it draws.
 let view = "agents";
 
-type LivePane = { id: string; screen: HTMLElement; title: HTMLElement; sig: string };
-const livePane = (el: HTMLElement): LivePane => ({ id: el.dataset.pane!, screen: $("[data-screen]", el), title: $("[data-title]", el), sig: "" });
-const paneSig = (id: string) => {
-  const a = byId(session, id);
-  return `${a.lines.length}${a.state}${a.task}${a.custom?.title}${a.state === "working" ? Math.floor(session.t * 8) : ""}`;
-};
-const drawLive = (list: LivePane[]) => {
-  for (const p of list) {
-    const key = paneSig(p.id);
-    if (key === p.sig) continue;
-    p.sig = key;
-    const a = byId(session, p.id);
-    p.screen.innerHTML = screen(a, session.t);
-    p.screen.scrollTop = p.screen.scrollHeight;
-    p.title.innerHTML = paneTitle(a);
-  }
-};
+/* ---- The window: Agents, Tasks, Git Graph and Diff are its views (app.ts) ---- */
 
-const sig = (s: Session) => s.agents.map((a) => `${a.state}${a.task}${a.detail}${a.custom?.title ?? ""}`).join() + Math.floor(s.t / 30);
+const win = mountWindow($("[data-app]"), session, { flip, say, onView: (id) => markView(id) });
 
-/* ---- Agents: the sidebar opens a Workspace or an agent, and its Tab shows that Workspace ---- */
-
-const app = $("[data-app]");
-const appSidebar = $("[data-sidebar]", app);
-const appPanes = $("[data-panes]", app);
-const appTab = $("[data-app-tab]", app);
-let openWs = "condr";
-let focusAgent = "claude";
-let appPaneList = $$("[data-pane]", appPanes).map(livePane);
-let sidebarSig = "";
-let tabHtml = "";
-
-const renderWindow = () => {
-  drawLive(appPaneList);
-  const first = workspaceAgents(session, openWs)[0];
-  const tab = first ? `${dot(first.state)}1&nbsp; ${first.def.kind === "shell" ? "Terminal" : KIND_NAME[first.def.kind]}` : "1&nbsp; Terminal";
-  if (tab !== tabHtml) appTab.innerHTML = tabHtml = tab;
-  const k = sig(session) + openWs + focusAgent;
-  if (k !== sidebarSig) {
-    sidebarSig = k;
-    flip(appSidebar, () => (appSidebar.innerHTML = sidebar(session, { focus: openWs, agent: focusAgent })));
-  }
-};
-
-const openWorkspace = (ws: string, agent?: string) => {
-  const mine = workspaceAgents(session, ws);
-  openWs = ws;
-  focusAgent = agent ?? mine[0]?.def.id ?? "";
-  appPanes.dataset.n = String(mine.length);
-  appPanes.innerHTML = workspacePanes(session, ws, focusAgent);
-  appPaneList = $$("[data-pane]", appPanes).map(livePane);
-  renderWindow();
-};
-appSidebar.addEventListener("click", (e) => {
-  const b = (e.target as Element).closest<HTMLElement>("[data-ws], [data-agent]");
-  if (!b) return;
-  if (b.dataset.ws) return openWorkspace(b.dataset.ws);
-  const a = byId(session, b.dataset.agent!);
-  openWorkspace(a.def.workspace, a.def.id);
-});
-// A click in a Pane focuses it and its input, as a terminal takes the keyboard.
-appPanes.addEventListener("click", (e) => {
-  const el = (e.target as Element).closest<HTMLElement>("[data-pane]");
-  if (!el) return;
-  focusAgent = el.dataset.pane!;
-  for (const p of $$(".pane", appPanes)) p.classList.toggle("is-focused", p === el);
-  if (!(e.target as Element).closest("button, input")) $<HTMLInputElement>("[data-type]", el)?.focus({ preventScroll: true });
-  renderWindow();
-});
-
-// Anywhere on the page: "1. Yes" in a permission box or "Try again" answers its agent, and
-// Enter in a Pane's input sends what was typed.
+// Anywhere on the page: "1. Yes" in a permission box or "Try again" answers its agent.
 document.addEventListener("click", (e) => {
   const id = (e.target as Element).closest<HTMLElement>("[data-answer]")?.dataset.answer;
   if (!id) return;
@@ -172,137 +103,41 @@ document.addEventListener("click", (e) => {
   answer(session, a);
   say(`${KIND_NAME[a.def.kind]} on ${a.def.device} is working again.`);
 });
-document.addEventListener("keydown", (e) => {
-  const input = e.target instanceof HTMLInputElement && e.target.dataset.type ? e.target : null;
-  if (!input || e.key !== "Enter" || e.isComposing || !input.value.trim()) return;
-  send(session, byId(session, input.dataset.type!), input.value.trim().slice(0, 120));
-  input.value = "";
-});
 
-/* ---- Tasks: the board from the same Session; a card opens its agent under it ---- */
-
-const tasksEl = $("[data-tasks]");
-const tkBoard = $("[data-tk-board]", tasksEl);
-const tkCols = Object.fromEntries($$("[data-tk-col]", tasksEl).map((el) => [el.dataset.tkCol!, { el, html: el.innerHTML }]));
-const tkCounts = Object.fromEntries($$("[data-tk-n]", tasksEl).map((el) => [el.dataset.tkN!, el]));
-const tkDevice = $<HTMLSelectElement>("[data-tk-device]", tasksEl);
-const tkHead = $("[data-tk-head]", tasksEl);
-const tkTitle = $("[data-tk-title]", tasksEl);
-const tkScreen = $("[data-tk-screen]", tasksEl);
-const tkFoot = $("[data-tk-foot]", tasksEl);
-const todos = [...TODOS];
-let tkSelected = "stats";
-let tkSig = "";
-let tkTermSig = "";
-let tkFootSig = "";
-
-const renderTasks = () => {
-  const k = sig(session) + tkDevice.value + tkSelected + todos.length;
-  if (k !== tkSig) {
-    tkSig = k;
-    flip(tkBoard, () => {
-      for (const c of columns(session, todos, tkDevice.value, tkSelected)) {
-        tkCounts[c.id].textContent = String(c.n);
-        const col = tkCols[c.id];
-        if (col.html !== c.html) col.el.innerHTML = col.html = c.html;
-      }
-    });
-  }
-  const a = byId(session, tkSelected);
-  const key = paneSig(a.def.id);
-  if (key !== tkTermSig) {
-    tkTermSig = key;
-    tkHead.innerHTML = termHead(a);
-    tkTitle.innerHTML = paneTitle(a);
-    tkScreen.innerHTML = screen(a, session.t);
-    tkScreen.scrollTop = tkScreen.scrollHeight;
-  }
-  // The input is drawn once per agent, so typing in it is never interrupted.
-  const foot = `${a.def.id}${a.state === "error"}`;
-  if (foot !== tkFootSig) tkFoot.innerHTML = termFoot(a), (tkFootSig = foot);
+// What to try in each view, under the window; each runs the window command it names.
+const HINTS: Record<string, [keys: string, label: string, go: string][]> = {
+  agents: [
+    ["⇧⇧", "Search", "search"],
+    ["⏎", "Type to an agent", "try:type"],
+    ["", "Answer who needs you", "try:needs"],
+    ["", "Files, Changes, History", "right:files"],
+    ["+", "New Tab", "newtab"],
+  ],
+  tasks: [
+    ["", "Open the card that needs you", "try:card"],
+    ["⏎", "Add a task", "try:todo"],
+    ["", "Filter by Device", "try:device"],
+    ["⇧⇧", "Search", "search"],
+  ],
+  graph: [
+    ["", "Pick a branch", "try:branch"],
+    ["", "Search the commits", "try:ggtext"],
+    ["↑↓", "Step through commits", "try:ggkeys"],
+    ["", "History", "right:history"],
+  ],
+  diff: [
+    ["", "Split", "try:split"],
+    ["", "Open the folded lines", "try:fold"],
+    ["", "Another file", "diff:1"],
+    ["", "Files", "right:files"],
+  ],
 };
-tkBoard.addEventListener("click", (e) => {
-  const id = (e.target as Element).closest<HTMLElement>("[data-card]")?.dataset.card;
-  if (!id) return;
-  tkSelected = id;
-  renderTasks();
-});
-tkDevice.addEventListener("change", renderTasks);
-$("[data-tk-new]", tasksEl).addEventListener("submit", (e) => {
-  e.preventDefault();
-  const input = $<HTMLInputElement>("input", e.currentTarget as HTMLElement);
-  const title = input.value.trim();
-  if (!title) return;
-  todos.unshift({ title, device: tkDevice.value === "all" ? DEVICES[0].name : tkDevice.value });
-  if (todos.length > 6) todos.pop();
-  input.value = "";
-  renderTasks();
-});
-
-/* ---- Git Graph: filter by text, branch or author; pick a commit ---- */
-
-const graphEl = $("[data-graph]");
-const ggRows = $("[data-gg-rows]", graphEl);
-const ggDetails = $("[data-gg-details]", graphEl);
-const ggText = $<HTMLInputElement>("[data-gg-text]", graphEl);
-const ggRef = $<HTMLSelectElement>("[data-gg-ref]", graphEl);
-const ggAuthor = $<HTMLSelectElement>("[data-gg-author]", graphEl);
-let ggSelected = "86aaf317";
-const renderGraph = () => {
-  const f = { ref: ggRef.value, author: ggAuthor.value, text: ggText.value };
-  const shown = visible(f);
-  if (shown.length && !shown.some((c) => c.hash === ggSelected)) ggSelected = shown[0].hash;
-  ggRows.innerHTML = rows(f, ggSelected);
-  ggDetails.innerHTML = shown.length ? details(ggSelected) : "";
-  for (const b of $$("[data-ref]", graphEl)) b.classList.toggle("is-current", b.dataset.ref === ggRef.value);
-};
-ggText.addEventListener("input", renderGraph);
-ggRef.addEventListener("change", renderGraph);
-ggAuthor.addEventListener("change", renderGraph);
-graphEl.addEventListener("click", (e) => {
-  const t = e.target as Element;
-  const ref = t.closest<HTMLElement>("[data-ref]")?.dataset.ref;
-  const hash = t.closest<HTMLElement>("[data-hash]")?.dataset.hash;
-  if (ref !== undefined) ggRef.value = ggRef.value === ref ? "" : ref;
-  else if (hash) ggSelected = hash;
-  else return;
-  renderGraph();
-});
-$(".gg-scroll", graphEl).addEventListener("keydown", (e) => {
-  const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
-  if (!step) return;
-  e.preventDefault();
-  const shown = $$("[data-hash]", ggRows).map((r) => r.dataset.hash!);
-  ggSelected = shown[Math.max(0, Math.min(shown.indexOf(ggSelected) + step, shown.length - 1))] ?? ggSelected;
-  renderGraph();
-  $(".is-selected", ggRows)?.scrollIntoView({ block: "nearest" });
-});
-
-/* ---- Diff: the agent beside its change; pick a file, the layout, open folds ---- */
-
-const diffEl = $("[data-diff]");
-const diffPane = [livePane($("[data-pane]", diffEl))];
-const dfTable = $("[data-df-table]", diffEl);
-let dfFile = 0;
-let dfSplit = false;
-const dfOpen = new Set<number>();
-const renderDiff = () => {
-  dfTable.innerHTML = diff(FILES[dfFile], dfSplit, dfOpen);
-  dfTable.classList.toggle("is-split", dfSplit);
-  $("[data-df-head]", diffEl).innerHTML = diffHead(FILES[dfFile]);
-  $("[data-df-files]", diffEl).innerHTML = changes(dfFile);
-  for (const b of $$("[data-df-mode]", diffEl)) b.setAttribute("aria-pressed", String((b.dataset.dfMode === "split") === dfSplit));
-};
-diffEl.addEventListener("click", (e) => {
-  const b = (e.target as Element).closest<HTMLElement>("[data-file], [data-df-mode], [data-fold]");
-  if (!b) return;
-  if (b.dataset.file) {
-    dfFile = +b.dataset.file;
-    dfOpen.clear();
-    dfTable.parentElement!.scrollTop = 0;
-  } else if (b.dataset.dfMode) dfSplit = b.dataset.dfMode === "split";
-  else dfOpen.add(+b.dataset.fold!);
-  renderDiff();
+const hints = $("[data-hints]");
+const drawHints = (id: string) =>
+  (hints.innerHTML = (HINTS[id] ?? []).map(([keys, label, go]) => `<button type="button" data-try="${go}">${keys ? `<kbd>${keys}</kbd>` : ""}${label}</button>`).join(""));
+hints.addEventListener("click", (e) => {
+  const go = (e.target as Element).closest<HTMLElement>("[data-try]")?.dataset.try;
+  if (go) win.go(go);
 });
 
 /* ---- Status line ---- */
@@ -340,9 +175,7 @@ setInterval(() => {
   last = now;
   if (document.hidden) return;
   tick(session, dt, true);
-  if (view === "agents") renderWindow();
-  else if (view === "tasks") renderTasks();
-  else if (view === "diff") drawLive(diffPane);
+  if (view && view !== "panes") win.tick();
   renderChapters();
   renderStatus();
 }, 125);
@@ -523,8 +356,12 @@ const showTabs = $$<HTMLButtonElement>("[data-show]", showcase);
 const showCaption = $("[data-show-caption]");
 let current = "agents";
 let showVisible = true;
-const sync = () => (view = showVisible ? current : "");
-const show = (id: string) => {
+const sync = () => {
+  view = showVisible ? current : "";
+  win.show(showVisible && current !== "panes");
+};
+// Marks the Tab for what shows, whether a Tab or the window itself moved there.
+function markView(id: string) {
   current = id;
   for (const t of showTabs) {
     const on = t.dataset.show === id;
@@ -532,9 +369,11 @@ const show = (id: string) => {
     t.tabIndex = on ? 0 : -1;
   }
   showCaption.textContent = showTabs.find((t) => t.dataset.show === id)!.dataset.caption!;
-  for (const panel of $$(".show-panel", showcase)) panel.toggleAttribute("data-shown", panel.id === `show-${id}`);
+  for (const panel of $$(".show-panel", showcase)) panel.toggleAttribute("data-shown", panel.id === (id === "panes" ? "show-panes" : "show-app"));
+  drawHints(id);
   sync();
-};
+}
+const show = (id: string) => (id === "panes" ? markView(id) : win.view(id));
 const stopAdvancing = () => showcase.classList.remove("is-playing");
 if (!still) showcase.classList.add("is-playing");
 showcase.addEventListener("animationend", (e) => {

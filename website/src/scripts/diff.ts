@@ -131,13 +131,14 @@ export const FILES: DiffFile[] = [
 const lines = (f: DiffFile) => f.entries.filter((e): e is string => typeof e === "string");
 export const stat = (f: DiffFile) => [lines(f).filter((l) => l[0] === "+").length, lines(f).filter((l) => l[0] === "-").length];
 
-// Rust, enough of it to read: comments, strings, keywords, types, calls and macros, numbers.
-const RUST = /(\/\/.*$)|("(?:[^"\\]|\\.)*")|\b(fn|let|mut|pub|if|else|for|in|match|return|self|Self|super|use|impl|struct|const|true|false|Some|None|move)\b|\b([A-Z]\w*)\b|\b(\w+)(?=\s*[(!])|\b(\d+)\b/g;
+// Enough of Rust, TypeScript, Python and TOML to read: comments, strings, keywords, types, calls
+// and macros, numbers.
+const CODE = /((?:\/\/|#(?![[!])).*$)|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|\b(fn|let|mut|pub|if|else|for|in|match|return|self|Self|super|use|impl|struct|const|true|false|Some|None|move|export|function|async|await|import|from|def|yield|of|eval|alias)\b|\b([A-Z]\w*)\b|\b(\w+)(?=\s*[(!])|\b(\d+)\b/g;
 const TOKEN = ["c", "s", "k", "t", "f", "n"];
-const highlight = (code: string) => {
+export const highlight = (code: string) => {
   let out = "";
   let last = 0;
-  for (const m of code.matchAll(RUST)) {
+  for (const m of code.matchAll(CODE)) {
     out += esc(code.slice(last, m.index)) + `<span class="hl-${TOKEN[m.slice(1).findIndex(Boolean)]}">${esc(m[0])}</span>`;
     last = m.index! + m[0].length;
   }
@@ -194,11 +195,22 @@ export const changes = (selected: number) =>
   FILES.map((f, i) => {
     const [add, del] = stat(f);
     const cut = f.path.lastIndexOf("/");
-    return `<li><button type="button" class="df-file${i === selected ? " is-current" : ""}" data-file="${i}"><i class="gg-st gg-st-${del ? "M" : "A"}"></i><span class="sb-text"><b>${f.path.slice(cut + 1)}</b><small>${f.path.slice(0, cut)}</small></span><span class="df-stat"><ins>+${add}</ins>${del ? `<del>−${del}</del>` : ""}</span></button></li>`;
+    return `<li><button type="button" class="df-file${i === selected ? " is-current" : ""}" data-go="diff:${i}"><i class="gg-st gg-st-${del ? "M" : "A"}"></i><span class="sb-text"><b>${f.path.slice(cut + 1)}</b><small>${f.path.slice(0, cut)}</small></span><span class="df-stat"><ins>+${add}</ins>${del ? `<del>−${del}</del>` : ""}</span></button></li>`;
   }).join("");
 
 /** The Diff Pane's heading: the file, what it is against, its counts. */
 export const diffHead = (f: DiffFile) => {
   const [add, del] = stat(f);
   return `<b>${f.path}</b><span class="df-against">Against HEAD</span><span class="df-stat"><ins>+${add}</ins>${del ? `<del>−${del}</del>` : ""}</span>`;
+};
+
+/** A changed file as it is now, for Preview: its kept and added lines, the lines left out as gaps. */
+export const newSide = (path: string) => {
+  const f = FILES.find((f) => f.path === path)!;
+  const out: (string | number)[] = [];
+  for (const e of f.entries) {
+    if (typeof e !== "string") "skip" in e ? out.push(e.skip) : out.push(...e.fold);
+    else if (e[0] !== "-") out.push(e.slice(1));
+  }
+  return { start: f.start, lines: out };
 };

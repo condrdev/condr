@@ -1,23 +1,14 @@
 ---
-// The Agents view: the left sidebar and the open Workspace's Tab, its first frame from the
-// simulated Session at build time; src/scripts/home.ts keeps it running and answers clicks
-// and typing.
-import AppFrame from "./AppFrame.astro";
-import { workspaceAgents, workspacePanes, sidebar } from "../scripts/render";
+// The Condr window, rebuilt in HTML so the page can run it: its first frame from the simulated
+// Session at build time (src/scripts/window.ts); src/scripts/app.ts keeps it running and
+// answers clicks and typing. Every length is in em of the window's own font size, which follows
+// its width, so the window scales as one object (index.css, "App").
+import { frame, initial } from "../scripts/window";
 import type { Session } from "../scripts/session";
 
 interface Props {
   session: Session;
 }
-const { session: s } = Astro.props;
-const ws = "condr";
-const tabs = `<span class="app-tab is-active" data-app-tab><i class="dot dot-working"></i>1&nbsp; Claude Code</span><span class="app-tab">2&nbsp; Diff</span><span class="app-tab">3&nbsp; Preview</span>`;
 ---
 
-<AppFrame tabs={tabs} data-app>
-  <div class="app-body">
-    <aside class="app-sidebar" data-sidebar set:html={sidebar(s, { focus: ws, agent: "claude" })} />
-    <div class="app-panes" data-panes data-n={workspaceAgents(s, ws).length} set:html={workspacePanes(s, ws, "claude")} />
-    <nav class="app-strip" aria-hidden="true"><i class="ico ico-files"></i><i class="ico ico-changes"></i><i class="ico ico-history"></i></nav>
-  </div>
-</AppFrame>
+<div class="app" data-app set:html={frame(initial(), Astro.props.session)} />

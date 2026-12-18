@@ -77,27 +77,34 @@ const needs = (a: Agent) => a.state === "blocked" || a.state === "error";
 const avatar = (ws: string) => `<i class="avatar" style="--c:${WORKSPACES[ws].color}">${ws[0].toUpperCase()}</i>`;
 
 const agentRow = (a: Agent, t: number, focus?: string) =>
-  `<li data-key="${a.def.id}"><button type="button" class="sb-agent${a.def.id === focus ? " is-current" : ""}" data-agent="${a.def.id}">${mark(a.def.kind)}<span class="sb-text"><b>${esc(taskOf(a).title)}</b></span>${dot(a.state)}<span class="sb-age">${elapsed(t - a.since)}</span></button></li>`;
+  `<li data-key="${a.def.id}"><button type="button" class="sb-agent${a.def.id === focus ? " is-current" : ""}" data-go="agent:${a.def.id}">${mark(a.def.kind)}<span class="sb-text"><b>${esc(taskOf(a).title)}</b></span>${dot(a.state)}<span class="sb-age">${elapsed(t - a.since)}</span></button></li>`;
+
+/** A row at the top of the sidebar: its icon, its name and what sits at its end. */
+const topRow = (ico: string, name: string, go: string, current = false, end = "") =>
+  `<button type="button" class="sb-row${current ? " is-current" : ""}" data-go="${go}"><i class="ico ico-${ico}"></i><span>${name}</span>${end}</button>`;
 
 /**
- * The left sidebar, kept to what a glance needs: who needs you, then each Device's
- * Workspaces, only the open one listing its agents. Every row is a button (home.ts).
+ * The left sidebar, kept to what a glance needs: Search and Tasks, who needs you, then each
+ * Device's Workspaces, only the open one listing its agents. Every row is a button whose
+ * `data-go` the window acts on (app.ts).
  */
-export const sidebar = (s: Session, opts: { focus: string; agent?: string }) => {
+export const sidebar = (s: Session, opts: { focus: string; agent?: string; tasks?: boolean }) => {
   const agents = s.agents.filter((a) => a.def.kind !== "shell");
   const waiting = agents.filter(needs);
-  const parts: string[] = [];
+  const parts: string[] = [
+    `<div class="sb-top">${topRow("search", "Search", "search", false, `<kbd class="sb-keys" title="Shift twice">⇧⇧</kbd>`)}${topRow("tasks", "Tasks", "tasks", opts.tasks)}</div>`,
+  ];
   if (waiting.length)
     parts.push(
       `<div class="sb-head">Needs you</div><ul class="sb-needs">${waiting
-        .map((a) => `<li data-key="n-${a.def.id}"><button type="button" data-agent="${a.def.id}">${mark(a.def.kind)}<span class="sb-text"><b>${a.def.workspace} · ${a.def.device}</b><small>${esc(a.detail)}</small></span></button></li>`)
+        .map((a) => `<li data-key="n-${a.def.id}"><button type="button" data-go="agent:${a.def.id}">${mark(a.def.kind)}<span class="sb-text"><b>${a.def.workspace} · ${a.def.device}</b><small>${esc(a.detail)}</small></span></button></li>`)
         .join("")}</ul>`,
     );
   for (const d of DEVICES) {
     parts.push(`<div class="sb-head" data-key="d-${d.name}">${"local" in d ? "Local" : d.name}</div><ul class="sb-spaces">`);
     for (const [ws, w] of Object.entries(WORKSPACES).filter(([, w]) => w.device === d.name)) {
       const mine = agents.filter((a) => a.def.workspace === ws);
-      const open = ws === opts.focus;
+      const open = ws === opts.focus && !opts.tasks;
       const c = (st: AgentState[]) => mine.filter((a) => st.includes(a.state)).length;
       const badges = (
         [
@@ -110,7 +117,7 @@ export const sidebar = (s: Session, opts: { focus: string; agent?: string }) => 
         .map(([n, st]) => `<span class="sb-count">${dot(st)}${n}</span>`)
         .join("");
       parts.push(
-        `<li data-key="w-${ws}"><button type="button" class="sb-space${open ? " is-current" : ""}" data-ws="${ws}">${avatar(ws)}<span class="sb-text"><b>${ws}</b>${open ? `<small>${w.branch}</small>` : ""}</span>${open ? "" : badges}</button>${
+        `<li data-key="w-${ws}"><button type="button" class="sb-space${open ? " is-current" : ""}" data-go="ws:${ws}">${avatar(ws)}<span class="sb-text"><b>${ws}</b>${open ? `<small>${w.branch}</small>` : ""}</span>${open ? "" : badges}</button>${
           open && mine.length ? `<ul class="sb-agents">${mine.map((a) => agentRow(a, s.t, opts.agent)).join("")}</ul>` : ""
         }</li>`,
       );
@@ -120,7 +127,7 @@ export const sidebar = (s: Session, opts: { focus: string; agent?: string }) => 
   return parts.join("");
 };
 
-const tools = `<span class="pane-tools"><i class="ico ico-expand"></i><i class="ico ico-more"></i></span>`;
+const tools = `<span class="pane-tools"><button type="button" class="app-icon" data-go="zoom" title="Zoom"><i class="ico ico-expand"></i></button></span>`;
 
 /** One agent's Pane: its heading, its screen and where to type to it. */
 export const pane = (a: Agent, t: number, cls = "") =>

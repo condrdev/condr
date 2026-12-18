@@ -88,8 +88,14 @@
 .show-panel:not([data-shown]) { pointer-events: none; }
 .app-frame { position: relative; container-type: inline-size; color-scheme: dark; }
 /* Said plainly: what runs in the window is a demonstration, not anyone's real Session. */
-.app-demo { position: absolute; right: 2px; top: calc(100% + 12px); color: var(--faint); font-size: 11px; }
-.app-demo::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 8px; border-radius: 50%; background: var(--green); vertical-align: .1em; }
+/* Under the window: what to try, each a button that does it, and plainly what the window is. */
+.app-demo { position: absolute; left: 0; right: 2px; top: calc(100% + 12px); display: flex; align-items: center; justify-content: space-between; gap: 8px 24px; color: var(--faint); font-size: 11px; }
+.app-demo p { flex: none; }
+.app-demo p::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 8px; border-radius: 50%; background: var(--green); vertical-align: .1em; }
+.app-hints { display: flex; flex-wrap: wrap; gap: 6px; }
+.app-hints button { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 10px; border: 1px solid var(--line); border-radius: 4px; background: none; color: var(--dim); font: 500 11.5px/1 var(--mono); font-stretch: 87.5%; cursor: pointer; transition: color 150ms var(--ease), border-color 150ms var(--ease); }
+.app-hints button:hover { border-color: var(--ink); color: var(--ink); }
+.app-hints kbd { color: var(--blue); font: inherit; }
 
 /* ---- App: the Condr window. Every length is in em of a font size that follows the frame's
    width, 13px at 1280px wide, so the window scales as one object. ---- */
@@ -104,16 +110,27 @@
 .light-max { background: #28c840; }
 .app-name { display: flex; align-items: center; gap: .5em; font-size: 1.1em; font-weight: 500; }
 .app-name img { width: 1.15em; height: 1.15em; border-radius: .2em; }
-.app-bar-side .ico-sidebar { margin-left: auto; }
-.app-tabs { display: flex; align-items: center; gap: .3em; padding-left: .8em; font-size: 1.05em; }
-.app-tab { display: flex; align-items: center; gap: .5em; padding: .32em .8em; border-radius: .4em; color: var(--ink); white-space: nowrap; }
+.app-bar-side [data-go="left"] { margin-left: auto; }
+/* An icon the window's chrome draws as a control. */
+.app-icon { display: grid; place-items: center; padding: .3em; border: 0; border-radius: .35em; background: none; color: var(--dim); cursor: pointer; transition: background-color 150ms var(--ease), color 150ms var(--ease); }
+.app-icon:hover { background: #1f2226; color: var(--ink); }
+.app-icon .ico { color: inherit; }
+.app-tabs { display: flex; align-items: center; gap: .3em; min-width: 0; padding-left: .8em; overflow: hidden; font-size: 1.05em; }
+.app-tab { display: flex; flex: none; align-items: center; gap: .5em; padding: .32em .8em; border: 0; border-radius: .4em; background: none; color: var(--ink); font: inherit; white-space: nowrap; cursor: pointer; }
+button.app-tab:not(.is-active):hover { background: #161b22; }
 .app-tab.is-active { background: #1f2226; }
 .app-tab .dot { width: .5em; height: .5em; }
 .app-bar-end { padding: 0 1em; }
 .app-body { display: grid; grid-template-columns: 19.5em minmax(0, 1fr) 2.6em; min-height: 0; }
-.app-panes { display: grid; grid-template-columns: 1.08fr 1fr; grid-template-rows: .8fr 1fr; gap: .55em; min-height: 0; padding: .55em; border-left: 1px solid #21262d; background: var(--surface); }
+.app-body.has-right { grid-template-columns: 19.5em minmax(0, 1fr) 16em 2.6em; }
+.app-body.no-left { grid-template-columns: minmax(0, 1fr) 2.6em; }
+.app-body.no-left.has-right { grid-template-columns: minmax(0, 1fr) 16em 2.6em; }
+.app-body.no-left .app-sidebar, .app-body:not(.has-right) .app-right { display: none; }
+.app-main { display: grid; min-width: 0; min-height: 0; border-left: 1px solid #21262d; }
+.app-body.no-left .app-main { border-left: 0; }
+.app-panes { display: grid; grid-template-columns: 1.08fr 1fr; grid-template-rows: .8fr 1fr; gap: .55em; min-height: 0; padding: .55em; background: var(--surface); }
 .pane-main { grid-row: 1 / 3; }
-.app-strip { display: flex; flex-direction: column; align-items: center; gap: 1.1em; padding-top: 1em; border-left: 1px solid #21262d; }
+.app-strip { display: flex; flex-direction: column; align-items: center; gap: .5em; padding-top: .6em; border-left: 1px solid #21262d; }
 
 /* A Pane: a heading, the terminal, and the agent CLI's own input line. */
 .pane { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; overflow: hidden; border: 1px solid #30363d; border-radius: .5em; background: var(--raised); }
@@ -152,9 +169,14 @@
 
 /* The sidebar: who needs you, then each Device's Workspaces; only the open one lists its agents. Every row is a button. */
 .app-sidebar { display: flex; flex-direction: column; min-height: 0; padding: .3em .75em; overflow: hidden; -webkit-mask: linear-gradient(#000 88%, transparent); mask: linear-gradient(#000 88%, transparent); }
-.app-sidebar button, .gg-refs button, .df-changes button { display: flex; align-items: center; gap: .6em; width: 100%; padding: .38em .55em; border: 0; border-radius: .4em; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background-color 150ms var(--ease); }
-.app-sidebar button:hover, .gg-refs button:hover, .df-changes button:hover { background: #161b22; }
-.app-sidebar .is-current, .gg-refs .is-current, .df-changes .is-current { background: #1f2226; }
+.app-sidebar button, .gg-refs button, .app-right button, .pl-list button { display: flex; align-items: center; gap: .6em; width: 100%; padding: .38em .55em; border: 0; border-radius: .4em; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background-color 150ms var(--ease); }
+.app-sidebar button:hover, .gg-refs button:hover, .app-right button:hover, .pl-list button:hover { background: #161b22; }
+.app-sidebar .is-current, .gg-refs .is-current, .app-right .is-current, .pl-list .is-current { background: #1f2226; }
+.sb-top { padding: .3em 0 .45em; border-bottom: 1px solid #21262d; }
+.sb-row { font-size: 1.04em; font-weight: 500; }
+.sb-row span { flex: 1; }
+.sb-row .ico { color: var(--ink); }
+.sb-keys { color: var(--dim); font: inherit; font-size: .85em; letter-spacing: .12em; }
 .sb-head { padding: .95em .55em .35em; color: var(--dim); font-size: .92em; font-weight: 600; }
 .sb-needs button { align-items: flex-start; }
 .sb-needs .mark, .sb-agent .mark { margin-top: .1em; }
@@ -183,7 +205,53 @@
 /* "1. Yes" in a permission box and "Try again": what a visitor clicks to answer an agent. */
 .t-answer { padding: 0; border: 0; border-radius: .2em; background: rgba(88, 166, 255, .1); font: inherit; cursor: pointer; }
 .t-answer:hover, .t-answer:focus-visible { background: rgba(88, 166, 255, .22); }
-.app-strip .is-on { color: var(--ink); }
+.app-strip .is-on { background: #1f2226; color: var(--ink); }
+.ico-file { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'><path d='M14 3.5H7a1.5 1.5 0 0 0-1.5 1.5v14A1.5 1.5 0 0 0 7 20.5h10a1.5 1.5 0 0 0 1.5-1.5V8z'/><path d='M14 3.5V8h4.5'/></svg>"); }
+
+/* A zoomed Pane fills its Tab. */
+.app-panes.is-zoomed { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+.app-panes.is-zoomed .pane:not(.is-focused) { display: none; }
+.app-panes.is-zoomed .pane { grid-row: auto; }
+
+/* The right sidebar: the open Workspace's Files, Changes or History. */
+.app-right { min-width: 0; padding: .3em .6em; overflow: hidden; border-left: 1px solid #21262d; }
+.app-right .sb-head { display: flex; align-items: center; gap: .5em; }
+.rs-list button { padding-left: calc(.55em + var(--d, 0) * 1em); }
+.rs-dir { display: flex; align-items: center; gap: .45em; padding: .38em .55em .38em calc(.55em + var(--d, 0) * 1em); color: var(--dim); }
+.rs-dir .ico { width: 1em; height: 1em; }
+.rs-file span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rs-sub { padding-bottom: .3em; }
+.rs-link { color: var(--blue) !important; }
+.rs-link .ico { color: currentColor; }
+.rs-empty { padding: .4em .55em; color: var(--faint); font-size: .92em; }
+
+/* Search, on Shift twice: one field over the window and what matches it. */
+.app-palette { position: absolute; inset: 0; z-index: 2; display: flex; justify-content: center; padding-top: 5em; background: rgba(5, 7, 10, .45); }
+.app-palette[hidden] { display: none; }
+.pl-box { width: min(38em, 90%); height: fit-content; padding: .5em; border: 1px solid #30363d; border-radius: .7em; background: #11161d; box-shadow: 0 12px 32px rgba(0, 0, 0, .45); }
+.pl-box .gg-search { margin: 0; padding: .55em .7em; font-size: 1.08em; }
+.pl-list { margin-top: .4em; }
+
+/* A notification, as the system draws one, when an agent elsewhere finishes or needs you. */
+.app-toast { position: absolute; top: 3.6em; right: 3.6em; z-index: 1; display: flex; align-items: flex-start; gap: .7em; width: 24em; padding: .8em 1em; border: 1px solid rgba(255, 255, 255, .08); border-radius: .9em; background: rgba(36, 40, 47, .94); color: var(--ink); font: inherit; text-align: left; cursor: pointer; box-shadow: 0 12px 32px rgba(0, 0, 0, .45); animation: toast-in 420ms var(--ease); }
+.app-toast[hidden] { display: none; }
+.app-toast img { width: 1.6em; height: 1.6em; border-radius: .35em; }
+@keyframes toast-in { from { opacity: 0; transform: translateX(1.5em); } }
+
+/* Preview: Markdown rendered, code with its line numbers. */
+.app-main > .pane { margin: .55em; }
+.pv-pane { grid-template-rows: auto minmax(0, 1fr); }
+.pv-pane .pane-title b { font-weight: 500; }
+.pv-mode { color: var(--dim); font-size: .9em; }
+.pv-md { max-width: 46em; padding: 1.2em 1.6em; line-height: 1.6; }
+.pv-md :is(h1, h2) { font-family: var(--sys); font-variation-settings: normal; letter-spacing: 0; line-height: 1.3; }
+.pv-md h1 { margin-bottom: .6em; font-size: 1.6em; font-weight: 600; }
+.pv-md h2 { margin: 1.2em 0 .5em; font-size: 1.2em; font-weight: 600; }
+.pv-md p, .pv-md ul { margin-bottom: .8em; color: #c9d1d9; }
+.pv-md ul { padding-left: 1.3em; list-style: disc; }
+.pv-md pre { margin-bottom: .8em; padding: .7em 1em; border-radius: .4em; background: #161b22; font: .92em/1.5 var(--term); }
+.pv-md code { padding: .1em .35em; border-radius: .3em; background: #161b22; font: .92em var(--term); }
+.pv-none { padding: 1.2em 1.6em; color: var(--dim); }
 .ico-branch { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><circle cx='6' cy='18' r='2.5'/><circle cx='6' cy='5.5' r='2.5'/><circle cx='18' cy='7' r='2.5'/><path d='M6 8v7.5M18 9.5c0 4-5 4.5-10.5 6.5'/></svg>"); }
 .ico-tag { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M3.5 12.6V4.5a1 1 0 0 1 1-1h8.1l8 8-9.1 9.1z'/><circle cx='8.5' cy='8.5' r='1.5'/></svg>"); }
 .ico-filter { --i: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'><path d='M4 6h16M7 12h10M10 18h4'/></svg>"); }
@@ -231,7 +299,7 @@ button.tk-card:hover { border-color: #484f58; }
 .tk-term .pane { margin: 0 .55em .55em; }
 
 /* ---- Git Graph: refs, the commits with their lanes, the selected commit ---- */
-.gg-body { display: grid; grid-template-columns: 13.5em minmax(0, 1fr) 20em 2.6em; min-height: 0; }
+.gg-body { display: grid; grid-template-columns: 13.5em minmax(0, 1fr) 20em; min-height: 0; }
 .gg-refs { padding: .3em .6em; overflow: hidden; border-right: 1px solid #21262d; }
 .gg-refs button { white-space: nowrap; }
 .gg-refs .is-current { color: var(--blue); }
@@ -278,7 +346,6 @@ button.tk-card:hover { border-color: #484f58; }
 .gg-message p { margin-top: .5em; color: var(--dim); font-size: .92em; }
 
 /* ---- Diff: the agent's Pane beside its change, the Changes list on the right ---- */
-.df-body { display: grid; grid-template-columns: minmax(0, 1fr) 15em 2.6em; min-height: 0; }
 .df-panes { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.25fr); gap: .55em; min-height: 0; padding: .55em; }
 .df-pane { grid-template-rows: auto minmax(0, 1fr); }
 .df-head { gap: .7em; }
@@ -292,7 +359,7 @@ button.tk-card:hover { border-color: #484f58; }
 .df-table { width: 100%; border-collapse: collapse; table-layout: fixed; font: 400 .9em/1.65 var(--term); }
 .df-n { width: 3.4em; }
 .df-table td { padding: 0 .6em; overflow: hidden; white-space: pre; }
-.df-table:not(.is-split) td:nth-child(-n+2), .df-table.is-split td:nth-child(odd) { color: var(--faint); text-align: right; user-select: none; }
+.df-table:not(.is-split, .pv-code) td:nth-child(-n+2), .pv-code td:nth-child(1), .df-table.is-split td:nth-child(odd) { color: var(--faint); text-align: right; user-select: none; }
 .df-table:not(.is-split) tr:not(.df-gap) td:last-child::before, .df-table.is-split td:nth-child(even)::before { content: " "; display: inline-block; width: 1.3em; }
 tr.df-del td, td.df-del { background: rgba(248, 81, 73, .13); }
 tr.df-add td, td.df-add { background: rgba(46, 160, 67, .16); }
@@ -309,8 +376,6 @@ td.df-none { background: #0b0f14; }
 .hl-t { color: #ffa657; }
 .hl-f { color: #d2a8ff; }
 .hl-n { color: #79c0ff; }
-.df-changes { padding: .3em .6em; overflow: hidden; border-left: 1px solid #21262d; }
-.df-changes .sb-head { display: flex; align-items: center; gap: .5em; }
 
 /* ---- Chapters ---- */
 .chapter { padding-top: 168px; }
@@ -472,11 +537,13 @@ body { padding-bottom: var(--status); }
   .app { --u: 11.5px; aspect-ratio: auto; height: min(36em, 60svh); }
   .app-bar { grid-template-columns: auto minmax(0, 1fr); }
   .app-bar-side { gap: .6em; padding-right: .4em; }
-  .app-name, .app-bar-side .ico-sidebar, .app-bar-end, .app-tabs .ico-plus { display: none; }
-  .app-body { grid-template-columns: minmax(0, 1fr); }
-  .app-sidebar, .app-strip, .pane-side, .gg-refs, .gg-details, .df-changes, .df-panes > .pane:first-child { display: none; }
+  .app-name, .app-bar-side [data-go="left"], .app-bar-end, .app-tabs [data-go="newtab"] { display: none; }
+  .app-body, .app-body.has-right, .app-body.no-left, .app-body.no-left.has-right { grid-template-columns: minmax(0, 1fr); }
+  .app-main { border-left: 0; }
+  .app-sidebar, .app-right, .app-strip, .pane-side, .gg-refs, .gg-details, .df-panes > .pane:first-child, .app-toast { display: none !important; }
+  .app-hints { display: none; }
   .tk-board { grid-template-columns: repeat(5, 13em); overflow-x: auto; scrollbar-width: none; }
-  .gg-body, .df-body, .df-panes { grid-template-columns: minmax(0, 1fr); }
+  .gg-body, .df-panes { grid-template-columns: minmax(0, 1fr); }
   .gg-c-author, .gg-c-date { width: 0; }
   .df-against { display: none; }
   .gg-table :is(th, td):is(:nth-child(2), :nth-child(3)) { display: none; }

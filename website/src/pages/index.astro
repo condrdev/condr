@@ -5,9 +5,6 @@ import phoneAgents from "../../../assets/screenshots/phone-agents.png";
 import phoneDevice from "../../../assets/screenshots/phone-device.png";
 import Site from "../layouts/Site.astro";
 import AppWindow from "../components/AppWindow.astro";
-import TasksWindow from "../components/TasksWindow.astro";
-import GraphWindow from "../components/GraphWindow.astro";
-import DiffWindow from "../components/DiffWindow.astro";
 import { counts, create, DEVICES } from "../scripts/session";
 import { deviceAgents, dot, mark } from "../scripts/render";
 import { companionVersion, version } from "../version";
@@ -83,7 +80,7 @@ const copyIcon = `<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5
       <div class="show-tabs" role="tablist" aria-label="Views of Condr">
         {
           shows.map((s, i) => (
-            <button type="button" role="tab" id={`tab-${s.id}`} aria-controls={`show-${s.id}`} aria-selected={i === 0 ? "true" : "false"} tabindex={i === 0 ? 0 : -1} data-show={s.id} data-caption={s.caption}>
+            <button type="button" role="tab" id={`tab-${s.id}`} aria-controls={s.id === "panes" ? "show-panes" : "show-app"} aria-selected={i === 0 ? "true" : "false"} tabindex={i === 0 ? 0 : -1} data-show={s.id} data-caption={s.caption}>
               {s.name}
               <i class="show-progress" />
             </button>
@@ -94,11 +91,14 @@ const copyIcon = `<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5
     </div>
 
     <div class="show-stage">
-      <div class="show-panel" id="show-agents" role="tabpanel" aria-labelledby="tab-agents" data-shown>
+      <div class="show-panel" id="show-app" role="tabpanel" aria-label="The Condr window" data-shown>
         <div class="app-frame">
           <AppWindow session={session} />
         </div>
-        <p class="app-demo">A simulated Session, live in this page. Open a Workspace, answer who needs you, or type to an agent.</p>
+        <div class="app-demo">
+          <div class="app-hints" data-hints role="group" aria-label="Things to try"></div>
+          <p>A simulated Session, live in this page</p>
+        </div>
       </div>
 
       <div class="show-panel" id="show-panes" role="tabpanel" aria-labelledby="tab-panes">
@@ -129,20 +129,6 @@ const copyIcon = `<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5
         </div>
       </div>
 
-      <div class="show-panel" id="show-tasks" role="tabpanel" aria-labelledby="tab-tasks">
-        <div class="app-frame"><TasksWindow session={session} /></div>
-        <p class="app-demo">The same simulated Session. Open a card, answer the one that is Blocked, or add a task.</p>
-      </div>
-
-      <div class="show-panel" id="show-graph" role="tabpanel" aria-labelledby="tab-graph">
-        <div class="app-frame"><GraphWindow /></div>
-        <p class="app-demo">A sample repository. Pick a commit, a branch or an author, or search.</p>
-      </div>
-
-      <div class="show-panel" id="show-diff" role="tabpanel" aria-labelledby="tab-diff">
-        <div class="app-frame"><DiffWindow session={session} /></div>
-        <p class="app-demo">The change the simulated agents made. Pick a file, switch to Split, open the folded lines.</p>
-      </div>
     </div>
   </section>
 
