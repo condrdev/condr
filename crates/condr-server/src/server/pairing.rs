@@ -11,6 +11,9 @@ use condr_core::ProxySetting;
 /// Invite shows without a code that works on its own.
 pub(super) const REGISTER_BUDGET: Duration = Duration::from_secs(5);
 
+/// The wait before a registration that failed is tried again.
+const REGISTER_RETRY_PAUSE: Duration = Duration::from_millis(500);
+
 /// How long a lookup or a release may take.
 const CLOUD_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -132,7 +135,7 @@ pub(super) fn release_slots_on_change(identity: &ServerIdentity, slots: &Arc<Slo
 }
 
 /// Registers the new Invite's code with Condr Cloud, drawing another code while its slot
-/// is taken, within [`REGISTER_BUDGET`]. Returns the code to show and whether a Device
+/// is taken and trying again after a request that failed, within [`REGISTER_BUDGET`]. Returns the code to show and whether a Device
 /// with only its code will find this one.
 pub(super) fn register_code(
     identity: &ServerIdentity,
@@ -157,9 +160,16 @@ pub(super) fn register_code(
                 // The Invite was replaced or retired meanwhile; the new one registers its own.
                 Ok(None) | Err(_) => return (Some(code), false),
             },
+            // A dropped connection or a cut-off answer, often a proxy's on the first request
+            // after a start: the `PUT` only replaces this Device's own slot, so it is tried
+            // again while the budget lasts.
             Err(error) => {
-                tracing::warn!("pairing code not registered with Condr Cloud: {error}");
-                return (Some(code), false);
+                if deadline.saturating_duration_since(Instant::now()) <= REGISTER_RETRY_PAUSE {
+                    tracing::warn!("pairing code not registered with Condr Cloud: {error}");
+                    return (Some(code), false);
+                }
+                tracing::debug!("registering the pairing code again: {error}");
+                std::thread::sleep(REGISTER_RETRY_PAUSE);
             }
         }
     }

@@ -355,6 +355,41 @@ fn a_taken_slot_draws_another_code_and_a_spent_code_releases_its_slot() {
 }
 
 #[test]
+fn a_registration_that_fails_is_tried_again_within_the_budget() {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .unwrap();
+    // A cut-off answer, as a proxy gave on the first request after a start.
+    let (url, requests) = cloud(vec!["{", r#"{"code":"200"}"#]);
+    let directory = std::env::temp_dir().join(format!(
+        "condr-pairing-retry-{}-{}",
+        std::process::id(),
+        unique_suffix()
+    ));
+    let stored = ServerIdentity::load_or_create(&directory).unwrap();
+    let identity = Arc::new(crate::noise::LazyIdentity::loaded(Arc::new(stored)));
+    let slots = crate::server::pairing::Slots::start(
+        runtime.handle(),
+        url,
+        Arc::clone(&identity),
+        &ProxySetting::default(),
+    )
+    .unwrap();
+    let server = identity.get().unwrap();
+    let invite = server.create_invite().unwrap();
+    let (code, registered) = crate::server::pairing::register_code(&server, &slots, &invite);
+    assert!(registered, "the second try registers the code");
+    assert_eq!(code, invite.code, "a failed request keeps the code");
+    for _ in 0..2 {
+        let (head, _) = requests.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(head.starts_with("PUT /api/pairing HTTP/1.1\r\n"), "{head}");
+    }
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+#[test]
 fn a_slot_lookup_finds_the_device_or_says_none_holds_it() {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(1)
