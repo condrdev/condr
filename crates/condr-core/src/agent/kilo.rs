@@ -1,6 +1,7 @@
 //! Kilo Code, a fork of OpenCode that takes the same TUI plugin.
 
 use super::hooks::{HookFormat, HookSpec, HookTarget};
+use super::skill::SkillsFolder;
 use super::{AgentSpec, AgentSupport, InitialPrompt};
 
 pub(super) const SPEC: AgentSpec = AgentSpec {
@@ -35,4 +36,6 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
         enable: None,
         note: None,
     }),
+    install_url: "https://kilo.ai/docs/code-with-ai/platforms/cli",
+    skills: SkillsFolder::Shared,
 };

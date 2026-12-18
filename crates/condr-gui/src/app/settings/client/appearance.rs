@@ -22,7 +22,7 @@ pub(in crate::app) enum Appearance {
 }
 
 impl Appearance {
-    pub(in crate::app) const ALL: [Self; 3] = [Self::System, Self::Light, Self::Dark];
+    pub(in crate::app) const ALL: [Self; 3] = [Self::Dark, Self::Light, Self::System];
 
     pub(in crate::app) fn as_str(self) -> &'static str {
         match self {
@@ -472,34 +472,11 @@ pub(in crate::app) fn appearance_page(
     let options = Appearance::ALL
         .map(|appearance| (appearance.as_str().into(), appearance.label().into()))
         .to_vec();
-    let language_get = owner.clone();
-    let language_set = owner.clone();
-    // Each language by its own name, so someone who cannot read this one finds theirs.
-    let languages = vec![
-        (
-            SYSTEM_LANGUAGE.into(),
-            t!("settings.appearance.system").into(),
-        ),
-        ("en".into(), "English".into()),
-        ("zh-CN".into(), "简体中文".into()),
-    ];
-    let default_font = TerminalFont::default();
-    let size_get = settings.clone();
-    let size_set = settings.clone();
-    let size_dirty = settings.clone();
-    let default_size = default_font.size;
     SettingsPage::new(t!("settings.appearance.title"))
         .group(
             SettingsGroup::new().item(
-                SettingRow::dropdown(
-                    "language",
-                    t!("settings.appearance.language"),
-                    languages,
-                    move |cx| selected_language(&language_get, cx),
-                    move |value: SharedString, cx| select_language(&language_set, &value, cx),
-                    Some(SYSTEM_LANGUAGE),
-                )
-                .description(t!("settings.appearance.language_description").to_string()),
+                language_row(owner)
+                    .description(t!("settings.appearance.language_description").to_string()),
             ),
         )
         .group(
@@ -520,22 +497,8 @@ pub(in crate::app) fn appearance_page(
                 .title(t!("settings.terminal"))
                 .item(font_family_item(owner, settings, font_family, cx))
                 .item(
-                    SettingRow::new(t!("settings.appearance.font_size"), move |_, cx| {
-                        let settings = size_get.clone();
-                        font_size_stepper(
-                            "terminal-font-size",
-                            terminal_font_size(&size_get, cx) as f32,
-                            move |delta, cx| step_terminal_font_size(&settings, delta, cx),
-                        )
-                    })
-                    .reset(
-                        "terminal-font-size",
-                        move |cx| terminal_font_size(&size_dirty, cx) != f64::from(default_size),
-                        move |_, cx| {
-                            select_terminal_font_size(&size_set, f64::from(default_size), cx)
-                        },
-                    )
-                    .description(t!("settings.appearance.font_size_description").to_string()),
+                    terminal_font_size_row(settings)
+                        .description(t!("settings.appearance.font_size_description").to_string()),
                 )
                 .item(color_scheme_item(owner, ThemeMode::Dark, dark_color_scheme))
                 .item(color_scheme_item(
@@ -550,6 +513,47 @@ pub(in crate::app) fn appearance_page(
                 .item(code_font_size_item(owner))
                 .item(code_theme_item(owner, code_theme)),
         )
+}
+
+/// The interface's language, as Appearance and First-run setup show it.
+pub(in crate::app) fn language_row(owner: &WeakEntity<Condr>) -> SettingRow {
+    let (language_get, language_set) = (owner.clone(), owner.clone());
+    // Each language by its own name, so someone who cannot read this one finds theirs.
+    let languages = vec![
+        (
+            SYSTEM_LANGUAGE.into(),
+            t!("settings.appearance.system").into(),
+        ),
+        ("en".into(), "English".into()),
+        ("zh-CN".into(), "简体中文".into()),
+    ];
+    SettingRow::dropdown(
+        "language",
+        t!("settings.appearance.language"),
+        languages,
+        move |cx| selected_language(&language_get, cx),
+        move |value: SharedString, cx| select_language(&language_set, &value, cx),
+        Some(SYSTEM_LANGUAGE),
+    )
+}
+
+/// The terminal's font size, as Appearance and First-run setup show it.
+pub(in crate::app) fn terminal_font_size_row(settings: &Entity<SettingsView>) -> SettingRow {
+    let (size_get, size_set, size_dirty) = (settings.clone(), settings.clone(), settings.clone());
+    let default_size = TerminalFont::default().size;
+    SettingRow::new(t!("settings.appearance.font_size"), move |_, cx| {
+        let settings = size_get.clone();
+        font_size_stepper(
+            "terminal-font-size",
+            terminal_font_size(&size_get, cx) as f32,
+            move |delta, cx| step_terminal_font_size(&settings, delta, cx),
+        )
+    })
+    .reset(
+        "terminal-font-size",
+        move |cx| terminal_font_size(&size_dirty, cx) != f64::from(default_size),
+        move |_, cx| select_terminal_font_size(&size_set, f64::from(default_size), cx),
+    )
 }
 
 /// A stepper rather than a text field: the number widget rewrites half-typed values that
@@ -808,30 +812,34 @@ fn color_scheme_item(
     mode: ThemeMode,
     select: &Entity<ColorSchemeSelect>,
 ) -> SettingRow {
+    let description = if mode.is_dark() {
+        t!("settings.appearance.dark_colors_description")
+    } else {
+        t!("settings.appearance.light_colors_description")
+    };
+    color_scheme_row(owner, mode, select).description(description.to_string())
+}
+
+/// `mode`'s terminal colors, as Appearance and First-run setup show them.
+pub(in crate::app) fn color_scheme_row(
+    owner: &WeakEntity<Condr>,
+    mode: ThemeMode,
+    select: &Entity<ColorSchemeSelect>,
+) -> SettingRow {
     let shown = select.clone();
     let reset_select = select.clone();
     let dirty_owner = owner.clone();
     let reset_owner = owner.clone();
-    let (label, selector, description) = if mode.is_dark() {
-        (
-            t!("settings.appearance.dark_colors"),
-            "dark-color-scheme",
-            t!("settings.appearance.dark_colors_description"),
-        )
+    let (label, selector) = if mode.is_dark() {
+        (t!("settings.appearance.dark_colors"), "dark-color-scheme")
     } else {
-        (
-            t!("settings.appearance.light_colors"),
-            "light-color-scheme",
-            t!("settings.appearance.light_colors_description"),
-        )
+        (t!("settings.appearance.light_colors"), "light-color-scheme")
     };
-    SettingRow::new(label, move |_, _| scheme_select_field(selector, &shown))
-        .reset(
-            selector,
-            move |cx| color_scheme_is_dirty(&dirty_owner, mode, cx),
-            move |window, cx| reset_color_scheme(&reset_owner, mode, &reset_select, window, cx),
-        )
-        .description(description.to_string())
+    SettingRow::new(label, move |_, _| scheme_select_field(selector, &shown)).reset(
+        selector,
+        move |cx| color_scheme_is_dirty(&dirty_owner, mode, cx),
+        move |window, cx| reset_color_scheme(&reset_owner, mode, &reset_select, window, cx),
+    )
 }
 
 /// A searchable Select, as a scheme list needs filtering, which opens scrolled to the

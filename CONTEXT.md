@@ -86,8 +86,12 @@ A Server-owned working arrangement containing zero or more Workspaces, their Tab
 _Avoid_: Agent session, conversation
 
 **Start Page**:
-The window surface shown when a Session contains no Workspaces. It lists New Workspace's three ways in, Open Project, Clone Repository and New Directory (ADR 0059), and Connect Remote Device, but is not itself a Workspace.
+The window surface shown when a Session contains no Workspaces. It lists New Workspace's three ways in, Open Project, Clone Repository and New Directory (ADR 0059), and Connect Remote Device, and links First-run setup at its foot, but is not itself a Workspace.
 _Avoid_: Empty Workspace, empty Pane
+
+**First-run setup**:
+A five-step dialog over the main window, Appearance, Agents, Workspaces, Orchestration and Phone, that opens by itself once per computer, the first time its GUI finds the local Device with no Workspace, and is reopened from the Start Page, Search or the macOS app menu (ADR 0105). Every step is optional and acts on the local Device; closing it starts no Agent.
+_Avoid_: Onboarding, welcome wizard, tutorial
 
 **Settings**:
 A page of the main window that covers it whole, opened by Cmd/Ctrl+, from any window and left by Back, Escape or the same keys for what the window showed (ADR 0089). Its navigation has two sections: App, this Client's pages, the same whichever Device is picked, and Device, one Device's pages under a picker that opens on this machine, hidden while that Device is not connected; pages are arranged by topic rather than by which process reads a setting (ADR 0038). Client preferences apply to all its Panes; a Server preference belongs to that Server and is shared by its Clients; a machine-wide setting, the proxy first, has one value per machine that every Condr process on it reads, and is changed through that machine's Server.
@@ -163,6 +167,10 @@ _Avoid_: shell hooks, prompt hooks
 **Agent**:
 A recognized agent CLI process running inside a Terminal. It does not own or create the Pane that presents it. Its state (`Unknown`, `Idle`, `Working`, `Blocked`, `Done`, `Error`) comes only from the CLI itself, in-band on its own PTY: its Program Status Protocol reports, OSC 7501, once it sends one (ADR 0044), otherwise hooks Condr installed into it, delivered as OSC 777 (ADR 0014); an Agent that has not reported is `Unknown`, never guessed. A `Blocked` or `Error` Agent may carry `detail`, what it said it waits for (a tool and command, a question, a login) or why it halted, cleared with the state (ADR 0024, ADR 0044).
 _Avoid_: Pane, blocked_on
+
+**Condr Skill**:
+The instructions that teach an Agent to drive Condr through the `condr` CLI, the same text `condr --skill` prints, installed by a Server into the skills folders its Agents read and kept at its own version (ADR 0105).
+_Avoid_: Plugin, the npx skill
 
 **Done**:
 An Agent's state once a turn finished and it has not seen the user come back for the result (ADR 0044); its own `Idle` ends it everywhere. The Server adds one bit, shared by every Client, whether anyone looked: a `Done` that arrived while a Client had its Pane focused, or whose Pane a Client focused since, shows as `Idle` on every Client, before and after a restart of any of them (ADR 0052).
@@ -265,7 +273,7 @@ The GUI's Simplified Chinese keeps Condr's own concepts in English, as condr.dev
 |---|---|
 | Workspace, Tab, Pane, Session, Server, Agent, Worktree, Managed Worktree, Diff Pane, Preview Pane, Git Graph, Needs you, Direct, Peer-to-peer, Task, Tasks, To do, Team, Role, Leader, Experts, Forward Ports | unchanged |
 | Unknown, Idle, Working, Blocked, Done, Error (Agent states), Bell | unchanged |
-| Condr, Condr Cloud, Companion, Shell, agent CLI and editor names, `Local` (this machine's Device name) | unchanged |
+| Condr, Condr Cloud, Condr Skill, Companion, Shell, agent CLI and editor names, `Local` (this machine's Device name) | unchanged |
 | Device | 设备 |
 | Pair device | 配对设备 |
 | Client | 客户端 |
@@ -282,6 +290,7 @@ The GUI's Simplified Chinese keeps Condr's own concepts in English, as condr.dev
 | Search | 搜索 |
 | Find (a Pane's) | 查找 |
 | Start Page | 起始页 |
+| First-run setup | 首次设置 |
 | Terminal | 终端 |
 | Shell Integration | Shell 集成 |
 | Root Directory | 根目录 |

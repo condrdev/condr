@@ -380,7 +380,7 @@ impl Condr {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.send_presenting_layout_to(
+        self.send_new_workspace_layout(
             key,
             LayoutCommand::CreateWorkspace {
                 root_directory,
@@ -389,6 +389,27 @@ impl Condr {
             window,
             cx,
         );
+    }
+
+    /// Creates a Workspace this Client asked for, shown once it is there; while First-run
+    /// setup is open, listed there instead and shown when it closes (ADR 0105).
+    pub(super) fn send_new_workspace_layout(
+        &mut self,
+        key: ConnectionKey,
+        command: LayoutCommand,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.first_run.is_none() {
+            self.send_presenting_layout_to(key, command, window, cx);
+            return;
+        }
+        if let Some(request_id) = self.send_layout_to(key, command)
+            && let Some(first_run) = self.first_run.as_mut()
+        {
+            first_run.creating.push((key, request_id));
+        }
+        cx.notify();
     }
 
     pub(super) fn choose_workspace_directory_on(

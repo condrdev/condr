@@ -1,4 +1,4 @@
-// Agents in Panes, the Agent CLIs on the Server's PATH, and their hooks.
+// Agents in Panes, the Agent CLIs on the Server's PATH, their hooks, and the Condr Skill.
 
 syntax = "proto3";
 
@@ -7,7 +7,8 @@ package condr.v1;
 import "condr/v1/handshake.proto";
 import "condr/v1/session.proto";
 
-// The Agents in Panes, the Agent CLIs on the Server's PATH, and their hooks (ADR 0104).
+// The Agents in Panes, the Agent CLIs on the Server's PATH, their hooks (ADR 0104), and
+// the Condr Skill (ADR 0105).
 // Each method's request is the member of `AgentCommand` it stands for, and
 // `AgentRequest`'s `server_id` and `session_id` are only those of its flat
 // `ClientMessage` member, compat(0.3.3): a Call carries its own. A connection waits on one
@@ -25,6 +26,9 @@ service AgentService {
   rpc WaitAgent(AgentWait) returns (AgentInfo);
   // Installs, removes or reports an agent's status hooks on the Server's machine.
   rpc AgentHooks(.condr.v1.AgentHooks) returns (HooksReport);
+  // Installs, removes or reports the Condr Skill on the Server's machine (ADR 0105). No
+  // 0.3.3 peer has it.
+  rpc AgentSkill(.condr.v1.AgentSkill) returns (SkillReport);
 }
 
 // A 0.3.3 Client's flat `AgentService` Call, answered with AgentResult, which carries no
@@ -75,6 +79,40 @@ message AgentWait {
 message AgentHooks {
   AgentKind agent = 1;
   HooksAction action = 2;
+}
+
+message AgentSkill {
+  SkillAction action = 1;
+}
+
+// No fallback.
+enum SkillAction {
+  SKILL_ACTION_UNSPECIFIED = 0;
+  SKILL_ACTION_INSTALL = 1;
+  SKILL_ACTION_UNINSTALL = 2;
+  SKILL_ACTION_STATUS = 3;
+}
+
+// Unknown decodes to OUTDATED, which an install brings up to date.
+enum SkillState {
+  SKILL_STATE_UNSPECIFIED = 0;
+  SKILL_STATE_INSTALLED = 1;
+  SKILL_STATE_OUTDATED = 2;
+  SKILL_STATE_MISSING = 3;
+}
+
+// The Skill in the folder one Agent on the Server's PATH reads.
+message AgentSkillState {
+  AgentKind agent = 1;
+  // Its SKILL.md, in the Server's platform form.
+  string path = 2;
+  SkillState state = 3;
+}
+
+// The Skill's state overall, and for each Agent on the Server's PATH.
+message SkillReport {
+  SkillState state = 1;
+  repeated AgentSkillState agents = 2;
 }
 
 message AgentInstallations {

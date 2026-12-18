@@ -1,6 +1,7 @@
 //! Tencent CodeBuddy Code.
 
 use super::hooks::{HookEntry, HookFormat, HookShell, HookSpec, HookTarget, entry};
+use super::skill::SkillsFolder;
 use super::{AgentEventKind, AgentSpec, AgentSupport, InitialPrompt};
 
 pub(super) const SPEC: AgentSpec = AgentSpec {
@@ -29,6 +30,8 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
         enable: None,
         note: None,
     }),
+    install_url: "https://www.codebuddy.ai/docs/cli/installation",
+    skills: SkillsFolder::Own(|target: &HookTarget| target.home.join(".codebuddy").join("skills")),
 };
 
 /// Claude Code's events: `Stop` is the main agent's alone, a subagent ends with

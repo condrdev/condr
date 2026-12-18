@@ -611,6 +611,12 @@ settings:
     hooks_failed:
       en: 'Hooks request failed: %{error}'
       zh-CN: '无法完成 Hook 请求：%{error}'
+    skill:
+      en: Condr Skill
+      zh-CN: Condr Skill
+    skill_failed:
+      en: 'Skill request failed: %{error}'
+      zh-CN: '无法完成 Skill 请求：%{error}'
     installed:
       en: Installed
       zh-CN: 已安装

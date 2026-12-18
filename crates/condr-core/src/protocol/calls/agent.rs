@@ -1,7 +1,8 @@
 //! `AgentService`'s requests (ADR 0104): the Agents in Panes, the Agent CLIs on the
-//! Server's PATH, and their hooks. The two lists name nothing.
+//! Server's PATH, their hooks, and the Condr Skill. The two lists name nothing.
 
 use crate::agent_hooks::HooksAction;
+use crate::agent_skill::SkillAction;
 use crate::{AgentKind, AgentState, PaneId};
 
 /// Types a named Agent into the idle shell in `pane_id`.
@@ -38,4 +39,11 @@ pub struct AgentWait {
 pub struct AgentHooks {
     pub agent: AgentKind,
     pub action: HooksAction,
+}
+
+/// Installs, removes or reports the Condr Skill on the Server's machine, where the agents
+/// run and read their skills (ADR 0105).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct AgentSkill {
+    pub action: SkillAction,
 }

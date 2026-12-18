@@ -2,6 +2,7 @@
 
 use super::hook::HookInput;
 use super::hooks::{HookEntry, HookFormat, HookShell, HookSpec, HookTarget, entry};
+use super::skill::SkillsFolder;
 use super::{AgentEventKind, AgentSpec, AgentSupport, InitialPrompt};
 
 pub(super) const SPEC: AgentSpec = AgentSpec {
@@ -31,6 +32,8 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
         enable: None,
         note: None,
     }),
+    install_url: "https://github.com/QwenLM/qwen-code",
+    skills: SkillsFolder::Shared,
 };
 
 /// `Stop` is the main agent's alone; a subagent ends with `SubagentStop`.

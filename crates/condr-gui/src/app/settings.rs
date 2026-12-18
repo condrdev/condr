@@ -1,12 +1,13 @@
 mod client;
 mod device;
 mod nav;
-mod qr;
+pub(in crate::app) mod qr;
 mod row;
 mod text_field;
 
 use super::*;
 use crate::widgets::choice::{Choice, ChoiceStyle, open_choice};
+use condr_core::agent_skill::{SkillAction, SkillReport};
 use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::switch::Switch;
@@ -382,7 +383,11 @@ fn device_choices(owner: &WeakEntity<Condr>, cx: &App) -> Vec<(ConnectionKey, Sh
 }
 
 impl SettingsView {
-    fn new(owner: WeakEntity<Condr>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub(in crate::app) fn new(
+        owner: WeakEntity<Condr>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let [dark_color_scheme, light_color_scheme] =
             [ThemeMode::Dark, ThemeMode::Light].map(|mode| {
                 let current = owner
@@ -551,8 +556,9 @@ impl SettingsView {
 
     /// Shows another Device and reloads its fields.
     /// Lets each Device field follow its Server's value as it arrives or changes, and
-    /// asks a Device that connected since the last question for its status and hooks.
-    fn follow_device_values(&mut self, cx: &mut Context<Self>) {
+    /// asks a Device that connected since the last question for its status, hooks and
+    /// Skill.
+    pub(in crate::app) fn follow_device_values(&mut self, cx: &mut Context<Self>) {
         let key = self.selected_device;
         let connected = self
             .selected_connection(cx, |c| {
@@ -565,6 +571,7 @@ impl SettingsView {
             self.asked = Some((key, generation));
             let _ = self.owner.update(cx, |owner, _| {
                 owner.request_agent_hooks(key);
+                owner.request_agent_skill(key, SkillAction::Status);
                 owner.request_server_admin(key);
             });
         }
@@ -754,7 +761,11 @@ impl SettingsView {
             SettingsPageId::General => general_page(self, settings, cx),
             SettingsPageId::Network => network_page(self, settings, cx),
             SettingsPageId::PairDevice => pair_device_page(self, settings, cx),
-            SettingsPageId::Agents => agents_page(settings, self.connection_hooks(cx)),
+            SettingsPageId::Agents => agents_page(
+                settings,
+                self.connection_hooks(cx),
+                self.connection_skill(cx),
+            ),
             SettingsPageId::Repositories => return repositories_page(self, settings, window, cx),
         };
         Some(page)
@@ -930,17 +941,30 @@ fn condr_switch(
     }
 }
 
-/// A setting whose control is a small outlined button.
+/// A setting whose control is an outlined button.
 fn button_field(
     button: impl FnOnce() -> Button + 'static,
 ) -> impl FnOnce(&mut Window, &mut App) -> Button + 'static {
-    move |_, _| button().small().outline()
+    move |_, _| button().outline()
 }
 
 impl SettingsView {
     /// The hooks rows for the selected Server, and why the last request failed if it
     /// did. Read from `self`: this runs inside render, where the entity cannot be read
     /// through its handle.
+    /// The Condr Skill on the selected Device, unless its Server refused to say.
+    fn connection_skill(&self, cx: &App) -> Option<(Option<SkillReport>, Option<String>)> {
+        self.selected_connection(cx, |connection| {
+            (!connection.agents.skill_unsupported).then(|| {
+                (
+                    connection.agents.skill.clone(),
+                    connection.agents.skill_error.clone(),
+                )
+            })
+        })
+        .flatten()
+    }
+
     fn connection_hooks(&self, cx: &App) -> (Vec<HooksReport>, Option<String>) {
         self.selected_connection(cx, |connection| {
             (

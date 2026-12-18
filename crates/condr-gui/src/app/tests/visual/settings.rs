@@ -1180,6 +1180,44 @@ fn the_agent_integrations_page_shows_each_agents_hooks_state() {
 }
 
 #[test]
+fn the_condr_skill_sits_above_the_hooks_unless_the_server_refuses_it() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        super::super::super::startup::bind_keys(cx);
+    });
+    let (view, window, _server) = connected_condr(&mut cx);
+    let settings_button = window.debug_bounds("open-settings").unwrap();
+    window.simulate_click(settings_button.center(), Modifiers::default());
+    window.run_until_parked();
+    window.update(|window, cx| _ = window.draw(cx));
+    let settings_view = window.read(|app| view.read(app).settings.clone().unwrap());
+    window.update(|_, cx| select_settings_page(&settings_view, SettingsPageId::Agents, cx));
+    assert!(
+        wait_until_event_driven(window, |window| {
+            window.read(|app| view.read(app).connection(1).unwrap().agents.skill.is_some())
+        }),
+        "the Server reports the Skill to Settings"
+    );
+    window.update(|window, cx| _ = window.draw(cx));
+    let skill = window.debug_bounds("condr-skill-state").unwrap();
+    let hooks = window.debug_bounds("agent-hooks-claude-state").unwrap();
+    assert!(skill.top() < hooks.top(), "the Skill comes first");
+
+    // A Server that predates the Skill refuses its status: the group goes.
+    window.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            this.connection_mut(1).unwrap().agents.skill_unsupported = true;
+            cx.notify();
+        })
+    });
+    window.update(|window, cx| _ = window.draw(cx));
+    assert!(window.debug_bounds("condr-skill-state").is_none());
+    assert!(window.debug_bounds("agent-hooks-claude-state").is_some());
+}
+
+#[test]
 fn the_pairing_card_shows_one_code_and_follows_the_route_the_host_and_the_device() {
     use condr_core::protocol::{
         Answer, Failure, SaveListen, SaveP2p, ServerClientInfo, ServerClients, ServerInvite,

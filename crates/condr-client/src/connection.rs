@@ -410,6 +410,7 @@ impl<S: ServerStream> ClientConnection<S> {
             Answer::PromptAgent { outcome, .. } => outcome.map(AgentResponse::PromptAgent),
             Answer::WaitAgent { outcome, .. } => outcome.map(AgentResponse::WaitAgent),
             Answer::AgentHooks { outcome, .. } => outcome.map(AgentResponse::AgentHooks),
+            Answer::AgentSkill { outcome, .. } => outcome.map(AgentResponse::AgentSkill),
             _ => unreachable!("a Call is answered as its own method"),
         })
     }

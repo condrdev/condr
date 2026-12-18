@@ -4,6 +4,9 @@ menu:
     settings:
       en: Settings
       zh-CN: 设置
+    first_run_setup:
+      en: First-run Setup
+      zh-CN: 首次设置
     services:
       en: Services
       zh-CN: 服务

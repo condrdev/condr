@@ -1,6 +1,7 @@
 //! Codex.
 
 use super::hooks::{HookEntry, HookFormat, HookShell, HookSpec, HookTarget, entry};
+use super::skill::SkillsFolder;
 use super::{AgentEventKind, AgentKind, AgentSpec, AgentSupport, InitialPrompt};
 
 pub(super) const SPEC: AgentSpec = AgentSpec {
@@ -32,6 +33,8 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
             "Codex runs hooks only with the hooks feature enabled and, unless managed, after they are trusted from /hooks inside Codex",
         ),
     }),
+    install_url: "https://github.com/openai/codex",
+    skills: SkillsFolder::Shared,
 };
 
 const HOOKS: &[HookEntry] = &[

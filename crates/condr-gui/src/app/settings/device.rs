@@ -186,7 +186,6 @@ fn restart_row(this: &SettingsView, settings: &Entity<SettingsView>, cx: &App) -
                     } else {
                         t!("settings.restart.button")
                     })
-                    .small()
                     .map(|button| {
                         if pending {
                             button.primary()

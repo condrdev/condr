@@ -53,6 +53,8 @@ pub(super) struct GuiState {
     /// "Process Is Running" said not to ask again: running a configuration that runs
     /// stops it first (ADR 0088).
     pub rerun_without_asking: bool,
+    /// First-run setup opened on this computer, or was found not needed (ADR 0105).
+    pub first_run_shown: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -347,6 +349,8 @@ mod wire {
         git_graph: Option<GitGraph>,
         #[prost(bool, tag = "16")]
         rerun_without_asking: bool,
+        #[prost(bool, tag = "17")]
+        first_run_shown: bool,
     }
 
     /// Git Graph's dividers (ADR 0081), in logical pixels.
@@ -542,6 +546,7 @@ mod wire {
                 }),
                 active_server: state.active_server.map(|server| server.0),
                 rerun_without_asking: state.rerun_without_asking,
+                first_run_shown: state.first_run_shown,
                 servers: state
                     .servers
                     .iter()
@@ -675,6 +680,7 @@ mod wire {
                     }),
                 active_server: state.active_server.map(ServerId),
                 rerun_without_asking: state.rerun_without_asking,
+                first_run_shown: state.first_run_shown,
                 servers: state
                     .servers
                     .into_iter()
@@ -838,6 +844,7 @@ impl Condr {
             servers,
             detached,
             rerun_without_asking: self.remembered.rerun_without_asking,
+            first_run_shown: self.remembered.first_run_shown,
         }
     }
 
@@ -985,6 +992,7 @@ mod tests {
                 right_width: px(300.),
             },
             rerun_without_asking: true,
+            first_run_shown: true,
             tasks_open: true,
             tasks: super::super::tasks::TasksPrefs {
                 layout: super::super::tasks::TasksLayout::List,

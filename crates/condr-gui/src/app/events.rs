@@ -288,7 +288,8 @@ impl Condr {
                 notify: self.team_log_answered(key, id, request.workspace_id, outcome),
                 ..IncomingEffect::default()
             },
-            // The GUI asks about hooks and, for a Task's Start, the Agents on PATH (ADR 0068).
+            // The GUI asks about hooks and the Skill and, for a Task's Start, the Agents on PATH
+            // (ADR 0068).
             Answer::ListAvailableAgents { id, outcome, .. } => self.agent_call_answered(
                 index,
                 id,
@@ -309,6 +310,9 @@ impl Condr {
             }
             Answer::AgentHooks { id, outcome, .. } => {
                 self.agent_call_answered(index, id, outcome.map(AgentResponse::AgentHooks), cx)
+            }
+            Answer::AgentSkill { id, outcome, .. } => {
+                self.agent_call_answered(index, id, outcome.map(AgentResponse::AgentSkill), cx)
             }
             Answer::ApplyLayout { id, outcome, .. } => self.layout_answered(index, id, outcome, cx),
             // Only the CLI reads a Pane's text.

@@ -62,6 +62,7 @@ pub(super) fn set_app_menus(cx: &mut App) {
     cx.set_menus([
         Menu::new(app).items([
             MenuItem::action(t!("menu.app.settings"), OpenSettings),
+            MenuItem::action(t!("menu.app.first_run_setup"), OpenFirstRunSetup),
             MenuItem::separator(),
             MenuItem::os_submenu(t!("menu.app.services"), SystemMenuType::Services),
             MenuItem::separator(),

@@ -22,17 +22,19 @@ Running a `condr` command directly in a Pane (such as `condr pane split`) acts o
 
 To help an Agent (such as Claude Code) understand how to use Condr's control commands, install the Condr Skill for it:
 
-### One-command install
+### One-click install
 
-Run the following command in a terminal to install the Condr Skill globally in one step:
+Go to **Settings › Agent integrations** and click **Install** in the **Condr Skill** group; a remote Device installs it from its own Settings page the same way. Or run in a terminal:
 
 ```sh
-npx -y skills add condrdev/condr -g
+condr agent skill install
 ```
+
+Condr writes the Skill it ships into the shared `~/.agents/skills/condr/`, which most Agents read; Claude Code and CodeBuddy Code each read a skills folder of their own, which gets a copy too while they are on PATH. Installing needs no network, Node or git. Every time the Server starts it brings the Skill up to the version of the `condr` it describes; `condr agent skill status` shows each Agent's state, and `condr agent skill uninstall` removes every copy, after which nothing is written again.
 
 ### Export the Skill text (fallback)
 
-If your network is isolated, or you need to inject the prompt by hand, run the following command in a terminal to print the full Skill content:
+If you need to inject the prompt by hand, run the following command in a terminal to print the full Skill content:
 
 ```sh
 condr --skill

@@ -1,6 +1,7 @@
 //! Kimi Code, fully supported through its own reports (ADR 0071).
 
 use super::hooks::{HookEntry, HookFormat, HookSpec, HookTarget, TomlKeys, entry};
+use super::skill::SkillsFolder;
 use super::{AgentEventKind, AgentSpec, AgentSupport, InitialPrompt};
 
 pub(super) const SPEC: AgentSpec = AgentSpec {
@@ -39,6 +40,8 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
             "Requires Kimi Code 2.4 or newer, which reports its own state; its hooks only name the conversation, and a subagent's Stop shares the main session's ID",
         ),
     }),
+    install_url: "https://moonshotai.github.io/kimi-cli/en/guides/getting-started.html",
+    skills: SkillsFolder::Shared,
 };
 
 /// A session starts with its first message or a resume; a subagent starts none.

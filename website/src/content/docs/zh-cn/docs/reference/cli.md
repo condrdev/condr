@@ -27,7 +27,7 @@ condr [选项]
 
 | 选项 | 说明 |
 | --- | --- |
-| `--device <名称>` | 指定目标远程设备（名称需与侧栏配置一致），支持置于命令组前或末尾。可通过环境变量 `CONDR_DEVICE` 设置默认值。*注意：`server` 组与 `agent hooks` 不支持该选项。* |
+| `--device <名称>` | 指定目标远程设备（名称需与侧栏配置一致），支持置于命令组前或末尾。可通过环境变量 `CONDR_DEVICE` 设置默认值。*注意：`server` 组、`agent hooks` 与 `agent skill` 不支持该选项。* |
 | `--skill` | 打印内置 Agent Skill 描述文本（用于直接注入 AI 上下文），不连接 Server 进程。 |
 | `-V, --version` | 查看版本信息。 |
 | `-h, --help` | 显示使用说明。未传递子命令时返回帮助信息（退出码为 `2`）。 |
@@ -323,6 +323,17 @@ condr agent hooks install <种类>
 condr agent hooks uninstall <种类>
 ```
 
+#### Condr Skill
+
+```bash
+# 查看 Condr Skill 的整体状态，以及 PATH 上每个 Agent 所读目录中的状态：installed / outdated / missing
+condr agent skill status
+
+# 把 Skill 写入共享的 ~/.agents/skills，以及 PATH 上自有目录的 Agent（Claude Code、CodeBuddy Code）的目录；或移除所有副本。只修改本机
+condr agent skill install
+condr agent skill uninstall
+```
+
 ---
 
 ### `task`
@@ -466,7 +477,7 @@ condr device list
 | `pane_busy` | 目标窗格已有 Agent 或待启动的 Agent，或其 Shell 尚未就绪。 |
 | `agent_timeout` | 在 `agent start`、`agent prompt` 或 `agent wait` 设定的超时时间内未等到指定状态。 |
 | `not_authorized` | 本机 Device key 不在目标设备的配对名单中，或已被吊销。 |
-| `local_only` | 尝试通过 `--device` 远程执行 `agent hooks`，该命令只能在目标机器本地运行。 |
+| `local_only` | 尝试通过 `--device` 远程执行 `agent hooks` 或 `agent skill`，它们只能在目标机器本地运行。 |
 | `not_in_repository` | `worktree create` 或 `worktree list` 指定的 Workspace 不在任何 Git 仓库中。 |
 | `git_failed` | Git 自身出错，例如提交不存在或对象无法读取；`message` 中附有原因。 |
 | `server_stopping` | Server 正在停止，不再接受改动。待它恢复后重新执行命令。 |

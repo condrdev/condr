@@ -2,6 +2,7 @@
 
 use super::hook::HookInput;
 use super::hooks::{HookEntry, HookFormat, HookSpec, HookTarget, entry};
+use super::skill::SkillsFolder;
 use super::{AgentEventKind, AgentSpec, AgentSupport, InitialPrompt};
 
 pub(super) const SPEC: AgentSpec = AgentSpec {
@@ -34,6 +35,8 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
             "Requires Copilot 1.0.107 or newer, which reports its state from startup; older releases can omit the completion hook after an API error, leaving the status Working",
         ),
     }),
+    install_url: "https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli",
+    skills: SkillsFolder::Shared,
 };
 
 const HOOKS: &[HookEntry] = &[

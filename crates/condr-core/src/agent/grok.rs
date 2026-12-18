@@ -1,6 +1,7 @@
 //! Grok Build.
 
 use super::hooks::{HookEntry, HookFormat, HookShell, HookSpec, HookTarget, entry};
+use super::skill::SkillsFolder;
 use super::{AgentEventKind, AgentSpec, AgentSupport, InitialPrompt};
 
 pub(super) const SPEC: AgentSpec = AgentSpec {
@@ -32,6 +33,8 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
             "Grok Stop hooks can request continuation; completion may appear early when other Stop hooks block. Native idle notifications repair missed completion reports",
         ),
     }),
+    install_url: "https://docs.grok.com/build/overview",
+    skills: SkillsFolder::Shared,
 };
 
 const HOOKS: &[HookEntry] = &[

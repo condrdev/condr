@@ -2020,6 +2020,52 @@ fn an_agent_call_to_a_0_3_3_server_goes_flat_and_its_id_less_reply_finds_it() {
     );
 }
 
+fn skill_report() -> condr_core::agent_skill::SkillReport {
+    use condr_core::agent_skill::{AgentSkillState, SkillReport, SkillState};
+    SkillReport {
+        state: SkillState::Outdated,
+        agents: vec![AgentSkillState {
+            agent: condr_core::AgentKind::Claude,
+            path: "/home/me/.claude/skills/condr/SKILL.md".into(),
+            state: SkillState::Missing,
+        }],
+    }
+}
+
+#[test]
+fn a_skill_call_answers_the_skill_it_reports_and_no_0_3_3_server_is_sent_one() {
+    let install = AgentSkill {
+        action: condr_core::agent_skill::SkillAction::Install,
+    };
+    let sent_call = agent_call(9, AgentRequest::AgentSkill(install));
+    let ClientMessage::Call(received) = round_trip(&ClientMessage::Call(sent_call.clone())) else {
+        panic!("a Call decodes as a Call");
+    };
+    assert_eq!(received, sent_call);
+    let (sent, sink) = sink();
+    let AgentCall::AgentSkill(request, respond) = served_agent(received.inbound(sink)) else {
+        panic!("the Call is about the Skill");
+    };
+    assert_eq!(request, install);
+    respond.ok(skill_report());
+    let [ServerMessage::Reply(reply)] = &sent.take()[..] else {
+        panic!("one Reply answers the Call");
+    };
+    let ServerMessage::Reply(reply) = round_trip(&ServerMessage::Reply(reply.clone())) else {
+        panic!("a Reply decodes as a Reply");
+    };
+    assert_eq!(
+        sent_call.request.clone().answer(reply.id, reply.outcome),
+        Answer::AgentSkill {
+            id: 9,
+            request: install,
+            outcome: Ok(skill_report()),
+        }
+    );
+    // A 0.3.3 Server has no Skill: the Client answers the Call refused instead.
+    assert_eq!(compat::request(&sent_call), None);
+}
+
 fn rename(workspace: u64) -> LayoutCommand {
     LayoutCommand::RenameWorkspace {
         workspace_id: WorkspaceId::from_u64(workspace),

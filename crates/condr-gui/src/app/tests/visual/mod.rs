@@ -6,6 +6,7 @@ mod connection_lifecycle;
 mod dock;
 mod experts;
 mod files;
+mod first_run;
 mod git_graph;
 mod layout;
 mod pane_drop;

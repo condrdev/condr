@@ -16,7 +16,8 @@
 //! with a commit's Diff Pane beside it, Changes, Git History's commit files and a located
 //! file in Files, the
 //! left sidebar with its Device folded, Settings over the main window on a repository, on
-//! Appearance, on Sidebar and asking before it is left, in dark and light, the sidebar
+//! Appearance, on Sidebar and asking before it is left, in dark and light, First-run setup's
+//! steps, the sidebar
 //! without the rows Settings hides, and a finished download's toast. The website's screenshots come from the same window, in `website`.
 
 mod website;
@@ -305,6 +306,8 @@ pub(crate) fn run(directory: PathBuf) {
     });
     shot(&mut cx, window, &directory, "01l-connect-with-a-link");
     close_dialog(&mut cx, window);
+
+    first_run(&mut cx, window, &view, &directory);
 
     tasks(&mut cx, window, &view, &mut admin, workspace_id, &directory);
 
@@ -705,6 +708,54 @@ fn experts(
                     .is_none()
             })
     });
+}
+
+/// First-run setup's five steps (ADR 0105) in dark and light, Workspaces with a form open, and
+/// Agents in Chinese. The screenshots' Server is reached over TCP, so it opens on that Device.
+fn first_run(
+    cx: &mut VisualTestAppContext,
+    window: AnyWindowHandle,
+    view: &Entity<Condr>,
+    directory: &std::path::Path,
+) {
+    use super::first_run::Step;
+    use super::new_workspace::NewWorkspaceWay;
+    let appearance = cx.read(|app| view.read(app).appearance);
+    update(cx, window, view, |this, _, cx| {
+        this.open_first_run_on(1, cx)
+    });
+    wait_for_dialog(cx, window);
+    for (index, step) in Step::ALL.into_iter().enumerate() {
+        update(cx, window, view, |this, _, cx| this.first_run_go(step, cx));
+        if step == Step::Agents {
+            wait(cx, "the Agents on PATH are listed", |app| {
+                view.read(app)
+                    .connection(1)
+                    .is_some_and(|connection| connection.agents.on_path.is_some())
+            });
+            in_chinese(cx, window, view, |cx| {
+                shot(cx, window, directory, "01n2-first-run-agents-zh")
+            });
+        }
+        let name = format!("01n{}-first-run-{}", index + 1, step.id());
+        shot(cx, window, directory, &name);
+        cx.update(|cx| apply_appearance(Appearance::Light, None, cx));
+        shot(cx, window, directory, &format!("{name}-light"));
+        cx.update(|cx| apply_appearance(appearance, None, cx));
+        if step == Step::Workspaces {
+            update(cx, window, view, |this, window, cx| {
+                if this.begin_new_workspace(1, Some(NewWorkspaceWay::CloneRepository), window, cx) {
+                    this.focus_new_workspace(window, cx);
+                }
+            });
+            shot(cx, window, directory, "01n3-first-run-workspaces-clone");
+            update(cx, window, view, |this, _, cx| {
+                this.new_workspace = None;
+                cx.notify();
+            });
+        }
+    }
+    close_dialog(cx, window);
 }
 
 /// Takes a shot in the Chinese interface, then goes back to English.
@@ -1401,6 +1452,22 @@ fn git_graph(
     shot(cx, window, directory, "05r-settings-sidebar");
     cx.update(|cx| apply_appearance(Appearance::Light, None, cx));
     shot(cx, window, directory, "05r-settings-sidebar-light");
+    cx.update(|cx| apply_appearance(appearance, None, cx));
+    // Settings > Agent integrations, the Condr Skill above the hooks (ADR 0105).
+    cx.update_window(window, |_, _, cx| {
+        settings_view.update(cx, |this, cx| {
+            this.go_to(SettingsTarget::Page(SettingsPageId::Agents), cx)
+        })
+    })
+    .unwrap();
+    wait(cx, "the Skill is reported", |app| {
+        view.read(app)
+            .connection(1)
+            .is_some_and(|connection| connection.agents.skill.is_some())
+    });
+    shot(cx, window, directory, "05r1-settings-agents");
+    cx.update(|cx| apply_appearance(Appearance::Light, None, cx));
+    shot(cx, window, directory, "05r1-settings-agents-light");
     cx.update(|cx| apply_appearance(appearance, None, cx));
     // Settings > Pair device showing a pairing code (ADR 0098), both routes on.
     cx.update_window(window, |_, _, cx| {

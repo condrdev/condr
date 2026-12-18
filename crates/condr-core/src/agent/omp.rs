@@ -1,6 +1,7 @@
 //! Oh My Pi, which loads Pi's extension from its own agent directory.
 
 use super::hooks::{HookFormat, HookSpec, HookTarget};
+use super::skill::SkillsFolder;
 use super::{AgentSpec, AgentSupport, InitialPrompt};
 use std::path::PathBuf;
 
@@ -32,6 +33,8 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
             "Requires Oh My Pi 18.1.17 or newer; install into each profile's agent directory when using named profiles",
         ),
     }),
+    install_url: "https://omp.sh",
+    skills: SkillsFolder::Shared,
 };
 
 fn dir(target: &HookTarget) -> PathBuf {

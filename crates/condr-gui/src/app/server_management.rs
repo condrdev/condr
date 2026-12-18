@@ -539,6 +539,7 @@ impl Condr {
             // 0023).
             self.restore_server_state(key, cx);
         }
+        self.decide_first_run(key, cx);
         if fresh_connection || application.recovery {
             // Layout responses may have been lost with the connection or to writer lag;
             // this Bootstrap is the authoritative layout, so nothing stays pending against

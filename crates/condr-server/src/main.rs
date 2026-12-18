@@ -283,7 +283,7 @@ impl Cli {
 fn main() {
     let cli = Cli::parse_checked_from(std::env::args_os()).unwrap_or_else(|error| error.exit());
     if cli.skill {
-        print!("{}", include_str!("../../../skills/condr/SKILL.md"));
+        print!("{}", condr_core::agent_skill::SKILL);
         return;
     }
     let Some(command) = cli.command else {
@@ -748,6 +748,12 @@ fn run_server_command(command: ServerCommand) -> io::Result<i32> {
             }
             #[cfg(windows)]
             opt_out_of_power_throttling();
+            // Only this machine's own Server: one a test or script/isolated starts, with
+            // Condr's directories moved, leaves the person's skills folders alone, as one a
+            // test starts in process does.
+            if std::env::var_os("CONDR_CONFIG_DIR").is_none() {
+                condr_server::refresh_skill();
+            }
             condr_server::run(config)
                 .map(|()| 0)
                 .map_err(|error| failure("the Server stopped with an error", [error.to_string()]))

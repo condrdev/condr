@@ -205,7 +205,6 @@ fn status_row(
     SettingRow::new(title, move |_, _| {
         let button = Button::new("about-update")
             .debug_selector(|| "about-update".into())
-            .small()
             .outline();
         match next {
             Next::Check => button

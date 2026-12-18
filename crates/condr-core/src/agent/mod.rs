@@ -28,6 +28,7 @@ mod pi;
 mod process;
 pub mod program_status;
 mod qwen;
+pub mod skill;
 mod vibe;
 
 use serde::{Deserialize, Serialize};
@@ -80,6 +81,11 @@ pub struct AgentSpec {
     /// How it takes the prompt it starts on, which a Task's Start types (ADR 0068).
     pub initial_prompt: InitialPrompt,
     pub support: AgentSupport,
+    /// Its official install page, which First-run setup links when no Agent is found
+    /// (ADR 0105).
+    pub install_url: &'static str,
+    /// The user skills folder it reads the Condr Skill from (ADR 0105).
+    pub skills: skill::SkillsFolder,
 }
 
 /// How an agent CLI takes the prompt it starts on (ADR 0068). Riding the CLI's own
@@ -144,6 +150,8 @@ const OTHER: AgentSpec = AgentSpec {
     reads_kitty_keys: false,
     initial_prompt: InitialPrompt::None,
     support: AgentSupport::RecognitionOnly("this build does not know that agent"),
+    install_url: "",
+    skills: skill::SkillsFolder::Shared,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]

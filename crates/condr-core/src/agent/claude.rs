@@ -1,6 +1,9 @@
 //! Claude Code.
 
+use std::path::PathBuf;
+
 use super::hooks::{HookEntry, HookFormat, HookShell, HookSpec, HookTarget, entry};
+use super::skill::SkillsFolder;
 use super::{AgentEventKind, AgentSpec, AgentSupport, InitialPrompt};
 
 pub(super) const SPEC: AgentSpec = AgentSpec {
@@ -22,7 +25,7 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
             // Git Bash runs the hooks on Windows.
             shell: HookShell::Plain,
         },
-        dir: |target: &HookTarget| target.env_dir("CLAUDE_CONFIG_DIR", ".claude"),
+        dir: config_dir,
         file: "settings.json",
         question_tool: Some("AskUserQuestion"),
         adjust: None,
@@ -31,7 +34,14 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
         enable: None,
         note: None,
     }),
+    install_url: "https://code.claude.com/docs/en/setup",
+    skills: SkillsFolder::Own(|target: &HookTarget| config_dir(target).join("skills")),
 };
+
+/// Where its hooks and skills live: `$CLAUDE_CONFIG_DIR`, else `~/.claude`.
+fn config_dir(target: &HookTarget) -> PathBuf {
+    target.env_dir("CLAUDE_CONFIG_DIR", ".claude")
+}
 
 /// `Notification` is narrowed to the kinds that wait on the user; a user interrupt fires
 /// nothing, which ADR 0014 accepts.

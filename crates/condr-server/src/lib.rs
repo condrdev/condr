@@ -21,8 +21,9 @@ pub mod upgrade;
 
 pub use noise::ServerIdentity;
 pub use server::{
-    BoundServer, ServerConfig, ServerHandle, not_running, restart_server, restart_server_from,
-    save_listen, save_p2p, server_admin, server_status, stop_server, wait_for_shutdown,
+    BoundServer, ServerConfig, ServerHandle, not_running, refresh_skill, restart_server,
+    restart_server_from, save_listen, save_p2p, server_admin, server_status, stop_server,
+    wait_for_shutdown,
 };
 
 /// Binds the configured server and runs until an explicit stop request.

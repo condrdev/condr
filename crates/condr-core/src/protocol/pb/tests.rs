@@ -157,6 +157,24 @@ fn unknown_enum_values_decode_to_their_fallback() {
     assert_eq!(agent.kind, AgentKind::Other);
     assert_eq!(agent.state, crate::AgentState::Unknown);
 
+    // A newer Skill state reads as one an install brings up to date.
+    use crate::protocol::calls::CallPayload as _;
+    let skill = crate::agent_skill::SkillReport::from_wire(super::SkillReport {
+        state: 99,
+        agents: vec![super::AgentSkillState {
+            agent: 99,
+            path: "/home/me/.agents/skills/condr/SKILL.md".into(),
+            state: 99,
+        }],
+    })
+    .unwrap();
+    assert_eq!(skill.state, crate::agent_skill::SkillState::Outdated);
+    assert_eq!(skill.agents[0].agent, AgentKind::Other);
+    assert_eq!(
+        skill.agents[0].state,
+        crate::agent_skill::SkillState::Outdated
+    );
+
     // A key from a peer that predates event kinds, or that names a newer one, is a press.
     for kind in [0, 99] {
         let key = super::TerminalCommand {

@@ -1,6 +1,7 @@
 //! Pi.
 
 use super::hooks::{HookFormat, HookSpec, HookTarget};
+use super::skill::SkillsFolder;
 use super::{AgentSpec, AgentSupport, InitialPrompt};
 
 /// The extension Pi and Oh My Pi both load, named for the agent it is installed into.
@@ -35,4 +36,6 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
         enable: None,
         note: Some("Requires Pi 0.85.1 or newer for settled and UI prompt events"),
     }),
+    install_url: "https://pi.dev",
+    skills: SkillsFolder::Shared,
 };

@@ -28,7 +28,7 @@ pub use agent::{
     AgentAlert, AgentDetector, AgentDisplayState, AgentEvent, AgentEventKind, AgentKind,
     AgentPublish, AgentResume, AgentSnapshot, AgentSpec, AgentState, AgentSupport, BlockedKind,
     InitialPrompt, ProcessProbeResult, ProgramState, ProgramStatus, discovery as agent_discovery,
-    hook as agent_hook, hooks as agent_hooks,
+    hook as agent_hook, hooks as agent_hooks, skill as agent_skill,
 };
 #[cfg(feature = "runtime")]
 pub use agent::{ProcessInfo, identify_agent_among, identify_agent_process};

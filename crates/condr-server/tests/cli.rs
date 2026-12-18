@@ -54,10 +54,7 @@ fn skill_prints_the_bundled_document_without_a_server() {
         .unwrap();
     assert!(output.status.success(), "{output:?}");
     assert!(output.stderr.is_empty());
-    assert_eq!(
-        output.stdout,
-        include_bytes!("../../../skills/condr/SKILL.md")
-    );
+    assert_eq!(output.stdout, condr_core::agent_skill::SKILL.as_bytes());
     assert!(
         !root.exists(),
         "printing the skill initialized runtime files"
@@ -1013,16 +1010,62 @@ fn device_commands_reach_saved_devices_and_report_the_unreachable() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// `agent hooks` edits this machine's agent configuration, so a Device target is refused
-/// before any Device is looked up or any file is touched.
+/// `agent hooks` and `agent skill` edit this machine's agent configuration, so a Device
+/// target is refused before any Device is looked up or any file is touched.
 #[test]
-fn agent_hooks_refuse_a_device_target() {
+fn agent_hooks_and_skill_refuse_a_device_target() {
     let missing = std::env::temp_dir().join("condr-cli-no-server.sock");
-    let error = err(
-        &missing,
-        &["--device", "Nope", "agent", "hooks", "status", "claude"],
-    );
-    assert_eq!(error["code"], "local_only");
+    for args in [
+        &["--device", "Nope", "agent", "hooks", "status", "claude"][..],
+        &["--device", "Nope", "agent", "skill", "install"],
+    ] {
+        assert_eq!(err(&missing, args)["code"], "local_only", "{args:?}");
+    }
+}
+
+/// `agent skill` runs on this machine, for the agents on the CLI's PATH (ADR 0105).
+#[cfg(unix)]
+#[test]
+fn agent_skill_installs_reports_and_removes_the_skill_in_this_home() {
+    let home = std::env::temp_dir().join(format!("condr-skill-home-{}", uuid::Uuid::now_v7()));
+    let bin = home.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let claude = bin.join("claude");
+    std::fs::write(&claude, "#!/bin/sh\n").unwrap();
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let skill = |action: &str| {
+        let output = Command::new(env!("CARGO_BIN_EXE_condr"))
+            .args(["agent", "skill", action])
+            .env("HOME", &home)
+            .env("PATH", &bin)
+            .env_remove("CLAUDE_CONFIG_DIR")
+            .env_remove("CONDR_DEVICE")
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let shared = home.join(".agents/skills/condr/SKILL.md");
+    let own = home.join(".claude/skills/condr/SKILL.md");
+    assert_eq!(skill("status")["state"], "missing");
+    assert!(!shared.exists());
+
+    let report = skill("install");
+    assert_eq!(report["state"], "installed");
+    assert_eq!(report["agents"][0]["agent"], "claude");
+    assert_eq!(report["agents"][0]["state"], "installed");
+    assert_eq!(report["agents"][0]["path"], own.to_str().unwrap());
+    for path in [&shared, &own] {
+        assert_eq!(
+            std::fs::read(path).unwrap(),
+            condr_core::agent_skill::SKILL.as_bytes()
+        );
+    }
+
+    assert_eq!(skill("uninstall")["state"], "missing");
+    assert!(!shared.exists() && !own.exists());
+    std::fs::remove_dir_all(home).unwrap();
 }
 
 /// The codes of the CLI reference's error table under `heading`, in order.

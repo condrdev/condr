@@ -23,6 +23,9 @@ keymap:
     open_settings:
       en: Open Settings
       zh-CN: 打开设置
+    open_first_run_setup:
+      en: Open First-run Setup
+      zh-CN: 打开首次设置
     toggle_sidebar:
       en: Toggle sidebar
       zh-CN: 切换侧边栏

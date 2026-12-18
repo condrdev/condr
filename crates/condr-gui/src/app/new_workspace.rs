@@ -19,7 +19,8 @@ pub(super) enum NewWorkspaceWay {
 }
 
 impl NewWorkspaceWay {
-    const ALL: [Self; 3] = [Self::OpenProject, Self::CloneRepository, Self::NewDirectory];
+    pub(super) const ALL: [Self; 3] =
+        [Self::OpenProject, Self::CloneRepository, Self::NewDirectory];
 
     pub(super) fn id(self) -> &'static str {
         match self {
@@ -109,11 +110,31 @@ impl Condr {
         if way == Some(NewWorkspaceWay::OpenProject) {
             return self.choose_workspace_directory_on(key, window, cx);
         }
+        if !self.begin_new_workspace(key, way, window, cx) {
+            return;
+        }
+        let owner = cx.weak_entity();
+        window.defer(cx, move |window, cx| {
+            open_new_workspace_dialog(owner.clone(), window, cx);
+            let _ = owner.update(cx, |this, cx| this.focus_new_workspace(window, cx));
+        });
+    }
+
+    /// The chooser, or `way`'s form, on `key`'s Device, its Server asked for the parent
+    /// directory; says whether there is one. First-run setup draws the form in place (ADR
+    /// 0105).
+    pub(super) fn begin_new_workspace(
+        &mut self,
+        key: ConnectionKey,
+        way: Option<NewWorkspaceWay>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let Some(device) = self
             .connection(key)
             .map(|connection| connection.label.clone())
         else {
-            return;
+            return false;
         };
         // A Managed Worktree's parent would be its `<repo>.worktrees/`; its repository's
         // parent is where a person keeps repositories.
@@ -166,14 +187,10 @@ impl Condr {
             Some(root) => self.request_new_workspace_lookup(root, Lookup::DefaultParent),
             None => self.request_new_workspace_lookup(PathBuf::new(), Lookup::Home),
         }
-        let owner = cx.weak_entity();
-        window.defer(cx, move |window, cx| {
-            open_new_workspace_dialog(owner.clone(), window, cx);
-            let _ = owner.update(cx, |this, cx| this.focus_new_workspace(window, cx));
-        });
+        true
     }
 
-    fn focus_new_workspace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn focus_new_workspace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(dialog) = self.new_workspace.as_ref() else {
             return;
         };
@@ -310,7 +327,11 @@ impl Condr {
 
     /// Enter or the primary button: the chooser opens its highlighted way, a form sends
     /// its request. Returns whether the dialog closes.
-    fn confirm_new_workspace(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(super) fn confirm_new_workspace(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let Some(dialog) = self.new_workspace.as_mut() else {
             return true;
         };
@@ -355,7 +376,7 @@ impl Condr {
             return false;
         };
         self.new_workspace = None;
-        self.send_presenting_layout_to(
+        self.send_new_workspace_layout(
             key,
             LayoutCommand::CreateWorkspaceDirectory {
                 parent_directory: parent,
@@ -476,7 +497,7 @@ fn render_new_workspace(
     })
 }
 
-fn render_form(
+pub(super) fn render_form(
     owner: &WeakEntity<Condr>,
     state: &NewWorkspaceDialog,
     way: NewWorkspaceWay,

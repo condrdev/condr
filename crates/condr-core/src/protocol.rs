@@ -30,8 +30,8 @@ pub use relative_path::{RelativePath, RelativePathBuf};
 pub use bootstrap::BootstrapAssembler;
 pub use calls::{
     AdminCall, AdminRequest, AdminResponse, AgentCall, AgentHooks, AgentInfos, AgentInstallations,
-    AgentPrompt, AgentRequest, AgentResponse, AgentStart, AgentWait, Answer, BranchNames,
-    BrowseDirectory, Call, DeviceRevoked, EncodedPayload, Failure, FileMutationDone,
+    AgentPrompt, AgentRequest, AgentResponse, AgentSkill, AgentStart, AgentWait, Answer,
+    BranchNames, BrowseDirectory, Call, DeviceRevoked, EncodedPayload, Failure, FileMutationDone,
     FileMutationRequest, FilesCall, FilesRequest, FilesResponse, GitBranchesRequest, GitCall,
     GitCommitBranchesRequest, GitCommitRequest, GitDiffRequest, GitLogRequest, GitOldFileRequest,
     GitRequest, GitResponse, InboundCall, LayoutApplied, LayoutCall, LayoutRequest, LayoutResponse,

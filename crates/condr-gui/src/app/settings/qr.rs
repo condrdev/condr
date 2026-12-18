@@ -74,7 +74,7 @@ fn matrix(text: &str) -> Option<Rc<QrMatrix>> {
 /// code fills the tile, quiet zone included, whatever its length, so the tile is one size
 /// on every display; each module edge snaps to a device pixel, so a module is a pixel
 /// wider or narrower rather than blurred, as a browser scales an SVG code.
-pub(super) fn qr_code(id: &'static str, text: &str, side: Pixels) -> AnyElement {
+pub(in crate::app) fn qr_code(id: &'static str, text: &str, side: Pixels) -> AnyElement {
     let Some(matrix) = matrix(text) else {
         return div().into_any_element();
     };

@@ -1,10 +1,11 @@
-//! Agents on the wire: the Agents in Panes, the Agent CLIs on the Server's PATH, and their
-//! hooks; `AgentService`'s messages (ADR 0104).
+//! Agents on the wire: the Agents in Panes, the Agent CLIs on the Server's PATH, their
+//! hooks and the Condr Skill; `AgentService`'s messages (ADR 0104).
 
-use super::session::{agent_state, command_agent_kind, hooks_action};
+use super::session::{agent_kind, agent_state, command_agent_kind, hooks_action};
 use super::*;
 use crate::agent::discovery::AgentInstallation;
 use crate::agent_hooks::HooksReport;
+use crate::agent_skill::{AgentSkillState, SkillAction, SkillReport, SkillState};
 use crate::protocol::calls::{self as domain, CallPayload};
 use crate::protocol::{AgentInfo, AgentReply, AgentRequest, Failure};
 use crate::{AgentKind, AgentSnapshot, AgentState};
@@ -36,6 +37,8 @@ impl TryFrom<&AgentRequest> for super::AgentCommand {
                 AgentRequest::PromptAgent(prompt) => Command::Prompt(prompt.to_wire()?),
                 AgentRequest::WaitAgent(wait) => Command::Wait(wait.to_wire()?),
                 AgentRequest::AgentHooks(hooks) => Command::Hooks(hooks.to_wire()?),
+                // `compat::request` sends no 0.3.3 Server what it does not have.
+                AgentRequest::AgentSkill(_) => return Err("a 0.3.3 peer has no AgentSkill".into()),
             }),
         })
     }
@@ -297,5 +300,88 @@ impl CallPayload for HooksReport {
 
     fn from_wire(wire: super::HooksReport) -> WireResult<Self> {
         wire.try_into()
+    }
+}
+
+impl CallPayload for domain::AgentSkill {
+    type Wire = AgentSkill;
+
+    fn to_wire(&self) -> Result<AgentSkill, String> {
+        let action = match self.action {
+            SkillAction::Install => super::SkillAction::Install,
+            SkillAction::Uninstall => super::SkillAction::Uninstall,
+            SkillAction::Status => super::SkillAction::Status,
+        };
+        Ok(AgentSkill {
+            action: action as i32,
+        })
+    }
+
+    fn from_wire(wire: AgentSkill) -> WireResult<Self> {
+        Ok(Self {
+            action: match enum_value(wire.action, "skill action")? {
+                super::SkillAction::Unspecified => unreachable!("enum_value rejects 0"),
+                super::SkillAction::Install => SkillAction::Install,
+                super::SkillAction::Uninstall => SkillAction::Uninstall,
+                super::SkillAction::Status => SkillAction::Status,
+            },
+        })
+    }
+}
+
+fn encode_skill_state(state: SkillState) -> i32 {
+    (match state {
+        SkillState::Installed => super::SkillState::Installed,
+        SkillState::Outdated => super::SkillState::Outdated,
+        SkillState::Missing => super::SkillState::Missing,
+    }) as i32
+}
+
+fn decode_skill_state(raw: i32) -> WireResult<SkillState> {
+    Ok(
+        match enum_or(raw, "skill state", super::SkillState::Outdated)? {
+            super::SkillState::Unspecified => unreachable!("enum_or rejects 0"),
+            super::SkillState::Installed => SkillState::Installed,
+            super::SkillState::Outdated => SkillState::Outdated,
+            super::SkillState::Missing => SkillState::Missing,
+        },
+    )
+}
+
+impl CallPayload for SkillReport {
+    type Wire = super::SkillReport;
+
+    fn to_wire(&self) -> Result<super::SkillReport, String> {
+        Ok(super::SkillReport {
+            state: encode_skill_state(self.state),
+            agents: self
+                .agents
+                .iter()
+                .map(|agent| {
+                    Ok(super::AgentSkillState {
+                        agent: encode_kind(agent.agent),
+                        path: path_text(&agent.path)?,
+                        state: encode_skill_state(agent.state),
+                    })
+                })
+                .collect::<Result<_, String>>()?,
+        })
+    }
+
+    fn from_wire(wire: super::SkillReport) -> WireResult<Self> {
+        Ok(Self {
+            state: decode_skill_state(wire.state)?,
+            agents: wire
+                .agents
+                .into_iter()
+                .map(|agent| {
+                    Ok(AgentSkillState {
+                        agent: agent_kind(agent.agent)?,
+                        path: PathBuf::from(agent.path),
+                        state: decode_skill_state(agent.state)?,
+                    })
+                })
+                .collect::<WireResult<_>>()?,
+        })
     }
 }

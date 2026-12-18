@@ -25,7 +25,7 @@ pub use admin::{
     DeviceRevoked, RevokeDevice, SaveListen, SaveP2p, ServerClients, ServerInvite, ServerStatus,
     SetServerSettings,
 };
-pub use agent::{AgentHooks, AgentPrompt, AgentStart, AgentWait};
+pub use agent::{AgentHooks, AgentPrompt, AgentSkill, AgentStart, AgentWait};
 pub use files::{
     BrowseDirectory, FileMutationDone, FileMutationRequest, PathRequest, RefreshWorkspace,
 };
@@ -45,6 +45,7 @@ pub use worktree::WorkspaceQuery;
 // The responses' domain types; a message whose domain type has another name is aliased.
 use crate::agent::discovery::AgentInstallation;
 use crate::agent_hooks::HooksReport;
+use crate::agent_skill::SkillReport;
 use crate::{
     BrowsedDirectory, CommitDetails, DirectoryListing, FileContent, FileDiff, GitBranches, GitLog,
     OldFile, Task, TaskId, Team, TeamLogUpdate,

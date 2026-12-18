@@ -27,7 +27,7 @@ condr [options]
 
 | Option | Description |
 | --- | --- |
-| `--device <name>` | Targets a remote device (the name must match the sidebar configuration); may be placed before the group or at the end. Set a default with the `CONDR_DEVICE` environment variable. *Note: the `server` group and `agent hooks` do not support this option.* |
+| `--device <name>` | Targets a remote device (the name must match the sidebar configuration); may be placed before the group or at the end. Set a default with the `CONDR_DEVICE` environment variable. *Note: the `server` group, `agent hooks` and `agent skill` do not support this option.* |
 | `--skill` | Prints the bundled Agent Skill description text (for injecting straight into an AI context) without connecting to the Server process. |
 | `-V, --version` | Shows version information. |
 | `-h, --help` | Shows the usage. Without a subcommand, returns the help (exit code `2`). |
@@ -326,6 +326,17 @@ condr agent hooks install <kind>
 condr agent hooks uninstall <kind>
 ```
 
+#### Condr Skill
+
+```bash
+# View the Condr Skill's state overall and in the folder each Agent on PATH reads: installed / outdated / missing
+condr agent skill status
+
+# Write the Skill into the shared ~/.agents/skills and the own folder of each Agent on PATH that has one (Claude Code, CodeBuddy Code), or remove every copy; edits this machine only
+condr agent skill install
+condr agent skill uninstall
+```
+
 ---
 
 ### `task`
@@ -469,7 +480,7 @@ In scripts, parse `error.code` for targeted fault handling. A code the Server gi
 | `pane_busy` | The target pane already holds an Agent or a pending launch, or its shell is not ready yet. |
 | `agent_timeout` | The target state was not reached within the timeout set for `agent start`, `agent prompt` or `agent wait`. |
 | `not_authorized` | This machine's Device key is not on the target device's paired list, or has been revoked. |
-| `local_only` | Tried to run `agent hooks` remotely through `--device`; it only runs locally on the target machine. |
+| `local_only` | Tried to run `agent hooks` or `agent skill` remotely through `--device`; they only run locally on the target machine. |
 | `not_in_repository` | `worktree create` or `worktree list` named a Workspace that is in no Git repository. |
 | `git_failed` | Git itself failed, such as on a missing commit or an unreadable object; `message` carries its reason. |
 | `server_stopping` | The Server is stopping and takes no more changes. Run the command again once it is back. |

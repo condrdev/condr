@@ -11,11 +11,15 @@ Condr comes in two forms: the **desktop app** and the **Headless Server**.
 
 Go to the [download page](/download/) to get the package for your platform, then unpack or install it and launch it.
 
-The desktop app bundles the Server component and starts it with the app by default, so no extra setup is needed:
+The desktop app bundles the Server component and starts it with the app by default, so no extra setup is needed. The first time it opens, **First-run setup** walks you through five steps, any of which you can skip:
 
-1. **Create a Workspace**: click **Open Project** and choose a local project directory. Condr creates a Workspace and opens a terminal automatically.
-2. **Install Agent integrations**: go to **Settings › Agent integrations** and click **Install** next to each Agent you want supported, so that Condr can capture and track its state.
-3. **Run an Agent**: run the Agent command (for example `claude`) directly in the built-in terminal.
+1. **Appearance**: language, theme, terminal colors and font size, applied as you change them.
+2. **Agents**: the Agents found on this computer. Click **Install hooks** so that Condr can capture and track their state. The last row sends a test notification, which is when macOS asks whether to allow notifications.
+3. **Workspaces**: open a project, clone a repository or create a directory. Each becomes a Workspace, and you can add several.
+4. **Orchestration**: install the [Condr Skill](/docs/using/automation/), which teaches your Agents to orchestrate others through the `condr` CLI.
+5. **Phone**: download the Companion and pair your phone right there.
+
+Once it is closed, run the Agent command (for example `claude`) in a Workspace's terminal. To open First-run setup again, click **First-run setup** at the foot of the Start Page, or find it in Search.
 
 ## Headless Server
 

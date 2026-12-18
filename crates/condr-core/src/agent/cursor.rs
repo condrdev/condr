@@ -1,6 +1,7 @@
 //! Cursor CLI.
 
 use super::hooks::{HookEntry, HookFormat, HookSpec, HookTarget, entry};
+use super::skill::SkillsFolder;
 use super::{AgentEventKind, AgentSpec, AgentSupport, InitialPrompt};
 
 pub(super) const SPEC: AgentSpec = AgentSpec {
@@ -38,6 +39,8 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
             "Cursor hooks report activity and completion, but expose no event for a permission prompt",
         ),
     }),
+    install_url: "https://cursor.com/cli",
+    skills: SkillsFolder::Shared,
 };
 
 const HOOKS: &[HookEntry] = &[

@@ -249,7 +249,6 @@ impl DevicePicker {
             Button::new("settings-device")
                 .debug_selector(|| "settings-device".into())
                 .outline()
-                .small()
                 .w_full()
                 .tooltip(state)
                 .child(

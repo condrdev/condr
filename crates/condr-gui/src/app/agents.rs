@@ -1,5 +1,6 @@
 //! What a Device says about its Agent CLIs: how each one's status hooks stand on its
-//! machine, for Settings and a Task's Start, and which Agents are on its PATH (ADR 0068).
+//! machine, for Settings and a Task's Start, which Agents are on its PATH (ADR 0068), and
+//! how the Condr Skill stands there (ADR 0105).
 //! `DeviceAgents` remembers what each Call was for by its id; the `impl Condr` below is the
 //! glue for what needs GPUI.
 
@@ -8,7 +9,8 @@ use super::{Condr, ConnectionKey};
 use condr_client::AgentChange;
 use condr_core::agent_discovery::AgentInstallation;
 use condr_core::agent_hooks::{HooksAction, HooksReport};
-use condr_core::protocol::{AgentHooks, AgentRequest, AgentResponse, Failure};
+use condr_core::agent_skill::{SkillAction, SkillReport};
+use condr_core::protocol::{AgentHooks, AgentRequest, AgentResponse, AgentSkill, Failure, kind};
 use condr_core::{AgentKind, AgentSnapshot, PaneId};
 use gpui_kit::Context;
 use std::collections::HashMap;
@@ -20,6 +22,7 @@ pub(in crate::app) enum AgentPurpose {
     Available,
     /// Install from the Start half, whose failure is a toast there (ADR 0020).
     InstallHooks,
+    Skill,
 }
 
 #[derive(Default)]
@@ -29,10 +32,21 @@ pub(in crate::app) struct DeviceAgents {
     /// The Agents on the Device's PATH that can start a Task, in `AgentKind::ALL`'s
     /// order; `None` until asked.
     pub(in crate::app) available: Option<Vec<AgentKind>>,
+    /// Every supported Agent on the Device's PATH, in `AgentKind::ALL`'s order, for
+    /// First-run setup (ADR 0105); `None` until asked.
+    pub(in crate::app) on_path: Option<Vec<AgentKind>>,
     /// The state of each agent's status hooks on the Device's machine, as last reported.
     pub(in crate::app) hooks: Vec<HooksReport>,
     /// Why the last hooks request failed, until the next report.
     pub(in crate::app) hooks_error: Option<String>,
+    /// The Condr Skill on the Device's machine and for each Agent on its PATH, as last
+    /// reported (ADR 0105); `None` until it answers.
+    pub(in crate::app) skill: Option<SkillReport>,
+    /// Why the last Skill request failed, until the next report.
+    pub(in crate::app) skill_error: Option<String>,
+    /// The Server refused the Skill: it predates it, so nothing shows it. Asked again on
+    /// the next connection.
+    pub(in crate::app) skill_unsupported: bool,
 }
 
 /// What an Agent Call's answer means beyond the state `DeviceAgents` keeps.
@@ -70,6 +84,15 @@ impl DeviceAgents {
         )
     }
 
+    /// Asks to install, remove or report the Condr Skill (ADR 0105); says whether it went.
+    pub(in crate::app) fn send_skill(&mut self, outbox: &mut Outbox, action: SkillAction) -> bool {
+        self.send(
+            outbox,
+            AgentRequest::AgentSkill(AgentSkill { action }),
+            AgentPurpose::Skill,
+        )
+    }
+
     /// Asks how every agent's hooks stand.
     pub(in crate::app) fn ask_hooks(&mut self, outbox: &mut Outbox) {
         for agent in AgentKind::ALL {
@@ -93,6 +116,22 @@ impl DeviceAgents {
         }
         if ask_hooks {
             self.ask_hooks(outbox);
+        }
+    }
+
+    /// Asks which Agents are on PATH again, unless a question is already out: First-run
+    /// setup shows what was installed since.
+    pub(in crate::app) fn ask_on_path(&mut self, outbox: &mut Outbox) {
+        if !self
+            .pending
+            .values()
+            .any(|asked| *asked == AgentPurpose::Available)
+        {
+            self.send(
+                outbox,
+                AgentRequest::ListAvailableAgents(()),
+                AgentPurpose::Available,
+            );
         }
     }
 
@@ -123,6 +162,20 @@ impl DeviceAgents {
             Err(failure) if purpose == Some(AgentPurpose::InstallHooks) => {
                 return AgentAnswer::InstallFailed(failure.message);
             }
+            Ok(AgentResponse::AgentSkill(report)) => {
+                self.skill = Some(report);
+                self.skill_error = None;
+            }
+            // A Server that predates the Skill, or a 0.3.3 one, which condr-client refuses
+            // for.
+            Err(failure)
+                if purpose == Some(AgentPurpose::Skill) && failure.is(kind::UNSUPPORTED) =>
+            {
+                self.skill_unsupported = true;
+            }
+            Err(failure) if purpose == Some(AgentPurpose::Skill) => {
+                self.skill_error = Some(failure.message);
+            }
             Ok(AgentResponse::AgentHooks(report)) => {
                 self.hooks_error = None;
                 match self
@@ -141,6 +194,16 @@ impl DeviceAgents {
     }
 
     fn agents_available(&mut self, installations: &[AgentInstallation]) {
+        self.on_path = Some(
+            AgentKind::ALL
+                .into_iter()
+                .filter(|kind| {
+                    installations
+                        .iter()
+                        .any(|installation| installation.kind == *kind)
+                })
+                .collect(),
+        );
         self.available = Some(
             AgentKind::ALL
                 .into_iter()
@@ -158,6 +221,8 @@ impl DeviceAgents {
     pub(in crate::app) fn connection_closed(&mut self) {
         self.pending.clear();
         self.available = None;
+        self.on_path = None;
+        self.skill_unsupported = false;
     }
 }
 
@@ -183,6 +248,15 @@ impl Condr {
             connection
                 .agents
                 .send_hooks(&mut connection.outbox, agent, action, purpose);
+        }
+    }
+
+    /// Asks a Device to install, remove or report the Condr Skill on its machine (ADR
+    /// 0105). The answer lands in its `agents.skill`, or `skill_error`, or
+    /// `skill_unsupported` for a Server that predates the Skill; Settings is repainted.
+    pub(in crate::app) fn request_agent_skill(&mut self, key: ConnectionKey, action: SkillAction) {
+        if let Some(connection) = self.connection_mut(key) {
+            connection.agents.send_skill(&mut connection.outbox, action);
         }
     }
 
@@ -364,6 +438,48 @@ mod tests {
             AgentAnswer::InstallFailed("read-only".into())
         );
         assert_eq!(agents.hooks_error, None);
+    }
+
+    #[test]
+    fn skill_answers_land_beside_the_hooks_and_a_refusal_hides_it() {
+        use condr_core::agent_skill::SkillState;
+        let (mut outbox, sent) = Outbox::connected();
+        let mut agents = DeviceAgents::default();
+        assert!(agents.send_skill(&mut outbox, SkillAction::Status));
+        let ClientMessage::Call(call) = sent.try_recv().unwrap() else {
+            panic!("the Skill is asked as a Call");
+        };
+        assert_eq!(
+            call.request,
+            Request::Agent(AgentRequest::AgentSkill(AgentSkill {
+                action: SkillAction::Status,
+            }))
+        );
+        let report = SkillReport {
+            state: SkillState::Missing,
+            agents: Vec::new(),
+        };
+        assert_eq!(
+            agents.receive(call.id, Ok(AgentResponse::AgentSkill(report.clone()))),
+            AgentAnswer::Changed
+        );
+        assert_eq!(agents.skill, Some(report));
+
+        agents.send_skill(&mut outbox, SkillAction::Install);
+        assert_eq!(agents.receive(2, error("read-only")), AgentAnswer::Changed);
+        assert_eq!(agents.skill_error.as_deref(), Some("read-only"));
+        assert_eq!(agents.hooks_error, None, "the hooks did not fail");
+
+        // A Server that predates the Skill refuses it: nothing shows it until the next
+        // connection asks again.
+        agents.send_skill(&mut outbox, SkillAction::Status);
+        assert_eq!(
+            agents.receive(3, Err(Failure::unsupported())),
+            AgentAnswer::Changed
+        );
+        assert!(agents.skill_unsupported);
+        agents.connection_closed();
+        assert!(!agents.skill_unsupported);
     }
 
     #[test]

@@ -105,6 +105,7 @@ action_handlers! {
     }
     action_new_tab(NewTab) |this, window, cx| { this.new_tab(window, cx); }
     action_open_settings(OpenSettings) |this, window, cx| { this.open_settings(window, cx); }
+    action_open_first_run_setup(OpenFirstRunSetup) |this, _window, cx| { this.open_first_run(cx); }
     action_rename_workspace(RenameWorkspace) |this, window, cx| {
         this.prompt_rename_workspace(window, cx);
     }

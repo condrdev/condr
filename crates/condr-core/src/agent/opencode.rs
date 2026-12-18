@@ -1,6 +1,7 @@
 //! OpenCode.
 
 use super::hooks::{HookFormat, HookSpec, HookTarget};
+use super::skill::SkillsFolder;
 use super::{AgentSpec, AgentSupport, InitialPrompt};
 
 pub(super) const SPEC: AgentSpec = AgentSpec {
@@ -38,4 +39,6 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
         enable: None,
         note: None,
     }),
+    install_url: "https://opencode.ai/docs",
+    skills: SkillsFolder::Shared,
 };

@@ -11,11 +11,15 @@ Condr 提供**桌面客户端**与 **Headless Server** 两种运行形态。
 
 前往[下载页](/download/)获取对应平台的安装包，解压/安装后直接启动。
 
-桌面端已内置 Server 组件并默认随应用启动，无需额外配置：
+桌面端已内置 Server 组件并默认随应用启动，无需额外配置。第一次打开时，**首次设置**（First-run setup）会分五步带你走一遍，每一步都可以跳过：
 
-1. **新建工作区**：点击 **打开项目**（Open Project）选择本地项目目录，Condr 将自动创建 Workspace 并唤起终端。
-2. **安装 Agent 集成**：进入 **设置 › Agent 集成**（Settings › Agent integrations），在需要支持的 Agent 项后点击 **安装**（Install），以便 Condr 捕获并监听其运行状态。
-3. **运行 Agent**：在内置终端中直接执行 Agent 命令（例如 `claude`）。
+1. **外观**：语言、主题、终端配色和字号，改动立即生效。
+2. **Agent**：列出这台电脑上找到的 Agent，点击 **安装 Hook**，Condr 才能捕获并监听它们的运行状态；最后一行可以发送一条测试通知，macOS 会在这时询问是否允许通知。
+3. **Workspace**：打开项目、克隆仓库或新建目录，每个都会成为一个 Workspace，可以连续添加多个。
+4. **编排**：安装 [Condr Skill](/zh-cn/docs/using/automation/)，让 Agent 学会通过 `condr` CLI 调度其他 Agent。
+5. **手机**：下载 Companion，并在这里与手机配对。
+
+关闭首次设置后，在 Workspace 的终端里直接执行 Agent 命令（例如 `claude`）即可。之后想再打开，点击起始页底部的 **首次设置**，或在搜索中查找它。
 
 ## Headless Server
 

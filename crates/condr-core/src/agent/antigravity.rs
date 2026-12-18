@@ -2,6 +2,7 @@
 
 use super::hook::HookInput;
 use super::hooks::{HookEntry, HookFormat, HookSpec, HookTarget, entry};
+use super::skill::SkillsFolder;
 use super::{AgentEventKind, AgentSpec, AgentSupport, InitialPrompt};
 
 pub(super) const SPEC: AgentSpec = AgentSpec {
@@ -32,6 +33,8 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
             "Enable the condr plugin in Antigravity CLI; hooks expose no permission-wait event, and startup stays Unknown until the first invocation",
         ),
     }),
+    install_url: "https://antigravity.google/docs/install?tab=cli",
+    skills: SkillsFolder::Shared,
 };
 
 const HOOKS: &[HookEntry] = &[

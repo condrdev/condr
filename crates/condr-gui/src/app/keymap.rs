@@ -44,6 +44,8 @@ pub(super) enum Needs {
     /// A window that shows Forward Ports: the main window, or a remote Device's or its
     /// Workspace's (ADR 0094).
     Ports,
+    /// This machine's Device, connected (ADR 0105).
+    LocalDevice,
 }
 
 const MAC: bool = cfg!(target_os = "macos");
@@ -102,6 +104,14 @@ pub(super) const GROUPS: &[(&str, &[Shortcut])] = &[
             ),
             // VS Code's primary and secondary sidebar chords; elsewhere Ctrl+B is the tmux
             // prefix and readline's backward-char, so Shift joins it.
+            // No default key: the Start Page links it (ADR 0105).
+            shortcut(
+                "open-first-run-setup",
+                "keymap.action.open_first_run_setup",
+                &OpenFirstRunSetup,
+                Needs::LocalDevice,
+                &[],
+            ),
             shortcut(
                 "toggle-sidebar",
                 "keymap.action.toggle_sidebar",

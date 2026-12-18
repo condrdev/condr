@@ -172,7 +172,6 @@ fn shortcut_keys(
                     .debug_selector(move || format!("shortcut-{name}-edit"))
                     .icon(Glyph::Pencil)
                     .ghost()
-                    .xsmall()
                     .tooltip(t!("shortcuts.change_key"))
                     .on_click(move |_, _, cx| {
                         settings.update(cx, |this, cx| {

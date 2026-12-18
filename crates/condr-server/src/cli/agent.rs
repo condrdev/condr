@@ -43,49 +43,80 @@ pub(crate) enum AgentCommand {
     /// that agent's own configuration on this machine
     Hooks {
         #[arg(value_enum)]
-        action: HooksAction,
+        action: LocalAction,
         /// Agent kind (see `condr agent available`)
         agent: String,
     },
+    /// Install, inspect or remove the Condr Skill, which lets an agent drive Condr; writes
+    /// the skills folders the agents on this machine's PATH read
+    Skill {
+        #[arg(value_enum)]
+        action: LocalAction,
+    },
 }
 
+/// What `agent hooks` and `agent skill` do on this machine.
 #[derive(Clone, Copy, clap::ValueEnum)]
-pub(crate) enum HooksAction {
+pub(crate) enum LocalAction {
     Install,
     Uninstall,
     Status,
 }
 
 pub(crate) fn run_agent(device: Option<&str>, command: AgentCommand) -> i32 {
-    if let AgentCommand::Hooks { action, agent } = command {
-        // Refused rather than run here: `install` on the wrong machine edits this user's
-        // settings while the Device's agents stay `unknown`.
-        let result = match device {
-            Some(device) => Err(CliError::new(
-                "local_only",
-                format!(
-                    "agent hooks edits this machine's agent configuration and cannot target Device {device}; run it on that machine"
-                ),
-            )),
-            None => agent_hooks(action, &agent),
-        };
-        return match result {
-            Ok(value) => {
-                println!("{value}");
-                0
-            }
-            Err(error) => {
-                eprintln!("{}", json!({ "error": error }));
-                1
-            }
-        };
+    let name = match command {
+        AgentCommand::Hooks { .. } => "agent hooks",
+        AgentCommand::Skill { .. } => "agent skill",
+        command => return run(device, |client| agent(client, command)),
+    };
+    // Refused rather than run here: `install` on the wrong machine edits this user's files
+    // while the Device's agents go without.
+    let result = match (device, command) {
+        (Some(device), _) => Err(CliError::new(
+            "local_only",
+            format!(
+                "{name} edits this machine's agent configuration and cannot target Device {device}; run it on that machine"
+            ),
+        )),
+        (None, AgentCommand::Hooks { action, agent }) => agent_hooks(action, &agent),
+        (None, AgentCommand::Skill { action }) => agent_skill(action),
+        (None, _) => unreachable!("only hooks and the Skill run here"),
+    };
+    match result {
+        Ok(value) => {
+            println!("{value}");
+            0
+        }
+        Err(error) => {
+            eprintln!("{}", json!({ "error": error }));
+            1
+        }
     }
-    run(device, |client| agent(client, command))
+}
+
+/// Local only, as hooks are: the Skill lives in the skills folders of this machine's
+/// agents, and the CLI's PATH says which agents those are.
+fn agent_skill(action: LocalAction) -> Result<Value, CliError> {
+    use condr_core::agent_skill as skill;
+    let target = condr_core::agent_hooks::HookTarget::local()
+        .ok_or_else(|| CliError::new("no_home_directory", "cannot locate the home directory"))?;
+    let action = match action {
+        LocalAction::Install => skill::SkillAction::Install,
+        LocalAction::Uninstall => skill::SkillAction::Uninstall,
+        LocalAction::Status => skill::SkillAction::Status,
+    };
+    let on_path: Vec<_> = condr_core::agent_discovery::discover()
+        .into_iter()
+        .map(|installation| installation.kind)
+        .collect();
+    let report = skill::run(&target, &on_path, action)
+        .map_err(|error| CliError::new("io", error.to_string()))?;
+    serde_json::to_value(report).map_err(|error| CliError::new("io", error.to_string()))
 }
 
 /// Local only: the hooks live in the agent's configuration on this machine, and the
 /// Server is not involved until an agent runs them.
-fn agent_hooks(action: HooksAction, agent: &str) -> Result<Value, CliError> {
+fn agent_hooks(action: LocalAction, agent: &str) -> Result<Value, CliError> {
     use condr_core::agent_hooks as hooks;
     let kind = AgentKind::parse_label(agent).ok_or_else(|| {
         CliError::new("unknown_agent_kind", format!("unknown agent kind {agent}"))
@@ -93,9 +124,9 @@ fn agent_hooks(action: HooksAction, agent: &str) -> Result<Value, CliError> {
     let target = hooks::HookTarget::local()
         .ok_or_else(|| CliError::new("no_home_directory", "cannot locate the home directory"))?;
     let action = match action {
-        HooksAction::Install => hooks::HooksAction::Install,
-        HooksAction::Uninstall => hooks::HooksAction::Uninstall,
-        HooksAction::Status => hooks::HooksAction::Status,
+        LocalAction::Install => hooks::HooksAction::Install,
+        LocalAction::Uninstall => hooks::HooksAction::Uninstall,
+        LocalAction::Status => hooks::HooksAction::Status,
     };
     let report = hooks::run(&target, kind, action).map_err(|error| {
         CliError::new(
@@ -155,7 +186,9 @@ pub(super) fn agent(
             until: parse_until(&until)?,
             timeout_ms: timeout,
         }),
-        AgentCommand::Hooks { .. } => unreachable!("handled locally by run_agent"),
+        AgentCommand::Hooks { .. } | AgentCommand::Skill { .. } => {
+            unreachable!("handled locally by run_agent")
+        }
     };
     let mut retry_until = std::time::Instant::now() + std::time::Duration::from_secs(2);
     let response = loop {
@@ -192,8 +225,11 @@ pub(super) fn agent(
         AgentResponse::StartAgent(agent)
         | AgentResponse::PromptAgent(agent)
         | AgentResponse::WaitAgent(agent) => Ok(json!({ "agent": agent_info(agent) })),
-        // The CLI never asks a Server for hooks; `agent hooks` runs them locally.
+        // The CLI never asks a Server for hooks or the Skill; it runs them locally.
         AgentResponse::AgentHooks(report) => {
+            serde_json::to_value(report).map_err(|error| CliError::new("io", error.to_string()))
+        }
+        AgentResponse::AgentSkill(report) => {
             serde_json::to_value(report).map_err(|error| CliError::new("io", error.to_string()))
         }
     }

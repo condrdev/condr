@@ -52,7 +52,6 @@ pub(in crate::app) fn network_page(
                 .label(proxy_mode_label(current))
                 .dropdown_caret(true)
                 .outline()
-                .small()
                 .disabled(true)
                 .tooltip(reachability_locked())
         })

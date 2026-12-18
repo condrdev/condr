@@ -59,6 +59,14 @@ impl SettingsPage {
         self.groups.push(group);
         self
     }
+
+    pub(in crate::app) fn groups(
+        mut self,
+        groups: impl IntoIterator<Item = SettingsGroup>,
+    ) -> Self {
+        self.groups.extend(groups);
+        self
+    }
 }
 
 /// A box of rows under an optional title.
@@ -305,7 +313,6 @@ pub(in crate::app) fn switch(
     Switch::new(id)
         .accessibility_label(title.into())
         .checked(checked)
-        .small()
         .on_click(move |checked: &bool, _, cx| set(*checked, cx))
 }
 
@@ -328,7 +335,6 @@ pub(in crate::app) fn dropdown(
         .label(label)
         .dropdown_caret(true)
         .outline()
-        .small()
         .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
             options.iter().fold(menu, |menu, (option, label)| {
                 let set = set.clone();

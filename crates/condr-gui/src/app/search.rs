@@ -309,6 +309,7 @@ impl Condr {
                 .is_some_and(|(key, workspace_id)| self.serves_git_history(key, workspace_id)),
             Needs::MainWindow => self.active_view().scope == WindowScope::Main,
             Needs::Ports => self.shows_ports(self.active_view().scope),
+            Needs::LocalDevice => self.local_device().is_some(),
         }
     }
 

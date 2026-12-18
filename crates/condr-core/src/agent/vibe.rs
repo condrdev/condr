@@ -1,6 +1,7 @@
 //! Mistral Vibe.
 
 use super::hooks::{HookEntry, HookFormat, HookSpec, HookTarget, TomlKeys, entry};
+use super::skill::SkillsFolder;
 use super::{AgentEventKind, AgentSpec, AgentSupport, InitialPrompt};
 
 pub(super) const SPEC: AgentSpec = AgentSpec {
@@ -36,6 +37,8 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
             "Vibe fires no hook on an interrupt; where it cannot report over OSC 7501, as on Windows, an interrupted turn stays Working until the next one",
         ),
     }),
+    install_url: "https://docs.mistral.ai/vibe/code/cli",
+    skills: SkillsFolder::Shared,
 };
 
 /// `match = "main"` keeps a subagent's turns out; `session_start` never fires for one.

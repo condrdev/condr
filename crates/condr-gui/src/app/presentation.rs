@@ -170,14 +170,20 @@ impl Condr {
         sequence: u64,
         result: LayoutResult,
     ) -> IncomingEffect {
+        let key = self.connections[index].key;
+        // A Workspace First-run setup added stays behind it until it closes (ADR 0105).
+        let held = self
+            .first_run
+            .as_mut()
+            .is_some_and(|first_run| first_run.workspace_added(key, request_id, &result));
         let connection = &self.connections[index];
-        let key = connection.key;
         let session = connection.session();
         let added = matches!(
             result,
             LayoutResult::WorkspaceCreated { .. } | LayoutResult::WorkspaceOpened { .. }
         );
         let shown = match result {
+            _ if held => None,
             LayoutResult::WorkspaceCreated {
                 workspace_id,
                 tab_id,

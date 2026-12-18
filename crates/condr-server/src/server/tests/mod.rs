@@ -13,6 +13,9 @@ mod persistence;
 mod protocol;
 mod push;
 mod shutdown;
+// `dirs` finds the home directory from `HOME` on Unix only.
+#[cfg(unix)]
+mod skill;
 mod streams;
 mod subscriptions;
 // The Tasks a build without the task store does not keep.

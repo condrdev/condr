@@ -456,7 +456,7 @@ impl Render for RunEditor {
                                     .flex_1()
                                     .min_w_0()
                                     .debug_selector(|| "run-configuration-name".into())
-                                    .child(Input::new(&draft.name).small()),
+                                    .child(Input::new(&draft.name)),
                             )
                             .child(
                                 Checkbox::new("run-configuration-parallel")
@@ -485,7 +485,6 @@ impl Render for RunEditor {
                                     .debug_selector(|| "run-configuration-command".into())
                                     .child(
                                         Textarea::new(&draft.command)
-                                            .small()
                                             .text_sm()
                                             .font_family(theme.mono_font_family.clone()),
                                     ),

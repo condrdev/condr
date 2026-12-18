@@ -1,0 +1,9 @@
+---
+import { companionVersion } from "../../version";
+
+// The address the GUI's Pair device and First-run setup open and put in a QR code (ADR
+// 0105): the latest Companion APK itself, so a scan downloads it.
+const repo = "https://github.com/condrdev/condr";
+const apk = `${repo}/releases/download/companion-v${companionVersion}/condr-companion-${companionVersion}.apk`;
+return Astro.redirect(apk, 301);
+---

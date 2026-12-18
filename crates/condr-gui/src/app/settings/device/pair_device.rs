@@ -32,7 +32,7 @@ pub(in crate::app) fn pair_device_page(
 /// How other devices reach this one: over Peer-to-peer by its key, or over TCP at an
 /// address. Saved here, applied by a restart (ADR 0038), so the
 /// restart row shows only while a change waits for one.
-fn connections_group(
+pub(in crate::app) fn connections_group(
     this: &SettingsView,
     settings: &Entity<SettingsView>,
     cx: &App,
@@ -45,7 +45,6 @@ fn connections_group(
         move || {
             Switch::new(id)
                 .checked(checked)
-                .small()
                 .disabled(true)
                 .tooltip(reachability_locked())
         }
@@ -131,6 +130,18 @@ enum Pairing {
     Paired(String),
 }
 
+/// Whether a new device could reach the selected Device now: it has said how it is reached
+/// and its running Server binds Peer-to-peer or Direct, with no restart under way.
+pub(in crate::app) fn can_pair(this: &SettingsView, cx: &App) -> bool {
+    !matches!(
+        pairing_state(this, cx),
+        Pairing::Unknown
+            | Pairing::Closed { .. }
+            | Pairing::RestartPending { .. }
+            | Pairing::Restarting
+    )
+}
+
 fn pairing_state(this: &SettingsView, cx: &App) -> Pairing {
     let allowed = reach_allowed(this, cx);
     this.selected_connection(cx, |c| {
@@ -196,7 +207,11 @@ fn tile(icon: Icon, color: Hsla, side: Pixels, cx: &App) -> AnyElement {
 
 /// The card a new device pairs from: one code to scan and its link to copy, or the one
 /// step that comes before them.
-fn pairing_group(this: &SettingsView, settings: &Entity<SettingsView>, cx: &App) -> SettingsGroup {
+pub(in crate::app) fn pairing_group(
+    this: &SettingsView,
+    settings: &Entity<SettingsView>,
+    cx: &App,
+) -> SettingsGroup {
     let state = pairing_state(this, cx);
     let requesting = this
         .selected_connection(cx, |c| c.admin.invite_requested)
@@ -658,7 +673,6 @@ fn code_row(settings: &Entity<SettingsView>, code: &str, copied: bool, cx: &App)
             .debug_selector(|| "pairing-copy-code".into())
             .icon(if copied { Glyph::Check } else { Glyph::Copy })
             .ghost()
-            .small()
             .tooltip(if copied {
                 t!("settings.pair.copied")
             } else {
@@ -815,7 +829,7 @@ fn invite_host_field(
                                 field.debug_selector(|| "server-invite-host".into())
                             })
                             .w(rems(14.))
-                            .child(Input::new(&input).small().suffix(picker)),
+                            .child(Input::new(&input).suffix(picker)),
                     ),
             )
             .children(port.map(|port| {
@@ -930,7 +944,6 @@ fn revoke_button(
     let name = client.name.clone();
     Button::new(format!("revoke-{key}"))
         .label(t!("settings.devices.revoke"))
-        .small()
         .ghost()
         .disabled(this_device)
         .when(this_device, |button| {

@@ -1,5 +1,6 @@
 //! MiniMax Code, recognized only (ADR 0035, ADR 0071).
 
+use super::skill::SkillsFolder;
 use super::{AgentSpec, AgentSupport, InitialPrompt};
 
 pub(super) const SPEC: AgentSpec = AgentSpec {
@@ -19,4 +20,6 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
     support: AgentSupport::RecognitionOnly(
         "MiniMax Code loads hooks only from plugins its own plugin system has installed, which Condr cannot add to: its state shows only as MiniMax Code reports it to the terminal, and its conversations do not resume",
     ),
+    install_url: "https://github.com/MiniMax-AI/minimax-code",
+    skills: SkillsFolder::Shared,
 };

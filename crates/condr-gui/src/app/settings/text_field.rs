@@ -215,7 +215,6 @@ impl SettingRow {
                         Button::new(format!("save-{id:?}"))
                             .debug_selector(move || format!("settings-save-{id:?}"))
                             .label(t!("settings.text_field.save"))
-                            .small()
                             .outline()
                             .on_click(move |_, _, cx| {
                                 settings.update(cx, |this, cx| this.commit(id, cx));

@@ -1,8 +1,10 @@
 use std::collections::HashMap;
 
 use condr_core::agent_hooks::HooksReport;
+use condr_core::agent_skill::SkillReport;
 use condr_core::protocol::{
-    AgentCall, AgentHooks, AgentInfo, AgentPrompt, AgentStart, AgentWait, Failure, Respond, kind,
+    AgentCall, AgentHooks, AgentInfo, AgentPrompt, AgentSkill, AgentStart, AgentWait, Failure,
+    Respond, kind,
 };
 use condr_core::{AgentKind, AgentState};
 
@@ -85,6 +87,43 @@ fn hooks(requester: &Requester, request: AgentHooks, respond: Respond<HooksRepor
             })
         });
     respond.answer(result)
+}
+
+/// Installs, removes or reports the Condr Skill on this machine (ADR 0105), for the Agents
+/// on the Server's PATH; off the loop, since no 0.3.3 Client pairs its answer. Shutdown
+/// waits for it, as for any write.
+fn skill(requester: &Requester, request: AgentSkill, respond: Respond<SkillReport>) -> bool {
+    requester.off_loop_call(Shutdown::Waits, respond, move || {
+        let target = condr_core::agent_hooks::HookTarget::local().ok_or_else(|| {
+            Failure::new(kind::NO_HOME_DIRECTORY, "cannot locate the home directory")
+        })?;
+        condr_core::agent_skill::run(&target, &agents_on_path(), request.action)
+            .map_err(|error| Failure::new(kind::IO, error.to_string()))
+    })
+}
+
+/// The Agents on the Server's PATH, whose own skills folders the Skill is due in.
+fn agents_on_path() -> Vec<AgentKind> {
+    condr_core::agent_discovery::discover()
+        .into_iter()
+        .map(|installation| installation.kind)
+        .collect()
+}
+
+/// At Server start, brings every copy of the Skill due to this `condr`'s text while any
+/// exists (ADR 0105), on its own thread so startup never waits on the disk.
+pub fn refresh_skill() {
+    thread::spawn(|| {
+        let Some(target) = condr_core::agent_hooks::HookTarget::local() else {
+            tracing::warn!("the Condr Skill was not refreshed: no home directory");
+            return;
+        };
+        match condr_core::agent_skill::refresh(&target, &agents_on_path()) {
+            Ok(true) => tracing::info!("the Condr Skill was brought up to date"),
+            Ok(false) => {}
+            Err(error) => tracing::warn!("the Condr Skill was not refreshed: {error}"),
+        }
+    });
 }
 
 /// A recovered Pane's Agent resume, typed once its shell is at the prompt (ADR 0005). It
@@ -856,6 +895,7 @@ pub(super) fn serve(requester: &Requester, call: AgentCall) -> bool {
     } = requester;
     match call {
         AgentCall::AgentHooks(request, respond) => hooks(requester, request, respond),
+        AgentCall::AgentSkill(request, respond) => skill(requester, request, respond),
         AgentCall::ListAvailableAgents((), respond) => {
             let installations = condr_core::agent_discovery::discover();
             let result = admitted(state, lifecycle, *client_id).map(|_| installations);

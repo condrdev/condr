@@ -1,5 +1,6 @@
 //! Goose, recognized only (ADR 0035, ADR 0071).
 
+use super::skill::SkillsFolder;
 use super::{AgentSpec, AgentSupport, InitialPrompt};
 
 pub(super) const SPEC: AgentSpec = AgentSpec {
@@ -19,4 +20,6 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
     support: AgentSupport::RecognitionOnly(
         "Goose's hooks start a subagent's session as they start the main one, with nothing to tell them apart, so Condr installs none: its state shows only as Goose reports it to the terminal, and its conversations do not resume",
     ),
+    install_url: "https://goose-docs.ai/docs/getting-started/installation",
+    skills: SkillsFolder::Shared,
 };

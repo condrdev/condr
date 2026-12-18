@@ -695,6 +695,7 @@ impl Condr {
     ) -> AnyElement {
         let open_owner = cx.weak_entity();
         let connect_owner = cx.weak_entity();
+        let first_run_owner = cx.weak_entity();
         let way_row = |way: NewWorkspaceWay| {
             let owner = cx.weak_entity();
             welcome_row(way.id(), way.icon(), way.title())
@@ -777,7 +778,20 @@ impl Condr {
                         "welcome-docs",
                         t!("workspace.welcome.docs"),
                         DOCS_URL,
-                    )),
+                    ))
+                    .when(self.local_device().is_some(), |links| {
+                        links.child("·").child(
+                            Button::new("welcome-first-run")
+                                .debug_selector(|| "welcome-first-run".into())
+                                .link()
+                                .xsmall()
+                                .label(t!("first_run.title"))
+                                .on_click(move |_, _, cx| {
+                                    let _ = first_run_owner
+                                        .update(cx, |this, cx| this.open_first_run(cx));
+                                }),
+                        )
+                    }),
             )
             .into_any_element()
     }
@@ -1084,6 +1098,11 @@ impl Render for Condr {
             .on_action(cx.listener(Self::action_new_workspace))
             .on_action(cx.listener(Self::action_new_tab))
             .on_action(cx.listener(Self::action_open_settings))
+            // Only while the local Device is connected, so the app menu greys it out
+            // otherwise (ADR 0105).
+            .when(self.local_device().is_some(), |this| {
+                this.on_action(cx.listener(Self::action_open_first_run_setup))
+            })
             .on_action(cx.listener(Self::action_open_search))
             .on_action(|_: &MinimizeWindow, window, _| window.minimize_window())
             .on_action(|_: &ZoomWindow, window, _| window.zoom_window())
@@ -1306,6 +1325,11 @@ impl Condr {
             .on_action(cx.listener(Self::action_go_back))
             .on_action(cx.listener(Self::action_go_forward))
             .on_action(cx.listener(Self::action_open_settings))
+            // Only while the local Device is connected, so the app menu greys it out
+            // otherwise (ADR 0105).
+            .when(self.local_device().is_some(), |this| {
+                this.on_action(cx.listener(Self::action_open_first_run_setup))
+            })
             .on_action(cx.listener(Self::action_close_settings))
             .on_action(cx.listener(Self::action_open_search))
             .on_action(cx.listener(Self::action_add_server))

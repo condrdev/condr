@@ -24,15 +24,17 @@ description: 安装 Skill、配置环境变量，并利用 condr CLI 实现多 A
 
 ### 一键安装
 
-在终端中运行以下命令，即可一键全局安装 Condr Skill：
+前往 **设置 › Agent 集成**（Settings › Agent integrations），在 **Condr Skill** 一栏点击 **安装**；远程设备同样可以在它自己的设置页里安装。也可以在终端中运行：
 
 ```sh
-npx -y skills add condrdev/condr -g
+condr agent skill install
 ```
+
+Condr 会把自带的 Skill 写入共享的 `~/.agents/skills/condr/`，大多数 Agent 都从这里读取；Claude Code 与 CodeBuddy Code 各自读取自己的 skills 目录，只要它们在 PATH 上，也会一并写入。安装无需联网、Node 或 git。之后每次服务端启动都会把 Skill 更新到当前 `condr` 的版本；`condr agent skill status` 查看各 Agent 的状态，`condr agent skill uninstall` 移除所有副本，移除后不会再自动写入。
 
 ### 导出 Skill 说明（备用方案）
 
-如果所在的网络隔离或需要手动注入提示词，可以在终端中运行以下命令直接输出完整的 Skill 内容：
+如果需要手动注入提示词，可以在终端中运行以下命令直接输出完整的 Skill 内容：
 
 ```sh
 condr --skill

@@ -10,6 +10,7 @@ mod directory_browser;
 mod dock;
 mod events;
 mod experts;
+mod first_run;
 mod git_graph;
 mod gui_state;
 mod ime;
@@ -243,7 +244,8 @@ actions!(
         MinimizeWindow,
         ZoomWindow,
         ToggleFullScreen,
-        SaveFile
+        SaveFile,
+        OpenFirstRunSetup
     ]
 );
 
@@ -369,6 +371,10 @@ pub(crate) struct Condr {
     worktree_removal: worktree_removal::RemovalState,
     /// The open New Workspace chooser or form (ADR 0059); replaced by the next one.
     new_workspace: Option<NewWorkspaceDialog>,
+    /// First-run setup while it is open (ADR 0105).
+    first_run: Option<first_run::FirstRun>,
+    /// Whether this run looked at the local Device's first Bootstrap for First-run setup.
+    first_run_decided: bool,
     add_device: Option<AddDeviceDialog>,
     /// The Ports page's form, made the first time a window opens the page (ADR 0061).
     ports_form: Option<ports::PortsForm>,
@@ -628,6 +634,8 @@ impl Condr {
             run: Default::default(),
             worktree_removal: Default::default(),
             new_workspace: None,
+            first_run: None,
+            first_run_decided: false,
             add_device: None,
             ports_form: None,
             experts: Default::default(),
@@ -681,6 +689,7 @@ impl Condr {
         if this.connections[0].model.server_id().is_some() {
             this.restore_server_state(1, cx);
             this.connections[0].bootstrapped(false);
+            this.decide_first_run(1, cx);
         }
         this.refresh_target_pane(1);
         this.restore_tasks_window(cx);
