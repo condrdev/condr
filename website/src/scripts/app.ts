@@ -6,7 +6,7 @@ import { STATE_LABEL, paneTitle, screen, workspaceAgents } from "./render";
 import { columns, termFoot, termHead } from "./tasks";
 import { details, rows, visible } from "./graph";
 import { FILES as CHANGED, diff, diffHead } from "./diff";
-import { bodyClass, found, initial, items, kindOf, mainHtml, results, rightPanel, runShell, shellKey, side, strip, tabsOf, titleTabs, viewOf, type Item, type Right } from "./window";
+import { bodyClass, found, initial, items, kindOf, mainHtml, results, rightPanel, runShell, shellKey, side, strip, tabsOf, titleTabs, type Item, type Right } from "./window";
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode) => root.querySelector<T>(sel)!;
 const $$ = <T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode) => [...root.querySelectorAll<T>(sel)];
@@ -15,8 +15,6 @@ interface Hooks {
   /** Moves rows keyed by data-key to where `update` puts them. */
   flip: (root: HTMLElement, update: () => void) => void;
   say: (text: string) => void;
-  /** The window now shows another view; the showcase marks its Tab. */
-  onView: (view: string) => void;
 }
 
 export const mountWindow = (root: HTMLElement, s: Session, hooks: Hooks) => {
@@ -136,7 +134,6 @@ export const mountWindow = (root: HTMLElement, s: Session, hooks: Hooks) => {
     drawLive();
     drawTasks();
     drawChrome();
-    hooks.onView(viewOf(w));
   };
 
   const openWorkspace = (ws: string, agent?: string) => {
@@ -191,7 +188,22 @@ export const mountWindow = (root: HTMLElement, s: Session, hooks: Hooks) => {
   };
 
   /** The hint strip's suggestions: each shows one thing to try and hands over the keyboard. */
+  /** Puts the window in the state a showcase Tab stands for. */
+  const view = (id: string) => {
+    closePalette();
+    if (id === "agents") Object.assign(w, { left: true, right: "" }), openWorkspace("condr", "claude");
+    else if (id === "tasks") Object.assign(w, { page: "tasks", left: true, right: "" });
+    else if (id === "graph") Object.assign(w, { left: false, right: "" }), openWorkspace("admin-dashboard"), openTab("graph");
+    else if (id === "diff") Object.assign(w, { left: false, right: "changes" }), openWorkspace("condr"), openTab("diff");
+    render();
+  };
+
+  /** The view a hint acts on; the visitor may have taken the window somewhere else since. */
+  const HINT_VIEW: Record<string, string> = { todo: "tasks", device: "tasks", branch: "graph", ggtext: "graph", ggkeys: "graph", split: "diff", fold: "diff" };
+
   const tryIt = (what: string) => {
+    const need = HINT_VIEW[what];
+    if (need && kindOf(w) !== need) view(need);
     const focus = (sel: string) => main.querySelector<HTMLElement>(sel)?.focus({ preventScroll: true });
     if (what === "type") {
       if (kindOf(w) !== "panes") go(`agent:${w.focus || "claude"}`);
@@ -363,15 +375,7 @@ export const mountWindow = (root: HTMLElement, s: Session, hooks: Hooks) => {
 
   return {
     go,
-    /** Puts the window in the state a showcase Tab stands for. */
-    view(id: string) {
-      closePalette();
-      if (id === "agents") Object.assign(w, { left: true, right: "" }), openWorkspace("condr", "claude");
-      else if (id === "tasks") Object.assign(w, { page: "tasks", left: true, right: "" });
-      else if (id === "graph") Object.assign(w, { left: false, right: "" }), openWorkspace("admin-dashboard"), openTab("graph");
-      else if (id === "diff") Object.assign(w, { left: false, right: "changes" }), openWorkspace("condr"), openTab("diff");
-      render();
-    },
+    view,
     /** Called every frame of the Session while the window is on screen. */
     tick() {
       drawLive();

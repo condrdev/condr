@@ -92,7 +92,7 @@ let view = "agents";
 
 /* ---- The window: Agents, Tasks, Git Graph and Diff are its views (app.ts) ---- */
 
-const win = mountWindow($("[data-app]"), session, { flip, say, onView: (id) => markView(id) });
+const win = mountWindow($("[data-app]"), session, { flip, say });
 
 // Anywhere on the page: "1. Yes" in a permission box or "Try again" answers its agent.
 document.addEventListener("click", (e) => {
@@ -360,7 +360,7 @@ const sync = () => {
   view = showVisible ? current : "";
   win.show(showVisible && current !== "panes");
 };
-// Marks the Tab for what shows, whether a Tab or the window itself moved there.
+// Marks the Tab and its panel; what the visitor does inside the window never moves the Tabs.
 function markView(id: string) {
   current = id;
   for (const t of showTabs) {
@@ -373,7 +373,10 @@ function markView(id: string) {
   drawHints(id);
   sync();
 }
-const show = (id: string) => (id === "panes" ? markView(id) : win.view(id));
+const show = (id: string) => {
+  if (id !== "panes") win.view(id);
+  markView(id);
+};
 const stopAdvancing = () => showcase.classList.remove("is-playing");
 if (!still) showcase.classList.add("is-playing");
 showcase.addEventListener("animationend", (e) => {

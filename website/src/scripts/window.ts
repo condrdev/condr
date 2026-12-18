@@ -71,8 +71,6 @@ export const initial = (): Win => ({
 
 export const tabsOf = (w: Win) => [...(BASE[w.ws] ?? ["panes"]), ...(w.added[w.ws] ?? [])];
 export const kindOf = (w: Win) => (w.page === "tasks" ? "tasks" : (tabsOf(w)[w.tab] ?? "panes"));
-/** The showcase Tab that matches what the window shows. */
-export const viewOf = (w: Win) => ({ tasks: "tasks", graph: "graph", diff: "diff" })[kindOf(w) as string] ?? "agents";
 export const previewPath = (w: Win) => w.preview[w.ws] ?? (w.ws === "condr" ? CHANGED[0].path : "README.md");
 
 const NAMES: Record<string, string> = { diff: "Diff", preview: "Preview", graph: "Git Graph", shell: "Terminal" };
