@@ -35,3 +35,5 @@ Tests, on the Server: a Client with an empty `WatchTerminals` receiving events a
 > ADR 0044 makes Done a state the Agent reports. The Companion's Done stays its own, a Done it has not looked at, so an Agent that finished while the app was away now shows as Done after the next Bootstrap for as long as the Agent still reports it.
 
 > ADR 0052 moves whether a Done was seen to the Server, one bit for every Client: a Done looked at on the desktop shows as Idle on the phone too, and a Client that restarts keeps seeing it as looked at.
+
+> ADR 0106 puts the iPhone Companion on the App Store at protocol 1: every Server it supports already has `WatchTerminals`, so the protocol-2 gate above is not waited for.

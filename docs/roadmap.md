@@ -78,7 +78,7 @@ ADR 要回答三个问题：
 
 - 日常修复合入 `main` 即进入次日 Nightly；需要固定版本时按 [Releases](releases.md) 打 `v*` 标签。
 - 对外宣布之后正式版是否放慢，尚未决定。要权衡的是：每个正式版都会让 GUI 亮起更新提示，更新后还会提示重启旧版 Server，发得越勤，修复越快到用户手里，提示也越频繁。
-- 首个稳定版（release gate）：定下协议兼容窗口，把协议升到 `2` 并定下两个最低版本，`WatchTerminals` 是第一个受门控的消息（ADR 0028、0041），Releases 里“不承诺跨 build 兼容”一起改；App Store 与 Google Play 随它上架。
+- 首个稳定版（release gate）：定下协议兼容窗口，Releases 里“不承诺跨 build 兼容”一起改；Google Play 随它上架。iPhone 版不等它，已在协议 1 上架 App Store（ADR 0106）。
 - 每个近期方向落地前先写 ADR，落地时同步更新 CONTEXT.md 与 AGENTS.md，并从本文删去这一项。
 - 本文每次重大方向变化时整体重写，不追加"已完成"段落；历史看 git log 和 ADR。
 

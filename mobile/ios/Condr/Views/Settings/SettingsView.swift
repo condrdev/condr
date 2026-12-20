@@ -91,17 +91,8 @@ struct SettingsView: View {
 
                 Section {
                     LabeledContent("Version", value: Bundle.main.versionText)
-                    if let site = URL(string: "https://condr.dev") {
-                        Link(destination: site) {
-                            HStack {
-                                Text("condr.dev")
-                                Spacer()
-                                Image(systemName: "arrow.up.right")
-                                    .font(.footnote.weight(.semibold))
-                                    .foregroundStyle(.tertiary)
-                            }
-                        }
-                    }
+                    webLink("condr.dev", "https://condr.dev")
+                    webLink("Privacy Policy", "https://condr.dev/docs/help/privacy/")
                 }
             }
             .navigationTitle("Settings")
@@ -115,6 +106,19 @@ struct SettingsView: View {
                 $0.size.width
             } action: {
                 screenWidth = $0
+            }
+        }
+    }
+
+    /// A row that opens a page in the browser.
+    private func webLink(_ title: LocalizedStringKey, _ address: String) -> some View {
+        Link(destination: URL(string: address)!) {
+            HStack {
+                Text(title)
+                Spacer()
+                Image(systemName: "arrow.up.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
             }
         }
     }

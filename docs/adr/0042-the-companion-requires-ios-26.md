@@ -9,3 +9,5 @@ The floor costs little reach. iOS 26 runs on every iPhone since the iPhone 11 an
 The whole iOS build takes the one version. `script/build-mobile.sh` exports `IPHONEOS_DEPLOYMENT_TARGET=26.0`, which is what keeps the C in ring and blake3 and the Rust that links it targeting the same iOS (ADR 0039), and `ci.yml` builds the library with the same variable; CondrKit declares `.iOS(.v26)`, which needs Swift tools 6.2; the app's deployment target is 26.0. Building for it needs Xcode 26 or later, so the iOS jobs in `ci.yml` and `mobile.yml` run on `macos-26`, whose default Xcode is a 26 release; the desktop's macOS job keeps its own image. Android keeps API 29: nothing in this choice binds it.
 
 Lowering the floor later means writing that second drawing; the library itself uses nothing that needs iOS 26.
+
+> ADR 0106 puts the iPhone Companion on the App Store before any stable release, still requiring iOS 26.
