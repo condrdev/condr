@@ -23,3 +23,16 @@ pub fn client(
     };
     builder.build().map_err(io::Error::other)
 }
+
+/// `error` followed by its causes, which reqwest's own message leaves out: "error sending
+/// request for url (…): operation timed out".
+pub fn describe(error: &dyn std::error::Error) -> String {
+    let mut text = error.to_string();
+    let mut cause = error.source();
+    while let Some(error) = cause {
+        text.push_str(": ");
+        text.push_str(&error.to_string());
+        cause = error.source();
+    }
+    text
+}

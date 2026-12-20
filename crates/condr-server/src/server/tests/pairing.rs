@@ -420,3 +420,31 @@ fn a_slot_lookup_finds_the_device_or_says_none_holds_it() {
     );
     assert_eq!(slots.resolve("K7QF").unwrap(), None);
 }
+
+#[test]
+fn a_failed_lookup_says_why() {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .unwrap();
+    // A port nothing listens on: reqwest's own message stops at "error sending request".
+    let closed = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap();
+    let slots = crate::server::pairing::Slots::start(
+        runtime.handle(),
+        format!("http://{closed}"),
+        Arc::new(crate::noise::LazyIdentity::loaded(Arc::new(
+            ServerIdentity::ephemeral().unwrap(),
+        ))),
+        &ProxySetting {
+            mode: condr_core::ProxyMode::None,
+            url: String::new(),
+        },
+    )
+    .unwrap();
+    let error = slots.resolve("K7QF").unwrap_err().to_string();
+    assert!(error.contains("refused"), "{error}");
+}

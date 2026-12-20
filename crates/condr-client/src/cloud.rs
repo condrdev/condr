@@ -6,9 +6,14 @@
 use crate::DeviceKey;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use std::time::Duration;
 
 /// Condr Cloud's base URL, which every token names as its `aud`.
 pub const DEFAULT_URL: &str = "https://push.condr.dev";
+
+/// How long one request to Condr Cloud may take. Through a slow proxy a fresh connection
+/// has taken seven seconds and a request sixteen, so a shorter wait failed first tries.
+pub const TIMEOUT: Duration = Duration::from_secs(15);
 
 /// How long a token holds after its `iat`; Condr Cloud refuses one that holds longer.
 const LIFETIME_SECS: u64 = 300;

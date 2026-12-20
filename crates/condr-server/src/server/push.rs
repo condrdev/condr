@@ -9,8 +9,6 @@ use condr_client::{Authority, PublicKey};
 use condr_core::{AgentAlert, ProxySetting};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
-/// How long one post to Condr Cloud may take.
-pub(super) const PUSH_TIMEOUT: Duration = Duration::from_secs(5);
 /// The longest body: what is left of APNs' and FCM's 4 KB is no limit on a Workspace name.
 const MAX_BODY_BYTES: usize = 1024;
 /// The most recipients Condr Cloud takes in one push.
@@ -50,7 +48,7 @@ impl Pushes {
             base_url,
             Arc::clone(&identity) as _,
             proxy,
-            PUSH_TIMEOUT,
+            condr_client::cloud::TIMEOUT,
         )?;
         Ok(Self { identity, queue })
     }
@@ -226,7 +224,8 @@ async fn post(
         .body(body)
         .send()
         .await;
-    let response = response.map_err(|error| (error.is_timeout(), error.to_string()))?;
+    let response =
+        response.map_err(|error| (error.is_timeout(), condr_host::http::describe(&error)))?;
     let status = response.status();
     if !status.is_success() {
         return Err((status.is_server_error(), status.to_string()));
@@ -234,7 +233,7 @@ async fn post(
     let bytes = response
         .bytes()
         .await
-        .map_err(|error| (error.is_timeout(), error.to_string()))?;
+        .map_err(|error| (error.is_timeout(), condr_host::http::describe(&error)))?;
     let code = serde_json::from_slice::<Reply>(&bytes)
         .map_err(|error| (false, error.to_string()))?
         .code;

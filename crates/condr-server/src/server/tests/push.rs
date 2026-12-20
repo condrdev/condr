@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::noise::{AuthorizedClient, ServerIdentity};
-use crate::server::push::{PUSH_TIMEOUT, Push, push_body, start_sender};
+use crate::server::push::{Push, push_body, start_sender};
 use condr_client::{Authority as _, DeviceKey};
 use condr_core::protocol::Hello;
 use condr_core::{AgentKind, AgentState, ProxyMode, ProxySetting};
@@ -135,7 +135,7 @@ fn a_push_posts_signed_json_and_retries_a_5xx_once() {
         url.clone(),
         identity,
         &no_proxy(),
-        PUSH_TIMEOUT,
+        condr_client::cloud::TIMEOUT,
     )
     .unwrap();
     let issued_from = unix_now();

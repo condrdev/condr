@@ -9,13 +9,10 @@ use condr_core::ProxySetting;
 
 /// How long registering a slot may take, retries for a taken slot included; past it the
 /// Invite shows without a code that works on its own.
-pub(super) const REGISTER_BUDGET: Duration = Duration::from_secs(5);
+pub(super) const REGISTER_BUDGET: Duration = condr_client::cloud::TIMEOUT;
 
 /// The wait before a registration that failed is tried again.
 const REGISTER_RETRY_PAUSE: Duration = Duration::from_millis(500);
-
-/// How long a lookup or a release may take.
-const CLOUD_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Condr Cloud's `/api/pairing`, signed as this machine's Device.
 pub(super) struct Slots {
@@ -69,7 +66,7 @@ impl Slots {
     fn release(self: &Arc<Self>) {
         let request =
             match self.signed(self.client.delete(format!("{}/api/pairing", self.base_url))) {
-                Ok(request) => request.timeout(CLOUD_TIMEOUT),
+                Ok(request) => request.timeout(condr_client::cloud::TIMEOUT),
                 Err(error) => {
                     tracing::warn!("cannot release the pairing code's slot: {error}");
                     return;
@@ -77,7 +74,10 @@ impl Slots {
             };
         self.runtime.spawn(async move {
             if let Err(error) = request.send().await {
-                tracing::warn!("cannot release the pairing code's slot: {error}");
+                tracing::warn!(
+                    "cannot release the pairing code's slot: {}",
+                    condr_host::http::describe(&error)
+                );
             }
         });
     }
@@ -88,7 +88,7 @@ impl Slots {
             .client
             .get(format!("{}/api/pairing/{slot}", self.base_url))
             .header("API-Version", "1")
-            .timeout(CLOUD_TIMEOUT);
+            .timeout(condr_client::cloud::TIMEOUT);
         let reply = self.send(request)?;
         match (reply.code.as_str(), reply.device) {
             ("200", Some(device)) => PublicKey::parse(&device).map(Some),
@@ -114,15 +114,16 @@ impl Slots {
 
     /// Sends from a Client's thread, which is outside the runtime.
     fn send(&self, request: reqwest::RequestBuilder) -> io::Result<Reply> {
+        let failed = |error: reqwest::Error| io::Error::other(condr_host::http::describe(&error));
         self.runtime.block_on(async move {
-            let response = request.send().await.map_err(io::Error::other)?;
+            let response = request.send().await.map_err(failed)?;
             if !response.status().is_success() {
                 return Err(io::Error::other(format!(
                     "Condr Cloud answered HTTP {}",
                     response.status()
                 )));
             }
-            let bytes = response.bytes().await.map_err(io::Error::other)?;
+            let bytes = response.bytes().await.map_err(failed)?;
             serde_json::from_slice::<Reply>(&bytes).map_err(io::Error::other)
         })
     }

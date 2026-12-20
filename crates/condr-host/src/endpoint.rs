@@ -206,7 +206,11 @@ pub fn redeem_code(code: &PairingCode, route: &CodeRoute) -> Result<String, Pair
             let mut stream = connect_tunnel(&condr_core::protocol::ClientHandshake::TunnelSlot {
                 slot: code.slot().to_owned(),
             })?;
-            stream.set_read_timeout(Some(condr_client::SLOW_HANDSHAKE_TIMEOUT))?;
+            // The Server asks Condr Cloud for the Device before it dials, so its first
+            // frame may wait on both.
+            stream.set_read_timeout(Some(
+                condr_client::cloud::TIMEOUT + condr_client::SLOW_HANDSHAKE_TIMEOUT,
+            ))?;
             let (device, invite) = condr_client::pairing::redeem(&mut stream, code)?;
             Ok(condr_client::pairing::p2p_link(&device, &invite))
         }
