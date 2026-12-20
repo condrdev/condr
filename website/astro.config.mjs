@@ -6,8 +6,13 @@ export default defineConfig({
   site: 'https://condr.dev',
   // The hero screenshot is imported from ../assets, outside the Vite root.
   vite: { server: { fs: { allow: ['..'] } } },
-  // Only the docs have a Chinese version, so its locale root goes to its docs landing page.
-  redirects: { '/zh-cn': '/zh-cn/docs/' },
+  // The docs have no landing page of their own: their roots, and the Chinese locale root
+  // (only the docs have a Chinese version), go to Getting started.
+  redirects: {
+    '/docs': '/docs/start/getting-started/',
+    '/zh-cn': '/zh-cn/docs/start/getting-started/',
+    '/zh-cn/docs': '/zh-cn/docs/start/getting-started/',
+  },
 
   integrations: [
     starlight({

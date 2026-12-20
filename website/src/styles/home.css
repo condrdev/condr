@@ -138,7 +138,7 @@ h1, h2, .display { font-family: var(--display); font-variation-settings: "ROND" 
   .shell { width: calc(100% - 32px); }
   .site-header .shell { height: 60px; }
   .site-header nav a:not(.nav-get) { display: none; }
-  .site-header nav a[href="/docs/"] { display: inline; }
+  .site-header nav a[href="/docs/start/getting-started/"] { display: inline; }
   .download { display: block; padding-top: 24px; }
   .download-main { margin-top: 40px; }
   .download-links { margin-top: 40px; }
