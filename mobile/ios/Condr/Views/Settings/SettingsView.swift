@@ -112,7 +112,8 @@ struct SettingsView: View {
 
     /// A row that opens a page in the browser.
     private func webLink(_ title: LocalizedStringKey, _ address: String) -> some View {
-        Link(destination: URL(string: address)!) {
+        guard let url = URL(string: address) else { preconditionFailure("Bad link \(address)") }
+        return Link(destination: url) {
             HStack {
                 Text(title)
                 Spacer()
