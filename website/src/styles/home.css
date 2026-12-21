@@ -60,6 +60,7 @@ h1, h2, .display { font-family: var(--display); font-variation-settings: "ROND" 
 .site-header nav { display: flex; align-items: center; gap: 4px; font-size: 13px; }
 .site-header nav a { padding: 6px 12px; border-radius: 4px; color: var(--dim); text-decoration: none; transition: color 150ms var(--ease), background-color 150ms var(--ease); }
 .site-header nav a:hover { color: var(--ink); background: var(--hover); }
+.nav-star { width: 12px; height: 12px; margin-left: 6px; vertical-align: -1px; fill: currentColor; }
 .site-header nav a.nav-get { margin-left: 8px; background: var(--ink); color: var(--bg); font-weight: 600; }
 .site-header nav a.nav-get:hover { background: var(--blue); color: var(--bg); }
 
