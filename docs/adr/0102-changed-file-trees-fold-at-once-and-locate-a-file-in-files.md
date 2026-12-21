@@ -1,6 +1,6 @@
 # Changed-File Trees Fold at Once and Locate a File in Files
 
-Status: accepted 2026-12-17.
+Status: accepted 2026-12-17. Amended 2026-12-21: Changes' row names how many files it totals before the `+N −N`.
 
 Changes (ADR 0017) and the files under a commit in Git History (ADR 0046) are directory trees whose folders fold one at a time. Git Graph's copy of the commit tree already has IDEA's Expand All and Collapse All (ADR 0079), so the same tree folded at once in one place and not in the other two. None of the three could say where a file sits in the Workspace: Reveal in Finder opens the platform's file manager, not Files, and only for a local Server.
 
@@ -10,7 +10,7 @@ Changes (ADR 0017) and the files under a commit in Git History (ADR 0046) are di
 
 - Git History: the "N changed files" row above the selected commit's files, which comes and goes with the selection.
 - Git Graph: its commit column's header, beside the same count, where Expand All and Collapse All already were.
-- Changes: a new row between the comparison row and the sections. The summed `+N −N` moves down from the end of the comparison row to the start of this one, and the buttons sit at its end. The row is there only while there are changes; with none, it would total nothing and its buttons would act on nothing.
+- Changes: a new row between the comparison row and the sections. The summed `+N −N` moves down from the end of the comparison row to the start of this one, after how many files it totals, as a pull request sums its diff, and the buttons sit at its end. The row is there only while there are changes; with none, it would total nothing and its buttons would act on nothing.
 
 Expand All forgets every fold of that tree. Collapse All folds every directory it draws, a repository's node included (ADR 0073), so a Workspace above several repositories collapses to its repositories. In Changes the sections are not directories: Collapse All leaves each one as it was, so its top level stays in view, and Expand All also opens a folded section, or it would change nothing there.
 

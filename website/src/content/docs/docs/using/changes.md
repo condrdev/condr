@@ -15,7 +15,7 @@ The Changes view sorts modified files into three groups by Git status:
 - **Tracked**: tracked files that have been modified.
 - **Untracked**: files the Agent created that Git does not track yet.
 
-Each file shows how many lines were added and deleted, and the row just above the list sums them up. At its right end:
+Each file shows how many lines were added and deleted, and the row just above the list counts the files and sums their lines up. At its right end:
 
 - **Locate in Files** (the crosshair) opens the file shown in the Diff Pane in **Files**: the sidebar switches to Files, the folders above the file open, and its row is selected and scrolled into view. It stays selected until you click a row in Files.
 - **Expand All** opens every folder and group; **Collapse All** folds every folder, leaving each group's top level in view.

@@ -381,9 +381,9 @@ impl Condr {
             .into_any_element()
     }
 
-    /// The row above the Changes tree (ADR 0102): the summed `+N −N` of what the comparison
-    /// shows, the way Zed totals a branch, then Locate in Files for the file the Diff Pane
-    /// shows, Expand All and Collapse All. Collapse All folds every directory and repository
+    /// The row above the Changes tree (ADR 0102): how many files the comparison shows and
+    /// their summed `+N −N`, as a pull request sums its diff, then Locate in Files for the
+    /// file the Diff Pane shows, Expand All and Collapse All. Collapse All folds every directory and repository
     /// node and leaves the sections open; Expand All opens them too.
     fn render_changes_toolbar(
         &self,
@@ -401,6 +401,11 @@ impl Condr {
                 added: sum.added + stat.added,
                 deleted: sum.deleted + stat.deleted,
             });
+        let files = if entries.len() == 1 {
+            t!("changes.repository_files.one", count = 1)
+        } else {
+            t!("changes.repository_files.other", count = entries.len())
+        };
         let locate = self.locate_action(key, workspace_id, entries.iter().copied(), shown, cx);
         let directories: Vec<(ChangesSection, RelativePathBuf)> = ChangesSection::ORDER
             .into_iter()
@@ -445,7 +450,20 @@ impl Condr {
             .gap_2()
             .justify_between()
             .items_center()
-            .child(div().children(total.map(|total| diff_stat(total, cx))))
+            .child(
+                h_flex()
+                    .min_w_0()
+                    .gap_2()
+                    .text_xs()
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(files),
+                    )
+                    .children(total.map(|total| diff_stat(total, cx))),
+            )
             .child(tree_actions("changes", locate, expand, collapse))
             .into_any_element()
     }
