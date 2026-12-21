@@ -3203,7 +3203,6 @@ fn pane_header_buttons_split_and_step_aside_for_the_title() {
         );
     }
 
-    // `cat` holds the title, as a shell that retitles itself at its prompt would not.
     assert!(wait_until(window, |window| {
         window.read(|app| {
             view.read(app)
@@ -3218,24 +3217,25 @@ fn pane_header_buttons_split_and_step_aside_for_the_title() {
                 })
         })
     }));
-    let set_title = |window: &mut VisualTestContext, title: &str| {
+    let type_text = |window: &mut VisualTestContext, text: String| {
         window.update(|_, cx| {
             view.update(cx, |this, _| {
-                this.terminal_command(
-                    1,
-                    pane,
-                    TerminalCommand::Text(format!("\x03printf '\\033]2;%s\\007' {title}; cat\r")),
-                );
+                this.terminal_command(1, pane, TerminalCommand::Text(text));
             });
         });
-        assert!(wait_until(window, |window| {
-            window.read(|app| {
-                view.read(app)
-                    .connection(1)
-                    .and_then(|connection| connection.pane_title(pane))
-                    .is_some_and(|shown| shown == title)
-            })
-        }));
+    };
+    let titled = |window: &mut VisualTestContext, title: &str| {
+        assert!(
+            wait_until(window, |window| {
+                window.read(|app| {
+                    view.read(app)
+                        .connection(1)
+                        .and_then(|connection| connection.pane_title(pane))
+                        .is_some_and(|shown| shown == title)
+                })
+            }),
+            "the Pane is titled {title}"
+        );
     };
     let shown = |window: &mut VisualTestContext, expected: bool| {
         wait_until(window, |window| {
@@ -3246,8 +3246,15 @@ fn pane_header_buttons_split_and_step_aside_for_the_title() {
                     .all(|name| window.debug_bounds(button(name)).is_some() == expected)
         })
     };
+    // One command sets both titles, the second once it reads a line: no prompt comes
+    // between for the shell to retitle the Pane, and no Ctrl-C for bash to drop the
+    // rest of the line after.
     let long = "a_title_long_enough_that_a_narrow_pane_cannot_show_it_beside_its_buttons";
-    set_title(window, long);
+    type_text(
+        window,
+        format!("printf '\\033]2;%s\\007' {long}; read line; printf '\\033]2;x\\007'; cat\r"),
+    );
+    titled(window, long);
     let viewport = window.update(|window, _| window.viewport_size());
     let header = leaked_selector(format!("terminal-pane-header-{}", pane.as_u64()));
     let resize = |window: &mut VisualTestContext, width: f32| {
@@ -3277,6 +3284,7 @@ fn pane_header_buttons_split_and_step_aside_for_the_title() {
         shown(window, false),
         "a narrow Pane gives a long title their room"
     );
-    set_title(window, "x");
+    type_text(window, "\r".into());
+    titled(window, "x");
     assert!(shown(window, true), "and keeps them beside a short one");
 }
