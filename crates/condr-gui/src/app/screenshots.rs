@@ -755,7 +755,14 @@ fn first_run(
             });
         }
     }
+    // Escape, as a person closes it: `close_dialog` skips `on_close`, which would leave the
+    // first run's Settings asking this Server, which cannot pair, for its devices.
+    cx.simulate_keystrokes(window, "escape");
     close_dialog(cx, window);
+    assert!(cx.read(|app| view.read(app).first_run.is_none()));
+    // Its refusal is not what the later shots show.
+    cx.update_window(window, |_, window, cx| window.clear_notifications(cx))
+        .unwrap();
 }
 
 /// Takes a shot in the Chinese interface, then goes back to English.
