@@ -53,7 +53,7 @@ Manages Devices, project Workspaces and Agent state. Drag Devices or Workspaces 
   * Opened by clicking a file in the right sidebar, to compare changes or preview source.
   * Each Workspace has at most one of each, reused for the next file so Tabs do not pile up.
 * **Pane controls**:
-  * **Title bar**: shows the Agent mark, the terminal title and the zoom / restore button.
+  * **Title bar**: shows the Agent mark, the terminal title, and the Split Right, Split Down and zoom / restore buttons, which step aside in a narrow Pane to leave the title room. A Diff, Preview or Git Graph Pane keeps its title bar for its own buttons; split and zoom it from its ⋮ menu.
   * **Progress bar**: a thin line along the top of the terminal shows a program's progress when it reports one (OSC 9;4, or a percentage in its OSC 7501 status), in the terminal colour scheme's blue: red when it failed, yellow while it is paused or waiting for you, and sweeping while it cannot tell how far it is.
   * **Program notifications**: a program that asks for a desktop notification (OSC 9 or OSC 777) gets a system notification while you look elsewhere, except an Agent Condr already notifies about.
   * **⋮ menu**: split, swap, zoom and close.

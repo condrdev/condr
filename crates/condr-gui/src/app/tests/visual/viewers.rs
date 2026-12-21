@@ -79,6 +79,17 @@ fn a_viewer_tab_merges_beside_a_terminal_and_its_header_leaves_for_a_tab() {
     });
     let rect = |id| *rects.iter().find(|rect| rect.id == id).unwrap();
     assert!(rect(terminal).right <= rect(preview_pane).left + 1e-6);
+    // Split and zoom are a terminal header's buttons; a viewer's header keeps its own and
+    // leaves those to its menu.
+    window.update(|window, cx| _ = window.draw(cx));
+    for (pane, buttons) in [(terminal, true), (preview_pane, false)] {
+        for name in ["split-right", "split-down", "zoom"] {
+            let selector = leaked_selector(format!("terminal-pane-{name}-{}", pane.as_u64()));
+            assert_eq!(window.debug_bounds(selector).is_some(), buttons, "{name}");
+        }
+        let menu = leaked_selector(format!("terminal-pane-menu-{}", pane.as_u64()));
+        assert!(window.debug_bounds(menu).is_some());
+    }
 
     // Its header dragged onto the strip, it leaves for a Tab of its own.
     let strip = window

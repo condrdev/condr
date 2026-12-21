@@ -22,6 +22,10 @@ pub(super) struct TerminalPanel {
     /// The pointer is over the strip at the Pane's right edge the scrollbar takes.
     scrollbar_edge_hovered: bool,
     find: Option<find_bar::FindBar>,
+    /// The header's split and zoom buttons stepped aside to leave the title its room.
+    header_buttons_hidden: bool,
+    /// What the buttons took from the title when they last showed.
+    header_buttons_width: Pixels,
     /// Focus listeners belong to a window; a Panel moved to another window (ADR 0043)
     /// listens again there.
     focus_subscriptions: Option<(AnyWindowHandle, [Subscription; 2])>,
@@ -37,6 +41,10 @@ pub(super) struct TerminalPanel {
 
 /// The gap between the Pane's border and its grid, painted as the terminal's background.
 const TERMINAL_INSET: Pixels = px(5.);
+
+/// The header's buttons give way when keeping them leaves the title less than its whole
+/// width and less than this.
+const TITLE_ROOM: Rems = rems(8.);
 
 /// Half a blink period, matching the common host-terminal cadence.
 const CURSOR_BLINK_INTERVAL: std::time::Duration = std::time::Duration::from_millis(500);
@@ -61,6 +69,8 @@ impl TerminalPanel {
             scrollbar: TerminalScrollbar::new(TERMINAL_INSET),
             scrollbar_edge_hovered: false,
             find: None,
+            header_buttons_hidden: false,
+            header_buttons_width: px(0.),
             focus_subscriptions: None,
             ime_terminal_revision: None,
             cursor_blink_hidden: false,
@@ -422,8 +432,80 @@ impl Render for TerminalPanel {
                 )
             });
 
-        let pane_zoom = zoom_button(&self.owner, key, pane_id, zoomed, can_mutate);
         let pane_menu = pane_menu(&self.owner, key, pane_id, can_mutate, true);
+        let panel = cx.weak_entity();
+        let header_buttons = (!self.header_buttons_hidden).then(|| {
+            // Its own gap to the menu included, so hiding it frees just what it measures.
+            h_flex()
+                .relative()
+                .items_center()
+                .gap_1()
+                .pr_1()
+                .child(split_button(
+                    &self.owner,
+                    key,
+                    pane_id,
+                    SplitDirection::Horizontal,
+                    can_mutate,
+                ))
+                .child(split_button(
+                    &self.owner,
+                    key,
+                    pane_id,
+                    SplitDirection::Vertical,
+                    can_mutate,
+                ))
+                .child(zoom_button(&self.owner, key, pane_id, zoomed, can_mutate))
+                .child({
+                    let panel = panel.clone();
+                    canvas(
+                        move |bounds, _, cx| {
+                            let _ = panel.update(cx, |panel, _| {
+                                panel.header_buttons_width = bounds.size.width;
+                            });
+                        },
+                        |_, (), _, _| {},
+                    )
+                    .absolute()
+                    .size_full()
+                })
+        });
+        // The title's room, and the whole width it would take: the buttons step aside
+        // only when they would leave it less than both, and come back a frame later.
+        let title_room = {
+            let title = pane_title.clone();
+            canvas(
+                move |bounds, window, cx| {
+                    let style = window.text_style();
+                    let rem = window.rem_size();
+                    let whole = window
+                        .text_system()
+                        .shape_line(
+                            title.clone(),
+                            style.font_size.to_pixels(rem),
+                            &[style.to_run(title.len())],
+                            None,
+                        )
+                        .width;
+                    let wanted = whole.min(TITLE_ROOM.to_pixels(rem));
+                    let _ = panel.update(cx, |panel, cx| {
+                        // A pixel of slack, so rounding never flips them back and forth.
+                        let hidden = if panel.header_buttons_hidden {
+                            bounds.size.width - panel.header_buttons_width < wanted + px(1.)
+                        } else {
+                            bounds.size.width < wanted
+                        };
+                        if hidden != panel.header_buttons_hidden {
+                            panel.header_buttons_hidden = hidden;
+                            cx.notify();
+                        }
+                    });
+                },
+                |_, (), _, _| {},
+            )
+            .absolute()
+            .size_full()
+        };
         // A Pane that ended has nothing left to type into (ADR 0096).
         let takes_drops = has_terminal
             && self.owner.upgrade().is_some_and(|owner| {
@@ -561,15 +643,26 @@ impl Render for TerminalPanel {
                                 )
                             })
                             .child(
-                                div()
-                                    .id(format!("terminal-pane-title-{key}-{}", pane_id.as_u64()))
-                                    .truncate()
+                                h_flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .relative()
                                     .text_xs()
-                                    .text_color(cx.theme().muted_foreground)
-                                    .tooltip(move |window, cx| {
-                                        Tooltip::new(title_tooltip.clone()).build(window, cx)
-                                    })
-                                    .child(pane_title),
+                                    .child(
+                                        div()
+                                            .id(format!(
+                                                "terminal-pane-title-{key}-{}",
+                                                pane_id.as_u64()
+                                            ))
+                                            .truncate()
+                                            .text_color(cx.theme().muted_foreground)
+                                            .tooltip(move |window, cx| {
+                                                Tooltip::new(title_tooltip.clone())
+                                                    .build(window, cx)
+                                            })
+                                            .child(pane_title),
+                                    )
+                                    .child(title_room),
                             ),
                     )
                     .child(
@@ -603,7 +696,7 @@ impl Render for TerminalPanel {
                                 )
                             })
                             .when(!in_tasks_mode, |this| {
-                                this.child(pane_zoom).child(pane_menu)
+                                this.child(h_flex().children(header_buttons).child(pane_menu))
                             }),
                     ),
             )
@@ -712,9 +805,49 @@ pub(super) fn pane_menu(
         .anchor(Anchor::TopRight)
 }
 
-/// A Pane header's zoom button. The zoom state is otherwise invisible: a zoomed Pane
+/// A terminal Pane header's Split Right or Split Down.
+fn split_button(
+    owner: &WeakEntity<Condr>,
+    key: ConnectionKey,
+    pane_id: PaneId,
+    direction: SplitDirection,
+    can_mutate: bool,
+) -> Button {
+    let (name, icon, label, action): (_, _, _, &dyn Action) = match direction {
+        SplitDirection::Horizontal => (
+            "split-right",
+            Glyph::Columns2,
+            t!("terminal.pane_menu.split_right"),
+            &SplitRight,
+        ),
+        SplitDirection::Vertical => (
+            "split-down",
+            Glyph::Rows2,
+            t!("terminal.pane_menu.split_down"),
+            &SplitDown,
+        ),
+    };
+    let owner = owner.clone();
+    Button::new(format!("terminal-pane-{name}-{key}-{}", pane_id.as_u64()))
+        .icon(Icon::new(icon))
+        .xsmall()
+        .ghost()
+        .tab_stop(false)
+        .tooltip_with_action(label.clone(), action, Some(SHORTCUT_CONTEXT))
+        .accessibility_label(label)
+        .debug_selector(move || format!("terminal-pane-{name}-{}", pane_id.as_u64()))
+        .disabled(!can_mutate)
+        .on_click(move |_, _, cx| {
+            let _ = owner.update(cx, |app, cx| {
+                app.set_target_pane(key, pane_id, cx);
+                app.split(direction);
+            });
+        })
+}
+
+/// A terminal Pane header's zoom button. The zoom state is otherwise invisible: a zoomed Pane
 /// looks like a one-Pane Tab.
-pub(super) fn zoom_button(
+fn zoom_button(
     owner: &WeakEntity<Condr>,
     key: ConnectionKey,
     pane_id: PaneId,

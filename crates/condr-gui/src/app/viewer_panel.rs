@@ -1,8 +1,8 @@
 //! A viewer Pane as a GPUI Dock panel (ADR 0078): the Diff, the Preview or Git Graph in a
-//! Pane's card, its header taking the Pane's click, drag, zoom and menu as a terminal's does.
+//! Pane's card, its header taking the Pane's click, drag and menu as a terminal's does.
 
 use super::dock::{DraggedPane, PANE_RADIUS};
-use super::terminal_panel::{INNER_RADIUS, pane_menu, zoom_button};
+use super::terminal_panel::{INNER_RADIUS, pane_menu};
 use super::*;
 use crate::widgets::viewer_header::pane_header_bar;
 use condr_core::PaneContent;
@@ -182,7 +182,6 @@ impl Condr {
             }
         };
         let owner = cx.weak_entity();
-        let zoom = zoom_button(&owner, key, pane_id, zoomed, can_mutate);
         let menu = pane_menu(&owner, key, pane_id, can_mutate, false);
         let header = header
             .id(SharedString::from(format!(
@@ -221,7 +220,7 @@ impl Condr {
                     },
                 )
             })
-            .child(h_flex().flex_none().gap_1().child(zoom).child(menu));
+            .child(h_flex().flex_none().child(menu));
         let theme = cx.theme();
         v_flex()
             .size_full()

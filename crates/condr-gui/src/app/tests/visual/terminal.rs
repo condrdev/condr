@@ -3171,3 +3171,112 @@ fn placed_images_are_prepared_in_their_layers_at_the_windows_cells() {
     let prepaint = draw(&next);
     assert_eq!(prepaint.images.len(), 2, "the last frame stays");
 }
+
+/// A terminal Pane's header splits it right and down, and its split and zoom buttons
+/// step aside only when they would squeeze the title: a long title in a narrow Pane, not
+/// a short one there, nor a long one in a wide Pane.
+#[cfg(unix)]
+#[test]
+fn pane_header_buttons_split_and_step_aside_for_the_title() {
+    let _serial_guard = acquire_visual_test_lock();
+    let root = TestDirectory::new("pane-header-buttons");
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let (_, tab_id, pane) = super::dock::create_workspace(window, &view, &root);
+    let button = |name: &str| leaked_selector(format!("terminal-pane-{name}-{}", pane.as_u64()));
+    let panes = |window: &mut VisualTestContext| {
+        window.read(|app| {
+            let session = view.read(app).active_session()?;
+            Some(session.tab(tab_id)?.panes().len())
+        })
+    };
+    for (name, count) in [("split-right", 2), ("split-down", 3)] {
+        window.update(|window, cx| _ = window.draw(cx));
+        let bounds = window
+            .debug_bounds(button(name))
+            .expect("the header shows it");
+        window.simulate_click(bounds.center(), Modifiers::default());
+        assert!(
+            wait_until(window, |window| panes(window) == Some(count)),
+            "{name} splits the Pane"
+        );
+    }
+
+    // `cat` holds the title, as a shell that retitles itself at its prompt would not.
+    assert!(wait_until(window, |window| {
+        window.read(|app| {
+            view.read(app)
+                .connection(1)
+                .and_then(|connection| connection.model.terminals().get(&pane))
+                .is_some_and(|terminal| {
+                    terminal
+                        .view
+                        .cells
+                        .iter()
+                        .any(|cell| !cell.text.trim().is_empty())
+                })
+        })
+    }));
+    let set_title = |window: &mut VisualTestContext, title: &str| {
+        window.update(|_, cx| {
+            view.update(cx, |this, _| {
+                this.terminal_command(
+                    1,
+                    pane,
+                    TerminalCommand::Text(format!("\x03printf '\\033]2;%s\\007' {title}; cat\r")),
+                );
+            });
+        });
+        assert!(wait_until(window, |window| {
+            window.read(|app| {
+                view.read(app)
+                    .connection(1)
+                    .and_then(|connection| connection.pane_title(pane))
+                    .is_some_and(|shown| shown == title)
+            })
+        }));
+    };
+    let shown = |window: &mut VisualTestContext, expected: bool| {
+        wait_until(window, |window| {
+            window.update(|window, cx| _ = window.draw(cx));
+            window.debug_bounds(button("menu")).is_some()
+                && ["split-right", "split-down", "zoom"]
+                    .iter()
+                    .all(|name| window.debug_bounds(button(name)).is_some() == expected)
+        })
+    };
+    let long = "a_title_long_enough_that_a_narrow_pane_cannot_show_it_beside_its_buttons";
+    set_title(window, long);
+    let viewport = window.update(|window, _| window.viewport_size());
+    let header = leaked_selector(format!("terminal-pane-header-{}", pane.as_u64()));
+    let resize = |window: &mut VisualTestContext, width: f32| {
+        window.simulate_resize(size(px(width), viewport.height));
+        // The Dock lays out from the frame before, and the buttons follow a frame later.
+        let mut last = None;
+        assert!(wait_until(window, |window| {
+            window.update(|window, cx| _ = window.draw(cx));
+            let now = window.debug_bounds(header).map(|bounds| bounds.size.width);
+            std::mem::replace(&mut last, now) == now
+        }));
+        window.update(|window, cx| _ = window.draw(cx));
+    };
+    assert!(
+        shown(window, true),
+        "a wide Pane keeps its buttons beside a long title"
+    );
+    // The Pane about 300px wide: the title cut short, but left more than 8rem.
+    resize(window, 900.);
+    assert!(
+        shown(window, true),
+        "and a Pane that only cuts the title short"
+    );
+    // About 200px: they would leave it less.
+    resize(window, 700.);
+    assert!(
+        shown(window, false),
+        "a narrow Pane gives a long title their room"
+    );
+    set_title(window, "x");
+    assert!(shown(window, true), "and keeps them beside a short one");
+}
