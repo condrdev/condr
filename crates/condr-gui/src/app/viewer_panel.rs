@@ -2,7 +2,7 @@
 //! Pane's card, its header taking the Pane's click, drag, zoom and menu as a terminal's does.
 
 use super::dock::{DraggedPane, PANE_RADIUS};
-use super::terminal_panel::{INNER_RADIUS, pane_controls};
+use super::terminal_panel::{INNER_RADIUS, pane_menu, zoom_button};
 use super::*;
 use crate::widgets::viewer_header::pane_header_bar;
 use condr_core::PaneContent;
@@ -182,7 +182,8 @@ impl Condr {
             }
         };
         let owner = cx.weak_entity();
-        let (zoom, menu) = pane_controls(&owner, key, pane_id, zoomed, can_mutate, false);
+        let zoom = zoom_button(&owner, key, pane_id, zoomed, can_mutate);
+        let menu = pane_menu(&owner, key, pane_id, can_mutate, false);
         let header = header
             .id(SharedString::from(format!(
                 "viewer-pane-header-{key}-{}",

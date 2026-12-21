@@ -422,8 +422,8 @@ impl Render for TerminalPanel {
                 )
             });
 
-        let (pane_zoom, pane_menu) =
-            pane_controls(&self.owner, key, pane_id, zoomed, can_mutate, true);
+        let pane_zoom = zoom_button(&self.owner, key, pane_id, zoomed, can_mutate);
+        let pane_menu = pane_menu(&self.owner, key, pane_id, can_mutate, true);
         // A Pane that ended has nothing left to type into (ADR 0096).
         let takes_drops = has_terminal
             && self.owner.upgrade().is_some_and(|owner| {
@@ -621,18 +621,16 @@ impl Render for TerminalPanel {
 /// What the card's contents round their corners to, inside its one-pixel border.
 pub(super) const INNER_RADIUS: Pixels = px(7.);
 
-/// A Pane header's zoom button and menu, a terminal's or a viewer's (ADR 0078): a viewer has
-/// no Find.
-pub(super) fn pane_controls(
+/// A Pane header's menu, a terminal's or a viewer's (ADR 0078): a viewer has no Find.
+pub(super) fn pane_menu(
     owner: &WeakEntity<Condr>,
     key: ConnectionKey,
     pane_id: PaneId,
-    zoomed: bool,
     can_mutate: bool,
     terminal: bool,
-) -> (Button, AnyElement) {
+) -> impl IntoElement {
     let menu_owner = owner.clone();
-    let pane_menu = Button::new(format!("terminal-pane-menu-{key}-{}", pane_id.as_u64()))
+    Button::new(format!("terminal-pane-menu-{key}-{}", pane_id.as_u64()))
         .icon(IconName::EllipsisVertical)
         .xsmall()
         .ghost()
@@ -711,15 +709,25 @@ pub(super) fn pane_controls(
                 can_mutate,
             )
         })
-        .anchor(Anchor::TopRight);
-    // The zoom state is otherwise invisible: a zoomed Pane looks like a one-Pane Tab.
+        .anchor(Anchor::TopRight)
+}
+
+/// A Pane header's zoom button. The zoom state is otherwise invisible: a zoomed Pane
+/// looks like a one-Pane Tab.
+pub(super) fn zoom_button(
+    owner: &WeakEntity<Condr>,
+    key: ConnectionKey,
+    pane_id: PaneId,
+    zoomed: bool,
+    can_mutate: bool,
+) -> Button {
     let zoom_owner = owner.clone();
     let zoom_label = if zoomed {
         t!("terminal.zoom_out")
     } else {
         t!("terminal.zoom_in")
     };
-    let pane_zoom = Button::new(format!("terminal-pane-zoom-{key}-{}", pane_id.as_u64()))
+    Button::new(format!("terminal-pane-zoom-{key}-{}", pane_id.as_u64()))
         .icon(Icon::new(if zoomed {
             crate::widgets::icons::CondrIconName::Minimize2
         } else {
@@ -737,8 +745,7 @@ pub(super) fn pane_controls(
                 app.set_target_pane(key, pane_id, cx);
                 app.toggle_zoom();
             });
-        });
-    (pane_zoom, pane_menu.into_any_element())
+        })
 }
 
 /// A program's progress (OSC 9;4, or a percentage in its OSC 7501 status) as a thin bar
