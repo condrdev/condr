@@ -201,17 +201,20 @@ fn a_terminal_frame_leaves_the_pane_beside_it_alone() {
 }
 
 /// Draws every frame of a second, as a display asked for them, and answers how many times
-/// the Pane rendered beyond the terminal frames that arrived meanwhile: the test Server's
-/// shell may still be drawing its prompt.
+/// the Pane rendered. What the test Server still sends, such as its shell's prompt, is
+/// dropped meanwhile: any of it may render the Pane once.
 fn renders_over_a_second(
     window: &mut VisualTestContext,
     view: &Entity<Condr>,
     pane_id: PaneId,
 ) -> usize {
-    let revision = |window: &mut VisualTestContext| {
-        window.read(|app| view.read(app).terminal(1, pane_id).unwrap().view.revision)
-    };
-    let (renders, frames) = (panel_renders(window, view, pane_id), revision(window));
+    window.update(|_, cx| {
+        view.update(cx, |this, _| {
+            let connection = this.connection_mut(1).unwrap();
+            connection.connect_generation = connection.connect_generation.wrapping_add(1);
+        });
+    });
+    let renders = panel_renders(window, view, pane_id);
     for _ in 0..60 {
         window
             .executor()
@@ -222,8 +225,7 @@ fn renders_over_a_second(
             _ = window.draw(cx);
         });
     }
-    let frames = usize::try_from(revision(window) - frames).unwrap();
-    (panel_renders(window, view, pane_id) - renders).saturating_sub(frames)
+    panel_renders(window, view, pane_id) - renders
 }
 
 /// An indeterminate progress sweeps in the scene the window already drew: a second of it
