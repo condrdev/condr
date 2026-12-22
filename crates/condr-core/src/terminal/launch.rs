@@ -11,7 +11,7 @@ const PASTE_GRACE: Duration = Duration::from_secs(1);
 pub struct TerminalLaunchProbe {
     #[cfg(unix)]
     master: Option<Weak<Mutex<Box<dyn MasterPty + Send>>>>,
-    process: ProcessProbe,
+    pub(super) process: ProcessProbe,
     terminal: Weak<Mutex<Terminal>>,
     notices: SharedTerminalNotices,
     started: Instant,
@@ -124,8 +124,33 @@ impl TerminalLaunchProbe {
         if self.announces && self.started.elapsed() < ANNOUNCE_GRACE {
             return ShellReadiness::Starting;
         }
+        #[cfg(unix)]
+        if self.before_exec() {
+            return ShellReadiness::Starting;
+        }
         self.idle_shell()
             .map_or(ShellReadiness::Busy, ShellReadiness::Ready)
+    }
+
+    /// Whether the shell's process still runs this program: portable-pty closes the pipe
+    /// `spawn` waits on just before `exec`, so the process is there up to a few
+    /// milliseconds ahead of its shell, and would read as one Condr does not know.
+    #[cfg(unix)]
+    fn before_exec(&self) -> bool {
+        let Some(shell_pid) = self.process.shell_pid.map(Pid::from_u32) else {
+            return false;
+        };
+        let mut system = System::new();
+        system.refresh_processes_specifics(
+            ProcessesToUpdate::Some(&[shell_pid]),
+            true,
+            ProcessRefreshKind::nothing().with_exe(UpdateKind::Always),
+        );
+        // Not by the process name, which on Linux is the forking thread's.
+        let shell = system.process(shell_pid).and_then(|shell| shell.exe());
+        shell.is_some_and(|shell| {
+            std::env::current_exe().is_ok_and(|own| own.file_name() == shell.file_name())
+        })
     }
 
     /// OS inspection runs outside the Server lock. The caller validates the Terminal

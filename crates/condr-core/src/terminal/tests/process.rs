@@ -156,3 +156,21 @@ fn an_orphan_older_than_a_reused_parent_pid_is_not_a_descendant() {
     assert_eq!(descendant_depth_by(3, 1, process), None);
     assert_eq!(descendant_depth_by(5, 1, process), None);
 }
+
+/// A Pane's process is there before its shell is: until `exec` it still runs this program,
+/// which is a shell still starting and not one Condr cannot type into.
+#[cfg(unix)]
+#[test]
+fn a_shell_not_yet_executed_is_still_starting() {
+    let runtime =
+        TerminalRuntime::spawn(CommandBuilder::new("/bin/sh"), TerminalSize::new(5, 20)).unwrap();
+    let mut before_exec = runtime.launch_probe();
+    before_exec.process = ProcessProbe::new(Some(std::process::id()));
+    assert_eq!(before_exec.readiness(), ShellReadiness::Starting);
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !runtime.launch_probe().is_ready() {
+        assert!(Instant::now() < deadline, "/bin/sh never became ready");
+        thread::sleep(Duration::from_millis(20));
+    }
+}
