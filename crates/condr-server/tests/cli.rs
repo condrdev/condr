@@ -1090,11 +1090,11 @@ fn every_documented_error_code_is_a_kind_or_one_the_cli_gives() {
     let read = |path: &str| std::fs::read_to_string(root.join(path)).unwrap();
     let english = documented_codes(
         &read("website/src/content/docs/docs/reference/cli.md"),
-        "### Common Error Codes",
+        "### Common error codes",
     );
     let chinese = documented_codes(
         &read("website/src/content/docs/zh-cn/docs/reference/cli.md"),
-        "### 常见错误码列表",
+        "### 常见错误码",
     );
     assert!(
         english.contains(&"server_not_running".to_owned()),
