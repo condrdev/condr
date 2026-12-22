@@ -1,189 +1,169 @@
 ---
 title: Troubleshooting
-description: Check the Server status and logs first, then work through startup, connection, Agent state and configuration problems by symptom, and gather what an Issue needs.
+description: Server status and log inspection, and symptom-based diagnostics for startup, connections, Agent state, configuration and issue reporting
 ---
 
-When something goes wrong, start with the Server status and the relevant logs, then follow the section for your symptom.
+When troubleshooting an issue, check Server status and logs first, then consult the matching symptom section below.
 
----
+## Server status
 
-## Check the Server status
-
-On the Device that runs the Server, run:
+On the Device running the Server, run:
 
 ```sh
 condr server status
 ```
 
-* **What it shows**: run state, socket path, Device fingerprint, version and protocol number, uptime, Direct listen address, Peer-to-peer status, and the counts of Workspaces, Tabs, Panes, Agents, windows and connected Devices.
-* **Pending**: when the saved listen address or Peer-to-peer setting differs from the running one, the output includes a `Pending` line saying the Server must restart for the change to apply.
-* **Recent errors**: the latest 20 warnings and errors since this Server started, oldest first.
-* **JSON output**: add `--json` for structured JSON output, handy to attach to an Issue.
-* **Exit code**: when the Server is not running, the command ends with exit code 1 and prints the reason.
+- **Output fields**: run state, socket path, Device fingerprint, version and protocol number, uptime, Direct listen address, Peer-to-peer status, and counts of Workspaces, Tabs, Panes, Agents, windows and connected Devices.
+- **Pending line**: appears when the saved listen address or Peer-to-peer setting differs from the active runtime configuration, indicating that a Server restart is required for changes to apply.
+- **Recent errors**: the latest 20 warnings and errors recorded since the Server started, in chronological order.
+- **JSON output**: add `--json` for structured JSON suitable for attaching to an Issue.
+- **Exit code**: when the Server is not running, the command exits with code `1` and prints the reason.
 
-For a remote Device's status, pick it at the top of **Settings** and open **General**.
+To inspect a remote Device's status, select that Device at the top of **Settings** and open **General**.
 
----
+## Logs
 
-## Read the logs
-
-| Log | File name | Rotation and lifetime |
+| Log category | File pattern | Rotation and retention |
 | :--- | :--- | :--- |
-| Server log | `condr-server-<id>.<date>.log` | One file a day; the latest 7 log files are kept |
-| Window log | `condr-gui.<date>.log` | One file a day; the latest 7 log files are kept |
-| Server error output | `condr-server-<id>.stderr` | Captures the background Server process's stdout and stderr. Use it to diagnose a Server that fails to start or crashes. This file is not rotated |
+| Server log | `condr-server-<id>.<date>.log` | Daily rotation; latest 7 files kept |
+| Window log | `condr-gui.<date>.log` | Daily rotation; latest 7 files kept |
+| Server stderr | `condr-server-<id>.stderr` | Captures background Server stdout and stderr for diagnosing startup failures or crashes; not rotated |
 
-For the default log directory, see [Configuration and settings](/docs/reference/configuration/). You can also open it from **Settings › Developer › Locations** by clicking **Open** on the Logs row.
+Default log directories are listed in [Configuration reference](/docs/reference/configuration/#storage-directories-and-files). The directory can also be opened from **Settings › Developer › Locations** by clicking **Open** beside **Logs**.
 
-### Raise the log level
+### Log verbosity
 
-Run this in a terminal outside Condr:
+Run the following in an external terminal outside Condr:
 
 ```sh
 CONDR_LOG=condr_server=debug,condr_core=debug condr server restart
 ```
 
-* **Where to run it**: `condr server restart` cannot run in a Pane inside Condr. Restarting ends every active Pane, so the command is refused there.
-* **Syntax**: the `CONDR_LOG` environment variable uses the `tracing` EnvFilter syntax and replaces the default filter. Setting it to just `debug` also turns on debug logging for every underlying dependency, which produces a lot of output.
-* **Invalid values**: if the filter fails to parse, Condr falls back to the default filter and adds a warning to Recent errors.
-* **Window log level**: the window also reads `CONDR_LOG`. To raise the window's own log level, set the variable in a terminal and start the window from there. A Server that this window starts inherits the same environment.
+- **Execution location**: `condr server restart` cannot run inside a Condr Pane. Because restarting terminates all active Panes, the command is rejected inside Panes.
+- **Filter syntax**: `CONDR_LOG` uses `tracing` EnvFilter syntax and replaces the default filter. Setting it to `debug` alone enables debug logs for all dependencies and produces high volume output.
+- **Invalid filter fallback**: when the filter fails to parse, Condr falls back to the default filter and adds a warning to Recent errors.
+- **Window log level**: the desktop app also reads `CONDR_LOG`. To increase window log verbosity, set the variable in an external terminal before launching the desktop app; a Server started by that window inherits the same environment variables.
 
----
+## Local Server startup failure
 
-## The window cannot start the local Server
-
-When the window connects to this machine and finds no running Server, it starts a new one and waits for its handshake. If that fails, the connection page shows:
+When the window connects locally and finds no running Server, it starts a new instance and waits for it to become ready. On failure, the connection page shows:
 
 ```text
 The Condr server could not start on this device. Click Connect to try again.
 ```
 
-The detailed reason under it includes `condr-server did not become ready`, the path of the `.stderr` file, and that file's output since this start. Common causes:
+The accompanying error details include `condr-server did not become ready`, the `.stderr` file path, and its output since this startup attempt. Common causes include:
 
-* **Device key permissions too broad**: with Direct turned on, the Server must read this machine's Device key. On Linux and macOS, if the key file grants access to the group or other users, `.stderr` records `… is readable by other users (mode …); make it 0600 or delete it`. Follow the prompt and reset the permissions to `0600`.
-* **The `condr` binary is missing**: the error says `condr is not installed beside condr-gui`. The released desktop app bundles `condr`; this usually happens when you build the window yourself without also building the `condr` CLI.
+- **Device key permissions too broad**: when Direct or Peer-to-peer is enabled, the Server validates and reads the local Device key. On Linux and macOS, if other users can read the key file, `.stderr` logs `… is readable by other users (mode …); make it 0600 or delete it`. Set the file mode to `0600`, or delete the file to regenerate it.
+- **Missing `condr` binary**: the error contains `condr is not installed beside condr-gui`. Official desktop releases bundle `condr`; this typically occurs when building the desktop app without building the `condr` binary.
 
-If `[server] listen` is malformed, the Server does not fail; it treats it as no listener configured. If the Direct address is taken by another program or is not this machine's, the Server starts without Direct and records `failed to listen on tcp://…` among the recent errors under **Settings › General** and in `condr server status`; change the port or free it, then restart. A Peer-to-peer startup failure does not bring the whole Server down either; it is written to the log as `p2p endpoint not bound`.
+The following configuration problems do not prevent the Server from starting:
 
----
+- An invalid `[server] listen` format is treated as unconfigured.
+- When the Direct listen address is already in use or does not belong to the local machine, the Server starts without Direct and records `failed to listen on tcp://…` under **Settings › General** recent errors and in `condr server status`; change or free the port and restart.
+- A Peer-to-peer startup failure does not stop the Server and is logged as `p2p endpoint not bound`.
 
-## The Server starts again after you stop it
+## Server restarts automatically after stopping
 
-If you run `condr server stop` while the window is open, the window notices the Server is gone within its 0.5-second reconnect cycle and immediately starts a new Server. To stop the Server for good, quit the window first, then run `condr server stop`.
+Running `condr server stop` externally while the desktop app remains open causes the window to detect the disconnect after its 0.5-second reconnect interval and start a new Server. To keep the Server stopped, quit the desktop app first, then run `condr server stop`.
 
----
+## Version mismatch between sides
 
-## The two sides run different versions
+- **Different builds**: the icon before the Device name turns amber and an amber warning triangle appears on the right of the heading. Hover to compare versions and see update guidance; click to dismiss until that Device's version changes again.
+- **Local Server older than the window**: after updating Condr, the window asks whether to restart the local Server. Restarting stops all terminal processes and then restores Workspace layouts and Agent conversations.
+- **Incompatible protocols**: the connection is refused, the connection page displays `Condr there and here are different versions. Update both to the same version.`, and the CLI returns error code `protocol_mismatch`. Retrying does not resolve this; both sides must update to matching versions.
 
-* **Different builds**: the icon before the Device's name turns amber, and an amber warning triangle appears at the heading's right end. Hover over the triangle to compare the two versions and see which side to update. Clicking the triangle hides the notice until that Device's version changes again.
-* **The local Server is older than the window**: after you update Condr, the window asks whether to restart the local Server. Restarting ends every process running in its terminals, then reopens the current Workspaces and Agent conversations.
-* **Incompatible protocols**: the connection is refused, the connection page shows `Condr there and here are different versions`, and the CLI returns the error code `protocol_mismatch`. Retrying does not help; both sides must be updated to matching versions.
-
-Once both sides run matching versions, go to the target Device and run `condr server restart` in a terminal outside Condr, or pick it at the top of **Settings**, open **General** and click **Restart Condr**. That button is available only over a local or SSH connection.
-
----
+After updating both sides, run `condr server restart` in an external terminal on the target Device, or select that Device at the top of **Settings**, open **General** and click **Restart Condr**. That button is available only over local or SSH connections.
 
 ## Agent state stays Unknown
 
-Agent state comes only from the Agent itself. An Agent that supports the Program Status Protocol reports state without installing anything (supported versions are listed under [Install Hooks for accurate states](/docs/using/agents/#install-hooks-for-accurate-states)). All other Agents, plus Claude Code and Pi on a Windows Server, report through hooks. For those, check these in order:
+Agent state comes exclusively from the Agent itself. Agents supporting the Program Status Protocol report state without installing Hooks (supported versions are listed under [State sources and Hooks](/docs/using/agents/#state-sources-and-hooks)); all other Agents, along with Claude Code and Pi when the Condr Server runs on Windows, report via Hooks. For Hook-based Agents, check the following in order:
 
-1. **Are hooks installed?** Run `condr agent hooks status <agent>` (for example, `condr agent hooks status claude`). `missing` means they need to be installed; `outdated` means they need to be reinstalled; `unsupported` means the Agent is recognition only, so Condr does not install hooks and its state stays Unknown (see [Support levels](/docs/using/agents/#support-levels)). For a remote Device, select it at the top of **Settings** and open **Agent integrations**; the `agent hooks` command only works on the local machine.
-2. **Is the Agent running in a Condr Pane?** Hooks report only in terminal sessions where `CONDR_ENV=1` is set. Condr cannot see Agents running in other terminals.
-3. **Does the Agent report at startup?** Codex and Antigravity send no state before their first prompt, and Cursor sends none while resuming a session; during that time the state shows Unknown.
-4. **Has Codex trusted the hooks?** Codex requires its hooks feature to be enabled and the hooks to be trusted explicitly. Installing Condr's hooks tries to enable the feature; if that fails, add `[features] hooks = true` to Codex's `config.toml`, then run `/hooks` inside Codex to trust them.
-5. **Is the Antigravity plugin enabled?** After the hooks are installed, enable the condr plugin inside Antigravity CLI.
-6. **Did the hooks go to another directory?** At install time, Condr decides where to put the hooks from environment variables such as `CLAUDE_CONFIG_DIR` and `CODEX_HOME`. The CLI uses the current terminal's environment, while Settings uses the Server process's environment. If the Agent runs with different values than at install time, it cannot find the hooks.
+1. **Hook status**: run `condr agent hooks status <agent>` (for example, `condr agent hooks status claude`). `missing` requires installation; `outdated` requires reinstallation; `unsupported` indicates a recognition-only Agent for which Condr does not install Hooks and whose state remains Unknown (see [Support levels](/docs/using/agents/#support-levels)). For remote Devices, select the Device at the top of **Settings** and open **Agent integrations**; the `agent hooks` CLI operates on the local machine only.
+2. **Pane runtime environment**: Hooks report only inside terminals where `CONDR_ENV=1` is set. Condr does not monitor Agents running in external terminals.
+3. **Agent-specific initial behavior**: Codex and Antigravity do not report state before receiving their first prompt; Cursor does not report state while resuming a session, remaining Unknown during that phase.
+4. **Codex Hook trust**: Codex requires enabling its hooks feature and trusting the hooks. Condr attempts to configure this during Hook installation; if that does not apply, add `[features] hooks = true` to Codex's `config.toml` and run `/hooks` inside Codex to confirm trust.
+5. **Antigravity plugin**: after installing Hook files, enable the `condr` plugin manually inside Antigravity CLI.
+6. **Hook path environment variables**: during installation, Condr resolves Hook paths from environment variables such as `CLAUDE_CONFIG_DIR` and `CODEX_HOME`. The CLI uses the current terminal's environment, while Settings uses the Server process's environment. If the Agent runs with different environment variables than at install time, Hooks will not load.
 
----
+## Agent not found in Pane
 
-## A Pane cannot find the Agent
+- **Server environment source**: launching Condr from the Dock, Finder or a desktop menu reads the login shell environment once on startup, giving the Server the same `PATH` as a terminal. A Server started with `condr server start` inherits that terminal's environment. Run `condr agent available` to list Agents visible to the Server.
+- **Restart after environment changes**: after installing a new Agent or updating `PATH`, the Server keeps its startup environment. Run `condr server restart` in a terminal where the new environment is active.
+- **Slow login shell startup**: Condr waits up to 5 seconds for the login shell environment. On timeout, it starts with the initial system environment and records a message in the window log.
 
-* **Where the Server gets its environment**: when opened from the Dock, Finder or a desktop menu, Condr loads your login shell environment once at startup, giving the Server the same PATH as your terminal. A Server started with `condr server start` in a terminal uses that terminal's environment. Run `condr agent available` to see which Agents the Server can find.
-* **After installing an Agent or updating PATH**: the Server keeps its original startup environment. Run `condr server restart` in a terminal where the changes are already visible.
-* **If your login shell loads slowly**: Condr waits up to 5 seconds. If it times out, it starts with the default system environment and logs a notice in the GUI log.
+## Remote Device connection failure
 
----
+Open the Device's connection page (or view the overlay shown over Panes during reconnection) and match the displayed message against the table below:
 
-## A remote Device cannot connect
-
-Open the Device's page, or click **Details** in the disconnect notice above the Workspace, and match the advice against this table:
-
-| Advice | Cause and what to check |
+| Interface message | Cause and resolution |
 | :--- | :--- |
-| `SSH could not reach the device.` | Run `ssh user@host` in a terminal. Once a plain login works, run `ssh user@host condr --version`. If it cannot find the program, put the absolute path in the address, as described below |
-| `SSH reached the device, but Condr is not running there.` | Condr tried to start the Server on the remote Device but still could not connect to it. Log in to that Device, run `condr server start` and read its error output |
-| `The device refused this connection.` | This machine is not paired with the target Device, its pairing was revoked, or the remote Device's key changed. Run `condr server invite` on the target Device and pair again with the new pairing code |
-| `Nothing answers at this address.` | The Server on the remote Device is not running, or the address or port is mistyped |
-| `The device did not answer.` | The target Device is asleep or offline, or a firewall blocks the traffic. Direct, SSH and Peer-to-peer all give up after 10 seconds |
-| `This device cannot reach that address.` | A routing problem or a VPN blocks the traffic. Check this machine's network and VPN settings |
-| `The device closed the connection.` | The Server on the target Device stopped, crashed or is restarting |
+| SSH could not connect. Check your SSH configuration. | Run `ssh user@host` in a terminal to verify login, then run `ssh user@host condr --version`. If `condr` is not found, specify its absolute path in the address as described below. |
+| SSH connected, but no Condr server was found. Run `condr server start` on the device. | Condr attempted to start the remote Server without success. Log in to the target Device, run `condr server start` and inspect the terminal output. |
+| The device refused the connection. Check that the devices are still paired. | The target Device has not authorized this machine, authorization was revoked, or the remote Device key changed. Run `condr server invite` on the target Device and pair again with a new pairing code. |
+| Nothing answers at this address. Check that the address is right and that the Condr server is running. | The remote Server is not running, or the address or port is mistyped. |
+| The device did not answer. | The target Device is asleep or offline, or a firewall blocks traffic. Direct, SSH and Peer-to-peer all time out after 10 seconds with no response. |
+| Cannot reach that address. Check the network and VPN settings. | Local routing is unavailable or a VPN blocks the connection; check local network and VPN settings. |
+| The device closed the connection. Check that the Condr server is running there. | The remote Server stopped, exited unexpectedly or is restarting. |
 
 ### SSH cannot find `condr`
 
-The PATH line the install script adds to your shell profile is not read by non-interactive SSH sessions. Put the absolute path of `condr` in the SSH address:
+`PATH` entries added to shell profiles by the install script are not loaded in non-interactive SSH sessions. Specify the absolute path to `condr` in the SSH address:
 
 ```text
 ssh://user@host?bin=/home/user/.local/bin/condr
 ```
 
-Condr runs `ssh` in fully non-interactive mode, so it cannot show a password prompt or let you confirm an unknown host key fingerprint. Set up key-based authentication (public keys or ssh-agent) in a terminal first, and add the host key to `known_hosts` beforehand.
+Condr invokes system `ssh` non-interactively and cannot prompt for passwords or confirm unknown host keys. Configure key-based authentication (public key or ssh-agent) and add the host key to `known_hosts` beforehand.
 
-### Peer-to-peer does not connect
+### Peer-to-peer connection failure
 
-* **Not turned on remotely**: run `condr server status` on the remote Device and check that Peer-to-peer is on.
-* **The invite is no longer valid**: when the reason shows `invite unknown, used or expired`, the invite has expired or been used; generate a new one on that Device.
-* **The local Server is not running**: Peer-to-peer connections go out through this machine's Server. If the reason shows `this machine's Server is unreachable`, make sure the local Server is running first.
-* **The network requires a proxy**: configure it under **Settings › Network**. **System** (default) uses `HTTPS_PROXY` or `ALL_PROXY`, then falls back to Windows or macOS system settings. **Manual** accepts a proxy URL such as `http://user:password@proxy:8080`. When the Server runs as a system service, it cannot access shell environment variables, making **Manual** the most reliable option. Peer-to-peer loads the proxy settings when the Server starts, so click **Restart to apply** after making changes. The `p2p endpoint bound` entry in the Server log shows the proxy in use. Networks that require proxies usually block direct hole punching, so connections will route through the relay.
+- **Remote Peer-to-peer state**: run `condr server status` on the remote Device to verify that Peer-to-peer is enabled.
+- **Invalid invite**: an error containing `invite unknown, used or expired` indicates that the invite expired or was already used; generate a new invite on the Server.
+- **Local Server state**: outbound Peer-to-peer connections route through the local Server. If the error reports `this machine's Server is unreachable`, start the local Server first.
+- **Proxy-only networks**: configure a proxy under **Settings › Network**. Default **System** reads `HTTPS_PROXY` or `ALL_PROXY` first, then falls back to Windows or macOS system proxy settings; **Manual** accepts a proxy URL such as `http://user:password@proxy:8080`. When the Server runs as a service it cannot read shell environment variables, so **Manual** is recommended. Peer-to-peer loads proxy settings only at Server startup; click **Restart to apply** after changing them. The `p2p endpoint bound` entry in the Server log shows the active proxy. Such networks usually prevent direct hole punching, so connections continue through the relay.
 
-### A pairing code is refused
+### Pairing code rejected
 
-**Connect Remote Device** says why under the code:
+The **Connect Remote Device** dialog displays the reason under the pairing code:
 
-| Message | What to do |
+| Interface message | Resolution |
 | :--- | :--- |
-| `No device is showing this code` | Over Peer-to-peer, no Device has this code registered with Condr Cloud. Check the code and that the other Device has Peer-to-peer on; if it shows no code, click **Paste link** and paste its link |
-| `This code is wrong` | Check the code and enter it again. Five wrong tries retire the code |
-| `This code was entered wrong too many times; show a new one` | Click **New code** on the other Device, or run `condr server invite` again. Its QR code and link still work |
-| `This code has expired or was already used` | Show a new code on the other Device |
-| `That device's Condr is too old for pairing codes; paste its link` | Click **Paste link** and paste the link the other Device shows, or update Condr there |
+| No device is showing this code | Over Peer-to-peer, no Device has registered this code with Condr Cloud. Verify the code and confirm Peer-to-peer is enabled on the other Device; if it shows no code, click **Paste link** and paste the link instead. |
+| This code is wrong | Verify and re-enter the code. Five wrong attempts retire the code. |
+| This code was entered wrong too many times; show a new one | Click **New code** on the other Device, or run `condr server invite` again. The original QR code and link remain valid. |
+| This code has expired or was already used | Generate a new pairing code on the other Device. |
+| That device's Condr is too old for pairing codes; paste its link | Click **Paste link** and paste the link shown on the other Device, or update Condr on that Device. |
 
----
+## Automatic reconnection rules
 
-## How reconnecting works
+- **Initial startup connection failure**: no automatic retry occurs; click **Connect** on the Device's connection page.
+- **Dropped established connection**: retries every 0.5 seconds for up to 45 seconds. After 2 seconds of reconnecting, a translucent overlay appears over Panes showing connection status.
+- **Wake from system sleep**: when heartbeats receive no response for 10 seconds, the window treats the connection as timed out and starts automatic reconnection.
+- **Newer remote protocol**: when a peer keeps sending messages that the current build cannot parse, the window disconnects without retrying and reports `this Device sends messages this build cannot read; update it`.
 
-* **The first connection after startup fails**: there is no automatic retry. Click **Connect** on the Device's page.
-* **An established connection drops**: the window retries every 0.5 seconds for up to 45 seconds. The disconnect notice appears only after 2 seconds of reconnecting.
-* **The computer wakes from sleep**: if the heartbeat gets no answer for 10 seconds, the window treats the connection as lost and starts reconnecting.
-* **The remote protocol is newer**: if the other Device keeps sending messages this build cannot parse, the window disconnects and stops retrying, with the error `this Device sends messages this build cannot read; update it`.
+## Installation and launch
 
----
+- **Windows SmartScreen prompt**: click **More info** › **Run anyway**. Installers are not code-signed yet.
+- **Linux AppImage FUSE dependency**: AppImages require FUSE. On systems without FUSE, launch with `--appimage-extract-and-run`.
+- **Repeated launch shows no window**: Condr runs only one desktop app instance at a time; duplicate launches exit silently without raising the existing window. Check the taskbar or other virtual desktops for the running window.
+- **Update check failure behind a proxy**: update checks use the proxy configured in **Settings › Network** (`condr.dev` for `stable`, `api.github.com` for `nightly`), and packages for both channels download from `github.com`. If the proxy blocks GitHub, only `stable` can check for updates, and packages cannot download from Condr or the download page; allow `github.com` through the proxy.
+- **Windows Pane error 448**: for example, pnpm reporting `untrusted mount point`. This occurs when the Server inherits a parent process's Redirection Guard restriction and passes it to child Panes. Save work in open Panes, then run `condr server restart` in an external standard terminal so the Server restarts in an unrestricted environment.
 
-## Installing and launching
+## Configuration changes not taking effect
 
-* **Windows SmartScreen blocks the installer**: click **More info** → **Run anyway**. The installers are not code-signed yet.
-* **The Linux AppImage does not start**: AppImages need FUSE. Without FUSE, add the `--appimage-extract-and-run` argument when you run it.
-* **Launching again shows no window**: Condr allows only one instance. Extra instances exit silently and do not bring the existing window forward. Check the taskbar or other virtual desktops for a running Condr window.
-* **Update checks fail behind a proxy**: update requests use the proxy configured in **Settings › Network** (`condr.dev` for stable, `api.github.com` for nightly). Packages download from `github.com` on either channel. If your proxy blocks GitHub, only the stable channel can check for updates and no package can download, from Condr or from the download page; let `github.com` through the proxy.
-* **Error 448 in a Pane on Windows**: for example, pnpm reports `untrusted mount point`. The Server inherited the Redirection Guard restriction from its parent process and passed it on to every Pane process. Save your work in the Panes, then run `condr server restart` in a regular system terminal so the Server starts again in an unrestricted environment.
+- **Applying manual edits**: restart the window after editing `[client]` and its sub-tables; run `condr server restart` in a terminal after editing `[server]` and its sub-tables; perform both steps after editing `[network]`. Changes made in Settings usually apply immediately, except for **Connections** on **Pair device** and the Peer-to-peer proxy.
+- **Syntax error in `config.toml`**: on TOML syntax errors, the window reports `Failed to load … Device list changes are disabled; fix the file and restart Condr.`, falls back to default settings, and disables Device list modifications. Fix the syntax and restart the window to recover.
+- **External editor warnings on Windows**: when another editor has `config.toml` open, Condr writing to the file may trigger an external modification warning in that editor.
 
----
+## Issue reporting
 
-## A configuration change does not take effect
+When filing an issue on [GitHub Issues](https://github.com/condrdev/condr/issues), include the following details:
 
-* **Applying manual configuration changes**: after editing `[client]` or its sub-tables, restart the GUI window. After editing `[server]` or its sub-tables, run `condr server restart` in a terminal. After editing `[network]`, perform both steps. Changes made directly in the GUI apply immediately, except for the Connections settings on the Pair device page and the Peer-to-peer proxy.
-* **A broken configuration file**: if the TOML has a syntax error, the window reports `Failed to load … Device list changes are disabled; fix the file and restart Condr.` on startup. Every setting falls back to its default and the Device list cannot be changed. Fix the file and restart the window to recover.
-* **The editor warns the file changed on Windows**: while another editor holds `config.toml` open, Condr overwrites the file in place, and the editor usually warns that the file was changed outside it.
+1. **Version information**: check the desktop app version under **Settings › About**. For the running Server version, use the `Version` field from `condr server status`; `condr --version` reports only the on-disk binary version, which may differ from the running Server.
+2. **Status output**: output of `condr server status --json`.
+3. **Log excerpts**: logs around the time of failure (ideally captured after increasing log verbosity and reproducing the issue).
+4. **Reproduction steps**: clear sequence of actions.
+5. **Remote connection details**: for issues involving remote Devices, include both versions and the connection method in use.
 
----
-
-## Filing an Issue
-
-File Issues on [GitHub Issues](https://github.com/condrdev/condr/issues), and include:
-
-1. **Versions**: the window's version is under **Settings › About**. For the running Server, use the Version field from `condr server status`; `condr --version` reports only the version of that binary, which can differ from the running Server.
-2. **Status**: the output of `condr server status --json`.
-3. **Logs**: log excerpts from around the failure (ideally captured after raising the log level and reproducing it).
-4. **Steps to reproduce**: a clear sequence of actions.
-5. **Remote Devices**: for a failure involving a remote Device, the versions on both sides and the connection type in use.
-
-Do not report possible security vulnerabilities in a public Issue; follow the private process in [Security model](/docs/help/security/#reporting-security-issues).
+Do not report security vulnerabilities in public Issues; see [Security model](/docs/help/security/#reporting-security-issues).

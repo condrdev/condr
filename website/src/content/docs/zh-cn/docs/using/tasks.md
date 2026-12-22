@@ -1,43 +1,43 @@
 ---
-title: 任务
-description: 在一个视图里看到每台设备上的所有 Agent，不离开它就能回复，并为写下的工作启动 Agent。
+title: Tasks
+description: 跨设备 Agent 汇总视图、独立 Tasks 窗口，以及待办 Task 的创建、启动与归档
 ---
 
-同时推进好几个项目时，一个 Workspace 一个 Workspace 地切换很耗注意力。**Tasks** 模式把每台已连接设备上的所有 Agent 放进同一个窗口，按它们需要你做什么排好，点开任何一个就在旁边回复，然后接着处理下一个。
+Tasks 模式将所有已连接设备上的 Agent 汇总到同一个视图中，按状态分列显示。用户可在当前视图中直接回复 Agent，也可记录待办 Task 并为其启动 Agent。
 
 ## Tasks 模式
 
-点侧栏顶部的 **Tasks** 行，或侧栏收起时的 Tasks 图标进入；它和 Forward Ports 页一样占据 Workspace 的位置，侧栏留在旁边。再点一次 **Tasks** 行，回到你之前看的 Tab。侧栏里的其他东西和不在 Tasks 时一样：点一个 Workspace 或 Agent 就去那里。只有主窗口有 Tasks 模式；想把它放在 Workspace 旁边，可以让它在单独的窗口打开（见下文）。
+点击侧边栏顶部的 **Tasks** 行（或侧边栏折叠后的 Tasks 图标）即可进入；Tasks 页面占据主窗口内容区，左侧边栏保持显示。再次点击 **Tasks** 行可返回此前查看的 Tab，点击侧边栏中的其他 Workspace 或 Agent 则直接切换到对应位置。Tasks 模式仅在主窗口提供；如需与 Workspace 并排显示，可将其移至独立窗口。
 
-Agent 按状态分列：**To do**（还没开始的任务）、**Needs you**（Bell、Blocked 或 Error）、**Done**（完成了还没看过）、**Working** 和 **Idle**。卡片不能拖，它们随 Agent 上报的状态移动。点列名可以把一列收成窄条；Needs you 来了新 Agent 时会自己展开。
+Agent 按状态分为五列：**To do**（未开始的 Task）、**Needs you**（Bell、Blocked 或 Error）、**Done**（已完成且未查看）、**Working** 与 **Idle**。卡片不可拖动，随 Agent 上报的状态自动移动。点击列名可将对应列收起为窄条；**Needs you** 有新 Agent 进入时会自动展开。
 
-- **看板或表格**：用卡片上方工具栏右侧的 **布局** 切换。看板显示完整的卡片（Workspace、设备、分支、改动、Agent 在等什么），打开 **紧凑卡片** 后每个 Agent 一行；表格每个 Agent 一行。
-- **范围**：工具栏左侧的面包屑 `MacBook › api-server` 可以只看一台设备或一个 Workspace；仓库的范围包括从它建出来的 worktree。
-- **未连接的设备**：它们的 Agent 卡片会被隐藏，侧栏里设备上的标记会说明原因。
+- **看板与表格**：通过工具栏右侧的 **布局**（Layout）菜单在 **看板**（Board）与 **表格**（Table）之间切换。看板显示完整卡片（包含 Workspace、设备、分支、变更与 Agent 等待原因），开启 **紧凑卡片**（Compact cards）后每个 Agent 占一行；表格中每个 Agent 占一行。
+- **范围筛选**：通过工具栏左侧的面包屑（例如 `MacBook › api-server`）限定单台设备或单个 Workspace；选择仓库时会同时包含该仓库的 Worktree。
+- **未连接设备**：未连接设备的 Agent 卡片自动隐藏，侧边栏中该设备的标记会说明原因。
 
-### 回复 Agent
+### 终端交互
 
-点一张卡片，它的终端就在卡片旁边打开（看板在下方，表格在右侧），直接打字，键盘已经交给了 Agent。`Cmd+]` 和 `Cmd+[`（`Alt+]` 和 `Alt+[`）切到下一个和上一个 Agent，不用鼠标就能挨个回复。再点一次这张卡片、点终端上方的 ✕，或点卡片区的空白处，都会关掉终端。
+- **终端打开与关闭**：点击卡片后，对应 Agent 的终端在卡片区旁打开（看板模式下位于下方，表格模式下位于右侧），键盘焦点随即进入终端。使用快捷键可在 Agent 之间依次切换（macOS 为 `Cmd + ]` 与 `Cmd + [`，Windows 与 Linux 为 `Alt + ]` 与 `Alt + [`）。再次点击卡片、点击终端上方的关闭按钮，或点击卡片区空白处，即可关闭终端。
+- **卡片预览**：点击卡片区空白处后，键盘焦点回到卡片区。此时按方向键仅预览各 Agent，不输入内容，也不改变其终端尺寸；按 `Enter` 将键盘焦点移入终端。
+- **Workspace 视图**：点击 **在 Workspace 中打开**（Open in Workspace）会退出 Tasks 模式并转到该 Agent 所在的 Tab，以便拆分或调整 Pane。Tasks 模式下，布局与 Tab 快捷键不生效。
 
-点卡片区的空白处，键盘也会回到卡片区：这时方向键只预览每个 Agent，不会往里打字，也不会改变它的终端尺寸；按 `Enter` 把键盘交给它。**在 Workspace 中打开** 会离开 Tasks 模式，去这个 Agent 自己的 Tab，在那里可以分屏或调整 Pane。Tasks 模式下，布局和 Tab 的快捷键不起作用。
+### 独立窗口
 
-### 在单独的窗口中使用 Tasks
+双屏环境下，可将 Tasks 与 Workspace 分置不同屏幕。点击 Tasks 模式标题栏右侧的 **在新窗口中打开**（Open in New Window），Tasks 移至独立窗口，主窗口返回此前查看的 Tab。
 
-有两块屏幕时，可以把 Tasks 放在一块屏幕上，把 Workspace 放在另一块：点 Tasks 模式下标题栏最右边的 **在新窗口中打开**，Tasks 就移到一个单独的窗口里，主窗口回到你之前看的 Tab。Tasks 窗口里的卡片和终端都和原来一样，只是没有侧栏；范围菜单里会标出未连接的设备。其他内容都留在主窗口：用 **Go to** 选的任何东西（包括 Agent）和 **在 Workspace 中打开**，都会在主窗口里显示。
+- **界面与跳转**：独立窗口中的卡片与终端行为与主窗口一致，不包含侧边栏，范围菜单会标出未连接的设备。通过 **搜索**（Search）的 **前往**（Go to）选择的条目（包括 Agent）以及 **在 Workspace 中打开**，均在主窗口显示。
+- **单一终端显示**：同一终端同一时间仅在一个窗口中显示。主窗口正在显示所选 Agent 的 Tab 时，Tasks 窗口会提示并提供 **前往该窗口**（Go to Window）；主窗口切走后，终端回到 Tasks 窗口。点击系统通知仍会在主窗口显示对应 Agent 的终端。
+- **窗口移回与关闭**：点击独立窗口标题栏右侧的 **移回主窗口**（Bring Back）可将 Tasks 移回主窗口。直接关闭窗口仅将其收起，下次打开 Tasks 时仍保留选中的卡片与未保存的 Task。重启 Condr 后，Tasks 窗口会在原位置重新打开。
 
-同一个终端同一时间只在一个窗口里显示。主窗口正显示所选 Agent 的 Tab 时，Tasks 窗口会提示这一点，并提供 **前往该窗口**；主窗口切走后，终端就回到 Tasks 窗口。点系统通知会在主窗口里显示这个 Agent 的终端，和不用 Tasks 时一样。
+## Task
 
-点 Tasks 窗口标题栏最右边的 **移回主窗口**，Tasks 就回到主窗口。直接关闭窗口只是把它收起来：下次打开 Tasks，选中的卡片和没保存的任务都还在。Condr 重新启动时，会在原来的位置重新打开 Tasks 窗口。
+Task 用于在启动 Agent 前记录待办工作。Task 保存在对应设备的 Server 上，各窗口与 `condr task` 命令访问同一份数据。
 
-## 任务
+- **创建**：点击 **To do** 列顶部的 **新建 Task**（New task），或在 **搜索** 中选择 **新建 Task**。填写标题、纯文本描述、所属设备以及可选的仓库；点击 **保存**（Save）前不会写入数据。
+- **启动**：在表单右侧的 **开始**（Start）区域选择运行位置，包括 **已有 Workspace**（Existing Workspace）、**新建 Worktree**（New worktree，分支、目录与 Setup 设置同 [Worktree 与运行配置](/zh-cn/docs/using/worktrees/)），或对曾启动过的 Task 选择继续上次的位置。选择 Agent 后点击 **用 … 开始**（Start …），Condr 会打开对应 Workspace、启动 Agent，并指示其读取 Server 写入的 Task 文件（包含标题与描述）。
+- **运行状态**：该 Task 对应 Workspace 中的所有 Agent 卡片均显示此 Task 的标题。若该 Workspace 中已无运行中的 Agent，Task 会以“没有运行中的 Agent”显示在 **Idle** 列，可再次启动。
+- **归档**：工作完成或放弃时点击 **归档**（Archive）。归档已启动的 Task 时，对话框会询问是否关闭其 Workspace（会终止其中的 Agent）以及是否移除其 Worktree（分支始终保留）。Worktree 存在未提交改动或 Teardown 运行失败时，Worktree 会保留并提示原因。已归档的 Task 列在 **To do** 底部的 **已归档**（Archived）区域，支持 **恢复**（Restore）或 **删除**（Delete）。
 
-**任务**是你在任何 Agent 动手之前先写下来的工作。任务保存在各台设备的 Server 上，所以每个窗口和 `condr task` 命令看到的都是同一批。
+同一时间一个 Workspace 只能属于一个 Task。启动 Agent 不要求安装 Hook；未安装 Hook 时，Server 重启后不会恢复该 Agent 会话。
 
-- **写任务**：点 To do 最上面的 **+ New task**，或在搜索里选 **New Task**。填标题、纯文本描述、它属于哪台设备，仓库可选。按 **保存** 之前什么都不会留下。
-- **开始任务**：在表单右半边选择在哪里做：仓库自己的 Workspace、**New worktree**（分支、文件夹和 setup 跟创建 Worktree 一样设置），或者（以前开始过的任务）接着在上次的地方做。选好 Agent，按 **开始**。Condr 会打开 Workspace、在里面启动 Agent，并让它去读 Server 写下的任务文件，内容是标题和描述。
-- **进行中**：它的 Workspace 里的每个 Agent，卡片上都显示任务的标题。如果 Workspace 里已经没有 Agent，任务会以 “No agent running” 出现在 Idle 列，可以再次开始。
-- **归档**：做完或放弃时归档。归档已开始的任务时会问你：要不要关闭它的 Workspace（会结束里面的 Agent），要不要删除它的 worktree（分支总会保留）。worktree 里有未提交的改动、或者它的 teardown 运行失败时，worktree 会保留，Condr 会说明原因。归档的任务放在 To do 最下面，可以恢复或删除。
-
-一个 Workspace 同一时间只属于一个任务。启动 Agent 不要求安装 hook；不装的话，Server 重启后不会恢复它的对话。
-
-命令行里管理同一批任务：[`condr task`](/zh-cn/docs/reference/cli/#task)。
+命令行管理入口见 [`condr task`](/zh-cn/docs/reference/cli/#task)。

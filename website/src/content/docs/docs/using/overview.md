@@ -1,137 +1,74 @@
 ---
-title: Overview
-description: The Condr interface layout, Agent state indicators, command-line operations and an index of the docs.
+title: Interface overview
+description: Areas of the Condr desktop interface, connection status display, and system notifications
 ---
 
-The Condr client renders the interface and handles interaction; terminal sessions, Agent processes and the window layout are all hosted by the background Server. Closing the window does not end running sessions.
+The Condr desktop client handles rendering and interaction, while the background Server owns terminal processes, Agent states, and layouts. Closing a window does not stop background work. For command-line and scripted control of these features, see [CLI reference](/docs/reference/cli/).
 
-![The Condr main window: the left sidebar lists Devices and Workspaces, terminal splits fill the middle, and the right sidebar shows the file tree](../../../../../../assets/screenshots/hero.png)
+![The Condr main window: the left sidebar lists Devices and Workspaces, terminal Panes fill the center, and the right sidebar shows the file tree](../../../../../../assets/screenshots/hero.png)
 
----
+## Left sidebar
 
-## Window layout
+The left sidebar manages Devices, Workspaces, top-level navigation entries, and Agent states. Devices and Workspaces can be dragged to reorder.
 
-The Condr interface has four areas:
+- **Top entries**: **Search** (see [Search](/docs/reference/keybindings/#search)), **Tasks** (see [Tasks](/docs/using/tasks/)), **Experts** (see [Teams](/docs/using/teams/)), and **Forward Ports** (see [Port forwarding](/docs/using/remote/#port-forwarding)). Visibility toggles for each entry are in [Common settings](/docs/using/preferences/).
+- **Needs you**: pinned at the top whenever an Agent needs confirmation, input, or has stopped with an error. Clicking a row jumps to that Pane.
+- **Device list**: groups Workspaces by Device (the local machine displays as `Local`). Clicking a Device selects it; clicking a selected Device again collapses or expands its Workspaces, and hovering also reveals the collapse arrow. The context menu offers connect and disconnect, plus edit and delete for remote Devices. A disconnected remote Device remains disconnected on the next launch until reconnected manually.
+- **Connection status icons**: the icon before each Device name distinguishes machine type (a monitor for the local Device, a server for remote Devices) and state. Green means connected; amber fading in and out means connecting; steady amber means the Server runs a different Condr version than this window; grey means not connected; a red fault server icon means the last connection failed. For version mismatches or failed connections, an amber triangle or red alert icon also appears at the right end of the heading: hovering displays the reason, and clicking dismisses the version notice or reconnects.
+- **Workspace rows**: display the project icon, name, Git branch (**no git** outside a repository), and ahead/behind commit counts relative to upstream (`↑N ↓N`). Below each Workspace sit its Agents with live state badges (see [Agent states](/docs/using/agents/#agent-states)); right-clicking an Agent row pins it. Pinned Workspaces stay at the top of their Device's list with a pin mark and sync across all clients; newly pinned Workspaces appear after existing pinned ones, and dragging next to a pinned or unpinned Workspace pins or unpins it. For menus and layout controls, see [Workspaces, Tabs and Panes](/docs/using/workspaces/).
+- **Bottom buttons**: **Keep the screen awake** (coffee cup icon), **Connect Remote Device** (SSH, Direct, and Peer-to-peer; see [Remote connections](/docs/using/remote/)), and **Settings** (gear icon, showing a red dot when an update is available).
 
-### Title bar
+### Agents section
 
-| Control / state | Description |
+The **Agents** section at the bottom of the left sidebar lists every Agent across all connected Devices and Workspaces:
+
+- **Grouping and order**: grouped by Workspace and sorted by urgency by default (Blocked and Error first, followed by Bell, unseen Done, Working, and Idle; Workspaces with Agents needing attention rise to the top). Clicking **Group and Order** on the right of the heading switches to grouping by state or keeping sidebar order (which prevents rows from moving on state changes); Blocked and Error always remain first. When an Agent's state changes, its row moves to the new position, including the currently selected row.
+- **Pinning**: right-clicking a row selects **Pin** or **Unpin**, placing pinned Agents into the **Pinned** group. This group sits after groups containing Blocked or Error Agents and before all others; when a pinned Agent is Blocked or Error itself, the entire group moves to the top, with only Blocked and Error promoted within the group. A pin stays attached to the Pane, so an Agent restarted in the same Pane remains pinned.
+- **Row content**: each row displays the Agent's title, with its state on the right when Blocked, Error, Done, or Working (or its Workspace name when grouped by state or pinned). When the Agent reports a wait reason or error detail, it appears on the line below; clicking a row jumps to its Pane.
+- **Sizing and folding**: dragging the divider above the heading adjusts the section height. Clicking the heading collapses the section to its header, showing Agent counts by state beside the title.
+- **Cycling through Agents**: stepping through Agents in section order uses `Cmd + ]` and `Cmd + [` on macOS, and `Alt + ]` and `Alt + [` on Windows and Linux.
+
+## Title bar
+
+| Area | Description |
 | :--- | :--- |
-| **Sidebar toggle** | Collapses or expands the left sidebar. Collapsed, it keeps only the Workspace initial icons. |
-| **Tab bar** | Shows every Tab in the current Workspace. Click `+` to start a new shell in the current Pane's directory. |
-| **Open in** | Opens the project root in an external editor or file manager (local Devices only; remembers each project's choice). |
-| **Right sidebar header** | Above the open right sidebar: the view's name, Changes with its count, and **Refresh**. |
+| Sidebar toggle | Collapses or expands the left sidebar; when collapsed, only Workspace initial icons remain. |
+| Tab bar | Displays all Tabs in the current Workspace, numbered in order with shortcut access. Clicking **+** opens a new shell in the current Pane's directory. |
+| Run configurations | Shown to the left of **Open in** when the repository's `condr.toml` defines Run Configurations, for picking, running, and stopping commands. See [Run configurations](/docs/using/worktrees/#run-configurations). |
+| **Open in** | Opens the Workspace Root Directory in an external editor or file manager. Local Devices only; remembers the last choice per project. See [External editors](/docs/using/preferences/#external-editors). |
+| Right sidebar header | Above the open right sidebar; shows the active view name (with count for Changes) and the **Refresh** button. |
 
----
+## Panes
 
-### Left sidebar
+Terminal Panes and viewer Panes (Diff Pane, Preview Pane, Git Graph) are all Panes. They support splitting, zooming, swapping, docking, and resizing via dividers; see [Workspaces, Tabs and Panes](/docs/using/workspaces/).
 
-Manages Devices, project Workspaces and Agent state. Drag Devices or Workspaces to reorder them.
+- **Title bar buttons**: a terminal Pane title bar displays the Agent badge, terminal title, and buttons to split right, split down, and zoom or restore. Narrow Panes hide these buttons to preserve space for the title. Diff Pane, Preview Pane, and Git Graph reserve their title bars for view-specific buttons; split and zoom use the **⋮** menu.
+- **⋮ menu**: provides Find, split, swap, zoom, Move to New Tab, and close actions.
+- **Progress bar**: when a program reports progress (OSC 9;4 or a percentage in OSC 7501), a thin line appears along the top of the terminal using the terminal Color Scheme: blue during normal progress, red on failure, yellow when paused or waiting for input, and sweeping back and forth when indeterminate.
+- **Program notifications**: when a program requests a desktop notification (OSC 9 or OSC 777) in a Pane that is not in view, Condr sends a system notification, except for Agents whose state notifications Condr already handles.
 
-* **Needs you**: the list of things waiting for you. It appears at the top when an Agent needs confirmation or input; click a row to jump to its Pane.
-* **Devices and connections**:
-  * **Device groups**: Workspaces are grouped by Device (the local one shows as `Local`). Click a Device to select it, and click the selected Device again to fold or unfold its Workspaces; hovering it shows the fold arrow too. The context menu connects and disconnects, and edits or deletes a remote Device; a remote Device you disconnect stays disconnected when Condr starts again, until you connect it.
-  * **Status icon**: before each Device's name: a monitor for this machine, a server for any other. Green means connected; amber fading in and out, connecting; amber and steady, connected to a different Condr version than this window; grey, not connected; a red crashed server, the last connection failed. For a different version or a failed connection, a mark also appears at the heading's right end: an amber triangle or a red alert. Hover over it to read why; click it to dismiss the version notice or to reconnect.
-  * **Connect Remote Device**: at the bottom; connects a remote Device over SSH, Direct or P2P.
-* **Workspaces**:
-  * Show the project icon, name and Git branch (`no git` outside a repository).
-  * Status: when the branch is ahead of or behind upstream, the commit counts show as `↑N ↓N`.
-  * Context menu: rename, pin, create a Git worktree or close the Workspace.
-  * **Pin**: a pinned Workspace stays at the top of its Device's list, marked with a pin, on every computer connected to that Device. A newly pinned one goes after the others already pinned. Drag a Workspace next to a pinned one to pin it there, or next to an unpinned one to unpin it.
-* **Agent rows**: every Agent listed under its Workspace, with a badge on its icon for its live state. Right-click one to pin it.
-* **Agents**: a section at the bottom of the sidebar listing every Agent across all Workspaces and Devices, grouped under their Workspaces, the most urgent first (Blocked and Error, then a bell, then a Done you have not seen, then Working, then Idle); a Workspace with an Agent that needs you rises to the top. The button on the right of the heading groups them by state instead, and can keep them in the sidebar's order, so a state change moves nothing; Blocked and Error come first either way. A pinned Agent sits in the **Pinned** group, after any group with a Blocked or Error Agent and before the rest, or first when a pinned one is Blocked or Error itself; inside it, only Blocked and Error move up. The pin stays with the Agent's Pane, so an Agent you restart there is still pinned. Right-click a row to pin or unpin it. Each row shows the Agent's task, with its state on the right when it is Blocked, Error, Done or Working (its Workspace, when grouped by state or pinned), and below it what the Agent waits for, when it says. Click a row to jump to its Pane. A row moves the moment its Agent's state changes, the one you picked too, and slides to its new place. Drag the line above the heading to resize the section, and click the heading to fold it down to its heading, which then counts the Agents by state. `Cmd + ]` / `Cmd + [` (`Alt + ]` / `Alt + [` on Windows and Linux) step through it.
-* **Utilities**:
-  * Coffee cup at the bottom: keeps the screen awake with one click.
-  * Gear at the bottom: Settings (a red dot appears when a new version is available).
+## Right sidebar
 
----
+The column of icons along the right edge switches between the three views below; clicking the active icon again closes the sidebar. The active view and open state persist per Workspace. See [Changes and files](/docs/using/changes/).
 
-### Main area (Tabs and Panes)
+- **Files**: browses the project directory tree. Directories containing changes carry a dot, and entries ignored by `.gitignore` appear dimmed. Clicking a file opens it in the Preview Pane; the context menu copies paths, inserts paths into the terminal, opens in an external editor, reveals in the file manager, creates, renames, deletes, uploads, and downloads files.
+- **Changes**: active in Git repositories only, grouping modified files with added and removed line counts under **Conflicts**, **Tracked**, and **Untracked**. Clicking a file opens it in the Diff Pane.
+- **Git History**: lists commits on the current branch, newest first. Clicking a commit lists its changed files, and clicking a file opens its diff in the Diff Pane. The header opens **Git Graph**.
 
-* **Terminal Tabs**: each Tab holds a set of split Panes. Tabs are numbered and a shortcut jumps straight to each.
-* **Review Tabs (Diff / Preview)**:
-  * Opened by clicking a file in the right sidebar, to compare changes or preview source.
-  * Each Workspace has at most one of each, reused for the next file so Tabs do not pile up.
-* **Pane controls**:
-  * **Title bar**: shows the Agent mark, the terminal title, and the Split Right, Split Down and zoom / restore buttons, which step aside in a narrow Pane to leave the title room. A Diff, Preview or Git Graph Pane keeps its title bar for its own buttons; split and zoom it from its ⋮ menu.
-  * **Progress bar**: a thin line along the top of the terminal shows a program's progress when it reports one (OSC 9;4, or a percentage in its OSC 7501 status), in the terminal colour scheme's blue: red when it failed, yellow while it is paused or waiting for you, and sweeping while it cannot tell how far it is.
-  * **Program notifications**: a program that asks for a desktop notification (OSC 9 or OSC 777) gets a system notification while you look elsewhere, except an Agent Condr already notifies about.
-  * **⋮ menu**: split, swap, zoom and close.
-  * **Rearranging**: drag a Pane's title bar onto the center of another Pane to swap them, or onto an edge to split and dock there; drag the divider between Panes to resize them.
+## Start Page
 
----
-
-### Right sidebar
-
-* **View buttons**: a column of buttons along the window's right edge opens **Files**, **Changes** or **Git History**; click the highlighted one to close the sidebar. Which view is shown, and whether the sidebar is open, is kept per Workspace.
-* **Files (project tree)**: browse the project's directories. Folders with changes carry a dot, and files ignored through `.gitignore` are greyed out. Click a file to view it in the Preview Pane.
-* **Changes**: active in Git repositories only. Lists changed files with added and removed lines, grouped as `Conflicts`, `Tracked` and `Untracked`. Click a file to review it in the Diff Pane.
-* **Git History**: the commits of the current branch, newest first. Click one to list the files it changed, and a file to see its change in the Diff Pane. Its header opens **Git Graph**, a Pane with every branch's commits, their graph and filters.
-* **Context menu**: copy the relative or absolute path, insert the path into the terminal, open the file in a local editor or reveal it in the file manager. It also creates, renames and deletes files and folders.
-
----
-
-## Agent state indicators
-
-Agent state shows in the **badges in the left sidebar**, the **Workspace counters**, the **Needs you** list and the **Agents** section.
-
-| State | Meaning |
-| :--- | :--- |
-| **Working** | Running a task (thinking, generating text or calling tools). |
-| **Blocked** | Waiting for your input or approval (listed in Needs you). |
-| **Error** | The turn failed and the Agent halted (listed in Needs you with the reason). |
-| **Done** | Finished in the background. Resets to Idle once focus returns to its Pane. |
-| **Idle** | Idle: the turn is over and it waits for the next instruction. |
-| **Unknown** | A plain shell session, or an Agent that has not reported. |
-| **Bell** | The terminal rang its bell (Bell takes priority over the regular lifecycle states). |
-
-> **Tip**: when an Agent in the background finishes, fails or becomes blocked, Condr sends a native system notification; clicking it goes straight to that Pane. To turn on state tracking, see [Agent integrations](/docs/using/agents/).
-
----
-
-## Welcome page
-
-Shown when a Device is connected but no Workspace is open yet, with **Open Project** and **Connect Remote Device** as shortcuts.
-
----
+When a Device is connected and has no open Workspaces, the window displays the Start Page with **Open Project**, **Clone Repository**, **New Directory**, and **Connect Remote Device**, plus a link at the bottom to reopen **First-run setup**.
 
 ## Connection status
 
-* **With no Workspace loaded**: the connection steps, troubleshooting advice and a retry button show in the centre.
-* **With a Workspace loaded**: a status bar shows at the top of the Panes, hidden for the first 2 seconds of a reconnect.
-* **While disconnected**: the Server keeps working in the background, and the window picks up its context and output once the network is back.
+- **Reconnecting overlay**: when an automatic reconnect lasts more than 2 seconds, a translucent overlay covers open Panes and displays the current connection step.
+- **Connection page**: when reconnection fails or the Device has no open Workspaces, a dedicated connection page displays troubleshooting advice, the raw error message, **Copy error**, and **Connect**.
+- **Background persistence**: the Server continues running while disconnected, and the window resynchronizes state and terminal output once the connection returns.
 
----
+## System notifications
 
-## Command line (CLI)
+When Condr is in the background or the target Pane is not in view, system notifications fire in the following situations; clicking a notification jumps to the corresponding Pane:
 
-The `condr` command line exposes most of the window's features, for script automation and for Agents to call as a tool:
-
-| Command group | Operates on |
-| :--- | :--- |
-| `condr workspace` | Workspace lifecycle: create, rename, focus, list or close. |
-| `condr tab` | Tabs: create, rename, switch and close. |
-| `condr pane` (layout) | Split, move, swap, resize and focus. |
-| `condr pane` (I/O) | Send keys or commands, and capture and read a Pane's output. |
-| `condr agent` | Find available Agents, install hooks, start an Agent in a Pane, send prompts and wait for the result. |
-| `condr device` | List saved remote Devices and whether they are reachable. |
-| `condr server` | Manage the local Server process (start, restart, pairing). |
-
-### Scope rules
-* **Inside a Pane's terminal**: bound to the current Workspace, Tab and Pane by default, with no context IDs needed.
-* **In a system terminal**: connects straight to the local Server and needs the target IDs passed explicitly.
-* **Remote operation**: add `--device <device name>` (host-level commands such as `server` and `agent hooks` run locally only).
-
----
-
-## Suggested reading path
-
-On first use, set up your workflow in this order:
-
-1. **Environment and layout**: read [Workspaces, Tabs and Panes](/docs/using/workspaces/) to learn splits and isolated development with worktrees.
-2. **Bring in Agents**: see [Agent integrations](/docs/using/agents/) and install hooks to turn on state sync.
-3. **Files and code review**: see [Changes and file preview](/docs/using/changes/) for incremental review and diffs.
-4. **Going further**:
-   * For remote development, see [Remote connections](/docs/using/remote/) (SSH / Direct / P2P).
-   * For multi-Agent collaboration, see [Agent automation](/docs/using/automation/).
-   * For everyday shortcuts and external editors, see [Shortcuts and preferences](/docs/using/preferences/).
+- **Agent state changes**: an Agent finishes work, fails, or enters Blocked waiting for input.
+- **Long command completion**: [Shell integration](/docs/using/terminal/#shell-integration) detects that a command running for more than 10 seconds has finished.
+- **Program-requested notifications**: a terminal program requests a desktop notification through OSC 9 or OSC 777.

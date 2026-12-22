@@ -1,171 +1,152 @@
 ---
 title: Security model
-description: What Condr opens to the outside by default, whom each connection type trusts, what a paired Device can do, and which network services Condr contacts.
+description: Default access scope, external network services, Device keys, security mechanisms for each connection method and permission boundaries
 ---
 
-Use this page to judge whether a Device is suitable for running Condr, and to see exactly what each connection type grants.
+This page describes what Condr exposes by default, the trust boundaries of each connection method, the permissions granted to paired Devices, and the external network services contacted at runtime.
 
----
+## Default access scope
 
-## Local only by default
+- **Local socket**: a newly installed Server listens only on a private local socket. On macOS and Linux, socket permissions are `0600`, permitting only the current user; on Windows, the named pipe permits only the current user and SYSTEM.
+- **TCP port**: until `[server] listen` is configured, the Server opens no TCP port. This setting is written by `condr server start --listen` or by enabling **Direct** under **Settings › Pair device**.
+- **Peer-to-peer access**: until Peer-to-peer is enabled manually, other Devices cannot connect to the Server over Peer-to-peer.
+- **Same-user process permissions**: any program running as the current user can connect to the local socket and perform all operations, including managing the Server. Programs and Agents running inside Panes share these permissions and can use the local Device key to connect to paired remote Devices.
 
-* **Local socket**: a fresh Server listens only on a private local socket. On macOS and Linux the socket's permissions are `0600`, so only your user can connect; on Windows the named pipe admits only your user and SYSTEM.
-* **TCP port**: until `[server] listen` is configured, the Server opens no TCP port. That setting is written by `condr server start --listen` or by the **Direct** switch under **Settings › Pair device**.
-* **Peer-to-peer access**: until Peer-to-peer is turned on, other Devices cannot connect to this Server over P2P.
-* **Local connections have full rights**: any program running as your user can connect to the local socket and do everything, including managing the Server. Programs and Agents running in a Pane have the same rights, and they can use this Device's key to connect to paired remote Devices.
+## External network services
 
----
+Condr has no user accounts and collects no telemetry. At runtime it contacts only six external services:
 
-## Network services Condr contacts
-
-Condr has no user accounts and collects no telemetry. It contacts only these six external services:
-
-| Service | When | Purpose |
+| Service | Trigger | Purpose |
 | :--- | :--- | :--- |
-| `condr.dev` | 5 seconds after the window opens, then every 5 hours, on the stable channel | Checks for updates. Turn off automatic checks under **Settings › About**, or set `[client.updates] auto_check = false` |
-| `api.github.com` | Same as above, on the nightly channel | Checks for updates, as above |
-| `github.com` | When a check finds a newer version on macOS or Windows, and when you run `condr server upgrade` | Downloads the release's package and its `SHA256SUMS` (GitHub redirects to its own storage); the package is kept only if it matches |
-| `relay.condr.dev`, `la.relay.condr.dev` | When the Server has Peer-to-peer turned on, or this machine is dialling a `p2p://` connection | Helps with NAT hole punching, and relays encrypted traffic when a direct connection cannot be established; each Device uses the one that answers it fastest |
-| `dns.condr.dev` | When the Server has Peer-to-peer turned on, or this machine is dialling a `p2p://` connection | Publishes and looks up the relay address each Device currently uses |
-| `push.condr.dev` | When an Agent finishes, fails or needs you, and a paired phone takes notifications; while this Device shows a Peer-to-peer pairing code, or one is entered here | Condr Cloud: forwards the notification to the phone through Apple or Google, and finds the Device showing a pairing code; see [Push notifications](#push-notifications) and [Invites and pairing](#invites-and-pairing) |
-
----
+| `condr.dev` | `stable` channel: 5 seconds after window launch, then every 5 hours | Checks for updates. Automatic checks can be disabled under **Settings › About** or by setting `[client.updates] auto_check = false`. |
+| `api.github.com` | `nightly` channel: same as above | Checks for updates, same as above |
+| `github.com` | When a newer version is found on macOS or Windows, and when running `condr server upgrade` | Downloads release packages and `SHA256SUMS` (GitHub redirects to its storage); packages failing checksum verification are discarded. |
+| `relay.condr.dev`, `la.relay.condr.dev` | When the Server enables Peer-to-peer, or the local machine initiates a `p2p://` connection | Assists NAT hole punching and relays encrypted traffic when direct connectivity fails; each Device uses the fastest responder. |
+| `dns.condr.dev` | When the Server enables Peer-to-peer, or the local machine initiates a `p2p://` connection | Publishes and looks up each Device's active relay address |
+| `push.condr.dev` | When an Agent finishes, fails or needs input with a paired phone accepting notifications; while showing a Peer-to-peer pairing code or entering one locally | Condr Cloud: forwards notifications to mobile devices via Apple or Google, and locates the Device showing a pairing code; see [Push notifications](#push-notifications) and [Invites and pairing](#invites-and-pairing). |
 
 ## Device key
 
-* **One key per Device**: every Device running Condr holds one unique Ed25519 key pair, stored in the `device-key` file in the data directory.
-* **Shared by incoming and outgoing connections**: the Server accepting connections and the local window and command line connecting out all use this one key. So each Device has a single fingerprint and takes a single line in the other side's authorized list.
-* **Fingerprint format**: the fingerprint is a 43-character base64url string. It appears as the Device key in connection links and as Fingerprint in `condr server status`.
-* **Permissions on Linux and macOS**: the file's permissions must be `0600`. If other users have access to it, Condr refuses to load the key and reports `… is readable by other users (mode …); make it 0600 or delete it`, and Direct and Peer-to-peer connections cannot start.
-* **Permissions on Windows**: the file admits only its owner and SYSTEM and does not inherit its parent folder's permissions. Condr sets this ACL when it creates the file.
-* **No isolation from your own user**: the key is stored as a plain text file, not in the operating system's keychain. Any local process running as your user can read it.
+- **One key per Device**: each Device running Condr holds a single Ed25519 key pair stored in `device-key` in its data directory.
+- **Shared for inbound and outbound connections**: the Server accepting incoming connections and the local desktop app and CLI connecting out share this key pair. Each Device therefore has one fingerprint and occupies one entry in a peer's authorized list.
+- **Fingerprint format**: a 43-character base64url string, shown as the Device key in connection links and as Fingerprint in `condr server status`.
+- **Linux and macOS permissions**: permissions must be `0600`. If other users have read access, Condr refuses to load the key with `… is readable by other users (mode …); make it 0600 or delete it`, and neither Direct nor Peer-to-peer can start.
+- **Windows permissions**: accessible only to the owner and SYSTEM, without inheriting parent directory permissions. Condr configures this ACL when creating the file.
+- **Same-user process access**: the key is stored as a regular file rather than in an OS keychain. Any local process running as the current user can read the file.
 
-### Replacing the key
+### Key replacement
 
-Stop the Server, delete both `device-key` and `authorized-clients.json` from the data directory, then restart the Server. Condr generates a brand-new key, and every earlier pairing has to be set up again.
+Stop the Server, delete both `device-key` and `authorized-clients.json` from the data directory, and restart the Server. Condr generates a new key pair, and all previous pairings must be re-established.
 
-If you delete only `device-key`, the window may generate a new key before the Server does, leaving the old authorized list behind.
-
----
+Deleting only `device-key` allows the desktop app to generate a new key before the Server starts, leaving stale entries in `authorized-clients.json`.
 
 ## SSH connections
 
-* **Authentication and encryption**: handled entirely by the local OpenSSH; Condr takes no part in that security logic.
-* **Non-interactive mode**: Condr calls the system `ssh` with `BatchMode=yes`, so it never prompts for a password and never asks you to confirm an unknown host key fingerprint. Host key verification follows your existing OpenSSH configuration.
-* **Tunnelling**: Condr runs `condr server bridge` on the remote Device, tunnelling the remote Server's private socket to this machine. If the remote Server is not running, `bridge` starts it.
-* **Equivalent rights**: the remote Server treats a connection arriving over SSH as a local connection, so a window connected over SSH has every right a local window has, including managing the Server. Being able to log in over SSH already means being able to run any command on that Device, so Condr adds no extra privilege.
-* **Connection sharing**: on macOS and Linux, Condr turns on OpenSSH connection sharing by default, keeps the control socket in the runtime directory, and closes it after 60 idle seconds. If your SSH configuration already sets `ControlPath`, Condr leaves it as it is.
-
----
+- **Authentication and encryption**: handled entirely by local OpenSSH; Condr does not implement transport security for SSH.
+- **Non-interactive mode**: Condr invokes system `ssh` with `BatchMode=yes`; it cannot prompt for passwords or confirm unknown host keys, and host key verification follows the local OpenSSH configuration.
+- **Socket bridging**: Condr executes `condr server bridge` on the remote Device to forward the remote Server's private socket locally. If the remote Server is not running, `bridge` starts it automatically.
+- **Permission scope**: the remote Server treats SSH connections identically to local connections, granting full access including Server administration. SSH login access already grants arbitrary command execution on that Device, so Condr introduces no additional privilege.
+- **Connection sharing**: on macOS and Linux, Condr enables OpenSSH connection sharing by default, placing the control socket in the runtime directory and closing it after 60 idle seconds. If the local SSH configuration already defines `ControlPath`, Condr preserves that setting.
 
 ## Direct connections
 
-* **Handshake protocol**: Direct connections run over TCP and complete a `Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s` handshake (the same family of handshake pattern as WireGuard). Both ends authenticate each other with static keys, and the whole connection is encrypted.
-* **How trust is established**: the connection link carries the Server's Device key, and the client starts the handshake only toward that key, so there is no manual fingerprint check on first connection.
-* **Paired Devices**: complete the handshake directly and get an encrypted channel.
-* **Unpaired Devices**: must present a valid invite. The invite acts as the handshake's pre-shared key (PSK); without it, the client cannot decrypt the Server's handshake reply, and the Server drops the connection.
-
----
+- **Handshake protocol**: runs over TCP using `Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s` (the same handshake pattern family as WireGuard). Both sides authenticate mutually with static keys, and all traffic is encrypted.
+- **Public key pinning**: the connection address carries the Server's Device public key, and the Client initiates the handshake only against that key, eliminating manual fingerprint verification on first connect.
+- **Paired Devices**: complete the handshake directly and establish an encrypted connection.
+- **Unpaired Devices**: must present a valid invite as the pre-shared key (PSK). Without a valid invite, the Client cannot decrypt the Server's handshake reply and the Server closes the connection.
 
 ## Invites and pairing
 
-* **The invite**: 32 random bytes, valid for 10 minutes, usable once. Only one invite is valid at any time, and generating a new one invalidates the previous one. Only the running Server holds it, in memory: it is never written to disk, and restarting the Server drops it.
-* **Who can use it**: the first Device to complete the handshake uses up the invite. Anyone holding the invite or its pairing code can pair while it is valid, so share them only through trusted channels.
-* **The pairing code**: each invite also has an 8-character pairing code, such as `K7QF-2M9X`, which shares its 10 minutes and its one use: pairing with the code, the QR code or the link spends all three. The code is the password of a SPAKE2 exchange (a password-authenticated key exchange) with the Server, run over Direct or inside the Peer-to-peer connection's encryption. It never crosses the network, and each guess costs a live exchange, so it cannot be tested offline. The exchange hands the new Device the invite, which then pairs as above.
-* **Wrong codes**: the Server counts wrong codes per invite, over Direct and Peer-to-peer together, and the fifth retires the code. The QR code and the link keep working, so someone guessing can spoil a code but not stop a pairing.
-* **Condr Cloud's part**: for Peer-to-peer only, the Server registers the code's first 4 characters, its slot, with Condr Cloud for at most 10 minutes, against its Device id, which is no secret since every `p2p://` link carries it. The Device entering the code looks the slot up to learn which Device to dial. Condr Cloud and Cloudflare see the slot, that Device id and the addresses that register and look it up; never the rest of the code, the invite or any key. Lookups are rate limited at each Cloudflare location, and the slot is deleted when the code is used or retired or the invite expires. A Device with only Direct turned on registers nothing, so Direct involves no third party.
-* **What pairing records**: after pairing, the Server adds an entry to the `authorized-clients.json` file with the other side's Device key, the pairing time, the last-seen time, its host name, and whether it takes push notifications (`push`), which the mobile app turns on when you allow notifications.
-* **What the client keeps**: the client stores only the Server's Device key and network address in `config.toml`, never the invite.
-
----
+- **Invite design**: 32 random bytes, valid for 10 minutes and usable once. Only one invite is active at any time; generating a new invite invalidates the previous one immediately. Invites reside solely in the running Server's memory, are never written to disk, and vanish when the Server restarts.
+- **Usage scope**: once the first Device completes the handshake, the invite expires. Anyone holding a valid invite or its pairing code can pair during its lifetime, so distribute them only over trusted channels.
+- **Pairing code**: every invite includes an 8-character pairing code (such as `K7QF-2M9X`) sharing the 10-minute lifetime and single-use limit; pairing via code, QR code or link invalidates all three. The code serves as the password for a SPAKE2 password-authenticated key exchange with the Server, run directly over the TCP connection for Direct, or inside the encrypted channel for Peer-to-peer. The code never crosses the network, and every guess requires a live exchange, preventing offline brute force. Upon completion, the new Device receives the invite and pairs.
+- **Wrong-attempt limit**: the Server counts wrong attempts per invite across Direct and Peer-to-peer combined; the fifth wrong attempt retires the pairing code. The QR code and link remain usable, so guessing can at most retire the code without preventing pairing.
+- **Condr Cloud registration**: for Peer-to-peer only, the Server registers the first 4 characters of the pairing code (the slot) and its Device ID with Condr Cloud for up to 10 minutes so the joining Device can locate it; the Device ID is not secret and appears in every `p2p://` link.
+  - Condr Cloud and Cloudflare can see the slot, the corresponding Device ID, and the source addresses registering and querying it; they cannot see the rest of the pairing code, the invite or any keys.
+  - Lookups are rate-limited at each Cloudflare edge location, and the slot is deleted immediately when the code is used or retired or when the invite expires.
+  - Devices with only Direct enabled register nothing and involve no third party.
+- **Server record**: after pairing succeeds, the Server adds an entry to `authorized-clients.json` storing the peer's Device public key, pairing timestamp, last-active timestamp, peer hostname, and whether push notifications are enabled (`push`, enabled by the mobile app when notifications are allowed).
+- **Client record**: the Client stores only the paired Server's Device public key and address in `config.toml` and never stores the invite.
 
 ## Peer-to-peer connections
 
-* **Shared credentials and authorization**: Peer-to-peer and Direct share the same Device key, invite mechanism and authorized-client list. Revoking a Device applies to both connection types.
-* **Encryption**: the two ends connect over QUIC through `iroh` and authenticate each other with TLS 1.3 using their Device keys, so data is end-to-end encrypted. The invite, or the pairing code's exchange, is sent only after the encrypted channel is up.
-* **The handshake is open to anyone**: anyone who has this Device's key can complete the basic QUIC handshake, and is only then turned away for not being authorized. Before disconnecting, the refused side can read the Server's build version. There is currently no connection rate limit.
-* **Relay services `relay.condr.dev` and `la.relay.condr.dev`**: help the two ends punch through NAT, relay end-to-end encrypted data when a direct connection fails, and leave the data path once the direct connection works. Each Device uses the relay that answers it fastest. A relay can see both ends' Device key identities, when the connection was made and the source IP address, but cannot decrypt the traffic. Both are operated by Condr, run the open-source `iroh-relay` without modification, write nothing to disk and keep no user accounts.
-* **DNS service `dns.condr.dev`**: every 5 minutes, a Server with Peer-to-peer turned on signs its current relay address with its own Device private key and publishes it as a DNS record (the record contains only the relay address, not the Device's real IP). Anyone holding that Device key can look the record up.
-* **When these services are contacted**: a Server with Peer-to-peer turned on keeps a long-lived connection to the relay server. A Device that only dials out `p2p://` connections publishes no DNS record, and closes its relay connection 60 seconds after its last active P2P connection ends.
-
----
+- **Shared authorization**: Peer-to-peer and Direct share the same Device key, invite mechanism and authorized-client list. Revoking a Device takes effect across both transports.
+- **Transport encryption**: peers establish a QUIC connection via `iroh` with mutual TLS 1.3 authentication using Device keys, providing end-to-end encryption. Invite and pairing code exchanges occur only after the encrypted channel is established.
+- **Public handshake**: any party possessing the Device public key can complete the initial QUIC handshake before being rejected for lacking authorization. Before rejection, the peer can read the Server's build version. Connection rate limiting is not currently implemented.
+- **Relay services**: `relay.condr.dev` and `la.relay.condr.dev` assist NAT hole punching, relay end-to-end encrypted traffic when direct paths fail, and exit the data path once direct connectivity succeeds. Each Device selects the fastest responder. Relays can see both Device public keys, connection timestamps and source IP addresses, but cannot decrypt traffic. Both relays are operated by Condr, run unmodified open-source `iroh-relay`, write nothing to disk and maintain no user accounts.
+- **DNS service**: a Server with Peer-to-peer enabled signs and publishes its active relay address to `dns.condr.dev` every 5 minutes using its Device private key (containing only the relay address, not the Device's real IP). Any party holding the Device public key can query this record.
+- **Service connection lifetime**: a Server with Peer-to-peer enabled maintains a persistent connection to its relay. A Device that only initiates outbound `p2p://` connections publishes no DNS record and closes its relay connection 60 seconds after the last active Peer-to-peer connection ends.
 
 ## Push notifications
 
-The Server pushes to every paired phone whose entry has `push` set, through Condr Cloud (`push.condr.dev`, a Cloudflare Worker), which forwards the notification to Apple or Google.
+The Server sends notifications through Condr Cloud (`push.condr.dev`, a Cloudflare Worker) to each paired phone with `push` enabled in `authorized-clients.json`, which then forwards them to Apple or Google.
 
-* **What it sees**: Condr Cloud and Cloudflare, which runs it, Apple and Google see the Agent's name and state, the Workspace, the Agent's `detail`, the terminal title, the Server's name and the name the phone gives it, and both Device keys, never terminal contents. Pushes are plain text, not end-to-end encrypted.
-* **What it stores**: each phone's Device key and push token, which Devices may push to it and the name the phone gives each, and when it last registered. A registration not refreshed in 90 days is purged, and a token is deleted when Apple or Google reports it invalid.
-* **Authentication**: every request is signed with the caller's Device key. There are no accounts.
-* **Turning it off**: a phone whose owner declined notifications never contacts Condr Cloud. Turning notifications off on the phone stops pushes, and revoking the phone stops this Server's pushes to it.
-
----
+- **Visible contents**: Condr Cloud, Cloudflare, Apple and Google can see the Agent name and state, Workspace, Agent `detail`, terminal title, Server name and phone-assigned name, and both Device public keys; they cannot see terminal contents. Pushes are plaintext and not end-to-end encrypted.
+- **Stored data**: each phone's Device public key and push token, allowed sender Devices and phone-assigned names, and last registration time. Registrations not refreshed for 90 days are purged; tokens reported invalid by Apple or Google are deleted immediately.
+- **Authentication**: every request is signed with the caller's Device key, with no user accounts.
+- **Disabling**: a phone that declines notification permission never contacts Condr Cloud. Disabling notifications on the phone stops pushes; revoking the phone stops pushes from that Server as well.
 
 ## Revoking a Device
 
 Run `condr server revoke <fingerprint or prefix>`, or open **Settings › Pair device** and click **Revoke**.
 
-* **Takes effect at once**: Condr immediately removes the Device's entry from `authorized-clients.json` and cuts all of its active connections.
-* **Later attempts**: a later Direct connection is stopped during the Noise handshake; a Peer-to-peer connection is refused after the QUIC handshake completes.
+- **Immediate effect**: Condr removes the entry from `authorized-clients.json` immediately and terminates all active connections from that Device.
+- **Subsequent attempts**: future Direct connections are blocked during the Noise handshake; future Peer-to-peer connections are refused after the QUIC handshake completes.
 
----
+## Permissions of paired Devices
 
-## What a paired Device can do
+Authorization currently applies to the entire Session. A Device connected over Direct or Peer-to-peer can:
 
-Pairing currently grants access to the whole Session. A Device connected over Direct or Peer-to-peer can:
+- Create, edit and close Workspaces, Tabs, Panes and associated worktrees.
+- Type, paste and copy text in terminals (effectively executing arbitrary commands as the Server's OS user).
+- Read Pane contents and Git changes; read, edit, upload and download files in Workspaces; and list subdirectories of any directory on that Device.
+- Forward ports on the loopback address of the Device running the Server. A forward listens only on the loopback address of the initiating Device, and any local process on the initiating Device (including processes of other users) can access it.
+- Manage and start Tasks and Teams.
+- Start Agents and install Agent Hooks through Settings.
+- Change the Server's default shell.
+- Read Server status, including listen settings, connected Device fingerprints and recent errors.
+- Show pairing codes in Settings, view paired Devices and revoke any Device except the current connection.
 
-* Create, change and close Workspaces, Tabs, Panes and their worktrees.
-* Type, paste and copy in terminals (which means running any command as the user the Server runs as).
-* Read Pane contents, Git changes and the files in a Workspace, and list the subdirectories of any directory on this Device.
-* Start Agent processes, and install Agent hooks through Settings.
-* Change the Server's default shell.
-* Read the Server's status, including its listen configuration, the fingerprints of connected Devices and recent errors.
-* Show pairing codes in Settings, view paired Devices and revoke any Device except the current one.
+The following operations are available only locally or over SSH. Because performing the first two over Direct or Peer-to-peer could break that connection itself, they are restricted to local or SSH access:
 
-The following operations work only locally or over SSH. The first two could cut the Direct or Peer-to-peer connection they were made over:
+- Enabling or disabling Direct or Peer-to-peer, and modifying listen addresses or proxy settings.
+- Restarting or stopping the Server.
+- Using the Device as a relay hop for Peer-to-peer connections.
 
-* Turning Direct or Peer-to-peer on or off, and changing the listen address or proxy.
-* Restarting or stopping the Server.
-* Using this Device as a relay hop for Peer-to-peer connections.
+Pair only Devices owned by the same user. Read-only and control permissions are not separated yet; sharing one Server among multiple people awaits that feature.
 
-So pair only your own Devices with the Server. Read-only and control permissions are not separated yet; sharing one Server among several people has to wait for that feature.
+## Permission boundaries of terminal programs
 
----
+- **Clipboard writes**: programs running in a Pane (including on remote Devices) can silently write to the local clipboard via OSC 52 escape sequences. All connected windows apply the write without confirmation prompts. Programs cannot read the system clipboard.
+- **Hyperlinks**: pressing `Cmd + click` or `Ctrl + click` on a terminal link opens the URL with the OS default handler without a scheme allowlist. Programs can use OSC 8 to display text differing from the actual target URL; verify the target URL before clicking.
+- **Agent state reporting**: any process inside a Pane can emit forged Agent state events and trigger push notifications. Agent state is strictly informational for the UI and must not be used for authentication or security decisions.
+- **Remote image paste temporary files**: images pasted to a remote Device are written to a private directory on that Device. On Linux and macOS, directory permissions are `0700` and file permissions are `0600`; files are deleted when the window disconnects or the Server exits, and leftover files are cleaned up after 24 hours. On Windows, the temporary directory inherits parent folder permissions.
 
-## What programs in a terminal can do
+## Commands declared by repositories
 
-* **Writing the clipboard**: a program running in a Pane can silently overwrite this machine's clipboard with an OSC 52 escape sequence, and so can a program on a remote Device. Every connected window applies the write, with no confirmation prompt. Programs cannot read the system clipboard back.
-* **Links**: when you hold Cmd or Ctrl and click a link in the terminal, Condr opens it with the operating system's default handler, with no allowlist of URL schemes. A program can use an OSC 8 escape sequence to print a link whose visible text differs from its real target, so check the target URL before clicking.
-* **Agent state can be forged**: any process inside a Pane can construct a fake Agent state event, and with it a push notification. Agent state is only for display in the interface and must not be used for authentication or security decisions.
-* **Images pasted to a remote Device**: when you paste an image on a remote Device, the file is written to a private directory on that Device. On Linux and macOS the directory's permissions are `0700` and the file's are `0600`. The files are removed when the window disconnects or the Server process exits, and leftovers are deleted after 24 hours. On Windows that temporary directory inherits its parent folder's permissions.
+A repository's `condr.toml` can declare worktree setup, teardown and run configurations, editable by anyone with commit access to the repository.
 
----
+Condr executes only commands whose exact text has been approved on the current Server: saving in Settings, checking **Run setup** in Create Worktree, clicking **Remove** in Remove Worktree, and clicking **Run** in the prompt shown on a run configuration's first `▶` all approve the displayed commands; setup and teardown are approved separately.
 
-## Commands a repository declares
-
-A repository's `condr.toml` declares a worktree setup, a teardown and run configurations, which anyone who can commit to it can write. Condr runs one only once you approved its exact text on this Server: saving it in Settings, ticking **Run setup** in Create Worktree, **Remove** in Remove Worktree and **Run** in the question a configuration's first **▶** asks approve what they show, the setup and the teardown each on its own. When the text changes, after a pull say, it waits for your approval again, and one that changed after a dialog showed it is not run. The CLI's `--trust` approves what the file says. Approvals are kept in the Server's database, by repository folder and command text.
-
----
+If command text changes (for example after a pull), approval is required again; if the file changes after a dialog opens, execution is refused or skipped. CLI `--trust` approves the commands currently in the file. Approvals are stored in the Server database keyed by repository directory and exact command text.
 
 ## File permissions
 
-| File | Linux and macOS | Windows |
+| File | Linux and macOS permissions | Windows permissions |
 | :--- | :--- | :--- |
-| `device-key` | `0600`; refused when permissions are too broad | Only the owner and SYSTEM |
-| `config.toml`, the Session snapshot, the Server's `.stderr` file | `0600` | Inherits the parent folder's ACL |
-| `authorized-clients.json`, log files | Created with the system default umask | Inherits the parent folder's ACL |
+| `device-key` | `0600`; refused if permissions are too broad | Owner and SYSTEM only |
+| `config.toml`, Session Snapshot, `server.sqlite`, Server `.stderr` | `0600` | Inherits parent directory ACL |
+| `authorized-clients.json`, log files | System default umask | Inherits parent directory ACL |
 
-For where these files live, see [Configuration and settings](/docs/reference/configuration/).
-
----
+File storage paths are listed in [Configuration reference](/docs/reference/configuration/#storage-directories-and-files).
 
 ## Reporting security issues
 
-Do not report security flaws in a public Issue. Use GitHub's [Security › Report a vulnerability](https://github.com/condrdev/condr/security/advisories/new) for private disclosure, and include:
+Do not report security vulnerabilities in public Issues. Submit private reports through GitHub [Security › Report a vulnerability](https://github.com/condrdev/condr/security/advisories/new) including:
 
-* The exact Condr version (a release tag or Git commit hash).
-* The operating system.
-* Clear steps to reproduce the vulnerability.
-* An assessment of its impact.
+- Exact Condr version identifier (release tag or Git commit hash).
+- Operating system.
+- Reproduction steps.
+- Impact assessment.
 
-You will get a reply within 7 days. See [SECURITY.md](https://github.com/condrdev/condr/blob/main/SECURITY.md) for the full disclosure guidelines.
+Reports receive a response within 7 days. Full disclosure guidelines are in [SECURITY.md](https://github.com/condrdev/condr/blob/main/SECURITY.md).

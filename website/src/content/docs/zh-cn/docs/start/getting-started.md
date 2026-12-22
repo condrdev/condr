@@ -1,58 +1,65 @@
 ---
-title: 快速上手
-description: 安装 Condr，在统一工作区中运行并管理多 Agent 实例。
+title: 快速入门
+description: Condr 桌面应用与 Headless Server 的安装、首次设置以及第一个 Agent 的运行
 ---
 
-Condr 是一款用于集中管理与调度 Agent 命令行工具（如 Claude Code、Codex 等）的工作台。无论 Agent 运行于本地还是远程服务器，均可通过 Condr 实现统一监控与协同交互。
+Condr 用于在统一界面中管理本地与远程设备上的命令行 Agent（例如 Claude Code、Codex）。产品提供桌面应用与 Headless Server 两种形态。
 
-Condr 提供**桌面客户端**与 **Headless Server** 两种运行形态。
+## 桌面应用安装
 
-## 桌面端（推荐）
+前往 [下载页](/download/) 获取对应平台的安装包并安装启动。桌面应用内置 Server 并随应用自动启动，无需单独配置后台服务；各平台要求与升级方式见 [安装与升级](/zh-cn/docs/start/install/)。
 
-前往[下载页](/download/)获取对应平台的安装包，解压/安装后直接启动。
+## 首次设置
 
-桌面端已内置 Server 组件并默认随应用启动，无需额外配置。第一次打开时，**首次设置**（First-run setup）会分五步带你走一遍，每一步都可以跳过：
+仅在本机尚无任何 Workspace 时，首次打开桌面应用会自动弹出 **首次设置**（First-run setup）一次。对话框包含五个步骤，每一步均可跳过：
 
-1. **外观**：语言、主题、终端配色和字号，改动立即生效。
-2. **Agent**：列出这台电脑上找到的 Agent，点击 **安装 Hook**，Condr 才能捕获并监听它们的运行状态；最后一行可以发送一条测试通知，macOS 会在这时询问是否允许通知。
-3. **Workspace**：打开项目、克隆仓库或新建目录，每个都会成为一个 Workspace，可以连续添加多个。
-4. **编排**：安装 [Condr Skill](/zh-cn/docs/using/automation/)，让 Agent 学会通过 `condr` CLI 调度其他 Agent。
-5. **手机**：下载 Companion，并在这里与手机配对。
+1. **外观**（Appearance）：选择界面语言、主题、终端配色方案与字号，修改立即生效。
+2. **Agent**（Agents）：列出本机检测到的 Agent，点击 **安装 Hook**（Install hooks）安装对应 Hook，用于监听状态并在重启后恢复会话；最后一行可发送测试通知，macOS 会在此询问通知权限。
+3. **Workspace**（Workspaces）：通过打开项目、克隆仓库或新建目录添加 Workspace，可连续添加多个。
+4. **编排**（Orchestration）：安装 [Condr Skill](/zh-cn/docs/using/automation/)，使 Agent 能够通过 `condr` CLI 调度其他 Agent。
+5. **手机**（Phone）：获取手机端并与本机配对，详见 [手机端](/zh-cn/docs/using/mobile/)。
 
-关闭首次设置后，在 Workspace 的终端里直接执行 Agent 命令（例如 `claude`）即可。之后想再打开，点击起始页底部的 **首次设置**，或在搜索中查找它。
+关闭后如需再次打开首次设置，可通过起始页底部的 **首次设置**、**搜索**（Search），或在 macOS 的应用菜单中选择 **首次设置**。
+
+## 第一个 Agent
+
+关闭首次设置后，在 Workspace 的终端 Pane 中直接运行 Agent 命令（例如 `claude`）。Agent 运行、完成、出错或等待输入时，侧边栏会实时显示其状态。
 
 ## Headless Server
 
-适用于云主机、无 GUI 开发机或远程服务器环境，仅需安装 `condr` 核心 CLI：
+Headless Server 适用于云主机、无图形界面开发机或远程服务器，仅安装 `condr` CLI 与 Server。
 
-**Linux / macOS：**
+- **Linux 与 macOS**：
+
 ```sh
 curl -fsSL https://condr.dev/install.sh | sh
 ```
 
-**Windows：**
+- **Windows**：
+
 ```powershell
 irm https://condr.dev/install.ps1 | iex
 ```
 
-安装完成后，请**重开终端窗口**以加载最新的环境变量，随后启动服务：
+安装完成后，重新打开终端窗口以加载环境变量，随后启动 Server：
 
 ```sh
 condr server start
 ```
 
 :::note
-- Server 会常驻后台运行，关闭终端不会中断进程。
-- 如需连接此机器，请参阅[远程连接](/zh-cn/docs/using/remote/)。
-- 想在机器重启后自动启动 Server，执行一次 `condr server autostart on`（见[安装](/zh-cn/docs/start/install/)）。
+- Server 在后台持续运行，关闭当前终端不会停止进程。
+- 连接该设备的方法见 [远程连接](/zh-cn/docs/using/remote/)。
+- 如需在设备重启后自动启动 Server，运行 `condr server autostart on`（详见 [安装与升级](/zh-cn/docs/start/install/)）。
 :::
 
-## 深入探索
+## 后续阅读
 
-- [核心概念](/zh-cn/docs/start/concepts/)：了解 Device、Server、Workspace、Pane 与 Agent 的架构模型。
-- [Workspace、Tab 与 Pane](/zh-cn/docs/using/workspaces/)：配置多窗口分屏，结合 Git Worktree 为各 Agent 分配独立分支工作环境。
-- [Agent 集成](/zh-cn/docs/using/agents/)：查看兼容 Agent 列表、生命周期 Hook 及状态监听定义。
-- [远程连接](/zh-cn/docs/using/remote/)：通过 SSH、Direct 或 P2P 方式接入远程设备。
-- [Agent 自动化](/zh-cn/docs/using/automation/)：通过 `condr` CLI 实现 Agent 间的协同调度。
-- [CLI 参考](/zh-cn/docs/reference/cli/)：查看完整的指令与参数手册。
-- [故障排查](/zh-cn/docs/help/troubleshooting/)：常见连接中断、状态脱轨及诊断排错方案。
+- [核心概念](/zh-cn/docs/start/concepts/)：Device、Server、Session、Workspace、Tab、Pane 与 Agent 的层级模型
+- [Workspace、Tab 与 Pane](/zh-cn/docs/using/workspaces/)：Workspace 创建、Tab 与 Pane 布局以及独立窗口
+- [Worktree 与运行配置](/zh-cn/docs/using/worktrees/)：Managed Worktree 的隔离分支环境与运行配置
+- [Agent 集成](/zh-cn/docs/using/agents/)：支持的 Agent 列表、状态来源与 Hook 管理
+- [远程连接](/zh-cn/docs/using/remote/)：SSH、Direct 与 Peer-to-peer 远程接入方式
+- [Agent 编排](/zh-cn/docs/using/automation/)：通过 `condr` CLI 与 Condr Skill 实现多 Agent 协作
+- [CLI 参考](/zh-cn/docs/reference/cli/)：完整子命令与参数说明
+- [故障排查](/zh-cn/docs/help/troubleshooting/)：连接中断、状态异常与日志诊断

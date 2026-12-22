@@ -16,6 +16,7 @@ export default defineConfig({
 
   integrations: [
     starlight({
+      customCss: ['./src/styles/docs.css'],
       title: { en: 'Condr Docs', 'zh-CN': 'Condr 文档' },
       favicon: '/condr.svg',
       // The site title links to /docs/ (or /zh-cn/docs/), not the marketing home page.
@@ -29,8 +30,8 @@ export default defineConfig({
       },
       sidebar: [
         {
-          label: 'Start here',
-          translations: { 'zh-CN': '从这里开始' },
+          label: 'Introduction',
+          translations: { 'zh-CN': '入门' },
           items: [
             { slug: 'docs/start/getting-started' },
             { slug: 'docs/start/install' },
@@ -39,11 +40,13 @@ export default defineConfig({
           ],
         },
         {
-          label: 'Using Condr',
-          translations: { 'zh-CN': '使用 Condr' },
+          label: 'Guide',
+          translations: { 'zh-CN': '使用指南' },
           items: [
             { slug: 'docs/using/overview' },
             { slug: 'docs/using/workspaces' },
+            { slug: 'docs/using/worktrees' },
+            { slug: 'docs/using/terminal' },
             { slug: 'docs/using/agents' },
             { slug: 'docs/using/tasks' },
             { slug: 'docs/using/teams' },

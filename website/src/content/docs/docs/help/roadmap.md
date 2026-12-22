@@ -1,54 +1,46 @@
 ---
 title: Roadmap
-description: What Condr builds next and in what order, what waits for more feedback, the longer-term plans, and the directions it will not take.
+description: Near-term plans, pending items, longer-term plans and directions not planned for Condr
 ---
 
-This page lists what comes next; the order is the order of work, and no dates are promised. To push an item forward or ask for something new, describe your use case in [GitHub Issues](https://github.com/condrdev/condr/issues).
+This page lists planned features in order of development, without promising specific delivery dates. To support an item or propose a new feature, describe the concrete use case on [GitHub Issues](https://github.com/condrdev/condr/issues).
 
----
-
-## Next
+## Near-term plans
 
 ### Port detection
 
-When an Agent starts a dev server in a Workspace, Condr shows the ports it listens on, on its Pane and on the **Ports** page. On a remote Device, clicking one forwards it to this machine.
+When an Agent starts a development server in a Workspace, Condr lists its listening ports on the corresponding Pane and on the **Forward Ports** page. For remote Devices, clicking a port forwards it to the local machine.
 
 ### GitHub integration
 
-A Workspace shows the GitHub PR for its current branch, with the PR's state and CI check results; clicking opens it in your browser. Enter a PR number or link to check that PR out as a Managed Worktree. Once a PR is merged, Condr suggests removing its worktree but never deletes it on its own.
+Workspaces display the GitHub pull request associated with the current branch, along with PR state and CI check results; clicking opens the PR in a browser. Entering a PR number or URL checks it out as a standalone Managed Worktree. After a PR merges, Condr suggests removing the corresponding Worktree without deleting it automatically.
 
-Creating, merging and reviewing PRs stay with the Agent and `gh`.
+Creating, merging and reviewing pull requests remain with the Agent and `gh`.
 
 ### WSL distributions as Devices
 
-On Windows, a WSL 2 distribution connects as a Device of its own, so Agents running in it are recognized and report their state, and Git works on the Linux side. **Connect Remote Device** lists the distributions installed on this machine.
+On Windows, WSL 2 distributions connect as standalone Devices, allowing Agents inside them to be detected and report state while Git operates on the Linux side. **Connect Remote Device** lists distributions installed on the local machine.
 
----
+## Pending items
 
-## Waiting for more feedback
+The following items are under consideration and require more real-world use cases before formal scheduling. Workflow details can be shared in GitHub Issues.
 
-These are under consideration but need more real use cases before they are scheduled. If you need one of them, describe your use case in an Issue.
+- **Opening an external editor from Diff Pane**: open the current file directly in an external editor from Diff Pane.
+- **Starting Agents from the GUI**: list Agents installed on a Device and start one in a Pane with a click.
+- **Scheduled execution**: start an Agent on a schedule, or send prompts to a running Agent at configured times.
 
-- **Jump from a Diff Pane to your editor**: open the current file in an external editor straight from the Diff Pane.
-- **Start an Agent from the GUI**: list the Agents installed on a Device and start one in a Pane with a click.
-- **Scheduled tasks**: start an Agent on a schedule, or send a running Agent a prompt at set times.
+## Longer-term plans
 
----
+The following directions are planned after all items above and begin only when their trigger conditions are met.
 
-## Further out
-
-These will happen, but after everything above, and each waits for its own trigger.
-
-| Item | Starts when |
+| Item | Trigger condition |
 | :--- | :--- |
-| Multi-person collaboration and permissions | Several people really need to share one Server |
-| An editor | Reviewing changes often calls for quick code edits, and Open in cannot open a remote Device's files in a local editor |
-| A built-in browser | Switching between the system browser and Condr to check forwarded ports is still a frequent annoyance |
-
----
+| Multi-user collaboration and permissions | Real demand for multiple users sharing a single Server |
+| Editor | Reviewing changes frequently requires direct code edits, while remote files cannot be opened in a local editor via **Open in** |
+| Built-in browser | Switching between the system browser and Condr to view forwarded ports remains a common friction point |
 
 ## Not planned
 
-- **A web client**: Condr is a native app and does not move its control surface into a browser. Peer-to-peer connections and the mobile apps cover working away from your computer.
-- **A chat interface of its own**: Condr orchestrates native Agent CLIs. It does not rebuild the conversation loop or tie itself to one model vendor, and leaves the prompt box, model choice and voice to each CLI.
-- **Custom Agents**: Condr integrates only the Agent CLIs it officially supports, and offers no way to add another CLI through configuration or a plugin, because a CLI's state can only be trusted through a hook integration written and tested for it. To get a new CLI supported, open an Issue or a pull request.
+- **Web client**: Condr provides a native desktop client only and does not port its interface to a browser. Working away from a computer is covered by Peer-to-peer connections and the mobile app.
+- **Custom chat interface**: Condr focuses on orchestrating native Agent CLIs, does not rebuild a conversation loop, and does not bind to a specific model provider. Prompt input, model selection and voice interaction remain with each CLI.
+- **Custom Agents**: Condr integrates only officially supported Agent CLIs and does not provide configuration-based or plugin-based support for arbitrary CLIs, because reliable state detection depends on dedicated, tested Hook integrations. Open an Issue or pull request to request support for a new CLI.

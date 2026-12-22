@@ -1,69 +1,80 @@
 ---
 title: Teams
-description: Keep a set of Roles, start a Leader Agent that brings in Members of each, and let them hand results to each other instead of copying them by hand.
+description: Team and Role management, Team run startup and coordination, Team log, and command approval
 ---
 
-When one Agent writes and another reviews, or one splits the work and others each take a part, the tedious part is carrying results between them. A **Team** keeps the Roles once; a **Team run** starts its **Leader**, which brings in **Members** by Role and passes them messages through Condr. Members can be different Agents: Claude Code leading, Codex writing, another Claude Code reviewing.
+A Team stores a set of Role definitions. A Team run starts its Leader first; the Leader adds Members as needed and passes messages between them through Condr.
 
-Condr only starts the Agents, carries the messages and shows them. Who does what, and when, is the Leader's call, through the `condr` commands its Brief lists.
+## Team structure
 
-## Keeping a Team
+Members in a Team can run different Agents, such as Claude Code as the Leader, Codex for implementation, and another Claude Code for review.
 
-Open **Experts**, under **Tasks** at the top of the sidebar. It shows your Teams as cards, and under them the **Full stack** template: a Claude Code lead that brings in Codex devs, a Claude Code reviewer and a Codex tester. Choose the Device in the toolbar: each Device's Server keeps its own Teams, since its Agents run there.
+Condr starts the Agents, delivers messages and displays status. Specific delegation and scheduling are decided by the Leader through the `condr` commands listed in its Brief.
 
-A card shows its Team read-only. **Edit** turns it into a form, as **New team** and the template's **Use template** do for a new one:
+## Team management
 
-- **Name** and **Description**.
-- **Max members**: how many Members a run may have at once, the Leader included, 1 to 16.
-- **Roles**: up to eight. Each has a name (lowercase letters, digits and `-`, such as `dev` or `review`), an Agent, a **Description** the Leader reads to decide when to bring one in, and a **Prompt** its Members read. One Role is the **Leader**, first in the list; **Make Leader** is in each Role's **⋯**.
+Open **Experts** under **Tasks** near the top of the sidebar. Saved Teams on the current Device appear as cards above the **Full stack** template (Claude Code leading, adding Codex for development, Claude Code for review and Codex for testing as needed). Use the toolbar to switch Devices: each Device's Server stores its own Teams.
 
-Nothing is kept until **Save**; **Cancel** and leaving with changes ask first. The same Team is JSON in the CLI:
+- **Read-only view and editing**: Click a card to inspect a Team read-only, then click **Edit** to open the form; click **New team** or **Use template** on a template to open a new Team form.
+- **Name and description**: Enter **Name** and **Description**.
+- **Max members**: The maximum number of concurrent Members in one run, including the Leader, from 1 to 16.
+- **Roles**: Up to 8 Roles. Each Role has a name (starting with a lowercase letter, using lowercase letters, digits and `-`, and not ending in `-` followed by digits, such as `dev` or `review`), an Agent, a **Description** read by the Leader to decide when to add a Member, and a **Prompt** sent to its Members. Exactly one Role is the **Leader** and sits first; open a Role's **⋯** menu and choose **Make Leader** to change it.
+- **Save confirmation**: Nothing is written until **Save** is clicked; clicking **Cancel** or leaving with unsaved changes prompts for confirmation.
+
+From the command line, a Team is read and written as JSON:
 
 ```bash
-condr team get "full stack" > team.json   # every Role and prompt
-condr team set --file team.json            # create, or replace the one its "team" id names
+condr team get "full stack" > team.json   # includes all Roles and Prompts
+condr team set --file team.json           # create, or replace the Team named by its "team" id
 ```
 
-## Starting a run
+## Team run startup
 
-Choose **Start** on a Team's card or page, pick the Workspace, and say what to do, or leave it empty for the Task the Workspace holds. Condr switches to the run's new Tab once the Leader starts.
-
-A run also starts from the command line, by you or by an Agent:
+- **Interface entry**: Click **Start** on a Team card or detail page, select a Workspace and enter the request; when left empty, the Leader works on the Task associated with that Workspace. Once the Leader starts, Condr switches to the new Tab created for the run.
+- **Command-line entry**: Either a user or an Agent can start a run from the command line:
 
 ```bash
 condr team start "full stack" "Fix the session expiry redirect"
 ```
 
-Run inside a Pane, the run starts in that Pane's Workspace and the Pane becomes the **requester**, which Members can report back to; outside one, add `--workspace <id>`. Started from Experts or outside any Pane, a run has no requester: you talk to the Leader in its Pane, and the log shows what you sent as **You**. Condr opens a Tab named after the Team with the Leader's terminal and the **Team log** beside it, and starts the Leader on its **Brief**: the Task the Workspace holds, if any, the request, the Roles with their descriptions, and the commands. A Workspace has one run going at a time.
+When run inside a Pane, the Team run starts in that Pane's Workspace and that Pane becomes `requester`, allowing Members to report back to it; outside a Pane, pass `--workspace <id>`. A run started from **Experts** or outside any Pane has no `requester`: communication happens directly in the Leader's Pane, and user messages appear in the Team log as **You**.
 
-## What the Leader does
+Condr opens a Tab named after the Team containing the Leader's terminal beside the Team log, and instructs the Leader to read its Brief first (the Workspace's Task if any, the request, each Role with its description, and available commands). Each Workspace can have at most one active Team run at a time.
+
+## Leader commands
 
 ```bash
-condr team member add dev "Move the session check into auth/session.rs"   # brings in dev-1
-condr team send dev-1 "Also update the tests"     # one Member
-condr team send dev "Stop and report"             # every Member of a Role
-condr team send requester "Done: see the diff"    # the Pane that started the run
-condr team status                                 # Members, their state, messages waiting
-condr team member remove dev-1                    # closes its Pane
-condr team stop [--close-members]                 # ends the run; Panes stay unless asked
+condr team member add dev "Move the session check into auth/session.rs"   # add Member dev-1
+condr team send dev-1 "Also update the tests"     # send to a specific Member
+condr team send dev "Stop and report"             # send to every Member of a Role
+condr team send requester "Done: see the diff"    # send to the Pane that started the run
+condr team status                                 # show Members, states and queued messages
+condr team member remove dev-1                    # close that Member's Pane
+condr team stop [--close-members]                 # end the run; Panes stay open by default
 ```
 
-Each Member opens in a Pane of its own beside the others, up to six terminals per Tab, and reads its own Brief: its assignment, its Role's prompt and how to report, `condr team send leader "…"`. Only the Leader, or you from outside the run, brings Members in or out.
+Each Member opens in its own Pane beside the others, with up to 6 terminals per Tab. After starting, a Member reads its Brief, which contains its assignment, its Role's Prompt and how to report (`condr team send leader "…"`). Only the Leader, or a user outside the run, can add or remove Members and stop the run.
 
-**Messages** never wait on the sender: `send` returns at once. Condr types a message into its recipient when that Agent is at its prompt, all waiting messages together as one prompt, each line starting with `[team · from dev-1 (Pane 13)]`; while it works, they wait. A long message goes in a file and its line gives the path.
+All Members share the Workspace's files. Assignments should cover non-overlapping scopes, and review Members should read without modifying files. See [`condr team`](/docs/reference/cli/#team) for all commands and flags.
 
-Members share the Workspace's files. Give each its own part, and keep reviewers to reading.
+## Message delivery
 
-## The Team log
+`condr team send` does not block the sender and returns immediately. When the recipient Agent returns to its input prompt, Condr combines all queued messages into one prompt and types it in, prefixing each line with `[team · from dev-1 (Pane 13)]`; while the Agent is working, messages wait in the queue. Long messages are written to a file and the prompt line gives the file path.
 
-The Team log viewer reads like a group chat. On top are the Team and its Members, a chip each with its Agent, state and how many messages wait for it; click one to go to its Pane. Below, every message sits under its sender, starting with an @ for whom it was sent to, and a mark by its time says how delivery went: a tick once delivered, a clock while waiting, a warning when its recipient's Pane closed or the run stopped; hover it for each recipient. Your own messages have a line down their side. `condr team log` prints the same. It is kept until the Workspace's Task is archived or deleted, or, without a Task, until the Workspace closes.
+## Team log
 
-## Allowing `condr`
+The top of the Team log view displays the Team and its Members. Each Member chip shows its Agent, state and count of queued messages; clicking a chip jumps to that Member's Pane.
 
-Most Agents ask before running a command, so a Leader shows **Blocked** each time it runs `condr` until you allow it. In Claude Code, allow it once with "don't ask again", or add it to `.claude/settings.json`:
+Messages below are grouped under their sender, starting with `@` to mark recipients; messages sent by the user have a vertical bar along the left side. An icon next to the timestamp shows delivery status: a check mark for delivered, a clock for waiting, and a warning icon when undelivered because the recipient's Pane closed or the run ended; hovering shows per-recipient delivery status.
+
+Running `condr team log` prints the same content. The Team log is kept until the Workspace's Task is archived or deleted, or, when there is no Task, until the Workspace closes.
+
+## Command approval
+
+Most Agents ask for approval before running commands, causing the Leader to enter Blocked state each time it calls `condr`, until approved by the user. In Claude Code, allow the command permanently, or add the following rule to `.claude/settings.json`:
 
 ```json
 { "permissions": { "allow": ["Bash(condr team:*)"] } }
 ```
 
-Other Agents have their own command-approval settings; allow `condr team` there. Messages reach an Agent only when Condr knows it is at its prompt, so install its hooks (`condr agent hooks install <agent>`) unless it reports its own state; `team start` and `member add` warn when they are missing.
+Other Agents have their own command-approval settings where `condr team` can be allowed. Condr delivers messages only when it knows an Agent is back at its input prompt, so Agents that do not report their own state require Hooks (`condr agent hooks install <agent>`; see [Agent integrations](/docs/using/agents/#state-sources-and-hooks)). When Hooks are missing, `condr team start` and `condr team member add` emit a warning.

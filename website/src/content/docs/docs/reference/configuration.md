@@ -1,56 +1,60 @@
 ---
-title: Configuration and settings
-description: The full guide to configuring Condr, covering Settings and config.toml, every configuration key, environment variables and storage paths on each platform.
+title: Configuration reference
+description: Settings interface, config.toml keys, repository configuration files, environment variables and storage directories by platform
 ---
 
-Condr's configuration is layered:
-* **Client settings**: control the front end's appearance and interaction, and apply to the current machine only.
-* **Server settings**: control terminal instances, worktrees and remote connection policy, and apply to the host Device that runs the Server.
-* **Machine-wide settings**: apply to the whole machine and are read by every Condr process on it, such as the proxy.
+Condr organizes configuration into three layers:
 
-All settings are stored in `config.toml`, which you can modify in the graphical interface or edit directly.
+- **Client settings**: interface appearance and interaction behavior, applying to the current Device only.
+- **Server settings**: terminals, worktrees and remote connections, applying to the Device running the Server.
+- **Machine-wide settings**: shared across the entire machine and read by every Condr process on it, such as proxy configuration.
 
----
+All three layers live in the same `config.toml` file and can be edited through Settings or directly in the file.
 
-## Settings
+## Settings interface
 
-* **Shortcut**: `Cmd + ,` on macOS, `Ctrl + ,` on Windows and Linux, from any window. Settings covers the main window; **Back**, `Esc` or the same shortcut return to what it showed.
-* **Auto-save**: changes are written to `config.toml` immediately. A text field writes when it loses focus, when you press Enter or when you click **Save**. A setting that differs from its default has a reset button beside it.
+- **Opening and closing**: press `Cmd + ,` on macOS (`Ctrl + ,` on Windows and Linux) from any window. Settings covers the main window; click **Back**, press `Esc`, or press the shortcut again to return.
+- **Saving**: option changes write to `config.toml` immediately. Text fields write on focus loss, `Enter`, or clicking **Save**. Any setting that differs from its default shows a reset button beside it.
 
-The navigation has two sections. **App** holds this machine's own pages, the same whichever Device is picked. **Device** holds one Device's pages, picked at its top (this machine whenever Settings opens); the dot beside the picker shows the connection and, on hover, how this machine reaches it. A Device that is not connected shows no pages until it connects.
+Navigation has two sections. **App** holds pages for the local Client and stays the same regardless of the selected Device. **Device** holds pages for the Device chosen in the picker at the top of the section (defaulting to the local machine whenever Settings opens); the dot beside the picker indicates connection status, and hovering shows the connection method. Disconnected Devices display no pages until connected.
 
-| Page | Section | Description |
+| Page | Section | Contents |
 | :--- | :--- | :--- |
-| **Appearance** | App | Theme (follow system, light or dark), terminal fonts, the terminal colors for dark and for light mode, which the whole interface takes its colors from, and syntax highlighting and font sizes for Preview and Diff |
-| **Notifications** | App | System notification toggle and test notification button |
-| **Power** | App | Keep display awake (mirrors the coffee cup icon in the sidebar footer) |
-| **Shortcuts** | App | Rebind or remove the window shortcuts, choose **Option as Meta** on macOS, and the terminal's own keys (read-only) |
-| **Developer** | App | Frame rate display toggle and quick-access buttons for application, config, data, state and log directories |
-| **Licenses** | App | Open-source dependencies and license details |
-| **About** | App | Version details and updates: where the check stands with its next step (Check, Install, Retry or View), the automatic check toggle and the update channel |
-| **General** | Device | **Status**: version, uptime, session metrics (Workspace and Pane counts) and recent errors. **Terminal**: default shell for new Panes (defaults to the system environment if left blank) and the **Shell integration** switch. **Restart Condr** below them |
-| **Network** | Device | Proxy settings for Peer-to-peer connections and update checks: **System**, **None** or **Manual** with a custom URL |
-| **Pair device** | Device | **Pair**: click **Show pairing code**. The card shows the steps for another computer, which opens **Connect Remote Device**, chooses **Peer-to-peer** or **Direct** and enters the one-time pairing code (with a copy button after it), and beside them a QR code that Condr on a phone scans; **New code** replaces them, **Copy link** copies the link they stand for, and all of them expire after 10 minutes. The card names the device once it pairs. With both Peer-to-peer and Direct on, choose the same one as the other computer; the QR code and the link follow the choice. Direct also shows the host and port to enter: the host is an address this computer offers, picked from the field's list or typed. When Condr Cloud is out of reach, Peer-to-peer shows no pairing code and the steps say to paste the link instead. **Devices**: paired Devices with online ones first, each with **Revoke**. **Connections**: the **Peer-to-peer** and **Direct** switches, Direct's listen address, and **Restart Condr** while a change waits for a restart |
-| **Agent integrations** | Device | View hook status for each Agent, with one-click options to install, update or remove them |
-| **Workspaces** | Device | A list of the Device's Workspaces that are Git repositories; click one to edit the ignored files a new worktree copies (`.worktreeinclude`), its setup and teardown (`condr.toml`), and its run configurations. **Save** (`Cmd/Ctrl + S`) under them writes them and approves the commands, **Cancel** drops the edits; leaving it with unsaved edits asks first |
+| **Appearance** | App | Interface language, theme (System, Light, Dark), terminal font, separate dark and light terminal color schemes (which derive interface colors), and syntax highlighting and font size for the Preview Pane and Diff Pane |
+| **Sidebar** | App | Visibility toggles for top entries in the left sidebar (Search, Tasks, Experts, Forward Ports) |
+| **Notifications** | App | System notifications switch and test notification button |
+| **Power** | App | **Keep the screen awake** switch, synchronized with the footer icon in the sidebar |
+| **Shortcuts** | App | Rebinding or clearing window shortcuts, configuring **Option as Meta** on macOS, and a read-only list of terminal keys |
+| **Developer** | App | **FPS monitor** switch and buttons to open the application, config, data, state and log directories |
+| **Licenses** | App | Third-party open-source dependencies and their licenses |
+| **About** | App | Version information and updates: current status and next action (Check, Install, Retry or View), automatic check switch and update channel |
+| **General** | Device | **Status**: version, uptime, Session counts and recent errors. **Terminal**: default shell for new Panes (empty uses the system default) and **Shell integration** switch. **Startup**: **Start Condr at login** (**Start Condr at boot** on Linux). **Restart Condr** sits at the bottom. |
+| **Network** | Device | Proxy used by the Device for Peer-to-peer connections and update checks: **System**, **None** or **Manual** with a proxy URL |
+| **Pair device** | Device | **Pair**: pairing code, QR code and pairing link generation (details below). **Devices**: paired Devices with online entries first, each offering **Revoke**. **Connections**: **Peer-to-peer** and **Direct** switches, Direct listen address, and **Restart Condr** when changes await a restart. |
+| **Agent integrations** | Device | Status of Condr Skill and Agent Hooks, with install, update and uninstall actions |
+| **Workspaces** | Device | List of Workspaces on the Device that belong to Git repositories; opening one edits `.worktreeinclude`, `condr.toml` Setup and Teardown, and run configurations. **Save** (`Cmd + S` or `Ctrl + S`) writes the files and approves the commands, **Cancel** discards edits, and leaving with unsaved edits prompts first. |
 
-> **Access restriction**: when connected over Direct or P2P, settings that affect how other Devices connect to that Device (the proxy under `Network` and everything under **Connections** on `Pairing`, including **Restart Condr**) are disabled to prevent accidental disconnection. Hover over any disabled option to view details. Change them on the Device itself or over SSH. All other settings remain editable, including **Show pairing code** and **Remove** (for any Device except the one currently in use).
+Under **Pair** on the **Pair device** page, clicking **Show pairing code** displays the following:
 
----
+- The left side lists steps for another computer: open **Connect Remote Device**, select **Peer-to-peer** or **Direct**, and enter the one-time pairing code (with a copy button beside it); the right side shows the QR code for the mobile app.
+- Clicking **New code** generates a fresh set, and clicking **Copy link** copies the underlying link; the pairing code, QR code and link all expire after 10 minutes. Once a Device pairs, the card shows its name.
+- When both Peer-to-peer and Direct are enabled, the card lets the pairing method be switched, updating the QR code and link accordingly. Direct also shows the host and port to enter, where the host can be selected from the list or typed manually. When Condr Cloud is unreachable, Peer-to-peer omits the pairing code and shows link-pasting steps instead.
+
+:::note
+When connected to a remote Device over Direct or Peer-to-peer, settings that could break the current connection (proxy under **Network**, and all items under **Connections** on **Pair device**, including **Restart Condr**) are disabled, with hover tooltips explaining why. Change those settings on the Device itself or over SSH. All other settings remain editable, including **Show pairing code** and **Revoke** for any Device other than the current connection.
+:::
 
 ## The `config.toml` file
 
-The GUI client, the background Server and the `condr` CLI share the `config.toml` in the config directory (see [Storage directories and files](#storage-directories-and-files)). Every field is optional and falls back to its built-in default when absent.
+The desktop app, Server and `condr` CLI share `config.toml` in the config directory (see [Storage directories and files](#storage-directories-and-files)). Every key is optional and falls back to its built-in default when omitted.
 
-* **Writing**: Condr takes a file lock when writing the config to avoid concurrent writes, and keeps your comments and layout intact.
-* **When changes apply**:
-  * Changes made in the GUI apply immediately, except for the **Connections** options on the `Pair device` page and the Peer-to-peer proxy.
-  * After editing `[client]` or its sub-tables manually, restart the GUI window.
-  * After editing `[server]` or its sub-tables manually, run `condr server restart` in a terminal.
-  * After editing `[network]` manually, perform both steps.
-* **Error fallback**: if the file has a syntax or parse error, Condr reports it in the window and runs on the full set of defaults. Until the error is fixed, changes made in the UI cannot be saved.
-
----
+- **Concurrent writes**: Condr reads and writes `config.toml` under a cross-process file lock and preserves existing comments and formatting.
+- **When changes apply**:
+  - Changes made in Settings usually take effect immediately, except for **Connections** on **Pair device** and the Peer-to-peer proxy.
+  - Manual edits to `[client]` and its sub-tables take effect after restarting the window.
+  - Manual edits to `[server]` and its sub-tables take effect after running `condr server restart` in a terminal.
+  - Manual edits to `[network]` require both steps.
+- **Syntax error handling**: when `config.toml` contains a syntax or parse error, the window reports the error and falls back to defaults. Until the syntax is fixed and Condr is restarted, Device list changes made in the interface are not saved.
 
 ## Client keys
 
@@ -65,14 +69,33 @@ keep_awake = false
 fps_monitor = false
 ```
 
-| Key | Type / values | Default | Description |
-| --- | --- | --- | --- |
-| `appearance` | `system` / `light` / `dark` | `dark` | Interface color mode. An invalid value falls back to `dark` |
-| `language` | `en` / `zh-CN` | unset | Interface language. Unset follows the system's preferred languages: Simplified Chinese shows Chinese, anything else English. An invalid value counts as unset |
-| `notifications` | bool | `true` | System notifications when an Agent finishes a task or needs your confirmation, when a program asks for one (OSC 9 or 777), and when a long shell command ends in a Pane you are not looking at |
-| `keep_awake` | bool | `false` | Keep the screen on, and stop the system from sleeping when idle |
-| `fps_monitor` | bool | `false` | Overlay the live frame rate and resource usage on the interface |
-| `editor` | string | Empty | The editor last used through **Open in**, also the global default (written and maintained by Condr) |
+| Key | Type or values | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `appearance` | `system` / `light` / `dark` | `dark` | Interface theme mode; invalid values fall back to `dark` |
+| `language` | `en` / `zh-CN` | Unset | Interface language. When unset, follows the system preferred languages: Simplified Chinese shows Chinese, and all others show English; invalid values are treated as unset. |
+| `notifications` | bool | `true` | System notifications toggle covering finished or blocked Agents, program notification requests (OSC 9 or 777), and long-running commands finishing in unfocused Panes |
+| `keep_awake` | bool | `false` | Keeps the screen awake and prevents idle system sleep |
+| `fps_monitor` | bool | `false` | Overlays live frame rate and resource usage on the interface |
+| `editor` | string | Empty | Name of the editor last used via **Open in**, also serving as the default editor (maintained automatically by Condr) |
+
+### `[client.sidebar]` sidebar entries
+
+```toml
+[client.sidebar]
+search = true
+tasks = true
+experts = true
+ports = true
+```
+
+| Key | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `search` | bool | `true` | **Search** entry |
+| `tasks` | bool | `true` | **Tasks** entry |
+| `experts` | bool | `true` | **Experts** entry |
+| `ports` | bool | `true` | **Forward Ports** entry |
+
+Setting a key to `false` hides the corresponding entry without affecting the feature itself.
 
 ### `[client.terminal]` terminal display
 
@@ -85,15 +108,15 @@ light_color_scheme = "Catppuccin Latte"
 macos_option_as_meta = "left"
 ```
 
-| Key | Type / values | Default | Description |
-| --- | --- | --- | --- |
-| `font_family` | string | `JetBrains Mono NL`, bundled with Condr | The font terminals and the interface's monospace text render with, as the **Font** dropdown lists the families installed. Empty uses the default. A family that is not installed, or on Linux one whose embedded bitmaps Linux cannot draw, renders with the default and stays saved; Settings says so under the dropdown |
-| `font_size` | 6 ~ 72 | The interface's base monospace size | In pixels. Fractions are rounded, and out-of-range values are clamped to the nearest bound |
-| `dark_color_scheme` | string | Empty | The terminal colours in dark mode: a built-in iTerm2 scheme name, matching the **Dark colors** dropdown exactly. The whole interface takes its colours from it while dark mode shows. Empty, unrecognized or light schemes use the default dark palette. Programs that ask the terminal for its colours (OSC 10/11, or whether it is dark or light) get the scheme of the mode showing; with several desktops on one Device, the last to connect, change its scheme or switch modes decides |
-| `light_color_scheme` | string | Empty | The same for light mode, from the **Light colors** dropdown. Empty, unrecognized or dark schemes use GitHub Light Default |
-| `macos_option_as_meta` | `off` / `left` / `right` / `both` | `off` | macOS only: which `Option` key sends Meta (`Esc` and the key) instead of typing a character. An invalid value counts as `off`. See [Option as Meta](/docs/reference/keybindings/#option-as-meta) |
+| Key | Type or values | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `font_family` | string | `JetBrains Mono NL` (bundled with Condr) | Font family for terminals and monospace interface text, matching the **Font** dropdown. Empty uses the default font; an uninstalled family, or on Linux a family whose embedded bitmaps cannot be rendered, renders with the default font while keeping the saved value and showing a notice under the dropdown. |
+| `font_size` | 6 ~ 72 | Base interface monospace size | Size in pixels; floating-point values round to the nearest integer, and out-of-range values clamp to the bounds |
+| `dark_color_scheme` | string | Empty | Terminal Color Scheme in dark mode, matching an entry in **Dark colors**. Interface colors in dark mode derive from this scheme; empty, unrecognized or light schemes fall back to the default dark palette. Programs querying terminal colors (OSC 10/11 or light/dark mode) receive the active mode's scheme; when multiple desktop clients connect to one Device, the last to connect, change schemes or switch modes takes precedence. |
+| `light_color_scheme` | string | Empty | Terminal Color Scheme in light mode, matching an entry in **Light colors**; empty, unrecognized or dark schemes fall back to GitHub Light Default |
+| `macos_option_as_meta` | `off` / `left` / `right` / `both` | `off` | macOS only: selects which `Option` key sends Meta (`Esc` plus the key) instead of typing a character; invalid values fall back to `off`, see [Option as Meta](/docs/reference/keybindings/#option-as-meta) |
 
-### `[client.code]` code views (Preview / Diff)
+### `[client.code]` code views
 
 ```toml
 [client.code]
@@ -101,10 +124,10 @@ theme = "Dracula"
 font_size = 14
 ```
 
-| Key | Type / values | Default | Description |
-| --- | --- | --- | --- |
-| `theme` | string | Empty | The syntax highlight theme, matching an **Appearance › Syntax** option. When empty or unrecognized, a light interface uses GitHub Light and a dark one uses GitHub Dark |
-| `font_size` | 6 ~ 72 | The interface's base monospace size | The font size of code views, with the same bounds and rounding as the terminal |
+| Key | Type or values | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `theme` | string | Empty | Syntax highlight theme for Preview Pane and Diff Pane, matching an **Appearance › Syntax** option; when empty or unrecognized, light mode uses GitHub Light and dark mode uses GitHub Dark |
+| `font_size` | 6 ~ 72 | Base interface monospace size | Font size for code views, using the same bounds and rounding rules as terminal font size |
 
 ### `[client.keybindings]` window shortcuts
 
@@ -114,23 +137,23 @@ split-right = ["cmd-d", "cmd-\\"]
 toggle-zoom = []
 ```
 
-Each entry replaces one action's default keys on this platform; `[]` leaves it no key, and an action without an entry keeps its defaults. **Settings › Shortcuts** writes here, and only what differs from the defaults.
+Each entry replaces an action's default keys on the current platform; `[]` clears all keys, and omitted actions keep their defaults. **Settings › Shortcuts** writes to this table and stores only entries that differ from the defaults.
 
-* **Keys**: `cmd`, `ctrl`, `alt` and `shift` joined to a key with `-`, such as `cmd-shift-d`, `alt-shift-=` or `f6`. On Windows and Linux, `cmd` is the Windows or Super key.
-* **Taking a key**: an entry takes its keys from any action's defaults. When two entries name the same key, the one earlier in the list below keeps it.
-* **Left out**: a key that does not parse, has no `cmd`, `ctrl` or `alt` and is not an F-key, or is one of macOS's own (`cmd-q`, `cmd-h`, `cmd-alt-h`, `cmd-m`, `cmd-ctrl-f`). The rest of the entry still applies, and the Shortcuts page says why under the action. A value that is not a list keeps the defaults.
-* Restart the client after editing this table by hand.
+- **Key syntax**: join modifiers (`cmd`, `ctrl`, `alt`, `shift`) and a key with `-`, such as `cmd-shift-d`, `alt-shift-=` or `f6`. On Windows and Linux, `cmd` refers to the Windows or Super key.
+- **Conflict resolution**: a configured key is removed from any action's defaults. When two entries specify the same key, the action listed earlier in the table below keeps it.
+- **Ignored keys**: unparseable keys, keys without `cmd`, `ctrl` or `alt` (unless an F-key), and macOS system-reserved chords (`cmd-q`, `cmd-h`, `cmd-alt-h`, `cmd-m`, `cmd-ctrl-f`) are ignored. Other keys in the same list remain active, and **Shortcuts** explains the reason under the action. Non-list values keep defaults.
+- **Applying edits**: restart the window after editing this table manually.
 
-| Group | Names |
-| --- | --- |
-| Application | `open-settings`, `toggle-sidebar`, `toggle-right-sidebar`, `open-git-graph`, `search-actions`, `go-to`, `go-back`, `go-forward` |
+| Group | Action names |
+| :--- | :--- |
+| Application | `open-settings`, `open-first-run-setup`, `toggle-sidebar`, `toggle-right-sidebar`, `open-git-graph`, `toggle-tasks`, `toggle-experts`, `toggle-ports`, `new-task`, `search-actions`, `go-to`, `go-back`, `go-forward` |
 | Devices | `connect-remote-device`, `reconnect-device` |
-| Workspaces | `next-workspace`, `previous-workspace`, `new-workspace`, `rename-workspace`, `close-workspace` |
+| Workspaces | `next-workspace`, `previous-workspace`, `new-workspace`, `rename-workspace`, `run`, `edit-run-configurations`, `close-workspace` |
 | Agents | `next-agent`, `previous-agent` |
 | Tabs | `new-tab`, `next-tab`, `previous-tab`, `rename-tab`, `close-tab`, `go-to-tab-1` … `go-to-tab-9` |
 | Panes | `find`, `split-right`, `split-down`, `close-pane`, `toggle-zoom`, `focus-left`, `focus-right`, `focus-up`, `focus-down`, `resize-left`, `resize-right`, `resize-up`, `resize-down`, `swap-left`, `swap-right`, `swap-up`, `swap-down` |
 
-The Devices group, Rename and Close for Workspaces and Tabs, New workspace and the Pane swaps have no key until you give them one. `Shift` pressed twice, which opens [Search](/docs/reference/keybindings/#search), is not in this table and cannot be changed.
+`open-first-run-setup`, `open-git-graph`, `toggle-tasks`, `toggle-experts`, `toggle-ports`, `new-task`, `go-back`, `go-forward`, `run`, `edit-run-configurations`, all actions in Devices, creating/renaming/closing Workspaces, renaming/closing Tabs and all Pane swaps have no default keys and must be bound manually. Pressing `Shift` twice to open [Search](/docs/reference/keybindings/#search) is not in this table and cannot be changed.
 
 ### `[client.updates]` software updates
 
@@ -140,10 +163,10 @@ auto_check = true
 channel = "stable"
 ```
 
-| Key | Type / values | Default | Description |
-| --- | --- | --- | --- |
-| `auto_check` | bool | `true` | Check for updates automatically (first 5 seconds after the client starts, then every 5 hours). On macOS and Windows a newer version also downloads in the background; nothing installs until you click **Install** |
-| `channel` | `stable` / `nightly` | The installed build's channel | Which release stream to follow, in the window and for `condr server upgrade`. See [release channels](/docs/start/install/#release-channels) for how they differ |
+| Key | Type or values | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `auto_check` | bool | `true` | Automatic update checks (first check 5 seconds after startup, then every 5 hours). On macOS and Windows, newer builds download in the background and nothing installs until **Install** is clicked. |
+| `channel` | `stable` / `nightly` | Channel of the current build | Update channel followed by the desktop app and `condr server upgrade`; see [Update channels](/docs/start/install/#update-channels) |
 
 ### `[[client.servers]]` remote Device list
 
@@ -157,13 +180,15 @@ name = "home"
 address = "tcp://<device key>@192.168.1.20:2637"
 ```
 
-An array of tables manages the remote Devices:
+An array of tables stores saved remote Devices:
 
-* `name`: the Device's name in the sidebar, which `condr --device <name>` also uses to route a command.
-* `address`: the connection URI, starting with `ssh://`, `tcp://` or `p2p://` (without the one-time invite secret). See [Remote connections](/docs/using/remote/) for each protocol's format.
-* `auto_connect`: whether the GUI connects the Device when it starts, `true` when absent. Disconnecting a Device writes `auto_connect = false`, so the next launch leaves it disconnected; connecting it again removes the key.
+- `name`: Device name shown in the sidebar and targeted by `condr --device <name>`.
+- `address`: connection address starting with `ssh://`, `tcp://` or `p2p://` (without a one-time invite). Format details are in [Remote connections](/docs/using/remote/).
+- `auto_connect`: whether the desktop app connects automatically at startup; defaults to `true`. Disconnecting manually writes `auto_connect = false` so the next launch stays disconnected; reconnecting removes the key.
 
-> The GUI maintains and persists this list; the CLI only reads it. When one entry's URI fails to parse, Condr skips it and reports an error, and the other Devices connect as usual.
+:::note
+This list is maintained automatically by the desktop app and read-only for the CLI. If one entry's address fails to parse, Condr skips that entry, reports an error, and connects the remaining Devices normally.
+:::
 
 ### `[[client.editors]]` external editors
 
@@ -173,18 +198,16 @@ name = "Helix"
 command = ["hx"]
 ```
 
-Registers an external program in the **Open in** submenu of the context menu:
+Adds an external editor to the **Open in** menu:
 
-* `name`: the label shown in the menu.
-* `command`: the program and its leading arguments. When Condr launches it, the target file or directory path is passed as the last argument.
+- `name`: label shown in the menu.
+- `command`: executable and fixed leading arguments; the target file or directory path is appended as the final argument on launch.
 
-Restart the client after editing this table by hand. Condr records each project's choice in `[[client.workspace_editors]]` (runtime storage; editing it by hand is not recommended). For more examples, see [Shortcuts and preferences](/docs/using/preferences/#add-an-external-editor-open-in).
-
----
+Manual edits take effect after restarting the window. Per-project editor selections are stored in `[[client.workspace_editors]]` (maintained automatically by Condr; manual editing is not recommended). See [External editors](/docs/using/preferences/#external-editors) for examples.
 
 ## Server keys
 
-The Server loads its configuration only on a cold start. After editing it by hand, run `condr server restart` to reload it.
+Server configuration is read on startup. Run `condr server restart` after manual edits to apply changes.
 
 ### `[server]` network listening
 
@@ -193,9 +216,9 @@ The Server loads its configuration only on a cold start. After editing it by han
 listen = "0.0.0.0:2637"
 ```
 
-| Key | Type / format | Default | Description |
-| --- | --- | --- | --- |
-| `listen` | `IP:PORT` | Empty | An extra TCP listen address for Direct connections (a plain IP address; host names are not resolved). When unset, the Server does not listen on TCP and accepts only local socket connections. `condr server start --listen` writes this key back |
+| Key | Type or format | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `listen` | `IP:PORT` | Empty | Extra TCP listen address for Direct connections (must be an IP address; hostnames are not resolved). When empty, the Server does not listen on TCP and accepts local socket connections only; `condr server start --listen` writes this key. |
 
 ### `[server]` worktree location
 
@@ -204,23 +227,23 @@ listen = "0.0.0.0:2637"
 worktree_root = "~/worktrees"
 ```
 
-| Key | Type / format | Default | Description |
-| --- | --- | --- | --- |
-| `worktree_root` | path | Empty | The root directory that holds every Git worktree |
+| Key | Type or format | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `worktree_root` | path | Empty | Default root directory for Managed Worktrees |
 
-How `worktree_root` is written decides where worktrees go on disk:
+Path form determines the resulting directory structure:
 
-| Mode | Rule | Layout |
-| --- | --- | --- |
-| **Unset** | Next to each repository | `<repo>.worktrees/<branch>` |
-| **Absolute path / starts with `~`** | Gathered under the given root | `<root>/<repo>/<branch>` |
-| **Relative path** | Inside each repository's root | `<repo>/<root>/<branch>` |
+| Path form | Resolution rule | Directory example |
+| :--- | :--- | :--- |
+| Unset | Beside the repository directory | `<repo>.worktrees/<branch>` |
+| Absolute path or starting with `~` | Grouped by repository under the specified root | `<root>/<repo>/<branch>` |
+| Relative path | Inside each repository's root | `<repo>/<root>/<branch>` |
 
-*Note: characters in the branch name other than letters, digits, `.`, `_` and `-` become `-`. With the example above, branch `feat/login` of repository `my-app` maps to `~/worktrees/my-app/feat-login`.*
+Characters in the branch name other than letters, digits, `.`, `_` and `-` are replaced with `-`. With the example above, branch `feat/login` of repository `my-app` maps to `~/worktrees/my-app/feat-login`.
 
-This is where `condr worktree create` puts a worktree, and where Create Worktree's **Location** starts; after that the GUI remembers where you last put each repository's worktrees.
+`condr worktree create` places new worktrees using this rule; **Location** in the Create Worktree dialog starts from this path, after which the desktop app remembers the last chosen location per repository.
 
-### `[server.p2p]` peer-to-peer connections
+### `[server.p2p]` Peer-to-peer connections
 
 ```toml
 [server.p2p]
@@ -228,8 +251,8 @@ enabled = true
 ```
 
 | Key | Type | Default | Description |
-| --- | --- | --- | --- |
-| `enabled` | bool | `false` | Enable P2P connections through NATs. `condr server start --p2p` sets it to `true` |
+| :--- | :--- | :--- | :--- |
+| `enabled` | bool | `false` | Enables Peer-to-peer; `condr server start --p2p` writes `true` |
 
 ### `[server.terminal]` terminal environment
 
@@ -240,17 +263,15 @@ shell_integration = true
 ```
 
 | Key | Type | Default | Description |
-| --- | --- | --- | --- |
-| `shell` | path | Empty | The executable new Panes start. When empty, Unix-like systems read `$SHELL`, and Windows tries `pwsh.exe`, `powershell.exe` and `%ComSpec%` in that order |
-| `shell_integration` | bool | `true` | Load Condr's [shell integration](/docs/using/preferences/#shell-integration) into zsh, bash and fish, and PowerShell and Git Bash on Windows. Applies to new Panes |
+| :--- | :--- | :--- | :--- |
+| `shell` | path | Empty | Default shell executable for new Panes. When empty, Unix reads `$SHELL`, and Windows checks `pwsh.exe`, `powershell.exe` and `%ComSpec%` in order. |
+| `shell_integration` | bool | `true` | Loads [Shell integration](/docs/using/terminal/#shell-integration) into zsh, bash, fish, and PowerShell and Git Bash on Windows; applies to subsequent new Panes |
 
-A shell changed under **Settings › General** applies right away: the next new Pane uses it, with no Server restart.
-
----
+Changing the default shell under **Settings › General** takes effect immediately for new Panes without restarting the Server.
 
 ## Machine-wide keys
 
-Tables without a `client` or `server` prefix apply to all Condr processes on the machine. In the GUI, they are managed through that machine's Server just like Server settings.
+Tables without a `client` or `server` prefix are shared by every Condr process on the machine. In Settings, they are modified through that machine's Server in the same way as Server settings.
 
 ### `[network.proxy]` proxy
 
@@ -260,74 +281,83 @@ mode = "manual"
 url = "http://user:password@proxy:8080"
 ```
 
-| Key | Type / values | Default | Description |
-| --- | --- | --- | --- |
-| `mode` | `system` / `none` / `manual` | `system` | `system` checks `HTTPS_PROXY` (or `ALL_PROXY`) and `NO_PROXY`, then falls back to Windows or macOS system proxy settings. `none` disables proxies entirely. `manual` uses the `url` value |
-| `url` | `http://` or `https://` URL | Empty | The proxy URL used in `manual` mode, including `user:password@` if authentication is required. Retained when switching to other modes. An empty `url` in `manual` mode disables proxying |
+| Key | Type or values | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `mode` | `system` / `none` / `manual` | `system` | `system` checks `HTTPS_PROXY` (or `ALL_PROXY`) and `NO_PROXY` first, then falls back to Windows or macOS system proxy settings; `none` disables proxying; `manual` uses `url` |
+| `url` | `http://` or `https://` URL | Empty | Proxy address used in `manual` mode, optionally including `user:password@` for authentication. Retained when switching modes; an empty `url` in `manual` mode disables proxying. |
 
-Proxy settings apply to the Server's connection to the Condr relay for Peer-to-peer networking to update checks and downloads in the window, and to `condr server upgrade`. Peer-to-peer applies changes when the Server restarts; the window applies them immediately.
+Proxy settings apply to the Server's Peer-to-peer relay connections, update checks and downloads in the desktop app, and `condr server upgrade`. Peer-to-peer requires a Server restart to apply changes; the desktop app applies them immediately.
 
----
+## Repository configuration files
+
+The root directory of a Git repository can contain two repository-level files for Managed Worktree preparation and run configurations:
+
+- `condr.toml`: declares `[worktree]` `setup` and `teardown` commands, `[run]` run configurations, and Windows overrides `[windows.worktree]` and `[windows.run]`.
+- `.worktreeinclude`: lists Git-ignored files to copy into new worktrees using `.gitignore` pattern syntax.
+
+See [condr.toml](/docs/using/worktrees/#condrtoml) for the complete format and behavior.
 
 ## Environment variables
 
 | Variable | Description |
-| --- | --- |
-| `CONDR_LOG` | Log filter in `tracing` EnvFilter syntax (such as `debug` or `condr_server=trace`). Default: `warn,condr_core=info,condr_client=info,condr_host=info,condr_server=info,condr_gui=info` |
-| `CONDR_LOG_DIR` | A custom log directory |
-| `CONDR_CONFIG_DIR` | A custom config directory |
-| `CONDR_DATA_DIR` | A custom data directory |
-| `CONDR_STATE_DIR` | A custom state directory (the window state and the Session Snapshots) |
-| `CONDR_RUNTIME_DIR` | A custom runtime directory (the local Server's default socket and the window's single-instance lock) |
-| `CONDR_SOCKET_PATH` | A custom IPC path for the local Server (a Unix domain socket or a Windows named pipe) |
-| `CONDR_DEVICE` | The default target for `--device` |
-| `CONDR_VERSION` | The version the install script fetches (such as `nightly` or `v0.1.0`) |
-| `CONDR_INSTALL_DIR` | Where the install script and `condr server install` put the binary |
-| `CONDR_INSTALL_ARGS` | Extra arguments the Windows install script passes to `condr server install` (such as `--force`) |
+| :--- | :--- |
+| `CONDR_LOG` | Log filter in `tracing` EnvFilter syntax (such as `debug` or `condr_server=trace`). Default: `warn,condr_core=info,condr_client=info,condr_host=info,condr_server=info,condr_gui=info,iroh::net_report=error` |
+| `CONDR_LOG_DIR` | Custom log directory |
+| `CONDR_CONFIG_DIR` | Custom configuration directory |
+| `CONDR_DATA_DIR` | Custom persistent data directory |
+| `CONDR_STATE_DIR` | Custom state directory (window state and Session Snapshots) |
+| `CONDR_RUNTIME_DIR` | Custom runtime directory (local Server default socket and single-instance lock for the desktop app) |
+| `CONDR_SOCKET_PATH` | Custom local IPC path for the local Server (Unix domain socket or Windows named pipe) |
+| `CONDR_DEVICE` | Default target Device name for `--device` |
+| `CONDR_VERSION` | Version downloaded by the install script (such as `nightly` or `v0.1.0`) |
+| `CONDR_INSTALL_DIR` | Target binary directory for the install script and `condr server install` |
+| `CONDR_INSTALL_ARGS` | Extra arguments passed by the Windows install script to `condr server install` (such as `--force`) |
 
-> **Inherited environment**: the Server inherits the full environment of the process that starts it, and never reads shell profiles itself. For example, `CONDR_LOG=debug condr server restart` in a terminal restarts the Server with debug logging. After changing `.zshrc` or `.bashrc`, run `condr server restart` in a terminal that has loaded the new profile; **Restart Condr** in Settings keeps the old Server's environment.
+:::note
+The Server inherits the environment variables of the process that starts it and does not read shell profiles on its own. Running `CONDR_LOG=debug condr server restart` in a terminal restarts the Server with debug logging. After editing `.zshrc` or `.bashrc`, run `condr server restart` in a terminal that has loaded the updated profile; **Restart Condr** in Settings retains the previous Server's environment.
+:::
 
-For the variables set in every Pane, see [Agent automation](/docs/using/automation/).
-
----
+Environment variables injected into every Pane are listed in [Agent orchestration](/docs/using/automation/).
 
 ## Storage directories and files
 
 ### Directories by platform
 
 | Category | Linux | macOS | Windows |
-| --- | --- | --- | --- |
-| **Config** (`config.toml`) | `~/.config/condr` | `~/Library/Application Support/condr` | `%APPDATA%\condr` |
-| **Data** (Device key pair, paired list) | `~/.local/share/condr` | `~/Library/Application Support/condr` | `%LOCALAPPDATA%\condr` |
-| **State** (Session snapshot) | `~/.local/state/condr` | `~/Library/Application Support/condr` | `%LOCALAPPDATA%\condr` |
-| **Logs** | `~/.local/state/condr` | `~/Library/Logs/condr` | `%LOCALAPPDATA%\condr` |
-| **Runtime** (socket / temporary files) | `$XDG_RUNTIME_DIR/condr` | `$TMPDIR/condr` | `%LOCALAPPDATA%\condr\runtime` |
-| **Binary** (the `condr` program) | `~/.local/opt/condr` | `~/.local/opt/condr` | `%LOCALAPPDATA%\Programs\Condr` |
+| :--- | :--- | :--- | :--- |
+| Config (`config.toml`) | `~/.config/condr` | `~/Library/Application Support/condr` | `%APPDATA%\condr` |
+| Data (Device key, paired list, `server.sqlite`) | `~/.local/share/condr` | `~/Library/Application Support/condr` | `%LOCALAPPDATA%\condr` |
+| State (Session Snapshot, window state) | `~/.local/state/condr` | `~/Library/Application Support/condr` | `%LOCALAPPDATA%\condr` |
+| Logs | `~/.local/state/condr` | `~/Library/Logs/condr` | `%LOCALAPPDATA%\condr` |
+| Runtime (socket and temporary files) | `$XDG_RUNTIME_DIR/condr` | `$TMPDIR/condr` | `%LOCALAPPDATA%\condr\runtime` |
+| Binary (`condr` executable) | `~/.local/opt/condr` | `~/.local/opt/condr` | `%LOCALAPPDATA%\Programs\Condr` |
 
-* **XDG**: on Linux, `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_STATE_HOME` are honored. Without `XDG_RUNTIME_DIR`, runtime files fall back to `~/.local/share/condr/runtime`.
-* **Quick access**: **Settings › Developer › Locations** has a button that opens each directory.
+- **XDG conventions**: Linux honors `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_STATE_HOME`. When `XDG_RUNTIME_DIR` is unset, runtime files fall back to `~/.local/share/condr/runtime`.
+- **Settings shortcut**: open **Settings › Developer › Locations** and click **Open** beside any directory.
 
 ### Core files
 
-| File | Category | Purpose | If removed |
-| --- | --- | --- | --- |
-| `config.toml` | Config | Every window and Server setting | All settings return to their defaults, and the saved remote Device list is emptied |
-| `device-key` | Data | This Device's asymmetric key | The next start generates a new key pair and clears the paired list; existing peers must pair again |
-| `authorized-clients.json` | Data | The pairing allowlist (a JSON array, one entry per Device) | Paired Devices are refused on their next connection and must pair again |
-| `condr-server-<id>.snapshot` | State | The Session structure snapshot (Workspace, Tab and Pane layout) | *Stop the Server first*. The next cold start discards every session context (worktrees checked out on disk are untouched) |
-| `updates/` | Data | The newest downloaded update package, macOS and Windows only | Downloaded again on the next check |
-| `condr-gui.state` | State | Window geometry, sidebar collapse state and the Tab each Workspace has open | The window resets to its default centered size and layout |
-| `condr-server-<id>.<date>.log` | Logs | The Server's running log (rotated daily, the latest 7 kept) | No direct effect |
-| `condr-gui.<date>.log` | Logs | The front end's log (rotated the same way) | No direct effect |
-| `condr-server-<id>.stderr` | Logs | Output from a background Server crash or an uncaught panic, with its stack | No direct effect |
+| File | Directory | Purpose | Effect of removal |
+| :--- | :--- | :--- | :--- |
+| `config.toml` | Config | Shared configuration for desktop app, Server and CLI | All settings revert to defaults and the saved remote Device list is cleared |
+| `device-key` | Data | Device Ed25519 key pair | Next startup generates a new key pair; existing peer Devices must pair again |
+| `authorized-clients.json` | Data | Paired Device list (JSON array, one entry per Device) | Paired Devices are refused on next connection and must pair again |
+| `server.sqlite` | Data | Server database storing Tasks, Teams and their runs, and approved repository commands | Remove only while the Server is stopped; removing it loses those records |
+| `updates/` | Data | Downloaded update packages (macOS and Windows only) | Downloaded again on the next update check |
+| `condr-server-<id>.snapshot` | State | Session Snapshot (Workspace, Tab and Pane layout) | Remove only while the Server is stopped; next startup discards Session layout (disk files and worktrees remain) |
+| `condr-gui.state` | State | Window position and size, sidebar widths and per-Workspace View state | Window resets to default size and layout |
+| `condr-server-<id>.<date>.log` | Logs | Server log (rotated daily; latest 7 files kept) | No direct effect |
+| `condr-gui.<date>.log` | Logs | Desktop app log (rotated daily; latest 7 files kept) | No direct effect |
+| `condr-server-<id>.stderr` | Logs | Background Server stderr output and uncaught panic traces | No direct effect |
 
-> **Security and permissions**: the key and the invite are sensitive authentication files. On Linux and macOS their permissions must be `0600` (owner read and write); any group or other read permission makes Condr refuse to load them. On Windows, Condr sets their ACL itself and restricts them to the current user.
+:::caution
+`device-key` is a sensitive credential. On Linux and macOS, permissions must be `0600` (owner read and write only); if group or other users have read access, Condr refuses to load it. On Windows, Condr automatically restricts the file ACL to the owner and SYSTEM.
+:::
 
----
+## Related documentation
 
-## Further reading
-
-* [Shortcuts and preferences](/docs/using/preferences/): key bindings, external editors and the default terminal shell
-* [Remote connections](/docs/using/remote/): end-to-end secure setup of Direct and P2P connections
-* [CLI reference](/docs/reference/cli/): command syntax and managing the Server's background lifecycle
-* [Troubleshooting](/docs/help/troubleshooting/): common disconnects, permission denials and reading crash logs
+- [Common settings](/docs/using/preferences/)
+- [Keyboard shortcuts](/docs/reference/keybindings/)
+- [Remote connections](/docs/using/remote/)
+- [CLI reference](/docs/reference/cli/)
+- [Troubleshooting](/docs/help/troubleshooting/)

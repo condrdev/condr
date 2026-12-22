@@ -1,81 +1,78 @@
 ---
 title: Core concepts
-description: Learn Condr's entity hierarchy (Device, Server, Workspace, Tab, Pane, Agent) and its core design philosophy.
+description: Condr's entity hierarchy, Session Snapshot recovery, and multi-client collaboration rules
 ---
 
-Condr is a unified workbench that is **terminal-centric and built for multi-Agent collaboration**. Unlike approaches that put the model in a Webview chat box, Condr runs each vendor's native Agent CLI in a real terminal environment, keeping the native experience while adding cross-device, multi-branch orchestration and state monitoring.
+Condr runs each vendor's native Agent CLI inside a terminal. A single Server hosts the terminal processes, Agent states, and layouts, while client windows render views and handle interaction.
 
----
+## Design principles
 
-## Core design principles
-
-- **Terminal first, native execution**: no rebuilt chat UI and no takeover of the conversation loop. Agents such as Claude Code and Codex run as native subprocesses in a PTY, keeping their context compaction, local configuration and tool ecosystem intact.
-- **Runtime decoupled from view**: the server (`condr-server`) hosts the terminal processes, Agent states and layout snapshot, and is the single source of truth; a client window is only a projection of it. Closing a window does not affect background tasks, and several clients can connect at the same time without interfering with each other.
-- **Deterministic state awareness**: no fragile regex scraping of screen text. Condr only relies on what the Agent itself reports: precise states and why it is waiting come over the terminal Program Status Protocol (OSC 7501) or through official lifecycle Hooks (OSC 777).
-
----
+- **Terminal execution**: Condr does not rebuild a chat interface or take over the conversation loop. Agents such as Claude Code and Codex run as native subprocesses inside a PTY, keeping their own configuration, context management, and toolchains.
+- **Runtime and view separation**: the Server (`condr server`) owns terminal processes, Agent states, and the Session Snapshot. The desktop app (`condr-gui`) and CLI (`condr`) connect as clients. Closing a window does not stop background processes, and multiple clients can connect to the same Server at once.
+- **Report-based state detection**: Condr does not parse screen text. Agent states come strictly from what each CLI reports through the Program Status Protocol (OSC 7501) or official lifecycle Hooks (OSC 777).
 
 ## Entity hierarchy
 
-Condr's resources and interface are organized in a strict tree:
+Condr organizes resources in the following hierarchy:
 
 ```text
-Device (physical or virtual machine, holds a unique Ed25519 key)
-└── Server (the single resident background service on the machine, owns the runtime)
-    └── Session (the Workspace topology and split layout snapshot the server maintains)
-        ├── Workspace 1 (main Workspace: bound to a root directory such as ~/code/my-app)
-        │   ├── Tab 1 (split Panes running Agents or plain shells, and a Diff Pane beside them)
-        │   └── Tab 2 Preview (a Preview Pane: browse and edit a file with syntax highlighting)
+Device (computer or virtual machine, holds a unique Ed25519 key)
+└── Server (the single background service condr server per machine, owns the runtime)
+    └── Session (Workspace tree and layout snapshot maintained by the Server)
+        ├── Workspace 1 (bound to a Root Directory, such as ~/code/my-app)
+        │   ├── Tab 1 (terminal Panes and a Diff Pane)
+        │   └── Tab 2 Preview (Preview Pane for viewing and editing files)
         │
-        └── Workspace 2 (managed worktree: an isolated branch environment based on Git Worktree)
+        └── Workspace 2 (Managed Worktree, isolated Git Worktree checkout on its own branch)
             └── Tab 1
-                └── Pane 1 (an Agent running another task)
+                └── Pane 1 (Agent working on another item)
 ```
 
 | Entity | Responsibility and lifecycle |
 | :--- | :--- |
-| **Device / Server** | The abstraction of a machine running Condr. Each device holds a unique cryptographic identity (Device Key); closing the client does not affect the Server. |
-| **Session** | The layout topology the server maintains. Layout changes are written to the snapshot in real time, and after a Server restart the structure and Agent session contexts are restored automatically. |
-| **Workspace** | A unit of project work, anchored to a unique absolute **root directory**. An isolated **Managed Worktree** Workspace can be derived from it using Git Worktree. |
-| **Tab** | A page inside a Workspace that holds split Panes, switchable with the `1~9` shortcuts. |
-| **Pane / Terminal** | A leaf of the layout: a terminal, on Ghostty's terminal core (`libghostty-vt`), or a viewer: the **Diff Pane** for reviewing a change, the **Preview Pane** that also edits the file, and **Git Graph**. Every Pane splits horizontally and vertically, zooms and moves; closing a terminal safely ends its whole process tree. |
-| **Agent** | A recognized command-line program running inside a Pane. Its state is synced to the sidebar in real time, including the reason it is blocked. |
+| Device and Server | Each computer running Condr is a Device with a unique device key. One Server (`condr server`) runs per machine; closing a client does not stop the Server. |
+| Session | Layout structure maintained by the Server, including Workspaces, Tabs, Panes, and focus state. Changes are saved to the Session Snapshot and restored with Agent Conversation references after a Server restart. |
+| Workspace | Project container anchored to a unique absolute Root Directory. Closing a Workspace stops its terminals without deleting files on disk or any Git Worktree. |
+| Managed Worktree | Isolated Git Worktree created by Condr and associated with its parent repository, opened as its own Workspace. |
+| Tab | Page container within a Workspace, numbered sequentially from `1` in its current order and optionally named. |
+| Pane | Layout leaf within a Tab: either a terminal Pane (powered by Ghostty's `libghostty-vt`) or a viewer Pane (Diff Pane, Preview Pane, or Git Graph). |
+| Agent | Recognized command-line program running inside a terminal Pane, reporting state through terminal protocols or Hooks. |
+| Client | The desktop app (`condr-gui`), CLI (`condr`), or mobile app connecting to a Server. Clients do not own terminal processes. |
 
----
+## Session Snapshot and restart recovery
 
-## Key mechanisms
+A Session and an Agent Conversation live at separate layers:
 
-### Session snapshot and restart recovery
-Keep the **Condr Session** (the window and split topology the server maintains) apart from the **Agent Conversation** (the conversation context the Agent itself stores on disk):
-- **What the snapshot records**: the Server continuously saves the Workspace tree, the split ratios of the Panes and the native session IDs of the running Agents.
-- **Seamless continuation**: after a Server restart, Condr rebuilds the splits and restores the working directories; for Agents that support Hooks, it runs the resume command automatically to reconnect their context. *(Note: the terminal's past screen output and process memory state are not saved.)*
+- **Session**: the Workspace, Tab, and Pane structure maintained by the Server.
+- **Agent Conversation**: the conversation history stored on disk by the native Agent CLI, identified by that CLI's session ID.
 
-### Managed Worktree (isolated branches)
-When several Agents change the same project at once, code and Git conflicts are almost inevitable:
-- Condr can create a **Managed Worktree** for a repository, checking out a new branch in a separate `<repo>.worktrees/<branch>` directory and opening it as its own Workspace.
-- Removing it says first what goes: the folder, and with it any uncommitted changes only when you choose to lose them, and the branch only when you ask. The repository's teardown runs before it.
+The Session Snapshot covers the following scope:
 
-### Independent Client views and multi-device collaboration
-- **Independent views**: each connected Client keeps its own record of which Workspace and Tab it is viewing. When several devices connect to the same Server, switching views on one does not affect the others.
-- **Simultaneous access**: every connected device can type, scroll, select and rearrange the layout without locking others out. A terminal keeps a single shared size and matches whichever window you last clicked into; other windows show the same terminal from its top-left corner until you click into them.
+- **Saved**: the Workspace tree, Tab and Pane split layouts, working directories, and native session IDs of running Agents.
+- **Not saved**: terminal scrollback history, process memory state, and Agent conversation contents (which remain owned by the native CLI).
 
-### Agent state indicators
+After a Server restart, Condr rebuilds layouts and working directories, then runs the resume command for Agents that support conversation recovery.
 
-| State | Meaning |
-| :--- | :--- |
-| **Working** | Running a task (thinking, generating text or calling tools). |
-| **Blocked** | Waiting for your input or approval (listed in Needs you). |
-| **Error** | The turn failed and the Agent halted (listed in Needs you with the reason). |
-| **Done** | Finished in the background. Resets to Idle once focus returns to its Pane. |
-| **Idle** | Idle: the turn is over and it waits for the next instruction. |
-| **Unknown** | A plain shell session, or an Agent that has not reported. |
-| **Bell** | The terminal rang its bell (Bell takes priority over the regular lifecycle states). |
+## Managed Worktree
 
----
+Multiple Agents editing the same directory can overwrite each other's changes. A Managed Worktree is an isolated Git Worktree checkout created by Condr, stored by default under `<repo>.worktrees/<branch>` beside the repository and listed as its own Workspace beneath the parent repository.
 
-## Quick links
+Before removing a Managed Worktree, the dialog lists the folder to delete, uncommitted or untracked changes, and the branch. Uncommitted changes are deleted only when confirmed, the branch is deleted only when checked, and any configured repository teardown runs first. See [Worktrees and run configurations](/docs/using/worktrees/).
 
-- [Workspaces, Tabs and Panes](/docs/using/workspaces/): splitting Panes, shortcuts and using Managed Worktrees.
-- [Agent integrations](/docs/using/agents/): the list of supported Agents and how state reporting is configured.
-- [Changes and file preview](/docs/using/changes/): reviewing files with the Diff Pane and Preview Pane.
-- [Remote connections](/docs/using/remote/): setting up SSH, Direct pairing on a LAN or direct P2P connections through NAT.
+## Clients and views
+
+- **Independent views**: each client keeps its own record of the currently displayed Workspace and Tab, outside the Session and Session Snapshot. Multiple clients connected to the same Server switch views without affecting each other.
+- **Simultaneous interaction**: every connected client can type, scroll, select text, and adjust layouts without locking other clients out.
+- **Terminal sizing**: a terminal Pane shares one size across clients and adapts to the window that most recently took focus. Other windows align the terminal from the top-left corner until focused.
+
+## Agent states
+
+Agent states consist of Unknown, Idle, Working, Blocked, Done, Error, and Bell. For definitions and setup, see [Agent states](/docs/using/agents/#agent-states).
+
+## Related documents
+
+- [Workspaces, Tabs and Panes](/docs/using/workspaces/): Workspace creation, Tab and Pane layouts, and separate windows
+- [Worktrees and run configurations](/docs/using/worktrees/): Managed Worktree creation, environment setup, removal, and Run Configurations
+- [Agent integrations](/docs/using/agents/): supported Agents, support levels, state sources, and Hooks
+- [Changes and files](/docs/using/changes/): Diff Pane, Preview Pane, and Git Graph
+- [Remote connections](/docs/using/remote/): SSH, Direct, and Peer-to-peer connection methods

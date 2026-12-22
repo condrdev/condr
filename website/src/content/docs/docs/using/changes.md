@@ -1,118 +1,136 @@
 ---
-title: Changes and file preview
-description: Quickly see which files an Agent changed, compare code diffs (Diff) and preview project files in Condr.
+title: Changes and files
+description: Git change review, Diff Pane, Git History and Git Graph, file preview and editing, and file upload and download
 ---
 
-When an Agent modifies or refactors your code, you need to quickly confirm which files changed and whether the changes are correct. Condr provides built-in views for file changes and previews and lets you make small edits to files directly, so you can review work without opening an external IDE.
+Condr provides built-in **Changes**, **Git History** and **Files** views in the right sidebar alongside the Diff Pane, Preview Pane and Git Graph, allowing code review, commit inspection, file editing and file transfers between local and remote Devices without leaving the window.
 
-## Open the changes panel (Changes)
+## Changes view
 
-- **Shortcut**: press `Cmd + Option + B` (macOS) or `Ctrl + Alt + B` (Windows/Linux).
-- **From the interface**: click **Changes** in the column of buttons along the window's right edge; click it again to close the sidebar.
+Toggle the right sidebar with the shortcut (`Cmd + Option + B` on macOS, `Ctrl + Alt + B` on Windows and Linux), or click **Changes** in the column of buttons along the right edge of the window; click it again to collapse the right sidebar.
 
-The Changes view sorts modified files into three groups by Git status:
-- **Conflicts**: files with merge conflicts.
-- **Tracked**: tracked files that have been modified.
-- **Untracked**: files the Agent created that Git does not track yet.
+The **Changes** view sorts modified files into three groups by Git status:
 
-Each file shows how many lines were added and deleted, and the row just above the list counts the files and sums their lines up. At its right end:
+- **Conflicts**: Files with merge conflicts.
+- **Tracked**: Files tracked by Git that have been modified.
+- **Untracked**: Newly created files not yet tracked by Git.
 
-- **Locate in Files** (the crosshair) opens the file shown in the Diff Pane in **Files**: the sidebar switches to Files, the folders above the file open, and its row is selected and scrolled into view. It stays selected until you click a row in Files.
-- **Expand All** opens every folder and group; **Collapse All** folds every folder, leaving each group's top level in view.
+Each file displays added and deleted line counts. The summary row above the list totals the file count and changed lines, with three actions at its right end:
 
-The list follows the disk on its own. If it ever falls behind, for example on a network drive, click **Refresh** at the top right of the sidebar to have the Device scan the Workspace again; it refreshes Files and the open diff too.
+- **Locate in Files** (crosshair icon): Switches to the **Files** view, expands every folder above the file currently shown in the Diff Pane, and selects and scrolls that row into view; the selection remains until another row in **Files** is clicked.
+- **Expand All**: Expands every group and folder.
+- **Collapse All**: Collapses every folder while keeping the top level of each group visible.
 
-## Compare against HEAD or the base branch
+The list follows disk changes automatically. When changes fall behind (for example, on a network drive), click **Refresh** at the top right of the right sidebar so the Device rescans the Workspace, refreshing **Files** and the open diff as well.
 
-The button above the list names what the changes are compared against, such as `Against main`, and its menu switches it:
+## Comparison target
 
-- **HEAD**: only what is not committed yet. Once an Agent commits, those files drop off the list.
-- **The base branch**: the menu shows the branch name, such as `main`. The list holds everything this branch changed since it forked, committed or not, and none of the commits the base branch gained since.
+The button above the list shows the current comparison target (for example, **Against main**). Click it to switch between:
 
-When Condr creates a Worktree with a new branch, it records the branch that branch started from as the base branch: the one chosen under **From**, a remote one such as `origin/main` included, which is the branch the parent Workspace was on unless you chose another. Beside the button, Changes shows how many commits each side has that the other lacks, for example `3 ahead · 12 behind`; when the branch is behind, ask the Agent to merge the base branch in. Other Workspaces use the remote's default branch (such as `origin/main`), then a local `main`, then `master`. When the current branch is the base branch itself or its upstream, only HEAD is available.
+- **HEAD**: Lists only uncommitted changes; once an Agent commits, those files leave the list.
+- **Base Branch**: The menu shows the branch name (for example, `main`). The list includes every change on the current branch since its merge base, committed or not, excluding commits added later to the Base Branch.
 
-Each Workspace remembers its own choice.
+When Condr creates a Worktree with a new branch, the chosen **From** branch (including a remote branch such as `origin/main`, or the parent Workspace's branch at that time if unchanged) is recorded as its Base Branch. Beside the button, Condr shows commit divergence (for example, `3 ahead · 12 behind`); when behind, an Agent can merge the Base Branch in. Other Workspaces fall back to the default remote branch (such as `origin/main`), then local `main`, then `master`. When the current branch is the Base Branch itself or its upstream, only `HEAD` is available.
 
-## View code diffs (Diff)
+Each Workspace remembers its own comparison choice.
 
-1. Click any file in the **Changes** list, and the **Diff Pane** opens in the center area automatically. The first time it opens in a Tab of its own; drag that Tab onto your terminal to review side by side (see [Workspaces, Tabs and Panes](/docs/using/workspaces/)).
-2. The page highlights exactly how the file differs from what you compare against, and the title bar names it, for example `Against main`.
-3. **Split** (the two-column icon) shows the old and new file side by side; **Unified** (the two-row icon) shows them in one column. The choice in the title bar applies to every Diff Pane and is remembered.
-4. Unchanged stretches are folded; click a fold to show more lines above or below it, or all of them.
-5. Click **Show File** in the title bar to open the file in the Preview Pane at the line you last clicked in the diff.
+## Diff Pane
 
-> **Tip**: For very large binary files, or any single file over 1 MiB, the detailed comparison is hidden automatically to protect performance.
+- **Opening and layout**: Clicking any file in **Changes** opens the Diff Pane. On first open it occupies a Tab of its own; drag that Tab onto a terminal to review side by side (see [Workspaces, Tabs and Panes](/docs/using/workspaces/)).
+- **Diff display**: Highlights changes against the selected comparison target, with the target named in the title bar (for example, `Against main`). Long unchanged sections are folded; clicking a fold expands more lines above, below or in full.
+- **View mode**: The title bar offers **Split** (two-column icon, old and new files side by side) and **Unified** (two-row icon, combined into one column). This choice applies to every Diff Pane and is persisted.
+- **Jumping to the file**: Clicking **Show File** in the title bar opens the file in the Preview Pane at the line last clicked in the diff.
 
-## Browse commit history (Git History)
+:::note
+Detailed diffs are not shown for binary files or single files larger than 1 MiB.
+:::
 
-Click **Git History** in the column of buttons along the window's right edge to see the commits of the Workspace's current branch, newest first, a commit always above the ones it came from:
+## Git History
 
-- **The top row** names the branch and, when it has an upstream, how many commits it is ahead (`↑2`) and behind (`↓1`) as of the last fetch.
-- **Each row** shows the commit's subject, short ID, author and age. When an Agent commits, the new commit appears at the top on its own.
-- **Click a commit** to list the files it changed in a pane below the commits, with how many lines each added and deleted; drag the line between them to resize, and click the commit again to hide the pane. Click a file to open it in the Diff Pane as that commit changed it; the header shows the commit's subject, and the arrow next to it shows the rest of the message. The row above the files has **Locate in Files**, **Expand All** and **Collapse All**, as in Changes.
-- **Copy the commit ID** from the Diff Pane header or a commit's right-click menu, which also copies its subject.
-- **Right-click a file** to open its diff, open the file as it is now in the Preview Pane, find it in Files with **Locate in Files**, or copy its path. A file the commit deleted can't be opened or located.
-- **Show more** at the end of the list loads the next 100 commits.
+Click **Git History** in the column of buttons along the right edge of the window to browse commits on the current branch. Commits appear newest first, with children always above their parents.
 
-Git History only reads the repository: it does not check out, revert or create commits. Clicking a file in **Changes** returns the Diff Pane to the working tree.
+- **Branch status**: The top row displays the current branch name; when an upstream exists, it also shows commits ahead (`↑2`) and behind (`↓1`) as of the last fetch.
+- **Commit list**: Each row displays the commit subject, short ID, author and date. New commits made by an Agent appear at the top automatically. Click **Show more** at the bottom of the list to load 100 more commits.
+- **Changed files**: Clicking a commit lists its changed files with added and deleted line counts in a resizable pane below the commits; clicking the commit again hides it. The header row above the files also provides **Locate in Files**, **Expand All** and **Collapse All**. Clicking a file opens that commit's changes in the Diff Pane; the commit subject appears below the title bar, with an arrow to expand the full commit message.
+- **Copying and context menu**: **Copy Commit ID** is available in the Diff Pane title bar and the commit context menu; the commit context menu also offers **Copy Subject**. Right-clicking a file opens its diff, opens its current version in the Preview Pane, locates it via **Locate in Files** or copies its path; files deleted by that commit cannot be opened or located.
 
-## Every branch at once (Git Graph)
+**Git History** is read-only and does not check out, revert or create commits. Clicking a file in **Changes** returns the Diff Pane to the changes in the **Changes** view.
 
-Click the graph button in Git History's header, or choose **Open Git Graph** in Search, to open **Git Graph**: the Workspace's commits on every branch and tag, laid out as IntelliJ IDEA's Git log lays them out.
+## Git Graph
 
-- **Branches** on the left: `HEAD`, then Local, Remote with each remote, and Tags, with names like `feat/search` grouped into folders, folded but for the way to your current branch. Type in the field above to find one. Double-click a branch to show only its commits, or right-click it to do the same or copy its name.
-- **Commits** in the middle, with the graph of how branches fork and merge drawn beside each subject, the branches and tags at each commit, the author, the date and the short ID. Merge commits are grey. Scroll down and the next commits load. Above them, as in IntelliJ IDEA:
-  - **Text or hash**: press Enter to keep only the commits whose message holds the text, or whose ID starts with a hash of seven digits or more.
-  - **Branch** starts at `HEAD`, your current branch, and follows it when you check out another. Pick All, `HEAD` or any branch or tag from its menu, or clear it to see every branch.
-  - **User** keeps one author: you (**me**) or anyone in the commits loaded so far.
-  - **Date** keeps the last 24 hours, the last 7 days, or the days you **Select** in a calendar.
-  - **Refresh** at the far end reloads the commits and branches.
-- **The selected commit** on the right: the files it changed, with **Locate in Files**, **Expand All** and **Collapse All** above them, then its message, its author and when, who committed it if someone else did, its branches and tags, and every branch it is on. Double-click a file to open it in the Diff Pane as that commit changed it; right-click it for the same menu as in Git History.
-- **Keys**: Up and Down move through the commits, Right goes to the parent and Left to the child, `Cmd + L` (`Ctrl + L`) jumps to the text filter, and `Cmd + D` (`Ctrl + D`) opens the selected file's diff, and `Cmd + C` (`Ctrl + C`) copies the selected commit's ID. A commit's right-click menu copies its ID or subject and goes to its parent or child.
+Click the graph button in the **Git History** title bar, or select **Open Git Graph** in Search, to open Git Graph, displaying commits across all branches and tags in a layout matching IntelliJ IDEA's Git log.
 
-Opening Git Graph closes the right sidebar. It reloads when `HEAD` or its upstream moves; click **Refresh** to pick up a branch fetched or committed elsewhere. Like Git History, it only reads.
+- **Left branch tree**: Lists `HEAD`, local branches, remote branches (grouped per remote) and tags. Slash-separated names (such as `feat/search`) are grouped into folders, expanding only the path to the current branch by default. A filter field at the top narrows branches; double-clicking a branch filters to that branch; the context menu offers filtering, copying the branch name, and creating a new Worktree from that branch (see [Worktrees and run configurations](/docs/using/worktrees/)).
+- **Middle commit list**: Draws the branch and merge graph alongside refs, author, date and short ID; merge commits appear in grey, and scrolling down loads more commits automatically. The filter bar above contains:
+  - **Text or hash**: Press `Enter` to keep only commits whose message contains the text or whose ID starts with a hash of at least 7 characters.
+  - **Branch**: Defaults to `HEAD` (the current branch, updating on branch switches). Select **All**, `HEAD` or any branch or tag from the menu, or click the clear button to show every branch.
+  - **User**: Filters to a single author, either the current user (**me**) or any author in the loaded commits.
+  - **Date**: Filters to **Last 24 hours**, **Last 7 days**, or a custom range picked via **Select** in the calendar.
+  - **Refresh**: The rightmost button reloads commits and branches.
+- **Right commit details**: Lists the selected commit's changed files at the top (with **Locate in Files**, **Expand All** and **Collapse All**), followed by the commit message, author and time, committer (when different from the author), refs, and every branch containing that commit. Double-clicking a file opens its diff in the Diff Pane; the context menu matches **Git History**.
 
-## Several repositories in one Workspace
+Git Graph keyboard shortcuts (the commit context menu also offers copying the ID or subject and jumping to parent or child commits):
 
-When a Workspace's folder holds repositories directly inside it, such as `api/` and `web/`, Condr shows each of them, beside the folder's own repository if it is one:
+| Target | macOS | Windows / Linux |
+| --- | --- | --- |
+| Previous / next commit | `↑` / `↓` | `↑` / `↓` |
+| Parent / child commit | `→` / `←` | `→` / `←` |
+| Text filter (focus) | `Cmd + L` | `Ctrl + L` |
+| Diff of the selected file (open) | `Cmd + D` | `Ctrl + D` |
+| ID of the selected commit (copy) | `Cmd + C` | `Ctrl + C` |
 
-- **Changes** lists every repository with changes as a row of its own inside the Conflicts, Tracked and Untracked groups, with how many files it holds there and its branch. A repository without changes is not listed.
-- **Git History** and **Git Graph** show one repository at a time; the **Repository** menu in Git History's top row, and above Git Graph's branches, names each repository and switches between them.
-- **Files** grays out what each repository ignores.
-- The Workspace's row in the left sidebar shows the folder's own branch, or, when the folder is no repository, how many repositories it holds. A repository cloned into the folder appears on its own.
+Opening Git Graph collapses the right sidebar automatically. Git Graph reloads when `HEAD` or its upstream moves; click **Refresh** to pick up branches fetched or committed elsewhere. Git Graph is read-only.
 
-Only repositories directly inside the folder count, submodules included, not deeper ones. The folder's own repository lists its changes as before and leaves what lies in those repositories to them. Only the folder's own repository can compare against a base branch or create a Worktree; without one, the Workspace compares only against HEAD. When the folder is a subfolder of a repository, Changes lists only what lies inside it.
+## Multi-repository Workspaces
 
-## Browse and preview project files (Files & Preview)
+When a Workspace's Root Directory directly contains multiple Git repositories (for example, `api/` and `web/`), Condr displays each repository separately; if the Root Directory itself is also a repository, it appears alongside them.
 
-- **Switch to the file tree**: click **Files** in the column of buttons along the window's right edge to expand and browse project folders as you would in a file manager.
-- **Change markers**: a folder with changes carries a dot, and files ignored by `.gitignore` are grayed out automatically.
-- **Click to preview**: click any text file to open it in the **Preview Pane**. Syntax highlighting and scroll position refresh automatically when the file changes on disk.
-- **Rendered Markdown and images**: Markdown and SVG files open rendered by default; switch between **Preview** and **Source** in the Pane's header. Images (PNG, JPEG, GIF, WebP, BMP, ICO and TIFF under roughly 2 MiB) scale automatically to fit, and animated images play automatically. Images in Markdown files are loaded locally from the project; web images display their alt text instead.
+- **Changes**: Inside **Conflicts**, **Tracked** and **Untracked**, each repository with changes appears as its own node showing its file count in that section and its branch; repositories without changes are omitted.
+- **Git History and Git Graph**: Display one repository at a time, switched from the repository menu at the top of **Git History** or above the branch tree in **Git Graph**.
+- **Files**: Dims ignored entries according to each repository's own ignore rules.
+- **Sidebar status**: Shows the Root Directory's own branch when it is a repository, or the number of contained repositories otherwise. Repositories newly cloned into the Root Directory appear automatically.
 
-## Edit files (Preview)
+Only repositories directly inside the Root Directory (including submodules) are detected, not deeper nested repositories. The Root Directory's own repository lists its changes normally while child repositories list their own. Only the Root Directory's own repository supports comparing against a Base Branch and creating Worktrees; when the Root Directory itself is not a repository, the Workspace compares only against `HEAD`. When the Root Directory is a subdirectory of a repository, **Changes** lists only changes within that subdirectory.
 
-The **Source** view of the Preview Pane is an editor, on local and remote Devices alike:
+## Files view and Preview Pane
 
-- **Edit and save**: type into the file, then press `Cmd + S` (macOS) or `Ctrl + S` (Windows/Linux). A dot on its Tab marks unsaved changes. Nothing is saved automatically, so your edits never race the Agent's.
-- **Changed lines**: beside the line numbers, a bar marks each line added (green) or modified (yellow) and a red mark shows where lines were deleted; the scrollbar shows the same marks, so changes are easy to find in a long file. They compare with what **Changes** compares with (`HEAD` or the base branch), follow your unsaved edits as you type, and appear only in Git projects.
-- **Line endings are kept**: a file that uses Windows line endings (`CRLF`) keeps them for the lines you add.
-- **When the file changes on disk**: if the Agent writes the file while you have unsaved changes, your text stays as it is and the header says **Changed on disk**. Saving then asks whether to **Overwrite** the file with your text or to **Discard and Reload** it.
-- **Unsaved changes are never dropped silently**: before you switch to another file, close the Pane or its Tab, or quit Condr, Condr asks whether to save. If another device switches or closes the Pane, you can still save your text, copy it or discard it.
-- **Read-only files**: files that are not valid UTF-8 text, binary files and files over 1 MiB can be viewed but not edited; the header says why.
+- **File tree**: Click **Files** in the column of buttons along the right edge of the window to browse the directory tree. Folders containing changes show a dot marker, and files ignored by `.gitignore` appear dimmed.
+- **File preview**: Clicking any text file opens it in the Preview Pane. Syntax highlighting and scroll position refresh automatically when the file changes on disk.
+- **Markdown, SVG and images**: Markdown and SVG files open rendered by default, with **Preview** and **Source** toggles in the Pane header. Common image formats (PNG, JPEG, GIF, WebP, BMP, ICO and TIFF under roughly 2 MiB) scale to fit the window, and animated images play automatically. Images in Markdown load only from local project files; remote images show their alt text instead.
 
-## Right-click menu
+## File editing
 
-Right-click a file in the Changes or Files list to choose one of these common actions:
+The **Source** view of the Preview Pane edits text files on both local and remote Devices:
 
-- **Locate in Files** (Changes only): select the file in the Files view, with the folders above it open.
+- **Saving**: Press the save shortcut after editing (`Cmd + S` on macOS, `Ctrl + S` on Windows and Linux). A dot on the Tab indicates unsaved changes. Condr does not autosave; edits are written only on manual save to avoid overwriting Agent writes.
+- **Changed line markers**: A bar beside the line numbers marks added (green) and modified (yellow) lines, and a red mark indicates deleted lines; matching markers appear on the scrollbar. Markers compare against the same target as **Changes** (`HEAD` or the Base Branch), update live as unsaved text changes, and appear only in Git projects.
+- **Line ending preservation**: Files using Windows line endings (`CRLF`) preserve `CRLF` on added lines.
+- **Disk conflicts**: If another program modifies a file while unsaved edits exist, the edited text stays intact and the header displays **Changed on disk**. Saving then asks whether to **Overwrite** or **Discard and Reload**.
+- **Unsaved protection**: Condr prompts to save before switching files, closing the Pane or Tab, or quitting Condr. If another Device switches or closes the Pane, options remain to save, copy or discard the text.
+- **Read-only and size limits**: Files that are not valid UTF-8 are shown read-only (with the reason in the header); binary files and text files larger than 1 MiB cannot be displayed or edited.
 
-- **Open in ...**: open the current file or project in a locally installed VS Code, Zed, Cursor or IntelliJ IDEA.
-- **Insert Path into Terminal**: paste the file's or folder's full path into the most recently used terminal Pane, ready to pass to a command-line tool. Dragging the row onto a terminal Pane does the same (see [Drop files onto a Pane](/docs/using/workspaces/#drop-files-onto-a-pane)).
-- **Copy Relative Path / Copy Path**: copy the file's relative or absolute path in one click.
-- **Reveal in Finder / Reveal in File Explorer / Open Containing Folder**: show the file or folder in the system file manager (local Devices only).
-- **New File / New Folder**: create an entry in the Files view: inside a folder, beside a file or at the project root from the empty area below the tree. A new file opens in the Preview Pane, ready to type.
-- **Rename**: rename a file or folder within its folder. A name that is already taken is refused.
-- **Delete**: delete a file or a folder with everything in it, after you confirm. Deletion is permanent and skips the system trash.
+## File upload and download
 
-Condr never changes anything inside `.git`.
+Single-file upload and download are available on both local and remote Devices; folders are not supported.
+
+- **Download**: Right-click a file in **Files** or **Changes**, or right-click the Preview Pane's Tab, choose **Download**, and select a save location. The completion notice offers to reveal the file in the system file manager. Deleted files cannot be downloaded, and **Git History** does not offer download.
+- **Upload**: Drag files from the system file manager onto a folder, a file (uploads to that file's parent folder) or the empty area below the tree (uploads to the Root Directory) in **Files**; alternatively, right-click a folder or the empty area and choose **Upload Files** (multi-selection supported).
+- **Name conflicts**: When files with the same name already exist, Condr asks once before uploading to **Replace** or **Skip** (**Skip All** for multiple files). Replacement cannot be undone.
+- **Progress and concurrency**: The transfer strip at the bottom of the right sidebar displays transfer count and percentage; expanding it shows per-file progress with **Cancel**, and **Clear** dismisses finished items. Up to 4 transfers run concurrently per Device, with remaining files queued.
+- **Disconnection and quitting**: Transfers fail if the connection drops and do not resume automatically; quitting Condr asks whether to cancel transfers in progress.
+- **Command line**: Use `condr file download` and `condr file upload` from terminals or scripts (see [CLI reference](/docs/reference/cli/#file)).
+
+## Context menu
+
+Right-clicking a row in **Changes** or **Files** provides the following actions:
+
+- **Locate in Files** (**Changes** only): Expands parent folders and selects the file in **Files**.
+- **External editors**: Choose **Open in …** to open the file or project in an installed editor such as VS Code, Zed, Cursor or IntelliJ IDEA (see [Common settings](/docs/using/preferences/#external-editors)).
+- **Insert Path into Terminal**: Pastes the full path of the file or folder into the most recently used terminal Pane, matching drag-and-drop onto a terminal Pane (see [File drop](/docs/using/terminal/#file-drop)).
+- **Copy Relative Path** / **Copy Path**: Copies the relative or absolute path.
+- **System file manager** (local Devices only): **Reveal in Finder** on macOS, **Reveal in File Explorer** on Windows, **Open Containing Folder** on Linux.
+- **New File** / **New Folder** (**Files** only): Creates an entry inside a folder, beside a file or in the Root Directory from the empty area below the tree; a new file opens automatically in the Preview Pane.
+- **Rename**: Renames a file or folder within its directory; existing names are refused.
+- **Delete**: Permanently deletes a file or a folder with all its contents after confirmation, without using the system trash.
+
+Condr never modifies anything inside `.git`.

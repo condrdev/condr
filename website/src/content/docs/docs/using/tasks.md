@@ -1,43 +1,43 @@
 ---
 title: Tasks
-description: See every Agent on every Device in one view, answer them without leaving it, and start Agents on work you wrote down.
+description: Cross-Device Agent overview, standalone Tasks window, and creating, starting and archiving Tasks
 ---
 
-When several projects run at once, switching between them one Workspace at a time costs attention. **Tasks** mode puts every Agent on every connected Device in one window, sorted by what it needs from you, and opens any one of them beside the rest so you can answer it and move on.
+Tasks mode brings every Agent on every connected Device into one view, organized in columns by state. Agents can be answered directly in this view, and written Tasks can be started with an Agent from the same place.
 
 ## Tasks mode
 
-Open it with the **Tasks** row near the top of the sidebar, or its icon in the collapsed sidebar; it takes the place of the Workspace, beside the sidebar, as the Forward Ports page does. Click the **Tasks** row again to go back to the Tab you were looking at. Everything else in the sidebar does what it does outside Tasks: choosing a Workspace or an Agent goes there. Only the main window has Tasks mode; to keep it beside your Workspace, open it in a window of its own (below).
+Click the **Tasks** row near the top of the sidebar (or the Tasks icon when the sidebar is collapsed) to open Tasks mode; the page occupies the main window's content area while the left sidebar stays visible. Click the **Tasks** row again to return to the previous Tab; selecting any Workspace or Agent in the sidebar switches to it directly. Tasks mode is available only in the main window; to keep it beside a Workspace, open it in a separate window.
 
-Agents sit in columns by state: **To do** (Tasks not started yet), **Needs you** (a bell, Blocked or Error), **Done** (finished and not looked at yet), **Working** and **Idle**. You never drag cards between them; they move as the Agents report. A column's heading folds it to a narrow strip, and Needs you unfolds by itself when an Agent arrives in it.
+Agents are arranged in five columns by state: **To do** (unstarted Tasks), **Needs you** (Bell, Blocked or Error), **Done** (finished and not yet viewed), **Working** and **Idle**. Cards cannot be dragged; they move automatically as Agents report state changes. Clicking a column heading collapses it to a narrow strip, and **Needs you** expands automatically when a new Agent enters it.
 
-- **Board or Table.** **Layout**, at the right of the toolbar above the cards, switches between them. The Board shows full cards, with the Workspace, Device, branch, changes and what the Agent waits for, or, with **Compact cards** on, one row per Agent; the Table has one row per Agent.
-- **Scope.** The breadcrumb at the left of the toolbar, `MacBook › api-server`, narrows the view to one Device or one Workspace. A repository's scope includes the worktrees made from it.
-- **Disconnected Devices.** Their Agents' cards are hidden; the Device's mark in the sidebar says why.
+- **Board and Table**: Use the **Layout** menu on the right of the toolbar to switch between **Board** and **Table**. The Board displays full cards (Workspace, Device, branch, changes and what the Agent waits for), or one row per Agent with **Compact cards** enabled; the Table displays one row per Agent.
+- **Scope filter**: Use the breadcrumb on the left of the toolbar (for example, `MacBook › api-server`) to narrow the view to one Device or one Workspace; selecting a repository includes its Worktrees.
+- **Disconnected Devices**: Agent cards from disconnected Devices are hidden; the Device's status mark in the sidebar explains the reason.
 
-### Answering an Agent
+### Terminal interaction
 
-Click a card to open its terminal beside the cards, below the Board or to the right of the Table, and type: the keyboard goes straight to the Agent. `Cmd+]` and `Cmd+[` (`Alt+]` and `Alt+[`) step to the next and previous Agent, so you can answer one after another without the mouse. Click the card again, the ✕ above the terminal, or the cards' background to close the terminal.
+- **Opening and closing**: Clicking a card opens that Agent's terminal beside the cards (below the Board or to the right of the Table) and moves keyboard focus into the terminal. Shortcuts step to the next or previous Agent (`Cmd + ]` and `Cmd + [` on macOS, `Alt + ]` and `Alt + [` on Windows and Linux). Clicking the card again, clicking the close button above the terminal, or clicking the empty area of the cards closes the terminal.
+- **Card preview**: Clicking the empty area of the cards returns keyboard focus to the cards. Arrow keys then preview each Agent without sending input or resizing its terminal; pressing `Enter` moves keyboard focus into the terminal.
+- **Workspace view**: Clicking **Open in Workspace** leaves Tasks mode and opens that Agent's own Tab, where Panes can be split or rearranged. Layout and Tab shortcuts do not apply in Tasks mode.
 
-A click on the cards' background also gives them the keyboard: the arrow keys then preview each Agent without typing into it or resizing it, and `Enter` hands the keyboard over. **Open in Workspace** leaves Tasks mode for the Agent's own Tab, where you can split or rearrange Panes. Layout and Tab shortcuts do nothing in Tasks mode.
+### Separate window
 
-### Tasks in its own window
+On multi-monitor setups, Tasks and a Workspace can sit on separate screens. Clicking **Open in New Window** on the right of the title bar in Tasks mode moves Tasks into a standalone window and returns the main window to the previous Tab.
 
-With two screens, put Tasks on one and your Workspace on the other: **Open in New Window**, at the right of the title bar in Tasks mode, moves Tasks into a window of its own, and the main window goes back to the Tab you were looking at. The Tasks window has the same cards and terminal, without a sidebar; the scope's menu marks a disconnected Device. Everything else stays in the main window: whatever you choose with **Go to**, an Agent included, and **Open in Workspace** show it there.
+- **Interface and navigation**: Cards and terminals behave the same as in the main window, without a sidebar; the scope menu marks disconnected Devices. Items chosen through **Search** › **Go to** (including Agents) and **Open in Workspace** open in the main window.
+- **Single terminal display**: A terminal is shown in one window at a time. When the main window displays the selected Agent's Tab, the Tasks window indicates this and offers **Go to Window**; once the main window switches away, the terminal returns to the Tasks window. Clicking a system notification still displays the Agent's terminal in the main window.
+- **Returning and closing**: Clicking **Bring Back** on the right of the standalone window's title bar moves Tasks back to the main window. Closing the window hides it while keeping the selected card and any unsaved Task for the next time Tasks opens. Condr reopens the Tasks window in its previous position after a restart.
 
-A terminal is shown in one window at a time. While the main window shows the selected Agent's Tab, the Tasks window says so and offers **Go to Window**; when the main window moves on, the terminal is back in the Tasks window. Clicking a notification shows the Agent's terminal in the main window, as it does without Tasks.
+## Task
 
-**Bring Back**, at the right of the Tasks window's title bar, returns Tasks to the main window. Closing the window only puts it away: the next time you open Tasks, the same card, and any unsaved Task, are still there. Condr reopens the Tasks window where you left it when it starts again.
+A Task records work before an Agent starts on it. Tasks are stored on each Device's Server, so every window and the `condr task` command access the same data.
 
-## Tasks
+- **Creation**: Click **New task** at the top of the **To do** column, or choose **New Task** in **Search**. Enter a title, a plain-text description, the target Device and an optional repository; nothing is written until **Save** is clicked.
+- **Starting**: In the **Start** section on the right side of the form, choose where the Task runs: an **Existing Workspace**, a **New worktree** (with branch, folder and Setup configured as in [Worktrees and run configurations](/docs/using/worktrees/)), or, for a previously started Task, continuing in its last location. Select an Agent and click **Start …**; Condr opens the Workspace, starts the Agent and instructs it to read the Task file (title and description) written by the Server.
+- **Running state**: Every Agent card in that Task's Workspace displays the Task's title. When no Agent remains running in the Workspace, the Task appears in the **Idle** column with "No agent running" and can be started again.
+- **Archiving**: Click **Archive** when work is complete or dropped. Archiving a started Task asks whether to close its Workspace (which stops its Agents) and whether to remove its Worktree (the branch is always kept). A Worktree with uncommitted changes or a failing Teardown is kept, and Condr reports the reason. Archived Tasks appear under **Archived** at the bottom of **To do**, where **Restore** and **Delete** are available.
 
-A **Task** is work you write down before any Agent starts on it. Tasks are kept on each Device's Server, so every window and the `condr task` command see the same ones.
+Each Workspace belongs to at most one Task at a time. Starting an Agent does not require Hooks; without Hooks, its Agent Conversation does not resume after a Server restart.
 
-- **Write one** with **+ New task** at the top of To do, or **New Task** in Search. Give it a title, a plain-text description, the Device it belongs to and, optionally, the repository. Nothing is kept until you **Save**.
-- **Start it** from the right half of its form. Choose where: the repository's own Workspace, a **New worktree** with its own branch, folder and setup, as in Create Worktree, or, for a Task worked on before, where it left off. Choose the Agent and press **Start**. Condr opens the Workspace, starts the Agent there and asks it to read the Task, its title and description, from a file the Server writes.
-- **While it runs**, every Agent in its Workspace carries the Task's title on its card. If its Workspace has no Agent left, the Task shows in Idle as "No agent running", ready to start again.
-- **Archive it** when the work is done or dropped. For a started Task, Archive asks whether to close its Workspace, ending its Agents, and whether to remove its worktree; the branch always stays. A worktree with uncommitted changes, or whose teardown fails, stays, and Condr says why. Archived Tasks wait at the bottom of To do, where you can restore or delete them.
-
-Each Workspace holds one Task at a time. Hooks are not required to start an Agent; without them its conversation does not resume after a Server restart.
-
-The same Tasks from the command line: [`condr task`](/docs/reference/cli/#task).
+Command-line management is documented under [`condr task`](/docs/reference/cli/#task).

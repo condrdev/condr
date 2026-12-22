@@ -1,17 +1,18 @@
 ---
 title: Keyboard shortcuts
-description: Every Condr key mapping on macOS, Windows and Linux, how to change the window shortcuts and make Option act as Meta, and how copy and paste, scrolling and mouse interaction behave in the terminal.
+description: Window and terminal keyboard shortcuts on macOS, Windows and Linux, Search and navigation keys, changing shortcuts and Option as Meta
 ---
 
-Condr's shortcuts work on two levels:
-* **Window-level shortcuts**: drive the window, Workspaces, Tabs and Panes. The client intercepts and consumes them, and never passes them through to the terminal's foreground process. The tables below give their defaults; you can [change them](#change-a-shortcut).
-* **Terminal-level shortcuts**: cover the text and image clipboard, scrollback and mouse interaction, and work only while the current terminal Pane has focus.
+Condr shortcuts operate on two layers:
 
-Every key combination not declared on this page passes through to the child process running in the current Pane.
+- **Window shortcuts**: control windows, Workspaces, Tabs and Panes. The Client intercepts and handles them without sending them to the terminal foreground program. The tables below list defaults; they can be customized under [Changing shortcuts](#changing-shortcuts).
+- **Terminal shortcuts**: cover text and image clipboard actions, scrollback navigation and mouse interactions, taking effect only when a terminal Pane has focus.
 
-> **macOS note**: by default the `Option` key types special characters (`Option + S` types `ß`), as it does in Terminal.app and iTerm2. For word movement in the shell, such as `Option + B` and `Option + F`, turn on [Option as Meta](#option-as-meta).
+Key combinations not listed on this page are sent to the foreground program running in the current Pane.
 
----
+:::note
+On macOS, `Option` types special characters by default (for example, `Option + S` types `ß`), matching Terminal.app and iTerm2. To move by word in a shell (such as `Option + B` and `Option + F`), enable [Option as Meta](#option-as-meta).
+:::
 
 ## Window and sidebars
 
@@ -19,12 +20,10 @@ Every key combination not declared on this page passes through to the child proc
 | :--- | :--- | :--- |
 | Open Settings | `Cmd + ,` | `Ctrl + ,` |
 | Close Settings | `Esc` | `Esc` |
-| Toggle the left sidebar | `Cmd + B` | `Ctrl + Shift + B` |
-| Toggle the right sidebar, on the view it last showed | `Cmd + Option + B` | `Ctrl + Alt + B` |
+| Toggle sidebar | `Cmd + B` | `Ctrl + Shift + B` |
+| Toggle right sidebar (last shown view) | `Cmd + Option + B` | `Ctrl + Alt + B` |
 
-* **Tasks mode**, **New Task** and **Open Git Graph** have no default key; find them in Search or [give them one](#change-a-shortcut) as `toggle-tasks`, `new-task` and `open-git-graph`.
-
----
+- **Actions without default keys**: **Toggle Tasks**, **New Task**, **Toggle Experts**, **Toggle Forward Ports**, **Open Git Graph**, **Run**, **Edit run configurations** and **Open First-run Setup** have no default keys. Invoke them through Search, or bind them under [Changing shortcuts](#changing-shortcuts) as `toggle-tasks`, `new-task`, `toggle-experts`, `toggle-ports`, `open-git-graph`, `run`, `edit-run-configurations` and `open-first-run-setup`.
 
 ## Go back and forward
 
@@ -33,195 +32,169 @@ Every key combination not declared on this page passes through to the child proc
 | Go Back | Mouse back button | Mouse back button |
 | Go Forward | Mouse forward button | Mouse forward button |
 
-* **What it goes through**: each window remembers the Workspaces, Tabs and Panes it showed, and the Settings, Tasks, Forward Ports and Experts pages, the last 50 of them until Condr quits. Go Back returns to the one before; Go Forward goes ahead again, until you go somewhere new.
-* **Inside a Tab**: clicking another Pane or moving the focus with the keys changes where you are in that Tab, without a step of its own. Going to an Agent from the sidebar, Search or a notification is a step, even in the Tab you are in.
-* **Places that are gone**: a closed Tab or Workspace, a Device not connected, or a Tab now in a window of its own is skipped. A closed Pane's Tab still shows.
-* **The terminal never sees them**: a program in the Pane that turns on mouse reporting does not receive these buttons.
-* **macOS trackpad**: swiping between pages with three fingers does the same, once **System Settings > Trackpad > More Gestures > Swipe between pages** is **Swipe with three fingers** or **Swipe with two or three fingers**. The two-finger swipe is not supported.
-* **Keys**: **Go Back** and **Go Forward** have no default key; find them in Search or [give them one](#change-a-shortcut) as `go-back` and `go-forward`.
-
----
+- **Scope**: each window remembers the Workspaces, Tabs and Panes it displayed, along with Settings, Tasks, Forward Ports and Experts pages, up to 50 places until Condr quits. Go Back returns to the previous place; Go Forward steps ahead again until navigating somewhere new.
+- **Focus within a Tab**: clicking another Pane or moving focus with shortcuts updates the current position in that Tab without adding a separate step. Jumping to an Agent from the sidebar, Search or a notification adds a step even when the Agent is in the current Tab.
+- **Missing places**: closed Tabs or Workspaces, disconnected Devices and Tabs moved to separate windows are skipped. When a Pane has closed while its Tab remains open, navigation returns to that Tab.
+- **Terminal isolation**: mouse back and forward buttons are never sent to programs inside a Pane, even when mouse reporting is enabled.
+- **macOS trackpad**: setting **System Settings › Trackpad › More Gestures › Swipe between pages** to **Swipe with three fingers** or **Swipe with two or three fingers** enables three-finger swipes for Go Back and Go Forward. Two-finger swipes are not supported.
+- **Custom keys**: **Go Back** and **Go Forward** have no default keys. Invoke them through Search, or bind `go-back` and `go-forward`.
 
 ## Search
 
 | Action | macOS | Windows / Linux |
 | :--- | :--- | :--- |
-| Open Search | `Shift` twice | `Shift` twice |
-| Open it on Actions | `Cmd + Shift + P` | `Ctrl + Shift + P` |
-| Open it on Go to | `Cmd + P` | `Ctrl + Shift + K` |
-| Next / previous page | `Tab` / `Shift + Tab` | `Tab` / `Shift + Tab` |
-| Run the highlighted row | `Enter` | `Enter` |
-| Close | `Esc` or the key that opened it | `Esc` or the key that opened it |
+| Search | `Shift` twice | `Shift` twice |
+| Search: Actions | `Cmd + Shift + P` | `Ctrl + Shift + P` |
+| Search: Go to | `Cmd + P` | `Ctrl + Shift + K` |
+| Switch Search page | `Tab` / `Shift + Tab` | `Tab` / `Shift + Tab` |
+| Run selected row | `Enter` | `Enter` |
+| Close Search | `Esc` or the key that opened it | `Esc` or the key that opened it |
 
-* **Pages**: **All** shows up to five places and five actions that match; **Actions** lists every window action with its key, greyed where it cannot run in this window; **Go to** lists every connected Device and its Workspaces, Tabs and Agents, the Agents that need you first.
-* **Matching**: type letters of a name in order, not necessarily together; separate words must all match. It finds names, not terminal output or file contents.
-* **`Shift` twice**: press and release `Shift` twice within a second, with no other key between. It cannot be changed; the other two can.
-* The **Search** row at the top of the left sidebar opens it too, as does the magnifier at the top of the collapsed sidebar.
+- **Pages**: **All** lists matching places and actions, up to five each; **Actions** lists every window action with its current key, greyed out when unavailable in the current window; **Go to** lists every connected Device with its Workspaces, Tabs and Agents, placing Agents that need attention first.
+- **Matching**: characters in a name match in order without requiring adjacency; space-separated terms must all match. Search matches names only, not terminal output or file contents.
+- **`Shift` twice**: press and release `Shift` twice within one second with no other key in between. This trigger cannot be changed; the other two shortcuts can be changed.
+- **Sidebar entry**: clicking the **Search** row at the top of the left sidebar also opens Search; when the sidebar is collapsed, click the magnifier icon at the top.
 
 ## Workspaces
 
 | Action | macOS | Windows / Linux |
 | :--- | :--- | :--- |
-| Previous Workspace | `Cmd + Shift + ↑` | `Ctrl + Shift + ↑` |
-| Next Workspace | `Cmd + Shift + ↓` | `Ctrl + Shift + ↓` |
+| Previous workspace | `Cmd + Shift + ↑` | `Ctrl + Shift + ↑` |
+| Next workspace | `Cmd + Shift + ↓` | `Ctrl + Shift + ↓` |
 
-* **Cycling**: follows the sidebar order through the Workspaces of every Device, and wraps around at either end.
-* **Starting point**: when no Workspace is shown, `↓` goes to the first Workspace and `↑` to the last.
-
----
+- **Cycling order**: traverses all Workspaces across Devices in sidebar order and wraps around at both ends.
+- **No active Workspace**: when no Workspace is shown, `↓` jumps to the first Workspace and `↑` jumps to the last.
 
 ## Agents
 
 | Action | macOS | Windows / Linux |
 | :--- | :--- | :--- |
-| Previous Agent | `Cmd + [` | `Alt + [` |
-| Next Agent | `Cmd + ]` | `Alt + ]` |
+| Previous agent | `Cmd + [` | `Alt + [` |
+| Next agent | `Cmd + ]` | `Alt + ]` |
 
-* **Order**: the order of the sidebar's Agents section, as its heading's button groups and orders it, across every Device; wraps around at either end. In Tasks mode, the cards' order, column by column, within the scope; the Agent's terminal opens beside the cards.
-* **Starting point**: when the focused Pane runs no Agent, Next goes to the first Agent and Previous to the last.
-* On Windows and Linux, a program in the terminal no longer receives `Alt + [`; [rebind](#change-a-shortcut) these if it needs it.
-
----
+- **Cycling order**: follows the order shown in the sidebar Agents section (as controlled by its grouping and ordering menu) across all Devices and wraps around at both ends. In Tasks mode, follows card order column by column within the active filter scope and opens the Agent terminal beside the cards.
+- **No active Agent**: when the focused Pane runs no Agent, Next jumps to the first Agent and Previous jumps to the last.
+- **Windows and Linux conflict**: programs inside terminals do not receive `Alt + [`; rebind these actions under [Changing shortcuts](#changing-shortcuts) if a terminal program requires that key.
 
 ## Tabs
 
 | Action | macOS | Windows / Linux |
 | :--- | :--- | :--- |
-| New Tab | `Cmd + T` | `Ctrl + Shift + T` |
-| Next Tab | `Cmd + }` or `Ctrl + Tab` | `Ctrl + Tab` |
-| Previous Tab | `Cmd + {` or `Ctrl + Shift + Tab` | `Ctrl + Shift + Tab` |
-| Go to Tab 1~9 | `Cmd + 1` ~ `Cmd + 9` | `Alt + 1` ~ `Alt + 9` |
+| New tab | `Cmd + T` | `Ctrl + Shift + T` |
+| Next tab | `Cmd + }` or `Ctrl + Tab` | `Ctrl + Tab` |
+| Previous tab | `Cmd + {` or `Ctrl + Shift + Tab` | `Ctrl + Shift + Tab` |
+| Go to tab 1 ~ 9 | `Cmd + 1` ~ `Cmd + 9` | `Alt + 1` ~ `Alt + 9` |
 
-* **Physical keys**: `Cmd + }` / `Cmd + {` are pressed as `Cmd + Shift + ]` / `Cmd + Shift + [`.
-* **Cycling**: switching Tabs wraps around at either end.
-
----
+- **Key equivalents**: `Cmd + }` and `Cmd + {` correspond to `Cmd + Shift + ]` and `Cmd + Shift + [`.
+- **Cycling order**: Tab switching wraps around at both ends.
 
 ## Git Graph
 
-These work while the [Git Graph](/docs/using/changes/#every-branch-at-once-git-graph) Pane has the keyboard, as in IntelliJ IDEA's Git log.
+These keys apply when the [Git Graph](/docs/using/changes/#git-graph) Pane has keyboard focus, matching the Git log in IntelliJ IDEA.
 
 | Action | macOS | Windows / Linux |
 | :--- | :--- | :--- |
-| Move through the commits | `↑` / `↓` | `↑` / `↓` |
-| Go to the parent / child commit | `→` / `←` | `→` / `←` |
-| Jump to the text filter | `Cmd + L` | `Ctrl + L` |
-| Show the selected file's diff | `Cmd + D` | `Ctrl + D` |
-| Copy the selected commit's ID | `Cmd + C` | `Ctrl + C` |
+| Previous / next commit | `↑` / `↓` | `↑` / `↓` |
+| Parent / child commit | `→` / `←` | `→` / `←` |
+| Text filter | `Cmd + L` | `Ctrl + L` |
+| Diff of selected file | `Cmd + D` | `Ctrl + D` |
+| Selected commit ID | `Cmd + C` | `Ctrl + C` |
 
-* **Double-click** a branch to show only its commits, and a file to open its diff.
-* **Right-click** a commit, a branch or a file for what you can copy or open from it.
+- **Double-click**: double-click a branch to filter commits to that branch, or double-click a file to open its Diff Pane.
+- **Context menu**: right-click a commit, branch or file to copy or open related items.
 
----
-
-## Pane splits and layout
+## Pane layout and navigation
 
 | Action | macOS | Windows / Linux |
 | :--- | :--- | :--- |
-| Find in the Pane's history | `Cmd + F` | `Ctrl + Shift + F` |
-| Split horizontally (new Pane to the right) | `Cmd + D` | `Alt + Shift + =` |
-| Split vertically (new Pane below) | `Cmd + Shift + D` | `Alt + Shift + -` |
-| Close the current Pane | `Cmd + W` | `Ctrl + Shift + W` |
-| Maximize / restore the focused Pane | `Cmd + Shift + Enter` | `Alt + Shift + Enter` |
-| Move focus | `Cmd + Option + Arrow` | `Alt + Arrow` |
-| Resize the split | `Cmd + Ctrl + Arrow` | `Alt + Shift + Arrow` |
+| Find in terminal | `Cmd + F` | `Ctrl + Shift + F` |
+| Split right | `Cmd + D` | `Alt + Shift + =` |
+| Split down | `Cmd + Shift + D` | `Alt + Shift + -` |
+| Close pane | `Cmd + W` | `Ctrl + Shift + W` |
+| Toggle zoom | `Cmd + Shift + Enter` | `Alt + Shift + Enter` |
+| Focus adjacent Pane | `Cmd + Option + Arrow` | `Alt + Arrow` |
+| Resize Pane | `Cmd + Ctrl + Arrow` | `Alt + Shift + Arrow` |
 
-* **Resize step**: each shortcut press changes the split by 5%.
-* **Drag and drop**:
-  * **Swap places**: drag a Pane's title bar and release it on the center of the target.
-  * **Split and dock**: drag it to the target's edge to split the target Pane in that direction and dock there.
-
----
+- **Resize step**: each keypress adjusts width or height proportion by 5%.
+- **Drag and drop**:
+  - **Swap positions**: drag a Pane title bar and drop it onto the center of another Pane.
+  - **Split and dock**: drag a Pane title bar to an edge of another Pane to split and dock on that side.
 
 ## Terminal: copy and paste text
 
 | Action | macOS | Windows | Linux |
 | :--- | :--- | :--- | :--- |
-| Copy the selection | `Cmd + C` | `Ctrl + C` / `Ctrl + Shift + C` | `Ctrl + Shift + C` |
+| Copy selection | `Cmd + C` | `Ctrl + C` / `Ctrl + Shift + C` | `Ctrl + Shift + C` |
 | Paste text | `Cmd + V` | `Ctrl + Shift + V` / `Ctrl + V` | `Ctrl + Shift + V` |
-| Copy the selection (everywhere) | `Ctrl + Insert` | `Ctrl + Insert` | `Ctrl + Insert` |
-| Paste text (everywhere) | `Shift + Insert` | `Shift + Insert` | `Shift + Insert` |
+| Copy selection (universal) | `Ctrl + Insert` | `Ctrl + Insert` | `Ctrl + Insert` |
+| Paste text (universal) | `Shift + Insert` | `Shift + Insert` | `Shift + Insert` |
 
-### Pass-through rules
+### Key forwarding rules
 
-* **Selection lifetime**: copying clears the current selection highlight.
-* **Copy confirmation**: copies that pass through Condr show "Copied to clipboard", whether from Condr's own selection or from a program such as Claude Code. A program's own native copy bypasses Condr and shows nothing: Codex, for example, copies to the clipboard of the machine it runs on, so on a remote Device use `Shift + drag` to let Condr copy instead.
-* **`Cmd + C` with nothing selected on macOS**: passes through to the foreground program. Supported programs, such as Claude Code, copy their own selection, while the shell and other programs receive nothing. On a Windows Device, `Cmd + C` reaches Claude Code too, as long as Condr has recognized it in the Pane.
-* **Conflicts on Windows**:
-  * `Ctrl + C` with nothing selected passes through to the foreground application, usually to interrupt the current command.
-  * `Ctrl + V` is always intercepted by Condr to paste, and the raw key is never sent to the child process.
-* **Linux**: `Ctrl + C` and `Ctrl + V` pass through to the current child process. The one exception is `Ctrl + V` with an image on the clipboard in a remote Pane, which sends the image (see below); macOS does the same.
+- **Selection reset**: copying clears the current selection highlight.
+- **Copy confirmation**: copies handled by Condr display **Copied to clipboard**, whether from Condr's own selection or from a program such as Claude Code copying through the terminal. Programs that write directly to their host system clipboard bypass Condr and show no notice; for example, Codex copies to the machine it runs on, so on a remote Device use `Shift + drag` to let Condr copy.
+- **`Cmd + C` without selection on macOS**: sent to the foreground program. Supporting programs (such as Claude Code) copy their own selection, while shells and other programs receive no input. On a Windows Device, `Cmd + C` reaches Claude Code as well once Condr has recognized it in the Pane.
+- **Windows handling**: `Ctrl + C` without a selection is sent to the foreground program, typically to interrupt a running command. `Ctrl + V` is always intercepted by Condr for pasting and is never sent raw to the child process.
+- **Linux behavior**: `Ctrl + C` and `Ctrl + V` are sent to the foreground program. The only exception is `Ctrl + V` in a remote Pane when the clipboard holds an image, which triggers image paste (see the next section); macOS behaves the same way.
 
----
-
-## Terminal: send an image to a remote Device
+## Terminal: paste image to a remote Device
 
 | Action | macOS | Windows | Linux |
 | :--- | :--- | :--- | :--- |
-| Paste the clipboard image | `Ctrl + V` | `Alt + V` | `Ctrl + V` |
+| Paste clipboard image | `Ctrl + V` | `Alt + V` | `Ctrl + V` |
 
-* **How it works**: only in Panes running on a remote Device. Condr uploads the local clipboard image to a temporary directory on that Device in the background, and fills its absolute remote path in at the command-line cursor for a CLI Agent or another program to read.
-* **Which key**: set by the platform the GUI runs on, whatever system the remote Device runs. A Windows GUI connected to a Mac takes `Alt + V`; a Mac GUI connected to Windows takes `Ctrl + V`. It is the key you paste images into a local Agent with on that platform: on Windows `Ctrl + V` pastes text, which is why Claude Code there takes `Alt + V` too.
-* **Fallback**: with no image on the clipboard, or when the current Pane is on the local Device, the key passes straight through to the foreground program.
-* **Limits and lifetime**:
-  * One image can be at most **16 MiB**.
-  * The staged file on the remote Device is removed when this client disconnects or the remote Server process stops.
-
----
+- **Behavior**: applies only to Panes running on a remote Device. Condr uploads the local clipboard image to a temporary directory on the remote Device and types the absolute remote path at the cursor for a CLI Agent to read.
+- **Platform key**: determined by the platform running the desktop app, regardless of the remote Device's OS. A Windows desktop app connected to macOS uses `Alt + V`; a macOS desktop app connected to Windows uses `Ctrl + V`. This matches the local key for pasting images into an Agent on each platform: on Windows `Ctrl + V` pastes text, so Claude Code on Windows also uses `Alt + V`.
+- **Fallback**: when the clipboard holds no image, or when the Pane is on the local Device, the key is sent directly to the foreground program.
+- **Size limit and cleanup**: maximum size per image is 16 MiB. Staged remote files are removed when the Client disconnects or the remote Server exits.
 
 ## Terminal: scrolling and scrollback
 
 | Action | macOS | Windows / Linux |
 | :--- | :--- | :--- |
-| Page up through scrollback | `Shift + PageUp` | `Shift + PageUp` |
-| Page down through scrollback | `Shift + PageDown` | `Shift + PageDown` |
-| Jump to the previous / next shell prompt | `Cmd + ↑` / `Cmd + ↓` | `Ctrl + ↑` / `Ctrl + ↓` |
-| Scroll line by line | Mouse wheel | Mouse wheel |
+| Page up | `Shift + PageUp` | `Shift + PageUp` |
+| Page down | `Shift + PageDown` | `Shift + PageDown` |
+| Previous / next shell prompt | `Cmd + ↑` / `Cmd + ↓` | `Ctrl + ↑` / `Ctrl + ↓` |
+| Line-by-line scrolling | Mouse wheel | Mouse wheel |
 
-* **Scrollbar**: shows at the Pane's right edge once you scroll into the history, while a search is open, or when the pointer is over that edge; drag it to move through the history.
-* **Find**: `Cmd + F` (`Ctrl + Shift + F` on Windows and Linux) searches the whole history, see [Find in the terminal](/docs/using/workspaces/#find-in-the-terminal).
-* **Snap to bottom**: while you browse the scrollback, any key typed into the terminal jumps straight back to the newest line.
-* **Prompt jumps**: work while the shell waits at its prompt and needs [shell integration](/docs/using/preferences/#shell-integration). Anywhere else, such as inside vim, the keys go to the program.
-* **Alt screen mode (vim, less and the like)**: `Shift + PageUp / PageDown` pass through to the TUI program; the mouse wheel is translated into `↑` / `↓` arrow key events.
-* **Mouse reporting**: when the foreground program explicitly turns on mouse tracking, its own event loop takes over wheel events.
-
----
+- **Scrollbar**: appears along the right edge of a Pane when scrolled into history, during a search, or when hovering over the right edge; drag to navigate scrollback.
+- **Find**: `Cmd + F` on macOS (`Ctrl + Shift + F` on Windows and Linux) searches the entire scrollback history; see [Find](/docs/using/terminal/#find).
+- **Snap to bottom**: typing any key while viewing scrollback jumps back to the newest line.
+- **Prompt jumps**: work only while the shell waits at its prompt and require [Shell integration](/docs/using/terminal/#shell-integration). In other contexts (such as inside vim), the keys are sent to the foreground program.
+- **Alt screen mode**: in programs such as vim or less, `Shift + PageUp` and `Shift + PageDown` are sent to the foreground program; the mouse wheel translates into `↑` and `↓` arrow keys.
+- **Mouse reporting**: when the foreground program enables mouse tracking, wheel events are handled by the foreground program.
 
 ## Terminal: mouse interaction
 
 | Action | macOS | Windows / Linux |
 | :--- | :--- | :--- |
-| Open a URL | `Cmd + click` | `Ctrl + click` |
-| Force text selection (when a program owns the mouse) | `Shift + drag` | `Shift + drag` |
+| Open link | `Cmd + click` | `Ctrl + click` |
+| Force text selection (when program captures mouse) | `Shift + drag` | `Shift + drag` |
 
----
+## Changing shortcuts
 
-## Change a shortcut
+Every window shortcut in the Window and sidebars, Go back and forward, Search, Workspaces, Agents, Tabs and Pane tables above can be rebound or cleared, except `Shift` twice. Actions without default keys (such as Close tab, Rename workspace or Pane swaps) can also be bound. Terminal keys (copy and paste, image paste, prompt jumps and mouse interaction) cannot be changed.
 
-Every shortcut in the Window, Search, Workspace, Agent, Tab and Pane tables above can be rebound or removed, except `Shift` twice. The actions without a default key, such as Close tab, Rename workspace or the Pane swaps, can be given one. The terminal's own keys (copy and paste, image paste, prompt jumps and the mouse) stay as they are.
-
-* **In Settings**: open **Shortcuts**. Click the pencil beside an action and press the new key, or `Esc` to cancel; it replaces the action's keys. The reset button brings back the defaults. A change applies at once.
-* **In `config.toml`**: [`[client.keybindings]`](/docs/reference/configuration/#clientkeybindings-window-shortcuts) lists each action's name. Restart Condr after a hand edit.
-* **Rules**:
-  * A shortcut needs `Cmd`, `Ctrl` or `Option` (`Ctrl` or `Alt` on Windows and Linux), unless it is an F-key: every other key is for typing.
-  * A key belongs to one action. Giving it to another takes it away from the first.
-  * On macOS, `Cmd + Q`, `Cmd + H`, `Cmd + Option + H`, `Cmd + M` and `Cmd + Ctrl + F` belong to the system and cannot be taken.
-  * One key per shortcut: no sequences such as tmux's prefix key.
-  * A shortcut reaches Condr before the terminal, even a key a program would want, such as `Ctrl + C`.
-  * A key Condr cannot use is left out and the reason shows under its action on the Shortcuts page.
-
----
+- **Settings interface**: open **Settings › Shortcuts**, click the edit (pencil) icon beside an action and press the new key, or press `Esc` to cancel; the new key replaces the action's existing keys. Click the reset button to restore defaults. Changes take effect immediately.
+- **Configuration file**: configure actions by name under [`[client.keybindings]`](/docs/reference/configuration/#clientkeybindings-window-shortcuts) in `config.toml`. Manual edits require restarting the desktop app.
+- **Rules**:
+  - Except for F-keys, a shortcut must include `Cmd`, `Ctrl` or `Option` (`Ctrl` or `Alt` on Windows and Linux); other keys remain reserved for typing.
+  - Each key belongs to a single action; assigning it to another action removes it from the previous one.
+  - On macOS, `Cmd + Q`, `Cmd + H`, `Cmd + Option + H`, `Cmd + M` and `Cmd + Ctrl + F` are reserved by the system and cannot be bound.
+  - Each shortcut is a single key chord; key sequences such as tmux prefix bindings are not supported.
+  - Window shortcuts are intercepted before the terminal, even for keys normally used by programs (such as `Ctrl + C`).
+  - Unusable keys are ignored, with the reason shown under the action on the **Shortcuts** page.
 
 ## Option as Meta
 
-**macOS only.** Under **Settings > Shortcuts > Option as Meta**, choose which `Option` key sends Meta, `Esc` followed by the key, to the terminal instead of typing a character: **Left Option**, **Right Option** or **Both**. With one side set, `Option + B` on it moves back a word in the shell, while the other `Option` still types `å`, `é` or the `@` some layouts put there. `Option` then never starts an accent such as `Option + E` either. The setting is `macos_option_as_meta` in [`[client.terminal]`](/docs/reference/configuration/#clientterminal-terminal-display).
+macOS only. Under **Settings › Shortcuts › Option as Meta**, choose which `Option` key sends Meta (`Esc` followed by the key) to the terminal instead of typing special characters: **Left Option**, **Right Option** or **Both**.
+
+When only one side is enabled, `Option + B` on that side moves back one word in a shell while the other `Option` key continues to type `å`, `é`, or `@` on keyboard layouts that map it there. An `Option` key set as Meta no longer starts dead-key accent combinations such as `Option + E`. The corresponding key in `config.toml` is `macos_option_as_meta` under [`[client.terminal]`](/docs/reference/configuration/#clientterminal-terminal-display).
 
 On Windows and Linux, `Alt` is always Meta.
 
----
+## Related documentation
 
-## Further reading
-
-* [Shortcuts and preferences](/docs/using/preferences/): everyday shortcuts and external editor setup
-* [Workspaces, Tabs and Panes](/docs/using/workspaces/): split layouts and multitasking workflows
-* [Configuration and settings](/docs/reference/configuration/): Settings options and the `config.toml` reference
+- [Common settings](/docs/using/preferences/)
+- [Workspaces, Tabs and Panes](/docs/using/workspaces/)
+- [Configuration reference](/docs/reference/configuration/)

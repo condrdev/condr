@@ -1,158 +1,122 @@
 ---
 title: 远程连接
-description: 了解如何配置 Headless Server，并通过 SSH、Direct 及 P2P 三种方式安全连接远程设备，保持 Agent 持续稳定运行。
+description: 远程设备准备，SSH、Peer-to-peer 与 Direct 三种连接方式，配对机制，以及端口转发
 ---
 
-Condr 允许你在单个桌面窗口中跨机器管理多个 Agent 任务。通过将计算任务运行在远程设备上，你的 Agent 可以不受本地工作站重启或断网的影响，实现不间断高效工作。
+Condr 采用客户端与 Server 分离的架构：`condr`（Server）运行在目标设备上，持有终端进程与 Agent；`condr-gui`（客户端）连接一个或多个 Server 并呈现界面。关闭客户端窗口或短暂断网不会终止远程 Server 与运行中的 Agent，重新连接后自动同步最新的终端输出与 Agent 状态。
 
-## 常驻后台机制
+## 远程设备准备
 
-Condr 采用客户端与服务端分离（Client/Server）的架构设计：
-
-- **服务端（Server）**：即 `condr` 命令行程序，运行在目标设备上，负责管理终端进程并让 Agent 在后台持续运行。
-- **客户端（Client）**：即 `condr-gui` 桌面应用，用于连接一个或多个服务端并提供图形界面交互。
-
-在常驻后台模式下：
-
-- 关闭桌面客户端窗口不会终止远程服务与正在运行的 Agent 任务。
-- 网络短暂中断时，Server 将保持当前状态并在后台继续执行任务。
-- 重新打开客户端并建立连接后，系统会自动同步最新的终端输出与 Agent 状态。
-
-## 前置准备：安装 Headless Server
-
-在连接远程设备前，需要在该设备上安装无图形界面的 Headless Server（即 `condr` 命令工具）。
-
-如果那台设备已经安装了桌面应用，就不用再装：桌面应用自带 Server，打开应用时会自动启动，关闭窗口后 Server 也继续运行。只有没有图形界面的机器才需要按下面的命令安装。
-
-### 安装命令
-
-请根据远程设备的操作系统，在终端中执行对应的安装命令：
+若目标设备已安装 Condr 桌面应用，无需额外安装：桌面应用内置 Server，打开应用时自动启动，关闭窗口后继续在后台运行。仅无图形界面的机器需要按操作系统安装 Headless Server（即 `condr` 命令行程序）：
 
 | 操作系统 | 安装命令 |
-| :--- | :--- |
-| **Linux**（x86_64 / arm64） | `curl -fsSL https://condr.dev/install.sh \| sh` |
-| **macOS**（Apple Silicon） | `curl -fsSL https://condr.dev/install.sh \| sh` |
-| **Windows**（x86_64） | `irm https://condr.dev/install.ps1 \| iex` |
+| --- | --- |
+| Linux（x86_64 / arm64） | `curl -fsSL https://condr.dev/install.sh \| sh` |
+| macOS（Apple Silicon） | `curl -fsSL https://condr.dev/install.sh \| sh` |
+| Windows（x86_64） | `irm https://condr.dev/install.ps1 \| iex` |
 
-安装完成后，可以在远程终端运行 `condr --version` 确认安装是否成功。以后要更新，在那里运行 `condr server upgrade`。
+安装完成后可运行 `condr --version` 验证安装，后续升级运行 `condr server upgrade`。
 
-## 连接远程设备的方式
+## 连接方式
 
-Condr 支持三种连接协议，以适应不同的网络拓扑环境。在客户端侧栏中点击 **连接远程设备**（Connect Remote Device）即可开始连接。
+点击侧边栏底部的 **连接远程设备**（Connect Remote Device）添加远程设备。三种连接方式的差异如下：
 
-### SSH 连接
+| 连接方式 | 适用网络 | 前提 | 是否配对 | 是否经过 Condr 服务 |
+| --- | --- | --- | --- | --- |
+| SSH | 可通过 SSH 访问的服务器或云主机 | 本机已配置 OpenSSH 登录权限 | 否 | 否 |
+| Peer-to-peer | 双方位于 NAT 或防火墙后、无公网 IP 的网络 | 远程 Server 已启用 Peer-to-peer | 是 | 是（使用中继协助打洞或转发加密数据；配对时由 Condr Cloud 按配对码前 4 位查找设备） |
+| Direct | 固定 IP 或可直接访问的局域网 | 远程 Server 已配置 TCP 监听地址并放行端口 | 是 | 否 |
 
-适用于已配置 OpenSSH 访问权限的远程服务器或云主机。
+### SSH
 
-- **适用场景**：已有 SSH 登录权限且配置了密钥对的服务器。
-- **连接步骤**：
-  1. 在客户端点击 **连接远程设备**（Connect Remote Device）→ **SSH**。
-  2. 从列表里选一台主机：列表列出 `~/.ssh/config` 及其 `Include` 的文件里配置的主机，选中即连接。已添加的主机带 ✓，`github.com` 这类 `User git` 的主机不会列出。输入文字可以过滤列表，按 Enter 选中剩下的第一台。
-  3. 列表里没有的主机，输入它的地址，再选最后一行 **连接 ssh://…**：
-     - `user@192.168.1.100`
-     - `my-cloud-server:2222`
+适用于已配置 OpenSSH 登录权限与密钥对的服务器或云主机。
 
-  Condr 将利用本地 OpenSSH 配置建立加密通道，并自动启动或复用远程 `condr` 服务。
+1. 在客户端点击 **连接远程设备 › SSH**。
+2. 从列表中选择主机：列表自动读取 `~/.ssh/config` 及其 `Include` 文件中的主机（已添加的主机带 `✓`，`github.com` 等 `User git` 主机不列出）。输入关键字可过滤列表，按 `Enter` 连接首项。
+3. 若主机不在列表中，输入地址（例如 `user@192.168.1.100` 或 `my-cloud-server:2222`），选择底部的 **连接 ssh://…**（Connect ssh://…）。
 
-### P2P 连接
+Condr 使用本机 OpenSSH 配置建立加密连接，并自动启动或复用远程 `condr` 服务。
 
-适用于双方均处于 NAT 或防火墙之后、无固定公网 IP 的网络环境。
+### Peer-to-peer
 
-- **适用场景**：跨网段的办公电脑、家庭开发机或复杂网络环境。
-- **完整流程**：
-  1. **启动 P2P 模式**：在远程设备上以 Peer-to-peer 模式启动服务，这个设置会写入配置。Server 已在运行时，把 `start` 换成 `restart`：
+适用于双方均位于 NAT 或防火墙后、无固定公网 IP 的网络环境（例如跨网段的办公电脑与家庭开发机）。
 
-     ```sh
-     condr server start --p2p
-     ```
-
-  2. **获取配对码**：运行 `condr server invite`，它会在 **Code** 一行输出形如 `K7QF-2M9X` 的配对码，并输出供手机 App 扫描的二维码，以及以 `p2p://` 开头的链接。装有桌面应用的设备上，在 **设置 › 配对设备**（Settings › Pair device）点击 **显示配对码**（Show pairing code）也能看到同样的内容。配对码 10 分钟内有效，且只能使用一次。
-  3. **客户端连接**：在客户端点击 **连接远程设备**（Connect Remote Device）→ **Peer-to-peer**，输入配对码。无需填写地址：Condr Cloud 会找到正在显示这个配对码的设备。
-  4. **建立连接**：Condr 将优先尝试点对点直连；若网络受限无法直连，则会自动通过加密中继节点转发数据。
-
-### Direct 连接
-
-适用于具有固定 IP 地址或可直接访问的内部局域网服务器。客户端直接连接设备地址上的 TCP 端口，不经过 Condr Cloud，通信全程采用 `Noise_IKpsk2` 端到端加密算法保护。
-
-- **适用场景**：拥有静态 IP 或在同一局域网下的设备，且不依赖 SSH 服务的环境。
-- **完整流程**：
-  1. **开启监听**：Server 默认只监听本机。在远程设备上带监听地址启动它，这个地址会写入配置，之后启动无需再传。Server 已在运行时，把 `start` 换成 `restart`：
-
-     ```sh
-     condr server start --listen 0.0.0.0:2637
-     ```
-
-  2. **获取配对码**：在远程设备上运行以下命令：
-
-     ```sh
-     condr server invite
-     ```
-
-  3. **记下配对码和地址**：控制台会在 **Code** 一行输出配对码，并在 **Hosts** 一行列出这台设备的地址，最可能连通的排在最前。配对码 10 分钟内有效，且只能使用一次。
-  4. **客户端连接**：在 Condr 客户端点击 **连接远程设备**（Connect Remote Device）→ **Direct**，输入配对码，并在 **主机**（Host）中填写上述地址之一，或能解析到这台设备的名称。**端口**（Port）默认为 2637，设备监听其他端口时再修改。
-  5. **完成密钥握手**：客户端与服务端先通过 SPAKE2（一种基于口令的密钥交换）互相证明知道这个配对码，配对码本身从不经过网络传输。交换完成后客户端拿到一次性 invite，双方再以它作为预共享密钥建立点对点安全信道。配对完成后，Condr 只保存 Device key 和地址，不保存 invite。
-
-### 配对码、二维码与链接
-
-每个邀请同时以配对码、二维码和链接三种形式呈现，它们代表同一个一次性密钥：用其中任何一种完成配对，三者都会失效。
-
-- **输错配对码**：输错五次后配对码失效，二维码和链接仍然可用。在那台设备的 **设置 › 配对设备**（Settings › Pair device）点击 **更换配对码**（New code），或再次运行 `condr server invite`，即可获得新的配对码。
-- **改为粘贴链接**：在 **Direct** 或 **Peer-to-peer** 表单中点击 **粘贴链接**（Paste link），配对码输入框会换成链接输入框，可粘贴 `tcp://` 或 `p2p://` 链接；点击 **输入配对码**（Enter code）可换回。对方设备的 Condr 版本太旧、不支持配对码时，或对方没有显示配对码时，请使用链接：只开启 Peer-to-peer 时，配对码依赖 Condr Cloud，连不上 Condr Cloud 就不会显示配对码。在 **设置 › 配对设备**（Settings › Pair device）点击 **复制链接**（Copy link）可复制链接，`condr server invite` 也会输出 `p2p://` 链接。
-- **手机**：扫描二维码，或在 **Enter a Code Instead** 里输入配对码，详见[手机端](/zh-cn/docs/using/mobile/)。
-
-## 转发端口
-
-远程设备上的 Agent 常会启动一个开发服务器。想在这台电脑的浏览器里打开它，就把它的端口转发过来：
-
-1. 点侧栏顶部的 **Forward Ports**。页面把每台设备的转发显示成卡片；工具栏上的菜单可以只看其中一台设备。
-2. 点 **转发端口**（Forward a Port），在 **设备**（Device）里选一台，输入设备上的端口，需要的话再填本机端口，然后点 **转发**（Forward）。
-3. 点卡片上的地址，或点 **在浏览器中打开**（Open in Browser）。**复制地址**（Copy Address）和 **停止**（Stop）在卡片的 **⋯** 里。
-
-转发只在本机的回环地址上监听，也只连到设备自己的回环地址。本机端口被占用时，Condr 会改用下一个空闲端口，并在卡片上写明。SSH、Direct 和 P2P 连接都支持转发。转发在 Condr 运行期间一直有效：退出、断开或移除该设备都会结束它。连接断开时，转发会等待，连接恢复后自动恢复可用。
-
-在终端或脚本里，`condr --device <名字> port forward <端口>` 也能做到，按 Ctrl+C 结束；详见 CLI 参考。
-
-## 常见问题排查
-
-### SSH 提示 condr: not found
-
-**问题现象**：通过 SSH 连接时，客户端提示错误信息 `bash: condr: not found` 或 `command not found`。
-
-**原因分析**：安装脚本把 `condr` 装在 `~/.local/opt/condr`，并在 `~/.local/bin` 建立软链接，再把这个目录的 PATH 配置写进 `~/.profile` 或 `~/.zprofile`。非交互式 SSH 连接通常不会加载这两个文件，导致系统找不到 `condr` 可执行程序。
-
-**解决方法**：
-
-**方法一：在连接地址中指定路径（推荐）**。不改动远程设备，直接在 SSH 地址里告诉 Condr 可执行文件在哪：
-
-```text
-ssh://user@host?bin=/home/user/.local/bin/condr
-```
-
-**方法二：配置环境变量至 Shell 初始化文件头部**：
-
-1. 登录远程设备，确认 `condr` 的安装路径：
+1. 在远程设备以 Peer-to-peer 模式启动 Server（配置会写入配置文件；Server 已运行时将 `start` 替换为 `restart`）：
 
    ```sh
-   which condr
+   condr server start --p2p
    ```
 
-2. 编辑远程设备上的 `~/.bashrc` 或 `~/.zshenv` 文件。
-3. 将 PATH 变量设置放置在文件最顶部（必须位于非交互式 Shell 提前返回代码之前）：
+2. 运行 `condr server invite` 获取邀请。输出中的 `Code` 一行显示形如 `K7QF-2M9X` 的配对码，同时提供供手机扫描的二维码与 `p2p://` 链接；已安装桌面应用的设备也可在 **设置 › 配对设备**（Settings › Pair device）点击 **显示配对码**（Show pairing code）。配对码有效期 10 分钟，限用一次。
+3. 在客户端点击 **连接远程设备 › Peer-to-peer**，输入配对码。无需填写地址，Condr Cloud 会查找正在显示该配对码的设备。
+
+连接建立时优先尝试点对点直连；网络受限无法直连时，自动通过加密中继节点转发数据。
+
+### Direct
+
+适用于拥有固定 IP 或可直接访问的局域网设备，不依赖 SSH，也不经过 Condr Cloud 或中继，全程使用 `Noise_IKpsk2` 端到端加密。
+
+1. 在远程设备开启监听地址（Server 默认仅监听本机；监听地址写入配置文件，后续启动无需重复传入；Server 已运行时将 `start` 替换为 `restart`）：
 
    ```sh
-   export PATH="$HOME/.local/bin:$PATH"
+   condr server start --listen 0.0.0.0:2637
    ```
 
-**方法三：创建系统级软链接**。在远程设备上将 `condr` 软链接至系统标准可执行路径中：
+2. 运行 `condr server invite` 生成邀请。输出中的 `Code` 一行显示配对码，`Hosts` 一行按连通可能性排序列出设备地址。配对码有效期 10 分钟，限用一次。
+3. 在客户端点击 **连接远程设备 › Direct**，输入配对码，并在 **主机**（Host）中填写上述地址之一或可解析的主机名。**端口**（Port）默认为 `2637`，远程设备监听其他端口时再修改。
 
-```sh
-sudo ln -s ~/.local/bin/condr /usr/local/bin/condr
-```
+连接时，客户端与 Server 先通过 SPAKE2 验证配对码（配对码本身不经网络传输），随后客户端获取一次性邀请并以其作为预共享密钥完成加密握手。配对完成后，客户端仅保存设备密钥与地址，不保存邀请。
 
-### Direct 连接超时或无法握手
+## 配对码、二维码与链接
 
-如果使用 Direct 连接时一直处于连接超时状态，请按以下步骤排查：
+每个邀请同时以配对码、二维码与链接三种形式呈现，对应同一份一次性密钥；通过任一方式完成配对后，三者同时失效。
 
-1. **检查端口开放**：确保远程设备的防火墙及云服务商安全组已放行对应的 TCP 监听端口。
-2. **校验配对码时效**：`condr server invite` 生成的配对码 10 分钟后过期，使用一次或输错五次后也会失效。若已失效，请重新生成并在客户端输入新的配对码。
-3. **检查后台服务**：在远程设备上运行 `condr server status`，确认服务端进程处于运行状态，且 Listen 一行显示了监听地址。
+- **配对码输错**：连续输错 5 次后配对码失效，二维码与链接仍可使用。在远程设备的 **设置 › 配对设备** 点击 **更换配对码**（New code），或重新运行 `condr server invite`，即可生成新的配对码。
+- **链接配对**：在 **Direct** 或 **Peer-to-peer** 表单中点击 **粘贴链接**（Paste link），输入框切换为链接模式以粘贴 `tcp://` 或 `p2p://` 链接；点击 **输入配对码**（Enter code）可切回。当对方 Condr 版本过低不支持配对码，或仅启用 Peer-to-peer 且无法连接 Condr Cloud 而未显示配对码时，改用链接。在 **设置 › 配对设备** 点击 **复制链接**（Copy link）可复制链接，`condr server invite` 同样会输出 `p2p://` 链接。
+- **手机配对**：手机端支持扫描二维码或在 **Enter a Code Instead** 中输入配对码，详见 [手机端](/zh-cn/docs/using/mobile/)。
+
+## 端口转发
+
+端口转发用于在本机浏览器中访问远程设备上运行的服务（例如 Agent 启动的开发服务器）。
+
+1. 点击侧边栏顶部的 **Forward Ports**。页面以卡片列出各设备的转发，工具栏菜单可筛选单台设备。
+2. 点击 **转发端口**（Forward a Port），在 **设备**（Device）中选择目标设备，填写远程端口与可选的 **本地端口**（Local port），点击 **转发**（Forward）。
+3. 点击卡片上的地址或选择 **在浏览器中打开**（Open in Browser）；卡片的 **⋯** 菜单提供 **复制地址**（Copy Address）与 **停止**（Stop）。
+
+端口转发仅在本机回环地址上监听，也仅连接远程设备的回环地址。本机端口被占用时，Condr 自动改用下一个空闲端口并在卡片上注明。SSH、Direct 与 Peer-to-peer 连接均支持端口转发。转发在 Condr 运行期间持续有效，退出应用、断开连接或移除该设备时结束；断线期间转发等待，连接恢复后自动恢复。
+
+命令行可通过 `condr --device <名称> port forward <端口>` 发起转发，按 `Ctrl + C` 结束，详见 [CLI 参考](/zh-cn/docs/reference/cli/#port)。
+
+## 连接问题
+
+### SSH 的 condr: not found 错误
+
+通过 SSH 连接时若报错 `bash: condr: not found` 或 `command not found`，原因通常是安装脚本将 `condr` 安装在 `~/.local/opt/condr` 并在 `~/.local/bin` 建立软链接后，将 PATH 写入了 `~/.profile` 或 `~/.zprofile`，而非交互式 SSH 连接通常不加载这两个文件。
+
+可通过以下任一方式解决：
+
+- **连接地址指定路径（推荐）**：不修改远程设备，在 SSH 地址中直接指定二进制路径：
+
+  ```text
+  ssh://user@host?bin=/home/user/.local/bin/condr
+  ```
+
+- **Shell 初始化文件配置**：登录远程设备运行 `which condr` 确认路径，在 `~/.bashrc` 或 `~/.zshenv` 顶部（位于非交互式 Shell 提前返回代码之前）添加：
+
+  ```sh
+  export PATH="$HOME/.local/bin:$PATH"
+  ```
+
+- **系统路径软链接**：在远程设备创建指向标准路径的软链接：
+
+  ```sh
+  sudo ln -s ~/.local/bin/condr /usr/local/bin/condr
+  ```
+
+### Direct 连接超时或握手失败
+
+1. 检查远程设备的防火墙与云服务商安全组是否放行对应的 TCP 监听端口。
+2. 确认 `condr server invite` 生成的配对码未过期（有效期 10 分钟，限用一次，输错 5 次失效）；失效时重新生成。
+3. 在远程设备运行 `condr server status`，确认服务正在运行且 `Listen` 一行显示了监听地址。
+
+其他连接错误与排查方法见 [故障排查](/zh-cn/docs/help/troubleshooting/)。

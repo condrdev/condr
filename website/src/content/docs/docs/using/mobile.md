@@ -1,67 +1,55 @@
 ---
 title: Mobile app
-description: Install Condr on your iPhone or Android phone, pair it with your computers, and check on and answer your Agents away from your desk.
+description: Requirements, installation, pairing, features, limitations and lost phone handling for Condr on iPhone and Android
 ---
 
-Condr for iPhone and Android shows every Agent on the computers you pair with it, lists the ones waiting for you first, and opens any Pane so you can read and reply. The iPhone app is in public beta on TestFlight; the Android app ships as an APK in its own releases on GitHub until it reaches Google Play with the first stable release.
-
----
+Condr for iPhone and Android displays every Agent across paired computers, places Agents needing attention first, and opens any Pane to read and reply. The iPhone app is available in public beta on TestFlight; the Android app is distributed as a standalone APK on GitHub Releases and will move to Google Play with the first stable release.
 
 ## Requirements
 
-* An iPhone with iOS 26 or later, or an Android phone with Android 10 or later.
-* Condr 0.1.13 or later on each computer you pair.
+- An iPhone running iOS 26 or later, or an Android phone running Android 10 or later.
+- Condr 0.1.13 or later on each paired computer.
 
----
-
-## Install
+## Installation
 
 ### iPhone
 
 1. Install [TestFlight](https://apps.apple.com/app/testflight/id899247664) from the App Store.
-2. On the iPhone, open the [Condr beta invitation](https://testflight.apple.com/join/6qQE7Pbx) and tap **Accept**, then **Install**.
+2. Open the [Condr beta invitation](https://testflight.apple.com/join/6qQE7Pbx) on the iPhone, tap **Accept**, then tap **Install**.
 
-When a new beta comes out, update the app in TestFlight. Each beta expires after 90 days, usually after a newer one is out.
+New beta builds update directly through TestFlight. Each beta build expires after 90 days, typically after a newer build has been published.
 
 ### Android
 
-1. On the phone, open the latest [Condr Companion release](https://github.com/condrdev/condr/releases?q=companion) and download `condr-companion-<version>.apk`.
-2. Open the download and allow installing from your browser when Android asks.
+1. Open the latest [Condr Companion release](https://github.com/condrdev/condr/releases?q=companion) on the phone and download `condr-companion-<version>.apk`.
+2. Open the downloaded file and allow installation from the browser when prompted by Android.
 
-To update, install a newer APK over it: every APK is signed with the same key, so the phone keeps its pairings.
+To update, install a newer APK directly: every APK is signed with the same key, so existing pairings are preserved.
 
----
+## Pairing
 
-## Pair a computer
-
-1. In Condr on the computer, open **Settings › Pair device**.
-2. If **Add a phone or computer** says other devices can't connect yet, click **Allow connections**, then **Restart**. This turns on Peer-to-peer, which works from any network; restarting stops every Pane and Agent on the computer. If the phone can reach the computer's address directly, you can turn on **Direct** under **Connections** instead.
+1. Open **Settings › Pair device** in Condr on the computer.
+2. If **Add a phone or computer** indicates that other devices cannot connect yet, click **Allow connections**, then click **Restart**. This enables Peer-to-peer for any network environment; restarting stops all Panes and Agents on that computer. If the phone can reach the computer's IP address directly, enable **Direct** under **Connections** instead.
 3. Click **Show pairing code**.
-4. On the phone, tap **Pair with Your Computer**, then **Scan Code**, and give the computer a name.
+4. On the phone, tap **Pair with Your Computer**, tap **Scan Code** to scan the QR code, and assign a name to the computer.
 
-The QR code works once and expires after 10 minutes. When the camera can't reach the screen, tap **Enter a Code Instead** and type the pairing code shown next to the QR code; with only Direct on, also enter the computer's address. To use the link instead, tap **Paste a Link Instead**, or paste it straight into the code: it moves over by itself. On a computer without the desktop app, run `condr server invite` and scan the QR code it prints in a wide enough terminal, or enter the code it prints; see [Remote connections](/docs/using/remote/) for turning on Peer-to-peer or Direct from the command line.
+The QR code is single-use and expires after 10 minutes. When the camera cannot focus on the screen, tap **Enter a Code Instead** and enter the pairing code beside the QR code (also enter the computer's address if only Direct is enabled); to use a link, tap **Paste a Link Instead**, or paste the link straight into the pairing code field so the form switches automatically.
 
-To try the app without a computer, tap **No computer to pair? Try Demo** under **Scan Code**.
+On a computer without the desktop app, run `condr server invite` and scan the printed QR code in a wide enough terminal or enter the printed pairing code; see [Remote connections](/docs/using/remote/) for enabling Peer-to-peer or Direct from the command line. When no computer is available for pairing, tap **No computer to pair? Try Demo** below **Scan Code** to enter demo mode.
 
----
+## Features
 
-## Use
+- **Agents**: Lists every Agent on every paired computer, with **Needs you** at the top summarizing Blocked or Error Agents along with their details; tapping any row opens its Pane.
+- **Pane interaction**: The phone acts as a client window on that terminal and resizes it to the phone screen. Clicking or typing in the Pane on the computer restores the computer size; leaving the Pane on the phone also restores the computer size within a few seconds. The soft keyboard is accompanied by a key row above it (`Escape`, `Tab`, `Shift + Tab`, `Control`, arrow keys, `Home`, `End`, `Page Up` and `Page Down`), with swipe to scroll, tap to click or open links, and long-press to select and copy.
+- **Unsupported actions**: The mobile app cannot create or close Workspaces, Tabs or Panes, and cannot start Agents; perform these actions on the computer.
+- **App lock**: When enabled, the app requires authentication on launch or when returning after more than 5 minutes in the background (Face ID, Touch ID or passcode on iPhone; fingerprint, face or screen lock on Android). App lock is disabled by default and can be enabled in the app's **Settings**.
 
-* **Agents**: every Agent on every paired computer, with **Needs you** at the top: the Agents that are Blocked or failed, with what they said. Tap one to open its Pane.
-* **In a Pane**: the phone becomes one more window on the terminal and sizes it to the phone's screen. Clicking or typing in the Pane on the computer takes the size back, and it also returns within seconds after you leave the Pane on the phone. Type with the keyboard; the key row above it has Escape, Tab, Shift-Tab, Control, the arrows, Home, End, Page Up and Page Down. Swipe to scroll, tap to click or open a link, and long-press to copy.
-* **What it doesn't do**: the phone doesn't create or close Workspaces, Tabs or Panes, or start Agents. Do that on the computer.
-* **App lock**: the app asks for Face ID, Touch ID, or the passcode on an iPhone, and for your fingerprint, face, or screen lock on Android, when it starts and when you return after more than five minutes away. It is off until you turn it on in the app's Settings.
+## Limitations
 
----
+- The app stays connected only while open. Push notifications arrive when an Agent finishes, fails or needs input; on Android this requires Google Play services, and devices without them refresh only while the app is open.
+- Computers connected over SSH cannot be paired with the phone; use Peer-to-peer or Direct instead.
+- Phone layout only; iPad and tablet layouts are not supported yet.
 
-## Limits
+## Lost phone handling
 
-* The app is connected only while it is open. It gets a notification when an Agent finishes, fails or needs you; on Android that takes Google Play services, and a phone without them updates only while the app is open.
-* Computers connected over SSH can't be paired with the phone. Use Peer-to-peer or Direct.
-* Phones only; no iPad or tablet layout.
-
----
-
-## If you lose your phone
-
-On each computer it was paired with, open **Settings › Pair device** and click **Revoke** next to the phone, or run `condr server revoke <fingerprint or prefix>`. A new phone pairs again as a new device.
+Open **Settings › Pair device** on every paired computer and click **Revoke** next to the phone, or run `condr server revoke <fingerprint or prefix>`. A replacement phone must be paired again as a new Device.

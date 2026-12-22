@@ -1,0 +1,2 @@
+/* Chinese breaks between any two characters, so a wide table squeezes its first column to one character a line. */
+.sl-markdown-content :is(th, td:first-child):lang(zh) { word-break: keep-all; }

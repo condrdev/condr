@@ -1,38 +1,40 @@
 ---
-title: Shortcuts and preferences
-description: Everyday keyboard shortcuts, custom external editors, and terminal preferences.
+title: Common settings
+description: Settings sections, interface language, sidebar entries, external editors, default Shell, notifications, and power options
 ---
 
-Settings and keyboard shortcuts let you fit Condr to the way you work.
+Condr's graphical settings are organized by topic, covering appearance, sidebar entries, external editors, default Shell, notifications, and power options. For all configuration keys, see [Configuration reference](/docs/reference/configuration/).
 
-## Open Settings
+## Settings page
 
-- **Shortcut**: press `Cmd + ,` on macOS, or `Ctrl + ,` on Windows and Linux, or click the Settings button in the sidebar. Settings covers the main window; **Back**, `Esc` or the shortcut again return to where you were.
-- **The two sections**:
-  - **App**: this machine's settings, such as the theme, terminal font, system notifications and the shortcuts.
-  - **Device**: the settings of the Device picked at the section's top, such as the default shell, pairing, Agent integrations and repositories.
+- **Opening Settings**: press `Cmd + ,` on macOS or `Ctrl + ,` on Windows and Linux, or click **Settings** at the bottom of the sidebar. Settings covers the entire main window; click **Back**, press `Esc`, or press the shortcut again to return.
+- **Two sections**:
+  - **App**: local client preferences, including appearance, sidebar, notifications, power, and shortcuts.
+  - **Device**: settings for the Device selected at the top of the section, including general options (default Shell, Shell Integration, startup), paired devices, Agent integrations, and Workspace repository settings.
 
 ## Interface language
 
-Condr's interface is in English or Simplified Chinese. By default it follows the system's preferred languages: Simplified Chinese shows Chinese, and anything else, Traditional Chinese included, shows English.
+Condr provides English and Simplified Chinese interfaces. By default it follows the system's preferred languages: Simplified Chinese displays Chinese, while all other languages (including Traditional Chinese) display English.
 
-**Settings > Appearance > Language** picks one instead, and the change takes effect at once.
+Select English or Simplified Chinese explicitly under **Settings › Appearance** in **Language**; changes take effect immediately without restarting.
 
-A few things stay as they are in Chinese:
+The Chinese interface keeps the following items in English:
 
-- Condr's own concepts, such as Workspace, Tab, Pane and Agent, keep their English names, as the Chinese documentation does.
-- Errors and states sent by a Server, the operating system or an Agent are shown as they were sent.
-- On macOS the Window menu keeps its English name, which is what keeps the system's list of windows in it.
+- Condr concepts such as Workspace, Tab, Pane, and Agent (matching the Chinese documentation).
+- Error messages and status details sent by a Server, the operating system, or an Agent.
+- The macOS Window menu title, so the operating system continues listing application windows inside it.
 
-## Choose the sidebar's rows
+## Sidebar top entries
 
-The sidebar starts with four rows: **Search**, **Tasks**, **Experts** and **Forward Ports**. **Settings > Sidebar** turns each of them off, in the collapsed sidebar too. What a hidden row opens still works: Shift twice opens Search, and Search finds Tasks, Experts and Forward Ports.
+The top of the sidebar contains four entries: **Search**, **Tasks**, **Experts**, and **Forward Ports**.
 
-## Add an external editor (Open in)
+Each entry can be hidden individually under **Settings › Sidebar**, which also hides it in the collapsed sidebar. Hiding an entry does not disable the underlying feature: pressing `Shift` twice still opens Search, which also locates Tasks, Experts, and Forward Ports.
 
-Right-click a file in **Files** or **Changes** to open it in an external IDE or editor. The **Open in** button in the title bar opens the whole Workspace root instead. Both work on local Devices only.
+## External editors
 
-Condr finds installed copies of Zed, VS Code, Cursor and IntelliJ IDEA on its own. To add another editor, put a `[[client.editors]]` entry in `config.toml`:
+Right-clicking a file in **Files** or **Changes** opens that file in an external editor; the **Open in** button in the title bar opens the entire Workspace Root Directory. Both apply to local Devices only.
+
+Condr detects installed copies of Zed, VS Code, Cursor, and IntelliJ IDEA automatically. To add another editor, define a `[[client.editors]]` entry in `config.toml`:
 
 ```toml
 [[client.editors]]
@@ -44,70 +46,32 @@ name = "VS Code Insiders"
 command = ["code-insiders", "--reuse-window"]
 ```
 
-### Fields
+- **`name`**: label displayed in the **Open in** menu.
+- **`command`**: executable and leading arguments; Condr appends the target path as the final argument.
+- **Applying edits**: restart the window after editing `config.toml` manually. Condr stores each repository's last selected editor in `[[client.workspace_editors]]`, which does not require manual editing.
 
-- `name`: the label shown in the Open in menu.
-- `command`: the program and its leading arguments. Condr appends the path to open as the last argument.
-- Restart the window after a hand edit. Condr remembers each repository's last choice in `[[client.workspace_editors]]`; leave that table alone.
+## Default Shell
 
-## Everyday shortcuts
+New terminal Panes use the system default Shell unless configured otherwise:
 
-### Window and Workspaces
-
-| Action | macOS | Windows / Linux |
-| --- | --- | --- |
-| Search | Shift twice | Shift twice |
-| Open Settings | Cmd+, | Ctrl+, |
-| Toggle the left sidebar | Cmd+B | Ctrl+Shift+B |
-| Toggle the right Changes sidebar | Cmd+Option+B | Ctrl+Alt+B |
-| Previous Workspace | Cmd+Shift+↑ | Ctrl+Shift+↑ |
-| Next Workspace | Cmd+Shift+↓ | Ctrl+Shift+↓ |
-
-### Tabs and Panes
-
-| Action | macOS | Windows / Linux |
-| --- | --- | --- |
-| New Tab | Cmd+T | Ctrl+Shift+T |
-| Split right | Cmd+D | Alt+Shift+= |
-| Split down | Cmd+Shift+D | Alt+Shift+- |
-| Close the current Pane | Cmd+W | Ctrl+Shift+W |
-| Zoom or unzoom the current Pane | Cmd+Shift+Enter | Alt+Shift+Enter |
-
-### Terminal
-
-| Action | macOS | Windows / Linux |
-| --- | --- | --- |
-| Paste an image to a remote Device | Ctrl+V | Alt+V on Windows, Ctrl+V on Linux |
-| Select text while a program has mouse mode on | Shift+drag | Shift+drag |
-| Open a link in the terminal | Cmd+click | Ctrl+click |
-
-These are the defaults. To change one, or to make `Option` act as Meta on macOS, open **Settings > Shortcuts**; [Keyboard shortcuts](/docs/reference/keybindings/#change-a-shortcut) has the full list and the rules.
-
-## Set the default shell
-
-New Panes use the system's default shell. Change it in either of these ways:
-
-### In the window
-
-Open **Settings › General** and type the shell's path into the **Shell** field of the **Terminal** group, such as `/bin/zsh` or `/opt/homebrew/bin/fish`.
-
-### In the configuration file
-
-Add this to `config.toml`:
+- **Graphical interface**: open **Settings › General** and enter the target Shell path (such as `/bin/zsh` or `/opt/homebrew/bin/fish`) in the Shell field under **Terminal**.
+- **Configuration file**: add the following to `config.toml`:
 
 ```toml
 [server.terminal]
 shell = "/opt/homebrew/bin/fish"
 ```
 
-## Shell integration
+For [Shell integration](/docs/using/terminal/#shell-integration), terminal find, and other terminal behavior, see [Terminal](/docs/using/terminal/).
 
-Condr loads a small script into the zsh, bash or fish that a new Pane starts, or on Windows into PowerShell and Git Bash. The script marks each prompt and each command, which gives you three things:
+## Notifications
 
-* **Jump between prompts**: `Cmd + ↑` / `Cmd + ↓` on macOS, `Ctrl + ↑` / `Ctrl + ↓` on Windows and Linux, while the shell waits at its prompt.
-* **Long commands notify**: when a command that ran for 10 seconds or more finishes in a Pane you are not looking at, a system notification says so, with its exit code when it failed. Commands an Agent ran in stay quiet; the Agent's own notifications cover them.
-* **A cursor that fits the prompt**: a blinking bar where you type, whatever the last program left, a blinking block in zsh's vi command mode, and the terminal's default for the commands you run.
+Under **Settings › Notifications**, toggle **Enable notifications** to control whether system notifications fire when an Agent finishes, fails, or needs input. Click **Send** beside **Send a test notification** to verify notification permissions and display.
 
-Your own startup files still load as before: Condr's script runs alongside them, adds marks to your prompt that you never see, and changes neither how it looks nor your settings. bash before 4.4, such as the one macOS ships, cannot mark when a command starts, so it gets no integration; Homebrew's bash does.
+## Keeping the screen awake
 
-Turn it off under **Settings › General › Shell integration**, or with `shell_integration = false` under `[server.terminal]`. The change applies to new Panes.
+Click **Keep the screen awake** at the bottom of the sidebar, or enable the switch under **Settings › Power**, to prevent the local machine from blanking the screen, locking, or sleeping while idle waiting on Agents.
+
+## Keyboard shortcuts
+
+Modify window shortcuts or configure `Option` as Meta on macOS under **Settings › Shortcuts**. For the full default keymap and customization syntax, see [Keyboard shortcuts](/docs/reference/keybindings/) and [Changing shortcuts](/docs/reference/keybindings/#changing-shortcuts).

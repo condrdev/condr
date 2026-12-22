@@ -1,15 +1,13 @@
 ---
 title: CLI reference
-description: The syntax of the condr command line, its core workflows, the subcommand reference and its automation conventions.
+description: Command format, runtime context, common examples, subcommand reference, and output and error code conventions for the condr CLI
 ---
 
-`condr` is a high-performance terminal multiplexing control tool built for multi-device and AI Agent collaboration. It can be used in an interactive terminal, or as a headless script that drives back-end sessions.
+`condr` is the Server and command-line tool for Condr. It manages the local Server, operates on Workspaces, Tabs, Panes and Agents in a Session, and scripts multi-Device workflows.
 
-Run `condr <group> <command> --help` to see each command's live help.
+Run `condr <group> <command> --help` to view the help text for a command.
 
----
-
-## Command format and syntax
+## Command format
 
 ```text
 condr [--device <name>] <group> <command> [args...]
@@ -18,195 +16,184 @@ condr [options]
 
 ### Notation
 
-* `<arg>`: a required argument.
-* `[arg]`: an optional argument (inside a Condr Pane it usually inherits the current context).
-* `a|b`: mutually exclusive options.
-* `--`: everything after it is passed verbatim to the downstream process (such as the shell or Agent).
+- `<arg>`: required argument.
+- `[arg]`: optional argument (inside a Condr Pane, usually inherited from the current context).
+- `a|b`: mutually exclusive options.
+- `--`: passes all following arguments verbatim to the downstream process (such as a shell or Agent).
 
 ### Global options
 
 | Option | Description |
-| --- | --- |
-| `--device <name>` | Targets a remote device (the name must match the sidebar configuration); may be placed before the group or at the end. Set a default with the `CONDR_DEVICE` environment variable. *Note: the `server` group, `agent hooks` and `agent skill` do not support this option.* |
-| `--skill` | Prints the bundled Agent Skill description text (for injecting straight into an AI context) without connecting to the Server process. |
-| `-V, --version` | Shows version information. |
-| `-h, --help` | Shows the usage. Without a subcommand, returns the help (exit code `2`). |
+| :--- | :--- |
+| `--device <name>` | Target remote Device (matching the name configured in the sidebar), placed before the group or at the end of the command; defaults to `CONDR_DEVICE` when set. Not supported by the `server` group, `agent hooks` or `agent skill`. |
+| `--skill` | Bundled Condr Skill text output without connecting to a Server |
+| `-V, --version` | Version information output |
+| `-h, --help` | Usage information output; invoking `condr` without a subcommand prints help and exits with code `2` |
 
----
+## Context and runtime environment
 
-## Context and execution environment
-
-`condr` inherits context intelligently depending on the environment it runs in:
+`condr` resolves its default target and context from the runtime environment:
 
 ```text
 [Current environment]
- ├── Inside a Condr Pane ──► reads the CONDR_SOCKET_PATH / CONDR_PANE_ID variables
- │                           Workspace, Tab and Pane arguments are omitted by default
+ ├── Inside a Condr Pane ──► reads CONDR_SOCKET_PATH / CONDR_PANE_ID
+ │                           Workspace, Tab and Pane arguments can be omitted
  │
- ├── External terminal ────► connects straight to this machine's default Server socket
- │   (Bash/Zsh)               no current context, ids must be passed explicitly
+ ├── External terminal ────► connects to the local default Server socket
+ │   (Bash/Zsh)               no current context; IDs must be passed explicitly
  │
- └── With --device ────────► connects to the remote device's Server
-                             local context is void, paths and ids must be passed explicitly
+ └── With --device ────────► connects to the remote Device's Server
+                             local context does not apply; paths and IDs must be passed explicitly
 ```
 
-> **Tip**: if the Server is not yet running, most commands do not start it implicitly; they return the standard error `server_not_running` (exit code `1`).
+:::note
+When the Server is not running, commands outside the `server` group do not start it automatically and instead return error code `server_not_running` (exit code `1`).
+:::
 
----
+## Common examples
 
-## Quick Recipes
+### Pane splitting and command execution
 
-### Split a Pane and run a task
-
-Split a new Pane to the right in the current Tab and run a build script in it:
+Split a new Pane to the right in the current Tab and run a build command in it:
 
 ```bash
-# Split the Pane and capture the new Pane ID
+# Split a Pane to the right and capture the new Pane ID
 NEW_PANE=$(condr pane split --direction right | jq -r '.pane.pane_id')
 
 # Send the command and press Enter
 condr pane run "$NEW_PANE" "cargo build --release"
 ```
 
-### Remote Execution
+### Remote Device operations
 
-Create a workspace on the remote device named `mac-mini` and view its terminal output:
+Create a Workspace on the remote Device named `mac-mini` and read terminal output:
 
 ```bash
-# Create the workspace remotely
+# Create a Workspace on the remote Device
 condr --device mac-mini workspace create --cwd "/home/dev/project" --label "Backend"
 
-# Read the latest 50 lines of a remote Pane's terminal output
+# Read the last 50 lines of a remote Pane
 condr --device mac-mini pane read 3 --lines 50
 ```
 
-### Agent automation
+### Agent orchestration
 
-Start an autonomous Agent and wait for it to finish:
+Start an Agent in a Pane, send a prompt and wait until it finishes or waits for confirmation:
 
 ```bash
-# Start a Claude Agent in a given Pane
+# Start Claude Code in the target Pane
 condr agent start claude-agent --kind claude --pane 1
 
-# Send a task prompt and wait until it is ready / awaiting confirmation (120 s timeout)
+# Send a prompt and wait for idle, done, blocked or error (120 s timeout)
 condr agent prompt claude-agent "Optimize the build configuration in the current directory" --wait --timeout 120000
 ```
-
----
 
 ## Command reference
 
 ### `server`
 
-Manages the lifecycle, listening ports and device pairing of this machine's service. This group acts on the local machine only and does not support `--device`.
+Manages the local Server lifecycle, network listeners and Device pairing. This group acts on the local machine only and does not support `--device`.
 
 ```bash
-# Start the Server in the background; does nothing when it is already running
-# --listen and --p2p are persisted to the configuration file
+# Start the Server in the background; no-op when already running
+# --listen and --p2p are written to the configuration file
 condr server start [--listen <IP:PORT>] [--p2p] [--snapshot <path>]
 
-# Restart the Server, restoring the layout from the latest snapshot; never inside a Condr Pane
+# Restart the Server and restore layout from the latest snapshot; forbidden inside a Condr Pane
 condr server restart [--listen <IP:PORT>] [--p2p] [--snapshot <path>]
 
-# Stop the Server safely; exit code 0 even when it is not running
+# Stop the Server; exits with code 0 even when not running
 condr server stop
 
-# Temporary foreground run for debugging; settings apply to this run only
+# Foreground run for debugging; options apply to this run only and are not saved
 condr server run [--listen <IP:PORT>] [--p2p] [--snapshot <path>] [--endpoint <path>]
 
-# Show the running state, uptime, session counts, recent errors and Autostart; exit code 1 when not running
+# Running state, uptime, Session counts, recent errors and Autostart status; exits with code 1 when stopped
 condr server status [--json]
 
-# Start the Server when you log in (at boot on Linux), or stop doing so; without on/off, show which
+# Enable or disable starting the Server at login (at boot on Linux); prints current state when omitted
 condr server autostart [on|off] [--json]
 
-# Install the current binary into the user's executable path and register PATH
+# Install the current binary into the user directory and register PATH
 condr server install [--start] [--restart] [--yes] [--json]
 
-# Download the newest condr on the update channel, check it, and install it the way `install` does
+# Download the latest condr from the update channel, verify it and install it like install
 condr server upgrade [--channel stable|nightly] [--force] [--restart] [--yes]
 
-# Stop the Server and clean up the binary and PATH entry (user data and logs are kept)
+# Stop the Server and remove the binary and PATH entry (user data and logs remain)
 condr server uninstall [--yes] [--json]
 
-# Generate a one-time invite (valid for 10 minutes): prints its QR code (in a wide enough terminal), pairing code,
-# Hosts (with Direct on) and Peer-to-peer link; needs a running Server with Direct or P2P enabled
+# Generate a one-time invite (valid for 10 minutes): QR code (when terminal is wide enough), pairing code,
+# Hosts (with Direct enabled) and Peer-to-peer link; requires a running Server with Direct or Peer-to-peer enabled
 condr server invite
 
-# List the fingerprints and connection states of all authorized remote devices; needs a running Server
+# List paired remote Device fingerprints and connection states; requires a running Server
 condr server clients
 
-# Revoke a client's access and disconnect it immediately; a unique prefix is enough; needs a running Server
+# Revoke a paired Device and disconnect it immediately; accepts a unique prefix; requires a running Server
 condr server revoke <fingerprint or prefix>
 
-# Bridge stdio to the local socket; called automatically by SSH, no need to run by hand
+# Bridge stdio to the local private socket; normally invoked automatically by SSH
 condr server bridge [--endpoint <path>]
 ```
-
----
 
 ### `workspace`
 
 ```bash
-# List all workspaces
-# --all-devices aggregates every remote device in parallel; unreachable ones are listed under unreachable
+# List Workspaces
+# --all-devices aggregates all saved remote Devices in parallel; unreachable ones appear under unreachable
 condr workspace list [--all-devices]
 
-# Create a workspace; --cwd defaults to the current directory (required with --device)
+# Create a Workspace; --cwd defaults to the current directory (required with --device)
 condr workspace create [--cwd <path>] [--label <name>] [--focus]
 
-# Clone a repository into a new directory and open a workspace there; the directory
-# defaults to the name git would pick, in the current directory (required with --device).
-# Its first Pane types `git clone` once the shell shows its prompt; read that Pane for the outcome
+# Clone a repository into a new directory and open a Workspace there; the directory defaults to the name
+# git derives under the current directory (required with --device). The first Pane types `git clone` once
+# the shell shows its prompt; read that Pane for the result
 condr workspace clone <url> [<directory>] [--label <name>] [--focus]
 
-# Get the workspace's metadata and its Tab and Pane counts
+# Query Workspace metadata and its Tab and Pane counts
 condr workspace get <id>
 
-# Focus every connected GUI window on the workspace
+# Focus all connected windows on the Workspace
 condr workspace focus <id>
 
-# Rename the workspace
+# Rename the Workspace
 condr workspace rename <id> <new name>
 
-# Close the workspace and terminate all of its terminal processes (files on disk are unaffected)
+# Close the Workspace and terminate all of its terminal processes (disk files remain)
 condr workspace close <id>
 ```
-
----
 
 ### `worktree`
 
 ```bash
-# Check <branch> out in a new Managed Worktree of a repository Workspace and open a Workspace on it.
-# --parent defaults to the calling Pane's Workspace, or the repository a worktree came from.
-# A missing branch is made from --from (a local branch, or a remote one such as origin/main,
-# fetched first with your own git fetch; a failed fetch is listed under .warnings), else from
-# the remote branch of that name, which it tracks, else from the repository's HEAD.
-# --agent starts that Agent in the new Workspace's first Pane, named after the branch, with
-# --prompt as its first prompt (- reads stdin), after the setup the repository's condr.toml
-# declares. --trust approves and runs that setup; without it an unapproved one is skipped.
-# Returns .workspace, .tab, .root_pane, .setup (null without one; running, succeeded, failed …
-# or skipped: …) and .agent
+# Create a Managed Worktree for a repository Workspace, check out <branch> and open a Workspace for it.
+# --parent defaults to the calling Pane's Workspace, or the parent repository when called inside a worktree.
+# When the branch does not exist: creates from --from (local branch or remote branch such as origin/main,
+# fetched first with the local git fetch; fetch failures appear in .warnings); without --from, creates from
+# and tracks the remote branch of the same name; otherwise creates from the repository HEAD.
+# --agent starts that Agent in the new Workspace's first Pane (named after the branch), with --prompt as
+# its first prompt (`-` reads stdin), after the condr.toml setup finishes. --trust approves and runs the
+# setup; without --trust, an unapproved setup is skipped.
+# Returns .workspace, .tab, .root_pane, .setup (null without setup; otherwise running, succeeded,
+# failed … or skipped: …) and .agent
 condr worktree create <branch> [--parent <id>] [--from <ref>] [--trust] [--agent <kind> [--prompt <text|->]] [--focus]
 
-# The repository's linked worktrees, each with the Workspace open on it, and its local and
-# remote branches as the last fetch left them
+# List the repository's linked worktrees, Workspaces open on them, and local and remote branches from last fetch
 condr worktree list [--parent <id>]
 
-# Open an existing linked worktree; Condr will not remove a worktree it did not create
+# Open an existing linked worktree; Condr does not remove worktrees it did not create
 condr worktree open <path> [--parent <id>] [--focus]
 
-# Remove a Managed Worktree and close its Workspace, after the teardown its condr.toml declares,
-# which runs only once approved (--trust approves it, --skip-teardown leaves it out). Uncommitted
-# or untracked files refuse the removal unless --force, which loses them; the branch stays unless
-# --delete-branch, and one that cannot be deleted stays with why under `notices`
+# Remove a Managed Worktree and close its Workspace. Runs condr.toml teardown first when approved
+# (--trust approves it; --skip-teardown skips it). Refuses when uncommitted or untracked changes exist
+# unless --force is passed (those changes are lost); keeps the branch unless --delete-branch is passed,
+# and branches that cannot be deleted remain with the reason in notices
 condr worktree remove <workspace id> [--force] [--delete-branch] [--trust | --skip-teardown]
 ```
 
-Give each Agent a worktree of its own: `condr worktree create fix-login --from origin/main --trust --agent claude --prompt "Fix the login redirect"`. A refused branch or start point is `rejected` with Git's reason. `agent start` in a worktree whose setup is still running waits for it; a failed setup is `setup_failed`.
-
----
+Example creating an isolated Worktree for one Agent: `condr worktree create fix-login --from origin/main --trust --agent claude --prompt "Fix the login redirect"`. An invalid branch or start point returns `rejected` with Git's reason. Calling `agent start` in a worktree whose Setup is still running waits for it to finish; a failed Setup returns `setup_failed`.
 
 ### `tab`
 
@@ -214,114 +201,109 @@ Give each Agent a worktree of its own: `condr worktree create fix-login --from o
 # List Tabs, optionally filtered by Workspace
 condr tab list [--workspace <id>]
 
-# Create a Tab; the shell inherits the current Pane's directory by default
-# --workspace is required outside Condr or when calling across machines
+# Create a Tab; the shell inherits the current Pane's working directory by default
+# --workspace is required outside Condr or with --device
 condr tab create [--workspace <id>] [--label <name>] [--focus]
 
-# Query, switch focus or rename
+# Query, focus or rename a Tab
 condr tab get <id>
 condr tab focus <id>
 condr tab rename <id> <new name>
 
-# Close the Tab; closing the last Tab closes its parent Workspace too
+# Close the Tab; closing the last Tab also closes its parent Workspace
 condr tab close <id>
 ```
 
----
-
 ### `pane`
 
-*Note: when `[id]` is omitted, every command targets the Pane of the current context.*
+When `[id]` is omitted, commands target the Pane in the current context.
 
 #### Layout and management
 
 ```bash
-# View all panes and their associated Agent states
+# List all Panes and their associated Agent states
 condr pane list [--workspace <id>]
 
-# Show the given pane, or the current pane
+# Query a specific Pane or the current Pane
 condr pane get <id>
 condr pane current
 
-# Split the pane and start the default shell in the same directory
+# Split a Pane and start the default shell in the same directory
 condr pane split --direction right|down [--focus] [id]
 
-# Focus the given Pane (and make every window show its Tab), or switch by relative direction
+# Focus a Pane (switching all windows to its Tab), or move focus by direction
 condr pane focus [--direction <left|right|up|down>] [id]
 
-# Adjust an edge, by 0.05 by default
+# Resize an edge by direction; default step 0.05
 condr pane resize --direction <left|right|up|down> [--amount <ratio>] [id]
 
-# Swap places with the adjacent pane in the given direction
+# Swap positions with the adjacent Pane in the given direction
 condr pane swap --direction <left|right|up|down> [id]
 
-# Re-anchor the pane's relative topology
+# Move a Pane to the given side of a target Pane
 condr pane move --to <target id> --side <left|right|up|down> [id]
 
-# Maximize the current Pane or restore the split view
+# Zoom the current Pane or restore the multi-Pane layout
 condr pane zoom [--on|--off] [id]
 
-# Print the current Tab's split tree as JSON (including each pane's edges and neighbors)
+# Print the current Tab's split tree as JSON (including Pane bounds and neighbors)
 condr pane layout [id]
 
-# Terminate the pane's process and close it; closing the last Pane closes its Tab too
+# Terminate processes in the Pane and close it; closing the last Pane also closes its Tab
 condr pane close <id>
 ```
 
-#### Interaction and I/O automation
+#### Reading and input
 
 ```bash
-# Get the pane's terminal text (including scrollback, the last 80 lines by default)
+# Read terminal text from a Pane (including scrollback; last 80 lines by default)
 condr pane read <id> [--lines <N>]
 
-# Inject raw text into the terminal (without a carriage return)
+# Write raw text to the terminal (without pressing Enter)
 condr pane send-text <id> <text>
 
-# Send control keys or combinations: enter, esc, tab, ctrl+c, alt+shift+x, f1~f20
+# Send control keys or key combinations: enter, esc, tab, ctrl+c, alt+shift+x, f1~f20
 condr pane send-keys <id> <keys...>
 
-# Shortcut: paste the command text into the terminal and immediately inject enter
+# Write command text and send enter to execute it
 condr pane run <id> <command>
 ```
 
----
-
 ### `agent`
 
-`condr` natively recognizes and schedules the mainstream terminal AI Agents. `<target>` accepts the custom alias given at `agent start` (`[a-z][a-z0-9_-]{0,31}`), or the ID of the Pane it runs in.
+`<target>` accepts the name assigned at `agent start` (matching `[a-z][a-z0-9_-]{0,31}`), or the ID of the Pane running it.
 
-#### Running and coordinating
+#### Running and control
 
 ```bash
-# Scan and list the installed, supported Agent CLI tools on the Server's PATH
+# List installed, supported Agent CLIs on the Server's PATH
 condr agent available
 
-# Query every active Agent process, its state, what blocks it or why it failed (detail) and native session ID
+# List running Agents, their states, block or failure detail and native session IDs
 condr agent list
 
-# Initialize and start an Agent in an idle Pane and wait until it is ready; default timeout 30 s (30000ms)
+# Start an Agent in an idle Pane and wait until ready; default timeout 30 s (30000ms)
 condr agent start <name> --kind <kind> --pane <id> [--timeout <ms>] [-- extra args...]
 
-# Issue a task prompt; --wait blocks until the Agent returns the target state (by default idle, done, blocked or error)
+# Send a prompt; --wait blocks until the target state (default: idle, done, blocked or error)
 # --until and --timeout require --wait
 condr agent prompt <target> <text> [--wait] [--until <state>] [--timeout <ms>]
 
-# Block while waiting for the Agent's state to change (asynchronous polling, long-task sync); sends no input
-# Default timeout 120 s (120000ms)
+# Block until the Agent enters the target state without sending input; default timeout 120 s (120000ms)
 condr agent wait <target> [--until <state>] [--timeout <ms>]
 ```
 
-*Supported kinds (`--kind`)*: `claude`, `codex`, `opencode`, `pi`, `omp`, `antigravity`, `grok`, `cursor`, `copilot`, `kimi`, `qwen`, `kilo`, `codebuddy`, `vibe`, `goose`, `minimax`.
+Supported kinds (`--kind`): `claude`, `codex`, `opencode`, `pi`, `omp`, `antigravity`, `grok`, `cursor`, `copilot`, `kimi`, `qwen`, `kilo`, `codebuddy`, `vibe`, `goose`, `minimax`.
 
-A recognition-only Agent makes `agent wait` and `agent prompt --wait` fail immediately with `agent_reports_no_state` (see [Support levels](/docs/using/agents/#support-levels)).
+For recognition-only Agents, `agent wait` and `agent prompt --wait` immediately return error code `agent_reports_no_state`; see [Support levels](/docs/using/agents/#support-levels).
 
 #### Hook integration
 
 ```bash
-# View a given Agent's state-reporting hooks: installed / outdated / missing / unsupported (recognition only)
+# Hook status for an Agent: installed / outdated / missing / unsupported (recognition-only Agents)
 condr agent hooks status <kind>
 
-# Automatically configure or clean up the integration hooks for the given Agent; edits this machine only
+# Install or uninstall Hooks for an Agent; modifies the local machine only
 condr agent hooks install <kind>
 condr agent hooks uninstall <kind>
 ```
@@ -329,65 +311,63 @@ condr agent hooks uninstall <kind>
 #### Condr Skill
 
 ```bash
-# View the Condr Skill's state overall and in the folder each Agent on PATH reads: installed / outdated / missing
+# Overall Condr Skill status and status in each Agent folder on PATH: installed / outdated / missing
 condr agent skill status
 
-# Write the Skill into the shared ~/.agents/skills and the own folder of each Agent on PATH that has one (Claude Code, CodeBuddy Code), or remove every copy; edits this machine only
+# Install Skill into shared ~/.agents/skills and dedicated folders of Agents on PATH (Claude Code, CodeBuddy Code),
+# or remove all copies; modifies the local machine only
 condr agent skill install
 condr agent skill uninstall
 ```
 
----
-
 ### `task`
 
-Tasks are written-down work an Agent starts on (see [Tasks](/docs/using/tasks/)). Each Device's Server keeps its own; `<id>` is a Task's id, the whole UUID `task create` and `task list` print. Run inside a Pane, an omitted `<id>` means the Task holding that Pane's Workspace.
+A Task is a written work item for an Agent to carry out (see [Tasks](/docs/using/tasks/)). Each Device's Server stores its own Tasks; `<id>` is the full UUID printed by `task create` and `task list`. Inside a Pane, omitting `<id>` targets the Task holding that Pane's Workspace.
 
 ```bash
-# List the Tasks to do and started; --archived lists the archived ones (no descriptions in a list)
+# List To do and started Tasks; --archived lists archived items (lists omit descriptions)
 condr task list [--archived]
 
-# Show one Task, with its description
+# Show one Task including its description
 condr task get [<id>]
 
-# Write a Task; --description-file - reads the description from stdin
+# Create or edit a Task; --description-file - reads the description from stdin
 condr task create --title <text> [--description <text> | --description-file <path|->] [--repository <workspace id>]
 condr task edit [<id>] [--title <text>] [--description <text> | --description-file <path|->] [--repository <workspace id>]
 
-# Start an Agent on it, where the GUI would by default, or in a Workspace, a new worktree or where it was last worked
-# Returns .workspace, .tab and .pane; --focus asks every connected GUI to show the Workspace
-# --from <ref> is where the new worktree's branch starts, fetched first when it is a remote one
+# Start an Agent on a Task: uses the GUI default location, or a Workspace, new worktree or last location
+# Returns .workspace, .tab and .pane; --focus asks all connected windows to show the Workspace
+# --from <ref> sets the new worktree branch start point; remote branches are fetched first
 condr task start [<id>] --kind <kind> [--workspace <id> | --worktree [<branch>] [--from <ref>] [--trust] | --continue] [--focus]
 
-# Archive it; its Workspace closes and its worktree goes only when asked (--remove-worktree needs --close-workspace)
+# Archive a Task; closes its Workspace or removes its worktree only when requested
+# (--remove-worktree requires --close-workspace)
 condr task archive [<id>] [--close-workspace] [--remove-worktree]
 
-# Put an archived Task back in To do, or delete a Task that is in To do or archived
+# Restore an archived Task to To do; delete a To do or archived Task
 condr task restore [<id>]
 condr task delete [<id>]
 ```
 
-A started Task's Agent is given one sentence: read the Task's file in the Server's data directory and do the task it describes. Errors include `task_not_found`, `no_task`, `task_starting`, `task_started`, `workspace_has_task`, `where_required` (nowhere to start by default: name one) and `feature_unavailable` (a Server that does not know Tasks).
-
----
+When a Task starts, the Agent receives a single initial instruction to read the Task file in the Server's data directory and perform the described work. Related error codes include `task_not_found`, `no_task`, `task_starting`, `task_started`, `workspace_has_task`, `where_required` (no default location; specify one explicitly) and `feature_unavailable` (the target Server does not support Tasks).
 
 ### `team`
 
-Teams are Roles a Leader Agent brings in, and the messages between them (see [Teams](/docs/using/teams/)). Each Device's Server keeps its own. Run inside a Pane, a run command means the run that Pane is a Member of, else its Workspace's; that Pane is also who starts, sends and brings in. Elsewhere name the run with `--run <id>` or `--workspace <id>`.
+A Team is a set of Roles brought in on demand by a Leader Agent, together with their collaboration messages (see [Teams](/docs/using/teams/)). Each Device's Server stores its own Teams. Inside a Pane, run commands default to the Team run that Pane belongs to, or else the Workspace's Team run, with that Pane acting as starter or sender; outside a Pane, specify `--run <id>` or `--workspace <id>`.
 
 ```bash
-# The Device's Teams (no prompts in a list); one as JSON, every prompt included
+# List Teams on the Device (without Role prompts); inspect one Team as JSON (with all prompts)
 condr team list
 condr team get <team>
 
-# Create a Team from get's JSON, or replace the one its "team" id names; delete one
+# Create a Team from get's JSON format, or replace the Team named by "team"; delete a Team
 condr team set --file <path|->
 condr team delete <team>
 
-# Start a run: the Leader in a new Tab of the Pane's Workspace, the Team log beside it
+# Start a Team run: opens a new Tab in the Pane's Workspace with Leader beside Team log
 condr team start <team> [<text> | --message-file <path|->] [--workspace <id>]
 
-# In a run: bring in or remove a Member (the Leader, or no Member), send, look, stop
+# During a run: add or remove Members (Leader or non-Member only), send messages, inspect or stop
 condr team member add <role> [<text> | --message-file <path|->]   [--run <id> | --workspace <id>]
 condr team member remove <member>                                [--run <id> | --workspace <id>]
 condr team send <to> [<text> | --message-file <path|->]           [--run <id> | --workspace <id>]
@@ -396,53 +376,47 @@ condr team log                                                   [--run <id> | -
 condr team stop [--close-members]                                [--run <id> | --workspace <id>]
 ```
 
-`<to>` is a Member's name (`dev-2`), a Role's name (every Member of it), `leader` or `requester`. `start` and `member add` return `.run`, `.tab` and `.member` with its `.pane`, and `.warnings` when the Agent's hooks are missing. Errors include `team_not_found`, `invalid_team`, `name_taken`, `team_run_going`, `no_team_run`, `team_run_ended`, `not_allowed`, `role_not_found`, `member_not_found`, `team_full`, `agent_unavailable` and `feature_unavailable` (a Server that does not know Teams).
-
----
+`<to>` accepts a Member name (such as `dev-2`), a Role name (all Members of that Role), `leader` or `requester`. `start` and `member add` return `.run`, `.tab` and `.member` (with `.pane`), plus `.warnings` when the Agent lacks Hooks. Related error codes include `team_not_found`, `invalid_team`, `name_taken`, `team_run_going`, `no_team_run`, `team_run_ended`, `not_allowed`, `role_not_found`, `member_not_found`, `team_full`, `agent_unavailable` and `feature_unavailable` (the target Server does not support Teams).
 
 ### `port`
 
 ```bash
-# Forward ports of a remote device to this computer until Ctrl+C. Each port is REMOTE or LOCAL:REMOTE;
-# LOCAL 0 lets the system choose. Prints one JSON line once every port listens.
+# Forward remote Device ports to the local machine until Ctrl + C. Each port is REMOTE or LOCAL:REMOTE;
+# LOCAL 0 lets the OS assign a port. Prints one JSON line once all ports are listening.
 condr --device my-server port forward 5173 8080:80
 ```
 
-The local port is taken as written; a taken one fails with `port_in_use`. Run it in the background or another Pane, and read its first line to know the forward is ready. A lost connection exits with `connection_lost`.
-
----
+The local port binds strictly to the specified number and returns `port_in_use` when occupied. The command can run in the background or in another Pane; reading its first output line indicates that forwarding is ready. A dropped connection exits with `connection_lost`.
 
 ### `file`
 
 ```bash
-# Download one file of a Workspace on a remote device; defaults to its name in the current directory
+# Download a single file from a remote Workspace; defaults to the same filename in the current directory
 condr --device my-server file download docs/report.pdf --workspace 3
 
-# Upload one file into a Workspace on a remote device
+# Upload a single file into a remote Workspace
 condr --device my-server file upload ./hero.png public/hero.png --workspace 3
 ```
 
-Paths are relative to the Workspace's root directory; directories are refused. An existing target, here or there, fails with `already_exists` unless `--replace` is given. Progress shows on stderr when it is a terminal. Both commands need `--device`.
-
----
+Paths are relative to the Workspace's Root Directory; directories are rejected. An existing target on either machine returns `already_exists` unless `--replace` is passed. Progress displays when stderr is a terminal. Both commands require `--device`.
 
 ### `device`
 
 ```bash
-# List every remote device configured in config.toml, with connectivity (reachable) and remote workspace count
+# List remote Devices saved in config.toml, including reachability (reachable) and remote Workspace count
 condr device list
 ```
 
-> Tip: adding, renaming and removing devices is best done visually in the GUI sidebar; the command line only reads that configuration.
+:::note
+Adding, renaming and deleting remote Devices is performed in the desktop app sidebar; the CLI only reads the configuration.
+:::
 
----
+## Output, exit codes and error codes
 
-## Automation and scripting conventions
+### Output format
 
-### Output conventions
-
-1. **Structured data (JSON)**: apart from `pane read`, which prints raw terminal characters, and the `server` group, which prints interactive text by default, every other subcommand **prints machine-readable standard JSON by default**. `server status`, `autostart`, `install` and `uninstall` also print JSON with `--json`.
-2. **Error output (stderr)**: on a business-logic or network error, the command prints standard JSON to standard error (stderr):
+- **Standard output**: except for `pane read` (raw terminal text) and the `server` group (human-readable text by default), all subcommands print standard JSON by default. `server status`, `autostart`, `install` and `uninstall` also print JSON when passed `--json`.
+- **Error output**: on a domain or network error, stderr receives JSON:
 
 ```json
 {
@@ -453,35 +427,35 @@ condr device list
 }
 ```
 
-*Note: the `server` daemon commands report errors as interactive text (starting with `error: `).*
+Commands in the `server` group report errors as plain text prefixed with `error: `.
 
-### Exit Codes
+### Exit codes
 
-| Code | Type | When |
-| --- | --- | --- |
-| `0` | **Success** | The command ran and returned normally. |
-| `1` | **Runtime Error** | Business-logic failure, resource not found, permission denied or network unreachable. Stderr carries the error. |
-| `2` | **Usage Error** | A missing required argument, an unknown option or a flag that failed to parse. |
+| Code | Type | Description |
+| :--- | :--- | :--- |
+| `0` | Success | Command completed normally |
+| `1` | Runtime error | Domain failure, missing resource, permission error or unreachable network; stderr contains the reason |
+| `2` | Usage error | Missing required argument, unknown option or argument parse failure |
 
-### Common Error Codes
+### Common error codes
 
-In scripts, parse `error.code` for targeted fault handling. A code the Server gives is the kind of its failure, the same name every Condr client acts on; one this table does not list comes with a `message` to show:
+Scripts can branch on `error.code`. Error codes from the Server match the `Failure` `kind` used across all Condr clients; unlisted codes also include a human-readable `message`:
 
-| Code | Cause and suggested handling |
-| --- | --- |
-| `server_not_running` | The Server is not started. Bring it up first with `condr server start`. |
-| `feature_unavailable` | The device runs a Condr too old for `port forward` or `file`; update it. |
-| `already_exists` | `file download` or `file upload` found its target; pass `--replace` to overwrite it. |
-| `no_current_pane` | Running outside Condr, or with `--device`, without an explicit Pane ID. |
-| `cwd_required` | Creating a Workspace across machines with `--device` without passing an absolute `--cwd` path. |
-| `directory_required` | `workspace clone` with `--device`, or with a URL no directory name follows from, without a `<directory>`. |
-| `invalid_clone_url` | The URL is empty, holds quotes or control characters, is over 2048 bytes, or is a relative local path. |
-| `workspace_not_found` / `tab_not_found` / `pane_not_found` | The given entity ID does not exist or is already closed. |
-| `pane_busy` | The target pane already holds an Agent or a pending launch, or its shell is not ready yet. |
-| `agent_timeout` | The target state was not reached within the timeout set for `agent start`, `agent prompt` or `agent wait`. |
-| `not_authorized` | This machine's Device key is not on the target device's paired list, or has been revoked. |
-| `local_only` | Tried to run `agent hooks` or `agent skill` remotely through `--device`; they only run locally on the target machine. |
-| `not_in_repository` | `worktree create` or `worktree list` named a Workspace that is in no Git repository. |
-| `git_failed` | Git itself failed, such as on a missing commit or an unreadable object; `message` carries its reason. |
-| `server_stopping` | The Server is stopping and takes no more changes. Run the command again once it is back. |
-| `internal_error` | The Server failed to answer; its log holds the reason. |
+| Code | Cause and handling |
+| :--- | :--- |
+| `server_not_running` | Server is not running; start it with `condr server start` |
+| `feature_unavailable` | Target Device runs an older Condr that does not support the requested feature (such as `port forward`, `file`, `task` or `team`); update Condr on that Device |
+| `already_exists` | Target file for `file download` or `file upload` already exists; pass `--replace` to overwrite |
+| `no_current_pane` | Invoked outside Condr or with `--device` without an explicit Pane ID |
+| `cwd_required` | Remote `workspace create` with `--device` omitted an absolute `--cwd` path |
+| `directory_required` | `workspace clone` with `--device`, or with a URL from which no directory name can be derived, omitted `<directory>` |
+| `invalid_clone_url` | URL is empty, contains quotes or control characters, exceeds 2048 bytes, or is a relative local path |
+| `workspace_not_found` / `tab_not_found` / `pane_not_found` | Target entity ID does not exist or is already closed |
+| `pane_busy` | Target Pane already holds an Agent or pending Agent launch, or its shell is not ready |
+| `agent_timeout` | Target state was not reached within the timeout for `agent start`, `agent prompt` or `agent wait` |
+| `not_authorized` | Local Device key is not in the target Device's paired list, or pairing was revoked |
+| `local_only` | `--device` was passed to `agent hooks` or `agent skill`; those commands run only locally on the target machine |
+| `not_in_repository` | Workspace passed to `worktree create` or `worktree list` is not inside a Git repository |
+| `git_failed` | Git operation failed (such as a missing commit or unreadable object); `message` provides the reason |
+| `server_stopping` | Server is shutting down and no longer accepts changes; retry after it restarts |
+| `internal_error` | Server failed to produce an answer; inspect the Server log for the cause |

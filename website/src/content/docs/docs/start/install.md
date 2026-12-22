@@ -1,22 +1,22 @@
 ---
-title: Install
-description: Install the Condr desktop app or the Headless Server, and learn how to start it, manage versions, upgrade smoothly and uninstall.
+title: Installation and updates
+description: Desktop app and Headless Server installation, autostart, update channels, upgrades, and uninstallation
 ---
 
-Condr ships in two deployment forms:
+Condr ships in two deployment forms: the desktop app for interactive local development, and the Headless Server for remote or GUI-less machines.
 
-| Form | Best for | Components |
+## Deployment forms
+
+| Form | Use case | Components |
 | :--- | :--- | :--- |
-| **Desktop app** (recommended) | Everyday local development and interaction | GUI + bundled Server |
-| **Headless Server** | Remote servers, cloud hosts, GUI-less containers and dev machines | `condr` CLI and Server only |
-
----
+| Desktop app | Daily local development and interaction | Graphical interface and bundled Server |
+| Headless Server | Remote servers, cloud hosts, GUI-less containers, and development machines | `condr` CLI and Server only |
 
 ## Desktop app
 
-The desktop app bundles the Server and starts it automatically when the app opens, so there is no background service to configure separately. To connect to this device remotely, see [Remote connections](/docs/using/remote/).
+The desktop app bundles the Server and starts it automatically when the app launches, with no separate background service to configure. To access the machine from another Device, see [Remote connections](/docs/using/remote/).
 
-Get the package for your platform from the [download center](/download/):
+Installers for each platform are available on the [download page](/download/):
 
 | Platform | Architecture | Package |
 | :--- | :--- | :--- |
@@ -24,75 +24,82 @@ Get the package for your platform from the [download center](/download/):
 | Windows | x86_64 | `.exe` |
 | Linux | x86_64 / arm64 | `.AppImage` |
 
-### Platform notes
+### Platform requirements
 
-**macOS**
-Requires macOS 13 or later.
-
-**Windows**
-The installer is not code-signed yet. If SmartScreen blocks it, click **More info → Run anyway**.
-
-**Linux**
-After downloading, make the AppImage executable and launch it:
+- **macOS**: requires macOS 13 or later.
+- **Windows**: the installer is not code-signed yet. If SmartScreen prompts, click **More info › Run anyway**.
+- **Linux**: make the AppImage executable and run it:
 
 ```sh
 chmod +x condr-*-linux-*.AppImage
 ./condr-*-linux-*.AppImage
 ```
 
-> **Tip**: if your environment lacks FUSE support, add this flag to extract and run it directly:
-> ```sh
-> ./condr-*-linux-*.AppImage --appimage-extract-and-run
-> ```
+:::tip
+If the environment lacks FUSE support, pass `--appimage-extract-and-run` to extract and run directly:
 
----
+```sh
+./condr-*-linux-*.AppImage --appimage-extract-and-run
+```
+:::
 
 ## Headless Server
 
-In environments without a graphical interface, only the `condr` CLI needs to be installed.
+Environments without a graphical interface need only the `condr` CLI and Server.
 
-### 1. One-line install
+### Install script
 
-**Linux / macOS**:
+- **Linux and macOS**:
+
 ```sh
 curl -fsSL https://condr.dev/install.sh | sh
 ```
 
-**Windows (PowerShell)**:
+- **Windows (PowerShell)**:
+
 ```powershell
 irm https://condr.dev/install.ps1 | iex
 ```
 
-The install script places the binary in the directory below and adds it to your `PATH` automatically:
-- **Linux / macOS**: `~/.local/opt/condr`
+The install script places the binary in the following directory and adds it to `PATH`:
+
+- **Linux and macOS**: `~/.local/opt/condr`
 - **Windows**: `%LOCALAPPDATA%\Programs\Condr`
 
-Reopen your terminal and verify the installation:
+Reopen the terminal and verify the installation:
+
 ```sh
 condr --version
 ```
 
-### 2. Start the service
+### Startup
+
+Start the Server:
 
 ```sh
 condr server start
 ```
 
-The Server runs as a daemon; closing the current terminal does not affect it.
+The Server runs in the background; closing the terminal does not stop it. If the Server exits unexpectedly, it restarts automatically.
 
-To have the Server start by itself when you log in (when the machine boots, on Linux), so other devices and your phone reach it after a restart:
+### Autostart
+
+To start the Server automatically at login (or at boot on Linux) so other Devices and the mobile app can reconnect after a restart, run:
 
 ```sh
 condr server autostart on
 ```
 
-`condr server autostart off` undoes it, and the desktop app has the same switch under Settings › General. On Linux this registers a systemd user unit and enables lingering, which may ask for your password; on macOS it adds a LaunchAgent, and macOS shows a "Background Items Added" notice. A Server that crashes is started again on its own.
+Run `condr server autostart off` to disable it. The desktop app provides the same switch in **Settings › General** under **Startup**: **Start Condr at login** (labeled **Start Condr at boot** on Linux).
 
-### 3. Advanced install and environment options
+On Linux, this registers a systemd user unit and enables linger, which may prompt for a password. On macOS, it adds a LaunchAgent and the system shows a background item notification.
 
-Environment variables let you switch release channels, pin a version or force a reinstall:
+### Install options
 
-**Linux / macOS**:
+Environment variables and flags select the update channel, pin a version, or force a reinstall:
+
+- **Linux and macOS**:
+
 ```sh
 # Switch to the daily Nightly build
 curl -fsSL https://condr.dev/install.sh | CONDR_VERSION=nightly sh
@@ -104,7 +111,8 @@ curl -fsSL https://condr.dev/install.sh | CONDR_VERSION=v0.1.0 sh
 curl -fsSL https://condr.dev/install.sh | sh -s -- --force
 ```
 
-**Windows (PowerShell)**:
+- **Windows (PowerShell)**:
+
 ```powershell
 # Switch to the daily Nightly build
 $env:CONDR_VERSION = 'nightly'; irm https://condr.dev/install.ps1 | iex
@@ -116,68 +124,66 @@ $env:CONDR_VERSION = 'v0.1.0'; irm https://condr.dev/install.ps1 | iex
 $env:CONDR_INSTALL_ARGS = '--force'; irm https://condr.dev/install.ps1 | iex
 ```
 
----
+## Update channels
 
-## Release channels
+By default, Condr checks for updates in the background every 5 hours and downloads newer versions automatically on macOS and Windows. The current status and manual check are under **Settings › About** in the **Updates** section.
 
-By default, Condr checks its channel for updates in the background every 5 hours, and on macOS and Windows downloads a newer version. You can see where it stands, and check by hand, under **Settings › About › Updates**.
-
-| Channel | What it is | Who it is for |
+| Channel | Characteristics | Use case |
 | :--- | :--- | :--- |
-| **Stable** | Tested, standard stable releases (default) | Most production and everyday use |
-| **Nightly** | Built automatically from the `main` branch every day, with the latest features | Early adopters, feature testing and bug verification |
+| **Stable** | Tested stable releases (default) | Daily use and production |
+| **Nightly** | Daily builds from the `main` branch with the latest changes | Feature testing and issue verification |
 
----
+## Upgrades
 
-## Upgrading
+:::note
+Running the same version on the client and the Server is recommended. When the two sides differ in version but share a compatible protocol, the Device icon in the sidebar turns amber. When the protocol is incompatible, the connection is refused.
+:::
 
-> **Compatibility note**: the client and Server versions need to match. If the two sides differ in version but the protocol is compatible, the Device's icon in the sidebar turns amber; if the protocol is incompatible, the connection is refused.
+### Desktop app
 
-### Upgrading the desktop app
+On macOS and Windows, Condr downloads new versions automatically. When **Updates** under **Settings › About** reports a downloaded release, click **Install**: Condr quits and opens the same installer available from the download page. On macOS, drag Condr into Applications to replace the previous copy and reopen it; on Windows, complete the installer steps. On Linux, click **View** to download the new AppImage.
 
-On macOS and Windows, Condr downloads the new version for you. When **Settings › About › Updates** says it is ready, click **Install**: Condr quits and opens the installer, the same one you would download yourself. On macOS, drag Condr to Applications to replace the old one, then open it; on Windows, go through the installer's steps. On Linux, click **View** and download the new AppImage.
+Installing a manually downloaded package over the existing copy is also supported. Both methods handle the previous Server as follows:
 
-You can also download the new version yourself and install it over the old one. Either way, the old Server is handled as follows:
+- **Windows**: the installer stops the previous Server automatically, and launching the new client starts the updated Server. If an Agent is working, Condr asks for confirmation before opening the installer.
+- **macOS and Linux**: the previous Server continues running after installation. The new client prompts to restart the Server on launch; a restart can also be triggered later from **Settings › General** via **Restart Condr**.
 
-- **Windows**: the installer stops the old Server automatically, and the new Server is started when you launch the new client. If an Agent is working, Condr asks before it opens the installer.
-- **macOS / Linux**: the old Server keeps running after installation. The new client prompts you to restart the service when it launches; you can also do it later by clicking **Restart Condr** under **Settings › General**.
-
-### Upgrading the Headless Server
+### Headless Server
 
 ```bash
 condr server upgrade
 ```
 
-It downloads the newest `condr` on your update channel (`--channel nightly` or `stable` picks another), checks it against the release's checksums and installs it in place; when this version is already the newest it says so and stops (`--force` installs it again). Running the install script again does the same.
+This command downloads the latest `condr` binary from the configured Update Channel (use `--channel nightly` or `--channel stable` to pick another), verifies it against the published checksum, and installs it in place. When the installed version is already current, it reports so and exits (`--force` reinstalls). Re-running the install script has the same effect.
 
-If it finds a Server running, it asks whether to restart it now (`--restart --yes` restarts it without asking):
-- **Restart now**: the new version takes effect immediately.
-- **Restart later**: the current process keeps running, and the switch completes once you restart it by hand.
+When a running Server is detected, the command prompts to restart it (`--restart --yes` restarts without prompting):
 
-> **About the impact of a restart**: restarting the Server interrupts every running Pane process. Afterwards, Condr restores the Workspaces, Tabs and Pane layout from the snapshot. Agents with Hooks configured resume their sessions automatically; see [Workspaces, Tabs and Panes](/docs/using/workspaces/).
+- **Immediate restart**: switches to the new version immediately.
+- **Deferred restart**: keeps the current Server running until restarted manually.
 
----
+### Restart impact
 
-## Uninstall
+Restarting the Server terminates all running Pane processes, then restores the Workspace, Tab, and Pane layout from the Session Snapshot. Agents with Hooks installed resume their conversations automatically; see [Core concepts](/docs/start/concepts/) and [Agent integrations](/docs/using/agents/).
 
-Uninstalling removes only the application itself and its executables. **It does not delete your configuration, runtime state or local logs.** To remove the remaining data completely, see [Configuration and settings](/docs/reference/configuration/#storage-directories-and-files) and clean up the directories by hand.
+## Uninstallation
 
-### Step 1: remove the main application
+Uninstalling removes only the application and executables. Configuration, runtime state, and local logs remain on disk; to remove those directories, see [Storage directories and files](/docs/reference/configuration/#storage-directories-and-files).
 
-| Install type | How to uninstall |
+### Main application
+
+| Install form | Uninstall steps |
 | :--- | :--- |
-| **Windows desktop app** | Uninstall it under **Settings › Apps › Installed apps**. The installer turns Autostart off, stops the background service and cleans up the environment variables automatically. |
-| **macOS desktop app** | Move `Condr.app` to the Trash, then run the cleanup command below. |
-| **Linux desktop app** | Delete the `.AppImage` file, then run the cleanup command below. |
-| **Headless Server** | Run the cleanup command directly. |
+| Windows desktop app | Uninstall under system **Settings › Apps › Installed apps**. The installer disables autostart, stops the background Server, and removes environment variables automatically. |
+| macOS desktop app | Move `Condr.app` to the Trash, then run the cleanup command below. |
+| Linux desktop app | Delete the `.AppImage` file, then run the cleanup command below. |
+| Headless Server | Run the cleanup command directly. |
 
-### Step 2: remove the CLI and background service
+### CLI and background service
 
-In a regular system terminal, **not a terminal inside Condr**, run:
+In a system terminal outside Condr, run:
 
 ```sh
 condr server uninstall
 ```
 
-After confirmation, this command stops the running Server process, turns off Autostart if it starts this `condr`, and deletes the `condr` binary together with its `PATH` entry.
-*In scripted environments, add `--yes` to skip the interactive confirmation: `condr server uninstall --yes`*
+After confirmation, this command stops the running Server, disables autostart if it points to this `condr` binary, and removes the binary along with its `PATH` entry. Pass `--yes` in scripts to skip confirmation (`condr server uninstall --yes`).
