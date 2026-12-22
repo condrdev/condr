@@ -398,7 +398,7 @@ impl TerminalRuntime {
         self.typed.load(Ordering::Relaxed)
     }
 
-    pub fn execute(&self, command: TerminalCommand) -> io::Result<Option<String>> {
+    pub fn execute(&self, command: TerminalCommand) -> io::Result<()> {
         let typed = match &command {
             TerminalCommand::Key { kind, .. } => *kind != TerminalKeyEventKind::Release,
             TerminalCommand::Text(_) | TerminalCommand::Paste(_) | TerminalCommand::Submit(_) => {
@@ -476,21 +476,21 @@ impl TerminalRuntime {
                         self.write(bytes)?;
                     }
                 }
-                Ok(None)
+                Ok(())
             }
             TerminalCommand::Text(text) => {
                 let bytes = lock_pane(&self.terminal)?.encode_text(&text);
                 self.write(bytes)?;
-                Ok(None)
+                Ok(())
             }
             TerminalCommand::Paste(text) => {
                 let bytes = lock_pane(&self.terminal)?.encode_paste(&text);
                 self.write(bytes)?;
-                Ok(None)
+                Ok(())
             }
             TerminalCommand::Submit(text) => {
                 self.submit(&text)?;
-                Ok(None)
+                Ok(())
             }
             TerminalCommand::Mouse(event) => {
                 let lossy = !matches!(event, TerminalMouseEvent::Button { .. });
@@ -500,7 +500,7 @@ impl TerminalRuntime {
                     Err(error) if lossy && error.kind() == io::ErrorKind::WouldBlock => {}
                     result => result?,
                 }
-                Ok(None)
+                Ok(())
             }
             TerminalCommand::Focus(focused) => {
                 let report = lock_pane(&self.terminal)?.focus_report(focused);
@@ -510,19 +510,19 @@ impl TerminalRuntime {
                 if let Some(report) = report {
                     self.input.try_write_control(report)?;
                 }
-                Ok(None)
+                Ok(())
             }
             TerminalCommand::Resize(size) => {
                 self.request_resize(size)?;
-                Ok(None)
+                Ok(())
             }
             TerminalCommand::Scroll(scroll) => {
                 self.scroll(scroll);
-                Ok(None)
+                Ok(())
             }
             TerminalCommand::Select(selection) => {
                 self.select(selection);
-                Ok(None)
+                Ok(())
             }
             TerminalCommand::SelectAt {
                 position,
@@ -530,16 +530,17 @@ impl TerminalRuntime {
                 unit,
             } => {
                 self.select_at(position, display_offset, unit);
-                Ok(None)
+                Ok(())
             }
-            TerminalCommand::Copy { selection } => Ok(self.copy_range(selection)),
+            // Served as a `CopySelection` Call before it gets here, compat(0.3.5).
+            TerminalCommand::Copy { .. } => Ok(()),
             TerminalCommand::Search(needle) => {
                 self.with_view_change(|terminal| terminal.set_search(&needle));
-                Ok(None)
+                Ok(())
             }
             TerminalCommand::SearchStep(step) => {
                 self.with_view_change(|terminal| terminal.step_search(step));
-                Ok(None)
+                Ok(())
             }
         }
     }
@@ -653,6 +654,8 @@ impl TerminalRuntime {
         }
     }
 
+    /// The text of the VT's own selection, or of a viewport range; `None` when nothing is
+    /// selected.
     pub fn copy_range(&self, selection: Option<TerminalSelection>) -> Option<String> {
         lock_pane(&self.terminal).ok()?.selection_text(selection)
     }

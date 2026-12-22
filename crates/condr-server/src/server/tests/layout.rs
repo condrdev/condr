@@ -1,4 +1,7 @@
 use super::*;
+use condr_core::protocol::{
+    Answer, Call, CopySelection, Failure, PaneRequest, Request, TerminalCopied, kind,
+};
 
 fn apply_for_test(
     state: &mut RuntimeState,
@@ -1112,26 +1115,63 @@ fn pane_terminal_survives_disconnect_and_reconnects_with_live_state() {
         .find(|row| !first_four(*row).trim().is_empty())
         .expect("the scrolled view shows text");
     let expected = first_four(row).trim_end().to_owned();
+    let selection = Some(condr_core::TerminalSelection {
+        start: TerminalPosition {
+            row,
+            column: 0,
+            side: TerminalSide::Left,
+        },
+        end: TerminalPosition {
+            row,
+            column: 3,
+            side: TerminalSide::Right,
+        },
+        display_offset: scrolled.display_offset,
+    });
+    let mut copy = |id, pane_id| {
+        let request = Request::from(PaneRequest::CopySelection(CopySelection {
+            pane_id,
+            selection,
+        }));
+        condr_core::protocol::write_message(
+            &mut second,
+            &ClientMessage::Call(Call {
+                id,
+                server_id,
+                session_id,
+                request: request.clone(),
+            }),
+        )
+        .unwrap();
+        let ServerMessage::Reply(reply) = wait_for_message(
+            &mut second,
+            |message| matches!(message, ServerMessage::Reply(reply) if reply.id == id),
+        ) else {
+            unreachable!("the predicate takes only a Reply");
+        };
+        let Answer::CopySelection { outcome, .. } = request.answer(id, reply.outcome) else {
+            unreachable!("a request is answered by its own method");
+        };
+        outcome
+    };
+    assert_eq!(
+        copy(1, pane_id),
+        Ok(TerminalCopied {
+            pane_id,
+            text: Some(expected.clone()),
+        })
+    );
+    assert_eq!(
+        copy(2, PaneId::from_u64(999)),
+        Err(Failure::new(kind::PANE_NOT_FOUND, "unknown Pane"))
+    );
+    // A 0.3.5 Client asks with a terminal command and hears its own reply, compat(0.3.5).
     send_terminal(
         &mut second,
         server_id,
         session_id,
         pane_id,
-        TerminalCommand::Copy {
-            selection: Some(condr_core::TerminalSelection {
-                start: TerminalPosition {
-                    row,
-                    column: 0,
-                    side: TerminalSide::Left,
-                },
-                end: TerminalPosition {
-                    row,
-                    column: 3,
-                    side: TerminalSide::Right,
-                },
-                display_offset: scrolled.display_offset,
-            }),
-        },
+        TerminalCommand::Copy { selection },
     );
     let copied = wait_for_message(
         &mut second,

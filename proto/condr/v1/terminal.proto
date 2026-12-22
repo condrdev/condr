@@ -296,7 +296,7 @@ message TerminalKeyCommand {
   TerminalKeyEventKind kind = 3;
 }
 
-// An unset selection clears or copies the Server-tracked one.
+// An unset selection clears the Server-tracked one, or copies it.
 message TerminalSelectionCommand {
   TerminalSelection selection = 1;
 }
@@ -318,6 +318,7 @@ message TerminalCommand {
     TerminalScroll scroll = 7;
     TerminalSelectionCommand select = 8;
     TerminalSelectAtCommand select_at = 9;
+    // A 0.3.5 peer's flat `CopySelection`, answered with TerminalCopied, compat(0.3.5).
     TerminalSelectionCommand copy = 10;
     // Text as a paste, then Return once the program has had time to take it, as one
     // unit no other input can split.
@@ -385,6 +386,8 @@ service PaneService {
   // The last `lines` rows of a Pane as plain text, scrollback included: how the CLI and
   // agents read a terminal.
   rpc ReadPane(.condr.v1.ReadPane) returns (PaneText);
+  // The text of a Pane's selection, for the Client's clipboard (ADR 0008).
+  rpc CopySelection(.condr.v1.CopySelection) returns (TerminalCopied);
 }
 
 message ReadPane {
@@ -394,6 +397,13 @@ message ReadPane {
   uint32 lines = 4;
 }
 
+message CopySelection {
+  uint64 pane_id = 1;
+  // Unset copies the Server-tracked selection, which also covers rows scrolled out of view.
+  TerminalSelection selection = 2;
+}
+
+// No text when nothing is selected.
 message TerminalCopied {
   uint64 pane_id = 1;
   optional string text = 2;

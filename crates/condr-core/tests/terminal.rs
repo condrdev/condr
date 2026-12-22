@@ -777,23 +777,19 @@ fn view_scrollback_selection_and_final_update_follow_the_vt_state() {
     );
     let revision = runtime.revision();
     assert_eq!(
-        runtime
-            .execute(TerminalCommand::Copy {
-                selection: Some(condr_core::TerminalSelection {
-                    start: TerminalPosition {
-                        row: 0,
-                        column: 0,
-                        side: TerminalSide::Left,
-                    },
-                    end: TerminalPosition {
-                        row: 0,
-                        column: 4,
-                        side: TerminalSide::Right,
-                    },
-                    display_offset: view.display_offset,
-                }),
-            })
-            .unwrap(),
+        runtime.copy_range(Some(condr_core::TerminalSelection {
+            start: TerminalPosition {
+                row: 0,
+                column: 0,
+                side: TerminalSide::Left,
+            },
+            end: TerminalPosition {
+                row: 0,
+                column: 4,
+                side: TerminalSide::Right,
+            },
+            display_offset: view.display_offset,
+        })),
         Some("alpha".into())
     );
     assert_eq!(runtime.revision(), revision);

@@ -449,3 +449,39 @@ impl CallPayload for domain::PaneText {
         })
     }
 }
+
+impl CallPayload for domain::CopySelection {
+    type Wire = CopySelection;
+
+    fn to_wire(&self) -> Result<CopySelection, String> {
+        Ok(CopySelection {
+            pane_id: self.pane_id.as_u64(),
+            selection: self.selection.map(encode_selection),
+        })
+    }
+
+    fn from_wire(wire: CopySelection) -> WireResult<Self> {
+        Ok(Self {
+            pane_id: pane(wire.pane_id),
+            selection: wire.selection.map(decode_selection).transpose()?,
+        })
+    }
+}
+
+impl CallPayload for domain::TerminalCopied {
+    type Wire = TerminalCopied;
+
+    fn to_wire(&self) -> Result<TerminalCopied, String> {
+        Ok(TerminalCopied {
+            pane_id: self.pane_id.as_u64(),
+            text: self.text.clone(),
+        })
+    }
+
+    fn from_wire(wire: TerminalCopied) -> WireResult<Self> {
+        Ok(Self {
+            pane_id: pane(wire.pane_id),
+            text: wire.text,
+        })
+    }
+}

@@ -1012,6 +1012,7 @@ pub enum ServerMessage {
         sequence: u64,
         result: LayoutResult,
     },
+    /// The reply to a 0.3.5 Client's [`TerminalCommand::Copy`], compat(0.3.5).
     TerminalCopied {
         pane_id: PaneId,
         text: Option<String>,

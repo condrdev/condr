@@ -2127,8 +2127,141 @@ fn served_read(call: InboundCall) -> Respond<PaneText> {
     let Request::Pane(request) = request else {
         panic!("the Call reads a Pane");
     };
-    let PaneCall::ReadPane(_, respond) = request.into_call(responder);
+    let PaneCall::ReadPane(_, respond) = request.into_call(responder) else {
+        panic!("the Call reads a Pane");
+    };
     respond
+}
+
+fn copy_call(id: u64, pane: u64) -> Call {
+    let at = |column, side| condr_core::TerminalPosition {
+        row: 1,
+        column,
+        side,
+    };
+    Call {
+        id,
+        server_id: ServerId(7),
+        session_id: SessionId(1),
+        request: PaneRequest::CopySelection(CopySelection {
+            pane_id: condr_core::PaneId::from_u64(pane),
+            selection: Some(condr_core::TerminalSelection {
+                start: at(0, condr_core::TerminalSide::Left),
+                end: at(3, condr_core::TerminalSide::Right),
+                display_offset: 7,
+            }),
+        })
+        .into(),
+    }
+}
+
+fn copied(pane: u64, text: Option<&str>) -> TerminalCopied {
+    TerminalCopied {
+        pane_id: condr_core::PaneId::from_u64(pane),
+        text: text.map(Into::into),
+    }
+}
+
+fn served_copy(call: InboundCall) -> Respond<TerminalCopied> {
+    let InboundCall {
+        request, responder, ..
+    } = call;
+    let Request::Pane(request) = request else {
+        panic!("the Call copies a selection");
+    };
+    let PaneCall::CopySelection(_, respond) = request.into_call(responder) else {
+        panic!("the Call copies a selection");
+    };
+    respond
+}
+
+#[test]
+fn a_copy_call_and_its_reply_answer_the_request_they_carry() {
+    let sent_call = copy_call(3, 2);
+    let ClientMessage::Call(received) = round_trip(&ClientMessage::Call(sent_call.clone())) else {
+        panic!("a Call decodes as a Call");
+    };
+    assert_eq!(received, sent_call);
+    let gone = Failure::new(kind::PANE_NOT_FOUND, "unknown Pane");
+    // No text, where nothing is selected, is not an empty one.
+    for expected in [
+        Ok(copied(2, Some("ls"))),
+        Ok(copied(2, Some(""))),
+        Ok(copied(2, None)),
+        Err(gone),
+    ] {
+        let (sent, sink) = sink();
+        served_copy(received.clone().inbound(sink)).answer(expected.clone());
+        let [ServerMessage::Reply(reply)] = &sent.take()[..] else {
+            panic!("one Reply answers the Call");
+        };
+        let ServerMessage::Reply(reply) = round_trip(&ServerMessage::Reply(reply.clone())) else {
+            panic!("a Reply decodes as a Reply");
+        };
+        assert!(matches!(
+            sent_call.request.clone().answer(reply.id, reply.outcome),
+            Answer::CopySelection { id: 3, outcome, .. } if outcome == expected
+        ));
+    }
+}
+
+/// compat(0.3.5): a copy was a terminal command, answered with its own message.
+#[test]
+fn a_copy_with_a_0_3_5_peer_is_its_terminal_command_both_ways() {
+    let sent_call = copy_call(9, 2);
+    let flat = || compat::request(&sent_call).expect("a 0.3.5 Server takes a terminal command");
+    assert!(matches!(
+        flat(),
+        ClientMessage::Terminal {
+            command: condr_core::TerminalCommand::Copy { selection: Some(_) },
+            ..
+        }
+    ));
+
+    // What this Client sends an older Server is what an older Client sends this one.
+    let (sent, sink) = sink();
+    let accept = || {
+        let Ok(call) = compat::accept(round_trip(&flat()), &sink) else {
+            panic!("a flat copy is a Call");
+        };
+        assert_eq!(call.request, sent_call.request);
+        call
+    };
+    served_copy(accept()).ok(copied(2, Some("ls")));
+    served_copy(accept()).fail(Failure::new(kind::UNAVAILABLE, "terminal has exited"));
+    let answered = ServerMessage::TerminalCopied {
+        pane_id: condr_core::PaneId::from_u64(2),
+        text: Some("ls".into()),
+    };
+    assert_eq!(
+        sent.take(),
+        [
+            answered.clone(),
+            ServerMessage::Error {
+                message: "terminal has exited".into(),
+            },
+        ]
+    );
+    let typed = ClientMessage::Terminal {
+        server_id: ServerId(7),
+        session_id: SessionId(1),
+        pane_id: condr_core::PaneId::from_u64(2),
+        command: condr_core::TerminalCommand::Select(None),
+    };
+    assert!(
+        matches!(compat::accept(typed.clone(), &sink), Err(message) if message == typed),
+        "any other terminal command is no Call"
+    );
+
+    let Ok(reply) = compat::reply(answered, |answers| {
+        answers(9, &sent_call.request).then_some(9)
+    }) else {
+        panic!("the text answers the copy in flight");
+    };
+    assert!(matches!(
+        sent_call.request.clone().answer(reply.id, reply.outcome),
+        Answer::CopySelection { id: 9, outcome: Ok(text), .. } if text == copied(2, Some("ls"))
+    ));
 }
 
 #[test]

@@ -1,7 +1,8 @@
 //! Calls with a peer that predates them (ADR 0104), compat(0.3.3): a 0.3.3 Client's flat
 //! request served as the Call it stands for and answered with its own reply, and a Call
 //! sent to a 0.3.3 Server as its flat member, whose reply answers the Call. Delete this
-//! module and the flat members once 0.3.3 no longer updates in place.
+//! module and the flat members once 0.3.3 no longer updates in place, but for a copy's
+//! (`TerminalCommand::Copy` and `TerminalCopied`), which stay for 0.3.5, compat(0.3.5).
 
 use super::*;
 
@@ -189,6 +190,31 @@ pub fn accept(
                     _ => None,
                 }) {
                     Ok(PaneText { pane_id, text }) => ServerMessage::PaneText { pane_id, text },
+                    Err(failure) => ServerMessage::Error {
+                        message: failure.message,
+                    },
+                }
+            }),
+        ),
+        // A 0.3.5 Client's copy, a terminal command then, compat(0.3.5). Its refusal is an
+        // error that names no request.
+        ClientMessage::Terminal {
+            server_id,
+            session_id,
+            pane_id,
+            command: TerminalCommand::Copy { selection },
+        } => (
+            Some(server_id),
+            Some(session_id),
+            PaneRequest::CopySelection(CopySelection { pane_id, selection }).into(),
+            heard(|outcome| {
+                match legacy_outcome(outcome, |response| match response {
+                    Response::Pane(PaneResponse::CopySelection(copied)) => Some(copied),
+                    _ => None,
+                }) {
+                    Ok(TerminalCopied { pane_id, text }) => {
+                        ServerMessage::TerminalCopied { pane_id, text }
+                    }
                     Err(failure) => ServerMessage::Error {
                         message: failure.message,
                     },
@@ -705,6 +731,15 @@ pub fn request(call: &Call) -> Option<ClientMessage> {
                 lines,
             });
         }
+        // All a Server up to 0.3.5 has, compat(0.3.5).
+        Request::Pane(PaneRequest::CopySelection(CopySelection { pane_id, selection })) => {
+            return Some(ClientMessage::Terminal {
+                server_id,
+                session_id,
+                pane_id,
+                command: TerminalCommand::Copy { selection },
+            });
+        }
     };
     Some(match request {
         GitRequest::GetGitDiff(request) => workspace(
@@ -979,6 +1014,18 @@ pub fn reply(
                 None => return Err(ServerMessage::PaneText { pane_id, text }),
             }
         }
+        // A Server up to 0.3.5 names only the Pane: the oldest copy of that Pane,
+        // compat(0.3.5). One it refused stays in flight, since its bare error may be any
+        // input's, and the Pane's next text answers it.
+        ServerMessage::TerminalCopied { pane_id, text } => {
+            let copy = in_flight(
+                &|_, request| matches!(request, Request::Pane(PaneRequest::CopySelection(copy)) if copy.pane_id == pane_id),
+            );
+            match copy {
+                Some(id) => answered(id, Ok(TerminalCopied { pane_id, text })),
+                None => return Err(ServerMessage::TerminalCopied { pane_id, text }),
+            }
+        }
         ServerMessage::GitDiff {
             request_id, result, ..
         } => legacy_reply(request_id, result),
@@ -1104,6 +1151,13 @@ fn answered<T: CallPayload>(id: u64, outcome: Result<T, Failure>) -> Reply {
                 .map_err(|error| Failure::new(kind::UNDECODABLE, error))
         }),
     )
+}
+
+/// Whether a Server that answers Calls but does not name `request`'s method takes its flat
+/// member: a copy, which became a Call after 0.3.5, compat(0.3.5). Any other it does not
+/// serve in either form, as a Server built without Tasks.
+pub fn flat_beside_calls(request: &Request) -> bool {
+    matches!(request, Request::Pane(PaneRequest::CopySelection(_)))
 }
 
 /// Whether a 0.3.3 Server's `ServerStopping` answers `request`: that Server says it

@@ -4,6 +4,7 @@ use crate::app::terminal_input::IMAGE_PASTE_KEY;
 #[cfg(unix)]
 use crate::app::terminal_input::ReportedTerminalMouseMotion;
 use condr_core::DETECTED_LINK_FLAG;
+use condr_core::protocol::{Answer, CopySelection, PaneRequest, Request, TerminalCopied};
 #[cfg(unix)]
 use condr_core::{TerminalMouseButton, TerminalMouseEvent, TerminalScroll};
 #[cfg(unix)]
@@ -713,14 +714,41 @@ fn scrollback_selection_tracks_authoritative_view_offset_for_copy() {
         });
     });
 
+    let ClientMessage::Call(call) = outgoing_rx.recv().unwrap() else {
+        panic!("a copy is a Call");
+    };
     assert!(matches!(
-        outgoing_rx.recv().unwrap(),
-        ClientMessage::Terminal {
-            pane_id: copied_pane,
-            command: TerminalCommand::Copy { selection },
-            ..
-        } if copied_pane == pane_id && selection.is_some_and(|selection| selection.display_offset == 7)
+        &call.request,
+        Request::Pane(PaneRequest::CopySelection(copy))
+            if copy.pane_id == pane_id
+                && copy.selection.is_some_and(|selection| selection.display_offset == 7)
     ));
+
+    // Its answer's text goes to the clipboard; nothing selected leaves the clipboard alone.
+    for text in [Some("copied"), None] {
+        let answer = Answer::CopySelection {
+            id: call.id,
+            request: CopySelection {
+                pane_id,
+                selection: None,
+            },
+            outcome: Ok(TerminalCopied {
+                pane_id,
+                text: text.map(Into::into),
+            }),
+        };
+        window.update(|_, cx| {
+            view.update(cx, |this, cx| {
+                let generation = this.connection(1).unwrap().connect_generation;
+                this.handle_incoming(1, generation, Incoming::Answer(answer), cx);
+            });
+        });
+        window.run_until_parked();
+        assert_eq!(
+            window.read_from_clipboard().and_then(|item| item.text()),
+            Some("copied".into())
+        );
+    }
 }
 
 #[cfg(unix)]

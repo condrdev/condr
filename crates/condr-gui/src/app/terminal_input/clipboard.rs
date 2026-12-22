@@ -1,4 +1,5 @@
 use super::*;
+use condr_core::protocol::{CopySelection, PaneRequest};
 use rust_i18n::t;
 
 impl Condr {
@@ -21,14 +22,19 @@ impl Condr {
             return false;
         }
 
+        let Some(connection) = self.connection_mut(key) else {
+            return false;
+        };
         // The Server's own selection also covers rows scrolled out of the viewport.
-        let copied = self.terminal_command(
-            key,
-            pane_id,
-            TerminalCommand::Copy {
-                selection: (!server_tracked).then_some(selection),
-            },
-        );
+        let copied = connection.can_mutate()
+            && !connection.model.exited().contains(&pane_id)
+            && connection
+                .outbox
+                .call(PaneRequest::CopySelection(CopySelection {
+                    pane_id,
+                    selection: (!server_tracked).then_some(selection),
+                }))
+                .is_some();
         // A copy ends the selection. The Server reads it before this later Select clears it.
         if copied {
             if server_tracked {

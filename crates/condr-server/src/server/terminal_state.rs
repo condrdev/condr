@@ -1,5 +1,7 @@
 use super::*;
-use condr_core::protocol::{Failure, PaneCall, PaneText, ReadPane, Respond, kind};
+use condr_core::protocol::{
+    CopySelection, Failure, PaneCall, PaneText, ReadPane, Respond, TerminalCopied, kind,
+};
 
 impl RuntimeState {
     /// What a leaving Client held: its focus is lost, its held mouse button released and
@@ -246,9 +248,9 @@ impl RuntimeState {
     }
 }
 
-/// `Terminal`: input, focus, sizing, scrolling, selection or a copy for one Pane. Every
-/// Client may do everything: the last one to scroll or select sets it for all, and sizes
-/// come from the window last focused (ADR 0036). Says whether the connection must close.
+/// `Terminal`: input, focus, sizing, scrolling or selection for one Pane. Every Client may
+/// do everything: the last one to scroll or select sets it for all, and sizes come from the
+/// window last focused (ADR 0036). Says whether the connection must close.
 pub(super) fn command(
     requester: &Requester,
     server_id: ServerId,
@@ -264,7 +266,6 @@ pub(super) fn command(
     } = requester;
     let client_id = requester.client_id;
     let mut state = state.lock().or_abort();
-    let is_copy = matches!(&command, TerminalCommand::Copy { .. });
     // Every Client may do everything: the last one to scroll or select sets it
     // for all, and sizes come from the window last focused (ADR 0036).
     let focus = match &command {
@@ -335,7 +336,7 @@ pub(super) fn command(
                 _ => true,
             };
             if unavailable || !heard {
-                Ok(None)
+                Ok(())
             } else {
                 if matches!(&command, TerminalCommand::Mouse(_)) {
                     state.mouse_client = Some(client_id);
@@ -348,10 +349,7 @@ pub(super) fn command(
             }
         };
         match result {
-            Ok(text) if is_copy => {
-                queue_message(outbound, ServerMessage::TerminalCopied { pane_id, text })
-            }
-            Ok(_) => false,
+            Ok(()) => false,
             Err(error) => queue_message(
                 outbound,
                 ServerMessage::Error {
@@ -366,6 +364,7 @@ pub(super) fn command(
 pub(super) fn serve(requester: &Requester, call: PaneCall) -> bool {
     match call {
         PaneCall::ReadPane(request, respond) => read_pane(requester, request, respond),
+        PaneCall::CopySelection(request, respond) => copy_selection(requester, request, respond),
     }
 }
 
@@ -382,4 +381,24 @@ fn read_pane(
     let text = terminal.recent_text(lines as usize);
     drop(state);
     respond.ok(PaneText { pane_id, text })
+}
+
+/// `CopySelection`: the text of a running Pane's selection. Answered on the Client's loop,
+/// so the `Select(None)` a Client sends after it cannot clear the selection first.
+fn copy_selection(
+    requester: &Requester,
+    CopySelection { pane_id, selection }: CopySelection,
+    respond: Respond<TerminalCopied>,
+) -> bool {
+    let state = requester.state.lock().or_abort();
+    let Some((_, terminal)) = state.terminals.running(pane_id) else {
+        return respond.fail(match state.terminals.phase(pane_id) {
+            Some(TerminalPhase::Exited) => Failure::new(kind::UNAVAILABLE, "terminal has exited"),
+            Some(_) => Failure::new(kind::UNAVAILABLE, "terminal is closing"),
+            None => Failure::new(kind::PANE_NOT_FOUND, "unknown Pane"),
+        });
+    };
+    let text = terminal.copy_range(selection);
+    drop(state);
+    respond.ok(TerminalCopied { pane_id, text })
 }

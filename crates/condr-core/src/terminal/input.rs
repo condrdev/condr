@@ -117,7 +117,8 @@ pub enum TerminalCommand {
         display_offset: u32,
         unit: TerminalSelectionUnit,
     },
-    /// Copies the Server-tracked selection, or an explicit viewport range.
+    /// A 0.3.5 peer's flat `CopySelection`, which `protocol::compat` serves and sends as
+    /// the Call (ADR 0104), compat(0.3.5).
     Copy {
         selection: Option<TerminalSelection>,
     },

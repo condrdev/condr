@@ -110,6 +110,7 @@ message ServerMessage {
     Pong pong = 11;
     LayoutRejected layout_rejected = 15;
     LayoutApplied layout_applied = 16;
+    // The answer to a 0.3.5 Client's `TerminalCommand.copy`, compat(0.3.5).
     TerminalCopied terminal_copied = 17;
     PaneText pane_text = 18;
     GitDiffReply git_diff = 19;

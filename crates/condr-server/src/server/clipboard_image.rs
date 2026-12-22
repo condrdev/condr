@@ -210,7 +210,6 @@ pub(super) fn paste(
                     .get(pane_id)
                     .expect("checked under this lock")
                     .execute(TerminalCommand::Paste(path.to_string_lossy().into_owned()))
-                    .map(|_| ())
                     .map_err(|error| error.to_string())
             });
             match pasted {

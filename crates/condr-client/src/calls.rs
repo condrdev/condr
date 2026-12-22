@@ -2,7 +2,8 @@
 //! request it answers here, which reads its payload as that method's response. A watch
 //! stays until its final Reply, and one cancelled has its updates dropped until then. A
 //! Server that predates Calls takes each as its flat member and answers with that
-//! member's reply, compat(0.3.3).
+//! member's reply, compat(0.3.3), and one that predates `CopySelection` takes that one so,
+//! compat(0.3.5).
 
 use condr_core::protocol::{
     Answer, Call, ClientMessage, Failure, Reply, Request, ServerMessage, SessionEvent, TaskRequest,
@@ -14,7 +15,8 @@ use std::sync::{Mutex, PoisonError};
 pub struct CallTable {
     /// The Server's `Welcome` named its methods, so it takes Calls.
     calls: bool,
-    /// The methods its `Welcome` named; any other is answered here, never sent.
+    /// The methods its `Welcome` named; any other is answered here, never sent, but for
+    /// one it takes flat.
     methods: HashSet<String>,
     pending: Mutex<HashMap<u64, InFlight>>,
 }
@@ -55,10 +57,10 @@ impl CallTable {
                 pending.values().map(|in_flight| &in_flight.request),
             ));
         }
-        let message = if !self.calls {
-            compat::request(&call)
-        } else if self.methods.contains(call.request.method()) {
+        let message = if self.methods.contains(call.request.method()) {
             Some(ClientMessage::Call(call.clone()))
+        } else if !self.calls || compat::flat_beside_calls(&call.request) {
+            compat::request(&call)
         } else {
             None
         };
@@ -123,13 +125,10 @@ impl CallTable {
                     None => return Received::Message(ServerMessage::Error { message }),
                 }
             }
-            message if !self.calls => {
-                match compat::reply(message, |answers| self.oldest(answers)) {
-                    Ok(reply) => reply,
-                    Err(message) => return Received::Message(message),
-                }
-            }
-            message => return Received::Message(message),
+            message => match compat::reply(message, |answers| self.oldest(answers)) {
+                Ok(reply) => reply,
+                Err(message) => return Received::Message(message),
+            },
         };
         let mut pending = self.pending();
         let request = match pending.get(&reply.id) {
@@ -179,17 +178,26 @@ impl InFlight {
 mod tests {
     use super::*;
     use condr_core::TeamLogUpdate;
-    use condr_core::WorkspaceId;
     use condr_core::protocol::{
-        DiffBase, EncodedPayload, GitOldFileRequest, GitRequest, ServerId, SessionId, TeamRequest,
-        WorkspaceQuery, WorkspaceRequest,
+        CopySelection, DiffBase, EncodedPayload, GitOldFileRequest, GitRequest, PaneRequest,
+        ServerId, SessionId, TeamRequest, WorkspaceQuery, WorkspaceRequest,
     };
+    use condr_core::{PaneId, TerminalCommand, WorkspaceId};
 
     fn welcome(calls: bool) -> Welcome {
         let mut welcome = Welcome::new(ServerId(7), SessionId(1), None, String::new());
         if !calls {
             welcome.methods.clear();
         }
+        welcome
+    }
+
+    /// A Server that answers Calls but not `call`'s method.
+    fn without(call: &Call) -> Welcome {
+        let mut welcome = welcome(true);
+        welcome
+            .methods
+            .retain(|method| method != call.request.method());
         welcome
     }
 
@@ -368,11 +376,7 @@ mod tests {
 
     #[test]
     fn a_method_the_servers_welcome_did_not_name_is_answered_unsent() {
-        let mut welcome = welcome(true);
-        welcome
-            .methods
-            .retain(|method| method != old_file(0).request.method());
-        let table = CallTable::new(&welcome);
+        let table = CallTable::new(&without(&old_file(0)));
         let Err(answer) = table.send(old_file(3)) else {
             panic!("a method the Server lacks is not sent");
         };
@@ -385,6 +389,59 @@ mod tests {
             more: false,
         });
         assert!(matches!(table.receive(reply), Received::Failure(_)));
+    }
+
+    /// compat(0.3.5): a Server whose `Welcome` names Calls but no `CopySelection` takes
+    /// the copy as the terminal command it was, and its other methods stay Calls.
+    #[test]
+    fn a_0_3_5_server_takes_a_copy_as_its_terminal_command_and_its_text_answers_it() {
+        let pane_id = PaneId::from_u64(2);
+        let copy = |id| Call {
+            request: PaneRequest::CopySelection(CopySelection {
+                pane_id,
+                selection: None,
+            })
+            .into(),
+            ..old_file(id)
+        };
+        let table = CallTable::new(&without(&copy(0)));
+        assert!(matches!(
+            table.send(old_file(4)),
+            Ok(ClientMessage::Call(_))
+        ));
+        assert_eq!(
+            table.send(copy(5)).ok(),
+            Some(ClientMessage::Terminal {
+                server_id: ServerId(7),
+                session_id: SessionId(1),
+                pane_id,
+                command: TerminalCommand::Copy { selection: None },
+            })
+        );
+        let copied = |pane_id| ServerMessage::TerminalCopied {
+            pane_id,
+            text: Some("ls".into()),
+        };
+        assert!(
+            matches!(
+                table.receive(copied(PaneId::from_u64(3))),
+                Received::Message(_)
+            ),
+            "another Pane's text answers no copy of this one"
+        );
+        let Received::Answer(Answer::CopySelection {
+            id: 5,
+            outcome: Ok(answered),
+            ..
+        }) = table.receive(copied(pane_id))
+        else {
+            panic!("the text answers the copy in flight");
+        };
+        assert_eq!(answered.text.as_deref(), Some("ls"));
+        assert!(matches!(
+            table.receive(copied(pane_id)),
+            Received::Message(_)
+        ));
     }
 
     #[test]

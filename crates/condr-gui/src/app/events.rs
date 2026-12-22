@@ -317,6 +317,17 @@ impl Condr {
             Answer::ApplyLayout { id, outcome, .. } => self.layout_answered(index, id, outcome, cx),
             // Only the CLI reads a Pane's text.
             Answer::ReadPane { .. } => IncomingEffect::default(),
+            Answer::CopySelection { outcome, .. } => {
+                match outcome {
+                    Ok(copied) => {
+                        if let Some(text) = copied.text {
+                            self.write_terminal_copy(text, cx);
+                        }
+                    }
+                    Err(failure) => self.report_error(failure.message, cx),
+                }
+                IncomingEffect::default()
+            }
         }
     }
 
@@ -471,11 +482,12 @@ impl Condr {
                     ..IncomingEffect::default()
                 }
             }
-            // A 0.3.3 Server's answers to Calls, which condr-client turns into Answers, and a
-            // Reply to no Call in flight.
+            // An older Server's answers to Calls, which condr-client turns into Answers, and
+            // a Reply to no Call in flight.
             ServerMessage::LayoutApplied { .. }
             | ServerMessage::LayoutRejected { .. }
             | ServerMessage::PaneText { .. }
+            | ServerMessage::TerminalCopied { .. }
             | ServerMessage::ServerAdmin(_)
             | ServerMessage::GitDiff { .. }
             | ServerMessage::GitOldFile { .. }
@@ -501,12 +513,6 @@ impl Condr {
             }
             ServerMessage::Notice { message } => {
                 self.report_error(message, cx);
-                IncomingEffect::default()
-            }
-            ServerMessage::TerminalCopied { text, .. } => {
-                if let Some(text) = text {
-                    self.write_terminal_copy(text, cx);
-                }
                 IncomingEffect::default()
             }
             ServerMessage::TerminalClipboard { text, .. } => {

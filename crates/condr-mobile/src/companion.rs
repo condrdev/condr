@@ -14,7 +14,9 @@ use condr_client::{
     AppliedEvent, Cancellation, ClientConnection, ConnectionIo, DeviceKey, EventOrder, Incoming,
     P2pEndpoint, P2pNode, RemoteEndpoint, RemoteStream, SessionModel, TcpEndpoint, UNREADABLE,
 };
-use condr_core::protocol::{ClientMessage, Hello, ServerMessage};
+use condr_core::protocol::{
+    Answer, Call, ClientMessage, CopySelection, Hello, PaneRequest, Request, ServerMessage,
+};
 use condr_core::{
     PaneId, ProxySetting, TerminalCommand, TerminalPosition, TerminalScroll, TerminalSelectionUnit,
     TerminalSide, TerminalSize,
@@ -87,6 +89,8 @@ struct Device {
     /// Images' Stream connection, from the first fetch until the connection ends.
     image_link: Option<Arc<ImageLink>>,
     image_fetches: usize,
+    /// The id of the last Call sent (ADR 0104).
+    last_call: u64,
 }
 
 impl State {
@@ -139,6 +143,7 @@ impl Device {
             endpoint: None,
             image_link: None,
             image_fetches: 0,
+            last_call: 0,
         }
     }
 
@@ -157,6 +162,21 @@ impl Device {
             pane_id,
             command,
         });
+    }
+
+    /// Sends `request` as a Call, which an [`Incoming::Answer`] answers.
+    fn call(&mut self, request: impl Into<Request>) {
+        let (Some(server_id), Some(session_id)) = (self.model.server_id(), self.model.session_id())
+        else {
+            return;
+        };
+        self.last_call += 1;
+        self.send(ClientMessage::Call(Call {
+            id: self.last_call,
+            server_id,
+            session_id,
+            request: request.into(),
+        }));
     }
 
     /// The phone takes the Pane, as a window that comes to the front does (ADR 0036,
@@ -788,8 +808,12 @@ impl Companion {
 
     /// Copies the Pane's selection; its text comes back as [`Event::Copied`].
     pub fn copy_selection(&self, address: String, pane: u64) {
-        self.shared
-            .command(&address, pane, TerminalCommand::Copy { selection: None });
+        if let Some(device) = self.shared.lock().devices.get_mut(&address) {
+            device.call(PaneRequest::CopySelection(CopySelection {
+                pane_id: PaneId::from_u64(pane),
+                selection: None,
+            }));
+        }
     }
 
     /// Back to the newest output, for every viewer (ADR 0036).
@@ -1088,7 +1112,14 @@ impl Shared {
             Incoming::Message(message) => {
                 apply_message(device, address, shown, message, &mut changes, &mut events);
             }
-            // The Companion makes no Calls (ADR 0104), so none is answered.
+            // The one Call the Companion makes.
+            Incoming::Answer(Answer::CopySelection { outcome, .. }) => match outcome {
+                Ok(copied) => events.extend(copied.text.map(|text| Event::Copied { text })),
+                Err(failure) => events.push(Event::Error {
+                    address: address.to_owned(),
+                    message: failure.message,
+                }),
+            },
             Incoming::Answer(_) => {}
             Incoming::Failure(failure) => events.push(Event::Error {
                 address: address.to_owned(),
@@ -1209,9 +1240,6 @@ fn apply_message(
         ServerMessage::TerminalClipboard { pane_id, text } if shown == Some(pane_id) => {
             events.push(Event::Clipboard { text });
         }
-        ServerMessage::TerminalCopied {
-            text: Some(text), ..
-        } => events.push(Event::Copied { text }),
         ServerMessage::Error { message } => events.push(Event::Error {
             address: address.to_owned(),
             message,
