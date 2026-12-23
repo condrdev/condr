@@ -484,20 +484,24 @@ impl Condr {
         let task = tasks.get(&task_id)?;
         let session = connection.session()?;
         let options = where_options(session, tasks, task, form.start.folder_missing);
+        let free = |workspace: &WorkspaceId| {
+            options
+                .workspaces
+                .iter()
+                .any(|each| each.id == *workspace && each.holder.is_none())
+        };
+        let preferred = form.start.preferred.filter(free);
         let place = form
             .start
             .place
             .filter(|place| options.allows(*place))
+            .or(preferred.map(|_| Where::Existing))
             .or(options.default);
         let workspace = form
             .start
             .workspace
-            .filter(|workspace| {
-                options
-                    .workspaces
-                    .iter()
-                    .any(|each| each.id == *workspace && each.holder.is_none())
-            })
+            .filter(free)
+            .or(preferred)
             .or(options.existing);
         let available = connection.agents.available.clone();
         let agent = available.as_ref().and_then(|available| {

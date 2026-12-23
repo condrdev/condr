@@ -256,6 +256,15 @@ impl Condr {
                     form.saved = Some(saved_task(&task));
                     form.start.place = None;
                     form.start.workspace = None;
+                    // The new card shows: a scope without it widens to All, as an Agent's
+                    // selection does.
+                    let scope = self.effective_tasks_scope(self.tasks_view().tasks.prefs.scope);
+                    if self
+                        .connection(key)
+                        .is_some_and(|connection| !Self::todo_scope_shows(scope, connection, &task))
+                    {
+                        self.set_tasks_scope(TasksScope::All, cx);
+                    }
                     self.sync_task_worktree(cx);
                     self.ask_task_agents(key);
                     self.leave_after_save(cx);

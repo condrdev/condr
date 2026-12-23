@@ -21,6 +21,9 @@ pub(in crate::app) struct SavedTask {
 pub(in crate::app) struct StartChoice {
     pub(in crate::app) place: Option<Where>,
     pub(in crate::app) workspace: Option<WorkspaceId>,
+    /// The Workspace whose menu opened the form: Where's default while no Task holds it,
+    /// until another Device or repository is chosen.
+    pub(in crate::app) preferred: Option<WorkspaceId>,
     /// New worktree's form, while the repository's Workspace is open (ADR 0087).
     pub(in crate::app) worktree: Option<Rc<RefCell<super::new_worktree::NewWorktreeForm>>>,
     pub(in crate::app) agent: Option<AgentKind>,
@@ -219,10 +222,34 @@ impl Condr {
             return;
         };
         self.leave_task_form(
-            Box::new(move |this, window, cx| this.open_new_task(device, window, cx)),
+            Box::new(move |this, window, cx| {
+                let repository = this.scope_repository(device);
+                this.open_new_task(device, repository, None, window, cx)
+            }),
             window,
             cx,
         );
+    }
+
+    /// New Task in a Workspace's menu: the form on its Device and repository, in the
+    /// window that shows Tasks, whichever window's sidebar it was chosen in.
+    pub(in crate::app) fn new_task_in(
+        &mut self,
+        device: ConnectionKey,
+        workspace_id: WorkspaceId,
+        cx: &mut Context<Self>,
+    ) {
+        self.activate_window(self.tasks_view().handle, cx);
+        self.in_tasks_window(cx, move |this, window, cx| {
+            this.leave_task_form(
+                Box::new(move |this, window, cx| {
+                    let repository = this.workspace_repository(device, workspace_id);
+                    this.open_new_task(device, repository, Some(workspace_id), window, cx)
+                }),
+                window,
+                cx,
+            )
+        });
     }
 
     fn default_task_device(&self) -> Option<ConnectionKey> {
@@ -252,10 +279,19 @@ impl Condr {
         else {
             return None;
         };
-        let connection = self.connection(device)?;
-        if connection.model.server_id() != Some(server) {
+        if self.connection(device)?.model.server_id() != Some(server) {
             return None;
         }
+        self.workspace_repository(device, workspace_id)
+    }
+
+    /// The repository a Task in the Workspace belongs to: a worktree's is its parent's.
+    fn workspace_repository(
+        &self,
+        device: ConnectionKey,
+        workspace_id: WorkspaceId,
+    ) -> Option<PathBuf> {
+        let connection = self.connection(device)?;
         let session = connection.session()?;
         let workspace = session.workspace(workspace_id)?;
         let workspace = match workspace.worktree() {
@@ -270,6 +306,8 @@ impl Condr {
     fn open_new_task(
         &mut self,
         device: ConnectionKey,
+        repository: Option<PathBuf>,
+        preferred: Option<WorkspaceId>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -277,8 +315,8 @@ impl Condr {
             self.toggle_tasks(window, cx);
         }
         self.clear_task_selection(window, cx);
-        let repository = self.scope_repository(device);
-        let form = self.make_task_form(None, device, repository, "", None, window, cx);
+        let mut form = self.make_task_form(None, device, repository, "", None, window, cx);
+        form.start.preferred = preferred;
         let title = form.title.clone();
         self.tasks.form = Some(form);
         title.update(cx, |input, cx| input.focus(window, cx));
@@ -317,6 +355,7 @@ impl Condr {
             start: StartChoice {
                 place: None,
                 workspace: None,
+                preferred: None,
                 worktree: None,
                 agent: None,
                 branch_error: None,
@@ -689,6 +728,7 @@ impl Condr {
             form.repositories.insert(form.device, left);
             form.repository = form.repositories.remove(&device).flatten();
             form.device = device;
+            form.start.preferred = None;
             cx.notify();
         }
         self.ask_task_agents(device);
@@ -699,8 +739,11 @@ impl Condr {
         repository: Option<PathBuf>,
         cx: &mut Context<Self>,
     ) {
-        if let Some(form) = &mut self.tasks.form {
+        if let Some(form) = &mut self.tasks.form
+            && form.repository != repository
+        {
             form.repository = repository;
+            form.start.preferred = None;
             cx.notify();
         }
     }

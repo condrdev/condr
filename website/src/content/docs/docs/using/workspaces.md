@@ -20,6 +20,7 @@ Each Workspace row in the sidebar displays status information and provides conte
 - **Name**: displays the folder name by default; right-click and select **Rename** to change it.
 - **Pin**: right-click and select **Pin** to keep the Workspace at the top of its Device's list with a pin mark; **Unpin** returns it to the top of the remaining Workspaces. Dragging a Workspace next to a pinned one also pins it.
 - **Git status**: the second line displays the current branch and commits ahead of and behind upstream, such as `main ↑1 ↓2`. Outside a Git repository, it displays **no git**.
+- **New Task**: right-click and select **New Task** to write a [Task](/docs/using/tasks/#task) for the Workspace.
 - **Quick actions**: the context menu includes **Copy Path**, **Copy Branch Name**, **Open in New Window**, and **Close Workspace**, plus local-only file manager actions: **Open in Finder** on macOS, **Open in File Explorer** on Windows, and **Open in File Manager** on Linux.
 - **Device folding**: clicking the arrow before a Device heading collapses its Workspaces. A collapsed Device shows Agent counts by state beside its name, remains collapsed after a restart, and highlights when the currently viewed Workspace is inside it.
 

@@ -36,6 +36,9 @@ sidebar:
     open_settings:
       en: Open Settings
       zh-CN: 打开设置
+    new_task:
+      en: New Task
+      zh-CN: 新建 Task
     create_worktree:
       en: Create Worktree
       zh-CN: 创建 Worktree

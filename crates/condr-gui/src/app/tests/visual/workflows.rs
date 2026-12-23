@@ -370,7 +370,7 @@ fn worktree_actions_use_the_workspace_context_and_real_server() {
         Some(workspace),
         "the row a menu acts on keeps a ring while the menu is open"
     );
-    window.simulate_keystrokes("down down down down enter");
+    window.simulate_keystrokes("down down down down down enter");
     window.run_until_parked();
     assert!(
         window.update(|window, cx| window.has_active_dialog(cx)),
@@ -414,7 +414,7 @@ fn worktree_actions_use_the_workspace_context_and_real_server() {
     window.simulate_mouse_down(managed.center(), MouseButton::Right, Modifiers::default());
     window.run_until_parked();
     window.update(|window, cx| _ = window.draw(cx));
-    window.simulate_keystrokes("down down down down enter");
+    window.simulate_keystrokes("down down down down down enter");
     window.run_until_parked();
     // The dialog names what would be lost before anything goes (ADR 0085); Cancel keeps it.
     assert!(
@@ -509,7 +509,7 @@ fn worktree_actions_use_the_workspace_context_and_real_server() {
     window.simulate_mouse_down(workspace.center(), MouseButton::Right, Modifiers::default());
     window.run_until_parked();
     window.update(|window, cx| _ = window.draw(cx));
-    window.simulate_keystrokes("down down down down down enter");
+    window.simulate_keystrokes("down down down down down down enter");
     window.run_until_parked();
     // The repository's linked worktrees are listed, git's own among them (ADR 0083), as the
     // Server spells the folder.

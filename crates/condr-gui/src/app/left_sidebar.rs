@@ -445,6 +445,7 @@ impl Condr {
                 let active_server =
                     view.page == ContentPage::Workspace && key == self.presented_key(view);
                 let connected = connection.can_mutate();
+                let keeps_tasks = connection.model.tasks().is_some();
                 let workspaces = connection
                     .presented_session()
                     .map(|session| {
@@ -624,6 +625,7 @@ impl Condr {
                                     let open_name = workspace_name.clone();
                                     let remove_name = workspace_name.clone();
                                     let settings_owner = menu_owner.clone();
+                                    let task_owner = menu_owner.clone();
                                     let pin_owner = menu_owner.clone();
                                     let menu = menu
                                         .item(
@@ -677,50 +679,72 @@ impl Condr {
                                     } else {
                                         menu
                                     };
+                                    // What starts work here, and a Managed Worktree's end.
+                                    let menu =
+                                        if keeps_tasks || supports_worktrees || managed_worktree {
+                                            menu.separator()
+                                        } else {
+                                            menu
+                                        };
+                                    let menu = if keeps_tasks {
+                                        menu.item(
+                                            PopupMenuItem::new(t!(
+                                                "sidebar.workspace_menu.new_task"
+                                            ))
+                                            .icon(menu_icon(IconName::Plus))
+                                            .disabled(!connected)
+                                            .on_click(move |_, _, cx| {
+                                                let _ = task_owner.update(cx, |this, cx| {
+                                                    this.new_task_in(key, workspace_id, cx)
+                                                });
+                                            }),
+                                        )
+                                    } else {
+                                        menu
+                                    };
                                     let menu = if supports_worktrees {
-                                        menu.separator()
-                                            .item(
-                                                PopupMenuItem::new(t!(
-                                                    "sidebar.workspace_menu.create_worktree"
-                                                ))
-                                                .icon(menu_icon(Glyph::GitBranchPlus))
-                                                .disabled(!connected)
-                                                .on_click(move |_, window, cx| {
-                                                    let _ = create_owner.update(cx, |this, cx| {
-                                                        this.prompt_create_worktree_on(
-                                                            key,
-                                                            workspace_id,
-                                                            None,
-                                                            window,
-                                                            cx,
-                                                        )
-                                                    });
-                                                }),
-                                            )
-                                            .item(
-                                                PopupMenuItem::new(t!(
-                                                    "sidebar.workspace_menu.open_worktree"
-                                                ))
-                                                .icon(menu_icon(Glyph::FolderGit2))
-                                                .disabled(!connected)
-                                                .on_click(move |_, window, cx| {
-                                                    let name = open_name.clone();
-                                                    let _ = open_owner.update(cx, |this, cx| {
-                                                        this.choose_worktree_on(
-                                                            key,
-                                                            workspace_id,
-                                                            name,
-                                                            window,
-                                                            cx,
-                                                        )
-                                                    });
-                                                }),
-                                            )
+                                        menu.item(
+                                            PopupMenuItem::new(t!(
+                                                "sidebar.workspace_menu.create_worktree"
+                                            ))
+                                            .icon(menu_icon(Glyph::GitBranchPlus))
+                                            .disabled(!connected)
+                                            .on_click(move |_, window, cx| {
+                                                let _ = create_owner.update(cx, |this, cx| {
+                                                    this.prompt_create_worktree_on(
+                                                        key,
+                                                        workspace_id,
+                                                        None,
+                                                        window,
+                                                        cx,
+                                                    )
+                                                });
+                                            }),
+                                        )
+                                        .item(
+                                            PopupMenuItem::new(t!(
+                                                "sidebar.workspace_menu.open_worktree"
+                                            ))
+                                            .icon(menu_icon(Glyph::FolderGit2))
+                                            .disabled(!connected)
+                                            .on_click(move |_, window, cx| {
+                                                let name = open_name.clone();
+                                                let _ = open_owner.update(cx, |this, cx| {
+                                                    this.choose_worktree_on(
+                                                        key,
+                                                        workspace_id,
+                                                        name,
+                                                        window,
+                                                        cx,
+                                                    )
+                                                });
+                                            }),
+                                        )
                                     } else {
                                         menu
                                     };
                                     let menu = if managed_worktree {
-                                        menu.separator().item(
+                                        menu.item(
                                             PopupMenuItem::new(t!(
                                                 "sidebar.workspace_menu.remove_worktree"
                                             ))

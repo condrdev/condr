@@ -785,3 +785,196 @@ fn a_form_loads_its_description_before_typing_and_follows_the_server_where_untou
     window.update(|_, cx| view.update(cx, |this, cx| this.choose_task_device(1, cx)));
     assert_eq!(repository(window), Some("/src/api".into()));
 }
+
+/// Opens a Workspace on `root` and waits for its row's Git state.
+fn open_workspace(
+    window: &mut VisualTestContext,
+    view: &Entity<Condr>,
+    root: &std::path::Path,
+) -> WorkspaceId {
+    let root_directory = root.to_path_buf();
+    window.update(|_, cx| {
+        view.update(cx, |this, _| {
+            this.send_layout(LayoutCommand::CreateWorkspace {
+                name: None,
+                root_directory,
+            });
+        });
+    });
+    let mut opened = None;
+    assert!(wait_until(window, |window| {
+        opened = window.read(|app| {
+            let session = view.read(app).active_session()?;
+            session
+                .workspace_by_root(root)
+                .map(|workspace| workspace.id())
+        });
+        opened.is_some()
+    }));
+    opened.unwrap()
+}
+
+/// Chooses the menu item `keys` step to on a Workspace's row in `window`'s sidebar.
+fn choose_in_menu(window: &mut VisualTestContext, workspace_id: WorkspaceId, keys: &str) {
+    draw(window);
+    let row = window
+        .debug_bounds(sidebar_workspace_selector(workspace_id))
+        .expect("the sidebar lists the Workspace");
+    window.simulate_mouse_down(row.center(), MouseButton::Right, Modifiers::default());
+    window.run_until_parked();
+    draw(window);
+    window.simulate_keystrokes(keys);
+    window.run_until_parked();
+}
+
+/// Where the open form would start its Task.
+fn start_place(
+    window: &mut VisualTestContext,
+    view: &Entity<Condr>,
+) -> (crate::app::tasks::Where, Option<WorkspaceId>) {
+    window.read(|app| {
+        let view = view.read(app);
+        let plan = view
+            .start_plan(view.tasks.form.as_ref().unwrap(), app)
+            .unwrap();
+        (plan.place, plan.workspace)
+    })
+}
+
+fn form_repository(
+    window: &mut VisualTestContext,
+    view: &Entity<Condr>,
+) -> Option<std::path::PathBuf> {
+    window.read(|app| view.read(app).tasks.form.as_ref()?.repository.clone())
+}
+
+#[test]
+fn a_worktrees_menu_writes_a_task_of_its_repository_that_starts_in_the_worktree() {
+    use crate::app::tasks::Where;
+    let _serial_guard = acquire_visual_test_lock();
+    let directory = TestDirectory::new("tasks-menu-worktree");
+    let repository = directory.0.join("api");
+    std::fs::create_dir_all(&repository).unwrap();
+    run_git(&repository, ["init", "--initial-branch", "main"]);
+    run_git(&repository, ["config", "user.name", "Condr Tests"]);
+    run_git(
+        &repository,
+        ["config", "user.email", "condr@example.invalid"],
+    );
+    run_git(&repository, ["commit", "--allow-empty", "-m", "initial"]);
+    let mut cx = TestAppContext::single();
+    let (view, window, _server, _cli) = tasks_gui(&mut cx);
+    let parent = open_workspace(window, &view, &repository);
+    window.update(|_, cx| {
+        view.update(cx, |this, _| {
+            this.send_layout(LayoutCommand::CreateWorktree {
+                parent_workspace_id: parent,
+                branch: "feat/menu".into(),
+                start: None,
+                setup: condr_core::WorktreeSetup::IfApproved,
+                folder: None,
+                copy_include: true,
+            });
+        });
+    });
+    let mut made = None;
+    assert!(wait_until(window, |window| {
+        made = window.read(|app| {
+            let connection = view.read(app).connection(1)?;
+            let git = connection.model.workspace_git();
+            connection
+                .session()?
+                .workspaces()
+                .iter()
+                .find(|workspace| workspace.worktree().is_some())
+                .map(|workspace| workspace.id())
+                .filter(|worktree| git.contains_key(worktree) && git.contains_key(&parent))
+        });
+        made.is_some()
+    }));
+    let worktree = made.unwrap();
+
+    // Rename, Pin, Open Settings, New Task.
+    choose_in_menu(window, worktree, "down down down down enter");
+    draw(window);
+    assert!(window.debug_bounds("tasks-mode").is_some());
+    assert_eq!(form_repository(window, &view), Some(repository.clone()));
+    window.simulate_input("Fix the login redirect");
+    click(window, "task-form-save");
+    assert!(wait_until(window, |window| form_home(window, &view).is_some()));
+    assert_eq!(
+        start_place(window, &view),
+        (Where::Existing, Some(worktree)),
+        "the worktree the menu was on, not the repository's own Workspace"
+    );
+
+    // Another Task takes the worktree: the ordinary default. It gives it back: the
+    // worktree again, until another repository is chosen.
+    let mut holder = moved_task(99);
+    holder.workspace = Some(worktree);
+    put_task(window, &view, holder.clone());
+    assert_eq!(start_place(window, &view), (Where::Existing, Some(parent)));
+    holder.workspace = None;
+    put_task(window, &view, holder);
+    assert_eq!(
+        start_place(window, &view),
+        (Where::Existing, Some(worktree))
+    );
+    window.update(|_, cx| view.update(cx, |this, cx| this.choose_task_repository(None, cx)));
+    assert_eq!(start_place(window, &view), (Where::Existing, Some(parent)));
+}
+
+#[test]
+fn a_detached_windows_menu_writes_a_task_in_the_main_window_whose_scope_then_shows_it() {
+    use crate::app::tasks::{TasksScope, Where};
+    use crate::app::window_view::WindowScope;
+    let _serial_guard = acquire_visual_test_lock();
+    let (first_root, second_root) = (
+        TestDirectory::new("tasks-menu-first"),
+        TestDirectory::new("tasks-menu-second"),
+    );
+    let mut cx = TestAppContext::single();
+    let (view, window, _server, _cli) = tasks_gui(&mut cx);
+    let first = open_workspace(window, &view, &first_root.0);
+    let second = open_workspace(window, &view, &second_root.0);
+    let scope = window.read(|app| {
+        let server = view.read(app).connection(1).unwrap().model.server_id();
+        TasksScope::Workspace(server.unwrap(), first)
+    });
+    let shown_scope = |window: &mut VisualTestContext| {
+        window.read(|app| view.read(app).tasks_view().tasks.prefs.scope)
+    };
+    window.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.set_tasks_scope(scope, cx);
+            this.open_in_new_window(WindowScope::Workspace(1, second), window, cx);
+        })
+    });
+    window.run_until_parked();
+    let handle = window
+        .read(|app| view.read(app).window_for(WindowScope::Workspace(1, second)))
+        .expect("the Workspace opens in a window");
+    let mut detached = VisualTestContext::from_window(handle, window);
+
+    // Outside a repository: Rename, Pin, New Task.
+    choose_in_menu(&mut detached, second, "down down down enter");
+    draw(window);
+    draw(&mut detached);
+    assert!(window.debug_bounds("task-form").is_some());
+    assert!(detached.debug_bounds("task-form").is_none());
+    assert_eq!(form_repository(window, &view), None);
+    assert_eq!(shown_scope(window), scope, "nothing is written yet");
+
+    window.simulate_input("Write the release notes");
+    click(window, "task-form-save");
+    assert!(wait_until(window, |window| form_home(window, &view).is_some()));
+    draw(window);
+    assert_eq!(shown_scope(window), TasksScope::All);
+    let (_, task) = form_home(window, &view).unwrap();
+    assert!(window.debug_bounds(todo_card(task)).is_some());
+    assert_eq!(
+        start_place(window, &view),
+        (Where::Existing, Some(second)),
+        "not the Device's first free Workspace"
+    );
+}

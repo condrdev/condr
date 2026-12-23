@@ -150,29 +150,36 @@ impl Condr {
         columns
     }
 
-    /// The To do Tasks of the connected Devices in `scope`, each Device's in its order. A
-    /// Task shows under its repository's Workspace, and one without a repository only
-    /// under All or its Device.
+    /// Whether `scope` shows `task`, in To do on `connection`: under its repository's
+    /// Workspace, and one without a repository only under All or its Device.
+    pub(super) fn todo_scope_shows(
+        scope: TasksScope,
+        connection: &ServerConnection,
+        task: &TaskRecord,
+    ) -> bool {
+        match scope {
+            TasksScope::All => true,
+            TasksScope::Device(server) => connection.model.server_id() == Some(server),
+            TasksScope::Workspace(server, workspace_id) => {
+                connection.model.server_id() == Some(server)
+                    && task.repository.as_deref().is_some_and(|root| {
+                        connection
+                            .session()
+                            .and_then(|session| session.workspace_by_root(root))
+                            .is_some_and(|workspace| workspace.id() == workspace_id)
+                    })
+            }
+        }
+    }
+
+    /// The To do Tasks of the connected Devices in `scope`, each Device's in its order.
     pub(in crate::app) fn todo_cards(&self, scope: TasksScope) -> Vec<(ConnectionKey, TaskRecord)> {
         let mut cards = Vec::new();
         for connection in self.task_devices() {
-            let shown = |task: &TaskRecord| match scope {
-                TasksScope::All => true,
-                TasksScope::Device(server) => connection.model.server_id() == Some(server),
-                TasksScope::Workspace(server, workspace_id) => {
-                    connection.model.server_id() == Some(server)
-                        && task.repository.as_deref().is_some_and(|root| {
-                            connection
-                                .session()
-                                .and_then(|session| session.workspace_by_root(root))
-                                .is_some_and(|workspace| workspace.id() == workspace_id)
-                        })
-                }
-            };
             cards.extend(
                 todo_tasks(connection)
                     .into_iter()
-                    .filter(|task| shown(task))
+                    .filter(|task| Self::todo_scope_shows(scope, connection, task))
                     .map(|task| (connection.key, task.clone())),
             );
         }
