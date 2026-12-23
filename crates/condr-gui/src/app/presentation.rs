@@ -153,11 +153,12 @@ impl Condr {
         outcome: Result<LayoutApplied, Failure>,
         cx: &mut Context<Self>,
     ) -> IncomingEffect {
+        let gone = self.connections[index].target_gone(request_id);
         match outcome {
             Ok(LayoutApplied { sequence, result }) => {
                 self.layout_applied(index, request_id, sequence, result)
             }
-            Err(failure) => self.layout_rejected(index, request_id, failure, cx),
+            Err(failure) => self.layout_rejected(index, request_id, failure, gone, cx),
         }
     }
 
@@ -231,18 +232,20 @@ impl Condr {
 
     /// The Server refused a Layout command this Client sent: one refused request, not a
     /// state of the connection, so a toast, unless a removal's teardown failed, which
-    /// offers to go on without it (ADR 0085); a dragged layout waiting on it goes.
+    /// offers to go on without it (ADR 0085), or what it closed or focused is `gone`
+    /// already; a dragged layout waiting on it goes.
     fn layout_rejected(
         &mut self,
         index: usize,
         request_id: u64,
         failure: Failure,
+        gone: bool,
         cx: &mut Context<Self>,
     ) -> IncomingEffect {
         let connection = &mut self.connections[index];
         let key = connection.key;
         connection.runs.refused(request_id);
-        if !self.removal_refused(key, request_id, &failure, cx) {
+        if !gone && !self.removal_refused(key, request_id, &failure, cx) {
             self.report_error(failure.message, cx);
         }
         let rejected = self.connections[index].pending_layouts.rejected(request_id);

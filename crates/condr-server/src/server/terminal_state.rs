@@ -268,7 +268,12 @@ pub(super) fn command(
         Some("unknown Session".into())
     } else {
         let ran = run_command(&mut state, requester, pane_id, command);
-        ran.err().map(|failure| failure.message)
+        // A Client sends these only to a Pane it shows as running, so one that is closed or
+        // has exited did so on the way: the event saying so reaches the Client next, and a
+        // pointer moved or a key let go meanwhile is no fault to show.
+        ran.err()
+            .filter(|_| state.terminals.running(pane_id).is_some())
+            .map(|failure| failure.message)
     };
     refused
         .is_some_and(|message| queue_message(&requester.outbound, ServerMessage::Error { message }))
@@ -285,16 +290,6 @@ fn run_command(
     let focus = matches!(command, TerminalCommand::Focus(_));
     if requester.lifecycle.is_stopping() {
         return Err(Failure::new(kind::SERVER_STOPPING, "Server is stopping"));
-    }
-    if state.session.pane(pane_id).is_none() {
-        // A focus change for a Pane that is already gone is not a fault: the
-        // client tells us it stopped looking at a Tab it just closed, and the
-        // close event has simply not reached it yet.
-        return if focus {
-            Ok(())
-        } else {
-            Err(Failure::new(kind::PANE_NOT_FOUND, "unknown Pane"))
-        };
     }
     let ended = state.terminals.ended(pane_id);
     if !(focus && ended) {

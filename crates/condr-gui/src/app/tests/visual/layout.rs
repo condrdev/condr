@@ -1538,3 +1538,76 @@ fn a_split_dragged_back_before_the_server_answers_is_sent_back() {
         "the drag back never reached the Server: {back:?}"
     );
 }
+
+/// On a slow connection a second close, or a click on a Pane that just closed, goes out
+/// before the first one's `LayoutChanged` is back. The Server refuses it, and there is
+/// nothing to tell the person: what they closed is closed.
+#[test]
+fn closing_or_focusing_what_has_already_closed_shows_no_error() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let pane_id = super::terminal::focused_pane(&view, window);
+    let send = |window: &mut VisualTestContext, command: LayoutCommand| {
+        window.update(|_, cx| {
+            view.update(cx, |this, _| {
+                assert!(this.send_layout_to(1, command).is_some())
+            })
+        });
+    };
+    let shown = |window: &mut VisualTestContext| {
+        window.read(|app| {
+            let session = view.read(app).connection(1).unwrap().session().unwrap();
+            let workspace = &session.workspaces()[0];
+            let tabs: Vec<_> = workspace.tabs().iter().map(|tab| tab.id()).collect();
+            let panes: Vec<_> = workspace
+                .tabs()
+                .iter()
+                .flat_map(|tab| tab.panes())
+                .collect();
+            (workspace.id(), tabs, panes.len())
+        })
+    };
+    let (workspace_id, tabs, _) = shown(window);
+    send(
+        window,
+        LayoutCommand::SplitPane {
+            focus: true,
+            pane_id,
+            direction: SplitDirection::Horizontal,
+        },
+    );
+    send(
+        window,
+        LayoutCommand::CreateTab {
+            workspace_id,
+            name: None,
+            cwd_from: None,
+        },
+    );
+    assert!(wait_until(window, |window| shown(window).2 == 3));
+    let tab_id = *shown(window).1.last().unwrap();
+    assert_ne!(tab_id, tabs[0]);
+
+    for command in [
+        LayoutCommand::ClosePane { pane_id },
+        LayoutCommand::ClosePane { pane_id },
+        LayoutCommand::FocusPane { pane_id },
+        LayoutCommand::CloseTab { tab_id },
+        LayoutCommand::CloseTab { tab_id },
+    ] {
+        send(window, command);
+    }
+    assert!(
+        wait_until(window, |window| window.read(|app| view
+            .read(app)
+            .connection(1)
+            .unwrap()
+            .targeted
+            .is_empty())),
+        "every request is answered"
+    );
+    assert_eq!(shown(window).2, 1);
+    assert_eq!(window.read(|app| view.read(app).last_error.clone()), None);
+}

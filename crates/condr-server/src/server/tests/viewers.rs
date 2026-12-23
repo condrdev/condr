@@ -54,27 +54,38 @@ fn a_client_can_acknowledge_attention_while_terminal_is_closing() {
     thread.join().unwrap().unwrap();
 }
 
-/// Closing a Tab from the GUI races its focus bookkeeping: the Pane is gone on the
-/// Server before the client's `Focus(false)` for it arrives. That is not an error worth
-/// showing; typing into a missing Pane still is.
+/// A Pane that closes or exits races what the Client is still sending it: its focus
+/// bookkeeping, the pointer over it, the release of the key that ended it. The event saying
+/// so has not reached the Client yet, so none of that is an error to show; `SendInput`,
+/// which the CLI types with, still says why it was refused.
 #[test]
-fn focus_changes_for_a_missing_pane_are_ignored_but_input_is_rejected() {
+fn input_racing_a_pane_that_closed_or_exited_is_no_error() {
     let (handle, endpoint, thread) = start();
     let mut stream = connect_and_bootstrap(&endpoint);
-    let (server_id, session_id) = {
-        let state = handle.state.lock().unwrap();
-        (state.server_id, state.session_id)
+    let (server_id, session_id, exited) = {
+        let mut state = handle.state.lock().unwrap();
+        state
+            .session
+            .create_workspace(empty_root())
+            .expect("Workspace capacity");
+        let exited = state.session.workspaces()[0].tabs()[0]
+            .focused_pane()
+            .unwrap()
+            .id();
+        state.terminals.mark(exited, Some(TerminalPhase::Exited));
+        (state.server_id, state.session_id, exited)
     };
-    let missing = PaneId::from_u64(424_242);
+    let closed = PaneId::from_u64(424_242);
 
-    for focused in [false, true] {
-        send_terminal(
-            &mut stream,
-            server_id,
-            session_id,
-            missing,
-            TerminalCommand::Focus(focused),
-        );
+    for pane_id in [closed, exited] {
+        for command in [
+            TerminalCommand::Focus(false),
+            TerminalCommand::Focus(true),
+            TerminalCommand::Resize(TerminalSize::new(8, 120)),
+            TerminalCommand::Text("ls".into()),
+        ] {
+            send_terminal(&mut stream, server_id, session_id, pane_id, command);
+        }
     }
     condr_core::protocol::write_message(
         &mut stream,
@@ -84,22 +95,11 @@ fn focus_changes_for_a_missing_pane_are_ignored_but_input_is_rejected() {
         },
     )
     .unwrap();
-    assert!(matches!(
-        read_server(&mut stream),
-        ServerMessage::Pong { nonce: 9, .. }
-    ));
-
-    send_terminal(
-        &mut stream,
-        server_id,
-        session_id,
-        missing,
-        TerminalCommand::Text("ls".into()),
+    let answered = read_server(&mut stream);
+    assert!(
+        matches!(answered, ServerMessage::Pong { nonce: 9, .. }),
+        "{answered:?}"
     );
-    assert!(matches!(
-        read_server(&mut stream),
-        ServerMessage::Error { message } if message == "unknown Pane"
-    ));
 
     handle.stop();
     drop(stream);

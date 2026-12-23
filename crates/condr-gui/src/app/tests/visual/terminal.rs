@@ -2069,7 +2069,7 @@ fn a_focus_shortcut_moves_the_keyboard_to_the_pane_it_lands_on() {
     );
 }
 
-fn focused_pane(view: &Entity<Condr>, window: &mut VisualTestContext) -> PaneId {
+pub(super) fn focused_pane(view: &Entity<Condr>, window: &mut VisualTestContext) -> PaneId {
     window.update(|_, cx| {
         view.update(cx, |this, _| {
             this.send_layout(LayoutCommand::CreateWorkspace {

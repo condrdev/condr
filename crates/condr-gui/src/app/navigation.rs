@@ -330,9 +330,20 @@ impl Condr {
         if !connection.can_mutate() {
             return None;
         }
+        let targeted = matches!(
+            &command,
+            LayoutCommand::FocusPane { .. }
+                | LayoutCommand::ClosePane { .. }
+                | LayoutCommand::CloseTab { .. }
+                | LayoutCommand::CloseWorkspace { .. }
+        )
+        .then(|| command.clone());
         let request_id = connection
             .outbox
             .call(condr_core::protocol::LayoutRequest::ApplyLayout(command))?;
+        if let Some(command) = targeted {
+            connection.targeted.insert(request_id, command);
+        }
         #[cfg(feature = "test-support")]
         {
             connection.layout_commands_sent += 1;

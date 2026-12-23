@@ -86,6 +86,9 @@ pub(super) struct ServerConnection {
     pub(super) runs: super::run::DeviceRuns,
     /// The split ratios this Client dragged, shown until the Server's structure has them.
     pub(super) pending_layouts: super::pending_layouts::PendingLayouts,
+    /// The closes and focus moves not answered yet, by request id: one refused because its
+    /// target has gone meanwhile is no error (`target_gone`).
+    pub(super) targeted: HashMap<u64, LayoutCommand>,
     /// What the Device says about its Agent CLIs: their hooks, and which are on its PATH.
     pub(super) agents: super::agents::DeviceAgents,
     /// What this Client asked about the Device's Tasks and Agents, and what came back
@@ -238,6 +241,7 @@ impl ServerConnection {
             repositories: DeviceRepositories::default(),
             runs: Default::default(),
             pending_layouts: Default::default(),
+            targeted: HashMap::new(),
             agents: Default::default(),
             device_tasks: Default::default(),
             tasks_watch: None,
@@ -303,7 +307,27 @@ impl ServerConnection {
     fn reset_sync_state(&mut self) {
         self.model.connection_closed();
         self.pasting_images.clear();
+        self.targeted.clear();
         self.wake_probe = None;
+    }
+
+    /// Whether the answered `request_id` closed or focused something the Session no longer
+    /// has: a second close sent before the first came back, or a Pane another Client closed.
+    /// The Server's `LayoutChanged` saying so arrives before the refusal.
+    pub(super) fn target_gone(&mut self, request_id: u64) -> bool {
+        let Some(command) = self.targeted.remove(&request_id) else {
+            return false;
+        };
+        self.session().is_some_and(|session| match command {
+            LayoutCommand::FocusPane { pane_id } | LayoutCommand::ClosePane { pane_id } => {
+                session.pane(pane_id).is_none()
+            }
+            LayoutCommand::CloseTab { tab_id } => session.tab(tab_id).is_none(),
+            LayoutCommand::CloseWorkspace { workspace_id } => {
+                session.workspace(workspace_id).is_none()
+            }
+            _ => false,
+        })
     }
 
     pub(super) fn is_synchronized(&self) -> bool {
