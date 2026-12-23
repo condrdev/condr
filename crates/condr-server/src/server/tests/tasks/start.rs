@@ -472,7 +472,13 @@ fn a_second_start_is_refused_and_a_start_outlives_its_requester() {
     fixture.workspace(&mut connection, &folder);
     let task = new_task(&mut connection, "Twice", None);
     let server_id = connection.overview().server_id;
+    let shells_busy = |busy| {
+        let mut state = fixture.handle.state.lock().unwrap();
+        state.launch_hooks.shells_busy = busy;
+    };
 
+    // The first Start waits for its shell until the second is refused.
+    shells_busy(true);
     let mut stream = connection.into_stream();
     for request_id in [100, 101] {
         condr_core::protocol::write_message(
@@ -490,17 +496,14 @@ fn a_second_start_is_refused_and_a_start_outlives_its_requester() {
         )
         .unwrap();
     }
-    let mut answers = Vec::new();
-    while answers.len() < 2 {
+    let mut answer = || loop {
         if let ServerMessage::Task { result, .. } = read_server(&mut stream) {
-            answers.push(result);
+            break result;
         }
-    }
-    assert_eq!(answers.iter().filter(|answer| answer.is_ok()).count(), 1);
-    assert!(answers.iter().any(|answer| matches!(
-        answer,
-        Err(error) if error.kind == kind::TASK_STARTING
-    )));
+    };
+    assert_eq!(answer().unwrap_err().kind, kind::TASK_STARTING);
+    shells_busy(false);
+    answer().unwrap();
     agent_args(&args);
     drop(stream);
 
