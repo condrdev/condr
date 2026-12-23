@@ -1,6 +1,8 @@
 # ADR 0008: Finished selections are tracked by the Server VT
 
 > ADR 0051 makes the selection libghostty-vt's. It follows output and reflow and is cleared on a screen swap, but it survives a resize and an erase. A double click on a bracket selects a word, not the bracketed span, and a triple click's line ends at its last character.
+>
+> Copy on select, `[client.terminal] copy_on_select`, off by default, sends `CopySelection` right after the finished selection (#70). That copy leaves the selection, which shows what was copied, shows no toast, and leaves the clipboard alone when only blanks were selected. A copy the person asks for still ends the selection, so on Windows the first Ctrl+C after selecting copies again and the second interrupts: passing the first on would stop an Agent for whoever presses Ctrl+C out of habit. It writes the system clipboard on every platform; Linux's primary selection waits for middle-click paste.
 
 Status: accepted 2026-09-03. Supersedes the "selection remains local to the GUI" sentence of ADR 0004 for finished selections only.
 

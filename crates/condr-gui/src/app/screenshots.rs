@@ -1464,6 +1464,21 @@ fn git_graph(
     cx.update(|cx| apply_appearance(Appearance::Light, None, cx));
     shot(cx, window, directory, "05q-settings-appearance-light");
     cx.update(|cx| apply_appearance(appearance, None, cx));
+    // Settings > Terminal, how terminals behave.
+    cx.update_window(window, |_, _, cx| {
+        settings_view.update(cx, |this, cx| {
+            this.go_to(SettingsTarget::Page(SettingsPageId::Terminal), cx)
+        })
+    })
+    .unwrap();
+    cx.run_until_parked();
+    shot(cx, window, directory, "05q0-settings-terminal");
+    cx.update(|cx| apply_appearance(Appearance::Light, None, cx));
+    shot(cx, window, directory, "05q0-settings-terminal-light");
+    cx.update(|cx| apply_appearance(appearance, None, cx));
+    in_chinese(cx, window, view, |cx| {
+        shot(cx, window, directory, "05q0-settings-terminal-zh")
+    });
     // The search in the navigation's place, gone to a row and to a group (ADR 0108).
     let search = |cx: &mut VisualTestAppContext, query: &'static str, result: usize| {
         cx.update_window(window, |_, window, cx| {

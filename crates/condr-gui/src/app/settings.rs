@@ -793,6 +793,7 @@ impl SettingsView {
                 &self.code_theme,
                 cx,
             ),
+            SettingsPageId::Terminal => terminal_page(&self.owner),
             SettingsPageId::Sidebar => sidebar_page(&self.owner),
             SettingsPageId::Notifications => notifications_page(&self.owner),
             SettingsPageId::Power => power_page(&self.owner),

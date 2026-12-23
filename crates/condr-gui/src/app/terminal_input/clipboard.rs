@@ -45,6 +45,51 @@ impl Condr {
         copied
     }
 
+    pub(in crate::app) fn set_copy_on_select(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        if self.copy_on_select == enabled {
+            return;
+        }
+        self.copy_on_select = enabled;
+        self.save_copy_on_select(cx);
+        cx.notify();
+    }
+
+    /// Copies the selection the Server was just sent, when copy on select is on. Unlike a
+    /// copy the person asked for, it leaves the selection, which shows what was copied, and
+    /// says nothing (ADR 0008).
+    pub(super) fn copy_on_select(&mut self, key: ConnectionKey, pane_id: PaneId) {
+        if !self.copy_on_select {
+            return;
+        }
+        let Some(connection) = self.connection_mut(key) else {
+            return;
+        };
+        if let Some(id) = connection
+            .outbox
+            .call(PaneRequest::CopySelection(CopySelection {
+                pane_id,
+                selection: None,
+            }))
+        {
+            connection.quiet_copies.insert(id);
+        }
+    }
+
+    /// The text a `CopySelection` answered with, on the clipboard. Copy on select leaves the
+    /// clipboard alone for a selection of blanks, which nobody meant to copy.
+    pub(in crate::app) fn selection_copied(
+        &mut self,
+        text: String,
+        quiet: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if !quiet {
+            self.write_terminal_copy(text, cx);
+        } else if !text.trim().is_empty() {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+        }
+    }
+
     /// Cmd+C and the Edit menu's Copy. With nothing of Condr's to copy, the key goes on
     /// to the program: one that negotiated the kitty keyboard protocol receives Cmd+C
     /// itself, which Claude Code answers by copying its own selection, and any other

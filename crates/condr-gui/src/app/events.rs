@@ -328,11 +328,12 @@ impl Condr {
             Answer::ApplyLayout { id, outcome, .. } => self.layout_answered(index, id, outcome, cx),
             // Only the CLI reads a Pane's text or types through a Call.
             Answer::ReadPane { .. } | Answer::SendInput { .. } => IncomingEffect::default(),
-            Answer::CopySelection { outcome, .. } => {
+            Answer::CopySelection { id, outcome, .. } => {
+                let quiet = self.connections[index].quiet_copies.remove(&id);
                 match outcome {
                     Ok(copied) => {
                         if let Some(text) = copied.text {
-                            self.write_terminal_copy(text, cx);
+                            self.selection_copied(text, quiet, cx);
                         }
                     }
                     Err(failure) => self.report_error(failure.message, cx),

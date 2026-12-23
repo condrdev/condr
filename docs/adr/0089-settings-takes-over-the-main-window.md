@@ -3,6 +3,8 @@
 Status: accepted 2026-12-03, after a review of the Settings of IntelliJ IDEA, VS Code, Zed, Warp and Windows Terminal, and of Paseo, Orca, Superset, the Codex app and Claude Code. Supersedes ADR 0038's Settings window and the Device picker heading it, keeping its tiers of settings and what is written through which Server; amends ADR 0086, whose page and Save lived in that window, and ADR 0063, whose recording took the next key in it.
 
 > ADR 0108 gives Settings a search, in a field at the top of its navigation where Settings opens; Escape clears it before leaving.
+>
+> App also holds Terminal, how terminals behave, beginning with copy on select (#70). How they look stays on Appearance, whose colors are the whole window's (ADR 0062). It is not a General page, which the Device section already has.
 
 Settings was a window of its own, 54 by 34 rem, opened as Zed opens its own, with one flat list of pages under a Device picker (ADR 0038). It no longer holds what it has to. Repositories' multi-line fields and ADR 0088's run editor are cramped at that size. Picking another Device replaces the whole list, the GUI's own pages included, so nothing says which pages follow the Device. Kit's `Settings` has no section headings and no way to select a page after its first draw, which Condr worked around by building it again under a new id. And the window falls behind the main one, takes a taskbar button of its own, and a link that opens it at a page sends the person to another window.
 

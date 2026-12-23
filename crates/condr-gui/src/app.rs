@@ -399,6 +399,8 @@ pub(crate) struct Condr {
     /// in `keymap::all()`; kept until the GUI quits (ADR 0064).
     recent_actions: Vec<usize>,
     option_as_meta: OptionAsMeta,
+    /// Whether a finished terminal selection goes to the clipboard on its own.
+    copy_on_select: bool,
     /// `[client] language`, `None` following the system (ADR 0066).
     language: Option<String>,
     /// Each mode's terminal colour scheme, empty for its default (ADR 0062).
@@ -514,6 +516,7 @@ impl Condr {
             workspace_editors,
             keybindings,
             option_as_meta,
+            copy_on_select,
             language,
         } = config;
         let mut connections = vec![connection];
@@ -650,6 +653,7 @@ impl Condr {
             keymap: keymap::Keymap::default(),
             recent_actions: Vec::new(),
             option_as_meta,
+            copy_on_select,
             language,
             dark_color_scheme,
             light_color_scheme,

@@ -9,6 +9,7 @@ use condr_core::protocol::{Answer, CopySelection, PaneRequest, Request, Terminal
 use condr_core::{TerminalMouseButton, TerminalMouseEvent, TerminalScroll};
 #[cfg(unix)]
 use gpui_kit::{KeyDownEvent, Keystroke, PlatformInput};
+use gpui_kit::{Pixels, Point};
 
 #[cfg(unix)]
 #[test]
@@ -965,68 +966,19 @@ fn terminal_double_click_and_clipboard_shortcut_copy_a_word() {
     });
 
     let word = "CONDR_COPY_WORD";
-    let word_chars = word.chars().collect::<Vec<_>>();
-    let mut word_cell = None;
-    assert!(wait_until_event_driven(window, |window| {
-        word_cell = window.read(|app| {
-            let terminal = &view.read(app).terminal(1, pane_id)?.view;
-            for row in 0..terminal.size.rows {
-                for column in 0..terminal.size.columns {
-                    let matches = word_chars.iter().enumerate().all(|(offset, expected)| {
-                        let Ok(offset) = u16::try_from(offset) else {
-                            return false;
-                        };
-                        terminal
-                            .cell(row, column.saturating_add(offset))
-                            .and_then(|cell| cell.text.chars().next())
-                            == Some(*expected)
-                    });
-                    if matches {
-                        return Some((row, column));
-                    }
-                }
-            }
-            None
-        });
-        word_cell.is_some()
-    }));
-    let (row, column) = word_cell.unwrap();
-    let click = window.read(|app| {
-        let geometry = view
-            .read(app)
-            .terminal_geometry
-            .get(&(1, pane_id))
-            .copied()
-            .unwrap();
-        point(
-            geometry.bounds.left() + geometry.cell_size.width * (f32::from(column) + 0.5),
-            geometry.bounds.top() + geometry.cell_size.height * (f32::from(row) + 0.5),
-        )
-    });
-
-    window.simulate_event(MouseDownEvent {
-        button: MouseButton::Left,
-        position: click,
-        modifiers: Modifiers::default(),
-        click_count: 2,
-        first_mouse: false,
-    });
-    window.simulate_event(MouseUpEvent {
-        button: MouseButton::Left,
-        position: click,
-        modifiers: Modifiers::default(),
-        click_count: 2,
-    });
+    let row = wait_for_output(&view, window, pane_id, word);
+    let click = point_in_row(&view, window, pane_id, row, 0.5);
+    double_click(window, click);
 
     assert!(!window.read(|app| view.read(app).is_selecting(1, pane_id)));
     // The Server expands the word and the next frame carries it back.
-    let word_end = column + u16::try_from(word_chars.len()).unwrap() - 1;
+    let word_end = u16::try_from(word.len()).unwrap() - 1;
     assert!(wait_until_event_driven(window, |window| {
         window.read(|app| {
             view.read(app)
                 .selection_for(1, pane_id)
                 .is_some_and(|selection| {
-                    (selection.start.row, selection.start.column) == (row, column)
+                    (selection.start.row, selection.start.column) == (row, 0)
                         && (selection.end.row, selection.end.column) == (row, word_end)
                 })
         })
@@ -1082,6 +1034,153 @@ fn terminal_double_click_and_clipboard_shortcut_copy_a_word() {
     assert!(wait_until_event_driven(window, |window| {
         window.read(|app| view.read(app).selection_for(1, pane_id).is_none())
     }));
+}
+
+/// Waits for `pane_id` to print `text` at the start of a row, which the typed command never
+/// is, and returns the row.
+fn wait_for_output(
+    view: &Entity<Condr>,
+    window: &mut VisualTestContext,
+    pane_id: PaneId,
+    text: &str,
+) -> u16 {
+    let mut found = None;
+    assert!(wait_until_event_driven(window, |window| {
+        found = window.read(|app| {
+            let terminal = &view.read(app).terminal(1, pane_id)?.view;
+            (0..terminal.size.rows).find(|row| {
+                (0..).zip(text.chars()).all(|(column, expected)| {
+                    terminal
+                        .cell(*row, column)
+                        .and_then(|cell| cell.text.chars().next())
+                        == Some(expected)
+                })
+            })
+        });
+        found.is_some()
+    }));
+    found.unwrap()
+}
+
+/// The point halfway down `row` and `columns` cells from its left edge.
+fn point_in_row(
+    view: &Entity<Condr>,
+    window: &mut VisualTestContext,
+    pane_id: PaneId,
+    row: u16,
+    columns: f32,
+) -> Point<Pixels> {
+    let geometry = window.read(|app| view.read(app).terminal_geometry[&(1, pane_id)]);
+    point(
+        geometry.bounds.left() + geometry.cell_size.width * columns,
+        geometry.bounds.top() + geometry.cell_size.height * (f32::from(row) + 0.5),
+    )
+}
+
+fn double_click(window: &mut VisualTestContext, position: Point<Pixels>) {
+    window.simulate_event(MouseDownEvent {
+        button: MouseButton::Left,
+        position,
+        modifiers: Modifiers::default(),
+        click_count: 2,
+        first_mouse: false,
+    });
+    window.simulate_event(MouseUpEvent {
+        button: MouseButton::Left,
+        position,
+        modifiers: Modifiers::default(),
+        click_count: 2,
+    });
+}
+
+#[test]
+fn copy_on_select_copies_what_was_selected_and_leaves_it_selected() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let pane_id = focused_pane(&view, window);
+    let word = "CONDR_COPY_ON_SELECT";
+    window.update(|_, cx| {
+        view.update(cx, |this, _| {
+            this.terminal_command(1, pane_id, TerminalCommand::Text(format!("echo {word}\r")));
+        });
+    });
+    let row = wait_for_output(&view, window, pane_id, word);
+    // A quarter into a cell takes it whole; its middle is where the two halves meet.
+    let start = point_in_row(&view, window, pane_id, row, 0.25);
+    let clipboard = |window: &mut VisualTestContext| {
+        window
+            .read_from_clipboard()
+            .and_then(|item| item.text())
+            .unwrap_or_default()
+    };
+    let selected =
+        |window: &VisualTestContext| window.read(|app| view.read(app).selection_for(1, pane_id));
+    let copying = |window: &VisualTestContext| {
+        window.read(|app| {
+            !view
+                .read(app)
+                .connection(1)
+                .unwrap()
+                .quiet_copies
+                .is_empty()
+        })
+    };
+    let drag = |window: &mut VisualTestContext, from: Point<Pixels>, to: Point<Pixels>| {
+        window.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
+        window.simulate_mouse_move(to, MouseButton::Left, Modifiers::default());
+        window.simulate_mouse_up(to, MouseButton::Left, Modifiers::default());
+    };
+
+    window.write_to_clipboard(ClipboardItem::new_string("before".into()));
+    double_click(window, start);
+    // A copy is either still on its way or on the clipboard.
+    assert!(!copying(window), "it is off by default");
+    assert_eq!(clipboard(window), "before");
+
+    window.update(|_, cx| view.update(cx, |this, cx| this.set_copy_on_select(true, cx)));
+    double_click(window, start);
+    assert!(wait_until_event_driven(window, |window| clipboard(window) == word));
+
+    let last = point_in_row(&view, window, pane_id, row, 4.75);
+    drag(window, start, last);
+    assert!(wait_until_event_driven(window, |window| clipboard(window) == "CONDR"));
+    assert!(
+        selected(window).is_some(),
+        "the selection shows what was copied"
+    );
+    assert!(
+        window.update(|window, cx| window.notifications(cx).is_empty()),
+        "nobody asked for this copy, so it says nothing"
+    );
+
+    // Blanks and a plain click copy nothing.
+    let [blank, blank_end] =
+        [30.25, 35.75].map(|columns| point_in_row(&view, window, pane_id, row, columns));
+    drag(window, blank, blank_end);
+    assert!(wait_until_event_driven(window, |window| !copying(window)));
+    assert_eq!(clipboard(window), "CONDR");
+    drag(window, start, start);
+    assert!(!copying(window));
+    assert_eq!(clipboard(window), "CONDR");
+
+    // A copy the person asks for still says so and ends the selection.
+    double_click(window, start);
+    assert!(wait_until_event_driven(window, |window| {
+        // The Server's frame has the whole word; until it comes only the clicked cell is.
+        clipboard(window) == word
+            && selected(window).is_some_and(|selection| selection.start != selection.end)
+    }));
+    window.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            assert!(this.copy_terminal_selection(1, pane_id, cx));
+        });
+    });
+    assert!(wait_until_event_driven(window, |window| {
+        window.update(|window, cx| !window.notifications(cx).is_empty())
+    }));
+    assert!(wait_until_event_driven(window, |window| selected(window).is_none()));
 }
 
 #[test]

@@ -32,6 +32,9 @@ settings:
   terminal:
     en: Terminal
     zh-CN: 终端
+  copy_on_select:
+    en: Copy on select
+    zh-CN: 选中即复制
   connected:
     en: Connected
     zh-CN: 已连接

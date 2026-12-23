@@ -106,6 +106,7 @@ font_size = 13
 dark_color_scheme = "Dracula"
 light_color_scheme = "Catppuccin Latte"
 macos_option_as_meta = "left"
+copy_on_select = true
 ```
 
 | Key | Type or values | Default | Description |
@@ -115,6 +116,7 @@ macos_option_as_meta = "left"
 | `dark_color_scheme` | string | Empty | Terminal Color Scheme in dark mode, matching an entry in **Dark colors**. Interface colors in dark mode derive from this scheme; empty, unrecognized or light schemes fall back to the default dark palette. Programs querying terminal colors (OSC 10/11 or light/dark mode) receive the active mode's scheme; when multiple desktop clients connect to one Device, the last to connect, change schemes or switch modes takes precedence. |
 | `light_color_scheme` | string | Empty | Terminal Color Scheme in light mode, matching an entry in **Light colors**; empty, unrecognized or dark schemes fall back to GitHub Light Default |
 | `macos_option_as_meta` | `off` / `left` / `right` / `both` | `off` | macOS only: selects which `Option` key sends Meta (`Esc` plus the key) instead of typing a character; invalid values fall back to `off`, see [Option as Meta](/docs/reference/keybindings/#option-as-meta) |
+| `copy_on_select` | bool | `false` | Copies terminal text to the clipboard as soon as it is selected, matching **Copy on select** under **Settings › Terminal**, see [Links and text selection](/docs/using/terminal/#links-and-text-selection) |
 
 ### `[client.code]` code views
 

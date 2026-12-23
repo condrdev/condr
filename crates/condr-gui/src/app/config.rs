@@ -43,6 +43,7 @@ const FONT_FAMILY_KEY: &str = "font_family";
 const FONT_SIZE_KEY: &str = "font_size";
 /// Which Option keys type Meta on macOS (ADR 0063).
 const OPTION_AS_META_KEY: &str = "macos_option_as_meta";
+const COPY_ON_SELECT_KEY: &str = "copy_on_select";
 /// `[client.keybindings]`: the window shortcuts that differ from the defaults (ADR 0063).
 const KEYBINDINGS_TABLE: [&str; 2] = ["client", "keybindings"];
 // Each mode's terminal colour scheme, which the interface takes its colours from (ADR 0062).
@@ -84,6 +85,7 @@ pub(super) struct LoadedConfig {
     pub workspace_editors: BTreeMap<PathBuf, String>,
     pub keybindings: toml::Table,
     pub option_as_meta: OptionAsMeta,
+    pub copy_on_select: bool,
 }
 
 impl LoadedConfig {
@@ -252,6 +254,10 @@ impl LoadedConfig {
                 .and_then(toml::Value::as_str)
                 .map(OptionAsMeta::from_str)
                 .unwrap_or_default(),
+            copy_on_select: terminal
+                .and_then(|v| v.get(COPY_ON_SELECT_KEY))
+                .and_then(toml::Value::as_bool)
+                .unwrap_or(false),
             default_editor: nonempty_string(value(EDITOR_KEY)).map(str::to_owned),
             custom_editors,
             workspace_editors,
@@ -469,6 +475,18 @@ impl Condr {
                 &TERMINAL_TABLE,
                 OPTION_AS_META_KEY,
                 toml_edit::value(option.as_str()),
+            )
+        });
+    }
+
+    pub(super) fn save_copy_on_select(&mut self, cx: &mut Context<Self>) {
+        let enabled = self.copy_on_select;
+        self.save_config(cx, move |path| {
+            write_value(
+                path,
+                &TERMINAL_TABLE,
+                COPY_ON_SELECT_KEY,
+                toml_edit::value(enabled),
             )
         });
     }
@@ -846,6 +864,28 @@ mod tests {
         assert!(read_config(&path).notifications);
         write_client_value(&path, NOTIFICATIONS_KEY, toml_edit::value(false)).unwrap();
         assert!(!read_config(&path).notifications);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn copy_on_select_defaults_off_and_round_trips() {
+        let directory = std::env::temp_dir().join(format!(
+            "condr-client-copy-on-select-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let path = directory.join("config.toml");
+        fs::create_dir_all(&directory).unwrap();
+
+        assert!(!read_config(&path).copy_on_select);
+        write_value(
+            &path,
+            &TERMINAL_TABLE,
+            COPY_ON_SELECT_KEY,
+            toml_edit::value(true),
+        )
+        .unwrap();
+        assert!(read_config(&path).copy_on_select);
         fs::remove_dir_all(directory).unwrap();
     }
 

@@ -106,6 +106,7 @@ font_size = 13
 dark_color_scheme = "Dracula"
 light_color_scheme = "Catppuccin Latte"
 macos_option_as_meta = "left"
+copy_on_select = true
 ```
 
 | 键 | 类型或可选值 | 默认值 | 说明 |
@@ -115,6 +116,7 @@ macos_option_as_meta = "left"
 | `dark_color_scheme` | string | 空 | 深色模式下的终端配色，需与 **深色配色**（Dark colors）列表项一致。深色模式下整个界面的颜色由此推导；缺省、无法识别或为浅色配色时使用默认深色调色板。程序查询终端颜色（OSC 10/11 或深浅模式）时返回当前模式配色；多台桌面端连接同一设备时，以最后连接、修改配色或切换模式的一台为准。 |
 | `light_color_scheme` | string | 空 | 浅色模式下的终端配色，对应 **浅色配色**（Light colors）列表项；缺省、无法识别或为深色配色时使用 GitHub Light Default |
 | `macos_option_as_meta` | `off` / `left` / `right` / `both` | `off` | 仅 macOS：指定哪个 `Option` 键发送 Meta（`Esc` 加该键）而非输入字符；无效值按 `off` 处理，见 [Option 作为 Meta](/zh-cn/docs/reference/keybindings/#option-作为-meta) |
+| `copy_on_select` | bool | `false` | 选中终端文本后立即复制到剪贴板，对应 **设置 › 终端**（Settings › Terminal）中的 **选中即复制**（Copy on select），见 [链接与文本选择](/zh-cn/docs/using/terminal/#链接与文本选择) |
 
 ### `[client.code]` 代码视图
 

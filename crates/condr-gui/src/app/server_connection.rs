@@ -74,6 +74,8 @@ pub(super) struct ServerConnection {
     pub(super) first_seen: Vec<WorkspaceId>,
     /// Panes with a clipboard image still on its way to the Server; the header says so.
     pub(super) pasting_images: HashSet<PaneId>,
+    /// The copies copy on select asked for, by Call id, which say nothing once done.
+    pub(super) quiet_copies: HashSet<u64>,
     /// The Workspaces' listings and files the Server answered with (`workspace_resources`).
     pub(super) files: DeviceFiles,
     /// Their diffs and the sides change marks compare with.
@@ -235,6 +237,7 @@ impl ServerConnection {
             workspace_views: HashMap::new(),
             first_seen: Vec::new(),
             pasting_images: HashSet::new(),
+            quiet_copies: HashSet::new(),
             files: DeviceFiles::default(),
             diffs: DeviceDiffs::default(),
             git_log: DeviceGitLog::default(),
@@ -307,6 +310,7 @@ impl ServerConnection {
     fn reset_sync_state(&mut self) {
         self.model.connection_closed();
         self.pasting_images.clear();
+        self.quiet_copies.clear();
         self.targeted.clear();
         self.wake_probe = None;
     }

@@ -44,6 +44,7 @@ Condr uploads the clipboard image to the remote Device (up to 16 MiB) and pastes
 
 - **Opening links**: hold the modifier key and click a URL in the terminal to open it in the default browser (`Cmd + left click` on macOS, `Ctrl + left click` on Windows and Linux).
 - **Forced text selection**: while `vim` or another program capturing mouse input is running, hold `Shift` and drag to force selection and copy terminal text.
+- **Copy on select**: turn on **Copy on select** under **Settings › Terminal** to copy text as soon as a drag, double-click or triple-click selects it. The selection stays visible, and selecting only blanks leaves the clipboard unchanged. On Windows, `Ctrl + C` still copies while text is selected; press it again to interrupt the program.
 
 ## Inline images
 

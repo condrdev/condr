@@ -47,6 +47,9 @@ impl Condr {
             if sent && let Some(selection) = &mut self.terminal_input.selection {
                 selection.committed = unit.is_some();
             }
+            if sent && unit.is_some() {
+                self.copy_on_select(key, pane_id);
+            }
         }
         cx.notify();
     }
@@ -95,13 +98,13 @@ impl Condr {
                 .map_or(0, |terminal| terminal.view.size.columns);
             // The Server keeps the finished drag attached to its text; the local copy
             // stays as the fallback for a Client that may not mutate.
-            let sent = self.terminal_command(
-                key,
-                pane_id,
-                TerminalCommand::Select(range.selected_cell_range(columns).map(|_| range)),
-            );
+            let selected = range.selected_cell_range(columns).map(|_| range);
+            let sent = self.terminal_command(key, pane_id, TerminalCommand::Select(selected));
             if sent && let Some(selection) = &mut self.terminal_input.selection {
                 selection.committed = true;
+            }
+            if sent && selected.is_some() {
+                self.copy_on_select(key, pane_id);
             }
         }
     }
