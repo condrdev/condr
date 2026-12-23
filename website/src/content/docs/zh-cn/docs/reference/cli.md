@@ -448,6 +448,7 @@ condr device list
 | `directory_required` | `workspace clone` 带有 `--device`，或无法从 URL 推导目录名且未传入 `<目录>` |
 | `invalid_clone_url` | URL 为空、含引号或控制字符、超过 2048 字节，或为相对本地路径 |
 | `workspace_not_found` / `tab_not_found` / `pane_not_found` | 指定的实体 ID 不存在或已关闭 |
+| `unavailable` | 命令所需的对象不可用，例如对程序已退出的 Pane 执行 `pane send-text`、`pane send-keys` 或 `pane run`；`message` 附带具体原因 |
 | `pane_busy` | 目标 Pane 已有 Agent 或待启动 Agent，或其 Shell 尚未就绪 |
 | `agent_timeout` | 在 `agent start`、`agent prompt` 或 `agent wait` 指定的超时时间内未等到目标状态 |
 | `not_authorized` | 本机设备密钥不在目标设备的配对名单中，或配对已撤销 |

@@ -315,8 +315,8 @@ impl Condr {
                 self.agent_call_answered(index, id, outcome.map(AgentResponse::AgentSkill), cx)
             }
             Answer::ApplyLayout { id, outcome, .. } => self.layout_answered(index, id, outcome, cx),
-            // Only the CLI reads a Pane's text.
-            Answer::ReadPane { .. } => IncomingEffect::default(),
+            // Only the CLI reads a Pane's text or types through a Call.
+            Answer::ReadPane { .. } | Answer::SendInput { .. } => IncomingEffect::default(),
             Answer::CopySelection { outcome, .. } => {
                 match outcome {
                     Ok(copied) => {

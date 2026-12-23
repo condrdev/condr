@@ -1,6 +1,6 @@
 use super::*;
 use condr_core::protocol::{
-    CopySelection, Failure, PaneCall, PaneText, ReadPane, Respond, TerminalCopied, kind,
+    CopySelection, Failure, PaneCall, PaneText, ReadPane, Respond, SendInput, TerminalCopied, kind,
 };
 
 impl RuntimeState {
@@ -258,105 +258,74 @@ pub(super) fn command(
     pane_id: PaneId,
     command: TerminalCommand,
 ) -> bool {
-    let Requester {
-        state,
-        lifecycle,
-        outbound,
-        ..
-    } = requester;
-    let client_id = requester.client_id;
-    let mut state = state.lock().or_abort();
-    // Every Client may do everything: the last one to scroll or select sets it
-    // for all, and sizes come from the window last focused (ADR 0036).
-    let focus = match &command {
-        TerminalCommand::Focus(focused) => Some(*focused),
-        _ => None,
-    };
-    if server_id != state.server_id {
-        queue_message(
-            outbound,
-            ServerMessage::Error {
-                message: "unknown Server".into(),
-            },
-        )
+    let mut state = requester.state.lock().or_abort();
+    let refused = if server_id != state.server_id {
+        Some("unknown Server".into())
     } else if session_id != state.session_id {
-        queue_message(
-            outbound,
-            ServerMessage::Error {
-                message: "unknown Session".into(),
-            },
-        )
-    } else if lifecycle.is_stopping() {
-        queue_message(
-            outbound,
-            ServerMessage::Error {
-                message: "Server is stopping".into(),
-            },
-        )
-    } else if state.session.pane(pane_id).is_none() {
+        Some("unknown Session".into())
+    } else {
+        let ran = run_command(&mut state, requester, pane_id, command);
+        ran.err().map(|failure| failure.message)
+    };
+    refused
+        .is_some_and(|message| queue_message(&requester.outbound, ServerMessage::Error { message }))
+}
+
+/// Runs one command on a Pane's terminal, or says why it does not take it.
+fn run_command(
+    state: &mut RuntimeState,
+    requester: &Requester,
+    pane_id: PaneId,
+    command: TerminalCommand,
+) -> Result<(), Failure> {
+    let client_id = requester.client_id;
+    let focus = matches!(command, TerminalCommand::Focus(_));
+    if requester.lifecycle.is_stopping() {
+        return Err(Failure::new(kind::SERVER_STOPPING, "Server is stopping"));
+    }
+    if state.session.pane(pane_id).is_none() {
         // A focus change for a Pane that is already gone is not a fault: the
         // client tells us it stopped looking at a Tab it just closed, and the
         // close event has simply not reached it yet.
-        if focus.is_some() {
-            false
+        return if focus {
+            Ok(())
         } else {
-            queue_message(
-                outbound,
-                ServerMessage::Error {
-                    message: "unknown Pane".into(),
-                },
-            )
-        }
-    } else if state.terminals.phase(pane_id) == Some(TerminalPhase::Exited) && focus.is_none() {
-        queue_message(
-            outbound,
-            ServerMessage::Error {
-                message: "terminal has exited".into(),
-            },
-        )
-    } else if state.terminals.phase(pane_id) == Some(TerminalPhase::Closing) && focus.is_none() {
-        queue_message(
-            outbound,
-            ServerMessage::Error {
-                message: "terminal is closing".into(),
-            },
-        )
-    } else {
-        let unavailable = state.terminals.ended(pane_id);
-        let result = if !unavailable && state.terminals.get(pane_id).is_none() {
-            Err(io::Error::new(io::ErrorKind::NotFound, "unknown Pane"))
-        } else {
-            let heard = match &command {
-                TerminalCommand::Focus(focused) => {
-                    state.record_terminal_focus(pane_id, client_id, *focused)
-                }
-                TerminalCommand::Resize(_) => {
-                    state.sizing_client.is_none_or(|sizing| sizing == client_id)
-                }
-                _ => true,
-            };
-            if unavailable || !heard {
-                Ok(())
-            } else {
-                if matches!(&command, TerminalCommand::Mouse(_)) {
-                    state.mouse_client = Some(client_id);
-                }
-                state
-                    .terminals
-                    .get(pane_id)
-                    .expect("a live Terminal")
-                    .execute(command)
-            }
+            Err(Failure::new(kind::PANE_NOT_FOUND, "unknown Pane"))
         };
-        match result {
-            Ok(()) => false,
-            Err(error) => queue_message(
-                outbound,
-                ServerMessage::Error {
-                    message: error.to_string(),
-                },
-            ),
+    }
+    let ended = state.terminals.ended(pane_id);
+    if !(focus && ended) {
+        running(state, pane_id)?;
+    }
+    // Every Client may do everything: the last one to scroll or select sets it
+    // for all, and sizes come from the window last focused (ADR 0036).
+    let heard = match &command {
+        TerminalCommand::Focus(focused) => {
+            state.record_terminal_focus(pane_id, client_id, *focused)
         }
+        TerminalCommand::Resize(_) => state.sizing_client.is_none_or(|sizing| sizing == client_id),
+        _ => true,
+    };
+    if ended || !heard {
+        return Ok(());
+    }
+    if matches!(&command, TerminalCommand::Mouse(_)) {
+        state.mouse_client = Some(client_id);
+    }
+    running(state, pane_id)?
+        .execute(command)
+        .map_err(|error| Failure::new(kind::UNAVAILABLE, error.to_string()))
+}
+
+/// The Pane's running terminal, or why it has none.
+fn running(state: &RuntimeState, pane_id: PaneId) -> Result<&TerminalRuntime, Failure> {
+    match state.terminals.running(pane_id) {
+        Some((_, terminal)) => Ok(terminal),
+        None => Err(match state.terminals.phase(pane_id) {
+            Some(TerminalPhase::Exited) => Failure::new(kind::UNAVAILABLE, "terminal has exited"),
+            Some(_) => Failure::new(kind::UNAVAILABLE, "terminal is closing"),
+            None => Failure::new(kind::PANE_NOT_FOUND, "unknown Pane"),
+        }),
     }
 }
 
@@ -365,6 +334,7 @@ pub(super) fn serve(requester: &Requester, call: PaneCall) -> bool {
     match call {
         PaneCall::ReadPane(request, respond) => read_pane(requester, request, respond),
         PaneCall::CopySelection(request, respond) => copy_selection(requester, request, respond),
+        PaneCall::SendInput(request, respond) => send_input(requester, request, respond),
     }
 }
 
@@ -391,14 +361,24 @@ fn copy_selection(
     respond: Respond<TerminalCopied>,
 ) -> bool {
     let state = requester.state.lock().or_abort();
-    let Some((_, terminal)) = state.terminals.running(pane_id) else {
-        return respond.fail(match state.terminals.phase(pane_id) {
-            Some(TerminalPhase::Exited) => Failure::new(kind::UNAVAILABLE, "terminal has exited"),
-            Some(_) => Failure::new(kind::UNAVAILABLE, "terminal is closing"),
-            None => Failure::new(kind::PANE_NOT_FOUND, "unknown Pane"),
-        });
-    };
-    let text = terminal.copy_range(selection);
+    let copied = running(&state, pane_id).map(|terminal| TerminalCopied {
+        pane_id,
+        text: terminal.copy_range(selection),
+    });
     drop(state);
-    respond.ok(TerminalCopied { pane_id, text })
+    respond.answer(copied)
+}
+
+/// `SendInput`: under one lock, so no other Client's input comes between its commands.
+fn send_input(
+    requester: &Requester,
+    SendInput { pane_id, commands }: SendInput,
+    respond: Respond<()>,
+) -> bool {
+    let mut state = requester.state.lock().or_abort();
+    let ran = commands
+        .into_iter()
+        .try_for_each(|command| run_command(&mut state, requester, pane_id, command));
+    drop(state);
+    respond.answer(ran)
 }

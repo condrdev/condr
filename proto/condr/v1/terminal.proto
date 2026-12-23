@@ -5,6 +5,8 @@ syntax = "proto3";
 
 package condr.v1;
 
+import "condr/v1/handshake.proto";
+
 message TerminalSize {
   uint32 rows = 1;
   uint32 columns = 2;
@@ -388,6 +390,10 @@ service PaneService {
   rpc ReadPane(.condr.v1.ReadPane) returns (PaneText);
   // The text of a Pane's selection, for the Client's clipboard (ADR 0008).
   rpc CopySelection(.condr.v1.CopySelection) returns (TerminalCopied);
+  // Runs terminal commands on a Pane in order, for the CLI: answered once its terminal has
+  // taken them all, or with the first it did not. A person's own typing stays
+  // `ClientMessage.terminal`, which has no answer.
+  rpc SendInput(.condr.v1.SendInput) returns (Empty);
 }
 
 message ReadPane {
@@ -401,6 +407,11 @@ message CopySelection {
   uint64 pane_id = 1;
   // Unset copies the Server-tracked selection, which also covers rows scrolled out of view.
   TerminalSelection selection = 2;
+}
+
+message SendInput {
+  uint64 pane_id = 1;
+  repeated TerminalCommand commands = 2;
 }
 
 // No text when nothing is selected.

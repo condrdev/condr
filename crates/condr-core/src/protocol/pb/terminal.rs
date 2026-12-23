@@ -468,6 +468,28 @@ impl CallPayload for domain::CopySelection {
     }
 }
 
+impl CallPayload for domain::SendInput {
+    type Wire = SendInput;
+
+    fn to_wire(&self) -> Result<SendInput, String> {
+        Ok(SendInput {
+            pane_id: self.pane_id.as_u64(),
+            commands: self.commands.iter().map(Into::into).collect(),
+        })
+    }
+
+    fn from_wire(wire: SendInput) -> WireResult<Self> {
+        Ok(Self {
+            pane_id: pane(wire.pane_id),
+            commands: wire
+                .commands
+                .into_iter()
+                .map(TryInto::try_into)
+                .collect::<WireResult<_>>()?,
+        })
+    }
+}
+
 impl CallPayload for domain::TerminalCopied {
     type Wire = TerminalCopied;
 

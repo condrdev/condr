@@ -451,6 +451,7 @@ Scripts can branch on `error.code`. Error codes from the Server match the `Failu
 | `directory_required` | `workspace clone` with `--device`, or with a URL from which no directory name can be derived, omitted `<directory>` |
 | `invalid_clone_url` | URL is empty, contains quotes or control characters, exceeds 2048 bytes, or is a relative local path |
 | `workspace_not_found` / `tab_not_found` / `pane_not_found` | Target entity ID does not exist or is already closed |
+| `unavailable` | What the command needs is not available, such as the terminal of a Pane whose program has exited for `pane send-text`, `pane send-keys` or `pane run`; `message` provides the reason |
 | `pane_busy` | Target Pane already holds an Agent or pending Agent launch, or its shell is not ready |
 | `agent_timeout` | Target state was not reached within the timeout for `agent start`, `agent prompt` or `agent wait` |
 | `not_authorized` | Local Device key is not in the target Device's paired list, or pairing was revoked |

@@ -1182,6 +1182,26 @@ fn pane_terminal_survives_disconnect_and_reconnects_with_live_state() {
         ServerMessage::TerminalCopied { text: Some(text), .. } if text == expected
     ));
 
+    // Input as a Call is answered once the terminal took it, or with why it did not.
+    let mut admin = ClientConnection::connect_overview(&endpoint, "input").unwrap();
+    let typed = |text: &str| TerminalCommand::Text(text.into());
+    let commands = vec![typed("echo in-"), typed("order\r")];
+    assert_eq!(admin.send_input(pane_id, commands).unwrap(), Ok(()));
+    // The output's row: a long prompt wraps the echoed command.
+    wait_for_terminal_text(
+        &mut second,
+        &mut second_terminal_views,
+        pane_id,
+        "\nin-order",
+    );
+    assert_eq!(
+        admin
+            .send_input(PaneId::from_u64(999), vec![typed("ls")])
+            .unwrap(),
+        Err(Failure::new(kind::PANE_NOT_FOUND, "unknown Pane"))
+    );
+    drop(admin);
+
     handle.stop();
     drop(second);
     thread.join().unwrap().unwrap();

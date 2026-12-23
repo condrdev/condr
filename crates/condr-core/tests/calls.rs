@@ -2205,6 +2205,34 @@ fn a_copy_call_and_its_reply_answer_the_request_they_carry() {
     }
 }
 
+#[test]
+fn an_input_call_keeps_its_commands_in_order_and_has_no_flat_member() {
+    let commands = vec![
+        condr_core::TerminalCommand::Text("ls".into()),
+        condr_core::TerminalCommand::Key {
+            key: condr_core::TerminalKey::Enter,
+            modifiers: condr_core::TerminalModifiers::default(),
+            kind: condr_core::TerminalKeyEventKind::Press,
+        },
+        condr_core::TerminalCommand::Submit("make".into()),
+    ];
+    let sent_call = Call {
+        request: PaneRequest::SendInput(SendInput {
+            pane_id: condr_core::PaneId::from_u64(2),
+            commands,
+        })
+        .into(),
+        ..copy_call(3, 2)
+    };
+    let ClientMessage::Call(received) = round_trip(&ClientMessage::Call(sent_call.clone())) else {
+        panic!("a Call decodes as a Call");
+    };
+    assert_eq!(received, sent_call);
+    // `condr-client` types into a Server up to 0.3.5 one command at a time, compat(0.3.5).
+    assert_eq!(compat::request(&sent_call), None);
+    assert!(!compat::flat_beside_calls(&sent_call.request));
+}
+
 /// compat(0.3.5): a copy was a terminal command, answered with its own message.
 #[test]
 fn a_copy_with_a_0_3_5_peer_is_its_terminal_command_both_ways() {

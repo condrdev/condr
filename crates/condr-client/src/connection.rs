@@ -7,8 +7,9 @@ use condr_core::protocol::{
     AgentRequest, AgentResponse, Answer, BootstrapAssembler, Call, ClientHandshake, ClientMessage,
     EncodedPayload, Failure, FramingError, GitBranchesRequest, GitRequest, Hello, LayoutCommand,
     LayoutRequest, LayoutResult, PROTOCOL_VERSION, PaneRequest, ReadPane, Refusal, Request,
-    ServerMessage, SessionBootstrap, SessionEvent, SessionOverview, TaskRequest, TaskResponse,
-    TeamRequest, TeamResponse, Welcome, WorkspaceQuery, WorktreeRequest, compat, kind,
+    SendInput, ServerMessage, SessionBootstrap, SessionEvent, SessionOverview, TaskRequest,
+    TaskResponse, TeamRequest, TeamResponse, Welcome, WorkspaceQuery, WorktreeRequest, compat,
+    kind,
 };
 use condr_core::{PaneId, Session, TerminalCommand};
 use std::collections::HashSet;
@@ -369,21 +370,54 @@ impl<S: ServerStream> ClientConnection<S> {
         &self.overview
     }
 
-    /// Sends terminal input and confirms the Server took it. Input itself gets no reply,
-    /// so a Ping follows it: an `Error` arriving before the Pong belongs to the input.
-    pub fn terminal(&mut self, pane_id: PaneId, command: TerminalCommand) -> io::Result<()> {
+    /// Runs `commands` on a Pane's terminal in order, until the first it does not take.
+    pub fn send_input(
+        &mut self,
+        pane_id: PaneId,
+        commands: Vec<TerminalCommand>,
+    ) -> io::Result<Result<(), Failure>> {
+        match self.call(PaneRequest::SendInput(SendInput { pane_id, commands }))? {
+            Answer::SendInput {
+                request,
+                outcome: Err(failure),
+                ..
+            } if failure.is(kind::UNSUPPORTED) => self.send_flat_input(request),
+            Answer::SendInput { outcome, .. } => Ok(outcome),
+            _ => unreachable!("a Call is answered as its own method"),
+        }
+    }
+
+    /// [`Self::send_input`] to a Server up to 0.3.5, whose terminal input gets no answer:
+    /// a Ping follows each command, and an `Error` before its Pong is the command's,
+    /// compat(0.3.5).
+    fn send_flat_input(&mut self, input: SendInput) -> io::Result<Result<(), Failure>> {
         let server_id = self.overview.server_id;
-        let nonce = self.next_id();
-        self.send(&ClientMessage::Terminal {
-            server_id,
-            session_id: self.overview.session_id,
-            pane_id,
-            command,
-        })?;
-        self.request(&ClientMessage::Ping { server_id, nonce }, |_, reply| {
-            matches!(reply, ServerMessage::Pong { nonce: answered, .. } if answered == nonce)
-                .then_some(Ok(()))
-        })
+        for command in input.commands {
+            let nonce = self.next_id();
+            self.send(&ClientMessage::Terminal {
+                server_id,
+                session_id: self.overview.session_id,
+                pane_id: input.pane_id,
+                command,
+            })?;
+            let taken =
+                self.exchange(
+                    &ClientMessage::Ping { server_id, nonce },
+                    |_, reply| match reply {
+                        ServerMessage::Error { message } => {
+                            Some(Ok(Err(Failure::new(kind::REJECTED, message))))
+                        }
+                        ServerMessage::Pong {
+                            nonce: answered, ..
+                        } if answered == nonce => Some(Ok(Ok(()))),
+                        _ => None,
+                    },
+                )?;
+            if taken.is_err() {
+                return Ok(taken);
+            }
+        }
+        Ok(Ok(()))
     }
 
     /// The last `lines` rows of a Pane, scrollback included.
@@ -567,20 +601,8 @@ impl<S: ServerStream> ClientConnection<S> {
     }
 
     /// Sends `message` and reads until `answer` takes the reply to it, keeping the notices
-    /// heard meanwhile. One request is outstanding at a time, so an `Error` is its answer,
-    /// and a stopping Server answers none.
-    fn request<T>(
-        &mut self,
-        message: &ClientMessage,
-        mut answer: impl FnMut(&mut Self, ServerMessage) -> Option<io::Result<T>>,
-    ) -> io::Result<T> {
-        self.exchange(message, |connection, reply| match reply {
-            ServerMessage::Error { message } => Some(Err(io::Error::other(message))),
-            reply => answer(connection, reply),
-        })
-    }
-
-    /// [`Self::request`], with an `Error` handed to `answer` too.
+    /// heard meanwhile. One request is outstanding at a time, and a stopping Server answers
+    /// none.
     fn exchange<T>(
         &mut self,
         message: &ClientMessage,

@@ -740,6 +740,8 @@ pub fn request(call: &Call) -> Option<ClientMessage> {
                 command: TerminalCommand::Copy { selection },
             });
         }
+        // No one flat member: `condr-client` types into such a Server, compat(0.3.5).
+        Request::Pane(PaneRequest::SendInput(_)) => return None,
     };
     Some(match request {
         GitRequest::GetGitDiff(request) => workspace(

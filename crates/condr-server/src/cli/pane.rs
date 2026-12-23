@@ -570,7 +570,7 @@ fn pane(
         PaneCommand::Read { .. } => unreachable!("read prints text, see run_pane"),
         PaneCommand::SendText { pane_id, text } => {
             terminal_pane(&client.session()?, pane_id)?;
-            send(client, pane_id, [TerminalCommand::Text(text)])?;
+            send(client, pane_id, vec![TerminalCommand::Text(text)])?;
             Ok(json!({ "ok": true }))
         }
         PaneCommand::SendKeys { pane_id, keys } => {
@@ -587,7 +587,7 @@ fn pane(
             terminal_pane(&client.session()?, pane_id)?;
             // A paste, then Enter once the program has taken it: an Enter that follows at
             // once is absorbed by a TUI's paste detector (Codex), leaving the line unrun.
-            send(client, pane_id, [TerminalCommand::Submit(command)])?;
+            send(client, pane_id, vec![TerminalCommand::Submit(command)])?;
             Ok(json!({ "ok": true }))
         }
     }
@@ -653,17 +653,12 @@ fn arrange(
     Ok((changed, tab_id))
 }
 
-pub(super) fn send(
+fn send(
     client: &mut ClientConnection,
     pane_id: u64,
-    commands: impl IntoIterator<Item = TerminalCommand>,
+    commands: Vec<TerminalCommand>,
 ) -> Result<(), CliError> {
-    for command in commands {
-        client
-            .terminal(PaneId::from_u64(pane_id), command)
-            .map_err(|error| CliError::new("pane_send_failed", error.to_string()))?;
-    }
-    Ok(())
+    Ok(client.send_input(PaneId::from_u64(pane_id), commands)??)
 }
 
 #[cfg(test)]

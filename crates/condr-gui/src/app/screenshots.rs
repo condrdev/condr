@@ -173,7 +173,8 @@ pub(crate) fn run(directory: PathBuf) {
         picture.display()
     );
     admin
-        .terminal(pane_id, condr_core::TerminalCommand::Text(command))
+        .send_input(pane_id, vec![condr_core::TerminalCommand::Text(command)])
+        .unwrap()
         .unwrap();
     wait(&mut cx, "the image drew", |app| {
         let Some(terminal) = view
@@ -193,12 +194,13 @@ pub(crate) fn run(directory: PathBuf) {
     // A search of the Pane's history from its find bar, scrolled to the third match
     // (ADR 0077); the bar follows a needle another Client set.
     admin
-        .terminal(
+        .send_input(
             pane_id,
-            condr_core::TerminalCommand::Text(
+            vec![condr_core::TerminalCommand::Text(
                 "seq 1 120 | sed 's/7$/7 error[E0308]: mismatched types/'\r".into(),
-            ),
+            )],
         )
+        .unwrap()
         .unwrap();
     let search = |app: &App| {
         view.read(app)
@@ -214,15 +216,22 @@ pub(crate) fn run(directory: PathBuf) {
             .is_some_and(|terminal| terminal.view.history_rows > 60)
     });
     admin
-        .terminal(pane_id, condr_core::TerminalCommand::Search("error".into()))
+        .send_input(
+            pane_id,
+            vec![condr_core::TerminalCommand::Search("error".into())],
+        )
+        .unwrap()
         .unwrap();
     wait(&mut cx, "the search caught up", |app| search(app).complete);
     for _ in 0..3 {
         admin
-            .terminal(
+            .send_input(
                 pane_id,
-                condr_core::TerminalCommand::SearchStep(condr_core::TerminalSearchStep::Older),
+                vec![condr_core::TerminalCommand::SearchStep(
+                    condr_core::TerminalSearchStep::Older,
+                )],
             )
+            .unwrap()
             .unwrap();
     }
     wait(&mut cx, "the third match is selected", |app| {
@@ -230,13 +239,20 @@ pub(crate) fn run(directory: PathBuf) {
     });
     shot(&mut cx, window, &directory, "01h-terminal-find");
     admin
-        .terminal(pane_id, condr_core::TerminalCommand::Search(String::new()))
+        .send_input(
+            pane_id,
+            vec![condr_core::TerminalCommand::Search(String::new())],
+        )
+        .unwrap()
         .unwrap();
     admin
-        .terminal(
+        .send_input(
             pane_id,
-            condr_core::TerminalCommand::Scroll(condr_core::TerminalScroll::Bottom),
+            vec![condr_core::TerminalCommand::Scroll(
+                condr_core::TerminalScroll::Bottom,
+            )],
         )
+        .unwrap()
         .unwrap();
     wait(&mut cx, "the search ended", |app| !search(app).is_active());
     update(&mut cx, window, &view, |this, _, cx| {

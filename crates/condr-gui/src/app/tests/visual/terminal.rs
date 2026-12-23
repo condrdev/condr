@@ -2199,10 +2199,15 @@ fn a_key_takes_back_the_sizing_another_client_holds() {
 
     let mut phone = ClientConnection::connect(&endpoint, "phone").unwrap();
     phone
-        .terminal(pane_id, TerminalCommand::Focus(true))
+        .send_input(pane_id, vec![TerminalCommand::Focus(true)])
+        .unwrap()
         .unwrap();
     phone
-        .terminal(pane_id, TerminalCommand::Resize(TerminalSize::new(12, 50)))
+        .send_input(
+            pane_id,
+            vec![TerminalCommand::Resize(TerminalSize::new(12, 50))],
+        )
+        .unwrap()
         .unwrap();
     assert!(
         wait_until(window, |window| {

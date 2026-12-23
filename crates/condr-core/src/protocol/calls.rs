@@ -34,7 +34,7 @@ pub use git::{
     GitOldFileRequest,
 };
 pub use layout::LayoutApplied;
-pub use pane::{CopySelection, PaneText, ReadPane, TerminalCopied};
+pub use pane::{CopySelection, PaneText, ReadPane, SendInput, TerminalCopied};
 pub use repository::{SaveRepositorySettings, SaveRunConfigurations};
 pub use task::{
     TaskArchive, TaskCreate, TaskEdit, TaskList, TaskReorder, TaskStart, TaskStarted, TaskUpdate,

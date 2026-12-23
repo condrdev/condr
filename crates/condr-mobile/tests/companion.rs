@@ -97,7 +97,8 @@ fn a_burst_of_frames_costs_one_changed_until_the_app_takes_it() {
     let revision = companion.terminal(address.clone(), pane).unwrap().revision;
     for _ in 0..20 {
         desktop
-            .terminal(pane_id, TerminalCommand::Text("x".into()))
+            .send_input(pane_id, vec![TerminalCommand::Text("x".into())])
+            .unwrap()
             .unwrap();
         std::thread::sleep(Duration::from_millis(15));
     }
@@ -121,7 +122,8 @@ fn a_burst_of_frames_costs_one_changed_until_the_app_takes_it() {
     );
 
     desktop
-        .terminal(pane_id, TerminalCommand::Text("y".into()))
+        .send_input(pane_id, vec![TerminalCommand::Text("y".into())])
+        .unwrap()
         .unwrap();
     wait_until("the next change after the take", || {
         counter.0.load(Ordering::SeqCst) > before + 1
@@ -182,7 +184,8 @@ fn outside_a_pane_the_companion_gets_events_but_no_terminal() {
     });
 
     desktop
-        .terminal(pane_id, TerminalCommand::Text("echo hi".into()))
+        .send_input(pane_id, vec![TerminalCommand::Text("echo hi".into())])
+        .unwrap()
         .unwrap();
     let second = create(&mut desktop).as_u64();
     wait_until("the second Workspace's event", || {
@@ -349,14 +352,15 @@ fn scrolling_up_shows_in_the_screen_and_bottom_brings_it_back() {
     // Any shell prints a prompt per Enter, so forty of them leave history behind twelve rows.
     for _ in 0..40 {
         desktop
-            .terminal(
+            .send_input(
                 pane_id,
-                TerminalCommand::Key {
+                vec![TerminalCommand::Key {
                     key: TerminalKey::Enter,
                     modifiers: TerminalModifiers::default(),
                     kind: TerminalKeyEventKind::Press,
-                },
+                }],
             )
+            .unwrap()
             .unwrap();
         std::thread::sleep(Duration::from_millis(10));
     }
@@ -513,7 +517,11 @@ impl Shown {
         let mut desktop = ClientConnection::connect_overview(&self.endpoint, "desktop").unwrap();
         wait_until("the phone to give the size back", || {
             desktop
-                .terminal(PaneId::from_u64(self.pane), TerminalCommand::Resize(size))
+                .send_input(
+                    PaneId::from_u64(self.pane),
+                    vec![TerminalCommand::Resize(size)],
+                )
+                .unwrap()
                 .unwrap();
             self.server_size() == Some(size)
         });
@@ -522,10 +530,11 @@ impl Shown {
     fn desktop_types(&self, text: &str) {
         let mut desktop = ClientConnection::connect_overview(&self.endpoint, "desktop").unwrap();
         desktop
-            .terminal(
+            .send_input(
                 PaneId::from_u64(self.pane),
-                TerminalCommand::Text(text.into()),
+                vec![TerminalCommand::Text(text.into())],
             )
+            .unwrap()
             .unwrap();
     }
 
@@ -848,10 +857,14 @@ fn an_image_in_the_shown_pane_is_placed_and_fetched() {
     )
     .unwrap();
     desktop
-        .terminal(
+        .send_input(
             pane_id,
-            TerminalCommand::Text(format!("cat '{}'; echo\r", sequence.display())),
+            vec![TerminalCommand::Text(format!(
+                "cat '{}'; echo\r",
+                sequence.display()
+            ))],
         )
+        .unwrap()
         .unwrap();
     let mut placed = None;
     wait_until("the image to be placed and fetched", || {

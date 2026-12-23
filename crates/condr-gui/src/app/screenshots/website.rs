@@ -788,7 +788,8 @@ fn dashboard_history(root: &Path) {
 fn type_line(admin: &mut ClientConnection, pane_id: PaneId, line: &str) {
     wait_for(admin, pane_id, "%");
     admin
-        .terminal(pane_id, TerminalCommand::Text(format!("{line}\r")))
+        .send_input(pane_id, vec![TerminalCommand::Text(format!("{line}\r"))])
+        .unwrap()
         .unwrap();
 }
 

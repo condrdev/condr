@@ -38,7 +38,7 @@ pub use calls::{
     LayoutCall, LayoutRequest, LayoutResponse, METHODS, PaneCall, PaneRequest, PaneResponse,
     PaneText, PathRequest, ReadPane, RefreshWorkspace, Reply, ReplySink, RepositoryCall,
     RepositoryRequest, RepositoryResponse, Request, Respond, Responder, Response, RevokeDevice,
-    SaveListen, SaveP2p, SaveRepositorySettings, SaveRunConfigurations, ServerClients,
+    SaveListen, SaveP2p, SaveRepositorySettings, SaveRunConfigurations, SendInput, ServerClients,
     ServerInvite, ServerStatus, SetServerSettings, TaskArchive, TaskCall, TaskCreate, TaskEdit,
     TaskList, TaskReorder, TaskRequest, TaskResponse, TaskStart, TaskStarted, TaskUpdate, Tasks,
     TeamCall, TeamLog, TeamMemberStarted, TeamName, TeamRequest, TeamResponse, TeamRunRequest,

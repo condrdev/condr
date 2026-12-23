@@ -124,7 +124,7 @@ fn a_stopping_server_fails_every_request_saying_so() {
     assert_eq!(
         failed(
             stopping()
-                .terminal(pane, TerminalCommand::Text("ls".into()))
+                .send_input(pane, vec![TerminalCommand::Text("ls".into())])
                 .unwrap_err()
         ),
         "Server is stopping"
@@ -150,6 +150,42 @@ fn a_stopping_server_fails_every_request_saying_so() {
         ),
         "Server is stopping"
     );
+}
+
+/// compat(0.3.5): a Server that does not name `SendInput` is sent each command flat, and
+/// an `Error` before the Pong of the Ping that follows it is why it was refused.
+#[test]
+fn a_0_3_5_server_takes_input_one_command_at_a_time() {
+    let mut welcome = Welcome::new(
+        condr_core::protocol::ServerId(1),
+        condr_core::protocol::SessionId(1),
+        None,
+        String::new(),
+    );
+    welcome
+        .methods
+        .retain(|method| !method.ends_with("/SendInput"));
+    let send = |replies: &[ServerMessage]| {
+        let mut connection = answering(replies);
+        connection.calls = CallTable::new(&welcome);
+        let command = || TerminalCommand::Text("ls".into());
+        connection.send_input(PaneId::from_u64(1), vec![command(), command()])
+    };
+    // The unsent Call took id 1.
+    let pong = |nonce| ServerMessage::Pong {
+        server_id: condr_core::protocol::ServerId(1),
+        nonce,
+        sequence: 0,
+    };
+    assert_eq!(send(&[pong(2), pong(3)]).unwrap(), Ok(()));
+    let refused = ServerMessage::Error {
+        message: "terminal has exited".into(),
+    };
+    assert_eq!(
+        send(&[pong(2), refused]).unwrap(),
+        Err(Failure::new(kind::REJECTED, "terminal has exited"))
+    );
+    assert!(send(&[pong(2)]).is_err(), "a lost connection is no answer");
 }
 
 /// A Server that predates Tasks and Teams, or a 0.3.3 one built without them, refuses a
