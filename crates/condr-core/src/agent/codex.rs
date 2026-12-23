@@ -16,6 +16,7 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
     // SessionStart waits for the first prompt.
     reports_at_startup: false,
     reads_kitty_keys: false,
+    program_status: true,
     initial_prompt: InitialPrompt::Positional,
     support: AgentSupport::Full(HookSpec {
         format: HookFormat::NestedMap {

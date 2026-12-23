@@ -17,6 +17,11 @@
 
 Gemini CLI 也不发（gemini-cli#29710 开着）。
 
+2026-12-23 复核（各 spec 的 `program_status` 依此）：
+
+- **新增支持**：OpenCode 2.2.0 起（`app=opencode`，npm 的 `opencode-ai` 1.x 不发）、GitHub Copilot CLI 1.0.107、Kimi Code 2.4、Qwen Code 0.26.9、Goose 1.56、MiniMax Code 0.6.12、Mistral Vibe 3.0（仅 Unix）。OpenCode 与 MiniMax 的起始版本取自 [Are we OSC 7501 yet?](https://areweosc7501yet.com/)，其余见 [additional-agent-hooks.md](additional-agent-hooks.md)。
+- **仍不支持**：Kilo Code（[kilocode#14973](https://github.com/Kilo-Org/kilocode/issues/14973) 开着）、CodeBuddy Code（真机测试时不发）、Cursor CLI（更新日志 2026-10-16 以来未提及，闭源，未实测）。
+
 ## 对 Condr 的影响
 
 - `app` 的值都能经 `AgentKind::parse_label` 解析：`claude-code` 是 Claude 的 alias，`codex`、`pi`、`omp` 是 id，`grok-build` 是 Grok 的 alias。Antigravity 若发 `app=antigravity`，同样命中其 id；发别的就要加 alias。

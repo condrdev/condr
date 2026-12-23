@@ -270,7 +270,8 @@ fn install_guides(cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-fn external_link(
+/// A link button to a page outside Condr, which Settings' Agents share.
+pub(in crate::app) fn external_link(
     id: impl Into<SharedString>,
     label: Cow<'static, str>,
     url: &'static str,

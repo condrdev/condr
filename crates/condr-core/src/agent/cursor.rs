@@ -16,6 +16,7 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
     // A resumed session reports no start.
     reports_at_startup: false,
     reads_kitty_keys: false,
+    program_status: false,
     initial_prompt: InitialPrompt::Positional,
     support: AgentSupport::Full(HookSpec {
         format: HookFormat::FlatList {

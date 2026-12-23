@@ -133,7 +133,7 @@ fn settings_pages_follow_the_device_and_the_proxy_reaches_only_this_machines_cli
     );
     window.update(|_, cx| select_settings_page(&settings_view, SettingsPageId::Agents, cx));
     window.update(|window, cx| _ = window.draw(cx));
-    assert!(window.debug_bounds("agent-hooks-claude-state").is_some());
+    assert!(window.debug_bounds("agent-claude-found").is_some());
     window.update(|_, cx| select_settings_page(&settings_view, SettingsPageId::Appearance, cx));
     window.update(|window, cx| _ = window.draw(cx));
     assert!(window.debug_bounds("dark-color-scheme").is_some());
@@ -154,7 +154,7 @@ fn settings_pages_follow_the_device_and_the_proxy_reaches_only_this_machines_cli
     });
     window.update(|window, cx| _ = window.draw(cx));
     assert!(window.debug_bounds("settings-device-offline").is_some());
-    assert!(window.debug_bounds("agent-hooks-claude-state").is_none());
+    assert!(window.debug_bounds("agent-claude-found").is_none());
 
     // This machine's Network page: a refused URL waits, and its field shows under Manual.
     window.update(|_, cx| {
@@ -717,7 +717,7 @@ fn the_terminal_settings_controls_drive_the_preferences_and_reset() {
     window.update(|_, cx| select_settings_page(&settings_view, SettingsPageId::Agents, cx));
     window.update(|window, cx| _ = window.draw(cx));
     window.run_until_parked();
-    assert!(window.debug_bounds("agent-hooks-claude-state").is_some());
+    assert!(window.debug_bounds("agent-claude-found").is_some());
 }
 #[test]
 fn chosen_appearance_persists_and_survives_gui_restart() {
@@ -1125,9 +1125,9 @@ fn hooks_reports_replace_their_agents_row_and_errors_clear_on_the_next_report() 
 }
 
 #[test]
-fn the_agent_integrations_page_shows_each_agents_hooks_state() {
-    use condr_core::agent_hooks::{HooksAction, HooksReport, HooksState};
-    use condr_core::protocol::{AgentHooks, Answer};
+fn the_agent_integrations_page_lists_agents_on_the_machine_first_with_their_hooks_action() {
+    use condr_core::agent_hooks::{HooksReport, HooksState};
+    use condr_core::protocol::{AgentRequest, Request};
     let _serial_guard = acquire_visual_test_lock();
     let mut cx = TestAppContext::single();
     cx.update(|cx| {
@@ -1135,39 +1135,6 @@ fn the_agent_integrations_page_shows_each_agents_hooks_state() {
         super::super::super::startup::bind_keys(cx);
     });
     let (view, window, _server) = connected_condr(&mut cx);
-    window.update(|_, cx| {
-        view.update(cx, |this, cx| {
-            let generation = this.connection(1).unwrap().connect_generation;
-            for (agent, state, note) in [
-                (AgentKind::Claude, HooksState::Installed, None),
-                (
-                    AgentKind::Kimi,
-                    HooksState::Unsupported,
-                    Some("hooks cannot tell a subagent's Stop apart"),
-                ),
-            ] {
-                this.handle_incoming(
-                    1,
-                    generation,
-                    Incoming::Answer(Answer::AgentHooks {
-                        id: 900,
-                        request: AgentHooks {
-                            agent,
-                            action: HooksAction::Status,
-                        },
-                        outcome: Ok(HooksReport {
-                            agent,
-                            path: std::path::PathBuf::new(),
-                            state,
-                            note: note.map(str::to_owned),
-                            warning: None,
-                        }),
-                    }),
-                    cx,
-                );
-            }
-        });
-    });
     let settings_button = window.debug_bounds("open-settings").unwrap();
     window.simulate_click(settings_button.center(), Modifiers::default());
     window.run_until_parked();
@@ -1175,8 +1142,88 @@ fn the_agent_integrations_page_shows_each_agents_hooks_state() {
     let settings_view = window.read(|app| view.read(app).settings.clone().unwrap());
     window.update(|_, cx| select_settings_page(&settings_view, SettingsPageId::Agents, cx));
     window.update(|window, cx| _ = window.draw(cx));
-    assert!(window.debug_bounds("agent-hooks-kimi-state").is_some());
-    assert!(window.debug_bounds("agent-hooks-claude-state").is_some());
+    // The Server's own answers land before what this test puts in their place.
+    assert!(
+        wait_until_event_driven(window, |window| {
+            window.read(|app| {
+                let agents = &view.read(app).connection(1).unwrap().agents;
+                agents.on_path.is_some() && agents.pending.is_empty()
+            })
+        }),
+        "opening the page asks which Agents are on PATH"
+    );
+    let report = |agent, state| HooksReport {
+        agent,
+        path: Default::default(),
+        state,
+        note: None,
+        warning: None,
+    };
+    window.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            let agents = &mut this.connection_mut(1).unwrap().agents;
+            agents.on_path = Some(vec![AgentKind::Codex, AgentKind::Goose]);
+            agents.hooks = vec![
+                report(AgentKind::Claude, HooksState::Missing),
+                report(AgentKind::Codex, HooksState::Outdated),
+                report(AgentKind::OpenCode, HooksState::Installed),
+                report(AgentKind::Goose, HooksState::Unsupported),
+            ];
+            cx.notify();
+        })
+    });
+    window.update(|window, cx| _ = window.draw(cx));
+    let mut drawn = |selector: &'static str| window.debug_bounds(selector);
+
+    // On the machine first, each part in the usual order.
+    let tops = [
+        "agent-codex-found",
+        "agent-goose-found",
+        "agent-claude-found",
+        "agent-opencode-found",
+    ]
+    .map(|selector| drawn(selector).unwrap().top());
+    assert!(tops.is_sorted(), "{tops:?}");
+
+    // Outdated hooks update or go; an agent without hooks offers neither.
+    assert!(drawn("agent-hooks-codex-install").is_some());
+    assert!(drawn("agent-hooks-codex-uninstall").is_some());
+    assert!(drawn("agent-install-guide-codex").is_none());
+    assert!(drawn("agent-hooks-goose-install").is_none());
+    assert!(drawn("agent-hooks-goose-uninstall").is_none());
+
+    // One not on the machine links its install page, and its hooks still go in or out.
+    assert!(drawn("agent-install-guide-claude").is_some());
+    assert!(drawn("agent-hooks-claude-install").is_some());
+    assert!(drawn("agent-hooks-claude-uninstall").is_none());
+    assert!(drawn("agent-hooks-opencode-install").is_none());
+    assert!(drawn("agent-hooks-opencode-uninstall").is_some());
+
+    // The protocol's mark follows the spec, not what is installed.
+    assert!(drawn("agent-program-status-claude").is_some());
+    assert!(drawn("agent-program-status-cursor").is_none());
+
+    // Opening the page again asks for the Agents alone.
+    let received = capture_outgoing(window, &view);
+    window.update(|_, cx| {
+        select_settings_page(&settings_view, SettingsPageId::General, cx);
+        select_settings_page(&settings_view, SettingsPageId::Agents, cx);
+    });
+    window.run_until_parked();
+    let asked: Vec<_> = received
+        .try_iter()
+        .filter_map(|message| match message {
+            ClientMessage::Call(call) => Some(call.request),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        matches!(
+            asked[..],
+            [Request::Agent(AgentRequest::ListAvailableAgents(()))]
+        ),
+        "{asked:?}"
+    );
 }
 
 #[test]
@@ -1202,7 +1249,7 @@ fn the_condr_skill_sits_above_the_hooks_unless_the_server_refuses_it() {
     );
     window.update(|window, cx| _ = window.draw(cx));
     let skill = window.debug_bounds("condr-skill-state").unwrap();
-    let hooks = window.debug_bounds("agent-hooks-claude-state").unwrap();
+    let hooks = window.debug_bounds("agent-claude-found").unwrap();
     assert!(skill.top() < hooks.top(), "the Skill comes first");
 
     // A Server that predates the Skill refuses its status: the group goes.
@@ -1214,7 +1261,7 @@ fn the_condr_skill_sits_above_the_hooks_unless_the_server_refuses_it() {
     });
     window.update(|window, cx| _ = window.draw(cx));
     assert!(window.debug_bounds("condr-skill-state").is_none());
-    assert!(window.debug_bounds("agent-hooks-claude-state").is_some());
+    assert!(window.debug_bounds("agent-claude-found").is_some());
 }
 
 #[test]

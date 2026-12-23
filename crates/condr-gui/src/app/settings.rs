@@ -556,8 +556,8 @@ impl SettingsView {
 
     /// Shows another Device and reloads its fields.
     /// Lets each Device field follow its Server's value as it arrives or changes, and
-    /// asks a Device that connected since the last question for its status, hooks and
-    /// Skill.
+    /// asks a Device that connected since the last question for its status, Agents, hooks
+    /// and Skill.
     pub(in crate::app) fn follow_device_values(&mut self, cx: &mut Context<Self>) {
         let key = self.selected_device;
         let connected = self
@@ -570,6 +570,7 @@ impl SettingsView {
         {
             self.asked = Some((key, generation));
             let _ = self.owner.update(cx, |owner, _| {
+                owner.request_agents_on_path(key);
                 owner.request_agent_hooks(key);
                 owner.request_agent_skill(key, SkillAction::Status);
                 owner.request_server_admin(key);
@@ -696,6 +697,14 @@ impl SettingsView {
         if repository != self.repository {
             self.repository_form = None;
         }
+        if page == SettingsPageId::Agents {
+            // Asked again as the page opens, so a CLI installed meanwhile appears; deferred,
+            // since the main window may be the one updating this view.
+            let (owner, key) = (self.owner.clone(), self.selected_device);
+            cx.defer(move |cx| {
+                let _ = owner.update(cx, |owner, _| owner.request_agents_on_path(key));
+            });
+        }
         self.page = page;
         self.repository = repository;
         self.reveal = Some(reveal);
@@ -764,6 +773,7 @@ impl SettingsView {
             SettingsPageId::Agents => agents_page(
                 settings,
                 self.connection_hooks(cx),
+                self.connection_agents_on_path(cx),
                 self.connection_skill(cx),
             ),
             SettingsPageId::Repositories => return repositories_page(self, settings, window, cx),
@@ -963,6 +973,11 @@ impl SettingsView {
             })
         })
         .flatten()
+    }
+
+    fn connection_agents_on_path(&self, cx: &App) -> Option<Vec<AgentKind>> {
+        self.selected_connection(cx, |connection| connection.agents.on_path.clone())
+            .flatten()
     }
 
     fn connection_hooks(&self, cx: &App) -> (Vec<HooksReport>, Option<String>) {

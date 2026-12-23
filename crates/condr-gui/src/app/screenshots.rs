@@ -1484,14 +1484,29 @@ fn git_graph(
     })
     .unwrap();
     wait(cx, "the Skill is reported", |app| {
-        view.read(app)
-            .connection(1)
-            .is_some_and(|connection| connection.agents.skill.is_some())
+        view.read(app).connection(1).is_some_and(|connection| {
+            connection.agents.skill.is_some() && connection.agents.on_path.is_some()
+        })
+    });
+    in_chinese(cx, window, view, |cx| {
+        shot(cx, window, directory, "05r1-settings-agents-zh")
     });
     shot(cx, window, directory, "05r1-settings-agents");
     cx.update(|cx| apply_appearance(Appearance::Light, None, cx));
     shot(cx, window, directory, "05r1-settings-agents-light");
     cx.update(|cx| apply_appearance(appearance, None, cx));
+    // Its end, where the Agents without hooks are.
+    cx.simulate_event(
+        window,
+        ScrollEvent {
+            position: point(px(800.), px(400.)),
+            delta: ScrollDelta::Pixels(point(px(0.), px(-4000.))),
+            ..Default::default()
+        },
+    );
+    in_chinese(cx, window, view, |cx| {
+        shot(cx, window, directory, "05r1-settings-agents-end-zh")
+    });
     // Settings > Pair device showing a pairing code (ADR 0098), both routes on.
     cx.update_window(window, |_, _, cx| {
         settings_view.update(cx, |this, cx| {

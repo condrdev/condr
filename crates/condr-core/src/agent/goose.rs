@@ -15,6 +15,7 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
     // From 1.56 it reports Idle over OSC 7501 once its prompt shows.
     reports_at_startup: true,
     reads_kitty_keys: false,
+    program_status: true,
     // A first prompt takes `goose run`, not the interactive session.
     initial_prompt: InitialPrompt::None,
     support: AgentSupport::RecognitionOnly(

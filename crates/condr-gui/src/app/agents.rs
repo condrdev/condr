@@ -33,7 +33,7 @@ pub(in crate::app) struct DeviceAgents {
     /// order; `None` until asked.
     pub(in crate::app) available: Option<Vec<AgentKind>>,
     /// Every supported Agent on the Device's PATH, in `AgentKind::ALL`'s order, for
-    /// First-run setup (ADR 0105); `None` until asked.
+    /// First-run setup and Settings (ADR 0105); `None` until asked.
     pub(in crate::app) on_path: Option<Vec<AgentKind>>,
     /// The state of each agent's status hooks on the Device's machine, as last reported.
     pub(in crate::app) hooks: Vec<HooksReport>,
@@ -120,7 +120,7 @@ impl DeviceAgents {
     }
 
     /// Asks which Agents are on PATH again, unless a question is already out: First-run
-    /// setup shows what was installed since.
+    /// setup and Settings show what was installed since.
     pub(in crate::app) fn ask_on_path(&mut self, outbox: &mut Outbox) {
         if !self
             .pending
@@ -232,6 +232,14 @@ impl Condr {
     pub(in crate::app) fn request_agent_hooks(&mut self, key: ConnectionKey) {
         if let Some(connection) = self.connection_mut(key) {
             connection.agents.ask_hooks(&mut connection.outbox);
+        }
+    }
+
+    /// Asks a Device which Agents are on its PATH, again each time a page that shows it
+    /// opens, so a CLI installed meanwhile appears.
+    pub(in crate::app) fn request_agents_on_path(&mut self, key: ConnectionKey) {
+        if let Some(connection) = self.connection_mut(key) {
+            connection.agents.ask_on_path(&mut connection.outbox);
         }
     }
 

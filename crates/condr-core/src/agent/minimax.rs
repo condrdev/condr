@@ -16,6 +16,7 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
     // It reports over OSC 7501 (`app=mcode`) once its prompt shows.
     reports_at_startup: true,
     reads_kitty_keys: false,
+    program_status: true,
     initial_prompt: InitialPrompt::Positional,
     support: AgentSupport::RecognitionOnly(
         "MiniMax Code loads hooks only from plugins its own plugin system has installed, which Condr cannot add to: its state shows only as MiniMax Code reports it to the terminal, and its conversations do not resume",

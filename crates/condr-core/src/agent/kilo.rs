@@ -15,6 +15,7 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
     resume: &["--session", "{id}"],
     reports_at_startup: true,
     reads_kitty_keys: false,
+    program_status: false,
     initial_prompt: InitialPrompt::Flag("--prompt"),
     support: AgentSupport::Full(HookSpec {
         format: HookFormat::Script {

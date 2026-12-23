@@ -16,6 +16,7 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
     // It reports over OSC 7501 once its prompt shows, before any session exists.
     reports_at_startup: true,
     reads_kitty_keys: false,
+    program_status: true,
     // `-p` runs one prompt without the TUI.
     initial_prompt: InitialPrompt::None,
     // A subagent's Stop arrives under the main session's ID, so the hooks only name the

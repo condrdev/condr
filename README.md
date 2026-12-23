@@ -95,7 +95,7 @@ Try Condr's core workflow in 30 seconds:
 
 1. **Create a Workspace**: open Condr, click **New Workspace** in the sidebar and choose your project folder.
 2. **Start an agent**: in a terminal pane, run the command-line agent you usually use (such as `claude` or `codex`).
-3. **Turn on agent status**: install the agent integration in Settings, and the sidebar shows live whether each agent is thinking, done, or waiting on a question or a permission.
+3. **Turn on agent status**: under Settings › Agent integrations, install Condr's hooks for the agents you already use, and the sidebar shows live whether each agent is thinking, done, or waiting on a question or a permission.
 
 **More guides**: see the [Condr docs](https://condr.dev/docs/start/getting-started/) for remote connections, agent automation, keyboard shortcuts and everything else.
 

@@ -1,10 +1,12 @@
-//! The Agent integrations page: the Condr Skill on the Device (ADR 0105), then each agent's
-//! status hooks there (ADR 0014).
+//! The Agent integrations page: the Condr Skill on the Device (ADR 0105), then each agent,
+//! whether it is on that machine and its status hooks there (ADR 0014).
 
 use super::*;
 use crate::app::agents::AgentPurpose;
-use crate::app::first_run::skill_state_word;
+use crate::app::first_run::{external_link, skill_state_word};
 use condr_core::agent_skill::{SkillAction, SkillReport, SkillState};
+use gpui_kit::component::tag::Tag;
+use gpui_kit::component::tooltip::Tooltip;
 use rust_i18n::t;
 use std::borrow::Cow;
 
@@ -43,7 +45,9 @@ fn skill_group(
 ) -> SettingsGroup {
     let state = report.map(|report| report.state);
     let settings = settings.clone();
-    let mut group = SettingsGroup::new();
+    let mut group = SettingsGroup::new()
+        .title(t!("first_run.step.orchestration"))
+        .description(t!("first_run.summary.orchestration"));
     if let Some(error) = error {
         group = group.item(lazy(move |_, cx| {
             div()
@@ -102,16 +106,19 @@ fn skill_group(
     ))
 }
 
-/// The status hooks of every supported agent on the selected Server's machine, with the
-/// actions their state allows; the Server writes the agent's own configuration (ADR 0014).
-/// Built on every render, so the rows follow the latest reports.
+/// Every supported agent, those on the selected Server's machine first: whether it is
+/// there, and the hooks action its state allows; the Server writes the agent's own
+/// configuration (ADR 0014). Built on every render, so the rows follow the latest reports.
 pub(in crate::app) fn agents_page(
     settings: &Entity<SettingsView>,
     (reports, error): (Vec<HooksReport>, Option<String>),
+    on_path: Option<Vec<AgentKind>>,
     skill: Option<(Option<SkillReport>, Option<String>)>,
 ) -> SettingsPage {
     let skill = skill.map(|skill| skill_group(settings, skill));
-    let mut group = SettingsGroup::new();
+    let mut group = SettingsGroup::new()
+        .title(t!("settings.agents.hooks"))
+        .description(t!("settings.agents.hooks_description"));
     if let Some(error) = error {
         group = group.item(lazy(move |_, cx| {
             div()
@@ -119,7 +126,11 @@ pub(in crate::app) fn agents_page(
                 .child(t!("settings.agents.hooks_failed", error = error))
         }));
     }
-    for agent in AgentKind::ALL {
+    let found = |agent: AgentKind| on_path.as_ref().map(|on_path| on_path.contains(&agent));
+    let mut agents = AgentKind::ALL;
+    agents.sort_by_key(|agent| found(*agent) == Some(false));
+    for agent in agents {
+        let found = found(agent);
         let report = reports.iter().find(|report| report.agent == agent).cloned();
         let settings = settings.clone();
         // A custom row rather than `SettingRow::new`: the title carries the agent's
@@ -127,6 +138,7 @@ pub(in crate::app) fn agents_page(
         group = group.item(lazy(move |_, cx| {
             h_flex()
                 .w_full()
+                .min_h(rems(2.))
                 .items_center()
                 .gap_4()
                 .child(
@@ -138,42 +150,53 @@ pub(in crate::app) fn agents_page(
                         .child(
                             crate::widgets::icons::agent_mark(agent, cx.theme().foreground).small(),
                         )
-                        .child(agent.label()),
+                        .child(agent.label())
+                        .when(agent.spec().program_status, |this| {
+                            this.child(program_status_tag(agent))
+                        }),
                 )
-                .child(agent_hooks_field(&settings, agent, report.as_ref(), cx))
+                .child(agent_field(&settings, agent, found, report.as_ref(), cx))
         }));
     }
     SettingsPage::new(t!("settings.agents.title")).groups(skill.into_iter().chain([group]))
 }
 
-/// One row's field: the state as a word, then the one or two actions that change it.
-/// Installed hooks only offer Uninstall; an outdated set offers Update beside it. A
-/// missing report disables everything rather than guessing.
-pub(in crate::app) fn agent_hooks_field(
+/// Marks an agent that reports its own state (ADR 0044), whatever version is installed.
+fn program_status_tag(agent: AgentKind) -> impl IntoElement {
+    div()
+        .id(format!("agent-program-status-{}", agent.id()))
+        .debug_selector(move || format!("agent-program-status-{}", agent.id()))
+        .flex_none()
+        .child(Tag::secondary().xsmall().child("OSC 7501"))
+        .tooltip(|window, cx| {
+            Tooltip::new(SharedString::from(t!("settings.agents.program_status"))).build(window, cx)
+        })
+}
+
+/// One row's field: whether the agent is on the machine, with its install page when it is
+/// not, then its hooks, whose state the buttons alone say. Hooks can go in before the
+/// agent does. A missing report disables them rather than guessing.
+fn agent_field(
     settings: &Entity<SettingsView>,
     agent: AgentKind,
+    found: Option<bool>,
     report: Option<&HooksReport>,
     cx: &App,
 ) -> AnyElement {
     let state = report.map(|report| report.state);
-    let (state_label, color) = match state {
-        Some(HooksState::Installed) => (t!("settings.agents.installed"), cx.theme().success),
-        Some(HooksState::Outdated) => (t!("settings.agents.outdated"), cx.theme().warning),
-        Some(HooksState::Missing) => (t!("settings.agents.missing"), cx.theme().muted_foreground),
-        Some(HooksState::Unsupported) => (
-            t!("settings.agents.unsupported"),
+    let (word, color) = match found {
+        Some(true) => (t!("settings.agents.found"), cx.theme().success),
+        Some(false) => (
+            t!("first_run.agents.not_found"),
             cx.theme().muted_foreground,
         ),
         None => (t!("settings.agents.checking"), cx.theme().muted_foreground),
     };
-    let install_label = if state == Some(HooksState::Outdated) {
-        t!("settings.agents.update")
-    } else {
-        t!("settings.agents.install")
-    };
     let action = |id: &'static str, label: Cow<'static, str>, action: HooksAction| {
         let settings = settings.clone();
-        Button::new(format!("agent-hooks-{}-{id}", agent.id()))
+        let id = format!("agent-hooks-{}-{id}", agent.id());
+        Button::new(id.clone())
+            .debug_selector(move || id)
             .label(label)
             .outline()
             .disabled(report.is_none())
@@ -185,21 +208,38 @@ pub(in crate::app) fn agent_hooks_field(
         .items_center()
         .child(
             div()
-                .debug_selector(move || format!("agent-hooks-{}-state", agent.id()))
+                .debug_selector(move || format!("agent-{}-found", agent.id()))
                 .whitespace_nowrap()
                 .text_color(color)
-                .child(state_label),
+                .child(word),
         )
+        .when(found == Some(false), |this| {
+            this.child(external_link(
+                format!("agent-install-guide-{}", agent.id()),
+                t!("first_run.agents.install_guide"),
+                agent.spec().install_url,
+            ))
+        })
         .when(
             !matches!(state, Some(HooksState::Installed | HooksState::Unsupported)),
-            |this| this.child(action("install", install_label, HooksAction::Install)),
+            |this| {
+                this.child(action(
+                    "install",
+                    if state == Some(HooksState::Outdated) {
+                        t!("first_run.agents.update")
+                    } else {
+                        t!("first_run.agents.install")
+                    },
+                    HooksAction::Install,
+                ))
+            },
         )
         .when(
             matches!(state, Some(HooksState::Installed | HooksState::Outdated)),
             |this| {
                 this.child(action(
                     "uninstall",
-                    t!("settings.agents.uninstall"),
+                    t!("settings.agents.uninstall_hooks"),
                     HooksAction::Uninstall,
                 ))
             },

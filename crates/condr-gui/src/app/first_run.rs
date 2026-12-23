@@ -10,6 +10,7 @@ mod phone;
 mod skill;
 mod workspaces;
 
+pub(super) use agents::external_link;
 pub(super) use skill::state_word as skill_state_word;
 
 use super::settings::SettingsView;
@@ -259,9 +260,7 @@ impl Condr {
         // meanwhile appears.
         match step {
             Step::Agents => {
-                if let Some(connection) = self.connection_mut(key) {
-                    connection.agents.ask_on_path(&mut connection.outbox);
-                }
+                self.request_agents_on_path(key);
                 self.request_agent_hooks(key);
             }
             Step::Orchestration => self.request_agent_skill(key, SkillAction::Status),

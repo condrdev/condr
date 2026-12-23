@@ -78,11 +78,15 @@ pub struct AgentSpec {
     /// agent started has the terminal, so that editor receives the report too; set it
     /// only for an agent seen to decode one.
     pub reads_kitty_keys: bool,
+    /// Whether a released version reports its own state over the Program Status Protocol,
+    /// OSC 7501 (ADR 0044), which Settings marks it with. The state itself follows the
+    /// reports, never this.
+    pub program_status: bool,
     /// How it takes the prompt it starts on, which a Task's Start types (ADR 0068).
     pub initial_prompt: InitialPrompt,
     pub support: AgentSupport,
-    /// Its official install page, which First-run setup links when no Agent is found
-    /// (ADR 0105).
+    /// Its official install page, which First-run setup links when no Agent is found, and
+    /// Settings while this one is not (ADR 0105).
     pub install_url: &'static str,
     /// The user skills folder it reads the Condr Skill from (ADR 0105).
     pub skills: skill::SkillsFolder,
@@ -148,6 +152,7 @@ const OTHER: AgentSpec = AgentSpec {
     resume: &[],
     reports_at_startup: false,
     reads_kitty_keys: false,
+    program_status: false,
     initial_prompt: InitialPrompt::None,
     support: AgentSupport::RecognitionOnly("this build does not know that agent"),
     install_url: "",
@@ -436,6 +441,11 @@ mod tests {
                     .count(),
                 1,
                 "{} resumes without its session ID",
+                spec.id
+            );
+            assert!(
+                spec.program_status || !matches!(spec.support, AgentSupport::ProgramStatus(_)),
+                "{} is supported through reports it does not send",
                 spec.id
             );
         }

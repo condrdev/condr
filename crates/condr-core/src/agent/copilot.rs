@@ -18,6 +18,7 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
     // OSC 7501 once its prompt is ready, and a prompt typed sooner is lost.
     reports_at_startup: true,
     reads_kitty_keys: false,
+    program_status: true,
     initial_prompt: InitialPrompt::Flag("-i"),
     support: AgentSupport::Full(HookSpec {
         format: HookFormat::FlatList {

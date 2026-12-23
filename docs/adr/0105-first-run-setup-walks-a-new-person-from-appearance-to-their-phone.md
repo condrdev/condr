@@ -2,6 +2,8 @@
 
 Status: accepted 2026-12-18.
 
+> 2026-12-23: people read Settings › Agent integrations as the place to install the Agents themselves, since a row said only the Agent's name, Not installed and Install. The page now has two titled groups, Orchestration for the Condr Skill and Hooks for the Agents, each with one line saying what it installs. An Agent's row says whether it is on the Device's PATH, Found or Not found, asked again each time the page opens, those found first; its hooks' state is told by the buttons alone, Install hooks, Update hooks and Uninstall hooks. One not found links its official install page and still takes hooks, since the Server's PATH can miss an Agent. Recognition only is gone from the page: Goose and MiniMax Code have no hooks to install and report their own state. `AgentSpec::program_status` marks an Agent whose released versions speak OSC 7501 with a tag; it never checks the version installed. First-run setup is unchanged.
+
 A new person opens Condr on the Start Page: four equal ways in and nothing about what comes next. The documented first path has three steps, and the GUI shows only the first: open a project, install hooks under Settings › Agent integrations, type the Agent's command. Without hooks an Agent older than its Program Status Protocol support, any Agent that has none, and Claude Code and Pi on a Windows Server stay `Unknown`, and none resumes its conversation after a restart, so the person never sees what Condr is for. The Condr Skill, which lets an Agent drive Condr, was documented only as an `npx` command.
 
 ## Prior art

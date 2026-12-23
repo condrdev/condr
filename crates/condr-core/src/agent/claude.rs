@@ -18,6 +18,7 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
     resume: &["--resume", "{id}"],
     reports_at_startup: true,
     reads_kitty_keys: true,
+    program_status: true,
     initial_prompt: InitialPrompt::Positional,
     support: AgentSupport::Full(HookSpec {
         format: HookFormat::NestedMap {

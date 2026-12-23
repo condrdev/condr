@@ -69,10 +69,11 @@ impl SettingsPage {
     }
 }
 
-/// A box of rows under an optional title.
+/// A box of rows under an optional title and a line saying what they are for.
 #[derive(IntoElement)]
 pub(in crate::app) struct SettingsGroup {
     title: Option<SharedString>,
+    description: Option<SharedString>,
     items: Vec<AnyElement>,
     flush: bool,
 }
@@ -81,6 +82,7 @@ impl SettingsGroup {
     pub(in crate::app) fn new() -> Self {
         Self {
             title: None,
+            description: None,
             items: Vec::new(),
             flush: false,
         }
@@ -94,6 +96,12 @@ impl SettingsGroup {
 
     pub(in crate::app) fn title(mut self, title: impl Into<SharedString>) -> Self {
         self.title = Some(title.into());
+        self
+    }
+
+    /// The line under the title; a group without a title shows none.
+    pub(in crate::app) fn description(mut self, description: impl Into<SharedString>) -> Self {
+        self.description = Some(description.into());
         self
     }
 
@@ -116,7 +124,14 @@ impl RenderOnce for SettingsGroup {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         GroupBox::new()
             .outline()
-            .when_some(self.title, |group, title| group.title(title))
+            .when_some(self.title, |group, title| {
+                group.title(
+                    v_flex()
+                        .gap_1()
+                        .child(title)
+                        .children(self.description.map(|line| div().text_sm().child(line))),
+                )
+            })
             .gap_4()
             .when(self.flush, |group| {
                 group.content_style(StyleRefinement::default().p_0().gap_0())

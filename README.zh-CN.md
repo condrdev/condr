@@ -94,7 +94,7 @@ Condr 由两部分组成：
 
 1. **创建工作区**：打开 Condr，在侧边栏点击 **New Workspace** 选择你的项目文件夹。
 2. **启动 Agent**：在终端窗格中运行你常用的命令行 Agent（如 `claude` 或 `codex`）。
-3. **开启 Agent 状态监听**：在设置中安装 Agent 集成，侧边栏即可实时显示 Agent 的思考、完成与提问授权状态。
+3. **开启 Agent 状态监听**：在 **设置 › Agent 集成** 中为已在使用的 Agent 安装 Condr 的 Hook，侧边栏即可实时显示 Agent 的思考、完成与提问授权状态。
 
 **更多使用指南**：访问 [Condr 官方文档站](https://condr.dev/zh-cn/docs/start/getting-started/) 了解远程连接、Agent 自动化协同及快捷键等完整特性。
 

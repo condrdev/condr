@@ -608,9 +608,24 @@ settings:
     title:
       en: Agent integrations
       zh-CN: Agent 集成
+    hooks:
+      en: Hooks
+      zh-CN: Hook
+    hooks_description:
+      en: 'Extensions written into each Agent''s configuration: live status, and conversations that resume after a restart.'
+      zh-CN: 写入 Agent 配置的扩展插件：感知实时状态，重启后自动恢复对话。
     hooks_failed:
       en: 'Hooks request failed: %{error}'
       zh-CN: '无法完成 Hook 请求：%{error}'
+    uninstall_hooks:
+      en: Uninstall hooks
+      zh-CN: 卸载 Hook
+    found:
+      en: Found
+      zh-CN: 已检测到
+    program_status:
+      en: Live status without hooks
+      zh-CN: 无需 Hook 的实时状态
     skill:
       en: Condr Skill
       zh-CN: Condr Skill

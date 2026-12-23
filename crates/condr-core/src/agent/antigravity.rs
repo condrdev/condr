@@ -17,6 +17,7 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
     // Its documented contract has no session start.
     reports_at_startup: false,
     reads_kitty_keys: false,
+    program_status: true,
     initial_prompt: InitialPrompt::Flag("-i"),
     support: AgentSupport::Full(HookSpec {
         format: HookFormat::Plugin { events: HOOKS },

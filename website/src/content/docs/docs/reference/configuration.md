@@ -31,7 +31,7 @@ Navigation has two sections. **App** holds pages for the local Client and stays 
 | **General** | Device | **Status**: version, uptime, Session counts and recent errors. **Terminal**: default shell for new Panes (empty uses the system default) and **Shell integration** switch. **Startup**: **Start Condr at login** (**Start Condr at boot** on Linux). **Restart Condr** sits at the bottom. |
 | **Network** | Device | Proxy used by the Device for Peer-to-peer connections and update checks: **System**, **None** or **Manual** with a proxy URL |
 | **Pair device** | Device | **Pair**: pairing code, QR code and pairing link generation (details below). **Devices**: paired Devices with online entries first, each offering **Revoke**. **Connections**: **Peer-to-peer** and **Direct** switches, Direct listen address, and **Restart Condr** when changes await a restart. |
-| **Agent integrations** | Device | Status of Condr Skill and Agent Hooks, with install, update and uninstall actions |
+| **Agent integrations** | Device | **Orchestration**: status of the Condr Skill. **Hooks**: whether each supported Agent is on the Device's `PATH`, a link to its install page when it is not, and support for OSC 7501. Both offer install, update and uninstall. |
 | **Workspaces** | Device | List of Workspaces on the Device that belong to Git repositories; opening one edits `.worktreeinclude`, `condr.toml` Setup and Teardown, and run configurations. **Save** (`Cmd + S` or `Ctrl + S`) writes the files and approves the commands, **Cancel** discards edits, and leaving with unsaved edits prompts first. |
 
 Under **Pair** on the **Pair device** page, clicking **Show pairing code** displays the following:
