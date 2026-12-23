@@ -245,6 +245,8 @@ fn status_group(this: &SettingsView, cx: &App) -> SettingsGroup {
                     }
                 }
                 v_flex()
+                    .debug_selector(|| "recent-errors".into())
+                    .w_full()
                     .gap_1()
                     .text_sm()
                     .children(lines.into_iter().map(|(record, repeats)| {

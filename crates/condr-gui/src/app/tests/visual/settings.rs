@@ -1218,6 +1218,54 @@ fn the_condr_skill_sits_above_the_hooks_unless_the_server_refuses_it() {
 }
 
 #[test]
+fn a_long_recent_error_wraps_inside_the_status_card() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        super::super::super::startup::bind_keys(cx);
+    });
+    let (view, window, _server) = connected_condr(&mut cx);
+    let settings_button = window.debug_bounds("open-settings").unwrap();
+    window.simulate_click(settings_button.center(), Modifiers::default());
+    window.run_until_parked();
+    window.simulate_resize(size(px(1280.), px(1000.)));
+    let settings_view = window.read(|app| view.read(app).settings.clone().unwrap());
+    window.update(|_, cx| select_settings_page(&settings_view, SettingsPageId::General, cx));
+    assert!(
+        wait_until_event_driven(window, |window| {
+            window.read(|app| view.read(app).connection(1).unwrap().admin.health.is_some())
+        }),
+        "the Server reports its status to a Settings window"
+    );
+    let drawn_with = |window: &mut VisualTestContext, message: String| {
+        window.update(|window, cx| {
+            view.update(cx, |this, cx| {
+                let health = this.connection_mut(1).unwrap().admin.health.as_mut();
+                health.unwrap().recent_errors = vec![condr_core::protocol::ServerLogRecord {
+                    at: 0,
+                    level: "ERROR".into(),
+                    message: message.clone(),
+                }];
+                cx.notify();
+            });
+            _ = window.draw(cx);
+        });
+        window.debug_bounds("recent-errors").unwrap()
+    };
+    let short = drawn_with(window, "failed".into());
+    let long = drawn_with(
+        window,
+        format!(
+            "CreateProcessW \"cmd /k C:{}\" failed",
+            "\\a-long-folder".repeat(30)
+        ),
+    );
+    assert_eq!(long.size.width, short.size.width, "no wider than the card");
+    assert!(long.size.height > short.size.height * 2., "it wraps");
+}
+
+#[test]
 fn the_pairing_card_shows_one_code_and_follows_the_route_the_host_and_the_device() {
     use condr_core::protocol::{
         Answer, Failure, SaveListen, SaveP2p, ServerClientInfo, ServerClients, ServerInvite,
