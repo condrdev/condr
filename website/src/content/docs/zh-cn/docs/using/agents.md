@@ -27,7 +27,6 @@ Condr 不通过屏幕文本正则匹配推断状态，只采信 Agent 自身的�
 
 - **Program Status Protocol 与 Hook 的分工**：支持终端 [Program Status Protocol](https://www.superlogical.com/rex/docs/build/program-status)（OSC 7501）的 Agent 可直接向 Condr 终端上报状态，无需额外安装。Hook 仍用于记录 Server 重启后恢复会话所需的会话 ID，并负责其余 Agent 的状态上报。
 - **支持 Program Status Protocol 的版本**：Claude Code 2.1.295、Codex 0.163、OpenCode 2.2（1.x 系列除外）、Pi 1.1、Oh My Pi 18.8.7、Antigravity CLI 1.4、Grok Build 1.0.52、GitHub Copilot CLI 1.0.107、Kimi Code 2.4、Qwen Code 0.26.9、Goose 1.56、MiniMax Code 0.6.12、Mistral Vibe 3.0（仅 Linux 与 macOS）及更新版本。**设置 › Agent 集成** 以 **OSC 7501** 标签标示这些 Agent，标签不检查已安装的版本。
-- **Windows 上的例外**：Condr Server 运行在 Windows 上时，Claude Code 与 Pi 对该协议的探测会失败，需依赖 Hook 上报状态。
 - **图形界面管理**：前往 **设置 › Agent 集成**（Settings › Agent integrations）安装、更新或卸载 Hook。**已检测到**（Found）与 **未检测到**（Not found）表示 Agent 本身是否位于 Server 的 `PATH` 中，按钮仅作用于其 Hook。安装 Hook 不会安装 Agent；**安装说明**（Install guide）打开其官方安装页面。
 - **命令行管理**：运行 `condr agent hooks install <agent>` 安装（例如 `condr agent hooks install claude`），运行 `condr agent hooks status <agent>` 查看状态，运行 `condr agent hooks uninstall <agent>` 卸载。
 

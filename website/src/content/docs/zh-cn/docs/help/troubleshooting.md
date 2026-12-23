@@ -77,7 +77,7 @@ Condr 服务无法在这台设备上启动。请点击“连接”重试。
 
 ## Agent 状态保持 Unknown
 
-Agent 状态仅来自 Agent 自身。支持 Program Status Protocol 的 Agent 无需安装 Hook 即可上报（支持的版本见 [状态来源与 Hook](/zh-cn/docs/using/agents/#状态来源与-hook)）；其余 Agent，以及 Condr Server 运行在 Windows 上时的 Claude Code 与 Pi，通过 Hook 上报。对于通过 Hook 上报的 Agent，按以下顺序排查：
+Agent 状态仅来自 Agent 自身。支持 Program Status Protocol 的 Agent 无需安装 Hook 即可上报（支持的版本见 [状态来源与 Hook](/zh-cn/docs/using/agents/#状态来源与-hook)）；其余 Agent 通过 Hook 上报。对于通过 Hook 上报的 Agent，按以下顺序排查：
 
 1. **Hook 状态**：运行 `condr agent hooks status <agent>`（例如 `condr agent hooks status claude`）。显示 `missing` 时执行安装；显示 `outdated` 时重新安装；显示 `unsupported` 表示该 Agent 为仅识别级别，Condr 不安装 Hook，状态保持 Unknown，见 [支持级别](/zh-cn/docs/using/agents/#支持级别)。远程设备需在 **设置** 顶部选择该设备并打开 **Agent 集成**（Agent integrations）查看；命令行 `agent hooks` 仅作用于本机。
 2. **Pane 运行环境**：Hook 仅在环境变量包含 `CONDR_ENV=1` 的终端中上报。Condr 不监视外部终端中运行的 Agent。

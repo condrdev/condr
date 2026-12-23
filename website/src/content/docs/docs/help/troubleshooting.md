@@ -77,7 +77,7 @@ After updating both sides, run `condr server restart` in an external terminal on
 
 ## Agent state stays Unknown
 
-Agent state comes exclusively from the Agent itself. Agents supporting the Program Status Protocol report state without installing Hooks (supported versions are listed under [State sources and Hooks](/docs/using/agents/#state-sources-and-hooks)); all other Agents, along with Claude Code and Pi when the Condr Server runs on Windows, report via Hooks. For Hook-based Agents, check the following in order:
+Agent state comes exclusively from the Agent itself. Agents supporting the Program Status Protocol report state without installing Hooks (supported versions are listed under [State sources and Hooks](/docs/using/agents/#state-sources-and-hooks)); all other Agents report via Hooks. For Hook-based Agents, check the following in order:
 
 1. **Hook status**: run `condr agent hooks status <agent>` (for example, `condr agent hooks status claude`). `missing` requires installation; `outdated` requires reinstallation; `unsupported` indicates a recognition-only Agent for which Condr does not install Hooks and whose state remains Unknown (see [Support levels](/docs/using/agents/#support-levels)). For remote Devices, select the Device at the top of **Settings** and open **Agent integrations**; the `agent hooks` CLI operates on the local machine only.
 2. **Pane runtime environment**: Hooks report only inside terminals where `CONDR_ENV=1` is set. Condr does not monitor Agents running in external terminals.
