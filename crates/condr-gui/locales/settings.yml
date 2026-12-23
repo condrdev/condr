@@ -338,17 +338,17 @@ settings:
       en: Restart to apply
       zh-CN: 重启以应用
     description:
-      en: Stops every pane and agent on this device.
-      zh-CN: 这会停止这台设备上的所有 Pane 和 Agent。
+      en: Stops every pane and agent on this device. The layout returns and conversations reopen.
+      zh-CN: 停止这台设备上的所有 Pane 和 Agent。布局会恢复，对话会重新打开。
     pending_description:
-      en: Saved changes apply once Condr restarts.
-      zh-CN: 已保存的更改将在 Condr 重启后生效。
+      en: Connection and proxy settings take effect when Condr starts. Restarting stops every pane and agent on this device.
+      zh-CN: 连接和代理设置在 Condr 启动时生效。重启会停止这台设备上的所有 Pane 和 Agent。
     confirm_title:
       en: Restart Condr on this device?
       zh-CN: 要重启这台设备上的 Condr 吗？
     confirm_description:
-      en: Every pane and agent on this device stops.
-      zh-CN: 这台设备上的所有 Pane 和 Agent 都会停止。
+      en: Every program in this device's panes stops, and agents at work are interrupted. The layout then returns, and agents with hooks reopen their conversations. This window stays open and reconnects on its own.
+      zh-CN: 这台设备上所有 Pane 中的程序都会停止，正在工作的 Agent 会被中断。之后布局会恢复，已安装 Hook 的 Agent 会重新打开对话。这个窗口会保持打开并自动重新连接。
   network:
     title:
       en: Network
@@ -493,8 +493,8 @@ settings:
       en: Restart Condr to finish
       zh-CN: 重启 Condr 以完成设置
     restart_body:
-      en: Devices can connect once Condr restarts.
-      zh-CN: Condr 重启后其他设备即可连接。
+      en: Connection settings take effect when Condr starts. Devices can connect after a restart.
+      zh-CN: 连接设置在 Condr 启动时生效，重启后其他设备才能连接。
     restarting:
       en: Restarting Condr…
       zh-CN: 正在重启 Condr…

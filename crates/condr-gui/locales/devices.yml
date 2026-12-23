@@ -121,8 +121,8 @@ devices:
       en: Restart Condr to finish updating?
       zh-CN: 重启 Condr 以完成更新？
     description:
-      en: 'This device still runs Condr %{server}; this window is %{this}. Restarting restores as much of your work as it can.'
-      zh-CN: '这台设备仍在运行 Condr %{server}，而这个窗口是 %{this}。重启后将尽可能恢复工作状态。'
+      en: 'This device still runs Condr %{server}; this window is %{this}. Restarting stops every program in this device''s panes and interrupts agents at work. The layout then returns, and agents with hooks reopen their conversations.'
+      zh-CN: '这台设备仍在运行 Condr %{server}，而这个窗口是 %{this}。重启会停止所有 Pane 中的程序，并中断正在工作的 Agent。之后布局会恢复，已安装 Hook 的 Agent 会重新打开对话。'
     ok:
       en: Restart
       zh-CN: 重启
