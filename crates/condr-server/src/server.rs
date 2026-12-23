@@ -607,8 +607,8 @@ struct RuntimeState {
     /// leaves.
     mouse_client: Option<u64>,
     /// The Client that last reported a focused Pane: the window in use, so its sizes are
-    /// the ones every terminal takes and anyone else's resize is dropped. While none has
-    /// (or it left), any Client's resize applies (ADR 0036).
+    /// the ones every terminal takes and anyone else's resize is dropped (ADR 0036). While
+    /// none has, or it left, the first Client to resize takes it (ADR 0107).
     sizing_client: Option<u64>,
     events: std::collections::VecDeque<SequencedEvent>,
     subscribers: std::collections::HashMap<u64, ClientSubscriber>,

@@ -96,9 +96,10 @@ impl RuntimeState {
 
     /// Records a Client's focus report and says whether the Pane should hear it. Focus
     /// moves to whoever reports it last; a Client that no longer holds the Pane's focus
-    /// cannot take it from the one that does. The Client holding the sizing gives it up
-    /// by looking away (ADR 0041): until someone reports focus again, any Client's
-    /// `Resize` applies, so a phone that went back to its list blocks no desktop window.
+    /// cannot take it from the one that does. A window keeps the sizing when its keyboard
+    /// leaves the terminal, so another one in front that nobody uses cannot take it; the
+    /// Companion, which alone limits its frames with `WatchTerminals`, gives it up by
+    /// looking away, so a phone back on its list blocks no window (ADR 0107).
     pub(super) fn record_terminal_focus(
         &mut self,
         pane_id: PaneId,
@@ -117,7 +118,9 @@ impl RuntimeState {
             self.clear_unseen(pane_id);
             true
         } else {
-            if self.sizing_client == Some(client_id) {
+            if self.sizing_client == Some(client_id)
+                && self.watched_terminals.contains_key(&client_id)
+            {
                 self.sizing_client = None;
             }
             if self.focused_terminal == Some((pane_id, client_id)) {
@@ -250,7 +253,7 @@ impl RuntimeState {
 
 /// `Terminal`: input, focus, sizing, scrolling or selection for one Pane. Every Client may
 /// do everything: the last one to scroll or select sets it for all, and sizes come from the
-/// window last focused (ADR 0036). Says whether the connection must close.
+/// Client holding the sizing (ADR 0036, ADR 0107). Says whether the connection must close.
 pub(super) fn command(
     requester: &Requester,
     server_id: ServerId,
@@ -298,12 +301,14 @@ fn run_command(
         running(state, pane_id)?;
     }
     // Every Client may do everything: the last one to scroll or select sets it
-    // for all, and sizes come from the window last focused (ADR 0036).
+    // for all, and sizes come from the window last focused (ADR 0036). While none holds
+    // the sizing the first `Resize` takes it, or two windows would answer each other's
+    // sizes without end (ADR 0107).
     let heard = match &command {
         TerminalCommand::Focus(focused) => {
             state.record_terminal_focus(pane_id, client_id, *focused)
         }
-        TerminalCommand::Resize(_) => state.sizing_client.is_none_or(|sizing| sizing == client_id),
+        TerminalCommand::Resize(_) => *state.sizing_client.get_or_insert(client_id) == client_id,
         _ => true,
     };
     if ended || !heard {

@@ -182,7 +182,7 @@ fn focus_follows_the_last_client_and_ends_when_it_leaves() {
 }
 
 #[test]
-fn the_sizing_holder_looking_away_lets_any_client_resize() {
+fn a_phone_looking_away_lets_any_client_resize() {
     let (handle, endpoint, thread) = start();
     let mut stream = connect_and_bootstrap(&endpoint);
     let mut observer = connect_and_bootstrap(&endpoint);
@@ -222,7 +222,9 @@ fn the_sizing_holder_looking_away_lets_any_client_resize() {
         .unwrap()
         .id();
 
-    // The phone's part: it focuses the Pane and sizes it, then goes back to its list.
+    // The phone's part: it asks for the Pane's frames, focuses and sizes it, then goes
+    // back to its list.
+    super::watch::watch(&mut stream, &[pane_id]);
     send_terminal(
         &mut stream,
         server_id,
@@ -270,6 +272,83 @@ fn the_sizing_holder_looking_away_lets_any_client_resize() {
     handle.stop();
     drop(stream);
     drop(observer);
+    thread.join().unwrap().unwrap();
+}
+
+/// ADR 0107: two windows show one Pane. The one holding the sizing keeps it, whether or not
+/// its keyboard stays in the terminal, until the other is used or it leaves; the other's
+/// sizes are dropped, so the two never answer each other's.
+#[test]
+fn two_windows_never_trade_the_terminals_size() {
+    let (handle, endpoint, thread) = start();
+    let mut first = ClientConnection::connect(&endpoint, "first").unwrap();
+    let created = first
+        .layout(LayoutCommand::CreateWorkspace {
+            name: None,
+            root_directory: empty_root(),
+        })
+        .unwrap();
+    assert!(created.is_ok());
+    let mut second = ClientConnection::connect(&endpoint, "second").unwrap();
+    let pane_id = handle.state.lock().unwrap().session.workspaces()[0].tabs()[0]
+        .focused_pane()
+        .unwrap()
+        .id();
+    let send = |client: &mut ClientConnection, command| {
+        client.send_input(pane_id, vec![command]).unwrap().unwrap();
+        handle.state.lock().unwrap().sizing_client
+    };
+    let resize = |columns| TerminalCommand::Resize(TerminalSize::new(8, columns));
+    let sized = |columns| {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let size = handle
+                .state
+                .lock()
+                .unwrap()
+                .terminals
+                .get(pane_id)
+                .unwrap()
+                .size();
+            if size.columns == columns {
+                return;
+            }
+            assert!(Instant::now() < deadline, "{size:?}, not {columns} columns");
+            thread::sleep(Duration::from_millis(10));
+        }
+    };
+
+    // Nobody has used a terminal yet: the first to size it holds the sizing.
+    let holder = send(&mut first, resize(160));
+    assert!(holder.is_some());
+    sized(160);
+    assert_eq!(send(&mut second, resize(120)), holder);
+
+    // The holder's keyboard goes to its sidebar, or its window to the background.
+    assert_eq!(send(&mut first, TerminalCommand::Focus(true)), holder);
+    assert_eq!(send(&mut first, TerminalCommand::Focus(false)), holder);
+    assert_eq!(send(&mut second, resize(120)), holder);
+    assert_eq!(send(&mut first, resize(150)), holder);
+    sized(150);
+
+    // The other window is used, and then the first one's sizes are dropped.
+    let other = send(&mut second, TerminalCommand::Focus(true));
+    assert_ne!(other, holder);
+    assert_eq!(send(&mut second, resize(120)), other);
+    sized(120);
+    assert_eq!(send(&mut first, resize(150)), other);
+
+    // It leaves, and the first window's next size takes the sizing again.
+    drop(second);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while handle.state.lock().unwrap().sizing_client.is_some() && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(send(&mut first, resize(150)), holder);
+    sized(150);
+
+    handle.stop();
+    drop(first);
     thread.join().unwrap().unwrap();
 }
 

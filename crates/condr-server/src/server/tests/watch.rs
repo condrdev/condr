@@ -68,7 +68,7 @@ fn connect_watching(endpoint: &Endpoint, panes: &[PaneId]) -> (EndpointStream, S
     (stream, bootstrap)
 }
 
-fn watch(stream: &mut EndpointStream, panes: &[PaneId]) {
+pub(super) fn watch(stream: &mut EndpointStream, panes: &[PaneId]) {
     condr_core::protocol::write_message(
         stream,
         &ClientMessage::WatchTerminals {

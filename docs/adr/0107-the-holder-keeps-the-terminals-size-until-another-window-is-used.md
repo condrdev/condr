@@ -1,0 +1,16 @@
+# The Holder Keeps the Terminals' Size Until Another Window Is Used
+
+Status: accepted 2026-12-23. Amends ADR 0036 (who sizes the terminals while nobody holds the sizing), ADR 0041 (whose `Focus(false)` releases it) and ADR 0068 (Tasks mode's card area no longer gives it up).
+
+Two windows showing one Pane on two machines could trade the terminal's size without end (#71). ADR 0036 let any Client's `Resize` apply while nobody held the sizing, and ADR 0041 made the holder's `Focus(false)` release it. A window reports `Focus(false)` whenever its keyboard leaves the terminal, for the sidebar, the find bar, a card in Tasks mode or another app, so nobody held it whenever the person did any of these. Then each window answered the frame carrying the other's grid with its own size, and the Server applied both. The heartbeat interval did not slow this down, in a background window either: it only holds back a size that was sent and dropped, and here every size was applied. A GUI and a second Client traded some forty-seven sizes a second.
+
+Two rules, both in the Server, so an installed GUI or phone gains them with the Server's update:
+
+- **While nobody holds the sizing, the first Client whose `Resize` arrives takes it.** Everyone else's is dropped from then on, as if that Client had reported focus. Nobody holds it after the Server starts, after the holder leaves, and after a phone looks away.
+- **A window keeps the sizing when its keyboard leaves the terminal, and in the background.** It loses it when another Client reports focus, which a click or a key in a terminal, moving to a Pane and bringing a window with its keyboard in a terminal to the front all do, or when its connection ends. The first rule alone stops the trading, but an unused window left in front on another machine would then take the size within a heartbeat each time the person switched to their browser, and give it back when they returned, and the Agent redraws both times.
+
+The Companion still releases it by looking away, so the desktop's size returns within a heartbeat of leaving a Pane on the phone, without a click. The Server knows the Companion by its `WatchTerminals`, which no window sends. Keeping the sizing for every Client alike was declined: a phone resting on its list would leave the desktop at some fifty columns, and what an Agent wraps itself in that time stays narrow. A field in the protocol saying which was declined too: phones already installed would not send it. If the GUI ever limits its frames with `WatchTerminals`, which ADR 0041 leaves for later, this has to be told another way.
+
+The costs: a window already in front on the machine the person walks up to draws the other's grid until they click or type in it, and a Pane the CLI opens there stays at 24×80 until then if the holder does not show it. A new GUI on a Server without this fix still trades sizes; the GUI was given no guard of its own, which would only have slowed the trading to one change every few seconds.
+
+Tests, on the Server: the first `Resize` taking a free sizing and the second window's being dropped; the holder's `Focus(false)` keeping it; another window's `Focus(true)` taking it; the holder leaving and the next `Resize` taking it; and a Client that sent `WatchTerminals` releasing it with `Focus(false)`.

@@ -22,3 +22,5 @@ Tests: a stale `Focus(false)` leaving another Client's focus in place, and the h
 > ADR 0041 releases the sizing when the Client holding it reports `Focus(false)`, so any Client's resize applies until someone reports focus again. A Client whose window is active sends its size again, at most once per heartbeat interval, for a shown Pane whose grid is not the size it measured, and a click or key in a focused Pane while such a Pane is shown reports focus again. A window in the background resends nothing.
 
 > ADR 0068: in Tasks mode the window sizes a Pane while the interaction area's terminal holds the keyboard; moving the keyboard to the card area, or closing the area, gives the sizing up.
+
+> ADR 0107: while nobody holds the sizing the first Client to resize takes it, and a desktop window keeps it until another Client reports focus or it leaves; only the Companion releases it with `Focus(false)`.
