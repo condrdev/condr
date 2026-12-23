@@ -9,7 +9,7 @@ pub(in crate::app) fn notifications_page(owner: &WeakEntity<Condr>) -> SettingsP
         SettingsGroup::new()
             .item(
                 SettingRow::new(
-                    t!("settings.notifications.enable"),
+                    message!("settings.notifications.enable"),
                     condr_switch(
                         owner,
                         "notifications",
@@ -19,10 +19,10 @@ pub(in crate::app) fn notifications_page(owner: &WeakEntity<Condr>) -> SettingsP
                         |condr, enabled, cx| condr.set_notifications(enabled, cx),
                     ),
                 )
-                .description(t!("settings.notifications.enable_description").to_string()),
+                .description(message!("settings.notifications.enable_description")),
             )
             .item(SettingRow::new(
-                t!("settings.notifications.test"),
+                message!("settings.notifications.test"),
                 button_field(move || {
                     let owner = test_owner.clone();
                     Button::new("send-test-notification")

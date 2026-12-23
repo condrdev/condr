@@ -3,23 +3,21 @@
 use super::*;
 use crate::widgets::format::{file_size_text, relative_age};
 use rust_i18n::t;
-use std::borrow::Cow;
 
 /// Built on every render like the other pages, so a found update or a changed channel
 /// shows as soon as the owner notifies.
 pub(in crate::app) fn about_page(owner: &WeakEntity<Condr>, cx: &App) -> SettingsPage {
-    let link_row =
-        |label: Cow<'static, str>, id: &'static str, button: SharedString, url: &'static str| {
-            SettingRow::new(
-                label,
-                button_field(move || {
-                    Button::new(SharedString::from(format!("about-{id}")))
-                        .label(button.clone())
-                        .on_click(move |_, _, cx| cx.open_url(url))
-                }),
-            )
-            .description(url)
-        };
+    let link_row = |label: Message, id: &'static str, button: SharedString, url: &'static str| {
+        SettingRow::new(
+            label,
+            button_field(move || {
+                Button::new(SharedString::from(format!("about-{id}")))
+                    .label(button.clone())
+                    .on_click(move |_, _, cx| cx.open_url(url))
+            }),
+        )
+        .description(url)
+    };
     SettingsPage::new(t!("settings.about.title"))
         .group(
             SettingsGroup::new()
@@ -41,13 +39,13 @@ pub(in crate::app) fn about_page(owner: &WeakEntity<Condr>, cx: &App) -> Setting
                         )
                 }))
                 .item(link_row(
-                    t!("settings.about.source_code"),
+                    message!("settings.about.source_code"),
                     "GitHub",
                     "GitHub".into(),
                     REPOSITORY_URL,
                 ))
                 .item(link_row(
-                    t!("settings.about.documentation"),
+                    message!("settings.about.documentation"),
                     "Docs",
                     t!("settings.about.docs").into(),
                     DOCS_URL,
@@ -80,17 +78,17 @@ fn updates_group(owner: &WeakEntity<Condr>, cx: &App) -> SettingsGroup {
     let selected_owner = owner.clone();
     let select_owner = owner.clone();
     let options = UpdateChannel::ALL
-        .map(|channel| (channel.as_str().into(), channel_label(channel).into()))
+        .map(|channel| (channel.as_str().into(), channel_label(channel).shown))
         .to_vec();
     SettingsGroup::new()
-        .title(t!("settings.updates.title"))
+        .title(message!("settings.updates.title"))
         .item(status_row(owner, state, checking, channel))
         .item(
             SettingRow::new(
                 if downloads {
-                    t!("settings.updates.automatic_download")
+                    message!("settings.updates.automatic_download")
                 } else {
-                    t!("settings.updates.automatic")
+                    message!("settings.updates.automatic")
                 },
                 condr_switch(
                     owner,
@@ -102,15 +100,15 @@ fn updates_group(owner: &WeakEntity<Condr>, cx: &App) -> SettingsGroup {
                 ),
             )
             .description(if downloads {
-                t!("settings.updates.automatic_download_description").to_string()
+                message!("settings.updates.automatic_download_description")
             } else {
-                t!("settings.updates.automatic_description").to_string()
+                message!("settings.updates.automatic_description")
             }),
         )
         .item(
             SettingRow::dropdown(
                 "update-channel",
-                t!("settings.updates.channel"),
+                message!("settings.updates.channel"),
                 options,
                 move |cx| {
                     selected_owner
@@ -128,7 +126,7 @@ fn updates_group(owner: &WeakEntity<Condr>, cx: &App) -> SettingsGroup {
                 },
                 Some(UpdateChannel::of_this_build().as_str()),
             )
-            .description(t!("settings.updates.channel_description").to_string()),
+            .description(message!("settings.updates.channel_description")),
         )
 }
 
@@ -149,54 +147,54 @@ fn status_row(
     checking: bool,
     channel: UpdateChannel,
 ) -> SettingRow {
-    let (title, description, next): (Cow<'static, str>, Cow<'static, str>, Next) = match state {
+    let (title, description, next): (Message, Message, Next) = match state {
         _ if checking => (
-            t!("settings.updates.checking"),
+            message!("settings.updates.checking"),
             channel_label(channel),
             Next::Check,
         ),
         UpdateState::Unknown => (
-            t!("settings.updates.unchecked"),
-            t!("settings.updates.look_now"),
+            message!("settings.updates.unchecked"),
+            message!("settings.updates.look_now"),
             Next::Check,
         ),
         UpdateState::UpToDate(at) => (
-            t!("settings.updates.up_to_date"),
-            t!("settings.updates.checked", age = relative_age(at)),
+            message!("settings.updates.up_to_date"),
+            message!("settings.updates.checked", age = relative_age(at)),
             Next::Check,
         ),
         UpdateState::CheckFailed(error) => (
-            t!("settings.updates.check_failed"),
-            Cow::Owned(error.to_string()),
+            message!("settings.updates.check_failed"),
+            SharedString::from(error.to_string()).into(),
             Next::Check,
         ),
         UpdateState::Available(update) => match update.package {
             PackageState::View(url) => (
-                t!("settings.updates.available", name = update.name),
-                Cow::Owned(url.to_string()),
+                message!("settings.updates.available", name = update.name),
+                SharedString::from(url.to_string()).into(),
                 Next::View(url),
             ),
             PackageState::Downloading { received, total } => (
-                t!("settings.updates.downloading", name = update.name),
+                message!("settings.updates.downloading", name = update.name),
                 match total.filter(|total| *total > 0) {
-                    Some(total) => t!(
+                    Some(total) => message!(
                         "settings.updates.progress",
                         percent = received * 100 / total,
                         received = file_size_text(received as usize),
                         total = file_size_text(total as usize)
                     ),
-                    None => Cow::Owned(file_size_text(received as usize)),
+                    None => SharedString::from(file_size_text(received as usize)).into(),
                 },
                 Next::Install { ready: false },
             ),
             PackageState::Ready(_) => (
-                t!("settings.updates.downloaded", name = update.name),
-                t!("settings.updates.install_description"),
+                message!("settings.updates.downloaded", name = update.name),
+                message!("settings.updates.install_description"),
                 Next::Install { ready: true },
             ),
             PackageState::Failed(error) => (
-                t!("settings.updates.download_failed", name = update.name),
-                Cow::Owned(error.to_string()),
+                message!("settings.updates.download_failed", name = update.name),
+                SharedString::from(error.to_string()).into(),
                 Next::RetryDownload,
             ),
         },

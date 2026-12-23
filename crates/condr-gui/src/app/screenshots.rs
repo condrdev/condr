@@ -1464,6 +1464,33 @@ fn git_graph(
     cx.update(|cx| apply_appearance(Appearance::Light, None, cx));
     shot(cx, window, directory, "05q-settings-appearance-light");
     cx.update(|cx| apply_appearance(appearance, None, cx));
+    // The search in the navigation's place, gone to a row and to a group (ADR 0108).
+    let search = |cx: &mut VisualTestAppContext, query: &'static str, result: usize| {
+        cx.update_window(window, |_, window, cx| {
+            settings_view.update(cx, |this, cx| {
+                this.search
+                    .update(cx, |search, cx| search.set_value(query, window, cx));
+                this.go_to_result(result, window, cx);
+            })
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    search(cx, "font size", 1);
+    shot(cx, window, directory, "05q1-settings-search");
+    cx.update(|cx| apply_appearance(Appearance::Light, None, cx));
+    search(cx, "terminal", 0);
+    shot(cx, window, directory, "05q1-settings-search-light");
+    cx.update(|cx| apply_appearance(appearance, None, cx));
+    in_chinese(cx, window, view, |cx| {
+        search(cx, "终端 字号", 0);
+        shot(cx, window, directory, "05q1-settings-search-zh")
+    });
+    search(cx, "next prompt", 0);
+    shot(cx, window, directory, "05q2-settings-search-scrolled");
+    search(cx, "nothing like it", 0);
+    shot(cx, window, directory, "05q3-settings-search-nothing");
+    search(cx, "", 0);
     // Settings > Sidebar (ADR 0091).
     cx.update_window(window, |_, _, cx| {
         settings_view.update(cx, |this, cx| {

@@ -4,6 +4,7 @@ use crate::app::left_sidebar::SidebarEntries;
 use crate::app::settings::{InviteCopy, PAIRING_PHONE_MAX, SettingsPageId, SettingsTarget};
 use crate::app::window_view::{ContentPage, WindowScope};
 use gpui_kit::component::theme::ThemeMode;
+use gpui_kit::{App, Focusable as _};
 
 #[test]
 fn a_settings_draft_survives_failed_send_and_saved_feedback_stays_on_its_device() {
@@ -2275,6 +2276,159 @@ fn a_recorded_shortcut_drives_the_main_window_and_is_saved() {
     assert!(wait_until(window, |_| {
         std::fs::read_to_string(&config_path).is_ok_and(|config| !config.contains("toggle-sidebar"))
     }));
+}
+
+/// Settings opens in its search field: what is typed replaces the navigation with what it
+/// finds, Enter goes there and marks it with the keyboard still in the field, and Escape
+/// clears the search before it leaves Settings (ADR 0108).
+#[test]
+fn the_settings_search_goes_to_a_setting_and_marks_it() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        super::super::super::startup::bind_keys(cx);
+    });
+    let (view, window, _server) = connected_condr(&mut cx);
+    let draw = |window: &mut VisualTestContext| {
+        window.run_until_parked();
+        window.update(|window, cx| _ = window.draw(cx));
+        window.run_until_parked();
+        window.update(|window, cx| _ = window.draw(cx));
+    };
+    window.update(|window, cx| view.update(cx, |this, cx| this.open_settings(window, cx)));
+    draw(window);
+    let settings = window.read(|app| view.read(app).settings.clone().unwrap());
+    let in_field = |window: &mut VisualTestContext| {
+        window.update(|window, cx| {
+            let focus = settings.read(cx).search.focus_handle(cx);
+            focus.is_focused(window)
+        })
+    };
+    assert!(in_field(window), "Settings opens in its search field");
+    assert!(window.debug_bounds("settings-device").is_some());
+
+    // The group tells the terminal's size from the code's.
+    window.simulate_input("terminal font size");
+    draw(window);
+    assert!(window.debug_bounds("settings-device").is_none());
+    assert!(window.debug_bounds("settings-result-0").is_some());
+    assert!(window.debug_bounds("settings-result-1").is_none());
+    assert!(window.debug_bounds("settings-mark").is_none());
+    window.simulate_keystrokes("enter");
+    draw(window);
+    let mark = window.debug_bounds("settings-mark").expect("marked");
+    let stepper = window
+        .debug_bounds("terminal-font-size-decrease")
+        .expect("on its page");
+    assert!(mark.contains(&stepper.center()));
+    assert!(in_field(window), "the next result is a key away");
+
+    // Clicking in Settings lets the mark go.
+    assert!(window.read(|app| settings.read(app).marks_a_setting()));
+    let title = window.debug_bounds("settings-page-title").unwrap();
+    window.simulate_click(title.center(), Modifiers::default());
+    assert!(!window.read(|app| settings.read(app).marks_a_setting()));
+
+    // The Find keys select what the field holds, so typing replaces it. The last row of the
+    // longest page is scrolled to.
+    window.simulate_keystrokes(if cfg!(target_os = "macos") {
+        "cmd-f"
+    } else {
+        "ctrl-f"
+    });
+    window.simulate_input("next prompt");
+    draw(window);
+    window.simulate_keystrokes("enter");
+    draw(window);
+    let page = |app: &App| settings.read(app).page;
+    assert_eq!(window.read(page), SettingsPageId::Shortcuts);
+    let content = window.debug_bounds("settings-content").unwrap();
+    let mark = window.debug_bounds("settings-mark").expect("marked");
+    assert!(
+        content.top() < mark.top() && mark.bottom() <= content.bottom(),
+        "{mark:?} is in view of {content:?}"
+    );
+
+    // Down goes on to the next result, whose row a click takes too.
+    window.simulate_keystrokes(if cfg!(target_os = "macos") {
+        "cmd-f"
+    } else {
+        "ctrl-f"
+    });
+    window.simulate_input("font size");
+    draw(window);
+    window.simulate_keystrokes("down enter");
+    draw(window);
+    assert_eq!(window.read(page), SettingsPageId::Appearance);
+    let mark = window.debug_bounds("settings-mark").expect("marked");
+    let stepper = window.debug_bounds("code-font-size-decrease").unwrap();
+    assert!(mark.contains(&stepper.center()));
+    let first = window.debug_bounds("settings-result-0").unwrap();
+    window.simulate_click(first.center(), Modifiers::default());
+    draw(window);
+    let mark = window.debug_bounds("settings-mark").expect("marked");
+    let stepper = window.debug_bounds("terminal-font-size-decrease").unwrap();
+    assert!(mark.contains(&stepper.center()));
+    assert!(in_field(window), "a click leaves the keyboard in the field");
+
+    window.simulate_keystrokes("escape");
+    draw(window);
+    assert!(window.debug_bounds("settings-device").is_some());
+    assert_eq!(window.read(page), SettingsPageId::Appearance);
+    window.simulate_keystrokes("escape");
+    draw(window);
+    assert!(window.debug_bounds("settings-content").is_none());
+}
+
+/// The search covers the picked Device's pages, its Agents by name, while the Device is
+/// connected, and never its Workspaces (ADR 0108).
+#[test]
+fn the_settings_search_covers_the_picked_device_while_it_is_connected() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let root = TestDirectory::new("settings-search-workspace");
+    create_workspace(window, &view, &root);
+    window.update(|window, cx| view.update(cx, |this, cx| this.open_settings(window, cx)));
+    window.run_until_parked();
+    let settings = window.read(|app| view.read(app).settings.clone().unwrap());
+    let found = |window: &mut VisualTestContext, query: &str| {
+        window.update(|window, cx| {
+            settings.update(cx, |this, cx| {
+                this.find_settings(query, window, cx)
+                    .into_iter()
+                    .map(|found| found.title().shown.to_string())
+                    .collect::<Vec<_>>()
+            })
+        })
+    };
+    assert_eq!(found(window, "proxy")[0], "Proxy");
+    assert_eq!(found(window, "codex"), ["Codex"]);
+    // The page, and the group of shortcuts that shares its name.
+    let workspaces = |window: &mut VisualTestContext| {
+        let titles = found(window, "workspaces");
+        titles.iter().filter(|title| *title == "Workspaces").count()
+    };
+    assert_eq!(workspaces(window), 2);
+    assert!(found(window, "color scheme").contains(&"Dark colors".into()));
+
+    window.update(|_, cx| {
+        view.update(cx, |this, _| {
+            this.connection_mut(1).unwrap().status = ConnectionStatus::Disconnected;
+        });
+    });
+    assert!(found(window, "codex").is_empty());
+    assert_eq!(workspaces(window), 1);
+    assert_eq!(found(window, "theme")[0], "Theme");
+    window.update(|window, cx| {
+        let search = settings.read(cx).search.clone();
+        search.update(cx, |search, cx| search.set_value("codex", window, cx));
+        _ = window.draw(cx);
+    });
+    assert!(window.debug_bounds("settings-results").is_some());
+    assert!(window.debug_bounds("settings-result-0").is_none());
 }
 
 /// Settings > Sidebar hides the rows topping the sidebar, collapsed or not (ADR 0091,

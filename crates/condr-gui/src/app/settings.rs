@@ -3,20 +3,26 @@ mod device;
 mod nav;
 pub(in crate::app) mod qr;
 mod row;
+mod search;
 mod text_field;
 
 use super::*;
+use crate::i18n::{Message, message};
 use crate::widgets::choice::{Choice, ChoiceStyle, open_choice};
 use condr_core::agent_skill::{SkillAction, SkillReport};
 use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::switch::Switch;
 use rust_i18n::t;
+use std::borrow::Cow;
+use std::cell::Cell;
+use std::rc::Rc;
 
 pub(super) use client::*;
 pub(super) use device::*;
 pub(super) use nav::*;
 pub(super) use row::*;
+pub(super) use search::*;
 pub(super) use text_field::*;
 
 actions!(settings, [CloseSettings]);
@@ -90,7 +96,8 @@ impl Condr {
         if shown != ContentPage::Settings {
             self.settings_return = shown;
         }
-        let focus = view.read(cx).focus_handle.clone();
+        // In the search field, so the name of a setting can be typed at once (ADR 0108).
+        let focus = view.read(cx).search.focus_handle(cx);
         self.settings = Some(view);
         // Settings opened on the update; the dot has done its job.
         self.updates.mark_seen();
@@ -168,7 +175,10 @@ impl Condr {
                     t!("files.choice.dont_save"),
                     ChoiceStyle::Plain,
                     true,
-                    move |this, window, cx| this.settings_go(leave, window, cx),
+                    {
+                        let leave = leave.clone();
+                        move |this, window, cx| this.settings_go(leave.clone(), window, cx)
+                    },
                 ),
                 Choice::<Self>::new(
                     "save",
@@ -182,7 +192,7 @@ impl Condr {
                             .and_then(|view| view.read(cx).repository_save(cx));
                         if save.is_some_and(|save| this.send_repository_save(save)) {
                             // Goes once every answer came back saved; a refusal stays.
-                            this.settings_leave = Some(leave);
+                            this.settings_leave = Some(leave.clone());
                         }
                     },
                 ),
@@ -262,7 +272,7 @@ impl Condr {
 
 /// Where Settings goes once the repository being edited is saved or its edits dropped:
 /// another page of the main window, or another place in Settings (ADR 0086).
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(in crate::app) enum SettingsLeave {
     Page(ContentPage),
     Target(SettingsTarget),
@@ -281,6 +291,12 @@ pub(super) enum InviteCopy {
 pub(super) struct SettingsView {
     owner: WeakEntity<Condr>,
     focus_handle: FocusHandle,
+    /// The search field, and which row of what it found Enter goes to (ADR 0108).
+    pub(super) search: Entity<InputState>,
+    pub(super) selected_result: usize,
+    results_scroll: ScrollHandle,
+    /// The setting the search went to, marked for a while.
+    mark: Option<SettingMark>,
     pub(super) dark_color_scheme: Entity<ColorSchemeSelect>,
     pub(super) light_color_scheme: Entity<ColorSchemeSelect>,
     /// The Preview Pane's theme, the same kind of Select.
@@ -495,6 +511,10 @@ impl SettingsView {
         Self {
             owner,
             focus_handle: cx.focus_handle(),
+            search: Self::search_field(window, cx),
+            selected_result: 0,
+            results_scroll: ScrollHandle::new(),
+            mark: None,
             dark_color_scheme,
             light_color_scheme,
             code_theme,
@@ -676,8 +696,14 @@ impl SettingsView {
     /// Shows `target`: its page, its Device, and where the page scrolls. Leaving the
     /// repository being edited drops its edits; [`Self::navigate`] asks first.
     pub(in crate::app) fn go_to(&mut self, target: SettingsTarget, cx: &mut Context<Self>) {
+        self.mark = None;
         let (page, repository, reveal) = match target {
-            SettingsTarget::Page(page) => (page, None, Reveal::Top),
+            SettingsTarget::Page(page) => (page, None, Some(Reveal::Top)),
+            SettingsTarget::Setting(page, place) => {
+                self.mark_setting(place, cx);
+                // On the page shown, the mark scrolls only as far as it needs to.
+                (page, None, (page != self.page).then_some(Reveal::Top))
+            }
             SettingsTarget::Repository(key, workspace_id) => {
                 if key != self.selected_device {
                     self.select_device(key, cx);
@@ -685,14 +711,14 @@ impl SettingsView {
                 (
                     SettingsPageId::Repositories,
                     Some(workspace_id),
-                    Reveal::Top,
+                    Some(Reveal::Top),
                 )
             }
             SettingsTarget::Device(key) => {
                 self.select_device(key, cx);
-                (self.page, None, Reveal::Top)
+                (self.page, None, Some(Reveal::Top))
             }
-            SettingsTarget::Updates => (SettingsPageId::About, None, Reveal::Updates),
+            SettingsTarget::Updates => (SettingsPageId::About, None, Some(Reveal::Updates)),
         };
         if repository != self.repository {
             self.repository_form = None;
@@ -707,7 +733,7 @@ impl SettingsView {
         }
         self.page = page;
         self.repository = repository;
-        self.reveal = Some(reveal);
+        self.reveal = reveal;
         cx.notify();
     }
 
@@ -718,11 +744,11 @@ impl SettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let stays = match target {
+        let stays = match &target {
             SettingsTarget::Repository(key, workspace_id) => {
-                key == self.selected_device && Some(workspace_id) == self.repository
+                *key == self.selected_device && Some(*workspace_id) == self.repository
             }
-            SettingsTarget::Device(key) => key == self.selected_device,
+            SettingsTarget::Device(key) => *key == self.selected_device,
             _ => false,
         };
         if stays {
@@ -737,20 +763,23 @@ impl SettingsView {
         });
     }
 
-    /// The page shown; `None` for a Device page while the Device is not connected.
+    pub(in crate::app) fn device_connected(&self, cx: &App) -> bool {
+        self.selected_connection(cx, |c| c.status == ConnectionStatus::Connected)
+            .unwrap_or(false)
+    }
+
+    /// `page` as it stands; `None` for a Device page while the Device is not connected.
     fn build_page(
         &mut self,
+        page: SettingsPageId,
         settings: &Entity<Self>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<SettingsPage> {
-        let connected = self
-            .selected_connection(cx, |c| c.status == ConnectionStatus::Connected)
-            .unwrap_or(false);
-        if self.page.is_device() && !connected {
+        if page.is_device() && !self.device_connected(cx) {
             return None;
         }
-        let page = match self.page {
+        let page = match page {
             SettingsPageId::Appearance => appearance_page(
                 &self.owner,
                 settings,
@@ -787,7 +816,23 @@ impl Render for SettingsView {
         self.follow_removed_device(cx);
         self.follow_device_values(cx);
         let settings = cx.entity();
-        let page = self.build_page(&settings, window, cx);
+        // The interface's language is picked on a page of Settings.
+        let placeholder = t!("settings.search");
+        if self.search.read(cx).presentation().placeholder() != placeholder.as_ref() {
+            self.search.update(cx, |search, cx| {
+                search.set_placeholder(placeholder, window, cx)
+            });
+        }
+        let found = self.search_query(cx).map(|query| {
+            let found = self.find_settings(&query, window, cx);
+            // What the pages hold may have shrunk since the row was selected.
+            self.selected_result = self.selected_result.min(found.len().saturating_sub(1));
+            (query, found)
+        });
+        let mut page = self.build_page(self.page, &settings, window, cx);
+        if let Some(page) = &mut page {
+            self.draw_mark(page);
+        }
         let theme = cx.theme();
         let column = |element: AnyElement| {
             div()
@@ -911,11 +956,17 @@ impl Render for SettingsView {
             .key_context(SETTINGS_CONTEXT)
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(|this, _: &SaveRepositories, _, cx| this.save_repository(cx)))
-            // Escape in a field leaves the field, which commits it; Escape again leaves a
-            // repository's editor for the list (ADR 0086), and then Settings (ADR 0089).
+            .on_action(
+                cx.listener(|this, _: &FindSetting, window, cx| this.focus_search(window, cx)),
+            )
+            // Escape in a page's field leaves the field, which commits it; Escape again
+            // clears the search (ADR 0108), leaves a repository's editor for the list
+            // (ADR 0086), and then Settings (ADR 0089).
             .on_action(cx.listener(|this, _: &CloseSettings, window, cx| {
-                if !this.focus_handle.is_focused(window) {
+                if !this.focus_handle.is_focused(window) && !this.searching(window, cx) {
                     this.focus_handle.focus(window, cx);
+                } else if this.search_query(cx).is_some() {
+                    this.clear_search(window, cx);
                 } else if this.repository.is_some() {
                     let list = SettingsTarget::Page(SettingsPageId::Repositories);
                     this.navigate(list, window, cx);
@@ -926,7 +977,9 @@ impl Render for SettingsView {
             .size_full()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
-            .child(self.render_nav(nav_width, cx))
+            .relative()
+            .child(self.mark_listener(cx))
+            .child(self.render_nav(nav_width, found, cx))
             .child(div().flex_1().min_w_0().h_full().child(content))
     }
 }

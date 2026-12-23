@@ -38,7 +38,7 @@ pub(in crate::app) fn general_page(
         .group(status_group(this, cx))
         .group(
             SettingsGroup::new()
-                .title(t!("settings.terminal"))
+                .title(message!("settings.terminal"))
                 .item(
                     SettingRow::text_field(
                         "Shell",
@@ -47,12 +47,12 @@ pub(in crate::app) fn general_page(
                         Some("".into()),
                         false,
                     )
-                    .description(t!("settings.general.shell_description").to_string()),
+                    .description(message!("settings.general.shell_description")),
                 )
                 .item(
                     SettingRow::switch(
                         "shell-integration",
-                        t!("settings.general.shell_integration"),
+                        message!("settings.general.shell_integration"),
                         {
                             let settings = settings.clone();
                             move |cx| {
@@ -67,29 +67,29 @@ pub(in crate::app) fn general_page(
                             move |on, cx| set_shell_integration(&settings, on, cx)
                         },
                     )
-                    .description(t!("settings.general.shell_integration_description").to_string()),
+                    .description(message!("settings.general.shell_integration_description")),
                 ),
         )
         .group(
             SettingsGroup::new()
-                .title(t!("settings.general.startup"))
+                .title(message!("settings.general.startup"))
                 .item(autostart_item(this, settings, cx)),
         )
         // Restart is the Device's own lifecycle, so it lives here for good, apart from
         // the read-only Status; Connections repeats it only while a change waits for it.
         .group(
             SettingsGroup::new()
-                .title(t!("settings.restart.title"))
+                .title(message!("settings.restart.title"))
                 .item(restart_row(this, settings, cx)),
         )
 }
 
 /// What Autostart is called here (ADR 0057): Linux starts the Server at boot.
-fn autostart_title() -> Cow<'static, str> {
+fn autostart_title() -> Message {
     if cfg!(target_os = "linux") {
-        t!("settings.general.autostart_boot")
+        message!("settings.general.autostart_boot")
     } else {
-        t!("settings.general.autostart_login")
+        message!("settings.general.autostart_login")
     }
 }
 
@@ -125,7 +125,7 @@ fn autostart_item(this: &SettingsView, settings: &Entity<SettingsView>, cx: &App
             move |on, cx| set_autostart(&settings, on, cx)
         },
     )
-    .description(t!("settings.general.autostart_description").to_string())
+    .description(message!("settings.general.autostart_description"))
 }
 
 /// What flipping the Autostart switch does. Registering runs `loginctl` and `systemctl`
@@ -140,12 +140,12 @@ pub(in crate::app) fn set_autostart(settings: &Entity<SettingsView>, on: bool, c
     let failure = if on {
         t!(
             "settings.general.autostart_on_failed",
-            title = autostart_title()
+            title = autostart_title().shown
         )
     } else {
         t!(
             "settings.general.autostart_off_failed",
-            title = autostart_title()
+            title = autostart_title().shown
         )
     }
     .into_owned();
@@ -193,7 +193,7 @@ pub(in crate::app) fn set_shell_integration(
 /// `warn`/`error` records it kept. Refreshed every `STATUS_REFRESH` while Settings is
 /// open.
 fn status_group(this: &SettingsView, cx: &App) -> SettingsGroup {
-    let group = SettingsGroup::new().title(t!("settings.status.title"));
+    let group = SettingsGroup::new().title(message!("settings.status.title"));
     let health = this
         .selected_connection(cx, |c| c.admin.health.clone())
         .flatten();
@@ -209,15 +209,17 @@ fn status_group(this: &SettingsView, cx: &App) -> SettingsGroup {
     let this_version = condr_core::build_identity();
     let mismatch = health.version != this_version;
     let version = health.version.clone();
-    let version = SettingRow::new(t!("settings.status.version"), move |_, cx| {
+    let version = SettingRow::new(message!("settings.status.version"), move |_, cx| {
         div()
             .text_sm()
             .when(mismatch, |this| this.text_color(cx.theme().warning))
             .child(version.clone())
     });
     let version = if mismatch {
-        version
-            .description(t!("settings.status.version_differs", version = this_version).to_string())
+        version.description(message!(
+            "settings.status.version_differs",
+            version = this_version
+        ))
     } else {
         version
     };
@@ -226,13 +228,13 @@ fn status_group(this: &SettingsView, cx: &App) -> SettingsGroup {
     let mut group = group
         .item(version)
         .item(SettingRow::new(
-            t!("settings.status.uptime"),
+            message!("settings.status.uptime"),
             value(uptime_text(health.uptime_secs).into_owned()),
         ))
         .item(SettingRow::new("Session", value(session)));
     if !errors.is_empty() {
         group = group.item(
-            SettingRow::new(t!("settings.status.recent_errors"), move |_, cx| {
+            SettingRow::new(message!("settings.status.recent_errors"), move |_, cx| {
                 let muted = cx.theme().muted_foreground;
                 // Newest first, a repeat folded into its latest line.
                 let mut lines: Vec<(&ServerLogRecord, usize)> = Vec::new();

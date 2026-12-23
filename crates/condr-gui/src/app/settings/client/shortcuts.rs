@@ -58,7 +58,7 @@ pub(in crate::app) fn shortcuts_page(
     }
     let mut index = 0;
     for (title, shortcuts) in keymap::GROUPS {
-        let mut group = SettingsGroup::new().title(t!(*title));
+        let mut group = SettingsGroup::new().title(message!(*title));
         for shortcut in *shortcuts {
             group = group.item(shortcut_row(index, shortcut, owner, settings));
             index += 1;
@@ -77,27 +77,29 @@ fn option_group(owner: &WeakEntity<Condr>) -> SettingsGroup {
     let options = OptionAsMeta::ALL
         .map(|option| (option.as_str().into(), option.label().into()))
         .to_vec();
-    SettingsGroup::new().title(t!("shortcuts.keyboard")).item(
-        SettingRow::dropdown(
-            "option-as-meta",
-            t!("shortcuts.option_as_meta.title"),
-            options,
-            move |cx| {
-                get_owner
-                    .upgrade()
-                    .map(|owner| owner.read(cx).option_as_meta)
-                    .unwrap_or_default()
-                    .as_str()
-                    .into()
-            },
-            move |value: SharedString, cx| {
-                let option = OptionAsMeta::from_str(&value);
-                let _ = set_owner.update(cx, |owner, cx| owner.set_option_as_meta(option, cx));
-            },
-            Some(OptionAsMeta::default().as_str()),
+    SettingsGroup::new()
+        .title(message!("shortcuts.keyboard"))
+        .item(
+            SettingRow::dropdown(
+                "option-as-meta",
+                message!("shortcuts.option_as_meta.title"),
+                options,
+                move |cx| {
+                    get_owner
+                        .upgrade()
+                        .map(|owner| owner.read(cx).option_as_meta)
+                        .unwrap_or_default()
+                        .as_str()
+                        .into()
+                },
+                move |value: SharedString, cx| {
+                    let option = OptionAsMeta::from_str(&value);
+                    let _ = set_owner.update(cx, |owner, cx| owner.set_option_as_meta(option, cx));
+                },
+                Some(OptionAsMeta::default().as_str()),
+            )
+            .description(message!("shortcuts.option_as_meta.description")),
         )
-        .description(t!("shortcuts.option_as_meta.description").into_owned()),
-    )
 }
 
 /// One shortcut's key and a button that records another in its place; reset drops its
@@ -110,7 +112,7 @@ fn shortcut_row(
 ) -> SettingRow {
     let (field_owner, dirty_owner, reset_owner) = (owner.clone(), owner.clone(), owner.clone());
     let settings = settings.clone();
-    SettingRow::new(t!(shortcut.label), move |_, cx| {
+    SettingRow::new(message!(shortcut.label), move |_, cx| {
         shortcut_keys(index, shortcut.name, &field_owner, &settings, cx)
     })
     .reset(
@@ -173,8 +175,10 @@ fn shortcut_keys(
                     .icon(Glyph::Pencil)
                     .ghost()
                     .tooltip(t!("shortcuts.change_key"))
-                    .on_click(move |_, _, cx| {
+                    .on_click(move |_, window, cx| {
                         settings.update(cx, |this, cx| {
+                            // Out of the search field, whose input method would take the key.
+                            this.focus_handle.focus(window, cx);
                             this.recording = Some(index);
                             this.refusal = None;
                             cx.notify();
@@ -261,14 +265,14 @@ fn terminal_group() -> SettingsGroup {
         ("shortcuts.terminal.next_prompt", NEXT_PROMPT_KEYS),
     ];
     rows.into_iter().fold(
-        SettingsGroup::new().title(t!("shortcuts.terminal.title")),
+        SettingsGroup::new().title(message!("shortcuts.terminal.title")),
         |group, (label, keys)| group.item(fixed_row(label, keys)),
     )
 }
 
 /// A row whose keys stay as they are, which the page only shows; `label` is a message key.
 fn fixed_row(label: &'static str, keys: &'static [&'static str]) -> SettingRow {
-    SettingRow::new(t!(label), move |_, _| {
+    SettingRow::new(message!(label), move |_, _| {
         h_flex().gap_1().children(
             keys.iter()
                 .map(|key| Kbd::new(Keystroke::parse(key).expect("a valid keystroke")).outline()),

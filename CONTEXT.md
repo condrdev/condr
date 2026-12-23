@@ -94,7 +94,7 @@ A five-step dialog over the main window, Appearance, Agents, Workspaces, Orchest
 _Avoid_: Onboarding, welcome wizard, tutorial
 
 **Settings**:
-A page of the main window that covers it whole, opened by Cmd/Ctrl+, from any window and left by Back, Escape or the same keys for what the window showed (ADR 0089). Its navigation has two sections: App, this Client's pages, the same whichever Device is picked, and Device, one Device's pages under a picker that opens on this machine, hidden while that Device is not connected; pages are arranged by topic rather than by which process reads a setting (ADR 0038). Client preferences apply to all its Panes; a Server preference belongs to that Server and is shared by its Clients; a machine-wide setting, the proxy first, has one value per machine that every Condr process on it reads, and is changed through that machine's Server.
+A page of the main window that covers it whole, opened by Cmd/Ctrl+, from any window and left by Back, Escape or the same keys for what the window showed (ADR 0089). Its navigation has two sections: App, this Client's pages, the same whichever Device is picked, and Device, one Device's pages under a picker that opens on this machine, hidden while that Device is not connected; the field above them finds a page, group or setting by name (ADR 0108); pages are arranged by topic rather than by which process reads a setting (ADR 0038). Client preferences apply to all its Panes; a Server preference belongs to that Server and is shared by its Clients; a machine-wide setting, the proxy first, has one value per machine that every Condr process on it reads, and is changed through that machine's Server.
 _Avoid_: Preferences, options, config
 
 **Appearance**:

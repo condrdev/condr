@@ -3,13 +3,13 @@
 //! build's package, downloaded for the person to install when they choose.
 
 use super::*;
+use crate::i18n::{Message, message};
 use crate::widgets::dialogs::{DangerConfirm, confirm_danger};
 use condr_core::AgentState;
 use condr_core::update::{self, Package};
 use futures_lite::AsyncReadExt as _;
 use gpui_kit::http_client::{AsyncBody, HttpClient, Response};
 use rust_i18n::t;
-use std::borrow::Cow;
 use std::path::Path;
 
 pub(in crate::app) use condr_core::update::UpdateChannel;
@@ -23,10 +23,10 @@ const PROGRESS_STEP: u64 = 1024 * 1024;
 /// after this long instead of holding a check or a download forever.
 const READ_TIMEOUT: Duration = Duration::from_secs(60);
 
-pub(in crate::app) fn channel_label(channel: UpdateChannel) -> Cow<'static, str> {
+pub(in crate::app) fn channel_label(channel: UpdateChannel) -> Message {
     match channel {
-        UpdateChannel::Stable => t!("updates.stable"),
-        UpdateChannel::Nightly => t!("updates.nightly"),
+        UpdateChannel::Stable => message!("updates.stable"),
+        UpdateChannel::Nightly => message!("updates.nightly"),
     }
 }
 

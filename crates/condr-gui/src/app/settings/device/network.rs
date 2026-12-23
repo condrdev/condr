@@ -26,7 +26,7 @@ pub(in crate::app) fn network_page(
     let mode = if allowed {
         SettingRow::dropdown(
             "proxy-mode",
-            t!("settings.network.proxy"),
+            message!("settings.network.proxy"),
             ProxyMode::ALL
                 .into_iter()
                 .map(|mode| (mode.as_str().into(), proxy_mode_label(mode).into()))
@@ -47,7 +47,7 @@ pub(in crate::app) fn network_page(
             Some(ProxyMode::System.as_str()),
         )
     } else {
-        SettingRow::new(t!("settings.network.proxy"), move |_, _| {
+        SettingRow::new(message!("settings.network.proxy"), move |_, _| {
             Button::new("proxy-mode")
                 .label(proxy_mode_label(current))
                 .dropdown_caret(true)
@@ -57,18 +57,18 @@ pub(in crate::app) fn network_page(
         })
         .disabled(true)
     };
-    let mut group = SettingsGroup::new()
-        .item(mode.description(t!("settings.network.proxy_description").to_string()));
+    let mut group =
+        SettingsGroup::new().item(mode.description(message!("settings.network.proxy_description")));
     if current == ProxyMode::Manual {
         group = group.item(
             SettingRow::text_field(
-                t!("settings.network.proxy_url"),
+                message!("settings.network.proxy_url"),
                 settings,
                 TextFieldId::ProxyUrl,
                 Some("".into()),
                 !allowed,
             )
-            .description(t!("settings.network.proxy_url_description").to_string()),
+            .description(message!("settings.network.proxy_url_description")),
         );
     }
     if pending {

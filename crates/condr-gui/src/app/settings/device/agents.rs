@@ -46,8 +46,8 @@ fn skill_group(
     let state = report.map(|report| report.state);
     let settings = settings.clone();
     let mut group = SettingsGroup::new()
-        .title(t!("first_run.step.orchestration"))
-        .description(t!("first_run.summary.orchestration"));
+        .title(message!("first_run.step.orchestration"))
+        .description(message!("first_run.summary.orchestration"));
     if let Some(error) = error {
         group = group.item(lazy(move |_, cx| {
             div()
@@ -56,7 +56,7 @@ fn skill_group(
         }));
     }
     group.item(SettingRow::new(
-        t!("settings.agents.skill"),
+        message!("settings.agents.skill"),
         move |_, cx| {
             let (word, color) = match state {
                 Some(state) => skill_state_word(state, cx),
@@ -117,8 +117,8 @@ pub(in crate::app) fn agents_page(
 ) -> SettingsPage {
     let skill = skill.map(|skill| skill_group(settings, skill));
     let mut group = SettingsGroup::new()
-        .title(t!("settings.agents.hooks"))
-        .description(t!("settings.agents.hooks_description"));
+        .title(message!("settings.agents.hooks"))
+        .description(message!("settings.agents.hooks_description"));
     if let Some(error) = error {
         group = group.item(lazy(move |_, cx| {
             div()
@@ -135,7 +135,7 @@ pub(in crate::app) fn agents_page(
         let settings = settings.clone();
         // A custom row rather than `SettingRow::new`: the title carries the agent's
         // mark, which the standard title slot cannot.
-        group = group.item(lazy(move |_, cx| {
+        let row = lazy(move |_, cx| {
             h_flex()
                 .w_full()
                 .min_h(rems(2.))
@@ -156,7 +156,8 @@ pub(in crate::app) fn agents_page(
                         }),
                 )
                 .child(agent_field(&settings, agent, found, report.as_ref(), cx))
-        }));
+        });
+        group = group.named_item(agent.label(), row);
     }
     SettingsPage::new(t!("settings.agents.title")).groups(skill.into_iter().chain([group]))
 }

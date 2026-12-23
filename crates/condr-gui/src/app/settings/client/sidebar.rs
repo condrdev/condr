@@ -6,9 +6,9 @@ use rust_i18n::t;
 pub(in crate::app) fn sidebar_page(owner: &WeakEntity<Condr>) -> SettingsPage {
     SettingsPage::new(t!("settings.sidebar.title")).group(
         SettingsGroup::new()
-            .title(t!("settings.sidebar.entries"))
+            .title(message!("settings.sidebar.entries"))
             .item(SettingRow::new(
-                t!("sidebar.search"),
+                message!("sidebar.search"),
                 condr_switch(
                     owner,
                     "sidebar-entry-search",
@@ -25,7 +25,7 @@ pub(in crate::app) fn sidebar_page(owner: &WeakEntity<Condr>) -> SettingsPage {
                 ),
             ))
             .item(SettingRow::new(
-                t!("tasks.title"),
+                message!("tasks.title"),
                 condr_switch(
                     owner,
                     "sidebar-entry-tasks",
@@ -42,7 +42,7 @@ pub(in crate::app) fn sidebar_page(owner: &WeakEntity<Condr>) -> SettingsPage {
                 ),
             ))
             .item(SettingRow::new(
-                t!("experts.title"),
+                message!("experts.title"),
                 condr_switch(
                     owner,
                     "sidebar-entry-experts",
@@ -59,7 +59,7 @@ pub(in crate::app) fn sidebar_page(owner: &WeakEntity<Condr>) -> SettingsPage {
                 ),
             ))
             .item(SettingRow::new(
-                t!("ports.title"),
+                message!("ports.title"),
                 condr_switch(
                     owner,
                     "sidebar-entry-ports",

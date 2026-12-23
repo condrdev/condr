@@ -657,7 +657,7 @@ fn repository_group(
                 &form.include,
                 "repository-include",
             )
-            .description(t!("settings.repositories.include_description")),
+            .description(message!("settings.repositories.include_description")),
         )
         .item(field(
             t!("settings.repositories.setup").into(),
@@ -677,7 +677,7 @@ fn repository_group(
     }
     let run = form.run.clone();
     group.item(
-        SettingRow::new(t!("settings.repositories.run"), move |_, _| {
+        SettingRow::new(message!("settings.repositories.run"), move |_, _| {
             div()
                 .w_full()
                 .debug_selector(|| "repository-run".into())

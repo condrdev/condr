@@ -374,13 +374,13 @@ fn font_family_item(
         .map(|owner| owner.read(cx).terminal_font.family.clone())
         .unwrap_or_default();
     let description = match crate::fonts::drawn(&chosen, cx).1 {
-        None => t!("settings.appearance.font_description"),
-        Some(Substitution::NotInstalled) => t!(
+        None => message!("settings.appearance.font_description"),
+        Some(Substitution::NotInstalled) => message!(
             "settings.appearance.font_not_installed",
             family = chosen,
             default = DEFAULT_FAMILY
         ),
-        Some(Substitution::Undrawable) => t!(
+        Some(Substitution::Undrawable) => message!(
             "settings.appearance.font_undrawable",
             family = chosen,
             default = DEFAULT_FAMILY
@@ -389,7 +389,7 @@ fn font_family_item(
     let shown = select.clone();
     let dirty_owner = owner.clone();
     let reset_settings = settings.clone();
-    SettingRow::new(t!("settings.appearance.font"), move |_, _| {
+    SettingRow::new(message!("settings.appearance.font"), move |_, _| {
         scheme_select_field("terminal-font-family", &shown)
     })
     .reset(
@@ -397,7 +397,7 @@ fn font_family_item(
         move |cx| terminal_font_family_is_dirty(&dirty_owner, cx),
         move |window, cx| reset_terminal_font_family(&reset_settings, window, cx),
     )
-    .description(description.to_string())
+    .description(description)
 }
 
 /// What the Font size field shows.
@@ -473,32 +473,29 @@ pub(in crate::app) fn appearance_page(
         .map(|appearance| (appearance.as_str().into(), appearance.label().into()))
         .to_vec();
     SettingsPage::new(t!("settings.appearance.title"))
-        .group(
-            SettingsGroup::new().item(
-                language_row(owner)
-                    .description(t!("settings.appearance.language_description").to_string()),
-            ),
-        )
+        .group(SettingsGroup::new().item(
+            language_row(owner).description(message!("settings.appearance.language_description")),
+        ))
         .group(
             SettingsGroup::new().item(
                 SettingRow::dropdown(
                     "appearance",
-                    t!("settings.appearance.theme"),
+                    message!("settings.appearance.theme"),
                     options,
                     move |cx| selected_appearance(&selected_owner, cx),
                     move |value: SharedString, cx| select_appearance(&select_owner, &value, cx),
                     Some(Appearance::default().as_str()),
                 )
-                .description(t!("settings.appearance.theme_description").to_string()),
+                .description(message!("settings.appearance.theme_description")),
             ),
         )
         .group(
             SettingsGroup::new()
-                .title(t!("settings.terminal"))
+                .title(message!("settings.terminal"))
                 .item(font_family_item(owner, settings, font_family, cx))
                 .item(
                     terminal_font_size_row(settings)
-                        .description(t!("settings.appearance.font_size_description").to_string()),
+                        .description(message!("settings.appearance.font_size_description")),
                 )
                 .item(color_scheme_item(owner, ThemeMode::Dark, dark_color_scheme))
                 .item(color_scheme_item(
@@ -509,7 +506,7 @@ pub(in crate::app) fn appearance_page(
         )
         .group(
             SettingsGroup::new()
-                .title(t!("settings.appearance.syntax"))
+                .title(message!("settings.appearance.syntax"))
                 .item(code_font_size_item(owner))
                 .item(code_theme_item(owner, code_theme)),
         )
@@ -529,7 +526,7 @@ pub(in crate::app) fn language_row(owner: &WeakEntity<Condr>) -> SettingRow {
     ];
     SettingRow::dropdown(
         "language",
-        t!("settings.appearance.language"),
+        message!("settings.appearance.language"),
         languages,
         move |cx| selected_language(&language_get, cx),
         move |value: SharedString, cx| select_language(&language_set, &value, cx),
@@ -541,7 +538,7 @@ pub(in crate::app) fn language_row(owner: &WeakEntity<Condr>) -> SettingRow {
 pub(in crate::app) fn terminal_font_size_row(settings: &Entity<SettingsView>) -> SettingRow {
     let (size_get, size_set, size_dirty) = (settings.clone(), settings.clone(), settings.clone());
     let default_size = TerminalFont::default().size;
-    SettingRow::new(t!("settings.appearance.font_size"), move |_, cx| {
+    SettingRow::new(message!("settings.appearance.font_size"), move |_, cx| {
         let settings = size_get.clone();
         font_size_stepper(
             "terminal-font-size",
@@ -614,7 +611,7 @@ fn code_font_size_item(owner: &WeakEntity<Condr>) -> SettingRow {
     let dirty = owner.clone();
     let reset = owner.clone();
     let default_size = TerminalFont::default().size;
-    SettingRow::new(t!("settings.appearance.font_size"), move |_, cx| {
+    SettingRow::new(message!("settings.appearance.font_size"), move |_, cx| {
         let owner = get.clone();
         font_size_stepper(
             "code-font-size",
@@ -629,7 +626,7 @@ fn code_font_size_item(owner: &WeakEntity<Condr>) -> SettingRow {
             let _ = reset.update(cx, |this, cx| this.set_code_font_size(default_size, cx));
         },
     )
-    .description(t!("settings.appearance.font_size_description").to_string())
+    .description(message!("settings.appearance.font_size_description"))
 }
 
 /// What the Syntax Font size stepper shows.
@@ -813,11 +810,11 @@ fn color_scheme_item(
     select: &Entity<ColorSchemeSelect>,
 ) -> SettingRow {
     let description = if mode.is_dark() {
-        t!("settings.appearance.dark_colors_description")
+        message!("settings.appearance.dark_colors_description")
     } else {
-        t!("settings.appearance.light_colors_description")
+        message!("settings.appearance.light_colors_description")
     };
-    color_scheme_row(owner, mode, select).description(description.to_string())
+    color_scheme_row(owner, mode, select).description(description)
 }
 
 /// `mode`'s terminal colors, as Appearance and First-run setup show them.
@@ -831,9 +828,15 @@ pub(in crate::app) fn color_scheme_row(
     let dirty_owner = owner.clone();
     let reset_owner = owner.clone();
     let (label, selector) = if mode.is_dark() {
-        (t!("settings.appearance.dark_colors"), "dark-color-scheme")
+        (
+            message!("settings.appearance.dark_colors"),
+            "dark-color-scheme",
+        )
     } else {
-        (t!("settings.appearance.light_colors"), "light-color-scheme")
+        (
+            message!("settings.appearance.light_colors"),
+            "light-color-scheme",
+        )
     };
     SettingRow::new(label, move |_, _| scheme_select_field(selector, &shown)).reset(
         selector,
@@ -868,13 +871,14 @@ fn code_theme_item(owner: &WeakEntity<Condr>, select: &Entity<ColorSchemeSelect>
     let shown = select.clone();
     let reset_select = select.clone();
     let reset_owner = owner.clone();
-    SettingRow::new(t!("settings.appearance.highlight_theme"), move |_, _| {
-        scheme_select_field("code-theme", &shown)
-    })
+    SettingRow::new(
+        message!("settings.appearance.highlight_theme"),
+        move |_, _| scheme_select_field("code-theme", &shown),
+    )
     .reset("code-theme", code_theme_is_dirty, move |window, cx| {
         reset_code_theme(&reset_owner, &reset_select, window, cx)
     })
-    .description(t!("settings.appearance.highlight_theme_description").to_string())
+    .description(message!("settings.appearance.highlight_theme_description"))
 }
 
 /// Whether the code theme is not Default, so its reset button shows.

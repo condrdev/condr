@@ -72,10 +72,58 @@ impl SettingsPage {
 /// A box of rows under an optional title and a line saying what they are for.
 #[derive(IntoElement)]
 pub(in crate::app) struct SettingsGroup {
-    title: Option<SharedString>,
-    description: Option<SharedString>,
-    items: Vec<AnyElement>,
+    pub(super) title: Option<Message>,
+    pub(super) description: Option<Message>,
+    pub(super) items: Vec<GroupItem>,
     flush: bool,
+    mark: Option<AnyElement>,
+}
+
+/// A row of a group, with what Settings' search finds it by; an element without a title
+/// is found by nothing (ADR 0108).
+pub(in crate::app) struct GroupItem {
+    pub(super) title: Option<Message>,
+    pub(super) description: Option<Message>,
+    element: AnyElement,
+}
+
+/// What a group takes as a row. A `SettingRow` is no element of its own, so it cannot
+/// join a group without what the search finds it by.
+pub(in crate::app) trait IntoGroupItem {
+    fn into_group_item(self) -> GroupItem;
+}
+
+impl<E: IntoElement> IntoGroupItem for E {
+    fn into_group_item(self) -> GroupItem {
+        GroupItem {
+            title: None,
+            description: None,
+            element: self.into_any_element(),
+        }
+    }
+}
+
+impl IntoGroupItem for SettingRow {
+    fn into_group_item(self) -> GroupItem {
+        GroupItem {
+            title: Some(self.title.clone()),
+            description: self.description.clone(),
+            element: lazy(move |window, cx| self.render(window, cx)).into_any_element(),
+        }
+    }
+}
+
+impl GroupItem {
+    /// `mark` drawn under the row, for the one a search went to.
+    pub(super) fn mark(&mut self, mark: impl IntoElement) {
+        let row = std::mem::replace(&mut self.element, Empty.into_any_element());
+        self.element = marked(mark, row).into_any_element();
+    }
+}
+
+/// `element` over `mark`, which fills it.
+fn marked(mark: impl IntoElement, element: impl IntoElement) -> Div {
+    div().relative().w_full().child(mark).child(element)
 }
 
 impl SettingsGroup {
@@ -85,7 +133,13 @@ impl SettingsGroup {
             description: None,
             items: Vec::new(),
             flush: false,
+            mark: None,
         }
+    }
+
+    /// `mark` drawn under the whole group, for the one a search went to.
+    pub(super) fn mark(&mut self, mark: impl IntoElement) {
+        self.mark = Some(mark.into_any_element());
     }
 
     /// Rows that reach the box's border and draw their own dividers, as a list's do.
@@ -94,19 +148,32 @@ impl SettingsGroup {
         self
     }
 
-    pub(in crate::app) fn title(mut self, title: impl Into<SharedString>) -> Self {
+    pub(in crate::app) fn title(mut self, title: impl Into<Message>) -> Self {
         self.title = Some(title.into());
         self
     }
 
     /// The line under the title; a group without a title shows none.
-    pub(in crate::app) fn description(mut self, description: impl Into<SharedString>) -> Self {
+    pub(in crate::app) fn description(mut self, description: impl Into<Message>) -> Self {
         self.description = Some(description.into());
         self
     }
 
-    pub(in crate::app) fn item(mut self, item: impl IntoElement) -> Self {
-        self.items.push(item.into_any_element());
+    pub(in crate::app) fn item(mut self, item: impl IntoGroupItem) -> Self {
+        self.items.push(item.into_group_item());
+        self
+    }
+
+    /// A row that draws its own title, which the search finds it by.
+    pub(in crate::app) fn named_item(
+        mut self,
+        title: impl Into<Message>,
+        item: impl IntoElement,
+    ) -> Self {
+        self.items.push(GroupItem {
+            title: Some(title.into()),
+            ..item.into_group_item()
+        });
         self
     }
 
@@ -115,28 +182,32 @@ impl SettingsGroup {
         items: impl IntoIterator<Item = E>,
     ) -> Self {
         self.items
-            .extend(items.into_iter().map(IntoElement::into_any_element));
+            .extend(items.into_iter().map(IntoGroupItem::into_group_item));
         self
     }
 }
 
 impl RenderOnce for SettingsGroup {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        GroupBox::new()
+        let group = GroupBox::new()
             .outline()
             .when_some(self.title, |group, title| {
                 group.title(
-                    v_flex()
-                        .gap_1()
-                        .child(title)
-                        .children(self.description.map(|line| div().text_sm().child(line))),
+                    v_flex().gap_1().child(title.shown).children(
+                        self.description
+                            .map(|line| div().text_sm().child(line.shown)),
+                    ),
                 )
             })
             .gap_4()
             .when(self.flush, |group| {
                 group.content_style(StyleRefinement::default().p_0().gap_0())
             })
-            .children(self.items)
+            .children(self.items.into_iter().map(|item| item.element));
+        match self.mark {
+            Some(mark) => marked(mark, group).into_any_element(),
+            None => group.into_any_element(),
+        }
     }
 }
 
@@ -160,10 +231,9 @@ impl RenderOnce for Lazy {
 
 /// One setting: its title and description, its control beside them or, for a tall one,
 /// under them, and a reset button while it differs from its default.
-#[derive(IntoElement)]
 pub(in crate::app) struct SettingRow {
-    title: SharedString,
-    description: Option<SharedString>,
+    title: Message,
+    description: Option<Message>,
     control: Make,
     reset: Option<Reset>,
     disabled: bool,
@@ -178,7 +248,7 @@ struct Reset {
 
 impl SettingRow {
     pub(in crate::app) fn new<E: IntoElement>(
-        title: impl Into<SharedString>,
+        title: impl Into<Message>,
         control: impl FnOnce(&mut Window, &mut App) -> E + 'static,
     ) -> Self {
         Self {
@@ -191,7 +261,7 @@ impl SettingRow {
         }
     }
 
-    pub(in crate::app) fn description(mut self, description: impl Into<SharedString>) -> Self {
+    pub(in crate::app) fn description(mut self, description: impl Into<Message>) -> Self {
         self.description = Some(description.into());
         self
     }
@@ -223,10 +293,8 @@ impl SettingRow {
         });
         self
     }
-}
 
-impl RenderOnce for SettingRow {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement + use<> {
         let muted = cx.theme().muted_foreground;
         let vertical = self.vertical;
         // Before the control, so a control keeps its place as the button comes and goes.
@@ -253,9 +321,9 @@ impl RenderOnce for SettingRow {
                     label.flex_1().max_w_3_5()
                 }
             })
-            .child(Label::new(self.title).text_sm())
+            .child(Label::new(self.title.shown).text_sm())
             .when_some(self.description, |label, description| {
-                label.child(div().text_sm().text_color(muted).child(description))
+                label.child(div().text_sm().text_color(muted).child(description.shown))
             });
         let control = h_flex()
             .gap_1()
@@ -277,25 +345,25 @@ impl RenderOnce for SettingRow {
             .child(label)
             .child(control)
     }
-}
 
-impl SettingRow {
     /// A switch showing what `get` reads.
     pub(in crate::app) fn switch(
         id: &'static str,
-        title: impl Into<SharedString>,
+        title: impl Into<Message>,
         get: impl FnOnce(&App) -> bool + 'static,
         set: impl Fn(bool, &mut App) + 'static,
     ) -> Self {
         let title = title.into();
-        Self::new(title.clone(), move |_, cx| switch(id, title, get(cx), set))
+        Self::new(title.clone(), move |_, cx| {
+            switch(id, title.shown, get(cx), set)
+        })
     }
 
     /// A dropdown over `options`, each a stored value and its label, showing what `get`
     /// reads; with a `default`, a reset button while the value differs from it.
     pub(in crate::app) fn dropdown(
         id: &'static str,
-        title: impl Into<SharedString>,
+        title: impl Into<Message>,
         options: Vec<(SharedString, SharedString)>,
         get: impl Fn(&App) -> SharedString + 'static,
         set: impl Fn(SharedString, &mut App) + 'static,
@@ -305,7 +373,11 @@ impl SettingRow {
         let (get, set) = (Rc::new(get), Rc::new(set));
         let row = Self::new(title.clone(), {
             let (get, set) = (get.clone(), set.clone());
-            move |_, cx| dropdown(id, title, options, get(cx), move |value, cx| set(value, cx))
+            move |_, cx| {
+                dropdown(id, title.shown, options, get(cx), move |value, cx| {
+                    set(value, cx)
+                })
+            }
         });
         match default {
             Some(default) => row.reset(

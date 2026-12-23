@@ -1,11 +1,10 @@
-//! Settings' navigation (ADR 0089): ← Back in the title bar, then the App section and the
-//! Device section, which opens with the Device picker.
+//! Settings' navigation (ADR 0089): ← Back in the title bar, then the search field
+//! (ADR 0108), the App section and the Device section, which opens with the Device picker.
 
 use super::*;
 use crate::app::workspace::{SIDEBAR_CONTENT_GUTTER, TITLE_BAR_LEFT_PADDING};
 use gpui_kit::component::sidebar::{Sidebar, SidebarGroup, SidebarMenu, SidebarMenuItem};
 use rust_i18n::t;
-use std::borrow::Cow;
 
 /// The navigation's width; the title bar's segment above it matches it.
 pub(in crate::app) const SETTINGS_NAV_WIDTH: Rems = rems(16.);
@@ -54,21 +53,21 @@ impl SettingsPageId {
         Self::DEVICE.contains(&self)
     }
 
-    pub(in crate::app) fn title(self) -> Cow<'static, str> {
+    pub(in crate::app) fn title(self) -> Message {
         match self {
-            Self::Appearance => t!("settings.appearance.title"),
-            Self::Sidebar => t!("settings.sidebar.title"),
-            Self::Notifications => t!("settings.notifications.title"),
-            Self::Power => t!("settings.power.title"),
-            Self::Shortcuts => t!("shortcuts.title"),
-            Self::Developer => t!("settings.developer.title"),
-            Self::Licenses => t!("settings.licenses.title"),
-            Self::About => t!("settings.about.title"),
-            Self::General => t!("settings.general.title"),
-            Self::Network => t!("settings.network.title"),
-            Self::PairDevice => t!("settings.pair_device.title"),
-            Self::Agents => t!("settings.agents.title"),
-            Self::Repositories => t!("settings.repositories.title"),
+            Self::Appearance => message!("settings.appearance.title"),
+            Self::Sidebar => message!("settings.sidebar.title"),
+            Self::Notifications => message!("settings.notifications.title"),
+            Self::Power => message!("settings.power.title"),
+            Self::Shortcuts => message!("shortcuts.title"),
+            Self::Developer => message!("settings.developer.title"),
+            Self::Licenses => message!("settings.licenses.title"),
+            Self::About => message!("settings.about.title"),
+            Self::General => message!("settings.general.title"),
+            Self::Network => message!("settings.network.title"),
+            Self::PairDevice => message!("settings.pair_device.title"),
+            Self::Agents => message!("settings.agents.title"),
+            Self::Repositories => message!("settings.repositories.title"),
         }
     }
 
@@ -91,11 +90,13 @@ impl SettingsPageId {
     }
 }
 
-/// Where Settings goes: a page, a repository's editor, another Device on the same page,
-/// or About's Updates, where the update dot points.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+/// Where Settings goes: a page, a setting the search found on one (ADR 0108), a
+/// repository's editor, another Device on the same page, or About's Updates, where the
+/// update dot points.
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(in crate::app) enum SettingsTarget {
     Page(SettingsPageId),
+    Setting(SettingsPageId, SettingPlace),
     Repository(ConnectionKey, WorkspaceId),
     Device(ConnectionKey),
     Updates,
@@ -144,15 +145,39 @@ pub(in crate::app) fn settings_title_bar(
 }
 
 impl SettingsView {
+    /// The search field over the sections, or over what it found while it holds a query
+    /// (ADR 0108).
+    pub(in crate::app) fn render_nav(
+        &self,
+        width: Pixels,
+        found: Option<(String, Vec<Found>)>,
+        cx: &Context<Self>,
+    ) -> impl IntoElement {
+        let theme = cx.theme();
+        v_flex()
+            .w(width)
+            .h_full()
+            .flex_none()
+            .bg(theme.tokens.sidebar)
+            .text_color(theme.sidebar_foreground)
+            .border_r_1()
+            .border_color(theme.sidebar_border)
+            .child(self.render_search_field(cx))
+            .child(div().flex_1().min_h_0().child(match found {
+                Some((query, results)) => {
+                    self.render_results(&query, results, cx).into_any_element()
+                }
+                None => self.render_sections(cx).into_any_element(),
+            }))
+    }
+
     /// The App section, then the Device section under the picker: its pages while the
     /// Device is connected.
-    pub(in crate::app) fn render_nav(&self, width: Pixels, cx: &Context<Self>) -> impl IntoElement {
-        let connected = self
-            .selected_connection(cx, |c| c.status == ConnectionStatus::Connected)
-            .unwrap_or(false);
+    fn render_sections(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let connected = self.device_connected(cx);
         let item = |page: SettingsPageId, cx: &Context<Self>| {
             let view = cx.weak_entity();
-            SidebarMenuItem::new(page.title())
+            SidebarMenuItem::new(page.title().shown)
                 .icon(page.icon())
                 .active(self.page == page)
                 .on_click(move |_, window, cx| {
@@ -175,7 +200,8 @@ impl SettingsView {
             status: self.device_status(cx),
         };
         Sidebar::new("settings-nav")
-            .w(width)
+            .w_full()
+            .border_0()
             .collapsible(false)
             .collapsed(false)
             .child(

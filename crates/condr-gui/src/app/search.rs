@@ -126,15 +126,21 @@ pub(super) type Ranked = (Entry, Vec<Range<usize>>);
 /// A heading, if the page shows one, and its rows.
 type Section = (Option<Cow<'static, str>>, Vec<Ranked>);
 
-/// `entries` that match `query`, best first, each with the byte ranges of its label to
-/// highlight. A label match beats a match of `also`; ties keep the order given.
-pub(super) fn rank(entries: Vec<Entry>, query: &str) -> Vec<Ranked> {
-    let pattern = Pattern::new(
+/// `query` as Search, and Settings' search, match a name: fuzzy, without regard to case,
+/// each word on its own.
+pub(super) fn name_pattern(query: &str) -> Pattern {
+    Pattern::new(
         query,
         CaseMatching::Ignore,
         Normalization::Smart,
         AtomKind::Fuzzy,
-    );
+    )
+}
+
+/// `entries` that match `query`, best first, each with the byte ranges of its label to
+/// highlight. A label match beats a match of `also`; ties keep the order given.
+pub(super) fn rank(entries: Vec<Entry>, query: &str) -> Vec<Ranked> {
+    let pattern = name_pattern(query);
     if pattern.atoms.is_empty() {
         return entries
             .into_iter()

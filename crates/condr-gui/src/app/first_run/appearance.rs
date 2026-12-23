@@ -6,6 +6,7 @@ use super::super::settings::{
     select_appearance, selected_appearance, terminal_font_size_row,
 };
 use super::*;
+use crate::i18n::message;
 
 /// A theme card's picture of the window it gives.
 const THEME_PREVIEW_HEIGHT: Rems = rems(3.5);
@@ -31,7 +32,7 @@ pub(super) fn render(
         .gap_6()
         .child(
             SettingsGroup::new().item(language_row(owner)).item(
-                SettingRow::new(t!("settings.appearance.theme"), move |_, cx| {
+                SettingRow::new(message!("settings.appearance.theme"), move |_, cx| {
                     let selected = selected_appearance(&cards_owner, cx);
                     h_flex().gap_3().children(Appearance::ALL.map(|appearance| {
                         theme_card(
@@ -47,7 +48,7 @@ pub(super) fn render(
         )
         .child(
             SettingsGroup::new()
-                .title(t!("settings.terminal"))
+                .title(message!("settings.terminal"))
                 .item(color_scheme_row(owner, mode, &colors))
                 .item(terminal_font_size_row(settings)),
         )

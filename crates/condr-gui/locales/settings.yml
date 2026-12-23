@@ -6,6 +6,9 @@ settings:
   back_to:
     en: Back to %{page}
     zh-CN: 返回 %{page}
+  search:
+    en: Search settings…
+    zh-CN: 搜索设置…
   section:
     app:
       en: App
@@ -257,14 +260,14 @@ settings:
       en: Dark colors
       zh-CN: 深色配色
     dark_colors_description:
-      en: Terminals and window in dark mode.
-      zh-CN: 深色模式下的终端和窗口。
+      en: Color scheme for terminals and window in dark mode.
+      zh-CN: 深色模式下终端和窗口的配色方案。
     light_colors:
       en: Light colors
       zh-CN: 浅色配色
     light_colors_description:
-      en: Terminals and window in light mode.
-      zh-CN: 浅色模式下的终端和窗口。
+      en: Color scheme for terminals and window in light mode.
+      zh-CN: 浅色模式下终端和窗口的配色方案。
     highlight_theme:
       en: Highlight theme
       zh-CN: 高亮主题

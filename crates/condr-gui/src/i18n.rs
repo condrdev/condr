@@ -2,6 +2,43 @@
 //! `en` and `zh-CN` text side by side; `rust_i18n::t!` looks one up under the current
 //! locale (ADR 0066). Kit's components translate their own strings under the same locale.
 
+use gpui_kit::SharedString;
+
+/// A message in the language shown and in English, so Settings' search finds a setting by
+/// either (ADR 0108). `message!` makes one from its key; a name that is the same in every
+/// language, or data, converts from its text.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Message {
+    pub(crate) shown: SharedString,
+    pub(crate) english: SharedString,
+}
+
+impl From<SharedString> for Message {
+    fn from(text: SharedString) -> Self {
+        Self {
+            shown: text.clone(),
+            english: text,
+        }
+    }
+}
+
+impl From<&'static str> for Message {
+    fn from(text: &'static str) -> Self {
+        SharedString::from(text).into()
+    }
+}
+
+/// `t!`, in English too.
+macro_rules! message {
+    ($key:expr $(, $name:ident = $value:expr)* $(,)?) => {
+        $crate::i18n::Message {
+            shown: ::rust_i18n::t!($key $(, $name = $value)*).into(),
+            english: ::rust_i18n::t!($key, locale = "en" $(, $name = $value)*).into(),
+        }
+    };
+}
+pub(crate) use message;
+
 /// The languages the GUI speaks, as `[client] language` names them.
 pub(crate) const LANGUAGES: [&str; 2] = ["en", "zh-CN"];
 
@@ -97,10 +134,12 @@ mod tests {
         out
     }
 
-    /// The literal key of every `t!("…")` in `source`, wherever rustfmt broke the call.
+    /// The literal key of every `t!("…")` and `message!("…")` in `source`, wherever
+    /// rustfmt broke the call.
     fn called_keys(source: &str) -> BTreeSet<&str> {
-        source
-            .match_indices("t!(")
+        ["t!(", "message!("]
+            .into_iter()
+            .flat_map(|call| source.match_indices(call))
             .filter(|(at, _)| {
                 !source[..*at]
                     .chars()
@@ -200,7 +239,7 @@ mod tests {
 
     #[test]
     fn called_keys_reads_split_calls_and_skips_other_macros() {
-        let source = "t!(\"a.b\")\nassert!(\"x\")\nlet x = t!(\n    \"c.d\",\n    n = 1\n);";
-        assert_eq!(called_keys(source), BTreeSet::from(["a.b", "c.d"]));
+        let source = "t!(\"a.b\")\nassert!(\"x\")\nlet x = t!(\n    \"c.d\",\n    n = 1\n);\nmessage!(\"e.f\")";
+        assert_eq!(called_keys(source), BTreeSet::from(["a.b", "c.d", "e.f"]));
     }
 }

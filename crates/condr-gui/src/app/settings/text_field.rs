@@ -181,7 +181,7 @@ impl SettingRow {
     /// reset button while the committed value differs. Only a field for how other devices
     /// reach a Device is ever `locked`, so a locked one says why on hover.
     pub(super) fn text_field(
-        title: impl Into<SharedString>,
+        title: impl Into<Message>,
         settings: &Entity<SettingsView>,
         id: TextFieldId,
         default: Option<SharedString>,

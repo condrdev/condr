@@ -39,6 +39,7 @@ pub(super) fn bind_keys(cx: &mut App) {
     cx.bind_keys(crate::widgets::chooser::key_bindings());
     cx.bind_keys(super::search::key_bindings());
     cx.bind_keys(super::git_graph::key_bindings());
+    cx.bind_keys(super::settings::search_key_bindings());
     super::keymap::install(&super::keymap::Keymap::default(), cx);
 }
 

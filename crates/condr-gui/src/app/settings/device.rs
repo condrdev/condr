@@ -11,7 +11,6 @@ use super::*;
 use crate::widgets::dialogs::{DangerConfirm, confirm_danger};
 use condr_core::protocol::SetServerSettings;
 use rust_i18n::t;
-use std::borrow::Cow;
 
 pub(in crate::app) use agents::*;
 pub(in crate::app) use general::*;
@@ -28,7 +27,7 @@ pub(in crate::app) fn reachability_locked() -> SharedString {
 /// `control` while this window may change how other devices reach the Device; otherwise
 /// `locked`, the same control greyed out with why on hover.
 fn reachability_item<E: IntoElement, L: IntoElement>(
-    title: Cow<'static, str>,
+    title: Message,
     allowed: bool,
     control: impl FnOnce(&mut Window, &mut App) -> E + 'static,
     locked: impl FnOnce() -> L + 'static,
@@ -160,7 +159,7 @@ fn confirm_restart(settings: &Entity<SettingsView>, window: &mut Window, cx: &mu
 fn restart_row(this: &SettingsView, settings: &Entity<SettingsView>, cx: &App) -> SettingRow {
     let restart = settings.clone();
     let pending = restart_pending(this, cx);
-    SettingRow::new(t!("settings.restart.row"), move |_, cx| {
+    SettingRow::new(message!("settings.restart.row"), move |_, cx| {
         let settings = restart.clone();
         let allowed = reach_allowed(settings.read(cx), cx);
         let restarting = selected_connection(&settings, cx, |c| c.reconnect_deadline.is_some())
@@ -198,14 +197,11 @@ fn restart_row(this: &SettingsView, settings: &Entity<SettingsView>, cx: &App) -
                     .on_click(move |_, window, cx| confirm_restart(&settings, window, cx)),
             )
     })
-    .description(
-        if pending {
-            t!("settings.restart.pending_description")
-        } else {
-            t!("settings.restart.description")
-        }
-        .to_string(),
-    )
+    .description(if pending {
+        message!("settings.restart.pending_description")
+    } else {
+        message!("settings.restart.description")
+    })
 }
 
 impl Condr {

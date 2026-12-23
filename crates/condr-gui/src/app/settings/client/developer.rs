@@ -7,10 +7,10 @@ pub(in crate::app) fn developer_page(owner: &WeakEntity<Condr>) -> SettingsPage 
     SettingsPage::new(t!("settings.developer.title"))
         .group(
             SettingsGroup::new()
-                .title(t!("settings.developer.diagnostics"))
+                .title(message!("settings.developer.diagnostics"))
                 .item(
                     SettingRow::new(
-                        t!("settings.developer.fps_monitor"),
+                        message!("settings.developer.fps_monitor"),
                         condr_switch(
                             owner,
                             "fps-monitor",
@@ -20,12 +20,12 @@ pub(in crate::app) fn developer_page(owner: &WeakEntity<Condr>) -> SettingsPage 
                             |condr, enabled, cx| condr.set_fps_monitor(enabled, cx),
                         ),
                     )
-                    .description(t!("settings.developer.fps_monitor_description").to_string()),
+                    .description(message!("settings.developer.fps_monitor_description")),
                 ),
         )
         .group(
             SettingsGroup::new()
-                .title(t!("settings.developer.locations"))
+                .title(message!("settings.developer.locations"))
                 .item(location_row(
                     owner,
                     "settings.developer.application",
@@ -61,10 +61,10 @@ pub(in crate::app) fn developer_page(owner: &WeakEntity<Condr>) -> SettingsPage 
 /// has no button. Only this machine: the protocol carries no Server paths. `key` names
 /// the label's message and the button.
 fn location_row(owner: &WeakEntity<Condr>, key: &'static str, path: Option<PathBuf>) -> SettingRow {
-    let label = t!(key);
+    let label = message!(key);
     let Some(path) = path else {
         return SettingRow::new(label, |_, _| div())
-            .description(t!("settings.developer.unavailable").to_string());
+            .description(message!("settings.developer.unavailable"));
     };
     let description = SharedString::from(path.display().to_string());
     let owner = owner.clone();
@@ -81,7 +81,8 @@ fn location_row(owner: &WeakEntity<Condr>, key: &'static str, path: Option<PathB
                     let _ = owner.update(cx, |owner, cx| {
                         owner
                             .spawn_launch(
-                                t!("settings.developer.open_failed", location = label).into_owned(),
+                                t!("settings.developer.open_failed", location = label.shown)
+                                    .into_owned(),
                                 move || open_in::reveal(&path),
                                 cx,
                             )

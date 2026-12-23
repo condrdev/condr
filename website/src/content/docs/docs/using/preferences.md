@@ -8,9 +8,10 @@ Condr's graphical settings are organized by topic, covering appearance, sidebar 
 ## Settings page
 
 - **Opening Settings**: press `Cmd + ,` on macOS or `Ctrl + ,` on Windows and Linux, or click **Settings** at the bottom of the sidebar. Settings covers the entire main window; click **Back**, press `Esc`, or press the shortcut again to return.
+- **Searching**: type the name of a setting in the field at the top, where Settings opens, then press `Enter` or click a result to go to it. English names work in the Chinese interface too. `Cmd + F` on macOS or `Ctrl + F` on Windows and Linux returns to the field, and `Esc` clears it.
 - **Two sections**:
   - **App**: local client preferences, including appearance, sidebar, notifications, power, and shortcuts.
-  - **Device**: settings for the Device selected at the top of the section, including general options (default Shell, Shell Integration, startup), paired devices, Agent integrations, and Workspace repository settings.
+  - **Device**: settings for the Device selected at the top of the section, including general options (default Shell, Shell Integration, startup), network, paired devices, Agent integrations, and Workspace repository settings.
 
 ## Interface language
 

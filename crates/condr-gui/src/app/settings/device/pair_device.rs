@@ -51,10 +51,10 @@ pub(in crate::app) fn connections_group(
     };
     // No reset to defaults here: it would cut every device off at once.
     let mut group = SettingsGroup::new()
-        .title(t!("settings.connections.title"))
+        .title(message!("settings.connections.title"))
         .item(
             reachability_item(
-                t!("settings.connections.p2p"),
+                message!("settings.connections.p2p"),
                 allowed,
                 {
                     let settings = settings.clone();
@@ -69,11 +69,11 @@ pub(in crate::app) fn connections_group(
                 },
                 locked_switch("p2p", p2p),
             )
-            .description(t!("settings.connections.p2p_description").to_string()),
+            .description(message!("settings.connections.p2p_description")),
         )
         .item(
             reachability_item(
-                t!("settings.connections.direct"),
+                message!("settings.connections.direct"),
                 allowed,
                 {
                     let settings = settings.clone();
@@ -88,18 +88,18 @@ pub(in crate::app) fn connections_group(
                 },
                 locked_switch("tcp-listener", listening),
             )
-            .description(t!("settings.connections.direct_description").to_string()),
+            .description(message!("settings.connections.direct_description")),
         );
     if listening {
         group = group.item(
             SettingRow::text_field(
-                t!("settings.connections.listen"),
+                message!("settings.connections.listen"),
                 settings,
                 TextFieldId::Listen,
                 None,
                 !allowed,
             )
-            .description(t!("settings.connections.listen_description").to_string()),
+            .description(message!("settings.connections.listen_description")),
         );
     }
     if restart_pending(this, cx) {
@@ -218,7 +218,7 @@ pub(in crate::app) fn pairing_group(
         .unwrap_or(false);
     let settings = settings.clone();
     SettingsGroup::new()
-        .title(t!("settings.pair.title"))
+        .title(message!("settings.pair.title"))
         .item(lazy(move |window, cx| {
             pairing_card(&state, requesting, &settings, window, cx)
         }))
@@ -864,7 +864,7 @@ fn devices_group(this: &SettingsView, settings: &Entity<SettingsView>, cx: &App)
             (c.admin.clients.clone(), c.admin.connected_devices.clone())
         })
         .unwrap_or_default();
-    let mut group = SettingsGroup::new().title(t!("settings.devices.title"));
+    let mut group = SettingsGroup::new().title(message!("settings.devices.title"));
     if clients.is_empty() {
         return group.item(lazy(|_, cx| {
             div()
