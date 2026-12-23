@@ -366,7 +366,8 @@ pub(super) fn publish_terminal_frame(
     let clients = match clients {
         Some(clients) => clients,
         None => {
-            let full = TerminalViewFrame::Full(view_source.view());
+            let taken = view_source.taken_view();
+            let full = TerminalViewFrame::Full(taken.unwrap_or_else(|| view_source.view()));
             let mut state = state.lock().or_abort();
             if !state.terminal_is_current(pane_id, instance_id) {
                 return false;

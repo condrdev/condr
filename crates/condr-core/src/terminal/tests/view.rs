@@ -245,6 +245,83 @@ fn a_synchronized_update_holds_frames_until_it_ends_or_times_out() {
     assert_eq!(terminal.lock().unwrap().hold_remaining(), None);
 }
 
+/// A change reaches the terminal just before its revision is counted. A frame taken between
+/// the two still carries it; compared with that frame later, it would no longer be a change.
+#[test]
+fn a_frame_taken_before_a_changes_revision_is_counted_carries_the_change() {
+    let size = TerminalSize::new(4, 20);
+    let terminal = Arc::new(Mutex::new(terminal_showing(size, b"alpha beta")));
+    let revision = Arc::new(AtomicU64::new(1));
+    let source = source_for(&terminal, size, &revision);
+    let mut shown = frame_test_view(0, "");
+    let mut take = || {
+        let frame = source.take_frame();
+        let taken = frame.is_some();
+        if let Some(frame) = frame {
+            shown.apply_frame(frame).unwrap();
+        }
+        (taken, shown.clone())
+    };
+    assert!(take().0);
+
+    let start = TerminalPosition {
+        row: 0,
+        column: 0,
+        side: TerminalSide::Left,
+    };
+    terminal
+        .lock()
+        .unwrap()
+        .select_at(start, 0, TerminalSelectionUnit::Word);
+    assert!(take().1.selection.is_some());
+    terminal.lock().unwrap().select(None);
+    assert_eq!(take().1.selection, None);
+    terminal.lock().unwrap().write(b"!");
+    assert_eq!(take().1.cell(0, 10).unwrap().text, "!");
+
+    // The revisions counted late bring nothing new, and nothing changed takes no frame.
+    revision.fetch_add(3, Ordering::AcqRel);
+    assert!(!take().0);
+    assert!(!take().0);
+}
+
+/// A reader that starts again from the view last taken follows every later frame, a
+/// change made and undone since included.
+#[test]
+fn the_view_last_taken_holds_nothing_the_next_frame_has_yet_to_carry() {
+    let size = TerminalSize::new(4, 20);
+    let terminal = Arc::new(Mutex::new(terminal_showing(size, b"alpha beta")));
+    let revision = Arc::new(AtomicU64::new(1));
+    let source = source_for(&terminal, size, &revision);
+    let start = TerminalPosition {
+        row: 0,
+        column: 0,
+        side: TerminalSide::Left,
+    };
+    let select = |selected: bool| {
+        let mut terminal = terminal.lock().unwrap();
+        if selected {
+            terminal.select_at(start, 0, TerminalSelectionUnit::Word);
+        } else {
+            terminal.select(None);
+        }
+        revision.fetch_add(1, Ordering::AcqRel);
+    };
+    assert_eq!(source.taken_view(), None);
+    assert!(source.take_frame().is_some());
+
+    // Selected and cleared between two frames: neither says so, and the view must not either.
+    select(true);
+    assert_eq!(source.taken_view().unwrap().selection, None);
+    select(false);
+    assert!(source.take_frame().is_none());
+
+    let mut shown = source.taken_view().unwrap();
+    select(true);
+    shown.apply_frame(source.take_frame().unwrap()).unwrap();
+    assert!(shown.selection.is_some());
+}
+
 /// ADR 0051: once output stops, the monitor's idle checks compress the whole scrollback,
 /// step by step, and the history reads back the same.
 #[test]

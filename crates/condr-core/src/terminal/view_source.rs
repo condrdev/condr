@@ -109,6 +109,13 @@ impl TerminalViewSource {
         settle.reported(cursor, now)
     }
 
+    /// The view the frame last taken led to, for a reader whose own copy that frame does
+    /// not apply to. [`Self::view`] may already show a change the next frame has yet to
+    /// carry; undone before that frame, it would never be taken back.
+    pub fn taken_view(&self) -> Option<TerminalView> {
+        lock_pane(&self.damage_baseline).ok()?.clone()
+    }
+
     pub fn take_frame(&self) -> Option<TerminalViewFrame> {
         let mut terminal = lock_pane(&self.terminal).ok()?;
         // A synchronized update shows nothing until it ends or times out (ADR 0051).
@@ -125,15 +132,14 @@ impl TerminalViewSource {
         let mut view = terminal.view(size, revision, baseline.as_ref());
         drop(terminal);
         view.cursor = self.settled_cursor(view.cursor);
-        if baseline.as_ref().is_some_and(|baseline| {
-            revision <= baseline.revision
-                && (baseline.cursor != view.cursor
-                    || baseline.images != view.images
-                    || baseline.search != view.search)
-        }) {
-            // Nothing new arrived from the PTY, but the settled cursor moved, an
-            // animation turned a frame or a search found more: give that frame its own
-            // revision so clients accept it.
+        if baseline
+            .as_ref()
+            .is_some_and(|baseline| revision <= baseline.revision && *baseline != view)
+        {
+            // The settled cursor moved, an animation turned a frame, a search found more, or
+            // a change's own revision is not counted yet: `publish_view` runs once the
+            // terminal is unlocked. The baseline takes the change now, so this frame must
+            // carry it, under its own revision so clients accept it.
             revision = self.revision.fetch_add(1, Ordering::AcqRel) + 1;
             view.revision = revision;
         }
