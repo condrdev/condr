@@ -4,7 +4,10 @@ use crate::app::left_sidebar::SidebarEntries;
 use crate::app::settings::{InviteCopy, PAIRING_PHONE_MAX, SettingsPageId, SettingsTarget};
 use crate::app::window_view::{ContentPage, WindowScope};
 use gpui_kit::component::theme::ThemeMode;
-use gpui_kit::{App, Focusable as _};
+use gpui_kit::{App, Focusable as _, SharedString};
+
+/// A shell every machine the tests run on has.
+const TEST_SHELL: &str = if cfg!(windows) { "cmd" } else { "sh" };
 
 #[test]
 fn a_settings_draft_survives_failed_send_and_saved_feedback_stays_on_its_device() {
@@ -58,20 +61,36 @@ fn a_settings_draft_survives_failed_send_and_saved_feedback_stays_on_its_device(
         });
         select_server_shell(&settings_view, "nu".into(), cx);
     });
-    assert!(matches!(
-        receiver.try_recv(),
-        Ok(ClientMessage::Call(condr_core::protocol::Call {
-            id: 0,
-            request: condr_core::protocol::Request::Admin(
-                condr_core::protocol::AdminRequest::SetServerSetting(
-                    condr_core::protocol::SetServerSettings {
-                        setting: ServerSetting::Shell(shell),
-                    },
-                ),
-            ),
-            ..
-        })) if shell == "nu"
-    ));
+    let Ok(ClientMessage::Call(call)) = receiver.try_recv() else {
+        panic!("the draft goes as a Call");
+    };
+    let condr_core::protocol::Request::Admin(condr_core::protocol::AdminRequest::SetServerSetting(
+        request,
+    )) = call.request
+    else {
+        panic!("the Call stores a setting");
+    };
+    assert_eq!(request.setting, ServerSetting::Shell("nu".into()));
+    window.update(|window, cx| _ = window.draw(cx));
+    assert!(
+        window.debug_bounds("settings-saved-Shell").is_none(),
+        "saved only once the Server says so"
+    );
+    window.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            let generation = this.connection(1).unwrap().connect_generation;
+            this.handle_incoming(
+                1,
+                generation,
+                Incoming::Answer(condr_core::protocol::Answer::SetServerSetting {
+                    id: call.id,
+                    request,
+                    outcome: Ok(()),
+                }),
+                cx,
+            );
+        });
+    });
     window.update(|window, cx| _ = window.draw(cx));
     assert!(window.debug_bounds("settings-save-Shell").is_none());
     assert!(window.debug_bounds("settings-saved-Shell").is_some());
@@ -84,6 +103,61 @@ fn a_settings_draft_survives_failed_send_and_saved_feedback_stays_on_its_device(
     window.update(|window, cx| _ = window.draw(cx));
     assert!(window.debug_bounds("settings-save-Shell").is_some());
     assert!(window.debug_bounds("settings-saved-Shell").is_none());
+}
+
+/// ADR 0109: the Server refuses a shell that could start no Pane, and the field says why and
+/// keeps what was typed, unsaved, until it is put right.
+#[test]
+fn a_refused_shell_says_why_beside_its_field_and_stays_unsaved() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    window.update(|window, cx| view.update(cx, |this, cx| this.open_settings(window, cx)));
+    window.run_until_parked();
+    let settings_view = window.read(|app| view.read(app).settings.clone().unwrap());
+    window.update(|_, cx| select_settings_page(&settings_view, SettingsPageId::General, cx));
+    let refused = |window: &mut VisualTestContext| {
+        window.read(|app| settings_view.read(app).shell_refused.clone())
+    };
+    window.update(|window, cx| _ = window.draw(cx));
+    let field = window.debug_bounds("text-field-Shell").unwrap();
+    let long = std::env::temp_dir().join("condr-no-such-directory/".repeat(4));
+    let long = format!("{}/condr-no-such-shell", long.display());
+    for (shell, reason) in [
+        ("condr-no-such-shell -l", "condr-no-such-shell"),
+        ("condr-no-such-shell '\"-l", "quote"),
+        (long.as_str(), "condr-no-such-shell"),
+    ] {
+        let shell = SharedString::from(shell.to_owned());
+        window.update(|_, cx| select_server_shell(&settings_view, shell.clone(), cx));
+        assert_eq!(refused(window), None, "asked again");
+        assert!(wait_until_event_driven(window, |window| refused(window)
+            .is_some_and(|text| text.contains(reason))));
+        window.update(|window, cx| _ = window.draw(cx));
+        assert_eq!(window.read(|cx| server_shell(&settings_view, cx)), shell);
+        assert!(window.debug_bounds("settings-refused-Shell").is_some());
+        assert_eq!(
+            window.debug_bounds("text-field-Shell").unwrap().right(),
+            field.right(),
+            "{shell} leaves the field where it was"
+        );
+        assert!(window.debug_bounds("settings-save-Shell").is_some());
+        assert!(window.debug_bounds("settings-saved-Shell").is_none());
+    }
+    let shell = format!("{TEST_SHELL} -x");
+    window.update(|_, cx| select_server_shell(&settings_view, format!(" {shell} ").into(), cx));
+    assert!(wait_until_event_driven(window, |window| {
+        window.update(|window, cx| _ = window.draw(cx));
+        window.debug_bounds("settings-saved-Shell").is_some()
+    }));
+    assert_eq!(refused(window), None);
+    assert!(window.debug_bounds("settings-save-Shell").is_none());
+    assert_eq!(
+        window.read(|cx| server_shell(&settings_view, cx)),
+        shell,
+        "the field shows what the Server saved"
+    );
 }
 
 /// The Device section shows one Device at a time, under the picker, and none of a Device
@@ -640,10 +714,11 @@ fn the_terminal_settings_controls_drive_the_preferences_and_reset() {
     );
     window.update(|_, cx| select_settings_device(&settings_view, 1, cx));
     assert_eq!(window.read(|app| server_shell(&settings_view, app)), "");
-    window.update(|_, cx| select_server_shell(&settings_view, " nu ".into(), cx));
+    let typed = format!(" {TEST_SHELL} ");
+    window.update(|_, cx| select_server_shell(&settings_view, typed.clone().into(), cx));
     assert_eq!(
         window.read(|app| server_shell(&settings_view, app)),
-        " nu ",
+        typed,
         "the field keeps what was typed"
     );
     assert!(
@@ -651,7 +726,7 @@ fn the_terminal_settings_controls_drive_the_preferences_and_reset() {
             window.read(|app| {
                 view.read(app)
                     .connection(1)
-                    .is_some_and(|connection| connection.model.settings().shell == "nu")
+                    .is_some_and(|connection| connection.model.settings().shell == TEST_SHELL)
             })
         }),
         "the Server must store the trimmed shell and publish it"

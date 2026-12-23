@@ -16,7 +16,7 @@
 //! with a commit's Diff Pane beside it, Changes, Git History's commit files and a located
 //! file in Files, the
 //! left sidebar with its Device folded, Settings over the main window on a repository, on
-//! Appearance, on Sidebar and asking before it is left, in dark and light, First-run setup's
+//! Appearance, on Sidebar, with a shell refused and asking before it is left, in dark and light, First-run setup's
 //! steps, the sidebar
 //! without the rows Settings hides, and a finished download's toast. The website's screenshots come from the same window, in `website`.
 
@@ -1503,6 +1503,29 @@ fn git_graph(
     cx.update(|cx| apply_appearance(Appearance::Light, None, cx));
     shot(cx, window, directory, "05r-settings-sidebar-light");
     cx.update(|cx| apply_appearance(appearance, None, cx));
+    // Settings > General with a shell the Server refused (ADR 0109), by name and by a path
+    // long enough to wrap.
+    cx.update_window(window, |_, _, cx| {
+        settings_view.update(cx, |this, cx| {
+            this.go_to(SettingsTarget::Page(SettingsPageId::General), cx)
+        })
+    })
+    .unwrap();
+    let refuse = |cx: &mut VisualTestAppContext, shell: &'static str| {
+        cx.update(|cx| super::settings::select_server_shell(&settings_view, shell.into(), cx));
+        wait(cx, "the shell is refused", |app| {
+            settings_view.read(app).shell_refused.is_some()
+        });
+    };
+    in_chinese(cx, window, view, |cx| {
+        refuse(cx, r"cmdd /k %OneDrive%\Apps\Cmder\vendor\init.bat");
+        shot(cx, window, directory, "05r0-settings-shell-refused-zh")
+    });
+    refuse(
+        cx,
+        "/Users/someone/Library/Application-Support/Programs/nushell/bin/nu --login",
+    );
+    shot(cx, window, directory, "05r0-settings-shell-refused");
     // Settings > Agent integrations, the Condr Skill above the hooks (ADR 0105).
     cx.update_window(window, |_, _, cx| {
         settings_view.update(cx, |this, cx| {

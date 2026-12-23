@@ -3,6 +3,7 @@
 //! restarting it, which ends the connection that asked once the answer is on its way.
 
 use super::*;
+use condr_core::ShellError;
 use condr_core::protocol::{
     AdminCall, DeviceRevoked, Failure, Respond, RevokeDevice, SaveListen, SaveP2p,
     ServerClientInfo, ServerClients, ServerInvite, ServerStatus, kind,
@@ -257,6 +258,18 @@ fn store_setting(requester: &Requester, setting: ServerSetting) -> Result<bool, 
         && let Err(error) = condr_core::check_proxy_url(url)
     {
         return refuse(kind::INVALID, error);
+    }
+    if let ServerSetting::Shell(shell) = &setting
+        && !shell.is_empty()
+        && let Err(error) = condr_core::parse_shell(shell)
+    {
+        let message = error.to_string();
+        return Err(match error {
+            ShellError::UnclosedQuote => Failure::new(kind::UNCLOSED_QUOTE, message),
+            ShellError::NotFound(program) => {
+                Failure::new(kind::NOT_FOUND, message).with_detail("program", program)
+            }
+        });
     }
     let settings_write = Arc::clone(&state.lock().or_abort().settings_write);
     // Keep disk completion and the published value in the same order across clients,

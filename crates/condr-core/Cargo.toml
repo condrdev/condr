@@ -25,6 +25,7 @@ runtime = [
     "dep:portable-pty",
     "dep:regex-automata",
     "dep:sha2",
+    "dep:shell-words",
     "dep:sysinfo",
     "dep:toml",
     "dep:toml_edit",
@@ -45,6 +46,7 @@ relative-path.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2 = { workspace = true, optional = true }
+shell-words = { workspace = true, optional = true }
 smol_str.workspace = true
 sysinfo = { workspace = true, optional = true }
 toml = { workspace = true, optional = true }

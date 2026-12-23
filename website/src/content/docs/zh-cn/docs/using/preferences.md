@@ -55,13 +55,32 @@ command = ["code-insiders", "--reuse-window"]
 
 默认情况下，新建终端 Pane 使用系统默认 Shell，可通过以下方式修改：
 
-- **图形界面**：前往 **设置 › 通用**（Settings › General），在 **终端**（Terminal）区域的 Shell 框中输入目标 Shell 路径（例如 `/bin/zsh` 或 `/opt/homebrew/bin/fish`）。
+- **图形界面**：前往 **设置 › 通用**（Settings › General），在 **终端**（Terminal）区域的 Shell 框中输入目标 Shell（例如 `/opt/homebrew/bin/fish` 或 `zsh -l`）。找不到程序时，输入框旁会显示原因，且不会保存。
 - **配置文件**：在 `config.toml` 中写入：
 
 ```toml
 [server.terminal]
 shell = "/opt/homebrew/bin/fish"
 ```
+
+该值是一条命令行，Shell 可以带参数。例如 Windows 上的 Cmder：
+
+```toml
+[server.terminal]
+shell = 'cmd /k "%OneDrive%\Apps\Cmder\vendor\init.bat"'
+```
+
+macOS 上的登录 zsh：
+
+```toml
+[server.terminal]
+shell = "zsh -l"
+```
+
+- **引号**：含空格的参数需加引号。Windows 只识别双引号；macOS 与 Linux 遵循 POSIX shell 的引号规则。含空格的程序路径可以不加引号。
+- **变量**：Windows 展开 `%NAME%`；macOS 与 Linux 展开 `$NAME`、`${NAME}` 与开头的 `~`。未设置的变量保持原样。
+- **Shell 集成**：bash 以及 Windows 上的 PowerShell 带参数时不加载 Shell 集成，zsh 与 fish 不受影响。
+- **`cmd /k` 路径中的括号**：`cmd` 会去掉 `C:\Program Files (x86)\Cmder\vendor\init.bat` 这类路径两侧的引号，需在路径前加 `call`：`cmd /k call "C:\Program Files (x86)\Cmder\vendor\init.bat"`。
 
 终端的 [Shell 集成](/zh-cn/docs/using/terminal/#shell-集成)、查找与其他交互功能见 [终端](/zh-cn/docs/using/terminal/)。
 

@@ -52,11 +52,11 @@ GUI、Server 和 CLI 共用配置事务：在解析后的真实文件旁取得 `
 
 ### 终端 Shell
 
-`[server.terminal] shell` 指定 Server 在新终端里启动的程序，例如 `"nu"`、`"zsh"` 或 `"C:\\Program Files\\Git\\bin\\bash.exe"`。留空或不写时使用系统默认：Unix 取 `$SHELL`（不可执行时回退 passwd 记录），Windows 依次找 PATH 上的 `pwsh.exe`、`powershell.exe`，最后 `%ComSpec%`。
+`[server.terminal] shell` 是 Server 在新终端里启动的命令行（[ADR 0109](adr/0109-the-configured-shell-is-a-command-line.md)），例如 `"nu"`、`"zsh -l"` 或 `"C:\\Program Files\\Git\\bin\\bash.exe"`。`condr_core::parse_shell` 按 Server 所在系统的规则拆分并展开变量；从 Settings 保存时，Server 拒绝找不到程序或引号没有闭合的值。留空或不写时使用系统默认：Unix 取 `$SHELL`（不可执行时回退 passwd 记录），Windows 依次找 PATH 上的 `pwsh.exe`、`powershell.exe`，最后 `%ComSpec%`。
 
 这是每个 Server 各自的配置，存在该 Server 所在机器的 `config.toml` 里。Settings 的 Server 页先选 Server，再改 Shell；GUI 通过协议把值发给那台 Server，Server 写回自己的 `config.toml` 并广播新设置给所有 client。改动对下一个新终端生效，不必重启 Server；直接手改文件则需要重启 Server 才会读到。
 
-cwd 上报只对已知 shell 注入：Linux 上的 bash（wrapper rcfile）和 Windows 上的 pwsh / powershell（prompt hook）。其他 shell 正常启动，Pane 的 cwd 来自进程探测或 shell 自己发送的 OSC 7；OSC 7 接受空主机名、localhost 和本机主机名，拒绝其他机器的路径。
+cwd 上报只对已知 shell 注入：Unix 上的 bash（wrapper rcfile）和 Windows 上的 pwsh / powershell（prompt hook），且只在没有配置参数时。其他 shell 正常启动，Pane 的 cwd 来自进程探测或 shell 自己发送的 OSC 7；OSC 7 接受空主机名、localhost 和本机主机名，拒绝其他机器的路径。
 
 ### 两个二进制
 

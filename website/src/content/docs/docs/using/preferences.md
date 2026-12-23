@@ -55,13 +55,32 @@ command = ["code-insiders", "--reuse-window"]
 
 New terminal Panes use the system default Shell unless configured otherwise:
 
-- **Graphical interface**: open **Settings › General** and enter the target Shell path (such as `/bin/zsh` or `/opt/homebrew/bin/fish`) in the Shell field under **Terminal**.
+- **Graphical interface**: open **Settings › General** and enter the target Shell (such as `/opt/homebrew/bin/fish` or `zsh -l`) in the Shell field under **Terminal**. A program that cannot be found is reported beside the field and not saved.
 - **Configuration file**: add the following to `config.toml`:
 
 ```toml
 [server.terminal]
 shell = "/opt/homebrew/bin/fish"
 ```
+
+The value is a command line, so the Shell can take arguments. For example, Cmder on Windows:
+
+```toml
+[server.terminal]
+shell = 'cmd /k "%OneDrive%\Apps\Cmder\vendor\init.bat"'
+```
+
+A login zsh on macOS:
+
+```toml
+[server.terminal]
+shell = "zsh -l"
+```
+
+- **Quotes**: quote an argument that contains spaces. Windows recognizes double quotes only; macOS and Linux follow POSIX shell quoting. A program path with spaces works without quotes.
+- **Variables**: `%NAME%` expands on Windows; `$NAME`, `${NAME}` and a leading `~` expand on macOS and Linux. A variable that is not set stays as written.
+- **Shell integration**: bash, and PowerShell on Windows, start without Shell integration when given arguments. zsh and fish keep it.
+- **Parentheses in a `cmd /k` path**: `cmd` drops the quotes around a path such as `C:\Program Files (x86)\Cmder\vendor\init.bat`. Add `call` before it: `cmd /k call "C:\Program Files (x86)\Cmder\vendor\init.bat"`.
 
 For [Shell integration](/docs/using/terminal/#shell-integration), terminal find, and other terminal behavior, see [Terminal](/docs/using/terminal/).
 

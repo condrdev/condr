@@ -8,7 +8,7 @@ use crate::terminal::shell_integration::apply;
 fn integrated_shell(program: &str, home: &Path, zdotdir: Option<&Path>) -> Option<TerminalRuntime> {
     let program = which(program)?;
     let integration = install_shell_integration(&home.join("data")).unwrap();
-    let mut command = shell_command(&program);
+    let mut command = shell_command(&program, &[]);
     command.env("HOME", home);
     match zdotdir {
         Some(zdotdir) => command.env("ZDOTDIR", zdotdir),
@@ -17,7 +17,7 @@ fn integrated_shell(program: &str, home: &Path, zdotdir: Option<&Path>) -> Optio
     command.env_remove("XDG_DATA_DIRS");
     command.cwd(home);
     command.env("PWD", home);
-    let announces = apply(&mut command, &program, &integration);
+    let announces = apply(&mut command, &program, &[], &integration);
     let mut runtime = TerminalRuntime::spawn(command, TerminalSize::new(24, 120)).unwrap();
     runtime.announces = announces;
     Some(runtime)
@@ -79,7 +79,7 @@ fn the_scripts_install_once_per_content_and_a_missing_one_is_put_back() {
 
     std::fs::remove_file(directory.join("zsh/.zshenv")).unwrap();
     let mut command = CommandBuilder::new("zsh");
-    apply(&mut command, "zsh", &directory);
+    apply(&mut command, "zsh", &[], &directory);
     assert!(
         command.get_env("CONDR_USER_ZDOTDIR").is_none() && command.get_env("ZDOTDIR").is_none(),
         "zsh pointed at a directory without Condr's .zshenv would skip the person's files"
@@ -437,6 +437,41 @@ fn a_shell_starts_at_the_link_its_pane_was_opened_at() {
     assert_eq!(runtime.cwd_probe().cwd(), Some(link.clone()));
     let _ = std::fs::remove_file(link);
     let _ = std::fs::remove_dir_all(real);
+}
+
+/// ADR 0109: the configured shell is a command line, and arguments of the person's own
+/// leave zsh and fish their integration but not bash, whose rc file they would clash with.
+#[test]
+fn a_shell_starts_with_its_arguments_and_bash_then_gets_no_integration() {
+    let home = home("arguments");
+    let shell = "sh -c 'echo \"<$0|$1>\"; read _' one 'two three'";
+    let runtime =
+        TerminalRuntime::spawn_shell(&home, TerminalSize::new(24, 120), Some(shell), None).unwrap();
+    wait_for(&runtime, "<one|two three>");
+    let missing = TerminalRuntime::spawn_shell(
+        &home,
+        TerminalSize::new(24, 120),
+        Some("condr-no-such-shell -l"),
+        None,
+    );
+    let error = missing.err().unwrap().to_string();
+    assert!(
+        error.contains("can't find \"condr-no-such-shell\""),
+        "{error}"
+    );
+
+    let integration = install_shell_integration(&home.join("data")).unwrap();
+    for (program, integrated) in [("zsh", true), ("fish", true), ("bash", false)] {
+        let args = ["--login".to_owned()];
+        let mut command = shell_command(program, &args);
+        assert_eq!(
+            apply(&mut command, program, &args, &integration),
+            integrated,
+            "{program}"
+        );
+        assert_eq!(command.get_env("CONDR_BASH_INTEGRATION"), None);
+    }
+    let _ = std::fs::remove_dir_all(home);
 }
 
 #[test]

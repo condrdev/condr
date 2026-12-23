@@ -1,4 +1,5 @@
 use super::*;
+use condr_core::protocol::{AdminRequest, Failure, SetServerSettings, kind};
 use rust_i18n::t;
 
 /// How long "Saved" stays beside a field after its value went out.
@@ -31,12 +32,13 @@ impl TextField {
     }
 
     /// Takes the Server's `value` if it changed since the field last saw it and nothing
-    /// typed waits in the field; a staged or half-typed draft stays.
+    /// typed waits in the field, or it is what was typed; a staged or half-typed draft
+    /// stays.
     pub(super) fn follow(&mut self, value: SharedString) {
         if value == self.seen {
             return;
         }
-        if !self.dirty() {
+        if !self.dirty() || self.draft.trim() == value.as_ref() {
             self.draft = value.clone();
             self.committed = value.clone();
         }
@@ -68,6 +70,8 @@ pub(super) enum CommitOutcome {
     Unavailable,
     Staged,
     Queued,
+    /// The Server's answer says whether it is saved, see [`SettingsView::shell_answered`].
+    Asked,
 }
 
 impl CommitOutcome {
@@ -131,6 +135,7 @@ impl SettingsView {
                 Some(t!("settings.text_field.enter_host_port").into())
             }
             TextFieldId::ProxyUrl => self.proxy_url_refused.clone(),
+            TextFieldId::Shell => self.shell_refused.clone(),
             _ => None,
         }
     }
@@ -141,13 +146,20 @@ impl SettingsView {
         let draft = self.field(id).draft.clone();
         let outcome = match id {
             TextFieldId::Shell => {
+                self.shell_refused = None;
                 let key = self.selected_device;
-                let setting = ServerSetting::Shell(draft.to_string());
-                let queued = self
+                let request = AdminRequest::SetServerSetting(SetServerSettings {
+                    setting: ServerSetting::Shell(draft.to_string()),
+                });
+                let sent = self
                     .owner
-                    .update(cx, |owner, _| owner.set_server_setting(key, setting))
+                    .update(cx, |owner, _| owner.server_admin(key, request))
                     .unwrap_or(false);
-                CommitOutcome::from_queued(queued)
+                if sent {
+                    CommitOutcome::Asked
+                } else {
+                    CommitOutcome::Unavailable
+                }
             }
             TextFieldId::Listen => self.commit_listen(cx),
             TextFieldId::ProxyUrl => self.commit_proxy_url(cx),
@@ -155,23 +167,59 @@ impl SettingsView {
         self.saved = None;
         self._saved_clear = None;
         match outcome {
-            CommitOutcome::Invalid | CommitOutcome::Unavailable => {}
+            CommitOutcome::Invalid | CommitOutcome::Unavailable | CommitOutcome::Asked => {}
             CommitOutcome::Staged => self.field_mut(id).committed = draft,
             CommitOutcome::Queued => {
                 self.field_mut(id).committed = draft;
-                self.saved = Some(id);
-                self._saved_clear = Some(cx.spawn(async move |this, cx| {
-                    cx.background_executor().timer(SAVED_HINT).await;
-                    let _ = this.update(cx, |this, cx| {
-                        if this.saved == Some(id) {
-                            this.saved = None;
-                            cx.notify();
-                        }
-                    });
-                }));
+                self.show_saved(id, cx);
             }
         }
         cx.notify();
+    }
+
+    fn show_saved(&mut self, id: TextFieldId, cx: &mut Context<Self>) {
+        self.saved = Some(id);
+        self._saved_clear = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SAVED_HINT).await;
+            let _ = this.update(cx, |this, cx| {
+                if this.saved == Some(id) {
+                    this.saved = None;
+                    cx.notify();
+                }
+            });
+        }));
+    }
+
+    /// The Server of `key` answered `shell` (ADR 0109). Says whether the field took it: it
+    /// still shows that Device's `shell`, and a refusal is about what was typed.
+    pub(super) fn shell_answered(
+        &mut self,
+        key: ConnectionKey,
+        shell: &str,
+        outcome: &Result<(), Failure>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let shell = shell.trim();
+        if key != self.selected_device || self.shell.draft.trim() != shell {
+            return false;
+        }
+        match outcome {
+            Ok(()) => {
+                self.shell.draft = shell.to_owned().into();
+                self.shell.committed = self.shell.draft.clone();
+                self.show_saved(TextFieldId::Shell, cx);
+            }
+            Err(failure) if failure.is(kind::UNCLOSED_QUOTE) => {
+                self.shell_refused = Some(t!("settings.text_field.unclosed_quote").into());
+            }
+            Err(failure) if let Some(program) = failure.details.get("program") => {
+                self.shell_refused =
+                    Some(t!("settings.text_field.program_not_found", program = program).into());
+            }
+            Err(_) => return false,
+        }
+        cx.notify();
+        true
     }
 }
 
@@ -208,7 +256,16 @@ impl SettingRow {
                 .gap_2()
                 .items_center()
                 .when_some(refusal, |row, refusal| {
-                    row.child(div().text_sm().text_color(cx.theme().danger).child(refusal))
+                    // One naming a long path wraps instead of pushing the field out.
+                    row.child(
+                        div()
+                            .debug_selector(move || format!("settings-refused-{id:?}"))
+                            .max_w_48()
+                            .text_sm()
+                            .text_right()
+                            .text_color(cx.theme().danger)
+                            .child(refusal),
+                    )
                 })
                 .when(unsent, |row| {
                     row.child(
@@ -233,6 +290,7 @@ impl SettingRow {
                 .child(
                     div()
                         .id(SharedString::from(format!("text-field-{id:?}")))
+                        .debug_selector(move || format!("text-field-{id:?}"))
                         .when(locked, |field| {
                             field.tooltip(|window, cx| {
                                 Tooltip::new(reachability_locked()).build(window, cx)

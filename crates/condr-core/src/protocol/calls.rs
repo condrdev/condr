@@ -184,8 +184,11 @@ pub mod kind {
     pub const DENIED: &str = "denied";
     /// A value the Server does not take: a listen address, a proxy URL, a setting too long.
     pub const INVALID: &str = "invalid";
-    /// What the request names is not there, such as a paired Device.
+    /// What the request names is not there, such as a paired Device, or the `program` of a
+    /// shell (ADR 0109).
     pub const NOT_FOUND: &str = "not_found";
+    /// A shell whose command line has a quote left open (ADR 0109).
+    pub const UNCLOSED_QUOTE: &str = "unclosed_quote";
     /// What the request needs is off, such as an invite with neither Direct nor
     /// Peer-to-peer.
     pub const UNAVAILABLE: &str = "unavailable";

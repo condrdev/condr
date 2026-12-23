@@ -278,6 +278,12 @@ settings:
     enter_host_port:
       en: Enter host:port
       zh-CN: 请输入 host:port
+    program_not_found:
+      en: Can't find "%{program}"
+      zh-CN: 找不到程序“%{program}”
+    unclosed_quote:
+      en: Unclosed quote
+      zh-CN: 引号没有闭合
     save:
       en: Save
       zh-CN: 保存

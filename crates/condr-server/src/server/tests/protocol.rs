@@ -426,8 +426,12 @@ fn tcp_reconnect_bootstraps_authoritative_agent_and_git_state() {
     let _ = std::fs::remove_dir_all(temp);
 }
 
+/// A shell every machine the tests run on has.
+const SHELL: &str = if cfg!(windows) { "cmd" } else { "sh" };
+
 #[test]
 fn server_settings_are_stored_published_and_reloaded() {
+    let shell = format!("{SHELL} -x");
     let directory = std::env::temp_dir().join(format!(
         "condr-server-settings-{}-{}",
         std::process::id(),
@@ -476,7 +480,7 @@ fn server_settings_are_stored_published_and_reloaded() {
         &mut stream,
         &ClientMessage::SetServerSettings {
             server_id,
-            setting: condr_core::protocol::ServerSetting::Shell("  nu ".into()),
+            setting: condr_core::protocol::ServerSetting::Shell(format!("  {SHELL} -x ")),
         },
     )
     .unwrap();
@@ -518,7 +522,7 @@ fn server_settings_are_stored_published_and_reloaded() {
     else {
         unreachable!()
     };
-    assert_eq!(settings.shell, "nu", "the Server stores the trimmed value");
+    assert_eq!(settings.shell, shell, "the Server stores the trimmed value");
 
     let text = std::fs::read_to_string(&config_path).unwrap();
     assert!(text.starts_with("# keep me\n"), "comments survive: {text}");
@@ -527,12 +531,12 @@ fn server_settings_are_stored_published_and_reloaded() {
         "other keys survive: {text}"
     );
     assert!(
-        text.contains("shell = \"nu\""),
+        text.contains(&format!("shell = \"{shell}\"")),
         "the shell is written: {text}"
     );
 
     let reconnected = ClientConnection::connect(&endpoint, "test").unwrap();
-    assert_eq!(reconnected.bootstrap().unwrap().settings.shell, "nu");
+    assert_eq!(reconnected.bootstrap().unwrap().settings.shell, shell);
     drop(reconnected);
     drop(stream);
     handle.stop();
@@ -550,7 +554,7 @@ fn server_settings_are_stored_published_and_reloaded() {
     let restarted = ClientConnection::connect(&endpoint, "test").unwrap();
     assert_eq!(
         restarted.bootstrap().unwrap().settings.shell,
-        "nu",
+        shell,
         "a restarted Server reads the file back: {}",
         std::fs::read_to_string(&config_path).unwrap()
     );
@@ -610,8 +614,19 @@ fn only_a_local_connection_changes_the_proxy_and_one_field_leaves_the_others() {
         .unwrap_err()
         .contains("local or SSH")
     );
-    let settings = set(&mut paired, server_id, ServerSetting::Shell("fish".into())).unwrap();
-    assert_eq!(settings.shell, "fish");
+    // A shell that could start no Pane is not saved (ADR 0109).
+    for (shell, reason) in [
+        (
+            "condr-no-such-shell -l",
+            "can't find \"condr-no-such-shell\"",
+        ),
+        ("condr-no-such-shell \"-l", "unclosed quote"),
+    ] {
+        let refused = set(&mut paired, server_id, ServerSetting::Shell(shell.into()));
+        assert_eq!(refused.unwrap_err(), reason);
+    }
+    let settings = set(&mut paired, server_id, ServerSetting::Shell(SHELL.into())).unwrap();
+    assert_eq!(settings.shell, SHELL);
     assert_eq!(settings.proxy, ProxySetting::default());
     let on = settings.shell_integration;
     let settings = set(&mut paired, server_id, ServerSetting::ShellIntegration(!on)).unwrap();
@@ -635,7 +650,7 @@ fn only_a_local_connection_changes_the_proxy_and_one_field_leaves_the_others() {
         ServerSetting::ProxyMode(ProxyMode::Manual),
     )
     .unwrap();
-    assert_eq!(settings.shell, "fish", "one field leaves the others");
+    assert_eq!(settings.shell, SHELL, "one field leaves the others");
     let settings = set(
         &mut stream,
         server_id,

@@ -1,4 +1,5 @@
 use super::*;
+use crate::agent::discovery::executable_file;
 
 /// What PowerShell on Windows runs after its profile: a prompt hook that reports the
 /// directory with OSC 9;9, then the shell integration when the Server turned it on (ADR
@@ -119,6 +120,151 @@ pub fn default_shell_program() -> String {
     CommandBuilder::new_default_prog().get_shell()
 }
 
+/// Why the configured shell cannot start.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ShellError {
+    UnclosedQuote,
+    /// No such program, by the name the line gives it.
+    NotFound(String),
+}
+
+impl std::fmt::Display for ShellError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::UnclosedQuote => formatter.write_str("unclosed quote"),
+            Self::NotFound(program) => write!(formatter, "can't find \"{program}\""),
+        }
+    }
+}
+
+/// The program and arguments of `[server.terminal] shell`, a command line (ADR 0109).
+pub fn parse_shell(line: &str) -> Result<(String, Vec<String>), ShellError> {
+    // What a Pane's shell starts with, which on Windows is newer than this process's own.
+    let environment = CommandBuilder::new_default_prog();
+    split_shell(
+        line,
+        cfg!(windows),
+        |name| Some(environment.get_env(name)?.to_str()?.to_owned()),
+        |program| is_program(program, &environment),
+    )
+}
+
+/// [`parse_shell`] by either platform's rules: Windows quotes with `"` alone and expands
+/// `%NAME%`; Unix quotes as a POSIX shell does and expands `$NAME`, `${NAME}` and a
+/// leading `~`.
+fn split_shell(
+    line: &str,
+    windows: bool,
+    variable: impl Fn(&str) -> Option<String>,
+    is_program: impl Fn(&str) -> bool,
+) -> Result<(String, Vec<String>), ShellError> {
+    // A program's path is taken as written, whatever is in it.
+    if is_program(line) {
+        return Ok((line.to_owned(), Vec::new()));
+    }
+    let words = if windows {
+        split_windows(line)
+    } else {
+        shell_words::split(line).ok()
+    }
+    .ok_or(ShellError::UnclosedQuote)?;
+    // Expanded once split, so a value with spaces stays in its word.
+    let mut program = words
+        .iter()
+        .map(|word| expand(word, windows, &variable))
+        .collect::<Vec<_>>();
+    // An unquoted path with spaces is several words; the first of them that name a program
+    // are it, as `CreateProcess` has it.
+    let Some(count) = (1..=program.len()).find(|&count| is_program(&program[..count].join(" ")))
+    else {
+        return Err(ShellError::NotFound(
+            program.into_iter().next().unwrap_or_default(),
+        ));
+    };
+    let args = program.split_off(count);
+    Ok((program.join(" "), args))
+}
+
+/// `None` for an unclosed quote. A backslash is only ever a path's.
+fn split_windows(line: &str) -> Option<Vec<String>> {
+    let mut words = Vec::new();
+    let mut word: Option<String> = None;
+    let mut quoted = false;
+    for character in line.chars() {
+        if character == '"' {
+            quoted = !quoted;
+            word.get_or_insert_default();
+        } else if character.is_ascii_whitespace() && !quoted {
+            words.extend(word.take());
+        } else {
+            word.get_or_insert_default().push(character);
+        }
+    }
+    words.extend(word);
+    (!quoted).then_some(words)
+}
+
+/// `word` with its variables' values; one that is not set stays as written.
+fn expand(word: &str, windows: bool, variable: &impl Fn(&str) -> Option<String>) -> String {
+    let mut expanded = String::new();
+    let mut rest = word;
+    if !windows
+        && (word == "~" || word.starts_with("~/"))
+        && let Some(home) = variable("HOME")
+    {
+        expanded.push_str(&home);
+        rest = &word[1..];
+    }
+    let sigil = if windows { '%' } else { '$' };
+    while let Some(start) = rest.find(sigil) {
+        expanded.push_str(&rest[..start]);
+        let after = &rest[start + 1..];
+        let (name, behind) = if windows {
+            after.split_once('%')
+        } else if let Some(braced) = after.strip_prefix('{') {
+            braced.split_once('}')
+        } else {
+            let part = |c: char| c.is_ascii_alphanumeric() || c == '_';
+            Some(after.split_at(after.find(|c| !part(c)).unwrap_or(after.len())))
+        }
+        .unwrap_or_default();
+        if let Some(value) = variable(name) {
+            expanded.push_str(&value);
+            rest = behind;
+        } else {
+            expanded.push(sigil);
+            rest = after;
+        }
+    }
+    expanded + rest
+}
+
+/// Whether the terminal library finds `program`: a path, or a name on the Pane's PATH,
+/// which on Windows may go without its extension.
+fn is_program(program: &str, environment: &CommandBuilder) -> bool {
+    let extensions = if cfg!(windows) {
+        environment
+            .get_env("PATHEXT")
+            .and_then(|extensions| extensions.to_str())
+            .unwrap_or(".EXE")
+    } else {
+        ""
+    };
+    let found = |path: PathBuf| {
+        executable_file(&path)
+            || extensions
+                .split(';')
+                .filter_map(|extension| extension.strip_prefix('.'))
+                .any(|extension| executable_file(&path.with_extension(extension)))
+    };
+    if Path::new(program).is_absolute() {
+        return found(program.into());
+    }
+    environment.get_env("PATH").is_some_and(|path| {
+        std::env::split_paths(path).any(|directory| found(directory.join(program)))
+    })
+}
+
 /// A Server started by the app inherits launchd's environment, which names no locale, so
 /// the shell would fall back to C and mangle UTF-8 input. Name the system locale the way
 /// Terminal.app does, or only the UTF-8 encoding when that locale is not installed (an
@@ -231,28 +377,35 @@ pub(super) fn shell_name(program: &str) -> String {
 
 /// Whether [`shell_command`] hooks this shell's prompt to report its directory with
 /// OSC 9;9 at every prompt, after its profile: PowerShell on Windows (ADR 0059).
-pub(super) fn prompt_reports_cwd(program: &str) -> bool {
-    cfg!(windows) && matches!(shell_name(program).as_str(), "pwsh" | "powershell")
+pub(super) fn prompt_reports_cwd(program: &str, args: &[String]) -> bool {
+    cfg!(windows)
+        && args.is_empty()
+        && matches!(shell_name(program).as_str(), "pwsh" | "powershell")
 }
 
 /// The interactive shell command, with cwd reporting for the shells we know how to
 /// hook: bash through a wrapper rc file, PowerShell on Windows through a prompt hook.
-/// Any other shell starts plain.
-pub(super) fn shell_command(program: &str) -> CommandBuilder {
+/// Any other shell starts plain, and so does one with arguments of its own, which the
+/// hooks' would clash with (ADR 0109).
+pub(super) fn shell_command(program: &str, args: &[String]) -> CommandBuilder {
     match shell_name(program).as_str() {
         #[cfg(unix)]
-        "bash" => {
+        "bash" if args.is_empty() => {
             let mut command = CommandBuilder::new("/bin/sh");
             command.args(["-c", BASH_RC_WRAPPER, "condr-shell", program]);
             command
         }
         #[cfg(windows)]
-        "pwsh" | "powershell" => {
+        "pwsh" | "powershell" if args.is_empty() => {
             let mut command = CommandBuilder::new(program);
             command.args(["-NoLogo", "-NoExit", "-Command", WINDOWS_POWERSHELL_HOOK]);
             command
         }
-        _ => CommandBuilder::new(program),
+        _ => {
+            let mut command = CommandBuilder::new(program);
+            command.args(args);
+            command
+        }
     }
 }
 
@@ -273,13 +426,156 @@ mod shell_tests {
 
     #[test]
     fn unknown_shells_start_without_extra_arguments() {
-        assert_eq!(shell_command("fish").get_argv(), &["fish"]);
+        assert_eq!(shell_command("fish", &[]).get_argv(), &["fish"]);
+    }
+
+    #[test]
+    fn a_shell_with_arguments_starts_as_written() {
+        for program in ["bash", "pwsh", "cmd"] {
+            let command = shell_command(program, &["-x".into(), "a b".into()]);
+            assert_eq!(command.get_argv(), &[program, "-x", "a b"]);
+            assert!(!prompt_reports_cwd(program, &["-x".into()]));
+        }
+    }
+
+    /// `line` split by one platform's rules, where `programs` exist and `HOME`, `NAME` and
+    /// `OneDrive` are set.
+    fn split(
+        line: &str,
+        windows: bool,
+        programs: &[&str],
+    ) -> Result<(String, Vec<String>), ShellError> {
+        split_shell(
+            line,
+            windows,
+            |name| {
+                let value = match name {
+                    "HOME" => "/home/me",
+                    "NAME" => "a b",
+                    "OneDrive" => r"C:\Users\me\OneDrive - Acme",
+                    _ => return None,
+                };
+                Some(value.to_owned())
+            },
+            |program| programs.contains(&program),
+        )
+    }
+
+    fn words(program: &str, args: &[&str]) -> Result<(String, Vec<String>), ShellError> {
+        Ok((
+            program.to_owned(),
+            args.iter().map(|&arg| arg.to_owned()).collect(),
+        ))
+    }
+
+    #[test]
+    fn a_windows_command_line_splits_on_double_quotes_and_expands_percent_names() {
+        // A value with spaces stays one argument, quoted or not.
+        for line in [
+            r"cmd /k %OneDrive%\Cmder\init.bat",
+            r#"cmd /k "%OneDrive%\Cmder\init.bat""#,
+        ] {
+            assert_eq!(
+                split(line, true, &["cmd"]),
+                words(
+                    "cmd",
+                    &["/k", r"C:\Users\me\OneDrive - Acme\Cmder\init.bat"]
+                )
+            );
+        }
+        let bash = r"C:\Program Files\Git\bin\bash.exe";
+        assert_eq!(split(bash, true, &[bash]), words(bash, &[]));
+        for line in [
+            format!("{bash} --login -i"),
+            format!("\"{bash}\" --login -i"),
+        ] {
+            assert_eq!(
+                split(&line, true, &[bash]),
+                words(bash, &["--login", "-i"]),
+                "{line}"
+            );
+        }
+        assert_eq!(
+            split(
+                r#"cmd "C:\dir\" "" 'x y' 100% %NOPE% $HOME ~"#,
+                true,
+                &["cmd"]
+            ),
+            words(
+                "cmd",
+                &[r"C:\dir\", "", "'x", "y'", "100%", "%NOPE%", "$HOME", "~"]
+            )
+        );
+        assert_eq!(
+            split(r#"cmd /k "C:\a b"#, true, &["cmd"]),
+            Err(ShellError::UnclosedQuote)
+        );
+    }
+
+    #[test]
+    fn a_unix_command_line_splits_as_a_shell_does_and_expands_dollar_names() {
+        assert_eq!(split("zsh -l", false, &["zsh"]), words("zsh", &["-l"]));
+        assert_eq!(
+            split(
+                "~/bin/fish --init-command 'cd ~'",
+                false,
+                &["/home/me/bin/fish"]
+            ),
+            words("/home/me/bin/fish", &["--init-command", "cd ~"])
+        );
+        assert_eq!(
+            split(
+                r"sh $NAME ${NAME}s $NOPE ${NOPE} $1 $(x) a\ b %NAME% x~",
+                false,
+                &["sh"]
+            ),
+            words(
+                "sh",
+                &[
+                    "a b", "a bs", "$NOPE", "${NOPE}", "$1", "$(x)", "a b", "%NAME%", "x~"
+                ]
+            )
+        );
+        let spaced = "/Applications/My Shell/zsh";
+        assert_eq!(split(spaced, false, &[spaced]), words(spaced, &[]));
+        assert_eq!(
+            split("/opt/it's/zsh", false, &["/opt/it's/zsh"]),
+            words("/opt/it's/zsh", &[]),
+            "a path that exists is no command line"
+        );
+        assert_eq!(
+            split("zsh -c 'x", false, &["zsh"]),
+            Err(ShellError::UnclosedQuote)
+        );
+    }
+
+    #[test]
+    fn a_line_without_a_program_names_what_is_missing() {
+        assert_eq!(
+            split("zhs -l", false, &["zsh"]),
+            Err(ShellError::NotFound("zhs".into()))
+        );
+        let missing = "condr-no-such-shell --flag";
+        assert_eq!(
+            parse_shell(missing),
+            Err(ShellError::NotFound("condr-no-such-shell".into()))
+        );
+        // The platform's own shell, by name and by path.
+        let name = if cfg!(windows) { "cmd" } else { "sh" };
+        assert_eq!(parse_shell(&format!("{name} -x")), words(name, &["-x"]));
+        let path = std::env::current_exe().unwrap().display().to_string();
+        assert_eq!(parse_shell(&path), words(&path, &[]));
+        let directory = std::env::temp_dir().display().to_string();
+        assert!(
+            parse_shell(&directory).is_err(),
+            "a directory is no program"
+        );
     }
 
     #[cfg(unix)]
     #[test]
     fn bash_is_wrapped_for_cwd_reporting() {
-        let command = shell_command("/usr/local/bin/bash");
+        let command = shell_command("/usr/local/bin/bash", &[]);
         let argv = command.get_argv();
         assert_eq!(argv[0], "/bin/sh");
         assert_eq!(argv.last().unwrap(), "/usr/local/bin/bash");
@@ -292,12 +588,12 @@ mod shell_tests {
             "pwsh.exe",
             r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
         ] {
-            let command = shell_command(program);
+            let command = shell_command(program, &[]);
             let argv = command.get_argv();
             assert_eq!(argv[0], program);
             assert_eq!(argv.last().unwrap(), WINDOWS_POWERSHELL_HOOK);
         }
-        assert_eq!(shell_command("cmd.exe").get_argv(), &["cmd.exe"]);
+        assert_eq!(shell_command("cmd.exe", &[]).get_argv(), &["cmd.exe"]);
     }
 
     #[test]

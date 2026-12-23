@@ -13,8 +13,9 @@ pub(in crate::app) fn server_shell(settings: &Entity<SettingsView>, cx: &App) ->
     settings.read(cx).shell.draft.clone()
 }
 
-/// What typing a shell and leaving the field does; tests call it without the widget.
-#[cfg(all(test, feature = "test-support"))]
+/// What typing a shell and leaving the field does; tests and the screenshots call it without
+/// the widget.
+#[cfg(all(feature = "test-support", any(test, target_os = "macos")))]
 pub(in crate::app) fn select_server_shell(
     settings: &Entity<SettingsView>,
     shell: SharedString,

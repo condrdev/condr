@@ -231,8 +231,14 @@ impl Condr {
             Answer::RevokeDevice { outcome, .. } => {
                 self.admin_answered(index, outcome.map(AdminResponse::RevokeDevice), cx)
             }
-            Answer::SetServerSetting { outcome, .. } => {
-                self.admin_answered(index, outcome.map(AdminResponse::SetServerSetting), cx)
+            Answer::SetServerSetting {
+                request, outcome, ..
+            } => {
+                self.setting_answered(key, &request.setting, outcome, cx);
+                IncomingEffect {
+                    notify: true,
+                    ..IncomingEffect::default()
+                }
             }
             Answer::StopServer { outcome, .. } => {
                 self.admin_answered(index, outcome.map(AdminResponse::StopServer), cx)

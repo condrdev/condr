@@ -87,8 +87,9 @@ pub fn save_listen(path: &std::path::Path, listen: Option<std::net::SocketAddr>)
     )
 }
 
-/// `[server.terminal] shell` from the Server's `config.toml`, blank when unset or the
-/// file is missing or malformed. Read once at startup; hand edits need a restart.
+/// `[server.terminal] shell`, a command line (ADR 0109), from the Server's `config.toml`,
+/// blank when unset or the file is missing or malformed. Read once at startup; hand edits
+/// need a restart.
 pub(super) fn load_shell(path: Option<&std::path::Path>) -> String {
     path.and_then(|path| {
         condr_core::read_config_value(path, &["server", "terminal"], "shell")

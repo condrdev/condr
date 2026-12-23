@@ -1,5 +1,7 @@
 # PowerShell and Git Bash on Windows Get Shell Integration
 
+> ADR 0109 lets the configured shell have arguments; PowerShell and Git Bash with any get no integration.
+
 Status: accepted 2026-11-30. Amends ADR 0055, whose integration no Windows shell had, and ADR 0072. cmd, WSL's `bash.exe` and PowerShell on another system still get none.
 
 ADR 0055 left Windows out, so a Pane on a Windows Server had no prompt jumps and no long-command notifications. PowerShell is the shell a Windows Pane starts by default, and Git Bash the one people most often set instead. Both now get integration. Under ConPTY, a prompt mark must not start a fresh line the console behind ConPTY does not know of, or the two would disagree on where the cursor is: `133;A` starts one in libghostty-vt and not in the console. Git Bash's marks use `133;P;k=i`, as bash does under ble.sh. PowerShell's must also send nothing the console does not know: after any other OSC, `777` and `133;P` among them, the console asks the terminal where the cursor is and waits up to half a second; an answer that comes later is taken as the answer to its next question, and puts the cursor back where it was, at the start of a new Pane's first prompt until something is typed (2026-12-04). So PowerShell starts the fresh line itself and then sends `133;A`, which the console knows. Either way libghostty-vt keeps its default of a prompt the shell does not redraw on a resize.

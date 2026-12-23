@@ -132,6 +132,8 @@ toml_edit = "0.25"
 uuid = "1"
 notify = "9"
 portable-pty = "0.9.0"
+# Splits the configured shell as a POSIX shell would (ADR 0109); portable-pty builds it.
+shell-words = "1.1"
 sysinfo = "0.37"
 # The Companion's one library (ADR 0039): Swift and Kotlin bindings from proc macros.
 uniffi = "0.33"

@@ -112,10 +112,10 @@ pub use terminal::{
 #[cfg(feature = "runtime")]
 pub use terminal::{
     CURSOR_POSITION_SETTLE, CommandBuilder, FinishedCommand, LONG_COMMAND, PaneEnvironment,
-    ShellReadiness, TERMINAL_IDLE_CHECK, TerminalAgentProbe, TerminalCwdProbe, TerminalImage,
-    TerminalLaunchProbe, TerminalNoticeBatch, TerminalNoticeProbe, TerminalNotification,
-    TerminalRuntime, TerminalViewSource, clone_command, default_shell_program,
-    install_shell_integration, script_command, script_program,
+    ShellError, ShellReadiness, TERMINAL_IDLE_CHECK, TerminalAgentProbe, TerminalCwdProbe,
+    TerminalImage, TerminalLaunchProbe, TerminalNoticeBatch, TerminalNoticeProbe,
+    TerminalNotification, TerminalRuntime, TerminalViewSource, clone_command,
+    default_shell_program, install_shell_integration, parse_shell, script_command, script_program,
 };
 
 pub const APP_NAME: &str = "Condr";

@@ -264,7 +264,7 @@ shell_integration = true
 
 | 键 | 类型 | 默认值 | 说明 |
 | :--- | :--- | :--- | :--- |
-| `shell` | path | 空 | 新 Pane 启动的默认 Shell 路径。留空时，Unix 读取 `$SHELL`，Windows 依次查找 `pwsh.exe`、`powershell.exe` 与 `%ComSpec%`。 |
+| `shell` | string | 空 | 新 Pane 启动默认 Shell 的命令行：程序的路径或名称，可带参数。引号与变量规则见 [默认 Shell](/zh-cn/docs/using/preferences/#默认-shell)。留空时，Unix 读取 `$SHELL`，Windows 依次查找 `pwsh.exe`、`powershell.exe` 与 `%ComSpec%`。 |
 | `shell_integration` | bool | `true` | 为 zsh、bash、fish 以及 Windows 上的 PowerShell 与 Git Bash 加载 [Shell 集成](/zh-cn/docs/using/terminal/#shell-集成)，对之后新建的 Pane 生效 |
 
 在 **设置 › 通用** 中修改默认 Shell 会立即对后续新建的 Pane 生效，无需重启 Server。

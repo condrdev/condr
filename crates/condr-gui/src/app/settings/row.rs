@@ -318,7 +318,8 @@ impl SettingRow {
                 if vertical {
                     label.w_full()
                 } else {
-                    label.flex_1().max_w_3_5()
+                    // Wraps rather than push a wide control out of the row.
+                    label.flex_1().min_w_0().max_w_3_5()
                 }
             })
             .child(Label::new(self.title.shown).text_sm())

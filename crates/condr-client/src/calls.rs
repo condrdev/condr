@@ -66,7 +66,7 @@ impl CallTable {
         };
         match message {
             Some(message) => {
-                if call.id != 0 {
+                if call.id != 0 && (self.calls || !compat::answered_by_nothing(&call.request)) {
                     self.pending().insert(call.id, InFlight::new(call.request));
                 }
                 Ok(message)
@@ -471,6 +471,29 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    /// compat(0.3.3): that Server answers a stored setting with nothing, so none waits to
+    /// take the error another admin command is refused with.
+    #[test]
+    fn a_0_3_3_server_leaves_no_setting_in_flight() {
+        use condr_core::protocol::{AdminRequest, ServerSetting, SetServerSettings};
+        let setting = || Call {
+            request: AdminRequest::SetServerSetting(SetServerSettings {
+                setting: ServerSetting::Shell("zsh".into()),
+            })
+            .into(),
+            ..old_file(3)
+        };
+        let table = CallTable::new(&welcome(false));
+        assert!(matches!(
+            table.send(setting()),
+            Ok(ClientMessage::SetServerSettings { .. })
+        ));
+        assert!(table.pending().is_empty());
+        let table = CallTable::new(&welcome(true));
+        assert!(matches!(table.send(setting()), Ok(ClientMessage::Call(_))));
+        assert_eq!(table.pending().len(), 1);
     }
 
     #[test]

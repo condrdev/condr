@@ -74,8 +74,14 @@ fn installed(directory: &Path) -> bool {
 }
 
 /// Points `program`'s startup at the scripts in `directory`, and says whether it did. A
-/// shell without a script starts as it would have.
-pub(super) fn apply(command: &mut CommandBuilder, program: &str, directory: &Path) -> bool {
+/// shell without a script starts as it would have, and so does one whose script needs
+/// arguments of Condr's beside `args`, its own (ADR 0109).
+pub(super) fn apply(
+    command: &mut CommandBuilder,
+    program: &str,
+    args: &[String],
+    directory: &Path,
+) -> bool {
     // zsh pointed at a directory without Condr's .zshenv would read none of the person's
     // startup files, so a script removed since the Server started means no integration.
     if !installed(directory) {
@@ -91,11 +97,13 @@ pub(super) fn apply(command: &mut CommandBuilder, program: &str, directory: &Pat
         }
         // The rc file `shell_command` wraps bash in sources it after `~/.bashrc`.
         #[cfg(unix)]
-        "bash" => command.env("CONDR_BASH_INTEGRATION", directory.join("bash/condr.bash")),
+        "bash" if args.is_empty() => {
+            command.env("CONDR_BASH_INTEGRATION", directory.join("bash/condr.bash"))
+        }
         // Git Bash and MSYS2's bash start with Condr's rc file, which reads `~/.bashrc`
         // first. WSL's `bash.exe` would find no such path and skip `~/.bashrc`.
         #[cfg(windows)]
-        "bash" if super::shell::is_msys_bash(program) => {
+        "bash" if args.is_empty() && super::shell::is_msys_bash(program) => {
             command.arg("--rcfile");
             command.arg(directory.join("bash/condr-rc.bash"));
             command.arg("-i");
@@ -119,7 +127,7 @@ pub(super) fn apply(command: &mut CommandBuilder, program: &str, directory: &Pat
         }
         // The command `shell_command` starts PowerShell with on Windows loads it after the
         // profile; elsewhere PowerShell starts plain.
-        "pwsh" | "powershell" if cfg!(windows) => command.env(
+        "pwsh" | "powershell" if cfg!(windows) && args.is_empty() => command.env(
             "CONDR_POWERSHELL_INTEGRATION",
             directory.join("powershell/condr.ps1"),
         ),

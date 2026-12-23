@@ -1171,6 +1171,12 @@ pub fn answered_by_stopping(request: &Request) -> bool {
     )
 }
 
+/// Whether a 0.3.3 Server answers `request` with nothing once it did it: a stored setting
+/// comes back only as `ServerSettingsChanged`, so no Call waits on it.
+pub fn answered_by_nothing(request: &Request) -> bool {
+    matches!(request, Request::Admin(AdminRequest::SetServerSetting(_)))
+}
+
 /// Whether a 0.3.3 Server's bare error may answer `request`: that Server refuses an admin
 /// command and a Pane's read with one that names no request.
 pub fn refused_bare(request: &Request) -> bool {

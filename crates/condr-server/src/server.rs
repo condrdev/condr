@@ -665,7 +665,7 @@ struct RuntimeState {
     started_at: Instant,
 }
 
-/// What every new shell is started with: the configured program plus the Server identity
+/// What every new shell is started with: the configured command line plus the Server identity
 /// its Pane environment carries. Cloned out of the state for spawns that run unlocked.
 #[derive(Clone, Debug, Default)]
 pub(super) struct ShellLaunch {

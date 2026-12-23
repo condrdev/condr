@@ -24,7 +24,7 @@ Condr 会为新 Pane 启动的 zsh、bash 或 fish（Windows 上为 PowerShell �
 - **长命令通知**：运行超过 10 秒的命令在未查看的 Pane 中结束时，发送系统通知，失败时附带退出码。Agent 内部运行的命令不单独通知，由 Agent 自身的通知覆盖。
 - **光标形状**：无论上一个程序如何修改光标，输入命令处均为闪烁细线；zsh 的 vi 命令模式下为闪烁方块；运行中的命令使用终端默认光标。
 
-用户自身的 Shell 启动文件照常加载，Condr 的脚本与之并存，不改变提示符外观与用户配置。4.4 之前的 bash（包括 macOS 自带版本）无法标记命令开始，不加载集成；通过 Homebrew 安装的新版 bash 可正常使用。
+用户自身的 Shell 启动文件照常加载，Condr 的脚本与之并存，不改变提示符外观与用户配置。4.4 之前的 bash（包括 macOS 自带版本）无法标记命令开始，不加载集成；通过 Homebrew 安装的新版 bash 可正常使用。[默认 Shell](/zh-cn/docs/using/preferences/#默认-shell) 配置了参数时，bash 以及 Windows 上的 PowerShell 也不加载集成。
 
 如需停用，可在 **设置 › 通用**（Settings › General）关闭 **Shell 集成**（Shell integration），或在 `config.toml` 的 `[server.terminal]` 下写入 `shell_integration = false`。修改对之后新建的 Pane 生效。
 

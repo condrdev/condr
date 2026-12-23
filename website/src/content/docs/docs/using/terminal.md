@@ -24,7 +24,7 @@ Condr loads a small integration script into zsh, bash, or fish started in new Pa
 - **Long-command notifications**: when a command running for more than 10 seconds finishes in a Pane that is not in view, a system notification fires, including the exit code on failure. Commands executed inside an Agent do not trigger separate notifications and are covered by the Agent's own notifications.
 - **Cursor shape**: regardless of how a previous program altered the cursor, prompt input uses a blinking bar, zsh vi command mode uses a blinking block, and running commands use the terminal default cursor.
 
-Existing Shell startup files load normally alongside Condr's script without changing prompt appearance or user settings. Versions of bash earlier than 4.4 (including the version bundled with macOS) cannot mark command boundaries and do not load integration; newer bash installed via Homebrew works normally.
+Existing Shell startup files load normally alongside Condr's script without changing prompt appearance or user settings. Versions of bash earlier than 4.4 (including the version bundled with macOS) cannot mark command boundaries and do not load integration; newer bash installed via Homebrew works normally. bash, and PowerShell on Windows, also load no integration when the [default Shell](/docs/using/preferences/#default-shell) is configured with arguments.
 
 To disable integration, turn off **Shell integration** under **Settings › General**, or set `shell_integration = false` under `[server.terminal]` in `config.toml`. The change applies to Panes created afterward.
 

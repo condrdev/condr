@@ -94,6 +94,7 @@ message ProxySetting {
 }
 
 message ServerSettings {
+  // The command line new terminals start (ADR 0109); empty for `default_shell`.
   string shell = 1;
   string default_shell = 2;
   // Absent from a Server older than ADR 0038: the default.

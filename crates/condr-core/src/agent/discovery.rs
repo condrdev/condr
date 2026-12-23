@@ -50,7 +50,7 @@ fn candidates(directory: &Path, command: &str) -> Vec<PathBuf> {
     vec![directory.join(command)]
 }
 
-fn executable_file(path: &Path) -> bool {
+pub(crate) fn executable_file(path: &Path) -> bool {
     let Ok(metadata) = path.metadata() else {
         return false;
     };

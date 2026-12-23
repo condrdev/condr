@@ -319,6 +319,8 @@ pub(super) struct SettingsView {
     _saved_clear: Option<Task<()>>,
     /// The Listen draft is not a `host:port`; shown beside the field until it is.
     pub(super) listen_refused: bool,
+    /// Why the Server refused the Shell draft, beside the field until it is sent again.
+    pub(super) shell_refused: Option<SharedString>,
     /// Why the Proxy URL draft is not one, beside the field until it is.
     pub(super) proxy_url_refused: Option<SharedString>,
     /// The host of the selected Device's TCP invite, as picked or typed (ADR 0040). The
@@ -532,6 +534,7 @@ impl SettingsView {
             saved: None,
             _saved_clear: None,
             listen_refused: false,
+            shell_refused: None,
             proxy_url_refused: None,
             page: SettingsPageId::APP[0],
             repository: None,
@@ -622,6 +625,7 @@ impl SettingsView {
         self.proxy_url
             .reset(connection_proxy_url(&self.owner, key, cx));
         self.listen_refused = false;
+        self.shell_refused = None;
         self.proxy_url_refused = None;
         // The next render asks the Device for its status and hooks.
         cx.notify();

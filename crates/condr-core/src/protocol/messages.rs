@@ -563,7 +563,7 @@ pub struct BootstrapHeader {
 /// [`SessionEvent::ServerSettingsChanged`].
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ServerSettings {
-    /// Program started in new terminals; empty means `default_shell`.
+    /// Command line new terminals start (ADR 0109); empty means `default_shell`.
     pub shell: String,
     /// The system default shell this Server resolved, for display only.
     pub default_shell: String,
@@ -576,7 +576,8 @@ pub struct ServerSettings {
 /// One field of [`ServerSettings`] a Client sets.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ServerSetting {
-    /// Blank restores the system default.
+    /// A command line (ADR 0109), refused when it names no program; blank restores the
+    /// system default.
     Shell(String),
     /// Decides Peer-to-peer reachability: only a local or SSH connection may change it.
     ProxyMode(crate::ProxyMode),

@@ -9,7 +9,7 @@ mod repositories;
 
 use super::*;
 use crate::widgets::dialogs::{DangerConfirm, confirm_danger};
-use condr_core::protocol::SetServerSettings;
+use condr_core::protocol::{AdminRequest, Failure, SetServerSettings};
 use rust_i18n::t;
 
 pub(in crate::app) use agents::*;
@@ -220,6 +220,28 @@ impl Condr {
                     setting,
                 }))
         })
+    }
+}
+
+impl Condr {
+    /// A Server's answer to a setting: to the field that waits on it, or as any failure is
+    /// told when none does any more.
+    pub(in crate::app) fn setting_answered(
+        &mut self,
+        key: ConnectionKey,
+        setting: &ServerSetting,
+        outcome: Result<(), Failure>,
+        cx: &mut Context<Self>,
+    ) {
+        let taken = match (setting, &self.settings) {
+            (ServerSetting::Shell(shell), Some(settings)) => settings.update(cx, |settings, cx| {
+                settings.shell_answered(key, shell, &outcome, cx)
+            }),
+            _ => false,
+        };
+        if !taken && let Err(failure) = outcome {
+            self.report_error(failure.message, cx);
+        }
     }
 }
 

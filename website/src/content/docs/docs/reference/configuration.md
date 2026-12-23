@@ -264,7 +264,7 @@ shell_integration = true
 
 | Key | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `shell` | path | Empty | Default shell executable for new Panes. When empty, Unix reads `$SHELL`, and Windows checks `pwsh.exe`, `powershell.exe` and `%ComSpec%` in order. |
+| `shell` | string | Empty | Command line that starts the default shell in new Panes: a program, by path or name, and any arguments. See [Default Shell](/docs/using/preferences/#default-shell) for quoting and variables. When empty, Unix reads `$SHELL`, and Windows checks `pwsh.exe`, `powershell.exe` and `%ComSpec%` in order. |
 | `shell_integration` | bool | `true` | Loads [Shell integration](/docs/using/terminal/#shell-integration) into zsh, bash, fish, and PowerShell and Git Bash on Windows; applies to subsequent new Panes |
 
 Changing the default shell under **Settings › General** takes effect immediately for new Panes without restarting the Server.

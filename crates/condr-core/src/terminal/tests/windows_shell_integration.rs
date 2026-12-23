@@ -37,11 +37,11 @@ fn scratch(name: &str) -> PathBuf {
 fn spawn(mut command: CommandBuilder, program: &str, root: &Path) -> TerminalRuntime {
     let integration = install_shell_integration(&root.join("data")).unwrap();
     command.cwd(root);
-    let announces = apply(&mut command, program, &integration);
+    let announces = apply(&mut command, program, &[], &integration);
     assert!(announces, "{program}");
     let mut runtime = TerminalRuntime::spawn(command, TerminalSize::new(24, 120)).unwrap();
     runtime.announces = announces;
-    runtime.prompt_reports_cwd = prompt_reports_cwd(program);
+    runtime.prompt_reports_cwd = prompt_reports_cwd(program, &[]);
     runtime
 }
 
@@ -49,7 +49,7 @@ fn spawn(mut command: CommandBuilder, program: &str, root: &Path) -> TerminalRun
 fn integrated_powershell(program: &str, name: &str) -> Option<Shell> {
     let program = find_on_path(program)?.display().to_string();
     let root = scratch(name);
-    let mut command = shell_command(&program);
+    let mut command = shell_command(&program, &[]);
     command.get_argv_mut().insert(1, "-NoProfile".into());
     Some(Shell {
         runtime: spawn(command, &program, &root),
@@ -75,7 +75,7 @@ fn integrated_bash(name: &str) -> Option<Shell> {
         "PS1='user$ '\nFROM_BASHRC=rc\nSEEN=${CONDR_BASH_INTEGRATION-unset}\n",
     )
     .unwrap();
-    let mut command = shell_command(&program);
+    let mut command = shell_command(&program, &[]);
     command.env("HOME", &root);
     Some(Shell {
         runtime: spawn(command, &program, &root),
@@ -172,10 +172,10 @@ fn powershell_never_has_conpty_ask_where_the_cursor_is() {
         let path = path.display().to_string();
         let root = scratch(&format!("ask-{program}"));
         let integration = install_shell_integration(&root.join("data")).unwrap();
-        let mut command = shell_command(&path);
+        let mut command = shell_command(&path, &[]);
         command.get_argv_mut().insert(1, "-NoProfile".into());
         command.cwd(&root);
-        assert!(apply(&mut command, &path, &integration));
+        assert!(apply(&mut command, &path, &[], &integration));
         let size = TerminalSize::new(24, 120);
         let pair = portable_pty::native_pty_system()
             .openpty(size.into())
@@ -279,9 +279,9 @@ fn only_msys_bash_starts_with_condrs_rc_file() {
         (wsl.join("bash.exe"), false),
     ] {
         let program = program.display().to_string();
-        let mut command = shell_command(&program);
+        let mut command = shell_command(&program, &[]);
         assert_eq!(
-            apply(&mut command, &program, &integration),
+            apply(&mut command, &program, &[], &integration),
             msys,
             "{program}"
         );
@@ -384,4 +384,21 @@ fn git_bash_directory_is_known() {
             .cwd()
             .is_some_and(|cwd| cwd.as_os_str().eq_ignore_ascii_case(r"C:\Windows"))
     });
+}
+
+/// ADR 0109: Cmder's `cmd /k init.bat`, in a directory with a space, which `cmd` only finds
+/// with its quotes kept.
+#[test]
+fn cmd_runs_the_script_its_arguments_name() {
+    let root = scratch("cmd-arguments");
+    let directory = root.join("a b");
+    std::fs::create_dir_all(&directory).unwrap();
+    std::fs::write(directory.join("init.bat"), "@echo init-%~1-ran\r\n").unwrap();
+    let shell = format!("cmd /k \"{}\"", directory.join("init.bat").display());
+    let runtime =
+        TerminalRuntime::spawn_shell(&root, TerminalSize::new(24, 120), Some(&shell), None)
+            .unwrap();
+    wait_for(&runtime, "init--ran");
+    drop(runtime);
+    let _ = std::fs::remove_dir_all(root);
 }

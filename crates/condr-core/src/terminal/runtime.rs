@@ -54,13 +54,14 @@ struct ReportedMousePress {
 }
 
 impl TerminalRuntime {
-    /// Starts an interactive shell in `cwd`. `program` is the configured shell; `None`
-    /// or blank means the system default, see [`default_shell_program`]. `pane` tells
-    /// programs inside the shell which Server and Pane they run in.
+    /// Starts an interactive shell in `cwd`. `shell` is the configured command line, see
+    /// [`parse_shell`]; `None` or blank means the system default, see
+    /// [`default_shell_program`]. `pane` tells programs inside the shell which Server and
+    /// Pane they run in.
     pub fn spawn_shell(
         cwd: impl AsRef<Path>,
         size: TerminalSize,
-        program: Option<&str>,
+        shell: Option<&str>,
         pane: Option<&PaneEnvironment>,
     ) -> io::Result<Self> {
         let cwd = cwd.as_ref();
@@ -82,16 +83,21 @@ impl TerminalRuntime {
                 ),
             ));
         }
-        let program = program
-            .map(str::trim)
-            .filter(|program| !program.is_empty())
-            .map_or_else(default_shell_program, str::to_owned);
-        let mut command = shell_command(&program);
+        let (program, args) = match shell.map(str::trim).filter(|shell| !shell.is_empty()) {
+            Some(shell) => parse_shell(shell).map_err(|error| {
+                io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!("cannot use the shell \"{shell}\": {error}"),
+                )
+            })?,
+            None => (default_shell_program(), Vec::new()),
+        };
+        let mut command = shell_command(&program, &args);
         let mut announces = false;
         if let Some(pane) = pane {
             pane.apply(&mut command);
             if let Some(directory) = &pane.shell_integration {
-                announces = shell_integration::apply(&mut command, &program, directory);
+                announces = shell_integration::apply(&mut command, &program, &args, directory);
             }
         }
         command.cwd(cwd);
@@ -101,7 +107,7 @@ impl TerminalRuntime {
         command.env("PWD", cwd);
         let mut runtime = Self::spawn(command, size)?;
         runtime.announces = announces;
-        runtime.prompt_reports_cwd = shell::prompt_reports_cwd(&program);
+        runtime.prompt_reports_cwd = shell::prompt_reports_cwd(&program, &args);
         Ok(runtime)
     }
 
