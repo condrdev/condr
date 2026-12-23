@@ -108,8 +108,8 @@ pub enum ClientMessage {
     /// belongs to the connection and has no reply.
     TerminalColors(TerminalColors),
     /// Rescans a Workspace's files and Git status now, as its watcher would (ADR 0046).
-    /// There is no reply: [`SessionEvent::WorkspaceFilesChanged`] follows the scan, and
-    /// [`SessionEvent::WorkspaceGitChanged`] when something moved.
+    /// Only a failure is answered, with an `Error`: [`SessionEvent::WorkspaceFilesChanged`]
+    /// follows the scan, and [`SessionEvent::WorkspaceGitChanged`] when something moved.
     RefreshWorkspace {
         server_id: ServerId,
         session_id: SessionId,

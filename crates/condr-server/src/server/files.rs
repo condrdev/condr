@@ -7,7 +7,7 @@ use super::workspace_git::requests::holding;
 use super::*;
 use condr_core::protocol::{
     BrowseDirectory, Failure, FileMutationDone, FileMutationRequest, FilesCall, PathRequest,
-    Respond, kind,
+    RefreshWorkspace, Respond, kind,
 };
 use condr_core::{BrowsedDirectory, DirectoryListing, FileContent};
 
@@ -20,9 +20,9 @@ pub(super) fn serve(requester: &Requester, call: FilesCall) -> bool {
         FilesCall::BrowseDirectory(request, respond) => {
             browse_directory(requester, request, respond)
         }
-        FilesCall::RefreshWorkspace(request, respond) => respond.answer(
-            refresh_workspace(&requester.state, request.workspace_id).map_err(unknown_workspace),
-        ),
+        FilesCall::RefreshWorkspace(request, respond) => {
+            refresh_workspace(requester, request, respond)
+        }
     }
 }
 
@@ -111,16 +111,30 @@ fn browse_directory(
 }
 
 /// `RefreshWorkspace` (ADR 0046): the forced scan a file mutation asks for (ADR 0045), so
-/// Files and Changes catch up with whatever the watcher missed.
-pub(super) fn refresh_workspace(
-    state: &Arc<Mutex<RuntimeState>>,
-    workspace_id: WorkspaceId,
-) -> Result<(), String> {
-    workspace_root(state, workspace_id)?;
-    if let Some(watcher) = &state.lock().or_abort().git_watcher {
-        watcher.refresh(workspace_id);
-    }
-    Ok(())
+/// Files and Changes catch up with whatever the watcher missed; answered once it ends.
+fn refresh_workspace(
+    requester: &Requester,
+    RefreshWorkspace { workspace_id }: RefreshWorkspace,
+    respond: Respond<()>,
+) -> bool {
+    let asked = {
+        let state = requester.state.lock().or_abort();
+        checked_workspace(&state, workspace_id).map(|_| {
+            let watcher = state.git_watcher.as_ref();
+            watcher.map(|watcher| watcher.refresh_and_tell(workspace_id))
+        })
+    };
+    let state = Arc::clone(&requester.state);
+    requester.off_loop_call(Shutdown::Abandons, respond, move || {
+        let told = asked.map_err(unknown_workspace)?;
+        told.and_then(|outcome| outcome.recv().ok())
+            .unwrap_or_else(|| {
+                // It was never scanned: closed first, or nothing watches it.
+                workspace_root(&state, workspace_id).map_err(unknown_workspace)?;
+                let message = "the Workspace's files are not watched";
+                Err(Failure::new(kind::UNAVAILABLE, message))
+            })
+    })
 }
 
 /// What every Client learns after a file mutation that may have changed the disk, even

@@ -1,7 +1,7 @@
 use super::*;
 use condr_core::protocol::{
-    AgentResponse, SaveRepositorySettings, SaveRunConfigurations, TaskResponse, TeamResponse,
-    WorkspaceQuery,
+    AgentResponse, RefreshWorkspace, SaveRepositorySettings, SaveRunConfigurations, TaskResponse,
+    TeamResponse, WorkspaceQuery,
 };
 
 impl Condr {
@@ -200,11 +200,16 @@ impl Condr {
                 ),
                 ..IncomingEffect::default()
             },
-            // The CLI asks how a setup stands, and a refresh asks for no answer: the GUI
-            // waits on neither.
-            Answer::GetWorktreeSetupStatus { .. } | Answer::RefreshWorkspace { .. } => {
-                IncomingEffect::default()
-            }
+            Answer::RefreshWorkspace {
+                request: RefreshWorkspace { workspace_id },
+                outcome,
+                ..
+            } => IncomingEffect {
+                notify: self.refresh_answered(key, workspace_id, outcome, cx),
+                ..IncomingEffect::default()
+            },
+            // Only the CLI asks how a setup stands.
+            Answer::GetWorktreeSetupStatus { .. } => IncomingEffect::default(),
             Answer::GetServerStatus { outcome, .. } => {
                 self.admin_answered(index, outcome.map(AdminResponse::GetServerStatus), cx)
             }

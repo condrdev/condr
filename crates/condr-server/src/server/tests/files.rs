@@ -1,4 +1,5 @@
 use super::*;
+use condr_core::protocol::kind;
 
 /// ADR 0045: a rename moves the Preview Pane with its file, and a mutation refreshes Files
 /// for every Client itself, since the watcher skips ignored paths or may not run at all.
@@ -74,9 +75,11 @@ fn a_rename_moves_the_preview_tab_and_refreshes_files_without_notify() {
 }
 
 /// ADR 0046: the sidebar's refresh button asks for the same forced scan, which publishes
-/// `WorkspaceFilesChanged` even when nothing moved and the Workspace is no repository.
+/// `WorkspaceFilesChanged` even when nothing moved and the Workspace is no repository, and
+/// tells everyone who asked how it ended: well, with why it failed, or not at all when the
+/// Workspace is not watched.
 #[test]
-fn a_refresh_rescans_the_workspace_and_refuses_an_unknown_one() {
+fn a_refresh_rescans_the_workspace_and_tells_how_the_scan_ended() {
     let root = std::env::temp_dir().join(format!(
         "condr-server-refresh-{}-{}",
         std::process::id(),
@@ -86,37 +89,39 @@ fn a_refresh_rescans_the_workspace_and_refuses_an_unknown_one() {
     let mut state = RuntimeState::new(test_endpoint().as_local_path().unwrap());
     let workspace_id = state.session.create_workspace(root.clone()).unwrap();
     let state = Arc::new(Mutex::new(state));
-    {
-        let mut locked = state.lock().unwrap();
-        let watcher = GitWatcher::without_filesystem(Arc::downgrade(&state));
-        watcher.watch(workspace_id, root.clone(), Vec::new());
-        locked.git_watcher = Some(watcher);
-    }
-    let files_changed = |state: &Arc<Mutex<RuntimeState>>| {
-        state
-            .lock()
-            .unwrap()
-            .events
+    let watcher = GitWatcher::without_filesystem(Arc::downgrade(&state));
+    watcher.watch(workspace_id, root.clone(), Vec::new());
+    let files_changed = || {
+        let events = &state.lock().unwrap().events;
+        events
             .iter()
             .filter(|event| matches!(event.event, SessionEvent::WorkspaceFilesChanged { .. }))
             .count()
     };
-    let before = files_changed(&state);
-    let deadline = Instant::now() + Duration::from_secs(5);
-    refresh_workspace(&state, workspace_id).unwrap();
-    while files_changed(&state) == before {
+    let patience = Duration::from_secs(5);
+    let asked = [(); 2].map(|_| watcher.refresh_and_tell(workspace_id));
+    for outcome in asked {
+        assert_eq!(outcome.recv_timeout(patience), Ok(Ok(())));
         assert!(
-            Instant::now() < deadline,
-            "a refresh must publish WorkspaceFilesChanged"
+            files_changed() > 0,
+            "WorkspaceFilesChanged comes before the answer"
         );
-        thread::sleep(Duration::from_millis(5));
     }
-    assert!(refresh_workspace(&state, WorkspaceId::from_u64(999)).is_err());
 
-    let watcher = state.lock().unwrap().git_watcher.take().unwrap();
+    std::fs::remove_dir_all(&root).unwrap();
+    let before = files_changed();
+    let failed = watcher.refresh_and_tell(workspace_id);
+    let failure = failed.recv_timeout(patience).unwrap().unwrap_err();
+    assert!(failure.is(kind::GIT_FAILED), "{failure:?}");
+    assert!(failure.message.contains(root.to_str().unwrap()));
+    assert_eq!(files_changed(), before);
+
+    let unwatched = watcher.refresh_and_tell(WorkspaceId::from_u64(999));
+    assert_eq!(
+        unwatched.recv_timeout(patience),
+        Err(mpsc::RecvTimeoutError::Disconnected)
+    );
     watcher.shutdown();
-    drop(state);
-    let _ = std::fs::remove_dir_all(root);
 }
 
 /// ADR 0050: `GitOldFile` answers with the side `GitDiff` compares with, and refuses what

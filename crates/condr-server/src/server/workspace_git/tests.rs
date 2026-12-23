@@ -71,13 +71,19 @@ fn filesystem_refresh_bypasses_unchanged_fingerprint_and_covers_pending_activity
     let weak = Arc::downgrade(&state);
     let mut watched = Watched::new(fixture.root.clone());
     watched.terminal_activity(Instant::now());
-    assert!(refresh_workspace(workspace_id, &mut watched, None, &weak));
+    assert_eq!(
+        refresh_workspace(workspace_id, &mut watched, None, &weak),
+        Some(Ok(()))
+    );
     assert!(watched.fingerprints[relative_path::RelativePath::new("")].is_some());
 
     std::fs::write(fixture.root.join("changed.txt"), "new content\n").unwrap();
     watched.scanned_at = Some(Instant::now() - GIT_SCAN_INTERVAL);
     watched.terminal_activity(Instant::now());
-    assert!(refresh_workspace(workspace_id, &mut watched, None, &weak));
+    assert_eq!(
+        refresh_workspace(workspace_id, &mut watched, None, &weak),
+        Some(Ok(()))
+    );
     assert!(
         state.lock().unwrap().workspace_git[&workspace_id][0]
             .changes
@@ -91,7 +97,10 @@ fn filesystem_refresh_bypasses_unchanged_fingerprint_and_covers_pending_activity
     assert!(watched.terminal_due.is_some());
     watched.pending.push(PathBuf::from("changed.txt"));
     watched.filesystem_due = Some(Instant::now());
-    assert!(refresh_workspace(workspace_id, &mut watched, None, &weak));
+    assert_eq!(
+        refresh_workspace(workspace_id, &mut watched, None, &weak),
+        Some(Ok(()))
+    );
     assert_eq!(
         watched.next_due(),
         None,
@@ -147,7 +156,10 @@ fn a_git_scan_that_panics_loses_only_that_scan() {
     };
 
     change(&mut watched);
+    let (ended, outcome) = mpsc::channel();
+    watched.waiting.push(ended);
     assert!(refresh_isolated(workspace_id, &mut watched, None, &weak));
+    assert_eq!(outcome.recv(), Ok(Err(Failure::internal())));
     assert_eq!(
         watched.next_due(),
         None,
@@ -186,7 +198,7 @@ fn idle_watcher_shutdown_joins_even_while_callback_sender_is_alive() {
         .expect("idle watcher must stop without another file event");
     assert!(
         callback_sender
-            .send(WatchMessage::Refresh(WorkspaceId::from_u64(1)))
+            .send(WatchMessage::Refresh(WorkspaceId::from_u64(1), None))
             .is_err()
     );
 }
@@ -237,7 +249,7 @@ fn dropping_watcher_requests_exit_without_waiting_for_state_lock() {
         .expect("Drop must wake the worker");
     assert!(
         callback_sender
-            .send(WatchMessage::Refresh(workspace_id))
+            .send(WatchMessage::Refresh(workspace_id, None))
             .is_err()
     );
 }
@@ -270,7 +282,10 @@ fn a_scan_walks_only_the_repositories_a_change_touched() {
     let scan = |watched: &mut Watched, pending: &[&str]| {
         watched.pending.extend(pending.iter().map(PathBuf::from));
         watched.filesystem_due = Some(Instant::now());
-        assert!(refresh_workspace(workspace_id, watched, None, &weak));
+        assert_eq!(
+            refresh_workspace(workspace_id, watched, None, &weak),
+            Some(Ok(()))
+        );
     };
     let changes = || -> Vec<(String, Vec<String>)> {
         state.lock().unwrap().workspace_git[&workspace_id]
@@ -362,7 +377,10 @@ fn a_change_in_a_repository_under_the_roots_own_walks_that_one_alone() {
     let scan = |watched: &mut Watched, pending: &[&str]| {
         watched.pending.extend(pending.iter().map(PathBuf::from));
         watched.filesystem_due = Some(Instant::now());
-        assert!(refresh_workspace(workspace_id, watched, None, &weak));
+        assert_eq!(
+            refresh_workspace(workspace_id, watched, None, &weak),
+            Some(Ok(()))
+        );
     };
     let changes = || -> Vec<(String, Vec<String>)> {
         state.lock().unwrap().workspace_git[&workspace_id]

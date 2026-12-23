@@ -36,7 +36,8 @@ pub struct BrowseDirectory {
 }
 
 /// Rescans a Workspace's files and Git status now, as its watcher would (ADR 0046);
-/// `WorkspaceFilesChanged` follows the scan.
+/// answered once the scan ends, after its `WorkspaceFilesChanged`. A Server up to 0.3.5
+/// answers before it scans, compat(0.3.5).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RefreshWorkspace {
     pub workspace_id: WorkspaceId,

@@ -13,7 +13,7 @@ use super::*;
 use crate::widgets::icons::CondrIconName;
 use crate::widgets::placeholders::empty_state;
 use crate::widgets::sidebar_list::sidebar_list;
-use condr_core::protocol::{FilesRequest, RefreshWorkspace};
+use condr_core::protocol::{Failure, FilesRequest, RefreshWorkspace, kind};
 use rust_i18n::t;
 use std::borrow::Cow;
 
@@ -498,8 +498,8 @@ impl Condr {
 
     /// The sidebar's refresh button (ADR 0046): asks the Server to rescan the Workspace,
     /// for when its watcher missed something. The button spins until the scan's
-    /// `WorkspaceFilesChanged` arrives, or for five seconds when none does: a failed scan
-    /// or an older Server, which answers with an error instead.
+    /// `WorkspaceFilesChanged` arrives or its failure is answered, and at most five
+    /// seconds: a Server up to 0.3.5 never says that a scan failed, compat(0.3.5).
     fn refresh_workspace(
         &mut self,
         key: ConnectionKey,
@@ -510,11 +510,12 @@ impl Condr {
             return;
         };
         if connection.status != ConnectionStatus::Connected
-            || !connection
+            || connection
                 .outbox
-                .call_unanswered(FilesRequest::RefreshWorkspace(RefreshWorkspace {
+                .call(FilesRequest::RefreshWorkspace(RefreshWorkspace {
                     workspace_id,
                 }))
+                .is_none()
         {
             return;
         }
@@ -533,6 +534,26 @@ impl Condr {
         self.reload_git_history(key, workspace_id);
         self.reload_git_graph(key, workspace_id);
         cx.notify();
+    }
+
+    /// A failed refresh ends its spinner and says why, unless its Workspace was closed
+    /// meanwhile; one that succeeded has ended it with its `WorkspaceFilesChanged`. Says
+    /// whether the window redraws.
+    pub(super) fn refresh_answered(
+        &mut self,
+        key: ConnectionKey,
+        workspace_id: WorkspaceId,
+        outcome: Result<(), Failure>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Err(failure) = outcome else {
+            return false;
+        };
+        self.right_sidebar.refreshing.remove(&(key, workspace_id));
+        if !failure.is(kind::WORKSPACE_NOT_FOUND) {
+            self.report_error(failure.message, cx);
+        }
+        true
     }
 }
 

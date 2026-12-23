@@ -1,4 +1,5 @@
 use super::*;
+use condr_core::protocol::{Answer, Failure, RefreshWorkspace, kind};
 
 /// The Changes view lists the real Server's status for a repository Workspace, a click
 /// opens the Diff Pane through the Server, and the Diff Pane shows the file's hunks once the
@@ -283,6 +284,30 @@ fn changes_sidebar_lists_the_repository_and_opens_one_diff_pane() {
     window.run_until_parked();
     settle_sidebars(window, &view);
     assert!(window.debug_bounds("condr-right-sidebar").is_none());
+
+    // A refresh that fails ends its spinner with its answer and says why; one whose
+    // Workspace was closed meanwhile says nothing. Last, as the toast covers the buttons.
+    for (kind, reported) in [
+        (kind::WORKSPACE_NOT_FOUND, None),
+        (kind::GIT_FAILED, Some("no scan")),
+    ] {
+        window.update(|_, cx| {
+            view.update(cx, |this, cx| {
+                let spinner = gpui_kit::Task::ready(());
+                let refreshing = &mut this.right_sidebar.refreshing;
+                refreshing.insert((1, workspace_id), spinner);
+                let answer = Answer::RefreshWorkspace {
+                    id: 1,
+                    request: RefreshWorkspace { workspace_id },
+                    outcome: Err(Failure::new(kind, "no scan")),
+                };
+                let generation = this.connection(1).unwrap().connect_generation;
+                this.handle_incoming(1, generation, Incoming::Answer(answer), cx);
+                assert!(this.right_sidebar.refreshing.is_empty());
+                assert_eq!(this.last_error.as_deref(), reported);
+            });
+        });
+    }
 }
 
 /// Changes' toolbar folds and unfolds the whole tree, and Locate in Files opens Files on the

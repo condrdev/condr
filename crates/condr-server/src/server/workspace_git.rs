@@ -3,7 +3,7 @@
 //! file list never disagree, and the filesystem watcher that asks for those recomputations.
 
 use super::*;
-use condr_core::protocol::{GitBaseChanges, GitHead, RepositoryGitSnapshot};
+use condr_core::protocol::{Failure, GitBaseChanges, GitHead, RepositoryGitSnapshot, kind};
 use condr_core::{GitBase, GitChanges, GitError, GitFingerprint, workspace_repositories};
 use notify::Watcher as _;
 use std::collections::HashMap;
@@ -272,6 +272,9 @@ impl RuntimeState {
 const GIT_WATCH_DEBOUNCE: Duration = Duration::from_millis(300);
 const GIT_SCAN_INTERVAL: Duration = Duration::from_secs(2);
 
+/// How a scan ended: a Failure says what of the Workspace could not be read.
+type ScanOutcome = Result<(), Failure>;
+
 enum WatchMessage {
     Watch {
         workspace_id: WorkspaceId,
@@ -279,7 +282,8 @@ enum WatchMessage {
         git_dirs: Vec<(RelativePathBuf, PathBuf)>,
     },
     Retain(Vec<WorkspaceId>),
-    Refresh(WorkspaceId),
+    /// A forced scan now, and who hears how it ended.
+    Refresh(WorkspaceId, Option<mpsc::Sender<ScanOutcome>>),
     TerminalActivity(WorkspaceId),
     Filesystem(notify::Result<notify::Event>),
     Stop,
@@ -313,6 +317,8 @@ struct Watched {
     /// Each repository's fingerprint at the last scan, by its directory.
     fingerprints: HashMap<RelativePathBuf, Option<GitFingerprint>>,
     forced: bool,
+    /// Who asked for the forced scan and waits for its end.
+    waiting: Vec<mpsc::Sender<ScanOutcome>>,
     /// The last window dropped paths past `MAX_PENDING_PATHS`.
     overflow: bool,
     /// Overflowing, all-ignored windows were skipped: a build is writing. The first quiet
@@ -376,7 +382,22 @@ impl GitWatcher {
     }
 
     pub(super) fn refresh(&self, workspace_id: WorkspaceId) {
-        let _ = self.messages.send(WatchMessage::Refresh(workspace_id));
+        let _ = self
+            .messages
+            .send(WatchMessage::Refresh(workspace_id, None));
+    }
+
+    /// [`Self::refresh`], with how the scan ended; nothing comes for a Workspace closed
+    /// before it, or once the watcher stops.
+    pub(super) fn refresh_and_tell(
+        &self,
+        workspace_id: WorkspaceId,
+    ) -> mpsc::Receiver<ScanOutcome> {
+        let (ended, outcome) = mpsc::channel();
+        let _ = self
+            .messages
+            .send(WatchMessage::Refresh(workspace_id, Some(ended)));
+        outcome
     }
 
     fn terminal_activity(&self, workspace_id: WorkspaceId, activity: Instant) {
@@ -439,6 +460,7 @@ impl Watched {
             scanned_at: None,
             fingerprints: HashMap::new(),
             forced: false,
+            waiting: Vec::new(),
             overflow: false,
             storm: false,
         }
@@ -552,9 +574,10 @@ fn run_watcher(
                     }
                 }
             }
-            Some(WatchMessage::Refresh(workspace_id)) => {
+            Some(WatchMessage::Refresh(workspace_id, waiting)) => {
                 if let Some(entry) = watched.get_mut(&workspace_id) {
                     entry.forced = true;
+                    entry.waiting.extend(waiting);
                     entry.filesystem_due = Some(Instant::now());
                 }
             }
@@ -611,14 +634,17 @@ fn run_watcher(
 }
 
 /// One Workspace's scan, whose panic loses that scan and not every later one (ADR 0053):
-/// its pending work is dropped, and the next change schedules another.
+/// its pending work is dropped, and the next change schedules another. Says whether the
+/// Server is still there.
 fn refresh_isolated(
     workspace_id: WorkspaceId,
     entry: &mut Watched,
     watcher: Option<&mut notify::RecommendedWatcher>,
     state: &Weak<Mutex<RuntimeState>>,
 ) -> bool {
-    panic::catch_unwind(AssertUnwindSafe(|| {
+    // A refresh is due at once, so this scan is the one they wait for.
+    let waiting = std::mem::take(&mut entry.waiting);
+    let scanned = panic::catch_unwind(AssertUnwindSafe(|| {
         refresh_workspace(workspace_id, entry, watcher, state)
     }))
     .unwrap_or_else(|_| {
@@ -628,19 +654,27 @@ fn refresh_isolated(
         entry.forced = false;
         entry.overflow = false;
         entry.record_scan(Instant::now(), HashMap::new());
-        true
-    })
+        Some(Err(Failure::internal()))
+    });
+    let Some(outcome) = scanned else {
+        return false;
+    };
+    for ended in waiting {
+        let _ = ended.send(outcome.clone());
+    }
+    true
 }
 
 /// The only background scan/commit path. Both sources run serially here, so an older
 /// terminal scan can never publish after a newer filesystem scan. Only the repositories a
 /// changed path, a moved ref or a forced refresh touched walk their status (ADR 0073).
+/// `None` once the Server is gone.
 fn refresh_workspace(
     workspace_id: WorkspaceId,
     entry: &mut Watched,
     watcher: Option<&mut notify::RecommendedWatcher>,
     state: &Weak<Mutex<RuntimeState>>,
-) -> bool {
+) -> Option<ScanOutcome> {
     #[cfg(test)]
     if let Some(shared) = state.upgrade() {
         RuntimeState::panic_if_injected(&shared, "git-scan", workspace_id.as_u64());
@@ -659,9 +693,7 @@ fn refresh_workspace(
         (Vec::new(), false, false)
     };
     let (known, recorded) = {
-        let Some(shared) = state.upgrade() else {
-            return false;
-        };
+        let shared = state.upgrade()?;
         let state = shared.lock().or_abort();
         if state
             .session
@@ -670,7 +702,7 @@ fn refresh_workspace(
         {
             // Retain/Watch is already queued; do not keep an obsolete deadline hot.
             entry.terminal_due = None;
-            return true;
+            return Some(Err(closed()));
         }
         let known = state
             .workspace_git
@@ -704,7 +736,7 @@ fn refresh_workspace(
         entry.record_scan(now, fingerprints.clone());
     }
     if !filesystem_due && !terminal_changed {
-        return true;
+        return Some(Ok(()));
     }
     // Index/ref-only updates do not invalidate Files/Preview; terminal activity never did.
     let mut working_tree_changed = forced || pending.iter().any(|path| !is_git_marker(path));
@@ -735,23 +767,28 @@ fn refresh_workspace(
     if ignored {
         entry.storm = overflow;
         if !terminal_changed {
-            return true;
+            return Some(Ok(()));
         }
         working_tree_changed = false;
     }
     entry.storm = false;
     // Paths dropped past the cap, or hidden in a storm, may lie in any repository.
     let everything = forced || (filesystem_due && !ignored && (overflow || storm));
+    let failed = |root: &Path, error| {
+        let message = format!("Git scan of {} failed: {error}", root.display());
+        tracing::warn!("{message}");
+        Failure::new(kind::GIT_FAILED, message)
+    };
     let discovered = match workspace_repositories(&entry.root) {
         Ok(discovered) => discovered,
         Err(error) => {
             entry.record_scan(now, fingerprints);
-            tracing::warn!("Git scan of {} failed: {error}", entry.root.display());
-            return true;
+            return Some(Err(failed(&entry.root, error)));
         }
     };
     watch_git_dirs(entry, watcher, git_dirs(&discovered));
     entry.record_scan(now, fingerprints);
+    let mut outcome = Ok(());
     let next: Vec<RepositoryGit> = discovered
         .into_iter()
         .map(|repository| {
@@ -767,10 +804,11 @@ fn refresh_workspace(
                 Some(previous) if !walk => previous.clone(),
                 _ => RepositoryGit::from_repository(repository.clone(), recorded.as_deref())
                     .unwrap_or_else(|error| {
-                        tracing::warn!(
-                            "Git scan of {} failed: {error}",
-                            repository.root().display()
-                        );
+                        // The first one stands for them all; the log has each.
+                        let failure = failed(repository.root(), error);
+                        if outcome.is_ok() {
+                            outcome = Err(failure);
+                        }
                         previous
                             .cloned()
                             .unwrap_or_else(|| RepositoryGit::discovered(repository))
@@ -778,17 +816,21 @@ fn refresh_workspace(
             }
         })
         .collect();
-    let Some(shared) = state.upgrade() else {
-        return false;
-    };
+    let shared = state.upgrade()?;
     let mut state = shared.lock().or_abort();
-    if apply_workspace_git_refresh(&mut state, workspace_id, &entry.root, next)
-        && working_tree_changed
-    {
+    if !apply_workspace_git_refresh(&mut state, workspace_id, &entry.root, next) {
+        return Some(Err(closed()));
+    }
+    if working_tree_changed {
         // The same batch is what the Files sidebar and Preview Panes follow (ADR 0018).
         state.publish_background(SessionEvent::WorkspaceFilesChanged { workspace_id });
     }
-    true
+    Some(outcome)
+}
+
+/// A scan's Workspace that was closed meanwhile.
+fn closed() -> Failure {
+    unknown_workspace("unknown Workspace".into())
 }
 
 /// Past this many paths in one window the rest are dropped and the kept ones stand in for

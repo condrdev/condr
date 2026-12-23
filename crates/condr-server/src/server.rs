@@ -69,7 +69,7 @@ use config::{
     save_shell_integration,
 };
 #[cfg(test)]
-use files::{files_mutated, refresh_workspace};
+use files::files_mutated;
 use layout::*;
 use local::{default_data_directory, runtime_epoch, temporary_task_files, temporary_team_files};
 use recovery::{observe_terminal_cwds, shutdown_cwd};

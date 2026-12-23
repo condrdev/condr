@@ -256,11 +256,16 @@ fn worktree_and_repository_calls_answer_with_their_response_or_a_failure_of_a_ki
             "Condr can only remove worktrees it created"
         ))
     );
-    let answer = connection
-        .call(FilesRequest::RefreshWorkspace(RefreshWorkspace {
-            workspace_id: WorkspaceId::from_u64(999),
-        }))
-        .unwrap();
+    let mut refresh = |workspace_id| {
+        let request = FilesRequest::RefreshWorkspace(RefreshWorkspace { workspace_id });
+        connection.call(request).unwrap()
+    };
+    // Put in the Session by hand above, so nothing watches it yet.
+    let answer = refresh(workspace_id);
+    assert!(answer.failure().unwrap().is(kind::UNAVAILABLE));
+    set_workspace_git(&mut handle.state.lock().unwrap(), workspace_id, Vec::new());
+    assert_eq!(refresh(workspace_id).failure(), None);
+    let answer = refresh(WorkspaceId::from_u64(999));
     assert!(answer.failure().unwrap().is(kind::WORKSPACE_NOT_FOUND));
 
     handle.stop();
