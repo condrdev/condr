@@ -149,9 +149,11 @@ impl DeviceAdmin {
             AdminResponse::RevokeDevice(_) => {
                 self.send(outbox, AdminRequest::ListClients(()));
             }
-            // `ServerStopping` follows a restart or a stop, and a stored setting comes back
-            // as `ServerSettingsChanged`.
-            AdminResponse::RestartServer(())
+            // `ServerStopping` follows a restart or a stop, a stored setting comes back as
+            // `ServerSettingsChanged`, and `device_details` takes the other two.
+            AdminResponse::GetPeerPath(_)
+            | AdminResponse::GetMachineStatus(_)
+            | AdminResponse::RestartServer(())
             | AdminResponse::SetServerSetting(())
             | AdminResponse::StopServer(()) => {}
         }

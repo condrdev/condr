@@ -2,7 +2,7 @@
 //! `AdminService`'s messages (ADR 0104).
 
 use super::*;
-use crate::protocol::calls::{self as domain, CallPayload};
+use crate::protocol::calls::{self as domain, CallPayload, PeerRoute};
 use crate::protocol::{
     ServerAdminCommand, ServerAdminResponse, ServerClientInfo, ServerLogRecord, ServerSetting,
     ServerSettings,
@@ -349,6 +349,112 @@ impl CallPayload for domain::DeviceRevoked {
     fn from_wire(wire: DeviceRevoked) -> WireResult<Self> {
         Ok(Self {
             disconnected: wire.disconnected,
+        })
+    }
+}
+
+impl CallPayload for domain::PeerPathRequest {
+    type Wire = PeerPathRequest;
+
+    fn to_wire(&self) -> Result<PeerPathRequest, String> {
+        Ok(PeerPathRequest {
+            device: self.device.to_vec(),
+        })
+    }
+
+    fn from_wire(wire: PeerPathRequest) -> WireResult<Self> {
+        Ok(Self {
+            device: handshake::key(wire.device, "device")?,
+        })
+    }
+}
+
+impl CallPayload for domain::PeerPath {
+    type Wire = PeerPath;
+
+    fn to_wire(&self) -> Result<PeerPath, String> {
+        use peer_path::Route;
+        Ok(PeerPath {
+            route: self.as_ref().map(|route| match route {
+                PeerRoute::Direct(address) => Route::Direct(address.clone()),
+                PeerRoute::Relay(host) => Route::Relay(host.clone()),
+            }),
+        })
+    }
+
+    fn from_wire(wire: PeerPath) -> WireResult<Self> {
+        use peer_path::Route;
+        Ok(wire.route.map(|route| match route {
+            Route::Direct(address) => PeerRoute::Direct(address),
+            Route::Relay(host) => PeerRoute::Relay(host),
+        }))
+    }
+}
+
+impl From<domain::UsedOf> for UsedOf {
+    fn from(domain::UsedOf { used, total }: domain::UsedOf) -> Self {
+        Self { used, total }
+    }
+}
+
+impl From<UsedOf> for domain::UsedOf {
+    fn from(UsedOf { used, total }: UsedOf) -> Self {
+        Self { used, total }
+    }
+}
+
+impl CallPayload for domain::MachineStatus {
+    type Wire = MachineStatus;
+
+    fn to_wire(&self) -> Result<MachineStatus, String> {
+        Ok(MachineStatus {
+            os: self.os.clone(),
+            arch: self.arch.clone(),
+            cpu_percent: self.cpu_percent,
+            memory: Some(self.memory.into()),
+            gpus: self
+                .gpus
+                .iter()
+                .map(|gpu| GpuStatus {
+                    name: gpu.name.clone(),
+                    percent: gpu.percent,
+                    memory: gpu.memory.map(Into::into),
+                })
+                .collect(),
+            disks: self
+                .disks
+                .iter()
+                .map(|disk| DiskStatus {
+                    mount: disk.mount.clone(),
+                    space: Some(disk.space.into()),
+                })
+                .collect(),
+        })
+    }
+
+    fn from_wire(wire: MachineStatus) -> WireResult<Self> {
+        Ok(Self {
+            os: wire.os,
+            arch: wire.arch,
+            cpu_percent: wire.cpu_percent,
+            memory: wire.memory.unwrap_or_default().into(),
+            gpus: wire
+                .gpus
+                .into_iter()
+                .map(|gpu| domain::GpuStatus {
+                    name: gpu.name,
+                    percent: gpu.percent,
+                    memory: gpu.memory.map(Into::into),
+                })
+                .collect(),
+            disks: wire
+                .disks
+                .into_iter()
+                .map(|disk| domain::DiskStatus {
+                    mount: disk.mount,
+                    space: disk.space.unwrap_or_default().into(),
+                })
+                .collect(),
         })
     }
 }

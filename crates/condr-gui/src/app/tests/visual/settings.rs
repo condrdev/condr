@@ -1459,7 +1459,7 @@ fn the_agent_integrations_page_lists_agents_on_the_machine_first_with_their_hook
     // Opening the page again asks for the Agents alone.
     let received = capture_outgoing(window, &view);
     window.update(|_, cx| {
-        select_settings_page(&settings_view, SettingsPageId::General, cx);
+        select_settings_page(&settings_view, SettingsPageId::Appearance, cx);
         select_settings_page(&settings_view, SettingsPageId::Agents, cx);
     });
     window.run_until_parked();

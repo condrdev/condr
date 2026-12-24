@@ -8,10 +8,10 @@
 //! named only here; everything a person sees says p2p.
 
 use crate::{Authority, PublicKey, Secret};
-use condr_core::protocol::ClientHandshake;
+use condr_core::protocol::{ClientHandshake, PeerRoute};
 use condr_core::{ProxyMode, ProxySetting};
 use iroh::address_lookup::{DnsAddressLookup, PkarrPublisher};
-use iroh::endpoint::{Connection, Incoming, RecvStream, SendStream, presets};
+use iroh::endpoint::{Connection, Incoming, RecvStream, SendStream, WeakConnectionHandle, presets};
 use iroh::{Endpoint as IrohEndpoint, EndpointAddr, RelayMode, RelayUrl, SecretKey, TransportAddr};
 use std::io::{self, Read, Write};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -92,6 +92,8 @@ pub struct P2pNode {
     /// `[network.proxy]` as this process started with it (ADR 0038).
     proxy: ProxySetting,
     bound: Mutex<Option<Bound>>,
+    /// The connections this endpoint dialled, oldest first, for [`Self::route`].
+    dialled: Mutex<Vec<(PublicKey, WeakConnectionHandle)>>,
 }
 
 struct Bound {
@@ -118,6 +120,7 @@ impl P2pNode {
             network,
             proxy,
             bound: Mutex::new(None),
+            dialled: Mutex::default(),
         })
     }
 
@@ -303,6 +306,11 @@ impl P2pNode {
             }
             Ok::<_, io::Error>((conn, send, recv))
         })?;
+        {
+            let mut dialled = lock(&self.dialled);
+            dialled.retain(|(_, conn)| open(conn).is_some());
+            dialled.push((device, conn.weak_handle()));
+        }
         Ok(P2pStream::new(
             conn,
             send,
@@ -311,6 +319,27 @@ impl P2pNode {
             Peer::Client,
             self.guard(),
         ))
+    }
+
+    /// Which way the latest connection dialled to `device` sends now (ADR 0113): hole
+    /// punching can move it from a Relay to a direct path at any time. `None` without a
+    /// connection, or before it chose a path.
+    pub fn route(&self, device: &PublicKey) -> Option<PeerRoute> {
+        let conn = lock(&self.dialled)
+            .iter()
+            .rev()
+            .filter(|(dialled, _)| dialled == device)
+            .find_map(|(_, conn)| open(conn))?;
+        let paths = conn.paths();
+        let selected = paths.iter().find(|path| path.is_selected())?;
+        match selected.remote_addr() {
+            TransportAddr::Ip(address) => Some(PeerRoute::Direct(
+                // An IPv4 peer can show as `::ffff:203.0.113.5` on a dual-stack socket.
+                std::net::SocketAddr::new(address.ip().to_canonical(), address.port()).to_string(),
+            )),
+            TransportAddr::Relay(url) => url.host_str().map(|host| PeerRoute::Relay(host.into())),
+            _ => None,
+        }
     }
 
     fn guard(self: &Arc<Self>) -> Arc<ConnectionGuard> {
@@ -559,6 +588,11 @@ impl Write for P2pStream {
     fn flush(&mut self) -> io::Result<()> {
         Ok(())
     }
+}
+
+/// The connection behind `conn` while it is up.
+fn open(conn: &WeakConnectionHandle) -> Option<Connection> {
+    conn.upgrade().filter(|conn| conn.close_reason().is_none())
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {

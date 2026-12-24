@@ -1,10 +1,13 @@
 mod agents;
+mod device_card;
 mod drag_drop;
 mod icon;
 mod item;
 
+use super::device_details::{LinkText, MachineText};
 use super::*;
 use crate::widgets::icons::CondrIconName;
+use device_card::DeviceCard;
 use item::*;
 use rust_i18n::t;
 
@@ -882,6 +885,22 @@ impl Condr {
                     Vec::new()
                 };
                 let fold_owner = owner.clone();
+                let (details, now) = (&connection.details, Instant::now());
+                let card = LinkText::of(&connection.endpoint, &details.link, now)
+                    .filter(|_| connected)
+                    .map(|link| DeviceCard {
+                        key,
+                        name: connection.label.clone().into(),
+                        link,
+                        machine: MachineText::of(&details.machine, now),
+                        build: connection.server_build.clone(),
+                        refresh: {
+                            let owner = owner.clone();
+                            Rc::new(move |cx| {
+                                let _ = owner.update(cx, |this, cx| this.refresh_details(key, cx));
+                            })
+                        },
+                    });
                 CondrSidebarSection::new(
                     connection.label.clone(),
                     format!("server-heading-{key}"),
@@ -925,6 +944,7 @@ impl Condr {
                     device_status(key, is_local, status, build_notice_shown, failed, cx)
                 })
                 .summary(device_summary)
+                .card(card)
                 // Selected as a Workspace row is: lit while it holds the shown Workspace.
                 .active(active_server)
                 .draggable(DraggedServer {

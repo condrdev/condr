@@ -28,6 +28,65 @@ pub struct DeviceRevoked {
     pub disconnected: u32,
 }
 
+/// Asks which way the Server's connection to the Peer-to-peer Device with this key goes
+/// (ADR 0113).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PeerPathRequest {
+    pub device: [u8; 32],
+}
+
+/// The way a Peer-to-peer connection goes.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum PeerRoute {
+    /// Straight to the other Device, at this address.
+    Direct(String),
+    /// Through the Relay with this host name.
+    Relay(String),
+}
+
+/// What the Server's machine is and how busy it is (ADR 0113).
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct MachineStatus {
+    /// The system and its version, `macOS 27.2`; empty when unknown, as is `arch`.
+    pub os: String,
+    pub arch: String,
+    pub cpu_percent: u32,
+    pub memory: UsedOf,
+    /// Empty when the machine has none the Server can read.
+    pub gpus: Vec<GpuStatus>,
+    /// The disks that hold a Workspace, the one with the least room first.
+    pub disks: Vec<DiskStatus>,
+}
+
+/// How many bytes of a memory or a disk are taken.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct UsedOf {
+    pub used: u64,
+    pub total: u64,
+}
+
+impl UsedOf {
+    pub fn free(self) -> u64 {
+        self.total.saturating_sub(self.used)
+    }
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct GpuStatus {
+    /// Empty when the system does not name it.
+    pub name: String,
+    pub percent: u32,
+    /// `None` when it shares the machine's memory, or does not say.
+    pub memory: Option<UsedOf>,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct DiskStatus {
+    /// Where it is mounted: `/`, `/Volumes/Ext`, `C:\`.
+    pub mount: String,
+    pub space: UsedOf,
+}
+
 /// One setting to store (ADR 0038).
 #[derive(Clone, Debug, PartialEq)]
 pub struct SetServerSettings {

@@ -3,6 +3,7 @@ mod back_forward;
 mod changes;
 mod connection;
 mod connection_lifecycle;
+mod device_details;
 mod dock;
 mod experts;
 mod files;

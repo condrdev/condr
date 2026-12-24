@@ -30,6 +30,11 @@ service AdminService {
   rpc SetServerSetting(SetServerSettings) returns (Empty);
   // This Server answers, says `ServerStopping`, closes the connection and stops.
   rpc StopServer(Empty) returns (Empty);
+  // Which way this Server's own connection to a Device it dialled for a `Tunnel` goes
+  // (ADR 0113). Only a local or SSH connection may ask.
+  rpc GetPeerPath(PeerPathRequest) returns (PeerPath);
+  // What this Server's machine is and how busy it is (ADR 0113).
+  rpc GetMachineStatus(Empty) returns (MachineStatus);
 }
 
 // One setting per message (ADR 0038), so a Client never sends back a field it may not
@@ -72,6 +77,53 @@ message SaveP2p {
 message RevokeDevice {
   // A paired Device's fingerprint, or a prefix that names exactly one.
   string key = 1;
+}
+
+message PeerPathRequest {
+  // The Device's key, 32 bytes, as `Tunnel` names it.
+  bytes device = 1;
+}
+
+// Neither: no connection to that Device, or no path chosen yet.
+message PeerPath {
+  oneof route {
+    // The address the Devices reach each other at, `203.0.113.5:41641`.
+    string direct = 1;
+    // The host name of the Relay that forwards.
+    string relay = 2;
+  }
+}
+
+message MachineStatus {
+  // The system and its version, `macOS 27.2`; empty when unknown, as is `arch`.
+  string os = 1;
+  string arch = 2;
+  uint32 cpu_percent = 3;
+  UsedOf memory = 4;
+  // Empty when the machine has none this Server can read.
+  repeated GpuStatus gpus = 5;
+  // The disks that hold a Workspace, the one with the least room first.
+  repeated DiskStatus disks = 6;
+}
+
+// Bytes.
+message UsedOf {
+  uint64 used = 1;
+  uint64 total = 2;
+}
+
+message GpuStatus {
+  // Empty when the system does not name it.
+  string name = 1;
+  uint32 percent = 2;
+  // Absent when it shares the machine's memory, or does not say.
+  UsedOf memory = 3;
+}
+
+message DiskStatus {
+  // Where it is mounted: `/`, `/Volumes/Ext`, `C:\`.
+  string mount = 1;
+  UsedOf space = 2;
 }
 
 message DeviceRevoked {

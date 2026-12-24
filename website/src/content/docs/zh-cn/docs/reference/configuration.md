@@ -28,7 +28,7 @@ Condr 的配置分为三个层级：
 | **开发者**（Developer） | 应用 | **FPS 监视器**（FPS monitor）开关，以及打开应用程序、配置、数据、状态与日志目录的按钮 |
 | **许可证**（Licenses） | 应用 | 第三方开源依赖及其许可证 |
 | **关于**（About） | 应用 | 版本信息与更新控制：当前状态与操作按钮（检查、安装、重试或查看）、自动检查开关与更新通道 |
-| **通用**（General） | 设备 | **状态**（Status）：版本、运行时长、会话计数与最近错误。**终端**（Terminal）：新 Pane 的默认 Shell（留空时沿用系统默认）与 **Shell 集成**（Shell integration）开关。**启动**（Startup）：**登录时启动 Condr**（Start Condr at login；Linux 为 **开机时启动 Condr**，Start Condr at boot）。页面底部为 **重启 Condr**（Restart Condr）。 |
+| **通用**（General） | 设备 | **连接**（Connection，仅远程设备）：连接方式、地址或 Peer-to-peer 路径，以及延迟。**状态**（Status）：版本、运行时长、会话计数、操作系统、CPU、内存、GPU 与磁盘用量，以及最近错误。**终端**（Terminal）：新 Pane 的默认 Shell（留空时沿用系统默认）与 **Shell 集成**（Shell integration）开关。**启动**（Startup）：**登录时启动 Condr**（Start Condr at login；Linux 为 **开机时启动 Condr**，Start Condr at boot）。页面底部为 **重启 Condr**（Restart Condr）。 |
 | **网络**（Network） | 设备 | 该设备用于 Peer-to-peer 连接与更新检查的代理：**系统**（System）、**不使用**（None）或 **手动**（Manual）并填写代理 URL |
 | **配对设备**（Pair device） | 设备 | **配对**（Pair）：配对码、二维码与配对链接生成（详见下文）。**设备**（Devices）：已配对设备列表，在线设备排在前面，每行提供 **取消配对**（Revoke）。**连接方式**（Connections）：**Peer-to-peer** 与 **Direct** 开关以及 Direct 监听地址；存在待重启生效的修改时显示 **重启 Condr**。 |
 | **Agent 集成**（Agent integrations） | 设备 | **编排**（Orchestration）：Condr Skill 的状态。**Hook**（Hooks）：各 Agent 是否位于该设备的 `PATH` 中，未检测到时提供官方安装页面链接，并标示对 OSC 7501 的支持。两组均支持安装、更新或卸载。 |

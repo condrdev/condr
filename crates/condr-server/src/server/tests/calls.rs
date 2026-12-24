@@ -303,6 +303,29 @@ fn an_admin_call_is_answered_and_a_paired_device_is_denied_a_stop() {
             "only a local or SSH connection may stop the Server"
         ))
     );
+    // Whom this machine reaches, and at which address, is the host's to ask (ADR 0113).
+    let path =
+        || AdminRequest::GetPeerPath(condr_core::protocol::PeerPathRequest { device: [7; 32] });
+    assert_eq!(
+        paired.call(path()).unwrap().failure().map(|f| &*f.kind),
+        Some(kind::DENIED)
+    );
+    assert!(matches!(
+        host.call(path()).unwrap(),
+        Answer::GetPeerPath {
+            outcome: Ok(None),
+            ..
+        }
+    ));
+    // How busy it is, any Device that works on it may ask, as it may the Server's status.
+    let Answer::GetMachineStatus {
+        outcome: Ok(machine),
+        ..
+    } = paired.call(AdminRequest::GetMachineStatus(())).unwrap()
+    else {
+        panic!("the machine's status is answered");
+    };
+    assert!(machine.memory.total > 0, "{machine:?}");
 
     let overview = host.overview().clone();
     let mut stream = host.into_stream();

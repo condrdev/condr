@@ -4,6 +4,7 @@ mod back_forward;
 mod config;
 mod connection;
 mod connection_status;
+mod device_details;
 mod dialogs;
 mod diff_pane;
 mod directory_browser;

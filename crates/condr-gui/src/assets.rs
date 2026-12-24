@@ -127,6 +127,11 @@ gpui_kit::assets::icon_assets!(
         // A pinned Workspace's mark, and Pin and Unpin in the sidebar's menus (ADR 0103).
         Pin,
         PinOff,
+        // A machine's load on its Device's card (ADR 0113).
+        Cpu,
+        MemoryStick,
+        Gpu,
+        HardDrive,
     ]
 );
 

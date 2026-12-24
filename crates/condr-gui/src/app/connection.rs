@@ -3,6 +3,12 @@ use super::*;
 pub(super) enum Incoming {
     Bootstrap(SessionBootstrap),
     Message(ServerMessage),
+    /// A Pong, and when the reader took it off the wire: the UI thread's own wait is no
+    /// part of the Device's latency (ADR 0113).
+    Pong {
+        nonce: u64,
+        at: Instant,
+    },
     /// A Call's answer, with the request it answers (ADR 0104).
     Answer(Answer),
     /// A failure that answers no Call.
@@ -31,6 +37,10 @@ impl From<condr_client::Incoming> for Incoming {
     fn from(incoming: condr_client::Incoming) -> Self {
         match incoming {
             condr_client::Incoming::Bootstrap(bootstrap) => Self::Bootstrap(bootstrap),
+            condr_client::Incoming::Message(ServerMessage::Pong { nonce, .. }) => Self::Pong {
+                nonce,
+                at: Instant::now(),
+            },
             condr_client::Incoming::Message(message) => Self::Message(message),
             condr_client::Incoming::Answer(answer) => Self::Answer(answer),
             condr_client::Incoming::Failure(failure) => Self::Failure(failure),

@@ -4,7 +4,7 @@ use crate::protocol::{ClientHandshake, Hello, PairingStep, Refusal, ServerId, Se
 /// More Call methods than any Server serves.
 const MAX_METHODS: usize = 4096;
 
-fn key(bytes: Vec<u8>, field: &str) -> WireResult<[u8; 32]> {
+pub(super) fn key(bytes: Vec<u8>, field: &str) -> WireResult<[u8; 32]> {
     bytes
         .try_into()
         .map_err(|_| malformed(format!("{field} is not 32 bytes")))

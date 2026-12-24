@@ -53,3 +53,44 @@ connection:
   edit_device:
     en: Edit device
     zh-CN: 编辑设备
+  link:
+    title:
+      en: Connection
+      zh-CN: 连接
+    method:
+      en: Method
+      zh-CN: 方式
+    address:
+      en: Address
+      zh-CN: 地址
+    path:
+      en: Path
+      zh-CN: 路径
+    latency:
+      en: Latency
+      zh-CN: 延迟
+    direct:
+      en: Direct path
+      zh-CN: 直连
+    relay:
+      en: Relay
+      zh-CN: 中继
+  machine:
+    system:
+      en: System
+      zh-CN: 系统
+    memory:
+      en: Memory
+      zh-CN: 内存
+    vram_used:
+      en: 'VRAM %{used}'
+      zh-CN: '显存 %{used}'
+    disk:
+      en: Disk
+      zh-CN: 磁盘
+    free:
+      en: '%{free} free'
+      zh-CN: '剩余 %{free}'
+    free_of:
+      en: '%{free} free of %{total}'
+      zh-CN: '剩余 %{free}，共 %{total}'

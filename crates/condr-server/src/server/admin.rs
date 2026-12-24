@@ -5,8 +5,8 @@
 use super::*;
 use condr_core::ShellError;
 use condr_core::protocol::{
-    AdminCall, DeviceRevoked, Failure, Respond, RevokeDevice, SaveListen, SaveP2p,
-    ServerClientInfo, ServerClients, ServerInvite, ServerStatus, kind,
+    AdminCall, DeviceRevoked, Failure, PeerPath, PeerPathRequest, Respond, RevokeDevice,
+    SaveListen, SaveP2p, ServerClientInfo, ServerClients, ServerInvite, ServerStatus, kind,
 };
 
 /// A paired Device could otherwise cut its own connection (ADR 0038).
@@ -43,6 +43,29 @@ pub(super) fn serve(requester: &Requester, call: AdminCall) -> bool {
             set_setting(requester, request.setting, respond)
         }
         AdminCall::StopServer((), respond) => stop(requester, respond),
+        // Like `Tunnel`, this host's own: it says whom this machine is connected to, and at
+        // which address (ADR 0113).
+        AdminCall::GetPeerPath(request, respond) => respond.answer(
+            administers(
+                requester,
+                "only a local or SSH connection may ask how this device reaches others",
+            )
+            .map(|()| peer_path(state, &request)),
+        ),
+        // It watches the CPU for a moment, and a disk or a GPU may be slow to answer.
+        AdminCall::GetMachineStatus((), respond) => {
+            let roots: Vec<PathBuf> = state
+                .lock()
+                .or_abort()
+                .session
+                .workspaces()
+                .iter()
+                .map(|workspace| workspace.root_directory().to_path_buf())
+                .collect();
+            requester.off_loop_call(Shutdown::Abandons, respond, move || {
+                Ok(condr_core::machine_status(&roots))
+            })
+        }
     }
 }
 
@@ -209,6 +232,11 @@ fn revoke(state: &Mutex<RuntimeState>, request: RevokeDevice) -> Result<DeviceRe
         }
     }
     Ok(DeviceRevoked { disconnected })
+}
+
+fn peer_path(state: &Mutex<RuntimeState>, request: &PeerPathRequest) -> PeerPath {
+    let node = state.lock().or_abort().p2p.clone()?;
+    node.route(&condr_client::PublicKey::from_bytes(request.device))
 }
 
 fn set_setting(requester: &Requester, setting: ServerSetting, respond: Respond<()>) -> bool {

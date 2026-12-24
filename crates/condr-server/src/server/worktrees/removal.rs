@@ -457,17 +457,7 @@ fn run_script(
     };
     let stdout = read(child.stdout.take().map(|pipe| Box::new(pipe) as _));
     let stderr = read(child.stderr.take().map(|pipe| Box::new(pipe) as _));
-    let deadline = Instant::now() + timeout;
-    let status = loop {
-        match tree.child().try_wait().map_err(|error| error.to_string())? {
-            Some(status) => break Some(status),
-            None if Instant::now() >= deadline => {
-                tree.kill();
-                break None;
-            }
-            None => thread::sleep(Duration::from_millis(50)),
-        }
-    };
+    let status = tree.wait_for(timeout).map_err(|error| error.to_string())?;
     let output = format!(
         "{}{}",
         stdout.join().unwrap_or_default(),

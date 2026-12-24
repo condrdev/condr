@@ -240,6 +240,23 @@ impl Condr {
                     ..IncomingEffect::default()
                 }
             }
+            // Asked again and again while something shows it, so a refusal is no toast.
+            Answer::GetPeerPath {
+                request, outcome, ..
+            } => {
+                self.peer_path_answered(request.device, outcome.ok().flatten());
+                IncomingEffect {
+                    notify: true,
+                    ..IncomingEffect::default()
+                }
+            }
+            Answer::GetMachineStatus { outcome, .. } => {
+                self.machine_answered(index, outcome.ok());
+                IncomingEffect {
+                    notify: true,
+                    ..IncomingEffect::default()
+                }
+            }
             Answer::StopServer { outcome, .. } => {
                 self.admin_answered(index, outcome.map(AdminResponse::StopServer), cx)
             }
@@ -409,6 +426,14 @@ impl Condr {
                 return self.bootstrap_received(key, index, bootstrap, cx);
             }
             Incoming::Message(message) => message,
+            Incoming::Pong { nonce, at } => {
+                let connection = &mut self.connections[index];
+                connection.wake_probe = None;
+                return IncomingEffect {
+                    notify: connection.details.link.answered(nonce, at),
+                    ..IncomingEffect::default()
+                };
+            }
             Incoming::Answer(answer) => return self.call_answered(key, index, answer, cx),
             // A Call sent without an id failed, such as a setting's: nothing waits on it.
             Incoming::Failure(failure) => {
@@ -553,10 +578,8 @@ impl Condr {
                     ..IncomingEffect::default()
                 }
             }
-            ServerMessage::Pong { .. } => {
-                self.connections[index].wake_probe = None;
-                IncomingEffect::default()
-            }
+            // `Incoming::Pong` on this side.
+            ServerMessage::Pong { .. } => IncomingEffect::default(),
         }
     }
 

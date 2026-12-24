@@ -50,7 +50,7 @@ Suitable when both sides sit behind NAT or firewalls without a fixed public IP (
 2. Run `condr server invite` to create an invite. The `Code` line prints a pairing code such as `K7QF-2M9X`, alongside a QR code for the mobile app and a `p2p://` link; on a Device with the desktop app, click **Show pairing code** under **Settings › Pair device**. The pairing code is valid for 10 minutes and single-use.
 3. Click **Connect Remote Device › Peer-to-peer** in the Client and enter the pairing code. No address is needed: Condr Cloud looks up the Device currently showing that pairing code.
 
-When connecting, Condr attempts a direct peer-to-peer path first; if network restrictions prevent a direct path, encrypted traffic is forwarded through a Relay automatically.
+When connecting, Condr attempts a direct peer-to-peer path first; if network restrictions prevent a direct path, encrypted traffic is forwarded through a Relay automatically. [Connection details](#connection-details) show which path is in use.
 
 ### Direct
 
@@ -74,6 +74,22 @@ Every invite is presented as a pairing code, a QR code and a link representing t
 - **Wrong pairing codes**: After 5 wrong attempts the pairing code is retired, while the QR code and link remain usable. Click **New code** under **Settings › Pair device** on the remote Device, or run `condr server invite` again, to generate a new pairing code.
 - **Link pairing**: Click **Paste link** in the **Direct** or **Peer-to-peer** form to switch to a link input accepting `tcp://` or `p2p://` links; click **Enter code** to switch back. Use a link when the other Device's Condr version is too old for pairing codes, or when Peer-to-peer is enabled without Direct and Condr Cloud cannot be reached so no pairing code is shown. Click **Copy link** under **Settings › Pair device** to copy the link; `condr server invite` also prints the `p2p://` link.
 - **Phone pairing**: Scan the QR code in the mobile app or enter the pairing code under **Enter a Code Instead** (see [Mobile app](/docs/using/mobile/)).
+
+## Connection details
+
+Rest the pointer on a connected remote Device's heading in the sidebar to see its connection method and latency, how busy the machine is, and which Condr version it runs. For Peer-to-peer, the card also shows whether the connection currently uses a **Direct path** or a **Relay**.
+
+To also see the address in use, select the Device at the top of **Settings** and open **General**. The **Connection** group lists **Method**, **Address** (SSH and Direct) or **Path** (Peer-to-peer, with the remote IP address or the Relay's name), and **Latency**.
+
+Latency is the round trip between the desktop app and the remote Server. It is measured every 2 seconds, only while the card or the **General** page is open, and shows `—` when the Device has not answered for 5 seconds. On the card it is green under 100 ms, amber from 100 ms and red from 300 ms. A Peer-to-peer connection can switch between a direct path and a Relay while it is up. If the path stays empty, update and restart the local Server.
+
+The machine's numbers refresh on the same schedule. The **Status** group in **General** has them too, for this machine as well as remote Devices:
+
+- **CPU and memory** cover the whole machine, not only Condr.
+- **GPU** covers Apple, NVIDIA and AMD GPUs, plus Intel GPUs on macOS and Windows. Video memory shows for NVIDIA on Linux and Windows and for AMD on Linux. With several GPUs, the card shows the busiest one and **General** lists each; on Windows, **General** lists only NVIDIA GPUs, or the busiest one when there are none.
+- **Disk** lists only the disks that hold a Workspace, with the space left on each.
+
+Memory and disks turn the warning color at 90% used, and the Condr version does when it differs from the desktop app's. If the remote Server predates these numbers, the rows are left out; update Condr there to see them.
 
 ## Port forwarding
 

@@ -3,7 +3,7 @@
 use std::io::Read as _;
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::changes::{GitBranches, LinkedWorktree};
 use super::repository::{GitError, GitRepository, git_error};
@@ -127,19 +127,11 @@ fn run_fetch(root: &Path, remote: &str, batch_ssh: bool) -> Result<(), GitError>
         let _ = stderr.read_to_string(&mut text);
         text
     });
-    let deadline = Instant::now() + FETCH_TIMEOUT;
-    let status = loop {
-        match tree.child().try_wait().map_err(git_error)? {
-            Some(status) => break status,
-            None if Instant::now() >= deadline => {
-                tree.kill();
-                return Err(GitError(format!(
-                    "git fetch {remote} took longer than {} s",
-                    FETCH_TIMEOUT.as_secs()
-                )));
-            }
-            None => std::thread::sleep(Duration::from_millis(50)),
-        }
+    let Some(status) = tree.wait_for(FETCH_TIMEOUT).map_err(git_error)? else {
+        return Err(GitError(format!(
+            "git fetch {remote} took longer than {} s",
+            FETCH_TIMEOUT.as_secs()
+        )));
     };
     let stderr = reader.join().unwrap_or_default();
     if status.success() {

@@ -104,6 +104,8 @@ pub(super) struct ServerConnection {
     pub(super) device_teams: super::teams::DeviceTeams,
     /// The Device's own Condr as Settings shows it: listener, health, pairing.
     pub(super) admin: super::server_admin::DeviceAdmin,
+    /// How this Client reaches the Device and how busy its machine is (ADR 0113).
+    pub(super) details: super::device_details::DeviceDetails,
     /// Everything sent to the Server goes through here.
     pub(super) outbox: super::outbox::Outbox,
     /// Reads the Server's messages while the connection is up.
@@ -250,6 +252,7 @@ impl ServerConnection {
             tasks_watch: None,
             device_teams: Default::default(),
             admin: Default::default(),
+            details: Default::default(),
             reconnect_deadline: None,
             outbox: super::outbox::Outbox::default(),
             incoming: None,
@@ -283,6 +286,7 @@ impl ServerConnection {
         self.agents.connection_closed();
         // An answer lost with the connection never comes.
         self.admin.abandon_requests();
+        self.details = Default::default();
     }
 
     /// A Bootstrap arrived on this connection: the one list of what each of the Device's

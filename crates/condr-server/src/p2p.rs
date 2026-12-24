@@ -61,7 +61,7 @@ mod tests {
     use condr_client::p2p::{Accept, MemoryLookup, Network, P2pNode};
     use condr_core::ProxySetting;
     use condr_core::protocol::{
-        ClientHandshake, Hello, ServerMessage, read_message, write_message,
+        ClientHandshake, Hello, PeerRoute, ServerMessage, read_message, write_message,
     };
     use std::sync::mpsc::Receiver;
     use tokio::runtime::Handle;
@@ -129,14 +129,26 @@ mod tests {
         server_node.start().unwrap();
         let (client_node, _client_rx) = make_node(&handle, client_identity, false, &lookup);
 
+        assert_eq!(client_node.route(&server_id), None, "nothing dialled yet");
         let client = std::thread::spawn(move || {
             let mut stream = client_node.dial(server_id, Some(&invite)).unwrap();
+            // Loopback has no Relay, so the path is the Server's own address (ADR 0113).
+            let route = client_node.route(&server_id);
+            assert!(
+                matches!(&route, Some(PeerRoute::Direct(at)) if at.starts_with("127.0.0.1:")),
+                "{route:?}"
+            );
+            assert_eq!(client_node.route(&client_public), None, "another Device");
             stream.set_read_timeout(Some(Duration::from_secs(10)));
             stream
                 .write_all(&frame(&ClientHandshake::Hello(Hello::new("laptop"))))
                 .unwrap();
             match read_message::<_, ServerMessage>(&mut stream).unwrap() {
-                ServerMessage::Error { message } => message,
+                ServerMessage::Error { message } => {
+                    stream.shutdown().unwrap();
+                    assert_eq!(client_node.route(&server_id), None, "the connection ended");
+                    message
+                }
                 other => panic!("expected the server's reply, got {other:?}"),
             }
         });

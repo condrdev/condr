@@ -532,7 +532,9 @@ fn admin_answer(outcome: Result<Response, Failure>) -> Option<ServerMessage> {
         AdminResponse::RevokeDevice(revoked) => ServerAdminResponse::Revoked(revoked),
         AdminResponse::RestartServer(())
         | AdminResponse::SetServerSetting(())
-        | AdminResponse::StopServer(()) => return None,
+        | AdminResponse::StopServer(())
+        | AdminResponse::GetPeerPath(_)
+        | AdminResponse::GetMachineStatus(_) => return None,
     }))
 }
 
@@ -685,7 +687,7 @@ pub fn request(call: &Call) -> Option<ClientMessage> {
         }
         Request::Worktree(request) => return Some(worktree_request(request, workspace)),
         Request::Repository(request) => return Some(repository_request(request, workspace)),
-        Request::Admin(request) => return Some(admin_request(server_id, request)),
+        Request::Admin(request) => return admin_request(server_id, request),
         // A 0.3.3 Server sends its Tasks in the Session's events instead.
         Request::Task(TaskRequest::WatchTasks(())) => return None,
         Request::Task(command) => {
@@ -878,8 +880,9 @@ fn repository_request(
     }
 }
 
-/// `ServerAdmin`, `SetServerSettings` or `StopServer`, which name only the Server.
-fn admin_request(server_id: ServerId, request: AdminRequest) -> ClientMessage {
+/// `ServerAdmin`, `SetServerSettings` or `StopServer`, which name only the Server. `None`:
+/// a method that Server does not have.
+fn admin_request(server_id: ServerId, request: AdminRequest) -> Option<ClientMessage> {
     let command = match request {
         AdminRequest::GetServerStatus(()) => ServerAdminCommand::Status,
         AdminRequest::SaveListen(SaveListen { address }) => {
@@ -891,11 +894,12 @@ fn admin_request(server_id: ServerId, request: AdminRequest) -> ClientMessage {
         AdminRequest::CreateInvite(()) => ServerAdminCommand::Invite,
         AdminRequest::RevokeDevice(RevokeDevice { key }) => ServerAdminCommand::Revoke { key },
         AdminRequest::SetServerSetting(SetServerSettings { setting }) => {
-            return ClientMessage::SetServerSettings { server_id, setting };
+            return Some(ClientMessage::SetServerSettings { server_id, setting });
         }
-        AdminRequest::StopServer(()) => return ClientMessage::StopServer { server_id },
+        AdminRequest::StopServer(()) => return Some(ClientMessage::StopServer { server_id }),
+        AdminRequest::GetPeerPath(_) | AdminRequest::GetMachineStatus(()) => return None,
     };
-    ClientMessage::ServerAdmin { server_id, command }
+    Some(ClientMessage::ServerAdmin { server_id, command })
 }
 
 /// A 0.3.3 Server's reply as the [`Reply`] to the Call it answers, or the message back

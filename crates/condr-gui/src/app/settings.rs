@@ -6,6 +6,7 @@ mod row;
 mod search;
 mod text_field;
 
+use super::device_details::DETAILS_REFRESH;
 use super::*;
 use crate::i18n::{Message, message};
 use crate::widgets::choice::{Choice, ChoiceStyle, open_choice};
@@ -356,6 +357,8 @@ pub(super) struct SettingsView {
     /// Re-asks the selected Server for its `Status` while this window is open, so uptime
     /// and recent errors on the General page stay current. Dropped with the window.
     _status_refresh: Task<()>,
+    /// Asks for the Device's details while the General page shows them (ADR 0113).
+    _details_refresh: Task<()>,
     /// The shortcut whose row waits for a key to add (ADR 0063).
     pub(super) recording: Option<usize>,
     /// Why the last key pressed for that row was refused, shown under it.
@@ -558,6 +561,22 @@ impl SettingsView {
             refusal: None,
             _recorder: key_recorder(window, cx),
             repository_form: None,
+            _details_refresh: cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(DETAILS_REFRESH).await;
+                    let asked = this.update(cx, |this, cx| {
+                        if this.page == SettingsPageId::General {
+                            let key = this.selected_device;
+                            let _ = this
+                                .owner
+                                .update(cx, |owner, cx| owner.refresh_details(key, cx));
+                        }
+                    });
+                    if asked.is_err() {
+                        break;
+                    }
+                }
+            }),
             _status_refresh: cx.spawn(async move |this, cx| {
                 loop {
                     // Every second while a code shows: its countdown ticks, and a device
@@ -740,6 +759,13 @@ impl SettingsView {
             let (owner, key) = (self.owner.clone(), self.selected_device);
             cx.defer(move |cx| {
                 let _ = owner.update(cx, |owner, _| owner.request_agents_on_path(key));
+            });
+        }
+        if page == SettingsPageId::General {
+            // Asked as the page opens rather than at the next refresh; deferred likewise.
+            let (owner, key) = (self.owner.clone(), self.selected_device);
+            cx.defer(move |cx| {
+                let _ = owner.update(cx, |owner, cx| owner.refresh_details(key, cx));
             });
         }
         self.page = page;

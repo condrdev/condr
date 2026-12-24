@@ -15,7 +15,7 @@
 //! sidebar's transfer strip, Git Graph on a repository with branches in dark and light and
 //! with a commit's Diff Pane beside it, Changes, Git History's commit files and a located
 //! file in Files, the
-//! left sidebar with its Device folded, Settings over the main window on a repository, on
+//! left sidebar with its Device folded and with a Device's card, Settings over the main window on a repository, on
 //! Appearance, on Sidebar, on External apps, with a shell refused and asking before it is left, in dark and light, First-run setup's
 //! steps, the sidebar
 //! without the rows Settings hides, and a finished download's toast. The website's screenshots come from the same window, in `website`.
@@ -31,7 +31,10 @@ use super::server_management::AddDeviceWay;
 use super::settings::{SettingPlace, SettingsPageId, SettingsTarget};
 use super::*;
 use crate::assets::CondrAssets;
-use condr_core::protocol::{LayoutCommand, LayoutResult, RelativePathBuf};
+use condr_core::protocol::{
+    DiskStatus, GpuStatus, LayoutCommand, LayoutResult, MachineStatus, PeerRoute, RelativePathBuf,
+    UsedOf,
+};
 use condr_server::{BoundServer, ServerConfig};
 use image::RgbaImage;
 use std::cell::RefCell;
@@ -265,6 +268,7 @@ pub(crate) fn run(directory: PathBuf) {
         this.connection_mut(1).unwrap().folded = false;
         cx.notify();
     });
+    device_card(&mut cx, window, &view, &directory);
 
     // Search (ADR 0064): each page as it opens, and All with a query.
     use super::search::{OpenSearch, Page};
@@ -780,6 +784,111 @@ fn first_run(
     // Its refusal is not what the later shots show.
     cx.update_window(window, |_, window, cx| window.clear_notifications(cx))
         .unwrap();
+}
+
+/// Shows connection 1, which is Direct here, as a Peer-to-peer Device on `route` (ADR 0113)
+/// and a machine like many people's while `take` runs. Its latency is the one Condr
+/// measures.
+fn as_peer_to_peer(
+    cx: &mut VisualTestAppContext,
+    window: AnyWindowHandle,
+    view: &Entity<Condr>,
+    route: PeerRoute,
+    latency: Duration,
+    take: impl FnOnce(&mut VisualTestAppContext),
+) {
+    let device = [7; 32];
+    let mut endpoint = Endpoint::P2p(condr_client::P2pEndpoint {
+        device: condr_client::PublicKey::from_bytes(device),
+        invite: None,
+    });
+    let mut swap = |cx: &mut VisualTestAppContext| {
+        update(cx, window, view, |this, _, cx| {
+            let connection = this.connection_mut(1).unwrap();
+            std::mem::swap(&mut connection.endpoint, &mut endpoint);
+            connection.details.link.latency = Some((latency, Instant::now()));
+            this.peer_path_answered(device, Some(route.clone()));
+            let index = this.connections.iter().position(|c| c.key == 1).unwrap();
+            this.machine_answered(index, Some(example_machine()));
+            cx.notify();
+        })
+    };
+    swap(cx);
+    take(cx);
+    swap(cx);
+}
+
+/// Two GPUs and two disks, one of them and the memory nearly full.
+fn example_machine() -> MachineStatus {
+    let gib = |used: u64, total: u64| UsedOf {
+        used: used << 30,
+        total: total << 30,
+    };
+    let disk = |mount: &str, free: u64, total: u64| DiskStatus {
+        mount: mount.into(),
+        space: UsedOf {
+            used: (total - free) * 1_000_000_000,
+            total: total * 1_000_000_000,
+        },
+    };
+    MachineStatus {
+        os: "Ubuntu 24.04".into(),
+        arch: "x86_64".into(),
+        cpu_percent: 64,
+        memory: gib(30, 32),
+        gpus: vec![
+            GpuStatus {
+                name: "NVIDIA GeForce RTX 4090".into(),
+                percent: 38,
+                memory: Some(gib(4, 24)),
+            },
+            GpuStatus {
+                name: "AMD".into(),
+                percent: 2,
+                memory: None,
+            },
+        ],
+        disks: vec![disk("/", 32, 500), disk("/data", 1_240, 2_000)],
+    }
+}
+
+/// Waits for what the Device says of its machine, which nothing asks again until the
+/// test's clock moves.
+fn machine_known(cx: &mut VisualTestAppContext, view: &Entity<Condr>) {
+    wait(cx, "the Device said what its machine is", |app| {
+        let connection = view.read(app).connection(1).unwrap();
+        super::device_details::MachineText::of(&connection.details.machine, Instant::now())
+            .is_some()
+    });
+}
+
+/// The card beside a remote Device's heading while the pointer rests on it.
+fn device_card(
+    cx: &mut VisualTestAppContext,
+    window: AnyWindowHandle,
+    view: &Entity<Condr>,
+    directory: &std::path::Path,
+) {
+    let heading = point(px(150.), px(210.));
+    cx.simulate_mouse_move(window, heading, None, Modifiers::default());
+    cx.advance_clock(Duration::from_secs(1));
+    let appearance = cx.read(|app| view.read(app).appearance);
+    machine_known(cx, view);
+    shot(cx, window, directory, "01b2-device-card");
+    let direct = PeerRoute::Direct("203.0.113.5:41641".into());
+    as_peer_to_peer(cx, window, view, direct, Duration::from_millis(38), |cx| {
+        cx.update(|cx| apply_appearance(Appearance::Light, None, cx));
+        shot(cx, window, directory, "01b2-device-card-light");
+        cx.update(|cx| apply_appearance(appearance, None, cx));
+    });
+    let relay = PeerRoute::Relay("la.relay.condr.dev".into());
+    as_peer_to_peer(cx, window, view, relay, Duration::from_millis(180), |cx| {
+        in_chinese(cx, window, view, |cx| {
+            shot(cx, window, directory, "01b2-device-card-zh")
+        });
+    });
+    let away = point(px(700.), px(400.));
+    cx.simulate_mouse_move(window, away, None, Modifiers::default());
 }
 
 /// Takes a shot in the Chinese interface, then goes back to English.
@@ -1607,6 +1716,39 @@ fn git_graph(
         "/Users/someone/Library/Application-Support/Programs/nushell/bin/nu --login",
     );
     shot(cx, window, directory, "05r0-settings-shell-refused");
+    // How a remote Device is reached (ADR 0113), topping its General page.
+    cx.update_window(window, |_, _, cx| {
+        settings_view.update(cx, |this, cx| {
+            this.go_to(SettingsTarget::Page(SettingsPageId::General), cx)
+        })
+    })
+    .unwrap();
+    let measured = |cx: &mut VisualTestAppContext| {
+        wait(cx, "the Device answered a Ping", |app| {
+            let connection = view.read(app).connection(1).unwrap();
+            super::device_details::LinkText::of(
+                &connection.endpoint,
+                &connection.details.link,
+                Instant::now(),
+            )
+            .is_some_and(|link| link.latency != "—")
+        })
+    };
+    measured(cx);
+    machine_known(cx, view);
+    shot(cx, window, directory, "05r0-settings-connection");
+    let direct = PeerRoute::Direct("203.0.113.5:41641".into());
+    as_peer_to_peer(cx, window, view, direct, Duration::from_millis(38), |cx| {
+        cx.update(|cx| apply_appearance(Appearance::Light, None, cx));
+        shot(cx, window, directory, "05r0-settings-connection-light");
+        cx.update(|cx| apply_appearance(appearance, None, cx));
+    });
+    let relay = PeerRoute::Relay("la.relay.condr.dev".into());
+    as_peer_to_peer(cx, window, view, relay, Duration::from_millis(180), |cx| {
+        in_chinese(cx, window, view, |cx| {
+            shot(cx, window, directory, "05r0-settings-connection-zh")
+        });
+    });
     // What outlives the GUI, and quitting once nothing does (ADR 0111). Only this machine's
     // own connection has either, and the one here is TCP.
     let mut endpoint = Endpoint::local("/tmp/condr.sock");

@@ -8,6 +8,8 @@ mod clone;
 mod config;
 mod files;
 mod git;
+#[cfg(feature = "runtime")]
+mod machine;
 mod network;
 #[cfg(feature = "runtime")]
 mod paths;
@@ -66,6 +68,8 @@ pub use git::{
 };
 #[cfg(feature = "runtime")]
 pub use git::{INCLUDE_FILE, IncludeReport, read_include_file, write_include_file};
+#[cfg(feature = "runtime")]
+pub use machine::machine_status;
 pub use network::{ProxyMode, ProxySetting, check_proxy_url};
 #[cfg(feature = "runtime")]
 pub use paths::{

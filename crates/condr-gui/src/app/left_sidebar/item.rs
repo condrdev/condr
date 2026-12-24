@@ -1,3 +1,4 @@
+use super::device_card::DeviceCard;
 use super::*;
 use crate::widgets::drag_preview::DragPreview;
 use crate::widgets::list_row::{row_highlight, row_menu};
@@ -501,6 +502,8 @@ pub(in crate::app) struct CondrSidebarSection {
     pub(super) summary: Vec<(SidebarStatusVisual, usize)>,
     /// Shown before the label, where hovering the heading reveals the fold chevron.
     pub(super) status: Option<SidebarSuffixBuilder>,
+    /// Shown beside the heading while the pointer rests on it.
+    pub(super) card: Option<DeviceCard>,
 }
 
 impl CondrSidebarSection {
@@ -527,6 +530,7 @@ impl CondrSidebarSection {
             fold: None,
             summary: Vec::new(),
             status: None,
+            card: None,
         }
     }
 
@@ -552,6 +556,11 @@ impl CondrSidebarSection {
 
     pub(in crate::app) fn summary(mut self, summary: Vec<(SidebarStatusVisual, usize)>) -> Self {
         self.summary = summary;
+        self
+    }
+
+    pub(super) fn card(mut self, card: Option<DeviceCard>) -> Self {
+        self.card = card;
         self
     }
 
@@ -743,6 +752,10 @@ impl SidebarItem for CondrSidebarSection {
                     })
                 })
             });
+        let heading = match self.card.filter(|_| !self.collapsed) {
+            Some(card) => card.attach(heading, window, cx),
+            None => heading,
+        };
         let heading = if let Some(context_menu) = self.context_menu {
             row_menu(
                 heading,

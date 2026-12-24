@@ -25,6 +25,7 @@ const LAYERS: &[&str] = &[
     "config",
     "update",
     "repository_commands",
+    "machine",
 ];
 
 /// The terminal view's columns are protocol and stay beside its hyperlink interning

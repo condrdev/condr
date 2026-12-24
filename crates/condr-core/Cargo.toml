@@ -67,7 +67,7 @@ nix = { workspace = true, optional = true, features = ["signal"] }
 core-foundation-sys = { workspace = true, optional = true }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { workspace = true, optional = true, features = ["Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
+windows-sys = { workspace = true, optional = true, features = ["Win32_Security", "Win32_System_JobObjects", "Win32_System_Performance", "Win32_System_Threading"] }
 
 [lints]
 workspace = true

@@ -1,7 +1,8 @@
-//! The General page: what the Device's Server is and how it is doing, its terminal
-//! defaults, whether it starts at login, and Restart.
+//! The General page: how a remote Device is reached (ADR 0113), what the Device's Server is
+//! and how it is doing, its terminal defaults, whether it starts at login, and Restart.
 
 use super::*;
+use crate::app::device_details::{LinkText, MachineText, SpaceText, joined};
 use crate::widgets::format::relative_age;
 use condr_core::protocol::Uptime;
 use rust_i18n::t;
@@ -36,6 +37,7 @@ pub(in crate::app) fn general_page(
     cx: &App,
 ) -> SettingsPage {
     SettingsPage::new(t!("settings.general.title"))
+        .groups(connection_group(this, cx))
         .group(status_group(this, cx))
         .group(
             SettingsGroup::new()
@@ -208,6 +210,36 @@ pub(in crate::app) fn set_shell_integration(
     });
 }
 
+/// How this Client reaches a remote Device, measured again while the page is open
+/// (ADR 0113); `None` for this machine's own Server.
+fn connection_group(this: &SettingsView, cx: &App) -> Option<SettingsGroup> {
+    let link = this
+        .selected_connection(cx, |c| {
+            LinkText::of(&c.endpoint, &c.details.link, Instant::now())
+        })
+        .flatten()?;
+    let value = |text: String| move |_: &mut Window, _: &mut App| div().text_sm().child(text);
+    let path = link.path();
+    Some(
+        SettingsGroup::new()
+            .title(message!("connection.link.title"))
+            .item(SettingRow::new(
+                message!("connection.link.method"),
+                value(link.method.into()),
+            ))
+            .item(match link.address {
+                Some(address) => {
+                    SettingRow::new(message!("connection.link.address"), value(address))
+                }
+                None => SettingRow::new(message!("connection.link.path"), value(path)),
+            })
+            .item(SettingRow::new(
+                message!("connection.link.latency"),
+                value(link.latency),
+            )),
+    )
+}
+
 /// What the Server last reported about itself: version, uptime, Session counts and the
 /// `warn`/`error` records it kept. Refreshed every `STATUS_REFRESH` while Settings is
 /// open.
@@ -251,6 +283,12 @@ fn status_group(this: &SettingsView, cx: &App) -> SettingsGroup {
             value(uptime_text(health.uptime_secs).into_owned()),
         ))
         .item(SettingRow::new("Session", value(session)));
+    let machine = this
+        .selected_connection(cx, |c| MachineText::of(&c.details.machine, Instant::now()))
+        .flatten();
+    if let Some(machine) = machine {
+        group = machine_rows(group, machine);
+    }
     if !errors.is_empty() {
         group = group.item(
             SettingRow::new(message!("settings.status.recent_errors"), move |_, cx| {
@@ -291,6 +329,59 @@ fn status_group(this: &SettingsView, cx: &App) -> SettingsGroup {
         );
     }
     group
+}
+
+/// What the Device's machine is and how busy it is (ADR 0113). A GPU and a disk have a
+/// line each in their one row.
+fn machine_rows(group: SettingsGroup, machine: MachineText) -> SettingsGroup {
+    let lines = |lines: Vec<SpaceText>| {
+        move |_: &mut Window, cx: &mut App| {
+            let warning = cx.theme().warning;
+            v_flex()
+                .items_end()
+                .text_sm()
+                .children(lines.into_iter().map(|line| {
+                    div()
+                        .when(line.nearly_full, |text| text.text_color(warning))
+                        .child(line.text)
+                }))
+        }
+    };
+    let plain = |text: String| SpaceText {
+        text,
+        nearly_full: false,
+    };
+    let group = group
+        .item(SettingRow::new(
+            message!("connection.machine.system"),
+            lines(vec![plain(machine.system)]),
+        ))
+        .item(SettingRow::new("CPU", lines(vec![plain(machine.cpu)])))
+        .item(SettingRow::new(
+            message!("connection.machine.memory"),
+            lines(vec![machine.memory]),
+        ));
+    let group = if machine.gpus.is_empty() {
+        group
+    } else {
+        let gpus = machine.gpus.into_iter().map(plain).collect();
+        group.item(SettingRow::new("GPU", lines(gpus)))
+    };
+    if machine.disks.is_empty() {
+        return group;
+    }
+    let disks = machine
+        .disks
+        .into_iter()
+        .map(|disk| SpaceText {
+            text: joined([&disk.mount, &disk.free_of]),
+            nearly_full: disk.free.nearly_full,
+        })
+        .collect();
+    group.item(SettingRow::new(
+        message!("connection.machine.disk"),
+        lines(disks),
+    ))
 }
 
 /// "1 workspace · 2 tabs · …" for the Session row, in the Server's report order.

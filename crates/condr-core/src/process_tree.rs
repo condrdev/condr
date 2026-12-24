@@ -6,7 +6,8 @@
 mod job;
 
 use std::io;
-use std::process::{Child, Command};
+use std::process::{Child, Command, ExitStatus};
+use std::time::{Duration, Instant};
 
 #[cfg(windows)]
 pub(crate) use job::Job;
@@ -46,6 +47,21 @@ impl ProcessTree {
 
     pub fn child(&mut self) -> &mut Child {
         &mut self.child
+    }
+
+    /// Waits for the child to end; `None` when `timeout` passed first, which kills the tree.
+    pub fn wait_for(&mut self, timeout: Duration) -> io::Result<Option<ExitStatus>> {
+        let deadline = Instant::now() + timeout;
+        loop {
+            match self.child.try_wait()? {
+                Some(status) => return Ok(Some(status)),
+                None if Instant::now() >= deadline => {
+                    self.kill();
+                    return Ok(None);
+                }
+                None => std::thread::sleep(Duration::from_millis(20)),
+            }
+        }
     }
 
     /// Ends the child and what it started, then reaps it.

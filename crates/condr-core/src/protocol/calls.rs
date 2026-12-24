@@ -22,8 +22,8 @@ mod team;
 mod worktree;
 
 pub use admin::{
-    DeviceRevoked, RevokeDevice, SaveListen, SaveP2p, ServerClients, ServerInvite, ServerStatus,
-    SetServerSettings,
+    DeviceRevoked, DiskStatus, GpuStatus, MachineStatus, PeerPathRequest, PeerRoute, RevokeDevice,
+    SaveListen, SaveP2p, ServerClients, ServerInvite, ServerStatus, SetServerSettings, UsedOf,
 };
 pub use agent::{AgentHooks, AgentPrompt, AgentSkill, AgentStart, AgentWait};
 pub use files::{
@@ -56,6 +56,8 @@ pub type AgentInstallations = Vec<AgentInstallation>;
 pub type AgentInfos = Vec<AgentInfo>;
 /// The full ref names `GetGitCommitBranches` answers.
 pub type BranchNames = Vec<String>;
+/// The way `GetPeerPath` found; `None` without a connection or before it chose one.
+pub type PeerPath = Option<PeerRoute>;
 /// The Tasks `ListTasks` answers, in order and without descriptions.
 pub type Tasks = Vec<Task>;
 /// One Team, by name.

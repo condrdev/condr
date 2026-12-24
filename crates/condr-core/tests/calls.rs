@@ -355,6 +355,104 @@ fn an_admin_call_and_its_reply_answer_the_request_they_carry() {
     );
 }
 
+/// ADR 0113: every way a Peer-to-peer connection can go crosses the wire, no way at all
+/// among them, and a 0.3.3 Server is never asked.
+#[test]
+fn a_peer_path_crosses_the_wire_and_a_0_3_3_server_is_not_asked_for_one() {
+    let request = PeerPathRequest { device: [7; 32] };
+    let sent_call = Call {
+        request: AdminRequest::GetPeerPath(request.clone()).into(),
+        ..revoke(5)
+    };
+    assert_eq!(compat::request(&sent_call), None);
+    for route in [
+        None,
+        Some(PeerRoute::Direct("203.0.113.5:41641".into())),
+        Some(PeerRoute::Relay("la.relay.condr.dev".into())),
+    ] {
+        let ClientMessage::Call(received) = round_trip(&ClientMessage::Call(sent_call.clone()))
+        else {
+            panic!("a Call decodes as a Call");
+        };
+        let (sent, sink) = sink();
+        let AdminCall::GetPeerPath(asked, respond) = served_admin(received.inbound(sink)) else {
+            panic!("the Call asked for a path");
+        };
+        assert_eq!(asked, request);
+        respond.ok(route.clone());
+        let [ServerMessage::Reply(reply)] = &sent.take()[..] else {
+            panic!("one Reply answers the Call");
+        };
+        let ServerMessage::Reply(reply) = round_trip(&ServerMessage::Reply(reply.clone())) else {
+            panic!("a Reply decodes as a Reply");
+        };
+        assert_eq!(
+            sent_call.request.clone().answer(reply.id, reply.outcome),
+            Answer::GetPeerPath {
+                id: 5,
+                request: request.clone(),
+                outcome: Ok(route),
+            }
+        );
+    }
+}
+
+/// ADR 0113: a machine's status crosses the wire whole, one with nothing to say of its GPUs
+/// and disks among them, and a 0.3.3 Server is never asked.
+#[test]
+fn a_machines_status_crosses_the_wire_and_a_0_3_3_server_is_not_asked_for_one() {
+    let sent_call = Call {
+        request: AdminRequest::GetMachineStatus(()).into(),
+        ..revoke(5)
+    };
+    assert_eq!(compat::request(&sent_call), None);
+    let of = |used, total| UsedOf { used, total };
+    let gpu = |name: &str, percent, memory| GpuStatus {
+        name: name.into(),
+        percent,
+        memory,
+    };
+    let whole = MachineStatus {
+        os: "Ubuntu 24.04".into(),
+        arch: "x86_64".into(),
+        cpu_percent: 12,
+        memory: of(18 << 30, 32 << 30),
+        gpus: vec![
+            gpu("NVIDIA GeForce RTX 4090", 38, Some(of(4 << 30, 24 << 30))),
+            gpu("", 0, None),
+        ],
+        disks: vec![DiskStatus {
+            mount: "/data".into(),
+            space: of(1, 2),
+        }],
+    };
+    for status in [whole, MachineStatus::default()] {
+        let ClientMessage::Call(received) = round_trip(&ClientMessage::Call(sent_call.clone()))
+        else {
+            panic!("a Call decodes as a Call");
+        };
+        let (sent, sink) = sink();
+        let AdminCall::GetMachineStatus((), respond) = served_admin(received.inbound(sink)) else {
+            panic!("the Call asked for the machine's status");
+        };
+        respond.ok(status.clone());
+        let [message] = &sent.take()[..] else {
+            panic!("one Reply answers the Call");
+        };
+        let ServerMessage::Reply(reply) = round_trip(message) else {
+            panic!("a Reply decodes as a Reply");
+        };
+        assert_eq!(
+            sent_call.request.clone().answer(reply.id, reply.outcome),
+            Answer::GetMachineStatus {
+                id: 5,
+                request: (),
+                outcome: Ok(status),
+            }
+        );
+    }
+}
+
 #[test]
 fn a_0_3_3_clients_admin_request_is_answered_as_it_was() {
     let (sent, sink) = sink();

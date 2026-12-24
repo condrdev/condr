@@ -41,6 +41,10 @@ _Avoid_: TCP (in the interface), LAN connection
 A connection method (ADR 0026). Two Devices both behind NAT connect directly after Condr's Relay helps them hole-punch, and fall back to relayed ciphertext when the direct path cannot open. It needs only the other Device's id, with no port to open and no VPN to install. The address is `p2p://<id>`; authorization is the same `authorized-clients` model as Direct.
 _Avoid_: iroh, Relay (as the name of the method)
 
+**Direct path**:
+A Peer-to-peer connection that got through to the other Device without the Relay carrying it; the other way is through a **Relay**. Which one a connection takes can change while it is up, and a Device's card and its General page say which (ADR 0113).
+_Avoid_: Direct (that is the method), P2P direct, hole-punched
+
 **Relay**:
 A Condr-hosted service that helps Peer-to-peer connections hole-punch and forwards end-to-end-encrypted bytes when a direct path fails. It never sees terminal contents and keeps nothing on disk; its outage affects only Peer-to-peer, never Direct or SSH.
 _Avoid_: proxy, gateway
@@ -283,6 +287,8 @@ The GUI's Simplified Chinese keeps Condr's own concepts in English, as condr.dev
 | Pairing code | 配对码 |
 | QR code | 二维码 |
 | Relay | 中继 |
+| Direct path | 直连 |
+| Latency | 延迟 |
 | Forward | 端口转发 |
 | Settings | 设置 |
 | Appearance | 外观 |
