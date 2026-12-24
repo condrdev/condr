@@ -1,6 +1,6 @@
 //! Settings' search (ADR 0108): the field topping the navigation, what it finds, the list
 //! that takes the navigation's place while it holds a query, and the mark on the setting
-//! it went to.
+//! it, or the update dot, went to.
 
 use super::*;
 use crate::app::search::name_pattern;
@@ -18,8 +18,8 @@ actions!(
 /// The key context around the field, so Up and Down move through the list below it.
 const CONTEXT: &str = "SettingsSearch";
 
-/// The longest a setting the search went to stays marked, unless the person clicks or
-/// scrolls in Settings first, as in Kit's own.
+/// The longest a setting gone to stays marked, unless the person clicks or scrolls in
+/// Settings first, as in Kit's own.
 const MARK_HOLD: Duration = Duration::from_secs(10);
 
 /// What a setting scrolled to keeps above it.
@@ -39,12 +39,22 @@ pub(in crate::app) fn search_key_bindings() -> [KeyBinding; 3] {
     ]
 }
 
-/// A group of a page, or a row of one, by their English titles: each keeps its own while
-/// the rows around it come and go.
+/// A group of a page, or a row of one, by their English titles, or a row's id if it has
+/// one: each keeps its own while the rows around it come and go.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(in crate::app) struct SettingPlace {
     group: Option<SharedString>,
     row: Option<SharedString>,
+}
+
+impl SettingPlace {
+    /// About's row that says where the update check stands, where the update dot points.
+    pub(in crate::app) fn update_status() -> Self {
+        Self {
+            group: Some(message!("settings.updates.title").english),
+            row: Some(UPDATE_STATUS_ROW.into()),
+        }
+    }
 }
 
 /// One thing the search finds: a page, a group of one, or a row.
@@ -54,6 +64,7 @@ pub(in crate::app) struct Found {
     group: Option<Message>,
     row: Option<Message>,
     description: Option<Message>,
+    id: Option<&'static str>,
 }
 
 impl Found {
@@ -63,6 +74,7 @@ impl Found {
             group: None,
             row: None,
             description: None,
+            id: None,
         }
     }
 
@@ -82,7 +94,7 @@ impl Found {
             self.page,
             SettingPlace {
                 group: english(&self.group),
-                row: english(&self.row),
+                row: self.id.map(Into::into).or_else(|| english(&self.row)),
             },
         )
     }
@@ -150,7 +162,7 @@ fn rank(entries: Vec<Found>, query: &str) -> Vec<Found> {
     found.into_iter().map(|(_, entry)| entry).collect()
 }
 
-/// The setting the search went to, marked until its hold ends.
+/// The setting the search or the update dot went to, marked until its hold ends.
 pub(super) struct SettingMark {
     place: SettingPlace,
     /// Fading out, or gone.
@@ -250,6 +262,7 @@ impl SettingsView {
                             group: group.title.clone(),
                             row: item.title,
                             description: item.description,
+                            id: item.id,
                         }),
                 );
             }
@@ -430,7 +443,7 @@ impl SettingsView {
         self.mark.as_ref().is_some_and(|mark| !mark.faded)
     }
 
-    /// Marks on `page` the setting the search went to, if the page still has it.
+    /// Marks on `page` the setting gone to, if the page still has it.
     pub(super) fn draw_mark(&self, page: &mut SettingsPage) {
         let Some(mark) = &self.mark else {
             return;
@@ -455,7 +468,10 @@ impl SettingsView {
             }
         } else if let Some(item) = groups
             .flat_map(|group| &mut group.items)
-            .find(|item| named(&item.title, &mark.place.row))
+            .find(|item| match item.id {
+                Some(id) => mark.place.row.as_deref() == Some(id),
+                None => named(&item.title, &mark.place.row),
+            })
         {
             item.mark(element);
         }
@@ -565,6 +581,7 @@ mod tests {
             group,
             row: Some(title),
             description: Some(description),
+            id: None,
         };
         let size = || message("字号", "Font size");
         let pixels = || message("单位为像素。", "In pixels.");

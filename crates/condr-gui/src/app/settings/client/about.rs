@@ -4,6 +4,9 @@ use super::*;
 use crate::widgets::format::{file_size_text, relative_age};
 use rust_i18n::t;
 
+/// The id of the row that says where the update check stands, as its title does.
+pub(in crate::app) const UPDATE_STATUS_ROW: &str = "update-status";
+
 /// Built on every render like the other pages, so a found update or a changed channel
 /// shows as soon as the owner notifies.
 pub(in crate::app) fn about_page(owner: &WeakEntity<Condr>, cx: &App) -> SettingsPage {
@@ -230,5 +233,6 @@ fn status_row(
                 .on_click(move |_, _, cx| cx.open_url(&url)),
         }
     })
+    .id(UPDATE_STATUS_ROW)
     .description(description)
 }

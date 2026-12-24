@@ -98,16 +98,14 @@ impl SettingsPageId {
     }
 }
 
-/// Where Settings goes: a page, a setting the search found on one (ADR 0108), a
-/// repository's editor, another Device on the same page, or About's Updates, where the
-/// update dot points.
+/// Where Settings goes: a page, a setting on one that the search found or the update dot
+/// points to (ADR 0108), a repository's editor, or another Device on the same page.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(in crate::app) enum SettingsTarget {
     Page(SettingsPageId),
     Setting(SettingsPageId, SettingPlace),
     Repository(ConnectionKey, WorkspaceId),
     Device(ConnectionKey),
-    Updates,
 }
 
 /// The title bar while Settings shows: ← Back over the navigation, the rest empty to drag

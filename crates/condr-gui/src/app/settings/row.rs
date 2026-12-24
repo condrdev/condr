@@ -85,6 +85,7 @@ pub(in crate::app) struct SettingsGroup {
 pub(in crate::app) struct GroupItem {
     pub(super) title: Option<Message>,
     pub(super) description: Option<Message>,
+    pub(super) id: Option<&'static str>,
     element: AnyElement,
 }
 
@@ -99,6 +100,7 @@ impl<E: IntoElement> IntoGroupItem for E {
         GroupItem {
             title: None,
             description: None,
+            id: None,
             element: self.into_any_element(),
         }
     }
@@ -109,6 +111,7 @@ impl IntoGroupItem for SettingRow {
         GroupItem {
             title: Some(self.title.clone()),
             description: self.description.clone(),
+            id: self.id,
             element: lazy(move |window, cx| self.render(window, cx)).into_any_element(),
         }
     }
@@ -248,6 +251,7 @@ impl RenderOnce for Lazy {
 pub(in crate::app) struct SettingRow {
     title: Message,
     description: Option<Message>,
+    id: Option<&'static str>,
     control: Make,
     reset: Option<Reset>,
     disabled: bool,
@@ -268,6 +272,7 @@ impl SettingRow {
         Self {
             title: title.into(),
             description: None,
+            id: None,
             control: Box::new(move |window, cx| control(window, cx).into_any_element()),
             reset: None,
             disabled: false,
@@ -277,6 +282,13 @@ impl SettingRow {
 
     pub(in crate::app) fn description(mut self, description: impl Into<Message>) -> Self {
         self.description = Some(description.into());
+        self
+    }
+
+    /// What Settings knows the row by where its title changes with what it says, so a mark
+    /// stays on it.
+    pub(in crate::app) fn id(mut self, id: &'static str) -> Self {
+        self.id = Some(id);
         self
     }
 

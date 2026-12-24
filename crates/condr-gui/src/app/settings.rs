@@ -46,8 +46,8 @@ impl Condr {
     }
 
     /// Shows Settings over the whole main window, from whichever window asked, and
-    /// activates it (ADR 0089); `target`, or About's Updates while the update dot shows, or
-    /// the first page. Settings already showing goes to `target` in place.
+    /// activates it (ADR 0089); `target`, or About's update row while the update dot shows,
+    /// or the first page. Settings already showing goes to `target` in place.
     pub(in crate::app) fn open_settings_at(
         &mut self,
         target: Option<SettingsTarget>,
@@ -68,7 +68,7 @@ impl Condr {
             return;
         }
         let target = target.unwrap_or(if self.updates.pending() {
-            SettingsTarget::Updates
+            SettingsTarget::Setting(SettingsPageId::About, SettingPlace::update_status())
         } else {
             SettingsTarget::Page(SettingsPageId::APP[0])
         });
@@ -344,9 +344,8 @@ pub(super) struct SettingsView {
     /// The page shown, and on Repositories the repository whose editor shows.
     pub(super) page: SettingsPageId,
     pub(super) repository: Option<WorkspaceId>,
-    /// Where the page scrolls on its next render: to its top on another page, or to
-    /// About's Updates.
-    reveal: Option<Reveal>,
+    /// Whether the page scrolls to its top on its next render, as another page does.
+    scroll_to_top: bool,
     scroll: ScrollHandle,
     /// The Licenses page text, in a read-only editor because it is far too long
     /// for a plain text element.
@@ -366,12 +365,6 @@ pub(super) struct SettingsView {
     /// The fields of the repository `repository` names while its editor shows; leaving
     /// the editor drops them (ADR 0086).
     pub(super) repository_form: Option<RepositoryForm>,
-}
-
-#[derive(Clone, Copy)]
-enum Reveal {
-    Top,
-    Updates,
 }
 
 /// How often the General page's health figures are refreshed while Settings is open.
@@ -557,7 +550,7 @@ impl SettingsView {
             reveal_files_refused: None,
             page: SettingsPageId::APP[0],
             repository: None,
-            reveal: None,
+            scroll_to_top: false,
             scroll: ScrollHandle::new(),
             licenses,
             autostart: autostart_registered(),
@@ -720,28 +713,23 @@ impl SettingsView {
     /// repository being edited drops its edits; [`Self::navigate`] asks first.
     pub(in crate::app) fn go_to(&mut self, target: SettingsTarget, cx: &mut Context<Self>) {
         self.mark = None;
-        let (page, repository, reveal) = match target {
-            SettingsTarget::Page(page) => (page, None, Some(Reveal::Top)),
+        let (page, repository, scroll_to_top) = match target {
+            SettingsTarget::Page(page) => (page, None, true),
             SettingsTarget::Setting(page, place) => {
                 self.mark_setting(place, cx);
                 // On the page shown, the mark scrolls only as far as it needs to.
-                (page, None, (page != self.page).then_some(Reveal::Top))
+                (page, None, page != self.page)
             }
             SettingsTarget::Repository(key, workspace_id) => {
                 if key != self.selected_device {
                     self.select_device(key, cx);
                 }
-                (
-                    SettingsPageId::Repositories,
-                    Some(workspace_id),
-                    Some(Reveal::Top),
-                )
+                (SettingsPageId::Repositories, Some(workspace_id), true)
             }
             SettingsTarget::Device(key) => {
                 self.select_device(key, cx);
-                (self.page, None, Some(Reveal::Top))
+                (self.page, None, true)
             }
-            SettingsTarget::Updates => (SettingsPageId::About, None, Some(Reveal::Updates)),
         };
         if repository != self.repository {
             self.repository_form = None;
@@ -756,7 +744,7 @@ impl SettingsView {
         }
         self.page = page;
         self.repository = repository;
-        self.reveal = reveal;
+        self.scroll_to_top = scroll_to_top;
         cx.notify();
     }
 
@@ -881,11 +869,8 @@ impl Render for SettingsView {
                 .child(t!("settings.device_offline"))
                 .into_any_element(),
             Some(page) => {
-                match self.reveal.take() {
-                    Some(Reveal::Top) => self.scroll.set_offset(point(px(0.), px(0.))),
-                    // About's second group.
-                    Some(Reveal::Updates) => self.scroll.scroll_to_top_of_item(1),
-                    None => {}
+                if std::mem::take(&mut self.scroll_to_top) {
+                    self.scroll.set_offset(point(px(0.), px(0.)));
                 }
                 // The header and the footer do not scroll, so the way back and Save stay in
                 // reach (ADR 0086).
@@ -948,8 +933,6 @@ impl Render for SettingsView {
                         .py_4()
                         .child(column(fill).h_full())
                 } else {
-                    // The groups are the scrolled element's own children, so a group's index
-                    // is what the scroll handle reveals.
                     let groups = div()
                         .id("settings-page")
                         .size_full()

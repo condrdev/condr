@@ -15,6 +15,8 @@ ADR 0089 held that two sections of about a dozen pages are read faster than sear
 
 **Going to one.** Enter or a click shows its page, scrolls to it unless it is in view, and tints it. The tint fades when the person clicks or scrolls in Settings, or after ten seconds, as in Kit's own `Settings`. The list stays and the keyboard stays in the field, so the next result is a key away. Up and Down only move through the list: a page shown at each step would ask about an edited repository at each step (ADR 0086).
 
+**The update dot goes to its row the same way.** Settings opened while the dot shows (ADR 0029) goes to About's update row and tints it as a result is; on so short a page, scrolling alone showed nothing. Only that row is tinted, not the Updates group, since the new version and its button are in it. Its title changes with the check (ADR 0097), so it goes by an id of its own rather than by its title, and the tint stays on it.
+
 **Keys.** Cmd+F (Ctrl+F elsewhere) returns to the field with its text selected; it is fixed, as Cmd+S is in Settings, and in the licenses' text it stays that text's own find. Escape first leaves a page's field, then clears the search, and then goes on as ADR 0089 and ADR 0086 have it. The empty field takes no Escape of its own. Recording a shortcut takes the keyboard out of the field, whose input method would otherwise see the key first.
 
 **The rows are the index.** A row, a group and a page take their titles as a `Message`, the text shown and its English, and the search builds the pages and reads them. A `SettingRow` joins a group only with its title, and `t!`'s text is no title, so a new setting is found without anyone listing it. The cost is that a row that is not shown is not found: Proxy URL while the proxy is not Manual, Listen on while Direct is off, and the fields of a repository's editor.
@@ -31,4 +33,5 @@ Tests:
 - **In the GUI:**
   - Settings opens in the field; Enter and a click go to a setting, scroll to it and mark it with the keyboard still in the field; a click lets the mark go; Escape clears and then leaves.
   - A Device's pages are found only while it is connected.
+  - The update dot opens Settings on the update row alone marked, and the mark stays as the row's title changes.
 - **Offscreen screenshots** of a search in light, dark and Chinese, and of one that finds nothing.

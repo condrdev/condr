@@ -2311,6 +2311,11 @@ fn a_found_update_opens_settings_on_about_once() {
         row.bottom() <= viewport.height && row.right() <= viewport.width,
         "the update row should be in view: {row:?} in {viewport:?}"
     );
+    let mark = window.debug_bounds("settings-mark").expect("marked");
+    assert!(
+        mark.contains(&row.center()) && mark.size.height < row.size.height * 2.,
+        "the mark is on the update row alone: {mark:?} around {row:?}"
+    );
     assert!(!pending(window), "opening Settings clears the dot");
     close(window);
 
@@ -2322,6 +2327,26 @@ fn a_found_update_opens_settings_on_about_once() {
     window.executor().advance_clock(CHECK_INTERVAL);
     window.run_until_parked();
     assert!(pending(window), "the next check brings the dot back");
+
+    // In a window too short to show the row, the page scrolls to it.
+    window.simulate_resize(size(viewport.width, px(320.)));
+    window.update(|window, cx| view.update(cx, |this, cx| this.open_settings(window, cx)));
+    window.run_until_parked();
+    window.update(|window, cx| _ = window.draw(cx));
+    let row = window.debug_bounds("about-update").unwrap();
+    let title = window.debug_bounds("settings-page-title").unwrap();
+    assert!(
+        title.bottom() < row.top() && row.bottom() <= px(320.),
+        "the update row should be scrolled into view: {row:?}"
+    );
+
+    // The row's title says where the check stands; the mark stays as it changes.
+    window.update(|window, cx| {
+        view.update(cx, |this, cx| this.check_for_updates_now(cx));
+        assert!(view.read(cx).updates.checking());
+        _ = window.draw(cx);
+    });
+    assert!(window.debug_bounds("settings-mark").is_some());
 }
 
 /// Leaving Settings gives the keyboard back to the Pane it left, and the terminal still

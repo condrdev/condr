@@ -28,7 +28,7 @@ use super::left_sidebar::SidebarEntries;
 use super::open_in::{CustomEditor, OpenCommand, OpenTarget, OpenTargetIcon};
 use super::ports::PortsScope;
 use super::server_management::AddDeviceWay;
-use super::settings::{SettingsPageId, SettingsTarget};
+use super::settings::{SettingPlace, SettingsPageId, SettingsTarget};
 use super::*;
 use crate::assets::CondrAssets;
 use condr_core::protocol::{LayoutCommand, LayoutResult, RelativePathBuf};
@@ -1767,7 +1767,10 @@ fn git_graph(
         cx.notify();
     });
     cx.update_window(window, |_, _, cx| {
-        settings_view.update(cx, |this, cx| this.go_to(SettingsTarget::Updates, cx))
+        settings_view.update(cx, |this, cx| {
+            let row = SettingPlace::update_status();
+            this.go_to(SettingsTarget::Setting(SettingsPageId::About, row), cx)
+        })
     })
     .unwrap();
     cx.run_until_parked();
