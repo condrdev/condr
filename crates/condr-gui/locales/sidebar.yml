@@ -61,7 +61,7 @@ sidebar:
       windows:
         en: Open in File Explorer
         zh-CN: 在文件资源管理器中打开
-      linux:
+      other:
         en: Open in File Manager
         zh-CN: 在文件管理器中打开
     close:

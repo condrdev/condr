@@ -128,7 +128,7 @@ Preview Pane 的 **源码** 视图支持在本机与远程设备上直接编辑�
 - **外部编辑器打开**：选择 **在 … 中打开**（Open in …），使用本机已安装的 VS Code、Zed、Cursor 或 IntelliJ IDEA 打开当前文件或项目（配置见 [常用设置](/zh-cn/docs/using/preferences/#外部编辑器)）。
 - **将路径插入终端**（Insert Path into Terminal）：将文件或文件夹的完整路径粘贴至最近使用的终端 Pane，效果与拖放至终端 Pane 相同（参见 [文件拖放](/zh-cn/docs/using/terminal/#文件拖放)）。
 - **复制相对路径**（Copy Relative Path）/ **复制路径**（Copy Path）：复制相对路径或绝对路径。
-- **文件管理器定位**（仅本机设备）：macOS 为 **在 Finder 中显示**（Reveal in Finder），Windows 为 **在文件资源管理器中显示**（Reveal in File Explorer），Linux 为 **打开所在文件夹**（Open Containing Folder）。
+- **文件管理器定位**（仅本机设备）：macOS 为 **在 Finder 中显示**（Reveal in Finder），Windows 为 **在文件资源管理器中显示**（Reveal in File Explorer），Linux 为 **打开所在文件夹**（Open Containing Folder），设置了 [其他文件管理器](/zh-cn/docs/using/preferences/#文件管理器) 时为 **在文件管理器中显示**（Reveal in File Manager）。
 - **新建文件**（New File）/ **新建文件夹**（New Folder，仅 **文件** 视图）：在文件夹内、文件同级或列表下方空白处（根目录）创建条目；新建文件自动在 Preview Pane 中打开。
 - **重命名**（Rename）：在所在文件夹内重命名文件或文件夹，名称已存在时拒绝操作。
 - **删除**（Delete）：确认后永久删除文件或文件夹及其全部内容，不进入系统回收站。

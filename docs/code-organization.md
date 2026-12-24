@@ -19,6 +19,7 @@
 | `crates/condr-host/src/ssh.rs` | SSH 地址；`config` 列出 `~/.ssh/config` 里的主机，`stream` 管理 SSH 子进程及原生管道 |
 | `crates/condr-host/src/local_server.rs` | 找到、启动或停止本机 Server：`ServerLaunch`、`ensure_local_server`、启动所用的 `condr`，以及按 socket 命名的快照与日志文件 |
 | `crates/condr-host/src/device.rs` | 本机身份目录、`device-key` 的读写和 `device_name()` |
+| `crates/condr-host/src/desktop_shell.rs` | 仅 Windows：经系统 Shell API 打开文件夹、选中文件，跟随用户设的默认文件管理器（ADR 0110） |
 | `crates/condr-host/src/logging.rs` | `tracing` subscriber、按天滚动的非阻塞文件层、`CONDR_LOG` 过滤和 panic hook；`condr server run` 与 GUI 共用（ADR 0019） |
 | `crates/condr-server/src/endpoint.rs` | Server 的监听：`local` 管理 socket/named pipe 的绑定、所有权与 bind lock，另有 TCP 监听 |
 | `crates/condr-server/src/noise.rs` | 身份库：`identity` 管理已配对设备与 invite，并作为 `Authority` 回答 Noise 与 Peer-to-peer 的接受方 |

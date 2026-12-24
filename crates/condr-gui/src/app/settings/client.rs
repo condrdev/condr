@@ -4,6 +4,7 @@
 mod about;
 mod appearance;
 mod developer;
+mod external_apps;
 mod licenses;
 mod notifications;
 mod power;
@@ -16,6 +17,7 @@ use super::*;
 pub(in crate::app) use about::*;
 pub(in crate::app) use appearance::*;
 pub(in crate::app) use developer::*;
+pub(in crate::app) use external_apps::*;
 pub(in crate::app) use licenses::*;
 pub(in crate::app) use notifications::*;
 pub(in crate::app) use power::*;

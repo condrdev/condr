@@ -314,6 +314,9 @@ pub(super) struct SettingsView {
     pub(super) shell: TextField,
     pub(super) listen: TextField,
     pub(super) proxy_url: TextField,
+    /// The commands of `[client.file_manager]` (ADR 0110).
+    pub(super) open_folders: TextField,
+    pub(super) reveal_files: TextField,
     /// The field whose value just went out, for the "Saved" hint beside it.
     pub(super) saved: Option<TextFieldId>,
     _saved_clear: Option<Task<()>>,
@@ -323,6 +326,9 @@ pub(super) struct SettingsView {
     pub(super) shell_refused: Option<SharedString>,
     /// Why the Proxy URL draft is not one, beside the field until it is.
     pub(super) proxy_url_refused: Option<SharedString>,
+    /// Why each of the file manager's commands cannot start, beside its field.
+    pub(super) open_folders_refused: Option<SharedString>,
+    pub(super) reveal_files_refused: Option<SharedString>,
     /// The host of the selected Device's TCP invite, as picked or typed (ADR 0040). The
     /// invite keeps it; this only edits it.
     pub(super) invite_host: Entity<InputState>,
@@ -485,6 +491,15 @@ impl SettingsView {
             window,
             cx,
         );
+        let files = owner
+            .upgrade()
+            .map(|owner| owner.read(cx).file_manager.clone())
+            .unwrap_or_default();
+        let [open_folders, reveal_files] = [
+            (TextFieldId::OpenFolders, files.open),
+            (TextFieldId::RevealFiles, files.reveal),
+        ]
+        .map(|(id, command)| Self::text_field(id, command.into(), window, cx));
         let invite_host = cx.new(|cx| {
             InputState::new(window, cx).placeholder(t!("settings.pair.host_placeholder"))
         });
@@ -526,6 +541,8 @@ impl SettingsView {
             shell,
             listen,
             proxy_url,
+            open_folders,
+            reveal_files,
             invite_host,
             invite_tcp: false,
             asked: None,
@@ -536,6 +553,8 @@ impl SettingsView {
             listen_refused: false,
             shell_refused: None,
             proxy_url_refused: None,
+            open_folders_refused: None,
+            reveal_files_refused: None,
             page: SettingsPageId::APP[0],
             repository: None,
             reveal: None,
@@ -795,6 +814,7 @@ impl SettingsView {
             ),
             SettingsPageId::Terminal => terminal_page(&self.owner),
             SettingsPageId::Sidebar => sidebar_page(&self.owner),
+            SettingsPageId::ExternalApps => external_apps_page(&self.owner, settings, cx),
             SettingsPageId::Notifications => notifications_page(&self.owner),
             SettingsPageId::Power => power_page(&self.owner),
             SettingsPageId::Shortcuts => shortcuts_page(&self.owner, settings, cx),
@@ -822,11 +842,17 @@ impl Render for SettingsView {
         self.follow_device_values(cx);
         let settings = cx.entity();
         // The interface's language is picked on a page of Settings.
-        let placeholder = t!("settings.search");
-        if self.search.read(cx).presentation().placeholder() != placeholder.as_ref() {
-            self.search.update(cx, |search, cx| {
-                search.set_placeholder(placeholder, window, cx)
-            });
+        let system = t!("settings.external_apps.system_default");
+        for (input, placeholder) in [
+            (&self.search, t!("settings.search")),
+            (&self.open_folders.input, system.clone()),
+            (&self.reveal_files.input, system),
+        ] {
+            if input.read(cx).presentation().placeholder() != placeholder.as_ref() {
+                input.update(cx, |input, cx| {
+                    input.set_placeholder(placeholder, window, cx)
+                });
+            }
         }
         let found = self.search_query(cx).map(|query| {
             let found = self.find_settings(&query, window, cx);

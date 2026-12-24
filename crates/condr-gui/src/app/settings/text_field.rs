@@ -51,6 +51,8 @@ pub(in crate::app) enum TextFieldId {
     Shell,
     Listen,
     ProxyUrl,
+    OpenFolders,
+    RevealFiles,
 }
 
 impl TextFieldId {
@@ -60,6 +62,8 @@ impl TextFieldId {
             Self::Shell => "shell",
             Self::Listen => "listen",
             Self::ProxyUrl => "proxy-url",
+            Self::OpenFolders => "open-folders",
+            Self::RevealFiles => "reveal-files",
         }
     }
 }
@@ -117,6 +121,8 @@ impl SettingsView {
             TextFieldId::Shell => &self.shell,
             TextFieldId::Listen => &self.listen,
             TextFieldId::ProxyUrl => &self.proxy_url,
+            TextFieldId::OpenFolders => &self.open_folders,
+            TextFieldId::RevealFiles => &self.reveal_files,
         }
     }
 
@@ -125,6 +131,8 @@ impl SettingsView {
             TextFieldId::Shell => &mut self.shell,
             TextFieldId::Listen => &mut self.listen,
             TextFieldId::ProxyUrl => &mut self.proxy_url,
+            TextFieldId::OpenFolders => &mut self.open_folders,
+            TextFieldId::RevealFiles => &mut self.reveal_files,
         }
     }
 
@@ -136,6 +144,8 @@ impl SettingsView {
             }
             TextFieldId::ProxyUrl => self.proxy_url_refused.clone(),
             TextFieldId::Shell => self.shell_refused.clone(),
+            TextFieldId::OpenFolders => self.open_folders_refused.clone(),
+            TextFieldId::RevealFiles => self.reveal_files_refused.clone(),
             _ => None,
         }
     }
@@ -163,6 +173,7 @@ impl SettingsView {
             }
             TextFieldId::Listen => self.commit_listen(cx),
             TextFieldId::ProxyUrl => self.commit_proxy_url(cx),
+            TextFieldId::OpenFolders | TextFieldId::RevealFiles => self.commit_file_manager(id, cx),
         };
         self.saved = None;
         self._saved_clear = None;

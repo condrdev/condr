@@ -79,11 +79,12 @@ fn location_row(owner: &WeakEntity<Condr>, key: &'static str, path: Option<PathB
                 .on_click(move |_, _, cx| {
                     let path = path.clone();
                     let _ = owner.update(cx, |owner, cx| {
+                        let files = owner.file_manager.clone();
                         owner
                             .spawn_launch(
                                 t!("settings.developer.open_failed", location = label.shown)
                                     .into_owned(),
-                                move || open_in::reveal(&path),
+                                move || files.open(&path),
                                 cx,
                             )
                             .detach()

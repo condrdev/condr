@@ -1,16 +1,16 @@
 ---
 title: Common settings
-description: Settings sections, interface language, sidebar entries, external editors, default Shell, notifications, and power options
+description: Settings sections, interface language, sidebar entries, external editors and file manager, default Shell, notifications, and power options
 ---
 
-Condr's graphical settings are organized by topic, covering appearance, sidebar entries, external editors, default Shell, notifications, and power options. For all configuration keys, see [Configuration reference](/docs/reference/configuration/).
+Condr's graphical settings are organized by topic, covering appearance, sidebar entries, external editors and file manager, default Shell, notifications, and power options. For all configuration keys, see [Configuration reference](/docs/reference/configuration/).
 
 ## Settings page
 
 - **Opening Settings**: press `Cmd + ,` on macOS or `Ctrl + ,` on Windows and Linux, or click **Settings** at the bottom of the sidebar. Settings covers the entire main window; click **Back**, press `Esc`, or press the shortcut again to return.
 - **Searching**: type the name of a setting in the field at the top, where Settings opens, then press `Enter` or click a result to go to it. English names work in the Chinese interface too. `Cmd + F` on macOS or `Ctrl + F` on Windows and Linux returns to the field, and `Esc` clears it.
 - **Two sections**:
-  - **App**: local client preferences, including appearance, terminal, sidebar, notifications, power, and shortcuts.
+  - **App**: local client preferences, including appearance, terminal, sidebar, external apps, notifications, power, and shortcuts.
   - **Device**: settings for the Device selected at the top of the section, including general options (default Shell, Shell Integration, startup), network, paired devices, Agent integrations, and Workspace repository settings.
 
 ## Interface language
@@ -35,21 +35,34 @@ Each entry can be hidden individually under **Settings › Sidebar**, which also
 
 Right-clicking a file in **Files** or **Changes** opens that file in an external editor; the **Open in** button in the title bar opens the entire Workspace Root Directory. Both apply to local Devices only.
 
-Condr detects installed copies of Zed, VS Code, Cursor, and IntelliJ IDEA automatically. To add another editor, define a `[[client.editors]]` entry in `config.toml`:
+Condr detects installed copies of Zed, VS Code, Cursor, and IntelliJ IDEA automatically. To add another editor, click **Add** under **Settings › External apps** and enter a name and a command:
 
-```toml
-[[client.editors]]
-name = "Helix"
-command = ["hx"]
+- **Name**: label displayed in the **Open in** menu.
+- **Command**: the program and its arguments on one line, such as `code-insiders --reuse-window`. Condr adds the target path at the end, or in place of `{path}` if the command contains it. Quote a program path or argument that contains spaces.
 
-[[client.editors]]
-name = "VS Code Insiders"
-command = ["code-insiders", "--reuse-window"]
-```
+Condr starts the command without a terminal, so an editor that runs in one needs a terminal program in front, such as `wezterm start hx` for Helix.
 
-- **`name`**: label displayed in the **Open in** menu.
-- **`command`**: executable and leading arguments; Condr appends the target path as the final argument.
-- **Applying edits**: restart the window after editing `config.toml` manually. Condr stores each repository's last selected editor in `[[client.workspace_editors]]`, which does not require manual editing.
+The same list can be written in `config.toml` as `[[client.editors]]` entries; see [Configuration reference](/docs/reference/configuration/#clienteditors-external-editors).
+
+## File manager
+
+Condr opens folders and reveals files in the system file manager. On Windows, folders open in the program set as the default for folders.
+
+To use another file manager, enter its commands under **Settings › External apps**:
+
+- **Open folders**: shows the contents of a folder.
+- **Reveal files**: shows a file or folder selected inside its parent folder. When this is empty and **Open folders** is set, Condr opens the parent folder instead.
+
+Commands follow the same rules as editor commands. For example:
+
+| File manager | Open folders | Reveal files |
+| :--- | :--- | :--- |
+| Files | `files-stable.exe` | `files-stable.exe -select {path}` |
+| XYplorer | `C:\Tools\XYplorer\XYplorer.exe` | `C:\Tools\XYplorer\XYplorer.exe /select={path}` |
+| Total Commander | `C:\totalcmd\TOTALCMD64.EXE /O /T /L={path}` | |
+| Dolphin | `dolphin` | `dolphin --select {path}` |
+
+Clear a field to return to the system file manager. Changes take effect immediately.
 
 ## Default Shell
 

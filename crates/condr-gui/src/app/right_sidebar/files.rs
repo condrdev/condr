@@ -426,6 +426,7 @@ impl Condr {
                 self.insert_target_pane(key, session, workspace)
             });
         let (absolute, reveal) = self.entry_locations(key, workspace_id, path);
+        let reveal = reveal.map(|path| (self.file_manager.reveal_label(), path));
         let exists = show_file != Some(false);
         // A deleted file has no path a Pane could use, as it cannot be dragged there.
         let insert = target_pane.zip(absolute.clone()).filter(|_| exists);
@@ -438,7 +439,7 @@ impl Condr {
                 .is_some_and(|absolute| absolute.is_absolute());
             Some((
                 target.id.clone(),
-                target.label.clone(),
+                target.label(),
                 target.icon,
                 is_local && openable,
             ))
@@ -566,6 +567,7 @@ impl Condr {
     ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
         let owner = cx.weak_entity();
         let (absolute, reveal) = self.entry_locations(key, workspace_id, path);
+        let reveal = reveal.map(|path| (self.file_manager.reveal_label(), path));
         let insert = self
             .connection(key)
             .and_then(|connection| connection.session())
@@ -664,7 +666,7 @@ impl Condr {
             t!(
                 "open_in.open_failed",
                 path = path.display(),
-                editor = target.label
+                editor = target.label()
             )
             .into_owned(),
             move || open_in::launch(&target, &path),
@@ -867,15 +869,15 @@ fn insert_path_item(
 /// "Reveal in Finder" and its counterparts, only for a Workspace on this machine.
 fn reveal_item(
     menu: PopupMenu,
-    absolute: Option<PathBuf>,
+    reveal: Option<(Cow<'static, str>, PathBuf)>,
     enabled: bool,
     owner: WeakEntity<Condr>,
 ) -> PopupMenu {
-    let Some(absolute) = absolute else {
+    let Some((label, absolute)) = reveal else {
         return menu;
     };
     menu.item(
-        PopupMenuItem::new(reveal_label())
+        PopupMenuItem::new(label)
             .icon(menu_icon(Glyph::FolderOpen))
             .disabled(!enabled)
             .on_click(move |_, _, cx| {

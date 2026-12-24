@@ -11,7 +11,7 @@ use serde::Deserialize;
 use condr_client::DeviceKey;
 use condr_host::{SavedServer, load_saved_servers, save_saved_servers};
 
-use super::open_in::CustomEditor;
+use super::open_in::{CustomEditor, FileManager};
 use super::syntax::CodeTheme;
 use super::{
     Appearance, Condr, Endpoint, OptionAsMeta, SidebarEntries, TerminalFont, UpdateChannel,
@@ -36,6 +36,9 @@ const CHANNEL_KEY: &str = "channel";
 const EDITOR_KEY: &str = "editor";
 /// `[[client.editors]]`: the user's own "Open in" commands.
 const EDITORS_KEY: &str = "editors";
+/// `[client.file_manager]`: what shows folders and files in the system's place (ADR 0110).
+const FILE_MANAGER_KEY: &str = "file_manager";
+const FILE_MANAGER_TABLE: [&str; 2] = ["client", FILE_MANAGER_KEY];
 /// `[[client.workspace_editors]]`: each project's "Open in" choice, keyed by its root.
 const WORKSPACE_EDITORS_KEY: &str = "workspace_editors";
 /// `[client.terminal]` holds every Terminal preference.
@@ -84,6 +87,8 @@ pub(super) struct LoadedConfig {
     pub code_font_size: f32,
     pub default_editor: Option<String>,
     pub custom_editors: Vec<CustomEditor>,
+    pub editors_error: Option<String>,
+    pub file_manager: FileManager,
     pub workspace_editors: BTreeMap<PathBuf, String>,
     pub keybindings: toml::Table,
     pub option_as_meta: OptionAsMeta,
@@ -171,6 +176,12 @@ impl LoadedConfig {
                 Vec::new(),
                 Some(t!("config.editors_failed", error = error).into_owned()),
             ),
+        };
+        let files = value(FILE_MANAGER_KEY);
+        let file_command = |key: &str| {
+            nonempty_string(files.and_then(|files| files.get(key)))
+                .unwrap_or_default()
+                .to_owned()
         };
         let updates = value("updates");
         let sidebar = value("sidebar");
@@ -265,6 +276,10 @@ impl LoadedConfig {
                 .unwrap_or(false),
             default_editor: nonempty_string(value(EDITOR_KEY)).map(str::to_owned),
             custom_editors,
+            file_manager: FileManager {
+                open: file_command("open"),
+                reveal: file_command("reveal"),
+            },
             workspace_editors,
             path,
             device_key,
@@ -273,8 +288,9 @@ impl LoadedConfig {
                 .clone()
                 .or(key_error)
                 .or(skipped_error)
-                .or(editors_error),
+                .or(editors_error.clone()),
             servers_error,
+            editors_error,
         }
     }
 }
@@ -468,6 +484,28 @@ impl Condr {
         });
     }
 
+    /// `edit` made to the list on disk. One that does not parse is left alone.
+    pub(super) fn save_editors(
+        &mut self,
+        edit: impl Fn(&mut Vec<CustomEditor>) + Send + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        self.save_config(cx, move |path| edit_saved_editors(path, edit));
+    }
+
+    /// An empty command is left out of the file.
+    pub(super) fn save_file_manager(&mut self, cx: &mut Context<Self>) {
+        let FileManager { open, reveal } = self.file_manager.clone();
+        self.save_config(cx, move |path| {
+            let command = |line: String| (!line.is_empty()).then(|| toml_edit::value(line));
+            condr_core::update_config_values(
+                path,
+                &FILE_MANAGER_TABLE,
+                [("open", command(open)), ("reveal", command(reveal))],
+            )
+        });
+    }
+
     pub(super) fn save_color_scheme(&mut self, mode: ThemeMode, cx: &mut Context<Self>) {
         let (key, name) = if mode.is_dark() {
             (DARK_COLOR_SCHEME_KEY, self.dark_color_scheme.clone())
@@ -569,6 +607,20 @@ impl Condr {
         })
         .detach();
     }
+}
+
+fn edit_saved_editors(path: &Path, edit: impl Fn(&mut Vec<CustomEditor>)) -> io::Result<()> {
+    let saved = condr_core::read_config_value(path, &["client"], EDITORS_KEY)?;
+    let mut editors = decode_list::<CustomEditor>(saved.as_ref())?;
+    edit(&mut editors);
+    let mut tables = toml_edit::ArrayOfTables::new();
+    for editor in editors {
+        let mut table = toml_edit::Table::new();
+        table["name"] = toml_edit::value(editor.name);
+        table["command"] = toml_edit::value(editor.command);
+        tables.push(table);
+    }
+    write_client_value(path, EDITORS_KEY, toml_edit::Item::ArrayOfTables(tables))
 }
 
 /// Rewrites one `[client]` key. The file is shared with the Server and meant to be
@@ -1074,7 +1126,7 @@ mod tests {
             read_config(&path).custom_editors,
             [CustomEditor {
                 name: "Helix".into(),
-                command: vec!["wezterm".into(), "start".into(), "hx".into()],
+                command: "wezterm start hx".into(),
             }]
         );
 
@@ -1101,6 +1153,32 @@ mod tests {
         assert_eq!(read_config(&path).appearance, Appearance::Dark);
         assert_eq!(read_config(&path).custom_editors.len(), 1);
 
+        // Settings' edit goes to the list on disk, an entry added there by hand included,
+        // and writes the array of 0.3.5 as the line it now is.
+        let mut text = fs::read_to_string(&path).unwrap();
+        text.push_str("\n[[client.editors]]\nname = 'By hand'\ncommand = 'edit --wait'\n");
+        fs::write(&path, text).unwrap();
+        edit_saved_editors(&path, |editors| {
+            editors.push(CustomEditor {
+                name: "Added".into(),
+                command: r#"edit "C:\a b" {path}"#.into(),
+            });
+        })
+        .unwrap();
+        let editors = read_config(&path).custom_editors;
+        let editors = editors
+            .iter()
+            .map(|editor| (editor.name.as_str(), editor.command.as_str()))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            editors,
+            [
+                ("Helix", "wezterm start hx"),
+                ("By hand", "edit --wait"),
+                ("Added", r#"edit "C:\a b" {path}"#),
+            ]
+        );
+
         // A custom entry missing its command is a load error, not a silent drop, so the
         // user learns why their editor is not in the menu.
         fs::write(&path, "[[client.editors]]\nname = 'Broken'\n").unwrap();
@@ -1110,6 +1188,35 @@ mod tests {
                 .unwrap()
                 .contains("[[client.editors]]")
         );
+        assert!(read_config(&path).editors_error.is_some());
+        let broken = fs::read_to_string(&path).unwrap();
+        assert!(edit_saved_editors(&path, Vec::clear).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), broken, "left alone");
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn the_file_managers_commands_are_read_apart() {
+        let directory = std::env::temp_dir().join(format!(
+            "condr-client-file-manager-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let path = directory.join("config.toml");
+        fs::create_dir_all(&directory).unwrap();
+        for (text, open, reveal) in [
+            ("", "", ""),
+            ("open = ' files '\nreveal = 7", "files", ""),
+            (
+                "reveal = 'files /select={path}'",
+                "",
+                "files /select={path}",
+            ),
+        ] {
+            fs::write(&path, format!("[client.file_manager]\n{text}\n")).unwrap();
+            let read = read_config(&path).file_manager;
+            assert_eq!((read.open.as_str(), read.reveal.as_str()), (open, reveal));
+        }
         fs::remove_dir_all(directory).unwrap();
     }
 

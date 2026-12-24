@@ -16,7 +16,7 @@
 //! with a commit's Diff Pane beside it, Changes, Git History's commit files and a located
 //! file in Files, the
 //! left sidebar with its Device folded, Settings over the main window on a repository, on
-//! Appearance, on Sidebar, with a shell refused and asking before it is left, in dark and light, First-run setup's
+//! Appearance, on Sidebar, on External apps, with a shell refused and asking before it is left, in dark and light, First-run setup's
 //! steps, the sidebar
 //! without the rows Settings hides, and a finished download's toast. The website's screenshots come from the same window, in `website`.
 
@@ -25,6 +25,7 @@ mod website;
 pub(crate) use website::run as website;
 
 use super::left_sidebar::SidebarEntries;
+use super::open_in::{CustomEditor, OpenCommand, OpenTarget, OpenTargetIcon};
 use super::ports::PortsScope;
 use super::server_management::AddDeviceWay;
 use super::settings::{SettingsPageId, SettingsTarget};
@@ -1518,6 +1519,71 @@ fn git_graph(
     cx.update(|cx| apply_appearance(Appearance::Light, None, cx));
     shot(cx, window, directory, "05r-settings-sidebar-light");
     cx.update(|cx| apply_appearance(appearance, None, cx));
+    // Settings > External apps (ADR 0110): the editors found and the person's own, a file
+    // manager's command refused, and the dialog that adds an editor.
+    let mut before = None;
+    update(cx, window, view, |this, _, cx| {
+        let editor = |name: &str, command: &str| CustomEditor {
+            name: name.into(),
+            command: command.into(),
+        };
+        before = Some((
+            std::mem::take(&mut this.custom_editors),
+            this.open_targets.take(),
+        ));
+        this.custom_editors = vec![
+            editor("Helix", "wezterm start hx"),
+            editor(
+                "Sublime Text",
+                r#""/Applications/Sublime Text.app/Contents/SharedSupport/bin/subl" --new-window {path}"#,
+            ),
+        ];
+        this.open_targets = Some(
+            [
+                ("Zed", OpenTargetIcon::Zed),
+                ("VS Code", OpenTargetIcon::VsCode),
+                ("IntelliJ IDEA", OpenTargetIcon::IntellijIdea),
+            ]
+            .map(|(name, icon)| {
+                let command = OpenCommand::Program(PathBuf::new(), Vec::new());
+                OpenTarget::new(name, name, icon, command)
+            })
+            .into(),
+        );
+        cx.notify();
+    });
+    cx.update_window(window, |_, _, cx| {
+        settings_view.update(cx, |this, cx| {
+            this.go_to(SettingsTarget::Page(SettingsPageId::ExternalApps), cx)
+        })
+    })
+    .unwrap();
+    let refuse = |cx: &mut VisualTestAppContext| {
+        let command = "forklift -r".into();
+        cx.update(|cx| super::settings::select_reveal_command(&settings_view, command, cx));
+        cx.run_until_parked();
+    };
+    in_chinese(cx, window, view, |cx| {
+        refuse(cx);
+        shot(cx, window, directory, "05r4-settings-external-apps-zh")
+    });
+    refuse(cx);
+    shot(cx, window, directory, "05r4-settings-external-apps");
+    cx.update(|cx| apply_appearance(Appearance::Light, None, cx));
+    shot(cx, window, directory, "05r4-settings-external-apps-light");
+    cx.update(|cx| apply_appearance(appearance, None, cx));
+    update(cx, window, view, |this, window, cx| {
+        this.prompt_editor(None, window, cx)
+    });
+    cx.simulate_input(window, "Helix");
+    cx.simulate_keystrokes(window, "enter");
+    shot(cx, window, directory, "05r4-settings-external-apps-add");
+    close_dialog(cx, window);
+    cx.update(|cx| super::settings::select_reveal_command(&settings_view, "".into(), cx));
+    update(cx, window, view, |this, _, cx| {
+        (this.custom_editors, this.open_targets) = before.take().unwrap();
+        cx.notify();
+    });
     // Settings > General with a shell the Server refused (ADR 0109), by name and by a path
     // long enough to wrap.
     cx.update_window(window, |_, _, cx| {

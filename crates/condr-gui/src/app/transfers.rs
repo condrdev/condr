@@ -550,10 +550,17 @@ impl Condr {
     }
 
     /// A finished download's toast, with the reveal action of ADR 0045.
-    pub(super) fn report_downloaded(&self, name: &str, destination: PathBuf, cx: &mut App) {
+    pub(super) fn report_downloaded(
+        &self,
+        name: &str,
+        destination: PathBuf,
+        cx: &mut Context<Self>,
+    ) {
         struct DownloadToast;
         let message: SharedString = t!("transfers.downloaded", name = name).into();
         let handle = self.active_view().handle;
+        let owner = cx.weak_entity();
+        let label = self.file_manager.reveal_label();
         cx.defer(move |cx| {
             let _ = handle.update(cx, |_, window, cx| {
                 let destination = destination.clone();
@@ -561,14 +568,15 @@ impl Condr {
                     .message(message.clone())
                     .id1::<DownloadToast>(message.clone())
                     .action(move |_, _, _| {
-                        let destination = destination.clone();
+                        let (owner, destination) = (owner.clone(), destination.clone());
                         Button::new("reveal-download")
                             .icon(IconName::FolderOpen)
-                            .tooltip(super::right_sidebar::reveal_label())
+                            .tooltip(label.clone())
                             .small()
                             .ghost()
-                            .on_click(move |_, _, _| {
-                                let _ = super::open_in::reveal_entry(&destination);
+                            .on_click(move |_, _, cx| {
+                                let path = destination.clone();
+                                let _ = owner.update(cx, |this, cx| this.reveal_entry(path, cx));
                             })
                     });
                 window.push_notification(note, cx);

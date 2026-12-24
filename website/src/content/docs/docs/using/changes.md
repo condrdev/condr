@@ -128,7 +128,7 @@ Right-clicking a row in **Changes** or **Files** provides the following actions:
 - **External editors**: Choose **Open in …** to open the file or project in an installed editor such as VS Code, Zed, Cursor or IntelliJ IDEA (see [Common settings](/docs/using/preferences/#external-editors)).
 - **Insert Path into Terminal**: Pastes the full path of the file or folder into the most recently used terminal Pane, matching drag-and-drop onto a terminal Pane (see [File drop](/docs/using/terminal/#file-drop)).
 - **Copy Relative Path** / **Copy Path**: Copies the relative or absolute path.
-- **System file manager** (local Devices only): **Reveal in Finder** on macOS, **Reveal in File Explorer** on Windows, **Open Containing Folder** on Linux.
+- **System file manager** (local Devices only): **Reveal in Finder** on macOS, **Reveal in File Explorer** on Windows, **Open Containing Folder** on Linux, and **Reveal in File Manager** with a [file manager of your own](/docs/using/preferences/#file-manager).
 - **New File** / **New Folder** (**Files** only): Creates an entry inside a folder, beside a file or in the Root Directory from the empty area below the tree; a new file opens automatically in the Preview Pane.
 - **Rename**: Renames a file or folder within its directory; existing names are refused.
 - **Delete**: Permanently deletes a file or a folder with all its contents after confirmation, without using the system trash.

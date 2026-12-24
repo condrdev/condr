@@ -42,7 +42,7 @@ Condr has been a separate server/client system from the first version. "Local" i
 crates/condr-core    # domain, protocol, PTY, VT, agent detection, Git — no GUI deps, testable headless; the `runtime` feature gates PTY, VT, Git, process table and the desktop's files
 crates/condr-ghostty-vt  # libghostty-vt (ADR 0051): the bindings, the safe layer over what Condr calls, and the `build.rs` that compiles it with Zig; `condr-core`'s `runtime` feature links it
 crates/condr-client  # what a Client does with a Server short of drawing it: Device key, both ends of TCP (Noise) and Peer-to-peer, `ClientConnection`, the connection's threads and `SessionModel` (ADR 0039)
-crates/condr-host    # what a Client on a desktop needs from its own machine: `Endpoint` and its streams (local socket, SSH, `Tunnel`), finding and starting this machine's Server, `[[client.servers]]`, the Device key file, logging, Autostart, the HTTP client (ADR 0100)
+crates/condr-host    # what a Client on a desktop needs from its own machine: `Endpoint` and its streams (local socket, SSH, `Tunnel`), finding and starting this machine's Server, `[[client.servers]]`, the Device key file, logging, Autostart, the HTTP client (ADR 0100), showing a folder through Windows' shell (ADR 0110)
 crates/condr-server  # builds `condr`: the Server process (`condr server …`) and CLI subcommands; owns Session, terminal runtime, persistence and the listeners
 crates/condr-gui     # builds `condr-gui`: pure client over `condr-client` and `condr-host`, connects to one or more servers, renders with GPUI; links `condr-server` only for its tests
 crates/condr-mobile  # the Companion's one library: a uniffi layer over `condr-client` that the iOS and Android apps link (ADR 0039)

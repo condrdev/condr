@@ -755,20 +755,18 @@ fn the_title_bar_open_in_button_launches_and_remembers_the_editor() {
     window.update(|_, cx| {
         view.update(cx, |this, cx| {
             this.open_targets = Some(vec![
-                OpenTarget {
-                    id: "missing".into(),
-                    label: "Missing".into(),
-                    icon: OpenTargetIcon::Custom,
-                    program: "condr-no-such-editor".into(),
-                    args: Vec::new(),
-                },
-                OpenTarget {
-                    id: "ok".into(),
-                    label: "OK".into(),
-                    icon: OpenTargetIcon::Custom,
-                    program: program.into(),
-                    args,
-                },
+                OpenTarget::new(
+                    "missing",
+                    "Missing",
+                    OpenTargetIcon::Custom,
+                    OpenCommand::Program("condr-no-such-editor".into(), Vec::new()),
+                ),
+                OpenTarget::new(
+                    "ok",
+                    "OK",
+                    OpenTargetIcon::Custom,
+                    OpenCommand::Program(program.into(), args),
+                ),
             ]);
             cx.notify();
         });

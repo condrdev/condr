@@ -199,15 +199,34 @@ address = "tcp://<device key>@192.168.1.20:2637"
 ```toml
 [[client.editors]]
 name = "Helix"
-command = ["hx"]
+command = "wezterm start hx"
+
+[[client.editors]]
+name = "VS Code Insiders"
+command = "code-insiders --reuse-window"
 ```
 
 向 **在 … 中打开** 菜单添加外部编辑器：
 
 - `name`：菜单中显示的名称。
-- `command`：可执行程序及固定参数；启动时目标文件或目录路径作为末尾参数传入。
+- `command`：程序及其参数，写在一行内。目标文件或目录路径填入 `{path}` 所在位置；未写 `{path}` 时作为末尾参数传入。
 
-手动编辑后需重启窗口生效。每个项目选用的编辑器保存在 `[[client.workspace_editors]]`（由 Condr 自动维护，不建议手动修改）。配置示例见 [外部编辑器](/zh-cn/docs/using/preferences/#外部编辑器)。
+也可在 **设置 › 外部应用**（Settings › External apps）中管理。手动编辑后需重启窗口生效。每个项目选用的编辑器保存在 `[[client.workspace_editors]]`（由 Condr 自动维护，不建议手动修改）。配置示例见 [外部编辑器](/zh-cn/docs/using/preferences/#外部编辑器)。
+
+### `[client.file_manager]` 文件管理器
+
+```toml
+[client.file_manager]
+open = 'C:\Tools\XYplorer\XYplorer.exe'
+reveal = 'C:\Tools\XYplorer\XYplorer.exe /select={path}'
+```
+
+| 键 | 类型 | 默认值 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `open` | string | 空 | 显示文件夹内容的命令；留空时使用系统文件管理器 |
+| `reveal` | string | 空 | 在所在文件夹中选中文件或文件夹的命令；留空时用 `open` 打开所在文件夹，`open` 也为空时使用系统文件管理器 |
+
+命令的写法与 `[[client.editors]]` 相同。Windows 路径用单引号可保留反斜杠原样。也可在 **设置 › 外部应用**（Settings › External apps）中设置；手动编辑后需重启窗口生效。示例见 [文件管理器](/zh-cn/docs/using/preferences/#文件管理器)。
 
 ## Server 配置项
 

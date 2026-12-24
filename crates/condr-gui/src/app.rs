@@ -417,6 +417,11 @@ pub(crate) struct Condr {
     /// The "Open in" target used last: the default for a project without its own choice.
     default_editor: Option<String>,
     custom_editors: Vec<open_in::CustomEditor>,
+    /// Why `[[client.editors]]` did not load; Settings leaves the list alone while it is
+    /// there.
+    editors_error: Option<String>,
+    file_manager: open_in::FileManager,
+    _open_targets_scan: Option<Task<()>>,
     /// Each project's "Open in" choice, keyed by its repository root.
     workspace_editors: BTreeMap<PathBuf, String>,
     /// Settings while the main window shows it (ADR 0089), and what it showed before.
@@ -520,6 +525,8 @@ impl Condr {
             code_font_size,
             default_editor,
             custom_editors,
+            editors_error,
+            file_manager,
             workspace_editors,
             keybindings,
             option_as_meta,
@@ -671,6 +678,9 @@ impl Condr {
             opening_workspace: None,
             default_editor,
             custom_editors,
+            editors_error,
+            file_manager,
+            _open_targets_scan: None,
             workspace_editors,
             settings: None,
             settings_return: ContentPage::Workspace,

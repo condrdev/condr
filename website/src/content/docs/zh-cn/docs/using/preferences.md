@@ -1,16 +1,16 @@
 ---
 title: 常用设置
-description: 设置页分区、界面语言、侧边栏入口、外部编辑器、默认 Shell、通知与电源选项
+description: 设置页分区、界面语言、侧边栏入口、外部编辑器与文件管理器、默认 Shell、通知与电源选项
 ---
 
-Condr 的图形界面设置按功能分组排列，涵盖界面外观、侧边栏布局、外部编辑器、默认 Shell、通知与电源选项。完整配置键说明见 [配置参考](/zh-cn/docs/reference/configuration/)。
+Condr 的图形界面设置按功能分组排列，涵盖界面外观、侧边栏布局、外部编辑器与文件管理器、默认 Shell、通知与电源选项。完整配置键说明见 [配置参考](/zh-cn/docs/reference/configuration/)。
 
 ## 设置页
 
 - **打开入口**：快捷键在 macOS 为 `Cmd + ,`，Windows 与 Linux 为 `Ctrl + ,`；也可点击侧边栏底部的 **设置**（Settings）按钮。设置覆盖整个主窗口，点击 **返回**（Back）、按 `Esc` 或再次按下该快捷键可回到原处。
 - **搜索设置**：打开设置后可直接在顶部的搜索框中输入设置名称，按 `Enter` 或点击结果即可前往该项；中文界面下也可使用英文名称搜索。在 macOS 按 `Cmd + F`，在 Windows 与 Linux 按 `Ctrl + F` 可回到搜索框，按 `Esc` 清空搜索。
 - **两个分区**：
-  - **应用**（App）：本机客户端设置，包含外观、终端、侧边栏、通知、电源与快捷键等。
+  - **应用**（App）：本机客户端设置，包含外观、终端、侧边栏、外部应用、通知、电源与快捷键等。
   - **设备**（Device）：分区顶部所选设备的设置，包含通用（默认 Shell、Shell 集成、启动）、网络、配对设备、Agent 集成与 Workspace 仓库设置等。
 
 ## 界面语言
@@ -35,21 +35,34 @@ Condr 提供英文与简体中文两种界面。默认跟随系统首选语言�
 
 在 **文件**（Files）或 **变更**（Changes）视图中右键文件，可在外部编辑器中打开该文件；标题栏的 **在 … 中打开**（Open in）按钮用于打开整个 Workspace 根目录。两者均仅对本机设备有效。
 
-Condr 自动检测已安装的 Zed、VS Code、Cursor 与 IntelliJ IDEA。如需添加其他编辑器，可在 `config.toml` 中增加 `[[client.editors]]` 条目：
+Condr 自动检测已安装的 Zed、VS Code、Cursor 与 IntelliJ IDEA。如需添加其他编辑器，在 **设置 › 外部应用**（Settings › External apps）中点击 **添加**（Add），填写名称与命令：
 
-```toml
-[[client.editors]]
-name = "Helix"
-command = ["hx"]
+- **名称**（Name）：显示在 **在 … 中打开** 菜单中的名称。
+- **命令**（Command）：程序及其参数，写在一行内，例如 `code-insiders --reuse-window`。Condr 会将待打开路径追加到末尾；命令中包含 `{path}` 时，则填入该位置。程序路径或参数含空格时需加引号。
 
-[[client.editors]]
-name = "VS Code Insiders"
-command = ["code-insiders", "--reuse-window"]
-```
+Condr 启动命令时不提供终端，因此在终端中运行的编辑器需由终端程序启动，例如 Helix 可填写 `wezterm start hx`。
 
-- **`name`**：显示在 **在 … 中打开** 菜单中的名称。
-- **`command`**：可执行程序及其前置参数，Condr 会将待打开路径追加为最后一个参数。
-- **生效方式**：手动修改配置文件后需重启窗口生效。Condr 会将每个仓库上次选择的编辑器保存在 `[[client.workspace_editors]]` 中，该项无需手动修改。
+也可在 `config.toml` 中以 `[[client.editors]]` 条目编写同一列表，见 [配置参考](/zh-cn/docs/reference/configuration/#clienteditors-外部编辑器)。
+
+## 文件管理器
+
+Condr 默认使用系统文件管理器打开文件夹和显示文件。在 Windows 上，文件夹会在系统设为默认的文件夹打开程序中打开。
+
+如需使用其他文件管理器，在 **设置 › 外部应用**（Settings › External apps）中填写对应命令：
+
+- **打开文件夹**（Open folders）：显示文件夹中的内容。
+- **显示文件**（Reveal files）：在所在文件夹中选中文件或文件夹。此项留空且已填写 **打开文件夹** 时，改为打开所在文件夹。
+
+命令的写法与编辑器相同，例如：
+
+| 文件管理器 | 打开文件夹 | 显示文件 |
+| :--- | :--- | :--- |
+| Files | `files-stable.exe` | `files-stable.exe -select {path}` |
+| XYplorer | `C:\Tools\XYplorer\XYplorer.exe` | `C:\Tools\XYplorer\XYplorer.exe /select={path}` |
+| Total Commander | `C:\totalcmd\TOTALCMD64.EXE /O /T /L={path}` | |
+| Dolphin | `dolphin` | `dolphin --select {path}` |
+
+清空输入框即恢复使用系统文件管理器。修改后立即生效。
 
 ## 默认 Shell
 

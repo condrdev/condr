@@ -160,6 +160,183 @@ fn a_refused_shell_says_why_beside_its_field_and_stays_unsaved() {
     );
 }
 
+/// ADR 0110: Settings adds, changes and removes the editors `[[client.editors]]` holds, and
+/// a new name keeps the projects that open in the editor.
+#[test]
+fn settings_adds_renames_and_removes_an_editor() {
+    let _serial_guard = acquire_visual_test_lock();
+    let directory = TestDirectory::new("editors");
+    let config_path = directory.0.join("config.toml");
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let project = std::path::PathBuf::from("/project");
+    window.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.client_config_path = Some(config_path.clone());
+            this.custom_editors.clear();
+            this.workspace_editors
+                .insert(project.clone(), "Mine".into());
+            this.default_editor = Some("Mine".into());
+            this.open_settings(window, cx)
+        })
+    });
+    window.run_until_parked();
+    let settings_view = window.read(|app| view.read(app).settings.clone().unwrap());
+    window.update(|_, cx| select_settings_page(&settings_view, SettingsPageId::ExternalApps, cx));
+    let click = |window: &mut VisualTestContext, selector: &'static str| {
+        window.run_until_parked();
+        window.update(|window, cx| _ = window.draw(cx));
+        let bounds = window
+            .debug_bounds(selector)
+            .unwrap_or_else(|| panic!("{selector} is shown"));
+        window.simulate_click(bounds.center(), Modifiers::default());
+        window.run_until_parked();
+        window.update(|window, cx| _ = window.draw(cx));
+    };
+    let refused_under = |window: &mut VisualTestContext, field: &'static str| {
+        window.run_until_parked();
+        window.update(|window, cx| _ = window.draw(cx));
+        let error = window.debug_bounds("field-error").expect("it says why");
+        let gap = error.top() - window.debug_bounds(field).unwrap().bottom();
+        assert!(gap >= px(0.) && gap < px(12.), "{gap:?} below {field}");
+    };
+    let editors = |window: &mut VisualTestContext| {
+        window.read(|app| {
+            let editors = view.read(app).custom_editors.iter();
+            editors
+                .map(|editor| (editor.name.clone(), editor.command.clone()))
+                .collect::<Vec<_>>()
+        })
+    };
+    let saved = |window: &mut VisualTestContext| {
+        window.run_until_parked();
+        config::LoadedConfig::read(Some(config_path.clone()))
+    };
+
+    click(window, "add-editor");
+    window.simulate_keystrokes("enter");
+    refused_under(window, "editor-name");
+    window.simulate_input("Mine");
+    window.simulate_keystrokes("enter");
+    refused_under(window, "editor-command");
+    click(window, "editor-command");
+    window.simulate_input("condr-no-such-editor");
+    window.simulate_keystrokes("enter");
+    refused_under(window, "editor-command");
+    assert!(editors(window).is_empty(), "nothing refused is kept");
+    window.simulate_keystrokes("shift-home");
+    window.simulate_input(&format!("{TEST_SHELL} -c {{path}}"));
+    window.simulate_keystrokes("enter");
+    window.run_until_parked();
+    assert!(!window.update(|window, cx| window.has_active_dialog(cx)));
+    let mine = ("Mine".to_owned(), format!("{TEST_SHELL} -c {{path}}"));
+    assert_eq!(editors(window), std::slice::from_ref(&mine));
+    assert_eq!(saved(window).custom_editors.len(), 1);
+    assert!(
+        wait_until_event_driven(window, |window| window.read(|app| {
+            let targets = view.read(app).open_targets.as_deref().unwrap_or_default();
+            targets.iter().any(|target| target.id == "Mine")
+        })),
+        "Open in offers it without a restart"
+    );
+
+    // A name already in the list, then the editor's own under a new one.
+    click(window, "add-editor");
+    window.simulate_input("Mine");
+    window.simulate_keystrokes("enter");
+    refused_under(window, "editor-name");
+    window.update(|window, cx| window.close_all_dialogs(cx));
+    click(window, "edit-editor-Mine");
+    window.simulate_input("Ours");
+    window.simulate_keystrokes("enter");
+    assert_eq!(editors(window), [("Ours".to_owned(), mine.1)]);
+    let config = saved(window);
+    assert_eq!(config.custom_editors[0].name, "Ours");
+    assert_eq!(config.workspace_editors[&project], "Ours");
+    assert_eq!(config.default_editor.as_deref(), Some("Ours"));
+
+    click(window, "remove-editor-Ours");
+    assert!(editors(window).is_empty());
+    assert!(saved(window).custom_editors.is_empty());
+
+    // A list that did not load is not Settings' to change.
+    window.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            this.custom_editors = vec![CustomEditor {
+                name: "Ours".into(),
+                command: TEST_SHELL.into(),
+            }];
+            this.editors_error = Some("no command".into());
+            cx.notify();
+        })
+    });
+    click(window, "add-editor");
+    assert!(window.debug_bounds("editors-error").is_some());
+    assert!(window.debug_bounds("remove-editor-Ours").is_none());
+    assert!(!window.update(|window, cx| window.has_active_dialog(cx)));
+}
+
+/// ADR 0110: a file manager's command is checked before it is saved, and emptying the field
+/// gives the system its place back.
+#[test]
+fn a_file_managers_command_is_checked_before_it_is_saved() {
+    let _serial_guard = acquire_visual_test_lock();
+    let directory = TestDirectory::new("file-manager");
+    let config_path = directory.0.join("config.toml");
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    window.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.client_config_path = Some(config_path.clone());
+            this.open_settings(window, cx)
+        })
+    });
+    window.run_until_parked();
+    let settings_view = window.read(|app| view.read(app).settings.clone().unwrap());
+    window.update(|_, cx| select_settings_page(&settings_view, SettingsPageId::ExternalApps, cx));
+    let commit = |window: &mut VisualTestContext, selector: &'static str, line: &str| {
+        window.update(|window, cx| _ = window.draw(cx));
+        let field = window.debug_bounds(selector).unwrap();
+        window.simulate_click(field.center(), Modifiers::default());
+        window.simulate_keystrokes("end shift-home");
+        if line.is_empty() {
+            window.simulate_keystrokes("backspace");
+        } else {
+            window.simulate_input(line);
+        }
+        window.simulate_keystrokes("enter");
+        window.run_until_parked();
+        window.update(|window, cx| _ = window.draw(cx));
+        window.read(|app| view.read(app).file_manager.clone())
+    };
+    let open = format!("{TEST_SHELL} -c");
+    let reveal = format!("{TEST_SHELL} /select,{{path}}");
+
+    assert_eq!(commit(window, "text-field-OpenFolders", &open).open, open);
+    assert!(window.debug_bounds("settings-saved-OpenFolders").is_some());
+    for refused in ["condr-no-such-files", "\"unclosed"] {
+        let files = commit(window, "text-field-RevealFiles", refused);
+        assert_eq!((files.open, files.reveal), (open.clone(), String::new()));
+        assert!(
+            window
+                .debug_bounds("settings-refused-RevealFiles")
+                .is_some()
+        );
+    }
+    let files = commit(window, "text-field-RevealFiles", &reveal);
+    assert!(
+        window
+            .debug_bounds("settings-refused-RevealFiles")
+            .is_none()
+    );
+    assert_eq!((files.open, files.reveal), (open, reveal.clone()));
+    commit(window, "text-field-OpenFolders", "");
+    let files = config::LoadedConfig::read(Some(config_path)).file_manager;
+    assert_eq!((files.open, files.reveal), (String::new(), reveal));
+}
+
 /// The Device section shows one Device at a time, under the picker, and none of a Device
 /// that is not connected, while App's pages stay (ADR 0089). The Proxy URL shows only
 /// under Manual, and only this machine's proxy reaches the GUI's HTTP client.

@@ -65,6 +65,9 @@ files:
       linux:
         en: Open Containing Folder
         zh-CN: 打开所在文件夹
+      custom:
+        en: Reveal in File Manager
+        zh-CN: 在文件管理器中显示
   reveal_failed:
     en: 'Couldn''t show %{path}'
     zh-CN: '无法显示 %{path}'

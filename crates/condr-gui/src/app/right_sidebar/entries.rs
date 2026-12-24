@@ -55,17 +55,6 @@ pub(in crate::app) fn name_stem(name: &str, kind: FileKind) -> std::ops::Range<u
     }
 }
 
-/// "Reveal in Finder" and its counterparts; Linux opens the folder without selecting.
-pub(in crate::app) fn reveal_label() -> Cow<'static, str> {
-    if cfg!(target_os = "macos") {
-        t!("files.menu.reveal.macos")
-    } else if cfg!(windows) {
-        t!("files.menu.reveal.windows")
-    } else {
-        t!("files.menu.reveal.linux")
-    }
-}
-
 fn parent_of(path: &RelativePath) -> RelativePathBuf {
     path.parent()
         .map(RelativePath::to_relative_path_buf)
@@ -511,9 +500,10 @@ impl Condr {
     /// Shows an entry of a local Workspace selected in this machine's file manager; a
     /// failure is a toast, as "Open in" does.
     pub(in crate::app) fn reveal_entry(&self, path: PathBuf, cx: &mut Context<Self>) {
+        let files = self.file_manager.clone();
         self.spawn_launch(
             t!("files.reveal_failed", path = path.display()).into_owned(),
-            move || open_in::reveal_entry(&path),
+            move || files.reveal(&path),
             cx,
         )
         .detach();

@@ -115,7 +115,8 @@ pub use terminal::{
     ShellError, ShellReadiness, TERMINAL_IDLE_CHECK, TerminalAgentProbe, TerminalCwdProbe,
     TerminalImage, TerminalLaunchProbe, TerminalNoticeBatch, TerminalNoticeProbe,
     TerminalNotification, TerminalRuntime, TerminalViewSource, clone_command,
-    default_shell_program, install_shell_integration, parse_shell, script_command, script_program,
+    default_shell_program, install_shell_integration, join_command, parse_command, parse_shell,
+    script_command, script_program,
 };
 
 pub const APP_NAME: &str = "Condr";

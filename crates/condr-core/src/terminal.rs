@@ -85,7 +85,9 @@ pub use probes::{
 #[cfg(feature = "runtime")]
 pub use runtime::TerminalRuntime;
 #[cfg(feature = "runtime")]
-pub use shell::{PaneEnvironment, ShellError, default_shell_program, parse_shell};
+pub use shell::{
+    PaneEnvironment, ShellError, default_shell_program, join_command, parse_command, parse_shell,
+};
 #[cfg(feature = "runtime")]
 pub use shell_integration::install_shell_integration;
 #[cfg(feature = "runtime")]

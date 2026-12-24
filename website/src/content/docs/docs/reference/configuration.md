@@ -199,15 +199,34 @@ This list is maintained automatically by the desktop app and read-only for the C
 ```toml
 [[client.editors]]
 name = "Helix"
-command = ["hx"]
+command = "wezterm start hx"
+
+[[client.editors]]
+name = "VS Code Insiders"
+command = "code-insiders --reuse-window"
 ```
 
 Adds an external editor to the **Open in** menu:
 
 - `name`: label shown in the menu.
-- `command`: executable and fixed leading arguments; the target file or directory path is appended as the final argument on launch.
+- `command`: the program and its arguments on one line. The target file or directory path takes the place of `{path}`, or is appended as the final argument without one.
 
-Manual edits take effect after restarting the window. Per-project editor selections are stored in `[[client.workspace_editors]]` (maintained automatically by Condr; manual editing is not recommended). See [External editors](/docs/using/preferences/#external-editors) for examples.
+Entries can also be managed under **Settings › External apps**. Manual edits take effect after restarting the window. Per-project editor selections are stored in `[[client.workspace_editors]]` (maintained automatically by Condr; manual editing is not recommended). See [External editors](/docs/using/preferences/#external-editors) for examples.
+
+### `[client.file_manager]` file manager
+
+```toml
+[client.file_manager]
+open = 'C:\Tools\XYplorer\XYplorer.exe'
+reveal = 'C:\Tools\XYplorer\XYplorer.exe /select={path}'
+```
+
+| Key | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `open` | string | Empty | Command that shows the contents of a folder; when empty, the system file manager is used |
+| `reveal` | string | Empty | Command that shows a file or folder selected inside its parent folder; when empty, `open` opens the parent folder, or the system file manager is used if `open` is empty too |
+
+Commands follow the same rules as `[[client.editors]]`. Single quotes keep Windows backslashes as written. Both can also be set under **Settings › External apps**; manual edits take effect after restarting the window. See [File manager](/docs/using/preferences/#file-manager) for examples.
 
 ## Server keys
 

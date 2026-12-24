@@ -142,17 +142,6 @@ pub(super) fn agent_menu(
     }
 }
 
-/// "Open in Finder" and its counterparts, for a local Workspace's folder.
-fn open_in_file_manager_label() -> std::borrow::Cow<'static, str> {
-    if cfg!(target_os = "macos") {
-        t!("sidebar.workspace_menu.open_in_file_manager.macos")
-    } else if cfg!(windows) {
-        t!("sidebar.workspace_menu.open_in_file_manager.windows")
-    } else {
-        t!("sidebar.workspace_menu.open_in_file_manager.linux")
-    }
-}
-
 /// How a Pane's agent shows in the sidebar, the bell over its state while it wants a
 /// person; `None` when the Pane runs no agent.
 pub(super) fn pane_sidebar_status(
@@ -492,6 +481,7 @@ impl Condr {
                                 let root_path = workspace.root_directory().display().to_string();
                                 let branch = own.and_then(|own| own.branch.clone());
                                 let local_root = self.local_root(key, workspace_id);
+                                let files_label = self.file_manager.open_label();
                                 let agents = workspace
                                     .tabs()
                                     .iter()
@@ -797,18 +787,19 @@ impl Condr {
                                     let menu = if let Some(root) = local_root.clone() {
                                         let files_owner = menu_owner.clone();
                                         menu.item(
-                                            PopupMenuItem::new(open_in_file_manager_label())
+                                            PopupMenuItem::new(files_label.clone())
                                                 .icon(menu_icon(Glyph::FolderOpen))
                                                 .on_click(move |_, _, cx| {
                                                     let root = root.clone();
                                                     let _ = files_owner.update(cx, |this, cx| {
+                                                        let files = this.file_manager.clone();
                                                         this.spawn_launch(
                                                             t!(
                                                                 "files.reveal_failed",
                                                                 path = root.display()
                                                             )
                                                             .into_owned(),
-                                                            move || super::open_in::reveal(&root),
+                                                            move || files.open(&root),
                                                             cx,
                                                         )
                                                         .detach()

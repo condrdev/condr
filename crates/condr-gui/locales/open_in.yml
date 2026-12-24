@@ -3,6 +3,9 @@ open_in:
   open_in:
     en: 'Open in %{editor}'
     zh-CN: '在 %{editor} 中打开'
+  file_manager:
+    en: File Manager
+    zh-CN: 文件管理器
   needs_local:
     en: Opening in an editor needs a local Server
     zh-CN: 在编辑器中打开需要本机的 Server

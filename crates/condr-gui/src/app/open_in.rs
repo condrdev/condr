@@ -4,7 +4,8 @@
 //! Detection and launching happen in the GUI process, on the GUI's machine, so the
 //! button only works against a local Server: a remote Server's root is a path on another
 //! machine. Built-in presets are probed at startup; `[[client.editors]]` entries are
-//! taken as written; the file manager is always last and always present.
+//! taken as written; the file manager is always last and always present, the system's or
+//! the one `[client.file_manager]` names (ADR 0110).
 
 use super::*;
 use crate::widgets::icons::CondrIconName;
@@ -12,6 +13,7 @@ use gpui_kit::component::Side;
 use gpui_kit::component::button::DropdownButton;
 use rust_i18n::t;
 use serde::Deserialize;
+use std::borrow::Cow;
 use std::ffi::OsString;
 use std::io;
 use std::path::Path;
@@ -41,16 +43,48 @@ impl OpenTargetIcon {
     }
 }
 
-/// Something a Workspace root can be opened in: a program plus the arguments that go
-/// before the directory, which is always the last argument.
+/// Something a Workspace root can be opened in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct OpenTarget {
     /// The key saved in `config.toml`: a preset's id, `files`, or a custom entry's name.
     pub(super) id: String,
-    pub(super) label: SharedString,
+    name: SharedString,
     pub(super) icon: OpenTargetIcon,
-    pub(super) program: PathBuf,
-    pub(super) args: Vec<OsString>,
+    pub(super) command: OpenCommand,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum OpenCommand {
+    /// A preset's program and the arguments before the path, which is always the last.
+    Program(PathBuf, Vec<OsString>),
+    /// A person's command line, parsed at each launch.
+    Line(String),
+    FileManager(FileManager),
+}
+
+impl OpenTarget {
+    pub(super) fn new(
+        id: impl Into<String>,
+        name: impl Into<SharedString>,
+        icon: OpenTargetIcon,
+        command: OpenCommand,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+            icon,
+            command,
+        }
+    }
+
+    pub(super) fn label(&self) -> SharedString {
+        match &self.command {
+            OpenCommand::FileManager(files) if !files.open.is_empty() => {
+                t!("open_in.file_manager").into()
+            }
+            _ => self.name.clone(),
+        }
+    }
 }
 
 pub(super) const FILE_MANAGER_ID: &str = "files";
@@ -59,24 +93,105 @@ pub(super) const FILE_MANAGER_ID: &str = "files";
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 pub(super) struct CustomEditor {
     pub name: String,
-    /// The program and its leading arguments; the directory is appended.
-    pub command: Vec<String>,
+    /// A command line; the path takes the place of `{path}`, or goes last.
+    #[serde(deserialize_with = "command_line")]
+    pub command: String,
+}
+
+/// compat(0.3.5): `command` was an array, the program and its arguments, up to 0.3.5
+/// (ADR 0110). Delete this and `condr_core::join_command` once 0.3.5 no longer updates in
+/// place.
+fn command_line<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Command {
+        Line(String),
+        Words(Vec<String>),
+    }
+    Ok(match Command::deserialize(deserializer)? {
+        Command::Line(line) => line,
+        Command::Words(words) => condr_core::join_command(&words),
+    })
 }
 
 impl CustomEditor {
     fn target(&self) -> Option<OpenTarget> {
-        let (program, args) = self.command.split_first()?;
-        let name = self.name.trim();
-        if name.is_empty() || program.trim().is_empty() {
+        let (name, command) = (self.name.trim(), self.command.trim());
+        if name.is_empty() || command.is_empty() {
             return None;
         }
-        Some(OpenTarget {
-            id: name.to_owned(),
-            label: name.to_owned().into(),
-            icon: OpenTargetIcon::Custom,
-            program: PathBuf::from(program),
-            args: args.iter().map(OsString::from).collect(),
-        })
+        Some(OpenTarget::new(
+            name,
+            name.to_owned(),
+            OpenTargetIcon::Custom,
+            OpenCommand::Line(command.to_owned()),
+        ))
+    }
+}
+
+/// `[client.file_manager]`: the person's own commands for showing a folder, and an entry
+/// selected in its folder; an empty one leaves that to the system (ADR 0110).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct FileManager {
+    pub(super) open: String,
+    pub(super) reveal: String,
+}
+
+impl FileManager {
+    /// Shows the contents of `directory`.
+    pub(super) fn open(&self, directory: &Path) -> io::Result<()> {
+        require(directory)?;
+        let directory = native(directory);
+        if self.open.is_empty() {
+            system_open(&directory)
+        } else {
+            spawn(line_command(&self.open, &directory)?)
+        }
+    }
+
+    /// Shows `path`, a file or a directory, selected in its folder (ADR 0045). A dangling
+    /// link cannot be selected, nor anything by a command that only opens folders, so its
+    /// folder opens instead.
+    pub(super) fn reveal(&self, path: &Path) -> io::Result<()> {
+        let dangling = !path.exists();
+        if dangling {
+            std::fs::symlink_metadata(path)?;
+        }
+        if dangling || (self.reveal.is_empty() && !self.open.is_empty()) {
+            return self.open(path.parent().unwrap_or(path));
+        }
+        let path = native(path);
+        if self.reveal.is_empty() {
+            system_reveal(&path)
+        } else {
+            spawn(line_command(&self.reveal, &path)?)
+        }
+    }
+
+    /// "Open in Finder" and its counterparts.
+    pub(super) fn open_label(&self) -> Cow<'static, str> {
+        if !self.open.is_empty() {
+            t!("sidebar.workspace_menu.open_in_file_manager.other")
+        } else if cfg!(target_os = "macos") {
+            t!("sidebar.workspace_menu.open_in_file_manager.macos")
+        } else if cfg!(windows) {
+            t!("sidebar.workspace_menu.open_in_file_manager.windows")
+        } else {
+            t!("sidebar.workspace_menu.open_in_file_manager.other")
+        }
+    }
+
+    /// "Reveal in Finder" and its counterparts; Linux opens the folder without selecting.
+    pub(super) fn reveal_label(&self) -> Cow<'static, str> {
+        if *self != Self::default() {
+            t!("files.menu.reveal.custom")
+        } else if cfg!(target_os = "macos") {
+            t!("files.menu.reveal.macos")
+        } else if cfg!(windows) {
+            t!("files.menu.reveal.windows")
+        } else {
+            t!("files.menu.reveal.linux")
+        }
     }
 }
 
@@ -191,13 +306,13 @@ fn target(
     program: PathBuf,
     args: &[&str],
 ) -> OpenTarget {
-    OpenTarget {
-        id: id.to_owned(),
-        label: label.to_owned().into(),
+    let args = args.iter().map(OsString::from).collect();
+    OpenTarget::new(
+        id,
+        label.to_owned(),
         icon,
-        program,
-        args: args.iter().map(OsString::from).collect(),
-    }
+        OpenCommand::Program(program, args),
+    )
 }
 
 /// `open -na <app> --args`: a new instance that takes the directory as an argument.
@@ -376,26 +491,28 @@ fn detect_idea(roots: &InstallRoots) -> Option<OpenTarget> {
     ))
 }
 
-/// The platform's file manager, opened on the directory's contents. Always offered:
-/// the programs are part of the OS.
-fn file_manager(platform: Platform) -> OpenTarget {
-    let (label, program) = match platform {
-        Platform::Windows => ("Explorer", "explorer.exe"),
-        Platform::MacOs => ("Finder", "/usr/bin/open"),
-        Platform::Linux => ("Files", "xdg-open"),
+/// The file manager's entry, always offered: every platform has one.
+fn file_manager(platform: Platform, files: &FileManager) -> OpenTarget {
+    let name = match platform {
+        Platform::Windows => "Explorer",
+        Platform::MacOs => "Finder",
+        Platform::Linux => "Files",
     };
-    target(
+    OpenTarget::new(
         FILE_MANAGER_ID,
-        label,
+        name,
         OpenTargetIcon::FileManager,
-        PathBuf::from(program),
-        &[],
+        OpenCommand::FileManager(files.clone()),
     )
 }
 
 /// Everything the menu offers, in menu order: detected presets, custom entries, the
 /// file manager. A custom entry named like a preset replaces the preset.
-pub(super) fn available_targets(roots: &InstallRoots, custom: &[CustomEditor]) -> Vec<OpenTarget> {
+pub(super) fn available_targets(
+    roots: &InstallRoots,
+    custom: &[CustomEditor],
+    files: &FileManager,
+) -> Vec<OpenTarget> {
     let custom = custom
         .iter()
         .filter_map(CustomEditor::target)
@@ -406,39 +523,158 @@ pub(super) fn available_targets(roots: &InstallRoots, custom: &[CustomEditor]) -
         .filter(|preset| !custom.iter().any(|entry| entry.id == preset.id))
         .collect::<Vec<_>>();
     targets.extend(custom);
-    targets.push(file_manager(roots.platform()));
+    targets.push(file_manager(roots.platform(), files));
     targets
 }
 
-/// Shows `path`, a directory on this machine, in the platform's file manager.
-pub(super) fn reveal(path: &Path) -> io::Result<()> {
-    launch(&file_manager(Platform::current()), path)
-}
-
-/// Shows `path`, a file or a directory, selected in its folder in the platform's file
-/// manager (ADR 0045). A dangling link cannot be selected, so its folder opens instead.
-pub(super) fn reveal_entry(path: &Path) -> io::Result<()> {
-    let target = file_manager(Platform::current());
-    if path.exists() {
-        return spawn(select_command(&target, path));
-    }
-    std::fs::symlink_metadata(path)?;
-    launch(&target, path.parent().unwrap_or(path))
-}
-
-/// Starts the program on `path`, a directory or a file, and returns once it has been
-/// spawned. The child
-/// is reaped on a helper thread so a CLI that exits at once leaves no zombie behind.
+/// Starts the target on `path`, a directory or a file, and returns once it has been
+/// spawned.
 pub(super) fn launch(target: &OpenTarget, path: &Path) -> io::Result<()> {
-    if !path.exists() {
-        return Err(io::Error::new(
-            io::ErrorKind::NotFound,
-            t!("open_in.path_missing", path = path.display()).into_owned(),
-        ));
+    require(path)?;
+    match &target.command {
+        OpenCommand::Program(program, args) => {
+            let mut command = std::process::Command::new(program);
+            command.args(args).arg(path);
+            spawn(command)
+        }
+        OpenCommand::Line(line) => spawn(line_command(line, path)?),
+        OpenCommand::FileManager(files) if path.is_dir() => files.open(path),
+        // Every file manager opens a file it is handed in that file's default program.
+        OpenCommand::FileManager(files) => files.reveal(path),
     }
-    spawn(launch_command(target, path))
 }
 
+fn require(path: &Path) -> io::Result<()> {
+    if path.exists() {
+        return Ok(());
+    }
+    Err(io::Error::new(
+        io::ErrorKind::NotFound,
+        t!("open_in.path_missing", path = path.display()).into_owned(),
+    ))
+}
+
+/// `path` with the platform's own separators: handed a `/`, Explorer shows its home page.
+fn native(path: &Path) -> PathBuf {
+    path.components().collect()
+}
+
+/// Why `line` cannot start, in the interface's language.
+pub(super) fn command_refusal(line: &str) -> Option<String> {
+    condr_core::parse_command(line).err().map(refusal)
+}
+
+fn refusal(error: condr_core::ShellError) -> String {
+    match error {
+        condr_core::ShellError::UnclosedQuote => t!("settings.text_field.unclosed_quote"),
+        condr_core::ShellError::NotFound(program) => {
+            t!("settings.text_field.program_not_found", program = program)
+        }
+    }
+    .into_owned()
+}
+
+const PATH_PLACEHOLDER: &str = "{path}";
+
+/// The program and arguments of a person's command line, `path` in place of each `{path}`
+/// or, without one, after them.
+fn line_command(line: &str, path: &Path) -> io::Result<std::process::Command> {
+    let (program, args) = condr_core::parse_command(line)
+        .map_err(|error| io::Error::new(io::ErrorKind::NotFound, refusal(error)))?;
+    let mut command = std::process::Command::new(program);
+    let mut placed = false;
+    for word in &args {
+        if word.contains(PATH_PLACEHOLDER) {
+            placed = true;
+            place_path(&mut command, word, path);
+        } else {
+            command.arg(word);
+        }
+    }
+    if !placed {
+        command.arg(path);
+    }
+    Ok(command)
+}
+
+/// `word` as one argument with `path` in place of `{path}`.
+fn place_path(command: &mut std::process::Command, word: &str, path: &Path) {
+    let filled = |path: &std::ffi::OsStr| {
+        let mut filled = OsString::new();
+        for (index, part) in word.split(PATH_PLACEHOLDER).enumerate() {
+            if index > 0 {
+                filled.push(path);
+            }
+            filled.push(part);
+        }
+        filled
+    };
+    // A program that parses its own command line, as Explorer does, wants `/select,"C:\a b"`:
+    // std would quote the switch along with the path. A batch file stays with std, which
+    // escapes a folder named `%CMDCMDLINE%&calc` for cmd.exe.
+    #[cfg(windows)]
+    if word != PATH_PLACEHOLDER && !word.contains(char::is_whitespace) && !is_batch(command) {
+        use std::os::windows::process::CommandExt as _;
+        // A path that ends in a backslash ends in two before the quote.
+        let mut quoted = OsString::from("\"");
+        quoted.push(path);
+        quoted.push(if path.as_os_str().as_encoded_bytes().ends_with(b"\\") {
+            "\\\""
+        } else {
+            "\""
+        });
+        command.raw_arg(filled(&quoted));
+        return;
+    }
+    command.arg(filled(path.as_os_str()));
+}
+
+#[cfg(windows)]
+fn is_batch(command: &std::process::Command) -> bool {
+    let extension = Path::new(command.get_program()).extension();
+    extension.is_some_and(|extension| {
+        extension.eq_ignore_ascii_case("cmd") || extension.eq_ignore_ascii_case("bat")
+    })
+}
+
+/// Shows `directory` in the system's file manager.
+fn system_open(directory: &Path) -> io::Result<()> {
+    #[cfg(windows)]
+    return condr_host::desktop_shell::open_folder(directory);
+    #[cfg(not(windows))]
+    spawn(system_command(directory, false))
+}
+
+/// Shows `path` selected in its folder in the system's file manager.
+fn system_reveal(path: &Path) -> io::Result<()> {
+    #[cfg(windows)]
+    return condr_host::desktop_shell::select_item(path);
+    #[cfg(not(windows))]
+    spawn(system_command(path, true))
+}
+
+#[cfg(target_os = "macos")]
+fn system_command(path: &Path, select: bool) -> std::process::Command {
+    let mut command = std::process::Command::new("/usr/bin/open");
+    if select {
+        command.arg("-R");
+    }
+    command.arg(path);
+    command
+}
+
+// ponytail: no portable "select" on Linux, so the folder opens; the FileManager1
+// D-Bus ShowItems call selects the file where a file manager implements it.
+#[cfg(not(any(windows, target_os = "macos")))]
+fn system_command(path: &Path, select: bool) -> std::process::Command {
+    let folder = path.parent().filter(|_| select).unwrap_or(path);
+    let mut command = std::process::Command::new("xdg-open");
+    command.arg(folder);
+    command
+}
+
+/// Starts `command`. The child is reaped on a helper thread so a CLI that exits at once
+/// leaves no zombie behind.
 fn spawn(mut command: std::process::Command) -> io::Result<()> {
     command
         .stdin(std::process::Stdio::null())
@@ -456,41 +692,6 @@ fn spawn(mut command: std::process::Command) -> io::Result<()> {
         let _ = child.wait();
     });
     Ok(())
-}
-
-/// The program and arguments `launch` runs. Every file manager opens a file it is handed
-/// in that file's default program, so a file is shown selected in its folder instead.
-fn launch_command(target: &OpenTarget, path: &Path) -> std::process::Command {
-    if target.icon == OpenTargetIcon::FileManager && !path.is_dir() {
-        return select_command(target, path);
-    }
-    let mut command = std::process::Command::new(&target.program);
-    command.args(&target.args);
-    command.arg(path);
-    command
-}
-
-/// The file manager showing `path`, a file or a directory, selected in its folder.
-fn select_command(target: &OpenTarget, path: &Path) -> std::process::Command {
-    let mut command = std::process::Command::new(&target.program);
-    command.args(&target.args);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt as _;
-        // Explorer parses its own command line: only the path after the comma is
-        // quoted, which std's quoting of the whole argument would break.
-        let mut select = OsString::from("/select,\"");
-        select.push(path);
-        select.push("\"");
-        command.raw_arg(select);
-    }
-    #[cfg(target_os = "macos")]
-    command.arg("-R").arg(path);
-    // ponytail: no portable "select" on Linux, so the folder opens; the FileManager1
-    // D-Bus ShowItems call selects the file where a file manager implements it.
-    #[cfg(not(any(windows, target_os = "macos")))]
-    command.arg(path.parent().unwrap_or(path));
-    command
 }
 
 /// The key a Workspace's editor choice is saved under: the repository, so every worktree
@@ -511,20 +712,84 @@ pub(super) fn project_root(workspace: &condr_core::Workspace) -> &Path {
 
 impl Condr {
     /// Probes the presets off the GUI thread; until it reports, the button is not shown.
+    /// Again once Settings changed what it offers.
     pub(super) fn scan_open_targets(&mut self, cx: &mut Context<Self>) {
         let custom = self.custom_editors.clone();
-        cx.spawn(async move |this, cx| {
+        let files = self.file_manager.clone();
+        self._open_targets_scan = Some(cx.spawn(async move |this, cx| {
             let targets = cx
                 .background_spawn(async move {
-                    available_targets(&InstallRoots::from_environment(), &custom)
+                    available_targets(&InstallRoots::from_environment(), &custom, &files)
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.open_targets = Some(targets);
                 cx.notify();
             });
-        })
-        .detach();
+        }));
+    }
+
+    /// Adds an editor, or puts it in place of the one named `previous`; the projects that
+    /// open in that one keep it under its new name.
+    pub(super) fn put_editor(
+        &mut self,
+        previous: Option<String>,
+        editor: CustomEditor,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(previous) = previous.as_ref().filter(|name| **name != editor.name) {
+            let choices = self.workspace_editors.values_mut();
+            for choice in choices.chain(&mut self.default_editor) {
+                if choice == previous {
+                    choice.clone_from(&editor.name);
+                }
+            }
+            self.save_open_in_choices(cx);
+        }
+        self.edit_editors(
+            move |editors| {
+                let replaced = previous.as_deref().and_then(|previous| {
+                    editors
+                        .iter_mut()
+                        .find(|editor| editor.name.trim() == previous)
+                });
+                match replaced {
+                    Some(replaced) => *replaced = editor.clone(),
+                    None => editors.push(editor.clone()),
+                }
+            },
+            cx,
+        );
+    }
+
+    pub(super) fn remove_editor(&mut self, name: String, cx: &mut Context<Self>) {
+        self.edit_editors(
+            move |editors| editors.retain(|editor| editor.name.trim() != name),
+            cx,
+        );
+    }
+
+    /// Changes the list here and in `config.toml`, where it may have been edited by hand
+    /// since the GUI read it.
+    fn edit_editors(
+        &mut self,
+        edit: impl Fn(&mut Vec<CustomEditor>) + Send + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        edit(&mut self.custom_editors);
+        self.save_editors(edit, cx);
+        self.scan_open_targets(cx);
+        cx.notify();
+    }
+
+    pub(super) fn set_file_manager(&mut self, files: FileManager, cx: &mut Context<Self>) {
+        if self.file_manager == files {
+            return;
+        }
+        self.file_manager = files;
+        self.save_file_manager(cx);
+        self.scan_open_targets(cx);
+        cx.notify();
     }
 
     /// This project's choice, else the last editor used anywhere, else the first target;
@@ -553,7 +818,7 @@ impl Condr {
         let key = connection.key;
         let workspace_id = workspace.id();
         let tooltip: SharedString = if is_local {
-            t!("open_in.open_in", editor = current.label).into()
+            t!("open_in.open_in", editor = current.label()).into()
         } else {
             t!("open_in.needs_local").into()
         };
@@ -579,7 +844,7 @@ impl Condr {
             let menu_owner = cx.weak_entity();
             let items = targets
                 .iter()
-                .map(|target| (target.id.clone(), target.label.clone(), target.icon))
+                .map(|target| (target.id.clone(), target.label(), target.icon))
                 .collect::<Vec<_>>();
             let checked = current.id.clone();
             DropdownButton::new("open-in-menu")
@@ -665,7 +930,7 @@ impl Condr {
             t!(
                 "open_in.open_failed",
                 path = root.display(),
-                editor = target.label
+                editor = target.label()
             )
             .into_owned(),
             {
@@ -731,13 +996,13 @@ impl Condr {
 mod tests {
     // Named imports: a glob would pull in GPUI's `test` attribute over std's.
     use super::{
-        CustomEditor, FILE_MANAGER_ID, InstallRoots, OpenTarget, OpenTargetIcon, Platform,
-        available_targets, file_manager, launch, launch_command, target,
+        CustomEditor, FILE_MANAGER_ID, FileManager, InstallRoots, OpenCommand, OpenTarget,
+        OpenTargetIcon, Platform, available_targets, launch, line_command, target,
     };
     use std::ffi::OsString;
     use std::fs;
     use std::io;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
     use std::thread;
 
     struct Sandbox(PathBuf);
@@ -778,6 +1043,24 @@ mod tests {
         targets.iter().map(|target| target.id.as_str()).collect()
     }
 
+    fn detected(roots: &InstallRoots) -> Vec<OpenTarget> {
+        available_targets(roots, &[], &FileManager::default())
+    }
+
+    fn program(target: &OpenTarget) -> &Path {
+        match &target.command {
+            OpenCommand::Program(program, _) => program,
+            other => panic!("not a preset: {other:?}"),
+        }
+    }
+
+    fn args(target: &OpenTarget) -> &[OsString] {
+        match &target.command {
+            OpenCommand::Program(_, args) => args,
+            other => panic!("not a preset: {other:?}"),
+        }
+    }
+
     #[test]
     fn nothing_installed_still_offers_the_file_manager() {
         for (platform, label) in [
@@ -789,9 +1072,9 @@ mod tests {
                 platform: Some(platform),
                 ..InstallRoots::default()
             };
-            let targets = available_targets(&roots, &[]);
+            let targets = detected(&roots);
             assert_eq!(ids(&targets), [FILE_MANAGER_ID]);
-            assert_eq!(targets[0].label, label);
+            assert_eq!(targets[0].label(), label);
             assert_eq!(targets[0].icon, OpenTargetIcon::FileManager);
         }
     }
@@ -819,18 +1102,17 @@ mod tests {
             ..InstallRoots::default()
         };
 
-        let targets = available_targets(&roots, &[]);
+        let targets = detected(&roots);
 
         assert_eq!(
             ids(&targets),
             ["zed", "vscode", "cursor", "idea", FILE_MANAGER_ID]
         );
-        assert_eq!(targets[0].program, zed_exe);
-        assert_eq!(targets[1].program, code_exe);
-        assert_eq!(targets[2].program, cursor_exe);
-        assert_eq!(targets[2].args, [OsString::from("--new-window")]);
-        assert_eq!(targets[3].program, idea_exe);
-        assert_eq!(targets[4].program, PathBuf::from("explorer.exe"));
+        assert_eq!(program(&targets[0]), zed_exe);
+        assert_eq!(program(&targets[1]), code_exe);
+        assert_eq!(program(&targets[2]), cursor_exe);
+        assert_eq!(args(&targets[2]), [OsString::from("--new-window")]);
+        assert_eq!(program(&targets[3]), idea_exe);
     }
 
     #[test]
@@ -846,11 +1128,11 @@ mod tests {
             ..InstallRoots::default()
         };
 
-        let targets = available_targets(&roots, &[]);
+        let targets = detected(&roots);
 
         assert_eq!(ids(&targets), ["vscode", "idea", FILE_MANAGER_ID]);
-        assert_eq!(targets[0].program, code_cmd);
-        assert_eq!(targets[1].program, idea_cmd);
+        assert_eq!(program(&targets[0]), code_cmd);
+        assert_eq!(program(&targets[1]), idea_cmd);
     }
 
     #[test]
@@ -867,20 +1149,19 @@ mod tests {
             ..InstallRoots::default()
         };
 
-        let targets = available_targets(&roots, &[]);
+        let targets = detected(&roots);
 
         assert_eq!(ids(&targets), ["zed", "vscode", "idea", FILE_MANAGER_ID]);
-        assert_eq!(targets[0].program, zed_cli);
-        assert_eq!(targets[1].program, PathBuf::from("/usr/bin/open"));
+        assert_eq!(program(&targets[0]), zed_cli);
+        assert_eq!(program(&targets[1]), PathBuf::from("/usr/bin/open"));
         assert_eq!(
-            targets[1].args,
+            args(&targets[1]),
             ["-n", "-a", "Visual Studio Code", "--args"].map(OsString::from)
         );
         assert_eq!(
-            targets[2].args,
+            args(&targets[2]),
             ["-n", "-a", "IntelliJ IDEA CE", "--args"].map(OsString::from)
         );
-        assert_eq!(targets[3].program, PathBuf::from("/usr/bin/open"));
     }
 
     #[test]
@@ -896,12 +1177,11 @@ mod tests {
             ..InstallRoots::default()
         };
 
-        let targets = available_targets(&roots, &[]);
+        let targets = detected(&roots);
 
         assert_eq!(ids(&targets), ["vscode", "idea", FILE_MANAGER_ID]);
-        assert_eq!(targets[0].program, code);
-        assert_eq!(targets[1].program, idea);
-        assert_eq!(targets[2].program, PathBuf::from("xdg-open"));
+        assert_eq!(program(&targets[0]), code);
+        assert_eq!(program(&targets[1]), idea);
     }
 
     #[test]
@@ -917,61 +1197,147 @@ mod tests {
         let custom = [
             CustomEditor {
                 name: "Helix".into(),
-                command: vec!["wezterm".into(), "start".into(), "hx".into()],
+                command: "wezterm start hx".into(),
             },
             CustomEditor {
                 name: "vscode".into(),
-                command: vec!["code-insiders".into()],
+                command: "code-insiders".into(),
             },
             CustomEditor {
                 name: "  ".into(),
-                command: vec!["ignored".into()],
+                command: "ignored".into(),
             },
             CustomEditor {
                 name: "No command".into(),
-                command: Vec::new(),
+                command: " ".into(),
             },
         ];
 
-        let targets = available_targets(&roots, &custom);
+        let files = FileManager {
+            open: "doublecmd".into(),
+            reveal: String::new(),
+        };
+        let targets = available_targets(&roots, &custom, &files);
 
         assert_eq!(ids(&targets), ["Helix", "vscode", FILE_MANAGER_ID]);
         assert_eq!(targets[0].icon, OpenTargetIcon::Custom);
-        assert_eq!(targets[0].program, PathBuf::from("wezterm"));
-        assert_eq!(targets[0].args, ["start", "hx"].map(OsString::from));
-        assert_eq!(targets[1].program, PathBuf::from("code-insiders"));
+        assert_eq!(
+            targets[0].command,
+            OpenCommand::Line("wezterm start hx".into())
+        );
+        assert_eq!(
+            targets[1].command,
+            OpenCommand::Line("code-insiders".into())
+        );
+        assert_eq!(targets[2].label(), "File Manager", "no longer Files");
+    }
+
+    /// A program every machine has.
+    const SHELL: &str = if cfg!(windows) { "cmd" } else { "sh" };
+
+    fn placed(line: &str, path: &Path) -> Vec<OsString> {
+        let command = line_command(&format!("{SHELL} {line}"), path).unwrap();
+        command.get_args().map(OsString::from).collect()
     }
 
     #[test]
-    fn the_file_manager_selects_a_file_instead_of_opening_it() {
-        let sandbox = Sandbox::new("select");
-        let file = sandbox.file("src/main.rs");
-        let directory = sandbox.0.join("src");
-        let files = file_manager(Platform::current());
-        let args = |path: &std::path::Path| {
-            launch_command(&files, path)
-                .get_args()
-                .map(OsString::from)
-                .collect::<Vec<_>>()
-        };
-
-        assert_eq!(args(&directory), [OsString::from(&directory)]);
-        let expected = if cfg!(windows) {
-            vec![OsString::from(format!("/select,\"{}\"", file.display()))]
-        } else if cfg!(target_os = "macos") {
-            vec![OsString::from("-R"), OsString::from(&file)]
+    fn a_command_takes_the_path_where_it_says_or_last() {
+        let path = Path::new("/a b/c");
+        assert_eq!(placed("--wait", path), ["--wait", "/a b/c"]);
+        assert_eq!(placed("-g {path} -w", path), ["-g", "/a b/c", "-w"]);
+        assert_eq!(placed(r#"-g "{path}" -w"#, path), ["-g", "/a b/c", "-w"]);
+        assert_eq!(placed(r#""x y={path}""#, path), ["x y=/a b/c"]);
+        // Only Windows quotes the path alone: its programs read the line themselves.
+        let switch = if cfg!(windows) {
+            r#"/select,"/a b/c""#
         } else {
-            vec![OsString::from(&directory)]
+            "/select,/a b/c"
         };
-        assert_eq!(args(&file), expected);
-        // An editor still gets the file itself.
-        let editor = target("x", "X", OpenTargetIcon::Custom, PathBuf::from("x"), &[]);
+        assert_eq!(placed("/select,{path}", path), [switch]);
+
+        let missing = line_command("condr-no-such-program", path).unwrap_err();
+        assert_eq!(missing.kind(), io::ErrorKind::NotFound);
+        assert!(missing.to_string().contains("condr-no-such-program"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_path_beside_a_switch_is_quoted_whole_but_never_for_a_batch_file() {
+        assert_eq!(placed("/L={path}", Path::new(r"C:\")), [r#"/L="C:\\""#]);
+        let sandbox = Sandbox::new("batch");
+        let script = sandbox.file("edit.cmd");
+        let command = line_command(
+            &format!("\"{}\" /L={{path}}", script.display()),
+            Path::new(r"C:\%CMDCMDLINE%&calc"),
+        )
+        .unwrap();
+        // std's own argument, which it escapes when it starts the script.
         assert_eq!(
-            launch_command(&editor, &file)
-                .get_args()
-                .collect::<Vec<_>>(),
-            [file.as_os_str()]
+            command.get_args().collect::<Vec<_>>(),
+            [r"/L=C:\%CMDCMDLINE%&calc"]
         );
+    }
+
+    /// What ran, as each command writes its first argument and the path into a file.
+    #[cfg(unix)]
+    #[test]
+    fn revealing_falls_back_to_opening_the_folder() {
+        let sandbox = Sandbox::new("files");
+        let file = sandbox.file("src/main.rs");
+        let folder = sandbox.0.join("src");
+        let dangling = folder.join("dangling");
+        std::os::unix::fs::symlink("gone", &dangling).unwrap();
+        let log = sandbox.0.join("log");
+        let command = |name: &str| {
+            format!(
+                r#"sh -c 'echo "$0 $1" > "{0}.new" && mv "{0}.new" "{0}"' {name}"#,
+                log.display()
+            )
+        };
+        let shown = |files: &FileManager, path: &Path| {
+            files.reveal(path).unwrap();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            loop {
+                if let Ok(text) = fs::read_to_string(&log) {
+                    fs::remove_file(&log).unwrap();
+                    return text.trim().to_owned();
+                }
+                assert!(std::time::Instant::now() < deadline, "nothing ran");
+                thread::sleep(std::time::Duration::from_millis(10));
+            }
+        };
+        let both = FileManager {
+            open: command("open"),
+            reveal: command("reveal"),
+        };
+        assert_eq!(shown(&both, &file), format!("reveal {}", file.display()));
+        assert_eq!(
+            shown(&both, &dangling),
+            format!("open {}", folder.display())
+        );
+        let open_only = FileManager {
+            reveal: String::new(),
+            ..both
+        };
+        assert_eq!(
+            shown(&open_only, &file),
+            format!("open {}", folder.display())
+        );
+    }
+
+    #[test]
+    fn any_command_of_the_persons_own_names_no_file_manager() {
+        let system = FileManager::default();
+        let [open, reveal] = ["open", "reveal"].map(|field| FileManager {
+            open: if field == "open" { "x" } else { "" }.into(),
+            reveal: if field == "reveal" { "x" } else { "" }.into(),
+        });
+        assert_eq!(open.reveal_label(), "Reveal in File Manager");
+        assert_eq!(reveal.reveal_label(), "Reveal in File Manager");
+        assert_eq!(open.open_label(), "Open in File Manager");
+        // Folders still open in the system's.
+        assert_eq!(reveal.open_label(), system.open_label());
+        assert_ne!(system.reveal_label(), "Reveal in File Manager");
     }
 
     #[test]

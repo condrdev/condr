@@ -15,6 +15,7 @@ pub(in crate::app) enum SettingsPageId {
     Appearance,
     Terminal,
     Sidebar,
+    ExternalApps,
     Notifications,
     Power,
     Shortcuts,
@@ -30,10 +31,11 @@ pub(in crate::app) enum SettingsPageId {
 
 impl SettingsPageId {
     /// The App section: this Client's own, the same whichever Device is picked.
-    pub(in crate::app) const APP: [Self; 9] = [
+    pub(in crate::app) const APP: [Self; 10] = [
         Self::Appearance,
         Self::Terminal,
         Self::Sidebar,
+        Self::ExternalApps,
         Self::Notifications,
         Self::Power,
         Self::Shortcuts,
@@ -60,6 +62,7 @@ impl SettingsPageId {
             Self::Appearance => message!("settings.appearance.title"),
             Self::Terminal => message!("settings.terminal"),
             Self::Sidebar => message!("settings.sidebar.title"),
+            Self::ExternalApps => message!("settings.external_apps.title"),
             Self::Notifications => message!("settings.notifications.title"),
             Self::Power => message!("settings.power.title"),
             Self::Shortcuts => message!("shortcuts.title"),
@@ -79,6 +82,7 @@ impl SettingsPageId {
             Self::Appearance => IconName::Palette.into(),
             Self::Terminal => IconName::SquareTerminal.into(),
             Self::Sidebar => Glyph::PanelLeft.into(),
+            Self::ExternalApps => IconName::ExternalLink.into(),
             Self::Notifications => IconName::Bell.into(),
             Self::Power => IconName::BatteryCharging.into(),
             Self::Shortcuts => IconName::LayoutDashboard.into(),

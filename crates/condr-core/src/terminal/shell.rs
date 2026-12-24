@@ -149,6 +149,31 @@ pub fn parse_shell(line: &str) -> Result<(String, Vec<String>), ShellError> {
     )
 }
 
+/// [`parse_shell`] for a program this process starts itself (ADR 0110), by the path it is
+/// found at: `std::process::Command` tries no extension but `.exe` on Windows.
+pub fn parse_command(line: &str) -> Result<(PathBuf, Vec<String>), ShellError> {
+    let (program, args) = parse_shell(line)?;
+    match find_program(&program, &CommandBuilder::new_default_prog()) {
+        Some(path) => Ok((path, args)),
+        None => Err(ShellError::NotFound(program)),
+    }
+}
+
+/// `words` as a line [`parse_command`] splits back into them.
+pub fn join_command(words: &[String]) -> String {
+    if !cfg!(windows) {
+        return shell_words::join(words);
+    }
+    let quoted = |word: &String| {
+        if word.is_empty() || word.contains(char::is_whitespace) {
+            format!("\"{word}\"")
+        } else {
+            word.clone()
+        }
+    };
+    words.iter().map(quoted).collect::<Vec<_>>().join(" ")
+}
+
 /// [`parse_shell`] by either platform's rules: Windows quotes with `"` alone and expands
 /// `%NAME%`; Unix quotes as a POSIX shell does and expands `$NAME`, `${NAME}` and a
 /// leading `~`.
@@ -242,6 +267,10 @@ fn expand(word: &str, windows: bool, variable: &impl Fn(&str) -> Option<String>)
 /// Whether the terminal library finds `program`: a path, or a name on the Pane's PATH,
 /// which on Windows may go without its extension.
 fn is_program(program: &str, environment: &CommandBuilder) -> bool {
+    find_program(program, environment).is_some()
+}
+
+fn find_program(program: &str, environment: &CommandBuilder) -> Option<PathBuf> {
     let extensions = if cfg!(windows) {
         environment
             .get_env("PATHEXT")
@@ -250,19 +279,21 @@ fn is_program(program: &str, environment: &CommandBuilder) -> bool {
     } else {
         ""
     };
+    // Added to the whole name, as Windows does: `pwsh.exe -NoLogo` ends in no extension to
+    // replace. The name as it is goes last, since VS Code keeps a `code` script for Git Bash
+    // beside `code.cmd`.
     let found = |path: PathBuf| {
-        executable_file(&path)
-            || extensions
-                .split(';')
-                .filter_map(|extension| extension.strip_prefix('.'))
-                .any(|extension| executable_file(&path.with_extension(extension)))
+        extensions.split(';').chain([""]).find_map(|extension| {
+            let mut path = path.clone().into_os_string();
+            path.push(extension);
+            Some(PathBuf::from(path)).filter(|path| executable_file(path))
+        })
     };
     if Path::new(program).is_absolute() {
         return found(program.into());
     }
-    environment.get_env("PATH").is_some_and(|path| {
-        std::env::split_paths(path).any(|directory| found(directory.join(program)))
-    })
+    let path = environment.get_env("PATH")?;
+    std::env::split_paths(path).find_map(|directory| found(directory.join(program)))
 }
 
 /// A Server started by the app inherits launchd's environment, which names no locale, so
@@ -547,6 +578,41 @@ mod shell_tests {
             split("zsh -c 'x", false, &["zsh"]),
             Err(ShellError::UnclosedQuote)
         );
+    }
+
+    #[test]
+    fn joined_words_split_back_into_the_same_command() {
+        let shell = if cfg!(windows) { "cmd" } else { "sh" };
+        let words = [shell, "-c", "a b", "", "--x=1"].map(str::to_owned);
+        let (program, args) = parse_command(&join_command(&words)).unwrap();
+        assert!(program.is_absolute(), "{program:?}");
+        assert_eq!(args, words[1..]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_name_without_an_extension_finds_the_script_windows_can_run() {
+        let directory =
+            std::env::temp_dir().join(format!("condr-find-program-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        for name in ["edit", "edit.cmd"] {
+            std::fs::write(directory.join(name), "").unwrap();
+        }
+        let (program, _) = parse_command(&directory.join("edit").display().to_string()).unwrap();
+        let extension = program.extension().unwrap();
+        assert!(extension.eq_ignore_ascii_case("cmd"), "{program:?}");
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    /// `exe -x` was taken for an extension, and the whole line for `cmd.exe`.
+    #[cfg(windows)]
+    #[test]
+    fn a_program_named_with_its_extension_keeps_its_arguments() {
+        let (program, args) = parse_shell("cmd.exe -x").unwrap();
+        assert_eq!((program.as_str(), args), ("cmd.exe", vec!["-x".to_owned()]));
+        let (program, args) = parse_command("cmd.exe -x").unwrap();
+        assert!(program.is_absolute(), "{program:?}");
+        assert_eq!(args, ["-x"]);
     }
 
     #[test]

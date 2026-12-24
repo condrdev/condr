@@ -1,10 +1,13 @@
 //! What a Client on this desktop machine needs from it: the transports `condr-client` does
 //! not carry (the local socket, SSH, the tunnel through this machine's Server), the saved
-//! Devices, the Device key on disk, and finding or starting this machine's Server. The GUI
-//! and the `condr` binary share it; the Server itself is `condr-server`'s.
+//! Devices, the Device key on disk, finding or starting this machine's Server, and Windows'
+//! file manager. The GUI and the `condr` binary share it; the Server itself is
+//! `condr-server`'s.
 
 pub mod autostart;
 mod client;
+#[cfg(windows)]
+pub mod desktop_shell;
 mod device;
 mod endpoint;
 pub mod http;

@@ -21,7 +21,7 @@ Workspace 是 Condr 管理项目的基本单位，绑定一个项目目录。用
 - **置顶**：右键选择 **置顶**（Pin）可将 Workspace 保持在所属设备列表顶部并显示图钉标记；选择 **取消置顶**（Unpin）会将其移回其余 Workspace 的顶部。将 Workspace 拖动到已置顶项旁边同样会置顶。
 - **Git 状态**：第二行显示当前分支及相对上游的领先、落后提交数，例如 `main ↑1 ↓2`。目录不在 Git 仓库中时显示 **无 Git**（no git）。
 - **新建 Task**：右键选择 **新建 Task**（New Task）可为该 Workspace 创建 [Task](/zh-cn/docs/using/tasks/#task)。
-- **快捷操作**：右键菜单包含 **复制路径**（Copy Path）、**复制分支名**（Copy Branch Name）、**在新窗口中打开**（Open in New Window）与 **关闭 Workspace**（Close Workspace），以及仅限本机 Workspace 的文件管理器打开项：macOS 为 **在 Finder 中打开**（Open in Finder），Windows 为 **在文件资源管理器中打开**（Open in File Explorer），Linux 为 **在文件管理器中打开**（Open in File Manager）。
+- **快捷操作**：右键菜单包含 **复制路径**（Copy Path）、**复制分支名**（Copy Branch Name）、**在新窗口中打开**（Open in New Window）与 **关闭 Workspace**（Close Workspace），以及仅限本机 Workspace 的文件管理器打开项：macOS 为 **在 Finder 中打开**（Open in Finder），Windows 为 **在文件资源管理器中打开**（Open in File Explorer），Linux 或设置了 [其他文件管理器](/zh-cn/docs/using/preferences/#文件管理器) 时为 **在文件管理器中打开**（Open in File Manager）。
 - **设备折叠**：点击设备标题前的箭头可收起其下的 Workspace。折叠后，标题旁按状态统计 Agent 数量；重启后保持折叠状态；当前查看的 Workspace 位于该设备下时，设备标题高亮。
 
 如需在独立 Git Worktree 与分支中并行运行多个 Agent，参见 [Worktree 与运行配置](/zh-cn/docs/using/worktrees/)。

@@ -52,6 +52,55 @@ settings:
     entries:
       en: Rows at the top
       zh-CN: 顶部入口
+  external_apps:
+    title:
+      en: External apps
+      zh-CN: 外部应用
+    editors:
+      en: Editors
+      zh-CN: 编辑器
+    add:
+      en: Add
+      zh-CN: 添加
+    detected:
+      en: Detected
+      zh-CN: 自动检测
+    no_editors:
+      en: No editors found
+      zh-CN: 未找到编辑器
+    edit:
+      en: 'Edit %{name}'
+      zh-CN: '编辑 %{name}'
+    remove:
+      en: 'Remove %{name}'
+      zh-CN: '移除 %{name}'
+    add_editor:
+      en: Add editor
+      zh-CN: 添加编辑器
+    name:
+      en: Name
+      zh-CN: 名称
+    command:
+      en: Command
+      zh-CN: 命令
+    enter_command:
+      en: Enter a command
+      zh-CN: 请输入命令
+    name_taken:
+      en: '"%{name}" is already in the list'
+      zh-CN: '列表中已有“%{name}”'
+    file_manager:
+      en: File manager
+      zh-CN: 文件管理器
+    open_folders:
+      en: Open folders
+      zh-CN: 打开文件夹
+    reveal_files:
+      en: Reveal files
+      zh-CN: 显示文件
+    system_default:
+      en: System default
+      zh-CN: 跟随系统
   notifications:
     title:
       en: Notifications

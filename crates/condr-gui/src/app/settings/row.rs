@@ -76,6 +76,7 @@ pub(in crate::app) struct SettingsGroup {
     pub(super) description: Option<Message>,
     pub(super) items: Vec<GroupItem>,
     flush: bool,
+    action: Option<AnyElement>,
     mark: Option<AnyElement>,
 }
 
@@ -133,6 +134,7 @@ impl SettingsGroup {
             description: None,
             items: Vec::new(),
             flush: false,
+            action: None,
             mark: None,
         }
     }
@@ -140,6 +142,12 @@ impl SettingsGroup {
     /// `mark` drawn under the whole group, for the one a search went to.
     pub(super) fn mark(&mut self, mark: impl IntoElement) {
         self.mark = Some(mark.into_any_element());
+    }
+
+    /// A button at the title's far end; a group without a title shows none.
+    pub(in crate::app) fn action(mut self, action: impl IntoElement) -> Self {
+        self.action = Some(action.into_any_element());
+        self
     }
 
     /// Rows that reach the box's border and draw their own dividers, as a list's do.
@@ -193,10 +201,16 @@ impl RenderOnce for SettingsGroup {
             .outline()
             .when_some(self.title, |group, title| {
                 group.title(
-                    v_flex().gap_1().child(title.shown).children(
-                        self.description
-                            .map(|line| div().text_sm().child(line.shown)),
-                    ),
+                    h_flex()
+                        .w_full()
+                        .justify_between()
+                        .child(
+                            v_flex().gap_1().child(title.shown).children(
+                                self.description
+                                    .map(|line| div().text_sm().child(line.shown)),
+                            ),
+                        )
+                        .children(self.action),
                 )
             })
             .gap_4()
