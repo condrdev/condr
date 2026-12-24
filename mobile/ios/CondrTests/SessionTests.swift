@@ -31,6 +31,41 @@ struct SessionTests {
         #expect(alerts.banner == nil)
     }
 
+    /// The Pane's page closes itself over a Pane it does not know, so a new one is read
+    /// before it is opened (ADR 0112).
+    @Test func aNewWorkspacesTerminalIsKnownOnceItIsMade() async throws {
+        let client = FakeClient(Fixture.world(.idle))
+        let (session, router, _, _) = Fixture.session(client)
+        let ref = try await session.createWorkspace(
+            Fixture.address, .open(path: "~/web"), agent: "claude")
+        #expect(session.workspace(of: ref)?.name == "web")
+
+        router.tab = .devices
+        router.devicesPath = [.device(Fixture.address)]
+        router.push(ref)
+        #expect(router.devicesPath == [.device(Fixture.address), .pane(ref)])
+        #expect(router.agentsPath.isEmpty)
+
+        session.moveWorkspace(Fixture.address, 2, to: 0)
+        #expect(session.workspaces[Fixture.address]?.map(\.id) == [2, 1])
+        #expect(client.state.withLock { $0.asked.last } == "move 2 to 0")
+    }
+
+    @Test func aRefusedRequestIsShownInTheSheetThatAsked() async {
+        let client = FakeClient(Fixture.world(.idle))
+        client.update { $0.askFails = .Refused(message: "it is already there") }
+        let (session, _, _, _) = Fixture.session(client)
+        let asking = Asking()
+        var made = false
+        asking.run {
+            _ = try await session.createTerminal(Fixture.address, 1, agent: nil)
+            made = true
+        }
+        while asking.working { await Task.yield() }
+        #expect(asking.error == "it is already there")
+        #expect(!made)
+    }
+
     @Test func thePaneOnScreenRaisesNoBanner() {
         let client = FakeClient(Fixture.world(.working))
         let (session, _, alerts, _) = Fixture.session(client)

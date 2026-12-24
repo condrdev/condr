@@ -244,6 +244,101 @@ final class Session {
         workspaces[ref.address]?.first { $0.panes.contains { $0.id == ref.pane } }
     }
 
+    // MARK: Workspaces (ADR 0112)
+
+    /// A Call the library waits on, off the main thread. What it changed is read before
+    /// this returns, so a new Pane is known by the time its page opens.
+    private func ask<Answer: Sendable>(
+        _ call: @escaping @Sendable (any CompanionProtocol) throws -> Answer
+    ) async throws -> Answer {
+        let client = client
+        let answer = try await Task.detached { try call(client) }.value
+        refresh()
+        return answer
+    }
+
+    func agentsToStart(_ address: String) async throws -> [AgentChoice] {
+        try await ask { try $0.agentsToStart(address: address) }
+    }
+
+    func places(_ address: String) -> [Folder] {
+        client.places(address: address)
+    }
+
+    func browse(_ address: String, path: String) async throws -> FolderListing {
+        try await ask { try $0.browse(address: address, path: path) }
+    }
+
+    func worktreeOptions(_ address: String, _ workspace: UInt64) async throws -> WorktreeOptions {
+        try await ask { try $0.worktreeOptions(address: address, workspace: workspace) }
+    }
+
+    /// Makes the Workspace and returns its terminal, where `agent` starts.
+    func createWorkspace(_ address: String, _ place: NewWorkspace, agent: String?) async throws
+        -> PaneRef
+    {
+        let pane = try await ask {
+            try $0.createWorkspace(address: address, place: place, agent: agent)
+        }
+        return PaneRef(address: address, pane: pane)
+    }
+
+    func createTerminal(_ address: String, _ workspace: UInt64, agent: String?) async throws
+        -> PaneRef
+    {
+        let pane = try await ask {
+            try $0.createTerminal(address: address, workspace: workspace, agent: agent)
+        }
+        return PaneRef(address: address, pane: pane)
+    }
+
+    func worktreeRemoval(_ address: String, _ workspace: UInt64) async throws -> WorktreeRemoval {
+        try await ask { try $0.worktreeRemoval(address: address, workspace: workspace) }
+    }
+
+    func removeWorktree(
+        _ address: String, _ workspace: UInt64, shown: WorktreeRemoval, deleteBranch: Bool,
+        skipTeardown: Bool
+    ) async throws {
+        try await ask {
+            try $0.removeWorktree(
+                address: address, workspace: workspace, shown: shown, deleteBranch: deleteBranch,
+                skipTeardown: skipTeardown)
+        }
+    }
+
+    func renameWorkspace(_ address: String, _ workspace: UInt64, to name: String) {
+        client.renameWorkspace(address: address, workspace: workspace, name: name)
+        refresh()
+    }
+
+    func pinWorkspace(_ address: String, _ workspace: UInt64, _ pinned: Bool) {
+        client.pinWorkspace(address: address, workspace: workspace, pinned: pinned)
+        refresh()
+    }
+
+    /// Moves the Workspace here at once, so a dropped row stays where it was dropped until
+    /// the Server's own order comes.
+    func moveWorkspace(_ address: String, _ workspace: UInt64, to index: Int) {
+        guard var list = workspaces[address],
+            let from = list.firstIndex(where: { $0.id == workspace }), from != index
+        else { return }
+        list.insert(list.remove(at: from), at: index)
+        workspaces[address] = list
+        client.moveWorkspace(address: address, workspace: workspace, index: UInt32(index))
+        refresh()
+    }
+
+    func closeWorkspace(_ address: String, _ workspace: UInt64) {
+        client.closeWorkspace(address: address, workspace: workspace)
+        refresh()
+    }
+
+    func closeTerminal(_ ref: PaneRef) {
+        client.closeTerminal(address: ref.address, pane: ref.pane)
+        refresh()
+    }
+
     // MARK: Agents
 
     /// Every Agent on every connected Device, in Device and Workspace order.

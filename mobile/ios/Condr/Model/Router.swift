@@ -34,6 +34,15 @@ final class Router {
         agentsPath = [.pane(ref)]
     }
 
+    /// Opens a Pane just made over the page it was made from.
+    func push(_ ref: PaneRef) {
+        if tab == .devices {
+            devicesPath.append(.pane(ref))
+        } else {
+            agentsPath.append(.pane(ref))
+        }
+    }
+
     /// Opens a Pane from a notification, over its Device's Workspace list, where the app
     /// stays if the Pane is gone (ADR 0047).
     func openNotified(_ ref: PaneRef) {

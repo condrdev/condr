@@ -77,6 +77,8 @@ import dev.condr.companion.push.Notifications
 import dev.condr.companion.ui.agents.AgentsScreen
 import dev.condr.companion.ui.devices.DeviceScreen
 import dev.condr.companion.ui.devices.DevicesScreen
+import dev.condr.companion.ui.devices.NewWorkspacePage
+import dev.condr.companion.ui.devices.RemoveWorktreePage
 import dev.condr.companion.ui.pairing.PairingFlow
 import dev.condr.companion.ui.settings.LostPhoneScreen
 import dev.condr.companion.ui.settings.PhoneNameScreen
@@ -152,15 +154,15 @@ private fun MainTabs() {
   val router = stores.router
   val session = stores.session
   val tabs = rememberSaveableStateHolder()
-  val inPane =
+  val covered =
     when (router.tab) {
-      AppTab.AGENTS -> router.agentsPath.lastOrNull() is DeviceRoute.Pane
-      AppTab.DEVICES -> router.devicesPath.lastOrNull() is DeviceRoute.Pane
+      AppTab.AGENTS,
+      AppTab.DEVICES -> router.path.lastOrNull().let { it != null && it !is DeviceRoute.Device }
       AppTab.SETTINGS -> false
     }
   Scaffold(
     bottomBar = {
-      if (inPane) return@Scaffold
+      if (covered) return@Scaffold
       NavigationBar {
         val needsYou = session.agents(AgentStatus.BLOCKED, AgentStatus.ERROR).size
         TabItem(AppTab.AGENTS, "Agents") {
@@ -180,7 +182,7 @@ private fun MainTabs() {
     // A Pane's page draws to the bottom edge and keeps its own insets.
     Box(
       Modifier.fillMaxSize()
-        .padding(bottom = if (inPane) 0.dp else insets.calculateBottomPadding()),
+        .padding(bottom = if (covered) 0.dp else insets.calculateBottomPadding()),
     ) {
       // Each tab keeps its screens' state, scroll included, while another shows.
       tabs.SaveableStateProvider(router.tab.name) {
@@ -283,6 +285,8 @@ private fun DeviceStack(path: MutableList<DeviceRoute>, root: @Composable () -> 
       entryProvider {
         entry<Home> { root() }
         entry<DeviceRoute.Device> { DeviceScreen(it.address) }
+        entry<DeviceRoute.NewWorkspace> { NewWorkspacePage(it) }
+        entry<DeviceRoute.RemoveWorktree> { RemoveWorktreePage(it) }
         entry<DeviceRoute.Pane> { TerminalTheme { TerminalPage(it.ref) } }
       },
   )

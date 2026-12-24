@@ -39,3 +39,5 @@ Tests, on the Server: a Client with an empty `WatchTerminals` receiving events a
 > ADR 0106 puts the iPhone Companion on the App Store at protocol 1: every Server it supports already has `WatchTerminals`, so the protocol-2 gate above is not waited for.
 
 > ADR 0107: only the Companion releases the sizing with `Focus(false)`; a desktop window keeps it, in the background too, until another Client reports focus or it leaves, and while nobody holds it the first Client to resize takes it.
+
+> ADR 0112 lets the Companion make, order, rename, pin and close Workspaces, make and remove Managed Worktrees, and open and close terminals, with an Agent started in a new one. Layouts stay the desktop's.

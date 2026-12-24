@@ -27,6 +27,12 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, mpsc};
 use std::thread;
 use std::time::Instant;
 
+mod workspaces;
+
+pub use workspaces::{
+    AgentChoice, Folder, FolderListing, NewWorkspace, WorktreeOptions, WorktreeRemoval,
+};
+
 /// How many one-time results wait for the app before the oldest goes.
 const MAX_EVENTS: usize = 64;
 /// Backpressure between a connection's reader and its pump, as the GUI's channel has.
@@ -91,6 +97,10 @@ struct Device {
     image_fetches: usize,
     /// The id of the last Call sent (ADR 0104).
     last_call: u64,
+    /// The Calls a thread waits on; one dropped unanswered tells it the connection ended.
+    waiting: BTreeMap<u64, mpsc::Sender<Answer>>,
+    /// The Agents it can start, as last listed.
+    agents_to_start: Vec<AgentChoice>,
 }
 
 impl State {
@@ -144,6 +154,8 @@ impl Device {
             image_link: None,
             image_fetches: 0,
             last_call: 0,
+            waiting: BTreeMap::new(),
+            agents_to_start: Vec::new(),
         }
     }
 
@@ -164,12 +176,10 @@ impl Device {
         });
     }
 
-    /// Sends `request` as a Call, which an [`Incoming::Answer`] answers.
-    fn call(&mut self, request: impl Into<Request>) {
-        let (Some(server_id), Some(session_id)) = (self.model.server_id(), self.model.session_id())
-        else {
-            return;
-        };
+    /// Sends `request` as a Call, which an [`Incoming::Answer`] with its id answers; none
+    /// when there is no Session to send it to.
+    fn call(&mut self, request: impl Into<Request>) -> Option<u64> {
+        let (server_id, session_id) = (self.model.server_id()?, self.model.session_id()?);
         self.last_call += 1;
         self.send(ClientMessage::Call(Call {
             id: self.last_call,
@@ -177,6 +187,7 @@ impl Device {
             session_id,
             request: request.into(),
         }));
+        Some(self.last_call)
     }
 
     /// The phone takes the Pane, as a window that comes to the front does (ADR 0036,
@@ -214,6 +225,7 @@ impl Device {
         self.cancellation.cancel();
         self.io = None;
         self.image_link = None;
+        self.waiting.clear();
         self.model.connection_closed();
     }
 
@@ -594,6 +606,12 @@ impl Companion {
                 id: workspace.id().as_u64(),
                 name: workspace.name().to_owned(),
                 root: workspace.root_directory().display().to_string(),
+                pinned: workspace.pinned(),
+                takes_worktrees: workspace.worktree().is_none()
+                    && workspaces::takes_worktrees(model.workspace_git().get(&workspace.id())),
+                managed_worktree: workspace
+                    .worktree()
+                    .is_some_and(|worktree| worktree.is_managed()),
                 panes: workspace
                     .tabs()
                     .iter()
@@ -1112,15 +1130,22 @@ impl Shared {
             Incoming::Message(message) => {
                 apply_message(device, address, shown, message, &mut changes, &mut events);
             }
-            // The one Call the Companion makes.
-            Incoming::Answer(Answer::CopySelection { outcome, .. }) => match outcome {
-                Ok(copied) => events.extend(copied.text.map(|text| Event::Copied { text })),
-                Err(failure) => events.push(Event::Error {
-                    address: address.to_owned(),
-                    message: failure.message,
-                }),
-            },
-            Incoming::Answer(_) => {}
+            Incoming::Answer(answer) => {
+                if let Some(waiting) = device.waiting.remove(&answer.id()) {
+                    let _ = waiting.send(answer);
+                } else if let Some(failure) = answer.failure() {
+                    events.push(Event::Error {
+                        address: address.to_owned(),
+                        message: failure.message.clone(),
+                    });
+                } else if let Answer::CopySelection {
+                    outcome: Ok(copied),
+                    ..
+                } = answer
+                {
+                    events.extend(copied.text.map(|text| Event::Copied { text }));
+                }
+            }
             Incoming::Failure(failure) => events.push(Event::Error {
                 address: address.to_owned(),
                 message: failure.message,
@@ -1183,6 +1208,18 @@ fn apply_message(
                     | AppliedEvent::Attention { .. }
                     | AppliedEvent::Unseen { .. },
                 ) => changes.push(device_change()),
+                // The phone draws no Git state; a repository only brings New Worktree.
+                Ok(AppliedEvent::Git {
+                    workspace_id,
+                    previous,
+                }) => {
+                    let git = device.model.workspace_git().get(&workspace_id);
+                    if workspaces::takes_worktrees(git)
+                        != workspaces::takes_worktrees(previous.as_ref())
+                    {
+                        changes.push(device_change());
+                    }
+                }
                 Ok(AppliedEvent::Exited { pane_id }) => {
                     changes.push(device_change());
                     changes.push(terminal_change(pane_id));
@@ -1196,7 +1233,6 @@ fn apply_message(
                     | AppliedEvent::CommandFinished { .. }
                     | AppliedEvent::CommandRunning { .. }
                     | AppliedEvent::Progress { .. }
-                    | AppliedEvent::Git { .. }
                     | AppliedEvent::Settings
                     | AppliedEvent::Activated { .. }
                     | AppliedEvent::FilesChanged { .. }
@@ -1240,10 +1276,12 @@ fn apply_message(
         ServerMessage::TerminalClipboard { pane_id, text } if shown == Some(pane_id) => {
             events.push(Event::Clipboard { text });
         }
-        ServerMessage::Error { message } => events.push(Event::Error {
-            address: address.to_owned(),
-            message,
-        }),
+        ServerMessage::Error { message } | ServerMessage::Notice { message } => {
+            events.push(Event::Error {
+                address: address.to_owned(),
+                message,
+            });
+        }
         ServerMessage::ServerStopping => {
             device.disconnect();
             device.status = DeviceStatus::Failed {

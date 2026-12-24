@@ -76,6 +76,29 @@ final class ScenesUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Escape"].exists)
     }
 
+    /// The Device's page offers what the phone can do to its Workspaces (ADR 0112); the
+    /// demo computer refuses it, and the form stays to say so.
+    @MainActor func testAWorkspaceIsManagedFromItsDevice() {
+        let app = launch("device")
+        let new = app.buttons["New Workspace"]
+        XCTAssertTrue(new.waitForExistence(timeout: 15))
+        new.tap()
+        app.buttons["folder"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["condr"].waitForExistence(timeout: 5))
+        app.buttons["Choose"].tap()
+        let open = app.buttons["confirm"]
+        becomes(open, "isEnabled == true")
+        open.tap()
+        XCTAssertTrue(app.staticTexts["Pair a computer first."].waitForExistence(timeout: 5))
+        app.buttons["Cancel"].tap()
+
+        app.buttons["condr Actions"].tap()
+        for action in ["New Terminal", "New Worktree", "Rename", "Pin", "Close Workspace"] {
+            XCTAssertTrue(app.buttons[action].waitForExistence(timeout: 5), action)
+        }
+        XCTAssertFalse(app.buttons["Remove Worktree"].exists)
+    }
+
     @MainActor func testTheTerminalTakesAReply() {
         let app = launch("terminal", ["-focus", "YES"])
         XCTAssertTrue(app.buttons["Escape"].waitForExistence(timeout: 15))

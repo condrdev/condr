@@ -41,13 +41,16 @@ On a computer without the desktop app, run `condr server invite` and scan the pr
 
 - **Agents**: Lists every Agent on every paired computer, with **Needs you** at the top summarizing Blocked or Error Agents along with their details; tapping any row opens its Pane.
 - **Pane interaction**: The phone acts as a client window on that terminal and resizes it to the phone screen. Clicking or typing in the Pane on the computer restores the computer size; leaving the Pane on the phone also restores the computer size within a few seconds. The soft keyboard is accompanied by a key row above it (`Escape`, `Tab`, `Shift + Tab`, `Control`, arrow keys, `Home`, `End`, `Page Up` and `Page Down`), with swipe to scroll, tap to click or open links, and long-press to select and copy.
-- **Unsupported actions**: The mobile app cannot create or close Workspaces, Tabs or Panes, and cannot start Agents; perform these actions on the computer.
+- **Workspaces**: Open a computer from **Devices** and tap **+** to create a Workspace by opening a folder, cloning a repository, creating a folder, or creating a worktree of an open repository; except for a clone, choose which Agent to start in it. Tap **…** (**⋮** on Android) beside a Workspace, or long-press its name, to open a terminal, create a worktree, rename, pin or close the Workspace, or remove its worktree. Use **Reorder** in the menu at the top right to change the order. Changes appear on the computer as well. To close a terminal, long-press it or use the menu at its top right.
+- **Unsupported actions**: Splitting and arranging Panes, editing files and managing Tasks are available only on the computer.
 - **App lock**: When enabled, the app requires authentication on launch or when returning after more than 5 minutes in the background (Face ID, Touch ID or passcode on iPhone; fingerprint, face or screen lock on Android). App lock is disabled by default and can be enabled in the app's **Settings**.
 
 ## Limitations
 
 - The app stays connected only while open. Push notifications arrive when an Agent finishes, fails or needs input; on Android this requires Google Play services, and devices without them refresh only while the app is open.
 - Computers connected over SSH cannot be paired with the phone; use Peer-to-peer or Direct instead.
+- An Agent chosen for a new worktree starts once the worktree's setup finishes. If the app leaves the foreground before then, start the Agent from the terminal.
+- Closing a Workspace from the phone does not warn about unsaved text in a file preview on the computer.
 - Phone layout only; iPad and tablet layouts are not supported yet.
 
 ## Lost phone handling

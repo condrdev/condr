@@ -1,7 +1,8 @@
 import Foundation
 import Observation
 
-/// What the person set and the app keeps: the terminal's text size and this phone's name.
+/// What the person set and the app keeps: the terminal's text size, this phone's name and
+/// the Agent a new terminal starts.
 @Observable
 @MainActor
 final class Preferences {
@@ -18,16 +19,24 @@ final class Preferences {
     /// Whether the phone has a name of its own yet: only the first pairing asks for one.
     var named: Bool { defaults.string(forKey: Keys.phoneName) != nil }
 
+    /// The Agent last started from here, by kind id; empty for a terminal alone, and none
+    /// before the first.
+    var lastAgent: String? {
+        didSet { defaults.set(lastAgent, forKey: Keys.lastAgent) }
+    }
+
     private let defaults: UserDefaults
 
     private enum Keys {
         static let fontSize = "terminal.fontSize"
         static let phoneName = "phone.name"
+        static let lastAgent = "agent.last"
     }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         fontSize = defaults.object(forKey: Keys.fontSize) as? Double ?? 12.5
         phoneName = defaults.string(forKey: Keys.phoneName) ?? "iPhone"
+        lastAgent = defaults.string(forKey: Keys.lastAgent)
     }
 }

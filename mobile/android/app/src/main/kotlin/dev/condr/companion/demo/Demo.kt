@@ -1,6 +1,7 @@
 package dev.condr.companion.demo
 
 import dev.condr.companion.model.needsYou
+import uniffi.condr_mobile.AgentChoice
 import uniffi.condr_mobile.AgentStatus
 import uniffi.condr_mobile.AgentView
 import uniffi.condr_mobile.Change
@@ -8,15 +9,20 @@ import uniffi.condr_mobile.CompanionInterface
 import uniffi.condr_mobile.DeviceStatus
 import uniffi.condr_mobile.DeviceView
 import uniffi.condr_mobile.Event
+import uniffi.condr_mobile.Folder
+import uniffi.condr_mobile.FolderListing
 import uniffi.condr_mobile.Key
 import uniffi.condr_mobile.MobileException
 import uniffi.condr_mobile.NeedsYouItem
+import uniffi.condr_mobile.NewWorkspace
 import uniffi.condr_mobile.PaneView
 import uniffi.condr_mobile.SavedDevice
 import uniffi.condr_mobile.ScreenCell
 import uniffi.condr_mobile.ScreenCursor
 import uniffi.condr_mobile.TerminalScreen
 import uniffi.condr_mobile.WorkspaceView
+import uniffi.condr_mobile.WorktreeOptions
+import uniffi.condr_mobile.WorktreeRemoval
 
 /**
  * What `-e scene <name>` opens, for design review and the UI tests: a world that holds still, drawn
@@ -74,6 +80,15 @@ object DemoWorld {
   fun pane(id: Long, title: String, agent: AgentView? = null) =
     PaneView(id.toULong(), title, agent, attention = false, exited = false)
 
+  fun workspace(
+    id: ULong,
+    name: String,
+    root: String,
+    panes: List<PaneView>,
+    takesWorktrees: Boolean = false,
+    managedWorktree: Boolean = false,
+  ) = WorkspaceView(id, name, root, pinned = false, takesWorktrees, managedWorktree, panes)
+
   val devices =
     listOf(
       DeviceView(MACMINI, "macmini", "macmini", DeviceStatus.Connected),
@@ -90,21 +105,23 @@ object DemoWorld {
     mapOf(
       MACMINI to
         listOf(
-          WorkspaceView(
+          workspace(
             1u,
             "condr",
             "~/Developer/project/condr",
-            listOf(
-              pane(
-                1,
-                "Implement statistics page",
-                agent("claude", AgentStatus.BLOCKED, "Bash: cargo test -p condr-client"),
+            takesWorktrees = true,
+            panes =
+              listOf(
+                pane(
+                  1,
+                  "Implement statistics page",
+                  agent("claude", AgentStatus.BLOCKED, "Bash: cargo test -p condr-client"),
+                ),
+                pane(2, "Fix sidebar flicker", agent("codex", AgentStatus.WORKING)),
+                pane(3, "condr"),
               ),
-              pane(2, "Fix sidebar flicker", agent("codex", AgentStatus.WORKING)),
-              pane(3, "condr"),
-            ),
           ),
-          WorkspaceView(
+          workspace(
             2u,
             "rime-config",
             "~/rime-config",
@@ -113,7 +130,7 @@ object DemoWorld {
         ),
       JPDEV to
         listOf(
-          WorkspaceView(
+          workspace(
             11u,
             "admin-dashboard",
             "~/work/admin-dashboard",
@@ -130,11 +147,12 @@ object DemoWorld {
               pane(12, "Migrate auth to passkeys", agent("claude", AgentStatus.WORKING)),
             ),
           ),
-          WorkspaceView(
+          workspace(
             12u,
             "condr-mobile",
             "~/work/condr-mobile",
-            listOf(pane(13, "Pairing screen copy", agent("codex", AgentStatus.IDLE))),
+            managedWorktree = true,
+            panes = listOf(pane(13, "Pairing screen copy", agent("codex", AgentStatus.IDLE))),
           ),
         ),
       STUDIO to emptyList(),
@@ -148,7 +166,7 @@ object DemoWorld {
     val w = AgentStatus.WORKING
     val workspaces =
       listOf(
-        WorkspaceView(
+        workspace(
           21u,
           "api",
           "~/src/api",
@@ -164,7 +182,7 @@ object DemoWorld {
             pane(25, "Retry failed webhooks", agent("codex", AgentStatus.IDLE)),
           ),
         ),
-        WorkspaceView(
+        workspace(
           22u,
           "web",
           "~/src/web",
@@ -180,7 +198,7 @@ object DemoWorld {
             pane(30, "Lazy-load the charts", agent("claude", w)),
           ),
         ),
-        WorkspaceView(
+        workspace(
           23u,
           "infra",
           "~/src/infra",
@@ -236,8 +254,8 @@ object DemoWorld {
     workspaces.putAll(crowd.workspaces)
     workspaces[GPU] =
       listOf(
-        WorkspaceView(31u, "training", "~/ml/training", panes.subList(0, 12)),
-        WorkspaceView(32u, "evals", "~/ml/evals", panes.subList(12, panes.size)),
+        workspace(31u, "training", "~/ml/training", panes.subList(0, 12)),
+        workspace(32u, "evals", "~/ml/evals", panes.subList(12, panes.size)),
       )
     World(
       listOf(crowd.devices[0], DeviceView(GPU, "gpu", "gpu-01", DeviceStatus.Connected)) + devices,
@@ -595,6 +613,72 @@ class DemoClient(scene: DemoScene) : CompanionInterface {
     }
   }
 
+  // The forms open on a sample; what would change a computer says there is none.
+
+  private fun refuse(address: String) {
+    synchronized(lock) { events.add(Event.Error(address, REFUSAL)) }
+  }
+
+  override fun agentsToStart(address: String): List<AgentChoice> =
+    listOf(AgentChoice("claude", "Claude"), AgentChoice("codex", "Codex"))
+
+  override fun places(address: String): List<Folder> = listOf(Folder("project", "~/project"))
+
+  override fun browse(address: String, path: String): FolderListing =
+    FolderListing(
+      path = "~/project",
+      parent = null,
+      folders = listOf("api", "condr", "web").map { Folder(it, "~/project/$it") },
+      truncated = false,
+    )
+
+  override fun worktreeOptions(address: String, workspace: ULong): WorktreeOptions =
+    WorktreeOptions(
+      branches = listOf("main", "origin/main"),
+      current = "main",
+      setup = "pnpm install",
+      setupApproved = false,
+    )
+
+  override fun worktreeRemoval(address: String, workspace: ULong): WorktreeRemoval =
+    WorktreeRemoval(
+      folder = "~/project/condr-mobile",
+      branch = "pairing-copy",
+      unmerged = 2u,
+      changes = listOf("README.md", "src/pairing.rs"),
+      changeCount = 2u,
+      teardown = null,
+      teardownApproved = false,
+    )
+
+  override fun createWorkspace(address: String, place: NewWorkspace, agent: String?): ULong =
+    throw MobileException.Refused(REFUSAL)
+
+  override fun createTerminal(address: String, workspace: ULong, agent: String?): ULong =
+    throw MobileException.Refused(REFUSAL)
+
+  override fun removeWorktree(
+    address: String,
+    workspace: ULong,
+    shown: WorktreeRemoval,
+    deleteBranch: Boolean,
+    skipTeardown: Boolean,
+  ): Unit = throw MobileException.Refused(REFUSAL)
+
+  override fun renameWorkspace(address: String, workspace: ULong, name: String) = refuse(address)
+
+  override fun pinWorkspace(address: String, workspace: ULong, pinned: Boolean) = refuse(address)
+
+  override fun closeWorkspace(address: String, workspace: ULong) = refuse(address)
+
+  override fun closeTerminal(address: String, pane: ULong) = refuse(address)
+
+  /** Puts the list back as it was, since the app shows a dropped row at once. */
+  override fun moveWorkspace(address: String, workspace: ULong, index: UInt) {
+    synchronized(lock) { changes.add(Change.Device(address)) }
+    refuse(address)
+  }
+
   private fun select(pane: ULong, address: String, cells: IntRange) {
     synchronized(lock) {
       selection = pane to cells
@@ -606,5 +690,6 @@ class DemoClient(scene: DemoScene) : CompanionInterface {
     /** The default scheme's selection, as the library colours it. */
     private const val SELECTION_BACKGROUND = 0xe6edf3u
     private const val SELECTION_TEXT = 0x0d1117u
+    private const val REFUSAL = "Pair a computer first."
   }
 }

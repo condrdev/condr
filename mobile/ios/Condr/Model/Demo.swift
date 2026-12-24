@@ -59,7 +59,7 @@ nonisolated enum DemoWorld {
     static let workspaces: [String: [WorkspaceView]] = [
         macmini: [
             WorkspaceView(
-                id: 1, name: "condr", root: "~/Developer/project/condr",
+                id: 1, name: "condr", root: "~/Developer/project/condr", takesWorktrees: true,
                 panes: [
                     pane(
                         1, "Implement statistics page",
@@ -81,7 +81,7 @@ nonisolated enum DemoWorld {
                     pane(12, "Migrate auth to passkeys", agent("claude", .working)),
                 ]),
             WorkspaceView(
-                id: 12, name: "condr-mobile", root: "~/work/condr-mobile",
+                id: 12, name: "condr-mobile", root: "~/work/condr-mobile", managedWorktree: true,
                 panes: [pane(13, "Pairing screen copy", agent("codex", .idle))]),
         ],
         studio: [],
@@ -342,6 +342,18 @@ nonisolated enum DemoScreens {
     }
 }
 
+nonisolated extension WorkspaceView {
+    /// A Workspace as the demo world and the tests write one.
+    init(
+        id: UInt64, name: String, root: String, takesWorktrees: Bool = false,
+        managedWorktree: Bool = false, panes: [PaneView]
+    ) {
+        self.init(
+            id: id, name: name, root: root, pinned: false, takesWorktrees: takesWorktrees,
+            managedWorktree: managedWorktree, panes: panes)
+    }
+}
+
 /// The library's shape over the demo world: nothing connects, nothing moves on its own.
 nonisolated final class DemoClient: CompanionProtocol {
     private struct State {
@@ -515,6 +527,69 @@ nonisolated final class DemoClient: CompanionProtocol {
             let text = selection.cells.map { screen.cells[$0].text }.joined()
             state.events.append(.copied(text: text.trimmingCharacters(in: .whitespaces)))
         }
+    }
+
+    // The forms open on a sample; what would change a computer says there is none.
+
+    private static let refusal = "Pair a computer first."
+
+    private func refuse(_ address: String) {
+        state.withLock { $0.events.append(.error(address: address, message: Self.refusal)) }
+    }
+
+    func agentsToStart(address: String) throws -> [AgentChoice] {
+        [
+            AgentChoice(kind: "claude", label: "Claude"),
+            AgentChoice(kind: "codex", label: "Codex"),
+        ]
+    }
+
+    func places(address: String) -> [Folder] { [Folder(name: "project", path: "~/project")] }
+
+    func browse(address: String, path: String) throws -> FolderListing {
+        FolderListing(
+            path: "~/project", parent: nil,
+            folders: ["api", "condr", "web"].map { Folder(name: $0, path: "~/project/\($0)") },
+            truncated: false)
+    }
+
+    func worktreeOptions(address: String, workspace: UInt64) throws -> WorktreeOptions {
+        WorktreeOptions(
+            branches: ["main", "origin/main"], current: "main", setup: "pnpm install",
+            setupApproved: false)
+    }
+
+    func worktreeRemoval(address: String, workspace: UInt64) throws -> WorktreeRemoval {
+        WorktreeRemoval(
+            folder: "~/project/condr-mobile", branch: "pairing-copy", unmerged: 2,
+            changes: ["README.md", "src/pairing.rs"], changeCount: 2, teardown: nil,
+            teardownApproved: false)
+    }
+
+    func createWorkspace(address: String, place: NewWorkspace, agent: String?) throws -> UInt64 {
+        throw MobileError.Refused(message: Self.refusal)
+    }
+
+    func createTerminal(address: String, workspace: UInt64, agent: String?) throws -> UInt64 {
+        throw MobileError.Refused(message: Self.refusal)
+    }
+
+    func removeWorktree(
+        address: String, workspace: UInt64, shown: WorktreeRemoval, deleteBranch: Bool,
+        skipTeardown: Bool
+    ) throws {
+        throw MobileError.Refused(message: Self.refusal)
+    }
+
+    func renameWorkspace(address: String, workspace: UInt64, name: String) { refuse(address) }
+    func pinWorkspace(address: String, workspace: UInt64, pinned: Bool) { refuse(address) }
+    func closeWorkspace(address: String, workspace: UInt64) { refuse(address) }
+    func closeTerminal(address: String, pane: UInt64) { refuse(address) }
+
+    /// Puts the list back as it was, since the app shows a dropped row at once.
+    func moveWorkspace(address: String, workspace: UInt64, index: UInt32) {
+        state.withLock { $0.changes.append(.device(address: address)) }
+        refuse(address)
     }
 
     private func select(pane: UInt64, address: String, cells: ClosedRange<Int>) {

@@ -14,7 +14,7 @@
 | `crates/condr-client/src/noise.rs` | Noise 握手与加密记录的两端；接受连接的一侧经 `Authority` 读取本机密钥和已配对 Device，`key` 定义密钥类型，`tcp` 定义 `TcpEndpoint` 与拨号 |
 | `crates/condr-client/src/p2p.rs` | `P2pNode`、`P2pStream` 与 `P2pEndpoint`：绑定、拨号、接受和流本身；Server 的 `p2p.rs` 只剩 `Tunnel` 的 `splice` |
 | `crates/condr-client/src/io.rs` | 一条连接的读写线程与心跳，`calls` 是连接上在途的 Call，按 id 把 Reply 读成它所答请求的 `Answer`，watch 在最终 Reply 前一直在途，Client 取消后丢弃它的更新，Server 列出 `WatchTasks` 时把 Session 流里的 Task 事件读成 `Omitted`，`frames` 处理分块、栅栏、视觉槽与帧合并，`model` 是 `SessionModel`：校验后的 Session、终端、Agent 跟踪与「Needs you」，以及可靠的 Session 事件流本身，GUI 与 Companion 共用；`stream` 管订阅、游标排序、补要 Bootstrap 与读不懂的消息窗口，`events` 管每个事件对模型的改动并交回 `AppliedEvent` |
-| `crates/condr-mobile/src/companion.rs` | Companion 的 uniffi 接口：每个 Device 的连接与模型、合并通知（`changed` 加 `take_changes`）、一次性结果队列与终端命令；`views` 定义给 Swift/Kotlin 的记录 |
+| `crates/condr-mobile/src/companion.rs` | Companion 的 uniffi 接口：每个 Device 的连接与模型、合并通知（`changed` 加 `take_changes`）、一次性结果队列与终端命令；`workspaces` 增删改 Workspace、worktree 与终端并启动 Agent（ADR 0112），要等结果的方法阻塞到 Server 应答；`views` 定义给 Swift/Kotlin 的记录 |
 | `crates/condr-host/src/endpoint.rs` | 地址解析、拨号、`Tunnel` 与配对码兑换；`local` 是本地 socket/named pipe 的连接端，`stream` 统一流操作与取消，`saved` 读写 `[[client.servers]]` |
 | `crates/condr-host/src/ssh.rs` | SSH 地址；`config` 列出 `~/.ssh/config` 里的主机，`stream` 管理 SSH 子进程及原生管道 |
 | `crates/condr-host/src/local_server.rs` | 找到、启动或停止本机 Server：`ServerLaunch`、`ensure_local_server`、启动所用的 `condr`，以及按 socket 命名的快照与日志文件 |

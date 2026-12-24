@@ -102,7 +102,7 @@ Consequences:
 - **History after a restart.** bash writes its history only on exit, so after a Server restart the line is not in the new shell's history. The printed command or the URL is.
 - **A parent inside another repository.** Until `.git` appears, Changes and History show that outer repository.
 - **Older Servers.** They answer with their generic error, as described under Older Servers.
-- **The Companion.** It shows the new Workspace but creates none, as before.
+- **The Companion.** It shows the new Workspace but creates none, as before. (ADR 0112: it now makes one in the same ways.)
 
 Tests:
 

@@ -36,6 +36,10 @@ nonisolated final class FakeClient: CompanionProtocol {
         var selections: [String] = []
         var lifecycle: [String] = []
         var pushes: [Bool] = []
+        /// What was asked of the Workspaces, in words.
+        var asked: [String] = []
+        /// What the next request that is waited on throws, if anything.
+        var askFails: MobileError?
     }
 
     let state: Mutex<State>
@@ -186,6 +190,58 @@ nonisolated final class FakeClient: CompanionProtocol {
         state.withLock { $0.selections.append("copy") }
     }
     func scrollToBottom(address: String, pane: UInt64) { state.withLock { $0.scrolls.append(0) } }
+
+    private func ask(_ words: String) throws {
+        try state.withLock { state in
+            state.asked.append(words)
+            if let error = state.askFails { throw error }
+        }
+    }
+
+    func agentsToStart(address: String) throws -> [AgentChoice] {
+        [AgentChoice(kind: "claude", label: "Claude")]
+    }
+    func places(address: String) -> [Folder] { [] }
+    func browse(address: String, path: String) throws -> FolderListing {
+        FolderListing(path: path, parent: nil, folders: [], truncated: false)
+    }
+    func worktreeOptions(address: String, workspace: UInt64) throws -> WorktreeOptions {
+        WorktreeOptions(branches: [], current: nil, setup: nil, setupApproved: false)
+    }
+    /// Adds the Workspace before it answers, as the Server's event comes before its reply.
+    func createWorkspace(address: String, place: NewWorkspace, agent: String?) throws -> UInt64 {
+        try ask("create \(place) \(agent ?? "none")")
+        state.withLock { state in
+            state.workspaces[address]?.append(
+                WorkspaceView(
+                    id: 2, name: "web", root: "~/web",
+                    panes: [
+                        PaneView(id: 9, title: nil, agent: nil, attention: false, exited: false)
+                    ]))
+            state.changes.append(.device(address: address))
+        }
+        return 9
+    }
+    func createTerminal(address: String, workspace: UInt64, agent: String?) throws -> UInt64 {
+        try ask("terminal \(workspace) \(agent ?? "none")")
+        return 9
+    }
+    func worktreeRemoval(address: String, workspace: UInt64) throws -> WorktreeRemoval {
+        WorktreeRemoval(
+            folder: "~/web", branch: nil, unmerged: nil, changes: [], changeCount: 0,
+            teardown: nil, teardownApproved: false)
+    }
+    func removeWorktree(
+        address: String, workspace: UInt64, shown: WorktreeRemoval, deleteBranch: Bool,
+        skipTeardown: Bool
+    ) throws { try ask("remove \(workspace)") }
+    func renameWorkspace(address: String, workspace: UInt64, name: String) {}
+    func pinWorkspace(address: String, workspace: UInt64, pinned: Bool) {}
+    func moveWorkspace(address: String, workspace: UInt64, index: UInt32) {
+        try? ask("move \(workspace) to \(index)")
+    }
+    func closeWorkspace(address: String, workspace: UInt64) {}
+    func closeTerminal(address: String, pane: UInt64) {}
 }
 
 /// One computer with one Workspace and one Pane, whose Agent is in `status`.

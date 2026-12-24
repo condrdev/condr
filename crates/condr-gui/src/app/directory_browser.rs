@@ -3,6 +3,7 @@
 //! lists the directory once, and each keystroke filters that listing here.
 
 use super::*;
+use condr_core::absolute_path;
 use condr_core::protocol::{BrowseDirectory, FilesRequest};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use rust_i18n::t;

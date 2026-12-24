@@ -12,7 +12,9 @@ use crate::widgets::git_marks::diff_stat;
 use crate::widgets::list_row::{disclosure, row_highlight, row_menu};
 use crate::widgets::placeholders::list_note;
 use condr_core::protocol::DiffBase;
-use condr_core::{GitChangeEntry, GitChangeStatus, GitChanges, GitDiffStat, MAX_GIT_CHANGES};
+use condr_core::{
+    GitChangeEntry, GitChangeStatus, GitChanges, GitDiffStat, MAX_GIT_CHANGES, absolute_path,
+};
 use std::borrow::Cow;
 
 /// The three sections of the list, in display order, as Zed's git panel groups them.

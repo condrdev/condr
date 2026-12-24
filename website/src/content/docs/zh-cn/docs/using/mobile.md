@@ -41,13 +41,16 @@ description: iPhone 与 Android 手机端的系统要求、安装、配对、功
 
 - **Agents**：显示所有已配对电脑上的 Agent，顶部为 **Needs you** 列表，汇总处于 Blocked 或 Error 状态的 Agent 及其说明；轻点任意条目可打开对应的 Pane。
 - **Pane 交互**：手机作为该终端的一个客户端窗口，按手机屏幕自动调整终端尺寸。在电脑端的该 Pane 中点击或输入时，终端尺寸恢复为电脑尺寸；在手机上退出该 Pane 后，数秒内自动恢复电脑尺寸。支持软键盘输入，键盘上方提供按键排（包含 `Escape`、`Tab`、`Shift + Tab`、`Control`、方向键、`Home`、`End`、`Page Up` 与 `Page Down`）；支持滑动滚动内容、轻点触发点击或打开链接，以及长按选中复制。
-- **不支持的操作**：手机端不支持创建或关闭 Workspace、Tab 与 Pane，也不支持启动 Agent，这些操作需在电脑端完成。
+- **Workspace 管理**：在 **Devices** 中打开一台电脑，轻点 **+** 新建 Workspace，可打开文件夹、克隆仓库、新建文件夹，或从已打开的仓库新建 worktree；除克隆外，均可选择要启动的 Agent。轻点 Workspace 旁的 **…**（Android 为 **⋮**），或长按其名称，可新建终端、新建 worktree、重命名、置顶、关闭 Workspace 或移除 worktree。通过右上角菜单中的 **Reorder** 调整顺序。所有更改会同步显示在电脑端。关闭终端可长按该终端，或使用终端页右上角的菜单。
+- **不支持的操作**：拆分与排列 Pane、编辑文件以及管理任务仅可在电脑端完成。
 - **App 锁**：启用后，App 启动时或切至后台超过 5 分钟再次返回时要求验证身份（iPhone 使用 Face ID、触控 ID 或锁屏密码，Android 使用指纹、人脸或锁屏密码）。此锁定默认停用，可在 App 内的 **Settings** 中启用。
 
 ## 限制
 
 - App 仅在打开时保持连接。Agent 完成、出错或需要用户输入时，App 通过推送接收通知；Android 端推送依赖 Google Play 服务，缺少该服务的设备仅在打开 App 时刷新。
 - 通过 SSH 连接的电脑无法与手机配对，需使用 Peer-to-peer 或 Direct。
+- 为新 worktree 选择的 Agent 会在其 setup 完成后启动。若 App 在此之前离开前台，需在终端中手动启动 Agent。
+- 从手机关闭 Workspace 时，不会提示电脑端文件预览中尚未保存的内容。
 - 仅支持手机屏幕，暂无 iPad 或平板布局。
 
 ## 手机遗失处理

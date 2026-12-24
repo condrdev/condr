@@ -59,3 +59,19 @@ pub enum WorktreeSetup {
     /// Do not run it, approved or not: Run setup left unticked.
     Skip,
 }
+
+/// Characters git never takes in a branch name, dropped as they are typed, and blanks,
+/// which become `-`.
+pub fn clean_branch_name(text: &str) -> String {
+    text.chars()
+        .filter(|character| !matches!(character, '~' | '^' | ':' | '?' | '*' | '[' | '\\'))
+        .filter(|character| !character.is_control())
+        .map(|character| {
+            if character.is_whitespace() {
+                '-'
+            } else {
+                character
+            }
+        })
+        .collect()
+}

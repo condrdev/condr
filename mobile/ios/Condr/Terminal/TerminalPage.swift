@@ -26,6 +26,7 @@ struct TerminalPage: View {
     @State private var control = false
     @State private var baseSize: Double?
     @State private var keyTick = 0
+    @State private var closing = false
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -129,9 +130,13 @@ struct TerminalPage: View {
                         Button("Larger", systemImage: "textformat.size.larger") { resize(by: 1) }
                     }
                 }
+                Button("Close Terminal", systemImage: "xmark", role: .destructive) {
+                    if pane.runsAgent { closing = true } else { session.closeTerminal(ref) }
+                }
             } label: {
                 Image(systemName: "ellipsis")
             }
+            .asksToClose(ref, pane, asking: $closing)
         }
     }
 

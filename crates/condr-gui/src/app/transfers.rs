@@ -347,7 +347,7 @@ impl Condr {
                 .iter()
                 .flatten()
                 .map(|placed| {
-                    super::right_sidebar::absolute_path(&root, placed)
+                    condr_core::absolute_path(&root, placed)
                         .to_string_lossy()
                         .into_owned()
                 })

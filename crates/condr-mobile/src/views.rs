@@ -70,6 +70,12 @@ pub struct WorkspaceView {
     pub name: String,
     /// The root directory as the Server names it, for the Workspace's heading.
     pub root: String,
+    /// Kept at the top of the Device's list (ADR 0103).
+    pub pinned: bool,
+    /// A repository's own Workspace, which New Worktree makes worktrees from.
+    pub takes_worktrees: bool,
+    /// A worktree Condr made, which Remove Worktree may delete.
+    pub managed_worktree: bool,
     pub panes: Vec<PaneView>,
 }
 

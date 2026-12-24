@@ -6,8 +6,8 @@ use condr_core::{
 };
 use condr_host::{ClientConnection, Endpoint};
 use condr_mobile::{
-    Change, Companion, DeviceStatus, Event, Key, Listener, SavedDevice, TerminalScreen,
-    generate_seed,
+    Change, Companion, DeviceStatus, Event, Key, Listener, MobileError, NewWorkspace, SavedDevice,
+    TerminalScreen, WorkspaceView, generate_seed,
 };
 use condr_server::{BoundServer, ServerConfig};
 use std::io::Read as _;
@@ -438,9 +438,16 @@ struct Shown {
 
 impl Shown {
     fn start(rows: u16, columns: u16) -> Self {
-        let server =
-            BoundServer::bind(ServerConfig::ephemeral_tcp("127.0.0.1:0".parse().unwrap()).unwrap())
-                .unwrap();
+        Self::start_with(rows, columns, |config| config)
+    }
+
+    fn start_with(
+        rows: u16,
+        columns: u16,
+        configure: impl FnOnce(ServerConfig) -> ServerConfig,
+    ) -> Self {
+        let config = ServerConfig::ephemeral_tcp("127.0.0.1:0".parse().unwrap()).unwrap();
+        let server = BoundServer::bind(configure(config)).unwrap();
         let handle = server.handle();
         let endpoint = server.endpoint().clone();
         let Endpoint::Tcp(tcp) = &endpoint else {
@@ -887,4 +894,249 @@ fn an_image_in_the_shown_pane_is_placed_and_fetched() {
     drop(desktop);
     handle.stop();
     server_thread.join().unwrap().unwrap();
+}
+
+/// A directory of the test's own, gone with it.
+struct Scratch(std::path::PathBuf);
+
+impl Scratch {
+    fn new(name: &str) -> Self {
+        let root = std::env::temp_dir().join(format!("condr-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        // The Server names folders by their real path; macOS's temp directory is a link.
+        Self(root.canonicalize().unwrap())
+    }
+
+    fn path(&self, name: &str) -> String {
+        self.0.join(name).to_string_lossy().into_owned()
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+impl Shown {
+    fn workspaces(&self) -> Vec<WorkspaceView> {
+        self.companion.workspaces(self.address.clone())
+    }
+
+    fn names(&self) -> Vec<String> {
+        self.workspaces()
+            .into_iter()
+            .map(|workspace| workspace.name)
+            .collect()
+    }
+
+    fn workspace_of(&self, pane: u64) -> WorkspaceView {
+        self.workspaces()
+            .into_iter()
+            .find(|workspace| workspace.panes.iter().any(|each| each.id == pane))
+            .expect("a new Pane is listed once its Call is answered")
+    }
+
+    fn create(&self, place: NewWorkspace) -> Result<u64, MobileError> {
+        self.companion
+            .create_workspace(self.address.clone(), place, None)
+    }
+}
+
+/// A Workspace is found, made, renamed, pinned, moved and closed from the phone (ADR 0112).
+#[test]
+fn the_phone_manages_a_devices_workspaces() {
+    let shown = Shown::start(12, 60);
+    let (companion, address) = (&shown.companion, &shown.address);
+    let scratch = Scratch::new("phone-workspaces");
+    std::fs::create_dir(scratch.0.join("api")).unwrap();
+
+    let listed = companion
+        .browse(address.clone(), scratch.0.to_string_lossy().into_owned())
+        .unwrap();
+    assert_eq!(listed.folders.len(), 1);
+    assert_eq!(listed.folders[0].name, "api");
+    assert_eq!(listed.folders[0].path, scratch.path("api"));
+
+    let api = shown
+        .create(NewWorkspace::Open {
+            path: listed.folders[0].path.clone(),
+        })
+        .unwrap();
+    let web = shown
+        .create(NewWorkspace::Directory {
+            parent: listed.path.clone(),
+            name: "web".into(),
+        })
+        .unwrap();
+    assert!(scratch.0.join("web").is_dir());
+    let (api, web) = (shown.workspace_of(api), shown.workspace_of(web));
+    assert!(!api.takes_worktrees && !api.managed_worktree);
+    assert!(
+        companion
+            .places(address.clone())
+            .iter()
+            .any(|place| place.path == listed.path),
+        "the folder that holds an open Workspace is offered"
+    );
+
+    let refused = shown.create(NewWorkspace::Directory {
+        parent: listed.path.clone(),
+        name: "web".into(),
+    });
+    assert!(
+        matches!(refused, Err(MobileError::Refused(_))),
+        "{refused:?}"
+    );
+
+    companion.rename_workspace(address.clone(), web.id, " shop ".into());
+    companion.pin_workspace(address.clone(), web.id, true);
+    wait_until("the renamed Workspace at the top", || {
+        shown.names().first().map(String::as_str) == Some("shop") && shown.workspaces()[0].pinned
+    });
+    companion.move_workspace(address.clone(), api.id, 1);
+    wait_until("the moved Workspace after the pinned one", || {
+        shown.names()[1] == "api"
+    });
+
+    let terminal = companion
+        .create_terminal(address.clone(), api.id, None)
+        .unwrap();
+    assert_eq!(shown.workspace_of(terminal).id, api.id);
+    companion.close_terminal(address.clone(), terminal);
+    wait_until("the terminal to close", || {
+        shown.workspaces()[1].panes.len() == 1
+    });
+    companion.close_workspace(address.clone(), api.id);
+    wait_until("the Workspace to close", || {
+        !shown.names().contains(&"api".to_owned())
+    });
+    assert!(scratch.0.join("api").is_dir(), "closing keeps the files");
+
+    // What nobody waits for says so when it is refused.
+    companion.take_events();
+    companion.close_workspace(address.clone(), api.id);
+    wait_until("the refusal", || {
+        companion
+            .take_events()
+            .iter()
+            .any(|event| matches!(event, Event::Error { .. }))
+    });
+    shown.stop();
+}
+
+#[cfg(unix)]
+fn git(root: &std::path::Path, arguments: &[&str]) {
+    let output = std::process::Command::new("git")
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+        .args(arguments)
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+}
+
+/// New Worktree runs the setup it showed, Remove Worktree names what goes and offers to
+/// skip a teardown that failed, and an answer the connection ended before is
+/// `Interrupted` at once (ADR 0084, ADR 0085, ADR 0112).
+#[cfg(unix)]
+#[test]
+fn the_phone_makes_and_removes_a_worktree() {
+    let scratch = Scratch::new("phone-worktrees");
+    // A setup runs in a shell that marks each command's end, which macOS's bash 3.2 does not.
+    let shell = if cfg!(target_os = "macos") {
+        "/bin/zsh"
+    } else {
+        "/bin/bash"
+    };
+    let config = scratch.0.join("config.toml");
+    std::fs::write(&config, format!("[server.terminal]\nshell = '{shell}'\n")).unwrap();
+    let shown = Shown::start_with(12, 60, |server| server.with_config_path(config));
+    let (companion, address) = (&shown.companion, &shown.address);
+    let root = scratch.0.join("api");
+    std::fs::create_dir(&root).unwrap();
+    git(&root, &["init", "-q", "-b", "main"]);
+    std::fs::write(
+        root.join("condr.toml"),
+        "[worktree]\nsetup = \"touch ready\"\nteardown = \"sleep 1; exit 3\"\n",
+    )
+    .unwrap();
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "-q", "-m", "first"]);
+
+    let pane = shown
+        .create(NewWorkspace::Open {
+            path: scratch.path("api"),
+        })
+        .unwrap();
+    wait_until("the repository to be noticed", || {
+        shown.workspace_of(pane).takes_worktrees
+    });
+    let repository = shown.workspace_of(pane).id;
+    let options = companion
+        .worktree_options(address.clone(), repository)
+        .unwrap();
+    assert_eq!(options.branches, ["main"]);
+    assert_eq!(options.current.as_deref(), Some("main"));
+    assert_eq!(options.setup.as_deref(), Some("touch ready"));
+    assert!(!options.setup_approved);
+
+    let pane = shown
+        .create(NewWorkspace::Worktree {
+            workspace: repository,
+            branch: "feat/login".into(),
+            start: options.current,
+            setup: options.setup,
+        })
+        .unwrap();
+    let worktree = shown.workspace_of(pane);
+    assert!(worktree.managed_worktree && !worktree.takes_worktrees);
+    let folder = std::path::PathBuf::from(&worktree.root);
+    wait_until("the setup to run", || folder.join("ready").exists());
+
+    let removal = companion
+        .worktree_removal(address.clone(), worktree.id)
+        .unwrap();
+    assert_eq!(removal.changes, ["ready"]);
+    assert_eq!(removal.change_count, 1);
+    assert_eq!(removal.branch.as_deref(), Some("feat/login"));
+    let remove = |skip_teardown| {
+        companion.remove_worktree(
+            address.clone(),
+            worktree.id,
+            removal.clone(),
+            true,
+            skip_teardown,
+        )
+    };
+
+    // The phone leaves while the teardown runs: nothing waits for an answer that is lost.
+    let left = std::thread::scope(|scope| {
+        let removing = scope.spawn(|| remove(false));
+        std::thread::sleep(Duration::from_millis(300));
+        let left = Instant::now();
+        companion.suspend();
+        assert!(matches!(
+            removing.join().unwrap(),
+            Err(MobileError::Interrupted(_))
+        ));
+        left.elapsed()
+    });
+    assert!(left < Duration::from_millis(600), "{left:?}");
+    companion.resume();
+    wait_until("the connection", || {
+        shown.status() == DeviceStatus::Connected
+    });
+
+    let failed = remove(false);
+    assert!(
+        matches!(failed, Err(MobileError::TeardownFailed(_))),
+        "{failed:?}"
+    );
+    assert!(folder.is_dir());
+    remove(true).unwrap();
+    assert!(!folder.exists());
+    assert!(!shown.workspaces().iter().any(|each| each.id == worktree.id));
+    shown.stop();
 }

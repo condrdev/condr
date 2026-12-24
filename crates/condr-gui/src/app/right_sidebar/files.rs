@@ -5,7 +5,7 @@ use super::*;
 use crate::widgets::git_marks::status_color;
 use crate::widgets::list_row::{RowKind, row_menu, tree_indent, tree_row};
 use crate::widgets::placeholders::{empty_state, failed_state, list_note};
-use condr_core::{DirectoryEntry, FileKind, GitChangeEntry, GitChangeStatus};
+use condr_core::{DirectoryEntry, FileKind, GitChangeEntry, GitChangeStatus, absolute_path};
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 
@@ -38,22 +38,6 @@ struct FilesContext<'a> {
     root: Option<&'a Path>,
     /// While a located file waits to be scrolled to, where its row lands among the rows.
     reveal: Option<&'a Cell<Option<usize>>>,
-}
-
-/// `relative` under the Workspace root, spelled the way the root is: the root is the
-/// Server's path, so a POSIX root stays `/`-separated when this client is Windows and a
-/// Windows root `\`-separated when it is not.
-pub(in crate::app) fn absolute_path(root: &Path, relative: &RelativePath) -> PathBuf {
-    let root = root.to_string_lossy();
-    PathBuf::from(if root.starts_with('/') {
-        format!("{}/{relative}", root.trim_end_matches('/'))
-    } else {
-        format!(
-            "{}\\{}",
-            root.trim_end_matches(['\\', '/']),
-            relative.as_str().replace('/', "\\")
-        )
-    })
 }
 
 /// A JetBrains file-type icon at row size, using its native palette, dimmed when ignored.
@@ -946,36 +930,5 @@ impl Condr {
                 this.upload_files(key, workspace_id, directory.clone(), paths, window, cx)
             });
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::absolute_path;
-    use relative_path::RelativePath;
-    use std::path::Path;
-    #[test]
-    fn absolute_paths_follow_the_roots_own_separator() {
-        assert_eq!(
-            absolute_path(
-                Path::new("/home/me/condr"),
-                RelativePath::new("crates/core")
-            )
-            .to_string_lossy(),
-            "/home/me/condr/crates/core"
-        );
-        assert_eq!(
-            absolute_path(Path::new("/"), RelativePath::new("home")).to_string_lossy(),
-            "/home"
-        );
-        assert_eq!(
-            absolute_path(Path::new(r"C:\me\condr"), RelativePath::new("crates/core"))
-                .to_string_lossy(),
-            r"C:\me\condr\crates\core"
-        );
-        assert_eq!(
-            absolute_path(Path::new(r"C:\"), RelativePath::new("Users")).to_string_lossy(),
-            r"C:\Users"
-        );
     }
 }

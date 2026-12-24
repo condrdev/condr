@@ -89,6 +89,9 @@ import dev.condr.companion.ui.ErrorToast
 import dev.condr.companion.ui.LocalStores
 import dev.condr.companion.ui.NoticeToast
 import dev.condr.companion.ui.agents.AgentMarks
+import dev.condr.companion.ui.devices.CloseTerminalDialog
+import dev.condr.companion.ui.devices.CloseTerminalItem
+import dev.condr.companion.ui.devices.runsAgent
 import dev.condr.companion.ui.theme.DarkSystemBars
 import dev.condr.companion.ui.theme.StatusGlyph
 import dev.condr.companion.ui.theme.tint
@@ -132,9 +135,8 @@ fun TerminalPage(ref: PaneRef) {
   /** Where a long press let go with a selection: Copy shows there. */
   var copyAt by remember { mutableStateOf<Offset?>(null) }
   val focus = remember { FocusRequester() }
-  val path =
-    if (router.tab == dev.condr.companion.model.AppTab.AGENTS) router.agentsPath
-    else router.devicesPath
+  val path = router.path
+  var closing by remember { mutableStateOf(false) }
 
   fun press(key: Key) {
     haptics.performHapticFeedback(HapticFeedbackType.KeyboardTap)
@@ -171,6 +173,8 @@ fun TerminalPage(ref: PaneRef) {
   LaunchedEffect(Unit) { if (stores.focus) focus.requestFocus() }
   // The page is dark whatever the theme.
   DarkSystemBars()
+
+  if (closing) CloseTerminalDialog(ref, pane) { closing = false }
 
   val screen = session.screen
   val agent = pane.agent
@@ -265,6 +269,10 @@ fun TerminalPage(ref: PaneRef) {
                 menu = false
               },
             )
+            CloseTerminalItem {
+              menu = false
+              if (pane.runsAgent) closing = true else session.closeTerminal(ref)
+            }
           }
         },
       )

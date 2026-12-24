@@ -1,8 +1,8 @@
 import CondrKit
 import SwiftUI
 
-/// Every paired Device and, inside one, its Workspaces and Panes (ADR 0041). Nothing here
-/// changes Session structure: the phone opens Panes, it never creates or closes them.
+/// Every paired Device and, inside one, its Workspaces and Panes (ADR 0041), which are made,
+/// put in order and closed there (ADR 0112).
 struct DevicesView: View {
     @Environment(Session.self) private var session
     @Environment(Router.self) private var router
@@ -115,57 +115,92 @@ struct DeviceScreen: View {
     @State private var forgetting = false
     @State private var renaming = false
     @State private var newLabel = ""
+    @State private var sheet: WorkspaceSheet?
+    @State private var reordering = false
 
     var body: some View {
         if let device = session.device(address) {
             Group {
                 switch device.status {
-                case .connected: workspaces(device)
+                case .connected:
+                    if reordering { WorkspaceOrder(address: address) } else { workspaces(device) }
                 case .connecting, .suspended: ProgressView("Connecting to \(device.label)…")
                 case .failed(let reason): unreachable(device, reason: reason)
                 case .revoked: revoked(device)
                 }
             }
             .navigationTitle(device.label)
+            .sheet(item: $sheet) { sheet in
+                switch sheet {
+                case .newWorkspace: NewWorkspaceSheet(address: address)
+                case .newWorktree(let repository):
+                    NewWorkspaceSheet(address: address, only: repository)
+                case .newTerminal(let workspace):
+                    NewTerminalSheet(address: address, workspace: workspace)
+                case .removeWorktree(let workspace):
+                    RemoveWorktreeSheet(address: address, workspace: workspace)
+                }
+            }
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Button("Rename…", systemImage: "pencil") {
-                            newLabel = device.label
-                            renaming = true
-                        }
-                        Button("Forget \(device.label)", systemImage: "trash", role: .destructive) {
-                            forgetting = true
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis")
+                if device.connected, reordering {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { withAnimation { reordering = false } }
                     }
-                    .alert("Rename \(device.label)", isPresented: $renaming) {
-                        TextField("Name", text: $newLabel)
-                            .textInputAutocapitalization(.words)
-                        Button("Rename") { session.rename(address, to: newLabel) }
-                            .disabled(
-                                newLabel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        Button("Cancel", role: .cancel) {}
-                    }
-                    // iOS 26 grows the dialog out of the view it hangs on: the button that asked.
-                    .confirmationDialog(
-                        "Forget \(device.label)?", isPresented: $forgetting,
-                        titleVisibility: .visible
-                    ) {
-                        Button("Forget \(device.label)", role: .destructive) {
-                            session.forget(address)
-                        }
-                    } message: {
-                        Text(
-                            "This iPhone stops connecting to it. To revoke this iPhone as well, remove it under Pair device in Condr's Settings on \(device.label)."
-                        )
-                    }
+                } else {
+                    actions(device)
                 }
             }
         } else {
             // Forgotten while this screen was up: the stack is about to drop it.
             Color.clear
+        }
+    }
+
+    @ToolbarContentBuilder
+    private func actions(_ device: DeviceView) -> some ToolbarContent {
+        if device.connected {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("New Workspace", systemImage: "plus") { sheet = .newWorkspace }
+            }
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Menu {
+                if device.connected, (session.workspaces[address] ?? []).count > 1 {
+                    Button("Reorder", systemImage: "arrow.up.arrow.down") {
+                        withAnimation { reordering = true }
+                    }
+                }
+                Button("Rename…", systemImage: "pencil") {
+                    newLabel = device.label
+                    renaming = true
+                }
+                Button("Forget \(device.label)", systemImage: "trash", role: .destructive) {
+                    forgetting = true
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+            }
+            .alert("Rename \(device.label)", isPresented: $renaming) {
+                TextField("Name", text: $newLabel)
+                    .textInputAutocapitalization(.words)
+                Button("Rename") { session.rename(address, to: newLabel) }
+                    .disabled(
+                        newLabel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Button("Cancel", role: .cancel) {}
+            }
+            // iOS 26 grows the dialog out of the view it hangs on: the button that asked.
+            .confirmationDialog(
+                "Forget \(device.label)?", isPresented: $forgetting,
+                titleVisibility: .visible
+            ) {
+                Button("Forget \(device.label)", role: .destructive) {
+                    session.forget(address)
+                }
+            } message: {
+                Text(
+                    "This iPhone stops connecting to it. To revoke this iPhone as well, remove it under Pair device in Condr's Settings on \(device.label)."
+                )
+            }
         }
     }
 
@@ -198,21 +233,10 @@ struct DeviceScreen: View {
             ForEach(session.workspaces[device.address] ?? []) { workspace in
                 Section {
                     ForEach(workspace.panes) { pane in
-                        NavigationLink(
-                            value: DeviceRoute.pane(PaneRef(address: device.address, pane: pane.id))
-                        ) {
-                            PaneRow(pane: pane)
-                        }
+                        PaneRow(ref: PaneRef(address: device.address, pane: pane.id), pane: pane)
                     }
                 } header: {
-                    HStack(spacing: 9) {
-                        WorkspaceAvatar(name: workspace.name, side: 22)
-                        Text(workspace.name)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.primary)
-                    }
-                    .textCase(nil)
-                    .padding(.bottom, 4)
+                    WorkspaceHeading(address: device.address, workspace: workspace) { sheet = $0 }
                 }
             }
         }
@@ -258,10 +282,24 @@ struct Gone: View {
     }
 }
 
+/// A terminal, which a tap opens and a long press can close.
 struct PaneRow: View {
+    let ref: PaneRef
     let pane: PaneView
+    @Environment(Session.self) private var session
+    @State private var closing = false
 
     var body: some View {
+        NavigationLink(value: DeviceRoute.pane(ref)) { label }
+            .contextMenu {
+                Button("Close Terminal", systemImage: "xmark", role: .destructive) {
+                    if pane.runsAgent { closing = true } else { session.closeTerminal(ref) }
+                }
+            }
+            .asksToClose(ref, pane, asking: $closing)
+    }
+
+    private var label: some View {
         HStack(spacing: 13) {
             AgentAvatar(
                 kind: pane.agent?.kind, status: pane.agent?.status, side: 32,

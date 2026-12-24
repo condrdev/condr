@@ -134,8 +134,14 @@ nonisolated extension MobileError {
         switch self {
         case .Invalid(let message), .Connection(let message), .CodeUnknown(let message),
             .CodeWrong(let message), .CodeRetired(let message), .CodeGone(let message),
-            .CodeOutdated(let message):
+            .CodeOutdated(let message), .Refused(let message), .TeardownFailed(let message),
+            .Interrupted(let message):
             message
         }
     }
+}
+
+nonisolated extension Error {
+    /// What to show for it: the library's own words, else the system's.
+    var words: String { (self as? MobileError)?.message ?? localizedDescription }
 }

@@ -78,7 +78,7 @@ A listener on the loopback of the Client's machine for one port of one Device, e
 _Avoid_: tunnel, port mapping
 
 **Companion**:
-Condr's iOS and Android app (ADR 0039, ADR 0040, ADR 0041): a Client, and a Device without a Server. Paired through an Invite and connected only while in the foreground and reached by pushes through Condr Cloud otherwise, it shows every paired Device's Workspaces, Agents and "Needs you"; inside a Pane it is one more window, sizing the terminal it shows. It changes no Session structure. Companion is an engineering term: the interface names the phone by the name given at pairing.
+Condr's iOS and Android app (ADR 0039, ADR 0040, ADR 0041): a Client, and a Device without a Server. Paired through an Invite and connected only while in the foreground and reached by pushes through Condr Cloud otherwise, it shows every paired Device's Workspaces, Agents and "Needs you"; inside a Pane it is one more window, sizing the terminal it shows. It makes, orders and closes what is a list, Workspaces, Managed Worktrees and terminals, and never the desktop's layout (ADR 0112). Companion is an engineering term: the interface names the phone by the name given at pairing.
 _Avoid_: mobile client, mobile app (as a name)
 
 **Session**:

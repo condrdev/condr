@@ -17,6 +17,12 @@ sealed interface DeviceRoute : NavKey {
   @Serializable data class Device(val address: String) : DeviceRoute
 
   @Serializable data class Pane(val ref: PaneRef) : DeviceRoute
+
+  /** New Workspace, or New Worktree of the Workspace `repository` (ADR 0112). */
+  @Serializable
+  data class NewWorkspace(val address: String, val repository: ULong? = null) : DeviceRoute
+
+  @Serializable data class RemoveWorktree(val address: String, val workspace: ULong) : DeviceRoute
 }
 
 sealed interface SettingsRoute : NavKey {
@@ -61,6 +67,10 @@ class Router {
     agentsPath.add(DeviceRoute.Pane(ref))
   }
 
+  /** The stack on screen, of the two that open Devices. */
+  val path: MutableList<DeviceRoute>
+    get() = if (tab == AppTab.AGENTS) agentsPath else devicesPath
+
   /** The Pane is gone: its page leaves whichever stack shows it. */
   fun close(ref: PaneRef) {
     agentsPath.removeAll { it == DeviceRoute.Pane(ref) }
@@ -72,6 +82,8 @@ class Router {
       when (route) {
         is DeviceRoute.Device -> route.address == address
         is DeviceRoute.Pane -> route.ref.address == address
+        is DeviceRoute.NewWorkspace -> route.address == address
+        is DeviceRoute.RemoveWorktree -> route.address == address
       }
     }
     agentsPath.removeAll(leaves)

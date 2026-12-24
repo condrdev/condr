@@ -13,18 +13,24 @@ import androidx.compose.runtime.setValue
 import dev.condr.companion.persistence.SavedDeviceStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import uniffi.condr_mobile.AgentChoice
 import uniffi.condr_mobile.AgentStatus
 import uniffi.condr_mobile.AgentView
 import uniffi.condr_mobile.Change
 import uniffi.condr_mobile.CompanionInterface
 import uniffi.condr_mobile.DeviceView
 import uniffi.condr_mobile.Event
+import uniffi.condr_mobile.Folder
+import uniffi.condr_mobile.FolderListing
 import uniffi.condr_mobile.Key
 import uniffi.condr_mobile.Listener
+import uniffi.condr_mobile.NewWorkspace
 import uniffi.condr_mobile.PaneView
 import uniffi.condr_mobile.SavedDevice
 import uniffi.condr_mobile.TerminalScreen
 import uniffi.condr_mobile.WorkspaceView
+import uniffi.condr_mobile.WorktreeOptions
+import uniffi.condr_mobile.WorktreeRemoval
 import uniffi.condr_mobile.pairingSlot
 
 /** A Pane on a Device, as the lists and routes name one. */
@@ -258,6 +264,81 @@ class Session(
 
   fun workspace(ref: PaneRef): WorkspaceView? =
     workspaces[ref.address]?.firstOrNull { workspace -> workspace.panes.any { it.id == ref.pane } }
+
+  // Workspaces (ADR 0112)
+
+  /**
+   * A Call the library waits on, off the main thread. What it changed is read before this returns,
+   * so a new Pane is known by the time its page opens.
+   */
+  private suspend fun <T> ask(call: CompanionInterface.() -> T): T {
+    val answer = withContext(Dispatchers.IO) { client.call() }
+    refresh()
+    return answer
+  }
+
+  suspend fun agentsToStart(address: String): List<AgentChoice> = ask { agentsToStart(address) }
+
+  fun places(address: String): List<Folder> = client.places(address)
+
+  suspend fun browse(address: String, path: String): FolderListing = ask { browse(address, path) }
+
+  suspend fun worktreeOptions(address: String, workspace: ULong): WorktreeOptions = ask {
+    worktreeOptions(address, workspace)
+  }
+
+  /** Makes the Workspace and returns its terminal, where `agent` starts. */
+  suspend fun createWorkspace(address: String, place: NewWorkspace, agent: String?): PaneRef =
+    PaneRef(address, ask { createWorkspace(address, place, agent) })
+
+  suspend fun createTerminal(address: String, workspace: ULong, agent: String?): PaneRef =
+    PaneRef(address, ask { createTerminal(address, workspace, agent) })
+
+  suspend fun worktreeRemoval(address: String, workspace: ULong): WorktreeRemoval = ask {
+    worktreeRemoval(address, workspace)
+  }
+
+  suspend fun removeWorktree(
+    address: String,
+    workspace: ULong,
+    shown: WorktreeRemoval,
+    deleteBranch: Boolean,
+    skipTeardown: Boolean,
+  ) = ask { removeWorktree(address, workspace, shown, deleteBranch, skipTeardown) }
+
+  fun renameWorkspace(address: String, workspace: ULong, name: String) {
+    client.renameWorkspace(address, workspace, name)
+    refresh()
+  }
+
+  fun pinWorkspace(address: String, workspace: ULong, pinned: Boolean) {
+    client.pinWorkspace(address, workspace, pinned)
+    refresh()
+  }
+
+  /**
+   * Moves the Workspace here at once, so a dropped row stays where it was dropped until the
+   * Server's own order comes.
+   */
+  fun moveWorkspace(address: String, workspace: ULong, index: Int) {
+    val list = workspaces[address]?.toMutableList() ?: return
+    val from = list.indexOfFirst { it.id == workspace }
+    if (from < 0 || from == index) return
+    list.add(index, list.removeAt(from))
+    workspaces[address] = list
+    client.moveWorkspace(address, workspace, index.toUInt())
+    refresh()
+  }
+
+  fun closeWorkspace(address: String, workspace: ULong) {
+    client.closeWorkspace(address, workspace)
+    refresh()
+  }
+
+  fun closeTerminal(ref: PaneRef) {
+    client.closeTerminal(ref.address, ref.pane)
+    refresh()
+  }
 
   // Agents
 

@@ -20,8 +20,9 @@ import kotlinx.coroutines.runBlocking
 private val Context.preferencesStore: DataStore<Prefs> by preferencesDataStore("preferences")
 
 /**
- * What the person set and the app keeps: the terminal's text size, this phone's name and whether
- * the lock is on. Read once at launch, written through as they change.
+ * What the person set and the app keeps: the terminal's text size, this phone's name, the Agent a
+ * new terminal starts and whether the lock is on. Read once at launch, written through as they
+ * change.
  */
 class Preferences private constructor(private val store: DataStore<Prefs>, initial: Prefs) {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -31,6 +32,7 @@ class Preferences private constructor(private val store: DataStore<Prefs>, initi
   private val namedState = mutableStateOf(initial[PHONE_NAME] != null)
   private val lockOnState = mutableStateOf(initial[LOCK_ON] ?: false)
   private val pushOnState = mutableStateOf(initial[PUSH_ON] ?: false)
+  private val lastAgentState = mutableStateOf(initial[LAST_AGENT])
   private var pushRegisteredValue = initial[PUSH_REGISTERED] ?: false
   private var pushAskedValue = initial[PUSH_ASKED] ?: false
 
@@ -53,6 +55,17 @@ class Preferences private constructor(private val store: DataStore<Prefs>, initi
   /** Whether the phone has a name of its own yet: only the first pairing asks for one. */
   val named: Boolean
     get() = namedState.value
+
+  /**
+   * The Agent last started from here, by kind id; empty for a terminal alone, and null before the
+   * first.
+   */
+  var lastAgent: String?
+    get() = lastAgentState.value
+    set(value) {
+      lastAgentState.value = value
+      if (value != null) write { it[LAST_AGENT] = value }
+    }
 
   /** The lock is off until the owner turns it on (ADR 0048). */
   var lockOn: Boolean
@@ -99,6 +112,7 @@ class Preferences private constructor(private val store: DataStore<Prefs>, initi
     const val DEFAULT_FONT = 12.5f
     private val FONT_SIZE = floatPreferencesKey("terminal.fontSize")
     private val PHONE_NAME = stringPreferencesKey("phone.name")
+    private val LAST_AGENT = stringPreferencesKey("agent.last")
     private val LOCK_ON = booleanPreferencesKey("lock.on")
     private val PUSH_ON = booleanPreferencesKey("push.on")
     private val PUSH_REGISTERED = booleanPreferencesKey("push.registered")

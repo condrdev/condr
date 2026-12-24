@@ -5,7 +5,7 @@
 //! Directory on another Device. And the edits ADR 0045 lets a Client make: writing a
 //! file, creating, renaming and deleting entries.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use relative_path::{RelativePath, RelativePathBuf};
 use serde::{Deserialize, Serialize};
@@ -172,4 +172,51 @@ pub(crate) fn valid_windows_name(name: &str) -> bool {
         && !RESERVED
             .iter()
             .any(|reserved| stem.eq_ignore_ascii_case(reserved))
+}
+
+/// `relative` under `root`, spelled the way the root is: the root is the Server's path, so
+/// a POSIX root stays `/`-separated when this Client is Windows and a Windows root
+/// `\`-separated when it is not.
+pub fn absolute_path(root: &Path, relative: &RelativePath) -> PathBuf {
+    let root = root.to_string_lossy();
+    PathBuf::from(if root.starts_with('/') {
+        format!("{}/{relative}", root.trim_end_matches('/'))
+    } else {
+        format!(
+            "{}\\{}",
+            root.trim_end_matches(['\\', '/']),
+            relative.as_str().replace('/', "\\")
+        )
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::absolute_path;
+    use relative_path::RelativePath;
+    use std::path::Path;
+    #[test]
+    fn absolute_paths_follow_the_roots_own_separator() {
+        assert_eq!(
+            absolute_path(
+                Path::new("/home/me/condr"),
+                RelativePath::new("crates/core")
+            )
+            .to_string_lossy(),
+            "/home/me/condr/crates/core"
+        );
+        assert_eq!(
+            absolute_path(Path::new("/"), RelativePath::new("home")).to_string_lossy(),
+            "/home"
+        );
+        assert_eq!(
+            absolute_path(Path::new(r"C:\me\condr"), RelativePath::new("crates/core"))
+                .to_string_lossy(),
+            r"C:\me\condr\crates\core"
+        );
+        assert_eq!(
+            absolute_path(Path::new(r"C:\"), RelativePath::new("Users")).to_string_lossy(),
+            r"C:\Users"
+        );
+    }
 }

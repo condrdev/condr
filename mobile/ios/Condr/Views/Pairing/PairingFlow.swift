@@ -720,8 +720,7 @@ struct EnterCode: View {
         case .CodeOutdated:
             (false, "That device's Condr is too old for pairing codes; paste its link.")
         // Direct could not reach the address; Condr Cloud or the dial failed otherwise.
-        case .Invalid(let message), .Connection(let message): (direct, message)
-        case nil: (direct, error.localizedDescription)
+        default: (direct, error.words)
         }
     }
 }
@@ -1122,8 +1121,7 @@ final class Pairing {
                 preferences.phoneName = name
                 withAnimation(.spring(duration: 0.6, bounce: 0.25)) { phase = .paired(device) }
             } catch {
-                let message = (error as? MobileError)?.message ?? error.localizedDescription
-                withAnimation { phase = .failed(message) }
+                withAnimation { phase = .failed(error.words) }
             }
         }
     }

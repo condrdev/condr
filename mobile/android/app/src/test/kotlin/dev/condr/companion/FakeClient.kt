@@ -1,14 +1,20 @@
 package dev.condr.companion
 
+import uniffi.condr_mobile.AgentChoice
 import uniffi.condr_mobile.Change
 import uniffi.condr_mobile.CompanionInterface
 import uniffi.condr_mobile.DeviceView
 import uniffi.condr_mobile.Event
+import uniffi.condr_mobile.Folder
+import uniffi.condr_mobile.FolderListing
 import uniffi.condr_mobile.Key
 import uniffi.condr_mobile.NeedsYouItem
+import uniffi.condr_mobile.NewWorkspace
 import uniffi.condr_mobile.SavedDevice
 import uniffi.condr_mobile.TerminalScreen
 import uniffi.condr_mobile.WorkspaceView
+import uniffi.condr_mobile.WorktreeOptions
+import uniffi.condr_mobile.WorktreeRemoval
 
 /** The library's shape with nothing behind it, for tests of what the app does around it. */
 class FakeClient(private val onPush: (Boolean) -> Unit = {}) : CompanionInterface {
@@ -88,4 +94,39 @@ class FakeClient(private val onPush: (Boolean) -> Unit = {}) : CompanionInterfac
   override fun wheel(address: String, pane: ULong, row: UShort, column: UShort, lines: Int) {}
 
   override fun workspaces(address: String): List<WorkspaceView> = emptyList()
+
+  override fun agentsToStart(address: String): List<AgentChoice> = emptyList()
+
+  override fun places(address: String): List<Folder> = emptyList()
+
+  override fun browse(address: String, path: String) =
+    FolderListing(path, parent = null, folders = emptyList(), truncated = false)
+
+  override fun worktreeOptions(address: String, workspace: ULong) =
+    WorktreeOptions(emptyList(), current = null, setup = null, setupApproved = false)
+
+  override fun worktreeRemoval(address: String, workspace: ULong) =
+    WorktreeRemoval("", null, null, emptyList(), 0u, null, teardownApproved = false)
+
+  override fun createWorkspace(address: String, place: NewWorkspace, agent: String?): ULong = 1u
+
+  override fun createTerminal(address: String, workspace: ULong, agent: String?): ULong = 1u
+
+  override fun removeWorktree(
+    address: String,
+    workspace: ULong,
+    shown: WorktreeRemoval,
+    deleteBranch: Boolean,
+    skipTeardown: Boolean,
+  ) {}
+
+  override fun renameWorkspace(address: String, workspace: ULong, name: String) {}
+
+  override fun pinWorkspace(address: String, workspace: ULong, pinned: Boolean) {}
+
+  override fun moveWorkspace(address: String, workspace: ULong, index: UInt) {}
+
+  override fun closeWorkspace(address: String, workspace: ULong) {}
+
+  override fun closeTerminal(address: String, pane: ULong) {}
 }

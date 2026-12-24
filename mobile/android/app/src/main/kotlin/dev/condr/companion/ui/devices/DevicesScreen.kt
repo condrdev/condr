@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -22,8 +23,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material3.AlertDialog
@@ -49,6 +52,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,15 +68,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.condr.companion.R
-import dev.condr.companion.model.AppTab
 import dev.condr.companion.model.DeviceRoute
 import dev.condr.companion.model.PaneRef
+import dev.condr.companion.model.connected
 import dev.condr.companion.model.name
 import dev.condr.companion.ui.LocalStores
 import dev.condr.companion.ui.agents.AgentAvatar
 import dev.condr.companion.ui.theme.Bars
 import dev.condr.companion.ui.theme.Fallen
-import dev.condr.companion.ui.theme.WorkspaceAvatar
 import dev.condr.companion.ui.theme.agentStatusLine
 import dev.condr.companion.ui.theme.agentSummary
 import dev.condr.companion.ui.theme.fitBars
@@ -82,8 +85,8 @@ import uniffi.condr_mobile.DeviceView
 import uniffi.condr_mobile.PaneView
 
 /**
- * Every paired Device and, inside one, its Workspaces and Panes (ADR 0041). Nothing here changes
- * Session structure: the phone opens Panes, it never creates or closes them.
+ * Every paired Device and, inside one, its Workspaces and Panes (ADR 0041), which are made, put in
+ * order and closed there (ADR 0112).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -224,7 +227,9 @@ fun DeviceScreen(address: String) {
   val context = LocalContext.current
   // Forgotten while this screen was up: the stack is about to drop it.
   val device = session.device(address) ?: return
-  val path = if (router.tab == AppTab.AGENTS) router.agentsPath else router.devicesPath
+  val path = router.path
+  val workspaces = session.workspaces[address] ?: emptyList()
+  var reordering by rememberSaveable { mutableStateOf(false) }
   var menu by remember { mutableStateOf(false) }
   var renaming by remember { mutableStateOf(false) }
   var forgetting by remember { mutableStateOf(false) }
@@ -242,10 +247,29 @@ fun DeviceScreen(address: String) {
           }
         },
         actions = {
+          if (reordering && device.connected) {
+            TextButton(onClick = { reordering = false }) { Text("Done") }
+            return@MediumFlexibleTopAppBar
+          }
+          if (device.connected) {
+            IconButton(onClick = { path.add(DeviceRoute.NewWorkspace(address)) }) {
+              Icon(Icons.Filled.Add, contentDescription = "New workspace")
+            }
+          }
           IconButton(onClick = { menu = true }) {
             Icon(Icons.Filled.MoreVert, contentDescription = "More")
           }
           DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            if (device.connected && workspaces.size > 1) {
+              DropdownMenuItem(
+                text = { Text("Reorder") },
+                leadingIcon = { Icon(Icons.Filled.Menu, contentDescription = null) },
+                onClick = {
+                  menu = false
+                  reordering = true
+                },
+              )
+            }
             DropdownMenuItem(
               text = { Text("Rename…") },
               leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
@@ -275,7 +299,8 @@ fun DeviceScreen(address: String) {
   ) { insets ->
     Box(Modifier.fillMaxSize().padding(insets)) {
       when (val status = device.status) {
-        is DeviceStatus.Connected -> Workspaces(device, path)
+        is DeviceStatus.Connected ->
+          if (reordering) WorkspaceOrder(address) else Workspaces(device, path)
         is DeviceStatus.Connecting,
         is DeviceStatus.Suspended ->
           Column(
@@ -404,22 +429,10 @@ private fun Workspaces(device: DeviceView, path: MutableList<DeviceRoute>) {
       }
     }
     for (workspace in session.workspaces[device.address] ?: emptyList()) {
-      item(key = "w${workspace.id}") {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(9.dp),
-          modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 6.dp),
-        ) {
-          WorkspaceAvatar(workspace.name)
-          Text(
-            workspace.name,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-          )
-        }
-      }
+      item(key = "w${workspace.id}") { WorkspaceHeading(device.address, workspace, path) }
       items(workspace.panes, key = { "p${it.id}" }) { pane ->
-        PaneRow(pane) { path.add(DeviceRoute.Pane(PaneRef(device.address, pane.id))) }
+        val ref = PaneRef(device.address, pane.id)
+        PaneRow(ref, pane) { path.add(DeviceRoute.Pane(ref)) }
       }
     }
   }
@@ -458,48 +471,66 @@ private fun Gone(title: String, description: String, actions: @Composable () -> 
   }
 }
 
+/** A terminal, which a tap opens and a long press can close. */
 @Composable
-private fun PaneRow(pane: PaneView, open: () -> Unit) {
+private fun PaneRow(ref: PaneRef, pane: PaneView, open: () -> Unit) {
+  val session = LocalStores.current.session
+  var menu by remember { mutableStateOf(false) }
+  var closing by remember { mutableStateOf(false) }
+  if (closing) CloseTerminalDialog(ref, pane) { closing = false }
   val agent = pane.agent
-  ListItem(
-    headlineContent = { Text(pane.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-    supportingContent = {
-      Text(
-        when {
-          agent != null -> agentStatusLine(agent.label, agent.status, agent.detail)
-          pane.exited -> androidx.compose.ui.text.AnnotatedString("Exited")
-          else -> androidx.compose.ui.text.AnnotatedString("Shell")
-        },
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-      )
-    },
-    leadingContent = {
-      AgentAvatar(
-        kind = agent?.kind,
-        status = agent?.status ?: AgentStatus.UNKNOWN,
-        side = 36.dp,
-        shell = agent == null,
-      )
-    },
-    trailingContent = {
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        if (pane.attention) {
+  Box {
+    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+      CloseTerminalItem {
+        menu = false
+        if (pane.runsAgent) closing = true else session.closeTerminal(ref)
+      }
+    }
+    ListItem(
+      headlineContent = { Text(pane.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+      supportingContent = {
+        Text(
+          when {
+            agent != null -> agentStatusLine(agent.label, agent.status, agent.detail)
+            pane.exited -> androidx.compose.ui.text.AnnotatedString("Exited")
+            else -> androidx.compose.ui.text.AnnotatedString("Shell")
+          },
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      },
+      leadingContent = {
+        AgentAvatar(
+          kind = agent?.kind,
+          status = agent?.status ?: AgentStatus.UNKNOWN,
+          side = 36.dp,
+          shell = agent == null,
+        )
+      },
+      trailingContent = {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          if (pane.attention) {
+            Icon(
+              Icons.Filled.Notifications,
+              contentDescription = "Rang the bell",
+              tint = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.size(18.dp),
+            )
+          }
           Icon(
-            Icons.Filled.Notifications,
-            contentDescription = "Rang the bell",
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(18.dp),
+            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.outline,
           )
         }
-        Icon(
-          Icons.AutoMirrored.Filled.KeyboardArrowRight,
-          contentDescription = null,
-          tint = MaterialTheme.colorScheme.outline,
-        )
-      }
-    },
-    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-    modifier = Modifier.clickable(onClick = open),
-  )
+      },
+      colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+      modifier =
+        Modifier.combinedClickable(
+          onClick = open,
+          onLongClickLabel = "Actions",
+          onLongClick = { menu = true },
+        ),
+    )
+  }
 }

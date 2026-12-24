@@ -4,7 +4,10 @@ import android.content.Intent
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Rule
@@ -68,6 +71,28 @@ class ScenesTest {
       shows("macmini")
       shows("studio")
       shows("Pair a computer")
+    }
+  }
+
+  /**
+   * The Device's page offers what the phone can do to its Workspaces (ADR 0112); the demo computer
+   * refuses it, and the form stays to say so.
+   */
+  @Test
+  fun aWorkspaceIsManagedFromItsDevice() {
+    open("device").use {
+      compose.onNodeWithContentDescription("New workspace").performClick()
+      compose.onNodeWithText("Folder").performClick()
+      shows("condr")
+      compose.onNodeWithText("Choose").performClick()
+      compose.onNodeWithTag("confirm").performClick()
+      shows("Pair a computer first.")
+      compose.onNodeWithContentDescription("Cancel").performClick()
+      compose.onNodeWithContentDescription("condr actions").performClick()
+      for (action in listOf("New terminal", "New worktree", "Rename", "Pin", "Close workspace")) {
+        shows(action)
+      }
+      compose.onNodeWithText("Remove worktree").assertDoesNotExist()
     }
   }
 

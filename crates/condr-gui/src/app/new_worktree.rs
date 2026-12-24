@@ -98,22 +98,6 @@ impl FieldErrors {
     }
 }
 
-/// Characters git never takes in a branch name, dropped as they are typed, and blanks,
-/// which become `-`.
-fn clean_branch(text: &str) -> String {
-    text.chars()
-        .filter(|character| !matches!(character, '~' | '^' | ':' | '?' | '*' | '[' | '\\'))
-        .filter(|character| !character.is_control())
-        .map(|character| {
-            if character.is_whitespace() {
-                '-'
-            } else {
-                character
-            }
-        })
-        .collect()
-}
-
 /// `origin/feat/x`'s local name, `feat/x`; a local branch's own.
 fn local_name<'a>(branches: Option<&GitBranches>, branch: &'a str) -> &'a str {
     match branches {
@@ -389,7 +373,7 @@ impl Condr {
                         return;
                     };
                     let typed = input.read(cx).value().to_string();
-                    let cleaned = clean_branch(&typed);
+                    let cleaned = condr_core::clean_branch_name(&typed);
                     if cleaned != typed {
                         input.update(cx, |input, cx| input.set_value(cleaned.clone(), window, cx));
                     }

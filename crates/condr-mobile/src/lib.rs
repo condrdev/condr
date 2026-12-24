@@ -10,7 +10,9 @@ mod images;
 mod input;
 mod views;
 
-pub use companion::Companion;
+pub use companion::{
+    AgentChoice, Companion, Folder, FolderListing, NewWorkspace, WorktreeOptions, WorktreeRemoval,
+};
 pub use views::{
     AgentStatus, AgentView, Change, DeviceStatus, DeviceView, Event, Key, NeedsYouItem, PaneView,
     SavedDevice, ScreenCell, ScreenCursor, ScreenImage, ScreenImageLayer, TerminalScreen,
@@ -42,6 +44,22 @@ pub enum MobileError {
     CodeGone(String),
     /// The Device's Condr predates pairing codes; its link still pairs.
     CodeOutdated(String),
+    /// The Server did not do what was asked, and says why.
+    Refused(String),
+    /// A worktree's teardown failed, so its removal may go on without it (ADR 0085).
+    TeardownFailed(String),
+    /// The connection ended before the answer: the Server may have done it.
+    Interrupted(String),
+}
+
+impl From<condr_core::protocol::Failure> for MobileError {
+    fn from(failure: condr_core::protocol::Failure) -> Self {
+        if failure.is(condr_core::protocol::kind::TEARDOWN_FAILED) {
+            Self::TeardownFailed(failure.message)
+        } else {
+            Self::Refused(failure.message)
+        }
+    }
 }
 
 impl From<condr_client::PairingError> for MobileError {
@@ -77,7 +95,10 @@ impl fmt::Display for MobileError {
             | Self::CodeWrong(reason)
             | Self::CodeRetired(reason)
             | Self::CodeGone(reason)
-            | Self::CodeOutdated(reason) => formatter.write_str(reason),
+            | Self::CodeOutdated(reason)
+            | Self::Refused(reason)
+            | Self::TeardownFailed(reason)
+            | Self::Interrupted(reason) => formatter.write_str(reason),
         }
     }
 }
@@ -114,6 +135,18 @@ pub fn pairing_slot(code: String) -> Result<String, MobileError> {
 #[uniffi::export]
 pub fn cloud_url() -> String {
     condr_client::cloud::DEFAULT_URL.to_owned()
+}
+
+/// A branch name as it is typed, without what git refuses in one.
+#[uniffi::export]
+pub fn clean_branch_name(text: String) -> String {
+    condr_core::clean_branch_name(&text)
+}
+
+/// The directory `git clone` would make for `url`, which a clone's name starts as (ADR 0059).
+#[uniffi::export]
+pub fn clone_directory_name(url: String) -> Option<String> {
+    condr_core::clone_directory_name(&url)
 }
 
 fn device_key(seed: &[u8]) -> Result<DeviceKey, MobileError> {
