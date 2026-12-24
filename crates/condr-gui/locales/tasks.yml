@@ -137,6 +137,9 @@ tasks:
     cancel:
       en: Cancel
       zh-CN: 取消
+    duplicate:
+      en: Duplicate
+      zh-CN: 创建副本
     archive:
       en: Archive
       zh-CN: 归档

@@ -241,7 +241,21 @@ impl Condr {
                         .as_ref()
                         .map(|saved| saved.title.clone())
                         .unwrap_or_default();
+                    let duplicate_owner = owner.clone();
                     this.child(
+                        Button::new("task-form-duplicate")
+                            .debug_selector(|| "task-form-duplicate".into())
+                            .outline()
+                            .small()
+                            .label(t!("tasks.form.duplicate"))
+                            // A copy made before the description arrives would lack it.
+                            .disabled(!form.description_loaded())
+                            .on_click(move |_, window, cx| {
+                                let _ = duplicate_owner
+                                    .update(cx, |this, cx| this.duplicate_task(window, cx));
+                            }),
+                    )
+                    .child(
                         Button::new("task-form-archive")
                             .debug_selector(|| "task-form-archive".into())
                             .outline()

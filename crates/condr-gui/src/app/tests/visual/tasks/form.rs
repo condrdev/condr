@@ -978,3 +978,63 @@ fn a_detached_windows_menu_writes_a_task_in_the_main_window_whose_scope_then_sho
         "not the Device's first free Workspace"
     );
 }
+
+#[test]
+fn duplicate_writes_a_new_task_from_the_one_its_form_leaves() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    let (view, window, _server, mut cli) = tasks_gui(&mut cx);
+    window.update(|window, cx| view.update(cx, |this, cx| this.toggle_tasks(window, cx)));
+    let original = create_task(&mut cli, "Fix the login redirect", None);
+    assert!(wait_until(window, |window| gui_tasks(window, &view).len() == 1));
+    draw(window);
+    let text = |title: &str| {
+        (
+            title.to_owned(),
+            "Fix the login redirect, described".to_owned(),
+        )
+    };
+
+    // The copy is a new Task's form: nothing is kept until Save, and typing replaces its
+    // title.
+    open_form(window, &view, original);
+    click(window, "task-form-duplicate");
+    assert_eq!(form_home(window, &view), None);
+    assert_eq!(form_text(window, &view), text("Fix the login redirect"));
+    assert_eq!(gui_tasks(window, &view).len(), 1);
+    window.simulate_input("Fix it another way");
+    assert_eq!(form_text(window, &view), text("Fix it another way"));
+    click(window, "task-form-save");
+    assert!(wait_until(window, |window| form_home(window, &view).is_some()));
+    let (_, copy) = form_home(window, &view).unwrap();
+    assert_ne!(copy, original);
+    let Ok(Ok(TaskResponse::GetTask(saved))) = cli.task(TaskRequest::GetTask(copy)) else {
+        panic!("the copy is there");
+    };
+    assert_eq!(
+        (saved.title, saved.description.unwrap()),
+        text("Fix it another way")
+    );
+    assert_eq!(
+        gui_tasks(window, &view)[&original].title,
+        "Fix the login redirect"
+    );
+
+    // Unsaved changes ask first. Discarded, the copy goes without them; saved, with them.
+    open_form(window, &view, original);
+    set_title(window, &view, "Changed");
+    click(window, "task-form-duplicate");
+    click(window, "file-choice-discard");
+    assert_eq!(form_home(window, &view), None);
+    assert_eq!(form_text(window, &view), text("Fix the login redirect"));
+    click(window, "task-form-cancel");
+    open_form(window, &view, original);
+    set_title(window, &view, "Changed");
+    click(window, "task-form-duplicate");
+    click(window, "file-choice-save");
+    assert!(wait_until(window, |window| {
+        form_home(window, &view).is_none() && form_text(window, &view) == text("Changed")
+    }));
+    assert_eq!(gui_tasks(window, &view)[&original].title, "Changed");
+    assert_eq!(gui_tasks(window, &view).len(), 2);
+}

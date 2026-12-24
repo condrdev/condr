@@ -9,6 +9,10 @@ use condr_core::protocol::{TaskCreate, TaskEdit, TaskRequest};
 use gpui_kit::component::input::TextareaState;
 use rust_i18n::t;
 
+/// Runs once the form is gone, given it as it was left: with its changes when they were
+/// saved, `saved` without them when they were discarded.
+type AfterForm = Box<dyn FnOnce(&mut Condr, Option<TaskForm>, &mut Window, &mut Context<Condr>)>;
+
 /// What a saved Task held when the form last heard of it.
 pub(in crate::app) struct SavedTask {
     pub(in crate::app) title: String,
@@ -61,7 +65,7 @@ pub(in crate::app) struct TaskForm {
     /// The save in flight, by Device and request.
     pub(in crate::app) saving: Option<(ConnectionKey, u64)>,
     /// Where the leave dialog's Save was going, once that save is in.
-    pub(in crate::app) after_save: Option<Continuation>,
+    pub(in crate::app) after_save: Option<AfterForm>,
     /// The last save's refusal, under the field it is about.
     pub(in crate::app) error: Option<(FormField, String)>,
     pub(in crate::app) start: StartChoice,
@@ -147,20 +151,35 @@ impl Condr {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let then = Box::new(
+            move |this: &mut Self, _, window: &mut Window, cx: &mut Context<Self>| {
+                then(this, window, cx)
+            },
+        );
+        self.leave_task_form_with(then, window, cx)
+    }
+
+    /// `leave_task_form`, for a `then` that needs the form as it was left.
+    fn leave_task_form_with(
+        &mut self,
+        then: AfterForm,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(form) = &self.tasks.form else {
-            return then(self, window, cx);
+            return then(self, None, window, cx);
         };
         if !form.changed(cx) {
-            self.tasks.form = None;
+            let left = self.tasks.form.take();
             cx.notify();
-            return then(self, window, cx);
+            return then(self, left, window, cx);
         }
         let title = match form.title_text(cx) {
             title if title.is_empty() => t!("tasks.form.new_title").into_owned(),
             title => title,
         };
         let can_save = form.can_save(cx);
-        let save = shared(then);
+        let save = Rc::new(RefCell::new(Some(then)));
         let discard = save.clone();
         open_choice(
             cx.weak_entity(),
@@ -173,10 +192,10 @@ impl Condr {
                     ChoiceStyle::Plain,
                     true,
                     move |this, window, cx| {
-                        this.tasks.form = None;
+                        let left = this.tasks.form.take();
                         cx.notify();
                         if let Some(then) = discard.borrow_mut().take() {
-                            then(this, window, cx);
+                            then(this, left, window, cx);
                         }
                     },
                 ),
@@ -250,6 +269,37 @@ impl Condr {
                 cx,
             )
         });
+    }
+
+    /// Duplicate on a To do Task's form: a new Task's form with its title, description and
+    /// repository on its Device, its title selected to be typed over.
+    pub(super) fn duplicate_task(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.leave_task_form_with(
+            Box::new(|this, left, window, cx| {
+                let Some(TaskForm {
+                    home: Some((device, _)),
+                    saved: Some(saved),
+                    ..
+                }) = left
+                else {
+                    return;
+                };
+                this.open_new_task(device, saved.repository, None, window, cx);
+                let Some(form) = &this.tasks.form else {
+                    return;
+                };
+                let (title, description) = (form.title.clone(), form.description.clone());
+                title.update(cx, |input, cx| {
+                    input.set_value(saved.title, window, cx);
+                    input.select_all(window, cx);
+                });
+                description.update(cx, |input, cx| {
+                    input.set_value(saved.description.unwrap_or_default(), window, cx)
+                });
+            }),
+            window,
+            cx,
+        );
     }
 
     fn default_task_device(&self) -> Option<ConnectionKey> {
@@ -525,7 +575,7 @@ impl Condr {
 
     /// The leave dialog's Save: the form goes once its save is in, and stays with the
     /// refusal when the save is refused or cannot be sent.
-    fn save_then_leave(&mut self, then: Continuation, cx: &mut Context<Self>) {
+    fn save_then_leave(&mut self, then: AfterForm, cx: &mut Context<Self>) {
         if !self.save_in_flight() && !self.save_task_form(cx) {
             return;
         }
@@ -620,7 +670,7 @@ impl Condr {
             return;
         };
         self.in_tasks_window(cx, move |this, window, cx| {
-            this.leave_task_form(then, window, cx)
+            this.leave_task_form_with(then, window, cx)
         });
     }
 
