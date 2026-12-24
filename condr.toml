@@ -1,0 +1,8 @@
+[run]
+build = "cargo build"
+"isolated start" = "./script/isolated/isolated.sh start"
+"isolated stop" = "./script/isolated/isolated.sh stop"
+
+[windows.run]
+"isolated start" = "./script/isolated/isolated.ps1 start"
+"isolated stop" = "./script/isolated/isolated.ps1 stop"
