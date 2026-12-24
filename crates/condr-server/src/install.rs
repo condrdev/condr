@@ -571,7 +571,7 @@ pub fn uninstall(options: UninstallOptions) -> io::Result<i32> {
                 "not uninstalled; the Server keeps running",
             ));
         }
-        match crate::stop_server(&endpoint) {
+        match condr_host::stop_server(&endpoint) {
             Ok(()) => {}
             Err(error) if crate::not_running(&error) => {}
             Err(error) => return Err(detail("failed to stop the Server", error)),

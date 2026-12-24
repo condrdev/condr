@@ -651,7 +651,7 @@ fn run_server_command(command: ServerCommand) -> io::Result<i32> {
             let endpoint = config.local_endpoint();
             // Stopping is idempotent: nothing listening is the state asked for, as
             // `restart_server` already treats it.
-            let status = match condr_server::stop_server(&endpoint) {
+            let status = match condr_host::stop_server(&endpoint) {
                 Ok(()) => "stopped",
                 Err(error) if condr_server::not_running(&error) => "not running",
                 Err(error) => {

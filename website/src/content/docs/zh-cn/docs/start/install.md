@@ -94,6 +94,12 @@ condr server autostart on
 
 Linux 上该命令会注册 systemd 用户 unit 并启用 linger，可能需要输入密码；macOS 上会添加 LaunchAgent，系统会弹出后台项目通知。
 
+### 退出时停止
+
+退出桌面应用后，本机 Server 及其终端与 Agent 默认继续运行。如需随退出一并停止，在 **设置 › 通用**（Settings › General）的 **启动**（Startup）一组中关闭 **退出后保持终端和 Agent 继续运行**（Keep terminals and Agents running after quit）。有 Agent 正在工作或等待处理时，Condr 会在退出前询问。
+
+下次启动时恢复布局并继续 Agent 对话，终端中运行的其他程序会结束。Server 停止期间，其他设备与手机端无法连接本机。远端 Server 不受影响。
+
 ### 安装选项
 
 通过环境变量或参数可切换更新通道、指定版本或强制重装：

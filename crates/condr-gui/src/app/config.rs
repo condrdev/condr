@@ -24,6 +24,7 @@ const LANGUAGE_KEY: &str = "language";
 const FPS_MONITOR_KEY: &str = "fps_monitor";
 const NOTIFICATIONS_KEY: &str = "notifications";
 const KEEP_AWAKE_KEY: &str = "keep_awake";
+const KEEP_RUNNING_AFTER_QUIT_KEY: &str = "keep_running_after_quit";
 /// `[client.sidebar]`: which rows top the sidebar (ADR 0091), each shown unless `false`.
 const SIDEBAR_TABLE: [&str; 2] = ["client", "sidebar"];
 /// `[client.updates]` holds the update check's preferences (ADR 0029).
@@ -72,6 +73,7 @@ pub(super) struct LoadedConfig {
     pub fps_monitor: bool,
     pub notifications: bool,
     pub keep_awake: bool,
+    pub keep_running_after_quit: bool,
     pub sidebar_entries: SidebarEntries,
     pub auto_check_updates: bool,
     pub update_channel: UpdateChannel,
@@ -218,6 +220,9 @@ impl LoadedConfig {
             keep_awake: value(KEEP_AWAKE_KEY)
                 .and_then(toml::Value::as_bool)
                 .unwrap_or(false),
+            keep_running_after_quit: value(KEEP_RUNNING_AFTER_QUIT_KEY)
+                .and_then(toml::Value::as_bool)
+                .unwrap_or(true),
             sidebar_entries: SidebarEntries {
                 search: shown("search"),
                 tasks: shown("tasks"),
@@ -369,6 +374,13 @@ impl Condr {
         let enabled = self.keep_awake;
         self.save_config(cx, move |path| {
             write_client_value(path, KEEP_AWAKE_KEY, toml_edit::value(enabled))
+        });
+    }
+
+    pub(super) fn save_keep_running_after_quit(&mut self, cx: &mut Context<Self>) {
+        let enabled = self.keep_running_after_quit;
+        self.save_config(cx, move |path| {
+            write_client_value(path, KEEP_RUNNING_AFTER_QUIT_KEY, toml_edit::value(enabled))
         });
     }
 
@@ -864,6 +876,22 @@ mod tests {
         assert!(read_config(&path).notifications);
         write_client_value(&path, NOTIFICATIONS_KEY, toml_edit::value(false)).unwrap();
         assert!(!read_config(&path).notifications);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn keep_running_after_quit_defaults_on_and_round_trips() {
+        let directory = std::env::temp_dir().join(format!(
+            "condr-client-keep-running-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let path = directory.join("config.toml");
+        fs::create_dir_all(&directory).unwrap();
+
+        assert!(read_config(&path).keep_running_after_quit);
+        write_client_value(&path, KEEP_RUNNING_AFTER_QUIT_KEY, toml_edit::value(false)).unwrap();
+        assert!(!read_config(&path).keep_running_after_quit);
         fs::remove_dir_all(directory).unwrap();
     }
 

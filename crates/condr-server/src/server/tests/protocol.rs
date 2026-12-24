@@ -80,7 +80,7 @@ fn lightweight_queries_and_admin_never_capture_terminal_views() {
         1
     );
     drop((client, inspector, gui));
-    stop_server(&endpoint).unwrap();
+    condr_host::stop_server(&endpoint).unwrap();
     server_thread.join().unwrap().unwrap();
     assert_eq!(
         handle

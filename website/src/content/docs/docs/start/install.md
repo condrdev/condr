@@ -94,6 +94,12 @@ Run `condr server autostart off` to disable it. The desktop app provides the sam
 
 On Linux, this registers a systemd user unit and enables linger, which may prompt for a password. On macOS, it adds a LaunchAgent and the system shows a background item notification.
 
+### Stop on quit
+
+Quitting the desktop app leaves the local Server running, along with its terminals and Agents. To stop them on quit, turn off **Keep terminals and Agents running after quit** in **Settings › General** under **Startup**. If an Agent is working or waiting for you, Condr asks before quitting.
+
+The next start restores the layout and resumes Agent conversations; other programs running in terminals end. While the Server is stopped, other Devices and the mobile app cannot connect to this machine. Remote Servers are not affected.
+
 ### Install options
 
 Environment variables and flags select the update channel, pin a version, or force a reinstall:

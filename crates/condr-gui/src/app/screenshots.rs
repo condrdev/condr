@@ -1541,6 +1541,51 @@ fn git_graph(
         "/Users/someone/Library/Application-Support/Programs/nushell/bin/nu --login",
     );
     shot(cx, window, directory, "05r0-settings-shell-refused");
+    // What outlives the GUI, and quitting once nothing does (ADR 0111). Only this machine's
+    // own connection has either, and the one here is TCP.
+    let mut endpoint = Endpoint::local("/tmp/condr.sock");
+    let mut transfers = Vec::new();
+    let mut swap = |cx: &mut VisualTestAppContext, state: Option<condr_core::AgentState>| {
+        update(cx, window, view, |this, _, cx| {
+            this.set_keep_running_after_quit(state.is_none(), cx);
+            let connection = this.connection_mut(1).unwrap();
+            std::mem::swap(&mut connection.endpoint, &mut endpoint);
+            std::mem::swap(&mut connection.transfers, &mut transfers);
+            let panes: Vec<_> = connection
+                .session()
+                .unwrap()
+                .workspaces()
+                .iter()
+                .flat_map(|workspace| workspace.tabs())
+                .flat_map(|tab| tab.panes())
+                .map(|pane| pane.id())
+                .take(2)
+                .collect();
+            for pane_id in panes {
+                let agent = state.map(|state| AgentSnapshot {
+                    session_id: None,
+                    kind: AgentKind::Claude,
+                    state,
+                    detail: None,
+                });
+                connection
+                    .put_event(SessionEvent::AgentChanged { pane_id, agent })
+                    .unwrap();
+            }
+        });
+    };
+    swap(cx, Some(condr_core::AgentState::Working));
+    shot(cx, window, directory, "05r0-settings-stop-on-quit");
+    in_chinese(cx, window, view, |cx| {
+        shot(cx, window, directory, "05r0-settings-stop-on-quit-zh");
+        update(cx, window, view, |this, window, cx| {
+            this.confirm_quit(Box::new(|_, _, _| {}), window, cx)
+        });
+        wait_for_dialog(cx, window);
+        shot(cx, window, directory, "05r0-settings-quit-agents-zh");
+        close_dialog(cx, window);
+    });
+    swap(cx, None);
     // Settings > Agent integrations, the Condr Skill above the hooks (ADR 0105).
     cx.update_window(window, |_, _, cx| {
         settings_view.update(cx, |this, cx| {

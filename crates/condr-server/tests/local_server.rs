@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use condr_core::Session;
 use condr_core::protocol::{ClientMessage, LayoutCommand, ServerId, ServerMessage, SessionEvent};
-use condr_host::{ClientConnection, Endpoint, ensure_local_server};
-use condr_server::{ServerConfig, stop_server};
+use condr_host::{ClientConnection, Endpoint, ensure_local_server, stop_server};
+use condr_server::ServerConfig;
 
 mod common;
 use common::unique_suffix;
@@ -492,6 +492,49 @@ fn lifecycle_commands_manage_a_detached_server() {
 
     let _ = std::fs::remove_file(log_path);
     std::fs::remove_dir_all(data_directory).unwrap();
+}
+
+/// A Server a quitting GUI asked to stop holds its bind lock until it has shut down; one
+/// started meanwhile waits for it rather than lose the bind and give up (ADR 0111).
+#[test]
+fn starting_a_server_waits_for_one_that_is_shutting_down() {
+    let directory = std::env::temp_dir().join(format!(
+        "condr-reopen-{}-{}",
+        std::process::id(),
+        unique_suffix()
+    ));
+    std::fs::create_dir_all(&directory).unwrap();
+    let socket_path = directory.join("condr.sock");
+    let endpoint = Endpoint::local(&socket_path);
+    let guard = ServerGuard(endpoint.clone());
+
+    // Longer than a start waits for the Server it spawned.
+    let shutting_down = condr_host::acquire_local_bind_lock(&socket_path).unwrap();
+    let released = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(2500));
+        drop(shutting_down);
+    });
+    let start = Command::new(env!("CARGO_BIN_EXE_condr"))
+        .args(["server", "start"])
+        .env("CONDR_CONFIG_DIR", &directory)
+        .env("CONDR_DATA_DIR", &directory)
+        .env("CONDR_LOG_DIR", &directory)
+        .env("CONDR_SOCKET_PATH", &socket_path)
+        .env("CONDR_SNAPSHOT_PATH", directory.join("state.snapshot"))
+        .env_remove("CONDR_PANE_ID")
+        .output()
+        .unwrap();
+    released.join().unwrap();
+    assert!(
+        start.status.success(),
+        "start failed: {}",
+        String::from_utf8_lossy(&start.stderr)
+    );
+
+    stop_server(&endpoint).unwrap();
+    condr_server::wait_for_shutdown(&socket_path).unwrap();
+    guard.disarm();
+    std::fs::remove_dir_all(directory).unwrap();
 }
 
 #[test]

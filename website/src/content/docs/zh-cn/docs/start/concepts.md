@@ -30,7 +30,7 @@ Device（计算机或虚拟机，持有唯一的 Ed25519 密钥）
 
 | 实体 | 职责与生命周期 |
 | :--- | :--- |
-| Device 与 Server | 每台运行 Condr 的计算机对应一个设备（Device），持有唯一的设备密钥；单机运行一个 Server（`condr server`），关闭客户端不会停止 Server。 |
+| Device 与 Server | 每台运行 Condr 的计算机对应一个设备（Device），持有唯一的设备密钥；单机运行一个 Server（`condr server`），关闭客户端不会停止 Server，除非已将桌面应用设为[退出时停止](/zh-cn/docs/start/install/#退出时停止)。 |
 | Session | Server 维护的布局结构，包含 Workspace、Tab、Pane 与焦点状态；布局变化写入 Session 快照，重启 Server 后恢复结构与 Agent 会话引用。 |
 | Workspace | 项目容器，绑定唯一的绝对路径根目录；关闭 Workspace 会停止其中的终端，不删除磁盘文件或 Git Worktree。 |
 | Managed Worktree | 由 Condr 创建并与所属仓库关联的独立 Git Worktree，作为独立的 Workspace 打开。 |

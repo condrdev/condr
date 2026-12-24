@@ -1,5 +1,19 @@
 _version: 2
 actions:
+  quit_agents:
+    title:
+      en: Quit Condr?
+      zh-CN: 退出 Condr？
+    description:
+      one:
+        en: An Agent at work will be interrupted.
+        zh-CN: 1 个工作中的 Agent 会被中断。
+      other:
+        en: '%{count} Agents at work will be interrupted.'
+        zh-CN: '%{count} 个工作中的 Agent 会被中断。'
+    quit:
+      en: Quit
+      zh-CN: 退出
   quit_transfers:
     title:
       one:

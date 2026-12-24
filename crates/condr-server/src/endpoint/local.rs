@@ -174,34 +174,6 @@ fn bind_local(path: &Path) -> io::Result<LocalEndpointListener> {
     }
 }
 
-pub(crate) fn acquire_local_bind_lock(path: &Path) -> io::Result<File> {
-    let mut options = OpenOptions::new();
-    options.read(true).write(true).create(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt as _;
-        options.mode(0o600);
-    }
-    let lock = options.open(local_bind_lock_path(path))?;
-    match lock.try_lock() {
-        Ok(()) => Ok(lock),
-        Err(std::fs::TryLockError::WouldBlock) => Err(io::Error::new(
-            io::ErrorKind::AddrInUse,
-            format!(
-                "Condr server is already starting or running at {}",
-                path.display()
-            ),
-        )),
-        Err(std::fs::TryLockError::Error(error)) => Err(error),
-    }
-}
-
-fn local_bind_lock_path(path: &Path) -> PathBuf {
-    let mut lock_path = path.as_os_str().to_os_string();
-    lock_path.push(".bind.lock");
-    PathBuf::from(lock_path)
-}
-
 fn prepare_local_path(path: &Path) -> io::Result<()> {
     let Some(ownership) = local_path_ownership_if_present(path)? else {
         return Ok(());
@@ -741,6 +713,10 @@ mod tests {
             std::process::id(),
             unique_suffix()
         ))
+    }
+
+    fn local_bind_lock_path(path: &Path) -> PathBuf {
+        PathBuf::from(format!("{}.bind.lock", path.display()))
     }
 
     fn cleanup_test_artifacts(path: &Path) {

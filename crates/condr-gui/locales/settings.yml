@@ -327,6 +327,9 @@ settings:
     autostart_description:
       en: Starts automatically after the device restarts.
       zh-CN: 设备重启后可自动启动。
+    keep_running:
+      en: Keep terminals and Agents running after quit
+      zh-CN: 退出后保持终端和 Agent 继续运行
   restart:
     ok:
       en: Restart

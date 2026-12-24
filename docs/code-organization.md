@@ -17,7 +17,7 @@
 | `crates/condr-mobile/src/companion.rs` | Companion 的 uniffi 接口：每个 Device 的连接与模型、合并通知（`changed` 加 `take_changes`）、一次性结果队列与终端命令；`views` 定义给 Swift/Kotlin 的记录 |
 | `crates/condr-host/src/endpoint.rs` | 地址解析、拨号、`Tunnel` 与配对码兑换；`local` 是本地 socket/named pipe 的连接端，`stream` 统一流操作与取消，`saved` 读写 `[[client.servers]]` |
 | `crates/condr-host/src/ssh.rs` | SSH 地址；`config` 列出 `~/.ssh/config` 里的主机，`stream` 管理 SSH 子进程及原生管道 |
-| `crates/condr-host/src/local_server.rs` | 找到或启动本机 Server：`ServerLaunch`、`ensure_local_server`、启动所用的 `condr`，以及按 socket 命名的快照与日志文件 |
+| `crates/condr-host/src/local_server.rs` | 找到、启动或停止本机 Server：`ServerLaunch`、`ensure_local_server`、启动所用的 `condr`，以及按 socket 命名的快照与日志文件 |
 | `crates/condr-host/src/device.rs` | 本机身份目录、`device-key` 的读写和 `device_name()` |
 | `crates/condr-host/src/logging.rs` | `tracing` subscriber、按天滚动的非阻塞文件层、`CONDR_LOG` 过滤和 panic hook；`condr server run` 与 GUI 共用（ADR 0019） |
 | `crates/condr-server/src/endpoint.rs` | Server 的监听：`local` 管理 socket/named pipe 的绑定、所有权与 bind lock，另有 TCP 监听 |

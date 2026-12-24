@@ -236,7 +236,7 @@ done
 
 impl Drop for Server {
     fn drop(&mut self) {
-        let _ = condr_server::stop_server(&self.endpoint);
+        let _ = condr_host::stop_server(&self.endpoint);
         let deadline = Instant::now() + Duration::from_secs(10);
         while self.child.try_wait().ok().flatten().is_none() && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(20));
@@ -1172,7 +1172,7 @@ fn hooks_persist_the_conversation_and_a_cold_restart_resumes_it_once() {
         // Codex start can finish before its first hook, even in this fixture.
         let ready = server.ok(&["agent", "wait", &pane, "--until", "idle"]);
         assert_eq!(ready["agent"]["session_id"], "fixture");
-        condr_server::stop_server(&server.endpoint).unwrap();
+        condr_host::stop_server(&server.endpoint).unwrap();
         assert!(server.child.wait().unwrap().success());
         let read_snapshot = || {
             Session::restore(
@@ -1254,7 +1254,7 @@ fn hooks_persist_the_conversation_and_a_cold_restart_resumes_it_once() {
             assert!(Instant::now() < deadline);
             thread::sleep(Duration::from_millis(50));
         }
-        condr_server::stop_server(&server.endpoint).unwrap();
+        condr_host::stop_server(&server.endpoint).unwrap();
         assert!(server.child.wait().unwrap().success());
         assert!(
             read_snapshot()

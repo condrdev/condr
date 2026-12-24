@@ -1,6 +1,6 @@
 use super::*;
 
-use condr_host::{server_log_stem, stable_endpoint_id};
+use condr_host::{server_log_stem, stable_endpoint_id, stop_server};
 use std::path::Path;
 
 /// Where a Server keeps its Tasks (ADR 0068): the data directory for the host's Server,
@@ -73,7 +73,7 @@ pub fn wait_for_shutdown(socket_path: &Path) -> io::Result<()> {
     loop {
         // The bind lock outlives PTY shutdown and the final Snapshot flush. Polling
         // it also avoids filling a socket backlog after the accept loop has stopped.
-        let released = match crate::endpoint::acquire_local_bind_lock(socket_path) {
+        let released = match condr_host::acquire_local_bind_lock(socket_path) {
             Ok(lock) => {
                 drop(lock);
                 true
@@ -140,27 +140,4 @@ pub fn not_running(error: &io::Error) -> bool {
             | io::ErrorKind::BrokenPipe
             | io::ErrorKind::UnexpectedEof
     )
-}
-
-pub fn stop_server(endpoint: &Endpoint) -> io::Result<()> {
-    let (mut stream, welcome) = ClientConnection::welcome(endpoint.connect()?, "condr-stop")?;
-    match ClientConnection::call_welcomed(&mut stream, &welcome, AdminRequest::StopServer(()))? {
-        Answer::StopServer {
-            outcome: Ok(()), ..
-        } => Ok(()),
-        // As a refusal read before Calls.
-        Answer::StopServer {
-            outcome: Err(failure),
-            ..
-        } => Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            format!(
-                "unexpected stop response: {:?}",
-                ServerMessage::Error {
-                    message: failure.message
-                }
-            ),
-        )),
-        _ => unreachable!("a Call is answered as its own method"),
-    }
 }

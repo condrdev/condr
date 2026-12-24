@@ -26,8 +26,9 @@ impl Condr {
         self.confirm_quit(Box::new(|_, _, cx| cx.quit()), window, cx);
     }
 
-    /// Quitting cancels transfers and takes every Preview Pane's unsaved text with it, so
-    /// it asks first, about each once (ADR 0045, ADR 0061); `quit` runs once agreed.
+    /// Quitting cancels transfers, stops the Agents at work when nothing keeps running
+    /// after it, and takes every Preview Pane's unsaved text with it, so it asks first,
+    /// about each once (ADR 0045, ADR 0061, ADR 0111); `quit` runs once agreed.
     pub(super) fn confirm_quit(
         &mut self,
         quit: Continuation,
@@ -36,7 +37,7 @@ impl Condr {
     ) {
         let live = self.live_transfers();
         if live == 0 {
-            return self.confirm_unsaved(UnsavedScope::All, quit, window, cx);
+            return self.confirm_interrupted_agents(quit, window, cx);
         }
         let confirm = DangerConfirm {
             title: if live == 1 {
@@ -49,6 +50,41 @@ impl Condr {
             ok: t!("actions.quit_transfers.quit").into(),
             cancel: t!("actions.quit_transfers.keep_going").into(),
         };
+        let quit = std::cell::Cell::new(Some(quit));
+        confirm_danger(
+            cx.weak_entity(),
+            confirm,
+            move |this, window, cx| {
+                if let Some(quit) = quit.take() {
+                    this.confirm_interrupted_agents(quit, window, cx);
+                }
+            },
+            window,
+            cx,
+        );
+    }
+
+    /// Unsaved text is asked about last: saving or dropping it is done by the time the
+    /// next question could still be cancelled.
+    fn confirm_interrupted_agents(
+        &mut self,
+        quit: Continuation,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let agents = self.agents_quitting_interrupts();
+        if agents == 0 {
+            return self.confirm_unsaved(UnsavedScope::All, quit, window, cx);
+        }
+        let confirm = DangerConfirm::new(
+            t!("actions.quit_agents.title"),
+            if agents == 1 {
+                t!("actions.quit_agents.description.one", count = agents)
+            } else {
+                t!("actions.quit_agents.description.other", count = agents)
+            },
+            t!("actions.quit_agents.quit"),
+        );
         let quit = std::cell::Cell::new(Some(quit));
         confirm_danger(
             cx.weak_entity(),

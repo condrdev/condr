@@ -2,16 +2,21 @@
 //! starting it detached through its Supervisor (ADR 0058) when nothing answers there.
 
 use crate::{ClientConnection, Endpoint, EndpointStream, default_socket_path};
-use std::fs::{self, OpenOptions};
+use condr_core::protocol::{AdminRequest, Answer, ServerMessage};
+use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 #[cfg(not(windows))]
 use std::process::{Command, Stdio};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 #[cfg(windows)]
 use windows_spawn::{Command, CreationFlags, SpawnOptions, Stdio};
+
+/// How long starting a Server waits for one that is shutting down: it ends its Panes'
+/// programs and writes its Snapshot first.
+const SHUTDOWN_WAIT: Duration = Duration::from_secs(10);
 
 /// What starting this machine's Server passes it: the socket it answers on, the TCP
 /// address and Peer-to-peer it also takes, and where it keeps its Snapshot.
@@ -131,17 +136,82 @@ pub fn ensure_server_from(launch: &ServerLaunch, executable: &Path) -> io::Resul
     spawn_server(launch, executable)
 }
 
-/// The local endpoint when a compatible Server already answers there.
+/// The local endpoint when a compatible Server already answers there. One that was asked to
+/// stop, as a quitting GUI asks it (ADR 0111), answers nothing and still holds its bind
+/// lock, which a Server started now would lose to it, so its end is waited for.
 fn running_endpoint(launch: &ServerLaunch) -> io::Result<Option<Endpoint>> {
     let endpoint = launch.endpoint();
-    if let Ok(stream) = endpoint.connect() {
-        match probe_protocol(stream) {
-            Ok(()) => return Ok(Some(endpoint)),
-            Err(error) if error.kind() == io::ErrorKind::InvalidData => return Err(error),
-            Err(_) => {}
+    let deadline = Instant::now() + SHUTDOWN_WAIT;
+    loop {
+        if let Ok(stream) = endpoint.connect() {
+            match probe_protocol(stream) {
+                Ok(()) => return Ok(Some(endpoint)),
+                Err(error) if error.kind() == io::ErrorKind::InvalidData => return Err(error),
+                Err(_) => {}
+            }
         }
+        let held = acquire_local_bind_lock(&launch.socket_path)
+            .is_err_and(|error| error.kind() == io::ErrorKind::AddrInUse);
+        if !held || Instant::now() >= deadline {
+            return Ok(None);
+        }
+        thread::sleep(Duration::from_millis(50));
     }
-    Ok(None)
+}
+
+/// Asks the Server at `endpoint` to stop and returns once it agreed; it then ends its
+/// Panes and writes its Snapshot on its own.
+pub fn stop_server(endpoint: &Endpoint) -> io::Result<()> {
+    let (mut stream, welcome) = ClientConnection::welcome(endpoint.connect()?, "condr-stop")?;
+    match ClientConnection::call_welcomed(&mut stream, &welcome, AdminRequest::StopServer(()))? {
+        Answer::StopServer {
+            outcome: Ok(()), ..
+        } => Ok(()),
+        // As a refusal read before Calls.
+        Answer::StopServer {
+            outcome: Err(failure),
+            ..
+        } => Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!(
+                "unexpected stop response: {:?}",
+                ServerMessage::Error {
+                    message: failure.message
+                }
+            ),
+        )),
+        _ => unreachable!("a Call is answered as its own method"),
+    }
+}
+
+/// Takes the lock a Server holds from before it binds `path` until it has shut down, or
+/// fails with `AddrInUse` while one does.
+pub fn acquire_local_bind_lock(path: &Path) -> io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.read(true).write(true).create(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(0o600);
+    }
+    let lock = options.open(local_bind_lock_path(path))?;
+    match lock.try_lock() {
+        Ok(()) => Ok(lock),
+        Err(std::fs::TryLockError::WouldBlock) => Err(io::Error::new(
+            io::ErrorKind::AddrInUse,
+            format!(
+                "Condr server is already starting or running at {}",
+                path.display()
+            ),
+        )),
+        Err(std::fs::TryLockError::Error(error)) => Err(error),
+    }
+}
+
+fn local_bind_lock_path(path: &Path) -> PathBuf {
+    let mut lock_path = path.as_os_str().to_os_string();
+    lock_path.push(".bind.lock");
+    PathBuf::from(lock_path)
 }
 
 fn spawn_server(launch: &ServerLaunch, server_executable: &Path) -> io::Result<Endpoint> {

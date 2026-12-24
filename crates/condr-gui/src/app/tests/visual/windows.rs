@@ -1,6 +1,7 @@
 //! Detached windows (ADR 0043): each test opens a second window of the same Client.
 
 use super::dock::create_workspace;
+use super::layout::agent_changed;
 use super::*;
 use crate::app::window_view::WindowScope;
 use gpui_kit::AnyWindowHandle;
@@ -567,4 +568,75 @@ fn a_tab_dragged_out_of_its_window_opens_at_the_cursor() {
     let main_origin = window.update(|window, _| window.bounds().origin);
     let opened_origin = detached.update(|window, _| window.bounds().origin);
     assert_eq!(opened_origin, main_origin + outside);
+}
+
+/// ADR 0111: quitting leaves this machine's Server running unless Settings says otherwise.
+#[test]
+fn quitting_stops_the_local_server_only_when_nothing_keeps_running() {
+    let _serial_guard = acquire_visual_test_lock();
+    let (server, endpoint) = start_server();
+
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (_view, _window, server) = connected_condr_with(&mut cx, server, endpoint.clone());
+    cx.quit();
+    condr_host::probe_server(&endpoint).expect("the Server outlives the GUI by default");
+
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, mut server) = connected_condr_with(&mut cx, server, endpoint);
+    window.update(|_, cx| {
+        view.update(cx, |this, cx| this.set_keep_running_after_quit(false, cx));
+    });
+    cx.quit();
+    // Joined without `TestServer::stop`: only the quit can have ended it.
+    let stopped = server.thread.take().unwrap();
+    let deadline = Instant::now() + TEST_TIMEOUT;
+    while !stopped.is_finished() {
+        assert!(Instant::now() < deadline, "quitting stops the Server");
+        std::thread::sleep(TEST_POLL_INTERVAL);
+    }
+    stopped.join().unwrap().unwrap();
+}
+
+#[test]
+fn closing_the_main_window_asks_about_agents_it_would_interrupt() {
+    let _serial_guard = acquire_visual_test_lock();
+    let root = TestDirectory::new("quit-agents");
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let (_, _, pane_id) = create_workspace(window, &view, &root);
+    let agent = |state| {
+        Some(AgentSnapshot {
+            session_id: None,
+            kind: AgentKind::Claude,
+            state,
+            detail: None,
+        })
+    };
+    let has_dialog =
+        |window: &mut VisualTestContext| window.update(|window, cx| window.has_active_dialog(cx));
+
+    agent_changed(window, &view, pane_id, agent(AgentState::Working));
+    assert!(
+        window.simulate_close(),
+        "an Agent that keeps running is not asked about"
+    );
+
+    window.update(|_, cx| {
+        view.update(cx, |this, cx| this.set_keep_running_after_quit(false, cx));
+    });
+    for state in [AgentState::Working, AgentState::Blocked] {
+        agent_changed(window, &view, pane_id, agent(state));
+        assert!(!window.simulate_close());
+        draw(window);
+        assert!(has_dialog(window), "{state:?} is asked about");
+        window.simulate_keystrokes("escape");
+        draw(window);
+        assert!(!has_dialog(window), "cancelling stays");
+    }
+
+    agent_changed(window, &view, pane_id, agent(AgentState::Idle));
+    assert!(window.simulate_close(), "an idle Agent resumes later");
 }

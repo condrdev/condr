@@ -21,8 +21,8 @@ pub use endpoint::{
     default_socket_path, load_saved_servers, redeem_code, save_saved_servers,
 };
 pub use local_server::{
-    ServerLaunch, default_snapshot_path, ensure_local_server, ensure_server, ensure_server_from,
-    probe_server, resolve_server_executable, server_log_stem, set_server_executable,
-    stable_endpoint_id,
+    ServerLaunch, acquire_local_bind_lock, default_snapshot_path, ensure_local_server,
+    ensure_server, ensure_server_from, probe_server, resolve_server_executable, server_log_stem,
+    set_server_executable, stable_endpoint_id, stop_server,
 };
 pub use ssh::SshEndpoint;

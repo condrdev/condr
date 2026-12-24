@@ -9,7 +9,7 @@ Condr splits the runtime and the graphical interface into two processes. The Ser
 
 - **One Server per machine**: the Server always listens on a private local socket (a named pipe on Windows). When `[server] listen` is configured, it opens an additional TCP port for Direct connections; when Peer-to-peer is enabled, it accepts Peer-to-peer connections as well. All entry points access the same Session.
 - **Shared binary for Server and CLI**: `condr server …` manages the Server; all other subcommands connect to the Server as clients.
-- **Separate window Client**: on startup, `condr-gui` probes the local Server first. If no Server responds, it launches one in the background through a small Supervisor process that restarts the Server if it crashes. Closing the window only disconnects; the Server, terminals and Agents continue running.
+- **Separate window Client**: on startup, `condr-gui` probes the local Server first. If no Server responds, it launches one in the background through a small Supervisor process that restarts the Server if it crashes. Closing the window only disconnects; the Server, terminals and Agents continue running unless the app is [set to stop them on quit](/docs/start/install/#stop-on-quit).
 - **Single desktop app instance**: on startup, the desktop app locks `condr.lock` in the runtime directory. If the lock is already held, the new instance exits immediately.
 
 ## Crate structure

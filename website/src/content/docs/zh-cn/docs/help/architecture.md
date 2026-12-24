@@ -9,7 +9,7 @@ Condr 将运行时与图形界面拆分为两个进程。Server 托管终端、A
 
 - **每台机器一个 Server**：Server 始终监听本机私有 socket（Windows 上为命名管道）。配置 `[server] listen` 后，Server 额外监听一个 TCP 端口接受 Direct 连接；启用 Peer-to-peer 后，同时接受 Peer-to-peer 连接。所有入口访问同一个 Session。
 - **Server 与 CLI 共用二进制**：`condr server …` 管理 Server，其余子命令均作为客户端连接 Server。
-- **独立的窗口客户端**：`condr-gui` 启动时优先检测本机 Server。未检测到响应时，通过小型 Supervisor 进程在后台启动 Server；Server 崩溃后由 Supervisor 重新启动。关闭窗口仅断开连接，Server、终端与 Agent 保持运行。
+- **独立的窗口客户端**：`condr-gui` 启动时优先检测本机 Server。未检测到响应时，通过小型 Supervisor 进程在后台启动 Server；Server 崩溃后由 Supervisor 重新启动。关闭窗口仅断开连接，Server、终端与 Agent 保持运行，除非已将桌面应用设为[退出时停止](/zh-cn/docs/start/install/#退出时停止)。
 - **桌面应用单实例**：桌面应用启动时锁定运行时目录下的 `condr.lock`。锁已被占用时，新启动的实例直接退出。
 
 ## Crate 结构

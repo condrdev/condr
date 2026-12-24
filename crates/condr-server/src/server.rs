@@ -94,7 +94,7 @@ use workspace_git::*;
 pub use agents::refresh_skill;
 pub use config::{ServerConfig, save_listen, save_p2p};
 pub use local::{
-    not_running, restart_server, restart_server_from, server_admin, server_status, stop_server,
+    not_running, restart_server, restart_server_from, server_admin, server_status,
     wait_for_shutdown,
 };
 

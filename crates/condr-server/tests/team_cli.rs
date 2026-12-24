@@ -175,7 +175,7 @@ impl Server {
 
 impl Drop for Server {
     fn drop(&mut self) {
-        let _ = condr_server::stop_server(&self.endpoint);
+        let _ = condr_host::stop_server(&self.endpoint);
         let deadline = Instant::now() + Duration::from_secs(10);
         while self.child.try_wait().ok().flatten().is_none() && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(20));

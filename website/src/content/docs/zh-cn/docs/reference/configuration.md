@@ -66,6 +66,7 @@ appearance = "dark"
 language = "zh-CN"
 notifications = true
 keep_awake = false
+keep_running_after_quit = true
 fps_monitor = false
 ```
 
@@ -75,6 +76,7 @@ fps_monitor = false
 | `language` | `en` / `zh-CN` | 不设 | 界面语言。不设时跟随系统首选语言：简体中文显示中文，其余显示英文；无效值视同不设。 |
 | `notifications` | bool | `true` | 系统通知开关，涵盖 Agent 工作完成或需要处理、程序请求通知（OSC 9 或 777）以及未查看的 Pane 中长命令结束 |
 | `keep_awake` | bool | `false` | 保持屏幕常亮并阻止系统因空闲休眠 |
+| `keep_running_after_quit` | bool | `true` | 退出桌面应用后，本机 Server 及其终端与 Agent 继续运行；设为 `false` 时随退出一并停止 |
 | `fps_monitor` | bool | `false` | 在界面叠加显示实时帧率与资源占用 |
 | `editor` | string | 空 | 上次通过 **在 … 中打开**（Open in）使用的编辑器名称，作为默认编辑器（由 Condr 自动维护） |
 

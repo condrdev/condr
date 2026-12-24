@@ -51,7 +51,7 @@ mobile/              # the Companion's apps: ios/ (SwiftUI; `project.yml` is the
 assets/              # one copy of everything the GUI, packaging, README and website share: brand/ (logo and its generated icons), agents/ (agent CLI marks), screenshots/
 ```
 
-Closing the GUI only disconnects. The server, PTYs, agents and Session keep running; reopening the GUI reconnects to the existing local server first. Stopping the server is an explicit action.
+Closing the GUI only disconnects. The server, PTYs, agents and Session keep running; reopening the GUI reconnects to the existing local server first. Stopping the server is an explicit action, or what quitting does to this machine's server once the person turns off `[client] keep_running_after_quit` (ADR 0111).
 
 ### Website (`website/`)
 
@@ -88,7 +88,7 @@ script/isolated/isolated.sh start   # a Server and GUI from target/debug, apart 
 ## Architecture principles
 
 - The GUI only orchestrates and renders; the conversation/tool loop belongs to the embedded agent CLI subprocess.
-- The server is the sole owner of Session, PTY, VT, agent and Git/worktree runtime; local and remote GUI features use the same protocol. On reconnect a client first fetches the authoritative Server/Session structure snapshot and each Pane's live terminal view, then subscribes to incremental events. Closing the GUI never stops the server or its children.
+- The server is the sole owner of Session, PTY, VT, agent and Git/worktree runtime; local and remote GUI features use the same protocol. On reconnect a client first fetches the authoritative Server/Session structure snapshot and each Pane's live terminal view, then subscribes to incremental events. Closing the GUI never stops the server or its children unless the person asked for that on this machine (ADR 0111).
 - Stay light: no webview, no unnecessary dependencies.
 - Modules within a crate follow `docs/code-organization.md`: which module owns what, where a new piece goes, and where its tests live. Read it before adding a module or a Server request; a request is answered by its domain's module, never inside the connection's `handle_client` match.
 - GUI sizes: a length that text flows into (row heights, label widths, indents, menu widths) is `rems`, so it follows the interface font; pure geometry (hairlines, drag handles, icon slots, widths the user dragged, insets that mirror platform or Kit pixel constants, Dock pixel arithmetic) is `px`. Both are logical pixels; DPI scaling is GPUI's.

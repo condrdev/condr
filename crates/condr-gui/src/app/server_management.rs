@@ -9,6 +9,7 @@ pub(in crate::app) use add_device::AddDeviceWay;
 pub(in crate::app) use dialogs::EditField;
 
 use super::*;
+use condr_core::AgentState;
 
 pub(super) enum ConnectionInstallError {
     Unavailable(String),
@@ -34,6 +35,61 @@ impl Condr {
         connection.reconnect_deadline = Some(Instant::now() + RESTART_RECONNECT_TIMEOUT);
         self.server_admin(key, AdminRequest::RestartServer(()));
         cx.notify();
+    }
+
+    pub(in crate::app) fn set_keep_running_after_quit(
+        &mut self,
+        enabled: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self.keep_running_after_quit != enabled {
+            self.keep_running_after_quit = enabled;
+            self.save_keep_running_after_quit(cx);
+            cx.notify();
+        }
+    }
+
+    /// This machine's Agents that are working or wait for their person.
+    pub(super) fn local_agents_at_work(&self) -> usize {
+        self.connections
+            .iter()
+            .filter(|connection| matches!(connection.endpoint, Endpoint::Local(_)))
+            .flat_map(|connection| connection.model.agents().values())
+            .filter(|agent| matches!(agent.state, AgentState::Working | AgentState::Blocked))
+            .count()
+    }
+
+    /// The Agents at work that quitting stops, which it asks about.
+    pub(super) fn agents_quitting_interrupts(&self) -> usize {
+        if self.keep_running_after_quit {
+            0
+        } else {
+            self.local_agents_at_work()
+        }
+    }
+
+    /// Stops this machine's Server, whoever started it, unless Settings keeps it running
+    /// (ADR 0111). Waits up to two seconds for it to agree; it shuts down on its own.
+    pub(super) fn stop_server_before_quit(&self) {
+        if self.keep_running_after_quit {
+            return;
+        }
+        let Some(endpoint) = self
+            .connections
+            .iter()
+            .map(|connection| &connection.endpoint)
+            .find(|endpoint| matches!(endpoint, Endpoint::Local(_)))
+            .cloned()
+        else {
+            return;
+        };
+        let (answer, answered) = std::sync::mpsc::channel();
+        thread::spawn(move || answer.send(condr_host::stop_server(&endpoint)));
+        match answered.recv_timeout(Duration::from_secs(2)) {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => tracing::warn!("the Server was not stopped on quit: {error}"),
+            Err(_) => tracing::warn!("the Server did not answer the stop on quit"),
+        }
     }
 
     pub(super) fn clear_restart(&mut self, key: ConnectionKey) {

@@ -2489,6 +2489,22 @@ fn the_settings_search_covers_the_picked_device_while_it_is_connected() {
     assert_eq!(workspaces(window), 2);
     assert!(found(window, "color scheme").contains(&"Dark colors".into()));
 
+    // Only this machine's page says what outlives the GUI (ADR 0111).
+    let keep_running = rust_i18n::t!("settings.general.keep_running");
+    assert_eq!(found(window, &keep_running), [keep_running.as_ref()]);
+    let local = window.update(|_, cx| {
+        view.update(cx, |this, _| {
+            let ssh = Endpoint::Ssh(condr_host::SshEndpoint::parse("ssh://elsewhere").unwrap());
+            std::mem::replace(&mut this.connection_mut(1).unwrap().endpoint, ssh)
+        })
+    });
+    assert!(found(window, &keep_running).is_empty());
+    window.update(|_, cx| {
+        view.update(cx, |this, _| {
+            this.connection_mut(1).unwrap().endpoint = local
+        });
+    });
+
     window.update(|_, cx| {
         view.update(cx, |this, _| {
             this.connection_mut(1).unwrap().status = ConnectionStatus::Disconnected;

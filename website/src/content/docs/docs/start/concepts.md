@@ -30,7 +30,7 @@ Device (computer or virtual machine, holds a unique Ed25519 key)
 
 | Entity | Responsibility and lifecycle |
 | :--- | :--- |
-| Device and Server | Each computer running Condr is a Device with a unique device key. One Server (`condr server`) runs per machine; closing a client does not stop the Server. |
+| Device and Server | Each computer running Condr is a Device with a unique device key. One Server (`condr server`) runs per machine; closing a client does not stop the Server, unless the desktop app is [set to stop it on quit](/docs/start/install/#stop-on-quit). |
 | Session | Layout structure maintained by the Server, including Workspaces, Tabs, Panes, and focus state. Changes are saved to the Session Snapshot and restored with Agent Conversation references after a Server restart. |
 | Workspace | Project container anchored to a unique absolute Root Directory. Closing a Workspace stops its terminals without deleting files on disk or any Git Worktree. |
 | Managed Worktree | Isolated Git Worktree created by Condr and associated with its parent repository, opened as its own Workspace. |

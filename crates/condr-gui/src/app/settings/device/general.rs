@@ -71,11 +71,7 @@ pub(in crate::app) fn general_page(
                     .description(message!("settings.general.shell_integration_description")),
                 ),
         )
-        .group(
-            SettingsGroup::new()
-                .title(message!("settings.general.startup"))
-                .item(autostart_item(this, settings, cx)),
-        )
+        .group(startup_group(this, settings, cx))
         // Restart is the Device's own lifecycle, so it lives here for good, apart from
         // the read-only Status; Connections repeats it only while a change waits for it.
         .group(
@@ -99,12 +95,34 @@ pub(in crate::app) fn autostart_registered() -> bool {
     condr_host::autostart::registered().is_ok_and(|path| path.is_some())
 }
 
-/// The switch for this machine's Autostart. Another Device's is its own login item,
-/// which no message reaches, so its page says how to change it there.
-fn autostart_item(this: &SettingsView, settings: &Entity<SettingsView>, cx: &App) -> SettingRow {
+/// When the Device's Server starts and, on this machine, whether it outlives the GUI (ADR
+/// 0111): the GUI only ever stops the Server beside it.
+fn startup_group(this: &SettingsView, settings: &Entity<SettingsView>, cx: &App) -> SettingsGroup {
     let local = this
         .selected_connection(cx, |c| matches!(c.endpoint, Endpoint::Local(_)))
         .unwrap_or(false);
+    let group = SettingsGroup::new()
+        .title(message!("settings.general.startup"))
+        .item(autostart_item(local, settings));
+    if !local {
+        return group;
+    }
+    group.item(SettingRow::new(
+        message!("settings.general.keep_running"),
+        condr_switch(
+            &this.owner,
+            "keep-running-after-quit",
+            t!("settings.general.keep_running"),
+            true,
+            |condr| condr.keep_running_after_quit,
+            |condr, enabled, cx| condr.set_keep_running_after_quit(enabled, cx),
+        ),
+    ))
+}
+
+/// The switch for this machine's Autostart. Another Device's is its own login item,
+/// which no message reaches, so its page says how to change it there.
+fn autostart_item(local: bool, settings: &Entity<SettingsView>) -> SettingRow {
     if !local {
         return SettingRow::new(autostart_title(), |_, cx| {
             div()

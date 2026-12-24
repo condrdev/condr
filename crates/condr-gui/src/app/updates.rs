@@ -5,7 +5,6 @@
 use super::*;
 use crate::i18n::{Message, message};
 use crate::widgets::dialogs::{DangerConfirm, confirm_danger};
-use condr_core::AgentState;
 use condr_core::update::{self, Package};
 use futures_lite::AsyncReadExt as _;
 use gpui_kit::http_client::{AsyncBody, HttpClient, Response};
@@ -573,13 +572,8 @@ impl Condr {
         let Some(path) = self.updates.ready_package() else {
             return;
         };
-        let busy = self
-            .connections
-            .iter()
-            .filter(|c| matches!(c.endpoint, Endpoint::Local(_)))
-            .flat_map(|c| c.model.agents().values())
-            .any(|agent| matches!(agent.state, AgentState::Working | AgentState::Blocked));
-        if !(cfg!(windows) && busy) {
+        // Quitting asks about them itself when it stops them (ADR 0111).
+        if !(cfg!(windows) && self.keep_running_after_quit && self.local_agents_at_work() > 0) {
             return self.quit_into_installer(path, window, cx);
         }
         let confirm = DangerConfirm {
