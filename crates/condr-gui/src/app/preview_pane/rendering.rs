@@ -403,18 +403,18 @@ impl Condr {
         }
     }
 
-    /// Rendered draws the Editor's text, saved or not (ADR 0045): an unsaved SVG is
-    /// decoded from it rather than from the file's answer.
-    pub(in crate::app) fn feed_unsaved_svg(
+    /// Rendered draws the Editor's text, saved or not (ADR 0045): an SVG switched back
+    /// from its text is decoded from the Editor rather than from the file's answer.
+    pub(in crate::app) fn feed_editor_svg(
         &mut self,
         image_key: ImageKey,
         text: String,
         cx: &mut Context<Self>,
     ) {
         // No answer has this generation, so the file's next answer replaces the drawing.
-        const UNSAVED: u64 = u64::MAX;
-        self.preview_pane.images.feed(&image_key, UNSAVED);
-        self.decode_image(image_key, UNSAVED, text.into_bytes(), ImageFormat::Svg, cx);
+        const EDITOR: u64 = u64::MAX;
+        self.preview_pane.images.feed(&image_key, EDITOR);
+        self.decode_image(image_key, EDITOR, text.into_bytes(), ImageFormat::Svg, cx);
     }
 
     /// Decodes `bytes` off the main thread and shows them, unless they are what is shown.

@@ -162,6 +162,19 @@ pub(super) struct FileEditor {
     pub(super) marks: change_marks::ChangeMarks,
 }
 
+impl FileEditor {
+    /// Gives the rendered Markdown the file's new text, keeping where it was read.
+    fn update_markdown(&self, text: &str, cx: &mut App) {
+        let Some(markdown) = &self.markdown else {
+            return;
+        };
+        let list = markdown.read(cx).list_state();
+        self.markdown_scroll
+            .set(Some((list.item_count(), list.logical_scroll_top())));
+        markdown.update(cx, |state, cx| state.set_text(text, cx));
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum FileViewContent {
     Loading,
@@ -367,13 +380,14 @@ impl Condr {
                         if let Some(editor) = this.preview_pane.editors.get_mut(&(key, pane_id)) {
                             editor.source = source;
                             // Rendered draws the Editor's text, saved or not (ADR 0045).
-                            if !source && editor.dirty {
+                            // Not only while `dirty`: a save or an undo clears that.
+                            if !source {
                                 let text = editor.state.read(cx).value();
-                                if let Some(markdown) = &editor.markdown {
-                                    markdown.update(cx, |state, cx| state.set_text(&text, cx));
+                                if editor.markdown.is_some() {
+                                    editor.update_markdown(&text, cx);
                                 } else if rendering == Some(Rendering::Svg) {
                                     let image = (key, workspace_id, toggle_path.clone());
-                                    this.feed_unsaved_svg(image, text.to_string(), cx);
+                                    this.feed_editor_svg(image, text.to_string(), cx);
                                 }
                             }
                             cx.notify();
@@ -592,12 +606,8 @@ impl Condr {
         let rendering = rendering_for(&shown_path).filter(|_| content == FileViewContent::Text);
         match (&editor.markdown, rendering) {
             // An agent editing the file the Pane shows: the view keeps where it was read.
-            (Some(markdown), Some(Rendering::Markdown)) if text_to_text => {
-                let list = markdown.read(cx).list_state();
-                editor
-                    .markdown_scroll
-                    .set(Some((list.item_count(), list.logical_scroll_top())));
-                markdown.update(cx, |state, cx| state.set_text(&text, cx));
+            (Some(_), Some(Rendering::Markdown)) if text_to_text => {
+                editor.update_markdown(&text, cx);
             }
             (_, Some(Rendering::Markdown)) => {
                 editor.markdown_scroll.set(None);

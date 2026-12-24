@@ -859,6 +859,174 @@ fn preview_pane_saves_edits_and_never_drops_unsaved_text() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// Preview draws the Editor's text whenever Source is left (ADR 0045), a save or an undo
+/// having cleared the unsaved mark included, and keeps where the reader was.
+#[test]
+fn preview_draws_the_editors_text_after_a_save_or_an_undo() {
+    let _serial_guard = acquire_visual_test_lock();
+    let root = std::env::temp_dir().join(format!(
+        "condr-gui-rendered-edit-{}-{:?}",
+        std::process::id(),
+        std::thread::current().id()
+    ));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let paragraphs = |count: usize| {
+        (0..count)
+            .map(|n| format!("Paragraph {n}.\n\n"))
+            .collect::<String>()
+    };
+    let svg = |width: u32| {
+        format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="5"></svg>"#)
+    };
+    std::fs::write(root.join("plan.md"), paragraphs(200)).unwrap();
+    std::fs::write(root.join("logo.svg"), svg(4)).unwrap();
+
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    window.update(|window, cx| _ = window.draw(cx));
+    let button = window.debug_bounds("open-project").unwrap();
+    window.simulate_click(button.center(), Modifiers::default());
+    let selected_root = root.clone();
+    window.simulate_path_prompt_response(move |_| Some(vec![selected_root]));
+    assert!(wait_until(window, |window| {
+        window.read(|app| {
+            view.read(app)
+                .connection(1)
+                .unwrap()
+                .view_workspace
+                .is_some()
+        })
+    }));
+    let workspace_id =
+        window.read(|app| view.read(app).active_session().unwrap().workspaces()[0].id());
+    // Shows a file and hands back its Pane and Editor once it can be edited.
+    let show = |window: &mut VisualTestContext, path: &str| {
+        window.update(|window, cx| {
+            view.update(cx, |this, cx| {
+                this.show_file_on(1, workspace_id, path.into(), window, cx);
+            });
+        });
+        let mut shown = None;
+        assert!(
+            wait_until(window, |window| {
+                window.update(|window, cx| _ = window.draw(cx));
+                shown = window.read(|app| {
+                    let editors = &view.read(app).preview_pane.editors;
+                    editors.iter().find_map(|((_, pane_id), editor)| {
+                        let (file, _) = editor.shown.as_ref()?;
+                        (editor.version.is_some() && file == path)
+                            .then(|| (*pane_id, editor.state.clone()))
+                    })
+                });
+                shown.is_some()
+            }),
+            "the Preview Pane should show {path}"
+        );
+        shown.unwrap()
+    };
+    let switch = |window: &mut VisualTestContext, selector: &'static str| {
+        window.update(|window, cx| _ = window.draw(cx));
+        let button = window.debug_bounds(selector).unwrap();
+        window.simulate_click(button.center(), Modifiers::default());
+        window.run_until_parked();
+        window.update(|window, cx| _ = window.draw(cx));
+    };
+    let write = |window: &mut VisualTestContext,
+                 editor: &Entity<gpui_kit::component::input::EditorState>,
+                 text: String| {
+        window.update(|window, cx| {
+            editor.update(cx, |state, cx| {
+                let end = state.value().len();
+                state.set_selected_range(0..end, cx);
+                state.replace(text, window, cx);
+            });
+        });
+        window.run_until_parked();
+    };
+    let dirty = |window: &mut VisualTestContext| {
+        window.read(|app| view.read(app).preview_pane.has_unsaved())
+    };
+    let save = |window: &mut VisualTestContext, pane_id: PaneId| {
+        window.update(|window, cx| {
+            view.update(cx, |this, cx| this.save_file(1, pane_id, None, window, cx));
+        });
+        assert!(wait_until(window, |window| !dirty(window)));
+    };
+
+    let (pane_id, editor) = show(window, "plan.md");
+    let markdown = window.read(|app| {
+        let editor = &view.read(app).preview_pane.editors[&(1, pane_id)];
+        editor.markdown.clone().expect("plan.md renders")
+    });
+    let list = window.read(|app| markdown.read(app).list_state().clone());
+    let blocks = |window: &mut VisualTestContext, count: usize| {
+        wait_until(window, |window| {
+            window.update(|window, cx| _ = window.draw(cx));
+            list.item_count() == count
+        })
+    };
+    assert!(blocks(window, 200));
+    list.scroll_to(gpui_kit::ListOffset {
+        item_ix: 120,
+        offset_in_item: px(0.),
+    });
+    window.update(|window, cx| _ = window.draw(cx));
+
+    switch(window, "file-view-source");
+    write(window, &editor, paragraphs(202));
+    assert!(dirty(window));
+    switch(window, "file-view-rendered");
+    assert!(blocks(window, 202), "Preview should draw unsaved text");
+    assert_eq!(
+        list.logical_scroll_top().item_ix,
+        120,
+        "switching back should keep where the reader was"
+    );
+
+    switch(window, "file-view-source");
+    write(window, &editor, paragraphs(200));
+    assert!(
+        !dirty(window),
+        "back to the file's text, nothing is unsaved"
+    );
+    switch(window, "file-view-rendered");
+    assert!(blocks(window, 200), "Preview should drop the undone text");
+
+    switch(window, "file-view-source");
+    write(window, &editor, paragraphs(201));
+    save(window, pane_id);
+    switch(window, "file-view-rendered");
+    assert!(blocks(window, 201), "Preview should draw the saved text");
+    assert_eq!(list.logical_scroll_top().item_ix, 120);
+
+    // An SVG is drawn from the same text.
+    let (pane_id, editor) = show(window, "logo.svg");
+    let drawn_width = |window: &mut VisualTestContext, width: u32| {
+        wait_until(window, |window| {
+            window.update(|window, cx| _ = window.draw(cx));
+            window.read(|app| {
+                let images = &view.read(app).preview_pane.images;
+                matches!(images.get(&(1, workspace_id, "logo.svg".into())),
+                    Some(Ok(image)) if image.size.width == width)
+            })
+        })
+    };
+    assert!(drawn_width(window, 4));
+    for (width, saved) in [(7, false), (4, false), (9, true)] {
+        switch(window, "file-view-source");
+        write(window, &editor, svg(width));
+        if saved {
+            save(window, pane_id);
+        }
+        switch(window, "file-view-rendered");
+        assert!(drawn_width(window, width), "{width} wide, saved: {saved}");
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// The Files view creates, renames and deletes (ADR 0045): a new file opens in the
 /// Preview Pane, renaming its directory carries the Tab and its unsaved text along, a name
 /// already taken stays in its dialog with the reason, and Delete asks first.
