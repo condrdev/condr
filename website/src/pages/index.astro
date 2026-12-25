@@ -16,7 +16,7 @@ const tally = counts(session);
 
 const repo = "https://github.com/condrdev/condr";
 const app = (target: string) => `${repo}/releases/download/v${version}/condr-${version}-${target}`;
-const testflight = "https://testflight.apple.com/join/6qQE7Pbx";
+const appStore = "https://apps.apple.com/app/condr/id6822124264";
 const apk = `${repo}/releases/download/companion-v${companionVersion}/condr-companion-${companionVersion}.apk`;
 const install = { unix: "curl -fsSL https://condr.dev/install.sh | sh", windows: "irm https://condr.dev/install.ps1 | iex" };
 
@@ -163,7 +163,7 @@ const copyIcon = `<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5
     <div class="chapter-head">
       <h2 class="lit" data-lit>Your agents, in your pocket.</h2>
       <p>See what needs you and reply from anywhere. <span class="badge">Early preview</span></p>
-      <p class="links"><a href={testflight}>iPhone · TestFlight</a><a href={apk}>Android · APK</a></p>
+      <p class="links"><a href={appStore}>iPhone · App Store</a><a href={apk}>Android · APK</a></p>
     </div>
     <div class="phones">
       <figure><Image src={phoneWelcome} alt="The Companion's welcome page: Every agent, within reach, and a button to pair with your computer" widths={[400, 800]} sizes="(max-width: 760px) 70vw, 340px" /></figure>

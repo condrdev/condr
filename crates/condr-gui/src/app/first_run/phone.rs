@@ -31,12 +31,7 @@ pub(super) fn render(settings: &Entity<SettingsView>, cx: &App) -> AnyElement {
 pub(super) fn downloads() -> AnyElement {
     h_flex()
         .gap_2()
-        .child(download(
-            "companion-ios",
-            "iOS",
-            COMPANION_IOS,
-            "TestFlight",
-        ))
+        .child(download("companion-ios", "iOS", COMPANION_IOS, "App Store"))
         .child(download(
             "companion-android",
             "Android",

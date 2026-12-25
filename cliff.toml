@@ -19,7 +19,7 @@ body = """
 ## Update
 {% if version is starting_with("companion-v") %}
 - Android: install the APK below over the one you have; it keeps your pairings.
-- iPhone: TestFlight offers {{ version | trim_start_matches(pat="companion-v") }} once Apple has processed it.
+- iPhone: update from the [App Store](https://apps.apple.com/app/condr/id6822124264) once Apple has approved {{ version | trim_start_matches(pat="companion-v") }}.
 {% else %}
 Update the app and every Device's Server to {{ version | trim_start_matches(pat="v") }}.
 

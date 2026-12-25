@@ -3,7 +3,7 @@ title: 手机端
 description: iPhone 与 Android 手机端的系统要求、安装、配对、功能与限制，以及手机遗失处理
 ---
 
-手机版 Condr（iPhone 与 Android）用于查看所有已配对电脑上的 Agent，将需要处理的 Agent 置于最前，并支持打开任意 Pane 进行查看与回复。iPhone 版目前通过 TestFlight 公开测试；Android 版以 APK 形式在 GitHub 单独发布，首个正式版时上架 Google Play。
+手机版 Condr（iPhone 与 Android）用于查看所有已配对电脑上的 Agent，将需要处理的 Agent 置于最前，并支持打开任意 Pane 进行查看与回复。iPhone 版已在 App Store 上架；Android 版以 APK 形式在 GitHub 单独发布，首个正式版时上架 Google Play。
 
 ## 要求
 
@@ -14,10 +14,9 @@ description: iPhone 与 Android 手机端的系统要求、安装、配对、功
 
 ### iPhone
 
-1. 从 App Store 安装 [TestFlight](https://apps.apple.com/app/testflight/id899247664)。
-2. 在 iPhone 上打开 [Condr 测试邀请](https://testflight.apple.com/join/6qQE7Pbx)，轻点 **Accept**，然后轻点 **Install**。
+从 [App Store 安装 Condr](https://apps.apple.com/app/condr/id6822124264)。App 免费，在中国大陆和法国以外的地区提供；中国大陆正在备案中。
 
-新测试版发布后可在 TestFlight 中直接更新。每个测试版的有效期为 90 天，通常在到期前即会推出新版本。
+若已安装 TestFlight 测试版，请直接安装 App Store 版本将其覆盖：测试版不再更新。
 
 ### Android
 

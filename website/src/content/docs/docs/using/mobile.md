@@ -3,7 +3,7 @@ title: Mobile app
 description: Requirements, installation, pairing, features, limitations and lost phone handling for Condr on iPhone and Android
 ---
 
-Condr for iPhone and Android displays every Agent across paired computers, places Agents needing attention first, and opens any Pane to read and reply. The iPhone app is available in public beta on TestFlight; the Android app is distributed as a standalone APK on GitHub Releases and will move to Google Play with the first stable release.
+Condr for iPhone and Android displays every Agent across paired computers, places Agents needing attention first, and opens any Pane to read and reply. The iPhone app is available on the App Store; the Android app is distributed as a standalone APK on GitHub Releases and will move to Google Play with the first stable release.
 
 ## Requirements
 
@@ -14,10 +14,9 @@ Condr for iPhone and Android displays every Agent across paired computers, place
 
 ### iPhone
 
-1. Install [TestFlight](https://apps.apple.com/app/testflight/id899247664) from the App Store.
-2. Open the [Condr beta invitation](https://testflight.apple.com/join/6qQE7Pbx) on the iPhone, tap **Accept**, then tap **Install**.
+Install [Condr from the App Store](https://apps.apple.com/app/condr/id6822124264). It is free, and available in every region except France and mainland China, where the required filing is in progress.
 
-New beta builds update directly through TestFlight. Each beta build expires after 90 days, typically after a newer build has been published.
+If the TestFlight beta is installed, install the App Store version over it: the beta receives no further builds.
 
 ### Android
 

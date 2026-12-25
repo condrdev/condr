@@ -5,7 +5,7 @@ import { companionVersion, version } from "../version";
 const repo = "https://github.com/condrdev/condr";
 const release = `${repo}/releases/tag/v${version}`;
 const app = (target: string) => `${repo}/releases/download/v${version}/condr-${version}-${target}`;
-const testflight = "https://testflight.apple.com/join/6qQE7Pbx";
+const appStore = "https://apps.apple.com/app/condr/id6822124264";
 // The Companion's releases are its own, apart from the desktop's (ADR 0049).
 const apk = `${repo}/releases/download/companion-v${companionVersion}/condr-companion-${companionVersion}.apk`;
 
@@ -91,7 +91,7 @@ const commands = [
                     <span class="badge">Early preview</span>
                 </div>
                 <div class="download-stores">
-                    <a href={testflight}>iOS · TestFlight</a>
+                    <a href={appStore}>iOS · App Store</a>
                     <a href={apk}>Android · APK</a>
                 </div>
             </div>

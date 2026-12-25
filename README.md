@@ -84,7 +84,7 @@ Install it on your phone, then pair it with each computer running Condr:
 
 | Platform         | Install                                                                                   |
 | ---------------- | ----------------------------------------------------------------------------------------- |
-| iPhone (iOS 26+) | [TestFlight public beta](https://testflight.apple.com/join/6qQE7Pbx)                      |
+| iPhone (iOS 26+) | [App Store](https://apps.apple.com/app/condr/id6822124264)                                |
 | Android 10+      | APK from the [Companion releases](https://github.com/condrdev/condr/releases?q=companion) |
 
 See [Mobile app](https://condr.dev/docs/using/mobile/) in the docs for pairing.
