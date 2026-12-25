@@ -155,6 +155,24 @@ asks something unknown = unsupported (Unknown)
 }
 
 #[test]
+fn a_command_left_running_after_its_turn_is_told_until_it_ends() {
+    let mut chat = Chat::in_turn("t1");
+    let command = |id: &str, command: &str, status: &str| {
+        json!({
+            "type": "commandExecution", "id": id, "command": format!("/bin/zsh -lc '{command}'"),
+            "status": status, "commandActions": [],
+        })
+    };
+    chat.item("started", "t1", command("a", "make", "inProgress"));
+    chat.item("completed", "t1", command("a", "make", "completed"));
+    chat.item("started", "t1", command("b", "npm run dev", "inProgress"));
+    chat.completes("t1", "completed");
+    assert_eq!(chat.background, ["npm run dev"]);
+    chat.item("completed", "t1", command("b", "npm run dev", "failed"));
+    assert!(chat.background.is_empty());
+}
+
+#[test]
 fn an_enormous_output_goes_on_as_what_is_new() {
     let mut chat = Chat::in_turn("t1");
     let command = |status: &str, output: Value| {

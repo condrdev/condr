@@ -25,6 +25,8 @@ pub(super) struct Transcript {
     growing: HashMap<String, Growing>,
     /// The Requests that hold nothing up: a question in a message, and a plan.
     open: Vec<Entry>,
+    /// The commands that run, by their items' ids, which may outlive their Turn.
+    commands: Vec<(String, String)>,
     /// What a file change under way would change, for the approval that only names it.
     changes: HashMap<String, Vec<ToolDiff>>,
     /// The messages sent of which the conversation has not told yet.
@@ -139,6 +141,12 @@ impl Transcript {
 
     pub(super) fn turn(&self) -> Option<&str> {
         self.turn.as_ref().map(|turn| turn.id.as_str())
+    }
+
+    /// The commands that run on while no Turn is under way.
+    pub(super) fn left_running(&self) -> Vec<String> {
+        let commands = self.commands.iter().filter(|_| self.turn.is_none());
+        commands.map(|(_, command)| command.clone()).collect()
     }
 
     /// The threads of the subagents at work.
@@ -464,6 +472,12 @@ impl Transcript {
         running: bool,
         out: &mut Output,
     ) {
+        if matches!(item.kind, Kind::Command(_)) {
+            self.commands.retain(|(id, _)| *id != item.id);
+            if running {
+                self.commands.push((item.id.clone(), tool.title.clone()));
+            }
+        }
         if running {
             self.growing.insert(item.id.clone(), Growing::Shown);
             if !tool.diffs.is_empty() {

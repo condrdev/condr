@@ -170,6 +170,8 @@ struct AppServer {
     reported: Option<Settings>,
     /// It goes on by itself towards a goal.
     pursuing: bool,
+    /// What it said last that it left running.
+    background: Vec<String>,
 }
 
 impl AppServer {
@@ -201,6 +203,7 @@ impl AppServer {
             in_use: InUse::default(),
             reported: None,
             pursuing: false,
+            background: Vec::new(),
         }
     }
 
@@ -818,6 +821,11 @@ impl Adapter for AppServer {
                 };
                 self.answered(awaited, answer, out);
             }
+        }
+        let background = self.transcript.left_running();
+        if background != self.background {
+            self.background.clone_from(&background);
+            out.event(Event::Background(background));
         }
     }
 
