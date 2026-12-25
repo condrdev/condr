@@ -1,0 +1,62 @@
+name: Chat
+
+# Whether today's Claude Code and Codex still speak as a Chat expects (ADR 0115, "Tests"):
+# the newest of each runs scripted conversations with a fake model, with no account and no
+# cost, and what it says is compared with the recordings. A vendor's change is no fault of
+# the commit it is found on, so it warns and blocks nothing.
+on:
+  push:
+    branches: [main, worktree/chat-ui]
+    paths:
+      - 'crates/*/src/**/chat*'
+      - 'crates/*/src/**/chat*/**'
+      - 'crates/condr-server/tests/chat_recordings/**'
+      - 'proto/condr/v1/chat.proto'
+      - 'script/chat-e2e/**'
+      - '.github/workflows/chat.yml'
+  schedule:
+    - cron: '43 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chat-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  real-clis:
+    name: Real CLIs (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm install --global @anthropic-ai/claude-code@latest @openai/codex@latest
+      # Codex runs commands in a sandbox of user namespaces, which Ubuntu keeps from programs
+      # it does not know.
+      - if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Compare with the recordings
+        shell: bash
+        env:
+          PYTHONUTF8: 1
+        run: |
+          versions="$(claude --version), $(codex --version)"
+          echo "$versions"
+          python script/chat-e2e/chat_e2e.py check 2> failed.txt || {
+            cat failed.txt
+            echo "::warning title=Chat on ${{ runner.os }}::$versions: $(tail -n 1 failed.txt)"
+          }
