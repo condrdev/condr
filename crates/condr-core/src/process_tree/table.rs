@@ -13,6 +13,7 @@ pub(crate) fn process_table() -> System {
     system
 }
 
+/// A process, told from a later one given its PID by when it started.
 #[cfg(unix)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct OwnedProcess {

@@ -76,7 +76,7 @@ pub use paths::{
     config_directory, data_directory, log_directory, runtime_directory, state_directory,
 };
 #[cfg(feature = "runtime")]
-pub use process_tree::ProcessTree;
+pub use process_tree::{ProcessIdentity, ProcessTree, end_left_behind};
 pub use protocol::RunConfiguration;
 #[cfg(feature = "runtime")]
 pub use repository_commands::{COMMANDS_FILE, RepositoryCommands, commands_root};

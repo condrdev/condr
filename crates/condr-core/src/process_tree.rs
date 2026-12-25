@@ -2,6 +2,7 @@
 //! Unix, a Job on Windows. A shell killed alone leaves its children running, holding its
 //! output open, as a teardown's `docker compose` or a fetch's `ssh` would.
 
+mod ending;
 #[cfg(windows)]
 mod job;
 mod table;
@@ -11,6 +12,7 @@ use std::io::{self, Read as _};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
+pub use ending::{ProcessIdentity, end_left_behind};
 #[cfg(windows)]
 pub(crate) use job::Job;
 pub(crate) use table::*;
