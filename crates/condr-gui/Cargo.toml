@@ -18,6 +18,7 @@ test-support = [
     "condr-client/test-support",
     "dep:condr-server",
     "condr-server/store",
+    "condr-server/fake-agent",
 ]
 
 [dependencies]

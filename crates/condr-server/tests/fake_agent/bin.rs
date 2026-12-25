@@ -1,0 +1,231 @@
+//! Plays `claude` or `codex app-server` for the tests: it says what the recordings in
+//! `tests/chat_recordings/` say, with the ids, paths and words it is really sent, keeps a
+//! record as they do, and never runs a command or reaches a network (ADR 0115, "Tests").
+//!
+//! It is Codex when `app-server` is among its arguments or its file is named `codex`, and
+//! Claude Code otherwise. It wants a `CODEX_HOME` or `CLAUDE_CONFIG_DIR` of the test's own.
+//!
+//! A message picks what happens by its last words:
+//! - `scenario <name>`, a recording's name. Asked something, it takes any answer: one the
+//!   recording does not have goes on in the recording that has it. A message without a
+//!   scenario gets a short answer.
+//! - `misbehave <how>`: `silent` (no answer), `crash` (in the middle of a Turn), `orphan` (a
+//!   command in a session of its own, which outlives it), `unknown-frame`, `unknown-request`
+//!   and `not-json`.
+//!
+//! `CONDR_FAKE_AGENT` is how the whole process misbehaves, words with commas between:
+//! `no-handshake` (answers nothing), `signed-out` (as recorded), `refuse` (says so and ends),
+//! `old` (an old version), `stubborn` (goes on after SIGTERM, interrupts and the end of its
+//! input, for a minute).
+//!
+//! `CONDR_FAKE_AGENT_LOG` is a file it adds a line of JSON to for its start (`args`, `env`,
+//! `cwd`), each frame it is sent (`got`), a command it starts (`started`, its PID), a SIGTERM
+//! it is sent (`signal`) and its end (`exit`), each with its `pid`.
+
+mod agent;
+mod claude;
+mod codex;
+mod replay;
+
+use std::io::{BufRead as _, Write as _};
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+use agent::Agent;
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Cli {
+    Claude,
+    Codex,
+}
+
+impl Cli {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Claude => "claude",
+            Self::Codex => "codex",
+        }
+    }
+
+    /// The one that was recorded.
+    pub fn version(self) -> &'static str {
+        match self {
+            Self::Claude => "2.1.358",
+            Self::Codex => "0.177.4",
+        }
+    }
+
+    /// What a frame sent to the CLI is, in words both share: `message`, `steer`, `queue`,
+    /// `interrupt`, and for an answer `allow`, `always`, `deny` and so on. Any other request
+    /// is its own name.
+    pub fn kind(self, frame: &Value, busy: bool) -> String {
+        match self {
+            Self::Claude => claude::kind(frame, busy),
+            Self::Codex => codex::kind(frame),
+        }
+        .to_owned()
+    }
+
+    /// Whether a frame says that the conversation has a Turn under way, or has none.
+    pub fn busy(self, frame: &Value, conversation: Option<&str>) -> Option<bool> {
+        match self {
+            Self::Claude => {
+                (frame["subtype"] == "session_state_changed").then(|| frame["state"] != "idle")
+            }
+            Self::Codex => (frame["method"] == "thread/status/changed"
+                && frame["params"]["threadId"].as_str() == conversation)
+                .then(|| frame["params"]["status"]["type"] == "active"),
+        }
+    }
+}
+
+/// Adds a line to the test's log, if it wants one.
+pub fn note(mut line: Value) {
+    let Some(path) = std::env::var_os("CONDR_FAKE_AGENT_LOG") else {
+        return;
+    };
+    line["pid"] = std::process::id().into();
+    let file = std::fs::File::options()
+        .append(true)
+        .create(true)
+        .open(path);
+    file.and_then(|mut file| file.write_all(format!("{line}\n").as_bytes()))
+        .expect("the log of the fake agent can be written");
+}
+
+/// Ends the process, as the CLI does or as a test asked.
+pub fn leave(code: i32) -> ! {
+    note(json!({ "exit": code }));
+    std::process::exit(code)
+}
+
+/// A test asked for what no recording has. Nothing is made up for it.
+pub fn fail(why: &str) -> ! {
+    eprintln!("fake-agent: {why}");
+    note(json!({ "failed": why }));
+    leave(70)
+}
+
+/// A command as one that leaves its CLI's process tree and session, for two minutes at most.
+fn orphan() {
+    #[cfg(unix)]
+    {
+        nix::unistd::setsid().expect("a session of its own");
+        // Its parent keeps SIGTERM waiting, and a child inherits that.
+        let signals = nix::sys::signal::SigSet::all();
+        signals.thread_unblock().expect("SIGTERM ends it");
+    }
+    std::thread::sleep(Duration::from_secs(120));
+}
+
+const ORPHAN: &str = "fake-agent-orphan";
+
+#[allow(clippy::zombie_processes)] // It is to outlive this process.
+pub fn start_orphan() {
+    let mut command = Command::new(std::env::current_exe().expect("its own path"));
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        command.creation_flags(0x0000_0208); // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+    }
+    let child = command
+        .arg(ORPHAN)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("itself again");
+    #[cfg(unix)]
+    {
+        let pid = nix::unistd::Pid::from_raw(child.id() as i32);
+        while nix::unistd::getsid(Some(pid)) != Ok(pid) {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+    note(json!({ "started": child.id() }));
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).is_some_and(|arg| arg == ORPHAN) {
+        return orphan();
+    }
+    let named_codex = Path::new(&args[0])
+        .file_stem()
+        .is_some_and(|name| name == "codex");
+    let cli = if named_codex || args.iter().any(|arg| arg == "app-server") {
+        Cli::Codex
+    } else {
+        Cli::Claude
+    };
+    note(json!({
+        "args": args,
+        "env": std::env::vars().collect::<std::collections::BTreeMap<_, _>>(),
+        "cwd": std::env::current_dir().expect("a working directory"),
+    }));
+    let misbehaves = std::env::var("CONDR_FAKE_AGENT").unwrap_or_default();
+    let misbehaves: Vec<String> = misbehaves.split(',').map(str::to_owned).collect();
+    let is = |how: &str| misbehaves.iter().any(|word| word == how);
+    let version = if is("old") { "0.1.0" } else { cli.version() };
+    if args
+        .iter()
+        .any(|arg| arg == "--version" || arg == "-v" || arg == "-V")
+    {
+        match cli {
+            Cli::Claude => println!("{version} (Claude Code)"),
+            Cli::Codex => println!("codex-cli {version}"),
+        }
+        return;
+    }
+    if !args
+        .iter()
+        .any(|arg| arg == "stream-json" || arg == "app-server")
+    {
+        fail("it only plays a Chat, `--input-format stream-json` or `app-server`");
+    }
+    if is("refuse") {
+        eprintln!("Not logged in · Please run {} login", cli.name());
+        leave(1);
+    }
+    let stubborn = is("stubborn");
+
+    // Before any other thread, so that only the one that waits for it gets the signal.
+    #[cfg(unix)]
+    let signals = {
+        let mut signals = nix::sys::signal::SigSet::empty();
+        signals.add(nix::sys::signal::Signal::SIGTERM);
+        signals.thread_block().expect("SIGTERM can wait");
+        signals
+    };
+    let agent = Arc::new(Mutex::new(Agent::new(cli, version, misbehaves, &args)));
+    #[cfg(unix)]
+    std::thread::spawn({
+        let agent = agent.clone();
+        move || {
+            while signals.wait().is_ok() {
+                note(json!({ "signal": "SIGTERM" }));
+                if !stubborn {
+                    agent.lock().expect("no panic").terminate();
+                }
+            }
+        }
+    });
+    for line in std::io::stdin().lock().lines() {
+        let line = line.expect("UTF-8");
+        match serde_json::from_str(&line) {
+            Ok(frame) => {
+                note(json!({ "got": frame }));
+                agent.lock().expect("no panic").receive(&frame);
+            }
+            Err(_) => fail(&format!("was sent what is not JSON: {line}")),
+        }
+    }
+    if stubborn {
+        std::thread::sleep(Duration::from_secs(60));
+    }
+    agent.lock().expect("no panic").end()
+}

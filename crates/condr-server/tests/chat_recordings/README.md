@@ -1,6 +1,6 @@
 # Recordings of the agent CLIs a Chat drives
 
-What the real `claude` and `codex app-server` said and were told, in scripted conversations with a fake model (ADR 0115, "Tests"). The adapters' tests read them, and `fake-agent` replays them.
+What the real `claude` and `codex app-server` said and were told, in scripted conversations with a fake model (ADR 0115, "Tests"). The adapters' tests read them, and `fake-agent` replays them; `tests/fake_agent/bin.rs` says how a test asks it to.
 
 Made on macOS by `python3 script/chat-e2e/chat_e2e.py record`, with **Claude Code 2.1.358** and **Codex 0.177.4**. Never edit one by hand: change the scenario in that script, record again and review the difference. `chat_e2e.py check` compares today's CLIs with what is here.
 
@@ -31,6 +31,7 @@ The first message is `scenario <name>`; `scenario short` is a second Turn. Both 
 | `edit-permission` (Codex) | the same in a read-only sandbox, so it asks |
 | `todo` | a to-do list, with the setting that turns it on: both leave it off |
 | `permission-allow`, `permission-deny`, `permission-always` | allowed once; denied with a reason; allowed from now on, then used again. For Codex the reason is a steered message and "always" is this conversation |
+| `permission-decline` (Codex) | denied without a reason |
 | `permission-rule` (Codex) | "always" as a permanent rule |
 | `question` | two questions, answered by choice, by several, or in own words |
 | `question-message` (Codex) | a question that does not block |

@@ -397,6 +397,14 @@ def permission_deny(cli):
     cli.idle()
 
 
+def permission_decline(cli):
+    """Refused without a reason, which for Codex is one frame less."""
+    cli.open()
+    cli.ask()
+    cli.respond(cli.asked(), decision="decline")
+    cli.idle()
+
+
 def edit_permission(cli):
     cli.open()
     cli.ask(sandboxPolicy={"type": "readOnly"}, approvalPolicy="on-request")
@@ -684,7 +692,7 @@ BOTH = {
     "failed-overloaded": failed, "failed-quota": failed_quota, "signed-out": signed_out,
     "settings": settings, "commands": commands, "resume": resume, "gone": gone, "cut": cut, "clear": clear,
 }
-SCENARIOS = {"claude": BOTH, "codex": {**BOTH, "held": held, "permission-rule": permission_rule, "edit-permission": edit_permission, "question-message": simple, "review": review}}
+SCENARIOS = {"claude": BOTH, "codex": {**BOTH, "held": held, "permission-decline": permission_decline, "permission-rule": permission_rule, "edit-permission": edit_permission, "question-message": simple, "review": review}}
 
 
 

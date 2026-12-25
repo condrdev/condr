@@ -120,6 +120,7 @@ CODEX = {
     "command": [[run("echo out")], [run("ls missing")], [say("The second one failed.")]],
     "permission-allow": [[escalated("mkdir allowed")], [say("Created.")]],
     "permission-deny": [[escalated("mkdir denied")], [say("Then I leave it.")]],
+    "permission-decline": [[escalated("mkdir denied")], [say("Then I leave it.")]],
     "permission-always": [[escalated("mkdir -p always")], [escalated("mkdir -p always")], [say("Created twice.")]],
     "permission-rule": [[escalated("mkdir -p rule", prefix_rule=["mkdir", "-p", "rule"])], [escalated("mkdir -p rule")], [say("Created twice.")]],
     "interrupt-permission": [[escalated("mkdir never")], [say("Created.")]],
