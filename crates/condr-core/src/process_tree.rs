@@ -4,6 +4,7 @@
 
 #[cfg(windows)]
 mod job;
+mod table;
 
 use std::ffi::OsStr;
 use std::io::{self, Read as _};
@@ -12,6 +13,7 @@ use std::time::{Duration, Instant};
 
 #[cfg(windows)]
 pub(crate) use job::Job;
+pub(crate) use table::*;
 
 pub struct ProcessTree {
     child: Child,
