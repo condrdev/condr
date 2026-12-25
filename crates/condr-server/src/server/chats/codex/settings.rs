@@ -50,6 +50,31 @@ const PRESETS: &[Preset] = &[
         reviewer: "user",
     },
 ];
+
+/// What `codex` in a terminal takes for `settings`. The modes without a preset, planning and
+/// the user's own mix, have no arguments: its record carries them.
+pub(super) fn in_terminal(settings: &Settings) -> Vec<String> {
+    let mut args = Vec::new();
+    let mut add = |flag: &str, value: String| args.extend([flag.to_owned(), value]);
+    if let Some(model) = &settings.model {
+        add("-m", model.clone());
+    }
+    if let Some(effort) = &settings.effort {
+        add("-c", format!("model_reasoning_effort={effort}"));
+    }
+    let mode = settings.mode.as_deref();
+    if let Some(preset) = PRESETS.iter().find(|preset| Some(preset.id) == mode) {
+        let sandbox = match preset.profile.trim_start_matches(':') {
+            "workspace" => "workspace-write",
+            same => same,
+        };
+        add("-s", sandbox.to_owned());
+        add("-a", preset.approvals.to_owned());
+        add("-c", format!("approvals_reviewer={}", preset.reviewer));
+    }
+    args
+}
+
 const PLAN: &str = "plan";
 const CUSTOM: &str = "custom";
 

@@ -5,7 +5,7 @@ use super::history;
 use super::items::{self, Source};
 use super::transcript::started_threads;
 use super::wire::{self, HistoryItem, Item, Page, Thread, Turn};
-use super::{Codex, NOT_READ};
+use super::{Codex, HELD, NOT_READ};
 use crate::server::chats::adapter::{OPENING_BYTES, Past, parse_line};
 use base64::Engine as _;
 use condr_core::chat::{EntryId, cut_text, summary_line};
@@ -114,6 +114,22 @@ pub(super) fn image(
         },
     };
     Ok(Some((image.mime, bytes)))
+}
+
+/// Whether the background server Codex's terminals share has the conversation, as it does for
+/// some 60 seconds after one of them has gone. What else goes wrong is the next start's to say.
+pub(super) fn is_held(codex: &Codex, thread: &str) -> bool {
+    if !condr_core::shared_server_runs() {
+        return false;
+    }
+    let params = json!({ "threadId": thread, "excludeTurns": true });
+    let Ok(mut process) = Process::start(codex) else {
+        return false;
+    };
+    let resumed = process.call("thread/resume", params);
+    // With what it started for the thread, its MCP servers for one.
+    let _ = process.tree.end(ENDING);
+    resumed.is_err_and(|error| error.contains(HELD))
 }
 
 struct Process {

@@ -13,7 +13,7 @@ mod requests;
 mod tests;
 mod tools;
 
-use super::adapter::{Adapter, Event, Past, Protocol, RecordRead, Start};
+use super::adapter::{Adapter, Event, Past, Protocol, RecordRead, Settings, Start};
 use condr_core::AgentSpec;
 use condr_core::chat::EntryId;
 use config::Home;
@@ -81,5 +81,17 @@ impl Protocol for Claude {
 
     fn adapter(&self, spec: &'static AgentSpec, start: Start) -> Box<dyn Adapter> {
         Box::new(live::Live::new(spec, start, self.tasks.clone()))
+    }
+
+    fn in_terminal(&self, settings: &Settings) -> Vec<String> {
+        let flags = [
+            ("--permission-mode", &settings.mode),
+            ("--model", &settings.model),
+            ("--effort", &settings.effort),
+        ];
+        let set = flags
+            .iter()
+            .filter_map(|(flag, value)| Some([flag, value.as_deref()?]));
+        set.flatten().map(str::to_owned).collect()
     }
 }

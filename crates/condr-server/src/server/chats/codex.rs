@@ -86,7 +86,18 @@ impl Protocol for Codex {
     fn adapter(&self, spec: &'static AgentSpec, start: Start) -> Box<dyn Adapter> {
         Box::new(AppServer::new(spec, start))
     }
+
+    fn still_held(&self, session_id: &str) -> bool {
+        past::is_held(self, session_id)
+    }
+
+    fn in_terminal(&self, settings: &Settings) -> Vec<String> {
+        settings::in_terminal(settings)
+    }
 }
+
+/// What it answers to resuming a conversation another of its processes has open.
+const HELD: &str = "already has an active writer";
 
 /// The notifications nobody reads here, which Codex then leaves out.
 const NOT_READ: &[&str] = &[
@@ -293,7 +304,7 @@ impl AppServer {
             Awaited::Open => match answer {
                 Ok(answer) => self.opened(wire::read(answer), out),
                 Err(error) => {
-                    let problem = if error.contains("already has an active writer") {
+                    let problem = if error.contains(HELD) {
                         ChatProblem::new(ChatProblemKind::HeldElsewhere, error)
                     } else {
                         gone(&error).unwrap_or_else(|| {

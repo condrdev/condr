@@ -95,6 +95,10 @@ impl Protocol for Fake {
     fn adapter(&self, _: &'static AgentSpec, start: Start) -> Box<dyn Adapter> {
         Box::new(FakeAdapter(start))
     }
+
+    fn in_terminal(&self, settings: &Settings) -> Vec<String> {
+        settings.model.iter().cloned().collect()
+    }
 }
 
 pub(super) struct FakeAdapter(pub(super) Start);

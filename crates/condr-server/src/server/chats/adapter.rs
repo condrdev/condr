@@ -45,6 +45,17 @@ pub(in crate::server) trait Protocol: Send + Sync {
 
     /// An adapter for one process.
     fn adapter(&self, spec: &'static AgentSpec, start: Start) -> Box<dyn Adapter>;
+
+    /// Whether something the CLI started still has the conversation once its terminal has
+    /// ended, so that a new process would be refused.
+    fn still_held(&self, session_id: &str) -> bool {
+        let _ = session_id;
+        false
+    }
+
+    /// The arguments that make `settings` hold in a terminal, after those that resume the
+    /// conversation there.
+    fn in_terminal(&self, settings: &Settings) -> Vec<String>;
 }
 
 /// A past conversation and its first message, [`OPENING_BYTES`] at most, which a search looks
