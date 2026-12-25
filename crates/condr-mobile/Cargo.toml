@@ -29,9 +29,12 @@ required-features = ["bindgen"]
 [dependencies]
 condr-client = { path = "../condr-client" }
 condr-core = { path = "../condr-core", default-features = false }
+# A Chat's answers into the blocks the apps draw (ADR 0115).
+pulldown-cmark = { version = "0.13", default-features = false }
 tokio.workspace = true
 tracing.workspace = true
 uniffi.workspace = true
+uuid = { workspace = true, features = ["v7"] }
 
 [dev-dependencies]
 condr-host = { path = "../condr-host" }

@@ -149,7 +149,9 @@ nonisolated extension MobileError {
         case .Invalid(let message), .Connection(let message), .CodeUnknown(let message),
             .CodeWrong(let message), .CodeRetired(let message), .CodeGone(let message),
             .CodeOutdated(let message), .Refused(let message), .TeardownFailed(let message),
-            .Interrupted(let message):
+            .Interrupted(let message), .ChatsUnsupported(let message),
+            .OtherProcesses(let message), .FolderMissing(let message),
+            .RequestClosed(let message), .MessageGone(let message):
             message
         }
     }

@@ -91,6 +91,9 @@ final class Session {
                 if shown == PaneRef(address: address, pane: pane) {
                     screen = client.terminal(address: address, pane: pane)
                 }
+            case .chat:
+                // The page of a Chat takes its own changes (ADR 0115).
+                break
             }
         }
         for event in client.takeEvents() {
@@ -278,7 +281,7 @@ final class Session {
         -> PaneRef
     {
         let pane = try await ask {
-            try $0.createWorkspace(address: address, place: place, agent: agent)
+            try $0.createWorkspace(address: address, place: place, agent: agent, chat: false)
         }
         return PaneRef(address: address, pane: pane)
     }

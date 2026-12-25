@@ -5,6 +5,7 @@ import uniffi.condr_mobile.AgentChoice
 import uniffi.condr_mobile.AgentStatus
 import uniffi.condr_mobile.AgentView
 import uniffi.condr_mobile.Change
+import uniffi.condr_mobile.Chat
 import uniffi.condr_mobile.CompanionInterface
 import uniffi.condr_mobile.DeviceStatus
 import uniffi.condr_mobile.DeviceView
@@ -16,6 +17,8 @@ import uniffi.condr_mobile.MobileException
 import uniffi.condr_mobile.NeedsYouItem
 import uniffi.condr_mobile.NewWorkspace
 import uniffi.condr_mobile.PaneView
+import uniffi.condr_mobile.PastConversation
+import uniffi.condr_mobile.PastConversations
 import uniffi.condr_mobile.SavedDevice
 import uniffi.condr_mobile.ScreenCell
 import uniffi.condr_mobile.ScreenCursor
@@ -651,11 +654,44 @@ class DemoClient(scene: DemoScene) : CompanionInterface {
       teardownApproved = false,
     )
 
-  override fun createWorkspace(address: String, place: NewWorkspace, agent: String?): ULong =
-    throw MobileException.Refused(REFUSAL)
+  override fun createWorkspace(
+    address: String,
+    place: NewWorkspace,
+    agent: String?,
+    chat: Boolean,
+  ): ULong = throw MobileException.Refused(REFUSAL)
 
   override fun createTerminal(address: String, workspace: ULong, agent: String?): ULong =
     throw MobileException.Refused(REFUSAL)
+
+  override fun openChat(address: String, pane: ULong): Chat = throw MobileException.Refused(REFUSAL)
+
+  override fun createChat(address: String, workspace: ULong, agent: String): ULong =
+    throw MobileException.Refused(REFUSAL)
+
+  override fun pastConversations(
+    address: String,
+    workspace: ULong?,
+    search: String,
+    after: String?,
+  ): PastConversations = throw MobileException.Refused(REFUSAL)
+
+  override fun openConversation(
+    address: String,
+    conversation: PastConversation,
+    workspace: ULong?,
+    inTerminal: Boolean,
+    here: Boolean,
+  ): ULong = throw MobileException.Refused(REFUSAL)
+
+  override fun switchAgent(
+    address: String,
+    pane: ULong,
+    toChat: Boolean,
+    endOthers: Boolean,
+  ): Unit = throw MobileException.Refused(REFUSAL)
+
+  override fun cancelSwitch(address: String, pane: ULong) {}
 
   override fun removeWorktree(
     address: String,

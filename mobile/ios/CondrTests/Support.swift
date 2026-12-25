@@ -209,7 +209,9 @@ nonisolated final class FakeClient: CompanionProtocol {
         WorktreeOptions(branches: [], current: nil, setup: nil, setupApproved: false)
     }
     /// Adds the Workspace before it answers, as the Server's event comes before its reply.
-    func createWorkspace(address: String, place: NewWorkspace, agent: String?) throws -> UInt64 {
+    func createWorkspace(address: String, place: NewWorkspace, agent: String?, chat: Bool) throws
+        -> UInt64
+    {
         try ask("create \(place) \(agent ?? "none")")
         state.withLock { state in
             state.workspaces[address]?.append(
@@ -226,6 +228,27 @@ nonisolated final class FakeClient: CompanionProtocol {
         try ask("terminal \(workspace) \(agent ?? "none")")
         return 9
     }
+    func openChat(address: String, pane: UInt64) throws -> Chat {
+        throw MobileError.ChatsUnsupported(message: "none")
+    }
+    func createChat(address: String, workspace: UInt64, agent: String) throws -> UInt64 {
+        throw MobileError.ChatsUnsupported(message: "none")
+    }
+    func pastConversations(address: String, workspace: UInt64?, search: String, after: String?)
+        throws -> PastConversations
+    {
+        throw MobileError.ChatsUnsupported(message: "none")
+    }
+    func openConversation(
+        address: String, conversation: PastConversation, workspace: UInt64?, inTerminal: Bool,
+        here: Bool
+    ) throws -> UInt64 {
+        throw MobileError.ChatsUnsupported(message: "none")
+    }
+    func switchAgent(address: String, pane: UInt64, toChat: Bool, endOthers: Bool) throws {
+        throw MobileError.ChatsUnsupported(message: "none")
+    }
+    func cancelSwitch(address: String, pane: UInt64) {}
     func worktreeRemoval(address: String, workspace: UInt64) throws -> WorktreeRemoval {
         WorktreeRemoval(
             folder: "~/web", branch: nil, unmerged: nil, changes: [], changeCount: 0,

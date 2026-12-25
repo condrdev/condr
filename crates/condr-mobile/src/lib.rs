@@ -10,6 +10,7 @@ mod images;
 mod input;
 mod views;
 
+pub use companion::chats::*;
 pub use companion::{
     AgentChoice, Companion, Folder, FolderListing, NewWorkspace, WorktreeOptions, WorktreeRemoval,
 };
@@ -50,15 +51,40 @@ pub enum MobileError {
     TeardownFailed(String),
     /// The connection ended before the answer: the Server may have done it.
     Interrupted(String),
+    /// The Device's Condr has no Chats (ADR 0115).
+    ChatsUnsupported(String),
+    /// Its message is what else the terminal's shell runs, as the Server lists it, which
+    /// switching to a Chat would end.
+    OtherProcesses(String),
+    /// A past conversation's folder is gone: it can go on in another.
+    FolderMissing(String),
+    /// Someone else answered the Request, or it no longer waits.
+    RequestClosed(String),
+    /// The message has left the queue.
+    MessageGone(String),
 }
 
 impl From<condr_core::protocol::Failure> for MobileError {
     fn from(failure: condr_core::protocol::Failure) -> Self {
-        if failure.is(condr_core::protocol::kind::TEARDOWN_FAILED) {
-            Self::TeardownFailed(failure.message)
-        } else {
-            Self::Refused(failure.message)
+        use condr_core::protocol::kind;
+        let message = failure.message;
+        match failure.kind.as_str() {
+            kind::TEARDOWN_FAILED => Self::TeardownFailed(message),
+            kind::OTHER_PROCESSES => {
+                let mut details = failure.details;
+                Self::OtherProcesses(details.remove("processes").unwrap_or(message))
+            }
+            kind::FOLDER_MISSING => Self::FolderMissing(message),
+            kind::REQUEST_CLOSED | kind::REQUEST_NOT_FOUND => Self::RequestClosed(message),
+            kind::MESSAGE_NOT_FOUND => Self::MessageGone(message),
+            _ => Self::Refused(message),
         }
+    }
+}
+
+impl From<condr_client::StreamFailure> for MobileError {
+    fn from(failure: condr_client::StreamFailure) -> Self {
+        Self::Refused(failure.to_string())
     }
 }
 
@@ -98,7 +124,12 @@ impl fmt::Display for MobileError {
             | Self::CodeOutdated(reason)
             | Self::Refused(reason)
             | Self::TeardownFailed(reason)
-            | Self::Interrupted(reason) => formatter.write_str(reason),
+            | Self::Interrupted(reason)
+            | Self::ChatsUnsupported(reason)
+            | Self::OtherProcesses(reason)
+            | Self::FolderMissing(reason)
+            | Self::RequestClosed(reason)
+            | Self::MessageGone(reason) => formatter.write_str(reason),
         }
     }
 }

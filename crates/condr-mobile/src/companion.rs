@@ -21,12 +21,23 @@ use condr_core::{
     PaneId, ProxySetting, TerminalCommand, TerminalPosition, TerminalScroll, TerminalSelectionUnit,
     TerminalSide, TerminalSize,
 };
-use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, mpsc};
 use std::thread;
 use std::time::Instant;
 
+/// Sends the request and takes that method's outcome out of the answer.
+macro_rules! ask {
+    ($shared:expr, $address:expr, $request:ident :: $method:ident ( $($body:tt)* )) => {
+        match $shared.ask($address, $request::$method($($body)*))? {
+            Answer::$method { outcome, .. } => outcome.map_err(MobileError::from),
+            _ => unreachable!("a request is answered by its own method"),
+        }
+    };
+}
+
+pub(crate) mod chats;
 mod workspaces;
 
 pub use workspaces::{
@@ -101,6 +112,14 @@ struct Device {
     waiting: BTreeMap<u64, mpsc::Sender<Answer>>,
     /// The Agents it can start, as last listed.
     agents_to_start: Vec<AgentChoice>,
+    /// Whether its Server has Chats (ADR 0115), as its `Welcome` says.
+    takes_chats: bool,
+    /// The Chats on screen, the one in front last.
+    chats: Vec<Arc<chats::Room>>,
+    /// The Chat this connection was last told the person looks at.
+    looking: Option<PaneId>,
+    /// The Panes moving between a terminal and a Chat, by the Call that moves each.
+    switches: HashMap<PaneId, (u64, chats::SwitchStep)>,
 }
 
 impl State {
@@ -156,6 +175,10 @@ impl Device {
             last_call: 0,
             waiting: BTreeMap::new(),
             agents_to_start: Vec::new(),
+            takes_chats: false,
+            chats: Vec::new(),
+            looking: None,
+            switches: HashMap::new(),
         }
     }
 
@@ -225,8 +248,24 @@ impl Device {
         self.cancellation.cancel();
         self.io = None;
         self.image_link = None;
+        self.looking = None;
+        self.switches.clear();
+        // Before those who wait hear of it: one sends its message again once its Chat has
+        // caught up.
+        for chat in &self.chats {
+            chat.disconnected();
+        }
         self.waiting.clear();
         self.model.connection_closed();
+    }
+
+    /// The Stream connection beside this one, made when first asked for.
+    fn stream_link(&mut self, hello: Hello) -> Option<Arc<ImageLink>> {
+        if self.image_link.is_none() {
+            let endpoint = self.endpoint.clone()?;
+            self.image_link = Some(ImageLink::new(&self.label, endpoint, hello));
+        }
+        self.image_link.clone()
     }
 
     /// The connection cannot go on: it ends, saying why.
@@ -503,6 +542,10 @@ impl Companion {
                 device.disconnect();
                 device.status = DeviceStatus::Suspended;
             }
+            let addresses: Vec<String> = state.devices.keys().cloned().collect();
+            for address in addresses {
+                state.mark_chats(&address);
+            }
             state.mark(Change::Devices);
             state.node.take()
         };
@@ -562,6 +605,7 @@ impl Companion {
                 device_id: self.shared.device_id(address),
                 label: device.label.clone(),
                 status: device.status.clone(),
+                chats: device.takes_chats,
             })
             .collect()
     }
@@ -616,13 +660,27 @@ impl Companion {
                     .tabs()
                     .iter()
                     .flat_map(|tab| tab.panes())
-                    // The Companion shows terminals; a viewer Pane is the GUI's (ADR 0078).
-                    .filter(|pane| pane.is_terminal())
+                    // The Companion shows terminals and Chats; a viewer Pane is the GUI's
+                    // (ADR 0078).
+                    .filter(|pane| pane.is_terminal() || pane.chat().is_some())
                     .map(|pane| {
                         let pane_id = pane.id();
+                        let chat = pane.chat();
                         PaneView {
                             id: pane_id.as_u64(),
-                            title: model.pane_title(pane_id),
+                            title: match chat {
+                                Some(chat) => {
+                                    let label = || chat.agent.label().to_owned();
+                                    Some(chat.title.clone().unwrap_or_else(label))
+                                }
+                                None => model.pane_title(pane_id),
+                            },
+                            chat: chat.is_some(),
+                            directory: chat
+                                .filter(|chat| chat.directory != workspace.root_directory())
+                                .map(|chat| chat.directory.display().to_string()),
+                            becomes_chat: device.becomes_chat(pane_id) && chat.is_none(),
+                            switching: device.switches.get(&pane_id).map(|(_, step)| *step),
                             agent: model.agents().get(&pane_id).map(|agent| AgentView {
                                 kind: agent.kind.spec().id.to_owned(),
                                 label: agent.kind.label().to_owned(),
@@ -732,6 +790,9 @@ impl Companion {
             } else {
                 device.terminal(*pane_id, TerminalCommand::Focus(false));
             }
+        }
+        for device in state.devices.values_mut() {
+            device.look(active);
         }
     }
 
@@ -978,11 +1039,12 @@ impl Shared {
         result: std::io::Result<ClientConnection<RemoteStream>>,
     ) {
         let mut state = self.lock();
+        let active = !state.inactive;
         // The Pane on screen when this Device's connection was made, if the app is active.
         let reclaim = state
             .shown
             .as_ref()
-            .filter(|(shown, _)| shown == address && !state.inactive)
+            .filter(|(shown, _)| shown == address && active)
             .map(|(_, pane_id)| (*pane_id, state.shown_size));
         let Some(device) = state.devices.get_mut(address) else {
             return;
@@ -1004,6 +1066,7 @@ impl Shared {
             else {
                 return Err(std::io::Error::other("the Bootstrap named no Session"));
             };
+            device.takes_chats = chats::has_chats(&connection);
             let (sender, incoming) = mpsc::sync_channel(INCOMING_CAPACITY);
             let io = ConnectionIo::start(
                 connection,
@@ -1026,6 +1089,8 @@ impl Shared {
                     device.send(ClientMessage::WatchTerminals { panes });
                 }
                 device.subscribe();
+                device.reopen_chats();
+                device.look(active);
                 // The Server gave the shown Pane's focus and size back when the old
                 // connection ended; the phone takes them again (ADR 0041).
                 if let Some((pane_id, size)) = reclaim {
@@ -1059,6 +1124,7 @@ impl Shared {
         }
         state.mark(Change::Devices);
         state.mark_device(address);
+        state.mark_chats(address);
         drop(state);
         self.wake.notify_one();
     }
@@ -1083,6 +1149,14 @@ impl Shared {
         if device.generation != generation {
             return;
         }
+        let message = match message {
+            Incoming::Answer(Answer::WatchChat { id, outcome, .. }) => {
+                return self.chat_updated(state, address, id, outcome);
+            }
+            message => message,
+        };
+        // A Chat on screen is looked at as a terminal is.
+        let shown = device.chat_in_front().or(shown);
         let mut changes = Vec::new();
         let mut events = Vec::new();
         match message {
@@ -1094,6 +1168,7 @@ impl Shared {
                             device.model.mark_seen(pane_id);
                         }
                         device.subscribe();
+                        device.reopen_chats();
                         changes.push(Change::Device {
                             address: address.to_owned(),
                         });
@@ -1131,7 +1206,14 @@ impl Shared {
                 apply_message(device, address, shown, message, &mut changes, &mut events);
             }
             Incoming::Answer(answer) => {
-                if let Some(waiting) = device.waiting.remove(&answer.id()) {
+                if matches!(answer, Answer::SwitchAgent { .. }) {
+                    changes.push(Change::Device {
+                        address: address.to_owned(),
+                    });
+                }
+                if device.switching(&answer) {
+                    // It goes on.
+                } else if let Some(waiting) = device.waiting.remove(&answer.id()) {
                     let _ = waiting.send(answer);
                 } else if let Some(failure) = answer.failure() {
                     events.push(Event::Error {
@@ -1152,6 +1234,10 @@ impl Shared {
             }),
         }
         let touched = !changes.is_empty();
+        // The connection ended, or the Chats' watches were opened again.
+        if changes.contains(&Change::Devices) {
+            state.mark_chats(address);
+        }
         for change in changes {
             state.mark(change);
         }
@@ -1349,14 +1435,8 @@ impl Shared {
         if keys.is_empty() {
             return;
         }
-        let link = match (&device.image_link, &device.endpoint) {
-            (Some(link), _) => Arc::clone(link),
-            (None, Some(endpoint)) => {
-                let link = ImageLink::new(&device.label, endpoint.clone(), hello);
-                device.image_link = Some(Arc::clone(&link));
-                link
-            }
-            (None, None) => return,
+        let Some(link) = device.stream_link(hello) else {
+            return;
         };
         device.image_fetches += keys.len();
         let generation = device.generation;
@@ -1383,6 +1463,16 @@ impl Shared {
                 tracing::warn!("could not start fetching an image: {error}");
             }
         }
+    }
+
+    fn stream_link(&self, address: &str) -> Result<Arc<ImageLink>, MobileError> {
+        let hello = self.hello();
+        self.lock()
+            .devices
+            .get_mut(address)
+            .filter(|device| device.io.is_some())
+            .and_then(|device| device.stream_link(hello))
+            .ok_or_else(|| MobileError::Connection("Not connected.".into()))
     }
 
     /// A fetch ended: the screen redraws with it, and what is still missing is fetched.

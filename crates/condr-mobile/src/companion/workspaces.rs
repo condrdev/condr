@@ -4,11 +4,11 @@
 
 use super::*;
 use condr_core::protocol::{
-    AgentRequest, AgentStart, BrowseDirectory, FilesRequest, GitBranchesRequest, GitRequest,
-    LayoutCommand, LayoutRequest, LayoutResult, RepositoryRequest, WorkspaceGitSnapshot,
-    WorkspaceQuery, WorktreeRequest, WorktreeTeardown, kind,
+    AgentRequest, AgentStart, BrowseDirectory, ChatPlace, ChatRequest, FilesRequest,
+    GitBranchesRequest, GitRequest, LayoutCommand, LayoutRequest, LayoutResult, RepositoryRequest,
+    WorkspaceGitSnapshot, WorkspaceQuery, WorktreeRequest, WorktreeTeardown, kind,
 };
-use condr_core::{AgentKind, WorkspaceId, WorktreeSetup, absolute_path};
+use condr_core::{AgentKind, ChatInterface, WorkspaceId, WorktreeSetup, absolute_path};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -28,6 +28,19 @@ pub struct AgentChoice {
     /// The stable id, as [`AgentView::kind`].
     pub kind: String,
     pub label: String,
+    /// It has a Chat besides its terminal (ADR 0115), where its Device has any.
+    #[uniffi(default = false)]
+    pub chat: bool,
+}
+
+impl From<AgentKind> for AgentChoice {
+    fn from(kind: AgentKind) -> Self {
+        Self {
+            kind: kind.id().to_owned(),
+            label: kind.label().to_owned(),
+            chat: matches!(kind.spec().chat, ChatInterface::Protocol(_)),
+        }
+    }
 }
 
 /// A directory on a Device, by its path there.
@@ -97,16 +110,6 @@ pub struct WorktreeRemoval {
     pub teardown_approved: bool,
 }
 
-/// Sends the request and takes that method's outcome out of the answer.
-macro_rules! ask {
-    ($shared:expr, $address:expr, $request:ident :: $method:ident ( $($body:tt)* )) => {
-        match $shared.ask($address, $request::$method($($body)*))? {
-            Answer::$method { outcome, .. } => outcome.map_err(MobileError::from),
-            _ => unreachable!("a request is answered by its own method"),
-        }
-    };
-}
-
 #[uniffi::export]
 impl Companion {
     /// The fully supported Agents (ADR 0035) on the Device's PATH. A Server refuses to list
@@ -129,10 +132,7 @@ impl Companion {
                     .into_iter()
                     .filter(|kind| kind.spec().hooks().is_some())
                     .filter(|kind| installed.iter().any(|agent| agent.kind == *kind))
-                    .map(|kind| AgentChoice {
-                        kind: kind.id().to_owned(),
-                        label: kind.label().to_owned(),
-                    })
+                    .map(Into::into)
                     .collect();
             }
             Err(failure) if failure.is(kind::AGENT_WAIT_PENDING) => {}
@@ -198,14 +198,26 @@ impl Companion {
 
     /// Makes the Workspace, starts `agent` in its first terminal, and returns that
     /// terminal's Pane; it does not wait for the Agent. A clone takes that terminal, so
-    /// `agent` is not started in one.
+    /// `agent` is not started in one. With `chat` the Pane becomes a Chat with `agent`
+    /// instead, in a worktree once its setup has ended (ADR 0115).
     pub fn create_workspace(
         &self,
         address: String,
         place: NewWorkspace,
         agent: Option<String>,
+        chat: bool,
     ) -> Result<u64, MobileError> {
         let cloning = matches!(place, NewWorkspace::Clone { .. });
+        let in_worktree = matches!(place, NewWorkspace::Worktree { .. });
+        let agent = agent.filter(|_| !cloning);
+        let chat = agent
+            .as_deref()
+            .filter(|_| chat)
+            .map(chats::agent_kind)
+            .transpose()?;
+        if chat.is_some() {
+            self.shared.takes_chats(&address)?;
+        }
         let command = match place {
             NewWorkspace::Open { path } => LayoutCommand::CreateWorkspace {
                 root_directory: path.into(),
@@ -242,13 +254,25 @@ impl Companion {
                     },
                     folder: None,
                     copy_include: true,
-                    chat: None,
+                    chat,
                 }
             }
         };
         let pane = self.shared.create(&address, command)?;
-        if let Some(agent) = agent.filter(|_| !cloning) {
-            self.shared.start_agent(address, pane, &agent);
+        match (chat, agent) {
+            // The Server does it.
+            (Some(_), _) if in_worktree => {}
+            (Some(kind), _) => {
+                // The Workspace is there whatever comes of it.
+                let opening = chats::opening(ChatPlace::InsteadOf(pane), kind);
+                if let Ok(answer) = self.shared.ask(&address, ChatRequest::OpenChat(opening))
+                    && let Some(failure) = answer.failure()
+                {
+                    self.shared.report(&address, failure.message.clone());
+                }
+            }
+            (None, Some(agent)) => self.shared.start_agent(address, pane, &agent),
+            (None, None) => {}
         }
         Ok(pane.as_u64())
     }
@@ -414,8 +438,24 @@ impl Companion {
 }
 
 impl Shared {
+    /// Refuses where the Device has no Chats (ADR 0115).
+    fn takes_chats(&self, address: &str) -> Result<(), MobileError> {
+        match self.lock().devices.get(address) {
+            Some(device) if device.status == DeviceStatus::Connected && !device.takes_chats => {
+                Err(MobileError::ChatsUnsupported(chats::NO_CHATS.into()))
+            }
+            _ => Ok(()),
+        }
+    }
+
     /// Sends `request` and waits for its answer, which the connection's pump hands over.
-    fn ask(&self, address: &str, request: impl Into<Request>) -> Result<Answer, MobileError> {
+    /// A Server without Chats is never asked for one (ADR 0115).
+    pub(super) fn ask(
+        &self,
+        address: &str,
+        request: impl Into<Request>,
+    ) -> Result<Answer, MobileError> {
+        let request = request.into();
         let answer = {
             let mut state = self.lock();
             let device = state
@@ -423,6 +463,9 @@ impl Shared {
                 .get_mut(address)
                 .filter(|device| device.status == DeviceStatus::Connected)
                 .ok_or_else(|| MobileError::Connection("Not connected.".into()))?;
+            if matches!(request, Request::Chat(_)) && !device.takes_chats {
+                return Err(MobileError::ChatsUnsupported(chats::NO_CHATS.into()));
+            }
             let id = device
                 .call(request)
                 .ok_or_else(|| MobileError::Connection("Not connected.".into()))?;
@@ -585,7 +628,7 @@ fn parent_directory(path: &str) -> Option<&str> {
     Some(parent)
 }
 
-fn directory_name(path: &str) -> &str {
+pub(super) fn directory_name(path: &str) -> &str {
     path.rsplit(separators(path))
         .find(|part| !part.is_empty())
         .unwrap_or(path)

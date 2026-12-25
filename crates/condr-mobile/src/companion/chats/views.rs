@@ -1,0 +1,1094 @@
+//! What Swift and Kotlin read of a Chat (ADR 0115): plain records of the types in
+//! `condr_core::chat`, with no words of Condr's own, which each app keeps in four languages.
+
+use super::markdown::ChatBlock;
+use condr_core::chat::{self, Entry, EntryContent, OptionMeaning, RequestKind, RequestState};
+use condr_core::protocol::RelativePathBuf;
+use condr_core::{DiffLineKind, GitChangeStatus};
+
+/// What the app draws again, given by [`super::Chat::take`]; what is absent or empty is as
+/// it was.
+#[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
+pub struct ChatChanges {
+    /// The ids of the conversation's rows, first to last; a row that is not among them is gone.
+    pub order: Option<Vec<String>>,
+    /// The rows that are new or not as they were.
+    pub rows: Vec<ChatRow>,
+    /// The answers whose text went on.
+    pub grown: Vec<ChatGrowth>,
+    pub now: Option<ChatNow>,
+    pub queue: Option<ChatQueue>,
+    /// The Requests that wait, oldest first.
+    pub requests: Option<Vec<ChatRequest>>,
+    pub offer: Option<ChatOffer>,
+    /// The Turns one of whose steps changed, for a drawer that shows them.
+    pub steps: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ChatRow {
+    pub id: String,
+    pub content: ChatRowContent,
+}
+
+/// An answer the app has: its first `keep` blocks stay and `blocks` follow them.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ChatGrowth {
+    pub id: String,
+    pub keep: u32,
+    pub blocks: Vec<ChatBlock>,
+    pub running: bool,
+    /// How many bytes the answer had before it was cut.
+    pub cut: Option<u64>,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum ChatRowContent {
+    Message {
+        /// What [`super::Chat::send_again`] takes.
+        message: Option<String>,
+        parts: Vec<ChatPart>,
+        /// None for the user's own from an app, which carry no label.
+        sender: Option<ChatSender>,
+        at: Option<u64>,
+        steered: bool,
+        /// Whether it reached the Agent cannot be told; it can be sent again.
+        unconfirmed: bool,
+    },
+    Answer {
+        blocks: Vec<ChatBlock>,
+        running: bool,
+        cut: Option<u64>,
+    },
+    /// An ended Turn's steps, which [`super::Chat::steps`] lists.
+    Steps {
+        turn: String,
+        /// Zero when there was only a question or a to-do list.
+        count: u32,
+        started_at: Option<u64>,
+        ended_at: Option<u64>,
+    },
+    /// The files a Turn changed, each shown by [`super::Chat::changed_file`].
+    Files {
+        turn: String,
+        files: Vec<ChangedFile>,
+        added: u32,
+        deleted: u32,
+    },
+    /// How a Turn ended that did not complete.
+    Outcome {
+        outcome: TurnOutcome,
+        detail: Option<String>,
+        /// A Server restart cut it off.
+        cut_by_restart: bool,
+        /// Whether [`super::Chat::go_on`] goes on after it: Retry for one that failed,
+        /// Continue for one that was lost.
+        goes_on: bool,
+    },
+    Marker {
+        kind: ChatMarker,
+        text: String,
+    },
+    /// The Agent asked something this Condr cannot carry; a newer one is needed.
+    Unsupported {
+        summary: String,
+    },
+    /// Of a kind this build does not know.
+    Unknown {
+        summary: String,
+    },
+}
+
+/// A piece of a message, as it is written and as it is shown.
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum ChatPart {
+    Text {
+        text: String,
+    },
+    /// A file or folder of the Workspace, by its path from the root: what `@` names.
+    Reference {
+        path: String,
+        folder: bool,
+    },
+    /// Any other file, by its path on the Device.
+    File {
+        path: String,
+    },
+    Image {
+        image: ChatImage,
+    },
+}
+
+/// An image, which [`super::Chat::image`] fetches by its id.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ChatImage {
+    pub id: String,
+    pub mime: String,
+    pub name: Option<String>,
+    pub bytes: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ChatSender {
+    pub kind: ChatSenderKind,
+    pub name: Option<String>,
+    pub origin: ChatOrigin,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, uniffi::Enum)]
+pub enum ChatSenderKind {
+    User,
+    Agent,
+    TeamMember,
+    Condr,
+    Unknown,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, uniffi::Enum)]
+pub enum ChatOrigin {
+    Desktop,
+    Phone,
+    Cli,
+    Server,
+    Unknown,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, uniffi::Enum)]
+pub enum TurnOutcome {
+    Interrupted,
+    Failed,
+    Lost,
+    Unknown,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, uniffi::Enum)]
+pub enum ChatMarker {
+    Compacted,
+    Interrupted,
+    Failed,
+    ModelChanged,
+    ProcessLost,
+    Notice,
+}
+
+/// One file, every change a Turn made to it added up.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ChangedFile {
+    /// From the Chat's directory where it is inside it, else absolute.
+    pub path: String,
+    pub change: FileChange,
+    pub added: u32,
+    pub deleted: u32,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, uniffi::Enum)]
+pub enum FileChange {
+    Added,
+    Modified,
+    Deleted,
+    Renamed,
+}
+
+/// A change to one file, to draw line by line.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ChatDiff {
+    pub file: ChangedFile,
+    pub old_path: Option<String>,
+    /// Empty when only the counts are known, or the change is not text.
+    pub lines: Vec<ChatDiffLine>,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ChatDiffLine {
+    pub kind: ChatDiffLineKind,
+    pub old_number: Option<u32>,
+    pub new_number: Option<u32>,
+    pub text: String,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, uniffi::Enum)]
+pub enum ChatDiffLineKind {
+    Context,
+    Added,
+    Removed,
+    /// Lines left out stand here; its numbers are those of the line after it.
+    Gap,
+}
+
+/// What the Agent did, in a line. How long it took is `ended_at` less `started_at`, both in
+/// milliseconds since the Unix epoch.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ChatStep {
+    pub id: String,
+    pub kind: ChatStepKind,
+    /// The tool's own name, empty for what is no tool.
+    pub tool: String,
+    /// What it reads, runs or says.
+    pub title: String,
+    pub status: ChatStepStatus,
+    pub started_at: Option<u64>,
+    pub ended_at: Option<u64>,
+    pub added: u32,
+    pub deleted: u32,
+    /// A command's, once it ended.
+    pub exit_code: Option<i32>,
+    /// What came of a Request.
+    pub answer: Option<ChatAnswered>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, uniffi::Enum)]
+pub enum ChatStepKind {
+    Thought,
+    Read,
+    Edit,
+    Run,
+    Search,
+    Fetch,
+    Subagent,
+    Tool,
+    /// What the Agent said on the way to its last answer.
+    Answer,
+    Todo,
+    Permission,
+    Question,
+    Plan,
+    Unknown,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, uniffi::Enum)]
+pub enum ChatStepStatus {
+    Running,
+    Completed,
+    Failed,
+    Interrupted,
+    /// Never to be shown as success.
+    Unknown,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ChatAnswered {
+    pub outcome: ChatAnswerOutcome,
+    /// None where it was the user in an app, or nobody Condr knows of.
+    pub by: Option<ChatSender>,
+    /// The choice or the reason; empty for a secret.
+    pub text: String,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, uniffi::Enum)]
+pub enum ChatAnswerOutcome {
+    Allowed,
+    AlwaysAllowed,
+    Denied,
+    Answered,
+    /// Its Turn ended, or the Agent took it back.
+    Withdrawn,
+}
+
+/// The steps of a Turn, for the drawer.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ChatSteps {
+    pub running: bool,
+    pub started_at: Option<u64>,
+    pub ended_at: Option<u64>,
+    /// How many thoughts and tool calls there are.
+    pub count: u32,
+    pub steps: Vec<ChatStep>,
+}
+
+/// One step whole, for a page of its own.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ChatStepContent {
+    pub step: ChatStep,
+    /// A thought's, an answer's or a plan's text.
+    pub blocks: Vec<ChatBlock>,
+    /// The whole command, or the arguments as the CLI gave them.
+    pub input: String,
+    pub output: String,
+    pub diffs: Vec<ChatDiff>,
+    pub images: Vec<ChatImage>,
+    pub todo: Vec<ChatTodo>,
+    /// What a Request asked.
+    pub request: Option<ChatRequest>,
+    /// A subagent's own.
+    pub steps: Vec<ChatStep>,
+    /// How many bytes there were before it was cut.
+    pub cut: Option<u64>,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ChatTodo {
+    pub text: String,
+    pub status: ChatTodoStatus,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, uniffi::Enum)]
+pub enum ChatTodoStatus {
+    Pending,
+    Running,
+    Completed,
+}
+
+/// How the Chat is, apart from its conversation.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ChatNow {
+    /// The phone does not have all there is: what it has stays, headed "Updating…", and
+    /// sending waits.
+    pub updating: bool,
+    /// The Server shows this Chat no longer, and why.
+    pub ended: Option<String>,
+    /// No message was sent yet, so its Agent may still be changed.
+    pub empty: bool,
+    pub earlier: ChatEarlier,
+    pub phase: ChatPhase,
+    /// The Turn under way.
+    pub turn: Option<ChatTurn>,
+    pub todo: Vec<ChatTodo>,
+    pub subagents: Vec<ChatSubagent>,
+    /// What it uses, by id among the offer's.
+    pub mode: Option<String>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    pub context: Option<ChatContext>,
+    /// Whether a message can join the Turn under way: not while a Request holds it.
+    pub steers: bool,
+    /// Whether the conversation can go to a terminal now.
+    pub switches: bool,
+    /// Whether the model takes images.
+    pub takes_images: bool,
+}
+
+/// What stands before the first row.
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum ChatEarlier {
+    Nothing,
+    /// [`super::Chat::load_earlier`] brings it.
+    More,
+    /// The Server still reads the conversation.
+    Loading,
+    /// It was too much to keep.
+    Dropped,
+    Unreadable {
+        reason: String,
+    },
+}
+
+/// Its process.
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum ChatPhase {
+    /// None runs; the next message starts one.
+    Stopped,
+    Starting,
+    Ready,
+    Problem {
+        kind: ChatProblem,
+        /// As the CLI or the system says it; may be empty.
+        message: String,
+        /// The version needed and the one here, where the CLI is too old.
+        needed: Option<String>,
+        found: Option<String>,
+        /// The Pane that has the conversation, when it is one of Condr's.
+        pane: Option<u64>,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, uniffi::Enum)]
+pub enum ChatProblem {
+    /// [`super::Chat::trust_folder`] consents.
+    FolderNotTrusted,
+    NotInstalled,
+    NotSignedIn,
+    TooOld,
+    StartFailed,
+    HeldElsewhere,
+    ConversationGone,
+    SwitchFailed,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ChatTurn {
+    /// What [`super::Chat::steps`] takes.
+    pub id: String,
+    pub started_at: Option<u64>,
+    pub steps: u32,
+    pub doing: ChatDoing,
+}
+
+/// The one line above the composer.
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum ChatDoing {
+    /// Nothing has come yet.
+    Working,
+    Thinking,
+    Answering,
+    Step {
+        step: ChatStep,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ChatSubagent {
+    /// Its step's id.
+    pub step: String,
+    pub title: String,
+}
+
+/// In tokens.
+#[derive(Clone, Copy, Debug, PartialEq, uniffi::Record)]
+pub struct ChatContext {
+    pub used: u64,
+    pub total: u64,
+}
+
+/// The messages that wait, front first.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ChatQueue {
+    pub messages: Vec<ChatQueued>,
+    /// Why they do not go.
+    pub paused: Option<ChatPause>,
+    /// Whether [`super::Chat::go_on`] stands here: not where the last Turn has its own.
+    pub goes_on: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ChatQueued {
+    pub id: String,
+    pub parts: Vec<ChatPart>,
+    /// `parts` is only the beginning; taking the message back gives it whole.
+    pub cut: bool,
+    pub sender: Option<ChatSender>,
+    /// A command, which never joins a Turn.
+    pub command: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, uniffi::Enum)]
+pub enum ChatPause {
+    Interrupted,
+    TurnFailed,
+    ProcessLost,
+    ServerRestarted,
+}
+
+/// What came of a message.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, uniffi::Enum)]
+pub enum ChatSent {
+    Delivered,
+    Queued { ahead: u32 },
+}
+
+/// What its Agent offers.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ChatOffer {
+    pub modes: Vec<ChatChoice>,
+    pub models: Vec<ChatModelChoice>,
+    /// What `/` lists.
+    pub commands: Vec<ChatCommand>,
+    /// Whether the message `/compact` compacts the conversation.
+    pub compacts: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ChatChoice {
+    pub id: String,
+    pub label: String,
+    pub description: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ChatModelChoice {
+    pub id: String,
+    pub label: String,
+    pub description: Option<String>,
+    /// The efforts it takes, lowest first.
+    pub efforts: Vec<ChatChoice>,
+    pub takes_images: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ChatCommand {
+    /// Without the slash.
+    pub name: String,
+    pub description: Option<String>,
+    /// What follows it, such as `[instructions]`.
+    pub hint: Option<String>,
+    /// One of Condr's own three, which the app describes in its own words: `clear`, and
+    /// `model` and `effort`, which alone open their menus.
+    pub from_condr: bool,
+}
+
+/// What the Agent waits for.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ChatRequest {
+    pub id: String,
+    pub content: ChatRequestContent,
+    /// Whether the Agent stands still until it is answered.
+    pub blocking: bool,
+    /// All of it is here; else [`super::Chat::whole_request`] fetches it, and nothing of it
+    /// can be allowed before.
+    pub whole: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum ChatRequestContent {
+    Permission {
+        /// What the tool does.
+        kind: ChatStepKind,
+        tool: String,
+        title: String,
+        /// Why the Agent wants it, as it says.
+        reason: Option<String>,
+        /// The whole command, or the arguments as the CLI gave them.
+        input: String,
+        diffs: Vec<ChatDiff>,
+        options: Vec<ChatOption>,
+    },
+    Question {
+        /// What stands above the questions.
+        message: Option<String>,
+        questions: Vec<ChatQuestion>,
+    },
+    Plan {
+        blocks: Vec<ChatBlock>,
+        options: Vec<ChatOption>,
+    },
+    /// Only a newer Condr answers it.
+    Unknown { summary: String },
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ChatOption {
+    pub id: String,
+    pub meaning: ChatOptionMeaning,
+    /// The vendor's own words; without them the app writes `meaning`'s.
+    pub label: Option<String>,
+    /// What an option that allows or denies for good would add.
+    pub rule: Option<ChatRule>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, uniffi::Enum)]
+pub enum ChatOptionMeaning {
+    AllowOnce,
+    AllowAlways,
+    /// Approves a plan and lets the edits it leads to go unasked.
+    AllowWithEdits,
+    DenyOnce,
+    DenyAlways,
+    /// Offered by its label only.
+    Other,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ChatRule {
+    pub text: String,
+    pub reach: ChatRuleReach,
+    /// Whether it holds for the same Agent in a terminal too.
+    pub in_terminal: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, uniffi::Enum)]
+pub enum ChatRuleReach {
+    Conversation,
+    Folder,
+    SharedFolder,
+    Everywhere,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ChatQuestion {
+    pub id: String,
+    pub header: Option<String>,
+    pub text: String,
+    pub options: Vec<ChatQuestionOption>,
+    pub multiple: bool,
+    /// One's own words are taken, beside `options` or in their place.
+    pub own_words: bool,
+    pub format: ChatQuestionFormat,
+    /// Masked as it is typed, and kept nowhere.
+    pub secret: bool,
+    pub required: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ChatQuestionOption {
+    /// What the answer carries for it.
+    pub id: String,
+    pub label: String,
+    pub description: Option<String>,
+    /// To compare the options by.
+    pub preview: Vec<ChatBlock>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, uniffi::Enum)]
+pub enum ChatQuestionFormat {
+    Text,
+    Number,
+    Integer,
+}
+
+/// An answer to a Request.
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum ChatAnswer {
+    /// One of its options.
+    Option {
+        id: String,
+    },
+    /// Denies it, turns the question away, or sends the plan back with comments.
+    Deny {
+        reason: Option<String>,
+    },
+    Answers {
+        answers: Vec<ChatQuestionAnswer>,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ChatQuestionAnswer {
+    pub question: String,
+    /// The options chosen, by id, or one's own words.
+    pub answers: Vec<String>,
+}
+
+/// A file or folder of the Workspace, for `@`.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ChatFile {
+    pub path: String,
+    pub folder: bool,
+}
+
+impl From<&chat::MessagePart> for ChatPart {
+    fn from(part: &chat::MessagePart) -> Self {
+        match part {
+            chat::MessagePart::Text(text) => Self::Text { text: text.clone() },
+            chat::MessagePart::Reference { path, folder } => Self::Reference {
+                path: path.to_string(),
+                folder: *folder,
+            },
+            chat::MessagePart::File(path) => Self::File { path: path.clone() },
+            chat::MessagePart::Image(image) => Self::Image {
+                image: image.into(),
+            },
+        }
+    }
+}
+
+impl From<ChatPart> for chat::MessagePart {
+    fn from(part: ChatPart) -> Self {
+        match part {
+            ChatPart::Text { text } => Self::Text(text),
+            ChatPart::Reference { path, folder } => Self::Reference {
+                path: RelativePathBuf::from(path),
+                folder,
+            },
+            ChatPart::File { path } => Self::File(path),
+            ChatPart::Image { image } => Self::Image(chat::ChatImage {
+                id: image.id,
+                mime: image.mime,
+                name: image.name,
+                bytes: image.bytes,
+            }),
+        }
+    }
+}
+
+impl From<&chat::ChatImage> for ChatImage {
+    fn from(image: &chat::ChatImage) -> Self {
+        Self {
+            id: image.id.clone(),
+            mime: image.mime.clone(),
+            name: image.name.clone(),
+            bytes: image.bytes,
+        }
+    }
+}
+
+pub(super) fn parts(parts: &[chat::MessagePart]) -> Vec<ChatPart> {
+    parts.iter().map(Into::into).collect()
+}
+
+/// The label a sender gets; the user in an app goes without one.
+pub(super) fn sender(sender: Option<&chat::Sender>) -> Option<ChatSender> {
+    let sender = sender.filter(|sender| !sender.is_user_in_app())?;
+    Some(ChatSender {
+        kind: match sender.kind {
+            chat::SenderKind::User => ChatSenderKind::User,
+            chat::SenderKind::Agent => ChatSenderKind::Agent,
+            chat::SenderKind::TeamMember => ChatSenderKind::TeamMember,
+            chat::SenderKind::Condr => ChatSenderKind::Condr,
+            chat::SenderKind::Unknown => ChatSenderKind::Unknown,
+        },
+        name: sender.name.clone(),
+        origin: match sender.origin {
+            chat::Origin::Desktop => ChatOrigin::Desktop,
+            chat::Origin::Phone => ChatOrigin::Phone,
+            chat::Origin::Cli => ChatOrigin::Cli,
+            chat::Origin::Server => ChatOrigin::Server,
+            chat::Origin::Unknown => ChatOrigin::Unknown,
+        },
+    })
+}
+
+impl From<chat::MarkerKind> for ChatMarker {
+    fn from(kind: chat::MarkerKind) -> Self {
+        match kind {
+            chat::MarkerKind::Compacted => Self::Compacted,
+            chat::MarkerKind::Interrupted => Self::Interrupted,
+            chat::MarkerKind::Failed => Self::Failed,
+            chat::MarkerKind::ModelChanged => Self::ModelChanged,
+            chat::MarkerKind::ProcessLost => Self::ProcessLost,
+            chat::MarkerKind::Notice => Self::Notice,
+        }
+    }
+}
+
+impl From<GitChangeStatus> for FileChange {
+    fn from(status: GitChangeStatus) -> Self {
+        match status {
+            GitChangeStatus::Added | GitChangeStatus::Untracked => Self::Added,
+            GitChangeStatus::Deleted => Self::Deleted,
+            GitChangeStatus::Renamed => Self::Renamed,
+            _ => Self::Modified,
+        }
+    }
+}
+
+impl From<&chat::ToolDiff> for ChatDiff {
+    fn from(diff: &chat::ToolDiff) -> Self {
+        let mut lines = Vec::new();
+        let mut next = 1;
+        for hunk in &diff.hunks {
+            if hunk.new_start > next {
+                lines.push(ChatDiffLine {
+                    kind: ChatDiffLineKind::Gap,
+                    old_number: Some(hunk.old_start),
+                    new_number: Some(hunk.new_start),
+                    text: String::new(),
+                });
+            }
+            next = hunk.new_start + hunk.new_lines;
+            lines.extend(hunk.lines.iter().map(|line| ChatDiffLine {
+                kind: match line.kind {
+                    DiffLineKind::Context => ChatDiffLineKind::Context,
+                    DiffLineKind::Added => ChatDiffLineKind::Added,
+                    DiffLineKind::Removed => ChatDiffLineKind::Removed,
+                },
+                old_number: line.old_number,
+                new_number: line.new_number,
+                text: line.text.clone(),
+            }));
+        }
+        Self {
+            file: ChangedFile {
+                path: diff.path.clone(),
+                change: diff.status.into(),
+                added: diff.stat.added,
+                deleted: diff.stat.deleted,
+            },
+            old_path: diff.old_path.clone(),
+            lines,
+        }
+    }
+}
+
+impl From<chat::ToolCategory> for ChatStepKind {
+    fn from(category: chat::ToolCategory) -> Self {
+        match category {
+            chat::ToolCategory::Read => Self::Read,
+            chat::ToolCategory::Edit => Self::Edit,
+            chat::ToolCategory::Run => Self::Run,
+            chat::ToolCategory::Search => Self::Search,
+            chat::ToolCategory::Fetch => Self::Fetch,
+            chat::ToolCategory::Subagent => Self::Subagent,
+            chat::ToolCategory::Other => Self::Tool,
+        }
+    }
+}
+
+impl From<&Entry> for ChatStep {
+    fn from(entry: &Entry) -> Self {
+        let mut step = Self {
+            id: entry.id.to_string(),
+            kind: ChatStepKind::Unknown,
+            tool: String::new(),
+            title: entry.summary.clone(),
+            status: match entry.status {
+                chat::EntryStatus::Running => ChatStepStatus::Running,
+                chat::EntryStatus::Completed => ChatStepStatus::Completed,
+                chat::EntryStatus::Failed => ChatStepStatus::Failed,
+                chat::EntryStatus::Interrupted => ChatStepStatus::Interrupted,
+                chat::EntryStatus::Unknown => ChatStepStatus::Unknown,
+            },
+            started_at: entry.at,
+            ended_at: entry.ended_at,
+            added: 0,
+            deleted: 0,
+            exit_code: None,
+            answer: None,
+        };
+        match &entry.content {
+            EntryContent::Thought { .. } => step.kind = ChatStepKind::Thought,
+            EntryContent::Answer { .. } => step.kind = ChatStepKind::Answer,
+            EntryContent::Todo(_) => step.kind = ChatStepKind::Todo,
+            EntryContent::Tool(tool) => {
+                step.kind = tool.category.into();
+                step.tool = tool.name.clone();
+                if !tool.title.is_empty() {
+                    step.title = tool.title.clone();
+                }
+                step.exit_code = tool.exit_code;
+                for diff in &tool.diffs {
+                    step.added = step.added.saturating_add(diff.stat.added);
+                    step.deleted = step.deleted.saturating_add(diff.stat.deleted);
+                }
+            }
+            EntryContent::Request(request) => {
+                step.kind = match &request.kind {
+                    RequestKind::Permission { .. } => ChatStepKind::Permission,
+                    RequestKind::Question { .. } => ChatStepKind::Question,
+                    RequestKind::PlanReview { .. } => ChatStepKind::Plan,
+                    RequestKind::Unknown => ChatStepKind::Unknown,
+                };
+                step.answer = answered(&request.state);
+            }
+            EntryContent::User(_) | EntryContent::Marker(_) | EntryContent::Unknown { .. } => {}
+        }
+        step
+    }
+}
+
+fn answered(state: &RequestState) -> Option<ChatAnswered> {
+    match state {
+        RequestState::Waiting | RequestState::Unsupported => None,
+        RequestState::Answered { outcome, by, text } => Some(ChatAnswered {
+            outcome: match outcome {
+                chat::RequestOutcome::Allowed => ChatAnswerOutcome::Allowed,
+                chat::RequestOutcome::AlwaysAllowed => ChatAnswerOutcome::AlwaysAllowed,
+                chat::RequestOutcome::Denied => ChatAnswerOutcome::Denied,
+                chat::RequestOutcome::Answered => ChatAnswerOutcome::Answered,
+            },
+            by: sender(by.as_ref()),
+            text: text.clone(),
+        }),
+        RequestState::Withdrawn => Some(ChatAnswered {
+            outcome: ChatAnswerOutcome::Withdrawn,
+            by: None,
+            text: String::new(),
+        }),
+    }
+}
+
+pub(super) fn todo(items: &[chat::TodoItem]) -> Vec<ChatTodo> {
+    items
+        .iter()
+        .map(|item| ChatTodo {
+            text: item.text.clone(),
+            status: match item.status {
+                chat::TodoStatus::Pending => ChatTodoStatus::Pending,
+                chat::TodoStatus::Running => ChatTodoStatus::Running,
+                chat::TodoStatus::Completed => ChatTodoStatus::Completed,
+            },
+        })
+        .collect()
+}
+
+/// `entry`'s Request with `content`, which is whole where the Entry's own was cut.
+pub(super) fn request(entry: &Entry, content: &chat::RequestContent, whole: bool) -> ChatRequest {
+    ChatRequest {
+        id: entry.id.to_string(),
+        content: match &content.kind {
+            RequestKind::Permission {
+                category,
+                tool,
+                title,
+                reason,
+                input,
+                diffs,
+                call: _,
+            } => ChatRequestContent::Permission {
+                kind: (*category).into(),
+                tool: tool.clone(),
+                title: title.clone(),
+                reason: reason.clone(),
+                input: input.clone(),
+                diffs: diffs.iter().map(Into::into).collect(),
+                options: options(&content.options),
+            },
+            RequestKind::Question { message, questions } => ChatRequestContent::Question {
+                message: message.clone(),
+                questions: questions.iter().map(Into::into).collect(),
+            },
+            RequestKind::PlanReview { plan } => ChatRequestContent::Plan {
+                blocks: super::markdown::blocks(plan),
+                options: options(&content.options),
+            },
+            RequestKind::Unknown => ChatRequestContent::Unknown {
+                summary: entry.summary.clone(),
+            },
+        },
+        blocking: content.blocking,
+        whole,
+    }
+}
+
+fn options(options: &[chat::RequestOption]) -> Vec<ChatOption> {
+    options
+        .iter()
+        .map(|option| ChatOption {
+            id: option.id.clone(),
+            meaning: match option.meaning {
+                OptionMeaning::AllowOnce => ChatOptionMeaning::AllowOnce,
+                OptionMeaning::AllowAlways => ChatOptionMeaning::AllowAlways,
+                OptionMeaning::AllowWithEdits => ChatOptionMeaning::AllowWithEdits,
+                OptionMeaning::DenyOnce => ChatOptionMeaning::DenyOnce,
+                OptionMeaning::DenyAlways => ChatOptionMeaning::DenyAlways,
+                OptionMeaning::Other => ChatOptionMeaning::Other,
+            },
+            label: option.label.clone(),
+            rule: option.rule.as_ref().map(|rule| ChatRule {
+                text: rule.text.clone(),
+                reach: match rule.reach {
+                    chat::RuleReach::Conversation => ChatRuleReach::Conversation,
+                    chat::RuleReach::Folder => ChatRuleReach::Folder,
+                    chat::RuleReach::SharedFolder => ChatRuleReach::SharedFolder,
+                    chat::RuleReach::Everywhere => ChatRuleReach::Everywhere,
+                },
+                in_terminal: rule.in_terminal,
+            }),
+        })
+        .collect()
+}
+
+impl From<&chat::Question> for ChatQuestion {
+    fn from(question: &chat::Question) -> Self {
+        Self {
+            id: question.id.clone(),
+            header: question.header.clone(),
+            text: question.text.clone(),
+            options: question
+                .options
+                .iter()
+                .map(|option| ChatQuestionOption {
+                    id: option.id.clone(),
+                    label: option.label.clone(),
+                    description: option.description.clone(),
+                    preview: option
+                        .preview
+                        .as_deref()
+                        .map(super::markdown::blocks)
+                        .unwrap_or_default(),
+                })
+                .collect(),
+            multiple: question.multiple,
+            own_words: question.own_words,
+            format: match question.format {
+                chat::QuestionFormat::Text => ChatQuestionFormat::Text,
+                chat::QuestionFormat::Number => ChatQuestionFormat::Number,
+                chat::QuestionFormat::Integer => ChatQuestionFormat::Integer,
+            },
+            secret: question.secret,
+            required: question.required,
+        }
+    }
+}
+
+impl From<&chat::ChatPhase> for ChatPhase {
+    fn from(phase: &chat::ChatPhase) -> Self {
+        match phase {
+            chat::ChatPhase::Stopped => Self::Stopped,
+            chat::ChatPhase::Starting => Self::Starting,
+            chat::ChatPhase::Ready => Self::Ready,
+            chat::ChatPhase::Problem(problem) => Self::Problem {
+                kind: match problem.kind {
+                    chat::ChatProblemKind::FolderNotTrusted => ChatProblem::FolderNotTrusted,
+                    chat::ChatProblemKind::NotInstalled => ChatProblem::NotInstalled,
+                    chat::ChatProblemKind::NotSignedIn => ChatProblem::NotSignedIn,
+                    chat::ChatProblemKind::TooOld => ChatProblem::TooOld,
+                    chat::ChatProblemKind::StartFailed => ChatProblem::StartFailed,
+                    chat::ChatProblemKind::HeldElsewhere => ChatProblem::HeldElsewhere,
+                    chat::ChatProblemKind::ConversationGone => ChatProblem::ConversationGone,
+                    chat::ChatProblemKind::SwitchFailed => ChatProblem::SwitchFailed,
+                },
+                message: problem.message.clone(),
+                needed: problem.needed.clone(),
+                found: problem.found.clone(),
+                pane: problem.pane.map(|pane| pane.as_u64()),
+            },
+        }
+    }
+}
+
+impl From<chat::PauseReason> for ChatPause {
+    fn from(reason: chat::PauseReason) -> Self {
+        match reason {
+            chat::PauseReason::Interrupted => Self::Interrupted,
+            chat::PauseReason::TurnFailed => Self::TurnFailed,
+            chat::PauseReason::ProcessLost => Self::ProcessLost,
+            chat::PauseReason::ServerRestarted => Self::ServerRestarted,
+        }
+    }
+}
+
+impl From<&chat::QueuedMessage> for ChatQueued {
+    fn from(message: &chat::QueuedMessage) -> Self {
+        Self {
+            id: message.id.to_string(),
+            parts: parts(&message.parts),
+            cut: message.cut,
+            sender: sender(Some(&message.sender)),
+            command: message.command,
+        }
+    }
+}
+
+impl From<condr_core::protocol::ChatSent> for ChatSent {
+    fn from(sent: condr_core::protocol::ChatSent) -> Self {
+        match sent {
+            condr_core::protocol::ChatSent::Delivered => Self::Delivered,
+            condr_core::protocol::ChatSent::Queued { ahead } => Self::Queued { ahead },
+        }
+    }
+}
+
+impl From<&chat::ChatChoice> for ChatChoice {
+    fn from(choice: &chat::ChatChoice) -> Self {
+        Self {
+            id: choice.id.clone(),
+            label: choice.label.clone(),
+            description: choice.description.clone(),
+        }
+    }
+}
+
+impl From<&chat::ChatOffer> for ChatOffer {
+    fn from(offer: &chat::ChatOffer) -> Self {
+        let own = |name: &str| ChatCommand {
+            name: name.to_owned(),
+            description: None,
+            hint: None,
+            from_condr: true,
+        };
+        Self {
+            modes: offer.modes.iter().map(Into::into).collect(),
+            models: offer
+                .models
+                .iter()
+                .map(|model| ChatModelChoice {
+                    id: model.id.clone(),
+                    label: model.label.clone(),
+                    description: model.description.clone(),
+                    efforts: model.efforts.iter().map(Into::into).collect(),
+                    takes_images: model.takes_images,
+                })
+                .collect(),
+            commands: ["clear", "model", "effort"]
+                .into_iter()
+                .map(own)
+                .chain(offer.commands.iter().map(|command| ChatCommand {
+                    name: command.name.clone(),
+                    description: command.description.clone(),
+                    hint: command.hint.clone(),
+                    from_condr: false,
+                }))
+                .collect(),
+            compacts: offer.abilities.compact,
+        }
+    }
+}

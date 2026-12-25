@@ -18,6 +18,11 @@ pub enum Change {
         address: String,
         pane: u64,
     },
+    /// An open Chat: [`crate::Chat::take`] says what of it (ADR 0115).
+    Chat {
+        address: String,
+        pane: u64,
+    },
 }
 
 /// A result that is not state: each is delivered once, in order, and none survives a
@@ -62,6 +67,9 @@ pub struct DeviceView {
     pub device_id: Option<String>,
     pub label: String,
     pub status: DeviceStatus,
+    /// Whether its Condr has Chats (ADR 0115), as it was last connected.
+    #[uniffi(default = false)]
+    pub chats: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -88,6 +96,19 @@ pub struct PaneView {
     /// It rang the bell and nobody has looked since.
     pub attention: bool,
     pub exited: bool,
+    /// It holds a Chat, not a terminal (ADR 0115).
+    #[uniffi(default = false)]
+    pub chat: bool,
+    /// Where a Chat's Agent works, when that is not the Workspace's root.
+    #[uniffi(default = None)]
+    pub directory: Option<String>,
+    /// Its terminal's conversation can go on in a Chat now; the other way round is
+    /// [`crate::ChatNow::switches`].
+    #[uniffi(default = false)]
+    pub becomes_chat: bool,
+    /// It moves between a terminal and a Chat.
+    #[uniffi(default = None)]
+    pub switching: Option<crate::SwitchStep>,
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]

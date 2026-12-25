@@ -940,7 +940,7 @@ impl Shown {
 
     fn create(&self, place: NewWorkspace) -> Result<u64, MobileError> {
         self.companion
-            .create_workspace(self.address.clone(), place, None)
+            .create_workspace(self.address.clone(), place, None, false)
     }
 }
 

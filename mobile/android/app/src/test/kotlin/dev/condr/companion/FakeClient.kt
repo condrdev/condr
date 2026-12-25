@@ -2,14 +2,18 @@ package dev.condr.companion
 
 import uniffi.condr_mobile.AgentChoice
 import uniffi.condr_mobile.Change
+import uniffi.condr_mobile.Chat
 import uniffi.condr_mobile.CompanionInterface
 import uniffi.condr_mobile.DeviceView
 import uniffi.condr_mobile.Event
 import uniffi.condr_mobile.Folder
 import uniffi.condr_mobile.FolderListing
 import uniffi.condr_mobile.Key
+import uniffi.condr_mobile.MobileException
 import uniffi.condr_mobile.NeedsYouItem
 import uniffi.condr_mobile.NewWorkspace
+import uniffi.condr_mobile.PastConversation
+import uniffi.condr_mobile.PastConversations
 import uniffi.condr_mobile.SavedDevice
 import uniffi.condr_mobile.TerminalScreen
 import uniffi.condr_mobile.WorkspaceView
@@ -108,9 +112,44 @@ class FakeClient(private val onPush: (Boolean) -> Unit = {}) : CompanionInterfac
   override fun worktreeRemoval(address: String, workspace: ULong) =
     WorktreeRemoval("", null, null, emptyList(), 0u, null, teardownApproved = false)
 
-  override fun createWorkspace(address: String, place: NewWorkspace, agent: String?): ULong = 1u
+  override fun createWorkspace(
+    address: String,
+    place: NewWorkspace,
+    agent: String?,
+    chat: Boolean,
+  ): ULong = 1u
 
   override fun createTerminal(address: String, workspace: ULong, agent: String?): ULong = 1u
+
+  override fun openChat(address: String, pane: ULong): Chat =
+    throw MobileException.ChatsUnsupported("none")
+
+  override fun createChat(address: String, workspace: ULong, agent: String): ULong =
+    throw MobileException.ChatsUnsupported("none")
+
+  override fun pastConversations(
+    address: String,
+    workspace: ULong?,
+    search: String,
+    after: String?,
+  ): PastConversations = throw MobileException.ChatsUnsupported("none")
+
+  override fun openConversation(
+    address: String,
+    conversation: PastConversation,
+    workspace: ULong?,
+    inTerminal: Boolean,
+    here: Boolean,
+  ): ULong = throw MobileException.ChatsUnsupported("none")
+
+  override fun switchAgent(
+    address: String,
+    pane: ULong,
+    toChat: Boolean,
+    endOthers: Boolean,
+  ): Unit = throw MobileException.ChatsUnsupported("none")
+
+  override fun cancelSwitch(address: String, pane: ULong) {}
 
   override fun removeWorktree(
     address: String,

@@ -114,6 +114,8 @@ class Session(
             screen = client.terminal(change.address, change.pane)
           }
         }
+        // The page of a Chat takes its own changes (ADR 0115).
+        is Change.Chat -> Unit
       }
     }
     for (event in client.takeEvents()) {
@@ -291,7 +293,7 @@ class Session(
 
   /** Makes the Workspace and returns its terminal, where `agent` starts. */
   suspend fun createWorkspace(address: String, place: NewWorkspace, agent: String?): PaneRef =
-    PaneRef(address, ask { createWorkspace(address, place, agent) })
+    PaneRef(address, ask { createWorkspace(address, place, agent, chat = false) })
 
   suspend fun createTerminal(address: String, workspace: ULong, agent: String?): PaneRef =
     PaneRef(address, ask { createTerminal(address, workspace, agent) })

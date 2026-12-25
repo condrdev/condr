@@ -566,13 +566,37 @@ nonisolated final class DemoClient: CompanionProtocol {
             teardownApproved: false)
     }
 
-    func createWorkspace(address: String, place: NewWorkspace, agent: String?) throws -> UInt64 {
+    func createWorkspace(address: String, place: NewWorkspace, agent: String?, chat: Bool) throws
+        -> UInt64
+    {
         throw MobileError.Refused(message: Self.refusal)
     }
 
     func createTerminal(address: String, workspace: UInt64, agent: String?) throws -> UInt64 {
         throw MobileError.Refused(message: Self.refusal)
     }
+
+    func openChat(address: String, pane: UInt64) throws -> Chat {
+        throw MobileError.Refused(message: Self.refusal)
+    }
+    func createChat(address: String, workspace: UInt64, agent: String) throws -> UInt64 {
+        throw MobileError.Refused(message: Self.refusal)
+    }
+    func pastConversations(address: String, workspace: UInt64?, search: String, after: String?)
+        throws -> PastConversations
+    {
+        throw MobileError.Refused(message: Self.refusal)
+    }
+    func openConversation(
+        address: String, conversation: PastConversation, workspace: UInt64?, inTerminal: Bool,
+        here: Bool
+    ) throws -> UInt64 {
+        throw MobileError.Refused(message: Self.refusal)
+    }
+    func switchAgent(address: String, pane: UInt64, toChat: Bool, endOthers: Bool) throws {
+        throw MobileError.Refused(message: Self.refusal)
+    }
+    func cancelSwitch(address: String, pane: UInt64) {}
 
     func removeWorktree(
         address: String, workspace: UInt64, shown: WorktreeRemoval, deleteBranch: Bool,

@@ -16,6 +16,7 @@
 | `crates/condr-client/src/chat.rs` | `ChatModel`：一个 Chat 在 Client 上的样子（ADR 0115），把 watch 的更新和往前翻的页合成 Entry、Turn 和状态，并说出每次更新改了什么，GUI 与手机共用 |
 | `crates/condr-client/src/io.rs` | 一条连接的读写线程与心跳，`calls` 是连接上在途的 Call，按 id 把 Reply 读成它所答请求的 `Answer`，watch 在最终 Reply 前一直在途，Client 取消后丢弃它的更新，Server 列出 `WatchTasks` 时把 Session 流里的 Task 事件读成 `Omitted`，`frames` 处理分块、栅栏、视觉槽与帧合并，`model` 是 `SessionModel`：校验后的 Session、终端、Agent 跟踪与「Needs you」，以及可靠的 Session 事件流本身，GUI 与 Companion 共用；`stream` 管订阅、游标排序、补要 Bootstrap 与读不懂的消息窗口，`events` 管每个事件对模型的改动并交回 `AppliedEvent` |
 | `crates/condr-mobile/src/companion.rs` | Companion 的 uniffi 接口：每个 Device 的连接与模型、合并通知（`changed` 加 `take_changes`）、一次性结果队列与终端命令；`workspaces` 增删改 Workspace、worktree 与终端并启动 Agent（ADR 0112），要等结果的方法阻塞到 Server 应答；`views` 定义给 Swift/Kotlin 的记录 |
+| `crates/condr-mobile/src/companion/chats.rs` | 手机上打开的 Chat（ADR 0115）：uniffi 对象 `Chat` 与它的操作，watch 在每次 Bootstrap 后从已有的位置重开；`room` 持有一个 Chat 的内容与 App 还没取走的改动，有自己的锁，`take` 只给出改了的行；`rows` 把 Entry 按 Turn 归成对话的行与抽屉的步骤，`markdown` 把回答解析成块，回答变长时只重新解析最后一块，`views` 是给 Swift/Kotlin 的记录，不含文案；`past` 列出并打开过去的对话，`switch` 在终端与 Chat 之间切换；`tests/scripted` 是测试用的脚本化 Server |
 | `crates/condr-host/src/endpoint.rs` | 地址解析、拨号、`Tunnel` 与配对码兑换；`local` 是本地 socket/named pipe 的连接端，`stream` 统一流操作与取消，`saved` 读写 `[[client.servers]]` |
 | `crates/condr-host/src/ssh.rs` | SSH 地址；`config` 列出 `~/.ssh/config` 里的主机，`stream` 管理 SSH 子进程及原生管道 |
 | `crates/condr-host/src/local_server.rs` | 找到、启动或停止本机 Server：`ServerLaunch`、`ensure_local_server`、启动所用的 `condr`，以及按 socket 命名的快照与日志文件 |

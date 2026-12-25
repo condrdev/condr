@@ -2,6 +2,7 @@
 //! the Device's Stream connection, which the first fetch opens and the Device's connection
 //! keeps, and kept as PNG for the app to decode.
 
+use crate::MobileError;
 use condr_client::{RemoteEndpoint, StreamConnection, StreamLink};
 use condr_core::TerminalImageKey;
 use condr_core::protocol::Hello;
@@ -99,8 +100,9 @@ impl ImageStore {
     }
 }
 
-/// A Device's Stream connection for images: opened by the first fetch and held until the
-/// Device's connection ends, when it is dropped and closes.
+/// A Device's Stream connection for images, and for what a Chat's messages carry: opened by
+/// the first of them and held until the Device's connection ends, when it is dropped and
+/// closes.
 pub(crate) struct ImageLink {
     link: StreamLink,
     held: Mutex<bool>,
@@ -118,19 +120,23 @@ impl ImageLink {
         })
     }
 
+    /// The connection, made if it was not yet.
+    pub(crate) fn opener(&self) -> Result<&StreamLink, MobileError> {
+        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        if !*held {
+            self.link.retain().map_err(MobileError::Connection)?;
+            *held = true;
+        }
+        Ok(&self.link)
+    }
+
     /// The image's PNG, or `None` when it cannot be had now.
     pub(crate) fn fetch(&self, key: TerminalImageKey) -> Option<Vec<u8>> {
-        {
-            let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
-            if !*held {
-                if let Err(error) = self.link.retain() {
-                    tracing::debug!("terminal images cannot be fetched: {error}");
-                    return None;
-                }
-                *held = true;
-            }
-        }
-        condr_client::fetch_image(&self.link, key)
+        let opener = self
+            .opener()
+            .inspect_err(|error| tracing::debug!("terminal images cannot be fetched: {error}"))
+            .ok()?;
+        condr_client::fetch_image(opener, key)
             .inspect_err(|failure| {
                 tracing::debug!(?key, "terminal image fetch failed: {}", failure.detail)
             })
