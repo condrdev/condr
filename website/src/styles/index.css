@@ -57,12 +57,16 @@
 .hero { display: flex; flex-direction: column; align-items: center; padding-top: clamp(20px, 6vh, 72px); text-align: center; }
 .hero h1 { max-width: 18ch; font-size: clamp(3rem, min(6.6vw, 10.5vh), 6.25rem); line-height: .92; text-wrap: wrap; }
 .hero-lede { max-width: 60em; margin-top: 24px; font-size: 17px; line-height: 1.6; text-wrap: balance; }
-.hero .key-primary { justify-content: center; min-width: 280px; height: 60px; margin-top: 28px; padding: 0 32px; font-size: 16px; }
-.hero .key-primary svg { width: 18px; height: 18px; }
+/* The Download key with the visitor's platform mark, then the phones' apps and the server's command. */
+.hero-get { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 28px; }
+.hero-get .key { justify-content: center; height: 60px; }
+.hero-get .key-primary { padding: 0 32px; font-size: 16px; }
+.hero-get .key-icon { width: 60px; padding: 0; }
+.hero-get svg { width: 20px; height: 20px; }
+.hero-get .os-mark { fill: currentColor; stroke: none; }
+.key-primary .os-mark, :root[data-os] .os-any { display: none; }
+:root:is([data-os="macos"], [data-os="ios"]) .os-apple, :root[data-os="windows"] .os-windows, :root[data-os="linux"] .os-linux, :root[data-os="android"] .os-android { display: block; }
 .hero-meta { margin-top: 14px; color: var(--faint); font-size: 12px; text-wrap: balance; }
-.hero .cmd { grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 14px; min-height: 38px; margin-top: 18px; text-align: left; }
-.hero .cmd-label { grid-column: auto; margin: 0; }
-.hero .cmd code { padding: 0; }
 
 
 /* ---- Showcase: one stage under the headline, one view of the app at a time, chosen from Tabs
@@ -610,10 +614,9 @@ body { padding-bottom: var(--status); }
 @media (max-width: 760px) {
   .hero { padding-top: 16px; }
   .hero h1 { font-size: clamp(2.2rem, 10.4vw, 4rem); }
-  .hero .key-primary, .hero .cmd { width: 100%; }
-  .hero .cmd { grid-template-columns: minmax(0, 1fr) auto; }
-  .hero .cmd-label { grid-column: 1 / -1; margin: 8px 0 -2px; }
-  .hero .cmd code { padding: 10px 0; }
+  .hero-get { width: 100%; }
+  .hero-get .key-primary { width: 100%; padding: 0 16px; }
+  .hero-get .key-icon { flex: 1; height: 48px; }
   .showcase { margin-top: 40px; }
   .chapter { padding-top: 112px; }
   .chapter-head { display: block; margin-bottom: 36px; }

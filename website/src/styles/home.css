@@ -86,7 +86,7 @@ h1, h2, .display { font-family: var(--display); font-variation-settings: "ROND" 
 .lang:hover { color: var(--ink); background: var(--hover); }
 .lang svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.2; }
 .lang-menu { position: absolute; inset: 64px max(16px, 50vw - 660px) auto auto; margin: 0; padding: 3px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font-size: 12px; }
-@supports (position-area: bottom span-left) { .lang-menu { position-anchor: --lang; position-area: bottom span-left; inset: auto; margin-top: 8px; } }
+@supports (position-area: bottom span-right) { .lang-menu { position-anchor: --lang; position-area: bottom span-right; inset: auto; margin-top: 8px; } }
 .lang-menu a { display: block; padding: 4px 10px; border-radius: 3px; color: var(--dim); text-decoration: none; }
 .lang-menu a:hover { background: var(--hover); color: var(--ink); }
 .lang-menu a[aria-current] { background: var(--ink); color: var(--bg); }
@@ -133,7 +133,7 @@ h1, h2, .display { font-family: var(--display); font-variation-settings: "ROND" 
 .download-version { margin-top: 16px; color: var(--dim); }
 .download-main { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 20px; margin-top: 44px; }
 .download-main:has(.is-current) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.download-server { margin-top: 72px; }
+.download-server { scroll-margin-top: 40px; margin-top: 72px; }
 .download-commands { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; margin-top: 20px; text-align: left; }
 .download-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 20px 40px; margin-top: 56px; padding-top: 32px; border-top: 1px solid var(--line); font-size: 13px; }
 .download-links li { max-width: 16em; }
