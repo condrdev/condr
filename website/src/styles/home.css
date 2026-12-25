@@ -71,9 +71,12 @@ h1, h2, .display { font-family: var(--display); font-variation-settings: "ROND" 
 .site-header .shell { display: flex; align-items: center; justify-content: space-between; height: 72px; }
 .brand { display: inline-flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 700; font-stretch: 100%; letter-spacing: -.02em; text-decoration: none; }
 .brand img { width: 26px; height: 26px; border-radius: 5px; }
-.site-header nav { display: flex; align-items: center; gap: 4px; font-size: 13px; }
+/* One line tall, so where the links leave no room for the name it wraps out of sight and the logo stays. */
+.site-header .brand { flex-wrap: wrap; height: 26px; overflow: hidden; }
+.site-header nav { display: flex; flex: none; align-items: center; gap: 4px; font-size: 13px; }
 .site-header nav a { padding: 6px 12px; border-radius: 4px; color: var(--dim); text-decoration: none; transition: color 150ms var(--ease), background-color 150ms var(--ease); }
 .site-header nav a:hover { color: var(--ink); background: var(--hover); }
+.nav-mark { display: none; width: 16px; height: 16px; fill: currentColor; }
 .nav-star { width: 12px; height: 12px; margin-left: 6px; vertical-align: -1px; fill: currentColor; }
 .site-header nav a.nav-get { margin-left: 4px; background: var(--ink); color: var(--bg); font-weight: 600; }
 .site-header nav a.nav-get:hover { background: var(--blue); color: var(--bg); }
@@ -169,8 +172,11 @@ h1, h2, .display { font-family: var(--display); font-variation-settings: "ROND" 
 @media (max-width: 760px) {
   .shell { width: calc(100% - 32px); }
   .site-header .shell { height: 60px; }
-  .site-header nav a:not(.nav-get) { display: none; }
-  .site-header nav a.nav-docs { display: inline; }
+  .site-header nav { gap: 0; }
+  .site-header nav a { padding-inline: 8px; }
+  .site-header nav a.nav-get { padding-inline: 10px; }
+  .nav-github :is(span, .nav-star) { display: none; }
+  .nav-mark { display: block; margin-block: 2px; }
   .download-main { margin-top: 36px; }
   .is-current :is(.download-button, .download-stores) { max-width: none; }
 }

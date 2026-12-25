@@ -233,7 +233,7 @@ The hero and the download page are centred on the page's axis, because that is w
 
 Five blocks: the hero with its showcase, remote Devices, the Companion, agents running agents, install. The showcase is one stage the shape of the app window (1232 by 800), as wide as the shell, under a row of Tabs in a hairline box, the selected one in inverse video with a Focus Blue progress line while they advance on their own; each Tab's one line sits right of the row. Every panel is the Condr window in another view (Agents, Panes, Tasks, Git Graph, Diff) and takes the stage's shape, so switching never moves the page; under each, one Faint line says what is simulated and what to try. Clicking or typing into a panel stops the Tabs advancing. On phones the stage takes each panel's height. Every screen reserves 32px at the bottom for the status line.
 
-Breakpoints: 1100px (chapter heads stack), 960px (the Devices floor becomes a list), 760px (phone spacing, header links collapse), 600px (the window drops its sidebars and keeps one Pane; the Tasks board scrolls sideways, Git Graph keeps subject and hash).
+Breakpoints: 1100px (chapter heads stack), 960px (the Devices floor becomes a list), 760px (phone spacing, the header's GitHub link becomes its mark), 600px (the window drops its sidebars and keeps one Pane; the Tasks board scrolls sideways, Git Graph keeps subject and hash).
 
 Under `prefers-reduced-motion: reduce` every animated demo shows its resting state.
 
@@ -278,7 +278,7 @@ Corners are small and square-leaning. Inline marks get 2 to 3px, keys and comman
 - **Style:** a 1px currentColor outline, 3px radius, 11px at 600, Working Amber. It is used only for preview status ("Early preview").
 
 ### Navigation
-- **Header:** brand plus Docs, GitHub and an inverse Download key, 72px tall (60px on phones), scrolling away with the page. Links are Dim, and on hover go Ink on Hover. A 32px globe, no label, opens the language menu, a Hairline popover on Surface naming each language in itself. On phones only Docs and Download stay.
+- **Header:** brand plus Docs, GitHub and an inverse Download key, 72px tall (60px on phones), scrolling away with the page. Links are Dim, and on hover go Ink on Hover. A 32px globe, no label, opens the language menu, a Hairline popover on Surface naming each language in itself. On phones GitHub is its mark alone, and the brand is the logo alone where its name does not fit.
 - **Status line:** fixed to the bottom, 32px, ground #0b0f14 with a #21262d top rule, 11.5px. It reads left to right: a Focus Blue `condr` session block, the numbered chapter windows (the current one on Hover with a blue tmux `*`), live Working, Needs you and Done counts with dots, the clock, and an inverse Download block. Transient messages from the demo replace the window list in Focus Blue.
 
 ### The Condr window (signature)

@@ -17,6 +17,7 @@ export default defineConfig({
       customCss: ['./src/styles/docs.css'],
       title: { en: 'Condr Docs', 'zh-CN': 'Condr 文档' },
       favicon: '/condr.svg',
+      social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/condrdev/condr' }],
       // The site title links to /docs/ (or /zh-cn/docs/), not the marketing home page.
       routeMiddleware: './src/routeData.ts',
       description: 'The workspace for coding agents. One window for every agent, local and remote. Disconnect anytime, pick up where you left off.',
