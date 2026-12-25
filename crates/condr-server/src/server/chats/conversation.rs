@@ -254,6 +254,22 @@ impl Conversation {
         true
     }
 
+    /// Takes back an Entry that turned out never to have been. A watch has no word for that,
+    /// so every position is void with it.
+    pub(super) fn remove(&mut self, id: &EntryId, epoch: u64) -> bool {
+        let Some(held) = self
+            .orders
+            .remove(id)
+            .and_then(|order| self.entries.remove(&order))
+        else {
+            return false;
+        };
+        self.bytes -= held.bytes;
+        self.epoch = epoch;
+        self.next();
+        true
+    }
+
     /// Adds to the Entry's growing text; what goes beyond its limit is only counted.
     pub(super) fn append(&mut self, id: &EntryId, text: &str) {
         let Some(order) = self.orders.get(id).copied() else {
@@ -809,6 +825,23 @@ mod tests {
                 client.same_as(&conversation);
             }
         }
+    }
+
+    #[test]
+    fn an_entry_taken_back_is_gone_from_every_client() {
+        let mut conversation = Conversation::new(1);
+        conversation.put(answer("a", "t", "one"));
+        conversation.put(answer("b", "t", "two"));
+        let mut client = Client::new();
+        client.take(&conversation);
+        assert!(conversation.remove(&EntryId::new("a"), 2));
+        assert!(!conversation.remove(&EntryId::new("a"), 3));
+        assert!(!conversation.seen_by(&client.cursor));
+        client.take(&conversation);
+        client.same_as(&conversation);
+        conversation.put(answer("c", "t", "three"));
+        client.take(&conversation);
+        client.same_as(&conversation);
     }
 
     #[test]
