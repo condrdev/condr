@@ -1,13 +1,14 @@
 //! Agents on the wire: the Agents in Panes, the Agent CLIs on the Server's PATH, their
 //! hooks and the Condr Skill; `AgentService`'s messages (ADR 0104).
 
+use super::chat::{decode_paused, encode_paused};
 use super::session::{agent_kind, agent_state, command_agent_kind, hooks_action};
 use super::*;
 use crate::agent::discovery::AgentInstallation;
 use crate::agent_hooks::HooksReport;
 use crate::agent_skill::{AgentSkillState, SkillAction, SkillReport, SkillState};
 use crate::protocol::calls::{self as domain, CallPayload};
-use crate::protocol::{AgentInfo, AgentReply, AgentRequest, Failure};
+use crate::protocol::{AgentChat, AgentInfo, AgentReply, AgentRequest, Failure};
 use crate::{AgentKind, AgentSnapshot, AgentState};
 
 fn encode_kind(kind: AgentKind) -> i32 {
@@ -77,6 +78,10 @@ fn encode_agent_info(info: &AgentInfo) -> super::AgentInfo {
         name: info.name.clone(),
         agent: encode_agent(&info.agent),
         launch_pending: info.launch_pending,
+        chat: info.chat.map(|chat| super::AgentChat {
+            queued: chat.queued,
+            paused: encode_paused(chat.paused),
+        }),
     }
 }
 
@@ -86,6 +91,13 @@ fn decode_agent_info(info: super::AgentInfo) -> WireResult<AgentInfo> {
         name: info.name,
         agent: decode_agent(info.agent)?,
         launch_pending: info.launch_pending,
+        chat: match info.chat {
+            Some(chat) => Some(AgentChat {
+                queued: chat.queued,
+                paused: decode_paused(chat.paused)?,
+            }),
+            None => None,
+        },
     })
 }
 

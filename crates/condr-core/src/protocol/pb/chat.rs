@@ -628,7 +628,18 @@ fn encode_queue(queue: &ChatQueue) -> super::ChatQueue {
                 command: message.command,
             })
             .collect(),
-        paused: queue.paused.map_or(0, encode_pause),
+        paused: encode_paused(queue.paused),
+    }
+}
+
+pub(super) fn encode_paused(paused: Option<PauseReason>) -> i32 {
+    paused.map_or(0, encode_pause)
+}
+
+pub(super) fn decode_paused(raw: i32) -> WireResult<Option<PauseReason>> {
+    match raw {
+        0 => Ok(None),
+        raw => decode_pause(raw).map(Some),
     }
 }
 
@@ -644,10 +655,7 @@ fn decode_queue(queue: super::ChatQueue) -> WireResult<ChatQueue> {
                 command: message.command,
             })
         })?,
-        paused: match queue.paused {
-            0 => None,
-            raw => Some(decode_pause(raw)?),
-        },
+        paused: decode_paused(queue.paused)?,
     })
 }
 

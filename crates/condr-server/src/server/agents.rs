@@ -567,6 +567,7 @@ impl RuntimeState {
             name: managed.map(|agent| agent.name.clone()),
             agent,
             launch_pending: managed.is_some_and(|agent| agent.pending),
+            chat: None,
         })
     }
 

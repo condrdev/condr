@@ -311,6 +311,16 @@ pub struct AgentInfo {
     pub name: Option<String>,
     pub agent: AgentSnapshot,
     pub launch_pending: bool,
+    /// Set for the Agent of a Chat (ADR 0115).
+    pub chat: Option<AgentChat>,
+}
+
+/// What an Agent in a Chat has waiting.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct AgentChat {
+    /// The messages in its queue.
+    pub queued: u32,
+    pub paused: Option<crate::chat::PauseReason>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

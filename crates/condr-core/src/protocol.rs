@@ -59,13 +59,14 @@ pub use framing::{
 };
 pub use handshake::{ClientHandshake, Hello, PairingStep, Refusal, Welcome};
 pub use messages::{
-    AgentInfo, AgentReply, BootstrapBatch, BootstrapHeader, BootstrapRecord, ClientMessage,
-    ClipboardImageFormat, DiffBase, GitBaseChanges, GitHead, LayoutCommand, LayoutResult,
-    PaneAgentSnapshot, PaneTerminalFrame, PaneTerminalMetadata, PaneTerminalSnapshot, RelativeAge,
-    RepositoryGitSnapshot, RuntimeEpoch, ServerAdminCommand, ServerAdminResponse, ServerClientInfo,
-    ServerId, ServerLogRecord, ServerMessage, ServerSetting, ServerSettings, SessionBootstrap,
-    SessionEvent, SessionId, SessionOverview, TaskReply, TeamReply, TerminalFrameBatch,
-    TerminalFrameChunk, UnknownMessage, Uptime, WorkspaceGitSnapshot, relative_age, uptime_text,
+    AgentChat, AgentInfo, AgentReply, BootstrapBatch, BootstrapHeader, BootstrapRecord,
+    ClientMessage, ClipboardImageFormat, DiffBase, GitBaseChanges, GitHead, LayoutCommand,
+    LayoutResult, PaneAgentSnapshot, PaneTerminalFrame, PaneTerminalMetadata, PaneTerminalSnapshot,
+    RelativeAge, RepositoryGitSnapshot, RuntimeEpoch, ServerAdminCommand, ServerAdminResponse,
+    ServerClientInfo, ServerId, ServerLogRecord, ServerMessage, ServerSetting, ServerSettings,
+    SessionBootstrap, SessionEvent, SessionId, SessionOverview, TaskReply, TeamReply,
+    TerminalFrameBatch, TerminalFrameChunk, UnknownMessage, Uptime, WorkspaceGitSnapshot,
+    relative_age, uptime_text,
 };
 pub use messages::{
     LayoutRejection, RemovalPreview, RepositorySettings, RunConfiguration, RunEntry,

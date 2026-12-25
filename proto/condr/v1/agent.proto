@@ -4,6 +4,7 @@ syntax = "proto3";
 
 package condr.v1;
 
+import "condr/v1/chat.proto";
 import "condr/v1/handshake.proto";
 import "condr/v1/session.proto";
 
@@ -124,6 +125,15 @@ message AgentInfo {
   optional string name = 2;
   AgentSnapshot agent = 3;
   bool launch_pending = 4;
+  // Set for the Agent of a Chat (ADR 0115).
+  optional AgentChat chat = 5;
+}
+
+message AgentChat {
+  // How many messages wait in its queue.
+  uint32 queued = 1;
+  // Why they do; unspecified: for the Turn under way.
+  ChatPauseReason paused = 2;
 }
 
 message AgentInfos {

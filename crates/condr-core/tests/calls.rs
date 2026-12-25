@@ -1899,6 +1899,10 @@ fn worker() -> AgentInfo {
             detail: None,
         },
         launch_pending: false,
+        chat: Some(condr_core::protocol::AgentChat {
+            queued: 2,
+            paused: Some(condr_core::chat::PauseReason::TurnFailed),
+        }),
     }
 }
 
