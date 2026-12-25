@@ -434,11 +434,11 @@ impl Render for TerminalPanel {
             });
 
         let pane_menu = pane_menu(&self.owner, key, pane_id, can_mutate, PaneMenu::Terminal);
-        let (way, switch) = self
+        let (offer, switch) = self
             .owner
             .read_with(cx, |app, cx| {
                 (
-                    app.switch_way(key, pane_id),
+                    app.switch_offer(key, pane_id, cx),
                     app.render_switch(key, pane_id, &self.owner, cx),
                 )
             })
@@ -452,8 +452,9 @@ impl Render for TerminalPanel {
                 .gap_1()
                 .pr_1()
                 .children(
-                    way.as_ref()
-                        .map(|way| switch_button(&self.owner, key, pane_id, way, can_mutate)),
+                    offer
+                        .as_ref()
+                        .map(|offer| switch_button(&self.owner, key, pane_id, offer, can_mutate)),
                 )
                 .child(split_button(
                     &self.owner,
@@ -768,12 +769,14 @@ pub(super) fn pane_menu(
                 .ok()
                 .flatten();
             let (chat_owner, move_owner) = (menu_owner.clone(), menu_owner.clone());
-            let way = menu_owner
-                .read_with(cx, |app, _| app.switch_way(key, pane_id))
+            let offer = menu_owner
+                .read_with(cx, |app, cx| app.switch_offer(key, pane_id, cx))
                 .ok()
                 .flatten();
-            let menu = match way {
-                Some(way) => menu.item(switch_item(&menu_owner, key, pane_id, &way, can_mutate)),
+            let menu = match offer {
+                Some(offer) => {
+                    menu.item(switch_item(&menu_owner, key, pane_id, &offer, can_mutate))
+                }
                 None => menu,
             };
             let menu = match &kind {

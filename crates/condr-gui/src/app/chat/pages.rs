@@ -6,6 +6,7 @@
 use super::device::actor;
 use super::entries::{Tone, problem_box};
 use super::view::{COLUMN, ChatView};
+use crate::app::new_chat::OpensAs;
 use crate::widgets::icons::agent_mark;
 use condr_core::chat::{ChatPhase, ChatProblem, ChatProblemKind, MessagePart};
 use condr_core::protocol::ChatRequest;
@@ -245,7 +246,7 @@ impl ChatView {
                 .on_click(cx.listener(|this, _, _, cx| {
                     let (key, pane) = (this.key, this.pane);
                     let _ = this.owner.update(cx, |app, cx| {
-                        app.switch_agent(key, pane, false, false, cx);
+                        app.switch_agent(key, pane, OpensAs::Terminal, cx);
                     });
                 }))
             });

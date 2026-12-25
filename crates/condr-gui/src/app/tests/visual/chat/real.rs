@@ -266,9 +266,10 @@ fn a_chat_goes_to_a_terminal_and_back() {
         let button = leaked_selector(format!("pane-switch-{}", pane.as_u64()));
         let over = |window: &mut VisualTestContext| {
             window.read(|app| {
-                let app = view.read(app);
-                assert_eq!(app.last_error, None);
-                app.switch_way(1, pane).is_some_and(|way| way.is_open())
+                let this = view.read(app);
+                assert_eq!(this.last_error, None);
+                this.switch_offer(1, pane, app)
+                    .is_some_and(|offer| offer.is_open())
             })
         };
         assert!(wait_until(window, over));

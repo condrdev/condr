@@ -5,12 +5,15 @@ use super::layout::agent_changed;
 use super::new_chat::{calls, chat_gui, click, draw, presented, press};
 use super::tasks::answered;
 use super::*;
-use condr_core::chat::{MessagePart, Origin};
+use crate::app::chat::sample::Sample;
+use condr_core::chat::{EntryContent, MessagePart, Origin, RequestKind, TurnOutcome};
 use condr_core::protocol::{
     AgentSwitch, AgentSwitchProgress, Answer, Caller, ChatRequest, Failure, Request, kind,
 };
 use condr_core::{AgentState, ChatContent, PaneContent};
 use gpui_kit::Focusable as _;
+use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::mpsc::Receiver;
 
 fn button(pane: PaneId) -> &'static str {
@@ -299,9 +302,22 @@ fn a_switch_can_be_cancelled_and_one_half_done_goes_either_way() {
     click(window, button(pane));
     let to_terminal = one_switch(&sent, false, false);
     agent_changed(window, &view, pane, None);
+    let terminal_again = shell.clone();
     put(window, &view, pane, shell);
     to_terminal.answer(window, &view, failed());
     assert!(shows(window, "agent-switch-failed"));
+    // The person's own, which leaves nothing to be done about the other.
+    agent_changed(window, &view, pane, idle());
+    agent_changed(window, &view, pane, None);
+    assert!(!shows(window, "agent-switch-failed"));
+
+    put(window, &view, pane, chat());
+    agent_changed(window, &view, pane, idle());
+    click(window, button(pane));
+    let to_terminal = one_switch(&sent, false, false);
+    agent_changed(window, &view, pane, None);
+    put(window, &view, pane, terminal_again);
+    to_terminal.answer(window, &view, failed());
     click(window, "agent-switch-retry");
     let again = one_switch(&sent, false, false);
     assert!(!shows(window, "agent-switch-failed"));
@@ -313,6 +329,79 @@ fn a_switch_can_be_cancelled_and_one_half_done_goes_either_way() {
         !shows(window, "agent-switch-failed"),
         "a Chat says it itself"
     );
+}
+
+/// ADR 0115, "Switching": what Codex asks without waiting for it keeps nobody from
+/// switching, and the header hears of it from the Chat; a permission does.
+#[test]
+fn a_question_that_holds_nothing_up_leaves_the_switch_open() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    let (view, window, _server, sent) = chat_gui(&mut cx);
+    let (_, pane) = presented(window, &view);
+    put(window, &view, pane, chat());
+    agent_changed(
+        window,
+        &view,
+        pane,
+        agent(AgentKind::Claude, AgentState::Blocked, Some("0f3a9c1e")),
+    );
+    let watch = calls(&sent)
+        .into_iter()
+        .find_map(|call| match call.request {
+            Request::Chat(ChatRequest::WatchChat(request)) => Some((call.id, request)),
+            _ => None,
+        })
+        .expect("the Chat is watched");
+    let told = Rc::new(Cell::new(0));
+    window.update({
+        let told = told.clone();
+        |_, cx| {
+            cx.observe(&view, move |_, _| told.set(told.get() + 1))
+                .detach()
+        }
+    });
+    let mut was_open = false;
+    for (outcome, blocking, open) in [
+        (TurnOutcome::Completed, false, true),
+        (TurnOutcome::Completed, true, false),
+        (TurnOutcome::Running, false, false),
+    ] {
+        let mut sample = Sample::new();
+        sample.turn(outcome, 5);
+        let plan = "1. Look".to_owned();
+        let entry = sample.request(RequestKind::PlanReview { plan });
+        let EntryContent::Request(request) = &mut entry.content else {
+            unreachable!()
+        };
+        request.blocking = blocking;
+        let update = Answer::WatchChat {
+            id: watch.0,
+            request: watch.1.clone(),
+            outcome: Ok(sample.update()),
+        };
+        // As `ClientIo` hands it on, which draws nothing by itself.
+        told.set(0);
+        window.update(|_, cx| {
+            view.update(cx, |this, cx| {
+                let generation = this.connection(1).unwrap().connect_generation;
+                this.handle_incoming(1, generation, Incoming::Answer(update), cx);
+            })
+        });
+        assert_eq!(
+            told.get() > 0,
+            open != was_open,
+            "the header is drawn again"
+        );
+        was_open = open;
+        click(window, button(pane));
+        let went = switches(&sent);
+        assert_eq!(went.len(), usize::from(open), "{outcome:?} {blocking}");
+        for (id, request) in went {
+            let refused = Err(Failure::new(kind::REJECTED, "not now"));
+            SwitchCall(id, request).answer(window, &view, refused);
+        }
+    }
 }
 
 /// The interaction area draws the Pane alone, with none of its header's actions (ADR 0068),

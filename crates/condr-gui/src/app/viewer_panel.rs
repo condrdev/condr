@@ -230,10 +230,12 @@ impl Condr {
         let owner = cx.weak_entity();
         // As a terminal's in Tasks mode's area (see `TerminalPanel`).
         let in_tasks_mode = self.in_tasks_mode(self.window_view(window));
-        let way = self.switch_way(key, pane_id);
+        let switch_button = self
+            .switch_offer(key, pane_id, cx)
+            .map(|offer| switch_button(&owner, key, pane_id, &offer, can_mutate));
         let switch = self.render_switch(key, pane_id, &owner, cx);
         let chat = self.chat_view(key, pane_id).map(Entity::downgrade);
-        let takes_drops = chat.is_some() && can_mutate;
+        let is_live_chat = chat.is_some() && can_mutate;
         let menu = chat.map_or(PaneMenu::Viewer, PaneMenu::Chat);
         let menu = pane_menu(&owner, key, pane_id, can_mutate, menu);
         let header = header
@@ -278,12 +280,10 @@ impl Condr {
                     h_flex()
                         .flex_none()
                         .gap_1()
-                        .children(
-                            way.map(|way| switch_button(&owner, key, pane_id, &way, can_mutate)),
-                        )
+                        .children(switch_button)
                         // A Chat is as much a Pane to work in as a terminal, and has its
                         // buttons.
-                        .when(takes_drops, |this| {
+                        .when(is_live_chat, |this| {
                             let split = |direction| {
                                 split_button(&owner, key, pane_id, direction, can_mutate)
                             };
@@ -317,7 +317,7 @@ impl Condr {
             .child(body)
             .relative()
             .children(switch)
-            .when(takes_drops, |this| {
+            .when(is_live_chat, |this| {
                 this.child(super::pane_drop::drop_target(
                     owner,
                     key,

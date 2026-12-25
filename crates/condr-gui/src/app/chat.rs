@@ -163,6 +163,7 @@ impl Condr {
             }
         }
         connection.chats.retain(&open, &panes);
+        connection.switches.retain(&panes);
         self.chats
             .views
             .retain(|(connection, pane), _| *connection != key || open.contains(pane));
@@ -175,6 +176,7 @@ impl Condr {
             .retain(|(connection, _), _| *connection != key);
         if let Some(connection) = self.connection_mut(key) {
             connection.chats.retain(&HashSet::new(), &HashSet::new());
+            connection.switches.retain(&HashSet::new());
         }
     }
 
@@ -209,7 +211,15 @@ impl Condr {
                 };
                 match outcome {
                     Ok(update) => {
-                        let taken = view.update(cx, |view, cx| view.updated(update, cx));
+                        let (taken, changed) = view.update(cx, |view, cx| {
+                            let before = view.asks_without_waiting();
+                            let taken = view.updated(update, cx);
+                            (taken, view.asks_without_waiting() != before)
+                        });
+                        // The header's switch hangs on it, which is not the view's to draw.
+                        if changed {
+                            cx.notify();
+                        }
                         if taken.is_err() {
                             connection
                                 .chats

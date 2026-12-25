@@ -344,6 +344,13 @@ impl ChatView {
         })
     }
 
+    /// What it asked can be answered or passed over, and its Turn has ended.
+    pub(in crate::app) fn asks_without_waiting(&self) -> bool {
+        !self.model.state().requests.is_empty()
+            && self.running_turn().is_none()
+            && !self.waits_for_an_answer()
+    }
+
     /// Whether the last Turn has its own Retry or Continue, which the paused queue's would
     /// say again.
     pub(super) fn turn_goes_on(&self) -> bool {

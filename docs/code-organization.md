@@ -48,7 +48,7 @@
 | `crates/condr-gui/src/app/tasks.rs` | Tasks 模式（ADR 0068、0069）：`TasksPage` 是根实体上各窗口共用的表单与 Archived 展开，`TasksWindow` 是每个窗口自己的偏好、选择、焦点与 Dock，`requests` 的 `DeviceTasks` 是每个 Device 在途的 Task 请求、Archived 列表和 Start 等待 Agent 的计时，`tasks_watch_answered` 把 Tasks watch 的更新交给模型再逐个反应；其余子模块各画一部分（`board`、`table`、`form`、`start`、`todo`、`archive`…） |
 | `crates/condr-gui/src/app/teams.rs` | Teams（ADR 0082）：`DeviceTeams` 是每个 Device 在途的 Team 请求、列出的 Team 与每个 Workspace 的 Team log watch；`experts` 是 Experts 页（`ExpertsPage`），`team_log` 是 Team log viewer，其折叠与滚动在 `TeamLogState` |
 | `crates/condr-gui/src/app/chat.rs` | 在 Pane 里显示 Chat（ADR 0115）：`chat/device` 的 `DeviceChats` 是每个 Device 的核心，Server 是否有 Chat、屏幕上每个 Chat 的 watch（从已有的位置重开）、没收到回答的消息（重连后再发）、`Looking`、整份取回的 Request 和草稿；`view` 的 `ChatView` 是每个 Chat 一个的 view，持有 `ChatModel`、展开与滚动，只在这个 Chat 变了才被通知，本文件把它与 `Condr` 接起来。`rows` 把 Entry 归成列表的行，`texts` 保存每个 Entry 解析好的 Markdown 与 Diff，新文字只动它所在的一份；`entries`、`steps`、`requests`、`questions`、`aside`、`pages` 各画一部分，`foot` 是对话下面的问题、队列与输入框，`composer`、`completion`、`pickers` 是输入框、`/` 与 `@` 的列表和它四周的菜单，`images` 取图与打开要发的图。测试在 `tests/visual/chat.rs`，喂 `ChatModel` 更新；`chat/real.rs` 用 `stand_in` 的替身 CLI 走真实的 Server；`sample` 是测试与截图共用的假 Chat |
-| `crates/condr-gui/src/app/agent_switch.rs` | 一个 Pane 的会话在终端和 Chat 之间互换（ADR 0115）：头部按钮与菜单项何时可用、为什么不可用，互换中的等待与取消，会一起结束的进程的确认，以及终端一侧没启动时的 Retry 与换回；Chat 一侧没启动由 `chat/pages.rs` 说。`DeviceSwitches` 挂在每条连接上，只记本 Client 发起的互换 |
+| `crates/condr-gui/src/app/agent_switch.rs` | 一个 Pane 的会话在终端和 Chat 之间互换（ADR 0115）：头部按钮与菜单项何时可用、为什么不可用，互换中的等待与取消，会一起结束的进程的确认，以及终端一侧没启动时的 Retry 与换回；Chat 一侧没启动由 `chat/pages.rs` 说。`DeviceSwitches` 是它的 Device 核心，只记本 Client 发起的互换：经 `Outbox` 发出和取消，读懂每次回答；没启动的那条，等这个 Pane 里有 Agent 跑起来或 Pane 关闭就放下 |
 | `crates/condr-gui/src/app/new_chat.rs` | Chat 如何开始（ADR 0115）：“New tab opens”设置与 Terminal / Chat 的选择 `OpensAs`，Device 能否有 Chat、新 Chat 用哪个 Agent（上次用的记在 `GuiState::chat_agent`），`+` 旁的菜单，以及 `OpenChat`；`DeviceNewChats` 记着首个 Pane 要成为 Chat 的新 Workspace |
 | `crates/condr-gui/src/app/past_conversations.rs` | Past conversations 对话框（ADR 0115）：`PastConversations` view 按范围和搜索词逐页向 Server 要各 Agent CLI 记录的会话，再以 Chat 或终端打开；搜索在 Server 上做 |
 | `crates/condr-gui/src/app/run.rs` | Run 配置（ADR 0088）：`DeviceRuns` 是每个 Device 上 ▶ 尚未看到运行、■ 已发过一次的等待，`RunState` 是根实体上的下拉菜单与 Run Configurations 对话框；`widget` 画标题栏的 Run，`configurations` 是共用的编辑器与对话框 |
@@ -85,7 +85,7 @@ GUI 状态文件（ADR 0023）由 `gui_state.rs` 读写，是这个 Client 的�
 
 GUI 对 Server 消息的反应：`events.rs` 的每个分支只解构消息并调用一个函数，Call 的回答 `Answer` 也一样，在 `call_answered` 里一变体一调用，Session 事件由其中的 `session_event` 先交给模型应用，再按返回的 `AppliedEvent` 同样一事件一调用，分支里不写功能逻辑。一个功能按三层放在自己的模块里：
 
-- **Device 核心** `Device<Feature>`（`DeviceAdmin`、`DeviceAgents`、`DeviceTasks`、`DeviceTeams`、`DeviceRuns`，以及 `workspace_resources` 的四个）是 `ServerConnection` 的字段，持有这个 Device 的数据和在途请求，经 `Outbox` 发请求，接收 Server 消息（要时间就由调用方传入 `now`），返回领域结果。它不接触 `Condr`、`Context`、窗口或 GPUI 类型，单元测试不需要 GPUI。
+- **Device 核心** `Device<Feature>`（`DeviceAdmin`、`DeviceAgents`、`DeviceTasks`、`DeviceTeams`、`DeviceRuns`、`DeviceChats`、`DeviceSwitches`，以及 `workspace_resources` 的四个）是 `ServerConnection` 的字段，持有这个 Device 的数据和在途请求，经 `Outbox` 发请求，接收 Server 消息（要时间就由调用方传入 `now`），返回领域结果。它不接触 `Condr`、`Context`、窗口或 GPUI 类型，单元测试不需要 GPUI。
 - **呈现状态**：根实体上各窗口共用的叫 `<Feature>Page` 或 `<Feature>State`（`TasksPage`、`RunState`、`RemovalState`），每个窗口自己的叫 `<Feature>Window`，放在 `WindowView` 上（`TasksWindow`，ADR 0043）。纯数据的转换写成它们的方法。
 - **胶水**：需要 `cx` 的部分（`report_error`、计时器、通知实体、转告另一个功能）只写在同一模块里一个薄的 `impl Condr` 函数中，返回是否重绘或 `IncomingEffect`。
 

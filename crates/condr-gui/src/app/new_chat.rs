@@ -45,7 +45,7 @@ impl OpensAs {
         }
     }
 
-    fn icon(self) -> Glyph {
+    pub(in crate::app) fn icon(self) -> Glyph {
         match self {
             Self::Terminal => Glyph::SquareTerminal,
             Self::Chat => Glyph::MessageSquare,
@@ -271,7 +271,7 @@ pub(in crate::app) fn new_tab_menu(
                     }),
             )
             .item(
-                chat_menu_item(OpensAs::Chat.label(), reason.clone())
+                item_with_reason(OpensAs::Chat.label(), reason.clone())
                     .icon(menu_icon(OpensAs::Chat.icon()))
                     .when(reason.is_none(), |item| item.action(Box::new(NewChat)))
                     .on_click(move |_, _, cx| {
@@ -282,7 +282,7 @@ pub(in crate::app) fn new_tab_menu(
             )
             .separator()
             .item(
-                chat_menu_item(t!("past_conversations.title"), reason)
+                item_with_reason(t!("past_conversations.title"), reason)
                     .icon(menu_icon(Glyph::Clock))
                     .on_click(move |_, window, cx| {
                         let _ = past_owner.update(cx, |this, cx| {
@@ -302,7 +302,7 @@ pub(in crate::app) fn open_beside_item(
     can_mutate: bool,
 ) -> PopupMenuItem {
     let owner = owner.clone();
-    chat_menu_item(t!("new_chat.beside"), reason)
+    item_with_reason(t!("new_chat.beside"), reason)
         .map(|item| {
             if can_mutate {
                 item
@@ -359,8 +359,8 @@ pub(in crate::app) fn opens_as_choice(
         .into_any_element()
 }
 
-/// A menu item that opens a Chat, greyed with `reason` at its end where none can be had.
-pub(super) fn chat_menu_item(
+/// A menu item, greyed with `reason` at its end where there is one.
+pub(super) fn item_with_reason(
     label: impl Into<SharedString>,
     reason: Option<SharedString>,
 ) -> PopupMenuItem {
