@@ -121,6 +121,8 @@ struct Queued {
     steer: bool,
     /// Its row is in the store.
     written: bool,
+    /// By that row alone, which the Server may have had no time to change once it was sent.
+    restored: bool,
     images: Images,
 }
 
@@ -355,9 +357,7 @@ impl Chat {
         }
         for (id, row) in messages {
             self.next_position = self.next_position.max(row.position + 1);
-            if row.state != MessageState::Queued {
-                self.remember(id, row.sender.clone());
-            }
+            self.remember(id, row.sender.clone());
             let Some(parts) = row.parts else {
                 continue;
             };
@@ -370,26 +370,13 @@ impl Chat {
                 position: row.position,
                 steer: false,
                 written: true,
+                restored: true,
                 images: Images::Named,
             };
             match row.state {
                 MessageState::Queued => self.enqueue(message),
                 MessageState::Unconfirmed => self.unconfirmed.push(message),
-                MessageState::Sent | MessageState::Delivered => {
-                    let turn = self.began(id);
-                    if self.cut.is_none() {
-                        self.cut_by_restart(TurnId::new(id.to_string()), Some(id));
-                    }
-                    if let Some(cut) = self.cut.as_mut().filter(|cut| cut.message == Some(id)) {
-                        cut.text = Some(plain_text(&message.parts));
-                    }
-                    self.caught.push(Caught {
-                        message,
-                        turn,
-                        outcome: TurnOutcome::Lost,
-                        detail: None,
-                    });
-                }
+                MessageState::Sent | MessageState::Delivered => self.catch(message),
             }
         }
         if self.cut.is_some() || !self.queue.is_empty() || team_waits {
@@ -400,6 +387,24 @@ impl Chat {
         if self.session.is_none() {
             self.resolve(Found::Unknown);
         }
+    }
+
+    /// The Agent may have had the message when the Server stopped.
+    fn catch(&mut self, message: Queued) {
+        let id = message.id;
+        let turn = self.began(id);
+        if self.cut.is_none() {
+            self.cut_by_restart(TurnId::new(id.to_string()), Some(id));
+        }
+        if let Some(cut) = self.cut.as_mut().filter(|cut| cut.message == Some(id)) {
+            cut.text = Some(plain_text(&message.parts));
+        }
+        self.caught.push(Caught {
+            message,
+            turn,
+            outcome: TurnOutcome::Lost,
+            detail: None,
+        });
     }
 
     fn cut_by_restart(&mut self, turn: TurnId, message: Option<MessageId>) {
@@ -424,6 +429,14 @@ impl Chat {
     /// Its last process is one an earlier Server left behind, which has to end first.
     pub(super) fn left_behind(&mut self) {
         self.process = Process::Ending;
+        // It may have had the first message, and no record can tell in which conversation.
+        let to_agent = |message: &Queued| matches!(message.command, None | Some(Command::Agent));
+        if self.session.is_none() && self.queue.front().is_some_and(to_agent) {
+            let message = self.queue.pop_front().expect("just looked at");
+            self.queue_changed = true;
+            self.catch(message);
+            self.resolve(Found::Unknown);
+        }
     }
 
     pub(super) fn generation(&self) -> u64 {
@@ -910,6 +923,19 @@ impl Chat {
             }
             None => {}
         }
+        // Where the record has no ids, its last message is all there is to go by.
+        let reads_the_same = |next: &&Queued| {
+            !self.keeps_ids() && self.last_message() == Some(plain_text(&next.parts))
+        };
+        let next = self.queue.front().filter(reads_the_same);
+        let next = next.map(|next| next.id);
+        let (had, queue) = std::mem::take(&mut self.queue)
+            .into_iter()
+            .partition(|m| m.restored && (self.has(m.id) || Some(m.id) == next));
+        self.queue = queue;
+        for message in had {
+            self.catch(message);
+        }
         self.resolve(found);
         self.close_the_past();
         self.queue_changed = true;
@@ -984,6 +1010,17 @@ impl Chat {
         let mut entries = self.talk.conversation.entries();
         entries.find_map(|entry| match &entry.content {
             EntryContent::User(message) if entry.turn.as_ref() == Some(turn) => {
+                Some(plain_text(&message.parts))
+            }
+            _ => None,
+        })
+    }
+
+    /// The text of the last message the Agent was sent.
+    fn last_message(&self) -> Option<String> {
+        let mut entries = self.talk.conversation.entries().rev();
+        entries.find_map(|entry| match &entry.content {
+            EntryContent::User(message) if entry.parent.is_none() => {
                 Some(plain_text(&message.parts))
             }
             _ => None,
@@ -1629,6 +1666,7 @@ impl Chat {
             steer: steer && command.is_none(),
             command,
             written: false,
+            restored: false,
             images: Images::Named,
         };
         self.keep(&message, MessageState::Queued);
@@ -1757,6 +1795,8 @@ impl Chat {
     pub(super) fn take_back(&mut self, id: MessageId) -> Result<Vec<MessagePart>, Failure> {
         let index = self.queued_index(id)?;
         let message = self.queue.remove(index).expect("just found");
+        self.actors.senders.remove(&id);
+        self.taken.retain(|taken| *taken != id);
         self.effects.push(Effect::Keep(Keep::Message(id, None)));
         self.queue_changed = true;
         self.loud = true;
@@ -1827,6 +1867,7 @@ impl Chat {
             queued_at: self.now.clock,
             position: front.unwrap_or(self.next_position),
             written: false,
+            restored: false,
             steer: false,
             ..old
         };
@@ -1887,6 +1928,7 @@ impl Chat {
                 command: None,
                 steer: false,
                 written: false,
+                restored: false,
                 images: Images::Named,
             };
             self.next_position = self.next_position.max(message.position + 1);

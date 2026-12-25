@@ -1018,6 +1018,70 @@ fn a_message_caught_by_a_restart_is_told_from_the_record() {
 }
 
 #[test]
+fn a_queued_message_the_agent_had_before_a_crash_is_not_sent_again() {
+    let row = |position, text: &str| MessageRow {
+        state: MessageState::Queued,
+        position,
+        queued_at: 5,
+        sender: agent("dev-1"),
+        parts: Some(vec![MessagePart::Text(text.into())]),
+    };
+    let id = MessageId::from_u128;
+    let started = Event::TurnStarted {
+        id: TurnId::new("t1"),
+        message: Some(id(1)),
+        at: None,
+    };
+    let ended = Event::TurnEnded {
+        id: TurnId::new("t1"),
+        outcome: TurnOutcome::Completed,
+        detail: None,
+        at: None,
+    };
+    let restored = |record: Vec<Event>, read| {
+        let mut rig = Rig::new(Some("s1"));
+        let rows = vec![(id(1), row(0, "one")), (id(2), row(1, "two"))];
+        rig.chat.restore(None, rows, Vec::new(), false);
+        rig.chat.left_behind();
+        rig.chat.wake();
+        rig.chat.ended(rig.chat.generation());
+        rig.start_with(record, read);
+        rig.say(json!({"type": "ready"}));
+        assert_eq!(rig.chat.paused(), Some(PauseReason::ServerRestarted));
+        rig
+    };
+    // The Server stopped before it could say so in the store.
+    let mut rig = restored(vec![started.clone()], RecordRead::Whole);
+    assert_eq!(rig.chat.queued(), 1);
+    assert_eq!(rig.rows[&id(1)].state, MessageState::Delivered);
+    let turn = rig.turn(1);
+    assert_eq!(turn.outcome, TurnOutcome::Lost);
+    assert_eq!(turn.sender, Some(agent("dev-1")));
+    rig.send(3, "three").unwrap();
+    assert_eq!(rig.given(), ["two"]);
+
+    // The Turn it began had ended by then.
+    let rig = restored(vec![started, ended], RecordRead::Whole);
+    assert_eq!(rig.turn(1).outcome, TurnOutcome::Completed);
+    assert_eq!(rig.chat.queued(), 1);
+    assert_eq!(rig.state(), (AgentState::Idle, None));
+
+    // Whatever no record tells of was never sent, as far as anyone knows.
+    for read in [RecordRead::Whole, RecordRead::Unreadable("newer".into())] {
+        assert_eq!(restored(Vec::new(), read).chat.queued(), 2);
+    }
+
+    // The first message, in a conversation whose id was not kept: nothing can tell.
+    let mut rig = Rig::new(None);
+    let rows = vec![(id(1), row(0, "one")), (id(2), row(1, "two"))];
+    rig.chat.restore(None, rows, Vec::new(), false);
+    rig.chat.left_behind();
+    rig.settle();
+    assert_eq!(rig.rows[&id(1)].state, MessageState::Unconfirmed);
+    assert_eq!(rig.chat.queued(), 1);
+}
+
+#[test]
 fn a_message_of_a_conversation_the_server_never_learned_of_is_unconfirmed() {
     let mut rig = Rig::new(None);
     let row = MessageRow {
@@ -1120,6 +1184,43 @@ fn a_message_no_record_names_is_delivered_once_its_turn_began_and_unconfirmed_be
     );
     assert_eq!(rig.chat.talk.conversation.turns().count(), 2);
     assert_eq!(rig.state().0, AgentState::Error);
+}
+
+/// The same of one still queued, as far as the Server had come: what the last Turn began with
+/// is all there is to go by.
+#[test]
+fn a_queued_message_no_record_names_is_unconfirmed_when_the_last_turn_reads_the_same() {
+    let id = MessageId::from_u128;
+    let restored = |last: &str| {
+        let mut rig = Rig::of(AgentKind::OpenCode, Some("s1"));
+        let row = |position, text: &str| MessageRow {
+            state: MessageState::Queued,
+            position,
+            queued_at: 5,
+            sender: user(),
+            parts: Some(vec![MessagePart::Text(text.into())]),
+        };
+        let rows = vec![(id(1), row(0, "one")), (id(2), row(1, "two"))];
+        rig.chat.restore(None, rows, Vec::new(), false);
+        rig.chat.left_behind();
+        rig.chat.wake();
+        rig.chat.ended(rig.chat.generation());
+        rig.start_with(Vec::new(), RecordRead::AskProcess);
+        for (turn, text) in [("load:1", "two"), ("load:2", last)] {
+            rig.say(json!({"type": "started", "turn": turn}));
+            rig.say(
+                json!({"type": "hears", "id": format!("{turn}:1"), "turn": turn, "text": text}),
+            );
+            rig.say(json!({"type": "ended", "turn": turn, "outcome": "completed"}));
+        }
+        rig.say(json!({"type": "ready"}));
+        assert!(rig.given().is_empty());
+        rig
+    };
+    let rig = restored("one");
+    assert_eq!(rig.chat.queued(), 1);
+    assert_eq!(rig.rows[&id(1)].state, MessageState::Unconfirmed);
+    assert_eq!(restored("before").chat.queued(), 2);
 }
 
 #[test]
