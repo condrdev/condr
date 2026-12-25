@@ -45,6 +45,11 @@ impl CallTable {
         }
     }
 
+    /// Whether the Server's `Welcome` named `method`.
+    pub fn takes(&self, method: &str) -> bool {
+        self.methods.contains(method)
+    }
+
     /// What goes on the wire for `call`, or its answer when this Server cannot take it.
     // The answer goes straight to its owner, never kept.
     #[allow(clippy::result_large_err)]

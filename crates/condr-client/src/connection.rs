@@ -730,6 +730,11 @@ impl<S: ServerStream> ClientConnection<S> {
         &self.server_build
     }
 
+    /// Whether the Server takes `method`, as its `Welcome` says (ADR 0104).
+    pub fn server_takes(&self, method: &str) -> bool {
+        self.calls.takes(method)
+    }
+
     /// The Server's machine name, as a Client lists the Device (ADR 0040); empty from
     /// a Server that predates it.
     pub fn server_device_name(&self) -> &str {
