@@ -49,6 +49,9 @@ static BUNDLED_THEMES: LazyLock<EmbeddedLazyThemeSet> = LazyLock::new(two_face::
 /// minified bundle would otherwise keep a background thread busy for seconds.
 const MAX_LINE_LENGTH: usize = 10_000;
 
+/// How many code blocks keep their parser: enough for several Chats streaming at once.
+const MAX_RECENT_BLOCKS: usize = 8;
+
 /// Where a theme Settings offers comes from.
 enum Source {
     Bundled(EmbeddedThemeName),
@@ -213,6 +216,8 @@ fn highlighters(cx: &App) -> (CodeBlockHighlighter, DiffHighlighter) {
     thread_local! {
         static SHARED: RefCell<Option<(&'static Theme, CodeBlockHighlighter, DiffHighlighter)>> =
             const { RefCell::new(None) };
+        /// Outside the highlighter, which has to be `Send` and a parser is not.
+        static RECENT_BLOCKS: RefCell<RecentBlocks> = RefCell::default();
     }
     let theme = painting(cx).get();
     SHARED.with_borrow_mut(|shared| match shared {
@@ -224,7 +229,8 @@ fn highlighters(cx: &App) -> (CodeBlockHighlighter, DiffHighlighter) {
             // blocks are short, move it off if a long one shows. Kit runs a Diff's off it.
             let block: CodeBlockHighlighter = Arc::new(move |block| {
                 block.lang().map_or_else(Vec::new, |language| {
-                    highlight(theme, &language, &block.code())
+                    RECENT_BLOCKS
+                        .with_borrow_mut(|recent| recent.highlight(theme, &language, &block.code()))
                 })
             });
             let diff: DiffHighlighter =
@@ -248,12 +254,79 @@ fn highlight(
     let Some(parsed) = parse(text, syntax, &AtomicBool::new(false)) else {
         return Vec::new();
     };
-    let mut styles = StackStyles::new(theme, parsed.stacks.len());
-    parsed
-        .spans
-        .iter()
-        .map(|(range, stack)| (range.clone(), styles.get(*stack, &parsed.stacks)))
+    styled(theme, parsed.spans, &parsed.stacks)
+}
+
+fn styled(
+    theme: &'static Theme,
+    spans: Vec<(Range<usize>, u32)>,
+    stacks: &[Vec<Scope>],
+) -> Vec<(Range<usize>, HighlightStyle)> {
+    let mut styles = StackStyles::new(theme, stacks.len());
+    spans
+        .into_iter()
+        .map(|(range, stack)| (range, styles.get(stack, stacks)))
         .collect()
+}
+
+/// The code blocks highlighted last, the latest at the end. Kit hands over a block's whole
+/// text each time a Chat's answer adds to it (ADR 0115), so its parser is found again by
+/// the text it has read.
+#[derive(Default)]
+struct RecentBlocks(Vec<RecentBlock>);
+
+struct RecentBlock {
+    syntax: &'static SyntaxReference,
+    /// The complete lines `parser` has read.
+    read: String,
+    parser: Parser,
+}
+
+impl RecentBlocks {
+    /// What `highlight` gives, parsing only what follows the lines already read.
+    fn highlight(
+        &mut self,
+        theme: &'static Theme,
+        language: &str,
+        text: &str,
+    ) -> Vec<(Range<usize>, HighlightStyle)> {
+        let Some(syntax) = syntax_for(language) else {
+            return Vec::new();
+        };
+        // The longest, so that a block does not take over another that only starts alike.
+        let known = (0..self.0.len())
+            .filter(|&index| {
+                let block = &self.0[index];
+                std::ptr::eq(block.syntax, syntax) && text.starts_with(&block.read)
+            })
+            .max_by_key(|&index| self.0[index].read.len());
+        let mut block = match known {
+            Some(index) => self.0.remove(index),
+            None => RecentBlock {
+                syntax,
+                read: String::new(),
+                parser: Parser::new(syntax),
+            },
+        };
+
+        let (complete, unfinished) = text.split_at(text.rfind('\n').map_or(0, |at| at + 1));
+        let added = &complete[block.read.len()..];
+        for line in added.split_inclusive('\n') {
+            block.parser.line(line);
+        }
+        block.read.push_str(added);
+        // The last line may still grow, so the parser kept has not read it.
+        let mut parser = block.parser.clone();
+        if !unfinished.is_empty() {
+            parser.line(unfinished);
+        }
+
+        if self.0.len() == MAX_RECENT_BLOCKS {
+            self.0.remove(0);
+        }
+        self.0.push(block);
+        styled(theme, parser.spans, &parser.stacks)
+    }
 }
 
 fn syntax_for(language: &str) -> Option<&'static SyntaxReference> {
@@ -430,54 +503,84 @@ impl Drop for CancelOnDrop {
     }
 }
 
-/// Parses `text` from the start, or gives up when `cancel` is set. A line the syntax
-/// fails on stays plain.
+/// Parses `text` from the start, or gives up when `cancel` is set.
 fn parse(text: &str, syntax: &SyntaxReference, cancel: &AtomicBool) -> Option<Parsed> {
-    let syntaxes = &*SYNTAXES;
-    let mut state = ParseState::new(syntax);
-    let mut stack = ScopeStack::new();
-    let mut parsed = Parsed::default();
-    let mut ids: HashMap<Vec<Scope>, u32> = HashMap::new();
-    let mut offset = 0;
+    let mut parser = Parser::new(syntax);
     for line in text.split_inclusive('\n') {
         if cancel.load(Ordering::Relaxed) {
             return None;
         }
-        let start = offset;
-        offset += line.len();
-        if line.len() > MAX_LINE_LENGTH {
-            continue;
+        parser.line(line);
+    }
+    Some(Parsed {
+        spans: parser.spans,
+        stacks: parser.stacks,
+        styles: None,
+    })
+}
+
+/// A parse between two lines: what it found so far, and what the next line needs.
+#[derive(Clone)]
+struct Parser {
+    state: ParseState,
+    stack: ScopeStack,
+    /// As in `Parsed`, with `ids` finding a stack's index.
+    spans: Vec<(Range<usize>, u32)>,
+    stacks: Vec<Vec<Scope>>,
+    ids: HashMap<Vec<Scope>, u32>,
+    offset: usize,
+}
+
+impl Parser {
+    fn new(syntax: &SyntaxReference) -> Self {
+        Self {
+            state: ParseState::new(syntax),
+            stack: ScopeStack::new(),
+            spans: Vec::new(),
+            stacks: Vec::new(),
+            ids: HashMap::new(),
+            offset: 0,
         }
-        let Ok(ops) = state.parse_line(line, syntaxes) else {
-            continue;
+    }
+
+    /// Reads the next line, its line break included. One the syntax fails on stays plain.
+    fn line(&mut self, line: &str) {
+        #[cfg(test)]
+        tests::LINES_PARSED.set(tests::LINES_PARSED.get() + 1);
+        let start = self.offset;
+        self.offset += line.len();
+        if line.len() > MAX_LINE_LENGTH {
+            return;
+        }
+        let Ok(ops) = self.state.parse_line(line, &SYNTAXES) else {
+            return;
         };
         for (range, op) in ScopeRangeIterator::new(&ops, line) {
-            if stack.apply(op).is_err() {
+            if self.stack.apply(op).is_err() {
                 break;
             }
             if range.is_empty() {
                 continue;
             }
-            let scopes = stack.as_slice();
-            let id = match ids.get(scopes) {
+            let scopes = self.stack.as_slice();
+            let id = match self.ids.get(scopes) {
                 Some(&id) => id,
                 None => {
-                    let id = parsed.stacks.len() as u32;
-                    parsed.stacks.push(scopes.to_vec());
-                    ids.insert(scopes.to_vec(), id);
+                    let id = self.stacks.len() as u32;
+                    self.stacks.push(scopes.to_vec());
+                    self.ids.insert(scopes.to_vec(), id);
                     id
                 }
             };
             let range = start + range.start..start + range.end;
-            match parsed.spans.last_mut() {
+            match self.spans.last_mut() {
                 Some((last, last_id)) if last.end == range.start && *last_id == id => {
                     last.end = range.end;
                 }
-                _ => parsed.spans.push((range, id)),
+                _ => self.spans.push((range, id)),
             }
         }
     }
-    Some(parsed)
 }
 
 fn highlight_style(style: Style, background: Option<Color>) -> HighlightStyle {
@@ -556,6 +659,11 @@ pub(super) fn language_for(path: &RelativePath) -> SharedString {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    thread_local! {
+        /// Lines this test's thread has parsed.
+        pub(super) static LINES_PARSED: Cell<usize> = const { Cell::new(0) };
+    }
 
     struct NoTheme;
 
@@ -688,6 +796,110 @@ mod tests {
         assert!(
             highlight(theme, "text", code).is_empty(),
             "a name without a syntax stays plain"
+        );
+    }
+
+    /// Highlights `text` as a block's next state, checks it against a parse of the whole,
+    /// and returns how many lines it parsed.
+    fn highlight_next(recent: &mut RecentBlocks, language: &str, text: &str) -> usize {
+        let theme = theme("GitHub Light", false);
+        LINES_PARSED.set(0);
+        let styles = recent.highlight(theme, language, text);
+        let parsed = LINES_PARSED.get();
+        assert!(!styles.is_empty());
+        assert!(
+            styles == highlight(theme, language, text),
+            "{language} differs from a whole parse at {} bytes",
+            text.len()
+        );
+        parsed
+    }
+
+    #[test]
+    fn a_growing_block_is_parsed_from_its_last_line_on() {
+        let start = "/* one\n * two */\r\nfn main() {\r\n    let s = \"é\n  // in it\n\";\n\n";
+        let long = format!("let long = \"{}\"; /*\n", "x".repeat(MAX_LINE_LENGTH));
+        let end = "still a comment */ let r = r#\"raw\n\"# ; // done\n}\n// last";
+        let pieces = |text: &str, size: usize| -> Vec<String> {
+            let chars: Vec<char> = text.chars().collect();
+            chars
+                .chunks(size)
+                .map(|piece| piece.iter().collect())
+                .collect()
+        };
+        for size in [1, 3, 20] {
+            let mut recent = RecentBlocks::default();
+            let mut text = String::new();
+            for piece in [pieces(start, size), pieces(&long, 4_000), pieces(end, size)].concat() {
+                text.push_str(&piece);
+                let finished = piece.matches('\n').count();
+                let unfinished = usize::from(!text.ends_with('\n'));
+                assert_eq!(
+                    highlight_next(&mut recent, "rs", &text),
+                    finished + unfinished
+                );
+            }
+            assert_eq!(recent.0.len(), 1);
+        }
+    }
+
+    #[test]
+    fn blocks_growing_in_turn_each_go_on() {
+        // The first two start alike, and the third has the same text in another language.
+        let blocks = [
+            ("rs", "let a = 1;\nlet b = \"\n"),
+            ("rs", "let a = 1;\n/* c\n"),
+            ("js", "let a = 1;\nlet b = \"\n"),
+        ];
+        let mut recent = RecentBlocks::default();
+        let mut texts = blocks.map(|(language, text)| {
+            highlight_next(&mut recent, language, text);
+            (language, text.to_owned())
+        });
+        assert_eq!(recent.0.len(), 3);
+        for _ in 0..5 {
+            for (language, text) in &mut texts {
+                text.push_str("more */ \" 1\n");
+                assert_eq!(highlight_next(&mut recent, language, text), 1);
+            }
+        }
+        assert_eq!(recent.0.len(), 3);
+    }
+
+    #[test]
+    fn a_changed_line_parses_the_block_again() {
+        let mut recent = RecentBlocks::default();
+        assert_eq!(
+            highlight_next(&mut recent, "rs", "let a;\nlet b;\nlet c;\n"),
+            3
+        );
+        assert_eq!(
+            highlight_next(&mut recent, "rs", "/* a;\nlet b;\nlet c;\n"),
+            3
+        );
+        assert_eq!(
+            highlight_next(&mut recent, "rs", "/* a;\nlet b;"),
+            2,
+            "a shorter text has lost a line that was read"
+        );
+    }
+
+    #[test]
+    fn only_the_blocks_highlighted_last_are_kept() {
+        let mut recent = RecentBlocks::default();
+        let mut growing = "// growing\n".to_owned();
+        highlight_next(&mut recent, "rs", &growing);
+        for other in 0..3 * MAX_RECENT_BLOCKS {
+            highlight_next(&mut recent, "rs", &format!("// other {other}\n"));
+            growing.push_str("// more\n");
+            assert_eq!(highlight_next(&mut recent, "rs", &growing), 1);
+            assert!(recent.0.len() <= MAX_RECENT_BLOCKS);
+        }
+        assert_eq!(recent.0.len(), MAX_RECENT_BLOCKS);
+        assert_eq!(
+            highlight_next(&mut recent, "rs", "// other 0\n"),
+            1,
+            "a block let go is parsed again"
         );
     }
 
