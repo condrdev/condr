@@ -215,3 +215,64 @@ pub(in crate::server) fn protocol(protocol: ChatProtocol) -> &'static dyn Protoc
         ChatProtocol::AppServer => unimplemented!("Codex's adapter"),
     }
 }
+
+/// A line a CLI wrote. One in JavaScript may cut a text in the middle of a character, and
+/// writes the half of it that JSON allows and no Rust string holds: that reads as U+FFFD.
+pub(in crate::server) fn parse_line(line: &[u8]) -> serde_json::Result<serde_json::Value> {
+    serde_json::from_slice(line).or_else(|error| match without_halves(line) {
+        Some(line) => serde_json::from_slice(&line),
+        None => Err(error),
+    })
+}
+
+/// The line with each half of a surrogate pair replaced; `None` when it has none.
+fn without_halves(line: &[u8]) -> Option<Vec<u8>> {
+    let unit = |escape: &[u8]| {
+        let digits = escape.strip_prefix(b"\\u")?.get(..4)?;
+        u16::from_str_radix(std::str::from_utf8(digits).ok()?, 16).ok()
+    };
+    let mut line = line.to_vec();
+    let (mut at, mut found) = (0, false);
+    while at < line.len() {
+        at += match unit(&line[at..]) {
+            Some(0xD800..=0xDBFF) if matches!(unit(&line[at + 6..]), Some(0xDC00..=0xDFFF)) => 12,
+            Some(0xD800..=0xDFFF) => {
+                line[at..at + 6].copy_from_slice(b"\\ufffd");
+                found = true;
+                6
+            }
+            // Any other escape is two long, so an escaped backslash begins none.
+            _ if line[at] == b'\\' => 2,
+            _ => 1,
+        };
+    }
+    found.then_some(line)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn half_a_character_does_not_cost_the_line() {
+        let read = |line: &str| {
+            parse_line(line.as_bytes())
+                .ok()
+                .map(|value| value.to_string())
+        };
+        for (line, expected) in [
+            (r#"["\ud83d\ude00"]"#, "[\"😀\"]"),
+            (r#"["cut \ud83d"]"#, "[\"cut \u{fffd}\"]"),
+            (
+                r#"["\ude00\ud83d\ud83d\ude00\n"]"#,
+                "[\"\u{fffd}\u{fffd}😀\\n\"]",
+            ),
+            (r#"["\\ud83d \ud83d"]"#, "[\"\\\\ud83d \u{fffd}\"]"),
+        ] {
+            assert_eq!(read(line).as_deref(), Some(expected), "{line}");
+        }
+        for broken in [r#"["\ud83d"#, r#"["\ud8"]"#, r#"["\"#, "["] {
+            assert_eq!(read(broken), None, "{broken}");
+        }
+    }
+}
