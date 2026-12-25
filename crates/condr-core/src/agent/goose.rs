@@ -18,6 +18,7 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
     program_status: true,
     // A first prompt takes `goose run`, not the interactive session.
     initial_prompt: InitialPrompt::None,
+    start_flag: None,
     support: AgentSupport::RecognitionOnly(
         "Goose's hooks start a subagent's session as they start the main one, with nothing to tell them apart, so Condr installs none: its state shows only as Goose reports it to the terminal, and its conversations do not resume",
     ),

@@ -12,12 +12,15 @@ mod counters;
 use crate::protocol::GpuStatus;
 #[cfg(any(not(target_os = "macos"), test))]
 use crate::protocol::UsedOf;
-use std::io::Read as _;
-use std::process::{Command, Stdio};
 use std::time::Duration;
 
 /// Longer than `nvidia-smi` takes to wake a sleeping GPU.
 const TOOL_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// What `program` printed; `None` when it is not installed, failed or hung.
+fn output(program: &str, args: &[&str]) -> Option<String> {
+    crate::process_tree::output(program.as_ref(), args, TOOL_TIMEOUT)
+}
 
 pub(super) fn gpus() -> Vec<GpuStatus> {
     #[cfg(target_os = "macos")]
@@ -48,34 +51,6 @@ pub(super) fn gpus() -> Vec<GpuStatus> {
         }
         gpus
     }
-}
-
-/// What a tool that ends by itself printed; `None` when it is not installed, failed or
-/// hung.
-fn output(program: &str, args: &[&str]) -> Option<String> {
-    let mut command = Command::new(program);
-    command
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    // The Server runs without a console; a console child would pop up a window.
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt as _;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
-    let mut tree = crate::ProcessTree::spawn(&mut command).ok()?;
-    let mut stdout = tree.child().stdout.take()?;
-    // Read as it runs: a full pipe would stop it.
-    let reader = std::thread::spawn(move || {
-        let mut text = Vec::new();
-        let _ = stdout.read_to_end(&mut text);
-        String::from_utf8_lossy(&text).into_owned()
-    });
-    let status = tree.wait_for(TOOL_TIMEOUT).ok()??;
-    status.success().then(|| reader.join().ok()).flatten()
 }
 
 /// Each GPU's entry starts with `+-o`; its load is one of `"PerformanceStatistics"`, and an

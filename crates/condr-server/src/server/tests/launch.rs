@@ -68,7 +68,10 @@ impl Fixture {
         let script = bin.join(executable);
         std::fs::write(
             &script,
-            format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\n", args.display()),
+            format!(
+                "#!/bin/sh\n[ \"$1\" = --version ] && echo 0.0.1 && exit\nprintf '%s\\n' \"$@\" > '{}'\n",
+                args.display()
+            ),
         )
         .unwrap();
         use std::os::unix::fs::PermissionsExt as _;

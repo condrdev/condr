@@ -62,8 +62,10 @@ impl Server {
                 std::fs::write(
                     &executable,
                     r#"#!/bin/sh
+[ "$1" = --version ] && echo "$(basename "$0")-cli 0.165.0" && exit
 printf 'started\n' >> "$CONDR_TEST_STARTS"
 printf '%s\n' "$@" > "$CONDR_TEST_ARGS"
+[ "$1" = --no-daemon ] && shift
 agent="$(basename "$0")"
 report() { printf '{"session_id":"%s","source":"startup"}' "${2:-fixture}" | condr agent-hook "$agent" "$1"; }
 # Kimi Code reports its own state over OSC 7501; its hooks only name the conversation.
@@ -1172,6 +1174,15 @@ fn hooks_persist_the_conversation_and_a_cold_restart_resumes_it_once() {
         // Codex start can finish before its first hook, even in this fixture.
         let ready = server.ok(&["agent", "wait", &pane, "--until", "idle"]);
         assert_eq!(ready["agent"]["session_id"], "fixture");
+        // Codex runs apart from its shared background server (ADR 0115).
+        assert_eq!(
+            std::fs::read_to_string(server.root.join("args")).unwrap(),
+            if kind == "codex" {
+                "--no-daemon\n"
+            } else {
+                "\n"
+            }
+        );
         condr_host::stop_server(&server.endpoint).unwrap();
         assert!(server.child.wait().unwrap().success());
         let read_snapshot = || {
@@ -1225,6 +1236,8 @@ fn hooks_persist_the_conversation_and_a_cold_restart_resumes_it_once() {
             assert!(Instant::now() < deadline, "{kind} was not resumed");
             thread::sleep(Duration::from_millis(50));
         }
+        // Nor can the Server ask that CLI for its version, so it is resumed without a flag
+        // an older one would refuse.
         assert_eq!(
             std::fs::read_to_string(server.root.join("args")).unwrap(),
             format!("{flag}\nfixture\n")

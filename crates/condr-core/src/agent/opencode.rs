@@ -18,6 +18,7 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
     // OpenCode 2 does, from 2.2; the 1.x line does not.
     program_status: true,
     initial_prompt: InitialPrompt::Flag("--prompt"),
+    start_flag: None,
     support: AgentSupport::Full(HookSpec {
         // OpenCode's TUI owns the selected conversation; backend events may belong to
         // other roots or subagents. The plugin reads the current route and its native

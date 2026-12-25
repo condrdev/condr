@@ -2,7 +2,7 @@
 
 use super::hooks::{HookEntry, HookFormat, HookShell, HookSpec, HookTarget, entry};
 use super::skill::SkillsFolder;
-use super::{AgentEventKind, AgentKind, AgentSpec, AgentSupport, InitialPrompt};
+use super::{AgentEventKind, AgentKind, AgentSpec, AgentSupport, InitialPrompt, StartFlag};
 
 pub(super) const SPEC: AgentSpec = AgentSpec {
     id: "codex",
@@ -18,6 +18,12 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
     reads_kitty_keys: false,
     program_status: true,
     initial_prompt: InitialPrompt::Positional,
+    // Its shared background server would keep the conversation for a minute after the
+    // terminal has gone, so a Chat could not take it over (ADR 0115).
+    start_flag: Some(StartFlag {
+        flag: "--no-daemon",
+        since: [0, 165, 0],
+    }),
     support: AgentSupport::Full(HookSpec {
         format: HookFormat::NestedMap {
             events: HOOKS,

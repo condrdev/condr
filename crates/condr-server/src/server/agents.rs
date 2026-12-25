@@ -156,11 +156,7 @@ impl PendingInput for ResumeInput {
             return Step::Wait;
         }
         // Session validation bounds the ID to a plain token; the shell resolves the CLI.
-        Step::Type(format!(
-            "{} {}",
-            self.resume.kind.spec().executable,
-            self.resume.args().join(" "),
-        ))
+        Step::Type(self.resume.command())
     }
 
     /// Only while the Pane still holds the reservation and no Agent runs there.

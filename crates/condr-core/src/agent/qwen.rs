@@ -19,6 +19,7 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
     reads_kitty_keys: false,
     program_status: true,
     initial_prompt: InitialPrompt::Flag("-i"),
+    start_flag: None,
     support: AgentSupport::Full(HookSpec {
         format: HookFormat::NestedMap {
             events: HOOKS,

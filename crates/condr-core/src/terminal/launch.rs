@@ -153,7 +153,8 @@ impl TerminalLaunchProbe {
         })
     }
 
-    /// OS inspection runs outside the Server lock. The caller validates the Terminal
+    /// OS inspection, and the CLI's `--version` for an Agent whose start depends on it, run
+    /// outside the Server lock. The caller validates the Terminal
     /// instance and launch reservation again before submitting the returned command.
     pub fn command(
         &self,
@@ -181,7 +182,13 @@ impl TerminalLaunchProbe {
                 "agent executable path is not UTF-8",
             )
         })?;
-        let command = shell_command(&shell, program, args)?;
+        let args = installation
+            .start_flag()
+            .map(str::to_owned)
+            .into_iter()
+            .chain(args.iter().cloned())
+            .collect::<Vec<_>>();
+        let command = shell_command(&shell, program, &args)?;
         // ponytail: a shell without a line editor may have a 4096-byte canonical
         // input buffer. Longer launches need a dedicated shell submission protocol.
         if command.len() > 4094 {

@@ -17,6 +17,7 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
     reads_kitty_keys: false,
     program_status: false,
     initial_prompt: InitialPrompt::Flag("--prompt"),
+    start_flag: None,
     support: AgentSupport::Full(HookSpec {
         format: HookFormat::Script {
             template: include_str!("opencode.js"),

@@ -29,6 +29,8 @@ mod process;
 pub mod program_status;
 mod qwen;
 pub mod skill;
+#[cfg(feature = "runtime")]
+mod version;
 mod vibe;
 
 use serde::{Deserialize, Serialize};
@@ -84,12 +86,22 @@ pub struct AgentSpec {
     pub program_status: bool,
     /// How it takes the prompt it starts on, which a Task's Start types (ADR 0068).
     pub initial_prompt: InitialPrompt,
+    /// What every start of Condr's own adds, a resume too; a command a person types is
+    /// theirs (ADR 0115).
+    pub start_flag: Option<StartFlag>,
     pub support: AgentSupport,
     /// Its official install page, which First-run setup links when no Agent is found, and
     /// Settings while this one is not (ADR 0105).
     pub install_url: &'static str,
     /// The user skills folder it reads the Condr Skill from (ADR 0105).
     pub skills: skill::SkillsFolder,
+}
+
+/// A flag an agent CLI refuses until the version that brought it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct StartFlag {
+    pub flag: &'static str,
+    pub since: [u32; 3],
 }
 
 /// How an agent CLI takes the prompt it starts on (ADR 0068). Riding the CLI's own
@@ -154,6 +166,7 @@ const OTHER: AgentSpec = AgentSpec {
     reads_kitty_keys: false,
     program_status: false,
     initial_prompt: InitialPrompt::None,
+    start_flag: None,
     support: AgentSupport::RecognitionOnly("this build does not know that agent"),
     install_url: "",
     skills: skill::SkillsFolder::Shared,
@@ -385,6 +398,24 @@ impl AgentResume {
             .iter()
             .map(|arg| arg.replace("{id}", &self.session_id))
             .collect()
+    }
+
+    /// What Condr types to reopen it, the shell finding the CLI. Asks the installed CLI
+    /// for its version when the Agent has a [`StartFlag`], so it runs off every lock.
+    #[cfg(feature = "runtime")]
+    pub fn command(&self) -> String {
+        let spec = self.kind.spec();
+        let flag = spec.start_flag.and_then(|_| {
+            let installation = discovery::discover()
+                .into_iter()
+                .find(|installation| installation.kind == self.kind)?;
+            installation.start_flag()
+        });
+        std::iter::once(spec.executable.to_owned())
+            .chain(self.args())
+            .chain(flag.map(str::to_owned))
+            .collect::<Vec<_>>()
+            .join(" ")
     }
 }
 

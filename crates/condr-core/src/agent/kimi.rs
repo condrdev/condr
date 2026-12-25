@@ -19,6 +19,7 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
     program_status: true,
     // `-p` runs one prompt without the TUI.
     initial_prompt: InitialPrompt::None,
+    start_flag: None,
     // A subagent's Stop arrives under the main session's ID, so the hooks only name the
     // conversation; the state is what Kimi Code reports itself.
     support: AgentSupport::ProgramStatus(HookSpec {

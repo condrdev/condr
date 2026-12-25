@@ -5,8 +5,9 @@
 #[cfg(windows)]
 mod job;
 
-use std::io;
-use std::process::{Child, Command, ExitStatus};
+use std::ffi::OsStr;
+use std::io::{self, Read as _};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 #[cfg(windows)]
@@ -79,4 +80,32 @@ impl ProcessTree {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
+}
+
+/// What a tool that ends by itself printed; `None` when it is not installed, failed, or
+/// took longer than `timeout`, which ends it.
+pub(crate) fn output(program: &OsStr, args: &[&str], timeout: Duration) -> Option<String> {
+    let mut command = Command::new(program);
+    command
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    // The Server runs without a console; a console child would pop up a window.
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    let mut tree = ProcessTree::spawn(&mut command).ok()?;
+    let mut stdout = tree.child().stdout.take()?;
+    // Read as it runs: a full pipe would stop it.
+    let reader = std::thread::spawn(move || {
+        let mut text = Vec::new();
+        let _ = stdout.read_to_end(&mut text);
+        String::from_utf8_lossy(&text).into_owned()
+    });
+    let status = tree.wait_for(timeout).ok()??;
+    status.success().then(|| reader.join().ok()).flatten()
 }
