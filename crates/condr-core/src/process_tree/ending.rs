@@ -276,6 +276,18 @@ mod tests {
         (tree, ProcessIdentity::of(pid).unwrap())
     }
 
+    /// What the hook looks for and must not find (ADR 0115).
+    #[test]
+    fn an_agent_started_apart_leads_a_session_without_a_terminal() {
+        let mut command = Command::new("sh");
+        command.args(["-c", "read -r line"]).stdin(Stdio::piped());
+        let mut agent = ProcessTree::spawn_apart(&mut command).unwrap();
+        let pid = nix::unistd::Pid::from_raw(agent.child().id() as i32);
+        assert_eq!(nix::unistd::getsid(Some(pid)), Ok(pid));
+        assert_eq!(nix::unistd::getpgid(Some(pid)), Ok(pid));
+        agent.end(Duration::from_secs(5)).unwrap();
+    }
+
     #[test]
     fn a_command_in_a_session_of_its_own_ends_with_its_agent() {
         let (mut agent, command) = started("session", false);

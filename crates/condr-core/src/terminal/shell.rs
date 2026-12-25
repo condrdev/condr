@@ -83,6 +83,23 @@ impl PaneEnvironment {
             command.env("PATH", path);
         }
     }
+
+    /// `program` as this process starts it itself, with what a Pane's shell would start with
+    /// in `directory`: on Windows the registry's environment as it is now, on Unix this
+    /// process's, whose values that are not UTF-8 it inherits.
+    pub fn command(&self, program: &Path, directory: &Path) -> std::process::Command {
+        let mut pane = CommandBuilder::new(program);
+        self.apply(&mut pane);
+        #[cfg(target_os = "macos")]
+        set_missing_locale(&mut pane);
+        let mut command = std::process::Command::new(program);
+        #[cfg(windows)]
+        command.env_clear();
+        command
+            .envs(pane.iter_full_env_as_str())
+            .current_dir(directory);
+        command
+    }
 }
 
 fn prepend_executable_directory(path: Option<std::ffi::OsString>) -> Option<std::ffi::OsString> {

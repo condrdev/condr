@@ -50,6 +50,42 @@ impl ProcessTree {
         })
     }
 
+    /// Spawns an agent CLI (ADR 0115) in a session of its own, without a controlling
+    /// terminal. On Windows it runs only once it is in its Job, which ends it with this
+    /// process however that ends, so without one it does not start.
+    pub fn spawn_apart(command: &mut Command) -> io::Result<Self> {
+        #[cfg(unix)]
+        {
+            Ok(Self {
+                child: without_terminal(command).spawn()?,
+            })
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::io::AsRawHandle as _;
+            use std::os::windows::process::CommandExt as _;
+            use windows_sys::Win32::System::Threading::{CREATE_NO_WINDOW, CREATE_SUSPENDED};
+            let job = Job::new()?;
+            let child = command
+                .creation_flags(CREATE_NO_WINDOW | CREATE_SUSPENDED)
+                .spawn()?;
+            let mut tree = Self {
+                child,
+                job: Some(job),
+            };
+            let started = tree
+                .job
+                .as_ref()
+                .map_or(Ok(()), |job| job.assign(tree.child.as_raw_handle()))
+                .and_then(|()| job::resume(tree.child.id()));
+            if let Err(error) = started {
+                tree.kill();
+                return Err(error);
+            }
+            Ok(tree)
+        }
+    }
+
     pub fn child(&mut self) -> &mut Child {
         &mut self.child
     }
@@ -84,6 +120,15 @@ impl ProcessTree {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
+}
+
+#[cfg(unix)]
+#[allow(unsafe_code)] // `pre_exec` has no safe form, and std's `setsid` is not stable.
+fn without_terminal(command: &mut Command) -> &mut Command {
+    use std::os::unix::process::CommandExt as _;
+    // SAFETY: between fork and exec the closure only calls `setsid`, which is
+    // async-signal-safe and changes nothing but the child.
+    unsafe { command.pre_exec(|| nix::unistd::setsid().map(drop).map_err(Into::into)) }
 }
 
 /// What a tool that ends by itself printed; `None` when it is not installed, failed, or

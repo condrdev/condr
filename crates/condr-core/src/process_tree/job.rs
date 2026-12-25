@@ -5,7 +5,10 @@
 
 use std::io;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
-use windows_sys::Win32::Foundation::{ERROR_MORE_DATA, HANDLE};
+use windows_sys::Win32::Foundation::{ERROR_MORE_DATA, HANDLE, INVALID_HANDLE_VALUE};
+use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
+};
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_BREAKAWAY_OK,
     JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
@@ -14,6 +17,7 @@ use windows_sys::Win32::System::JobObjects::{
     JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject,
     TerminateJobObject,
 };
+use windows_sys::Win32::System::Threading::{OpenThread, ResumeThread, THREAD_SUSPEND_RESUME};
 
 pub(crate) struct Job(OwnedHandle);
 
@@ -125,6 +129,42 @@ impl Job {
     fn handle(&self) -> HANDLE {
         self.0.as_raw_handle() as HANDLE
     }
+}
+
+/// Lets a process created suspended run. `Command` keeps no handle of its one thread, so it
+/// is looked up.
+pub(crate) fn resume(pid: u32) -> io::Result<()> {
+    // SAFETY: the call takes no pointers.
+    let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) };
+    if snapshot == INVALID_HANDLE_VALUE {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: `snapshot` is a fresh handle that nothing else owns.
+    let snapshot = unsafe { OwnedHandle::from_raw_handle(snapshot as RawHandle) };
+    // SAFETY: all-zero is a valid value of this plain C struct.
+    let mut entry: THREADENTRY32 = unsafe { std::mem::zeroed() };
+    entry.dwSize = size_of::<THREADENTRY32>() as u32;
+    // SAFETY: the handle is open and `entry` outlives each call.
+    let mut found = unsafe { Thread32First(snapshot.as_raw_handle() as HANDLE, &raw mut entry) };
+    while found != 0 {
+        if entry.th32OwnerProcessID == pid {
+            // SAFETY: the call takes no pointers.
+            let thread = unsafe { OpenThread(THREAD_SUSPEND_RESUME, 0, entry.th32ThreadID) };
+            if thread.is_null() {
+                return Err(io::Error::last_os_error());
+            }
+            // SAFETY: `thread` is a fresh handle that nothing else owns.
+            let thread = unsafe { OwnedHandle::from_raw_handle(thread as RawHandle) };
+            // SAFETY: the handle is open.
+            return match unsafe { ResumeThread(thread.as_raw_handle() as HANDLE) } {
+                u32::MAX => Err(io::Error::last_os_error()),
+                _ => Ok(()),
+            };
+        }
+        // SAFETY: as above.
+        found = unsafe { Thread32Next(snapshot.as_raw_handle() as HANDLE, &raw mut entry) };
+    }
+    Err(io::Error::other("the new process has no thread"))
 }
 
 fn check(result: i32) -> io::Result<()> {
