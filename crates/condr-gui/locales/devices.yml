@@ -200,7 +200,7 @@ devices:
       ja: Condrを再起動してアップデートを完了しますか？
     description:
       en: 'This device still runs Condr %{server}; this window is %{this}. Restarting stops every program in this device''s panes and interrupts agents at work. The layout then returns, and agents with hooks reopen their conversations.'
-      zh-CN: '这台设备仍在运行 Condr %{server}，而这个窗口是 %{this}。重启会停止所有 Pane 中的程序，并中断正在工作的 Agent。之后布局会恢复，已安装 Hook 的 Agent 会重新打开对话。'
+      zh-CN: '这台设备仍在运行 Condr %{server}，而这个窗口是 %{this}。重启会停止所有 Pane 中的程序，并中断正在工作的 Agent。之后布局会恢复，已安装 Hook 的 Agent 会重新打开会话。'
       zh-TW: '此裝置仍在執行 Condr %{server}，而這個視窗是 %{this}。重新啟動會停止此裝置上所有 Pane 中的程式，並中斷正在工作的 Agent。之後版面配置會復原，已安裝 Hook 的 Agent 也會重新開啟對話。'
       ja: 'このデバイスではCondr %{server}が実行中で、このウィンドウは%{this}です。再起動するとこのデバイスのPaneにあるすべてのプログラムが停止し、作業中のAgentが中断されます。その後レイアウトが復元され、HookのあるAgentは会話を再開します。'
     ok:

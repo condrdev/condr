@@ -394,7 +394,7 @@ tasks:
       ja: '%{device}のPATHにTaskを開始できるAgentがありません。'
     hooks_missing:
       en: "Hooks not installed: the conversation won't resume after a restart."
-      zh-CN: 未安装 Hook：重启后对话不会恢复。
+      zh-CN: 未安装 Hook：重启后会话不会恢复。
       zh-TW: 尚未安裝 Hook：重新啟動後將無法恢復對話。
       ja: Hookが未インストールのため、再起動後に会話は再開されません。
     install:

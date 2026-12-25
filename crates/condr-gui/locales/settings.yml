@@ -661,7 +661,7 @@ settings:
       ja: 再起動して適用
     description:
       en: Stops every pane and agent on this device. The layout returns and conversations reopen.
-      zh-CN: 停止这台设备上的所有 Pane 和 Agent。布局会恢复，对话会重新打开。
+      zh-CN: 停止这台设备上的所有 Pane 和 Agent。布局会恢复，会话会重新打开。
       zh-TW: 會停止此裝置上所有的 Pane 與 Agent。之後版面配置會復原，對話也會重新開啟。
       ja: このデバイスのすべてのPaneとAgentを停止します。その後レイアウトが復元され、会話が再開されます。
     pending_description:
@@ -676,7 +676,7 @@ settings:
       ja: このデバイスでCondrを再起動しますか？
     confirm_description:
       en: Every program in this device's panes stops, and agents at work are interrupted. The layout then returns, and agents with hooks reopen their conversations. This window stays open and reconnects on its own.
-      zh-CN: 这台设备上所有 Pane 中的程序都会停止，正在工作的 Agent 会被中断。之后布局会恢复，已安装 Hook 的 Agent 会重新打开对话。这个窗口会保持打开并自动重新连接。
+      zh-CN: 这台设备上所有 Pane 中的程序都会停止，正在工作的 Agent 会被中断。之后布局会恢复，已安装 Hook 的 Agent 会重新打开会话。这个窗口会保持打开并自动重新连接。
       zh-TW: 此裝置上所有 Pane 中的程式都會停止，正在工作的 Agent 會被中斷。之後版面配置會復原，已安裝 Hook 的 Agent 會重新開啟對話。這個視窗會保持開啟並自動重新連線。
       ja: このデバイスのPaneにあるすべてのプログラムが停止し、作業中のAgentが中断されます。その後レイアウトが復元され、HookのあるAgentは会話を再開します。このウィンドウは開いたまま自動で再接続します。
   network:
@@ -1109,7 +1109,7 @@ settings:
       ja: Hook
     hooks_description:
       en: 'Extensions written into each Agent''s configuration: live status, and conversations that resume after a restart.'
-      zh-CN: 写入 Agent 配置的扩展插件：感知实时状态，重启后自动恢复对话。
+      zh-CN: 写入 Agent 配置的扩展插件：感知实时状态，重启后自动恢复会话。
       zh-TW: 寫入各 Agent 設定中的擴充功能：提供即時狀態，並在重新啟動後恢復對話。
       ja: 各Agentの設定に書き込む拡張機能です。状態のリアルタイム表示と、再起動後の会話再開に対応します。
     hooks_failed:

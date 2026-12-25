@@ -131,7 +131,7 @@ A Workspace's view, optionally named by the user: a layout that owns an arrangem
 `Alt+1` through `Alt+9` (`Cmd+1` through `Cmd+9` on macOS) activate the corresponding displayed Tab number in the current Workspace, unless `[client.keybindings]` gives `go-to-tab-1` through `go-to-tab-9` other keys (ADR 0063). A missing number does nothing, and 9 means the ninth Tab, not the last. These GUI shortcuts are consumed before terminal input and do not switch Tabs while a modal dialog is open.
 
 **Pane**:
-A layout leaf within a Tab: a terminal, or a viewer, the Diff Pane, the Preview Pane or Git Graph (ADR 0078). A terminal Pane may show a shell or an Agent running inside that shell, and programs in it can draw images through the kitty graphics protocol (ADR 0065). A viewer Pane splits, zooms, moves and takes focus as a terminal does; splitting one starts a terminal in the Workspace's Root Directory. A Workspace has at most one viewer Pane of each kind: showing another file retargets it in place, and a viewer not yet open opens in a Tab of its own. A Pane of a kind a newer Condr added shows as an Unsupported Pane.
+A layout leaf within a Tab: a terminal, a Chat (ADR 0115), or a viewer, the Diff Pane, the Preview Pane or Git Graph (ADR 0078). A terminal Pane may show a shell or an Agent running inside that shell, and programs in it can draw images through the kitty graphics protocol (ADR 0065). Every Pane splits, zooms, moves and takes focus as a terminal does; splitting a viewer starts a terminal in the Workspace's Root Directory, splitting a Chat one in the Chat's directory. A Workspace has at most one viewer Pane of each kind: showing another file retargets it in place, and a viewer not yet open opens in a Tab of its own. A Pane of a kind a newer Condr added shows as an Unsupported Pane.
 _Avoid_: Agent
 
 **Diff Pane**:
@@ -169,8 +169,36 @@ The small scripts Condr loads into the zsh, bash or fish a Terminal starts, Git 
 _Avoid_: shell hooks, prompt hooks
 
 **Agent**:
-A recognized agent CLI process running inside a Terminal. It does not own or create the Pane that presents it. Its state (`Unknown`, `Idle`, `Working`, `Blocked`, `Done`, `Error`) comes only from the CLI itself, in-band on its own PTY: its Program Status Protocol reports, OSC 7501, once it sends one (ADR 0044), otherwise hooks Condr installed into it, delivered as OSC 777 (ADR 0014); an Agent that has not reported is `Unknown`, never guessed. A `Blocked` or `Error` Agent may carry `detail`, what it said it waits for (a tool and command, a question, a login) or why it halted, cleared with the state (ADR 0024, ADR 0044).
+An agent CLI at work in a Pane: a process recognized inside a Terminal, or the one a Chat starts and drives, which stays that Chat's Agent while its process is not running (ADR 0115). It does not own or create the Pane that presents it, and the subagents it starts are its own work, not Agents. Its state (`Unknown`, `Idle`, `Working`, `Blocked`, `Done`, `Error`) comes only from the CLI itself: in a Chat from the structured protocol, in a Terminal in-band on its own PTY, by its Program Status Protocol reports, OSC 7501, once it sends one (ADR 0044), otherwise hooks Condr installed into it, delivered as OSC 777 (ADR 0014); an Agent that has not reported is `Unknown`, never guessed. A `Blocked` or `Error` Agent may carry `detail`, what it said it waits for (a tool and command, a question, a login) or why it halted, cleared with the state (ADR 0024, ADR 0044).
 _Avoid_: Pane, blocked_on
+
+**Chat**:
+The conversation interface a Pane presents to one Agent, which Condr starts and drives through the CLI's structured protocol instead of a Terminal (ADR 0115). One Pane holds one Chat, a Workspace any number of them, and a Chat one Agent Conversation at a time, none before its first message; the Agent is fixed by that message and the directory when the Chat starts. The Server drives it, so it goes on with every Client closed, and the CLI keeps the conversation: Condr reads it and stores none of it. The same Agent Conversation can move between a Chat and a Terminal in its Pane while the Agent is idle, never in both at once. A Chat's Agent is in the Agents section, "Needs you", Tasks and notifications as any other.
+_Avoid_: Thread, Session, Conversation
+
+**Entry**:
+One item of a Chat: a message, an answer, a thought, a tool call, a plan, a Request, a marker (compacted, interrupted, failed, model changed), or one this build does not know, which is shown by a line of plain text and never dropped (ADR 0115).
+_Avoid_: event, block
+
+**Turn**:
+What an Agent in a Chat does from a message reaching it, or from starting work on its own, until its CLI reports it idle, its background subagents included (ADR 0115). It ends completed, interrupted, failed, lost with its process, or unknown; its answer is its last answer Entry. Waiting for an answer does not end it.
+_Avoid_: round, run
+
+**Queued message**:
+A message the Server holds for a Chat until the Agent's current Turn ends, each a Turn of its own (ADR 0115). Anyone may take it back until it is delivered. The queue pauses after an interrupt, a failed Turn, a lost process or a Server restart, until a new message or Continue. To **steer** is to send a message into the Turn under way instead.
+_Avoid_: pending message, draft (a message not sent yet)
+
+**Request**:
+What an Agent in a Chat waits for before it goes on (ADR 0115): a **permission request**, answered Allow or Deny, a question, or a **plan review**. The first answer counts, whoever gives it, the user, the `condr` command or an Agent; Condr records who and never answers by itself.
+_Avoid_: Approval (the person's consent to a repository's commands), prompt
+
+**Folder trust**:
+The consent an agent CLI asks for before it uses what a folder brings, its hooks and MCP servers; the CLI keeps it (ADR 0115). A Chat starts nothing in a folder without it.
+_Avoid_: Approval
+
+**Reference**:
+A file or folder of the Workspace named in a Chat's message with `@`. An **attachment** is an image or a file added to one.
+_Avoid_: mention, link
 
 **Condr Skill**:
 The instructions that teach an Agent to drive Condr through the `condr` CLI, the same text `condr --skill` prints, installed by a Server into the skills folders its Agents read and kept at its own version (ADR 0105).
@@ -246,7 +274,7 @@ The GUI's one overlay for running a window action or going to a place by typing 
 _Avoid_: Command Palette, 命令面板, Search Everywhere, quick open, palette (alone, that word is the Color Scheme's)
 
 **Agent Conversation**:
-A conversation owned and stored by a native Agent CLI, identified by that CLI’s session ID. A Pane retains a reference to its running Agent Conversation so a replacement Server can reopen it.
+A conversation owned and stored by a native Agent CLI, identified by that CLI’s session ID. A Pane retains a reference to its running Agent Conversation so a replacement Server can reopen it, and on one Device it is open in at most one Pane, as a Terminal or as a Chat. Past conversations lists the ones the CLIs have recorded (ADR 0115).
 _Avoid_: Session, process snapshot
 
 **Managed Worktree**:
@@ -282,6 +310,11 @@ Condr's interface, on the desktop and the phone, keeps its own concepts in Engli
 | Pair device | 配对设备 | 配對裝置 | デバイスをペアリング |
 | Client | 客户端 | 用戶端 | クライアント |
 | Agent Conversation | Agent 会话 | Agent 對話 | Agentの会話 |
+| Chat | 对话 | 聊天 | チャット |
+| Turn | 一轮 | 一輪 | ターン |
+| Permission request, Allow, Deny | 权限请求、允许、拒绝 | 權限請求、允許、拒絕 | 許可リクエスト、許可、拒否 |
+| Plan review | 计划确认 | 計畫確認 | プランの確認 |
+| Past conversations | 以前的会话 | 過去的對話 | 過去の会話 |
 | Session Snapshot | Session 快照 | Session 快照 | Sessionスナップショット |
 | Invite | 邀请 | 邀請 | 招待 |
 | Pairing code | 配对码 | 配對碼 | ペアリングコード |

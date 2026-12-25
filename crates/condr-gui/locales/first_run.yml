@@ -54,7 +54,7 @@ first_run:
   summary:
     agents:
       en: Live Agent status. Conversations that outlast a restart.
-      zh-CN: 实时的 Agent 状态，重启后依然延续的对话。
+      zh-CN: 实时的 Agent 状态，重启后依然延续的会话。
       zh-TW: 即時掌握 Agent 狀態，重新啟動後對話依然延續。
       ja: Agentの状態をリアルタイムに表示。再起動後も会話を引き継げます。
     orchestration:
