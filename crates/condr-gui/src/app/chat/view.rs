@@ -12,7 +12,7 @@ use super::texts::{Places, Texts};
 use crate::app::{Condr, ConnectionKey};
 use condr_client::chat::{ChatModel, MissedText};
 use condr_core::chat::{
-    ChatPhase, ChatUpdate, EntryChange, EntryContent, EntryId, MessageId, MessagePart,
+    ChatPhase, ChatUpdate, Entry, EntryChange, EntryContent, EntryId, MessageId, MessagePart,
     RequestContent, RequestKind, Turn, TurnOutcome,
 };
 use condr_core::protocol::{ChatPage, ChatPageRequest, ChatRequest, ChatSend};
@@ -336,6 +336,23 @@ impl ChatView {
             .filter(|turn| turn.outcome == TurnOutcome::Running)
     }
 
+    /// Whether a Request holds the Turn up until it is answered, as far as this build knows.
+    pub(super) fn waits_for_an_answer(&self) -> bool {
+        self.model.state().requests.iter().any(|id| {
+            let request = self.model.entry(id).and_then(Entry::request);
+            request.is_none_or(|request| request.blocking)
+        })
+    }
+
+    /// Whether the last Turn has its own Retry or Continue, which the paused queue's would
+    /// say again.
+    pub(super) fn turn_goes_on(&self) -> bool {
+        self.rows.iter().rev().find_map(|row| match row {
+            Row::Outcome { goes_on, .. } => Some(*goes_on),
+            _ => None,
+        }) == Some(true)
+    }
+
     /// There is something to interrupt: a Turn, or a message its CLI has not begun on.
     pub(super) fn at_work(&self) -> bool {
         self.running_turn().is_some() || self.facts.working
@@ -649,7 +666,7 @@ impl ChatView {
             Row::Marker(id) => self.render_marker(&id, cx),
             Row::Unknown(id) => self.render_unknown(&id, cx),
             Row::Files { turn, files } => self.render_files(&turn, &files, cx),
-            Row::Outcome { turn, last } => self.render_outcome(&turn, last, cx),
+            Row::Outcome { turn, goes_on } => self.render_outcome(&turn, goes_on, cx),
             Row::Running(turn) => self.render_running(&turn, cx),
         };
         self.column(row, window)

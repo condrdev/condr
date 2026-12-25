@@ -566,22 +566,11 @@ impl ChatView {
             .into_any_element()
     }
 
-    /// Whether the last Turn has its own Retry or Continue, which the paused queue's would
-    /// say again.
-    pub(super) fn turn_goes_on(&self) -> bool {
-        self.running_turn().is_none()
-            && self
-                .model
-                .turns()
-                .last()
-                .is_some_and(|turn| matches!(turn.outcome, TurnOutcome::Failed | TurnOutcome::Lost))
-    }
-
     /// How a Turn ended, unless it just completed.
     pub(super) fn render_outcome(
         &self,
         id: &TurnId,
-        last: bool,
+        goes_on: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let Some(turn) = self.model.turn(id) else {
@@ -628,7 +617,7 @@ impl ChatView {
                 (t!("chat.turn.unknown"), detail, None)
             }
         };
-        let action = action.filter(|_| last).map(|label| {
+        let action = action.filter(|_| goes_on).map(|label| {
             Button::new("chat-turn-goes-on")
                 .debug_selector(|| "chat-turn-goes-on".into())
                 .outline()
@@ -644,7 +633,8 @@ impl ChatView {
             .into_any_element()
     }
 
-    /// The Turn under way, and how long it has been.
+    /// The Turn under way, and how long it has been; it stands still while a Request holds
+    /// it up.
     pub(super) fn render_running(&self, id: &TurnId, cx: &App) -> AnyElement {
         let took = self
             .model
@@ -654,7 +644,11 @@ impl ChatView {
         self.dim_line(cx)
             .debug_selector(|| "chat-running".into())
             .pt_1()
-            .child(spinner(cx.theme().warning).size_3p5())
+            .child(if self.waits_for_an_answer() {
+                Icon::new(Glyph::Clock).size_3p5().into_any_element()
+            } else {
+                spinner(cx.theme().warning).size_3p5().into_any_element()
+            })
             .children(took)
             .into_any_element()
     }

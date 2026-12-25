@@ -51,8 +51,8 @@ pub(super) enum Row {
     },
     Outcome {
         turn: TurnId,
-        /// Nothing came after it, so it can be gone on with.
-        last: bool,
+        /// It has Retry or Continue: it is the last Turn, and no message came after it.
+        goes_on: bool,
     },
     Running(TurnId),
 }
@@ -180,13 +180,22 @@ pub(super) fn rows(model: &ChatModel, folds: &Folds, sending: &[MessageId]) -> V
     {
         turn_rows(&mut rows, &mut waiting, &[], Some(turn), &children, folds);
     }
-    // Requests stand at the end, whatever came after them, and say what the Turn waits for.
-    if !waiting.is_empty() {
-        rows.retain(|row| !matches!(row, Row::Running(_)));
-        rows.extend(waiting);
-    }
-    if let Some(Row::Outcome { last, .. }) = rows.last_mut() {
-        *last = sending.is_empty();
+    // Requests stand at the end, whatever came after them.
+    rows.extend(waiting);
+    // A mode changed since, or a notice, takes nothing from the last Turn.
+    if sending.is_empty()
+        && let Some(last) = model.turns().last()
+        && matches!(last.outcome, TurnOutcome::Failed | TurnOutcome::Lost)
+        && let Some(outcome) = rows
+            .iter_mut()
+            .rev()
+            .take_while(|row| !matches!(row, Row::User(_)))
+            .find_map(|row| match row {
+                Row::Outcome { turn, goes_on } if *turn == last.id => Some(goes_on),
+                _ => None,
+            })
+    {
+        *outcome = true;
     }
     rows.extend(sending.iter().copied().map(Row::Sending));
     rows
@@ -301,7 +310,7 @@ fn turn_rows(
     if turn.outcome != TurnOutcome::Completed {
         rows.push(Row::Outcome {
             turn: turn.id.clone(),
-            last: false,
+            goes_on: false,
         });
     }
 }
@@ -492,8 +501,8 @@ mod tests {
                     } => format!("step {} {depth}{}", ids.join("+"), open(*is)),
                     Row::Request { open: is, .. } => format!("request {}{}", ids[0], open(*is)),
                     Row::Files { files, .. } => format!("files {}", files.len()),
-                    Row::Outcome { last, .. } => {
-                        format!("outcome{}", if *last { " last" } else { "" })
+                    Row::Outcome { goes_on, .. } => {
+                        format!("outcome{}", if *goes_on { " goes on" } else { "" })
                     }
                     Row::Running(_) => "running".into(),
                     other => format!("{other:?}"),
@@ -510,6 +519,18 @@ mod tests {
             stat: GitDiffStat { added, deleted: 0 },
             hunks: Vec::new(),
         }
+    }
+
+    fn marker() -> EntryContent {
+        EntryContent::Marker(Marker {
+            kind: MarkerKind::ModeChanged,
+            text: "acceptEdits".into(),
+            by: Some(Sender {
+                kind: SenderKind::Agent,
+                name: Some("dev-1".into()),
+                origin: Origin::Cli,
+            }),
+        })
     }
 
     /// e1 user, e2 thought, e3 read, e4 read, e5 edit, e6 run, e7 answer.
@@ -590,21 +611,34 @@ mod tests {
     }
 
     #[test]
-    fn a_turn_cut_short_keeps_its_steps_in_sight_and_can_go_on_only_at_the_end() {
-        let mut sample = work(TurnOutcome::Interrupted);
-        let shown = shape(&sample, &Folds::default());
-        assert_eq!(shown[1], "fold 5 open");
-        assert_eq!(shown.last().unwrap(), "outcome last");
+    fn a_turn_cut_short_keeps_its_steps_in_sight_and_the_last_can_go_on() {
+        for outcome in [
+            TurnOutcome::Interrupted,
+            TurnOutcome::Failed,
+            TurnOutcome::Lost,
+        ] {
+            let shown = shape(&work(outcome), &Folds::default());
+            assert_eq!(shown[1], "fold 5 open");
+        }
 
+        let mut sample = work(TurnOutcome::Failed);
+        assert!(shape(&sample, &Folds::default()).ends_with(&["outcome goes on".into()]));
+        // What is no message leaves it the last Turn.
+        sample.push(marker()).turn = None;
+        let shown = shape(&sample, &Folds::default());
+        assert_eq!(shown[shown.len() - 2], "outcome goes on");
+
+        let goes_on = |rows: Vec<Row>| {
+            rows.iter()
+                .any(|row| matches!(row, Row::Outcome { goes_on: true, .. }))
+        };
         let sending = [MessageId::from_u128(9)];
-        let rows = rows(&model(&sample), &Folds::default(), &sending);
-        assert!(matches!(
-            rows[rows.len() - 2..],
-            [Row::Outcome { last: false, .. }, Row::Sending(_)]
-        ));
+        assert!(!goes_on(rows(&model(&sample), &Folds::default(), &sending)));
+        // One its Agent has not begun a Turn on yet.
+        sample.user("go on").turn = None;
+        assert!(!goes_on(rows(&model(&sample), &Folds::default(), &[])));
         sample.turn(TurnOutcome::Running, 0);
-        sample.user("go on");
-        assert!(shape(&sample, &Folds::default()).contains(&"outcome".to_owned()));
+        assert!(!goes_on(rows(&model(&sample), &Folds::default(), &[])));
     }
 
     /// A mode an Agent loosened stays in sight once the steps around it are folded away.
@@ -614,15 +648,7 @@ mod tests {
         sample.turn(TurnOutcome::Completed, 65);
         sample.user("run them");
         sample.tool(ToolCategory::Run, "cargo test", |_| {});
-        sample.push(EntryContent::Marker(Marker {
-            kind: MarkerKind::ModeChanged,
-            text: "acceptEdits".into(),
-            by: Some(Sender {
-                kind: SenderKind::Agent,
-                name: Some("dev-1".into()),
-                origin: Origin::Cli,
-            }),
-        }));
+        sample.push(marker());
         sample.tool(ToolCategory::Run, "cargo clippy", |_| {});
         sample.answer("They pass");
         assert_eq!(
@@ -647,8 +673,11 @@ mod tests {
         // Another call's output comes in after it was asked.
         sample.tool(ToolCategory::Run, "sleep 9", |_| {});
         let shown = shape(&sample, &Folds::default());
-        assert_eq!(shown.last().unwrap(), &format!("request {waiting}"));
-        assert!(!shown.contains(&"running".to_owned()));
+        assert_eq!(
+            shown[shown.len() - 2..],
+            ["running".to_owned(), format!("request {waiting}")],
+            "and how long the Turn has been stays"
+        );
 
         let answered = |by: Option<Sender>| RequestState::Answered {
             outcome: RequestOutcome::Allowed,
@@ -698,7 +727,7 @@ mod tests {
         folds.set(Fold::Step(call), false);
         assert_eq!(
             shape(&sample, &folds),
-            ["user e1", "step e2 0", "request e4"],
+            ["user e1", "step e2 0", "running", "request e4"],
             "it is asked even with the call closed"
         );
     }
