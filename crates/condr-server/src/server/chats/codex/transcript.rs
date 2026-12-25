@@ -141,9 +141,10 @@ impl Transcript {
         self.turn.as_ref().map(|turn| turn.id.as_str())
     }
 
-    /// Whether a subagent works on while the thread itself is idle.
-    pub(super) fn background(&self) -> bool {
-        self.turn.is_none() && self.subagents.values().any(|agent| agent.active)
+    /// The threads of the subagents at work.
+    pub(super) fn at_work(&self) -> impl Iterator<Item = &str> {
+        let active = self.subagents.iter().filter(|(_, agent)| agent.active);
+        active.map(|(thread, _)| thread.as_str())
     }
 
     pub(super) fn begin(&mut self, id: &str, review: bool, at: Option<u64>, out: &mut Output) {
@@ -179,7 +180,7 @@ impl Transcript {
     }
 
     /// `turn/completed`. The thread's idle ends the Turn, not this, but only this says how it
-    /// went, and it comes last.
+    /// went, and it comes last of the thread's own.
     pub(super) fn completed(&mut self, id: &str, mut ended: Ended, out: &mut Output) {
         let Some(turn) = self.turn.as_mut().filter(|turn| turn.id == id) else {
             return;
@@ -188,8 +189,21 @@ impl Transcript {
             ended.detail = turn.error.take();
         }
         turn.ended = Some(ended);
-        if turn.idle {
+        self.settle(out);
+    }
+
+    /// Ends the Turn once its thread is idle, has said how it went, and no subagent works on.
+    fn settle(&mut self, out: &mut Output) {
+        let done = |turn: &OpenTurn| turn.idle && turn.ended.is_some();
+        if self.turn.as_ref().is_some_and(done) && self.at_work().next().is_none() {
             self.end(out);
+        }
+    }
+
+    /// Someone interrupts the Turn, whose own thread may have ended well by now.
+    pub(super) fn interrupted(&mut self) {
+        if let Some(ended) = self.turn.as_mut().and_then(|turn| turn.ended.as_mut()) {
+            ended.outcome = TurnOutcome::Interrupted;
         }
     }
 
@@ -205,13 +219,12 @@ impl Transcript {
         };
         if active {
             // Idle in between, and nothing said how that Turn went.
-            if turn.idle {
+            if turn.idle && turn.ended.is_none() {
                 self.end(out);
             }
-        } else if turn.ended.is_some() {
-            self.end(out);
         } else {
             turn.idle = true;
+            self.settle(out);
         }
     }
 
@@ -537,6 +550,20 @@ impl Transcript {
         if active && agent.call.status != EntryStatus::Running {
             agent.call.status = EntryStatus::Running;
             out.event(Event::Put(Box::new(agent.call.clone())));
+        }
+        if !active {
+            self.settle(out);
+        } else if self.turn.is_none() && self.next.is_none() {
+            // Work is a Turn, though its thread is idle, unless a message's is about to begin.
+            self.begin(&uuid::Uuid::now_v7().to_string(), false, None, out);
+            if let Some(turn) = &mut self.turn {
+                turn.idle = true;
+                turn.ended = Some(Ended {
+                    outcome: TurnOutcome::Completed,
+                    detail: None,
+                    at: None,
+                });
+            }
         }
     }
 

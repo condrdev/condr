@@ -170,7 +170,6 @@ struct AppServer {
     reported: Option<Settings>,
     /// It goes on by itself towards a goal.
     pursuing: bool,
-    background: bool,
 }
 
 impl AppServer {
@@ -202,7 +201,6 @@ impl AppServer {
             in_use: InUse::default(),
             reported: None,
             pursuing: false,
-            background: false,
         }
     }
 
@@ -821,11 +819,6 @@ impl Adapter for AppServer {
                 self.answered(awaited, answer, out);
             }
         }
-        let background = self.transcript.background();
-        if background != self.background {
-            self.background = background;
-            out.event(Event::Background(background));
-        }
     }
 
     fn send(&mut self, message: Message, steer: bool, out: &mut Output) {
@@ -868,8 +861,14 @@ impl Adapter for AppServer {
             self.call("thread/goal/set", params, Awaited::Nothing, out);
         }
         // No Turn's id: Codex refuses one it has not announced yet, and takes this at any time.
-        let params = json!({ "threadId": self.thread, "turnId": "" });
-        self.call("turn/interrupt", params, Awaited::Nothing, out);
+        // A subagent goes on unless it is told so itself.
+        let threads = self.thread.as_deref().into_iter();
+        let threads = threads.chain(self.transcript.at_work()).map(str::to_owned);
+        for thread in threads.collect::<Vec<_>>() {
+            let params = json!({ "threadId": thread, "turnId": "" });
+            self.call("turn/interrupt", params, Awaited::Nothing, out);
+        }
+        self.transcript.interrupted();
     }
 
     fn answer(&mut self, request: &EntryId, answer: &RequestAnswer, out: &mut Output) {

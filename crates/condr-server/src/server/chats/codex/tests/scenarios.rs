@@ -15,7 +15,7 @@ fn check(name: &str, shown: &[&str], not_kept: &[&str]) -> Chat {
     let loaded = Chat::load(name, &chat.words);
     assert_eq!(differences(&chat, &loaded), not_kept);
     // Codex itself was never told of a message twice, nor lost one.
-    assert_eq!((&chat.undelivered, chat.background), (&Vec::new(), false));
+    assert!(chat.undelivered.is_empty() && chat.turn.is_none());
     assert!(chat.ready && chat.problem.is_none());
     chat
 }
@@ -448,7 +448,7 @@ fn a_subagents_steps_are_under_its_call() {
 }
 
 #[test]
-fn a_subagent_works_on_after_the_turn() {
+fn a_turn_lasts_as_long_as_its_subagents() {
     let chat = check(
         "subagent-background",
         &[
@@ -463,23 +463,11 @@ fn a_subagent_works_on_after_the_turn() {
         ],
         &[],
     );
-    // The process was needed from the end of the Turn to the end of the subagent.
-    let told: Vec<&Event> = chat
-        .events
-        .iter()
-        .filter(|event| matches!(event, Event::TurnEnded { .. } | Event::Background(_)))
-        .collect();
-    assert!(
-        matches!(
-            told[..],
-            [
-                Event::TurnEnded { .. },
-                Event::Background(true),
-                Event::Background(false)
-            ]
-        ),
-        "{told:?}"
-    );
+    // The Turn is not over before the subagent is, long after its thread went idle.
+    let last = |event: &Event| matches!(event, Event::Put(entry) if show(entry).contains("report"));
+    let ended = |event: &Event| matches!(event, Event::TurnEnded { .. });
+    let report = chat.events.iter().rposition(last).unwrap();
+    assert!(report < chat.events.iter().position(ended).unwrap());
 }
 
 #[test]

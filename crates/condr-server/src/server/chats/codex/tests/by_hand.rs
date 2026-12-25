@@ -357,6 +357,86 @@ fn an_interrupt_pauses_the_goal_first() {
     assert_eq!(chat.aside.len(), before);
 }
 
+/// A Chat whose thread is idle again after `t1`, a subagent of which works on.
+fn with_a_subagent() -> Chat {
+    let mut chat = Chat::in_turn("t1");
+    let starts = json!({
+        "type": "subAgentActivity", "id": "s", "kind": "started",
+        "agentThreadId": SUBAGENT, "agentPath": "/root/look",
+    });
+    chat.item("completed", "t1", starts);
+    chat.status(SUBAGENT, "active");
+    chat.completes("t1", "completed");
+    chat
+}
+
+const SUBAGENT: &str = "00000000-0000-7000-8000-c0de00000099";
+
+#[test]
+fn an_interrupt_ends_the_subagents_that_hold_a_turn_open() {
+    let mut chat = with_a_subagent();
+    assert!(chat.turn.is_some());
+    chat.run(|adapter, out| adapter.interrupt(out));
+    // Codex interrupts none with the thread that started it.
+    let threads: Vec<Value> = chat
+        .lines
+        .drain(..)
+        .map(|line| line["params"].clone())
+        .collect();
+    let of = |thread: &str| json!({ "threadId": thread, "turnId": "" });
+    assert_eq!(threads, [of(THREAD), of(SUBAGENT)]);
+    chat.status(SUBAGENT, "idle");
+    assert_eq!(chat.turn, None);
+    let ended = chat.conversation.turns().last().unwrap();
+    assert_eq!(ended.outcome, TurnOutcome::Interrupted);
+    // It has ended, and is not asked to again.
+    chat.run(|adapter, out| adapter.interrupt(out));
+    assert_eq!(chat.lines.len(), 1);
+}
+
+#[test]
+fn a_turn_its_subagents_hold_open_ends_with_the_next() {
+    let mut chat = with_a_subagent();
+    // Codex goes on by itself.
+    chat.status(THREAD, "active");
+    let begun = json!({ "threadId": THREAD, "turn": { "id": "t2" } });
+    chat.tell("turn/started", begun);
+    let outcomes = |chat: &Chat| -> Vec<TurnOutcome> {
+        chat.conversation.turns().map(|turn| turn.outcome).collect()
+    };
+    assert_eq!(
+        outcomes(&chat),
+        [TurnOutcome::Completed, TurnOutcome::Running]
+    );
+    chat.completes("t2", "completed");
+    assert!(chat.turn.is_some(), "the subagent works on");
+    chat.status(SUBAGENT, "idle");
+    assert_eq!(outcomes(&chat), [TurnOutcome::Completed; 2]);
+}
+
+#[test]
+fn a_subagent_at_work_outside_any_turn_is_a_turn() {
+    let mut chat = with_a_subagent();
+    chat.status(SUBAGENT, "idle");
+    assert_eq!(chat.turn, None);
+    chat.status(SUBAGENT, "active");
+    assert!(chat.turn.is_some());
+    chat.status(SUBAGENT, "idle");
+    assert_eq!(chat.turn, None);
+    let last = chat.conversation.turns().last().unwrap();
+    assert_eq!((last.message, last.outcome), (None, TurnOutcome::Completed));
+
+    // The Turn of a message on its way is the message's.
+    let message = chat.say("more");
+    chat.status(SUBAGENT, "active");
+    assert_eq!(chat.turn, None);
+    chat.begins("t2");
+    assert_eq!(
+        chat.conversation.turns().last().unwrap().message,
+        Some(message)
+    );
+}
+
 #[test]
 fn each_mode_sets_what_it_does_in_the_terminal() {
     let mut chat = Chat::started();

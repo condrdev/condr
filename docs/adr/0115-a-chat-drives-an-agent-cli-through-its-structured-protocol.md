@@ -96,7 +96,7 @@ Read from source on 2026-12-25: paseo (Apache-2.0), T3 Code and Orca (MIT); JetB
 - One adapter per protocol turns it into these Entries; a new protocol or Agent changes no model.
 - A tool call is cut at 64 KiB and any other Entry at 256 KiB, saying how long it was. A Request is never cut for the one who answers it: a longer one is marked, fetched whole in parts when it is shown or asked for, and cannot be allowed before it is there. A Chat holds at most 32 MiB and drops its oldest Entries beyond that, never a Request that waits, saying so; the number is an estimate, to be measured. Of 212 Claude records on one machine 25 are over 20 MB, so loading never holds a whole file. A Chat with no process and no one watching frees its Entries.
 
-**Turns.** A Turn ends when the CLI reports idle: Claude's `session_state_changed`, not a `result`, of which one message can bring two; this thread's `thread/status/changed` in Codex, not `turn/completed`. ACP v1 reports no idle, so there the request's return ends it, and work that arrives later is a Turn of its own. Waiting for an answer does not end a Turn, and a steered message joins it. Work the Agent starts by itself, a background task coming back or a Codex goal, is a Turn with no sender. It ends completed, interrupted, failed, lost with its process, or unknown, and whatever was open in it is closed with it. Its answer is its last answer Entry.
+**Turns.** A Turn ends when the CLI reports idle: Claude's `session_state_changed`, not a `result`, of which one message can bring two; this thread's `thread/status/changed` in Codex, not `turn/completed`, and that of every subagent it started, each of which an interrupt has to name. ACP v1 reports no idle, so there the request's return ends it, and work that arrives later is a Turn of its own. Waiting for an answer does not end a Turn, and a steered message joins it. Work the Agent starts by itself, a background task coming back or a Codex goal, is a Turn with no sender. It ends completed, interrupted, failed, lost with its process, or unknown, and whatever was open in it is closed with it. Its answer is its last answer Entry.
 
 ## Sending and queuing
 
@@ -138,7 +138,7 @@ ADR 0044's states and ADR 0052's rule for a seen `Done`, from the protocol alone
 
 | State | When |
 | --- | --- |
-| Working | a Turn is under way, background subagents included |
+| Working | a Turn is under way, background subagents included, though not a command left running after it, as a dev server is |
 | Blocked | a Request waits; `detail` is written as a terminal's, `Bash: cargo test (+2)`, the oldest first and then how many more |
 | Done | a Turn completed; `Idle` once seen |
 | Idle | a new Chat, or a Turn someone interrupted |
