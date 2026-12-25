@@ -6,30 +6,20 @@ use super::items::{self, Source};
 use super::transcript::started_threads;
 use super::wire::{self, HistoryItem, Item, Page, Thread, Turn};
 use super::{Codex, HELD, NOT_READ};
-use crate::server::chats::adapter::{OPENING_BYTES, Past, parse_line};
+use crate::server::chats::adapter::{OPENING_BYTES, Past};
+use crate::server::chats::one_off::{OneOff, below};
 use base64::Engine as _;
+use condr_core::AgentKind;
 use condr_core::chat::{EntryId, cut_text, summary_line};
 use condr_core::protocol::PastConversation;
-use condr_core::{AgentKind, ProcessTree, agent_discovery, real_path};
 use serde_json::{Value, json};
-use std::io::{self, BufRead as _, BufReader, Write as _};
+use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::mpsc;
-use std::time::{Duration, Instant};
-
-/// How long one answer may take.
-const ANSWER: Duration = Duration::from_secs(30);
-/// How long the process has to end by itself once nobody asks.
-const ENDING: Duration = Duration::from_secs(2);
 
 pub(super) fn conversations(codex: &Codex, folder: Option<&Path>) -> Result<Vec<Past>, String> {
     // Codex compares folders as they are written and takes no part of one, so all of them are
     // read and those below picked here.
-    let within: Option<Vec<PathBuf>> = folder.map(|folder| {
-        let real = real_path(folder).unwrap_or_else(|_| folder.to_path_buf());
-        vec![folder.to_path_buf(), real]
-    });
+    let wanted = below(folder);
     let mut found = Vec::new();
     let mut process = Process::start(codex)?;
     // Without the empty list Codex leaves out what other providers than today's answered.
@@ -39,12 +29,13 @@ pub(super) fn conversations(codex: &Codex, folder: Option<&Path>) -> Result<Vec<
     process.pages("thread/list", params, |thread| {
         let thread: Thread = wire::read(thread);
         let folder = PathBuf::from(&thread.cwd);
-        let wanted = within
-            .as_ref()
-            .is_none_or(|within| within.iter().any(|within| folder.starts_with(within)));
         let title = thread.name.filter(|name| !name.trim().is_empty());
         let title = title.unwrap_or_else(|| summary_line(&thread.preview));
-        if wanted && !thread.ephemeral && thread.parent_thread_id.is_none() && !title.is_empty() {
+        if wanted(&folder)
+            && !thread.ephemeral
+            && thread.parent_thread_id.is_none()
+            && !title.is_empty()
+        {
             let opening = cut_text(&thread.preview, OPENING_BYTES).to_owned();
             let past = PastConversation {
                 agent: AgentKind::Codex,
@@ -131,59 +122,19 @@ pub(super) fn is_held(codex: &Codex, thread: &str) -> bool {
     };
     let resumed = process.call("thread/resume", params);
     // With what it started for the thread, its MCP servers for one.
-    let _ = process.tree.end(ENDING);
+    let _ = process.one_off.end();
     resumed.is_err_and(|error| error.contains(HELD))
 }
 
 struct Process {
-    tree: ProcessTree,
-    lines: mpsc::Receiver<Value>,
+    one_off: OneOff,
     last_id: u64,
 }
 
 impl Process {
     fn start(codex: &Codex) -> Result<Self, String> {
-        let executable = match &codex.executable {
-            Some(executable) => executable.clone(),
-            None => {
-                agent_discovery::discover()
-                    .into_iter()
-                    .find(|found| found.kind == AgentKind::Codex)
-                    .ok_or("codex is not installed")?
-                    .executable
-            }
-        };
-        let mut command = Command::new(executable);
-        command
-            .arg("app-server")
-            .envs(codex.environment.iter().map(|(name, value)| (name, value)))
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null());
-        // The Server runs without a console; a console child would pop up a window.
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt as _;
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            command.creation_flags(CREATE_NO_WINDOW);
-        }
-        let mut tree = ProcessTree::spawn(&mut command)
-            .map_err(|error| format!("cannot start codex: {error}"))?;
-        let stdout = tree.child().stdout.take().ok_or("codex has no output")?;
-        let (sender, lines) = mpsc::channel();
-        std::thread::spawn(move || {
-            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                let Ok(line) = parse_line(line.as_bytes()) else {
-                    continue;
-                };
-                if sender.send(line).is_err() {
-                    return;
-                }
-            }
-        });
         let mut process = Self {
-            tree,
-            lines,
+            one_off: OneOff::start(AgentKind::Codex, &codex.0)?,
             last_id: 0,
         };
         process.call(
@@ -200,37 +151,19 @@ impl Process {
                 },
             }),
         )?;
-        process.write(&json!({ "method": "initialized" }))?;
+        process.one_off.write(&json!({ "method": "initialized" }))?;
         Ok(process)
-    }
-
-    fn write(&mut self, line: &Value) -> Result<(), String> {
-        let stdin = self
-            .tree
-            .child()
-            .stdin
-            .as_mut()
-            .ok_or("codex takes no input")?;
-        writeln!(stdin, "{line}").map_err(|error| format!("cannot write to codex: {error}"))
     }
 
     fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
         self.last_id += 1;
-        self.write(&json!({ "id": self.last_id, "method": method, "params": params }))?;
-        let deadline = Instant::now() + ANSWER;
-        loop {
-            let left = deadline.saturating_duration_since(Instant::now());
-            let mut line = self.lines.recv_timeout(left).map_err(|error| match error {
-                mpsc::RecvTimeoutError::Timeout => format!("codex did not answer {method}"),
-                mpsc::RecvTimeoutError::Disconnected => "codex ended".to_owned(),
-            })?;
-            if line["id"] != self.last_id || line.get("method").is_some() {
-                continue;
-            }
-            return match line.get("error") {
-                Some(error) => Err(error["message"].as_str().unwrap_or(method).to_owned()),
-                None => Ok(line["result"].take()),
-            };
+        let id = self.last_id;
+        self.one_off
+            .write(&json!({ "id": id, "method": method, "params": params }))?;
+        let mut line = self.one_off.answer(id, method, |_| false)?;
+        match line.get("error") {
+            Some(error) => Err(error["message"].as_str().unwrap_or(method).to_owned()),
+            None => Ok(line["result"].take()),
         }
     }
 
@@ -253,13 +186,5 @@ impl Process {
                 None => return Ok(()),
             }
         }
-    }
-}
-
-impl Drop for Process {
-    fn drop(&mut self) {
-        // It ends once its input does.
-        drop(self.tree.child().stdin.take());
-        let _ = self.tree.wait_for(ENDING);
     }
 }

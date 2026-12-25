@@ -5,66 +5,17 @@
 
 use super::tools;
 use crate::server::chats::adapter::Event;
+use crate::server::chats::entries::{Place, text};
 use condr_core::chat::{
-    ChatImage, Entry, EntryContent, EntryId, EntryStatus, Marker, MarkerKind, MessageId,
-    MessagePart, RequestContent, RequestKind, RequestOutcome, RequestState, TodoItem, TodoStatus,
-    TurnId, UserMessage, plain_text, summary_line,
+    ChatImage, Entry, EntryContent, EntryId, EntryStatus, MarkerKind, MessageId, MessagePart,
+    RequestContent, RequestKind, RequestOutcome, RequestState, TodoItem, TodoStatus, UserMessage,
+    plain_text, summary_line,
 };
 use relative_path::RelativePathBuf;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
-
-/// Where an Entry stands in the conversation.
-#[derive(Clone, Default)]
-pub(super) struct Place {
-    pub turn: Option<TurnId>,
-    /// The subagent's tool call.
-    pub parent: Option<EntryId>,
-    pub at: Option<u64>,
-}
-
-impl Place {
-    /// A finished Entry here.
-    pub(super) fn entry(
-        &self,
-        id: impl Into<String>,
-        summary: String,
-        content: EntryContent,
-    ) -> Entry {
-        Entry {
-            id: EntryId::new(id),
-            order: 0,
-            turn: self.turn.clone(),
-            parent: self.parent.clone(),
-            at: self.at,
-            ended_at: self.at,
-            status: EntryStatus::Completed,
-            summary,
-            cut: None,
-            content,
-        }
-    }
-
-    pub(super) fn marker(
-        &self,
-        id: impl Into<String>,
-        kind: MarkerKind,
-        text: impl Into<String>,
-    ) -> Entry {
-        let text = text.into();
-        self.entry(
-            id,
-            summary_line(&text),
-            EntryContent::Marker(Marker {
-                kind,
-                text,
-                by: None,
-            }),
-        )
-    }
-}
 
 /// The to-do list Claude keeps as tasks and changes one at a time, by conversation, since a
 /// process that resumes one is not told what is on it.
@@ -667,39 +618,6 @@ pub(super) fn inside<'a>(text: &'a str, tag: &str) -> Option<&'a str> {
         rest.split_once(&format!("</{tag}>"))
             .map_or(rest, |found| found.0),
     )
-}
-
-pub(super) fn text<'a>(value: &'a Value, key: &str) -> &'a str {
-    value[key].as_str().unwrap_or_default()
-}
-
-/// The time at `key`, as Claude Code writes it, in milliseconds since the epoch.
-pub(super) fn time(value: &Value, key: &str) -> Option<u64> {
-    // `2026-01-01T00:00:00.106Z`: always UTC, always this wide.
-    let time = text(value, key);
-    let number = |from: usize, to: usize| time.get(from..to)?.parse::<u64>().ok();
-    let (year, month, day) = (number(0, 4)?, number(5, 7)?, number(8, 10)?);
-    let (hour, minute, second) = (number(11, 13)?, number(14, 16)?, number(17, 19)?);
-    if !time.ends_with('Z') || !(1970..=9999).contains(&year) || !(1..=12).contains(&month) {
-        return None;
-    }
-    // Days in the years before, with the year beginning in March so a leap day ends it.
-    let (year, month) = if month > 2 {
-        (year, month - 3)
-    } else {
-        (year - 1, month + 9)
-    };
-    let days = 365 * year + year / 4 - year / 100 + year / 400 + (153 * month + 2) / 5 + day;
-    let days = days.checked_sub(719_469)?;
-    let seconds = ((days * 24 + hour) * 60 + minute) * 60 + second;
-    Some(seconds * 1000 + number(20, 23).unwrap_or(0))
-}
-
-pub(super) fn now() -> u64 {
-    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
-    since.map_or(0, |since| {
-        u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
-    })
 }
 
 /// The field as a frame spells it, else as the record does.

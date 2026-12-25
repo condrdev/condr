@@ -6,12 +6,13 @@ mod files;
 mod frames;
 mod scenarios;
 
-use super::content::{self, Place, Said, text};
+use super::content::{self, Said};
 use super::{Claude, config::Home};
 use crate::server::chats::adapter::{
     self, Adapter, Event, Message, Output, Part, Protocol as _, RecordRead, Settings, Start,
 };
 use crate::server::chats::conversation::Conversation;
+use crate::server::chats::entries::{Place, text};
 use condr_core::AgentKind;
 use condr_core::chat::{
     ChatOffer, ChatProblem, ChatProblemKind, ContextUse, Entry, EntryContent, EntryId, EntryStatus,

@@ -2,11 +2,12 @@
 //! are user messages and the control protocol; what it writes are frames about the
 //! conversation, and requests that wait for an answer.
 
-use super::content::{self, Content, Place, Said, Tasks, either, text, time};
+use super::content::{self, Content, Said, Tasks, either};
 use super::requests::{self, Waiting};
 use crate::server::chats::adapter::{
     Adapter, Conversation, Event, Message, Output, Part, Settings, Start,
 };
+use crate::server::chats::entries::{Place, now, text, time};
 use condr_core::chat::{
     ChatAbilities, ChatChoice, ChatCommand, ChatModel, ChatOffer, ChatProblem, ChatProblemKind,
     ContextUse, EntryId, EntryStatus, MarkerKind, MessageId, RequestAnswer, RequestState, TurnId,
@@ -139,7 +140,7 @@ impl Live {
         Place {
             turn: self.turn.as_ref().map(|turn| turn.id.clone()),
             parent: frame["parent_tool_use_id"].as_str().map(EntryId::new),
-            at: Some(time(frame, "timestamp").unwrap_or_else(content::now)),
+            at: Some(time(frame, "timestamp").unwrap_or_else(now)),
         }
     }
 
@@ -390,7 +391,7 @@ impl Live {
             }
             "task_notification" => {
                 let (id, status) = (text(frame, "tool_use_id"), text(frame, "status"));
-                let at = Some(content::now());
+                let at = Some(now());
                 let summary = text(frame, "summary");
                 self.content
                     .background_ended(id, status, summary, at, &mut |event| out.event(event));

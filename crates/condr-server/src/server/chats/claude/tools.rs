@@ -1,15 +1,15 @@
 //! Claude Code's tools: what a call does and shows, what its result adds, and what it asks
 //! before it runs (ADR 0115). A tool not named here is shown by its name and arguments.
 
-use super::content::{answered, blocks_text, either, image, inside, request_entry, text};
+use super::content::{answered, blocks_text, either, image, inside, request_entry};
+use crate::server::chats::entries::{diff, shown_path, text};
 use condr_core::chat::{
     Entry, EntryContent, EntryStatus, Question, QuestionFormat, QuestionOption, RequestContent,
-    RequestKind, RequestOutcome, RequestState, ToolCall, ToolCategory, ToolDiff, diff_stat,
-    summary_line,
+    RequestKind, RequestOutcome, RequestState, ToolCall, ToolCategory, ToolDiff, summary_line,
 };
 use condr_core::{DiffHunk, DiffLine, DiffLineKind, GitChangeStatus, text_hunks};
 use serde_json::Value;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 pub(super) fn category(tool: &str) -> ToolCategory {
     match tool {
@@ -94,24 +94,6 @@ fn file(input: &Value) -> Option<&str> {
         .or(input["notebook_path"].as_str())
 }
 
-/// `path` relative to the Chat's directory where it is inside it, else as it came.
-pub(super) fn shown_path(path: &str, directories: &[PathBuf]) -> String {
-    let inside = directories
-        .iter()
-        .find_map(|directory| Path::new(path).strip_prefix(directory).ok())
-        .filter(|inside| !inside.as_os_str().is_empty());
-    match inside {
-        Some(inside) => {
-            let parts: Vec<_> = inside
-                .components()
-                .map(|part| part.as_os_str().to_string_lossy())
-                .collect();
-            parts.join("/")
-        }
-        None => path.to_owned(),
-    }
-}
-
 /// The change an edit is to make, from its arguments alone.
 fn proposed(tool: &str, input: &Value, directories: &[PathBuf]) -> Vec<ToolDiff> {
     let Some(path) = file(input).filter(|_| category(tool) == ToolCategory::Edit) else {
@@ -137,21 +119,6 @@ fn proposed(tool: &str, input: &Value, directories: &[PathBuf]) -> Vec<ToolDiff>
         return Vec::new();
     }
     vec![diff(path, status, hunks, directories)]
-}
-
-fn diff(
-    path: &str,
-    status: GitChangeStatus,
-    hunks: Vec<DiffHunk>,
-    directories: &[PathBuf],
-) -> ToolDiff {
-    ToolDiff {
-        path: shown_path(path, directories),
-        old_path: None,
-        status,
-        stat: diff_stat(&hunks),
-        hunks,
-    }
 }
 
 /// What a tool answered: the block the model reads, and the fields beside it.

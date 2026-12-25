@@ -4,8 +4,9 @@
 //! those of the present branch say.
 
 use super::config::Home;
-use super::content::{self, Content, Place, Said, Tasks, inside, text, time};
+use super::content::{self, Content, Said, Tasks, inside};
 use crate::server::chats::adapter::{Event, RecordRead, parse_line};
+use crate::server::chats::entries::{Place, text, time};
 use condr_core::chat::{
     Entry, EntryId, MarkerKind, MessageId, TurnId, TurnOutcome, UserMessage, plain_text,
 };

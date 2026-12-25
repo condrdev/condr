@@ -23,6 +23,7 @@ use super::adapter::{
     Adapter, Conversation, Event, Message, Output, Part, Past, Protocol, RecordRead, Settings,
     Start,
 };
+use super::one_off::Runs;
 use condr_core::chat::{
     ChatProblem, ChatProblemKind, ContextUse, EntryId, MarkerKind, MessageId, RequestAnswer,
     RequestState, TodoItem, TodoStatus,
@@ -31,20 +32,16 @@ use condr_core::{AgentSpec, ChatInterface, discover_repository, real_path};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-/// What a process without a Chat runs with, which the tests replace.
+/// What a process without a Chat runs with.
 #[derive(Default)]
-pub(super) struct Codex {
-    /// `None` is the one on PATH.
-    executable: Option<PathBuf>,
-    environment: Vec<(String, String)>,
-}
+pub(super) struct Codex(Runs);
 
-pub(super) static CODEX: Codex = Codex {
+pub(super) static CODEX: Codex = Codex(Runs {
     executable: None,
     environment: Vec::new(),
-};
+});
 
 impl Protocol for Codex {
     fn trusted(&self, _directory: &Path) -> io::Result<Option<bool>> {

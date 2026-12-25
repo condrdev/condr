@@ -11,12 +11,18 @@ mod claude;
 mod codex;
 pub(super) mod conversation;
 mod conversations;
+mod entries;
 #[cfg(test)]
 // Its processes are shell scripts, so the tests with one run on Unix.
 #[cfg_attr(not(unix), allow(dead_code))]
 pub(super) mod fake;
 mod files;
+mod forms;
 pub(super) mod images;
+mod json_file;
+#[cfg(test)]
+mod kept;
+mod one_off;
 mod open;
 mod process;
 mod requests;

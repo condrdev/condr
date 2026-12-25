@@ -1,8 +1,9 @@
 //! The conversations Claude Code has recorded, told from the first and last part of each
 //! file (ADR 0115).
 
-use super::super::adapter::{self, OPENING_BYTES};
-use super::content::{self, Said, text, time};
+use super::content::{self, Said};
+use crate::server::chats::adapter::{self, OPENING_BYTES};
+use crate::server::chats::entries::{text, time};
 use condr_core::chat::{plain_text, summary_line};
 use condr_core::protocol::PastConversation;
 use condr_core::{AgentKind, real_path};

@@ -3,6 +3,7 @@
 use super::super::Codex;
 use super::*;
 use crate::server::chats::adapter::{Protocol as _, Settings};
+use crate::server::chats::one_off::Runs;
 use condr_core::ProcessTree;
 use std::path::PathBuf;
 
@@ -41,10 +42,10 @@ impl Home {
         let executable = home.join("codex");
         std::fs::write(&executable, SCRIPT).unwrap();
         std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let codex = Codex {
+        let codex = Codex(Runs {
             executable: Some(executable),
             environment: vec![("CODEX_HOME".into(), home.to_str().unwrap().into())],
-        };
+        });
         let home = Self(home);
         home.answer("initialize", &json!({}));
         (home, codex)
@@ -116,10 +117,10 @@ fn a_list_that_fails_says_why() {
     let error = codex.conversations(None).unwrap_err();
     assert_eq!(error, "no answer to -thread.list");
     assert!(home.ended());
-    let missing = Codex {
+    let missing = Codex(Runs {
         executable: Some(home.0.join("nowhere")),
         environment: Vec::new(),
-    };
+    });
     assert!(missing.conversations(None).is_err());
 }
 

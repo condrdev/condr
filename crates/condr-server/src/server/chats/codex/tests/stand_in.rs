@@ -4,6 +4,7 @@
 use super::super::Codex;
 use super::*;
 use crate::server::chats::adapter::Protocol as _;
+use crate::server::chats::one_off::Runs;
 use condr_core::chat::ChatProblemKind;
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::path::PathBuf;
@@ -181,10 +182,10 @@ fn a_conversation_over_pipes_goes_on_in_another_process() {
     other.until(|chat| chat.problem.is_some());
     let problem = other.chat.problem.take().unwrap();
     assert_eq!(problem.kind, ChatProblemKind::HeldElsewhere);
-    let codex = Codex {
+    let codex = Codex(Runs {
         executable: Some(fake_agent()),
         environment: vec![("CODEX_HOME".into(), home.0.to_str().unwrap().into())],
-    };
+    });
     let past = codex.conversations(Some(&home.0)).unwrap();
     assert_eq!(past.len(), 1);
     assert_eq!(past[0].0.session_id, session);

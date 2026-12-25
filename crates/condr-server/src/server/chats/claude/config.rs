@@ -1,15 +1,13 @@
 //! What Claude Code keeps in the home folder: where that is, the folders it was told to
 //! trust, and which process has a conversation open (ADR 0115).
 
-use super::content::text;
-use crate::persistence::resolve_write_target;
-use atomicwrites::{AllowOverwrite, AtomicFile};
+use crate::server::chats::entries::text;
+use crate::server::chats::json_file;
 use condr_core::{ProcessIdentity, discover_repository, real_path};
-use serde_json::{Map, Value, json};
-use std::fs::{self, OpenOptions};
-use std::io::{self, Write as _};
+use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use std::{fs, io};
 
 /// How long a lock may stand untouched before it was left behind: the `proper-lockfile`
 /// Claude Code uses touches its own every five seconds, and gives up on others' after ten.
@@ -42,21 +40,9 @@ impl Home {
         })
     }
 
-    fn global(&self) -> io::Result<Map<String, Value>> {
-        let text = match fs::read(&self.global) {
-            Ok(text) => text,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Map::new()),
-            Err(error) => return Err(error),
-        };
-        serde_json::from_slice(&text).map_err(|error| {
-            let message = format!("{}: {error}", self.global.display());
-            io::Error::new(io::ErrorKind::InvalidData, message)
-        })
-    }
-
     pub(super) fn trusted(&self, directory: &Path) -> io::Result<bool> {
         let project = Project::of(directory)?;
-        let global = self.global()?;
+        let global = json_file::read(&self.global)?;
         let trusted = |folder: &Path| {
             let project = global.get("projects").map(|all| &all[key(folder)]);
             project.is_some_and(|project| project["hasTrustDialogAccepted"] == true)
@@ -75,28 +61,14 @@ impl Home {
         }
         let _lock = Lock::take(&self.global)?;
         // Read under the lock, so what Claude Code wrote a moment ago stays.
-        let mut global = self.global()?;
-        let invalid = || {
-            let message = format!("{}: not as expected", self.global.display());
-            io::Error::new(io::ErrorKind::InvalidData, message)
-        };
+        let mut global = json_file::read(&self.global)?;
+        let invalid = || json_file::invalid(&self.global, "not as expected");
         let projects = global.entry("projects").or_insert_with(|| json!({}));
         let projects = projects.as_object_mut().ok_or_else(invalid)?;
         let project = projects.entry(key(&folder)).or_insert_with(|| json!({}));
         let project = project.as_object_mut().ok_or_else(invalid)?;
         project.insert("hasTrustDialogAccepted".to_owned(), true.into());
-        let text = serde_json::to_vec_pretty(&global)?;
-        let mut options = OpenOptions::new();
-        options.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        {
-            // It may hold keys, and Claude Code keeps it so.
-            use std::os::unix::fs::OpenOptionsExt as _;
-            options.mode(0o600);
-        }
-        AtomicFile::new(resolve_write_target(&self.global), AllowOverwrite)
-            .write_with_options(|file| file.write_all(&text), options)
-            .map_err(io::Error::from)
+        json_file::write(&self.global, &global)
     }
 
     /// The process that has the conversation open.
