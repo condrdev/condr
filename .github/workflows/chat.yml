@@ -1,10 +1,10 @@
 name: Chat
 
-# Whether today's Claude Code and Codex still speak as a Chat expects (ADR 0115, "Tests"):
-# the newest of each runs scripted conversations with a fake model, with no account and no
-# cost, and what it says is compared with the recordings; and a conversation goes from a
-# terminal to a Chat and back. A vendor's change is no fault of the commit it is found on,
-# so it warns and blocks nothing.
+# Whether today's Agent CLIs still speak as a Chat expects (ADR 0115, "Tests"): the newest of
+# each runs scripted conversations with a fake model, with no account and no cost, and what it
+# says is compared with the recordings; and a conversation of Claude Code's and Codex's goes
+# from a terminal to a Chat and back. A vendor's change is no fault of the commit it is found
+# on, so it warns and blocks nothing.
 on:
   push:
     branches: [main, worktree/chat-ui]
@@ -29,11 +29,12 @@ concurrency:
 
 jobs:
   real-clis:
-    name: Real CLIs (${{ matrix.os }})
+    name: ${{ matrix.clis }} (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, windows-2025, macos-15]
+        clis: [claude codex, opencode grok omp agy]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
@@ -43,10 +44,31 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
-      - uses: actions/setup-node@v7
+      - if: matrix.clis == 'claude codex'
+        uses: actions/setup-node@v7
         with:
           node-version: 24
-      - run: npm install --global @anthropic-ai/claude-code@latest @openai/codex@latest
+      - if: matrix.clis == 'claude codex'
+        run: npm install --global @anthropic-ai/claude-code@latest @openai/codex@latest
+      # The vendors' own installers: npm's `latest` of OpenCode is still a 1.x, which a Chat
+      # does not take.
+      - if: matrix.clis != 'claude codex'
+        shell: bash
+        run: |
+          curl -fsSL https://opencode.ai/v2/install | bash -s -- --no-modify-path
+          curl -fsSL https://x.ai/cli/install.sh | bash
+          printf '%s\n' "$HOME/.opencode/bin" "$HOME/.grok/bin" "$HOME/.local/bin" |
+            if [ "$RUNNER_OS" = Windows ]; then cygpath -w -f -; else cat; fi >> "$GITHUB_PATH"
+      - if: matrix.clis != 'claude codex' && runner.os != 'Windows'
+        run: |
+          curl -fsSL https://omp.sh/install | sh -s -- --binary
+          curl -fsSL https://antigravity.google/cli/install.sh | bash
+      - if: matrix.clis != 'claude codex' && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          & ([scriptblock]::Create((irm https://omp.sh/install.ps1))) -Binary
+          irm https://antigravity.google/cli/install.ps1 | iex
+          "$env:LOCALAPPDATA\omp", "$env:LOCALAPPDATA\agy\bin" >> $env:GITHUB_PATH
       # Codex runs commands in a sandbox of user namespaces, which Ubuntu keeps from programs
       # it does not know.
       - if: runner.os == 'Linux'
@@ -56,22 +78,22 @@ jobs:
         env:
           PYTHONUTF8: 1
         run: |
-          versions="$(claude --version), $(codex --version)"
+          versions="$(for cli in ${{ matrix.clis }}; do printf '%s %s; ' "$cli" "$("$cli" --version | head -n 1)"; done)"
           echo "$versions"
-          python script/chat-e2e/chat_e2e.py check 2> failed.txt || {
+          python script/chat-e2e/chat_e2e.py check ${{ matrix.clis }} 2> failed.txt || {
             cat failed.txt
             echo "::warning title=Chat on ${{ runner.os }}::$versions: $(tail -n 1 failed.txt)"
           }
       # A Server of this checkout moves a conversation from a terminal to a Chat and back. Its
-      # test is not for Windows yet.
-      - if: runner.os != 'Windows'
+      # test is not for Windows yet, and the others do not switch yet.
+      - if: runner.os != 'Windows' && matrix.clis == 'claude codex'
         uses: ./.github/actions/zig
-      - if: runner.os != 'Windows'
+      - if: runner.os != 'Windows' && matrix.clis == 'claude codex'
         uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Switch between a terminal and a Chat
-        if: runner.os != 'Windows'
+        if: runner.os != 'Windows' && matrix.clis == 'claude codex'
         run: |
           python script/chat-e2e/chat_e2e.py switch 2> failed.txt || {
             cat failed.txt
