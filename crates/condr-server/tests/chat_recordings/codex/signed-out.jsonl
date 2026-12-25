@@ -1,0 +1,8 @@
+{"ms": 1, "process": "start", "args": ["codex", "app-server"]}
+{"ms": 3, "to": "cli", "frame": {"id": 1, "method": "initialize", "params": {"clientInfo": {"name": "condr", "title": "Condr", "version": "0.0.0"}, "capabilities": {"experimentalApi": true}}}}
+{"ms": 44, "to": "condr", "frame": {"id": 1, "result": {"userAgent": "condr/0.177.4 (Mac OS 27.2.1; arm64) unknown (condr; 0.0.0)", "codexHome": "/condr-chat/config", "platformFamily": "unix", "platformOs": "macos"}}}
+{"ms": 44, "to": "condr", "frame": {"method": "remoteControl/status/changed", "params": {"status": "disabled", "serverName": "host", "installationId": "00000000-0000-4000-8000-c0de00000001", "environmentId": null}, "emittedAtMs": 1767225600044}}
+{"ms": 44, "to": "cli", "frame": {"method": "initialized"}}
+{"ms": 44, "to": "cli", "frame": {"id": 2, "method": "account/read", "params": {}}}
+{"ms": 45, "to": "condr", "frame": {"id": 2, "result": {"account": null, "userId": null, "requiresOpenaiAuth": true, "workspaceRouting": null}}}
+{"ms": 152, "process": "exit", "code": 0, "stderr": ""}
