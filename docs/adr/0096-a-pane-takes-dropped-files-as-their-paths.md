@@ -39,3 +39,5 @@ A drop is a new Stream target, `drop { workspace, name }`, beside `upload`. The 
 ## Tests
 
 In core, a drop's numbered names, the `.gitignore`, the refused names and a vanished root left unmade. The Stream message's round trip. In the GUI, a local Pane takes a file manager's drop and a dragged Files row through GPUI's own events, and a TCP Device's Pane gets two files, one with a space in its name, uploaded and typed in one paste while a folder is refused, then a second drop of a taken name typed as its numbered one, and a third, its connection resyncing as it lands, aborted with nothing typed. Quoting has its own tests for POSIX and Windows paths.
+
+> ADR 0115: files added to a message in a Chat follow these rules and go in as paths, except images, which go to the Agent as content.

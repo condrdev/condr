@@ -23,3 +23,5 @@ The behavioral reference is Herdr commit `9a2a7af5402f2bc67ab24c8b4c14c6dd20a43b
 > ADR 0061 adds general file transfer on a Stream connection beside the terminal connection and keeps clipboard images here, on the terminal connection, as the quick gesture they are.
 
 > ADR 0096 lets a Pane take dropped files: on a remote Device they go up through the Stream connection into the Workspace's `.condr/drops/`, not this staging directory, which stays clipboard images' alone.
+
+> ADR 0115: an image added to a message in a Chat is not staged here. It goes up over a Stream to a private directory of the Server that survives a restart, and is removed once delivered.

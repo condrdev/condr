@@ -4,6 +4,18 @@
 
 按优先级排列。每项写清为什么、做到哪、什么时候停。
 
+### Chat：用对话界面使用 Agent
+
+**为什么**：长回答和 diff 在终端里不好读，手机宽度下终端几乎没法用，有些人不习惯终端；以后的 Team 群聊和定时任务，也需要一个比往终端里打字更可靠的底座。官方 CLI 现在有结构化协议，Condr 可以启动同一个 CLI，用原生界面显示对话。
+
+**做到哪**（ADR 0115，在 `chat` 分支上开发，三个阶段都完成才合并）：
+
+1. 桌面：Claude Code 和 Codex，与终端互换，打开以前的会话，`condr agent` 的新命令，Tasks 的 Start 能选对话。
+2. 用 ACP 接入 OpenCode、Grok Build、Oh My Pi 和 Antigravity，其余逐家加。
+3. 手机端。
+
+**停在哪**：默认仍是终端，终端功能不因此缩水。对话循环、工具、登录、模型和对话记录都归官方 CLI，不带 JavaScript 运行时，不做安装或登录引导。不在列表或通知里批准（ADR 0024）。Team 群聊和定时任务各自另立 ADR。
+
 ### 探测 Workspace 里的端口
 
 **为什么**：转发要用户自己知道端口号。Server 已有按平台实现的进程表（Agent 检测用），加一步"该进程树在监听哪些端口"是同一条路；探测到的端口点一下就转发，不必再看终端里打出的地址。
@@ -44,11 +56,11 @@ ADR 要回答三个问题：
 
 ### 公开预览收尾，拿到第一批外部用户
 
-**为什么**：摩擦记录和远期表里几乎每一项的启动条件都是外部用户或真实需求。没有外部用户，这些条件不会满足，路线只能靠单人 dogfood 推进。但宣布带来的新用户会按宣布时的样子判断 Condr，所以先做完上面各项再宣布，让他们第一次试用就能走完多 worktree 的完整流程，离开电脑也能在手机上看到 Agent 的状态。
+**为什么**：摩擦记录和远期表里几乎每一项的启动条件都是外部用户或真实需求。没有外部用户，这些条件不会满足，路线只能靠单人 dogfood 推进。但宣布带来的新用户会按宣布时的样子判断 Condr，所以先做完上面各项再宣布（Chat 除外：它的三个阶段都在自己的分支上，等它会把宣布拖得太久），让他们第一次试用就能走完多 worktree 的完整流程，离开电脑也能在手机上看到 Agent 的状态。
 
 **做到哪**（按顺序）：
 
-1. 上面各项完成后，对外宣布。
+1. 除 Chat 外，上面各项完成后，对外宣布。
 2. 外部 Issue 按 [triage 标签](agents/triage-labels.md) 分流。缺陷直接修；功能请求进摩擦记录，同一件事出现两次以上再排。
 
 **停在哪**：Windows 安装包预览期仍不签名，文档已写明 SmartScreen 放行步骤。
@@ -68,9 +80,9 @@ ADR 要回答三个问题：
 这些还没有足够的使用证据；出现两次以上真实摩擦再排。外部用户的 Issue 和单人 dogfood 一样算数。
 
 - Diff Pane 内跳到编辑器。
-- 在 Diff Pane 的行上写审查意见，一次发给 Agent（Conductor、Orca、T3 Code、Superset 都有）。现在在 Agent 里写一句“src/login.rs:42 别 unwrap”就能做到；Condr 不当聊天界面，按钮只是替用户打字的不做（ADR 0083 前的取舍）。评论多到在 Agent 里逐条写很麻烦时再做，用 Kit `Diff` 现成的行注释和 `agent prompt` 的发送方式。
-- GUI 里启动 Agent 的菜单：列出这台 Device 上装了哪些 Agent，点一下就在 Pane 里启动。现在在终端里输入命令已经够快；从任务启动 Agent 由 ADR 0068 的 Start 承担。真要做时，用协议里现成的 `AgentService` 的 `ListAvailableAgents` 和 `StartAgent`。
-- 定时任务：按 cron 启动新的 Agent，或定时给已有的 Agent 发提示。现有的 `agent start`、`agent prompt` 和 `agent wait` 已经覆盖了大半。它会让 Condr 从看着 Agent 干活走向无人值守地派活，用户的期待也会跟着变，所以等有人提出需求再定。
+- 在 Diff Pane 的行上写审查意见，一次发给 Agent（Conductor、Orca、T3 Code、Superset 都有）。现在在 Agent 里写一句“src/login.rs:42 别 unwrap”就能做到；按钮只是替用户打字的不做（ADR 0083 前的取舍）。评论多到在 Agent 里逐条写很麻烦时再做，用 Kit `Diff` 现成的行注释和 `agent prompt` 的发送方式。
+- GUI 里启动 Agent 的菜单：列出这台 Device 上装了哪些 Agent，点一下就在 Pane 里启动。现在在终端里输入命令已经够快；从任务启动 Agent 由 ADR 0068 的 Start 承担，不想用终端的人可以直接开对话（ADR 0115）。真要做时，用协议里现成的 `AgentService` 的 `ListAvailableAgents` 和 `StartAgent`。
+- 定时任务：按 cron 启动新的 Agent，或定时给已有的 Agent 发提示。现有的 `agent start`、`agent prompt` 和 `agent wait` 已经覆盖了大半。它会让 Condr 从看着 Agent 干活走向无人值守地派活，用户的期待也会跟着变，所以等有人提出需求再定。真要做时，建在 ADR 0115 的发消息接口上：带发送者和去重 ID，能等一轮结束并取回答。
 - `observe` 与 `control` 两级 capability（观察者拿 Bootstrap 和视觉流，不能输入、改布局、读文件；配对时决定，`condr server clients` 可看可改；开 Stream，即转发与文件传输，归 `control`，ADR 0061）：触发条件是第二个人开始共用同一个 Server。之后再谈设备密钥进 OS Keychain、密钥轮换、审计日志。不做账号体系、不做公网 listener。
 
 ## 远期
@@ -81,10 +93,10 @@ ADR 要回答三个问题：
 | --- | --- | --- |
 | 遥测（opt-in） | 有外部用户，且本地日志已不足以排障 | 诊断数据默认不含终端内容；先有本地日志再谈上报 |
 | 多人协作、账号与 RBAC | 出现多人共用一个 Server 的真实需求 | observe/control capability（见摩擦记录）扩展为多用户；审计日志 |
-| 替用户批准 Agent 的权限请求（现在只做"看见并跳转"） | 厂商开放外部审批接口；Claude Code 的远程审批仍是 [open feature request](https://github.com/anthropics/claude-code/issues/38299)，Codex 的审批只在它自己的 app-server 客户端里 | `Blocked` 与 `detail`（ADR 0024、ADR 0044） |
+| 替终端里的 Agent 批准权限请求（现在只做"看见并跳转"；在 Chat 里可以直接回答，ADR 0115） | 厂商开放外部审批接口；Claude Code 的远程审批仍是 [open feature request](https://github.com/anthropics/claude-code/issues/38299)，Codex 的审批只在它自己的 app-server 客户端里 | `Blocked` 与 `detail`（ADR 0024、ADR 0044） |
 | 编辑器、内置浏览器等 IDE 化能力（任务看板见 ADR 0068 的 Tasks 模式） | dogfood 中反复出现"为了这件事必须离开 Condr" | 逐项立 ADR，不成套引入 |
 
-不做的三件事：**Web 客户端**（Condr 是原生 GUI，不把控制面搬进浏览器；异地需求由 Peer-to-peer 和移动端 Companion 承接）；**自建对话或工具循环、绑定单一模型厂商**（Condr 编排原生 Agent CLI，不替代它；因此也不在界面上另做输入框、模型选择或语音对话，这些交给各个 CLI 自己）；**用户自定义 Agent 和插件 SDK**（ADR 0035：Agent 种类变化不频繁，官方支持常见的 CLI 就够了；每种集成都需要声明写不出来的 hook 代码和真实会话验证；未支持的 CLI 通过 Issue 或 PR 加入）。
+不做的三件事：**Web 客户端**（Condr 是原生 GUI，不把控制面搬进浏览器；异地需求由 Peer-to-peer 和移动端 Companion 承接）；**自建对话或工具循环、绑定单一模型厂商**（Condr 编排原生 Agent CLI，不替代它；Chat 是这些 CLI 的另一种界面，循环、工具、登录和记录仍归它们，ADR 0115；不做语音对话）；**用户自定义 Agent 和插件 SDK**（ADR 0035：Agent 种类变化不频繁，官方支持常见的 CLI 就够了；每种集成都需要声明写不出来的 hook 代码和真实会话验证；未支持的 CLI 通过 Issue 或 PR 加入）。
 
 ## 节奏
 

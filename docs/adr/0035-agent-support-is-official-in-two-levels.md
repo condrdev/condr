@@ -25,3 +25,5 @@ Tests: before the move, a snapshot of every file each agent's installation write
 > ADR 0068 adds a field to `AgentSpec`: how its CLI takes an initial prompt, positional, `--prompt` or `-i`.
 
 > ADR 0071 adds a third level, `AgentSupport::ProgramStatus`: an Agent whose own OSC 7501 reports carry its state, with hooks installed only to name its conversation. Kimi Code moves to it.
+
+> ADR 0115 adds a required field to `AgentSpec`, how a Chat drives the Agent or why it has none. The three levels speak of terminals and stay. The reason above that others accept unknown agents only over ACP, "which Condr does not speak", no longer holds; agents a person defines stay declined for the others, that nobody verified their state and that `AgentKind` is a closed set on the wire.

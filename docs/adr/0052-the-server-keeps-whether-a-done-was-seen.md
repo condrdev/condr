@@ -13,3 +13,5 @@ What is given up is ADR 0041's Done per Client: an Agent watched finishing on th
 `PROTOCOL_VERSION` stays `1`, so Devices on either side of this decision still connect, and how each degrades (ADR 0028) is accepted rather than gated on the peer's protocol. A Client from before reads `AgentUnseenChanged` as an unknown event and asks for a new Bootstrap: the Companion each time, the GUI too until a second one within ten seconds ends the connection. A Client from after, against a Server from before, never hears that a Done is unseen and shows every Done as Idle. Updating the older Device ends both.
 
 Tests: the Server marks a Done that arrives unfocused, clears it on another Client's focus, leaves a Done arriving in the focused Pane seen, clears it when the Agent moves on or its Terminal ends, and reports it in the Bootstrap; the event and the Bootstrap record round-trip; the display mapping; the GUI's Done turning Idle once its Pane is opened.
+
+> ADR 0115: a Chat has no terminal to focus, so a Client says it is looking at a Pane with a message for any kind of Pane, under the same rule. A terminal keeps `TerminalCommand::Focus`.

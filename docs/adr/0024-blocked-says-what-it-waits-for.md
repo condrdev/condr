@@ -19,3 +19,5 @@ Tests cover the hook's extraction and bounding from recorded native payloads, th
 > ADR 0041 puts the "Needs you" list on the Companion's first screen as well, built the same way from state it holds; a tap opens the Pane and still answers nothing.
 
 > ADR 0044 renames `blocked_on` to `detail`, which an `Error` Agent carries too, and puts `Error` Agents on the "Needs you" list beside `Blocked` ones.
+
+> ADR 0115: in a Chat a request is answered in its Pane, by a person, the `condr` command or another Agent. The "Needs you" list, notifications and the phone's lists still only lead there, since the whole request cannot be read in them, and an Agent in a terminal is still answered in its terminal.

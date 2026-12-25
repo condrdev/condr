@@ -208,3 +208,5 @@ Delivery, each step merged on its own:
 > ADR 0092 makes Tasks mode a page the sidebar leaves like any other: an Agent's row, Go to and a notification go to the Pane, only the Tasks row and `toggle-tasks` open and close it, the toolbar's ✕ is gone, and a click on the cards' background closes an Agent's terminal.
 
 > ADR 0107: moving the keyboard to the card area, or closing the area, no longer gives the sizing up; it goes when another Client reports focus. A preview still sizes nothing.
+
+> ADR 0115: Start offers a Terminal or a Chat, a terminal by default. A Chat gets the title and the description as its first message, with no task file, and the interaction area shows it. `server.sqlite` takes the Chats' tables: queued messages, who sent and who answered, each process's PID and start time, and Turns under way.
