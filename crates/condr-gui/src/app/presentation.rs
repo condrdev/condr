@@ -4,7 +4,7 @@ use condr_core::protocol::{Failure, LayoutApplied};
 /// What a connection shows of its structure: its Dock and viewers, and the Tabs in windows
 /// of their own.
 pub(super) type ShownLayout = (
-    (Option<PaneLayout>, Vec<(PaneId, Viewer)>),
+    (Option<PaneLayout>, Vec<(PaneId, Option<Viewer>)>),
     Vec<DetachedPresentation>,
 );
 

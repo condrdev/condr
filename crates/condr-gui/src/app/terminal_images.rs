@@ -14,6 +14,18 @@ const FETCHES_PER_DEVICE: usize = 4;
 const RETRY_AFTER: std::time::Duration = crate::terminal_element::TERMINAL_IMAGE_RETRY;
 
 impl Condr {
+    /// How a Chat's images come and go; `None` while the Device is not connected.
+    pub(super) fn image_link(
+        &mut self,
+        key: ConnectionKey,
+        cx: &mut Context<Self>,
+    ) -> Option<ImageLink> {
+        let events = self.ports_events(cx);
+        let connection = self.connection_mut(key)?;
+        (connection.status == ConnectionStatus::Connected)
+            .then(|| ImageLink::of(connection, &events))
+    }
+
     /// Starts fetching what the connection's terminals show and the GUI lacks.
     pub(super) fn fetch_terminal_images(&mut self, key: ConnectionKey, cx: &mut Context<Self>) {
         let events = self.ports_events(cx);
@@ -44,16 +56,12 @@ impl Condr {
             return;
         };
         connection.image_fetches += keys.len();
-        let link = connection
-            .forwards
-            .link(&connection.label, &connection.endpoint, &events);
-        let hold = connection.forwards.image_hold();
+        let link = ImageLink::of(connection, &events);
         for image in keys {
-            let link = Arc::clone(&link);
-            let hold = Arc::clone(&hold);
+            let link = link.clone();
             cx.spawn(async move |this, cx| {
                 let fetched = cx
-                    .background_spawn(async move { fetch(&link, &hold, image) })
+                    .background_spawn(async move { fetch(&link, image) })
                     .await;
                 let failed = fetched.is_none();
                 let _ = this.update(cx, |this, cx| {
@@ -76,26 +84,48 @@ impl Condr {
     }
 }
 
-/// Holds the Device's Stream connection open for images from the first fetch on, since
-/// an SSH Device logs in again for each opening (ADR 0065), then fetches and decodes.
-fn fetch(
-    link: &Arc<condr_client::StreamLink>,
-    hold: &super::ports::ImageHold,
-    image: TerminalImageKey,
-) -> Option<Arc<RenderImage>> {
-    {
-        let mut held = hold
+/// The way a Device's images take, a terminal's and a Chat's (ADR 0065, ADR 0115).
+#[derive(Clone)]
+pub(super) struct ImageLink {
+    link: Arc<condr_client::StreamLink>,
+    hold: super::ports::ImageHold,
+}
+
+impl ImageLink {
+    fn of(connection: &mut ServerConnection, events: &async_channel::Sender<()>) -> Self {
+        Self {
+            link: connection
+                .forwards
+                .link(&connection.label, &connection.endpoint, events),
+            hold: connection.forwards.image_hold(),
+        }
+    }
+
+    /// Opens the Stream connection and holds it open for images from the first one on, since
+    /// an SSH Device logs in again for each opening (ADR 0065). It waits, so never on the UI
+    /// thread.
+    pub(super) fn open(&self) -> Result<&condr_client::StreamLink, String> {
+        let mut held = self
+            .hold
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if held.is_none() {
-            if let Err(error) = link.retain() {
-                tracing::debug!("terminal images cannot be fetched: {error}");
-                return None;
-            }
-            *held = Some(super::ports::Retained::new(Arc::clone(link)));
+            self.link.retain().map_err(|error| error.to_string())?;
+            *held = Some(super::ports::Retained::new(Arc::clone(&self.link)));
         }
+        Ok(self.link.as_ref())
     }
-    let png = match condr_client::fetch_image(link.as_ref(), image) {
+}
+
+fn fetch(link: &ImageLink, image: TerminalImageKey) -> Option<Arc<RenderImage>> {
+    let link = match link.open() {
+        Ok(link) => link,
+        Err(error) => {
+            tracing::debug!("terminal images cannot be fetched: {error}");
+            return None;
+        }
+    };
+    let png = match condr_client::fetch_image(link, image) {
         Ok(png) => png,
         Err(failure) => {
             tracing::debug!(?image, "terminal image fetch failed: {}", failure.detail);
@@ -105,15 +135,18 @@ fn fetch(
     decode(&png)
 }
 
-/// The PNG as a BGRA `RenderImage`, which is what GPUI draws.
 fn decode(png: &[u8]) -> Option<Arc<RenderImage>> {
-    let mut buffer = image::load_from_memory_with_format(png, image::ImageFormat::Png)
-        .ok()?
-        .into_rgba8();
+    image::load_from_memory_with_format(png, image::ImageFormat::Png)
+        .ok()
+        .map(|image| drawable(image.into_rgba8()))
+}
+
+/// `buffer` as a BGRA `RenderImage`, which is what GPUI draws.
+pub(super) fn drawable(mut buffer: image::RgbaImage) -> Arc<RenderImage> {
     for pixel in buffer.as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);
     }
-    Some(Arc::new(RenderImage::new([image::Frame::new(buffer)])))
+    Arc::new(RenderImage::new([image::Frame::new(buffer)]))
 }
 
 #[cfg(test)]

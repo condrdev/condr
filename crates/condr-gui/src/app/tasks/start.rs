@@ -524,7 +524,7 @@ impl Condr {
                 .or(available.first().copied())
         });
         let no_chat = match agent {
-            _ if !connection.new_chats.supported => self.no_chat_reason(key),
+            _ if !connection.chats.supported => self.no_chat_reason(key),
             Some(agent) if agent.chat().is_none() => {
                 Some(t!("new_chat.not_agent", agent = agent.label()).into())
             }

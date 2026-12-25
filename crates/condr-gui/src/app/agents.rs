@@ -259,7 +259,7 @@ impl Condr {
     /// Asks which Agents a new Chat may get, again each time a menu offers one.
     pub(in crate::app) fn ask_chat_agents(&mut self, key: ConnectionKey) {
         if let Some(connection) = self.connection_mut(key)
-            && connection.new_chats.supported
+            && connection.chats.supported
         {
             connection.agents.ask_for_chats(&mut connection.outbox);
         }

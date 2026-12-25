@@ -14,12 +14,13 @@
 //! section by Workspace, by state and in the tree's order, the Ports page empty, with forwards, for one Device, the right
 //! sidebar's transfer strip, Git Graph on a repository with branches in dark and light and
 //! with a commit's Diff Pane beside it, Changes, Git History's commit files and a located
-//! file in Files, the
+//! file in Files, a Chat in each of its states (`chat`), the
 //! left sidebar with its Device folded and with a Device's card, Settings over the main window on a repository, on
 //! Appearance, on Sidebar, on External apps, with a shell refused and asking before it is left, in dark and light, First-run setup's
 //! steps, the sidebar
 //! without the rows Settings hides, the menus and Past conversations a Chat starts from, and a finished download's toast. The website's screenshots come from the same window, in `website`.
 
+mod chat;
 mod chat_start;
 mod website;
 
@@ -442,6 +443,16 @@ pub(crate) fn run(directory: PathBuf) {
         cx.notify();
     });
     shot(&mut cx, window, &directory, "07-transfer-strip-folded");
+
+    chat::chats(
+        &mut cx,
+        window,
+        &view,
+        &mut admin,
+        pane_id,
+        &workspace_root,
+        &directory,
+    );
 
     git_graph(&mut cx, window, &view, &mut admin, &root, &directory);
 

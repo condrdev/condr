@@ -249,11 +249,11 @@ impl Condr {
             .apply_bootstrap(bootstrap)
             .map_err(ConnectionInstallError::InvalidSession)?;
         connection.device_name = client.server_device_name().to_owned();
-        connection.new_chats.supported = client.server_takes(new_chat::OPEN_CHAT);
         if connection.server_build.as_deref() != Some(client.server_build()) {
             connection.server_build = Some(client.server_build().to_owned());
             connection.build_notice_dismissed = false;
         }
+        connection.chats.supported = client.server_takes(new_chat::OPEN_CHAT);
         connection.cancellation = client.cancellation();
         let io = ClientIo::start(
             client,
@@ -305,6 +305,7 @@ impl Condr {
     }
 
     /// The Session the active window's actions apply to.
+    #[cfg(test)]
     pub(super) fn active_session(&self) -> Option<&Session> {
         self.connection(self.input_connection())?.session()
     }
@@ -394,6 +395,7 @@ impl Condr {
     /// feature kept of it goes too.
     fn device_removed(&mut self, key: ConnectionKey, cx: &mut Context<Self>) {
         self.forget_experts_device(key);
+        self.forget_chats(key);
         self.clear_connection_gui_state(key, cx);
     }
 
@@ -581,6 +583,12 @@ impl Condr {
             self.clear_connection_gui_state(key, cx);
         } else {
             self.prune_dock_cache(key, cx);
+        }
+        // A Server that started again has the same Chats, whose drafts and place stay.
+        if application.other_server {
+            self.forget_chats(key);
+        } else {
+            self.prune_chats(key);
         }
         // Answers to saves sent before the Bootstrap went with the caches it replaced.
         self.forget_repository_saves(key);

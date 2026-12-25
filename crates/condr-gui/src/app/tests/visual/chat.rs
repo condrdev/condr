@@ -1,0 +1,750 @@
+//! A Chat's Pane (ADR 0115), fed with what a watch brings; `real` has it against a Server
+//! and the stand-in CLI.
+
+mod real;
+
+use super::rendering::{deliver_frame, panel_renders, sidebar_renders, workspace_with_a_pane};
+use super::*;
+use crate::app::chat::ChatView;
+use crate::app::chat::sample::{Sample, permission};
+use condr_core::ChatContent;
+use condr_core::GitChangeStatus;
+use condr_core::chat::{
+    ChatPosition, ChatUpdate, EntryChange, EntryContent, EntryId, EntryStatus, MessagePart,
+    Question, QuestionFormat, RequestAnswer, RequestKind, ToolCategory, ToolDiff, TurnOutcome,
+    diff_stat, parse_unified_diff,
+};
+use condr_core::protocol::{
+    Answer, Call, ChatAnswer, ChatRequest, ChatRequestPart, ChatRequestPartQuery, Failure, Request,
+    encode_chat_request,
+};
+use gpui_kit::base::TextSelection;
+use gpui_kit::{ExternalPaths, FileDropEvent, Focusable as _};
+use std::sync::mpsc::Receiver;
+
+/// The Pane of a new Workspace as a Chat that holds `sample`, with the keyboard.
+fn show(
+    window: &mut VisualTestContext,
+    view: &Entity<Condr>,
+    pane: PaneId,
+    sample: &Sample,
+) -> Entity<ChatView> {
+    let mut content = ChatContent::new(AgentKind::Claude, empty_root());
+    content.session_id = Some("0f3a9c1e".into());
+    window.update(|window, cx| {
+        view.update(cx, |this, cx| this.put_chat(1, pane, content, window, cx));
+    });
+    window.run_until_parked();
+    let chat = window.read(|app| view.read(app).chat_view(1, pane).unwrap().clone());
+    deliver(window, &chat, sample.update());
+    window.update(|window, cx| {
+        let focus = chat.read(cx).focus_handle(cx);
+        focus.focus(window, cx);
+    });
+    settle(window, &chat);
+    chat
+}
+
+fn deliver(window: &mut VisualTestContext, chat: &Entity<ChatView>, update: ChatUpdate) {
+    chat.update(window, |chat, cx| chat.updated(update, cx).unwrap());
+}
+
+fn draw(window: &mut VisualTestContext) {
+    window.run_until_parked();
+    window.update(|window, cx| _ = window.draw(cx));
+}
+
+/// Draws until nothing changes any more: long Markdown is read off the UI thread.
+fn settle(window: &mut VisualTestContext, chat: &Entity<ChatView>) {
+    let mut before = usize::MAX;
+    assert!(
+        wait_until(window, |window| {
+            draw(window);
+            let renders = chat.read_with(window, |chat, _| chat.renders);
+            std::mem::replace(&mut before, renders) == renders
+        }),
+        "the Chat settles"
+    );
+}
+
+/// What came after `sample`.
+fn more(changes: Vec<EntryChange>) -> ChatUpdate {
+    ChatUpdate {
+        position: ChatPosition {
+            epoch: 1,
+            revision: 2,
+        },
+        caught_up: true,
+        changes,
+        ..ChatUpdate::default()
+    }
+}
+
+fn append(id: &EntryId, at: usize, text: &str) -> EntryChange {
+    EntryChange::Append {
+        id: id.clone(),
+        at: at as u64,
+        text: text.into(),
+    }
+}
+
+/// The Chat Calls sent since the last look.
+fn asked(received: &Receiver<ClientMessage>) -> Vec<ChatRequest> {
+    received
+        .try_iter()
+        .filter_map(|message| match message {
+            ClientMessage::Call(Call {
+                request: Request::Chat(request),
+                ..
+            }) => Some(request),
+            _ => None,
+        })
+        .collect()
+}
+
+fn answers(received: &Receiver<ClientMessage>) -> Vec<RequestAnswer> {
+    asked(received)
+        .into_iter()
+        .filter_map(|request| match request {
+            ChatRequest::AnswerChatRequest(ChatAnswer { answer, .. }) => Some(answer),
+            _ => None,
+        })
+        .collect()
+}
+
+fn click(window: &mut VisualTestContext, selector: &'static str) {
+    draw(window);
+    let bounds = window
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} is on screen"));
+    window.simulate_click(bounds.center(), Modifiers::default());
+    draw(window);
+}
+
+fn shows(window: &mut VisualTestContext, selector: &'static str) -> bool {
+    draw(window);
+    window.debug_bounds(selector).is_some()
+}
+
+/// Drops files from the system's file manager on the Chat.
+fn drop_on(window: &mut VisualTestContext, files: Vec<std::path::PathBuf>) {
+    draw(window);
+    let position = window.debug_bounds("chat").unwrap().center();
+    let paths = ExternalPaths(files.into());
+    // GPUI has nothing under the pointer while the last input was a key.
+    window.simulate_mouse_move(position, None, Modifiers::default());
+    window.simulate_event(FileDropEvent::Entered { position, paths });
+    window.simulate_event(FileDropEvent::Pending { position });
+    draw(window);
+    window.simulate_event(FileDropEvent::Submit { position });
+    draw(window);
+}
+
+/// What is written and not sent.
+fn written(window: &mut VisualTestContext, view: &Entity<Condr>, pane: PaneId) -> Vec<MessagePart> {
+    window.run_until_parked();
+    window.read(|app| {
+        let connection = view.read(app).connection(1).unwrap();
+        connection
+            .chats
+            .drafts
+            .get(&pane)
+            .cloned()
+            .unwrap_or_default()
+    })
+}
+
+fn text(text: &str) -> Vec<MessagePart> {
+    vec![MessagePart::Text(text.into())]
+}
+
+/// A paragraph that is not the same as the next.
+fn paragraph(ix: usize) -> String {
+    format!("Paragraph {ix} says what was found, in `file_{ix}.rs` and nowhere else.")
+}
+
+/// ADR 0115, "Fluency": a piece of new text costs its own Entry, whatever is there already,
+/// and draws nothing outside the Chat; nor does a terminal beside it draw the Chat.
+#[test]
+fn new_text_rebuilds_one_entry_and_draws_nothing_but_its_chat() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let pane = workspace_with_a_pane(window, &view);
+    window.update(|_, cx| {
+        view.update(cx, |this, _| {
+            this.send_layout(LayoutCommand::SplitPane {
+                focus: false,
+                pane_id: pane,
+                direction: SplitDirection::Horizontal,
+            });
+        });
+    });
+    let mut terminal = None;
+    assert!(wait_until(window, |window| {
+        terminal = window.read(|app| {
+            let session = view.read(app).active_session()?;
+            let tab = session.workspaces().first()?.tabs().first()?;
+            tab.panes()
+                .iter()
+                .map(|pane| pane.id())
+                .find(|id| *id != pane)
+        });
+        terminal.is_some_and(|terminal| shows(window, terminal_selector(terminal)))
+    }));
+    let terminal = terminal.unwrap();
+
+    let mut sample = Sample::new();
+    for ix in 0..4 {
+        sample.turn(TurnOutcome::Completed, 5);
+        sample.user("Look again");
+        sample.answer(&paragraph(ix));
+    }
+    sample.turn(TurnOutcome::Running, 5);
+    sample.user("Go on");
+    let growing = sample.answer("So far");
+    growing.status = EntryStatus::Running;
+    let growing = growing.id.clone();
+    let chat = show(window, &view, pane, &sample);
+    settle_sidebars(window, &view);
+    // The new shell still has a title and a folder to tell, which the sidebar shows.
+    let _sent = capture_outgoing(window, &view);
+    settle(window, &chat);
+
+    let built = |window: &mut VisualTestContext| chat.read_with(window, |it, _| it.texts_built());
+    let renders = |window: &mut VisualTestContext| chat.read_with(window, |it, _| it.renders);
+    let (texts, drawn) = (built(window), renders(window));
+    let (sidebar, beside) = (
+        sidebar_renders(window, &view),
+        panel_renders(window, &view, terminal),
+    );
+    let mut at = "So far".len();
+    for ix in 0..5 {
+        let words = format!(" and {ix}");
+        deliver(window, &chat, more(vec![append(&growing, at, &words)]));
+        at += words.len();
+        draw(window);
+    }
+    assert_eq!(
+        built(window) - texts,
+        5,
+        "a piece of text is one Entry's work"
+    );
+    assert!(renders(window) > drawn);
+    assert_eq!(sidebar_renders(window, &view), sidebar);
+    assert_eq!(panel_renders(window, &view, terminal), beside);
+
+    settle(window, &chat);
+    let (texts, drawn) = (built(window), renders(window));
+    for _ in 0..5 {
+        deliver_frame(window, &view, terminal);
+        draw(window);
+    }
+    assert!(panel_renders(window, &view, terminal) > beside);
+    assert_eq!((built(window), renders(window)), (texts, drawn));
+}
+
+/// ADR 0115, "Fluency": of ten thousand Entries only those in sight are built, and only
+/// they are as new text arrives.
+#[test]
+fn of_ten_thousand_entries_only_those_in_sight_are_built() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let pane = workspace_with_a_pane(window, &view);
+    let mut sample = Sample::new();
+    for ix in 0..5_000 {
+        sample.turn(TurnOutcome::Completed, 5);
+        sample.user("Look again");
+        sample.answer(&paragraph(ix));
+    }
+    let chat = show(window, &view, pane, &sample);
+    let distinct = |window: &mut VisualTestContext| {
+        chat.update(window, |chat, _| {
+            let mut rows = std::mem::take(&mut chat.rows_built);
+            rows.sort_unstable();
+            rows.dedup();
+            rows
+        })
+    };
+    let rows = distinct(window);
+    assert!(!rows.is_empty() && rows.len() < 60, "{} rows", rows.len());
+    assert!(*rows.last().unwrap() > 9_000, "it stands at the end");
+    let texts = chat.read_with(window, |chat, _| chat.texts_built());
+    assert!(texts < 60, "{texts} texts");
+
+    let last = sample.entries.last().unwrap();
+    let EntryContent::Answer { text } = &last.content else {
+        unreachable!()
+    };
+    let update = more(vec![append(&last.id, text.len(), " One more.")]);
+    deliver(window, &chat, update);
+    draw(window);
+    assert!(distinct(window).len() < 60);
+}
+
+/// A selection in an answer stays while the answer goes on, and holds the conversation where
+/// it is until it is let go of.
+#[test]
+fn a_selection_stays_while_new_text_arrives() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let pane = workspace_with_a_pane(window, &view);
+    let mut sample = Sample::new();
+    sample.turn(TurnOutcome::Running, 5);
+    sample.user("Go on");
+    let answer = sample.answer(&paragraph(1));
+    answer.status = EntryStatus::Running;
+    let answer = answer.id.clone();
+    let chat = show(window, &view, pane, &sample);
+
+    let bounds = window.debug_bounds("chat-answer").unwrap();
+    let start = bounds.origin + point(px(4.), px(10.));
+    let end = start + point(px(160.), px(0.));
+    window.simulate_mouse_down(start, MouseButton::Left, Modifiers::default());
+    window.simulate_mouse_move(end, MouseButton::Left, Modifiers::default());
+    draw(window);
+    window.simulate_mouse_up(end, MouseButton::Left, Modifiers::default());
+    draw(window);
+    let selected = |window: &mut VisualTestContext| window.update(TextSelection::has_selection);
+    assert!(selected(window));
+
+    let mut at = paragraph(1).len();
+    for ix in 2..60 {
+        let words = format!("\n\n{}", paragraph(ix));
+        deliver(window, &chat, more(vec![append(&answer, at, &words)]));
+        at += words.len();
+    }
+    settle(window, &chat);
+    assert!(selected(window), "new text let go of it");
+    assert_eq!(
+        window.debug_bounds("chat-answer").unwrap().origin,
+        bounds.origin,
+        "the text under it moved"
+    );
+    assert!(shows(window, "chat-jump"), "there is a way back to the end");
+
+    click(window, "chat-jump");
+    settle(window, &chat);
+    assert!(window.debug_bounds("chat-answer").unwrap().origin.y < bounds.origin.y);
+}
+
+/// Opening a Turn's steps keeps the line that was clicked where it is.
+#[test]
+fn a_row_that_is_opened_stays_where_it_is() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let pane = workspace_with_a_pane(window, &view);
+    let mut sample = Sample::new();
+    for ix in 0..30 {
+        sample.turn(TurnOutcome::Completed, 5);
+        sample.user("Look again");
+        sample.answer(&paragraph(ix));
+    }
+    sample.turn(TurnOutcome::Completed, 65);
+    sample.user("Run them");
+    for ix in 0..12 {
+        sample.tool(ToolCategory::Run, &format!("cargo test {ix}"), |_| {});
+    }
+    sample.answer("They pass.");
+    let chat = show(window, &view, pane, &sample);
+
+    let fold = window.debug_bounds("chat-fold").unwrap();
+    assert!(!shows(window, "chat-step"));
+    click(window, "chat-fold");
+    settle(window, &chat);
+    assert!(shows(window, "chat-step"));
+    assert_eq!(
+        window.debug_bounds("chat-fold").unwrap().origin,
+        fold.origin
+    );
+}
+
+/// ADR 0115, "Requests": one that came cut is fetched, and can be denied and not allowed
+/// before it is here whole. It is answered once however often it is clicked.
+#[test]
+fn a_request_that_came_cut_is_allowed_only_once_it_is_whole() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let pane = workspace_with_a_pane(window, &view);
+    let received = capture_outgoing(window, &view);
+    let mut sample = Sample::new();
+    sample.turn(TurnOutcome::Running, 5);
+    let request = sample.request(permission("rm", "rm -r buil", None));
+    request.cut = Some(100_000);
+    let id = request.id.clone();
+    show(window, &view, pane, &sample);
+    assert!(
+        asked(&received)
+            .iter()
+            .any(|asked| matches!(asked, ChatRequest::GetChatRequest(part) if part.request == id)),
+        "the rest is asked for"
+    );
+
+    click(window, "chat-option-allow");
+    assert_eq!(answers(&received), []);
+
+    let EntryContent::Request(mut whole) = sample.entries[0].content.clone() else {
+        unreachable!()
+    };
+    whole.kind = permission("rm", "rm -r build dist", None);
+    let data = encode_chat_request(&whole);
+    let part = Answer::GetChatRequest {
+        id: 0,
+        request: ChatRequestPartQuery {
+            pane,
+            request: id,
+            offset: 0,
+        },
+        outcome: Ok(ChatRequestPart {
+            total: data.len() as u64,
+            data,
+        }),
+    };
+    window.update(|_, cx| view.update(cx, |this, cx| this.chat_answered(1, part, cx)));
+    click(window, "chat-option-allow");
+    click(window, "chat-option-allow");
+    assert_eq!(
+        answers(&received),
+        [RequestAnswer::Option {
+            id: "allow".into(),
+            reason: None
+        }]
+    );
+}
+
+/// ADR 0115, "Requests": what this build does not know is shown by what the Server says of
+/// it, an Entry and a Request alike, and a change the Kit reads no patch in is shown as text.
+#[test]
+fn what_this_build_does_not_know_is_shown() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let pane = workspace_with_a_pane(window, &view);
+    let mut sample = Sample::new();
+    sample.turn(TurnOutcome::Running, 5);
+    let entry = sample.push(EntryContent::Unknown {
+        kind: "canvas_preview".into(),
+    });
+    entry.summary = "canvas_preview".into();
+    let asks = sample.request(RequestKind::Unknown);
+    asks.summary = "browser_handoff".into();
+    show(window, &view, pane, &sample);
+    assert!(shows(window, "chat-unknown"));
+    assert!(shows(window, "chat-unsupported"));
+
+    let mut sample = Sample::new();
+    sample.turn(TurnOutcome::Running, 5);
+    // The later lines first.
+    let hunks = parse_unified_diff("@@ -90,1 +90,1 @@\n-a\n+b\n@@ -3,1 +3,1 @@\n-c\n+d\n");
+    assert_eq!(hunks.len(), 2);
+    let mut kind = permission("Edit", "", None);
+    if let RequestKind::Permission { diffs, .. } = &mut kind {
+        diffs.push(ToolDiff {
+            path: "src/lib.rs".into(),
+            old_path: None,
+            status: GitChangeStatus::Modified,
+            stat: diff_stat(&hunks),
+            hunks,
+        });
+    }
+    sample.request(kind);
+    show(window, &view, pane, &sample);
+    assert!(shows(window, "chat-output"));
+}
+
+/// ADR 0115, "Requests": a secret answer goes to the Server and is kept nowhere. The question
+/// that takes only one's own words has the keyboard in them.
+#[test]
+fn a_secret_answer_is_sent_and_never_kept() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let pane = workspace_with_a_pane(window, &view);
+    let received = capture_outgoing(window, &view);
+    let mut sample = Sample::new();
+    sample.turn(TurnOutcome::Running, 5);
+    let question = |id: &str, secret, format| Question {
+        id: id.into(),
+        header: None,
+        text: id.into(),
+        options: Vec::new(),
+        multiple: false,
+        own_words: true,
+        format,
+        secret,
+        required: true,
+    };
+    sample.request(RequestKind::Question {
+        message: None,
+        questions: vec![
+            question("port", false, QuestionFormat::Integer),
+            question("token", true, QuestionFormat::Text),
+        ],
+    });
+    show(window, &view, pane, &sample);
+    assert!(shows(window, "chat-questions") && !shows(window, "chat-composer"));
+
+    // Not a number, so it goes nowhere.
+    window.simulate_input("80a");
+    window.simulate_keystrokes("enter");
+    draw(window);
+    window.simulate_keystrokes("backspace");
+    window.simulate_input("80");
+    window.simulate_keystrokes("enter");
+    draw(window);
+    window.simulate_input("hunter2");
+    draw(window);
+    window.simulate_keystrokes("enter");
+    draw(window);
+    assert_eq!(
+        answers(&received),
+        [RequestAnswer::Answers(
+            [
+                ("port".to_owned(), vec!["8080".to_owned()]),
+                ("token".to_owned(), vec!["hunter2".to_owned()]),
+            ]
+            .into()
+        )]
+    );
+    assert_eq!(written(window, &view, pane), []);
+}
+
+/// ADR 0115, "Messages": Enter sends what is written and no more; what is typed after it
+/// stays, and a message the Server refuses comes back before that.
+#[test]
+fn text_typed_after_sending_is_kept() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let pane = workspace_with_a_pane(window, &view);
+    let received = capture_outgoing(window, &view);
+    let mut sample = Sample::new();
+    sample.turn(TurnOutcome::Running, 5);
+    sample.user("Go on");
+    show(window, &view, pane, &sample);
+
+    window.simulate_input("one");
+    window.simulate_keystrokes("enter");
+    window.simulate_input("two");
+    let sent: Vec<_> = asked(&received)
+        .into_iter()
+        .filter_map(|request| match request {
+            ChatRequest::SendChatMessage(message) => Some(message),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(sent.len(), 1);
+    assert_eq!((&sent[0].parts, sent[0].steer), (&text("one"), false));
+    assert_eq!(written(window, &view, pane), text("two"));
+
+    let refused = Answer::SendChatMessage {
+        id: 0,
+        request: sent[0].clone(),
+        outcome: Err(Failure::new("busy", "Not now")),
+    };
+    window.update(|_, cx| view.update(cx, |this, cx| this.chat_answered(1, refused, cx)));
+    draw(window);
+    assert_eq!(written(window, &view, pane), text("one\ntwo"));
+
+    // Steered into the Turn under way.
+    window.simulate_keystrokes(&format!("{SECONDARY}-enter"));
+    assert!(matches!(
+        &asked(&received)[..],
+        [ChatRequest::SendChatMessage(message)] if message.steer
+    ));
+    assert_eq!(written(window, &view, pane), []);
+
+    // The button interrupts while a Turn runs.
+    click(window, "chat-interrupt");
+    assert!(matches!(
+        asked(&received)[..],
+        [ChatRequest::InterruptChat(_)]
+    ));
+}
+
+/// A message can be stopped before its Agent began on it, which may be never.
+#[test]
+fn a_message_the_agent_has_not_begun_on_can_be_stopped() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let pane_id = workspace_with_a_pane(window, &view);
+    let received = capture_outgoing(window, &view);
+    let mut sample = Sample::new();
+    sample.user("Go on").turn = None;
+    show(window, &view, pane_id, &sample);
+    assert!(!shows(window, "chat-interrupt"));
+
+    let agent = Some(AgentSnapshot {
+        session_id: None,
+        kind: AgentKind::Claude,
+        state: AgentState::Working,
+        detail: None,
+    });
+    window.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            this.connection_mut(1)
+                .unwrap()
+                .put_event(SessionEvent::AgentChanged { pane_id, agent })
+                .unwrap();
+            cx.notify();
+        });
+    });
+    click(window, "chat-interrupt");
+    assert!(matches!(
+        asked(&received)[..],
+        [ChatRequest::InterruptChat(_)]
+    ));
+}
+
+/// What is written while a permission request waits is its refusal's reason, and comments
+/// while a plan does; neither is a message.
+#[test]
+fn text_answers_the_request_that_waits() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let pane = workspace_with_a_pane(window, &view);
+    let received = capture_outgoing(window, &view);
+    for kind in [
+        permission("git push", "git push", None),
+        RequestKind::PlanReview {
+            plan: "# A plan".into(),
+        },
+    ] {
+        let mut sample = Sample::new();
+        sample.turn(TurnOutcome::Running, 5);
+        sample.request(kind);
+        show(window, &view, pane, &sample);
+        window.simulate_input("not yet");
+        window.simulate_keystrokes("enter");
+        let asked = asked(&received);
+        assert!(
+            matches!(
+                &asked[..],
+                [ChatRequest::AnswerChatRequest(ChatAnswer {
+                    answer: RequestAnswer::Deny { reason: Some(reason) },
+                    ..
+                })] if reason == "not yet"
+            ),
+            "{asked:?}"
+        );
+    }
+}
+
+/// ADR 0115, "Messages": an image dropped on a Chat goes into its message and any other file
+/// is named by its path; what only says it is an image is refused at once.
+#[test]
+fn dropped_images_go_into_the_message_and_other_files_by_their_paths() {
+    let _serial_guard = acquire_visual_test_lock();
+    let directory = TestDirectory::new("chat-drop");
+    let picture = directory.0.join("shot.png");
+    image::RgbaImage::new(4, 4).save(&picture).unwrap();
+    let broken = directory.0.join("broken.png");
+    std::fs::write(&broken, "not a picture").unwrap();
+    let notes = directory.0.join("notes.md");
+    std::fs::write(&notes, "notes").unwrap();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let pane = workspace_with_a_pane(window, &view);
+    let mut sample = Sample::new();
+    sample.turn(TurnOutcome::Completed, 5);
+    sample.user("Look");
+    sample.answer(&paragraph(1));
+    show(window, &view, pane, &sample);
+
+    drop_on(window, vec![picture, broken, notes.clone()]);
+    let notes = notes.to_string_lossy().into_owned();
+    assert!(
+        wait_until(window, |window| {
+            draw(window);
+            let refused = window.update(|window, cx| window.notifications(cx).len()) == 1;
+            refused
+                && matches!(
+                    &written(window, &view, pane)[..],
+                    [MessagePart::Image(image), MessagePart::File(path), MessagePart::Text(space)]
+                        if image.mime == "image/png" && *path == notes && space == " "
+                )
+        }),
+        "{:?}",
+        written(window, &view, pane)
+    );
+}
+
+/// What is written is still there after the Pane was off screen and after another run.
+#[test]
+fn a_draft_is_kept_until_its_chat_closes() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let pane = workspace_with_a_pane(window, &view);
+    show(window, &view, pane, &Sample::new());
+    window.simulate_input("half a thought");
+    assert_eq!(written(window, &view, pane), text("half a thought"));
+
+    // A view made anew, as the next run does, has it from what is kept.
+    window.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.chats.views.clear();
+            this.sync_chats(window, cx);
+        });
+    });
+    draw(window);
+    let chat = window.read(|app| view.read(app).chat_view(1, pane).unwrap().clone());
+    window.update(|window, cx| {
+        let focus = chat.read(cx).focus_handle(cx);
+        focus.focus(window, cx);
+    });
+    window.simulate_input(", whole");
+    assert_eq!(written(window, &view, pane), text("half a thought, whole"));
+
+    window.update(|_, cx| {
+        view.update(cx, |this, _| {
+            this.send_layout(LayoutCommand::ClosePane { pane_id: pane });
+        });
+    });
+    assert!(wait_until(window, |window| {
+        written(window, &view, pane).is_empty()
+    }));
+}
+
+/// A Pane that turns into a Chat is drawn as one, and as a terminal once it is one again.
+#[test]
+fn a_pane_is_drawn_as_what_it_has_become() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let pane = workspace_with_a_pane(window, &view);
+    show(window, &view, pane, &Sample::new());
+    assert!(shows(window, "chat") && !shows(window, terminal_selector(pane)));
+
+    // The Server never had a Chat there, so what it says next is a terminal.
+    window.update(|_, cx| {
+        view.update(cx, |this, _| {
+            this.send_layout(LayoutCommand::RenameWorkspace {
+                workspace_id: this.active_session().unwrap().workspaces()[0].id(),
+                name: "again".into(),
+            });
+        });
+    });
+    assert!(wait_until(window, |window| {
+        shows(window, terminal_selector(pane)) && !shows(window, "chat")
+    }));
+}

@@ -2,7 +2,10 @@ use super::*;
 use condr_core::{TerminalProgress, TerminalProgressState};
 
 /// Opens a Workspace on the test Server and waits until its first Pane draws.
-fn workspace_with_a_pane(window: &mut VisualTestContext, view: &Entity<Condr>) -> PaneId {
+pub(super) fn workspace_with_a_pane(
+    window: &mut VisualTestContext,
+    view: &Entity<Condr>,
+) -> PaneId {
     window.update(|_, cx| {
         view.update(cx, |this, _| {
             this.send_layout(LayoutCommand::CreateWorkspace {
@@ -30,7 +33,7 @@ fn workspace_with_a_pane(window: &mut VisualTestContext, view: &Entity<Condr>) -
 }
 
 /// Hands the Client a full frame of the Pane's current view, one revision on.
-fn deliver_frame(window: &mut VisualTestContext, view: &Entity<Condr>, pane_id: PaneId) {
+pub(super) fn deliver_frame(window: &mut VisualTestContext, view: &Entity<Condr>, pane_id: PaneId) {
     window.update(|_, cx| {
         view.update(cx, |this, cx| {
             let (generation, server_id, session_id, mut terminal_view) = {
@@ -60,7 +63,7 @@ fn deliver_frame(window: &mut VisualTestContext, view: &Entity<Condr>, pane_id: 
     });
 }
 
-fn sidebar_renders(window: &mut VisualTestContext, view: &Entity<Condr>) -> usize {
+pub(super) fn sidebar_renders(window: &mut VisualTestContext, view: &Entity<Condr>) -> usize {
     window.read(|app| view.read(app).sidebar_render_count.get())
 }
 
@@ -137,7 +140,11 @@ fn a_working_agents_fade_renders_no_view_again() {
     );
 }
 
-fn panel_renders(window: &mut VisualTestContext, view: &Entity<Condr>, pane_id: PaneId) -> usize {
+pub(super) fn panel_renders(
+    window: &mut VisualTestContext,
+    view: &Entity<Condr>,
+    pane_id: PaneId,
+) -> usize {
     window.read(|app| view.read(app).panels[&(1, pane_id)].read(app).renders)
 }
 

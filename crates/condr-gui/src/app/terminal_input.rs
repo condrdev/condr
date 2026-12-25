@@ -383,15 +383,19 @@ impl Condr {
         let focused = window
             .is_window_active()
             .then(|| {
-                self.panels.iter().find_map(|(&(key, pane_id), panel)| {
-                    panel
-                        .read(cx)
-                        .focus_handle
-                        .is_focused(window)
-                        .then_some((key, pane_id))
-                })
+                self.panels
+                    .iter()
+                    .find_map(|(&(key, pane_id), panel)| {
+                        panel
+                            .read(cx)
+                            .focus_handle
+                            .is_focused(window)
+                            .then_some((key, pane_id))
+                    })
+                    .or_else(|| self.focused_chat(window, cx))
             })
             .flatten();
+        self.look_at_chat(focused);
         if self.terminal_input.set_focused(focused)
             && let Some((key, pane_id)) = focused
         {
@@ -406,6 +410,8 @@ impl Condr {
             self.connection(*key)
                 .is_some_and(|connection| connection.status == ConnectionStatus::Connected)
         });
+        // A Chat has no terminal to report it to.
+        let reportable_focus = reportable_focus.filter(|slot| self.panels.contains_key(slot));
         if reportable_focus == self.terminal_input.reported_focus {
             return;
         }

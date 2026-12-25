@@ -1,6 +1,7 @@
 mod actions;
 mod agents;
 mod back_forward;
+mod chat;
 mod config;
 mod connection;
 mod connection_status;
@@ -91,13 +92,15 @@ use condr_core::{
 
 /// What a detached window shows of its Tab: the Tab, its Dock projection, and its viewer
 /// Panes with what each shows.
-type DetachedPresentation = (TabId, Option<PaneLayout>, Vec<(PaneId, Viewer)>);
+type DetachedPresentation = (TabId, Option<PaneLayout>, Vec<(PaneId, Option<Viewer>)>);
 
-/// A Tab's viewer Panes and what each shows (ADR 0078).
-fn tab_viewers(tab: &Tab) -> Vec<(PaneId, Viewer)> {
+/// A Tab's viewer Panes and what each shows (ADR 0078), and its Chats, with `None`: a
+/// change to either is one the Dock's layout does not have.
+fn tab_viewers(tab: &Tab) -> Vec<(PaneId, Option<Viewer>)> {
     tab.panes()
         .iter()
-        .filter_map(|pane| Some((pane.id(), pane.viewer()?.clone())))
+        .filter(|pane| !pane.is_terminal())
+        .map(|pane| (pane.id(), pane.viewer().cloned()))
         .collect()
 }
 
@@ -364,6 +367,7 @@ pub(crate) struct Condr {
     _keep_awake: Option<keepawake::KeepAwake>,
     right_sidebar: RightSidebarState,
     diff_pane: DiffPaneState,
+    chats: chat::ChatsState,
     git_graph: GitGraphState,
     preview_pane: PreviewPaneState,
     /// What the open Root Directory dialog lists for a remote Device; replaced by the
@@ -656,6 +660,7 @@ impl Condr {
             _keep_awake: None,
             right_sidebar: RightSidebarState::default(),
             diff_pane: DiffPaneState::default(),
+            chats: Default::default(),
             preview_pane: PreviewPaneState::default(),
             git_graph: GitGraphState::default(),
             directory_browser: None,

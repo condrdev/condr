@@ -536,7 +536,7 @@ impl Condr {
                         MarkdownExtensions::default()
                             .frontmatter()
                             .plugin(FrontmatterPlugin::new())
-                            .plugin(UnreachableImages)
+                            .plugin(UnreachableImages { all: false })
                             // The same parser every frame: the document is not parsed again.
                             .parser_revision(1),
                     )
@@ -654,7 +654,11 @@ pub(in crate::app) fn image_summary(image: &DecodedImage) -> String {
 
 /// GPUI Kit's text colours, as Kit derives them for its own TextViews, with code blocks
 /// in the code font and the Highlight theme's colours like the Pane's source view.
-fn markdown_style(theme: &Theme, code_font: SharedString, code_size: Pixels) -> TextViewStyle {
+pub(in crate::app) fn markdown_style(
+    theme: &Theme,
+    code_font: SharedString,
+    code_size: Pixels,
+) -> TextViewStyle {
     let code = &theme.highlight_theme.style;
     let mut code_block = StyleRefinement::default()
         .font_family(code_font)
@@ -689,8 +693,11 @@ fn markdown_style(theme: &Theme, code_font: SharedString, code_size: Pixels) -> 
 }
 
 /// Shows an image the Workspace does not hold, such as a README's badges, as its alt
-/// text: the Preview Pane reaches nothing outside the Workspace.
-struct UnreachableImages;
+/// text: the Preview Pane reaches nothing outside the Workspace, and a Chat, with `all`,
+/// nothing that text names.
+pub(in crate::app) struct UnreachableImages {
+    pub(in crate::app) all: bool,
+}
 
 impl MarkdownPlugin for UnreachableImages {
     fn name(&self) -> &str {
@@ -705,8 +712,7 @@ impl MarkdownPlugin for UnreachableImages {
         let markdown_ast::Node::Image(image) = node else {
             return None;
         };
-        scheme(&image.url)
-            .is_some()
+        (self.all || scheme(&image.url).is_some())
             .then(|| MarkdownNode::new(self.name().to_owned(), ()).text(image.alt.clone()))
     }
 }
@@ -765,7 +771,7 @@ fn percent_decode(text: &str) -> String {
 }
 
 #[derive(Debug, PartialEq)]
-enum LinkTarget {
+pub(in crate::app) enum LinkTarget {
     Browser,
     File(RelativePathBuf),
     Nothing,
@@ -773,7 +779,7 @@ enum LinkTarget {
 
 /// Where a click on a rendered Markdown link goes: the web and mail to the system, a
 /// file of the Workspace to the Preview Pane, anything else nowhere.
-fn link_target(base: &RelativePath, url: &str) -> LinkTarget {
+pub(in crate::app) fn link_target(base: &RelativePath, url: &str) -> LinkTarget {
     match scheme(url) {
         Some(scheme)
             if ["http", "https", "mailto"]

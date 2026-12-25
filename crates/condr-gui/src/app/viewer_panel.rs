@@ -1,9 +1,11 @@
-//! A viewer Pane as a GPUI Dock panel (ADR 0078): the Diff, the Preview or Git Graph in a
-//! Pane's card, its header taking the Pane's click, drag and menu as a terminal's does.
+//! A Pane without a terminal as a GPUI Dock panel: the Diff, the Preview or Git Graph
+//! (ADR 0078) or a Chat (ADR 0115) in a Pane's card, its header taking the Pane's click, drag
+//! and menu as a terminal's does.
 
 use super::dock::{DraggedPane, PANE_RADIUS};
-use super::terminal_panel::{INNER_RADIUS, pane_menu};
+use super::terminal_panel::{INNER_RADIUS, PaneMenu, pane_menu, split_button, zoom_button};
 use super::*;
+use crate::widgets::icons::agent_mark;
 use crate::widgets::viewer_header::pane_header_bar;
 use condr_core::PaneContent;
 use gpui_kit::component::diff::DiffState;
@@ -73,7 +75,15 @@ impl BasePanel for ViewerPanel {
 impl Render for ViewerPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (key, pane_id) = (self.connection_key, self.pane_id);
-        let focus = self.focus_handle.clone();
+        let chat = self
+            .owner
+            .read_with(cx, |app, _| app.chat_view(key, pane_id).cloned())
+            .ok()
+            .flatten();
+        let focus = match &chat {
+            Some(chat) => chat.focus_handle(cx),
+            None => self.focus_handle.clone(),
+        };
         // The viewers draw from Condr's state; a Dock panel renders after Condr has, so
         // Condr is free to update here.
         let rendered = self.owner.update(cx, |app, cx| {
@@ -127,9 +137,9 @@ impl Condr {
                     && surface.pane_ids.contains(&pane_id)
             });
         let muted = cx.theme().muted_foreground;
-        let titled = |selector, icon: Glyph, title: SharedString, cx: &App| {
+        let titled = |selector, icon: Icon, title: SharedString, cx: &App| {
             pane_header_bar(selector, cx)
-                .child(Icon::new(icon).size_4().flex_shrink_0().text_color(muted))
+                .child(icon.size_4().flex_shrink_0())
                 .child(
                     div()
                         .min_w_0()
@@ -154,7 +164,12 @@ impl Condr {
             PaneContent::Viewer(Viewer::GitGraph) => {
                 let title = SharedString::from(ViewerKind::GitGraph.name());
                 (
-                    titled("git-graph-header", Glyph::GitGraph, title.clone(), cx),
+                    titled(
+                        "git-graph-header",
+                        Icon::new(Glyph::GitGraph).text_color(muted),
+                        title.clone(),
+                        cx,
+                    ),
                     self.render_git_graph(key, workspace_id, pane_id, cx),
                     title,
                 )
@@ -162,17 +177,47 @@ impl Condr {
             PaneContent::Viewer(Viewer::TeamLog) => {
                 let title = SharedString::from(ViewerKind::TeamLog.name());
                 (
-                    titled("team-log-header", Glyph::UserRoundGroup, title.clone(), cx),
+                    titled(
+                        "team-log-header",
+                        Icon::new(Glyph::UserRoundGroup).text_color(muted),
+                        title.clone(),
+                        cx,
+                    ),
                     self.render_team_log(key, workspace_id, cx),
                     title,
                 )
             }
-            PaneContent::Unsupported | PaneContent::Chat(_) | PaneContent::Terminal { .. } => {
+            PaneContent::Chat(chat) => {
+                let title: SharedString = connection
+                    .pane_title(pane_id)
+                    .unwrap_or_else(|| chat.agent.label().to_owned())
+                    .into();
+                let view = self.chat_view(key, pane_id).cloned();
+                (
+                    titled(
+                        "chat-header",
+                        agent_mark(chat.agent, muted),
+                        title.clone(),
+                        cx,
+                    ),
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .w_full()
+                        // It says itself when it changed (ADR 0115).
+                        .children(view.map(|view| {
+                            AnyView::from(view).cached(StyleRefinement::default().size_full())
+                        }))
+                        .into_any_element(),
+                    title,
+                )
+            }
+            PaneContent::Unsupported | PaneContent::Terminal { .. } => {
                 let title = SharedString::from("?");
                 (
                     titled(
                         "unsupported-pane-header",
-                        Glyph::CircleAlert,
+                        Icon::new(Glyph::CircleAlert).text_color(muted),
                         title.clone(),
                         cx,
                     ),
@@ -182,7 +227,10 @@ impl Condr {
             }
         };
         let owner = cx.weak_entity();
-        let menu = pane_menu(&owner, key, pane_id, can_mutate, false);
+        let chat = self.chat_view(key, pane_id).map(Entity::downgrade);
+        let takes_drops = chat.is_some() && can_mutate;
+        let menu = chat.map_or(PaneMenu::Viewer, PaneMenu::Chat);
+        let menu = pane_menu(&owner, key, pane_id, can_mutate, menu);
         let header = header
             .id(SharedString::from(format!(
                 "viewer-pane-header-{key}-{}",
@@ -220,7 +268,20 @@ impl Condr {
                     },
                 )
             })
-            .child(h_flex().flex_none().child(menu));
+            .child(
+                h_flex()
+                    .flex_none()
+                    .gap_1()
+                    // A Chat is as much a Pane to work in as a terminal, and has its buttons.
+                    .when(takes_drops, |this| {
+                        let split =
+                            |direction| split_button(&owner, key, pane_id, direction, can_mutate);
+                        this.child(split(SplitDirection::Horizontal))
+                            .child(split(SplitDirection::Vertical))
+                            .child(zoom_button(&owner, key, pane_id, zoomed, can_mutate))
+                    })
+                    .child(menu),
+            );
         let theme = cx.theme();
         v_flex()
             .size_full()
@@ -234,11 +295,22 @@ impl Condr {
             })
             .bg(theme.background)
             // A press anywhere in it makes it the Pane the window's Pane actions act on.
-            .capture_any_mouse_down(move |_, _, cx| {
-                let _ = owner.update(cx, |app, cx| app.set_target_pane(key, pane_id, cx));
+            .capture_any_mouse_down({
+                let owner = owner.clone();
+                move |_, _, cx| {
+                    let _ = owner.update(cx, |app, cx| app.set_target_pane(key, pane_id, cx));
+                }
             })
             .child(header)
             .child(body)
+            .when(takes_drops, |this| {
+                this.relative().child(super::pane_drop::drop_target(
+                    owner,
+                    key,
+                    pane_id,
+                    focus.clone(),
+                ))
+            })
             .into_any_element()
     }
 

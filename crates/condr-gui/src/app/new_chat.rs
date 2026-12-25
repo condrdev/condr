@@ -2,17 +2,12 @@
 //! Chat and which Agent a new one gets, and the Calls that open one. The Chat itself is
 //! `chat`'s, and one that goes on with a past conversation `past_conversations`'.
 
+use super::chat::BY;
 use super::*;
-use condr_core::chat::Origin;
-use condr_core::protocol::{
-    Caller, ChatOpen, ChatOpened, ChatPlace, ChatRequest, Failure, LayoutApplied,
-};
+use condr_core::protocol::{ChatOpen, ChatOpened, ChatPlace, ChatRequest, Failure, LayoutApplied};
 use gpui_kit::component::radio::Radio;
 use rust_i18n::t;
 use std::borrow::Cow;
-
-/// The user, in the desktop app, whom the Server records as the sender.
-pub(in crate::app) const BY: Caller = Caller::app(Origin::Desktop);
 
 /// The method a Server names in its `Welcome` when it has Chats.
 pub(in crate::app) const OPEN_CHAT: &str = "/condr.v1.ChatService/OpenChat";
@@ -69,8 +64,6 @@ pub(in crate::app) enum NoChat {
 
 #[derive(Default)]
 pub(in crate::app) struct DeviceNewChats {
-    /// The Server's `Welcome` named `ChatService`'s methods.
-    pub(in crate::app) supported: bool,
     /// The new Workspaces on their way whose first Pane is to be a Chat, by request, with
     /// the ones open then: a worktree that is one of them is only shown.
     workspaces: HashMap<u64, Vec<WorkspaceId>>,
@@ -78,37 +71,30 @@ pub(in crate::app) struct DeviceNewChats {
 
 impl DeviceNewChats {
     pub(in crate::app) fn connection_closed(&mut self) {
-        *self = Self::default();
+        self.workspaces.clear();
     }
+}
 
-    /// The Agent a new Chat gets, the one `last` used or else the first installed. One
-    /// is taken for installed until the Device has said which are.
-    fn agent(
-        &self,
-        on_path: Option<&[AgentKind]>,
-        last: Option<AgentKind>,
-    ) -> Result<AgentKind, NoChat> {
-        if !self.supported {
-            return Err(NoChat::OldServer);
-        }
-        let has = |agent: &AgentKind| {
-            agent.chat().is_some() && on_path.is_none_or(|known| known.contains(agent))
-        };
-        last.filter(has)
-            .or_else(|| AgentKind::ALL.into_iter().find(has))
-            .ok_or(NoChat::NoAgent)
-    }
+/// The Agent a new Chat gets, the one `last` used or else the first installed. One is taken
+/// for installed until the Device has said which are.
+fn default_agent(on_path: Option<&[AgentKind]>, last: Option<AgentKind>) -> Option<AgentKind> {
+    let has = |agent: &AgentKind| {
+        agent.chat().is_some() && on_path.is_none_or(|known| known.contains(agent))
+    };
+    last.filter(has)
+        .or_else(|| AgentKind::ALL.into_iter().find(has))
 }
 
 impl Condr {
     /// The Agent a new Chat on `key` gets, or why it can have none. A Chat whose Agent is
     /// picked remembers it as `GuiState::chat_agent`.
     pub(in crate::app) fn new_chat_agent(&self, key: ConnectionKey) -> Result<AgentKind, NoChat> {
-        let connection = self.connection(key).ok_or(NoChat::OldServer)?;
-        connection.new_chats.agent(
-            connection.agents.on_path.as_deref(),
-            self.remembered.chat_agent,
-        )
+        let connection = self
+            .connection(key)
+            .filter(|connection| connection.chats.supported)
+            .ok_or(NoChat::OldServer)?;
+        let on_path = connection.agents.on_path.as_deref();
+        default_agent(on_path, self.remembered.chat_agent).ok_or(NoChat::NoAgent)
     }
 
     /// Why `key`'s Device can have no Chat, as a greyed item says it.
@@ -400,18 +386,21 @@ fn chat_menu_item(label: impl Into<SharedString>, reason: Option<SharedString>) 
 #[cfg(test)]
 mod tests {
     // Not `super::*`: the app module's glob brings in GPUI's `#[test]` macro.
-    use super::{DeviceNewChats, NoChat};
+    use super::default_agent;
     use condr_core::AgentKind::{Claude, Codex, Pi};
 
     #[test]
     fn a_new_chat_gets_the_agent_used_last_else_the_first_installed_that_can_have_one() {
-        let mut chats = DeviceNewChats::default();
-        assert_eq!(chats.agent(None, None), Err(NoChat::OldServer));
-
-        chats.supported = true;
-        assert_eq!(chats.agent(None, Some(Codex)), Ok(Codex), "not known yet");
-        assert_eq!(chats.agent(Some(&[Claude, Codex]), Some(Codex)), Ok(Codex));
-        assert_eq!(chats.agent(Some(&[Codex]), Some(Claude)), Ok(Codex));
-        assert_eq!(chats.agent(Some(&[Pi]), Some(Pi)), Err(NoChat::NoAgent));
+        assert_eq!(
+            default_agent(None, Some(Codex)),
+            Some(Codex),
+            "not known yet"
+        );
+        assert_eq!(
+            default_agent(Some(&[Claude, Codex]), Some(Codex)),
+            Some(Codex)
+        );
+        assert_eq!(default_agent(Some(&[Codex]), Some(Claude)), Some(Codex));
+        assert_eq!(default_agent(Some(&[Pi]), Some(Pi)), None);
     }
 }

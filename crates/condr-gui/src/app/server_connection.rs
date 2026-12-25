@@ -93,7 +93,7 @@ pub(super) struct ServerConnection {
     pub(super) targeted: HashMap<u64, LayoutCommand>,
     /// What the Device says about its Agent CLIs: their hooks, and which are on its PATH.
     pub(super) agents: super::agents::DeviceAgents,
-    /// Whether it can have Chats, and the new Workspaces that wait for one (ADR 0115).
+    /// The new Workspaces that wait for a Chat (ADR 0115).
     pub(super) new_chats: super::new_chat::DeviceNewChats,
     /// What this Client asked about the Device's Tasks and Agents, and what came back
     /// beyond the Session model (ADR 0068).
@@ -104,6 +104,8 @@ pub(super) struct ServerConnection {
     /// What this Client asked about the Device's Teams, and the Team logs it watches
     /// (ADR 0082).
     pub(super) device_teams: super::teams::DeviceTeams,
+    /// The Chats this Client watches there, and what it has sent them (ADR 0115).
+    pub(super) chats: super::chat::DeviceChats,
     /// The Device's own Condr as Settings shows it: listener, health, pairing.
     pub(super) admin: super::server_admin::DeviceAdmin,
     /// How this Client reaches the Device and how busy its machine is (ADR 0113).
@@ -138,6 +140,8 @@ pub(super) struct BootstrapApplication {
     pub(super) recovery: bool,
     /// A different Server/runtime/Session: cached GUI state for the connection is stale.
     pub(super) authority_changed: bool,
+    /// Not the Server this connection had before: its Panes are others, whatever their ids.
+    pub(super) other_server: bool,
 }
 
 impl Drop for ServerConnection {
@@ -254,6 +258,7 @@ impl ServerConnection {
             device_tasks: Default::default(),
             tasks_watch: None,
             device_teams: Default::default(),
+            chats: Default::default(),
             admin: Default::default(),
             details: Default::default(),
             reconnect_deadline: None,
@@ -288,6 +293,7 @@ impl ServerConnection {
         self.device_teams.connection_closed();
         self.agents.connection_closed();
         self.new_chats.connection_closed();
+        self.chats.connection_closed();
         // An answer lost with the connection never comes.
         self.admin.abandon_requests();
         self.details = Default::default();
@@ -297,7 +303,7 @@ impl ServerConnection {
     /// features does with it. A recovery one, asked for after a gap, also drops the Task,
     /// Agent and Team answers in flight, which `tasks_bootstrapped` asks again; every one
     /// has the Tasks and the Team logs watched again, which resends each whole (ADR 0082,
-    /// ADR 0104).
+    /// ADR 0104), and the Chats on screen, from where this Client stands (ADR 0115).
     pub(super) fn bootstrapped(&mut self, recovery: bool) {
         self.runs.bootstrapped();
         if let Some(id) = self.tasks_watch.take() {
@@ -311,9 +317,10 @@ impl ServerConnection {
             self.agents.connection_closed();
             self.device_teams.pending.clear();
         }
-        if self.new_chats.supported {
+        if self.chats.supported {
             self.agents.ask_for_chats(&mut self.outbox);
         }
+        self.chats.bootstrapped(&mut self.outbox);
         self.device_teams.bootstrapped(&self.outbox);
         self.sync_team_log_watch();
     }
@@ -386,9 +393,13 @@ impl ServerConnection {
         }
     }
 
-    /// What a Pane is called: the title its program set, else its agent's name.
+    /// What a Pane is called: the title its program or its conversation has, else its
+    /// agent's name.
     pub(super) fn pane_title(&self, pane_id: PaneId) -> Option<String> {
-        self.model.pane_title(pane_id)
+        self.model.pane_title(pane_id).or_else(|| {
+            let chat = self.session()?.pane(pane_id)?.chat()?;
+            Some(chat.agent.label().to_owned())
+        })
     }
 
     /// The Workspace this Client shows: its choice while that exists, else the first.
@@ -479,6 +490,7 @@ impl ServerConnection {
         bootstrap: SessionBootstrap,
     ) -> Result<BootstrapApplication, String> {
         let previous_layout = self.viewed_layout();
+        let known = self.model.server_id();
         // Validated before any identity, cursor, terminal or view state changes.
         let change = self.model.apply_bootstrap(bootstrap)?;
         if let (Some(server_id), Some(session_id)) =
@@ -501,6 +513,7 @@ impl ServerConnection {
             rebuild: previous_layout != self.viewed_layout(),
             recovery: change.recovery,
             authority_changed: change.authority_changed,
+            other_server: known.is_some() && known != self.model.server_id(),
         })
     }
 
@@ -534,13 +547,13 @@ impl ServerConnection {
 
     /// What this connection shows of the structure: the Dock's layout and the viewers. A
     /// retarget changes the viewers and nothing the Dock's layout has.
-    pub(super) fn shown(&self) -> (Option<PaneLayout>, Vec<(PaneId, Viewer)>) {
+    pub(super) fn shown(&self) -> (Option<PaneLayout>, Vec<(PaneId, Option<Viewer>)>) {
         (self.viewed_layout(), self.presented_viewer())
     }
 
     /// The viewer Panes of the Tab this Client shows, and what each shows (ADR 0078). A
     /// retarget changes them and nothing the Dock's layout has.
-    pub(super) fn presented_viewer(&self) -> Vec<(PaneId, Viewer)> {
+    pub(super) fn presented_viewer(&self) -> Vec<(PaneId, Option<Viewer>)> {
         let Some(session) = self.session() else {
             return Vec::new();
         };

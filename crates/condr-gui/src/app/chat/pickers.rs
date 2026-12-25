@@ -1,0 +1,438 @@
+//! The menus around the composer (ADR 0115): what can be added at its left, and under it the
+//! Agent of an empty Chat, the mode, the model with its effort, and how much of the context
+//! is used.
+
+use super::device::BY;
+use super::view::ChatView;
+use crate::widgets::dropdown::capped_dropdown;
+use crate::widgets::icons::agent_mark;
+use condr_core::AgentKind;
+use condr_core::chat::{ChatChoice, ChatModel, ContextUse, MessagePart};
+use condr_core::protocol::{ChatChange, ChatRequest};
+use gpui_kit::assets::IconName as Glyph;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
+use gpui_kit::component::popover::Popover;
+use gpui_kit::component::progress::ProgressCircle;
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+use rust_i18n::t;
+
+/// The share of the context, in percent, from which the ring warns, and then alarms.
+const CONTEXT_WARNS: f32 = 70.;
+const CONTEXT_ALARMS: f32 = 90.;
+
+/// The open menu of models and efforts, which a click or `/model` opens.
+pub(super) struct Menu {
+    popup: Entity<PopupMenu>,
+    _dismissed: Subscription,
+}
+
+/// What a menu changes of the Chat.
+#[derive(Clone)]
+enum Change {
+    Agent(AgentKind),
+    Mode(String),
+    Model(String),
+    Effort(String),
+}
+
+impl ChatView {
+    fn change(&mut self, change: Change, cx: &mut Context<Self>) {
+        let mut request = ChatChange {
+            pane: self.pane,
+            agent: None,
+            mode: None,
+            model: None,
+            effort: None,
+            by: BY,
+        };
+        match change {
+            Change::Agent(agent) => request.agent = Some(agent),
+            Change::Mode(id) => request.mode = Some(id),
+            Change::Model(id) => request.model = Some(id),
+            Change::Effort(id) => request.effort = Some(id),
+        }
+        self.ask(ChatRequest::SetChat(request), cx);
+    }
+
+    /// The model the CLI says it uses, as its offer describes it.
+    pub(super) fn current_model(&self) -> Option<&ChatModel> {
+        let id = self.model.state().model.as_ref()?;
+        self.model
+            .offer()
+            .models
+            .iter()
+            .find(|model| model.id == *id)
+    }
+
+    /// Opens the menu that `text` alone names; whether it does.
+    pub(super) fn open_menu_for(
+        &mut self,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !matches!(text, "/model" | "/effort") || self.model.offer().models.is_empty() {
+            return false;
+        }
+        self.open_model_menu(window, cx);
+        true
+    }
+
+    fn open_model_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let offer = self.model.offer();
+        let state = self.model.state();
+        let models: Vec<ChatChoice> = offer
+            .models
+            .iter()
+            .map(|model| ChatChoice {
+                id: model.id.clone(),
+                label: model.label.clone(),
+                description: model.description.clone(),
+            })
+            .collect();
+        let efforts = self
+            .current_model()
+            .map(|model| model.efforts.clone())
+            .unwrap_or_default();
+        let (model, effort) = (state.model.clone(), state.effort.clone());
+        let view = cx.weak_entity();
+        let popup = PopupMenu::build(window, cx, move |menu, _, _| {
+            let menu = menu.label(t!("chat.picker.model"));
+            let menu = choices(menu, &models, model.as_deref(), &view, Change::Model);
+            if efforts.is_empty() {
+                return menu;
+            }
+            let menu = menu.separator().label(t!("chat.picker.effort"));
+            choices(menu, &efforts, effort.as_deref(), &view, Change::Effort)
+        });
+        popup.focus_handle(cx).focus(window, cx);
+        let dismissed = cx.subscribe_in(&popup, window, |this, _, _: &DismissEvent, window, cx| {
+            this.composer.menu = None;
+            this.composer.input.focus_handle(cx).focus(window, cx);
+            cx.notify();
+        });
+        self.composer.menu = Some(Menu {
+            popup,
+            _dismissed: dismissed,
+        });
+        cx.notify();
+    }
+
+    /// What can be added to the message.
+    pub(super) fn render_add(&self, cx: &mut Context<Self>) -> AnyElement {
+        let view = cx.weak_entity();
+        let empty = self.composer.is_empty(cx);
+        Button::new("chat-add")
+            .debug_selector(|| "chat-add".into())
+            .flex_none()
+            .ghost()
+            .icon(IconName::Plus)
+            .tooltip(t!("chat.composer.add"))
+            .accessibility_label(t!("chat.composer.add"))
+            .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
+                let on = |act: fn(&mut Self, &mut Window, &mut Context<Self>)| {
+                    let view = view.clone();
+                    move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                        let _ = view.update(cx, |this, cx| act(this, window, cx));
+                    }
+                };
+                menu.item(
+                    PopupMenuItem::new(t!("chat.composer.add_files"))
+                        .icon(Glyph::Paperclip)
+                        .on_click(on(Self::pick_files)),
+                )
+                .item(
+                    PopupMenuItem::new(t!("chat.composer.add_reference"))
+                        .icon(Glyph::AtSign)
+                        .on_click(on(|this, window, cx| this.type_sign("@", window, cx))),
+                )
+                .item(
+                    PopupMenuItem::new(t!("chat.composer.add_command"))
+                        .icon(Glyph::SquareSlash)
+                        .disabled(!empty)
+                        .on_click(on(|this, window, cx| this.type_sign("/", window, cx))),
+                )
+            })
+            .into_any_element()
+    }
+
+    /// Types what opens a list, and has it open.
+    fn type_sign(&mut self, sign: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.composer.input.update(cx, |input, cx| {
+            let text = input.value();
+            let apart = text[..input.cursor()]
+                .chars()
+                .next_back()
+                .is_none_or(char::is_whitespace);
+            if !apart {
+                input.insert(" ", window, cx);
+            }
+            input.insert(sign.to_owned(), window, cx);
+        });
+        let focus = self.composer.input.focus_handle(cx);
+        window.defer(cx, move |window, cx| focus.focus(window, cx));
+        self.sync_completion(cx);
+        cx.notify();
+    }
+
+    fn pick_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let picked = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: Some(t!("chat.composer.add").into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = picked.await {
+                let _ = this.update(cx, |this, cx| this.take_files(paths, cx));
+            }
+        })
+        .detach();
+    }
+
+    /// The row under the composer.
+    pub(super) fn render_under(&self, cx: &mut Context<Self>) -> AnyElement {
+        let offer = self.model.offer();
+        let state = self.model.state();
+        let label = |choices: &[ChatChoice], id: &str| {
+            choices
+                .iter()
+                .find(|choice| choice.id == id)
+                .map_or_else(|| id.to_owned(), |choice| choice.label.clone())
+        };
+        let muted = cx.theme().muted_foreground;
+        let mode = state.mode.as_deref().map(|id| {
+            let (modes, current) = (offer.modes.clone(), id.to_owned());
+            let view = cx.weak_entity();
+            Button::new("chat-mode")
+                .debug_selector(|| "chat-mode".into())
+                .ghost()
+                .small()
+                .text_color(muted)
+                .label(label(&offer.modes, id))
+                .tooltip(t!("chat.picker.mode"))
+                .disabled(modes.is_empty())
+                .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
+                    choices(menu, &modes, Some(&current), &view, Change::Mode)
+                })
+        });
+        let model = state.model.as_deref().map(|id| {
+            let current = self.current_model();
+            let name = current.map_or(id, |model| &model.label);
+            let effort = state
+                .effort
+                .as_deref()
+                .map(|id| label(current.map_or(&[], |model| model.efforts.as_slice()), id));
+            let text = match effort {
+                Some(effort) => format!("{name} · {effort}"),
+                None => name.to_owned(),
+            };
+            let button = Button::new("chat-model")
+                .debug_selector(|| "chat-model".into())
+                .ghost()
+                .small()
+                .text_color(muted)
+                .label(text)
+                .tooltip(t!("chat.picker.model"))
+                .disabled(offer.models.is_empty());
+            self.model_popover(button, cx)
+        });
+        h_flex()
+            .debug_selector(|| "chat-under".into())
+            .w_full()
+            .min_w_0()
+            .pt_1()
+            .px_1()
+            .gap_1()
+            .text_color(cx.theme().muted_foreground)
+            .when(state.empty && self.is_empty(), |this| {
+                this.child(self.render_agent_picker(cx))
+            })
+            .children(mode.map(capped_dropdown))
+            .children(model.map(capped_dropdown))
+            .child(div().flex_1())
+            .children(
+                state
+                    .context
+                    .map(|context| self.render_context(context, cx)),
+            )
+            .into_any_element()
+    }
+
+    fn model_popover(&self, button: Button, cx: &mut Context<Self>) -> Popover {
+        let popup = self.composer.menu.as_ref().map(|menu| menu.popup.clone());
+        let view = cx.weak_entity();
+        Popover::new("chat-model-menu")
+            .appearance(false)
+            .overlay_closable(false)
+            .anchor(Anchor::BottomLeft)
+            .trigger(button)
+            .open(popup.is_some())
+            .on_open_change(move |open, window, cx| {
+                let _ = view.update(cx, |this, cx| {
+                    if *open {
+                        this.open_model_menu(window, cx);
+                    } else {
+                        this.composer.menu = None;
+                        cx.notify();
+                    }
+                });
+            })
+            .content(move |_, _, _| div().children(popup.clone()))
+    }
+
+    /// Which Agent an empty Chat is for; its first message fixes it.
+    pub(super) fn render_agent_picker(&self, cx: &mut Context<Self>) -> AnyElement {
+        let (agents, current) = (self.facts.agents.clone(), self.facts.agent);
+        let view = cx.weak_entity();
+        let (owner, chosen_owner) = (self.owner.clone(), self.owner.clone());
+        let key = self.key;
+        let muted = cx.theme().muted_foreground;
+        Button::new("chat-agent")
+            .debug_selector(|| "chat-agent".into())
+            .ghost()
+            .small()
+            .text_color(muted)
+            .icon(agent_mark(current, muted))
+            .label(current.label())
+            .dropdown_caret(true)
+            .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, cx| {
+                agents.iter().fold(menu, |menu, (agent, installed)| {
+                    let (view, owner, agent) = (view.clone(), chosen_owner.clone(), *agent);
+                    menu.item(
+                        PopupMenuItem::new(agent.label())
+                            .icon(agent_mark(agent, cx.theme().muted_foreground))
+                            .checked(agent == current)
+                            .disabled(!installed)
+                            .on_click(move |_, _, cx| {
+                                let _ = view.update(cx, |this, cx| {
+                                    this.change(Change::Agent(agent), cx);
+                                });
+                                let _ = owner.update(cx, |app, cx| {
+                                    app.remember(cx, |state| state.chat_agent = Some(agent));
+                                });
+                            }),
+                    )
+                })
+            })
+            // One installed meanwhile is there to choose.
+            .on_open_change(move |open, _, cx| {
+                if *open {
+                    let _ = owner.update(cx, |app, _| app.ask_chat_agents(key));
+                }
+            })
+            .into_any_element()
+    }
+
+    /// The ring that fills as the context does, and says how much on a click.
+    fn render_context(&self, context: ContextUse, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme();
+        let share = context_share(context);
+        let color = if share >= CONTEXT_ALARMS {
+            theme.danger
+        } else if share >= CONTEXT_WARNS {
+            theme.warning
+        } else {
+            theme.muted_foreground
+        };
+        let used = t!(
+            "chat.context.used",
+            used = tokens_text(context.used),
+            total = tokens_text(context.total),
+            percent = share.round()
+        );
+        let compact = self.model.offer().abilities.compact;
+        let view = cx.weak_entity();
+        Button::new("chat-context")
+            .debug_selector(|| "chat-context".into())
+            .flex_none()
+            .ghost()
+            .small()
+            .accessibility_label(used.clone())
+            .child(
+                ProgressCircle::new("chat-context-ring")
+                    .size(px(16.))
+                    .color(color)
+                    .value(share),
+            )
+            .dropdown_menu_with_anchor(Anchor::BottomRight, move |menu, _, _| {
+                let view = view.clone();
+                menu.label(used.clone()).when(compact, |menu| {
+                    menu.item(PopupMenuItem::new(t!("chat.context.compact")).on_click(
+                        move |_, _, cx| {
+                            let _ = view.update(cx, |this, cx| {
+                                let command = MessagePart::Text("/compact".into());
+                                this.send(vec![command], false, cx);
+                            });
+                        },
+                    ))
+                })
+            })
+            .into_any_element()
+    }
+}
+
+/// `choices` as items, the one `current` names checked.
+fn choices(
+    menu: PopupMenu,
+    choices: &[ChatChoice],
+    current: Option<&str>,
+    view: &WeakEntity<ChatView>,
+    change: fn(String) -> Change,
+) -> PopupMenu {
+    choices.iter().fold(menu, |menu, choice| {
+        let (view, id) = (view.clone(), choice.id.clone());
+        menu.item(
+            PopupMenuItem::new(choice.label.clone())
+                .checked(current == Some(choice.id.as_str()))
+                .on_click(move |_, _, cx| {
+                    let _ = view.update(cx, |this, cx| this.change(change(id.clone()), cx));
+                }),
+        )
+    })
+}
+
+fn context_share(context: ContextUse) -> f32 {
+    if context.total == 0 {
+        return 0.;
+    }
+    (context.used as f64 / context.total as f64 * 100.).min(100.) as f32
+}
+
+/// `76k`, `1.2M`.
+fn tokens_text(tokens: u64) -> String {
+    match tokens {
+        0..1_000 => tokens.to_string(),
+        1_000..1_000_000 => format!("{}k", tokens / 1_000),
+        _ => {
+            let tenths = tokens / 100_000;
+            if tenths.is_multiple_of(10) {
+                format!("{}M", tenths / 10)
+            } else {
+                format!("{}.{}M", tenths / 10, tenths % 10)
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // Not `super::*`: GPUI's own `test` attribute would shadow the standard one.
+    use super::{context_share, tokens_text};
+    use condr_core::chat::ContextUse;
+
+    #[test]
+    fn the_context_is_told_in_round_numbers() {
+        assert_eq!(tokens_text(840), "840");
+        assert_eq!(tokens_text(76_400), "76k");
+        assert_eq!(tokens_text(1_000_000), "1M");
+        assert_eq!(tokens_text(1_250_000), "1.2M");
+        let share = |used, total| context_share(ContextUse { used, total });
+        assert_eq!(share(76_000, 200_000), 38.);
+        assert_eq!(share(300_000, 200_000), 100.);
+        assert_eq!(share(5, 0), 0.);
+    }
+}

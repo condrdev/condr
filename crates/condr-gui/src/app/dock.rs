@@ -236,39 +236,51 @@ impl Condr {
         cx: &mut Context<Self>,
     ) {
         let key = surface_key.connection_key;
-        let Some(focus) = self
-            .panels
-            .get(&(key, pane_id))
-            .map(|panel| panel.read(cx).focus_handle.clone())
-            .or_else(|| {
-                self.viewer_panels
-                    .get(&(key, pane_id))
-                    .map(|panel| panel.read(cx).focus_handle.clone())
-            })
-        else {
-            return;
-        };
         let owner = cx.weak_entity();
         window.defer(cx, move |window, cx| {
-            let should_focus = owner
-                .update(cx, |this, _| {
-                    this.owns_window(window)
+            let focus = owner
+                .update(cx, |this, cx| {
+                    let should_focus = this.owns_window(window)
                         // Settings keeps the keyboard while it covers the window (ADR 0089).
                         && this.window_view(window).page != ContentPage::Settings
                         && this.window_view(window).dock_surface == Some(surface_key)
                         && (this.last_active != window.window_handle()
-                            || this.terminal_input.target == Some((key, pane_id)))
+                            || this.terminal_input.target == Some((key, pane_id)));
+                    should_focus
+                        .then(|| this.pane_focus(key, pane_id, cx))
+                        .flatten()
                 })
-                .unwrap_or(false);
-            if should_focus && !window.has_active_dialog(cx) {
+                .ok()
+                .flatten();
+            if let Some(focus) = focus
+                && !window.has_active_dialog(cx)
+            {
                 focus.focus(window, cx);
             }
         });
     }
 
+    /// What takes the keyboard for a Pane; in a Chat, its composer or what is in its place.
+    fn pane_focus(&self, key: ConnectionKey, pane_id: PaneId, cx: &App) -> Option<FocusHandle> {
+        let pane = (key, pane_id);
+        if let Some(chat) = self.chat_view(key, pane_id) {
+            return Some(chat.focus_handle(cx));
+        }
+        self.panels
+            .get(&pane)
+            .map(|panel| panel.read(cx).focus_handle.clone())
+            .or_else(|| Some(self.viewer_panels.get(&pane)?.read(cx).focus_handle.clone()))
+    }
+
+    /// Prepares what `window` draws: its Dock surface and the Chats in it.
+    pub(super) fn rebuild_window_dock(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.rebuild_dock_surface(window, cx);
+        self.sync_chats(window, cx);
+    }
+
     /// Prepares the Dock surface `window` draws and, while it is the window last
     /// activated, points the keyboard at its Pane.
-    pub(super) fn rebuild_window_dock(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn rebuild_dock_surface(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // Every view change ends here (ADR 0021), so this is where the state file learns
         // of it; `show_view` has no context to schedule from.
         if std::mem::take(&mut self.state_dirty) {
@@ -290,6 +302,7 @@ impl Condr {
                 let before = shown(this);
                 this.rebuild_tasks_dock(window, cx);
                 if shown(this) != before {
+                    this.sync_chats(window, cx);
                     cx.notify();
                 }
             });

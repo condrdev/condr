@@ -1530,6 +1530,7 @@ dependencies = [
  "tracing",
  "two-face",
  "unicode-properties",
+ "uuid",
  "windows-registry 0.6.1",
 ]
 

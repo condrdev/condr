@@ -311,6 +311,7 @@ impl Condr {
             // What the Tab shows, which its rename starts from.
             let tab_name = pane_title.clone().unwrap_or_else(|| tab.name().to_owned());
             let tab_status = tab_statuses.next().flatten();
+            // The Pane that names the Tab is a Chat (ADR 0115).
             let chat = tab.focused_pane().and_then(|pane| pane.chat()).map(|_| {
                 div()
                     .debug_selector(move || format!("tab-chat-{}", tab_id.as_u64()))

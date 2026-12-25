@@ -842,7 +842,7 @@ fn insert_path_item(
                 };
                 let _ = owner.update(cx, |this, cx| {
                     let path = absolute.to_string_lossy().into_owned();
-                    this.insert_paths(key, pane_id, &[path]);
+                    this.insert_paths(key, pane_id, &[path], cx);
                     // Typing there is no jump, so it leaves no Go Back place (ADR 0093).
                     this.select_pane_as(key, pane_id, false, window, cx);
                 });

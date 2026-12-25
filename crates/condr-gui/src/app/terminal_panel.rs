@@ -432,7 +432,7 @@ impl Render for TerminalPanel {
                 )
             });
 
-        let pane_menu = pane_menu(&self.owner, key, pane_id, can_mutate, true);
+        let pane_menu = pane_menu(&self.owner, key, pane_id, can_mutate, PaneMenu::Terminal);
         let panel = cx.weak_entity();
         let header_buttons = (!self.header_buttons_hidden).then(|| {
             // Its own gap to the menu included, so hiding it frees just what it measures.
@@ -714,13 +714,22 @@ impl Render for TerminalPanel {
 /// What the card's contents round their corners to, inside its one-pixel border.
 pub(super) const INNER_RADIUS: Pixels = px(7.);
 
-/// A Pane header's menu, a terminal's or a viewer's (ADR 0078): a viewer has no Find.
+/// What a Pane header's menu begins with: Find for a terminal, nothing for a viewer, and
+/// Expand All Steps for a Chat.
+#[derive(Clone)]
+pub(super) enum PaneMenu {
+    Terminal,
+    Viewer,
+    Chat(WeakEntity<super::chat::ChatView>),
+}
+
+/// A Pane header's menu, a terminal's, a viewer's (ADR 0078) or a Chat's (ADR 0115).
 pub(super) fn pane_menu(
     owner: &WeakEntity<Condr>,
     key: ConnectionKey,
     pane_id: PaneId,
     can_mutate: bool,
-    terminal: bool,
+    kind: PaneMenu,
 ) -> impl IntoElement {
     let menu_owner = owner.clone();
     Button::new(format!("terminal-pane-menu-{key}-{}", pane_id.as_u64()))
@@ -743,11 +752,25 @@ pub(super) fn pane_menu(
                 .ok()
                 .flatten();
             let (chat_owner, move_owner) = (menu_owner.clone(), menu_owner.clone());
-            let menu = if terminal {
-                menu.menu_with_enable(t!("terminal.pane_menu.find"), Box::new(Find), can_mutate)
+            let menu = match &kind {
+                PaneMenu::Terminal => menu
+                    .menu_with_enable(t!("terminal.pane_menu.find"), Box::new(Find), can_mutate)
+                    .separator(),
+                PaneMenu::Viewer => menu,
+                PaneMenu::Chat(view) => {
+                    let all = view
+                        .read_with(cx, |view, _| view.all_expanded())
+                        .unwrap_or_default();
+                    let view = view.clone();
+                    menu.item(
+                        PopupMenuItem::new(t!("chat.expand_all"))
+                            .checked(all)
+                            .on_click(move |_, _, cx| {
+                                let _ = view.update(cx, |view, cx| view.expand_all(!all, cx));
+                            }),
+                    )
                     .separator()
-            } else {
-                menu
+                }
             };
             menu.menu_with_enable(
                 t!("terminal.pane_menu.split_right"),
@@ -820,7 +843,7 @@ pub(super) fn pane_menu(
 }
 
 /// A terminal Pane header's Split Right or Split Down.
-fn split_button(
+pub(super) fn split_button(
     owner: &WeakEntity<Condr>,
     key: ConnectionKey,
     pane_id: PaneId,
@@ -861,7 +884,7 @@ fn split_button(
 
 /// A terminal Pane header's zoom button. The zoom state is otherwise invisible: a zoomed Pane
 /// looks like a one-Pane Tab.
-fn zoom_button(
+pub(super) fn zoom_button(
     owner: &WeakEntity<Condr>,
     key: ConnectionKey,
     pane_id: PaneId,

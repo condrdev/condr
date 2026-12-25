@@ -352,7 +352,7 @@ impl Condr {
                         .into_owned()
                 })
                 .collect();
-            self.insert_paths(drop.key, drop.pane, &paths);
+            self.insert_paths(drop.key, drop.pane, &paths, cx);
         }
         if aborted {
             self.report_error(t!("transfers.drop_aborted"), cx);

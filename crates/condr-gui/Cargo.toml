@@ -34,7 +34,8 @@ nucleo-matcher.workspace = true
 rust-i18n.workspace = true
 sys-locale.workspace = true
 jiff.workspace = true
-image = { workspace = true, features = ["gif", "webp"] }
+uuid = { workspace = true, features = ["v7"] }
+image = { workspace = true, features = ["gif", "ico", "jpeg", "tiff", "webp"] }
 condr-core = { path = "../condr-core" }
 condr-client = { path = "../condr-client" }
 condr-host = { path = "../condr-host" }

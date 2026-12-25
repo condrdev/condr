@@ -666,7 +666,7 @@ fn diff_mode(unified: bool) -> DiffMode {
 
 /// The Server's hunks written as the Git patch Kit's `DiffFile::parse` reads (ADR 0046):
 /// the wire carries structured lines, and Kit has no constructor that takes them.
-fn patch_text(status: Option<GitChangeStatus>, hunks: &[DiffHunk]) -> String {
+pub(super) fn patch_text(status: Option<GitChangeStatus>, hunks: &[DiffHunk]) -> String {
     let added = matches!(
         status,
         Some(GitChangeStatus::Added | GitChangeStatus::Untracked)
@@ -683,9 +683,15 @@ fn patch_text(status: Option<GitChangeStatus>, hunks: &[DiffHunk]) -> String {
     };
     let mut text = format!("--- {old}\n+++ {new}\n");
     for hunk in hunks {
+        // Counted, since a hunk of a Chat can be cut short of what its header says.
+        let lines =
+            |other: DiffLineKind| hunk.lines.iter().filter(|line| line.kind != other).count();
         text.push_str(&format!(
             "@@ -{},{} +{},{} @@\n",
-            hunk.old_start, hunk.old_lines, hunk.new_start, hunk.new_lines
+            hunk.old_start,
+            lines(DiffLineKind::Added),
+            hunk.new_start,
+            lines(DiffLineKind::Removed)
         ));
         for line in &hunk.lines {
             text.push(match line.kind {

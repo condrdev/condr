@@ -14,10 +14,10 @@ use std::process::Command;
 
 const ROOT: &str = "CONDR_TEST_STAND_IN";
 
-/// Runs `test`, this module's `name`, in a process of its own: only its environment names
-/// the stand-in and homes of the test's own, so nothing here reads the user's agents and no
-/// other test sees a changed `PATH`.
-fn with_stand_in(name: &str, test: impl FnOnce(&Path)) {
+/// Runs `test`, `module`'s `name`, in a process of its own: only its environment names the
+/// stand-in and homes of the test's own, so nothing here reads the user's agents and no other
+/// test sees a changed `PATH`.
+pub(super) fn with_stand_in(module: &str, name: &str, test: impl FnOnce(&Path)) {
     if let Some(root) = std::env::var_os(ROOT) {
         return test(Path::new(&root));
     }
@@ -43,7 +43,7 @@ fn with_stand_in(name: &str, test: impl FnOnce(&Path)) {
         std::env::join_paths(bin.into_iter().chain(["/usr/bin".into(), "/bin".into()]))
     };
     let mut command = Command::new(own);
-    let module = module_path!().split_once("::").unwrap().1;
+    let module = module.split_once("::").unwrap().1;
     command
         .args(["--exact", &format!("{module}::{name}"), "--nocapture"])
         .env(ROOT, &root.0)
@@ -66,7 +66,7 @@ fn with_stand_in(name: &str, test: impl FnOnce(&Path)) {
 }
 
 /// A GUI on `server`, which has said that Claude Code and Codex are installed.
-fn gui(
+pub(super) fn gui(
     cx: &mut TestAppContext,
     server: TestServer,
     endpoint: Endpoint,
@@ -84,7 +84,7 @@ fn gui(
     (view, window, server)
 }
 
-fn new_workspace(window: &mut VisualTestContext, view: &Entity<Condr>, root: &Path) {
+pub(super) fn new_workspace(window: &mut VisualTestContext, view: &Entity<Condr>, root: &Path) {
     window.update(|window, cx| {
         view.update(cx, |this, cx| {
             this.new_workspace_on(1, root.to_path_buf(), window, cx)
@@ -94,7 +94,7 @@ fn new_workspace(window: &mut VisualTestContext, view: &Entity<Condr>, root: &Pa
 
 /// The Panes of the Tab shown, once it `shows` that; the focused one is `presented`.
 #[track_caller]
-fn wait_for_panes(
+pub(super) fn wait_for_panes(
     window: &mut VisualTestContext,
     view: &Entity<Condr>,
     shows: impl Fn(&[condr_core::Pane]) -> bool,
@@ -119,7 +119,7 @@ fn is_chat_in(pane: &condr_core::Pane, agent: AgentKind, directory: &Path) -> bo
         .is_some_and(|chat| chat.agent == agent && chat.directory == directory)
 }
 
-fn tabs(window: &mut VisualTestContext, view: &Entity<Condr>) -> usize {
+pub(super) fn tabs(window: &mut VisualTestContext, view: &Entity<Condr>) -> usize {
     window.read(|app| {
         let (_, session, workspace, _) = view.read(app).presented().unwrap();
         session.workspace(workspace).unwrap().tabs().len()
@@ -129,7 +129,7 @@ fn tabs(window: &mut VisualTestContext, view: &Entity<Condr>) -> usize {
 #[test]
 fn a_chat_opens_in_a_tab_beside_a_pane_and_as_a_new_workspaces_first() {
     let name = "a_chat_opens_in_a_tab_beside_a_pane_and_as_a_new_workspaces_first";
-    with_stand_in(name, |root| {
+    with_stand_in(module_path!(), name, |root| {
         let _serial_guard = acquire_visual_test_lock();
         let mut cx = TestAppContext::single();
         let (server, endpoint) = start_server();
@@ -241,87 +241,91 @@ fn converse(client: &mut ClientConnection, root: &Path, folder: PathBuf, says: &
 
 #[test]
 fn a_past_conversation_is_found_and_gone_on_with() {
-    with_stand_in("a_past_conversation_is_found_and_gone_on_with", |root| {
-        let _serial_guard = acquire_visual_test_lock();
-        let work = root.join("work");
-        let gone = work.join("gone");
-        std::fs::create_dir_all(&gone).unwrap();
-        let (server, endpoint) = start_server();
-        let mut client = ClientConnection::connect_overview(&endpoint, "chat-test").unwrap();
-        converse(&mut client, &work, work.clone(), "Fix the login redirect");
-        converse(&mut client, &work, gone.clone(), "Upgrade Vite to 7");
-        remove_test_directory(&gone);
+    with_stand_in(
+        module_path!(),
+        "a_past_conversation_is_found_and_gone_on_with",
+        |root| {
+            let _serial_guard = acquire_visual_test_lock();
+            let work = root.join("work");
+            let gone = work.join("gone");
+            std::fs::create_dir_all(&gone).unwrap();
+            let (server, endpoint) = start_server();
+            let mut client = ClientConnection::connect_overview(&endpoint, "chat-test").unwrap();
+            converse(&mut client, &work, work.clone(), "Fix the login redirect");
+            converse(&mut client, &work, gone.clone(), "Upgrade Vite to 7");
+            remove_test_directory(&gone);
 
-        let mut cx = TestAppContext::single();
-        let (view, window, _server) = gui(&mut cx, server, endpoint);
-        new_workspace(window, &view, &work);
-        wait_for_panes(window, &view, |panes| panes.len() == 1);
-        settle_sidebars(window, &view);
-        let find = |window: &mut VisualTestContext, words: &str| {
-            // The dialog that has closed is drawn, rows and all, until it has faded.
-            assert!(wait_until(window, |window| {
-                draw(window);
-                window.debug_bounds("past-conversations").is_none()
-            }));
-            click(window, "new-tab-menu");
-            press(window, "down down down enter");
-            window.simulate_input(words);
-            let found = wait_until(window, |window| {
-                draw(window);
-                window.debug_bounds("past-conversation-0-0").is_some()
-                    && window.debug_bounds("past-conversation-0-1").is_none()
-            });
-            assert!(found, "{words}");
-        };
+            let mut cx = TestAppContext::single();
+            let (view, window, _server) = gui(&mut cx, server, endpoint);
+            new_workspace(window, &view, &work);
+            wait_for_panes(window, &view, |panes| panes.len() == 1);
+            settle_sidebars(window, &view);
+            let find = |window: &mut VisualTestContext, words: &str| {
+                // The dialog that has closed is drawn, rows and all, until it has faded.
+                assert!(wait_until(window, |window| {
+                    draw(window);
+                    window.debug_bounds("past-conversations").is_none()
+                }));
+                click(window, "new-tab-menu");
+                press(window, "down down down enter");
+                window.simulate_input(words);
+                let found = wait_until(window, |window| {
+                    draw(window);
+                    window.debug_bounds("past-conversation-0-0").is_some()
+                        && window.debug_bounds("past-conversation-0-1").is_none()
+                });
+                assert!(found, "{words}");
+            };
 
-        find(window, "login");
-        press(window, "enter");
-        wait_for_panes(window, &view, |panes| {
-            matches!(panes, [chat] if is_chat_in(chat, AgentKind::Claude, &work)
+            find(window, "login");
+            press(window, "enter");
+            wait_for_panes(window, &view, |panes| {
+                matches!(panes, [chat] if is_chat_in(chat, AgentKind::Claude, &work)
                 && chat.chat().unwrap().session_id.is_some())
-        });
-        let (_, login) = presented(window, &view);
-        assert_eq!(tabs(window, &view), 2);
+            });
+            let (_, login) = presented(window, &view);
+            assert_eq!(tabs(window, &view), 2);
 
-        // Its folder is gone, so it goes on in the Workspace's, once the user says so.
-        find(window, "vite");
-        press(window, "enter");
-        window.update(|window, cx| {
-            window.dispatch_action(Box::new(Confirm { secondary: false }), cx);
-        });
-        wait_for_panes(window, &view, |panes| {
-            matches!(panes, [chat] if chat.id() != login
+            // Its folder is gone, so it goes on in the Workspace's, once the user says so.
+            find(window, "vite");
+            press(window, "enter");
+            window.update(|window, cx| {
+                window.dispatch_action(Box::new(Confirm { secondary: false }), cx);
+            });
+            wait_for_panes(window, &view, |panes| {
+                matches!(panes, [chat] if chat.id() != login
                 && is_chat_in(chat, AgentKind::Claude, &work))
-        });
-        assert_eq!(tabs(window, &view), 3);
+            });
+            assert_eq!(tabs(window, &view), 3);
 
-        find(window, "login");
-        assert!(window.debug_bounds("past-conversation-open").is_some());
-        press(window, "enter");
-        wait_for_panes(
-            window,
-            &view,
-            |panes| matches!(panes, [chat] if chat.id() == login),
-        );
-        assert_eq!(tabs(window, &view), 3, "it is open already");
+            find(window, "login");
+            assert!(window.debug_bounds("past-conversation-open").is_some());
+            press(window, "enter");
+            wait_for_panes(
+                window,
+                &view,
+                |panes| matches!(panes, [chat] if chat.id() == login),
+            );
+            assert_eq!(tabs(window, &view), 3, "it is open already");
 
-        window.update(|_, cx| {
-            view.update(cx, |this, _| {
-                this.send_layout(LayoutCommand::ClosePane { pane_id: login })
-            })
-        });
-        assert!(wait_until(window, |window| tabs(window, &view) == 2));
-        draw(window);
-        find(window, "login");
-        press(window, &format!("{SECONDARY}-enter"));
-        wait_for_panes(
-            window,
-            &view,
-            |panes| matches!(panes, [shell] if shell.is_terminal() && shell.agent_resume().is_some()),
-        );
-        assert_eq!(tabs(window, &view), 3);
-        assert!(window.read(|app| view.read(app).last_error.is_none()));
-    });
+            window.update(|_, cx| {
+                view.update(cx, |this, _| {
+                    this.send_layout(LayoutCommand::ClosePane { pane_id: login })
+                })
+            });
+            assert!(wait_until(window, |window| tabs(window, &view) == 2));
+            draw(window);
+            find(window, "login");
+            press(window, &format!("{SECONDARY}-enter"));
+            wait_for_panes(
+                window,
+                &view,
+                |panes| matches!(panes, [shell] if shell.is_terminal() && shell.agent_resume().is_some()),
+            );
+            assert_eq!(tabs(window, &view), 3);
+            assert!(window.read(|app| view.read(app).last_error.is_none()));
+        },
+    );
 }
 
 /// Waits for a Workspace's one Pane that is what `is` says.
@@ -350,7 +354,7 @@ fn wait_for_workspace_of(
 #[test]
 fn a_new_worktree_is_what_the_setting_says_or_what_is_chosen() {
     let name = "a_new_worktree_is_what_the_setting_says_or_what_is_chosen";
-    with_stand_in(name, |root| {
+    with_stand_in(module_path!(), name, |root| {
         let _serial_guard = acquire_visual_test_lock();
         let work = root.join("work");
         run_git(&work, ["init", "--initial-branch", "main"]);
@@ -421,7 +425,7 @@ fn a_new_worktree_is_what_the_setting_says_or_what_is_chosen() {
 
 #[test]
 fn a_task_starts_in_a_chat() {
-    with_stand_in("a_task_starts_in_a_chat", |root| {
+    with_stand_in(module_path!(), "a_task_starts_in_a_chat", |root| {
         let _serial_guard = acquire_visual_test_lock();
         let mut cx = TestAppContext::single();
         let (server, endpoint) = start_server();

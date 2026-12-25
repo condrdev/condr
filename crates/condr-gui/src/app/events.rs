@@ -356,23 +356,28 @@ impl Condr {
                 self.conversations_listed(key, id, outcome, cx);
                 IncomingEffect::default()
             }
-            Answer::WatchChat { .. }
+            // Its own view draws what changed, and nothing else (ADR 0115).
+            answer @ (Answer::WatchChat { .. }
             | Answer::GetChatEntries { .. }
             | Answer::SendChatMessage { .. }
             | Answer::TakeBackChatMessage { .. }
             | Answer::SteerChatMessage { .. }
             | Answer::ResendChatMessage { .. }
-            | Answer::WaitForChatMessage { .. }
-            | Answer::GetChatTurns { .. }
-            | Answer::ListChatRequests { .. }
             | Answer::GetChatRequest { .. }
             | Answer::AnswerChatRequest { .. }
             | Answer::InterruptChat { .. }
             | Answer::ContinueChat { .. }
             | Answer::TrustChatFolder { .. }
             | Answer::SetChat { .. }
-            | Answer::SwitchAgent { .. }
-            | Answer::SearchChatFiles { .. } => IncomingEffect::default(),
+            | Answer::SearchChatFiles { .. }) => {
+                self.chat_answered(key, answer, cx);
+                IncomingEffect::default()
+            }
+            Answer::SwitchAgent { .. } => IncomingEffect::default(),
+            // Only the CLI waits for a message or reads a Chat through a Call.
+            Answer::WaitForChatMessage { .. }
+            | Answer::GetChatTurns { .. }
+            | Answer::ListChatRequests { .. } => IncomingEffect::default(),
             Answer::ApplyLayout { id, outcome, .. } => self.layout_answered(index, id, outcome, cx),
             // Only the CLI reads a Pane's text or types through a Call.
             Answer::ReadPane { .. } | Answer::SendInput { .. } => IncomingEffect::default(),

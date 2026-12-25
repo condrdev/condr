@@ -1,6 +1,7 @@
 mod agents;
 mod back_forward;
 mod changes;
+mod chat;
 mod connection;
 mod connection_lifecycle;
 mod device_details;

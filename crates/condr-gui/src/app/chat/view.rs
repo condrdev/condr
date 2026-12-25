@@ -1,0 +1,846 @@
+//! One Chat as its Pane shows it (ADR 0115): what the watch brought, and how this Client
+//! looks at it, what is unfolded, where it is scrolled and what is being written. It is a
+//! view of its own that Condr notifies only when something of this Chat changed, so its new
+//! text draws nothing else again, and nothing else draws it.
+
+use super::composer::Composer;
+use super::device::BY;
+use super::images::ChatImages;
+use super::questions::Questions;
+use super::rows::{Fold, Folds, Row, difference, rows};
+use super::texts::{Places, Texts};
+use crate::app::{Condr, ConnectionKey};
+use condr_client::chat::{ChatModel, MissedText};
+use condr_core::chat::{
+    ChatPhase, ChatUpdate, EntryChange, EntryContent, EntryId, MessageId, MessagePart,
+    RequestContent, RequestKind, Turn, TurnOutcome,
+};
+use condr_core::protocol::{ChatPage, ChatPageRequest, ChatRequest, ChatSend};
+use condr_core::{AgentKind, PaneId, WorkspaceId};
+use gpui_kit::base::TextSelection;
+use gpui_kit::component::button::Button;
+use gpui_kit::component::scroll::ScrollableElement as _;
+use gpui_kit::component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+use relative_path::RelativePathBuf;
+use rust_i18n::t;
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::time::Duration;
+
+/// The widest the conversation runs, in rems.
+pub(super) const COLUMN: f32 = 47.;
+/// How far beyond the window rows are built, which is also how early an earlier page is
+/// asked for.
+const OVERDRAW: Pixels = px(400.);
+/// Below this width the Pane is narrow: less at the sides, wider messages.
+const NARROW: Pixels = px(480.);
+
+/// What the view knows of the Session and its Device, looked up again whenever Condr says
+/// something changed. Elsewhere the view does not read Condr, which may be updating it.
+#[derive(Clone, Debug, PartialEq)]
+pub(in crate::app) struct ChatFacts {
+    pub(in crate::app) agent: AgentKind,
+    pub(in crate::app) workspace: WorkspaceId,
+    /// The Chat's directory, as the Device names it.
+    pub(in crate::app) directory: String,
+    /// The Workspace's directory, which is where a file dropped here ends up under.
+    pub(in crate::app) root: PathBuf,
+    pub(super) places: Places,
+    /// The Agents that can have a Chat, and whether the Device has their CLI.
+    pub(in crate::app) agents: Vec<(AgentKind, bool)>,
+    /// It has a conversation, so an empty view of it is one still on its way.
+    pub(in crate::app) started: bool,
+    pub(in crate::app) connected: bool,
+    /// The Agent is Working, which it is from a message on, before its Turn begins.
+    pub(in crate::app) working: bool,
+    pub(in crate::app) code_font_size: f32,
+}
+
+/// A message on its way.
+pub(super) struct Sending {
+    pub(super) id: MessageId,
+    pub(super) parts: Vec<MessagePart>,
+    /// It goes to the queue, since a Turn runs, rather than into the conversation.
+    pub(super) queued: bool,
+    /// The Server has it; the watch shows it next.
+    answered: bool,
+}
+
+pub(in crate::app) struct ChatView {
+    pub(super) owner: WeakEntity<Condr>,
+    pub(super) key: ConnectionKey,
+    pub(super) pane: PaneId,
+    pub(super) facts: ChatFacts,
+    pub(super) model: ChatModel,
+    pub(super) texts: Texts,
+    pub(super) images: ChatImages,
+    rows: Vec<Row>,
+    list: ListState,
+    folds: Folds,
+    /// Text is selected, so the conversation stays where it is.
+    held: bool,
+    /// The first Entry here when an earlier page was asked for.
+    loading: Option<i64>,
+    pub(super) sending: Vec<Sending>,
+    /// The Requests answered here, until the Server says so.
+    pub(super) answering: HashSet<EntryId>,
+    /// The Requests that came cut, as fetched, or why they cannot be.
+    pub(super) whole: HashMap<EntryId, Result<RequestContent, SharedString>>,
+    /// Why the Server ended the watch.
+    pub(super) watch_failed: Option<SharedString>,
+    pub(super) composer: Composer,
+    pub(super) questions: Option<Questions>,
+    pub(super) width: Pixels,
+    window: AnyWindowHandle,
+    _focus: [Subscription; 2],
+    pub(super) focus_handle: FocusHandle,
+    /// Draws the time a Turn has run each second.
+    clock: Option<Task<()>>,
+    /// The rows built since the last look, for the tests that count them.
+    #[cfg(feature = "test-support")]
+    pub(in crate::app) rows_built: Vec<usize>,
+    #[cfg(feature = "test-support")]
+    pub(in crate::app) renders: usize,
+}
+
+impl Focusable for ChatView {
+    /// What the keyboard goes to: the question in the composer's place, the composer, or the
+    /// Pane itself while neither is there.
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        if self.page().is_some() || !self.can_write() {
+            return self.focus_handle.clone();
+        }
+        match &self.questions {
+            Some(questions) => questions.focus_handle(cx),
+            None => self.composer.input.focus_handle(cx),
+        }
+    }
+}
+
+impl ChatView {
+    pub(super) fn new(
+        owner: WeakEntity<Condr>,
+        key: ConnectionKey,
+        pane: PaneId,
+        facts: ChatFacts,
+        draft: Vec<MessagePart>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let list = ListState::new(0, ListAlignment::Top, OVERDRAW);
+        list.set_follow_mode(FollowMode::Tail);
+        let view = cx.weak_entity();
+        // A long answer is read off the UI thread; its row's height counts once it is.
+        list.set_item_measurement_readiness(move |ix, cx| {
+            view.upgrade().is_none_or(|view| {
+                let view = view.read(cx);
+                view.rows.get(ix).is_none_or(|row| {
+                    !row.entries()
+                        .iter()
+                        .any(|id| view.texts.is_parsing(id.as_str(), cx))
+                })
+            })
+        });
+        cx.on_release(|this, cx| this.images.release(cx)).detach();
+        if let Some(owner) = owner.upgrade() {
+            cx.observe(&owner, |this, owner, cx| {
+                let facts = owner.read(cx).chat_facts(this.key, this.pane);
+                if let Some(facts) = facts.filter(|facts| *facts != this.facts) {
+                    if this.facts.connected && !facts.connected {
+                        this.disconnected();
+                    }
+                    this.facts = facts;
+                    cx.notify();
+                }
+            })
+            .detach();
+        }
+        let focus_handle = cx.focus_handle();
+        Self {
+            composer: Composer::new(draft, window, cx),
+            owner,
+            key,
+            pane,
+            facts,
+            model: ChatModel::default(),
+            texts: Texts::default(),
+            images: ChatImages::default(),
+            rows: Vec::new(),
+            list,
+            folds: Folds::default(),
+            held: false,
+            loading: None,
+            sending: Vec::new(),
+            answering: HashSet::new(),
+            whole: HashMap::new(),
+            watch_failed: None,
+            questions: None,
+            width: px(0.),
+            window: window.window_handle(),
+            _focus: watch_focus(&focus_handle, window, cx),
+            focus_handle,
+            clock: None,
+            #[cfg(feature = "test-support")]
+            rows_built: Vec::new(),
+            #[cfg(feature = "test-support")]
+            renders: 0,
+        }
+    }
+
+    /// The Pane is on screen in `window`.
+    pub(super) fn present(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.window != window.window_handle() {
+            self.window = window.window_handle();
+            // An input keeps to the window it was made in, and so does a subscription.
+            self.composer = Composer::new(self.composer.draft(cx), window, cx);
+            self.questions = None;
+            self._focus = watch_focus(&self.focus_handle, window, cx);
+            cx.notify();
+        }
+    }
+
+    /// The keyboard is somewhere in this Chat.
+    pub(super) fn has_focus(&self, window: &Window, cx: &App) -> bool {
+        self.window == window.window_handle() && self.focus_handle.contains_focused(window, cx)
+    }
+
+    /// Takes an update of the watch in. An `Err` asks for the whole Chat again.
+    pub(in crate::app) fn updated(
+        &mut self,
+        update: ChatUpdate,
+        cx: &mut Context<Self>,
+    ) -> Result<(), MissedText> {
+        // Text grows within its row, so the rows stay as they are.
+        let only_text = !update.replace
+            && update.turns.is_empty()
+            && update.state.is_none()
+            && !update.changes.is_empty()
+            && update
+                .changes
+                .iter()
+                .all(|change| matches!(change, EntryChange::Append { .. }));
+        let changes = self.model.apply(update)?;
+        self.watch_failed = None;
+        for id in &changes.entries {
+            if let Some(text) = self.model.entry(id).and_then(|entry| entry.growing_text()) {
+                self.texts.grown(id.as_str(), text, cx);
+            }
+        }
+        if changes.replaced {
+            self.loading = None;
+            let model = &self.model;
+            self.texts.retain(|key| {
+                let id = key.split('\n').next().unwrap_or_default();
+                model.entry(&EntryId::new(id)).is_some()
+            });
+        }
+        if changes.state || changes.replaced {
+            let waiting = &self.model.state().requests;
+            self.answering.retain(|id| waiting.contains(id));
+            self.whole.retain(|id, _| waiting.contains(id));
+        }
+        self.settle_sending();
+        if !only_text {
+            self.sync_rows();
+        }
+        for id in &changes.entries {
+            if let Some(ix) = self.rows.iter().rposition(|row| row.entries().contains(id)) {
+                self.list.remeasure_items(ix..ix + 1);
+            }
+        }
+        self.sync_clock(cx);
+        cx.notify();
+        Ok(())
+    }
+
+    /// The watch ended with a failure of the Server's.
+    pub(super) fn watch_ended(&mut self, reason: String, cx: &mut Context<Self>) {
+        self.watch_failed = Some(reason.into());
+        cx.notify();
+    }
+
+    /// The connection is gone; what is here stays.
+    fn disconnected(&mut self) {
+        self.model.disconnected();
+        self.images.disconnected();
+        self.loading = None;
+        self.answering.clear();
+    }
+
+    /// The Server did not take the answer to a Request, which can be answered again.
+    pub(super) fn not_answered(&mut self, id: &EntryId, cx: &mut Context<Self>) {
+        self.answering.remove(id);
+        self.list.remeasure();
+        cx.notify();
+    }
+
+    /// Lets go of the messages the watch shows by now.
+    fn settle_sending(&mut self) {
+        let model = &self.model;
+        self.sending.retain(|sending| {
+            let shown = model
+                .queue()
+                .messages
+                .iter()
+                .any(|queued| queued.id == sending.id)
+                || model.entries().iter().rev().any(|entry| {
+                    matches!(&entry.content, EntryContent::User(user) if user.id == Some(sending.id))
+                });
+            !shown && !sending.answered
+        });
+    }
+
+    /// Makes the rows again and hands the list where they differ.
+    fn sync_rows(&mut self) {
+        let sending: Vec<MessageId> = self
+            .sending
+            .iter()
+            .filter(|sending| !sending.queued)
+            .map(|sending| sending.id)
+            .collect();
+        let new = rows(&self.model, &self.folds, &sending);
+        if let Some((range, count)) = difference(&self.rows, &new) {
+            self.list.splice(range, count);
+        }
+        self.rows = new;
+    }
+
+    fn sync_clock(&mut self, cx: &mut Context<Self>) {
+        if self.running_turn().is_none() {
+            self.clock = None;
+        } else if self.clock.is_none() {
+            self.clock = Some(cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(Duration::from_secs(1)).await;
+                    if this.update(cx, |_, cx| cx.notify()).is_err() {
+                        return;
+                    }
+                }
+            }));
+        }
+    }
+
+    pub(super) fn running_turn(&self) -> Option<&Turn> {
+        self.model
+            .state()
+            .turn
+            .as_ref()
+            .and_then(|id| self.model.turn(id))
+            .filter(|turn| turn.outcome == TurnOutcome::Running)
+    }
+
+    /// There is something to interrupt: a Turn, or a message its CLI has not begun on.
+    pub(super) fn at_work(&self) -> bool {
+        self.running_turn().is_some() || self.facts.working
+    }
+
+    /// A Request as the person sees it: fetched whole when it came cut. `None` while that is
+    /// on its way.
+    pub(super) fn request(&self, id: &EntryId) -> Option<Result<&RequestContent, SharedString>> {
+        let entry = self.model.entry(id)?;
+        if entry.cut.is_none() {
+            return entry.request().map(Ok);
+        }
+        match self.whole.get(id)? {
+            Ok(request) => Some(Ok(request)),
+            Err(reason) => Some(Err(reason.clone())),
+        }
+    }
+
+    /// A Request arrived whole, or cannot.
+    pub(super) fn request_whole(
+        &mut self,
+        id: EntryId,
+        request: Result<RequestContent, String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.whole.insert(id, request.map_err(SharedString::from));
+        self.list.remeasure();
+        cx.notify();
+    }
+
+    /// The oldest Request what is written answers: a permission or a plan. A question has
+    /// a form of its own.
+    pub(super) fn refused_by_text(&self) -> Option<(&EntryId, &RequestKind)> {
+        self.model
+            .state()
+            .requests
+            .iter()
+            .filter(|id| !self.answering.contains(*id))
+            .find_map(|id| {
+                let kind = &self.model.entry(id)?.request()?.kind;
+                matches!(
+                    kind,
+                    RequestKind::Permission { .. } | RequestKind::PlanReview { .. }
+                )
+                .then_some((id, kind))
+            })
+    }
+
+    /// Whether a message can go anywhere: not to a conversation that is gone, held by
+    /// another process, or stuck between a terminal and a Chat.
+    pub(super) fn can_write(&self) -> bool {
+        use condr_core::chat::ChatProblemKind as Kind;
+        !matches!(
+            &self.model.state().phase,
+            ChatPhase::Problem(problem) if matches!(
+                problem.kind,
+                Kind::HeldElsewhere | Kind::ConversationGone | Kind::SwitchFailed
+            )
+        )
+    }
+
+    /// Sends a request that a click or a key asked for.
+    pub(super) fn ask(&self, request: ChatRequest, cx: &mut App) -> bool {
+        let key = self.key;
+        self.owner
+            .update(cx, |app, _| app.ask_chat(key, request))
+            .unwrap_or(false)
+    }
+
+    /// Sends `parts` as a message, shown at once.
+    pub(super) fn send(&mut self, parts: Vec<MessagePart>, steer: bool, cx: &mut Context<Self>) {
+        // The first message fixes the Agent, which a new Chat gets from now on.
+        let fixed = self.is_empty().then_some(self.facts.agent);
+        let id = MessageId::from_uuid(uuid::Uuid::now_v7());
+        let busy = self.at_work() || !self.model.queue().messages.is_empty();
+        self.sending.push(Sending {
+            id,
+            parts: parts.clone(),
+            queued: busy && !steer,
+            answered: false,
+        });
+        let message = ChatSend {
+            pane: self.pane,
+            id,
+            parts,
+            steer,
+            by: BY,
+        };
+        let key = self.key;
+        let _ = self.owner.update(cx, |app, cx| {
+            if fixed.is_some() && app.remembered.chat_agent != fixed {
+                app.remember(cx, |state| state.chat_agent = fixed);
+            }
+            app.send_chat_message(key, message)
+        });
+        self.sync_rows();
+        self.follow(cx);
+    }
+
+    /// The Server took the message `id`.
+    pub(super) fn sent(&mut self, id: MessageId, cx: &mut Context<Self>) {
+        for sending in &mut self.sending {
+            sending.answered |= sending.id == id;
+        }
+        self.settle_shown(id);
+        cx.notify();
+    }
+
+    fn settle_shown(&mut self, id: MessageId) {
+        // Kept until the watch has moved on, unless it already shows it.
+        let shown = self
+            .model
+            .queue()
+            .messages
+            .iter()
+            .any(|queued| queued.id == id)
+            || self.model.entries().iter().rev().any(
+                |entry| matches!(&entry.content, EntryContent::User(user) if user.id == Some(id)),
+            );
+        if shown {
+            self.sending.retain(|sending| sending.id != id);
+            self.sync_rows();
+        }
+    }
+
+    /// The Server refused the message `id`, which goes back to the composer.
+    pub(super) fn unsent(&mut self, id: MessageId, cx: &mut Context<Self>) {
+        if let Some(ix) = self.sending.iter().position(|sending| sending.id == id) {
+            let sending = self.sending.remove(ix);
+            self.composer.give_back(sending.parts);
+            self.draft_changed(cx);
+            self.sync_rows();
+        }
+        cx.notify();
+    }
+
+    /// A queued message the person took back.
+    pub(in crate::app) fn taken_back(&mut self, parts: Vec<MessagePart>, cx: &mut Context<Self>) {
+        self.composer.give_back(parts);
+        self.draft_changed(cx);
+        cx.notify();
+    }
+
+    /// Asks for the page before the first Entry here, once.
+    fn load_earlier(&mut self, cx: &mut Context<Self>) {
+        let (Some(position), Some(first)) = (self.model.position(), self.model.entries().first())
+        else {
+            return;
+        };
+        if self.loading == Some(first.order) {
+            return;
+        }
+        let page = ChatPageRequest {
+            pane: self.pane,
+            epoch: position.epoch,
+            before: first.order,
+        };
+        if self.ask(ChatRequest::GetChatEntries(page), cx) {
+            self.loading = Some(page.before);
+        }
+    }
+
+    /// An earlier page, put before what is here without moving it.
+    pub(super) fn earlier_page(
+        &mut self,
+        request: ChatPageRequest,
+        page: Result<ChatPage, String>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.loading != Some(request.before) {
+            return;
+        }
+        let Ok(page) = page else {
+            // Asked again once the row comes back into sight.
+            self.loading = None;
+            return;
+        };
+        if page.void {
+            return;
+        }
+        self.loading = None;
+        let top = self.list.logical_scroll_top();
+        let before = self.rows.len();
+        self.model.prepend(page.entries, page.turns, page.earlier);
+        self.sync_rows();
+        // The row that asked for it is still the first; what stood below it is what the
+        // person was reading.
+        if top.item_ix == 0 && !self.list.is_following_tail() {
+            self.list.scroll_to(ListOffset {
+                item_ix: (self.rows.len() + 1).saturating_sub(before),
+                offset_in_item: px(0.),
+            });
+        }
+        cx.notify();
+    }
+
+    /// Opens or closes a Turn's steps or one step, which stays where it is on the screen.
+    pub(super) fn toggle(&mut self, fold: Fold, open: bool, cx: &mut Context<Self>) {
+        self.folds.set(fold.clone(), open);
+        self.list.pause_following_tail();
+        self.sync_rows();
+        cx.notify();
+    }
+
+    pub(in crate::app) fn all_expanded(&self) -> bool {
+        self.folds.all
+    }
+
+    /// Expand All Steps, and back.
+    pub(in crate::app) fn expand_all(&mut self, all: bool, cx: &mut Context<Self>) {
+        self.folds.expand_all(all);
+        self.list.pause_following_tail();
+        self.sync_rows();
+        cx.notify();
+    }
+
+    /// Goes to the end and stays there as it grows.
+    pub(super) fn follow(&mut self, cx: &mut Context<Self>) {
+        self.held = false;
+        self.list.set_follow_mode(FollowMode::Tail);
+        cx.notify();
+    }
+
+    /// The conversation stays put while text in it is selected, whatever is added.
+    fn hold_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let held = TextSelection::has_selection(window, cx);
+        if held == self.held {
+            return;
+        }
+        self.held = held;
+        if held {
+            self.list.set_follow_mode(FollowMode::Normal);
+        } else {
+            let top = self.list.logical_scroll_top();
+            self.list.set_follow_mode(FollowMode::Tail);
+            // Where it is; the list follows on from here if that is the end.
+            self.list.scroll_to(top);
+        }
+    }
+
+    pub(super) fn is_narrow(&self) -> bool {
+        self.width < NARROW
+    }
+
+    /// The space at either side: the least that keeps clear of the Kit's scrollbar.
+    pub(super) fn gutter(&self) -> Pixels {
+        if self.is_narrow() { px(16.) } else { px(22.) }
+    }
+
+    /// The space at the right that the card of to-dos and subagents takes, if it is there.
+    fn aside_margin(&self, window: &Window) -> Option<Pixels> {
+        self.has_aside().then(|| {
+            // Centred as without it; it only moves left as far as the card needs.
+            super::aside::MARGIN.max((self.width - window.rem_size() * COLUMN) / 2.)
+        })
+    }
+
+    /// `child` in the conversation's column.
+    pub(super) fn column(&self, child: impl IntoElement, window: &Window) -> Div {
+        let gutter = self.gutter();
+        let aside = self.aside_margin(window);
+        h_flex()
+            .w_full()
+            .items_start()
+            .px(gutter)
+            .map(|this| match aside {
+                Some(margin) => this.justify_end().pr(margin),
+                None => this.justify_center(),
+            })
+            .child(div().w_full().min_w_0().max_w(rems(COLUMN)).child(child))
+    }
+
+    fn render_row(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let Some(row) = self.rows.get(ix).cloned() else {
+            return div().into_any_element();
+        };
+        #[cfg(feature = "test-support")]
+        self.rows_built.push(ix);
+        let gap = gap(ix.checked_sub(1).and_then(|ix| self.rows.get(ix)), &row);
+        let last = ix + 1 == self.rows.len();
+        let row = match row {
+            Row::Earlier => {
+                if self.model.has_earlier() {
+                    self.load_earlier(cx);
+                }
+                self.render_loading(cx)
+            }
+            Row::HistoryNote => self.render_history_note(cx),
+            Row::User(id) => self.render_user(&id, cx),
+            Row::Sending(id) => self.render_sending(id, cx),
+            Row::Answer { id, depth, last } => self.render_answer(&id, depth, last, cx),
+            Row::Fold { turn, steps, open } => self.render_fold(&turn, steps, open, cx),
+            Row::Step {
+                entries,
+                depth,
+                open,
+            } => self.render_step(&entries, depth, open, window, cx),
+            Row::Request { id, open } => self.render_request(&id, open, window, cx),
+            Row::Marker(id) => self.render_marker(&id, cx),
+            Row::Unknown(id) => self.render_unknown(&id, cx),
+            Row::Files { turn, files } => self.render_files(&turn, &files, cx),
+            Row::Outcome { turn, last } => self.render_outcome(&turn, last, cx),
+            Row::Running(turn) => self.render_running(&turn, cx),
+        };
+        self.column(row, window)
+            .pt(rems(gap))
+            .when(last, |this| this.pb(rems(1.5)))
+            .into_any_element()
+    }
+
+    /// There is more below, which new text does not scroll to.
+    fn is_away(&self) -> bool {
+        !self.list.is_following_tail()
+            && self.list.is_scrolled_to_end() != Some(true)
+            && self.list.max_offset_for_scrollbar().y > px(0.)
+    }
+
+    /// The conversation, and the way back down from the middle of it.
+    fn render_conversation(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let view = cx.weak_entity();
+        let waits = !self.model.state().requests.is_empty();
+        let away = self.is_away();
+        let margin = self.aside_margin(window);
+        div()
+            .id("chat-conversation")
+            .debug_selector(|| "chat-conversation".into())
+            .role(Role::Log)
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .child(
+                list(
+                    self.list.clone(),
+                    cx.processor(|this, ix, window, cx| this.render_row(ix, window, cx)),
+                )
+                .size_full(),
+            )
+            .child(
+                canvas(
+                    // The list knows where its end is only once it is laid out.
+                    move |_, _, cx| {
+                        let _ = view.update(cx, |this, cx| {
+                            if this.is_away() != away {
+                                cx.notify();
+                            }
+                        });
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .size_0(),
+            )
+            .vertical_scrollbar(&self.list)
+            .when(away, |this| {
+                this.child(
+                    h_flex()
+                        .absolute()
+                        .left_0()
+                        .right(margin.map_or(px(0.), |margin| margin - px(22.)))
+                        .bottom_2()
+                        .justify_center()
+                        .child(self.render_jump(waits, cx)),
+                )
+            })
+            .into_any_element()
+    }
+
+    fn render_jump(&self, waits: bool, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme();
+        Button::new("chat-jump")
+            .debug_selector(|| "chat-jump".into())
+            .small()
+            .icon(IconName::ArrowDown)
+            .rounded(px(15.))
+            .bg(theme.popover)
+            .border_1()
+            .border_color(if waits { theme.danger } else { theme.border })
+            .shadow_sm()
+            .map(|this| {
+                if waits {
+                    this.label(t!("chat.jump.request"))
+                } else {
+                    this.tooltip(t!("chat.jump.end"))
+                        .accessibility_label(t!("chat.jump.end"))
+                }
+            })
+            .on_click(cx.listener(|this, _, _, cx| this.follow(cx)))
+            .into_any_element()
+    }
+
+    /// Shows a file of the Workspace in its Preview Pane.
+    pub(super) fn show_file(
+        &mut self,
+        path: RelativePathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (key, workspace) = (self.key, self.facts.workspace);
+        let _ = self.owner.update(cx, |app, cx| {
+            app.show_file_on(key, workspace, path, window, cx)
+        });
+    }
+
+    /// Shows a file's change in the Workspace's Diff Pane.
+    pub(super) fn show_diff(
+        &mut self,
+        path: RelativePathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (key, workspace) = (self.key, self.facts.workspace);
+        let _ = self.owner.update(cx, |app, cx| {
+            app.show_diff_on(key, workspace, path, window, cx)
+        });
+    }
+
+    /// The Chat has no message and none is on its way.
+    pub(super) fn is_empty(&self) -> bool {
+        self.sending.is_empty()
+            && match self.model.position() {
+                Some(_) => self.model.state().empty && self.rows.is_empty(),
+                None => !self.facts.started,
+            }
+    }
+}
+
+/// Tells Condr when the keyboard comes to a Chat and when it leaves.
+fn watch_focus(
+    handle: &FocusHandle,
+    window: &mut Window,
+    cx: &mut Context<ChatView>,
+) -> [Subscription; 2] {
+    // This view is leased while the callback runs, and Condr looks at every Chat.
+    let changed = |this: &mut ChatView, window: &mut Window, cx: &mut Context<ChatView>| {
+        let owner = this.owner.clone();
+        window.defer(cx, move |window, cx| {
+            let _ = owner.update(cx, |app, cx| app.sync_terminal_focus(window, cx));
+        });
+    };
+    [
+        cx.on_focus_in(handle, window, changed),
+        cx.on_focus_out(handle, window, move |this, _, window, cx| {
+            changed(this, window, cx)
+        }),
+    ]
+}
+
+/// The space above a row, in rems: steps stand close, a message starts anew.
+fn gap(before: Option<&Row>, row: &Row) -> f32 {
+    let step = |row: &Row| {
+        matches!(
+            row,
+            Row::Step { .. } | Row::Unknown(_) | Row::Running(_) | Row::Fold { .. }
+        )
+    };
+    match (before, row) {
+        (None, _) => 1.375,
+        (Some(Row::Fold { .. }), Row::Step { .. }) => 0.5,
+        (Some(before), row) if step(before) && step(row) => 0.375,
+        (_, Row::User(_) | Row::Sending(_)) => 1.625,
+        _ => 0.875,
+    }
+}
+
+impl Render for ChatView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(feature = "test-support")]
+        {
+            self.renders += 1;
+        }
+        self.hold_selection(window, cx);
+        self.settle_composer(window, cx);
+        self.sync_questions(window, cx);
+        let body = if let Some(page) = self.render_page(cx) {
+            page
+        } else if self.is_empty() {
+            self.render_empty(window, cx)
+        } else {
+            v_flex()
+                .size_full()
+                .child(self.render_conversation(window, cx))
+                .child(self.render_foot(window, cx))
+                .children(self.render_aside(cx))
+                .into_any_element()
+        };
+        let (view, width) = (cx.weak_entity(), self.width);
+        div()
+            .debug_selector(|| "chat".into())
+            .track_focus(&self.focus_handle)
+            .relative()
+            .size_full()
+            .min_w_0()
+            .text_size(rems(0.875))
+            .line_height(relative(1.5))
+            .child(body)
+            .child(
+                canvas(
+                    move |bounds, _, cx| {
+                        if bounds.size.width != width {
+                            let _ = view.update(cx, |this, cx| {
+                                this.width = bounds.size.width;
+                                cx.notify();
+                            });
+                        }
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .size_full(),
+            )
+    }
+}

@@ -26,11 +26,33 @@ impl Condr {
 
     pub(super) fn prune_dock_cache(&mut self, key: ConnectionKey, cx: &mut App) {
         let Some(session) = self
-            .connection(key)
-            .and_then(|connection| connection.session())
+            .connections
+            .iter()
+            .find(|connection| connection.key == key)
+            .and_then(ServerConnection::session)
         else {
             return;
         };
+        // A Pane switched between a Chat and a terminal keeps its ID (ADR 0115), so its Tab's
+        // layout is the one the Dock holds: it is given the other panel all the same.
+        for tab in session.workspaces().iter().flat_map(|w| w.tabs()) {
+            let switched = tab.panes().iter().any(|pane| {
+                let pane_key = (key, pane.id());
+                if pane.is_terminal() {
+                    self.viewer_panels.remove(&pane_key).is_some()
+                } else {
+                    self.panels.remove(&pane_key).is_some()
+                }
+            });
+            if switched
+                && let Some(surface) = self.dock_surfaces.get_mut(&DockSurfaceKey {
+                    connection_key: key,
+                    tab_id: tab.id(),
+                })
+            {
+                surface.installed = None;
+            }
+        }
         let tab_ids = session
             .workspaces()
             .iter()
@@ -47,6 +69,7 @@ impl Condr {
         self.prune_workspace_views(key, cx);
 
         self.retain_dock_cache(key, &tab_ids, &pane_ids);
+        self.prune_chats(key);
         self.close_windows_without_units(key, cx);
     }
 
@@ -614,10 +637,20 @@ impl Condr {
     }
 
     pub(super) fn close_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(pane_id) = self.focused_pane() else {
-            return;
-        };
-        let closes_workspace = self.active_session().is_some_and(|session| {
+        if let Some(pane_id) = self.focused_pane() {
+            self.close_pane_on(self.input_connection(), pane_id, window, cx);
+        }
+    }
+
+    pub(super) fn close_pane_on(
+        &mut self,
+        key: ConnectionKey,
+        pane_id: PaneId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let session = self.connection(key).and_then(ServerConnection::session);
+        let closes_workspace = session.is_some_and(|session| {
             session.workspaces().iter().any(|workspace| {
                 workspace.tabs().len() == 1
                     && workspace.tabs()[0].panes().len() == 1
@@ -625,7 +658,7 @@ impl Condr {
             })
         });
         self.confirm_close_on(
-            self.input_connection(),
+            key,
             LayoutCommand::ClosePane { pane_id },
             closes_workspace,
             window,

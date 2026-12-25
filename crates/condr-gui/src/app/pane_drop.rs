@@ -1,7 +1,7 @@
-//! Files dropped onto a terminal Pane (ADR 0096): from the system's file manager or the
-//! Files and Changes rows, their paths go in as typed text. A remote Pane's Device gets the
-//! system's files first, through `transfers`, and the paths they land at go in once all
-//! are there. Insert Path in those rows' menus writes through here too.
+//! Files dropped onto a terminal Pane or a Chat (ADR 0096, ADR 0115): from the system's file
+//! manager or the Files and Changes rows, their paths go in as typed text. A remote Pane's
+//! Device gets the system's files first, through `transfers`, and the paths they land at go in
+//! once all are there. Insert Path in those rows' menus writes through here too.
 
 use super::*;
 use rust_i18n::t;
@@ -127,21 +127,28 @@ pub(super) fn drop_target(
         .on_drop(move |entry: &DraggedEntry, window, cx| {
             entry_target(window, cx);
             let path = entry.path.clone();
-            let _ = entry_owner.update(cx, |app, _| app.insert_paths(key, pane_id, &[path]));
+            let _ = entry_owner.update(cx, |app, cx| app.insert_paths(key, pane_id, &[path], cx));
         })
 }
 
 impl Condr {
     /// Writes `paths` into a terminal Pane as one paste, bracketed when its program asks,
-    /// each quoted as its shell needs; nothing when the Pane is gone or has exited.
-    pub(super) fn insert_paths(&mut self, key: ConnectionKey, pane_id: PaneId, paths: &[String]) {
+    /// each quoted as its shell needs; nothing when the Pane is gone or has exited. A Chat's
+    /// message names them as they are.
+    pub(super) fn insert_paths(
+        &mut self,
+        key: ConnectionKey,
+        pane_id: PaneId,
+        paths: &[String],
+        cx: &mut Context<Self>,
+    ) {
         let live = self.connection(key).is_some_and(|connection| {
             connection
                 .session()
                 .is_some_and(|session| session.workspace_for_pane(pane_id).is_some())
                 && !connection.model.exited().contains(&pane_id)
         });
-        if !live || paths.is_empty() {
+        if !live || paths.is_empty() || self.insert_in_chat(key, pane_id, paths, cx) {
             return;
         }
         let text = paths.iter().map(|path| shell_path_text(path)).collect();
@@ -150,7 +157,7 @@ impl Condr {
 
     /// Files from the system's file manager onto a Pane: their own paths on this machine,
     /// or, on another Device, uploaded into its Workspace's drops directory first. A remote
-    /// Device takes no folders.
+    /// Device takes no folders. An image dropped on a Chat goes into its message.
     pub(super) fn drop_files_on_pane(
         &mut self,
         key: ConnectionKey,
@@ -158,7 +165,8 @@ impl Condr {
         paths: Vec<PathBuf>,
         cx: &mut Context<Self>,
     ) {
-        let Some(connection) = self.connection(key) else {
+        let paths = self.attach_dropped_images(key, pane_id, paths, cx);
+        let Some(connection) = self.connection(key).filter(|_| !paths.is_empty()) else {
             return;
         };
         if connection.status != ConnectionStatus::Connected {
@@ -170,7 +178,7 @@ impl Condr {
                 .iter()
                 .map(|path| path.to_string_lossy().into_owned())
                 .collect();
-            return self.insert_paths(key, pane_id, &paths);
+            return self.insert_paths(key, pane_id, &paths, cx);
         }
         let Some(workspace) = connection
             .session()

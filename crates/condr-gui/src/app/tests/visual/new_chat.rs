@@ -69,7 +69,7 @@ pub(super) fn chat_gui(
             let view = view.read(app);
             let connection = view.connection(1).unwrap();
             view.presented().is_some()
-                && connection.new_chats.supported
+                && connection.chats.supported
                 && connection.agents.on_path.is_some()
         })),
         "a Server that names OpenChat is asked which Agents it has"
@@ -201,7 +201,7 @@ fn a_device_that_can_have_no_chat_greys_what_opens_one() {
     installed(window, &view, &[AgentKind::Claude]);
     window.update(|_, cx| {
         view.update(cx, |this, _| {
-            this.connection_mut(1).unwrap().new_chats.supported = false;
+            this.connection_mut(1).unwrap().chats.supported = false;
         })
     });
     let old_server = assert_only_terminals(window);

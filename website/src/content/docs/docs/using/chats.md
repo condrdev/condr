@@ -53,7 +53,7 @@ A waiting Agent is Blocked and appears in **Needs you**, with a notification, li
 ## Messages
 
 - **Queuing**: while the Agent works, `Enter` queues the message for the next turn, and `Cmd + Enter` on macOS or `Ctrl + Enter` on Windows and Linux sends it into the current one. Only Claude Code and Codex take a message in the middle of a turn; with the others it waits in the queue. Queued messages are listed above the text field, each with **Send now** and **Take back**. `↑` in an empty field takes back the last queued message, or recalls earlier ones.
-- **Interrupting**: the send button becomes **Interrupt** while the Agent works and the field is empty.
+- **Interrupting**: the send button becomes **Interrupt** while the Agent works.
 - **Paused queue**: an interrupt, a failed turn or a Server restart pauses the queue without losing messages. **Continue** or a new message resumes it.
 - **Commands**: type `/` to list the Agent's commands and Skills. `/clear` starts a new conversation in the same Pane, and `/model` and `/effort` open their menus.
 - **Files**: type `@` to refer to a file or folder of the Workspace. Files that Git ignores are not listed.

@@ -53,7 +53,7 @@ Agent 在操作前询问时，对话会完整显示请求内容：
 ## 消息
 
 - **排队**：Agent 工作时，按 `Enter` 将消息排入下一轮，按 `Cmd + Enter`（macOS）或 `Ctrl + Enter`（Windows 与 Linux）将消息发送到当前这一轮。只有 Claude Code 与 Codex 能在一轮当中接收消息，其他 Agent 会将消息排入队列。排队的消息列在输入框上方，可 **立即发送**（Send now）或 **撤回**（Take back）。输入框为空时按 `↑` 撤回最后一条排队的消息，没有排队的消息时调出以前发送的内容。
-- **中断**：Agent 工作且输入框为空时，发送按钮变为 **中断**（Interrupt）。
+- **中断**：Agent 工作时，发送按钮变为 **中断**（Interrupt）。
 - **队列暂停**：中断、一轮失败或 Server 重启后，队列暂停，消息不会丢失。点击 **继续**（Continue）或发送新消息后恢复。
 - **命令**：输入 `/` 列出该 Agent 的命令与 Skill。`/clear` 在同一个 Pane 中开始新的会话，`/model` 与 `/effort` 打开对应菜单。
 - **文件**：输入 `@` 引用 Workspace 中的文件或文件夹，不列出被 Git 忽略的文件。

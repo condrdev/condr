@@ -345,8 +345,8 @@ impl RuntimeState {
         self.answer_chat_asks(pane);
     }
 
-    /// Keeps in the Session what a restart needs (ADR 0005), and tells the Clients a new
-    /// title as a terminal's.
+    /// Keeps in the Session what a restart needs (ADR 0005), and tells the Clients another
+    /// Agent as a change of the layout and a new title as a terminal's.
     fn record_chat_content(&mut self, pane: PaneId, content: ChatContent) {
         let Some(previous) = self
             .session
@@ -359,7 +359,7 @@ impl RuntimeState {
         if previous == content {
             return;
         }
-        let title = content.title.clone();
+        let (agent, title) = (content.agent, content.title.clone());
         let nameless = ChatContent {
             session_id: None,
             ..content.clone()
@@ -382,6 +382,10 @@ impl RuntimeState {
                 tracing::warn!("cannot persist a Chat's change: {error}");
                 return;
             }
+        }
+        // An empty Chat was given another Agent, which nothing else tells the Clients.
+        if previous.agent != agent {
+            self.publish_background(self.layout_changed_event());
         }
         if previous.title != title {
             self.publish_background(SessionEvent::TerminalTitleChanged {

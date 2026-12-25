@@ -2,7 +2,7 @@
 //! Workspace or the whole Device, searched and read page by page by the Server, and opened
 //! as a Chat or in a terminal.
 
-use super::new_chat::BY;
+use super::chat::BY;
 use super::*;
 use crate::widgets::icons::agent_mark;
 use condr_core::protocol::{

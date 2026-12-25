@@ -1,0 +1,888 @@
+//! What is written to a Chat (ADR 0115): one line that grows, with files and `@` references
+//! as pieces in the text and images above it. Enter queues and Cmd/Ctrl+Enter steers, the
+//! button interrupts while a Turn runs, and while a permission request or a plan waits what
+//! is sent answers that. Sending takes only what was sent.
+
+use super::completion::Completion;
+use super::device::{BY, actor};
+use super::images::{Refused, prepare};
+use super::pickers::Menu;
+use super::view::ChatView;
+use condr_core::chat::{
+    ChatImage, EntryContent, MAX_PASTED_TEXT_BYTES, MessagePart, RequestAnswer, RequestKind,
+    Sender, plain_text,
+};
+use condr_core::protocol::{ChatMessageRef, ChatRequest};
+use gpui_kit::assets::IconName as Glyph;
+use gpui_kit::component::attachment::{Attachment, AttachmentMedia, AttachmentStatus};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::{
+    Enter, Escape, IndentInline, InlineToken, InputContent, InputEvent, MoveDown, MoveUp, Textarea,
+    TextareaState,
+};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+use rust_i18n::t;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+/// The most lines the composer grows to before it scrolls.
+const MAX_LINES: usize = 12;
+/// A file past this is not read to see whether it is an image that can be sent.
+const MAX_READ_BYTES: u64 = 128 * 1024 * 1024;
+
+pub(super) struct Composer {
+    pub(super) input: Entity<TextareaState>,
+    pub(super) images: Vec<Attached>,
+    /// Long pasted texts on their way into a file, which sending waits for.
+    pasting: usize,
+    /// Messages to put back, once a window is at hand.
+    back: Vec<Vec<MessagePart>>,
+    /// Files to name where the cursor is, as well.
+    files: Vec<String>,
+    placeholder: SharedString,
+    pub(super) completion: Option<Completion>,
+    pub(super) menu: Option<Menu>,
+    /// The earlier message `Up` has put here, counted from the last, until it is changed.
+    recalled: Option<usize>,
+    _input: Subscription,
+}
+
+/// An image chosen for the message.
+pub(super) struct Attached {
+    image: ChatImage,
+    state: Upload,
+}
+
+enum Upload {
+    /// Being read and checked.
+    Reading,
+    /// To go to the Device once it is connected.
+    Waiting(Arc<Vec<u8>>),
+    Going,
+    There,
+    Failed(Arc<Vec<u8>>, SharedString),
+}
+
+/// What an image is made from.
+pub(super) enum Picture {
+    File(PathBuf),
+    Pasted(Vec<u8>),
+}
+
+impl Composer {
+    pub(super) fn new(
+        draft: Vec<MessagePart>,
+        window: &mut Window,
+        cx: &mut Context<ChatView>,
+    ) -> Self {
+        let input = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .auto_grow(1, MAX_LINES)
+                .submit_on_enter(true)
+        });
+        let events = cx.subscribe_in(&input, window, |this, _, event: &InputEvent, window, cx| {
+            match event {
+                InputEvent::Change => {
+                    this.composer.recalled = None;
+                    this.sync_completion(cx);
+                    this.draft_changed(cx);
+                }
+                InputEvent::PressEnter { secondary, shift } if *secondary || !shift => {
+                    this.submit(*secondary, window, cx);
+                }
+                _ => {}
+            }
+            cx.notify();
+        });
+        Self {
+            input,
+            images: Vec::new(),
+            pasting: 0,
+            back: if draft.is_empty() {
+                Vec::new()
+            } else {
+                vec![draft]
+            },
+            files: Vec::new(),
+            placeholder: SharedString::default(),
+            completion: None,
+            menu: None,
+            recalled: None,
+            _input: events,
+        }
+    }
+
+    /// What is written, images first, as it would be sent.
+    pub(super) fn draft(&self, cx: &App) -> Vec<MessagePart> {
+        let images = self
+            .images
+            .iter()
+            .filter(|attached| !matches!(attached.state, Upload::Reading))
+            .map(|attached| MessagePart::Image(attached.image.clone()));
+        let written = parts(&self.input.read(cx).content());
+        images
+            .chain(self.back.iter().flatten().cloned())
+            .chain(written)
+            .collect()
+    }
+
+    pub(super) fn is_empty(&self, cx: &App) -> bool {
+        self.images.is_empty()
+            && self.back.is_empty()
+            && self.input.read(cx).value().trim().is_empty()
+    }
+
+    /// Puts a message back that was not sent, or was taken back, before what is written.
+    pub(super) fn give_back(&mut self, parts: Vec<MessagePart>) {
+        self.back.push(parts);
+    }
+
+    /// Everything in it is on the Device.
+    fn is_ready(&self) -> bool {
+        self.pasting == 0
+            && self
+                .images
+                .iter()
+                .all(|attached| matches!(attached.state, Upload::There))
+    }
+
+    fn clear(&mut self, window: &mut Window, cx: &mut Context<ChatView>) {
+        self.images.clear();
+        self.completion = None;
+        self.recalled = None;
+        self.input
+            .update(cx, |input, cx| input.set_value("", window, cx));
+    }
+
+    fn put(&mut self, message: Vec<MessagePart>, window: &mut Window, cx: &mut Context<ChatView>) {
+        for part in &message {
+            if let MessagePart::Image(image) = part
+                && !self.images.iter().any(|here| here.image.id == image.id)
+            {
+                self.images.push(Attached {
+                    image: image.clone(),
+                    state: Upload::There,
+                });
+            }
+        }
+        self.input.update(cx, |input, cx| {
+            let mut all: Vec<MessagePart> = message
+                .into_iter()
+                .filter(|part| !matches!(part, MessagePart::Image(_)))
+                .collect();
+            let written = parts(&input.content());
+            if !written.is_empty() && !all.is_empty() {
+                all.push(MessagePart::Text("\n".into()));
+            }
+            all.extend(written);
+            let content = content(&all);
+            let end = content.text().len();
+            input.set_value(content, window, cx);
+            input.set_selected_range(end..end, cx);
+        });
+    }
+}
+
+/// The ids of the pieces in the text: what they are, then the path.
+const FILE: &str = "file:";
+const FOLDER: &str = "folder:";
+const PATH: &str = "path:";
+
+/// The piece of the text that stands for a file or folder of the Workspace.
+pub(super) fn reference_token(path: &str, folder: bool) -> InlineToken {
+    let kind = if folder { FOLDER } else { FILE };
+    InlineToken::new(format!("{kind}{path}"), format!("@{path}"))
+}
+
+fn path_token(path: &str) -> InlineToken {
+    InlineToken::new(format!("{PATH}{path}"), path.to_owned())
+        .with_label(super::entries::file_name(path).to_owned())
+}
+
+/// What is written, as the parts of a message.
+fn parts(content: &InputContent) -> Vec<MessagePart> {
+    let text = content.text();
+    let mut parts = Vec::new();
+    let mut at = 0;
+    for span in content.tokens() {
+        let range = span.range();
+        if at < range.start {
+            parts.push(MessagePart::Text(text[at..range.start].to_owned()));
+        }
+        at = range.end;
+        let id = span.token().id();
+        parts.push(if let Some(path) = id.strip_prefix(PATH) {
+            MessagePart::File(path.to_owned())
+        } else if let Some(path) = id.strip_prefix(FOLDER) {
+            MessagePart::Reference {
+                path: path.into(),
+                folder: true,
+            }
+        } else {
+            MessagePart::Reference {
+                path: id.strip_prefix(FILE).unwrap_or(id).into(),
+                folder: false,
+            }
+        });
+    }
+    if at < text.len() {
+        parts.push(MessagePart::Text(text[at..].to_owned()));
+    }
+    parts
+}
+
+/// The parts of a message as text with its pieces.
+fn content(parts: &[MessagePart]) -> InputContent {
+    let mut text = String::new();
+    let mut tokens = Vec::new();
+    for part in parts {
+        let token = match part {
+            MessagePart::Text(part) => {
+                text.push_str(part);
+                continue;
+            }
+            MessagePart::Reference { path, folder } => reference_token(path.as_str(), *folder),
+            MessagePart::File(path) => path_token(path),
+            MessagePart::Image(_) => continue,
+        };
+        let start = text.len();
+        text.push_str(token.text());
+        tokens.push((start..text.len(), token));
+    }
+    tokens
+        .into_iter()
+        .fold(InputContent::new(text), |content, (range, token)| {
+            // A path the input takes for no piece, such as one with a line break, is text.
+            content.clone().with_token(range, token).unwrap_or(content)
+        })
+}
+
+impl ChatView {
+    /// Does what needs a window: puts back what came back, names dropped files and sends
+    /// images that waited for the connection.
+    pub(super) fn settle_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let back = std::mem::take(&mut self.composer.back);
+        if !back.is_empty() {
+            for message in back {
+                self.composer.put(message, window, cx);
+            }
+            self.draft_changed(cx);
+        }
+        let files = std::mem::take(&mut self.composer.files);
+        if !files.is_empty() {
+            self.composer.input.update(cx, |input, cx| {
+                for path in files {
+                    let at = input.cursor();
+                    if input
+                        .replace_range_with_token(at..at, path_token(&path), window, cx)
+                        .is_err()
+                    {
+                        input.insert(path, window, cx);
+                    }
+                    input.insert(" ", window, cx);
+                }
+            });
+            self.draft_changed(cx);
+        }
+        let waiting: Vec<String> = self
+            .composer
+            .images
+            .iter()
+            .filter(|attached| matches!(attached.state, Upload::Waiting(_)))
+            .map(|attached| attached.image.id.clone())
+            .collect();
+        for id in waiting {
+            self.upload(id, cx);
+        }
+        let agent = self.facts.agent.label();
+        let placeholder: SharedString = match self.refused_by_text() {
+            Some((_, RequestKind::PlanReview { .. })) => t!("chat.composer.plan"),
+            Some(_) => t!("chat.composer.deny", agent = agent),
+            None if self.at_work() => t!("chat.composer.queue"),
+            None => t!("chat.composer.message", agent = agent),
+        }
+        .into();
+        if self.composer.placeholder != placeholder {
+            self.composer.placeholder = placeholder.clone();
+            self.composer.input.update(cx, |input, cx| {
+                input.set_placeholder(placeholder, window, cx)
+            });
+        }
+    }
+
+    /// Has the draft kept.
+    pub(super) fn draft_changed(&self, cx: &mut Context<Self>) {
+        let (owner, key, pane) = (self.owner.clone(), self.key, self.pane);
+        let draft = self.composer.draft(cx);
+        // Condr may be what is updating this view.
+        cx.defer(move |cx| {
+            let _ = owner.update(cx, |app, cx| app.keep_chat_draft(key, pane, draft, cx));
+        });
+    }
+
+    /// The model in use takes no images, and there are some.
+    fn images_refused(&self) -> bool {
+        !self.composer.images.is_empty()
+            && self
+                .current_model()
+                .is_some_and(|model| !model.takes_images)
+    }
+
+    /// Whether what is written can go now.
+    fn can_send(&self, cx: &App) -> bool {
+        self.can_write()
+            && self.composer.is_ready()
+            && !self.images_refused()
+            && !self.composer.is_empty(cx)
+    }
+
+    /// Sends what is written: as the answer to a permission request or a plan that waits,
+    /// else as a message, which steers the Turn under way when asked and possible.
+    pub(super) fn submit(&mut self, steer: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.can_send(cx) {
+            return;
+        }
+        let parts = self.composer.draft(cx);
+        let text = plain_text(&parts);
+        if self.open_menu_for(text.trim(), window, cx) {
+            self.composer.clear(window, cx);
+            self.draft_changed(cx);
+            return;
+        }
+        self.composer.clear(window, cx);
+        self.draft_changed(cx);
+        if let Some((id, kind)) = self.refused_by_text() {
+            let (id, plan) = (id.clone(), matches!(kind, RequestKind::PlanReview { .. }));
+            // Neither an image nor, where the CLI takes no reason, the text goes with the
+            // answer; there the refusal goes first and the message after it.
+            let with_reason = (plan || self.model.offer().abilities.deny_reason)
+                && !parts
+                    .iter()
+                    .any(|part| matches!(part, MessagePart::Image(_)));
+            let reason = with_reason.then_some(text);
+            self.answer(id, RequestAnswer::Deny { reason }, cx);
+            if !with_reason {
+                self.send(parts, false, cx);
+            }
+            return;
+        }
+        let steer = steer
+            && self.running_turn().is_some()
+            && self.model.offer().abilities.steer
+            && !self.is_command(&text);
+        self.send(parts, steer, cx);
+    }
+
+    fn interrupt(&mut self, cx: &mut Context<Self>) {
+        self.ask(ChatRequest::InterruptChat(actor(self.pane)), cx);
+    }
+
+    /// `Up` in an empty composer: the last queued message comes back, else the one sent
+    /// before what is here, further back each time.
+    fn recall(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let first_line = self.composer.input.read(cx).cursor_position().line == 0;
+        if !self.composer.is_empty(cx) && (self.composer.recalled.is_none() || !first_line) {
+            return false;
+        }
+        let mine = |sender: Option<&Sender>| sender.is_none_or(|sender| sender.is_user_in_app());
+        let queued = self
+            .model
+            .queue()
+            .messages
+            .iter()
+            .rev()
+            .find(|message| mine(Some(&message.sender)));
+        if let (true, None, Some(queued)) = (back, self.composer.recalled, queued) {
+            let id = queued.id;
+            return self.ask(
+                ChatRequest::TakeBackChatMessage(ChatMessageRef {
+                    pane: self.pane,
+                    id,
+                    by: BY,
+                }),
+                cx,
+            );
+        }
+        let at = match (self.composer.recalled, back) {
+            (None, true) => 0,
+            (Some(at), true) => at + 1,
+            (Some(at), false) if at > 0 => at - 1,
+            (Some(_), false) => {
+                self.composer.clear(window, cx);
+                return true;
+            }
+            (None, false) => return false,
+        };
+        let earlier = self
+            .model
+            .entries()
+            .iter()
+            .rev()
+            .filter_map(|entry| match &entry.content {
+                EntryContent::User(user)
+                    if entry.parent.is_none() && mine(user.sender.as_ref()) =>
+                {
+                    // The CLI holds its images, not the Device's uploads.
+                    let parts: Vec<MessagePart> = user
+                        .parts
+                        .iter()
+                        .filter(|part| !matches!(part, MessagePart::Image(_)))
+                        .cloned()
+                        .collect();
+                    (!plain_text(&parts).trim().is_empty()).then_some(parts)
+                }
+                _ => None,
+            })
+            .nth(at);
+        let Some(earlier) = earlier else {
+            return self.composer.recalled.is_some();
+        };
+        self.composer.clear(window, cx);
+        self.composer.put(earlier, window, cx);
+        self.composer.recalled = Some(at);
+        self.draft_changed(cx);
+        true
+    }
+
+    /// Takes in what is on the clipboard unless it is text the composer holds: images as
+    /// content, files by their paths, a long text as a file of its own.
+    fn paste(&mut self, item: &ClipboardItem, cx: &mut Context<Self>) -> bool {
+        let mut paths = Vec::new();
+        let mut images = Vec::new();
+        for entry in item.entries() {
+            match entry {
+                ClipboardEntry::ExternalPaths(files) => paths.extend_from_slice(files.paths()),
+                ClipboardEntry::Image(image) => images.push(image.bytes.clone()),
+                ClipboardEntry::String(_) => {}
+            }
+        }
+        if !paths.is_empty() {
+            self.take_files(paths, cx);
+            return true;
+        }
+        // A copied piece of a page or a sheet has a picture of itself beside its text.
+        if let Some(text) = item.text().filter(|text| !text.is_empty()) {
+            if text.len() <= MAX_PASTED_TEXT_BYTES {
+                return false;
+            }
+            self.paste_as_file(text, cx);
+            return true;
+        }
+        let pasted = !images.is_empty();
+        for image in images {
+            self.attach(Picture::Pasted(image), cx);
+        }
+        pasted
+    }
+
+    /// Files dropped, pasted or picked, which Condr sorts: it knows whether their Device has
+    /// them, and hands the images back here.
+    pub(super) fn take_files(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+        let (owner, key, pane) = (self.owner.clone(), self.key, self.pane);
+        cx.defer(move |cx| {
+            let _ = owner.update(cx, |app, cx| app.drop_files_on_pane(key, pane, paths, cx));
+        });
+    }
+
+    /// Names files of the Device where the cursor is.
+    pub(in crate::app) fn insert_files(&mut self, paths: &[String], cx: &mut Context<Self>) {
+        self.composer.files.extend_from_slice(paths);
+        cx.notify();
+    }
+
+    /// Puts a long pasted text into the Workspace's drops directory, on this machine too:
+    /// Claude asks before it reads outside its own directory.
+    fn paste_as_file(&mut self, text: String, cx: &mut Context<Self>) {
+        let Some(link) = self.image_link(cx) else {
+            let _ = self.owner.update(cx, |app, cx| {
+                app.report_error(t!("chat.composer.paste_not_connected"), cx)
+            });
+            return;
+        };
+        self.composer.pasting += 1;
+        let (workspace, root) = (self.facts.workspace, self.facts.root.clone());
+        cx.spawn(async move |this, cx| {
+            let placed = cx
+                .background_spawn(async move {
+                    // Its name is the one it gets on the Device.
+                    let directory =
+                        std::env::temp_dir().join(format!("condr-{}", uuid::Uuid::now_v7()));
+                    let file = directory.join("pasted-text.txt");
+                    let placed = std::fs::create_dir(&directory)
+                        .and_then(|()| std::fs::write(&file, text))
+                        .map_err(|error| error.to_string())
+                        .and_then(|()| {
+                            condr_client::drop_file(
+                                link.open()?,
+                                &file,
+                                workspace,
+                                &condr_client::TransferCancel::default(),
+                                |_, _| {},
+                            )
+                            .map_err(|failure| failure.detail)
+                        });
+                    let _ = std::fs::remove_dir_all(&directory);
+                    placed
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.composer.pasting -= 1;
+                match placed {
+                    Ok(placed) => {
+                        let path = condr_core::absolute_path(&root, &placed);
+                        this.insert_files(&[path.to_string_lossy().into_owned()], cx);
+                    }
+                    Err(error) => {
+                        let _ = this.owner.update(cx, |app, cx| {
+                            app.report_error(t!("chat.composer.paste_failed", reason = error), cx)
+                        });
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Adds an image to the message, or says why it cannot be one.
+    pub(super) fn attach(&mut self, picture: Picture, cx: &mut Context<Self>) {
+        let id = uuid::Uuid::now_v7().to_string();
+        let name = match &picture {
+            Picture::File(path) => path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned()),
+            Picture::Pasted(_) => None,
+        };
+        self.composer.images.push(Attached {
+            image: ChatImage {
+                id: id.clone(),
+                mime: String::new(),
+                name: name.clone(),
+                bytes: 0,
+            },
+            state: Upload::Reading,
+        });
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let prepared = cx
+                .background_spawn(async move {
+                    let file = match picture {
+                        Picture::Pasted(file) => file,
+                        Picture::File(path) => {
+                            let size = std::fs::metadata(&path)
+                                .map_err(|_| Refused::Unreadable)?
+                                .len();
+                            if size > MAX_READ_BYTES {
+                                return Err(Refused::TooLarge);
+                            }
+                            std::fs::read(&path).map_err(|_| Refused::Unreadable)?
+                        }
+                    };
+                    prepare(file)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                let Some(at) = this
+                    .composer
+                    .images
+                    .iter()
+                    .position(|attached| attached.image.id == id)
+                else {
+                    return;
+                };
+                match prepared {
+                    Ok(prepared) => {
+                        let file = Arc::new(prepared.file);
+                        this.images
+                            .put(id.clone(), Arc::clone(&file), prepared.thumb);
+                        let attached = &mut this.composer.images[at];
+                        attached.image.mime = prepared.mime.into();
+                        attached.image.bytes = file.len() as u64;
+                        attached.state = Upload::Waiting(file);
+                        this.upload(id, cx);
+                        this.draft_changed(cx);
+                    }
+                    Err(refused) => {
+                        this.composer.images.remove(at);
+                        let name = name.unwrap_or_else(|| t!("chat.image.unnamed").into_owned());
+                        let error = match refused {
+                            Refused::Unreadable => t!("chat.image.unreadable", name = name),
+                            Refused::TooLarge => t!("chat.image.too_large", name = name),
+                        };
+                        let _ = this.owner.update(cx, |app, cx| app.report_error(error, cx));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn attached(&mut self, id: &str) -> Option<&mut Attached> {
+        self.composer
+            .images
+            .iter_mut()
+            .find(|attached| attached.image.id == id)
+    }
+
+    /// Sends an image to the Device, which its message will name by `id`.
+    fn upload(&mut self, id: String, cx: &mut Context<Self>) {
+        let Some(link) = self.image_link(cx) else {
+            return;
+        };
+        let pane = self.pane;
+        let Some(attached) = self.attached(&id) else {
+            return;
+        };
+        let file = match &attached.state {
+            Upload::Waiting(file) | Upload::Failed(file, _) => Arc::clone(file),
+            _ => return,
+        };
+        attached.state = Upload::Going;
+        cx.spawn(async move |this, cx| {
+            let (going, asked) = (Arc::clone(&file), id.clone());
+            let sent = cx
+                .background_spawn(async move {
+                    condr_client::upload_chat_image(link.open()?, pane, asked, &going)
+                        .map_err(|failure| failure.detail)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(attached) = this.attached(&id) {
+                    attached.state = match sent {
+                        Ok(()) => Upload::There,
+                        Err(error) => Upload::Failed(file, error.into()),
+                    };
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// The images of the message, each a tile that can be opened and taken away.
+    fn render_attached(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.composer.images.is_empty() {
+            return None;
+        }
+        let refused = self.images_refused();
+        let shown: Vec<_> = self
+            .composer
+            .images
+            .iter()
+            .map(|attached| {
+                let (status, reason) = match &attached.state {
+                    Upload::Reading | Upload::Waiting(_) => (AttachmentStatus::Pending, None),
+                    Upload::Going => (AttachmentStatus::Uploading, None),
+                    // One of an old draft may be gone from the Device by now.
+                    Upload::There if self.images.has_failed(&attached.image.id) => {
+                        (AttachmentStatus::Failed, Some(t!("chat.image.gone").into()))
+                    }
+                    Upload::There => (AttachmentStatus::Complete, None),
+                    Upload::Failed(_, reason) => (AttachmentStatus::Failed, Some(reason.clone())),
+                };
+                let again = matches!(attached.state, Upload::Failed(..));
+                (attached.image.clone(), status, reason, again)
+            })
+            .collect();
+        let tiles: Vec<AnyElement> = shown
+            .into_iter()
+            .map(|(image, status, reason, again)| {
+                let picture = self.thumb(&image.id, cx);
+                let name = super::images::image_name(&image);
+                let id = image.id;
+                let (open, retry, remove) = (id.clone(), id.clone(), id.clone());
+                Attachment::new()
+                    .id(SharedString::from(format!("chat-attached-{id}")))
+                    .small()
+                    .axis(Axis::Vertical)
+                    .status(status)
+                    .media(match picture {
+                        Some(picture) => AttachmentMedia::new().src(ImageSource::Render(picture)),
+                        None => AttachmentMedia::new().child(Icon::new(Glyph::Image)),
+                    })
+                    .when(refused, |this| this.border_color(cx.theme().warning))
+                    .tooltip(reason.unwrap_or_else(|| name.clone()))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.open_image(open.clone(), name.clone(), window, cx)
+                    }))
+                    .when(again, |this| {
+                        this.on_retry(cx.listener(move |this, _, _, cx| {
+                            this.upload(retry.clone(), cx);
+                            cx.notify();
+                        }))
+                    })
+                    .on_remove(cx.listener(move |this, _, _, cx| {
+                        this.composer
+                            .images
+                            .retain(|attached| attached.image.id != remove);
+                        this.draft_changed(cx);
+                        cx.notify();
+                    }))
+                    .into_any_element()
+            })
+            .collect();
+        Some(
+            v_flex()
+                .debug_selector(|| "chat-attached".into())
+                .px_2p5()
+                .pt_2p5()
+                .gap_1p5()
+                .child(h_flex().flex_wrap().gap_2().children(tiles))
+                .when(refused, |this| {
+                    this.child(
+                        div()
+                            .debug_selector(|| "chat-no-images".into())
+                            .text_xs()
+                            .text_color(cx.theme().warning)
+                            .child(t!("chat.image.model_takes_none")),
+                    )
+                })
+                .into_any_element(),
+        )
+    }
+
+    /// The frame the message is written in.
+    pub(super) fn render_composer(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let running = self.at_work();
+        let ready = self.can_send(cx);
+        let attached = self.render_attached(cx);
+        let completion = self.render_completion(cx);
+        let add = self.render_add(cx);
+        let input = &self.composer.input;
+        let focused = input.focus_handle(cx).is_focused(window);
+        let theme = cx.theme();
+        let view = cx.weak_entity();
+        let button = if running {
+            Button::new("chat-interrupt")
+                .debug_selector(|| "chat-interrupt".into())
+                .child(div().size(px(10.)).rounded(px(2.)).bg(theme.foreground))
+                .tooltip(t!("chat.composer.interrupt"))
+                .accessibility_label(t!("chat.composer.interrupt"))
+                .on_click(cx.listener(|this, _, _, cx| this.interrupt(cx)))
+        } else {
+            Button::new("chat-send")
+                .debug_selector(|| "chat-send".into())
+                .primary()
+                .icon(Icon::new(Glyph::ArrowUp))
+                .disabled(!ready)
+                .tooltip(t!("chat.composer.send"))
+                .accessibility_label(t!("chat.composer.send"))
+                .on_click(cx.listener(|this, _, window, cx| this.submit(false, window, cx)))
+        };
+        v_flex()
+            .debug_selector(|| "chat-composer".into())
+            .relative()
+            .w_full()
+            .min_w_0()
+            .border_1()
+            .border_color(if focused { theme.ring } else { theme.border })
+            .rounded(px(10.))
+            .bg(theme.background)
+            .capture_action(cx.listener(|this, _: &MoveUp, window, cx| {
+                if this.move_completion(false, cx) || this.recall(true, window, cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .capture_action(cx.listener(|this, _: &MoveDown, window, cx| {
+                if this.move_completion(true, cx) || this.recall(false, window, cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .capture_action(cx.listener(|this, enter: &Enter, window, cx| {
+                if !enter.secondary && !enter.shift && this.take_completion(window, cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            // What sends is done with here; the input lets go of the key.
+            .on_action(|_: &Enter, _, _| {})
+            .capture_action(cx.listener(|this, _: &IndentInline, window, cx| {
+                if this.take_completion(window, cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .capture_action(cx.listener(|this, _: &Escape, _, cx| {
+                if this.composer.completion.take().is_some() {
+                    cx.stop_propagation();
+                    cx.notify();
+                } else if this.at_work() && !this.composer.input.read(cx).is_composing() {
+                    cx.stop_propagation();
+                    this.interrupt(cx);
+                }
+            }))
+            .children(attached)
+            .child(
+                h_flex()
+                    .w_full()
+                    .min_w_0()
+                    .items_end()
+                    .gap_1()
+                    .p_1()
+                    .child(add)
+                    .child(
+                        div().flex_1().min_w_0().child(
+                            Textarea::new(input)
+                                .appearance(false)
+                                .bordered(false)
+                                .aria_label(self.composer.placeholder.clone())
+                                .on_paste(move |item, _, cx| {
+                                    view.update(cx, |this, cx| this.paste(item, cx))
+                                        .unwrap_or(false)
+                                }),
+                        ),
+                    )
+                    .child(button.flex_none()),
+            )
+            .children(completion)
+            .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // Not `super::*`: GPUI's own `test` attribute would shadow the standard one.
+    use super::{content, parts};
+    use condr_core::chat::MessagePart;
+
+    #[test]
+    fn a_draft_is_read_back_as_it_was_written() {
+        let draft = vec![
+            MessagePart::Text("compare ".into()),
+            MessagePart::Reference {
+                path: "src/app.rs".into(),
+                folder: false,
+            },
+            MessagePart::Text(" and ".into()),
+            MessagePart::Reference {
+                path: "docs".into(),
+                folder: true,
+            },
+            MessagePart::Text(" with\n".into()),
+            MessagePart::File("/tmp/a b.txt".into()),
+        ];
+        let written = content(&draft);
+        assert_eq!(
+            written.text().as_ref(),
+            "compare @src/app.rs and @docs with\n/tmp/a b.txt"
+        );
+        assert_eq!(parts(&written), draft);
+    }
+
+    #[test]
+    fn an_at_sign_typed_by_hand_is_text() {
+        let typed = content(&[MessagePart::Text("ask @someone".into())]);
+        assert_eq!(parts(&typed), [MessagePart::Text("ask @someone".into())]);
+    }
+
+    #[test]
+    fn a_path_that_cannot_be_a_piece_stays_in_the_text() {
+        let odd = content(&[MessagePart::File("/tmp/a\nb".into())]);
+        assert_eq!(parts(&odd), [MessagePart::Text("/tmp/a\nb".into())]);
+    }
+}

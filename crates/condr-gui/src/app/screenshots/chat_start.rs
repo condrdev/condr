@@ -36,7 +36,7 @@ pub(super) fn run(
     };
     let supported = |cx: &mut VisualTestAppContext, supported: bool| {
         update(cx, window, view, move |this, _, cx| {
-            this.connection_mut(1).unwrap().new_chats.supported = supported;
+            this.connection_mut(1).unwrap().chats.supported = supported;
             cx.notify();
         });
     };

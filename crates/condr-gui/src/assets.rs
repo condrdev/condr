@@ -134,6 +134,23 @@ gpui_kit::assets::icon_assets!(
         MemoryStick,
         Gpu,
         HardDrive,
+        // A Chat's steps, messages and composer (ADR 0115).
+        AtSign,
+        Brain,
+        Circle,
+        CircleQuestionMark,
+        CornerDownRight,
+        Image,
+        ImageOff,
+        ListTodo,
+        MessageCircleQuestionMark,
+        MessageSquare,
+        Paperclip,
+        Puzzle,
+        SquareSlash,
+        Terminal,
+        Wrench,
+        X,
     ]
 );
 

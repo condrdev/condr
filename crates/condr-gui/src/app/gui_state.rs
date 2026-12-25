@@ -4,14 +4,15 @@
 //! the platform state directory, rewritten whole after every change with a debounce.
 
 use super::*;
+use condr_core::chat::MessagePart;
 use prost::Message as _;
 use std::fs;
 use std::path::Path;
 
 pub(super) const STATE_FILE_NAME: &str = "condr-gui.state";
 pub(super) const STATE_SAVE_DEBOUNCE: Duration = Duration::from_millis(500);
-/// Far above any real state; a file past it is someone else's.
-const MAX_STATE_BYTES: usize = 1024 * 1024;
+/// Far above any real state, the Chats' drafts included; a file past it is someone else's.
+const MAX_STATE_BYTES: usize = 8 * 1024 * 1024;
 
 /// What startup read: where the file is, and what it said. A `None` path never writes.
 #[derive(Clone, Debug, Default)]
@@ -99,6 +100,8 @@ pub(super) struct ServerState {
     /// The run configuration the Run widget last picked, by the repository's Root
     /// (ADR 0088).
     pub run_selections: HashMap<PathBuf, String>,
+    /// What is written in each Chat and not sent yet (ADR 0115).
+    pub drafts: HashMap<PaneId, Vec<MessagePart>>,
 }
 
 impl ServerState {
@@ -108,6 +111,7 @@ impl ServerState {
             view_workspace: connection.view_workspace,
             workspaces: connection.workspace_views.clone(),
             folded: connection.folded,
+            drafts: connection.chats.drafts.clone(),
             ..remembered.cloned().unwrap_or_default()
         }
     }
@@ -136,6 +140,18 @@ impl ServerState {
                 against_base: saved.against_base || view.against_base,
                 ..*saved
             };
+        }
+        for (pane_id, draft) in &self.drafts {
+            if session
+                .pane(*pane_id)
+                .is_some_and(|pane| pane.chat().is_some())
+            {
+                connection
+                    .chats
+                    .drafts
+                    .entry(*pane_id)
+                    .or_insert_with(|| draft.clone());
+            }
         }
         if let Some(workspace_id) = self.view_workspace {
             connection.set_view(workspace_id, None);
@@ -312,8 +328,9 @@ mod wire {
         DetachedWindowState, RightSidebarView, SavedScope, Sidebars, TasksWindowState, WindowRect,
         WindowState,
     };
+    use condr_core::chat::{ChatImage, MessagePart};
     use condr_core::protocol::ServerId;
-    use condr_core::{AgentKind, TabId, WorkspaceId};
+    use condr_core::{AgentKind, PaneId, TabId, WorkspaceId};
     use gpui_kit::px;
     use std::collections::HashMap;
 
@@ -474,6 +491,74 @@ mod wire {
         worktree_locations: HashMap<String, String>,
         #[prost(map = "string, string", tag = "5")]
         run_selections: HashMap<String, String>,
+        /// By Pane.
+        #[prost(map = "uint64, message", tag = "6")]
+        drafts: HashMap<u64, Draft>,
+    }
+
+    /// A message being written in a Chat (ADR 0115).
+    #[derive(Clone, PartialEq, prost::Message)]
+    struct Draft {
+        #[prost(message, repeated, tag = "1")]
+        parts: Vec<DraftPart>,
+    }
+
+    /// `kind` 1 text, 2 a file and 3 a folder of the Workspace, 4 a file of the Device, 5 an
+    /// image by its id; `text` is what it says or names.
+    #[derive(Clone, PartialEq, prost::Message)]
+    struct DraftPart {
+        #[prost(uint32, tag = "1")]
+        kind: u32,
+        #[prost(string, tag = "2")]
+        text: String,
+        #[prost(string, optional, tag = "3")]
+        image_mime: Option<String>,
+        #[prost(string, optional, tag = "4")]
+        image_name: Option<String>,
+        #[prost(uint64, optional, tag = "5")]
+        image_bytes: Option<u64>,
+    }
+
+    fn part_to_wire(part: &MessagePart) -> DraftPart {
+        let (kind, text) = match part {
+            MessagePart::Text(text) => (1, text.clone()),
+            MessagePart::Reference { path, folder } => {
+                (if *folder { 3 } else { 2 }, path.to_string())
+            }
+            MessagePart::File(path) => (4, path.clone()),
+            MessagePart::Image(image) => {
+                return DraftPart {
+                    kind: 5,
+                    text: image.id.clone(),
+                    image_mime: Some(image.mime.clone()),
+                    image_name: image.name.clone(),
+                    image_bytes: Some(image.bytes),
+                };
+            }
+        };
+        DraftPart {
+            kind,
+            text,
+            ..DraftPart::default()
+        }
+    }
+
+    fn part_from_wire(part: DraftPart) -> Option<MessagePart> {
+        Some(match part.kind {
+            1 => MessagePart::Text(part.text),
+            2 | 3 => MessagePart::Reference {
+                path: part.text.into(),
+                folder: part.kind == 3,
+            },
+            4 => MessagePart::File(part.text),
+            5 => MessagePart::Image(ChatImage {
+                id: part.text,
+                mime: part.image_mime?,
+                name: part.image_name,
+                bytes: part.image_bytes.unwrap_or_default(),
+            }),
+            _ => return None,
+        })
     }
 
     /// `right_sidebar_view` 1 Changes, 2 Files, 3 Git History.
@@ -596,6 +681,14 @@ mod wire {
                                 .iter()
                                 .map(|(repository, name)| {
                                     (repository.to_string_lossy().into_owned(), name.clone())
+                                })
+                                .collect(),
+                            drafts: state
+                                .drafts
+                                .iter()
+                                .map(|(pane, parts)| {
+                                    let parts = parts.iter().map(part_to_wire).collect();
+                                    (pane.as_u64(), Draft { parts })
                                 })
                                 .collect(),
                         };
@@ -734,6 +827,14 @@ mod wire {
                                 .into_iter()
                                 .map(|(repository, name)| {
                                     (std::path::PathBuf::from(repository), name)
+                                })
+                                .collect(),
+                            drafts: state
+                                .drafts
+                                .into_iter()
+                                .map(|(pane, draft)| {
+                                    let parts = draft.parts.into_iter().filter_map(part_from_wire);
+                                    (PaneId::from_u64(pane), parts.collect())
                                 })
                                 .collect(),
                         };
@@ -975,8 +1076,9 @@ mod tests {
         TasksWindowState, WindowRect, WindowState, on_a_display,
     };
     use crate::app::right_sidebar::RightSidebarView;
+    use condr_core::chat::{ChatImage, MessagePart};
     use condr_core::protocol::ServerId;
-    use condr_core::{TabId, WorkspaceId};
+    use condr_core::{PaneId, TabId, WorkspaceId};
     use gpui_kit::{Bounds, point, px, size};
     use std::collections::HashMap;
     use std::fs;
@@ -1077,6 +1179,27 @@ mod tests {
                 run_selections: HashMap::from([(
                     std::path::PathBuf::from("/src/api"),
                     "dev".to_owned(),
+                )]),
+                drafts: HashMap::from([(
+                    PaneId::from_u64(12),
+                    vec![
+                        MessagePart::Image(ChatImage {
+                            id: "0197".into(),
+                            mime: "image/png".into(),
+                            name: Some("a.png".into()),
+                            bytes: 9,
+                        }),
+                        MessagePart::Text("see ".into()),
+                        MessagePart::Reference {
+                            path: "docs".into(),
+                            folder: true,
+                        },
+                        MessagePart::Reference {
+                            path: "src/a.rs".into(),
+                            folder: false,
+                        },
+                        MessagePart::File("/tmp/a.txt".into()),
+                    ],
                 )]),
             },
         );
