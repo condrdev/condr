@@ -35,7 +35,10 @@ pub use agent::{
     hooks as agent_hooks, skill as agent_skill,
 };
 #[cfg(feature = "runtime")]
-pub use agent::{ProcessInfo, identify_agent_among, identify_agent_process};
+pub use agent::{
+    ProcessIdentity, ProcessInfo, end_left_behind, identify_agent_among, identify_agent_process,
+    shared_server_runs,
+};
 pub use clone::{
     DirectoryNameError, MAX_CLONE_URL_BYTES, clone_directory_name, validate_clone_url,
     validate_directory_name,
@@ -78,7 +81,7 @@ pub use paths::{
     config_directory, data_directory, log_directory, runtime_directory, state_directory,
 };
 #[cfg(feature = "runtime")]
-pub use process_tree::{ProcessIdentity, ProcessTree, end_left_behind, shared_server_runs};
+pub use process_tree::ProcessTree;
 pub use protocol::RunConfiguration;
 #[cfg(feature = "runtime")]
 pub use repository_commands::{COMMANDS_FILE, RepositoryCommands, commands_root};

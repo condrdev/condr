@@ -13,6 +13,8 @@ mod copilot;
 mod cursor;
 mod detector;
 pub mod discovery;
+#[cfg(feature = "runtime")]
+mod ending;
 mod event;
 mod goose;
 mod grok;
@@ -39,6 +41,10 @@ use std::time::{Duration, Instant};
 #[cfg(feature = "runtime")]
 pub(crate) use detector::AGENT_POLL_INTERVAL;
 pub use detector::{AgentDetector, AgentPublish, ProcessProbeResult};
+#[cfg(feature = "runtime")]
+pub use ending::{ProcessIdentity, end_left_behind, shared_server_runs};
+#[cfg(all(feature = "runtime", unix))]
+pub(crate) use ending::{record_family, runs};
 #[cfg(feature = "runtime")]
 pub(crate) use event::{AGENT_EVENT_OSC_PREFIX, MAX_AGENT_EVENT_BYTES};
 pub use event::{AgentEvent, AgentEventKind, bound_detail};

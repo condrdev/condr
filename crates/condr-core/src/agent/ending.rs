@@ -3,14 +3,14 @@
 //! when their agent is killed, though each takes them along when it is asked to end.
 
 use std::io;
-use std::path::Path;
 use std::time::{Duration, Instant};
 
 #[cfg(unix)]
 use sysinfo::Signal;
 use sysinfo::{Pid, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, System, UpdateKind};
 
-use super::*;
+use super::codex::runs_shared_server;
+use crate::process_tree::*;
 
 /// How long processes get to be gone after a kill, which none can refuse.
 const KILL_GRACE: Duration = Duration::from_secs(2);
@@ -197,8 +197,8 @@ pub(crate) fn record_family(table: &System, family: &mut Vec<OwnedProcess>) {
     }
 }
 
-/// Whether it is the server all of the user's Codex terminals share, or what keeps that up to
-/// date: the first terminal started it, and it goes on for the others (ADR 0115).
+/// Whether it is a server an Agent's terminals share, which goes on for the others: it leads
+/// a session of its own.
 fn is_shared_server(pid: Pid) -> bool {
     #[cfg(unix)]
     {
@@ -213,16 +213,9 @@ fn is_shared_server(pid: Pid) -> bool {
         true,
         ProcessRefreshKind::nothing().with_cmd(UpdateKind::Always),
     );
-    system.process(pid).is_some_and(|process| {
-        let has = |wanted: &str| process.cmd().iter().any(|arg| arg == wanted);
-        let program = process
-            .cmd()
-            .first()
-            .and_then(|arg| Path::new(arg).file_stem());
-        program.is_some_and(|name| name == "codex")
-            && has("app-server")
-            && (has("--listen") || has("daemon"))
-    })
+    system
+        .process(pid)
+        .is_some_and(|process| runs_shared_server(process.cmd()))
 }
 
 /// Whether Codex's terminals share a server now.
@@ -270,7 +263,7 @@ mod tests {
         std::thread::sleep(Duration::from_secs(60));
     }
 
-    const FIXTURE: &str = "process_tree::ending::tests::agent_fixture";
+    const FIXTURE: &str = "agent::ending::tests::agent_fixture";
 
     fn fixture(role: &str, file: &Path) -> Command {
         let mut command = Command::new(std::env::current_exe().unwrap());

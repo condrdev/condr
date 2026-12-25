@@ -54,6 +54,19 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
     skills: SkillsFolder::Shared,
 };
 
+/// Whether `command` is the server all of the user's Codex terminals share, or what keeps
+/// that up to date: the first terminal started it, and it goes on for the others (ADR 0115).
+#[cfg(feature = "runtime")]
+pub(super) fn runs_shared_server(command: &[std::ffi::OsString]) -> bool {
+    let has = |wanted: &str| command.iter().any(|arg| arg == wanted);
+    let program = command.first().map(std::path::Path::new);
+    program
+        .and_then(|program| program.file_stem())
+        .is_some_and(|name| name == SPEC.executable)
+        && has("app-server")
+        && (has("--listen") || has("daemon"))
+}
+
 const HOOKS: &[HookEntry] = &[
     entry("SessionStart", AgentEventKind::SessionStart),
     entry("UserPromptSubmit", AgentEventKind::PromptSubmit),
@@ -92,5 +105,26 @@ fn enable_hooks() -> Result<(), String> {
         Err(error) => Err(format!(
             "could not run codex to enable hooks: {error}; {hint}"
         )),
+    }
+}
+
+#[cfg(all(test, feature = "runtime"))]
+mod tests {
+    use super::runs_shared_server;
+
+    #[test]
+    fn the_shared_server_is_told_from_a_chats_and_a_terminal() {
+        let runs = |line: &str| {
+            let command: Vec<_> = line.split(' ').map(Into::into).collect();
+            runs_shared_server(&command)
+        };
+        assert!(runs(
+            "/opt/codex app-server --listen unix:///tmp/codex.sock"
+        ));
+        assert!(runs("codex app-server daemon run"));
+        assert!(!runs("codex app-server"), "a Chat's own");
+        assert!(!runs("codex resume --no-daemon abc"));
+        assert!(!runs("node app-server --listen 80"));
+        assert!(!runs_shared_server(&[]));
     }
 }

@@ -24,6 +24,8 @@ pub(super) use crate::agent::{
     KNOWN_SHELLS, MAX_AGENT_EVENT_BYTES, ProcessInfo, ProcessProbeResult, ProgramStatus,
     identify_agent_process,
 };
+#[cfg(unix)]
+pub(super) use crate::agent::{record_family, runs};
 pub(super) use crate::process_tree::*;
 pub(super) use crate::{AgentKind, AgentSnapshot, PaneId};
 #[cfg(unix)]
