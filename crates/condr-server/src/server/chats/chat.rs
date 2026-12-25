@@ -5,8 +5,9 @@
 
 mod queue;
 
-use super::adapter::Conversation as Which;
-use super::adapter::{Adapter, Event, Message, Output, Part, RecordRead, Settings, Start};
+use super::adapter::{
+    Adapter, Event, Message, Output, Part, RecordRead, Settings, Start, StartFrom,
+};
 use super::requests;
 use super::stored::{MessageRow, MessageState, TurnRow};
 use super::talk::{Actors, Talk, merge, message_entry};
@@ -210,7 +211,7 @@ pub(super) struct Chat {
     model: Changed,
     effort: Changed,
     /// Changed while no process could be told.
-    untold: Settings,
+    unsent_settings: Settings,
     /// `talk` holds the conversation, or there is none.
     loaded: bool,
     /// The conversation as the process tells it, until it is all there.
@@ -276,7 +277,7 @@ impl Chat {
             mode: changed(&content.mode),
             model: changed(&content.model),
             effort: changed(&content.effort),
-            untold: Settings::default(),
+            unsent_settings: Settings::default(),
             loaded: content.session_id.is_none(),
             loading: None,
             unreadable: None,
@@ -584,12 +585,12 @@ impl Chat {
         self.process = Process::Starting;
         self.problem = None;
         self.loud = true;
-        self.untold = Settings::default();
+        self.unsent_settings = Settings::default();
         self.busy = self.now.awake;
         self.consented = consent;
         let conversation = match &self.session {
-            Some(session) => Which::Resume(session.clone()),
-            None => Which::New(uuid::Uuid::new_v4().to_string()),
+            Some(session) => StartFrom::Resume(session.clone()),
+            None => StartFrom::New(uuid::Uuid::new_v4().to_string()),
         };
         for changed in [&mut self.mode, &mut self.model, &mut self.effort] {
             changed.taken = false;
@@ -867,9 +868,9 @@ impl Chat {
         running.ready = true;
         self.problem = None;
         self.busy = self.now.awake;
-        let untold = std::mem::take(&mut self.untold);
-        if untold != Settings::default() {
-            self.drive(|adapter, out| adapter.change(&untold, out));
+        let unsent_settings = std::mem::take(&mut self.unsent_settings);
+        if unsent_settings != Settings::default() {
+            self.drive(|adapter, out| adapter.change(&unsent_settings, out));
         }
         for (request, answer) in std::mem::take(&mut self.unanswered) {
             self.tell_answer(&request, &answer);
@@ -1957,7 +1958,7 @@ impl Chat {
             self.drive(|adapter, out| adapter.change(&settings, out));
         } else {
             merge(&mut self.talk.reported, settings.clone());
-            merge(&mut self.untold, settings);
+            merge(&mut self.unsent_settings, settings);
         }
         Ok(())
     }
@@ -2003,7 +2004,7 @@ impl Chat {
         self.unreadable = None;
         self.unsaid.clear();
         self.problem = None;
-        self.untold = Settings::default();
+        self.unsent_settings = Settings::default();
         self.queue.show_again();
         self.loud = true;
         self.wake();

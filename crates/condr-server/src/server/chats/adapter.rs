@@ -82,7 +82,7 @@ pub(in crate::server) enum RecordRead {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(in crate::server) struct Start {
     pub directory: PathBuf,
-    pub conversation: Conversation,
+    pub conversation: StartFrom,
     /// The Server has not read the conversation, so an adapter whose [`Protocol::record`]
     /// says `AskProcess` emits it.
     pub load: bool,
@@ -90,8 +90,9 @@ pub(in crate::server) struct Start {
     pub settings: Settings,
 }
 
+/// The conversation a process has from its start.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(in crate::server) enum Conversation {
+pub(in crate::server) enum StartFrom {
     /// A new one. The id is one Condr made, for a CLI that takes it.
     New(String),
     Resume(String),

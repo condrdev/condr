@@ -19,8 +19,7 @@ use self::requests::Asked;
 use self::settings::{InUse, Setting};
 use self::transcript::Transcript;
 use super::adapter::{
-    Adapter, Conversation, Event, Message, Output, Part, Past, Protocol, RecordRead, Settings,
-    Start,
+    Adapter, Event, Message, Output, Part, Past, Protocol, RecordRead, Settings, Start, StartFrom,
 };
 use super::entries::text;
 use super::one_off::Runs;
@@ -284,8 +283,8 @@ impl Client {
             "mcpServers": [],
         });
         let method = match self.start.conversation.clone() {
-            Conversation::New(_) => "session/new",
-            Conversation::Resume(session) => {
+            StartFrom::New(_) => "session/new",
+            StartFrom::Resume(session) => {
                 params["sessionId"] = session.clone().into();
                 self.transcript.session = Some(session);
                 if self.start.load && loads {
@@ -627,7 +626,7 @@ impl Client {
         let code = error["code"].as_i64();
         let kind = if code == Some(SIGN_IN) {
             ChatProblemKind::NotSignedIn
-        } else if matches!(self.start.conversation, Conversation::Resume(_))
+        } else if matches!(self.start.conversation, StartFrom::Resume(_))
             && (code == Some(NOT_FOUND) || error.to_string().contains(self.spec.gone))
         {
             ChatProblemKind::ConversationGone

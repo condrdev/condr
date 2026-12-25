@@ -833,7 +833,7 @@ fn a_key_or_another_provider_is_a_sign_in() {
 #[test]
 fn why_a_process_ended() {
     let start = || {
-        let conversation = adapter::Conversation::Resume(SESSION.to_owned());
+        let conversation = adapter::StartFrom::Resume(SESSION.to_owned());
         Live::start(&Claude::default(), conversation, Settings::default())
     };
     let ended = |stderr: &str| start().adapter.ended(stderr).expect("a problem");

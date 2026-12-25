@@ -20,8 +20,7 @@ use self::requests::Asked;
 use self::settings::InUse;
 use self::transcript::{CARRY_OUT, Transcript};
 use super::adapter::{
-    Adapter, Conversation, Event, Message, Output, Part, Past, Protocol, RecordRead, Settings,
-    Start,
+    Adapter, Event, Message, Output, Part, Past, Protocol, RecordRead, Settings, Start, StartFrom,
 };
 use super::one_off::Runs;
 use condr_core::chat::{
@@ -427,16 +426,16 @@ impl AppServer {
             return self.stop(ChatProblem::new(ChatProblemKind::FolderNotTrusted, ""), out);
         }
         match self.start.conversation.clone() {
-            Conversation::Resume(thread) if self.start.load => {
+            StartFrom::Resume(thread) if self.start.load => {
                 let (history, (method, params)) = History::new(thread);
                 self.history = Some(history);
                 self.call(method, params, Awaited::History, out);
             }
-            Conversation::Resume(thread) => {
+            StartFrom::Resume(thread) => {
                 let params = json!({ "threadId": thread, "excludeTurns": true });
                 self.call("thread/resume", params, Awaited::Open, out);
             }
-            Conversation::New(_) => {
+            StartFrom::New(_) => {
                 let params = json!({ "cwd": self.start.directory.to_string_lossy() });
                 self.call("thread/start", params, Awaited::Open, out);
             }
@@ -449,7 +448,7 @@ impl AppServer {
             self.transcript.roots.0.push(opened.thread.cwd.clone());
         }
         self.thread = Some(thread);
-        if matches!(self.start.conversation, Conversation::Resume(_)) {
+        if matches!(self.start.conversation, StartFrom::Resume(_)) {
             self.tell(out);
         }
         self.in_use.opened(&opened);

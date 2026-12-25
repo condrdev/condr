@@ -1,3 +1,4 @@
+use super::super::adapter::StartFrom as Which;
 use super::super::fake::FakeAdapter;
 use super::*;
 use condr_core::chat::{MAX_QUEUED_MESSAGES, QueuedMessage, RequestOutcome, TurnOutcome};

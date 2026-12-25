@@ -7,7 +7,7 @@ mod by_hand;
 mod process;
 mod scenarios;
 
-use super::super::adapter::{Adapter as _, Conversation as Which, Event, Message, Output, Part};
+use super::super::adapter::{Adapter as _, Event, Message, Output, Part, StartFrom as Which};
 use super::super::adapter::{Settings, Start};
 use super::super::kept::{Kept, line};
 use super::Client;

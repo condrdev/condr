@@ -2,8 +2,7 @@
 //! lines of JSON that name an [`Event`] each, and is told what an [`Adapter`] is asked.
 
 use super::adapter::{
-    Adapter, Conversation, Event, Message, Output, Part, Past, Protocol, RecordRead, Settings,
-    Start,
+    Adapter, Event, Message, Output, Part, Past, Protocol, RecordRead, Settings, Start, StartFrom,
 };
 use condr_core::AgentSpec;
 use condr_core::chat::{
@@ -125,8 +124,8 @@ impl Adapter for FakeAdapter {
 
     fn begin(&mut self, out: &mut Output) {
         let conversation = match &self.start.conversation {
-            Conversation::New(id) => json!({"new": id}),
-            Conversation::Resume(id) => json!({"resume": id}),
+            StartFrom::New(id) => json!({"new": id}),
+            StartFrom::Resume(id) => json!({"resume": id}),
         };
         out.line(&json!({"type": "hello", "conversation": conversation, "load": self.start.load}));
         if !self.asked.is_empty() {

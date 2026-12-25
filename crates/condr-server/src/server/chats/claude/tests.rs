@@ -309,7 +309,7 @@ struct Live {
 }
 
 impl Live {
-    fn start(claude: &Claude, conversation: adapter::Conversation, settings: Settings) -> Self {
+    fn start(claude: &Claude, conversation: adapter::StartFrom, settings: Settings) -> Self {
         let start = Start {
             directory: PathBuf::from("/condr-chat/work"),
             conversation,
@@ -332,7 +332,7 @@ impl Live {
     }
 
     fn ready_with(settings: Settings, change: impl FnOnce(&mut Value)) -> Self {
-        let conversation = adapter::Conversation::New(SESSION.to_owned());
+        let conversation = adapter::StartFrom::New(SESSION.to_owned());
         let mut live = Self::start(&Claude::default(), conversation, settings);
         let mut answer = recording("answer")
             .into_iter()
@@ -483,9 +483,9 @@ fn replay(scenario: &str) -> Live {
             let arguments = line["args"].as_array().unwrap();
             let id = arguments.last().unwrap().as_str().unwrap().to_owned();
             let conversation = if arguments[arguments.len() - 2] == "--resume" {
-                adapter::Conversation::Resume(id)
+                adapter::StartFrom::Resume(id)
             } else {
-                adapter::Conversation::New(id)
+                adapter::StartFrom::New(id)
             };
             let next = Live::start(&claude, conversation, Settings::default());
             let (own, variables) = next.adapter.command();

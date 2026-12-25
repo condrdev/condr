@@ -5,7 +5,7 @@
 use super::content::{self, Content, Said, Tasks, either};
 use super::requests::{self, Waiting};
 use crate::server::chats::adapter::{
-    Adapter, Conversation, Event, Message, Output, Part, Settings, Start,
+    Adapter, Event, Message, Output, Part, Settings, Start, StartFrom,
 };
 use crate::server::chats::entries::{Place, now, text, time};
 use condr_core::chat::{
@@ -93,8 +93,8 @@ impl Live {
             _ => ([0; 3], false),
         };
         let (id, session, title) = match &start.conversation {
-            Conversation::New(id) => (id, None, Title::Missing(String::new())),
-            Conversation::Resume(id) => (id, Some(id.clone()), Title::Known),
+            StartFrom::New(id) => (id, None, Title::Missing(String::new())),
+            StartFrom::Resume(id) => (id, Some(id.clone()), Title::Known),
         };
         Self {
             oldest,
@@ -703,8 +703,8 @@ impl Live {
 impl Adapter for Live {
     fn command(&self) -> (Vec<String>, Vec<(String, String)>) {
         let (flag, id) = match &self.start.conversation {
-            Conversation::New(id) => ("--session-id", id),
-            Conversation::Resume(id) => ("--resume", id),
+            StartFrom::New(id) => ("--session-id", id),
+            StartFrom::Resume(id) => ("--resume", id),
         };
         let mut arguments = vec![flag.to_owned(), id.clone()];
         let settings = &self.start.settings;

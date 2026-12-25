@@ -3,7 +3,7 @@
 //! its process. Each step's result counts only while the Chat still waits for that start.
 
 use super::super::*;
-use super::adapter::{Conversation, Event, Protocol, RecordRead};
+use super::adapter::{Event, Protocol, RecordRead, StartFrom};
 use super::chat::Job;
 use super::process::ChatProcess;
 use super::talk::Talk;
@@ -57,8 +57,8 @@ fn run(
     let protocol = protocol.ok_or_else(no_chat)?;
 
     let session = match &start.conversation {
-        Conversation::Resume(session) => Some(session.clone()),
-        Conversation::New(_) => None,
+        StartFrom::Resume(session) => Some(session.clone()),
+        StartFrom::New(_) => None,
     };
     let mut asks_process = false;
     if start.load
