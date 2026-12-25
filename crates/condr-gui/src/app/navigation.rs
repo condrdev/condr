@@ -411,16 +411,31 @@ impl Condr {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.first_run.is_none() {
-            self.send_presenting_layout_to(key, command, window, cx);
-            return;
-        }
-        if let Some(request_id) = self.send_layout_to(key, command)
-            && let Some(first_run) = self.first_run.as_mut()
+        // Its first Pane is where `git clone` runs (ADR 0059).
+        let clones = matches!(
+            &command,
+            LayoutCommand::CreateWorkspaceDirectory {
+                clone_url: Some(_),
+                ..
+            }
+        );
+        let request = if self.first_run.is_none() {
+            self.send_presenting_layout_to(key, command, window, cx)
+        } else {
+            let request = self.send_layout_to(key, command);
+            if let Some(request_id) = request
+                && let Some(first_run) = self.first_run.as_mut()
+            {
+                first_run.creating.push((key, request_id));
+            }
+            cx.notify();
+            request
+        };
+        if let Some(request_id) = request
+            && !clones
         {
-            first_run.creating.push((key, request_id));
+            self.new_workspace_asked(key, request_id);
         }
-        cx.notify();
     }
 
     pub(super) fn choose_workspace_directory_on(
@@ -452,8 +467,8 @@ impl Condr {
         self.new_tab_on(key, workspace_id, window, cx);
     }
 
-    /// The new Tab's shell starts where the Pane this Client shows in that Workspace is.
-    pub(super) fn new_tab_on(
+    /// A Tab with a shell, which starts where the Pane this Client shows in that Workspace is.
+    pub(super) fn new_terminal_tab(
         &mut self,
         key: ConnectionKey,
         workspace_id: WorkspaceId,

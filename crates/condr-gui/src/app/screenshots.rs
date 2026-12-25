@@ -18,8 +18,9 @@
 //! left sidebar with its Device folded and with a Device's card, Settings over the main window on a repository, on
 //! Appearance, on Sidebar, on External apps, with a shell refused and asking before it is left, in dark and light, First-run setup's
 //! steps, the sidebar
-//! without the rows Settings hides, and a finished download's toast. The website's screenshots come from the same window, in `website`.
+//! without the rows Settings hides, the menus a Chat starts from, and a finished download's toast. The website's screenshots come from the same window, in `website`.
 
+mod chat_start;
 mod website;
 
 pub(crate) use website::run as website;
@@ -448,6 +449,8 @@ pub(crate) fn run(directory: PathBuf) {
     agents(
         &mut cx, window, &view, &mut admin, pane_id, &root, &directory,
     );
+
+    chat_start::run(&mut cx, window, &view, &directory);
 
     // The Device drops: its forwards wait, dimmed, on the Ports page.
     update(&mut cx, window, &view, |this, window, cx| {
@@ -905,6 +908,33 @@ fn in_chinese(
     update(cx, window, view, |_, window, _| window.refresh());
 }
 
+/// Takes a shot in dark and in light, in English and in Chinese, each after `show`.
+fn each_look(
+    cx: &mut VisualTestAppContext,
+    window: AnyWindowHandle,
+    view: &Entity<Condr>,
+    directory: &std::path::Path,
+    name: &str,
+    show: &dyn Fn(&mut VisualTestAppContext),
+) {
+    let before = cx.read(|app| view.read(app).appearance);
+    for (suffix, appearance, locale) in [
+        ("", Appearance::Dark, "en"),
+        ("-light", Appearance::Light, "en"),
+        ("-zh", Appearance::Dark, "zh-CN"),
+        ("-light-zh", Appearance::Light, "zh-CN"),
+    ] {
+        cx.update(|cx| apply_appearance(appearance, None, cx));
+        gpui_kit::component::set_locale(locale);
+        update(cx, window, view, |_, window, _| window.refresh());
+        show(cx);
+        shot(cx, window, directory, &format!("{name}{suffix}"));
+    }
+    gpui_kit::component::set_locale("en");
+    cx.update(|cx| apply_appearance(before, None, cx));
+    update(cx, window, view, |_, window, _| window.refresh());
+}
+
 fn tasks(
     cx: &mut VisualTestAppContext,
     window: AnyWindowHandle,
@@ -955,6 +985,18 @@ fn tasks(
             .is_some_and(|saved| saved.description.is_some())
     });
     shot(cx, window, directory, "10b-task-form");
+    // Start as a Chat (ADR 0115), which the Agent chosen after it has none of.
+    for (agent, name) in [
+        (AgentKind::Claude, "10b2-task-start-chat"),
+        (AgentKind::OpenCode, "10b3-task-start-no-chat"),
+    ] {
+        update(cx, window, view, move |this, _, cx| {
+            this.connection_mut(1).unwrap().agents.available = Some(vec![agent]);
+            this.tasks.form.as_mut().unwrap().start.opens = new_chat::OpensAs::Chat;
+            cx.notify();
+        });
+        each_look(cx, window, view, directory, name, &|_| {});
+    }
     update(cx, window, view, |this, window, cx| {
         this.new_task(window, cx)
     });
@@ -1362,6 +1404,22 @@ fn git_graph(
     cx.simulate_input(window, "fix/search-ranking");
     cx.run_until_parked();
     shot(cx, window, directory, "05j-create-worktree");
+    // As a Chat (ADR 0115), and where no Agent that can have one is installed.
+    for (agent, name) in [
+        (AgentKind::Claude, "05j2-create-worktree-chat"),
+        (AgentKind::OpenCode, "05j3-create-worktree-no-chat"),
+    ] {
+        update(cx, window, view, move |this, _, cx| {
+            let opens = match agent {
+                AgentKind::Claude => new_chat::OpensAs::Chat,
+                _ => new_chat::OpensAs::Terminal,
+            };
+            this.connection_mut(1).unwrap().agents.on_path = Some(vec![agent]);
+            this.new_worktree.as_ref().unwrap().borrow_mut().opens = opens;
+            cx.notify();
+        });
+        each_look(cx, window, view, directory, name, &|_| {});
+    }
     close_dialog(cx, window);
     // The Run widget (ADR 0088): one configuration running in its Tab, ⟳ and ■ beside the
     // picked one, and the dropdown open over them.

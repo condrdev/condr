@@ -146,6 +146,9 @@ pub(in crate::app) struct StartPlan {
     pub(in crate::app) workspace: Option<WorkspaceId>,
     pub(in crate::app) available: Option<Vec<AgentKind>>,
     pub(in crate::app) agent: Option<AgentKind>,
+    /// Chat only while `agent` can have one there.
+    pub(in crate::app) opens: OpensAs,
+    pub(in crate::app) no_chat: Option<SharedString>,
     pub(in crate::app) blocked: Option<String>,
     /// New worktree's fields do not hold yet; they say why under themselves (ADR 0087).
     pub(in crate::app) unready: bool,
@@ -317,6 +320,7 @@ impl Condr {
             place,
             workspace,
             agent: Some(agent),
+            opens,
             blocked: None,
             ..
         } = plan
@@ -358,7 +362,7 @@ impl Condr {
                     place: Some(place),
                     agent,
                     setup,
-                    chat: false,
+                    chat: opens == OpensAs::Chat,
                 }),
                 TaskPurpose::Start(task_id),
             )
@@ -477,6 +481,13 @@ impl Condr {
         }
     }
 
+    pub(super) fn choose_task_opens(&mut self, opens: OpensAs, cx: &mut Context<Self>) {
+        if let Some(form) = &mut self.tasks.form {
+            form.start.opens = opens;
+            cx.notify();
+        }
+    }
+
     /// What Start would do now, and why it cannot when it cannot.
     pub(in crate::app) fn start_plan(&self, form: &TaskForm, cx: &App) -> Option<StartPlan> {
         let (key, task_id) = form.home?;
@@ -512,6 +523,17 @@ impl Condr {
                 .filter(|agent| available.contains(agent))
                 .or(available.first().copied())
         });
+        let no_chat = match agent {
+            _ if !connection.new_chats.supported => self.no_chat_reason(key),
+            Some(agent) if agent.chat().is_none() => {
+                Some(t!("new_chat.not_agent", agent = agent.label()).into())
+            }
+            _ => None,
+        };
+        let opens = match no_chat {
+            Some(_) => OpensAs::Terminal,
+            None => form.start.opens,
+        };
         let blocked = if form.changed(cx) {
             Some(t!("tasks.start.save_first").into_owned())
         } else if task.starting
@@ -535,6 +557,8 @@ impl Condr {
             workspace,
             available,
             agent,
+            opens,
+            no_chat,
             blocked,
             unready,
         })

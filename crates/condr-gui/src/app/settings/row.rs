@@ -401,9 +401,15 @@ impl SettingRow {
         let row = Self::new(title.clone(), {
             let (get, set) = (get.clone(), set.clone());
             move |_, cx| {
-                dropdown(id, title.shown, options, get(cx), move |value, cx| {
-                    set(value, cx)
-                })
+                div()
+                    .debug_selector(move || format!("setting-{id}"))
+                    .child(dropdown(
+                        id,
+                        title.shown,
+                        options,
+                        get(cx),
+                        move |value, cx| set(value, cx),
+                    ))
             }
         });
         match default {

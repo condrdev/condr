@@ -93,6 +93,8 @@ pub(super) struct ServerConnection {
     pub(super) targeted: HashMap<u64, LayoutCommand>,
     /// What the Device says about its Agent CLIs: their hooks, and which are on its PATH.
     pub(super) agents: super::agents::DeviceAgents,
+    /// Whether it can have Chats, and the new Workspaces that wait for one (ADR 0115).
+    pub(super) new_chats: super::new_chat::DeviceNewChats,
     /// What this Client asked about the Device's Tasks and Agents, and what came back
     /// beyond the Session model (ADR 0068).
     pub(super) device_tasks: super::tasks::DeviceTasks,
@@ -248,6 +250,7 @@ impl ServerConnection {
             pending_layouts: Default::default(),
             targeted: HashMap::new(),
             agents: Default::default(),
+            new_chats: Default::default(),
             device_tasks: Default::default(),
             tasks_watch: None,
             device_teams: Default::default(),
@@ -284,6 +287,7 @@ impl ServerConnection {
         self.tasks_watch = None;
         self.device_teams.connection_closed();
         self.agents.connection_closed();
+        self.new_chats.connection_closed();
         // An answer lost with the connection never comes.
         self.admin.abandon_requests();
         self.details = Default::default();
@@ -306,6 +310,9 @@ impl ServerConnection {
             self.device_tasks.connection_closed();
             self.agents.connection_closed();
             self.device_teams.pending.clear();
+        }
+        if self.new_chats.supported {
+            self.agents.ask_for_chats(&mut self.outbox);
         }
         self.device_teams.bootstrapped(&self.outbox);
         self.sync_team_log_watch();
@@ -583,7 +590,7 @@ impl ServerConnection {
     /// Sends to `queue` instead of the Server and stops reading the Server, for a test
     /// that answers in its place. The writer the old queue fed ends, and no disconnect
     /// comes of it.
-    #[cfg(test)]
+    #[cfg(any(test, all(feature = "test-support", target_os = "macos")))]
     pub(super) fn capture_outgoing(&mut self, queue: std::sync::mpsc::Sender<ClientMessage>) {
         self.outbox.queue = Some(queue);
         self.incoming = None;

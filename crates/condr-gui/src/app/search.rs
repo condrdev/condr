@@ -7,6 +7,7 @@ use super::left_sidebar::{
 };
 use super::workspace::tab_label;
 use super::*;
+use condr_core::PaneContent;
 use gpui_kit::component::command::{Command, CommandGroup, CommandItem, CommandState};
 use gpui_kit::component::kbd::Kbd;
 use nucleo_matcher::pattern::{AtomKind, CaseMatching, Normalization, Pattern};
@@ -79,19 +80,17 @@ pub(super) enum Target {
     Device(ConnectionKey),
 }
 
-impl Target {
-    fn is_action(self) -> bool {
-        matches!(self, Self::Action(_))
-    }
-}
-
 /// How a row looks besides its text.
 #[derive(Clone)]
 enum Look {
-    Action(Option<Keystroke>),
+    Action {
+        key: Option<Keystroke>,
+        /// Why it is greyed, where the user could change that (ADR 0115).
+        reason: Option<SharedString>,
+    },
     Agent(AgentKind, SidebarStatusVisual),
     Tab {
-        viewer: bool,
+        icon: Glyph,
     },
     Workspace {
         root: String,
@@ -301,6 +300,11 @@ impl Condr {
             Needs::Tab => self.presented().is_some(),
             Needs::Change => can_change && self.presented().is_some(),
             Needs::Device => can_change,
+            Needs::Chat => {
+                can_change
+                    && self.presented().is_some()
+                    && self.new_chat_agent(self.input_connection()).is_ok()
+            }
             Needs::Workspaces => self.connections.iter().any(|connection| {
                 connection
                     .presented_session()
@@ -344,7 +348,12 @@ impl Condr {
                             && super::tasks::inert_in_tasks_mode(
                                 shortcut.action.as_any().type_id(),
                             )),
-                    look: Look::Action(self.keymap.keys[index].first().cloned()),
+                    look: Look::Action {
+                        key: self.keymap.keys[index].first().cloned(),
+                        reason: matches!(shortcut.needs, Needs::Chat)
+                            .then(|| self.no_chat_reason(self.input_connection()))
+                            .flatten(),
+                    },
                 }
             })
             .collect::<Vec<_>>();
@@ -431,7 +440,11 @@ impl Condr {
                         detail: format!("{name}{device}"),
                         enabled: true,
                         look: Look::Tab {
-                            viewer: tab.focused_pane().is_some_and(|pane| !pane.is_terminal()),
+                            icon: match tab.focused_pane().map(|pane| pane.content()) {
+                                Some(PaneContent::Terminal { .. }) | None => Glyph::SquareTerminal,
+                                Some(PaneContent::Chat(_)) => Glyph::MessageSquare,
+                                Some(_) => Glyph::FileText,
+                            },
                         },
                     });
                     for pane in tab.panes() {
@@ -824,20 +837,16 @@ fn render_row(entry: &Entry, ranges: &[Range<usize>], grouped: bool, cx: &mut Ap
         Target::Device(key) => format!("search-device-{key}"),
     };
     let mark: Option<AnyElement> = match &entry.look {
-        Look::Action(_) => None,
+        Look::Action { .. } => None,
         Look::Agent(kind, status) => Some(
             CondrSidebarIcon::agent(*kind, *status, format!("{selector}-mark"), status.label)
                 .render(cx),
         ),
-        Look::Tab { viewer } => Some(
-            Icon::new(if *viewer {
-                Glyph::FileText
-            } else {
-                Glyph::SquareTerminal
-            })
-            .size_4()
-            .text_color(muted)
-            .into_any_element(),
+        Look::Tab { icon } => Some(
+            Icon::new(*icon)
+                .size_4()
+                .text_color(muted)
+                .into_any_element(),
         ),
         Look::Workspace { root } => Some(
             CondrSidebarIcon::avatar(&entry.label, root, format!("{selector}-mark")).render(cx),
@@ -862,9 +871,16 @@ fn render_row(entry: &Entry, ranges: &[Range<usize>], grouped: bool, cx: &mut Ap
         }
     };
     let theme = cx.theme();
-    let detail = (!(grouped && entry.target.is_action())).then(|| entry.detail.clone());
+    let detail = match &entry.look {
+        Look::Action {
+            reason: Some(reason),
+            ..
+        } => Some(reason.clone()),
+        Look::Action { .. } if grouped => None,
+        _ => Some(entry.detail.clone().into()),
+    };
     let end: Option<AnyElement> = match &entry.look {
-        Look::Action(key) => key.clone().map(|key| Kbd::new(key).into_any_element()),
+        Look::Action { key, .. } => key.clone().map(|key| Kbd::new(key).into_any_element()),
         Look::Agent(_, status) => Some(
             div()
                 .text_xs()
@@ -904,7 +920,7 @@ fn render_row(entry: &Entry, ranges: &[Range<usize>], grouped: bool, cx: &mut Ap
 
 #[cfg(test)]
 mod tests {
-    use super::{Entry, Look, Target, rank};
+    use super::{Entry, Glyph, Look, Target, rank};
     use condr_core::WorkspaceId;
 
     fn entry(label: &str, also: &str) -> Entry {
@@ -915,7 +931,9 @@ mod tests {
             also: also.to_owned(),
             detail: String::new(),
             enabled: true,
-            look: Look::Tab { viewer: false },
+            look: Look::Tab {
+                icon: Glyph::SquareTerminal,
+            },
         }
     }
 

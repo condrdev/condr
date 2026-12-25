@@ -10,6 +10,7 @@ mod files;
 mod first_run;
 mod git_graph;
 mod layout;
+mod new_chat;
 mod pane_drop;
 mod pins;
 mod ports;

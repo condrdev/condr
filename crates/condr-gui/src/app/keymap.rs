@@ -31,6 +31,8 @@ pub(super) enum Needs {
     Change,
     /// A presented connection that can change the Session.
     Device,
+    /// `Change`, on a Device that can have a Chat (ADR 0115).
+    Chat,
     /// A Workspace on any Device.
     Workspaces,
     /// An Agent the window's Agents section lists (ADR 0067).
@@ -299,6 +301,13 @@ pub(super) const GROUPS: &[(&str, &[Shortcut])] = &[
                 &NewTab,
                 Needs::Change,
                 on(&["cmd-t"], &["ctrl-shift-t"]),
+            ),
+            shortcut(
+                "new-chat",
+                "keymap.action.new_chat",
+                &NewChat,
+                Needs::Chat,
+                on(&["cmd-shift-t"], &["alt-shift-t"]),
             ),
             shortcut(
                 "next-tab",

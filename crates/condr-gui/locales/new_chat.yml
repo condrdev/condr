@@ -1,0 +1,42 @@
+_version: 2
+new_chat:
+  terminal:
+    en: Terminal
+    zh-CN: 终端
+    zh-TW: 終端機
+    ja: ターミナル
+  chat:
+    en: Chat
+    zh-CN: 对话
+    zh-TW: 聊天
+    ja: チャット
+  menu:
+    en: New Tab Menu
+    zh-CN: 新建 Tab 菜单
+    zh-TW: 新增 Tab 選單
+    ja: 新規Tabメニュー
+  beside:
+    en: Open Chat to the Right
+    zh-CN: 在右侧打开对话
+    zh-TW: 在右側開啟聊天
+    ja: 右側にチャットを開く
+  old_server:
+    en: Update Condr on %{device} first
+    zh-CN: 需先更新 %{device} 上的 Condr
+    zh-TW: 需先更新 %{device} 上的 Condr
+    ja: '%{device}のCondrの更新が必要です'
+  no_agent:
+    en: No supported Agent installed
+    zh-CN: 未安装支持的 Agent
+    zh-TW: 未安裝支援的 Agent
+    ja: 対応するAgentがインストールされていません
+  not_agent:
+    en: Not available with %{agent}
+    zh-CN: '%{agent} 不支持'
+    zh-TW: '%{agent} 不支援'
+    ja: '%{agent}は未対応です'
+  opens_as:
+    en: Opens as
+    zh-CN: 打开为
+    zh-TW: 開啟為
+    ja: 開く形式

@@ -20,6 +20,7 @@ mod left_sidebar;
 #[cfg(unix)]
 mod login_environment;
 mod navigation;
+mod new_chat;
 mod new_workspace;
 mod new_worktree;
 mod notifications;
@@ -147,6 +148,7 @@ use keymap::TAB_MODIFIER;
 use left_sidebar::SidebarEntries;
 #[cfg(test)]
 use left_sidebar::*;
+use new_chat::{OpensAs, opens_as_choice};
 use new_workspace::{NewWorkspaceDialog, NewWorkspaceWay};
 use preview_pane::*;
 use relative_path::{RelativePath, RelativePathBuf};
@@ -197,6 +199,7 @@ actions!(
         ReconnectServer,
         NewWorkspace,
         NewTab,
+        NewChat,
         OpenSettings,
         RenameWorkspace,
         Run,
@@ -404,6 +407,8 @@ pub(crate) struct Condr {
     option_as_meta: OptionAsMeta,
     /// Whether a finished terminal selection goes to the clipboard on its own.
     copy_on_select: bool,
+    /// What `+` and a new Workspace's first Pane open as (ADR 0115).
+    new_tab_opens: OpensAs,
     /// `[client] language`, `None` following the system (ADR 0066).
     language: Option<String>,
     /// Each mode's terminal colour scheme, empty for its default (ADR 0062).
@@ -532,6 +537,7 @@ impl Condr {
             keybindings,
             option_as_meta,
             copy_on_select,
+            new_tab_opens,
             language,
         } = config;
         let mut connections = vec![connection];
@@ -671,6 +677,7 @@ impl Condr {
             recent_actions: Vec::new(),
             option_as_meta,
             copy_on_select,
+            new_tab_opens,
             language,
             dark_color_scheme,
             light_color_scheme,

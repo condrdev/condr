@@ -52,6 +52,11 @@ settings:
     zh-CN: 终端
     zh-TW: 終端機
     ja: ターミナル
+  new_tab_opens:
+    en: New tab opens
+    zh-CN: 新建 Tab 时打开
+    zh-TW: 新增 Tab 時開啟
+    ja: 新規Tabで開くもの
   copy_on_select:
     en: Copy on select
     zh-CN: 选中即复制

@@ -78,6 +78,8 @@ gpui_kit::assets::icon_assets!(
         UserRound,
         // A Team log message still waiting for its recipient.
         Clock,
+        // A Chat's Tab, and the items that open one (ADR 0115).
+        MessageSquare,
         SquareArrowUpRight,
         // The sidebars' right-click menus.
         Pencil,

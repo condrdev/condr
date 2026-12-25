@@ -249,6 +249,7 @@ impl Condr {
             .apply_bootstrap(bootstrap)
             .map_err(ConnectionInstallError::InvalidSession)?;
         connection.device_name = client.server_device_name().to_owned();
+        connection.new_chats.supported = client.server_takes(new_chat::OPEN_CHAT);
         if connection.server_build.as_deref() != Some(client.server_build()) {
             connection.server_build = Some(client.server_build().to_owned());
             connection.build_notice_dismissed = false;

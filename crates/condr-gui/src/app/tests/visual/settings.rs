@@ -717,6 +717,37 @@ fn settings_opens_in_the_main_window_from_anywhere_and_links_pick_their_device()
 }
 
 #[test]
+fn what_a_new_tab_opens_is_a_setting_on_the_terminal_page() {
+    use crate::app::new_chat::OpensAs;
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let opens = |window: &mut VisualTestContext| window.read(|app| view.read(app).new_tab_opens);
+    assert_eq!(opens(window), OpensAs::Terminal);
+    let settings_button = window.debug_bounds("open-settings").unwrap();
+    window.simulate_click(settings_button.center(), Modifiers::default());
+    window.run_until_parked();
+    let settings_view = window.read(|app| view.read(app).settings.clone().unwrap());
+    window.update(|_, cx| select_settings_page(&settings_view, SettingsPageId::Terminal, cx));
+    window.update(|window, cx| _ = window.draw(cx));
+    let dropdown = window.debug_bounds("setting-new-tab-opens").unwrap();
+    window.simulate_click(dropdown.center(), Modifiers::default());
+    window.run_until_parked();
+    window.update(|window, cx| _ = window.draw(cx));
+    window.simulate_keystrokes("down down enter");
+    window.run_until_parked();
+    window.update(|window, cx| _ = window.draw(cx));
+    assert_eq!(opens(window), OpensAs::Chat);
+    let reset = window
+        .debug_bounds("setting-reset-new-tab-opens")
+        .expect("a changed value shows its reset button");
+    window.simulate_click(reset.center(), Modifiers::default());
+    window.run_until_parked();
+    assert_eq!(opens(window), OpensAs::Terminal);
+}
+
+#[test]
 fn the_terminal_settings_controls_drive_the_preferences_and_reset() {
     let _serial_guard = acquire_visual_test_lock();
     let mut cx = TestAppContext::single();

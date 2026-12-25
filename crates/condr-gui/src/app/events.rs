@@ -342,8 +342,13 @@ impl Condr {
             Answer::AgentSkill { id, outcome, .. } => {
                 self.agent_call_answered(index, id, outcome.map(AgentResponse::AgentSkill), cx)
             }
-            Answer::OpenChat { .. }
-            | Answer::OpenConversation { .. }
+            Answer::OpenChat {
+                request, outcome, ..
+            } => {
+                self.chat_opened(key, request.place, outcome, cx);
+                IncomingEffect::default()
+            }
+            Answer::OpenConversation { .. }
             | Answer::ListConversations { .. }
             | Answer::WatchChat { .. }
             | Answer::GetChatEntries { .. }

@@ -735,7 +735,14 @@ pub(super) fn pane_menu(
             let _ = menu_owner.update(cx, |app, cx| {
                 app.set_target_pane(key, pane_id, cx);
             });
-            let move_owner = menu_owner.clone();
+            let no_chat = menu_owner
+                .update(cx, |app, _| {
+                    app.ask_chat_agents(key);
+                    app.no_chat_reason(key)
+                })
+                .ok()
+                .flatten();
+            let (chat_owner, move_owner) = (menu_owner.clone(), menu_owner.clone());
             let menu = if terminal {
                 menu.menu_with_enable(t!("terminal.pane_menu.find"), Box::new(Find), can_mutate)
                     .separator()
@@ -752,6 +759,13 @@ pub(super) fn pane_menu(
                 Box::new(SplitDown),
                 can_mutate,
             )
+            .item(super::new_chat::open_beside_item(
+                &chat_owner,
+                key,
+                pane_id,
+                no_chat,
+                can_mutate,
+            ))
             .separator()
             .submenu(
                 t!("terminal.pane_menu.swap"),

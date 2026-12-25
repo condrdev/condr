@@ -20,6 +20,8 @@ use std::collections::HashMap;
 pub(in crate::app) enum AgentPurpose {
     Hooks,
     Available,
+    /// Which Agents a new Chat may get, asked for by no one.
+    ForChats,
     /// Install from the Start half, whose failure is a toast there (ADR 0020).
     InstallHooks,
     Skill,
@@ -65,6 +67,18 @@ pub(in crate::app) enum AgentAnswer {
 /// A fully supported Agent (ADR 0035) whose CLI takes the prompt it starts on.
 fn starts_tasks(kind: AgentKind) -> bool {
     kind.spec().hooks().is_some() && kind.spec().initial_prompt.args("").is_some()
+}
+
+/// The Agents installed, in `AgentKind::ALL`'s order.
+fn on_path(installations: &[AgentInstallation]) -> Vec<AgentKind> {
+    AgentKind::ALL
+        .into_iter()
+        .filter(|kind| {
+            installations
+                .iter()
+                .any(|installation| installation.kind == *kind)
+        })
+        .collect()
 }
 
 impl DeviceAgents {
@@ -135,6 +149,16 @@ impl DeviceAgents {
         }
     }
 
+    /// Asks which Agents are on PATH for a new Chat (ADR 0115). Nobody waits for this
+    /// answer: a failure says nothing, and what a Task's Start knows is left for it to ask.
+    pub(in crate::app) fn ask_for_chats(&mut self, outbox: &mut Outbox) {
+        self.send(
+            outbox,
+            AgentRequest::ListAvailableAgents(()),
+            AgentPurpose::ForChats,
+        );
+    }
+
     fn send(&mut self, outbox: &mut Outbox, request: AgentRequest, purpose: AgentPurpose) -> bool {
         let Some(id) = outbox.call(request) else {
             return false;
@@ -151,6 +175,12 @@ impl DeviceAgents {
     ) -> AgentAnswer {
         let purpose = self.pending.remove(&id);
         match result {
+            Err(_) if purpose == Some(AgentPurpose::ForChats) => return AgentAnswer::Unchanged,
+            Ok(AgentResponse::ListAvailableAgents(installations))
+                if purpose == Some(AgentPurpose::ForChats) =>
+            {
+                self.on_path = Some(on_path(&installations));
+            }
             Ok(AgentResponse::ListAvailableAgents(installations)) => {
                 self.agents_available(&installations);
             }
@@ -194,27 +224,10 @@ impl DeviceAgents {
     }
 
     fn agents_available(&mut self, installations: &[AgentInstallation]) {
-        self.on_path = Some(
-            AgentKind::ALL
-                .into_iter()
-                .filter(|kind| {
-                    installations
-                        .iter()
-                        .any(|installation| installation.kind == *kind)
-                })
-                .collect(),
-        );
-        self.available = Some(
-            AgentKind::ALL
-                .into_iter()
-                .filter(|kind| {
-                    starts_tasks(*kind)
-                        && installations
-                            .iter()
-                            .any(|installation| installation.kind == *kind)
-                })
-                .collect(),
-        );
+        let mut agents = on_path(installations);
+        self.on_path = Some(agents.clone());
+        agents.retain(|kind| starts_tasks(*kind));
+        self.available = Some(agents);
     }
 
     /// The stream is gone, and every answer it owed with it.
@@ -240,6 +253,15 @@ impl Condr {
     pub(in crate::app) fn request_agents_on_path(&mut self, key: ConnectionKey) {
         if let Some(connection) = self.connection_mut(key) {
             connection.agents.ask_on_path(&mut connection.outbox);
+        }
+    }
+
+    /// Asks which Agents a new Chat may get, again each time a menu offers one.
+    pub(in crate::app) fn ask_chat_agents(&mut self, key: ConnectionKey) {
+        if let Some(connection) = self.connection_mut(key)
+            && connection.new_chats.supported
+        {
+            connection.agents.ask_for_chats(&mut connection.outbox);
         }
     }
 

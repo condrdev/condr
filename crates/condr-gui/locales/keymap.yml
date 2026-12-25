@@ -157,6 +157,11 @@ keymap:
       zh-CN: 新建 Tab
       zh-TW: 新增 Tab
       ja: 新規Tab
+    new_chat:
+      en: New chat
+      zh-CN: 新建对话
+      zh-TW: 新增聊天
+      ja: 新規チャット
     next_tab:
       en: Next tab
       zh-CN: 下一个 Tab

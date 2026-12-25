@@ -597,15 +597,28 @@ impl Condr {
                     .into_any_element()
             }
         };
-        let hooks_missing = plan.agent.filter(|agent| {
-            connection.is_some_and(|connection| {
-                connection
-                    .agents
-                    .hooks
-                    .iter()
-                    .any(|report| report.agent == *agent && report.state == HooksState::Missing)
-            })
+        let opens = plan.agent.map(|_| {
+            let owner = owner.clone();
+            opens_as_choice(
+                "task-start-opens",
+                plan.opens,
+                plan.no_chat.clone(),
+                move |opens, _, cx| {
+                    let _ = owner.update(cx, |this, cx| this.choose_task_opens(opens, cx));
+                },
+                cx,
+            )
         });
+        // A Chat's state comes from its own protocol, without hooks.
+        let hooks_missing =
+            plan.agent.filter(|agent| {
+                plan.opens == OpensAs::Terminal
+                    && connection.is_some_and(|connection| {
+                        connection.agents.hooks.iter().any(|report| {
+                            report.agent == *agent && report.state == HooksState::Missing
+                        })
+                    })
+            });
         let hooks = hooks_missing.map(|agent| {
             let (hooks_owner, key) = (
                 owner.clone(),
@@ -656,6 +669,7 @@ impl Condr {
             .child(place)
             .child(heading(t!("tasks.start.agent")))
             .child(agent_row)
+            .children(opens)
             .children(hooks)
             .child(
                 h_flex()

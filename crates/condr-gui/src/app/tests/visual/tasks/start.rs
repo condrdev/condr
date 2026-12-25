@@ -569,7 +569,7 @@ fn agent_answers_land_where_they_were_asked() {
             window,
             &view,
             match purpose {
-                AgentPurpose::Available => Answer::ListAvailableAgents {
+                AgentPurpose::Available | AgentPurpose::ForChats => Answer::ListAvailableAgents {
                     id: 900,
                     request: (),
                     outcome: Err(failure()),
@@ -599,6 +599,11 @@ fn agent_answers_land_where_they_were_asked() {
         "the Agents on PATH: a toast"
     );
     assert_eq!(
+        answer(window, AgentPurpose::ForChats),
+        (false, false),
+        "which of them can have a Chat: nobody asked, so nothing is said"
+    );
+    assert_eq!(
         answer(window, AgentPurpose::Hooks),
         (false, true),
         "Settings' hooks: its page"
@@ -607,6 +612,80 @@ fn agent_answers_land_where_they_were_asked() {
         answer(window, AgentPurpose::InstallHooks),
         (true, false),
         "Start's Install: a toast"
+    );
+}
+
+#[test]
+fn a_task_starts_as_a_chat_only_when_chosen_and_the_agent_can_have_one() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    let (view, window, _server, mut cli) = tasks_gui(&mut cx);
+    window.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            this.set_new_tab_opens(OpensAs::Chat, cx);
+            this.send_layout(LayoutCommand::CreateWorkspace {
+                name: None,
+                root_directory: empty_root(),
+            });
+        });
+    });
+    assert!(wait_until(window, |window| presented(window, &view).is_some()));
+    let task = create_task(&mut cli, "Fix the login redirect", None);
+    assert!(wait_until(window, |window| gui_tasks(window, &view).len() == 1));
+    window.update(|window, cx| view.update(cx, |this, cx| this.toggle_tasks(window, cx)));
+    draw(window);
+    open_form(window, &view, task);
+    assert!(wait_until(window, |window| window.read(|app| {
+        let connection = view.read(app).connection(1).unwrap();
+        connection.agents.available.is_some()
+    })));
+    let sent = capture(window, &view);
+    window.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            this.connection_mut(1).unwrap().agents.available =
+                Some(vec![AgentKind::Claude, AgentKind::OpenCode]);
+            cx.notify();
+        })
+    });
+    draw(window);
+    use crate::app::new_chat::OpensAs;
+    let start = |window: &mut VisualTestContext| {
+        // As after a Start that was refused.
+        window.update(|_, cx| {
+            view.update(cx, |this, cx| {
+                this.tasks.form.as_mut().unwrap().start.request = None;
+                cx.notify();
+            })
+        });
+        draw(window);
+        click(window, "task-start-button");
+        sent.try_iter()
+            .find_map(|message| match message {
+                ClientMessage::Call(Call {
+                    request: Request::Task(TaskRequest::StartTask(start)),
+                    ..
+                }) => Some((start.agent, start.chat)),
+                _ => None,
+            })
+            .expect("Start sends the Task")
+    };
+    assert_eq!(
+        start(window),
+        (AgentKind::Claude, false),
+        "a terminal, whatever a new Tab opens as"
+    );
+    click(window, "task-start-opens-chat");
+    assert_eq!(start(window), (AgentKind::Claude, true));
+    window.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            this.tasks.form.as_mut().unwrap().start.agent = Some(AgentKind::OpenCode);
+            cx.notify();
+        })
+    });
+    assert_eq!(
+        start(window),
+        (AgentKind::OpenCode, false),
+        "that Agent has no Chat"
     );
 }
 

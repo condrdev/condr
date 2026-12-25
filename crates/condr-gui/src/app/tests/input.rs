@@ -44,10 +44,11 @@ fn terminal_shortcut_fallback_maps_only_the_default_chords() {
             action("ctrl-shift-t").is_none(),
             "Ctrl chords reach the PTY"
         );
-        assert!(action("cmd-shift-t").is_none());
+        assert!(action("cmd-shift-t").unwrap().as_any().is::<NewChat>());
         assert!(action("cmd-ctrl-alt-left").is_none());
     } else {
         assert!(action("alt-shift-=").unwrap().as_any().is::<SplitRight>());
+        assert!(action("alt-shift-t").unwrap().as_any().is::<NewChat>());
         assert!(action("alt-shift--").unwrap().as_any().is::<SplitDown>());
         assert!(action("alt-+").unwrap().as_any().is::<SplitRight>());
         assert!(action("alt-_").unwrap().as_any().is::<SplitDown>());

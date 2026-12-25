@@ -69,6 +69,8 @@ pub(super) struct NewWorktreeForm {
     /// `None` follows the default: the include file exists; the setup is approved.
     copy_include: Option<bool>,
     run_setup: Option<bool>,
+    /// What the dialog's worktree opens as; a Task's Start asks for itself (ADR 0115).
+    pub(super) opens: OpensAs,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -347,6 +349,7 @@ impl Condr {
             setup_open: false,
             copy_include: None,
             run_setup: None,
+            opens: OpensAs::default(),
             _subscriptions: Vec::new(),
         }));
         // Each holds its own form: the dialog's and a Task's can be open together.
@@ -698,12 +701,18 @@ impl Condr {
                         let Some(condr) = content_owner.upgrade() else {
                             return body;
                         };
-                        body.child(render_new_worktree(
-                            condr.read(cx),
-                            content_owner.clone(),
-                            &content_form,
-                            cx,
-                        ))
+                        let condr = condr.read(cx);
+                        body.child(
+                            v_flex()
+                                .gap_3()
+                                .child(render_new_worktree(
+                                    condr,
+                                    content_owner.clone(),
+                                    &content_form,
+                                    cx,
+                                ))
+                                .child(render_opens_as(condr, &content_form, cx)),
+                        )
                     })
                     .footer(
                         DialogFooter::new()
@@ -764,6 +773,9 @@ impl Condr {
         };
         let (key, parent) = (form.borrow().key, form.borrow().parent);
         self.remember_worktree_location(&form.borrow(), &created, cx);
+        let chat = (form.borrow().opens == OpensAs::Chat)
+            .then(|| self.new_chat_agent(key).ok())
+            .flatten();
         self.send_presenting_layout_to(
             key,
             LayoutCommand::CreateWorktree {
@@ -773,7 +785,7 @@ impl Condr {
                 setup: created.setup,
                 folder: Some(created.folder),
                 copy_include: created.copy_include,
-                chat: None,
+                chat,
             },
             window,
             cx,
@@ -782,6 +794,36 @@ impl Condr {
         self.new_worktree = None;
         true
     }
+}
+
+fn label(text: impl Into<SharedString>) -> Div {
+    div()
+        .w(rems(7.))
+        .flex_none()
+        .pt_1()
+        .text_sm()
+        .child(text.into())
+}
+
+/// The dialog's Terminal or Chat, a terminal at first whatever "New tab opens" says.
+fn render_opens_as(condr: &Condr, form: &Rc<RefCell<NewWorktreeForm>>, cx: &App) -> AnyElement {
+    let (key, opens) = (form.borrow().key, form.borrow().opens);
+    let form = form.clone();
+    h_flex()
+        .w_full()
+        .gap_3()
+        .child(label(t!("new_chat.opens_as")).pt_0())
+        .child(opens_as_choice(
+            "new-worktree-opens",
+            opens,
+            condr.no_chat_reason(key),
+            move |opens, _, cx| {
+                form.borrow_mut().opens = opens;
+                cx.refresh_windows();
+            },
+            cx,
+        ))
+        .into_any_element()
 }
 
 /// The form's fields, out of what the Server listed and Repository Settings read.
@@ -808,7 +850,6 @@ pub(super) fn render_new_worktree(
             .text_color(theme.muted_foreground)
             .child(text)
     };
-    let label = |text: SharedString| div().w(rems(7.)).flex_none().pt_1().text_sm().child(text);
     let row = |label_element: AnyElement, field: AnyElement, error: Option<String>| {
         h_flex()
             .w_full()
@@ -911,7 +952,7 @@ pub(super) fn render_new_worktree(
         .debug_selector(|| "new-worktree".into())
         .gap_3()
         .child(row(
-            label(t!("dialogs.new_worktree.from").into()).into_any_element(),
+            label(t!("dialogs.new_worktree.from")).into_any_element(),
             from,
             errors.from.clone(),
         ))
@@ -925,12 +966,12 @@ pub(super) fn render_new_worktree(
             errors.branch.clone(),
         ))
         .child(row(
-            label(t!("dialogs.new_worktree.name").into()).into_any_element(),
+            label(t!("dialogs.new_worktree.name")).into_any_element(),
             name,
             errors.name.clone(),
         ))
         .child(row(
-            label(t!("dialogs.new_worktree.location").into()).into_any_element(),
+            label(t!("dialogs.new_worktree.location")).into_any_element(),
             location,
             None,
         ))

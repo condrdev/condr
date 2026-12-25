@@ -271,6 +271,7 @@ pub(super) fn rank_column(cards: &mut [TaskCard]) {
 pub(super) fn inert_in_tasks_mode(action: TypeId) -> bool {
     [
         TypeId::of::<NewTab>(),
+        TypeId::of::<NewChat>(),
         TypeId::of::<RenameTab>(),
         TypeId::of::<ClosePane>(),
         TypeId::of::<CloseTab>(),

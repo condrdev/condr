@@ -11,8 +11,8 @@ use super::terminal_input::{
     prepare_clipboard_image, terminal_key_for,
 };
 use super::{
-    ActivateTab, BELL_SIDEBAR_STATUS, ClosePane, CondrAssets, ConnectionStatus, FocusLeft, NewTab,
-    NextTab, NextWorkspace, OpenSettings, PreviousTab, PreviousWorkspace, ServerConnection,
+    ActivateTab, BELL_SIDEBAR_STATUS, ClosePane, CondrAssets, ConnectionStatus, FocusLeft, NewChat,
+    NewTab, NextTab, NextWorkspace, OpenSettings, PreviousTab, PreviousWorkspace, ServerConnection,
     SidebarGlyph, SidebarIconTone, SplitDown, SplitRight, TAB_MODIFIER, TerminalClipboardShortcut,
     ToggleRightSidebar, ToggleSidebar, ToggleZoom, accepted_text_input, agent_sidebar_status,
     agent_status_summary, clear_pending_sizes_for_bootstrap, connect_to_server_with,

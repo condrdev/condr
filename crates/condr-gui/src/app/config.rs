@@ -14,7 +14,7 @@ use condr_host::{SavedServer, load_saved_servers, save_saved_servers};
 use super::open_in::{CustomEditor, FileManager};
 use super::syntax::CodeTheme;
 use super::{
-    Appearance, Condr, Endpoint, OptionAsMeta, SidebarEntries, TerminalFont, UpdateChannel,
+    Appearance, Condr, Endpoint, OpensAs, OptionAsMeta, SidebarEntries, TerminalFont, UpdateChannel,
 };
 use std::collections::BTreeMap;
 
@@ -31,6 +31,8 @@ const SIDEBAR_TABLE: [&str; 2] = ["client", "sidebar"];
 const UPDATES_TABLE: [&str; 2] = ["client", "updates"];
 const AUTO_CHECK_KEY: &str = "auto_check";
 const CHANNEL_KEY: &str = "channel";
+/// `[client] new_tab_opens`: a terminal or a Chat (ADR 0115).
+const NEW_TAB_OPENS_KEY: &str = "new_tab_opens";
 /// `[client] editor`: the "Open in" target used last, and so the default for a project
 /// without its own choice.
 const EDITOR_KEY: &str = "editor";
@@ -93,6 +95,7 @@ pub(super) struct LoadedConfig {
     pub keybindings: toml::Table,
     pub option_as_meta: OptionAsMeta,
     pub copy_on_select: bool,
+    pub new_tab_opens: OpensAs,
 }
 
 impl LoadedConfig {
@@ -278,6 +281,10 @@ impl LoadedConfig {
                 .and_then(|v| v.get(COPY_ON_SELECT_KEY))
                 .and_then(toml::Value::as_bool)
                 .unwrap_or(false),
+            new_tab_opens: value(NEW_TAB_OPENS_KEY)
+                .and_then(toml::Value::as_str)
+                .map(OpensAs::from_str)
+                .unwrap_or_default(),
             default_editor: nonempty_string(value(EDITOR_KEY)).map(str::to_owned),
             custom_editors,
             file_manager: FileManager {
@@ -542,6 +549,13 @@ impl Condr {
                 COPY_ON_SELECT_KEY,
                 toml_edit::value(enabled),
             )
+        });
+    }
+
+    pub(super) fn save_new_tab_opens(&mut self, cx: &mut Context<Self>) {
+        let opens = self.new_tab_opens;
+        self.save_config(cx, move |path| {
+            write_client_value(path, NEW_TAB_OPENS_KEY, toml_edit::value(opens.as_str()))
         });
     }
 
@@ -948,6 +962,26 @@ mod tests {
         assert!(read_config(&path).keep_running_after_quit);
         write_client_value(&path, KEEP_RUNNING_AFTER_QUIT_KEY, toml_edit::value(false)).unwrap();
         assert!(!read_config(&path).keep_running_after_quit);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn new_tab_opens_defaults_to_a_terminal_and_round_trips() {
+        let directory = std::env::temp_dir().join(format!(
+            "condr-client-new-tab-opens-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let path = directory.join("config.toml");
+        fs::create_dir_all(&directory).unwrap();
+
+        assert_eq!(read_config(&path).new_tab_opens, OpensAs::Terminal);
+        let write = |value: &str| {
+            write_client_value(&path, NEW_TAB_OPENS_KEY, toml_edit::value(value)).unwrap();
+            read_config(&path).new_tab_opens
+        };
+        assert_eq!(write(OpensAs::Chat.as_str()), OpensAs::Chat);
+        assert_eq!(write("a later build's"), OpensAs::Terminal);
         fs::remove_dir_all(directory).unwrap();
     }
 

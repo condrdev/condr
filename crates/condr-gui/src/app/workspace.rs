@@ -311,6 +311,12 @@ impl Condr {
             // What the Tab shows, which its rename starts from.
             let tab_name = pane_title.clone().unwrap_or_else(|| tab.name().to_owned());
             let tab_status = tab_statuses.next().flatten();
+            let chat = tab.focused_pane().and_then(|pane| pane.chat()).map(|_| {
+                div()
+                    .debug_selector(move || format!("tab-chat-{}", tab_id.as_u64()))
+                    .flex_shrink_0()
+                    .child(Icon::new(Glyph::MessageSquare).size_3p5().text_color(muted))
+            });
             let tab_label = match &pane_title {
                 Some(title) => format!("{}  {title}", tab_index + 1),
                 None => tab_label(tab_index, &tab_name),
@@ -414,18 +420,24 @@ impl Condr {
                         .min_w(TAB_MIN_WIDTH)
                         .max_w(TAB_MAX_WIDTH)
                         .selected(tab_id == active_tab)
-                        .child(h_flex().min_w_0().gap_2().children(tab_status).map(|row| {
-                            match pane_title {
-                                Some(title) => row
-                                    .child(
-                                        div().text_color(muted).child(format!("{}", tab_index + 1)),
-                                    )
-                                    .child(div().min_w_0().truncate().child(title)),
-                                None => {
-                                    row.child(div().min_w_0().truncate().child(tab_label.clone()))
-                                }
-                            }
-                        }))
+                        .child(
+                            h_flex()
+                                .min_w_0()
+                                .gap_2()
+                                .children(tab_status)
+                                .children(chat)
+                                .map(|row| match pane_title {
+                                    Some(title) => row
+                                        .child(
+                                            div()
+                                                .text_color(muted)
+                                                .child(format!("{}", tab_index + 1)),
+                                        )
+                                        .child(div().min_w_0().truncate().child(title)),
+                                    None => row
+                                        .child(div().min_w_0().truncate().child(tab_label.clone())),
+                                }),
+                        )
                         .tooltip_with_action(
                             tab_label,
                             &ActivateTab { index: tab_index },
@@ -530,6 +542,8 @@ impl Condr {
                 })
         });
         let new_tab_owner = cx.weak_entity();
+        let new_tab_menu =
+            super::new_chat::new_tab_menu(&new_tab_owner, key, workspace_id, can_mutate);
         h_flex()
             .debug_selector(|| "workspace-tabs".into())
             .flex_1()
@@ -611,29 +625,35 @@ impl Condr {
                                 });
                                 std::iter::once(row.into_any_element()).chain(separator)
                             }))
+                            // One child, as `scroll_to_item` counts them.
                             .child(
-                                Button::new("new-tab")
-                                    .debug_selector(|| "new-tab".into())
-                                    .ghost()
-                                    .small()
-                                    .icon(IconName::Plus)
-                                    .tooltip_with_action(
-                                        t!("workspace.new_tab"),
-                                        &NewTab,
-                                        Some(SHORTCUT_CONTEXT),
-                                    )
-                                    .disabled(!can_mutate)
+                                h_flex()
+                                    .flex_none()
                                     // Like the Tab rows: inside the title bar an unclaimed
                                     // press starts a window move on Windows, and the move
                                     // swallows the click.
                                     .on_mouse_down(MouseButton::Left, |_, _, cx| {
                                         cx.stop_propagation()
                                     })
-                                    .on_click(move |_, window, cx| {
-                                        let _ = new_tab_owner.update(cx, |this, cx| {
-                                            this.new_tab_on(key, workspace_id, window, cx)
-                                        });
-                                    }),
+                                    .child(
+                                        Button::new("new-tab")
+                                            .debug_selector(|| "new-tab".into())
+                                            .ghost()
+                                            .small()
+                                            .icon(IconName::Plus)
+                                            .tooltip_with_action(
+                                                t!("workspace.new_tab"),
+                                                &NewTab,
+                                                Some(SHORTCUT_CONTEXT),
+                                            )
+                                            .disabled(!can_mutate)
+                                            .on_click(move |_, window, cx| {
+                                                let _ = new_tab_owner.update(cx, |this, cx| {
+                                                    this.new_tab_on(key, workspace_id, window, cx)
+                                                });
+                                            }),
+                                    )
+                                    .child(new_tab_menu),
                             ),
                     ),
             )
@@ -1097,6 +1117,7 @@ impl Render for Condr {
             .on_action(cx.listener(Self::action_reconnect))
             .on_action(cx.listener(Self::action_new_workspace))
             .on_action(cx.listener(Self::action_new_tab))
+            .on_action(cx.listener(Self::action_new_chat))
             .on_action(cx.listener(Self::action_open_settings))
             // Only while the local Device is connected, so the app menu greys it out
             // otherwise (ADR 0105).

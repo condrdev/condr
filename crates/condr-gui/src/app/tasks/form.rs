@@ -31,6 +31,8 @@ pub(in crate::app) struct StartChoice {
     /// New worktree's form, while the repository's Workspace is open (ADR 0087).
     pub(in crate::app) worktree: Option<Rc<RefCell<super::new_worktree::NewWorktreeForm>>>,
     pub(in crate::app) agent: Option<AgentKind>,
+    /// A terminal at first, whatever "New tab opens" says (ADR 0115).
+    pub(in crate::app) opens: OpensAs,
     /// The Server's refusal of the branch, shown under its field.
     pub(in crate::app) branch_error: Option<String>,
     pub(in crate::app) folder_missing: bool,
@@ -408,6 +410,7 @@ impl Condr {
                 preferred: None,
                 worktree: None,
                 agent: None,
+                opens: OpensAs::default(),
                 branch_error: None,
                 folder_missing: false,
                 request: None,

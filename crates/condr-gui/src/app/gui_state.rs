@@ -55,6 +55,9 @@ pub(super) struct GuiState {
     pub rerun_without_asking: bool,
     /// First-run setup opened on this computer, or was found not needed (ADR 0105).
     pub first_run_shown: bool,
+    /// The Agent last chosen for a Chat, which a new one gets where it is installed
+    /// (ADR 0115).
+    pub chat_agent: Option<AgentKind>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -310,7 +313,7 @@ mod wire {
         WindowState,
     };
     use condr_core::protocol::ServerId;
-    use condr_core::{TabId, WorkspaceId};
+    use condr_core::{AgentKind, TabId, WorkspaceId};
     use gpui_kit::px;
     use std::collections::HashMap;
 
@@ -351,6 +354,8 @@ mod wire {
         rerun_without_asking: bool,
         #[prost(bool, tag = "17")]
         first_run_shown: bool,
+        #[prost(string, optional, tag = "18")]
+        chat_agent: Option<String>,
     }
 
     /// Git Graph's dividers (ADR 0081), in logical pixels.
@@ -547,6 +552,7 @@ mod wire {
                 active_server: state.active_server.map(|server| server.0),
                 rerun_without_asking: state.rerun_without_asking,
                 first_run_shown: state.first_run_shown,
+                chat_agent: state.chat_agent.map(|agent| agent.id().to_owned()),
                 servers: state
                     .servers
                     .iter()
@@ -681,6 +687,9 @@ mod wire {
                 active_server: state.active_server.map(ServerId),
                 rerun_without_asking: state.rerun_without_asking,
                 first_run_shown: state.first_run_shown,
+                chat_agent: state
+                    .chat_agent
+                    .and_then(|id| AgentKind::ALL.into_iter().find(|agent| agent.id() == id)),
                 servers: state
                     .servers
                     .into_iter()
@@ -845,6 +854,7 @@ impl Condr {
             detached,
             rerun_without_asking: self.remembered.rerun_without_asking,
             first_run_shown: self.remembered.first_run_shown,
+            chat_agent: self.remembered.chat_agent,
         }
     }
 
@@ -1021,6 +1031,7 @@ mod tests {
                 details_height: Some(320.),
             },
             active_server: Some(ServerId(7)),
+            chat_agent: Some(condr_core::AgentKind::Codex),
             servers: HashMap::new(),
             detached: [
                 SavedScope::Device,
