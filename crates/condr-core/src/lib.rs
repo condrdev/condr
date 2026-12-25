@@ -31,8 +31,8 @@ pub use agent::{
     AgentAlert, AgentDetector, AgentDisplayState, AgentEvent, AgentEventKind, AgentKind,
     AgentPublish, AgentResume, AgentSnapshot, AgentSpec, AgentState, AgentSupport, BlockedKind,
     ChatInterface, ChatProtocol, ChatSpec, InitialPrompt, ProcessProbeResult, ProgramState,
-    ProgramStatus, discovery as agent_discovery, hook as agent_hook, hooks as agent_hooks,
-    skill as agent_skill,
+    ProgramStatus, bound_detail, discovery as agent_discovery, hook as agent_hook,
+    hooks as agent_hooks, skill as agent_skill,
 };
 #[cfg(feature = "runtime")]
 pub use agent::{ProcessInfo, identify_agent_among, identify_agent_process};
@@ -64,9 +64,9 @@ pub use git::{
 #[cfg(feature = "runtime")]
 pub use git::{
     GitBase, GitError, GitFingerprint, GitRepository, RemovalBlockers, branch_is_checked_out,
-    create_worktree, create_worktree_at, delete_branch_at, discover_repository, open_worktree,
-    real_path, remove_worktree, text_hunks, validate_worktree_removal, workspace_repositories,
-    worktree_destination, worktree_folder_name,
+    create_worktree, create_worktree_at, delete_branch_at, discover_repository, list_files,
+    open_worktree, real_path, remove_worktree, text_hunks, validate_worktree_removal,
+    workspace_repositories, worktree_destination, worktree_folder_name,
 };
 #[cfg(feature = "runtime")]
 pub use git::{INCLUDE_FILE, IncludeReport, read_include_file, write_include_file};

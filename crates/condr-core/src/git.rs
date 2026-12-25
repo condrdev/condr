@@ -8,6 +8,8 @@ mod changes;
 #[cfg(feature = "runtime")]
 mod include;
 #[cfg(feature = "runtime")]
+mod listing;
+#[cfg(feature = "runtime")]
 mod log;
 #[cfg(feature = "runtime")]
 mod repository;
@@ -24,6 +26,8 @@ pub use changes::{
 };
 #[cfg(feature = "runtime")]
 pub use include::{INCLUDE_FILE, IncludeReport, read_include_file, write_include_file};
+#[cfg(feature = "runtime")]
+pub use listing::list_files;
 #[cfg(feature = "runtime")]
 pub use repository::{
     GitBase, GitError, GitFingerprint, GitRepository, RemovalBlockers, branch_is_checked_out,

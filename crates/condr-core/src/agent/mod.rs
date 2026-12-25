@@ -41,7 +41,7 @@ pub(crate) use detector::AGENT_POLL_INTERVAL;
 pub use detector::{AgentDetector, AgentPublish, ProcessProbeResult};
 #[cfg(feature = "runtime")]
 pub(crate) use event::{AGENT_EVENT_OSC_PREFIX, MAX_AGENT_EVENT_BYTES};
-pub use event::{AgentEvent, AgentEventKind};
+pub use event::{AgentEvent, AgentEventKind, bound_detail};
 #[cfg(feature = "runtime")]
 pub(crate) use process::{KNOWN_SHELLS, is_shell};
 #[cfg(feature = "runtime")]

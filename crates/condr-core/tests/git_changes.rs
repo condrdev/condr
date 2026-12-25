@@ -443,6 +443,47 @@ fn file_diff_of_a_rename_compares_against_the_old_path() {
     );
 }
 
+/// Each repository's own rules hold in it, and the nearest come first when not all fit.
+#[test]
+fn list_files_leaves_out_what_git_ignores() {
+    let root = scratch_repository("list-files");
+    commit_file(&root, ".gitignore", "target/\n*.log\n");
+    for directory in ["target/debug", "src/app", "web"] {
+        fs::create_dir_all(root.join(directory)).unwrap();
+    }
+    for file in ["target/debug/out", "src/app/main.rs", "src/build.log"] {
+        fs::write(root.join(file), "").unwrap();
+    }
+    git(&root.join("web"), ["init", "-q"]);
+    fs::write(root.join("web/.gitignore"), "dist\n").unwrap();
+    fs::write(root.join("web/dist"), "").unwrap();
+    fs::write(root.join("web/a.log"), "").unwrap();
+    let repositories = workspace_repositories(&root).unwrap();
+    assert_eq!(repositories.len(), 2);
+
+    let names = |limit| {
+        condr_core::list_files(&root, &repositories, limit)
+            .into_iter()
+            .map(|(path, _)| path.to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        names(100),
+        [
+            ".gitignore",
+            "src",
+            "web",
+            "src/app",
+            "web/.gitignore",
+            "web/a.log",
+            "src/app/main.rs",
+        ]
+    );
+    let mut nearest = names(3);
+    nearest.sort();
+    assert_eq!(nearest, [".gitignore", "src", "web"]);
+}
+
 #[test]
 fn mark_ignored_flags_the_listing_entries_the_ignore_rules_exclude() {
     let root = scratch_repository("ignored");
