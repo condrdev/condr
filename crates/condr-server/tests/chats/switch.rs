@@ -1,0 +1,634 @@
+//! One conversation from a terminal to a Chat and back, in one Pane.
+
+use super::*;
+
+/// A switch as its Client hears of it, on a connection of its own.
+struct Switch {
+    stream: EndpointStream,
+    request: Request,
+}
+
+impl Switch {
+    fn begin(server: &Server, pane: PaneId, to_chat: bool, end_others: bool) -> Self {
+        let switch = AgentSwitch {
+            pane,
+            to_chat,
+            end_others,
+            by: me(),
+        };
+        let request: Request = ChatRequest::SwitchAgent(switch).into();
+        let stream = watch(server, &request);
+        Self { stream, request }
+    }
+
+    /// The next step, and whether another follows; `Err` without a reason once it was
+    /// cancelled.
+    fn next(&mut self) -> Result<(AgentSwitchProgress, bool), Option<Failure>> {
+        loop {
+            let ServerMessage::Reply(reply) = read_message(&mut self.stream).unwrap() else {
+                continue;
+            };
+            let more = reply.more;
+            // A cancelled watch ends with no update.
+            if !more && reply.outcome == Ok(Default::default()) {
+                return Err(None);
+            }
+            let answer = self.request.clone().answer(reply.id, reply.outcome);
+            let Answer::SwitchAgent { outcome, .. } = answer else {
+                panic!("a step");
+            };
+            return outcome.map(|step| (step, more)).map_err(Some);
+        }
+    }
+
+    /// The steps up to one that says it is over, or why it went no further.
+    fn over(mut self) -> (Vec<AgentSwitchProgress>, Result<(), Option<Failure>>) {
+        let mut steps = Vec::new();
+        loop {
+            match self.next() {
+                Ok((step, more)) => {
+                    steps.push(step);
+                    if !more {
+                        return (steps, Ok(()));
+                    }
+                }
+                Err(why) => return (steps, Err(why)),
+            }
+        }
+    }
+}
+
+use AgentSwitchProgress::{Done, Ending, Starting, Waiting};
+
+/// Goes over to the other side, which must work.
+fn switch(server: &Server, pane: PaneId, to_chat: bool) -> Vec<AgentSwitchProgress> {
+    let (steps, over) = Switch::begin(server, pane, to_chat, false).over();
+    assert_eq!(over, Ok(()), "after {steps:?}");
+    steps
+}
+
+/// Why it does not, with nothing having ended.
+fn refused(server: &Server, pane: PaneId, to_chat: bool, why: &str) -> Failure {
+    let (steps, over) = Switch::begin(server, pane, to_chat, false).over();
+    assert_eq!(steps, []);
+    let failure = over.unwrap_err().expect("a reason");
+    assert!(failure.is(why), "{failure:?}");
+    failure
+}
+
+impl Server {
+    fn run(&self, args: &[&str]) -> Value {
+        let output = self.condr(None, args).output().unwrap();
+        printed(output).unwrap_or_else(|code| panic!("{args:?}: {code}"))
+    }
+
+    /// The first Pane of a new Workspace of `work`, with a shell in it. The folder is
+    /// trusted, which the CLIs ask about in a terminal before anything else.
+    fn shell(&self, client: &mut ClientConnection) -> PaneId {
+        let work = self.work.to_str().unwrap();
+        let claude = json!({ "projects": { work: { "hasTrustDialogAccepted": true } } });
+        std::fs::write(self.root.join("claude/.claude.json"), claude.to_string()).unwrap();
+        let codex = format!("[projects.'{work}']\ntrust_level = 'trusted'\n");
+        std::fs::write(self.root.join("codex/config.toml"), codex).unwrap();
+        self.workspace(client, &self.work);
+        let panes = &self.run(&["pane", "list"])["panes"];
+        PaneId::from_u64(panes[0]["pane_id"].as_u64().unwrap())
+    }
+
+    /// As a person types it.
+    fn types(&self, pane: PaneId, line: &str) {
+        self.run(&["pane", "run", &pane.as_u64().to_string(), line]);
+    }
+
+    /// Says something to the terminal's Agent and sees its Turn end.
+    fn prompt(&self, pane: PaneId, text: &str) {
+        let pane = pane.as_u64().to_string();
+        let args = ["agent", "prompt", &pane, text, "--wait"];
+        self.run(&args);
+    }
+
+    /// The Agent under `name` in a terminal, with one Turn.
+    fn terminal(&self, client: &mut ClientConnection, name: &str) -> PaneId {
+        let pane = self.shell(client);
+        let shown = pane.as_u64().to_string();
+        let kind = self.agent.id();
+        self.run(&["agent", "start", name, "--kind", kind, "--pane", &shown]);
+        idle(client);
+        self.prompt(pane, "scenario short");
+        pane
+    }
+
+    fn shows(&self, pane: PaneId, text: &str) {
+        let read = ["pane", "read", &pane.as_u64().to_string()];
+        until(text, || {
+            let screen = self.condr(None, &read).output().unwrap().stdout;
+            String::from_utf8_lossy(&screen)
+                .contains(text)
+                .then_some(())
+        });
+    }
+
+    /// Every process that the Server's started, theirs too.
+    fn below(&self) -> Vec<ProcessIdentity> {
+        let ps = Command::new("ps").args(["-axo", "pid=,ppid="]).output();
+        let listed = String::from_utf8(ps.unwrap().stdout).unwrap();
+        let mut family = vec![self.child.id()];
+        let pairs: Vec<(u32, u32)> = listed
+            .lines()
+            .filter_map(|line| line.trim().split_once(' '))
+            .map(|(pid, parent)| (pid.parse().unwrap(), parent.trim().parse().unwrap()))
+            .collect();
+        let mut at = 0;
+        while let Some(&parent) = family.get(at) {
+            let children = pairs.iter().filter(|(_, of)| *of == parent);
+            family.extend(children.map(|(pid, _)| *pid));
+            at += 1;
+        }
+        let below = family.into_iter().skip(1);
+        below.filter_map(ProcessIdentity::of).collect()
+    }
+
+    /// Every process the CLIs were or started that still runs.
+    fn processes(&self) -> Vec<ProcessIdentity> {
+        let log = self.log();
+        let pids = log.iter().flat_map(|line| {
+            let own = line["args"].is_array().then_some(&line["pid"]);
+            own.into_iter().chain(line.get("started"))
+        });
+        pids.filter_map(|pid| ProcessIdentity::of(pid.as_u64().unwrap() as u32))
+            .collect()
+    }
+}
+
+/// Now, and not by and by.
+fn has_gone(process: ProcessIdentity) {
+    assert_ne!(ProcessIdentity::of(process.pid), Some(process));
+}
+
+/// Waits for the one Agent to be there, in its terminal.
+fn idle(client: &mut ClientConnection) {
+    until("it is idle", || {
+        let agents = client.agent(AgentRequest::ListAgents(())).unwrap().unwrap();
+        matches!(agents, AgentResponse::ListAgents(agents)
+            if agents.iter().any(|info| info.agent.state == AgentState::Idle))
+        .then_some(())
+    });
+}
+
+/// How a Pane is listed, apart from what it holds.
+fn place(server: &Server, pane: PaneId) -> Value {
+    let panes = server.run(&["pane", "list"])["panes"].take();
+    let mut panes = panes.as_array().unwrap().iter();
+    let mut pane = panes
+        .find(|listed| listed["pane_id"] == pane.as_u64())
+        .unwrap()
+        .clone();
+    for held in ["kind", "agent", "agent_status", "chat", "session_id"] {
+        pane.as_object_mut().unwrap().remove(held);
+    }
+    pane
+}
+
+#[test]
+fn a_conversation_goes_from_a_terminal_to_a_chat_and_back_and_loses_nothing() {
+    for agent_kind in [AgentKind::Claude, AgentKind::Codex] {
+        eprintln!("with {}", agent_kind.label());
+        // Each CLI has started a process of its own, in a session of its own.
+        let server = Server::with(agent_kind, |command| {
+            command.env("CONDR_FAKE_AGENT", "server");
+        });
+        let mut client = server.connect();
+        let pane = server.terminal(&mut client, "worker");
+        let pin = LayoutCommand::PinPane {
+            pane_id: pane,
+            pinned: true,
+        };
+        client.layout(pin).unwrap().unwrap();
+        let listed = place(&server, pane);
+        let before = agent(&mut client, pane);
+        let is_as_before = |client: &mut ClientConnection, chat: bool| {
+            let now = agent(client, pane);
+            assert_eq!(now.name.as_deref(), Some("worker"));
+            assert_eq!(now.agent.session_id, before.agent.session_id);
+            assert_eq!((now.chat.is_some(), now.launch_pending), (chat, false));
+            assert_eq!(place(&server, pane), listed);
+        };
+
+        let terminal = server.processes();
+        assert_eq!(terminal.len(), 2);
+        let steps = switch(&server, pane, true);
+        assert_eq!(steps, [Ending, Starting, Done]);
+        terminal.into_iter().for_each(has_gone);
+        is_as_before(&mut client, true);
+        let shown = conversation(View::open(&server, pane).until_turns(1));
+        assert_eq!(shown[0], "scenario short");
+        assert_eq!(
+            ask(&mut client, pane, "scenario answer").0,
+            TurnOutcome::Completed
+        );
+
+        let chat = server.processes();
+        assert_eq!(chat.len(), 2);
+        assert_eq!(switch(&server, pane, false), [Ending, Starting, Done]);
+        chat.into_iter().for_each(has_gone);
+        is_as_before(&mut client, false);
+        server.prompt(pane, "scenario short");
+
+        switch(&server, pane, true);
+        is_as_before(&mut client, true);
+        let mut view = View::open(&server, pane);
+        let model = view.until_turns(3);
+        let said = conversation(model);
+        let said = said.iter().filter(|text| text.starts_with("scenario"));
+        assert_eq!(
+            said.collect::<Vec<_>>(),
+            ["scenario short", "scenario answer", "scenario short"]
+        );
+        // Who said what in the Chat is known again; of the terminal's no one can tell.
+        let senders: Vec<_> = model.turns().iter().map(|turn| &turn.sender).collect();
+        assert!(
+            matches!(senders[..], [None, Some(sender), None] if sender.is_user_in_app()),
+            "{senders:?}"
+        );
+    }
+}
+
+#[test]
+fn a_terminal_that_cannot_go_on_in_a_chat_is_left_alone() {
+    with_each(|server| {
+        let mut client = server.connect();
+        let pane = server.shell(&mut client);
+        refused(&server, pane, true, kind::AGENT_NOT_FOUND);
+        let shown = pane.as_u64().to_string();
+        server.types(pane, "sleep 300 &");
+        let start = ["agent", "start", "worker", "--kind", server.agent.id()];
+        server.run(&[&start[..], &["--pane", &shown]].concat());
+        idle(&mut client);
+        refused(&server, pane, true, kind::NO_CONVERSATION);
+
+        server.prompt(pane, "scenario short");
+        let others = refused(&server, pane, true, kind::OTHER_PROCESSES);
+        assert_eq!(others.details["processes"], "sleep");
+        let ask = ["agent", "prompt", "worker", "scenario permission-allow"];
+        server.run(&ask);
+        until("it works", || {
+            let state = agent(&mut client, pane).agent.state;
+            (state == AgentState::Working).then_some(())
+        });
+        refused(&server, pane, true, kind::AGENT_BUSY);
+        assert!(agent(&mut client, pane).chat.is_none());
+        assert_eq!(server.processes().len(), 1);
+    });
+}
+
+#[test]
+fn what_else_the_shell_runs_ends_with_it_once_someone_said_so() {
+    let server = Server::new();
+    let mut client = server.connect();
+    let pane = server.shell(&mut client);
+    let shown = pane.as_u64().to_string();
+    let file = server.root.join("beside");
+    server.types(pane, &format!("sleep 300 & echo $! > '{}'", file.display()));
+    let beside = until("it runs", || {
+        let pid = std::fs::read_to_string(&file).ok()?;
+        ProcessIdentity::of(pid.trim().parse().ok()?)
+    });
+    server.run(&[
+        "agent", "start", "worker", "--kind", "claude", "--pane", &shown,
+    ]);
+    server.prompt(pane, "scenario short");
+    let (steps, over) = Switch::begin(&server, pane, true, true).over();
+    assert_eq!((steps, over), (vec![Ending, Starting, Done], Ok(())));
+    has_gone(beside);
+}
+
+#[test]
+fn a_chat_that_cannot_go_on_in_a_terminal_is_left_alone() {
+    with_each(|server| {
+        let mut client = server.connect();
+        let pane = server.chat(&mut client);
+        let mut view = View::open(&server, pane);
+        view.until("it is there", |model| {
+            model.state().phase == ChatPhase::Ready
+        });
+        refused(&server, pane, false, kind::NO_CONVERSATION);
+
+        let asks = say(&mut client, pane, "scenario permission-allow");
+        wait(&mut client, pane, asks);
+        refused(&server, pane, false, kind::AGENT_BUSY);
+        say(&mut client, pane, "scenario short");
+        let interrupt = ChatActor { pane, by: me() };
+        call!(client, InterruptChat(interrupt)).unwrap();
+        view.until_turns(1);
+        // Its queue is paused, and a terminal has none to put it in.
+        let queued = refused(&server, pane, false, kind::AGENT_BUSY);
+        assert!(queued.message.contains("queue (1)"), "{queued:?}");
+        assert_eq!(agent(&mut client, pane).chat.unwrap().queued, 1);
+        assert_eq!(server.starts().len(), 1);
+    });
+}
+
+/// The CLI as one that does not start, until it is put back: its path and what it is.
+struct Broken(PathBuf, PathBuf);
+
+impl Broken {
+    fn new(server: &Server) -> Self {
+        use std::os::unix::fs::PermissionsExt as _;
+        let cli = server.root.join("bin").join(server.agent.id());
+        let real = std::fs::read_link(&cli).unwrap();
+        std::fs::remove_file(&cli).unwrap();
+        // Long enough to be seen in a terminal.
+        let script = "#!/bin/sh\n[ \"$1\" = --version ] && echo 9.9.9 && exit\necho 'no luck' >&2\nsleep 2\nexit 1\n";
+        std::fs::write(&cli, script).unwrap();
+        std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
+        Self(cli, real)
+    }
+
+    fn mend(self) {
+        std::fs::remove_file(&self.0).unwrap();
+        std::os::unix::fs::symlink(self.1, self.0).unwrap();
+    }
+}
+
+#[test]
+fn a_side_that_does_not_start_says_why_and_can_be_tried_again_or_left() {
+    with_each(|server| {
+        let mut client = server.connect();
+        let pane = server.terminal(&mut client, "worker");
+        let fails = |to_chat| {
+            let (steps, over) = Switch::begin(&server, pane, to_chat, false).over();
+            let failure = over.unwrap_err().expect("a reason");
+            assert!(failure.is(kind::SWITCH_FAILED), "{failure:?}");
+            assert!(!failure.message.is_empty());
+            steps
+        };
+
+        let cli = Broken::new(&server);
+        assert_eq!(fails(true), [Ending, Starting]);
+        let mut view = View::open(&server, pane);
+        view.until("it says so", |model| {
+            matches!(&model.state().phase, ChatPhase::Problem(problem)
+                if problem.kind == ChatProblemKind::SwitchFailed && !problem.message.is_empty())
+        });
+        cli.mend();
+        assert_eq!(
+            switch(&server, pane, false),
+            [Ending, Starting, Done],
+            "back"
+        );
+        server.prompt(pane, "scenario short");
+
+        let cli = Broken::new(&server);
+        fails(true);
+        cli.mend();
+        call!(client, ContinueChat(ChatActor { pane, by: me() })).unwrap();
+        let answered = ask(&mut client, pane, "scenario answer").0;
+        assert_eq!(answered, TurnOutcome::Completed, "tried again");
+
+        let cli = Broken::new(&server);
+        assert_eq!(fails(false), [Ending, Starting]);
+        assert_eq!(fails(false), [Starting], "tried again in vain");
+        cli.mend();
+        assert_eq!(
+            switch(&server, pane, true),
+            [Ending, Starting, Done],
+            "back"
+        );
+
+        let cli = Broken::new(&server);
+        fails(false);
+        cli.mend();
+        assert_eq!(
+            switch(&server, pane, false),
+            [Starting, Done],
+            "tried again"
+        );
+        assert_eq!(agent(&mut client, pane).name.as_deref(), Some("worker"));
+        server.prompt(pane, "scenario short");
+        switch(&server, pane, true);
+        View::open(&server, pane).until_turns(4);
+    });
+}
+
+/// Codex's shared server, which a `codex` a person typed uses, has the conversation for a
+/// while after its terminal has gone.
+#[test]
+fn a_switch_waits_for_codexs_shared_server_and_can_be_cancelled_meanwhile() {
+    let mut server = Server::with(AgentKind::Codex, |command| {
+        command.env("CONDR_FAKE_AGENT", "daemon");
+    });
+    let mut client = server.connect();
+    let pane = server.shell(&mut client);
+    server.types(pane, "codex");
+    idle(&mut client);
+    server.prompt(pane, "scenario short");
+    let before = agent(&mut client, pane);
+
+    let mut cancelled = Switch::begin(&server, pane, true, false);
+    assert_eq!(cancelled.next(), Ok((Ending, true)));
+    assert_eq!(cancelled.next(), Ok((Waiting, true)));
+    // The Pane is between its sides.
+    let meanwhile = agent(&mut client, pane);
+    assert_eq!(meanwhile.agent.session_id, before.agent.session_id);
+    assert!(meanwhile.launch_pending);
+    refused(&server, pane, true, kind::AGENT_BUSY);
+    write_message(&mut cancelled.stream, &ClientMessage::Cancel { id: 1 }).unwrap();
+    assert_eq!(cancelled.next(), Err(None));
+    let back = agent(&mut client, pane);
+    assert!(back.chat.is_none() && !back.launch_pending);
+    assert_eq!(back.agent.session_id, before.agent.session_id);
+    server.prompt(pane, "scenario short");
+
+    // A Server that ends halfway goes on with the side it had.
+    let mut halfway = Switch::begin(&server, pane, true, false);
+    while halfway.next() != Ok((Waiting, true)) {}
+    drop(client);
+    server.crash();
+    server.start();
+    let mut client = server.connect();
+    idle(&mut client);
+    server.prompt(pane, "scenario short");
+
+    switch(&server, pane, true);
+    View::open(&server, pane).until_turns(3);
+
+    // Other terminals may use it, so it ends by itself alone.
+    let log = server.log();
+    let mut shared = log.iter().filter_map(|line| line.get("daemon")).peekable();
+    assert!(shared.peek().is_some());
+    for pid in shared {
+        until("it ends by itself", || {
+            let mut log = server.log().into_iter();
+            log.any(|line| &line["pid"] == pid && line["exit"] == 0)
+                .then_some(())
+        });
+    }
+}
+
+#[test]
+fn what_a_chat_knew_is_kept_over_a_restart_while_its_conversation_is_in_a_terminal() {
+    with_each(|mut server| {
+        let mut client = server.connect();
+        let pane = server.terminal(&mut client, "worker");
+        switch(&server, pane, true);
+        ask(&mut client, pane, "scenario answer");
+        switch(&server, pane, false);
+        drop(client);
+        server.stop();
+        server.start();
+        let mut client = server.connect();
+        idle(&mut client);
+        switch(&server, pane, true);
+        let mut view = View::open(&server, pane);
+        let model = view.until_turns(2);
+        let senders: Vec<_> = model.turns().iter().map(|turn| &turn.sender).collect();
+        assert!(
+            matches!(senders[..], [None, Some(sender)] if sender.is_user_in_app()),
+            "{senders:?}"
+        );
+    });
+}
+
+#[test]
+fn what_was_set_in_a_chat_goes_along_to_the_terminal() {
+    with_each(|server| {
+        let mut client = server.connect();
+        let pane = server.terminal(&mut client, "worker");
+        switch(&server, pane, true);
+        let (mode, expected) = match server.agent {
+            AgentKind::Claude => ("acceptEdits", ["--permission-mode", "acceptEdits"]),
+            _ => ("read-only", ["-s", "read-only"]),
+        };
+        let change = ChatChange {
+            pane,
+            agent: None,
+            mode: Some(mode.into()),
+            // What a shell would run, unquoted.
+            model: Some("a model; exit".into()),
+            effort: None,
+            by: me(),
+        };
+        call!(client, SetChat(change)).unwrap();
+        switch(&server, pane, false);
+        let log = server.log();
+        let last = log.iter().rfind(|line| line["args"].is_array()).unwrap();
+        let args: Vec<_> = last["args"].as_array().unwrap().iter().collect();
+        assert!(args.windows(2).any(|two| two == expected), "{args:?}");
+        assert!(args.contains(&&json!("a model; exit")), "{args:?}");
+    });
+}
+
+/// The list a CLI passes before its spec says `switches`, with the installed one and a model
+/// that `script/chat-e2e/chat_e2e.py switch` plays, which also made its home: no account.
+#[test]
+#[ignore = "script/chat-e2e/chat_e2e.py switch runs it"]
+fn a_real_cli_passes_the_list() {
+    let about = std::env::var("CONDR_REAL_CLI").expect("the script names a file");
+    let about: Value = serde_json::from_slice(&std::fs::read(about).unwrap()).unwrap();
+    let agent_kind = AgentKind::parse_label(about["agent"].as_str().unwrap()).unwrap();
+    let environment = about["environment"].as_object().unwrap().iter();
+    let environment = environment.map(|(key, value)| (key, value.as_str().unwrap()));
+    let mut server = Server::with(agent_kind, |command| {
+        let own: Vec<_> = command
+            .get_envs()
+            .filter_map(|(key, value)| Some((key.to_owned(), value?.to_owned())))
+            .filter(|(key, _)| key == "PATH" || key.to_string_lossy().starts_with("CONDR_"))
+            .collect();
+        command.env_clear().envs(own).envs(environment.clone());
+    });
+    server.work = about["work"].as_str().unwrap().into();
+    for (name, program) in about["programs"].as_object().unwrap() {
+        let link = server.root.join("bin").join(name);
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(program.as_str().unwrap(), link).unwrap();
+    }
+
+    let mut client = server.connect();
+    let pane = server.shell(&mut client);
+    let shown = pane.as_u64().to_string();
+    // This one writes by itself, so it must be told of the private home as well.
+    let mut install = server.condr(None, &["agent", "hooks", "install", agent_kind.id()]);
+    printed(install.envs(environment.clone()).output().unwrap()).unwrap();
+    if agent_kind == AgentKind::Codex {
+        // It asks once whether it may run them.
+        server.types(pane, "codex --no-daemon");
+        server.shows(pane, "hooks");
+        server.run(&["pane", "send-keys", &shown, "down", "enter"]);
+        idle(&mut client);
+        server.types(pane, "/quit");
+        until("it ends", || {
+            let agents = &server.run(&["agent", "list"])["agents"];
+            agents.as_array().unwrap().is_empty().then_some(())
+        });
+    }
+    let start = ["agent", "start", "worker", "--kind", agent_kind.id()];
+    server.run(&[&start[..], &["--pane", &shown]].concat());
+    idle(&mut client);
+    server.prompt(pane, "turn 1 scenario short");
+    let session = agent(&mut client, pane).agent.session_id;
+
+    // All that the Pane ran is gone once it is on the other side, what the CLI started too.
+    let goes_over = |to_chat: bool| {
+        let old = server.below();
+        assert!(old.len() >= if to_chat { 3 } else { 2 }, "{old:?}");
+        assert_eq!(switch(&server, pane, to_chat), [Ending, Starting, Done]);
+        old.into_iter().for_each(has_gone);
+    };
+    let does_not_start = |to_chat: bool| {
+        let old = server.below();
+        let cli = Broken::new(&server);
+        let (_, over) = Switch::begin(&server, pane, to_chat, false).over();
+        cli.mend();
+        let failure = over.unwrap_err().expect("a reason");
+        assert!(failure.is(kind::SWITCH_FAILED), "{failure:?}");
+        old.into_iter().for_each(has_gone);
+    };
+
+    goes_over(true);
+    let mut view = View::open(&server, pane);
+    let model = view.until("it is there", |model| {
+        model.state().phase == ChatPhase::Ready && model.offer().models.len() > 1
+    });
+    assert_eq!(model.turns().len(), 1);
+    let used = model.state().model.clone();
+    let models = model.offer().models.iter().map(|model| model.id.clone());
+    let mut others = models.filter(|model| Some(model) != used.as_ref());
+    // Codex's last ones are old, and in a terminal it asks whether to leave one. Claude
+    // Code's first one is the one in use by another name.
+    let other = match agent_kind {
+        AgentKind::Codex => others.next(),
+        _ => others.next_back(),
+    };
+    let answered = ask(&mut client, pane, "turn 2 scenario short");
+    assert_eq!(answered.0, TurnOutcome::Completed);
+    let change = ChatChange {
+        pane,
+        agent: None,
+        mode: None,
+        model: other,
+        effort: None,
+        by: me(),
+    };
+    call!(client, SetChat(change)).unwrap();
+
+    goes_over(false);
+    server.prompt(pane, "turn 3 scenario short");
+    does_not_start(true);
+    switch(&server, pane, false);
+    server.prompt(pane, "turn 4 scenario short");
+
+    goes_over(true);
+    let answered = ask(&mut client, pane, "turn 5 scenario short");
+    assert_eq!(answered.0, TurnOutcome::Completed);
+    does_not_start(false);
+    switch(&server, pane, true);
+    let answered = ask(&mut client, pane, "turn 6 scenario short");
+    assert_eq!(answered.0, TurnOutcome::Completed);
+    let said = conversation(View::open(&server, pane).until_turns(6));
+    let said = said.iter().filter(|text| text.starts_with("turn"));
+    let all: Vec<_> = (1..=6)
+        .map(|n| format!("turn {n} scenario short"))
+        .collect();
+    assert!(said.eq(&all), "one conversation");
+    assert_eq!(agent(&mut client, pane).agent.session_id, session);
+}

@@ -2,8 +2,9 @@ name: Chat
 
 # Whether today's Claude Code and Codex still speak as a Chat expects (ADR 0115, "Tests"):
 # the newest of each runs scripted conversations with a fake model, with no account and no
-# cost, and what it says is compared with the recordings. A vendor's change is no fault of
-# the commit it is found on, so it warns and blocks nothing.
+# cost, and what it says is compared with the recordings; and a conversation goes from a
+# terminal to a Chat and back. A vendor's change is no fault of the commit it is found on,
+# so it warns and blocks nothing.
 on:
   push:
     branches: [main, worktree/chat-ui]
@@ -11,6 +12,7 @@ on:
       - 'crates/*/src/**/chat*'
       - 'crates/*/src/**/chat*/**'
       - 'crates/condr-server/tests/chat_recordings/**'
+      - 'crates/condr-server/tests/chats/**'
       - 'proto/condr/v1/chat.proto'
       - 'script/chat-e2e/**'
       - '.github/workflows/chat.yml'
@@ -33,7 +35,7 @@ jobs:
       matrix:
         os: [ubuntu-24.04, windows-2025, macos-15]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
         with:
@@ -59,4 +61,19 @@ jobs:
           python script/chat-e2e/chat_e2e.py check 2> failed.txt || {
             cat failed.txt
             echo "::warning title=Chat on ${{ runner.os }}::$versions: $(tail -n 1 failed.txt)"
+          }
+      # A Server of this checkout moves a conversation from a terminal to a Chat and back. Its
+      # test is not for Windows yet.
+      - if: runner.os != 'Windows'
+        uses: ./.github/actions/zig
+      - if: runner.os != 'Windows'
+        uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Switch between a terminal and a Chat
+        if: runner.os != 'Windows'
+        run: |
+          python script/chat-e2e/chat_e2e.py switch 2> failed.txt || {
+            cat failed.txt
+            echo "::warning title=Switching on ${{ runner.os }}::$(claude --version), $(codex --version): $(tail -n 1 failed.txt)"
           }

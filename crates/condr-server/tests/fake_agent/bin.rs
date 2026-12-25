@@ -16,10 +16,15 @@
 //!   command in a session of its own, which outlives it), `unknown-frame`, `unknown-request`
 //!   and `not-json`.
 //!
+//! Without `stream-json` or `app-server` it is the CLI in a terminal, in which a line is a
+//! message.
+//!
 //! `CONDR_FAKE_AGENT` is how the whole process misbehaves, words with commas between:
 //! `no-handshake` (answers nothing), `signed-out` (as recorded), `refuse` (says so and ends),
 //! `old` (an old version), `stubborn` (goes on after SIGTERM, interrupts and the end of its
-//! input, for a minute).
+//! input, for a minute), `server` (starts one in a session of its own, which outlives it), and
+//! for Codex in a terminal `daemon` (without `--no-daemon`, what it shares with other terminals
+//! has the conversation for some seconds more).
 //!
 //! `CONDR_FAKE_AGENT_LOG` is a file it adds a line of JSON to for its start (`args`, `env`,
 //! `cwd`), each frame it is sent (`got`), a command it starts (`started`, its PID), a SIGTERM
@@ -29,6 +34,7 @@ mod agent;
 mod claude;
 mod codex;
 mod replay;
+mod terminal;
 
 use std::io::{BufRead as _, Write as _};
 use std::path::Path;
@@ -143,17 +149,54 @@ pub fn start_orphan() {
         .spawn()
         .expect("itself again");
     #[cfg(unix)]
-    {
-        let pid = nix::unistd::Pid::from_raw(child.id() as i32);
-        while nix::unistd::getsid(Some(pid)) != Ok(pid) {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-    }
+    leads(&child);
     note(json!({ "started": child.id() }));
+}
+
+/// Waits until it has the session of its own that it makes itself.
+#[cfg(unix)]
+fn leads(child: &std::process::Child) {
+    let pid = nix::unistd::Pid::from_raw(child.id() as i32);
+    while nix::unistd::getsid(Some(pid)) != Ok(pid) {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// Codex's shared server as the process table shows it, with `has` a conversation until its
+/// terminal has been gone for three seconds.
+#[cfg(unix)]
+#[allow(clippy::zombie_processes)] // It is to outlive this process.
+pub fn start_daemon(has: std::fs::File) {
+    use std::os::unix::process::CommandExt as _;
+    let child = Command::new(std::env::current_exe().expect("its own path"))
+        .arg0("codex")
+        .args(["app-server", "--listen", "unix://"])
+        .stdin(has)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("itself again");
+    leads(&child);
+    note(json!({ "daemon": child.id() }));
+}
+
+#[cfg(unix)]
+fn daemon() {
+    nix::unistd::setsid().expect("a session of its own");
+    let terminal = nix::unistd::getppid();
+    while nix::unistd::getppid() == terminal {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    std::thread::sleep(Duration::from_secs(3));
+    leave(0);
 }
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    #[cfg(unix)]
+    if args.iter().any(|arg| arg == "--listen") {
+        return daemon();
+    }
     if args.get(1).is_some_and(|arg| arg == ORPHAN) {
         return orphan();
     }
@@ -184,23 +227,25 @@ fn main() {
         }
         return;
     }
-    if !args
+    let in_terminal = !args
         .iter()
-        .any(|arg| arg == "stream-json" || arg == "app-server")
-    {
-        fail("it only plays a Chat, `--input-format stream-json` or `app-server`");
-    }
+        .any(|arg| arg == "stream-json" || arg == "app-server");
     if is("refuse") {
         eprintln!("Not logged in · Please run {} login", cli.name());
         leave(1);
     }
     let stubborn = is("stubborn");
+    let is_server = is("server");
+    let shares = is("daemon") && !args.iter().any(|arg| arg == "--no-daemon");
 
     // Before any other thread, so that only the one that waits for it gets the signal.
     #[cfg(unix)]
     let signals = {
         let mut signals = nix::sys::signal::SigSet::empty();
         signals.add(nix::sys::signal::Signal::SIGTERM);
+        if in_terminal {
+            signals.add(nix::sys::signal::Signal::SIGHUP);
+        }
         signals.thread_block().expect("SIGTERM can wait");
         signals
     };
@@ -209,14 +254,20 @@ fn main() {
     std::thread::spawn({
         let agent = agent.clone();
         move || {
-            while signals.wait().is_ok() {
-                note(json!({ "signal": "SIGTERM" }));
+            while let Ok(signal) = signals.wait() {
+                note(json!({ "signal": signal.as_str() }));
                 if !stubborn {
                     agent.lock().expect("no panic").terminate();
                 }
             }
         }
     });
+    if is_server {
+        start_orphan();
+    }
+    if in_terminal {
+        terminal::run(cli, &agent, &args, shares);
+    }
     for line in std::io::stdin().lock().lines() {
         let line = line.expect("UTF-8");
         match serde_json::from_str(&line) {

@@ -3,12 +3,14 @@
 use std::collections::HashMap;
 use std::io::Write as _;
 use std::path::PathBuf;
+use std::sync::atomic::Ordering;
 
 use serde_json::{Value, json};
 
 use crate::claude::{self, Record, Running};
 use crate::codex::{self, Threads};
 use crate::replay::{Fill, Recording, What, now};
+use crate::terminal::IN_TERMINAL;
 use crate::{Cli, fail, leave, note, start_orphan};
 
 /// Where a request is answered that the conversation's own recording does not have next.
@@ -117,6 +119,29 @@ impl Agent {
             }
         }
         agent
+    }
+
+    pub fn conversation(&self) -> &str {
+        &self.conversation
+    }
+
+    pub fn is_busy(&self) -> bool {
+        self.busy
+    }
+
+    /// Whether it has its conversation, for a terminal, which nobody tells otherwise.
+    pub fn is_open(&self) -> bool {
+        match self.cli {
+            Cli::Claude => !self.gone,
+            Cli::Codex => self.threads.has(&self.conversation),
+        }
+    }
+
+    /// Starts what has the conversation too and goes on with it for a while, as the server
+    /// Codex's terminals share does.
+    #[cfg(unix)]
+    pub fn share(&self) {
+        crate::start_daemon(self.threads.held(&self.conversation));
     }
 
     fn is(&self, how: &str) -> bool {
@@ -656,6 +681,9 @@ fn say(frame: &Value) {
 }
 
 fn say_text(line: &str) {
+    if IN_TERMINAL.load(Ordering::Relaxed) {
+        return;
+    }
     let mut out = std::io::stdout().lock();
     // Nobody reads any more, which ends the CLIs too.
     if writeln!(out, "{line}").and_then(|()| out.flush()).is_err() {

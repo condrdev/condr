@@ -31,6 +31,11 @@ macro_rules! call {
     };
 }
 
+// Its terminals run `sh`, and the stand-in in one was only tried on Unix.
+#[cfg(unix)]
+#[path = "chats/switch.rs"]
+mod switch;
+
 struct Server {
     /// Whom its Chats are with.
     agent: AgentKind,
@@ -359,6 +364,25 @@ fn printed(output: Output) -> Result<Value, String> {
     }
 }
 
+/// A connection on which the watch `request` is Call 1.
+fn watch(server: &Server, request: &Request) -> EndpointStream {
+    let connection = server.connect();
+    let (server_id, session_id) = {
+        let overview = connection.overview();
+        (overview.server_id, overview.session_id)
+    };
+    let mut stream = connection.into_stream();
+    stream.set_read_timeout(Some(PATIENCE)).unwrap();
+    let call = Call {
+        id: 1,
+        server_id,
+        session_id,
+        request: request.clone(),
+    };
+    write_message(&mut stream, &ClientMessage::Call(call)).unwrap();
+    stream
+}
+
 /// A Chat as an app shows it, on a connection of its own.
 struct View {
     stream: EndpointStream,
@@ -372,22 +396,9 @@ impl View {
     }
 
     fn reopen(server: &Server, pane: PaneId, model: ChatModel) -> Self {
-        let connection = server.connect();
-        let (server_id, session_id) = {
-            let overview = connection.overview();
-            (overview.server_id, overview.session_id)
-        };
-        let mut stream = connection.into_stream();
-        stream.set_read_timeout(Some(PATIENCE)).unwrap();
         let position = model.position();
         let request: Request = ChatRequest::WatchChat(ChatWatch { pane, position }).into();
-        let call = Call {
-            id: 1,
-            server_id,
-            session_id,
-            request: request.clone(),
-        };
-        write_message(&mut stream, &ClientMessage::Call(call)).unwrap();
+        let stream = watch(server, &request);
         Self {
             stream,
             request,

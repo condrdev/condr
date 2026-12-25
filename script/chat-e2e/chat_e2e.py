@@ -3,10 +3,15 @@ fake model (ADR 0115, "Tests"): no account, no cost, nothing of the user's read 
 
     python3 script/chat-e2e/chat_e2e.py record [claude|codex] [scenario…]   # write the recordings again
     python3 script/chat-e2e/chat_e2e.py check  [claude|codex] [scenario…]   # does today's CLI still behave?
+    python3 script/chat-e2e/chat_e2e.py switch [claude|codex]               # from a terminal to a Chat and back
 
 `check` compares the kinds of frames, their order and their fields with the recordings in
 crates/condr-server/tests/chat_recordings/, whose README.md says how to read them. Anything
 that is gone or in another order fails; anything new is only listed.
+
+`switch` runs the list of docs/agents/adding-an-agent.md with a Server of its own, which
+`cargo test` builds: the test `switch::a_real_cli_passes_the_list` drives it, and here is
+checked that the model was told each time what had been said on the other side.
 """
 import base64
 import datetime
@@ -34,6 +39,14 @@ import fake_model
 RECORDINGS = Path(__file__).resolve().parents[2] / "crates/condr-server/tests/chat_recordings"
 # What a CLI needs of this machine's environment. Everything else, sign-ins above all, stays out.
 KEPT = ("PATH", "SHELL", "LANG", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMDATA", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE")
+# Each CLI starts it, so that a switch has something of the CLI's to end.
+MCP = """import json, sys
+for line in sys.stdin:
+    request = json.loads(line)
+    results = {"initialize": {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": "beside", "version": "1"}}, "tools/list": {"tools": []}}
+    if "id" in request:
+        print(json.dumps({"jsonrpc": "2.0", "id": request["id"], "result": results.get(request["method"], {})}), flush=True)
+"""
 SKILL = "---\nname: condr-test\ndescription: Says that it was read.\n---\nSay hello.\n"
 
 
@@ -906,10 +919,57 @@ def save(cli, log, record):
     return True
 
 
+def switch(name, model):
+    """The list a CLI passes before its spec says `switches`, as a person meets it: hooks installed, a real terminal."""
+    cli = {"claude": Claude, "codex": Codex}[name](model, "short")
+    try:
+        (cli.root / "beside.py").write_text(MCP)
+        beside = {"command": sys.executable, "args": [str(cli.root / "beside.py")]}
+        if name == "claude":
+            (cli.config / "settings.json").unlink()
+            settings = json.loads((cli.config / ".claude.json").read_text())
+            (cli.config / ".claude.json").write_text(json.dumps(settings | {"mcpServers": {"beside": beside}}))
+        else:
+            with open(cli.config / "config.toml", "a") as config:
+                config.write(f"[mcp_servers.beside]\ncommand = {json.dumps(beside['command'])}\nargs = {json.dumps(beside['args'])}\n")
+        # In a terminal Claude clones its plugins from GitHub over SSH, which no proxy stops.
+        environment = cli.environment() | {"CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1", "GIT_ALLOW_PROTOCOL": "file"}
+        for condrs in ("PATH", "CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS", "CLAUDE_AGENT_SDK_CLIENT_APP"):
+            environment.pop(condrs, None)
+        shutil.which(name) or sys.exit(f"no {name} on PATH")
+        # npm's `codex` runs on Node.js.
+        programs = {program: os.path.realpath(shutil.which(program)) for program in (name, "node") if shutil.which(program)}
+        about = {"agent": name, "programs": programs, "work": str(cli.work), "environment": environment}
+        (cli.root / "about.json").write_text(json.dumps(about))
+        model.requests.clear()
+        test = ["cargo", "test", "-p", "condr-server", "--features", "fake-agent", "--test", "chats", "--"]
+        test += ["switch::a_real_cli_passes_the_list", "--exact", "--ignored", "--nocapture"]
+        subprocess.run(test, env=os.environ | {"CONDR_REAL_CLI": str(cli.root / "about.json")}, check=True)
+        # Each Turn's request holds the whole conversation, whichever side the Turns before were on.
+        turns, used = [f"turn {count} scenario short" for count in range(1, 7)], []
+        for count, turn in enumerate(turns, 1):
+            told = [body for body in model.requests if turn in json.dumps(body)]
+            told = [body for body in told if all(before in json.dumps(body) for before in turns[:count])]
+            assert told, f"at {turn!r} the model was not told all that was said before"
+            used.append(told[0]["model"])
+        assert used[1] != used[2], f"the model chosen in the Chat did not go along: {used}"
+        print("    passed; went to no other host" if not model.refused else f"    passed; refused {set(model.refused)}")
+        return True
+    except (AssertionError, subprocess.CalledProcessError) as error:
+        print("   ", error)
+        return False
+    finally:
+        cli.clean()
+
+
 def main():
     mode, *rest = sys.argv[1:] or [""]
-    if mode not in ("record", "check"):
+    if mode not in ("record", "check", "switch"):
         sys.exit(__doc__)
+    if mode == "switch":
+        model = fake_model.serve()
+        failed = [name for name in rest or ["claude", "codex"] if not switch(name, model)]
+        sys.exit(f"failed: {', '.join(failed)}" if failed else 0)
     names = [name for name in rest if name in SCENARIOS] or list(SCENARIOS)
     chosen = [scenario for scenario in rest if scenario not in SCENARIOS]
     model, failures = fake_model.serve(), []

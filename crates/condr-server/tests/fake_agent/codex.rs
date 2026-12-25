@@ -116,6 +116,12 @@ impl Threads {
         self.held.contains_key(id)
     }
 
+    /// The lock of one this process has. Whoever has a copy of it has it too.
+    #[cfg(unix)]
+    pub fn held(&self, id: &str) -> File {
+        self.held[id].1.try_clone().expect("a copy")
+    }
+
     /// `None` while another process has it.
     fn lock(&self, id: &str) -> Option<File> {
         std::fs::create_dir_all(&self.directory).expect("a directory for the conversations");
