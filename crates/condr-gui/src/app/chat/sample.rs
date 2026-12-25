@@ -1,6 +1,5 @@
 //! Chats made up for the tests and the screenshots.
 
-use super::images::prepare;
 use super::view::ChatView;
 use crate::app::{Condr, ConnectionKey};
 use condr_core::chat::{
@@ -12,7 +11,6 @@ use condr_core::chat::{
 use condr_core::protocol::SessionEvent;
 use condr_core::{ChatContent, PaneContent, PaneId};
 use gpui_kit::*;
-use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// What a Chat holds, built up in its order.
@@ -270,12 +268,16 @@ impl ChatView {
     }
 
     /// Has the picture for the image `id` here, as if it had been fetched.
+    #[cfg(target_os = "macos")]
     pub(in crate::app) fn put_image(&mut self, id: &str, file: Vec<u8>) {
-        let Ok(prepared) = prepare(file) else {
+        let Ok(prepared) = super::images::prepare(file) else {
             panic!("the picture can be opened");
         };
-        self.images
-            .put(id.into(), Arc::new(prepared.file), prepared.thumb);
+        self.images.put(
+            id.into(),
+            std::sync::Arc::new(prepared.file),
+            prepared.thumb,
+        );
     }
 }
 

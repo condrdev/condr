@@ -7,7 +7,6 @@
 //! registry.
 
 use std::io::Read as _;
-use std::os::unix::process::CommandExt as _;
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -28,7 +27,9 @@ pub fn captured() -> Result<&'static [(String, String)], String> {
 fn read() -> Result<Vec<(String, String)>, String> {
     let shell = condr_core::default_shell_program();
     let marker = std::str::from_utf8(MARKER).expect("ASCII marker");
-    let mut child = without_terminal(
+    // With a terminal, `zsh -i` makes itself its foreground group, and a prompt theme draws
+    // there.
+    let mut child = condr_core::without_terminal(
         Command::new(&shell)
             .args([
                 "-l",
@@ -59,15 +60,6 @@ fn read() -> Result<Vec<(String, String)>, String> {
         Ok(Err(error)) => Err(format!("{shell}: {error}")),
         Err(_) => Err(format!("{shell} took longer than {TIMEOUT:?}")),
     }
-}
-
-/// Runs the probe in a session of its own, with no terminal to take over: started from one,
-/// `zsh -i` makes itself the terminal's foreground group, and a prompt theme draws there.
-#[allow(unsafe_code)] // `pre_exec` has no safe form.
-fn without_terminal(command: &mut Command) -> &mut Command {
-    // SAFETY: between fork and exec the closure only calls `setsid`, which is
-    // async-signal-safe and changes nothing but the child.
-    unsafe { command.pre_exec(|| nix::unistd::setsid().map(drop).map_err(Into::into)) }
 }
 
 /// The `KEY=value` entries `env -0` printed after the marker.

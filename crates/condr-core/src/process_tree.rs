@@ -120,10 +120,27 @@ impl ProcessTree {
     }
 }
 
+/// To be called before anything that forks. On macOS a fork while another thread sets up
+/// libnotify, as whatever first asks for the time zone does, leaves a child that crashes
+/// before it runs anything; this waits for that, or does it.
+#[cfg(unix)]
+#[allow(unsafe_code)] // The library is only there as C.
+pub(crate) fn before_fork() {
+    #[cfg(target_os = "macos")]
+    {
+        unsafe extern "C" {
+            safe fn notify_is_valid_token(token: std::ffi::c_int) -> bool;
+        }
+        notify_is_valid_token(0);
+    }
+}
+
+/// Has `command` run in a session of its own, with no terminal to take over.
 #[cfg(unix)]
 #[allow(unsafe_code)] // `pre_exec` has no safe form, and std's `setsid` is not stable.
-fn without_terminal(command: &mut Command) -> &mut Command {
+pub fn without_terminal(command: &mut Command) -> &mut Command {
     use std::os::unix::process::CommandExt as _;
+    before_fork();
     // SAFETY: between fork and exec the closure only calls `setsid`, which is
     // async-signal-safe and changes nothing but the child.
     unsafe { command.pre_exec(|| nix::unistd::setsid().map(drop).map_err(Into::into)) }

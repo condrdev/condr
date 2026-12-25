@@ -166,6 +166,8 @@ impl TerminalRuntime {
         unsafe {
             windows_sys::Win32::System::Console::SetConsoleCtrlHandler(None, 0);
         }
+        #[cfg(unix)]
+        crate::process_tree::before_fork();
         let child = pair.slave.spawn_command(command).map_err(other_error)?;
         // ponytail: portable-pty starts the shell running, so a child it starts before this
         // line escapes the Job; shells take far longer than that. Creating it inside the Job

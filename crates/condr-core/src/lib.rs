@@ -82,6 +82,8 @@ pub use paths::{
 };
 #[cfg(feature = "runtime")]
 pub use process_tree::ProcessTree;
+#[cfg(all(unix, feature = "runtime"))]
+pub use process_tree::without_terminal;
 pub use protocol::RunConfiguration;
 #[cfg(feature = "runtime")]
 pub use repository_commands::{COMMANDS_FILE, RepositoryCommands, commands_root};
