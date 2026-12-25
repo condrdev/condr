@@ -143,9 +143,12 @@ export const workspacePanes = (s: Session, ws: string, focus: string) => {
   return mine.map((a, i) => pane(a, s.t, `${i ? "pane-side" : "pane-main"}${a.def.id === focus ? " is-focused" : ""}`)).join("");
 };
 
-/** A Device's agents on the network map. */
-export const deviceAgents = (s: Session, device: string) =>
+/** The one that is no Device: it lists whoever needs you, wherever they run. */
+export const PHONE = "iPhone";
+
+/** A Device's agents under its machine, or `quiet` when it has none. */
+export const deviceAgents = (s: Session, device: string, quiet: string) =>
   s.agents
-    .filter((a) => a.def.kind !== "shell" && a.def.device === device)
+    .filter((a) => a.def.kind !== "shell" && (device === PHONE ? needs(a) : a.def.device === device))
     .map((a) => `<li>${dot(a.state)}${mark(a.def.kind)}<span>${esc(taskOf(a).title)}</span></li>`)
-    .join("") || `<li class="node-quiet">a shell, nothing running</li>`;
+    .join("") || `<li class="node-quiet">${esc(quiet)}</li>`;

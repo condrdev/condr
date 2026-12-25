@@ -12,7 +12,7 @@
       "line-soft": { "role": "neutral", "displayName": "Soft Hairline", "canonical": "rgba(240, 246, 252, .1)" },
       "ink": { "role": "neutral", "displayName": "Ink", "canonical": "#e6edf3", "tonalRamp": ["#30363d", "#484f58", "#6e7681", "#8b949e", "#b1bac4", "#c9d1d9", "#e6edf3", "#f0f6fc"] },
       "dim": { "role": "neutral", "displayName": "Dim", "canonical": "#8b949e", "tonalRamp": ["#30363d", "#484f58", "#6e7681", "#8b949e", "#b1bac4", "#c9d1d9", "#e6edf3", "#f0f6fc"] },
-      "faint": { "role": "neutral", "displayName": "Faint", "canonical": "#6e7681", "tonalRamp": ["#30363d", "#484f58", "#6e7681", "#8b949e", "#b1bac4", "#c9d1d9", "#e6edf3", "#f0f6fc"] },
+      "faint": { "role": "neutral", "displayName": "Faint", "canonical": "#7d8590", "tonalRamp": ["#30363d", "#484f58", "#6e7681", "#8b949e", "#b1bac4", "#c9d1d9", "#e6edf3", "#f0f6fc"] },
       "focus-blue": { "role": "primary", "displayName": "Focus Blue", "canonical": "#58a6ff", "tonalRamp": ["#051d4d", "#0c2d6b", "#1158c7", "#1f6feb", "#388bfd", "#58a6ff", "#79c0ff", "#cae8ff"] },
       "needs-red": { "role": "secondary", "displayName": "Needs-You Red", "canonical": "#ff7b72", "tonalRamp": ["#1c0806", "#67060c", "#8e1519", "#b62324", "#da3633", "#f85149", "#ff7b72", "#ffdcd7"] },
       "working-amber": { "role": "secondary", "displayName": "Working Amber", "canonical": "#d29922", "tonalRamp": ["#341a00", "#4b2900", "#693e00", "#9e6a03", "#bb8009", "#d29922", "#e3b341", "#f8e3a1"] },
@@ -34,8 +34,7 @@
     "shadows": [
       { "name": "window-lift", "value": "0 3em 8em -2em rgba(0,0,0,.8), 0 0 0 .08em rgba(255,255,255,.03)", "purpose": "The rebuilt Condr window only." },
       { "name": "notification", "value": "0 12px 32px rgba(0,0,0,.45)", "purpose": "The system notification drawn over the window." },
-      { "name": "red-field-lift", "value": "0 24px 60px -12px rgba(40,0,0,.55)", "purpose": "Objects on the Needs you field, tinted toward the red." },
-      { "name": "focus-halo", "value": "0 0 0 4px rgba(88,166,255,.12)", "purpose": "The active network node." }
+      { "name": "red-field-lift", "value": "0 24px 60px -12px rgba(40,0,0,.55)", "purpose": "Objects on the Needs you field, tinted toward the red." }
     ],
     "motion": [
       { "name": "ease", "value": "cubic-bezier(.16, 1, .3, 1)", "purpose": "The one easing (ease-out-expo) for state changes, slides and splits." },

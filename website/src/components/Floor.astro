@@ -1,0 +1,33 @@
+---
+// Every Device on one factory floor (src/scripts/floor.ts draws it), its live agents beside its
+// machine; home.ts redraws the lists and the screens follow them. Narrow screens show a list.
+import { FLOOR, STATIONS, ground } from "../scripts/floor";
+import { DEVICES, type Session } from "../scripts/session";
+import { PHONE, deviceAgents } from "../scripts/render";
+import type { Text } from "../i18n";
+
+interface Props {
+  session: Session;
+  text: Text;
+}
+const { session, text } = Astro.props;
+const via: Record<string, string> = Object.fromEntries(DEVICES.map((d) => [d.name, "local" in d ? text.remote.this_window : d.via]));
+via[PHONE] = "Needs you";
+---
+
+<div class="floor">
+  <svg class="ground" viewBox={`0 0 ${FLOOR.w} ${FLOOR.h}`} aria-hidden="true" set:html={ground()} />
+  {
+    Object.entries(STATIONS).map(([name, { x, y, art, box }]) => (
+      <div class={`node node-${name}`} data-node={name} style={`--x:${x};--y:${y};--bx:${box[0]};--by:${box[1]};--bw:${box[2]}`}>
+        <svg class="machine" viewBox={box.join(" ")} aria-hidden="true" set:html={art} />
+        <div class="node-card frame">
+          <p class="frame-title">
+            <b>{name}</b> · {via[name]}
+          </p>
+          <ul data-node-agents set:html={deviceAgents(session, name, name === PHONE ? text.remote.phone_quiet : text.demo.quiet_device)} />
+        </div>
+      </div>
+    ))
+  }
+</div>

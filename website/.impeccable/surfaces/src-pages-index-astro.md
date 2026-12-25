@@ -1,13 +1,13 @@
 ---
 version: 1
 slug: "src-pages-index-astro"
-primary_target: "src/pages/index.astro"
+primary_target: "src/pages/[...locale]/index.astro"
 related_targets: ["src/layouts/Site.astro","src/styles/home.css"]
 ---
 
 # Homepage (condr.dev /)
 
-Scope: the marketing home page, `src/pages/index.astro`, with the shared shell in `src/layouts/Site.astro` and `src/styles/home.css` (the download page inherits the shell). Visitor mode: Persuade.
+Scope: the marketing home page, `src/pages/[...locale]/index.astro`, in four languages (`src/i18n/`), with the shared shell in `src/layouts/Site.astro` and `src/styles/home.css` (the download page inherits the shell). Visitor mode: Persuade.
 
 Audience: developers running several CLI coding agents, some on remote machines. Job: decide whether Condr is worth installing. Action: download the desktop app for their platform, or copy the headless install command. Proof: the product doing its job on the page itself (a live simulated Session), the real offscreen screenshots in `assets/screenshots/`, the real agent marks, real CLI commands from the automation docs. No testimonials, counts or benchmarks exist; none may be invented. The simulated Session is labelled as a demo.
 
@@ -39,6 +39,8 @@ The live window: Condr itself, running in the first viewport, agents streaming a
 Owner feedback, 2026-11-28, second round: the page was too long; it is five blocks now, with everything but remote, mobile and orchestration moved into the showcase's Tabs, as herdr's home page switches views.
 
 Owner feedback, 2026-11-28: a scroll-driven hang-up story was cut, since scrolling to trigger it was not intuitive and persistence is common to the category; the newest features (Tasks, Git Graph, the Diff beside the agent) lead instead, shown as real screenshots, and technical and explanatory copy was cut to one sentence per chapter.
+
+Owner direction, 2026-12-25: remote Devices are drawn as an isometric line-art software factory with the phone in it; a dot-matrix production line was tried and rejected. No status lamps on the machines and no dock under the phone.
 
 ## Unresolved
 

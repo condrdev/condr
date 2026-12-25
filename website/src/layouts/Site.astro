@@ -1,25 +1,70 @@
 ---
-import '../styles/home.css';
-import { nightly, nightlyBanner } from '../channel';
+import { getImage } from "astro:assets";
+import hero from "../../../assets/screenshots/hero-with-phone.png";
+import "../styles/home.css";
+import { nightly, nightlyBanner } from "../channel";
+import { LOCALES, localePath, type Locale } from "../i18n";
 
 interface Props {
   title: string;
   description: string;
+  locale: Locale;
+  /** The page's address in English, the same after every language's prefix. */
+  page: "/" | "/download/";
 }
 
-const { title, description } = Astro.props;
-const github = 'https://github.com/condrdev/condr';
+const { title, description, locale, page } = Astro.props;
+const t = locale.text.site;
+const github = "https://github.com/condrdev/condr";
+const docs = `${locale.docs}/docs`;
+const link = (l: Locale, to: string) => new URL(localePath(l, to), Astro.site).href;
+const card = await getImage({ src: hero, width: 1200, format: "jpg" });
 ---
 
-<html lang="en">
+<html lang={locale.lang}>
   <head>
     <meta charset="UTF-8" />
+    <script is:inline define:vars={{ paths: LOCALES.map((l) => l.path), english: !locale.path }}>
+      // The English addresses send a visitor on to their own language: the one they last picked in
+      // the menu, else the browser's first that the site has. A link within the site is followed as
+      // it is, so picking English holds without storage too. First in the head, before anything loads.
+      const KEY = "condr.home.lang";
+      if (english && !document.referrer.startsWith(location.origin + "/")) {
+        let picked;
+        try { picked = localStorage.getItem(KEY); } catch {}
+        const own = (tag) => {
+          const [language] = tag.toLowerCase().split("-");
+          if (language === "zh") return /hant|-(tw|hk|mo)\b/i.test(tag) && !/hans/i.test(tag) ? "zh-tw" : "zh-cn";
+          return language === "en" ? "" : language;
+        };
+        const path = paths.includes(picked) ? picked : navigator.languages.map(own).find((p) => paths.includes(p));
+        if (path) location.replace(`/${path}${location.pathname}${location.search}${location.hash}`);
+      }
+      addEventListener("click", (e) => {
+        const link = e.target.closest?.("[data-locale]");
+        if (link) try { localStorage.setItem(KEY, link.dataset.locale); } catch {}
+      });
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#05070a" />
     <meta name="description" content={description} />
     <link rel="icon" href="/condr.svg" />
+    <link rel="canonical" href={link(locale, page)} />
+    {LOCALES.map((l) => <link rel="alternate" hreflang={l.lang} href={link(l, page)} />)}
+    <link rel="alternate" hreflang="x-default" href={link(LOCALES[0], page)} />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Condr" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={link(locale, page)} />
+    <meta property="og:locale" content={locale.lang.replace("-", "_")} />
+    <meta property="og:image" content={new URL(card.src, Astro.site).href} />
+    <meta property="og:image:width" content={card.attributes.width} />
+    <meta property="og:image:height" content={card.attributes.height} />
+    <meta name="twitter:card" content="summary_large_image" />
     <link rel="preload" href="/fonts/doto-latin.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="/fonts/martian-mono-latin.woff2" as="font" type="font/woff2" crossorigin />
+    {locale.path && <link rel="preload" href={`/fonts/dots-${locale.path}.woff2`} as="font" type="font/woff2" crossorigin />}
     <title>{title}</title>
     {nightly && <meta name="robots" content="noindex" />}
     <script is:inline>
@@ -43,15 +88,22 @@ const github = 'https://github.com/condrdev/condr';
     </script>
   </head>
   <body>
-    {nightly && <p class="nightly-banner" set:html={nightlyBanner.en} />}
+    {nightly && <p class="nightly-banner" set:html={nightlyBanner[locale.lang]} />}
     <header class="site-header">
       <div class="shell">
-        <a class="brand" href="/" aria-label="Condr home"><img src="/condr.svg" alt="" /><span>Condr</span></a>
-        <nav aria-label="Main navigation">
-          <a href="/docs/start/getting-started/">Docs</a>
+        <a class="brand" href={localePath(locale, "/")} aria-label={t.home}><img src="/condr.svg" alt="" /><span>Condr</span></a>
+        <nav aria-label={t.main_nav}>
+          <a class="nav-docs" href={`${docs}/start/getting-started/`}>{t.docs}</a>
           <a href={github}>GitHub<svg class="nav-star" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.751.751 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25Z" /></svg></a>
-          <a class="nav-get" href="/download/">Download</a>
+          <button class="lang" type="button" popovertarget="languages" aria-label={`${t.language}: ${locale.name}`}>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" /><path d="M2 8h12M8 2c2 1.8 2.8 3.8 2.8 6S10 12.2 8 14C6 12.2 5.2 10.2 5.2 8S6 3.8 8 2Z" /></svg>
+            <span>{locale.name}</span>
+          </button>
+          <a class="nav-get" href={localePath(locale, "/download/")}>{t.download}</a>
         </nav>
+        <ul class="lang-menu" id="languages" popover>
+          {LOCALES.map((l) => <li><a href={localePath(l, page)} data-locale={l.path} lang={l.lang} hreflang={l.lang} aria-current={l === locale ? "page" : undefined}>{l.name}</a></li>)}
+        </ul>
       </div>
     </header>
 
@@ -61,9 +113,9 @@ const github = 'https://github.com/condrdev/condr';
 
     <footer class="site-footer">
       <div class="shell">
-        <a class="brand" href="/" aria-label="Condr home"><img src="/condr.svg" alt="" /><span>Condr</span></a>
-        <nav aria-label="Footer navigation"><a href="/docs/start/getting-started/">Docs</a><a href="/docs/help/roadmap/">Roadmap</a><a href={github}>GitHub</a><a href="/download/">Download</a></nav>
-        <p>Apache-2.0. Agent names and marks belong to their owners.</p>
+        <a class="brand" href={localePath(locale, "/")} aria-label={t.home}><img src="/condr.svg" alt="" /><span>Condr</span></a>
+        <nav aria-label={t.footer_nav}><a href={`${docs}/start/getting-started/`}>{t.docs}</a><a href={`${docs}/help/roadmap/`}>{t.roadmap}</a><a href={github}>GitHub</a><a href={localePath(locale, "/download/")}>{t.download}</a></nav>
+        <p>{t.legal}</p>
       </div>
     </footer>
   </body>

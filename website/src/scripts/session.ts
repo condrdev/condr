@@ -356,11 +356,10 @@ export const create = (): Session => {
 };
 
 /**
- * A visitor typed `text` into the agent's Pane. The agent takes it up at once, and says
- * plainly that nothing really runs here.
+ * A visitor typed `text` into the agent's Pane. The agent takes it up at once and answers
+ * `honest`, which says plainly that nothing really runs here.
  */
-export const send = (s: Session, a: Agent, text: string) => {
-  const honest = `This Session is simulated, so nothing ran. In Condr, ${a.def.kind === "shell" ? "your own shell" : KIND_NAME[a.def.kind]} runs here.`;
+export const send = (s: Session, a: Agent, text: string, honest: string) => {
   const steps: Step[] =
     a.def.kind === "shell"
       ? [{ after: 0, out: [[`~/condr forward-port-form ❯ ${text}`, "accent"]] }, { after: 0.4, out: [[honest, "dim"]] }]

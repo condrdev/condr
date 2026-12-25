@@ -2,19 +2,25 @@
 // and each chapter's demo. Everything here enhances markup that already shows a complete first
 // frame; with reduced motion the demos only answer clicks.
 import { KIND_NAME, answer, byId, counts, create, restore, save, tick, type Session } from "./session";
-import { deviceAgents, dot, mark } from "./render";
+import { PHONE, deviceAgents, dot, mark } from "./render";
 import { mountWindow } from "./app";
+import { fill } from "../i18n/fill";
+import type { Text } from "../i18n";
 
 const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const $ = <T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector<T>(sel)!;
 const $$ = <T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode = document) => [...root.querySelectorAll<T>(sel)];
 const hhmm = (d: Date) => d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+// What the page says to its visitor, in the page's language (index.astro writes it).
+const t: Text["demo"] = JSON.parse($("[data-demo-text]").textContent!);
 const human = (seconds: number) => {
+  // Intl's own spacing varies ("3小时", "3 小時", "3 時間"); the page's Chinese has a space there, its Japanese none.
+  const units = (n: number, unit: string) =>
+    new Intl.NumberFormat(document.documentElement.lang, { style: "unit", unit, unitDisplay: "long" }).format(n).replace(/(\d) ?(\p{Script=Han})/u, document.documentElement.lang === "ja" ? "$1$2" : "$1 $2");
   const m = Math.round(seconds / 60);
-  if (m < 60) return `${m} minute${m === 1 ? "" : "s"}`;
+  if (m < 60) return units(m, "minute");
   const h = Math.round(m / 60);
-  if (h < 48) return `${h} hour${h === 1 ? "" : "s"}`;
-  return `${Math.round(h / 24)} days`;
+  return h < 48 ? units(h, "hour") : units(Math.round(h / 24), "day");
 };
 const seen = (el: Element, cb: (on: boolean) => void, threshold = 0) =>
   new IntersectionObserver(([e]) => cb(e.isIntersecting), { threshold }).observe(el);
@@ -59,7 +65,7 @@ try {
     if (away > 90) {
       tick(back, away, false);
       const c = counts(back);
-      setTimeout(() => say(`Welcome back. You left ${human(away)} ago and the agents kept going: ${c.done} done, ${c.needs} ${c.needs === 1 ? "needs" : "need"} you.`, 9000), 1400);
+      setTimeout(() => say(fill(t.welcome_back, { time: human(away), done: c.done, needs: c.needs }), 9000), 1400);
     }
     session = back;
   }
@@ -81,7 +87,7 @@ document.addEventListener("visibilitychange", () => {
     // The tab was put away, not the agents: they ran on, as they would on a Server.
     const away = (Date.now() - hiddenAt) / 1000;
     tick(session, away, false);
-    say(`Back after ${human(away)}. The agents kept working while this tab was hidden.`);
+    say(fill(t.tab_back, { time: human(away) }));
   }
 });
 
@@ -92,7 +98,7 @@ let view = "agents";
 
 /* ---- The window: Agents, Tasks, Git Graph and Diff are its views (app.ts) ---- */
 
-const win = mountWindow($("[data-app]"), session, { flip, say });
+const win = mountWindow($("[data-app]"), session, t, { flip, say });
 
 // Anywhere on the page: "1. Yes" in a permission box or "Try again" answers its agent.
 document.addEventListener("click", (e) => {
@@ -101,35 +107,35 @@ document.addEventListener("click", (e) => {
   const a = byId(session, id);
   if (a.state !== "blocked" && a.state !== "error") return;
   answer(session, a);
-  say(`${KIND_NAME[a.def.kind]} on ${a.def.device} is working again.`);
+  say(fill(t.working_again, { agent: KIND_NAME[a.def.kind], device: a.def.device }));
 });
 
 // What to try in each view, under the window; each runs the window command it names.
 const HINTS: Record<string, [keys: string, label: string, go: string][]> = {
   agents: [
-    ["⇧⇧", "Search", "search"],
-    ["⏎", "Type to an agent", "try:type"],
-    ["", "Answer who needs you", "try:needs"],
-    ["", "Files, Changes, History", "right:files"],
-    ["+", "New Tab", "newtab"],
+    ["⇧⇧", t.search, "search"],
+    ["⏎", t.type, "try:type"],
+    ["", t.needs, "try:needs"],
+    ["", t.sidebar, "right:files"],
+    ["+", t.new_tab, "newtab"],
   ],
   tasks: [
-    ["", "Open the card that needs you", "try:card"],
-    ["⏎", "Add a task", "try:todo"],
-    ["", "Filter by Device", "try:device"],
-    ["⇧⇧", "Search", "search"],
+    ["", t.card, "try:card"],
+    ["⏎", t.todo, "try:todo"],
+    ["", t.device, "try:device"],
+    ["⇧⇧", t.search, "search"],
   ],
   graph: [
-    ["", "Pick a branch", "try:branch"],
-    ["", "Search the commits", "try:ggtext"],
-    ["↑↓", "Step through commits", "try:ggkeys"],
-    ["", "History", "right:history"],
+    ["", t.branch, "try:branch"],
+    ["", t.commit_search, "try:ggtext"],
+    ["↑↓", t.commit_keys, "try:ggkeys"],
+    ["", t.history, "right:history"],
   ],
   diff: [
-    ["", "Split", "try:split"],
-    ["", "Open the folded lines", "try:fold"],
-    ["", "Another file", "diff:1"],
-    ["", "Files", "right:files"],
+    ["", t.split, "try:split"],
+    ["", t.fold, "try:fold"],
+    ["", t.another_file, "diff:1"],
+    ["", t.files, "right:files"],
   ],
 };
 const hints = $("[data-hints]");
@@ -162,7 +168,7 @@ const renderChapters = () => {
   const k = sig(session);
   if (netOnScreen && k !== netSig) {
     netSig = k;
-    for (const n of nodes) n.list.innerHTML = deviceAgents(session, n.device);
+    for (const n of nodes) n.list.innerHTML = deviceAgents(session, n.device, n.device === PHONE ? net.dataset.quiet! : t.quiet_device);
   }
 };
 
@@ -187,13 +193,14 @@ renderStatus();
 // Each character of a Doto headline is its own span, so its dots can grow from unlit to lit
 // in reading order (index.css, "Lit"). The heading keeps its words for assistive technology.
 for (const h of $$("[data-lit]")) {
-  const text = h.textContent!.replace(/ /g, " ");
-  h.setAttribute("aria-label", text);
+  const text = h.textContent!.trim();
+  h.setAttribute("aria-label", text.replace(/\u200b/g, ""));
   let i = 0;
+  // Lines break at spaces, and in Chinese and Japanese at the zero-width ones between phrases.
   h.innerHTML = text
-    .split(" ")
-    .map((word) => `<span class="w" aria-hidden="true">${[...word].map((ch) => `<span style="--i:${i++}">${ch}</span>`).join("")}</span>`)
-    .join(" ");
+    .split(/([ \u200b])/)
+    .map((word) => (/^[ \u200b]?$/.test(word) ? word : `<span class="w" aria-hidden="true">${[...word].map((ch) => `<span style="--i:${i++}">${ch}</span>`).join("")}</span>`))
+    .join("");
   if (still) continue;
   h.classList.add("unlit");
   seen(h, (on) => on && h.classList.remove("unlit"), 0.6);
@@ -333,7 +340,7 @@ const pick = (id: string) => {
 pick("ssh");
 let methodPicked = false;
 let netVisible = false;
-seen(net, (on) => (netVisible = on), 0.3);
+seen(net, (on) => net.classList.toggle("is-live", (netVisible = on)), 0.1);
 for (const t of methodTabs)
   t.addEventListener("click", () => {
     methodPicked = true;
@@ -377,6 +384,8 @@ const show = (id: string) => {
   if (id !== "panes") win.view(id);
   markView(id);
 };
+// The first view starts as any other does: its hints drawn, its Panes live.
+show(current);
 const stopAdvancing = () => showcase.classList.remove("is-playing");
 if (!still) showcase.classList.add("is-playing");
 showcase.addEventListener("animationend", (e) => {

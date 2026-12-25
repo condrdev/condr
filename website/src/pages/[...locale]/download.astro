@@ -1,6 +1,13 @@
 ---
-import Site from "../layouts/Site.astro";
-import { companionVersion, version } from "../version";
+import Site from "../../layouts/Site.astro";
+import { fill } from "../../i18n/fill";
+import type { Locale } from "../../i18n";
+import { companionVersion, version } from "../../version";
+
+export { getStaticPaths } from "../../i18n";
+
+const { locale } = Astro.props as { locale: Locale };
+const { site, install, download: t } = locale.text;
 
 const repo = "https://github.com/condrdev/condr";
 const release = `${repo}/releases/tag/v${version}`;
@@ -14,7 +21,7 @@ const platforms = [
         os: "macos",
         name: "macOS",
         builds: [
-            { label: "Apple silicon", href: app("macos-arm64.dmg") },
+            { label: install.apple_silicon, href: app("macos-arm64.dmg") },
         ],
     },
     {
@@ -29,7 +36,7 @@ const platforms = [
             { label: "x86_64", href: app("linux-x86_64.AppImage") },
             { label: "arm64", href: app("linux-arm64.AppImage") },
         ],
-        note: "Run chmod +x on the AppImage, then open it.",
+        note: t.appimage,
     },
 ];
 
@@ -39,11 +46,11 @@ const commands = [
 ];
 ---
 
-<Site title="Condr — Download" description={`Download Condr ${version} for macOS, Windows and Linux. The mobile app for iOS and Android is in early preview.`}>
+<Site title={t.title} description={fill(t.description, { version })} locale={locale} page="/download/">
     <section class="download shell">
         <div class="download-intro">
-            <h1>Download Condr</h1>
-            <p>Version {version}.</p>
+            <h1>{t.headline}</h1>
+            <p>{fill(install.version, { version })}</p>
         </div>
         <div class="download-main">
 
@@ -51,7 +58,7 @@ const commands = [
                 <div class="download-platform" data-os={platform.os}>
                     <div class="download-head">
                         <span>{platform.name}</span>
-                        <div class="download-choice" role="radiogroup" aria-label={`${platform.name} build`}>
+                        <div class="download-choice" role="radiogroup" aria-label={fill(t.build, { platform: platform.name })}>
                             {platform.builds.map((build, i) => (
                                 <label>
                                     <input
@@ -70,25 +77,19 @@ const commands = [
                         <svg viewBox="0 0 16 16" aria-hidden="true">
                             <path d="M8 2v8m-3.5-3.5L8 10l3.5-3.5M3 13.5h10" />
                         </svg>
-                        Download
+                        {site.download}
                     </a>
                     {platform.note && (
                         <p class="download-note">
                             {platform.note}
-                            {platform.link && (
-                                <>
-                                    {" "}
-                                    <a href={platform.link.href}>{platform.link.label} →</a>
-                                </>
-                            )}
                         </p>
                     )}
                 </div>
             ))}
             <div class="download-platform" id="ios" data-os="ios android">
                 <div class="download-head">
-                    <span>Mobile App</span>
-                    <span class="badge">Early preview</span>
+                    <span>{t.mobile_app}</span>
+                    <span class="badge">{site.early_preview}</span>
                 </div>
                 <div class="download-stores">
                     <a href={appStore}>iOS · App Store</a>
@@ -108,13 +109,13 @@ const commands = [
             </script>
             <hr />
 
-            <h2>Headless Server</h2>
-            <p class="download-note">To run agents on a remote device, run this on it:</p>
+            <h2>{t.server_headline}</h2>
+            <p class="download-note">{t.server_text}</p>
             {commands.map((row) => (
                 <div class="cmd">
                     <span class="cmd-label">{row.platform}</span>
                     <code>{row.command}</code>
-                    <button type="button" data-copy={row.command} aria-label={`Copy the ${row.platform} command`}>
+                    <button type="button" data-copy={row.command} aria-label={site.copy}>
                         <svg viewBox="0 0 16 16" aria-hidden="true">
                             <rect x="5.5" y="5.5" width="8" height="8" />
                             <path d="M10.5 5.5V2h-8v8h3" />
@@ -122,16 +123,14 @@ const commands = [
                     </button>
                 </div>
             ))}
-            <p class="download-note">
-                Or download an archive from the <a href={release}>release page</a>.
-            </p>
+            <p class="download-note" set:html={t.archive.replace("<a>", `<a href="${release}">`)} />
         </div>
         <ul class="download-links">
-            <li><a class="download-link" href={release}>What's new in {version}</a></li>
-            <li><a class="download-link" href="/docs/help/roadmap/">What's next</a><span>The roadmap of upcoming features.</span></li>
-            <li class="download-links-break"><a class="download-link" href={`${repo}/releases`}>All releases</a></li>
-            <li><a class="download-link" href={`${repo}/releases/download/v${version}/SHA256SUMS`}>SHA-256 checksums</a></li>
-            <li><a class="download-link" href={`${repo}/releases/tag/nightly`}>Nightly builds</a><span>Pre-release builds from the latest main branch.</span></li>
+            <li><a class="download-link" href={release}>{fill(t.whats_new, { version })}</a></li>
+            <li><a class="download-link" href={`${locale.docs}/docs/help/roadmap/`}>{t.whats_next}</a><span>{t.whats_next_note}</span></li>
+            <li class="download-links-break"><a class="download-link" href={`${repo}/releases`}>{t.all_releases}</a></li>
+            <li><a class="download-link" href={`${repo}/releases/download/v${version}/SHA256SUMS`}>{t.checksums}</a></li>
+            <li><a class="download-link" href={`${repo}/releases/tag/nightly`}>{t.nightly}</a><span>{t.nightly_note}</span></li>
         </ul>
     </section>
 </Site>

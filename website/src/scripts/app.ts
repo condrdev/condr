@@ -6,6 +6,8 @@ import { STATE_LABEL, paneTitle, screen, workspaceAgents } from "./render";
 import { columns, termFoot, termHead } from "./tasks";
 import { details, rows, visible } from "./graph";
 import { FILES as CHANGED, diff, diffHead } from "./diff";
+import { fill } from "../i18n/fill";
+import type { Text } from "../i18n";
 import { bodyClass, found, initial, items, kindOf, mainHtml, results, rightPanel, runShell, shellKey, side, strip, tabsOf, titleTabs, type Item, type Right } from "./window";
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode) => root.querySelector<T>(sel)!;
@@ -17,8 +19,8 @@ interface Hooks {
   say: (text: string) => void;
 }
 
-export const mountWindow = (root: HTMLElement, s: Session, hooks: Hooks) => {
-  const w = initial();
+export const mountWindow = (root: HTMLElement, s: Session, t: Text["demo"], hooks: Hooks) => {
+  const w = initial(t);
   const body = $("[data-body]", root);
   const main = $("[data-main]", root);
   const right = $("[data-right]", root);
@@ -160,7 +162,7 @@ export const mountWindow = (root: HTMLElement, s: Session, hooks: Hooks) => {
     else if (k === "tab") (w.page = "tab"), (w.tab = +v);
     else if (k === "newtab") {
       const added = (w.added[w.ws] ??= []);
-      if (added.filter((t) => t === "shell").length >= 3) return hooks.say("This demo keeps three Terminal Tabs per Workspace.");
+      if (added.filter((t) => t === "shell").length >= 3) return hooks.say(t.tab_limit);
       added.push("shell");
       w.page = "tab";
       w.tab = tabsOf(w).length - 1;
@@ -210,7 +212,7 @@ export const mountWindow = (root: HTMLElement, s: Session, hooks: Hooks) => {
       (main.querySelector<HTMLElement>(`[data-type="${w.focus}"]`) ?? main.querySelector<HTMLElement>("[data-type]"))?.focus({ preventScroll: true });
     } else if (what === "needs") {
       const a = s.agents.find((a) => a.state === "blocked" || a.state === "error");
-      if (!a) return hooks.say("Nobody needs you right now. An agent will ask again soon.");
+      if (!a) return hooks.say(t.nobody_needs_you);
       go(`agent:${a.def.id}`);
       main.querySelector<HTMLElement>(`[data-pane="${a.def.id}"] [data-answer]`)?.focus({ preventScroll: true });
     } else if (what === "card") {
@@ -361,7 +363,10 @@ export const mountWindow = (root: HTMLElement, s: Session, hooks: Hooks) => {
     const input = t as HTMLInputElement;
     const text = input.value?.trim().slice(0, 120);
     if (!text) return;
-    if (input.dataset.type) send(s, byId(s, input.dataset.type), text);
+    if (input.dataset.type) {
+      const a = byId(s, input.dataset.type);
+      send(s, a, text, a.def.kind === "shell" ? w.t.shell_reply : fill(w.t.agent_reply, { agent: KIND_NAME[a.def.kind] }));
+    }
     else if (input.matches("[data-shell]")) {
       const key = shellKey(w);
       const lines = text === "clear" ? [] : [...(w.shells[key] ?? []), `<span class="t-accent">❯</span> ${text.replace(/&/g, "&amp;").replace(/</g, "&lt;")}`, ...runShell(w, s, text)];

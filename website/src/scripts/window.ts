@@ -8,12 +8,16 @@ import { COLUMNS, TODOS, columns, termFoot, termHead, type Todo } from "./tasks"
 import { AUTHORS, REFS, details, rows } from "./graph";
 import { FILES as CHANGED, changes, diff, diffHead, highlight, newSide } from "./diff";
 import { FILES, HISTORY } from "./repo";
+import { fill } from "../i18n/fill";
+import type { Text } from "../i18n";
 
 export type TabKind = "panes" | "diff" | "preview" | "graph" | "shell";
 export type Right = "" | "files" | "changes" | "history";
 
 /** Everything the window shows, and what each of its views has picked. */
 export interface Win {
+  /** What the page says to its visitor in here; the app's own words stay English. */
+  t: Text["demo"];
   ws: string;
   page: "tab" | "tasks";
   tab: number;
@@ -45,7 +49,8 @@ export interface Win {
 // The Tabs each Workspace starts with; the agents' Tab first.
 const BASE: Record<string, TabKind[]> = { condr: ["panes", "diff", "preview"], "admin-dashboard": ["panes", "graph"] };
 
-export const initial = (): Win => ({
+export const initial = (t: Text["demo"]): Win => ({
+  t,
   ws: "condr",
   page: "tab",
   tab: 0,
@@ -167,9 +172,10 @@ const markdown = (text: string) =>
     .join("");
 
 /** A file as Preview shows it: Markdown rendered, code with its line numbers. */
-export const preview = (ws: string, path: string) => {
-  const text = FILES[ws]?.[path];
-  if (text === undefined) return `<p class="pv-none">This demo has no copy of ${esc(path)}.</p>`;
+export const preview = (w: Win) => {
+  const path = previewPath(w);
+  const text = FILES[w.ws]?.[path];
+  if (text === undefined) return `<p class="pv-none">${esc(fill(w.t.no_copy, { path }))}</p>`;
   if (path.endsWith(".md")) return `<div class="pv-md">${markdown(text)}</div>`;
   const { start, lines } = text ? { start: 1, lines: text.split("\n") as (string | number)[] } : newSide(path);
   let n = start;
@@ -181,12 +187,12 @@ export const preview = (ws: string, path: string) => {
 };
 
 const previewPane = (w: Win) =>
-  `<section class="pane is-focused pv-pane"><header class="pane-head"><span class="pane-title"><i class="ico ico-files"></i><b>${esc(previewPath(w))}</b></span><span class="pv-mode">Preview</span></header><div class="df-scroll">${preview(w.ws, previewPath(w))}</div></section>`;
+  `<section class="pane is-focused pv-pane"><header class="pane-head"><span class="pane-title"><i class="ico ico-files"></i><b>${esc(previewPath(w))}</b></span><span class="pv-mode">Preview</span></header><div class="df-scroll">${preview(w)}</div></section>`;
 
 export const shellKey = (w: Win) => `${w.ws}:${w.tab}`;
 const prompt = (ws: string) => `<span class="t-accent">~/code/${ws} ❯</span>`;
 const shellPane = (w: Win) =>
-  `<section class="pane is-focused"><header class="pane-head"><span class="pane-title">${mark("shell")}<span>zsh</span></span></header><pre class="pane-screen" data-shell-screen>${(w.shells[shellKey(w)] ?? [`<span class="t-dim">Try ls, git status, git log or condr ls.</span>`]).join("\n")}</pre><div class="pane-foot"><div class="pane-input pane-input-shell">${prompt(w.ws)}<input class="pane-type" data-shell aria-label="Type to the shell" autocomplete="off" spellcheck="false"></div></div></section>`;
+  `<section class="pane is-focused"><header class="pane-head"><span class="pane-title">${mark("shell")}<span>zsh</span></span></header><pre class="pane-screen" data-shell-screen>${(w.shells[shellKey(w)] ?? [`<span class="t-dim">${esc(w.t.shell_try)}</span>`]).join("\n")}</pre><div class="pane-foot"><div class="pane-input pane-input-shell">${prompt(w.ws)}<input class="pane-type" data-shell aria-label="Type to the shell" autocomplete="off" spellcheck="false"></div></div></section>`;
 
 /** What a Terminal Tab prints for a command: a few that read the demo's Workspace, and an honest answer for the rest. */
 export const runShell = (w: Win, s: Session, cmd: string): string[] => {
@@ -195,7 +201,7 @@ export const runShell = (w: Win, s: Session, cmd: string): string[] => {
   const out = (lines: string[], tone = "") => lines.map((l) => (tone ? `<span class="t-${tone}">${esc(l)}</span>` : esc(l)));
   const [head, ...rest] = cmd.split(/\s+/);
   const word = `${head} ${rest[0] ?? ""}`.trim();
-  if (head === "help") return out(["ls, pwd, git status, git log, condr ls, echo and clear work here."], "dim");
+  if (head === "help") return out([w.t.shell_help], "dim");
   if (head === "pwd") return out([`/Users/you/code/${w.ws}`]);
   if (head === "ls") return out([[...new Set(files.map((f) => f.split("/")[0]))].sort().join("  ")]);
   if (head === "echo") return out([rest.join(" ")]);
@@ -209,7 +215,7 @@ export const runShell = (w: Win, s: Session, cmd: string): string[] => {
     return workspaceAgents(s, w.ws)
       .filter((a) => a.def.kind !== "shell")
       .map((a) => `${esc(a.def.id.padEnd(8))} ${esc(KIND_NAME[a.def.kind].padEnd(12))} <span class="t-${a.state === "working" ? "warn" : a.state === "done" ? "ok" : a.state === "idle" ? "dim" : "err"}">${a.state}</span>  ${esc(taskOf(a).title)}`);
-  return out([`${head}: this shell is simulated on condr.dev. In Condr it is your own shell. Try help.`], "dim");
+  return out([fill(w.t.shell_unknown, { command: head })], "dim");
 };
 
 export const mainHtml = (w: Win, s: Session) => {

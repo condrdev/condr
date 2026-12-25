@@ -192,6 +192,7 @@ button.app-tab:not(.is-active):hover { background: #161b22; }
 .sb-agent .sb-text b { font-weight: 400; }
 .sb-agent .dot { width: .5em; height: .5em; }
 .sb-age { width: 2.2em; color: var(--faint); font-size: .85em; text-align: right; font-variant-numeric: tabular-nums; }
+.is-current .sb-age { color: var(--dim); }
 
 /* The open Workspace's Tab: one Pane fills it, two sit side by side, three stack the rest beside the first. */
 .app-panes[data-n="0"], .app-panes[data-n="1"] { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
@@ -406,29 +407,74 @@ td.df-none { background: #0b0f14; }
 .pane.sp { position: absolute; cursor: pointer; transition: left 520ms var(--ease), top 520ms var(--ease), width 520ms var(--ease), height 520ms var(--ease), border-color 200ms var(--ease); }
 .pane.sp .pane-screen { font-size: .9em; }
 
-/* ---- Devices: every machine on one map ---- */
-.net { position: relative; aspect-ratio: 1000 / 640; }
+/* ---- Devices: a factory floor in isometric line (src/scripts/floor.ts). Its lengths are the
+   drawing's pixels, --p each, so it scales as one; the lists beside the machines do not. ---- */
+.net { position: relative; container-type: inline-size; }
 .net-head { position: absolute; z-index: 1; left: 0; top: 0; width: 46%; }
 .net-head h2 { font-size: clamp(2.4rem, 4.6vw, 4.5rem); line-height: .98; }
 .net-head p { max-width: 34em; margin-top: 24px; color: var(--dim); font-size: 14px; }
-.net-links { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.link { fill: none; stroke: var(--line); stroke-width: 1.5; vector-effect: non-scaling-stroke; transition: stroke 300ms var(--ease); }
-.net[data-active="ssh"] .link-ssh, .net[data-active="tcp"] .link-tcp, .net[data-active="p2p"] .link-p2p { stroke: var(--blue); stroke-dasharray: 2 7; stroke-linecap: round; stroke-width: 2.5; animation: packets 900ms linear infinite; }
-@keyframes packets { to { stroke-dashoffset: -9; } }
-.node { position: absolute; width: 34%; padding: 22px 16px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 12px; transition: border-color 300ms var(--ease), box-shadow 300ms var(--ease); }
-.node .frame-title { background: var(--surface); border-radius: 3px; }
+.floor { --p: calc(100cqw / 1320); position: relative; aspect-ratio: 1320 / 860; }
+.ground { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+:is(.ground, .machine) :is(path, rect, circle) { fill: var(--surface); stroke: #7a838e; stroke-width: 1.2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.ground path { stroke: #4a525c; }
+:is(.ground, .machine) .fill { stroke: none; }
+.ground .station { fill: rgba(177, 198, 255, .025); stroke: #262c34; transition: stroke 300ms var(--ease); }
+.ground .rollers { fill: none; stroke: #30363d; stroke-width: 22; stroke-dasharray: 1.4 8.6; stroke-linecap: butt; vector-effect: none; }
+.ground .crate path { fill: var(--raised); }
+.ground .crate path:not(.fill) { stroke: var(--ink); }
+.crate { offset-rotate: 0deg; offset-distance: var(--at); }
+.node { position: absolute; left: calc(var(--x) * var(--p)); top: calc(var(--y) * var(--p)); }
+.machine { position: absolute; left: calc(var(--bx) * var(--p)); top: calc(var(--by) * var(--p)); width: calc(var(--bw) * var(--p)); max-width: none; overflow: visible; }
+.machine .soft { fill: none; stroke: #3d444d; }
+.machine .screen { fill: var(--bg); stroke: #3d444d; }
+.machine .focused { fill: none; stroke: var(--blue); }
+.machine .caret { stroke: var(--ink); stroke-width: 2.5; }
+.machine .keys { fill: none; stroke: #262c34; stroke-width: 11; stroke-dasharray: 11 3.3; stroke-linecap: butt; vector-effect: none; }
+.machine :is(.led, .pilot) { fill: #3d444d; stroke: none; }
+.machine .call { fill: none; stroke: #3d444d; }
+.machine .wave { fill: none; stroke: #57606a; }
+.node-card { position: absolute; width: max-content; min-width: min(200px, 270 * var(--p)); max-width: 280px; padding: 18px 14px 12px; background: var(--surface); font-size: 12px; transition: border-color 300ms var(--ease); }
+.node .frame-title { background: linear-gradient(var(--bg) 50%, var(--surface) 50%); }
 .node ul { display: grid; gap: 7px; font-family: var(--sys); font-size: 13px; font-stretch: 100%; }
 .node li { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .node li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .node .mark { width: 14px; height: 14px; }
 .node .dot { width: 8px; height: 8px; }
-.node-quiet { color: var(--faint); font-family: var(--mono); font-size: 12px; }
-.node { translate: 0 -50%; }
-.node-MacBook { left: 0; top: 66%; width: 33%; border-color: var(--ink); }
-.node-build-box { right: 0; top: 18%; }
-.node-macmini { right: 0; top: 50%; width: 30%; }
-.node-gpu-box { right: 0; top: 82%; }
-.net[data-active="ssh"] .node-build-box, .net[data-active="tcp"] .node-macmini, .net[data-active="p2p"] .node-gpu-box { border-color: var(--blue); box-shadow: 0 0 0 4px rgba(88, 166, 255, .12); }
+.node .node-quiet { color: var(--faint); font-family: var(--mono); font-size: 12px; }
+/* The two on the right end at the floor's edge, however narrow it gets. */
+:is(.node-build-box, .node-macmini) .node-card { right: calc((var(--x) - 1320) * var(--p)); max-width: min(280px, 270 * var(--p)); }
+.node-build-box .node-card { top: calc(-150 * var(--p)); }
+.node-macmini .node-card { bottom: calc(116 * var(--p)); }
+.node-gpu-box .node-card { left: calc(150 * var(--p)); top: calc(10 * var(--p)); }
+.node-MacBook .node-card { left: calc(-186 * var(--p)); top: calc(146 * var(--p)); border-color: #7a838e; }
+.node-iPhone .node-card { left: calc(98 * var(--p)); top: calc(8 * var(--p)); }
+
+/* Lit from the agents listed beside each machine, so the screens follow the Session by themselves. */
+.node:has(.dot-blocked, .dot-error) .call { fill: var(--red); stroke: var(--red); }
+.node:has(.dot-working) .led { fill: var(--ink); }
+.net:has(.node-build-box :is(.dot-done)) .pilot-build-box, .net:has(.node-gpu-box :is(.dot-done)) .pilot-gpu-box, .net:has(.node-macmini :is(.dot-done)) .pilot-macmini, .net:has(.node-MacBook :is(.dot-done)) .pilot-MacBook { fill: var(--green); }
+.net:has(.node-build-box :is(.dot-working)) .pilot-build-box, .net:has(.node-gpu-box :is(.dot-working)) .pilot-gpu-box, .net:has(.node-macmini :is(.dot-working)) .pilot-macmini, .net:has(.node-MacBook :is(.dot-working)) .pilot-MacBook { fill: var(--amber); }
+.net:has(.node-build-box :is(.dot-blocked, .dot-error)) .pilot-build-box, .net:has(.node-gpu-box :is(.dot-blocked, .dot-error)) .pilot-gpu-box, .net:has(.node-macmini :is(.dot-blocked, .dot-error)) .pilot-macmini, .net:has(.node-MacBook :is(.dot-blocked, .dot-error)) .pilot-MacBook { fill: var(--red); }
+/* The way of connecting picked above lights the Device that uses it. */
+.net[data-active="ssh"] .station-build-box, .net[data-active="p2p"] .station-gpu-box, .net[data-active="tcp"] .station-macmini { stroke: var(--blue); }
+.net[data-active="ssh"] .node-build-box .node-card, .net[data-active="p2p"] .node-gpu-box .node-card, .net[data-active="tcp"] .node-macmini .node-card { border-color: var(--blue); }
+
+/* Running while on screen. Only a machine with an agent at work moves; the iPhone blinks while
+   somebody needs you. */
+.net.is-live .rollers { animation: rollers 220ms linear infinite; }
+.net.is-live .crate { animation: ride linear infinite; }
+.net.is-live .node:has(.dot-working) .fan { animation: fan 1.6s linear infinite; }
+.net.is-live .node:has(.dot-working) .led-2, .net.is-live .caret { animation: blink 1s steps(1) infinite; }
+.net.is-live .node:has(.dot-blocked, .dot-error) .call { animation: call 1.6s ease-in-out infinite; }
+.net.is-live .wave { animation: wave 2.4s linear infinite; }
+.net.is-live .wave-1 { animation-delay: 250ms; }
+.net.is-live .wave-2 { animation-delay: 500ms; }
+@keyframes rollers { to { stroke-dashoffset: -10; } }
+@keyframes ride { 0% { offset-distance: 0%; opacity: 0; } 4%, 97% { opacity: 1; } 100% { offset-distance: 100%; opacity: 0; } }
+@keyframes fan { to { rotate: 360deg; } }
+@keyframes blink { 50%, 100% { opacity: .15; } }
+@keyframes call { 50% { fill: #8a3a34; } }
+@keyframes wave { 0%, 50%, 100% { stroke: #57606a; } 15%, 25% { stroke: var(--blue); } }
 .methods { display: flex; gap: 6px; margin-top: 28px; }
 .method { padding: 6px 14px; border: 1px solid var(--line); border-radius: 4px; background: none; color: var(--dim); font: 600 12px/1 var(--mono); font-stretch: 87.5%; cursor: pointer; transition: color 200ms var(--ease), border-color 200ms var(--ease), background-color 200ms var(--ease); }
 .method:hover { border-color: var(--ink); color: var(--ink); }
@@ -469,7 +515,7 @@ td.df-none { background: #0b0f14; }
 .key-dark.is-current { border-color: var(--blue); box-shadow: inset 0 0 0 1px var(--blue); }
 .get-more { grid-column: 8 / 13; display: grid; gap: 12px; align-content: start; }
 .cmd-dark { border-color: rgba(5, 7, 10, .25); background: rgba(5, 7, 10, .05); }
-.cmd-dark .cmd-label, .cmd-dark .cmd-prompt { color: rgba(5, 7, 10, .55); }
+.cmd-dark .cmd-label, .cmd-dark .cmd-prompt { color: rgba(5, 7, 10, .68); }
 .cmd-dark button { color: rgba(5, 7, 10, .6); }
 .cmd-dark button:hover { background: rgba(5, 7, 10, .1); color: var(--bg); }
 .get-note { color: rgba(5, 7, 10, .65); font-size: 12px; }
@@ -509,6 +555,12 @@ body { padding-bottom: var(--status); }
 @keyframes dots-in { from { --dot: 0px; } to { --dot: 6px; } }
 
 
+/* ---- Chinese and Japanese headlines: twelve dots a character, so a smaller size and a taller line ---- */
+.hero h1:is(:lang(zh), :lang(ja)) { max-width: none; font-size: clamp(2.4rem, 5vw, 5rem); line-height: 1.32; }
+:is(.chapter-head, .net-head) h2:is(:lang(zh), :lang(ja)) { font-size: clamp(2rem, 3.4vw, 3.4rem); line-height: 1.36; }
+.drive-head h2:is(:lang(zh), :lang(ja)) { font-size: clamp(2rem, 3.4vw, 3.4rem); }
+.install h2:is(:lang(zh), :lang(ja)) { font-size: clamp(2.2rem, 4.2vw, 4.2rem); line-height: 1.32; }
+
 /* ---- Narrower screens ---- */
 @media (max-width: 1100px) {
   .chapter-head h2 { grid-column: 1 / -1; }
@@ -519,11 +571,14 @@ body { padding-bottom: var(--status); }
 }
 @media (max-width: 960px) {
   .show-bar { flex-direction: column; align-items: flex-start; }
-  .net { aspect-ratio: auto; display: grid; gap: 28px; }
-  .net-head { position: static; width: auto; margin-bottom: 8px; }
-  .net-links { display: none; }
-  .node { position: relative; inset: auto; width: auto; translate: none; }
-  .node-MacBook, .node-macmini { width: auto; }
+  .net-head { position: static; width: auto; margin-bottom: 32px; }
+  /* A row each: the machine, then its agents. */
+  .floor { aspect-ratio: auto; display: grid; gap: 18px; }
+  .ground { display: none; }
+  .node { position: static; display: grid; grid-template-columns: 104px minmax(0, 1fr); align-items: center; gap: 16px; }
+  .machine { position: static; width: 104px; height: 96px; }
+  .machine :is(path, rect, circle) { stroke-width: .7; }
+  .node .node-card { position: relative; inset: auto; width: auto; min-width: 0; max-width: none; }
   .drive-head > p, .drive-head > .cmd { grid-column: 1 / -1; }
   .drive-head > .cmd { margin-top: 18px; }
   .get, .get-more { grid-column: 1 / -1; }
@@ -554,6 +609,7 @@ body { padding-bottom: var(--status); }
   .marks-more { display: none; }
   .drive-frame { padding: 40px 14px 14px; }
   .drive-head h2 { left: 10px; padding: 0 8px; font-size: 30px; }
+  .drive-head h2:is(:lang(zh), :lang(ja)) { font-size: 22px; white-space: nowrap; }
 }
 @media (max-width: 760px) {
   .hero { padding-top: 16px; }

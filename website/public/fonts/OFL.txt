@@ -1,7 +1,11 @@
 Copyright 2024 The Doto Project Authors (https://github.com/oliverlalan/Doto)
 Copyright 2021 The Martian Mono Project Authors (https://github.com/evilmartians/mono)
+Copyright (c) 2022, TakWolf (https://takwolf.com), Fusion Pixel Font (https://github.com/TakWolf/fusion-pixel-font)
 
 doto-latin.woff2 and martian-mono-latin.woff2 are the Latin subsets Google Fonts serves for these families, self-hosted unchanged.
+dots-zh-cn.woff2, dots-zh-tw.woff2 and dots-ja.woff2 are Condr's own, made by script/dots-font.py from the bitmaps of
+Fusion Pixel Font 12px, which itself takes characters from Ark Pixel Font (TakWolf), Cubic 11 (ACh-K) and Galmuri
+(Lee Minseo), all under this license.
 
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.

@@ -5,10 +5,13 @@
 // its width, so the window scales as one object (index.css, "App").
 import { frame, initial } from "../scripts/window";
 import type { Session } from "../scripts/session";
+import type { Text } from "../i18n";
 
 interface Props {
   session: Session;
+  text: Text;
 }
+const { session, text } = Astro.props;
 ---
 
-<div class="app" data-app set:html={frame(initial(), Astro.props.session)} />
+<div class="app" data-app lang="en" set:html={frame(initial(text.demo), session)} />

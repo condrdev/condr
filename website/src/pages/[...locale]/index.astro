@@ -1,14 +1,23 @@
 ---
 import { Image } from "astro:assets";
-import phoneWelcome from "../../../assets/screenshots/phone-welcome.png";
-import phoneAgents from "../../../assets/screenshots/phone-agents.png";
-import phoneDevice from "../../../assets/screenshots/phone-device.png";
-import Site from "../layouts/Site.astro";
-import AppWindow from "../components/AppWindow.astro";
-import { counts, create, DEVICES } from "../scripts/session";
-import { deviceAgents, dot, mark } from "../scripts/render";
-import { companionVersion, version } from "../version";
-import "../styles/index.css";
+import phoneWelcome from "../../../../assets/screenshots/phone-welcome.png";
+import phoneAgents from "../../../../assets/screenshots/phone-agents.png";
+import phoneDevice from "../../../../assets/screenshots/phone-device.png";
+import Site from "../../layouts/Site.astro";
+import AppWindow from "../../components/AppWindow.astro";
+import Floor from "../../components/Floor.astro";
+import { counts, create } from "../../scripts/session";
+import { dot, mark } from "../../scripts/render";
+import { localePath, type Locale } from "../../i18n";
+import { fill } from "../../i18n/fill";
+import { companionVersion, version } from "../../version";
+import "../../styles/index.css";
+
+export { getStaticPaths } from "../../i18n";
+
+const { locale } = Astro.props as { locale: Locale };
+const t = locale.text;
+const download = localePath(locale, "/download/");
 
 // The first frame of the simulated Session; src/scripts/home.ts keeps it running.
 const session = create();
@@ -22,11 +31,11 @@ const install = { unix: "curl -fsSL https://condr.dev/install.sh | sh", windows:
 
 // The showcase under the headline: one Tab per view of the app, each with its one line.
 const shows = [
-  { id: "agents", name: "Agents", caption: "Every agent, local and remote, live in one window." },
-  { id: "panes", name: "Panes", caption: "Any CLI agent, in as many Panes as you like." },
-  { id: "tasks", name: "Tasks", caption: "Every agent on one board, sorted by what it needs." },
-  { id: "graph", name: "Git Graph", caption: "Every branch's commits. Filter by branch, author or date." },
-  { id: "diff", name: "Diff", caption: "The change, right beside the agent that made it." },
+  { id: "agents", name: "Agents", caption: t.showcase.agents },
+  { id: "panes", name: "Panes", caption: t.showcase.panes },
+  { id: "tasks", name: "Tasks", caption: t.showcase.tasks },
+  { id: "graph", name: "Git Graph", caption: t.showcase.graph },
+  { id: "diff", name: "Diff", caption: t.showcase.diff },
 ];
 
 // The status line's windows, one per block, as tmux numbers them; the number keys jump.
@@ -54,30 +63,30 @@ const agentMarks = [
 const copyIcon = `<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1"/><path d="M10.5 5.5V3a.5.5 0 0 0-.5-.5H3a.5.5 0 0 0-.5.5v7a.5.5 0 0 0 .5.5h2.5"/></svg>`;
 ---
 
-<Site title="Condr — The workspace for coding agents" description="One window for every agent, local and remote. Native apps for Windows, macOS and Linux, and a mobile app for iPhone and Android.">
+<Site title={t.hero.title} description={t.hero.description} locale={locale} page="/">
   <section class="hero shell" id="top">
-    <h1 class="lit" data-lit>The workspace for coding&nbsp;agents.</h1>
+    <h1 class="lit" data-lit>{t.hero.headline}</h1>
     <div class="hero-side">
-      <p class="hero-lede">One window for every agent, local and remote. Disconnect anytime, pick up where you left off.</p>
+      <p class="hero-lede">{t.hero.lede}</p>
       <div class="hero-actions">
-        <a class="key key-primary" href="/download/" data-download>
+        <a class="key key-primary" href={download} data-download={t.hero.download_for}>
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8m-3.5-3.5L8 10.5l3.5-3.5M3 13.5h10" /></svg>
-          <span>Download</span>
+          <span>{t.site.download}</span>
         </a>
         <div class="cmd">
-          <span class="cmd-label">On a server</span>
+          <span class="cmd-label">{t.hero.on_server}</span>
           <code><span class="cmd-prompt">$</span> {install.unix}</code>
-          <button type="button" data-copy={install.unix} aria-label="Copy the install command" set:html={copyIcon} />
+          <button type="button" data-copy={install.unix} aria-label={t.site.copy} set:html={copyIcon} />
         </div>
       </div>
-      <p class="hero-meta">macOS, Windows and Linux. iPhone and Android. Free and open source.</p>
+      <p class="hero-meta">{t.hero.platforms}</p>
     </div>
   </section>
 
   <!-- One stage, one view of the app at a time; the Tabs advance on their own until someone picks one (home.ts, "Showcase"). -->
   <section class="showcase shell" id="product" data-showcase>
     <div class="show-bar">
-      <div class="show-tabs" role="tablist" aria-label="Views of Condr">
+      <div class="show-tabs" role="tablist" aria-label={t.showcase.views}>
         {
           shows.map((s, i) => (
             <button type="button" role="tab" id={`tab-${s.id}`} aria-controls={s.id === "panes" ? "show-panes" : "show-app"} aria-selected={i === 0 ? "true" : "false"} tabindex={i === 0 ? 0 : -1} data-show={s.id} data-caption={s.caption}>
@@ -91,36 +100,36 @@ const copyIcon = `<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5
     </div>
 
     <div class="show-stage">
-      <div class="show-panel" id="show-app" role="tabpanel" aria-label="The Condr window" data-shown>
+      <div class="show-panel" id="show-app" role="tabpanel" aria-label={t.showcase.window} data-shown>
         <div class="app-frame">
-          <AppWindow session={session} />
+          <AppWindow session={session} text={t} />
         </div>
         <div class="app-demo">
-          <div class="app-hints" data-hints role="group" aria-label="Things to try"></div>
-          <p>A simulated Session, live in this page</p>
+          <div class="app-hints" data-hints role="group" aria-label={t.showcase.hints}></div>
+          <p>{t.showcase.simulated}</p>
         </div>
       </div>
 
       <div class="show-panel" id="show-panes" role="tabpanel" aria-labelledby="tab-panes">
         <div class="splitter" data-splitter>
           <div class="splitter-tools">
-            <div class="keys" role="group" aria-label="Pane layout">
-              <button class="key" type="button" data-split="right">Split Right <kbd>⌘D</kbd></button>
-              <button class="key" type="button" data-split="down">Split Down <kbd>⇧⌘D</kbd></button>
-              <button class="key" type="button" data-split="close">Close Pane <kbd>⌘W</kbd></button>
+            <div class="keys" role="group" aria-label={t.showcase.pane_layout}>
+              <button class="key" type="button" data-split="right">{t.showcase.split_right} <kbd>⌘D</kbd></button>
+              <button class="key" type="button" data-split="down">{t.showcase.split_down} <kbd>⇧⌘D</kbd></button>
+              <button class="key" type="button" data-split="close">{t.showcase.close_pane} <kbd>⌘W</kbd></button>
             </div>
-            <ul class="marks" role="group" aria-label="Start an agent in the focused Pane">
+            <ul class="marks" role="group" aria-label={t.showcase.start_agent}>
               {
                 agentMarks.map(([icon, name]) => (
                   <li>
-                    <button type="button" data-start={icon} data-name={name} title={`Start ${name}`}>
+                    <button type="button" data-start={icon} data-name={name} title={fill(t.showcase.start, { agent: name })}>
                       <i class={`mark mark-${icon}`} aria-hidden="true" />
                       <span>{name}</span>
                     </button>
                   </li>
                 ))
               }
-              <li class="marks-more">and any other terminal program</li>
+              <li class="marks-more">{t.showcase.any_program}</li>
             </ul>
           </div>
           <div class="tab-frame app-like">
@@ -133,56 +142,42 @@ const copyIcon = `<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5
   </section>
 
   <section class="chapter shell" id="remote">
-    <div class="net" data-net>
+    <div class="net" data-net data-quiet={t.remote.phone_quiet}>
       <div class="net-head">
-        <h2 class="lit" data-lit>Every machine. One window.</h2>
-        <p>Your laptop, the build server and the GPU box, in one sidebar. Their ports at localhost, their files a drop away.</p>
-        <div class="methods" role="tablist" aria-label="Ways to connect a Device">
+        <h2 class="lit" data-lit>{t.remote.headline}</h2>
+        <p>{t.remote.text}</p>
+        <div class="methods" role="tablist" aria-label={t.remote.methods}>
           {[["SSH", "ssh"], ["P2P", "p2p"], ["Direct", "tcp"]].map(([m, id], i) => <button class="method" type="button" role="tab" aria-selected={i === 0 ? "true" : "false"} data-method={id}>{m}</button>)}
         </div>
       </div>
-      <svg class="net-links" viewBox="0 0 1000 640" preserveAspectRatio="none" aria-hidden="true">
-        <path class="link link-ssh" d="M 330 422 C 500 422, 490 115, 660 115" />
-        <path class="link link-tcp" d="M 330 422 C 500 422, 530 320, 700 320" />
-        <path class="link link-p2p" d="M 330 422 C 500 422, 490 525, 660 525" />
-      </svg>
-      {
-        DEVICES.map((d) => (
-          <div class={`node node-${d.name}`} data-node={d.name}>
-            <p class="frame-title">
-              <b>{"local" in d ? "MacBook" : d.name}</b> · {"local" in d ? "this window" : d.via}
-            </p>
-            <ul data-node-agents set:html={deviceAgents(session, d.name)} />
-          </div>
-        ))
-      }
+      <Floor session={session} text={t} />
     </div>
   </section>
 
   <section class="chapter shell" id="mobile">
     <div class="chapter-head">
-      <h2 class="lit" data-lit>Your agents, in your pocket.</h2>
-      <p>See what needs you and reply from anywhere. <span class="badge">Early preview</span></p>
+      <h2 class="lit" data-lit>{t.mobile.headline}</h2>
+      <p>{t.mobile.text} <span class="badge">{t.site.early_preview}</span></p>
       <p class="links"><a href={appStore}>iPhone · App Store</a><a href={apk}>Android · APK</a></p>
     </div>
     <div class="phones">
-      <figure><Image src={phoneWelcome} alt="The Companion's welcome page: Every agent, within reach, and a button to pair with your computer" widths={[400, 800]} sizes="(max-width: 760px) 70vw, 340px" /></figure>
-      <figure><Image src={phoneAgents} alt="The Agents page: what each agent on macmini and jpdev needs you for, has finished or is working on" widths={[400, 800]} sizes="(max-width: 760px) 70vw, 340px" /></figure>
-      <figure><Image src={phoneDevice} alt="The macmini page: its Workspaces, each agent's state and the shell beside them" widths={[400, 800]} sizes="(max-width: 760px) 70vw, 340px" /></figure>
+      <figure><Image src={phoneWelcome} alt={t.mobile.alt_welcome} widths={[400, 600, 800]} sizes="(max-width: 760px) 70vw, 340px" /></figure>
+      <figure><Image src={phoneAgents} alt={t.mobile.alt_agents} widths={[400, 600, 800]} sizes="(max-width: 760px) 70vw, 340px" /></figure>
+      <figure><Image src={phoneDevice} alt={t.mobile.alt_device} widths={[400, 600, 800]} sizes="(max-width: 760px) 70vw, 340px" /></figure>
     </div>
   </section>
 
   <section class="chapter shell" id="orchestrate">
     <div class="frame drive-frame">
       <div class="drive-head">
-        <h2 class="lit" data-lit>Agents run agents.</h2>
-        <p>An agent can open Panes, start other agents and read their answers.</p>
+        <h2 class="lit" data-lit>{t.orchestrate.headline}</h2>
+        <p>{t.orchestrate.text}</p>
         <div class="cmd">
           <code><span class="cmd-prompt">$</span> condr agent skill install</code>
-          <button type="button" data-copy="condr agent skill install" aria-label="Copy the Condr Skill install command" set:html={copyIcon} />
+          <button type="button" data-copy="condr agent skill install" aria-label={t.site.copy} set:html={copyIcon} />
         </div>
       </div>
-      <div class="drive app-like" data-drive>
+      <div class="drive app-like" data-drive lang="en">
         <section class="pane is-focused drive-lead">
           <header class="pane-head"><span class="pane-title"><Fragment set:html={dot("working")} /><Fragment set:html={mark("claude")} /><span>Claude Code</span><small>Pane 12</small></span></header>
           <pre class="pane-screen" data-drive-lead><span class="t-prompt">&gt; Have a second agent review the ports form before I merge</span></pre>
@@ -197,30 +192,30 @@ const copyIcon = `<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5
 
   <section class="chapter install" id="install">
     <div class="shell install-grid">
-      <h2 class="lit" data-lit>Try it in 30&nbsp;seconds.</h2>
+      <h2 class="lit" data-lit>{t.install.headline}</h2>
       <div class="get">
-        <a class="key key-dark" href={app("macos-arm64.dmg")} data-os-get="macos"><b>macOS</b><span>Apple silicon</span></a>
+        <a class="key key-dark" href={app("macos-arm64.dmg")} data-os-get="macos"><b>macOS</b><span>{t.install.apple_silicon}</span></a>
         <a class="key key-dark" href={app("windows-x86_64.exe")} data-os-get="windows"><b>Windows</b><span>x86_64</span></a>
-        <a class="key key-dark" href="/download/#linux" data-os-get="linux"><b>Linux</b><span>x86_64 · arm64</span></a>
+        <a class="key key-dark" href={`${download}#linux`} data-os-get="linux"><b>Linux</b><span>x86_64 · arm64</span></a>
       </div>
       <div class="get-more">
         <div class="cmd cmd-dark">
-          <span class="cmd-label">On a server · Linux, macOS</span>
+          <span class="cmd-label">{t.install.server_unix}</span>
           <code><span class="cmd-prompt">$</span> {install.unix}</code>
-          <button type="button" data-copy={install.unix} aria-label="Copy the Linux and macOS install command" set:html={copyIcon} />
+          <button type="button" data-copy={install.unix} aria-label={t.site.copy} set:html={copyIcon} />
         </div>
         <div class="cmd cmd-dark">
-          <span class="cmd-label">On a server · Windows</span>
+          <span class="cmd-label">{t.install.server_windows}</span>
           <code><span class="cmd-prompt">&gt;</span> {install.windows}</code>
-          <button type="button" data-copy={install.windows} aria-label="Copy the Windows install command" set:html={copyIcon} />
+          <button type="button" data-copy={install.windows} aria-label={t.site.copy} set:html={copyIcon} />
         </div>
-        <p class="get-note">Version {version}. <a href="/download/">All downloads</a> · <a href="/docs/start/getting-started/">Get started</a></p>
+        <p class="get-note">{fill(t.install.version, { version })} <a href={download}>{t.install.all_downloads}</a> · <a href={`${locale.docs}/docs/start/getting-started/`}>{t.install.get_started}</a></p>
       </div>
     </div>
   </section>
 
   <!-- The status line, tmux style: one window per block and every agent's state, live (home.ts, "Status line"). -->
-  <nav class="status" aria-label="Sections" data-status>
+  <nav class="status" aria-label={t.install.sections} data-status>
     <a class="status-session" href="#top">condr</a>
     <ol class="status-windows">
       {
@@ -240,7 +235,7 @@ const copyIcon = `<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5
       <span title="Done"><Fragment set:html={dot("done")} /><b data-count="done">{tally.done}</b></span>
       <time data-clock></time>
     </p>
-    <a class="status-get" href="/download/" data-download>Download</a>
+    <a class="status-get" href={download} data-download>{t.site.download}</a>
   </nav>
 
   <script is:inline>
@@ -250,13 +245,14 @@ const copyIcon = `<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5
       const name = { macos: "macOS", windows: "Windows", linux: "Linux", ios: "iOS", android: "Android" }[os];
       const direct = document.querySelector(`[data-os-get="${os}"]`);
       for (const a of document.querySelectorAll("[data-download]")) {
-        if (name && a.querySelector("span")) a.querySelector("span").textContent = `Download for ${name}`;
+        if (name && a.querySelector("span")) a.querySelector("span").textContent = a.dataset.download.replace("{os}", name);
         if (direct) a.href = direct.href;
       }
       if (direct) direct.classList.add("is-current");
     }
   </script>
+  <script is:inline type="application/json" data-demo-text set:html={JSON.stringify(t.demo).replace(/</g, "\\u003c")} />
   <script>
-    import "../scripts/home";
+    import "../../scripts/home";
   </script>
 </Site>
