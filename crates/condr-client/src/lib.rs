@@ -3,6 +3,7 @@
 //! Companion share. `condr-host` adds the desktop's local socket, SSH and `Tunnel`.
 
 mod calls;
+pub mod chat;
 pub mod cloud;
 mod connection;
 mod forward;

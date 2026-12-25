@@ -2,6 +2,9 @@ mod admin;
 mod agents;
 mod bootstrap;
 mod calls;
+// Until the Server drives a Chat (ADR 0115).
+#[allow(dead_code)]
+mod chats;
 mod client;
 mod clipboard_image;
 mod clones;

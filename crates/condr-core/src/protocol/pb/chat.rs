@@ -784,9 +784,9 @@ payload!(ChatUpdate => super::ChatUpdate,
         position: Some(encode_position(update.position)),
         replace: update.replace,
         caught_up: update.caught_up,
-        state: update.state.as_ref().map(encode_state),
+        state: update.state.as_deref().map(encode_state),
         queue: update.queue.as_ref().map(encode_queue),
-        offer: update.offer.as_ref().map(encode_offer),
+        offer: update.offer.as_deref().map(encode_offer),
         turns: update.turns.iter().map(encode_turn).collect(),
         changes: update
             .changes
@@ -811,9 +811,9 @@ payload!(ChatUpdate => super::ChatUpdate,
         position: decode_position(required(update.position, "position")?),
         replace: update.replace,
         caught_up: update.caught_up,
-        state: update.state.map(decode_state).transpose()?,
+        state: update.state.map(decode_state).transpose()?.map(Box::new),
         queue: update.queue.map(decode_queue).transpose()?,
-        offer: update.offer.map(decode_offer).transpose()?,
+        offer: update.offer.map(decode_offer).transpose()?.map(Box::new),
         turns: every(update.turns, "Turns", decode_turn)?,
         changes: every(update.changes, "changes", |change| {
             use chat_entry_change::Change;
@@ -1564,7 +1564,7 @@ mod tests {
             },
             replace: true,
             caught_up: false,
-            state: Some(ChatState {
+            state: Some(Box::new(ChatState {
                 phase: ChatPhase::Problem(problem),
                 empty: false,
                 history: ChatHistory::Unreadable("no such file".into()),
@@ -1582,7 +1582,7 @@ mod tests {
                     entry: EntryId::new("entry-5"),
                     title: "look".into(),
                 }],
-            }),
+            })),
             queue: Some(ChatQueue {
                 messages: vec![QueuedMessage {
                     id: MessageId::from_u128(8),
@@ -1594,7 +1594,7 @@ mod tests {
                 }],
                 paused: Some(PauseReason::ServerRestarted),
             }),
-            offer: Some(ChatOffer {
+            offer: Some(Box::new(ChatOffer {
                 abilities: ChatAbilities {
                     steer: true,
                     compact: false,
@@ -1622,7 +1622,7 @@ mod tests {
                     description: None,
                     hint: Some("[instructions]".into()),
                 }],
-            }),
+            })),
             turns: vec![turn()],
             changes: entries()
                 .into_iter()
@@ -1641,9 +1641,9 @@ mod tests {
     fn everything_a_chat_says_crosses_the_wire() {
         round_trip(update());
         round_trip(ChatUpdate {
-            state: Some(ChatState::default()),
+            state: Some(Box::default()),
             queue: Some(ChatQueue::default()),
-            offer: Some(ChatOffer::default()),
+            offer: Some(Box::default()),
             ..ChatUpdate::default()
         });
         round_trip(domain::ChatPage {

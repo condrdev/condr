@@ -21,9 +21,9 @@ pub struct ChatUpdate {
     /// Whether the Client is now at the Server's present state. One update carries only so
     /// many bytes, and the next follows at once.
     pub caught_up: bool,
-    pub state: Option<ChatState>,
+    pub state: Option<Box<ChatState>>,
     pub queue: Option<ChatQueue>,
-    pub offer: Option<ChatOffer>,
+    pub offer: Option<Box<ChatOffer>>,
     pub turns: Vec<Turn>,
     pub changes: Vec<EntryChange>,
     /// Whether the Server has Entries before the first of `changes`; set with `replace`.

@@ -1,0 +1,217 @@
+//! What a Chat asks of an agent CLI, and what the CLI says back, whatever protocol it
+//! speaks (ADR 0115). One adapter per protocol turns both into these; it does no IO with
+//! the process itself, so a recorded conversation tests it whole.
+
+use condr_core::chat::{
+    ChatOffer, ChatProblem, ContextUse, Entry, EntryId, MessageId, RequestAnswer, TodoItem, TurnId,
+    TurnOutcome,
+};
+use condr_core::protocol::PastConversation;
+use condr_core::{AgentSpec, ChatProtocol};
+use std::io;
+use std::path::{Path, PathBuf};
+
+/// One protocol, without a process: what its CLI keeps on the disk, and the adapters that
+/// speak it. Everything here may block, and runs off the Server's lock.
+pub(in crate::server) trait Protocol: Send + Sync {
+    /// Whether the CLI was told to trust `directory`; `None` when only its process can say,
+    /// which then reports [`Event::Problem`] with `FolderNotTrusted`.
+    fn trusted(&self, directory: &Path) -> io::Result<Option<bool>>;
+
+    /// Records the consent where the CLI keeps it; not called for one whose [`Self::trusted`]
+    /// is `None`, which takes [`Adapter::trust`].
+    fn trust(&self, directory: &Path) -> io::Result<()>;
+
+    /// The process outside Condr that has the conversation open, as far as the CLI's own
+    /// files tell. What cannot be read counts as nobody.
+    fn holder(&self, session_id: &str) -> Option<u32>;
+
+    /// Reads the conversation where the CLI records it, oldest first, into `each`.
+    fn record(&self, directory: &Path, session_id: &str, each: &mut dyn FnMut(Event))
+    -> RecordRead;
+
+    /// Every conversation the CLI recorded that started in `folder` or below it, or on the
+    /// whole machine, latest first. `pane` and `folder_missing` are the caller's to fill.
+    fn conversations(&self, folder: Option<&Path>) -> Result<Vec<PastConversation>, String>;
+
+    /// The `index`th image of `entry`, as the CLI recorded it: its media type and bytes.
+    fn image(
+        &self,
+        directory: &Path,
+        session_id: &str,
+        entry: &EntryId,
+        index: usize,
+    ) -> io::Result<Option<(String, Vec<u8>)>>;
+
+    /// An adapter for one process.
+    fn adapter(&self, spec: &'static AgentSpec, start: Start) -> Box<dyn Adapter>;
+}
+
+/// How reading the CLI's record went.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(in crate::server) enum RecordRead {
+    /// All of it: a message not in it never reached the Agent.
+    Whole,
+    /// The CLI has no such conversation.
+    Gone,
+    /// It has one that cannot be read, and why.
+    Unreadable(String),
+    /// Only its process tells: the adapter emits the conversation, then [`Event::Loaded`],
+    /// before [`Event::Ready`].
+    AskProcess,
+}
+
+/// What a process starts with.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(in crate::server) struct Start {
+    pub directory: PathBuf,
+    pub conversation: Conversation,
+    /// The Server has not read the conversation, so an adapter whose [`Protocol::record`]
+    /// says `AskProcess` emits it.
+    pub load: bool,
+    /// What was changed in this Chat; `None` leaves the CLI's own.
+    pub settings: Settings,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(in crate::server) enum Conversation {
+    /// A new one. The id is one Condr made, for a CLI that takes it.
+    New(String),
+    Resume(String),
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(in crate::server) struct Settings {
+    pub mode: Option<String>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+}
+
+/// A message as an adapter writes it, its images read and its paths made what the CLI's
+/// directory calls them.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(in crate::server) struct Message {
+    pub id: MessageId,
+    pub parts: Vec<Part>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(in crate::server) enum Part {
+    Text(String),
+    /// A file or folder: relative to the Chat's directory where it is inside it, else
+    /// absolute.
+    File {
+        path: String,
+        folder: bool,
+    },
+    Image {
+        mime: String,
+        base64: String,
+    },
+}
+
+/// One process's side of the protocol. Each call adds to `out` the lines to write to the
+/// process and what the Chat learns; nothing here waits.
+pub(in crate::server) trait Adapter: Send {
+    /// The arguments after the spec's own, and the variables beside a Pane's.
+    fn command(&self) -> (Vec<String>, Vec<(String, String)>);
+
+    /// The process runs: the handshake's first lines.
+    fn begin(&mut self, out: &mut Output);
+
+    /// One line the process wrote, which is one JSON value. What it cannot read becomes an
+    /// unknown Entry or a log line, never an end.
+    fn receive(&mut self, line: serde_json::Value, out: &mut Output);
+
+    /// Sends `message`, which begins a Turn, or joins the one under way with `steer`. The
+    /// Chat has its Entry already, with the message's id for its own.
+    fn send(&mut self, message: Message, steer: bool, out: &mut Output);
+
+    fn interrupt(&mut self, out: &mut Output);
+
+    /// Answers the Request `request`, which waits. The Chat closes its Entry itself.
+    fn answer(&mut self, request: &EntryId, answer: &RequestAnswer, out: &mut Output);
+
+    /// Only what is set changes, at once or from the next Turn, as the CLI takes it.
+    fn change(&mut self, settings: &Settings, out: &mut Output);
+
+    /// The person trusts the folder: only for a [`Protocol::trusted`] of `None`.
+    fn trust(&mut self, out: &mut Output) {
+        let _ = out;
+    }
+
+    /// The process ended by itself, having last written `stderr`: what that says of the Chat,
+    /// when it is more than a lost process.
+    fn ended(&mut self, stderr: &str) -> Option<ChatProblem>;
+}
+
+/// What an [`Adapter`] wants done.
+#[derive(Debug, Default)]
+pub(in crate::server) struct Output {
+    /// Lines for the process, in order, without their ends.
+    pub lines: Vec<String>,
+    pub events: Vec<Event>,
+}
+
+impl Output {
+    pub fn line(&mut self, value: &serde_json::Value) {
+        self.lines.push(value.to_string());
+    }
+
+    pub fn event(&mut self, event: Event) {
+        self.events.push(event);
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(in crate::server) enum Event {
+    /// The handshake is over and messages can go.
+    Ready,
+    /// The conversation a [`RecordRead::AskProcess`] waited for is all there.
+    Loaded,
+    /// The Chat cannot go on until this is dealt with.
+    Problem(ChatProblem),
+    /// The conversation's id, once the CLI says it.
+    Session(String),
+    Title(String),
+    Offer(ChatOffer),
+    /// What the CLI reports it uses; `None` is what it did not say.
+    Settings(Settings),
+    Context(ContextUse),
+    Todo(Vec<TodoItem>),
+    /// A Turn began: `message` is what began it, `None` for one the Agent began by itself.
+    TurnStarted {
+        id: TurnId,
+        message: Option<MessageId>,
+        /// Milliseconds since the Unix epoch; `None` is now.
+        at: Option<u64>,
+    },
+    /// The CLI is idle again. What is still open in the Turn is closed with it.
+    TurnEnded {
+        id: TurnId,
+        outcome: TurnOutcome,
+        detail: Option<String>,
+        at: Option<u64>,
+    },
+    /// A new Entry, or the one with this id as it is now. Its `order` is the Chat's to give.
+    /// A Request is one whose state is `Waiting`; one the CLI took back comes again as
+    /// `Withdrawn`.
+    Put(Box<Entry>),
+    /// More of an Entry's growing text.
+    Append {
+        id: EntryId,
+        text: String,
+    },
+    /// A message, steered or not, that certainly never reached the Agent.
+    Undelivered(MessageId),
+    /// Whether work goes on outside any Turn, which keeps the process.
+    Background(bool),
+}
+
+/// The protocol a Chat of an Agent speaks.
+pub(in crate::server) fn protocol(protocol: ChatProtocol) -> &'static dyn Protocol {
+    match protocol {
+        ChatProtocol::StreamJson => unimplemented!("Claude Code's adapter"),
+        ChatProtocol::AppServer => unimplemented!("Codex's adapter"),
+    }
+}
