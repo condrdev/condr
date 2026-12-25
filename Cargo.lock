@@ -1403,7 +1403,7 @@ dependencies = [
 
 [[package]]
 name = "condr-client"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "base64 0.22.1",
  "chacha20poly1305",
@@ -1425,7 +1425,7 @@ dependencies = [
 
 [[package]]
 name = "condr-core"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "atomicwrites",
  "base64 0.22.1",
@@ -1458,7 +1458,7 @@ dependencies = [
 
 [[package]]
 name = "condr-ghostty-vt"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "dirs 6.0.0",
  "png",
@@ -1469,7 +1469,7 @@ dependencies = [
 
 [[package]]
 name = "condr-gui"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "async-channel",
  "condr-client",
@@ -1511,7 +1511,7 @@ dependencies = [
 
 [[package]]
 name = "condr-host"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "condr-client",
  "condr-core",
@@ -1534,7 +1534,7 @@ dependencies = [
 
 [[package]]
 name = "condr-mobile"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "condr-client",
  "condr-core",
@@ -1547,7 +1547,7 @@ dependencies = [
 
 [[package]]
 name = "condr-server"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "atomicwrites",
  "clap",
@@ -12689,7 +12689,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "image",
  "regex",
