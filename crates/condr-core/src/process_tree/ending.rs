@@ -47,12 +47,11 @@ impl ProcessTree {
     }
 
     /// Asks the child to end, gives it `grace`, then kills whatever is left of it and of
-    /// what it started, and says which of that is still there. Its input is closed first, so
-    /// a caller that took it drops it before; on Windows, which has no SIGTERM, that is what
-    /// asks it. A command whose own parent had already ended cannot be found, and may be
-    /// missed.
+    /// what it started, and says which of that is still there. On Windows, which has no
+    /// SIGTERM, its input closing is what asks it, so a caller that took it drops it before.
+    /// Elsewhere it stays open: a command whose own parent had already ended cannot be found,
+    /// and one that ends as its input closes would leave its own behind.
     pub fn end(&mut self, grace: Duration) -> io::Result<()> {
-        drop(self.child.stdin.take());
         #[cfg(unix)]
         {
             let root = self.identity();
@@ -69,6 +68,7 @@ impl ProcessTree {
         }
         #[cfg(windows)]
         {
+            drop(self.child.stdin.take());
             let deadline = Instant::now() + grace;
             while self.child.try_wait()?.is_none() && Instant::now() < deadline {
                 std::thread::sleep(POLL);
