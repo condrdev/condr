@@ -1198,3 +1198,34 @@ fn a_chat_that_gives_way_stops_and_reads_again_what_was_said_elsewhere() {
     rig.settle();
     assert!(rig.jobs[0].start.load);
 }
+
+#[test]
+fn a_chat_leaves_for_a_terminal_only_with_nothing_left_behind() {
+    let mut rig = Rig::running();
+    assert_eq!(kind_of(rig.chat.leaves()), kind::NO_CONVERSATION);
+    let refused = |rig: &Rig| kind_of(rig.chat.leaves()) == kind::AGENT_BUSY;
+    rig.send(1, "one").unwrap();
+    assert!(refused(&rig));
+    rig.send(2, "two").unwrap();
+    rig.begin(1);
+    rig.finish(1, "failed");
+    assert_eq!(rig.chat.paused(), Some(PauseReason::TurnFailed));
+    assert!(rig.chat.leaves().unwrap_err().message.contains("queue (1)"));
+    rig.chat.take_back(MessageId::from_u128(2)).unwrap();
+    assert_eq!(rig.chat.leaves().unwrap(), "s1");
+    rig.say(json!({"type": "background", "on": true}));
+    assert!(refused(&rig));
+    rig.say(json!({"type": "background", "on": false}));
+    rig.chat.hold();
+    assert!(refused(&rig), "it leaves already");
+    rig.settle();
+    rig.chat.ended(rig.chat.generation());
+
+    // What went on in the terminal is read, and what failed before it is past.
+    rig.chat.come_back("/work/web".into());
+    rig.chat.wake();
+    rig.start();
+    rig.say(json!({"type": "ready"}));
+    assert_eq!(rig.state(), (AgentState::Idle, None));
+    assert_eq!(rig.chat.paused(), None);
+}

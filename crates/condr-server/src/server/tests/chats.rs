@@ -12,10 +12,11 @@ use condr_core::chat::{
     RequestContent, RequestKind, SenderKind, TurnId, TurnOutcome,
 };
 use condr_core::protocol::{
-    AgentRequest, AgentStart, Answer, Caller, ChatActor, ChatAnswer, ChatMessageRef, ChatOpen,
-    ChatPlace, ChatRead, ChatRequest, ChatRequestPartQuery, ChatRequestQuery, ChatSend, ChatWait,
-    ChatWaited, ChatWatch, ConversationQuery, Failure, PastConversation, Request, TaskCreate,
-    TaskRequest, TaskResponse, TaskStart, TaskStarted, TeamRunRequest, decode_chat_request, kind,
+    AgentRequest, AgentStart, AgentSwitch, Answer, Call, Caller, ChatActor, ChatAnswer,
+    ChatMessageRef, ChatOpen, ChatPlace, ChatRead, ChatRequest, ChatRequestPartQuery,
+    ChatRequestQuery, ChatSend, ChatWait, ChatWaited, ChatWatch, ConversationQuery, Failure,
+    PastConversation, Request, TaskCreate, TaskRequest, TaskResponse, TaskStart, TaskStarted,
+    TeamRunRequest, decode_chat_request, kind,
 };
 use condr_core::{
     AgentKind, AgentResume, AgentState, MemberRecord, ProcessIdentity, RunAction, RunTarget,
@@ -886,4 +887,42 @@ fn a_team_reaches_a_member_in_a_chat_as_one_message_once_it_is_at_rest() {
         state.chats.is_paused(dev)
     };
     assert!(paused);
+}
+
+/// Its Chat goes on, and no terminal has the conversation as well.
+#[test]
+fn a_switch_whose_old_process_does_not_end_switches_nothing() {
+    let mut chats = Chats::new("chat-stays");
+    let pane = chats.open();
+    let id = chats.say(pane, "hello");
+    assert_eq!(chats.outcome(pane, id), TurnOutcome::Completed);
+    let state = Arc::clone(&chats.fixture.handle.state);
+    state.lock().unwrap().chat_never_ends(pane);
+    let switch = AgentSwitch {
+        pane,
+        to_chat: false,
+        end_others: false,
+        by: me(),
+    };
+    let mut stream = chats.fixture.connect().into_stream();
+    let overview = chats.client.overview();
+    let call = Call {
+        id: 9,
+        server_id: overview.server_id,
+        session_id: overview.session_id,
+        request: ChatRequest::SwitchAgent(switch).into(),
+    };
+    condr_core::protocol::write_message(&mut stream, &ClientMessage::Call(call)).unwrap();
+    let failure = loop {
+        if let ServerMessage::Reply(reply) = read_server(&mut stream)
+            && let Err(failure) = reply.outcome
+        {
+            break failure;
+        }
+    };
+    assert!(failure.is(kind::REJECTED), "{failure:?}");
+    assert!(failure.message.contains("still runs"), "{failure:?}");
+    assert!(chats.is_chat(pane));
+    let id = chats.say(pane, "still there");
+    assert_eq!(chats.outcome(pane, id), TurnOutcome::Completed);
 }

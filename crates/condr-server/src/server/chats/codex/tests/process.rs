@@ -2,7 +2,8 @@
 
 use super::super::Codex;
 use super::*;
-use crate::server::chats::adapter::Protocol as _;
+use crate::server::chats::adapter::{Protocol as _, Settings};
+use condr_core::ProcessTree;
 use std::path::PathBuf;
 
 /// Answers each request with the file named after it, and notes that it ended by itself.
@@ -17,7 +18,8 @@ while IFS= read -r line; do
     if [ -f "$file" ]; then
         printf '{"method":"noise"}\n{"id":%s,"result":%s}\n' "$id" "$(cat "$file")"
     else
-        printf '{"id":%s,"error":{"message":"no answer to %s"}}\n' "$id" "$method"
+        why=$(cat "$CODEX_HOME/refusal" 2>/dev/null) || why="no answer to $method"
+        printf '{"id":%s,"error":{"message":"%s"}}\n' "$id" "$why"
     fi
 done
 echo ended >> "$CODEX_HOME/ended"
@@ -165,4 +167,46 @@ fn an_image_a_subagent_saw_is_read_from_its_file() {
     assert_eq!(image(), Some(("image/png".to_owned(), b"pixels".to_vec())));
     std::fs::remove_file(shot).unwrap();
     assert_eq!(image(), None);
+}
+
+#[test]
+fn a_conversation_the_shared_server_has_is_held_and_no_other() {
+    use std::os::unix::process::CommandExt as _;
+    let mut shared = std::process::Command::new("/bin/sh");
+    shared.arg0("codex");
+    shared.args(["-c", "sleep 60; :", "app-server", "--listen", "unix://"]);
+    let _shared = ProcessTree::spawn_apart(&mut shared).unwrap();
+    let (home, codex) = Home::new();
+    home.answer("thread.resume-free", &json!({}));
+    assert!(!codex.still_held("free"));
+    let refusal = home.0.join("refusal");
+    std::fs::write(&refusal, "no rollout found for thread id gone").unwrap();
+    assert!(!codex.still_held("gone"));
+    std::fs::write(&refusal, "thread held already has an active writer").unwrap();
+    assert!(codex.still_held("held"));
+}
+
+#[test]
+fn a_terminal_is_told_what_was_set_in_the_chat() {
+    let (_home, codex) = Home::new();
+    let args = |mode: Option<&str>, model: Option<&str>, effort: Option<&str>| {
+        let [mode, model, effort] = [mode, model, effort].map(|value| value.map(str::to_owned));
+        let settings = Settings {
+            mode,
+            model,
+            effort,
+        };
+        codex.in_terminal(&settings).join(" ")
+    };
+    assert_eq!(args(None, None, None), "");
+    assert_eq!(
+        args(Some("full-access"), Some("m"), Some("high")),
+        "-m m -c model_reasoning_effort=high -s danger-full-access -a never -c approvals_reviewer=user"
+    );
+    assert_eq!(
+        args(Some("approve-for-me"), None, None),
+        "-s workspace-write -a on-request -c approvals_reviewer=auto_review"
+    );
+    // Its record has it, and no argument does.
+    assert_eq!(args(Some("plan"), None, None), "");
 }

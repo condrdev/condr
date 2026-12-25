@@ -251,6 +251,8 @@ pub mod kind {
     pub const NO_CONVERSATION: &str = "no_conversation";
     /// The terminal's shell runs something else, which the detail `processes` lists.
     pub const OTHER_PROCESSES: &str = "other_processes";
+    /// The new side did not start, and the Pane stays on it. Any other failure of a switch
+    /// leaves the Pane with the side it had.
     pub const SWITCH_FAILED: &str = "switch_failed";
 
     // A Task's (ADR 0068), which the CLI documents as `.error.code`; a Start's say which

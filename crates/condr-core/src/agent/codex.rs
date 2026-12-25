@@ -32,7 +32,7 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
         args: &["app-server"],
         // The first with `--no-daemon`, without which a terminal keeps the conversation.
         oldest: [0, 165, 0],
-        switches: false,
+        switches: true,
     }),
     support: AgentSupport::Full(HookSpec {
         format: HookFormat::NestedMap {

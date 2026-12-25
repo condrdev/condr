@@ -22,11 +22,13 @@ mod process;
 mod requests;
 mod start;
 pub(crate) mod stored;
+mod switch;
 mod talk;
 mod watch;
 
 use super::*;
-use adapter::{Adapter, Protocol};
+use adapter::Adapter;
+pub(super) use adapter::Protocol;
 pub(super) use calls::serve;
 use chat::{Chat, Effect, Keep, Now};
 use condr_core::chat::{ChatProblem, ChatProblemKind, MessageId, MessagePart, Sender, SenderKind};
@@ -56,6 +58,9 @@ pub(super) struct Chats {
     /// Those an earlier Server left of Chats that are gone.
     left_behind: Vec<Arc<ChatProcess>>,
     watches: watch::Watches,
+    switching: HashMap<PaneId, switch::Switching>,
+    /// The Chats whose conversations are in terminals now, in the same Panes.
+    parked: HashMap<PaneId, switch::Parked>,
     /// How long the machine was awake since the Server started.
     awake: Duration,
     ticked: Option<Instant>,
@@ -110,6 +115,8 @@ impl Chats {
             processes: Vec::new(),
             left_behind: Vec::new(),
             watches: watch::Watches::default(),
+            switching: HashMap::new(),
+            parked: HashMap::new(),
             awake: Duration::ZERO,
             ticked: None,
             limits_checked: Duration::ZERO,
@@ -173,7 +180,7 @@ impl Chats {
     }
 
     /// `None` for an Agent without a Chat.
-    fn protocol(&self, agent: AgentKind) -> Option<&'static dyn Protocol> {
+    pub(super) fn protocol(&self, agent: AgentKind) -> Option<&'static dyn Protocol> {
         let spec = agent.chat()?;
         #[cfg(test)]
         if let Some(fake) = self.fake {
@@ -406,8 +413,9 @@ impl RuntimeState {
         }
     }
 
-    /// Puts a Chat in a Pane whose content the Session has already, in the same step. The
-    /// first thing done with it tells the Clients.
+    /// Puts a Chat in a Pane whose content the Session has already, in the same step: the one
+    /// it had before, when that conversation comes back. The first thing done with it tells
+    /// the Clients.
     fn install_chat(&mut self, pane: PaneId, name: Option<String>) {
         let Some(content) = self.session.pane(pane).and_then(|pane| pane.chat()) else {
             return;
@@ -417,7 +425,19 @@ impl RuntimeState {
             |workspace| workspace.root_directory().to_path_buf(),
         );
         let agent = content.agent;
-        let chat = Chat::new(content, root, self.chats.now());
+        let mut parked = self.chats.parked.remove(&pane);
+        let back = parked.take_if(|parked| parked.has(agent, content.session_id.as_deref()));
+        if let Some(other) = parked {
+            self.chats.forget_parked(pane, &other);
+        }
+        let chat = match back {
+            Some(mut parked) => {
+                parked.chat.now = self.chats.now();
+                parked.chat.come_back(content.directory.clone());
+                parked.chat
+            }
+            None => Chat::new(content, root, self.chats.now()),
+        };
         self.chats.slots.insert(pane, Slot::new(chat));
         self.agent_in_chat(pane, agent, name);
     }
@@ -462,7 +482,20 @@ impl RuntimeState {
                 self.chats.processes.push(Arc::downgrade(&process));
                 self.chats.left_behind.push(process);
             }
-            self.chats.forget_rows(pane);
+            let content = self.session.pane(pane);
+            let Some(resume) = content.and_then(|content| content.agent_resume()) else {
+                self.chats.forget_rows(pane);
+                continue;
+            };
+            // Its conversation went on in a terminal, from which it may come back.
+            let content = ChatContent {
+                session_id: Some(resume.session_id.clone()),
+                ..ChatContent::new(resume.kind, PathBuf::new())
+            };
+            let mut chat = Chat::new(&content, PathBuf::new(), self.chats.now());
+            chat.restore(None, stored.messages, stored.answers, false);
+            let parked = switch::Parked::new(chat, None);
+            self.chats.parked.insert(pane, parked);
         }
     }
 
@@ -566,13 +599,20 @@ impl RuntimeState {
     }
 
     /// The Agent in the terminal `other` said which conversation it has: a Chat with the
-    /// same one gives way. `None` once a Pane has let go of what it had, for the Chat that
-    /// gave way to it.
+    /// same one gives way, and what a Chat of its own Pane left of another goes. `None` once a
+    /// Pane has let go of what it had, for the Chat that gave way to it.
     pub(super) fn conversation_changed(
         &mut self,
         other: PaneId,
         resume: Option<&condr_core::AgentResume>,
     ) {
+        if let Some(resume) = resume
+            && let parked = self.chats.parked.get(&other)
+            && parked.is_some_and(|p| !p.has(resume.kind, Some(&resume.session_id)))
+            && let Some(parked) = self.chats.parked.remove(&other)
+        {
+            self.chats.forget_parked(other, &parked);
+        }
         for pane in self.chats.slots.keys().copied().collect::<Vec<_>>() {
             let watched = self.chats.watches.wants(pane);
             let chat = &self.chats.slots[&pane].chat;
@@ -640,7 +680,7 @@ impl RuntimeState {
         sent: Option<Respond<ChatSent>>,
     ) -> Result<(), Failure> {
         let refused = self
-            .chat_in(pane)
+            .chat_that_stays(pane)
             .and_then(|_| self.chats.has_images(pane, &parts))
             .and_then(|()| {
                 let sent = self.with_chat(pane, |chat| chat.send(id, parts, steer, sender));
@@ -720,10 +760,43 @@ impl RuntimeState {
         })
     }
 
+    /// [`Self::chat_in`], for what a Chat about to go on in a terminal would lose.
+    fn chat_that_stays(&self, pane: PaneId) -> Result<&Chat, Failure> {
+        let chat = self.chat_in(pane)?;
+        if self.leaves_soon(pane) {
+            let why = "the Pane is switching to a terminal";
+            return Err(Failure::new(kind::AGENT_BUSY, why));
+        }
+        Ok(chat)
+    }
+
+    /// The conversation goes on in the terminal the Pane has from now on. What no agent CLI
+    /// records of it stays, for when it comes back.
+    fn park_chat(&mut self, pane: PaneId, name: Option<String>) {
+        let Some(mut slot) = self.chats.slots.remove(&pane) else {
+            return;
+        };
+        let gone = || Failure::new(kind::AGENT_NOT_CHAT, "the Chat goes on in a terminal");
+        for (_, respond) in slot.sending.drain(..) {
+            respond.fail(gone());
+        }
+        self.chats.watches.pane_closed(pane, &gone);
+        slot.process = None;
+        slot.identity = None;
+        slot.chat.ended(slot.chat.generation());
+        slot.chat.free();
+        self.chats.keep_row(pane, &slot);
+        let parked = switch::Parked::new(slot.chat, name);
+        self.chats.parked.insert(pane, parked);
+    }
+
     /// The Pane closed, or holds something else from now on: the Chat, its process and all
     /// that was kept of it go. The conversation stays with the CLI.
     pub(super) fn chat_pane_closed(&mut self, pane: PaneId) {
         self.conversation_changed(pane, None);
+        if let Some(parked) = self.chats.parked.remove(&pane) {
+            self.chats.forget_parked(pane, &parked);
+        }
         let Some(slot) = self.chats.slots.remove(&pane) else {
             return;
         };
@@ -818,6 +891,12 @@ impl RuntimeState {
     pub(super) fn skip_chat_time(&mut self, by: Duration) {
         self.chats.awake += by;
     }
+
+    #[cfg(all(test, unix))]
+    pub(super) fn chat_never_ends(&self, pane: PaneId) {
+        let process = self.chats.slots[&pane].process.as_ref();
+        process.expect("one runs").never_ends();
+    }
 }
 
 fn stopping() -> Failure {
@@ -900,12 +979,25 @@ impl Chats {
         Ok(())
     }
 
+    /// What a Chat left behind is of no use any more: its Pane closed, or has another
+    /// conversation.
+    fn forget_parked(&self, pane: PaneId, parked: &switch::Parked) {
+        self.forget_rows(pane);
+        let images: Vec<String> = parked.chat.needed_images().map(str::to_owned).collect();
+        let directory = self.images.clone();
+        self.off_lock(move |_, _| images::drop_files(&directory, pane, &images));
+    }
+
     fn sweep_images(&self) {
-        let needed: HashSet<PathBuf> = self
-            .slots
+        let chats = self.slots.iter().map(|(pane, slot)| (pane, &slot.chat));
+        let parked = self
+            .parked
             .iter()
-            .flat_map(|(pane, slot)| {
-                let ids = slot.chat.needed_images();
+            .map(|(pane, parked)| (pane, &parked.chat));
+        let needed: HashSet<PathBuf> = chats
+            .chain(parked)
+            .flat_map(|(pane, chat)| {
+                let ids = chat.needed_images();
                 ids.filter_map(|id| images::file(&self.images, *pane, id))
             })
             .collect();

@@ -140,6 +140,7 @@ impl RuntimeState {
     }
 
     pub(in crate::server) fn chat_connection_closed(&mut self, client: u64) {
+        self.forget_switches_of(client);
         let watches = self.chats.watches.open.remove(&client);
         for (_, watch) in watches.into_iter().flatten() {
             watch.into_watch().forget();

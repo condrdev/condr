@@ -51,7 +51,8 @@ service ChatService {
   rpc SetChat(ChatChange) returns (Empty);
   // Moves the Pane's conversation between a terminal and a Chat. DONE comes in the final
   // Reply. Cancelled, it stops where that still leaves the Pane as it was, and otherwise
-  // goes on without telling.
+  // goes on without telling. It fails with `switch_failed` when the new side did not start,
+  // which the Pane then is, and with any other kind when it stays as it was.
   rpc SwitchAgent(AgentSwitch) returns (stream AgentSwitchProgress);
   // The Workspace's files and folders whose path fits `query`, best first.
   rpc SearchChatFiles(ChatFileQuery) returns (ChatFiles);

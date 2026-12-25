@@ -474,7 +474,7 @@ impl Chat {
             && self.talk.conversation.turns().next().is_none()
     }
 
-    fn settings(&self) -> Settings {
+    pub(super) fn settings(&self) -> Settings {
         Settings {
             mode: self.mode.value.clone(),
             model: self.model.value.clone(),
@@ -1182,6 +1182,57 @@ impl Chat {
     pub(super) fn release(&mut self) {
         self.held = false;
         self.loud = true;
+    }
+
+    /// Which conversation may go on in a terminal now, or why none may (ADR 0115).
+    pub(super) fn leaves(&self) -> Result<&str, Failure> {
+        let gone = "the Agent no longer has the conversation";
+        let session = match self.session() {
+            Some(session) if !self.is_gone() => session,
+            session => {
+                let why = session.map_or("nothing was said in the Chat yet", |_| gone);
+                return Err(Failure::new(kind::NO_CONVERSATION, why));
+            }
+        };
+        let why = if self.held {
+            "the Chat's folder is being removed".into()
+        } else if self.is_coming() {
+            "the Agent is starting".into()
+        } else if let queued @ 1.. = self.queued() {
+            // A terminal has no queue to put them in.
+            format!("messages wait in the queue ({queued}); send them or take them back first")
+        } else if self.is_busy() || !self.unanswered.is_empty() {
+            "the Agent is not idle".into()
+        } else if self.looking || !self.caught.is_empty() {
+            "it is not known yet whether the last message arrived".into()
+        } else {
+            return Ok(session);
+        };
+        Err(Failure::new(kind::AGENT_BUSY, why))
+    }
+
+    /// The conversation comes back from a terminal: what was said and set there is the CLI's
+    /// to tell, and what was cut off here is past.
+    pub(super) fn come_back(&mut self, directory: PathBuf) {
+        self.directory = directory;
+        self.at_work();
+        self.pause = None;
+        self.mode = Changed::default();
+        self.model = Changed::default();
+        self.effort = Changed::default();
+        self.release();
+        self.take_again();
+    }
+
+    /// The process that was to go on with a terminal's conversation did not start. Says why.
+    pub(super) fn switch_failed(&mut self) -> String {
+        let why = self.agent_state().1.unwrap_or_default();
+        if let Some(problem) = &mut self.problem {
+            problem.kind = ChatProblemKind::SwitchFailed;
+            problem.message.clone_from(&why);
+            self.loud = true;
+        }
+        why
     }
 
     /// The process [`Self::end`] ended is gone.
@@ -2287,7 +2338,7 @@ impl Chat {
         composed
     }
 
-    fn phase(&self) -> ChatPhase {
+    pub(super) fn phase(&self) -> ChatPhase {
         match (&self.problem, &self.process) {
             (Some(problem), _) => ChatPhase::Problem(problem.clone()),
             (None, Process::Running(running)) if running.ready => ChatPhase::Ready,

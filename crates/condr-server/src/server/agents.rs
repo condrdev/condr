@@ -133,6 +133,10 @@ pub fn refresh_skill() {
 /// looks at the shell only every `RESUME_RETRY_INTERVAL`.
 struct ResumeInput {
     resume: condr_core::AgentResume,
+    /// What was changed in the Chat it was, as arguments (ADR 0115).
+    settings: Vec<String>,
+    /// What says whether something of the CLI's still has the conversation.
+    protocol: Option<&'static dyn chats::Protocol>,
     deadline: Instant,
     next_check: Instant,
 }
@@ -159,7 +163,27 @@ impl PendingInput for ResumeInput {
             return Step::Wait;
         }
         // Session validation bounds the ID to a plain token; the shell resolves the CLI.
-        Step::Type(self.resume.command())
+        // Codex's shared server may, which only a `codex` started as a person would joins.
+        let id = &self.resume.session_id;
+        if self
+            .protocol
+            .is_some_and(|protocol| protocol.still_held(id))
+        {
+            return Step::Type(as_typed(&self.resume));
+        }
+        if self.settings.is_empty() {
+            return Step::Type(self.resume.command());
+        }
+        // A setting is any text, which the probe quotes for the shell.
+        let args = [self.resume.args(), self.settings.clone()].concat();
+        let mut installations = condr_core::agent_discovery::discover().into_iter();
+        let installation = installations.find(|found| found.kind == self.resume.kind);
+        match installation.map(|installation| probe.command(&installation, &args)) {
+            Some(Ok(line)) => Step::Type(line),
+            Some(Err(error)) if error.kind() == io::ErrorKind::WouldBlock => Step::Wait,
+            Some(Err(error)) => Step::Fail(error.to_string()),
+            None => Step::Fail("it is not installed".into()),
+        }
     }
 
     /// Only while the Pane still holds the reservation and no Agent runs there.
@@ -195,6 +219,12 @@ impl PendingInput for ResumeInput {
         }
         None
     }
+}
+
+/// A resume as a person would type it.
+fn as_typed(resume: &condr_core::AgentResume) -> String {
+    let args = resume.args().join(" ");
+    format!("{} {args}", resume.kind.spec().executable)
 }
 
 /// After a resume was typed, from the Pane's probe: one whose Agent has not appeared by
@@ -238,6 +268,16 @@ impl RuntimeState {
         else {
             return;
         };
+        self.queue_resume(pane_id, resume.clone(), Vec::new());
+    }
+
+    pub(super) fn queue_resume(
+        &mut self,
+        pane_id: PaneId,
+        resume: condr_core::AgentResume,
+        settings: Vec<String>,
+    ) {
+        let protocol = self.chats.protocol(resume.kind);
         let deadline = Instant::now() + Duration::from_secs(30);
         self.agent_control.resumes.insert(
             pane_id,
@@ -249,7 +289,9 @@ impl RuntimeState {
         self.terminals.queue_input(
             pane_id,
             Box::new(ResumeInput {
-                resume: resume.clone(),
+                resume,
+                settings,
+                protocol,
                 deadline,
                 next_check: Instant::now(),
             }),
@@ -257,7 +299,7 @@ impl RuntimeState {
     }
 
     /// Whether `pane_id` holds a resume reservation with no Agent running there yet.
-    fn resume_reserved(&self, pane_id: PaneId) -> bool {
+    pub(super) fn resume_reserved(&self, pane_id: PaneId) -> bool {
         !self.agent_control.live.contains_key(&pane_id)
             && self.agent_control.resumes.contains_key(&pane_id)
     }
@@ -271,10 +313,9 @@ impl RuntimeState {
             return;
         };
         let message = format!(
-            "Could not resume {}: {reason}. Retry with: {} {}",
+            "Could not resume {}: {reason}. Retry with: {}",
             resume.kind.label(),
-            resume.kind.spec().executable,
-            resume.args().join(" "),
+            as_typed(resume),
         );
         tracing::info!("Pane {}: {message}", pane_id.as_u64());
         if let Some(terminal) = self.terminals.get(pane_id) {
@@ -388,6 +429,61 @@ impl RuntimeState {
         } else if let Some(managed) = self.agent_control.names.get_mut(&pane_id) {
             managed.kind = kind;
         }
+    }
+
+    pub(super) fn agent_lives(&self, pane_id: PaneId) -> bool {
+        self.agent_control.live.contains_key(&pane_id)
+    }
+
+    pub(super) fn agent_name(&self, pane_id: PaneId) -> Option<String> {
+        let managed = self.agent_control.names.get(&pane_id)?;
+        Some(managed.name.clone())
+    }
+
+    /// The Agent goes on in the Pane's new terminal, where it has yet to appear, under the
+    /// `name` it had (ADR 0115).
+    pub(super) fn agent_goes_on(&mut self, pane_id: PaneId, kind: AgentKind, name: Option<String>) {
+        if let (Some(name), Some((instance, _))) = (name, self.terminals.running(pane_id)) {
+            let managed = ManagedAgent {
+                name,
+                kind,
+                instance,
+                // Until the switch is over, which has limits of its own.
+                deadline: None,
+                pending: true,
+                observed: false,
+            };
+            self.agent_control.names.insert(pane_id, managed);
+        }
+    }
+
+    /// Whoever waits for the Pane's Agent waits for it on its new side.
+    pub(super) fn agent_switched(&mut self, pane_id: PaneId) {
+        let Ok(instance) = self.agent_terminal_instance(pane_id) else {
+            return;
+        };
+        let generation = self.agent_control.generations.get(&pane_id);
+        let generation = generation.copied().unwrap_or_default();
+        for (wait, _) in self.agent_control.waiters.values_mut() {
+            if wait.pane_id == pane_id {
+                (wait.instance, wait.generation) = (instance, generation);
+            }
+        }
+    }
+
+    /// The Pane's switch came to its end: its Agent is there, or has let go of its name.
+    pub(super) fn agent_switch_over(&mut self, pane_id: PaneId) {
+        let lives = self.agent_lives(pane_id);
+        if let Some(managed) = self.agent_control.names.get_mut(&pane_id)
+            && managed.pending
+            && managed.deadline.is_none()
+        {
+            managed.pending = false;
+            if !lives {
+                self.agent_control.names.remove(&pane_id);
+            }
+        }
+        self.agent_changed(pane_id, false);
     }
 
     fn start_agent(
@@ -603,6 +699,7 @@ impl RuntimeState {
         self.terminals
             .running(pane_id)
             .map(|(instance, _)| instance)
+            .or_else(|| self.switching_terminal(pane_id))
             .filter(|_| self.session.pane(pane_id).is_some())
             .ok_or_else(|| {
                 Failure::new(
@@ -620,7 +717,8 @@ impl RuntimeState {
             .live
             .get(&pane_id)
             .copied()
-            .or_else(|| managed.map(|agent| agent.kind))?;
+            .or_else(|| managed.map(|agent| agent.kind))
+            .or_else(|| self.switching_agent(pane_id))?;
         let agent = self
             .agents
             .get(&pane_id)
@@ -637,7 +735,8 @@ impl RuntimeState {
             name: managed.map(|agent| agent.name.clone()),
             agent,
             launch_pending: managed.is_some_and(|agent| agent.pending)
-                || self.chats.is_starting(pane_id),
+                || self.chats.is_starting(pane_id)
+                || self.switching_agent(pane_id).is_some(),
             chat: self.chats.listed(pane_id),
         })
     }

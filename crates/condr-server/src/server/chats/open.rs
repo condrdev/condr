@@ -229,8 +229,12 @@ fn directory_of(state: &Mutex<RuntimeState>, place: ChatPlace) -> Result<PathBuf
     Ok(directory.unwrap_or(root).to_owned())
 }
 
-fn no_pane(pane: PaneId) -> Failure {
+pub(super) fn no_pane(pane: PaneId) -> Failure {
     Failure::new(kind::PANE_NOT_FOUND, format!("no Pane {}", pane.as_u64()))
+}
+
+pub(super) fn no_terminal() -> Failure {
+    Failure::new(kind::PANE_NOT_TERMINAL, "the Pane holds no terminal")
 }
 
 fn busy(why: &str) -> Failure {
@@ -290,7 +294,7 @@ pub(in crate::server) fn resume_in_shell(
         let mut state = state.lock().or_abort();
         state.agent_name_free(&start.name)?;
         state.takes_agent(pane)?;
-        state.not_open(agent, &resume.session_id)?;
+        state.not_open(agent, &resume.session_id, None)?;
         state.chats.protocol(agent).is_some()
     };
     // Only a Chat's protocol tells where one started, or that there is none.
@@ -381,9 +385,14 @@ impl RuntimeState {
         })
     }
 
-    /// Refuses a conversation some Pane has, and says which.
-    fn not_open(&self, agent: AgentKind, session: &str) -> Result<(), Failure> {
-        let Some(pane) = self.conversation_pane(agent, session, None) else {
+    /// Refuses a conversation some Pane has, besides `except`, and says which.
+    pub(super) fn not_open(
+        &self,
+        agent: AgentKind,
+        session: &str,
+        except: Option<PaneId>,
+    ) -> Result<(), Failure> {
+        let Some(pane) = self.conversation_pane(agent, session, except) else {
             return Ok(());
         };
         let message = format!("the conversation is open in Pane {}", pane.as_u64());
@@ -409,12 +418,7 @@ impl RuntimeState {
     fn takes_agent(&mut self, pane: PaneId) -> Result<(), Failure> {
         match self.session.pane(pane) {
             None => return Err(no_pane(pane)),
-            Some(pane) if !pane.is_terminal() => {
-                return Err(Failure::new(
-                    kind::PANE_NOT_TERMINAL,
-                    "the Pane holds no terminal",
-                ));
-            }
+            Some(pane) if !pane.is_terminal() => return Err(no_terminal()),
             Some(_) => {}
         }
         self.setup_allows_agent(pane)?;
@@ -440,7 +444,7 @@ impl RuntimeState {
             _ => None,
         };
         if let Some((agent, session)) = conversation {
-            self.not_open(agent, session)?;
+            self.not_open(agent, session, None)?;
         }
         if let Some(name) = &name {
             self.agent_name_free(name)?;

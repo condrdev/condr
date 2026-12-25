@@ -4,7 +4,7 @@
 use super::super::*;
 use super::adapter::Settings;
 use super::chat::{Chat, REQUESTS_BYTES};
-use super::{conversations, files, images, open, requests, stopping};
+use super::{conversations, files, images, open, requests, stopping, switch};
 use condr_core::PaneId;
 use condr_core::protocol::{
     ChatAnswer, ChatCall, ChatChange, ChatDraft, ChatMessageRef, ChatPage, ChatPageRequest,
@@ -111,8 +111,7 @@ pub(in crate::server) fn serve(requester: &Requester, call: ChatCall) -> bool {
             }))
         }
         ChatCall::SetChat(request, respond) => respond.answer(locked().set_chat(request)),
-        // It comes with its own rules for both sides.
-        ChatCall::SwitchAgent(_, watch) => watch.fail(Failure::unsupported()),
+        ChatCall::SwitchAgent(request, watch) => switch::serve(requester, request, watch),
         ChatCall::SearchChatFiles(request, respond) => {
             let state = Arc::clone(state);
             requester.off_loop_call(Shutdown::Abandons, respond, move || {
@@ -144,7 +143,7 @@ impl RuntimeState {
         pane: PaneId,
         act: impl FnOnce(&mut Chat) -> Result<T, Failure>,
     ) -> Result<T, Failure> {
-        self.chat_in(pane)?;
+        self.chat_that_stays(pane)?;
         self.with_chat(pane, act).unwrap_or_else(|| Err(stopping()))
     }
 

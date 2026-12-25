@@ -154,6 +154,12 @@ impl ChatProcess {
         }
     }
 
+    /// It says from now on that it does not end.
+    #[cfg(all(test, unix))]
+    pub(super) fn never_ends(&self) {
+        *self.state.lock().or_abort() = State::Ended(Err("claude (1) still runs".into()));
+    }
+
     /// Ends it and all it started, and says what still runs. A second call waits for the
     /// first and answers the same.
     pub(in crate::server) fn end(&self) -> Result<(), String> {
