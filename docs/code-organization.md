@@ -47,6 +47,7 @@
 | `crates/condr-gui/src/app/tasks.rs` | Tasks 模式（ADR 0068、0069）：`TasksPage` 是根实体上各窗口共用的表单与 Archived 展开，`TasksWindow` 是每个窗口自己的偏好、选择、焦点与 Dock，`requests` 的 `DeviceTasks` 是每个 Device 在途的 Task 请求、Archived 列表和 Start 等待 Agent 的计时，`tasks_watch_answered` 把 Tasks watch 的更新交给模型再逐个反应；其余子模块各画一部分（`board`、`table`、`form`、`start`、`todo`、`archive`…） |
 | `crates/condr-gui/src/app/teams.rs` | Teams（ADR 0082）：`DeviceTeams` 是每个 Device 在途的 Team 请求、列出的 Team 与每个 Workspace 的 Team log watch；`experts` 是 Experts 页（`ExpertsPage`），`team_log` 是 Team log viewer，其折叠与滚动在 `TeamLogState` |
 | `crates/condr-gui/src/app/new_chat.rs` | Chat 如何开始（ADR 0115）：“New tab opens”设置与 Terminal / Chat 的选择 `OpensAs`，Device 能否有 Chat、新 Chat 用哪个 Agent（上次用的记在 `GuiState::chat_agent`），`+` 旁的菜单，以及 `OpenChat`；`DeviceNewChats` 记着 Server 是否支持 Chat 和首个 Pane 要成为 Chat 的新 Workspace |
+| `crates/condr-gui/src/app/past_conversations.rs` | Past conversations 对话框（ADR 0115）：`PastConversations` view 按范围和搜索词逐页向 Server 要各 Agent CLI 记录的会话，再以 Chat 或终端打开；搜索在 Server 上做 |
 | `crates/condr-gui/src/app/run.rs` | Run 配置（ADR 0088）：`DeviceRuns` 是每个 Device 上 ▶ 尚未看到运行、■ 已发过一次的等待，`RunState` 是根实体上的下拉菜单与 Run Configurations 对话框；`widget` 画标题栏的 Run，`configurations` 是共用的编辑器与对话框 |
 | `crates/condr-gui/src/app/updates.rs` | `UpdateCheck` 管理更新渠道、结果、已读状态及自动检查任务；设置窗口和侧栏读取同一个状态 |
 | `crates/condr-gui/src/app/settings.rs` | 设置窗口，按 Device 分页（ADR 0038）：`client` 是本机 GUI 的页面（外观、快捷键、通知等），`device` 是每个 Device 的页面（通用、Agent、网络、仓库、配对）；`nav` 是导航，`search` 是导航顶部的搜索，直接读各页的行与分组（ADR 0108），`row`、`text_field` 是页面共用的行与输入框，`qr` 把配对邀请画成二维码 |

@@ -141,6 +141,10 @@ action_handlers! {
     }
     action_new_tab(NewTab) |this, window, cx| { this.new_tab(window, cx); }
     action_new_chat(NewChat) |this, _window, _cx| { this.new_chat(); }
+    action_open_past_conversations(OpenPastConversations) |this, window, cx| {
+        let workspace = this.presented().map(|(_, _, workspace_id, _)| workspace_id);
+        this.open_past_conversations(this.input_connection(), workspace, window, cx);
+    }
     action_open_settings(OpenSettings) |this, window, cx| { this.open_settings(window, cx); }
     action_open_first_run_setup(OpenFirstRunSetup) |this, _window, cx| { this.open_first_run(cx); }
     action_rename_workspace(RenameWorkspace) |this, window, cx| {

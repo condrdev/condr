@@ -27,6 +27,7 @@ mod notifications;
 mod open_in;
 mod outbox;
 mod pane_drop;
+mod past_conversations;
 mod pending_layouts;
 mod ports;
 mod power;
@@ -200,6 +201,7 @@ actions!(
         NewWorkspace,
         NewTab,
         NewChat,
+        OpenPastConversations,
         OpenSettings,
         RenameWorkspace,
         Run,
@@ -367,6 +369,8 @@ pub(crate) struct Condr {
     /// What the open Root Directory dialog lists for a remote Device; replaced by the
     /// next such dialog, so a closed one is harmless.
     directory_browser: Option<DirectoryBrowser>,
+    /// The Past conversations dialog last opened; harmless once it has closed.
+    past_conversations: Option<past_conversations::OpenDialog>,
     /// What the open worktree dialog or Task form lists (ADR 0083).
     branch_source: Option<worktree_dialogs::BranchSource>,
     /// The New Worktree form open in its dialog or a Task's Start (ADR 0087).
@@ -655,6 +659,7 @@ impl Condr {
             preview_pane: PreviewPaneState::default(),
             git_graph: GitGraphState::default(),
             directory_browser: None,
+            past_conversations: None,
             branch_source: None,
             new_worktree: None,
             run: Default::default(),

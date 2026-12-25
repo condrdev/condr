@@ -322,7 +322,7 @@ fn a_tab_that_shows_a_chat_has_its_icon() {
 }
 
 #[test]
-fn search_opens_a_chat() {
+fn search_opens_a_chat_and_the_past_conversations() {
     let _serial_guard = acquire_visual_test_lock();
     let mut cx = TestAppContext::single();
     let (view, window, _server, sent) = chat_gui(&mut cx);
@@ -336,6 +336,9 @@ fn search_opens_a_chat() {
     search(window, "new chat");
     let place = ChatPlace::NewTab(workspace);
     assert_eq!(opens(&sent), [Opens::Chat(place, AgentKind::Claude)]);
+    search(window, "past conversations");
+    assert!(window.debug_bounds("past-conversations").is_some());
+    press(window, "escape");
 
     installed(window, &view, &[]);
     search(window, "new chat");

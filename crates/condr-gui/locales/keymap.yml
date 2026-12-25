@@ -162,6 +162,11 @@ keymap:
       zh-CN: 新建对话
       zh-TW: 新增聊天
       ja: 新規チャット
+    past_conversations:
+      en: Past conversations
+      zh-CN: 以前的会话
+      zh-TW: 過去的對話
+      ja: 過去の会話
     next_tab:
       en: Next tab
       zh-CN: 下一个 Tab

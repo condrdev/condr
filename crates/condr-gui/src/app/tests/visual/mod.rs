@@ -12,6 +12,7 @@ mod git_graph;
 mod layout;
 mod new_chat;
 mod pane_drop;
+mod past_conversations;
 mod pins;
 mod ports;
 mod rendering;

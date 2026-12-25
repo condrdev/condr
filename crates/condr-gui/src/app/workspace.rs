@@ -1118,6 +1118,7 @@ impl Render for Condr {
             .on_action(cx.listener(Self::action_new_workspace))
             .on_action(cx.listener(Self::action_new_tab))
             .on_action(cx.listener(Self::action_new_chat))
+            .on_action(cx.listener(Self::action_open_past_conversations))
             .on_action(cx.listener(Self::action_open_settings))
             // Only while the local Device is connected, so the app menu greys it out
             // otherwise (ADR 0105).

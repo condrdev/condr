@@ -585,6 +585,7 @@ impl Condr {
         // Answers to saves sent before the Bootstrap went with the caches it replaced.
         self.forget_repository_saves(key);
         self.sync_local_settings(key, cx);
+        self.conversations_reconnected(key, cx);
         // A recovery Bootstrap from the same Server keeps the colours this Client sent;
         // repeating them would take them back from another desktop.
         if fresh_connection || application.authority_changed {

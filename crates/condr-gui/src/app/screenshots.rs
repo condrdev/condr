@@ -18,7 +18,7 @@
 //! left sidebar with its Device folded and with a Device's card, Settings over the main window on a repository, on
 //! Appearance, on Sidebar, on External apps, with a shell refused and asking before it is left, in dark and light, First-run setup's
 //! steps, the sidebar
-//! without the rows Settings hides, the menus a Chat starts from, and a finished download's toast. The website's screenshots come from the same window, in `website`.
+//! without the rows Settings hides, the menus and Past conversations a Chat starts from, and a finished download's toast. The website's screenshots come from the same window, in `website`.
 
 mod chat_start;
 mod website;

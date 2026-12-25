@@ -33,6 +33,8 @@ pub(super) enum Needs {
     Device,
     /// `Change`, on a Device that can have a Chat (ADR 0115).
     Chat,
+    /// `Device`, on one that can have a Chat.
+    PastConversations,
     /// A Workspace on any Device.
     Workspaces,
     /// An Agent the window's Agents section lists (ADR 0067).
@@ -308,6 +310,14 @@ pub(super) const GROUPS: &[(&str, &[Shortcut])] = &[
                 &NewChat,
                 Needs::Chat,
                 on(&["cmd-shift-t"], &["alt-shift-t"]),
+            ),
+            // No default key: the menu beside New Tab opens it (ADR 0115).
+            shortcut(
+                "past-conversations",
+                "keymap.action.past_conversations",
+                &OpenPastConversations,
+                Needs::PastConversations,
+                &[],
             ),
             shortcut(
                 "next-tab",

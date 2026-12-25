@@ -348,9 +348,15 @@ impl Condr {
                 self.chat_opened(key, request.place, outcome, cx);
                 IncomingEffect::default()
             }
-            Answer::OpenConversation { .. }
-            | Answer::ListConversations { .. }
-            | Answer::WatchChat { .. }
+            Answer::OpenConversation { outcome, .. } => {
+                self.conversation_opened(key, outcome, cx);
+                IncomingEffect::default()
+            }
+            Answer::ListConversations { id, outcome, .. } => {
+                self.conversations_listed(key, id, outcome, cx);
+                IncomingEffect::default()
+            }
+            Answer::WatchChat { .. }
             | Answer::GetChatEntries { .. }
             | Answer::SendChatMessage { .. }
             | Answer::TakeBackChatMessage { .. }

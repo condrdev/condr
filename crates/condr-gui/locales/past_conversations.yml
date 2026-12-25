@@ -1,0 +1,73 @@
+_version: 2
+past_conversations:
+  title:
+    en: Past Conversations
+    zh-CN: 以前的会话
+    zh-TW: 過去的對話
+    ja: 過去の会話
+  search:
+    en: Search
+    zh-CN: 搜索
+    zh-TW: 搜尋
+    ja: 検索
+  of_device:
+    en: All on %{device}
+    zh-CN: '%{device} 上的全部'
+    zh-TW: '%{device} 上的全部'
+    ja: '%{device}のすべて'
+  today:
+    en: Today
+    zh-CN: 今天
+    zh-TW: 今天
+    ja: 今日
+  yesterday:
+    en: Yesterday
+    zh-CN: 昨天
+    zh-TW: 昨天
+    ja: 昨日
+  open:
+    en: Open
+    zh-CN: 已打开
+    zh-TW: 已開啟
+    ja: 表示中
+  folder_gone:
+    en: Folder no longer exists
+    zh-CN: 文件夹已不存在
+    zh-TW: 資料夾已不存在
+    ja: フォルダが存在しません
+  in_terminal:
+    en: Open in Terminal
+    zh-CN: 在终端中打开
+    zh-TW: 在終端機中開啟
+    ja: ターミナルで開く
+  none:
+    en: No past conversations
+    zh-CN: 没有以前的会话
+    zh-TW: 沒有過去的對話
+    ja: 過去の会話はありません
+  failed:
+    en: "Could not read %{agent}'s conversations: %{reason}"
+    zh-CN: '无法读取 %{agent} 的会话：%{reason}'
+    zh-TW: '無法讀取 %{agent} 的對話：%{reason}'
+    ja: '%{agent}の会話を読み込めませんでした: %{reason}'
+  retry:
+    en: Retry
+    zh-CN: 重试
+    zh-TW: 重試
+    ja: 再試行
+  elsewhere:
+    title:
+      en: 'Continue in “%{workspace}”?'
+      zh-CN: '在“%{workspace}”里继续？'
+      zh-TW: '在「%{workspace}」中繼續？'
+      ja: '「%{workspace}」で続けますか？'
+    description:
+      en: 'Its folder %{folder} no longer exists. The Agent will change the files in %{root} instead.'
+      zh-CN: '它原来的文件夹 %{folder} 已不存在。Agent 会改为更改 %{root} 里的文件。'
+      zh-TW: '它原本的資料夾 %{folder} 已不存在。Agent 會改為變更 %{root} 中的檔案。'
+      ja: '元のフォルダ%{folder}はもう存在しません。Agentは代わりに%{root}のファイルを変更します。'
+    continue:
+      en: Continue
+      zh-CN: 继续
+      zh-TW: 繼續
+      ja: 続ける

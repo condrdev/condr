@@ -300,9 +300,9 @@ impl Condr {
             Needs::Tab => self.presented().is_some(),
             Needs::Change => can_change && self.presented().is_some(),
             Needs::Device => can_change,
-            Needs::Chat => {
+            Needs::Chat | Needs::PastConversations => {
                 can_change
-                    && self.presented().is_some()
+                    && (needs == Needs::PastConversations || self.presented().is_some())
                     && self.new_chat_agent(self.input_connection()).is_ok()
             }
             Needs::Workspaces => self.connections.iter().any(|connection| {
@@ -350,7 +350,7 @@ impl Condr {
                             )),
                     look: Look::Action {
                         key: self.keymap.keys[index].first().cloned(),
-                        reason: matches!(shortcut.needs, Needs::Chat)
+                        reason: matches!(shortcut.needs, Needs::Chat | Needs::PastConversations)
                             .then(|| self.no_chat_reason(self.input_connection()))
                             .flatten(),
                     },

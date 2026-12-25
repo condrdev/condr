@@ -1,6 +1,6 @@
 //! How a Chat is started (ADR 0115): what a new Tab opens as, whether a Device can have a
 //! Chat and which Agent a new one gets, and the Calls that open one. The Chat itself is
-//! `chat`'s.
+//! `chat`'s, and one that goes on with a past conversation `past_conversations`'.
 
 use super::*;
 use condr_core::chat::Origin;
@@ -195,7 +195,7 @@ impl Condr {
         }
     }
 
-    /// Shows the Pane a Chat has opened in.
+    /// Shows the Pane a Chat or a past conversation has opened in, or was open in already.
     pub(in crate::app) fn show_opened(
         &mut self,
         key: ConnectionKey,
@@ -237,7 +237,8 @@ impl Condr {
     }
 }
 
-/// The `⌄` beside `+`: a terminal or a Chat whatever the setting says.
+/// The `⌄` beside `+`: a terminal or a Chat whatever the setting says, and the past
+/// conversations.
 pub(in crate::app) fn new_tab_menu(
     owner: &WeakEntity<Condr>,
     key: ConnectionKey,
@@ -261,7 +262,8 @@ pub(in crate::app) fn new_tab_menu(
                     (this.no_chat_reason(key), this.opens_chat(key))
                 })
                 .unwrap_or_default();
-            let (terminal_owner, chat_owner) = (owner.clone(), owner.clone());
+            let (terminal_owner, chat_owner, past_owner) =
+                (owner.clone(), owner.clone(), owner.clone());
             menu.item(
                 PopupMenuItem::new(OpensAs::Terminal.label())
                     .icon(menu_icon(OpensAs::Terminal.icon()))
@@ -279,6 +281,16 @@ pub(in crate::app) fn new_tab_menu(
                     .on_click(move |_, _, cx| {
                         let _ = chat_owner.update(cx, |this, _| {
                             this.open_chat(key, ChatPlace::NewTab(workspace_id))
+                        });
+                    }),
+            )
+            .separator()
+            .item(
+                chat_menu_item(t!("past_conversations.title"), reason)
+                    .icon(menu_icon(Glyph::Clock))
+                    .on_click(move |_, window, cx| {
+                        let _ = past_owner.update(cx, |this, cx| {
+                            this.open_past_conversations(key, Some(workspace_id), window, cx)
                         });
                     }),
             )
