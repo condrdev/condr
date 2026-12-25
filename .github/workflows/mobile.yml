@@ -2,14 +2,37 @@ name: Mobile
 
 # The Companion's apps around its library (ADR 0039): the bindings generate, the Swift
 # package compiles against them, the iOS app's tests run on a simulator, and the Android app
-# builds, lints and runs its unit tests (ADR 0048). ci.yml builds the library itself on every
-# change.
+# builds, lints and runs its unit tests (ADR 0048). It runs for what the apps are built from:
+# condr-mobile and the two crates it links, not the GUI or the Server, since GitHub's macOS
+# runners are scarce. A crate condr-mobile starts to link joins both lists.
 on:
   push:
     branches: [main]
-    paths: ['mobile/**', 'crates/**', 'proto/**', 'script/build-mobile.sh', 'Cargo.toml', 'Cargo.lock']
+    paths:
+      - 'mobile/**'
+      - 'crates/condr-mobile/**'
+      - 'crates/condr-client/**'
+      - 'crates/condr-core/**'
+      - 'proto/**'
+      - 'script/build-mobile.sh'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - '.cargo/**'
+      - '.github/workflows/mobile.yml'
   pull_request:
-    paths: ['mobile/**', 'crates/**', 'proto/**', 'script/build-mobile.sh', 'Cargo.toml', 'Cargo.lock']
+    paths:
+      - 'mobile/**'
+      - 'crates/condr-mobile/**'
+      - 'crates/condr-client/**'
+      - 'crates/condr-core/**'
+      - 'proto/**'
+      - 'script/build-mobile.sh'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - '.cargo/**'
+      - '.github/workflows/mobile.yml'
 
 permissions:
   contents: read

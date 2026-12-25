@@ -23,3 +23,5 @@ Tests: `condr-core` built without `runtime` for both mobile targets in CI; the t
 > ADR 0047 gives the Companion no Notification Service Extension, so the shared framework above loses its trigger and the iOS library stays static.
 
 > ADR 0100 moves what this record left in `condr-server` for a desktop Client into `condr-host`: the local socket's client side, SSH, the `Tunnel` fallback, the Device key file, `[[client.servers]]` and `device_name()`. The local socket's listener and the identity store stay with the Server, and `EndpointStream` and the desktop `Endpoint` now live in `condr-host`.
+
+> 2026-12-25: `ci.yml` no longer builds the library. `mobile.yml` compiles the same `condr-mobile` for both phones, and with it `condr-core` without `runtime`, and runs when `condr-mobile`, `condr-client`, `condr-core`, the protocol or `mobile/` changes instead of on any crate, since GitHub's macOS runners are scarce.

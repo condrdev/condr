@@ -2,7 +2,7 @@
 
 Condr 的 iOS 与 Android App（ADR 0039、0040、0041）。两端界面都是原生的：iOS 用 SwiftUI，最低 iOS 26（ADR 0042）；Android 用 Jetpack Compose，最低 API 29。连接、密钥、Session 模型和 Agent 状态只有一份 Rust 实现，即 `crates/condr-mobile`，两端各链接这一个库：iOS 是 xcframework 里的静态库，Android 是 JNA 加载的 `libcondr_mobile.so`。
 
-`ci.yml` 在每个 PR 上为两个平台编译这个库；`mobile.yml` 在 `mobile/**`、`crates/**` 或协议变化时生成绑定，编译 `ios/CondrKit`，并在模拟器上跑 iOS App 的测试。
+`mobile.yml` 在 `mobile/**`、协议、`condr-mobile` 或它链接的 `condr-client`、`condr-core` 变化时，为两个平台编译这个库并生成绑定，编译 `ios/CondrKit`，在模拟器上跑 iOS App 的测试，并构建、检查和测试 Android App。只改 GUI 或 Server 时不跑。
 
 ## 环境
 

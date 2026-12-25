@@ -11,3 +11,5 @@ The whole iOS build takes the one version. `script/build-mobile.sh` exports `IPH
 Lowering the floor later means writing that second drawing; the library itself uses nothing that needs iOS 26.
 
 > ADR 0106 puts the iPhone Companion on the App Store before any stable release, still requiring iOS 26.
+
+> 2026-12-25: the iOS job in `ci.yml` is gone; `mobile.yml` and `companion.yml` are what builds for iOS, both on `macos-26` (ADR 0039).
