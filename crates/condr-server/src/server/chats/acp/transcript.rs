@@ -301,11 +301,6 @@ impl Transcript {
         self.is_by_itself() && !runs(&self.calls, None)
     }
 
-    /// Whether a subagent works on outside any Turn.
-    pub(super) fn background(&self) -> bool {
-        self.turn.is_none() && self.children.iter().any(|child| child.active)
-    }
-
     // Updates.
 
     /// Takes the parameters of one `session/update`, unless it is of the conversation as a

@@ -509,7 +509,8 @@ fn a_subagent_told_of_works_on_after_the_turn_and_ends_when_it_says() {
     };
     chat.told(MAIN, is(json!({ "state": "running" })));
     chat.returns("end_turn");
-    assert!(chat.background);
+    let works = "Subagent subagent: Look around (Running)".to_owned();
+    assert!(chat.lines_shown().contains(&works));
     chat.says("child", "I look.");
     chat.asks_permission("a", "child", json!({ "toolCallId": "u", "title": "peek" }));
     // Silence is no end of what will tell its own.
@@ -520,12 +521,11 @@ fn a_subagent_told_of_works_on_after_the_turn_and_ends_when_it_says() {
         json!({ "outcome": "selected", "optionId": "yes" })
     );
     chat.quiet();
-    assert!(chat.background);
+    assert!(chat.lines_shown().contains(&works));
     chat.told(
         MAIN,
         is(json!({ "state": "idle", "stopReason": "cancelled" })),
     );
-    assert!(!chat.background);
     let shown = [
         "-- Completed",
         "user says: go",
@@ -567,20 +567,21 @@ fn a_subagent_without_words_of_its_own_ends_with_its_turn() {
     chat.told(MAIN, late);
     let of_it = |chat: &Chat| {
         let shown = chat.lines_shown().into_iter();
-        let shown = shown.filter(|line| line.contains("Subagent"));
-        (shown.collect::<Vec<_>>(), chat.background)
+        shown
+            .filter(|line| line.contains("Subagent"))
+            .collect::<Vec<_>>()
     };
     let interrupted = "Subagent invoke_subagent: invoke_subagent (Interrupted)";
-    assert_eq!(of_it(&chat), (vec![interrupted.to_owned()], false));
+    assert_eq!(of_it(&chat), [interrupted]);
 
     chat.say("go on");
     chat.says(MAIN, "I ask it again.");
     chat.told(MAIN, works("y", "in_progress"));
     let running = "Subagent invoke_subagent: invoke_subagent (Running)";
-    assert_eq!(of_it(&chat), (vec![running.to_owned()], false));
+    assert_eq!(of_it(&chat), [running]);
     chat.returns("end_turn");
     let done = "Subagent invoke_subagent: invoke_subagent";
-    assert_eq!(of_it(&chat), (vec![done.to_owned()], false));
+    assert_eq!(of_it(&chat), [done]);
 }
 
 // Work that no message began.

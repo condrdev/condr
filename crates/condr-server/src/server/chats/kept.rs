@@ -15,7 +15,6 @@ pub(super) struct Kept {
     pub events: Vec<Event>,
     pub ready: bool,
     pub loaded: bool,
-    pub background: bool,
     pub problem: Option<ChatProblem>,
     pub session: Option<String>,
     pub title: Option<String>,
@@ -37,7 +36,6 @@ impl Kept {
             events: Vec::new(),
             ready: false,
             loaded: false,
-            background: false,
             problem: None,
             session: None,
             title: None,
@@ -116,7 +114,7 @@ impl Kept {
                 self.undelivered.push(message);
             }
             Event::Unread(_) => panic!("only Claude Code goes on with what it has not read"),
-            Event::Background(on) => self.background = on,
+            Event::Background(_) => panic!("only Claude Code tells of what is no Turn"),
         }
     }
 

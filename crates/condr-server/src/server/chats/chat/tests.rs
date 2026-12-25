@@ -1577,6 +1577,34 @@ fn a_chat_that_gives_way_stops_and_reads_again_what_was_said_elsewhere() {
     assert!(rig.jobs[0].start.load);
 }
 
+/// ACP ends a Turn whose subagents work on, and tells of them again.
+#[test]
+fn a_subagent_at_work_after_its_turn_keeps_the_chat_working() {
+    let mut rig = Rig::running();
+    rig.send(1, "one").unwrap();
+    rig.begin(1);
+    let works = json!({"type": "subagent", "id": "s", "turn": "t1"});
+    rig.say(works.clone());
+    rig.finish(1, "completed");
+    rig.say(works.clone());
+    assert_eq!(rig.state(), (AgentState::Working, None));
+    assert_eq!(kind_of(rig.chat.leaves()), kind::AGENT_BUSY);
+    rig.after(2 * 3600);
+    assert_eq!(rig.ends, 0);
+    rig.say(json!({"type": "subagent", "id": "s", "turn": "t1", "over": true}));
+    assert_eq!(rig.state(), (AgentState::Done, None));
+
+    // It goes with its process, and so does what it asked.
+    rig.say(works);
+    rig.say(json!({"type": "asks", "id": "r", "input": "ls"}));
+    assert_eq!(rig.state().0, AgentState::Blocked);
+    rig.chat.exited(rig.chat.generation(), "");
+    rig.settle();
+    assert_eq!(rig.state(), (AgentState::Done, None));
+    let entry = rig.chat.talk.conversation.entry(&EntryId::new("s"));
+    assert_eq!(entry.unwrap().status, EntryStatus::Failed);
+}
+
 #[test]
 fn a_chat_leaves_for_a_terminal_only_with_nothing_left_behind() {
     let mut rig = Rig::running();

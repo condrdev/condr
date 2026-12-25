@@ -161,7 +161,6 @@ struct Client {
     trust: Option<Value>,
     /// What a refusal was given for a reason, which goes as the next message.
     reason: Option<String>,
-    background: bool,
 }
 
 impl Client {
@@ -193,7 +192,6 @@ impl Client {
             asked: Vec::new(),
             trust: None,
             reason: None,
-            background: false,
         }
     }
 
@@ -643,13 +641,6 @@ impl Client {
         let prompt = |awaited: &Awaited| matches!(awaited, Awaited::Prompt);
         self.awaited.values().any(prompt)
     }
-
-    fn tell_background(&mut self, out: &mut Output) {
-        let background = self.transcript.background();
-        if std::mem::replace(&mut self.background, background) != background {
-            out.event(Event::Background(background));
-        }
-    }
 }
 
 impl Adapter for Client {
@@ -687,7 +678,6 @@ impl Adapter for Client {
                 self.answered(awaited, answer, out);
             }
         }
-        self.tell_background(out);
     }
 
     fn send(&mut self, message: Message, steer: bool, out: &mut Output) {
@@ -715,7 +705,6 @@ impl Adapter for Client {
         if self.transcript.is_by_itself() {
             self.end(TurnOutcome::Interrupted, None, out);
         }
-        self.tell_background(out);
     }
 
     fn answer(&mut self, request: &EntryId, answer: &RequestAnswer, out: &mut Output) {
@@ -761,11 +750,8 @@ impl Adapter for Client {
     }
 
     fn quiet(&mut self, out: &mut Output) {
-        if self.asked.is_empty() && !self.is_prompted() {
-            if self.transcript.quiet(out) {
-                self.end(TurnOutcome::Completed, None, out);
-            }
-            self.tell_background(out);
+        if self.asked.is_empty() && !self.is_prompted() && self.transcript.quiet(out) {
+            self.end(TurnOutcome::Completed, None, out);
         }
     }
 

@@ -574,7 +574,7 @@ impl Chat {
             }
             return (AgentState::Blocked, Some(detail));
         }
-        if self.talk.turn.is_some() || !self.sent.is_empty() {
+        if self.is_working() {
             return (AgentState::Working, None);
         }
         match &self.failure {
@@ -1469,6 +1469,12 @@ impl Chat {
 
     fn gone(&mut self) {
         self.process = Process::None;
+        // What a subagent had open after its Turn.
+        let now = Some(self.now.clock);
+        self.talk
+            .conversation
+            .close(|_| true, EntryStatus::Failed, now);
+        self.talk.forget_closed();
         self.background = false;
         self.loud = true;
         if !self.caught.is_empty() && self.loaded {
@@ -1629,10 +1635,14 @@ impl Chat {
         }
     }
 
+    /// Whether its Agent is at work, or a subagent is, which over ACP may outlast its Turn.
+    fn is_working(&self) -> bool {
+        self.talk.turn.is_some() || !self.sent.is_empty() || !self.talk.subagents.is_empty()
+    }
+
     /// Whether its process has something to do or to wait for.
     fn is_busy(&self) -> bool {
-        self.talk.turn.is_some()
-            || !self.sent.is_empty()
+        self.is_working()
             || !self.queue.is_empty()
             || self.background
             || self.talk.requests.iter().any(|request| {

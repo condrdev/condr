@@ -56,7 +56,7 @@ fn check(agent: AgentKind) {
             }
             shown += &format!("{}\n", chat.shown());
             // The Agent was never told of a message twice, nor lost one.
-            assert_eq!((&chat.undelivered, chat.background), (&Vec::new(), false));
+            assert!(chat.undelivered.is_empty());
             assert!(chat.ready || chat.problem.is_some());
         }
         let last = chats.pop().unwrap();

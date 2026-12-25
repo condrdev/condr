@@ -184,10 +184,21 @@ impl Conversation {
             TurnOutcome::Failed | TurnOutcome::Lost => EntryStatus::Failed,
             TurnOutcome::Running | TurnOutcome::Unknown => EntryStatus::Unknown,
         };
+        self.close(|entry| entry.turn.as_ref() == Some(id), status, at);
+    }
+
+    /// Closes those of these Entries that are still open. A Request that holds its Agent up is
+    /// withdrawn.
+    pub(super) fn close(
+        &mut self,
+        which: impl Fn(&Entry) -> bool,
+        status: EntryStatus,
+        at: Option<u64>,
+    ) {
         let open: Vec<EntryId> = self
             .entries()
             .rev()
-            .filter(|entry| entry.turn.as_ref() == Some(id))
+            .filter(|entry| which(entry))
             .filter(|entry| {
                 entry.status == EntryStatus::Running
                     || entry

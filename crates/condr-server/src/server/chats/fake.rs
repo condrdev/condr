@@ -9,7 +9,7 @@ use condr_core::AgentSpec;
 use condr_core::chat::{
     ChatAbilities, ChatCommand, ChatOffer, ChatProblem, ChatProblemKind, Entry, EntryContent,
     EntryId, EntryStatus, MessagePart, OptionMeaning, RequestAnswer, RequestContent, RequestKind,
-    RequestOption, RequestState, ToolCategory, TurnId, TurnOutcome, UserMessage,
+    RequestOption, RequestState, ToolCall, ToolCategory, TurnId, TurnOutcome, UserMessage,
 };
 use serde_json::{Value, json};
 use std::io;
@@ -200,6 +200,22 @@ impl Adapter for FakeAdapter {
             "asks" => Event::Put(entry(
                 EntryContent::Request(asks(&text("input"), line["blocking"] != json!(false))),
                 EntryStatus::Running,
+            )),
+            "subagent" => Event::Put(entry(
+                EntryContent::Tool(ToolCall {
+                    category: ToolCategory::Subagent,
+                    name: "subagent".into(),
+                    title: text("title"),
+                    input: String::new(),
+                    output: String::new(),
+                    diffs: Vec::new(),
+                    images: Vec::new(),
+                    exit_code: None,
+                }),
+                match line["over"] == json!(true) {
+                    true => EntryStatus::Completed,
+                    false => EntryStatus::Running,
+                },
             )),
             "undelivered" => Event::Undelivered(message().unwrap()),
             "unread" => Event::Unread(message().unwrap()),
