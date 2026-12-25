@@ -56,7 +56,8 @@ impl Pushes {
 
 impl RuntimeState {
     /// Queues a push for `agent`'s change in `pane_id` to each Device that takes pushes,
-    /// skipping one watching that Pane now (ADR 0041). Nobody left means no push.
+    /// skipping one that watches or looks at that Pane now (ADR 0041, ADR 0115). Nobody
+    /// left means no push.
     pub(super) fn push_agent_alert(
         &self,
         pane_id: PaneId,
@@ -74,10 +75,16 @@ impl RuntimeState {
             }
         };
         let watching: Vec<PublicKey> = self
-            .watched_terminals
+            .tcp_peers
             .iter()
-            .filter(|(_, panes)| panes.contains(&pane_id))
-            .filter_map(|(client_id, _)| self.tcp_peers.get(client_id).map(|(key, _)| *key))
+            .filter(|(client_id, _)| {
+                self.looking.get(client_id) == Some(&pane_id)
+                    || self
+                        .watched_terminals
+                        .get(client_id)
+                        .is_some_and(|panes| panes.contains(&pane_id))
+            })
+            .map(|(_, (key, _))| *key)
             .collect();
         // ponytail: past 16 Devices the rest get nothing; send several pushes if anyone
         // pairs that many phones.

@@ -276,7 +276,7 @@ fn a_device_watching_the_pane_is_skipped_and_nobody_left_posts_nothing() {
         panes
     };
 
-    let watching = ClientConnection::connect_watching(
+    let mut watching = ClientConnection::connect_watching(
         &Endpoint::tcp(TcpEndpoint::at(address, server_key, watcher.clone())),
         Hello {
             push: true,
@@ -311,6 +311,21 @@ fn a_device_watching_the_pane_is_skipped_and_nobody_left_posts_nothing() {
         serde_json::json!([watcher.public().to_string()])
     );
     assert_eq!(body["titleLocKey"], "push_blocked");
+
+    // Looking at a Pane it does not watch spares it that Pane's too, until it looks away
+    // (ADR 0115).
+    authorize(&directory, &[(&watcher, true), (&away, true)]);
+    for (looks_at, to) in [(Some(other), vec![&away]), (None, vec![&watcher, &away])] {
+        watching.looking(looks_at).unwrap();
+        // Answered on the same loop, so the Server has read what came before it.
+        let _ = watching.read_pane(other, 1).unwrap();
+        change(&handle, other, &[AgentState::Working, AgentState::Done]);
+        let to = to.iter().map(|key| key.public().to_string());
+        assert_eq!(
+            next(&requests).1["to"],
+            serde_json::json!(to.collect::<Vec<_>>())
+        );
+    }
 
     drop(watching);
     handle.stop();

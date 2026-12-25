@@ -181,6 +181,48 @@ fn focus_follows_the_last_client_and_ends_when_it_leaves() {
     thread.join().unwrap().unwrap();
 }
 
+/// ADR 0115: the Pane a Client looks at is its connection's: one naming another Session is
+/// refused, and leaving ends it.
+#[test]
+fn looking_at_a_pane_ends_when_the_client_leaves() {
+    let (handle, endpoint, thread) = start();
+    let mut client = ClientConnection::connect(&endpoint, "phone").unwrap();
+    let pane_id = PaneId::from_u64(3);
+    handle.state.lock().unwrap().set_agent_unseen(pane_id, true);
+    client.looking(Some(pane_id)).unwrap();
+    // Answered on the same loop, so the Server has read what came before it.
+    let _ = client.read_pane(pane_id, 1).unwrap();
+    {
+        let state = handle.state.lock().unwrap();
+        assert!(state.is_looked_at(pane_id));
+        assert!(!state.agent_unseen.contains(&pane_id));
+    }
+
+    let mut stream = connect_and_bootstrap(&endpoint);
+    let stale = ClientMessage::Looking {
+        server_id: handle.server_id(),
+        session_id: SessionId(99),
+        pane: Some(PaneId::from_u64(4)),
+    };
+    condr_core::protocol::write_message(&mut stream, &stale).unwrap();
+    assert!(matches!(
+        read_server(&mut stream),
+        ServerMessage::Error { message } if message == "unknown Session"
+    ));
+    assert_eq!(handle.state.lock().unwrap().looking.len(), 1);
+
+    drop(client);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !handle.state.lock().unwrap().looking.is_empty() && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!handle.state.lock().unwrap().is_looked_at(pane_id));
+
+    handle.stop();
+    drop(stream);
+    thread.join().unwrap().unwrap();
+}
+
 #[test]
 fn a_phone_looking_away_lets_any_client_resize() {
     let (handle, endpoint, thread) = start();

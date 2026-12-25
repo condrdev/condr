@@ -3,8 +3,8 @@
 
 use super::*;
 use crate::protocol::{
-    BootstrapRecord, ClientMessage, ServerId, ServerMessage, SessionEvent, UnknownMessage,
-    WorkspaceRequest,
+    BootstrapRecord, ClientMessage, ServerId, ServerMessage, SessionEvent, SessionId,
+    UnknownMessage, WorkspaceRequest,
 };
 use crate::{AgentKind, TerminalMouseTracking, TerminalView};
 
@@ -434,6 +434,19 @@ fn terminal_colors_round_trip_and_need_at_least_sixteen_ansi_colours() {
         decoded.ansi[15], 0,
         "a newer peer's extra colours are ignored"
     );
+}
+
+#[test]
+fn the_pane_a_client_looks_at_and_none_round_trip() {
+    for pane in [Some(crate::PaneId::from_u64(3)), None] {
+        let message = ClientMessage::Looking {
+            server_id: ServerId(7),
+            session_id: SessionId(1),
+            pane,
+        };
+        let encoded = super::ClientMessage::try_from(&message).unwrap();
+        assert_eq!(ClientMessage::try_from(encoded).unwrap(), message);
+    }
 }
 
 #[test]

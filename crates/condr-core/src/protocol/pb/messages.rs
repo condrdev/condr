@@ -355,6 +355,15 @@ impl TryFrom<&ClientMessage> for super::ClientMessage {
                     panes: panes.iter().map(|pane| pane.as_u64()).collect(),
                 })
             }
+            ClientMessage::Looking {
+                server_id,
+                session_id,
+                pane,
+            } => Message::Looking(super::Looking {
+                server_id: server_id.0,
+                session_id: session_id.0,
+                pane_id: pane.map(PaneId::as_u64),
+            }),
             ClientMessage::TerminalColors(colors) => {
                 Message::TerminalColors(encode_terminal_colors(colors))
             }
@@ -537,6 +546,11 @@ fn decode_client_message(message: super::ClientMessage) -> WireResult<ClientMess
                     panes: watch.panes.into_iter().map(pane).collect(),
                 }
             }
+            Message::Looking(looking) => ClientMessage::Looking {
+                server_id: ServerId(looking.server_id),
+                session_id: SessionId(looking.session_id),
+                pane: looking.pane_id.map(pane),
+            },
             Message::TerminalColors(colors) => {
                 ClientMessage::TerminalColors(decode_terminal_colors(colors)?)
             }

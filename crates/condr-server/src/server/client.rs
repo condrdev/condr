@@ -496,6 +496,11 @@ pub(super) fn handle_client(
                 flush_terminal_render(&state, client_id);
                 false
             }
+            ClientMessage::Looking {
+                server_id,
+                session_id,
+                pane,
+            } => terminal_state::looking(&requester, server_id, session_id, pane),
             ClientMessage::TerminalColors(colors) => {
                 state.lock().or_abort().set_terminal_colors(colors);
                 false
@@ -519,6 +524,7 @@ pub(super) fn handle_client(
     state.agent_connection_closed(client_id);
     state.subscribers.remove(&client_id);
     state.watched_terminals.remove(&client_id);
+    state.looking.remove(&client_id);
     state.task_clients.remove(&client_id);
     state.forget_team_log_watches(client_id);
     state.forget_task_watches(client_id);

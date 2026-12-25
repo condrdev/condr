@@ -258,6 +258,59 @@ fn a_done_nobody_looked_at_waits_for_a_focus_from_any_client() {
     );
 }
 
+/// ADR 0115: a Client looking at a Pane of any kind sees what waits there and what comes
+/// while it looks, as a focus on its terminal does; it looks at one Pane at a time.
+#[test]
+fn a_pane_a_client_looks_at_has_nothing_waiting_to_be_seen() {
+    let mut state = RuntimeState::new(test_endpoint().as_local_path().unwrap());
+    let (looked_at, other) = (PaneId::from_u64(1), PaneId::from_u64(2));
+    // An Agent finishes in the Pane and its terminal rings.
+    let news = |state: &mut RuntimeState, pane_id| {
+        for agent_state in [
+            condr_core::AgentState::Working,
+            condr_core::AgentState::Done,
+        ] {
+            let agent = AgentSnapshot {
+                session_id: None,
+                kind: condr_core::AgentKind::Claude,
+                state: agent_state,
+                detail: None,
+            };
+            apply_agent_refresh(state, pane_id, Some(agent));
+        }
+        let bell = TerminalNoticeBatch {
+            bells: 1,
+            ..TerminalNoticeBatch::default()
+        };
+        apply_terminal_notices(state, pane_id, bell);
+    };
+    let waits = |state: &RuntimeState, pane_id| {
+        let (done, bell) = (
+            state.agent_unseen.contains(&pane_id),
+            state.terminals.attention(pane_id),
+        );
+        assert_eq!(done, bell, "both wait or neither does");
+        done
+    };
+
+    news(&mut state, looked_at);
+    news(&mut state, other);
+    state.record_looking(7, Some(looked_at));
+    assert!(!waits(&state, looked_at), "looking sees what waited");
+    assert!(waits(&state, other));
+    news(&mut state, looked_at);
+    assert!(!waits(&state, looked_at), "what comes meanwhile is seen");
+
+    state.record_looking(8, Some(looked_at));
+    state.record_looking(7, Some(other));
+    assert!(!waits(&state, other));
+    news(&mut state, looked_at);
+    assert!(!waits(&state, looked_at), "another Client still looks");
+    state.record_looking(8, None);
+    news(&mut state, looked_at);
+    assert!(waits(&state, looked_at), "nobody looks any more");
+}
+
 /// ADR 0054: the last colours any Client sent are the ones every Pane answers with.
 #[test]
 fn the_last_client_to_send_terminal_colours_wins() {

@@ -132,9 +132,26 @@ impl RuntimeState {
         }
     }
 
-    pub(super) fn is_focused(&self, pane_id: PaneId) -> bool {
+    /// Records which Pane a Client looks at, whose waiting bell and `Done` are then seen
+    /// (ADR 0115).
+    pub(super) fn record_looking(&mut self, client_id: u64, pane: Option<PaneId>) {
+        match pane {
+            Some(pane_id) => {
+                self.looking.insert(client_id, pane_id);
+                self.clear_unseen(pane_id);
+            }
+            None => {
+                self.looking.remove(&client_id);
+            }
+        }
+    }
+
+    /// Whether someone has the Pane in front of them, so nothing in it waits to be seen: a
+    /// Client's focus is on its terminal, or a Client says it looks at it (ADR 0115).
+    pub(super) fn is_looked_at(&self, pane_id: PaneId) -> bool {
         self.focused_terminal
             .is_some_and(|(focused, _)| focused == pane_id)
+            || self.looking.values().any(|looked| *looked == pane_id)
     }
 
     /// What waits for someone to look at the Pane, its bell and its Agent's `Done`, stops
@@ -277,6 +294,22 @@ pub(super) fn command(
     };
     refused
         .is_some_and(|message| queue_message(&requester.outbound, ServerMessage::Error { message }))
+}
+
+/// `Looking`: the Pane this Client looks at, until it says another or leaves (ADR 0115).
+/// Says whether the connection must close.
+pub(super) fn looking(
+    requester: &Requester,
+    server_id: ServerId,
+    session_id: SessionId,
+    pane: Option<PaneId>,
+) -> bool {
+    if let Err(message) = calls::addressed(&requester.state, server_id, session_id) {
+        return requester.answer(ServerMessage::Error { message });
+    }
+    let mut state = requester.state.lock().or_abort();
+    state.record_looking(requester.client_id, pane);
+    false
 }
 
 /// Runs one command on a Pane's terminal, or says why it does not take it.

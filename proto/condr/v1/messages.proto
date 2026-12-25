@@ -68,6 +68,7 @@ message ClientMessage {
     // members above that a service now covers stay for a 0.3.3 peer, compat(0.3.3).
     Call call = 40;
     Cancel cancel = 41;
+    Looking looking = 42;
   }
 }
 
@@ -87,6 +88,14 @@ message Subscribe {
 message Ping {
   uint64 server_id = 1;
   uint64 nonce = 2;
+}
+
+// The Pane this Client looks at, of any kind, until its next one; without `pane_id` it
+// looks at none (ADR 0115). It belongs to the connection and has no reply.
+message Looking {
+  uint64 server_id = 1;
+  uint64 session_id = 2;
+  optional uint64 pane_id = 3;
 }
 
 message ServerMessage {

@@ -103,6 +103,15 @@ pub enum ClientMessage {
     WatchTerminals {
         panes: HashSet<PaneId>,
     },
+    /// The Pane this Client looks at, of any kind, until it sends another or `None`: what
+    /// waits to be seen there is seen, and this Device gets no push about it (ADR 0115). It
+    /// belongs to the connection and has no reply, though a Server that predates it
+    /// answers with an `Error`. A terminal's focus stays [`TerminalCommand::Focus`].
+    Looking {
+        server_id: ServerId,
+        session_id: SessionId,
+        pane: Option<PaneId>,
+    },
     /// The colours this Client draws terminals with, which the Server answers every
     /// Pane's colour queries with until another Client sends its own (ADR 0054). It
     /// belongs to the connection and has no reply.

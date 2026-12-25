@@ -420,6 +420,17 @@ impl<S: ServerStream> ClientConnection<S> {
         Ok(Ok(()))
     }
 
+    /// Tells the Server which Pane this Client looks at, or that it looks at none (ADR
+    /// 0115). It has no answer; a Server that predates it sends an `Error`, which the next
+    /// Call would take for its own, so it is only for one known to have it.
+    pub fn looking(&mut self, pane: Option<PaneId>) -> io::Result<()> {
+        self.send(&ClientMessage::Looking {
+            server_id: self.overview.server_id,
+            session_id: self.overview.session_id,
+            pane,
+        })
+    }
+
     /// The last `lines` rows of a Pane, scrollback included.
     pub fn read_pane(
         &mut self,

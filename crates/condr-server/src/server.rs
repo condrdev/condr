@@ -593,8 +593,8 @@ struct RuntimeState {
     approvals: std::collections::HashSet<String>,
     /// Where declared scripts are written before they run.
     scripts_directory: PathBuf,
-    /// Panes whose Agent reported `Done` while no Client had them focused, until one
-    /// focuses them or the Agent moves on (ADR 0052).
+    /// Panes whose Agent reported `Done` while nobody looked at them, until someone does or
+    /// the Agent moves on (ADR 0052).
     agent_unseen: std::collections::HashSet<PaneId>,
     /// Each Workspace's repositories, never an empty list (ADR 0073).
     workspace_git: std::collections::HashMap<WorkspaceId, Vec<RepositoryGit>>,
@@ -605,6 +605,9 @@ struct RuntimeState {
     /// The Pane a Client last reported focused, and that Client: any Client may move the
     /// focus, only its holder may take it away (ADR 0036).
     focused_terminal: Option<(PaneId, u64)>,
+    /// The Pane each Client says it looks at, a terminal or not (ADR 0115); like
+    /// `watched_terminals`, the connection's.
+    looking: std::collections::HashMap<u64, PaneId>,
     /// The Client that last sent a mouse event, whose held button is released when it
     /// leaves.
     mouse_client: Option<u64>,
@@ -845,6 +848,7 @@ impl RuntimeState {
             git_watcher: None,
             worktree_root: load_worktree_root(config_path.as_deref()),
             focused_terminal: None,
+            looking: std::collections::HashMap::new(),
             mouse_client: None,
             sizing_client: None,
             events: std::collections::VecDeque::new(),

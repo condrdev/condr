@@ -440,11 +440,11 @@ pub(super) fn apply_agent_refresh(
     let is_done = |agent: Option<&AgentSnapshot>| {
         agent.is_some_and(|agent| agent.state == condr_core::AgentState::Done)
     };
-    // A Done arriving while no Client has the Pane focused waits for someone to look
-    // (ADR 0052); a repeated Done keeps whatever it had.
+    // A Done arriving while nobody looks at the Pane waits for someone to (ADR 0052); a
+    // repeated Done keeps whatever it had.
     let unseen = match (is_done(previous), is_done(next.as_ref())) {
         (_, false) => Some(false),
-        (false, true) => Some(!state.is_focused(pane_id)),
+        (false, true) => Some(!state.is_looked_at(pane_id)),
         (true, true) => None,
     };
     match &next {
@@ -489,7 +489,7 @@ pub(super) fn apply_terminal_notices(
         state.publish_background(SessionEvent::TerminalTitleChanged { pane_id, title });
     }
     if notices.bells > 0
-        && !state.is_focused(pane_id)
+        && !state.is_looked_at(pane_id)
         && state.terminals.set_attention(pane_id, true)
     {
         state.publish_background(SessionEvent::TerminalAttentionChanged {
