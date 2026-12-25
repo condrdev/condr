@@ -252,6 +252,10 @@ pub fn terminal_chunk_identity_matches(
     Ok(false)
 }
 
+/// Drops a record in progress when `message` may change the terminals its frame applies to,
+/// so the caller asks for a new Bootstrap. A Reply passes, as a Chat sends many while a
+/// large frame is on its way (ADR 0115): no Call's answer or watch's update changes a
+/// terminal a Client holds; what a Layout Call did to them comes in its `LayoutChanged`.
 pub fn enforce_terminal_chunk_reliable_fence(
     assembly: &mut Option<TerminalFrameChunkAssembly>,
     message: &ServerMessage,
@@ -262,6 +266,7 @@ pub fn enforce_terminal_chunk_reliable_fence(
             ServerMessage::TerminalFrame(_)
                 | ServerMessage::TerminalFrameChunk(_)
                 | ServerMessage::TerminalClipboard { .. }
+                | ServerMessage::Reply(_)
                 | ServerMessage::Event {
                     event: SessionEvent::Activated { .. }
                         | SessionEvent::AgentChanged { .. }

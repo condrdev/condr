@@ -1,5 +1,5 @@
 use super::*;
-use condr_core::protocol::encode_pane_terminal_frame;
+use condr_core::protocol::{EncodedPayload, Reply, encode_pane_terminal_frame};
 use condr_core::{Session, TerminalCell, TerminalColor, TerminalMouseTracking, TerminalSize};
 
 fn terminal_cell(text: &str) -> TerminalCell {
@@ -75,6 +75,11 @@ fn terminal_frame_chunks_survive_metadata_and_activation_interleaving_until_comp
             pane_id,
             text: "copied between chunks".into(),
         },
+        ServerMessage::Reply(Reply {
+            id: 3,
+            outcome: Ok(EncodedPayload::default()),
+            more: true,
+        }),
         ServerMessage::Event {
             server_id: ServerId(1),
             session_id: SessionId(1),
@@ -178,29 +183,41 @@ fn terminal_chunk_identity_mismatch_aborts_the_in_progress_record() {
 #[test]
 fn reliable_message_is_a_terminal_chunk_protocol_fence() {
     let pane_id = pane_id();
-    let mut assembly = None;
-    assemble_terminal_frame_chunk(
-        &mut assembly,
-        TerminalFrameChunk {
+    for reliable in [
+        ServerMessage::Subscribed {
             server_id: ServerId(1),
             session_id: SessionId(2),
-            pane_id,
-            revision: 7,
-            chunk_index: 0,
-            chunk_count: 2,
-            payload: vec![1],
+            sequence: 1,
         },
-        None,
-    )
-    .unwrap();
+        ServerMessage::Event {
+            server_id: ServerId(1),
+            session_id: SessionId(2),
+            sequence: 1,
+            event: SessionEvent::LayoutChanged {
+                snapshot: Session::new().snapshot(),
+                zoomed_panes: Vec::new(),
+            },
+        },
+    ] {
+        let mut assembly = None;
+        assemble_terminal_frame_chunk(
+            &mut assembly,
+            TerminalFrameChunk {
+                server_id: ServerId(1),
+                session_id: SessionId(2),
+                pane_id,
+                revision: 7,
+                chunk_index: 0,
+                chunk_count: 2,
+                payload: vec![1],
+            },
+            None,
+        )
+        .unwrap();
 
-    let reliable = ServerMessage::Subscribed {
-        server_id: ServerId(1),
-        session_id: SessionId(2),
-        sequence: 1,
-    };
-    assert!(enforce_terminal_chunk_reliable_fence(&mut assembly, &reliable).is_err());
-    assert!(assembly.is_none());
+        assert!(enforce_terminal_chunk_reliable_fence(&mut assembly, &reliable).is_err());
+        assert!(assembly.is_none());
+    }
 }
 
 #[test]
