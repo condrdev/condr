@@ -212,7 +212,7 @@ pub(in crate::server) enum Event {
 pub(in crate::server) fn protocol(protocol: ChatProtocol) -> &'static dyn Protocol {
     match protocol {
         ChatProtocol::StreamJson => &*super::claude::CLAUDE,
-        ChatProtocol::AppServer => unimplemented!("Codex's adapter"),
+        ChatProtocol::AppServer => &super::codex::CODEX,
     }
 }
 

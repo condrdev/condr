@@ -41,7 +41,7 @@ store = ["dep:rusqlite", "dep:refinery"]
 
 [dependencies]
 atomicwrites.workspace = true
-# The images in Claude Code's record (ADR 0115).
+# The images in the CLIs' records (ADR 0115).
 base64.workspace = true
 clap.workspace = true
 interprocess.workspace = true

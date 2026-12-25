@@ -3,4 +3,5 @@
 
 pub(super) mod adapter;
 mod claude;
+mod codex;
 pub(super) mod conversation;
