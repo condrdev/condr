@@ -2,6 +2,7 @@
 
 use super::{ChatImage, MessageId, RequestContent, Sender, UserMessage};
 use crate::{DiffHunk, GitChangeStatus, GitDiffStat};
+use serde::Serialize;
 
 macro_rules! text_id {
     ($(#[$doc:meta])* $name:ident) => {
@@ -62,7 +63,8 @@ pub struct Entry {
 }
 
 /// Unknown values decode to `Unknown`, which is never shown as success.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum EntryStatus {
     Running,
     Completed,
@@ -139,7 +141,8 @@ pub struct ToolCall {
 }
 
 /// Unknown values decode to `Other`.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ToolCategory {
     Read,
     Edit,
@@ -172,7 +175,8 @@ pub struct TodoItem {
 }
 
 /// Unknown values decode to `Pending`.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum TodoStatus {
     Pending,
     Running,
@@ -188,7 +192,8 @@ pub struct Marker {
 }
 
 /// Unknown values decode to `Notice`, whose text says it all.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum MarkerKind {
     Compacted,
     Interrupted,
@@ -219,7 +224,8 @@ pub struct Turn {
 }
 
 /// Unknown values decode to `Unknown`, which is never shown as success.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum TurnOutcome {
     Running,
     Completed,

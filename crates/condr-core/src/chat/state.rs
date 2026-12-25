@@ -2,6 +2,7 @@
 
 use super::{EntryId, QueuedMessage, TodoItem, TurnId};
 use crate::PaneId;
+use serde::Serialize;
 
 /// The part that changes often.
 #[derive(Clone, Debug, PartialEq)]
@@ -128,7 +129,8 @@ pub struct ChatQueue {
 }
 
 /// Unknown values decode to `Interrupted`: the queue waits all the same.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum PauseReason {
     Interrupted,
     TurnFailed,

@@ -1,6 +1,7 @@
 //! What an Agent waits for before it goes on, and how it is answered.
 
 use super::{EntryId, Sender, ToolCategory, ToolDiff};
+use serde::Serialize;
 use std::collections::BTreeMap;
 
 /// A permission request, a question or a plan review, with the vendor's options in the
@@ -76,7 +77,8 @@ pub struct QuestionOption {
 }
 
 /// What one's own words must read as. Unknown values decode to `Text`.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum QuestionFormat {
     Text,
     Number,
@@ -95,7 +97,8 @@ pub struct RequestOption {
 }
 
 /// Unknown values decode to `Other`, which a Client offers by its label only.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum OptionMeaning {
     AllowOnce,
     AllowAlways,
@@ -126,7 +129,8 @@ pub struct AllowRule {
 }
 
 /// Unknown values decode to `Everywhere`, the widest.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum RuleReach {
     /// This conversation only.
     Conversation,
@@ -154,7 +158,8 @@ pub enum RequestState {
 }
 
 /// Unknown values decode to `Answered`.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum RequestOutcome {
     Allowed,
     AlwaysAllowed,

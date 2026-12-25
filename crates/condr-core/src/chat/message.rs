@@ -1,6 +1,7 @@
 //! The messages sent to a Chat, and who sent them.
 
 use relative_path::RelativePathBuf;
+use serde::Serialize;
 
 /// A message's id: a UUID its sender makes, given to the CLI as it is, so that sending it
 /// again queues it once and the CLI's record tells whether it arrived.
@@ -123,7 +124,8 @@ impl Sender {
 }
 
 /// Unknown values decode to `Unknown`.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum SenderKind {
     User,
     /// An Agent in a Pane.
@@ -135,7 +137,8 @@ pub enum SenderKind {
 }
 
 /// Where a message or an answer came from. Unknown values decode to `Unknown`.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Origin {
     Desktop,
     Phone,
