@@ -30,6 +30,15 @@ pub enum ShellReadiness {
     Ready(String),
 }
 
+/// What a Pane's shell runs (ADR 0115).
+#[derive(Debug, Eq, PartialEq)]
+pub struct ShellRuns {
+    /// Where the Agent works, or the shell without one.
+    pub directory: Option<PathBuf>,
+    /// The names of what is neither the Agent nor what it started.
+    pub others: Vec<String>,
+}
+
 impl TerminalRuntime {
     pub fn launch_probe(&self) -> TerminalLaunchProbe {
         TerminalLaunchProbe {
@@ -78,6 +87,24 @@ impl TerminalLaunchProbe {
     fn announced(&self, notices: &TerminalNotices) -> bool {
         notices.shell_announced
             || (self.announces && self.prompt_reports_cwd && notices.first_prompt.is_some())
+    }
+
+    /// What the Pane's shell runs with `agent` in front of it, or without one; `None` when
+    /// no such Agent is there.
+    pub fn shell_runs(&self, agent: Option<AgentKind>) -> Option<ShellRuns> {
+        #[cfg(unix)]
+        let group = self
+            .process
+            .foreground_group(&*self.master.as_ref()?.upgrade()?)?;
+        #[cfg(unix)]
+        let in_front = |pid: Pid| {
+            let pid = i32::try_from(pid.as_u32()).ok();
+            pid.and_then(|pid| getpgid(Some(UnixPid::from_raw(pid))).ok()) == Some(group)
+        };
+        // Windows has no foreground group.
+        #[cfg(windows)]
+        let in_front = |_: Pid| true;
+        self.process.shell_runs(agent, in_front)
     }
 
     /// Whether the Pane's shell waits at its prompt and is one Condr can type into.

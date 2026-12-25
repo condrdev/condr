@@ -57,7 +57,7 @@ fn process_refresh_keeps_retained_identity_after_shell_disappears() {
     };
     let mut owned = vec![identity];
 
-    let system = refresh_owned_processes(&ProcessProbe::new(None), &mut owned);
+    let system = refresh_owned_processes(&ProcessProbe::new(None), &mut owned, false);
 
     assert_eq!(owned, [identity]);
     assert!(!process_tree_exited(&system, &owned, None, false, false));
@@ -173,4 +173,62 @@ fn a_shell_not_yet_executed_is_still_starting() {
         assert!(Instant::now() < deadline, "/bin/sh never became ready");
         thread::sleep(Duration::from_millis(20));
     }
+}
+
+/// A shell that runs an agent, which has started a command, and beside it three of the
+/// person's own, one of them in a session of its own and one below a fork of the shell.
+#[cfg(unix)]
+#[test]
+fn a_whole_terminal_ends_with_what_left_its_session_and_names_it_before() {
+    let directory = std::env::temp_dir().join(format!("condr-whole-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    // Below the Agent, the server its other terminals share, with a command of theirs.
+    let claude = r#"perl -MPOSIX -e 'setsid; exec @ARGV' sleep 61 &
+perl -MPOSIX -e 'setsid; open F, ">shared.new"; print F $$; close F; rename "shared.new", "shared";
+    exec {"/bin/sh"} "codex", "-c", "sleep 62; :", "app-server", "--listen"' &
+# To the end of its input, which is what a terminal's writer leaves with.
+cat > /dev/null
+"#;
+    std::fs::write(directory.join("claude"), claude).unwrap();
+    let mut command = CommandBuilder::new("/bin/sh");
+    command.args([
+        "-c",
+        "perl -MPOSIX -e 'setsid; exec @ARGV' tail -f /dev/null & cat /dev/zero >/dev/null & (sleep 63; :) & sh ./claude; :",
+    ]);
+    command.cwd(&directory);
+    let mut runtime = TerminalRuntime::spawn(command, TerminalSize::new(5, 20)).unwrap();
+    let probe = runtime.launch_probe();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let running = || {
+        let mut owned = Vec::new();
+        refresh_owned_processes(&probe.process, &mut owned, true);
+        owned
+    };
+    let besides_claude = || probe.shell_runs(Some(AgentKind::Claude));
+    let expected = ShellRuns {
+        directory: Some(directory.canonicalize().unwrap()),
+        others: vec!["cat".into(), "sleep".into(), "tail".into()],
+    };
+    let shared = || {
+        let pid = std::fs::read_to_string(directory.join("shared")).ok()?;
+        let pid = pid.parse::<u32>().unwrap();
+        let ours = running().iter().any(|process| process.pid.as_u32() == pid);
+        (!ours).then_some(UnixPid::from_raw(pid.cast_signed()))
+    };
+    while besides_claude().as_ref() != Some(&expected) || running().len() < 8 || shared().is_none()
+    {
+        assert!(Instant::now() < deadline, "{:?}", besides_claude());
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(probe.shell_runs(Some(AgentKind::Codex)), None);
+    let all = probe.shell_runs(None).unwrap().others;
+    assert!(all.contains(&"sleep".into()), "{all:?}");
+
+    let shared = shared().unwrap();
+    let all = running();
+    runtime.end_whole().unwrap();
+    let table = process_table();
+    assert!(!all.iter().any(|process| runs(&table, *process)));
+    nix::sys::signal::killpg(shared, nix::sys::signal::Signal::SIGKILL).expect("it goes on");
+    std::fs::remove_dir_all(directory).unwrap();
 }

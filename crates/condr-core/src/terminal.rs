@@ -71,7 +71,7 @@ pub use cursor_settle::CURSOR_POSITION_SETTLE;
 pub use image::TerminalImage;
 #[cfg(feature = "runtime")]
 pub use launch::{
-    ShellReadiness, TerminalLaunchProbe, clone_command, script_command, script_program,
+    ShellReadiness, ShellRuns, TerminalLaunchProbe, clone_command, script_command, script_program,
 };
 #[cfg(feature = "runtime")]
 pub use notices::LONG_COMMAND;

@@ -12,7 +12,9 @@ use std::io::{self, Read as _};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
-pub use ending::{ProcessIdentity, end_left_behind};
+pub use ending::{ProcessIdentity, end_left_behind, shared_server_runs};
+#[cfg(unix)]
+pub(crate) use ending::{record_family, runs};
 #[cfg(windows)]
 pub(crate) use job::Job;
 pub(crate) use table::*;

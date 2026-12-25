@@ -3,10 +3,12 @@
 //! when their agent is killed, though each takes them along when it is asked to end.
 
 use std::io;
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 #[cfg(unix)]
-use sysinfo::{Pid, ProcessStatus, Signal, System};
+use sysinfo::Signal;
+use sysinfo::{Pid, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, System, UpdateKind};
 
 use super::*;
 
@@ -24,7 +26,8 @@ pub struct ProcessIdentity {
 }
 
 impl ProcessIdentity {
-    /// The process that runs under `pid` now.
+    /// The process that runs under `pid` now, which one that has ended and waits for its
+    /// parent to notice does not.
     pub fn of(pid: u32) -> Option<Self> {
         let pid = sysinfo::Pid::from_u32(pid);
         let mut system = sysinfo::System::new();
@@ -33,7 +36,8 @@ impl ProcessIdentity {
             true,
             sysinfo::ProcessRefreshKind::nothing(),
         );
-        system.process(pid).map(|process| Self {
+        let process = system.process(pid)?;
+        (process.status() != ProcessStatus::Zombie).then(|| Self {
             pid: pid.as_u32(),
             started_at: process.start_time(),
         })
@@ -124,7 +128,8 @@ fn end_family(
         started_at: root.started_at,
     };
     let mut family = vec![root];
-    let table = record_family(&mut family);
+    let table = process_table();
+    record_family(&table, &mut family);
     signal_processes(&table, &[root], Signal::Term);
     let deadline = Instant::now() + grace;
     while !gone() && Instant::now() < deadline {
@@ -134,7 +139,8 @@ fn end_family(
     let deadline = Instant::now() + KILL_GRACE;
     loop {
         // Again each time: what is left may have started more since.
-        let table = record_family(&mut family);
+        let table = process_table();
+        record_family(&table, &mut family);
         let left = family
             .iter()
             .copied()
@@ -160,12 +166,10 @@ fn end_family(
     }
 }
 
-/// Adds every process a member of `family` started, however far down, and gives the table
-/// it was read from. What a member that has ended started is no longer told apart, so this
-/// runs before each signal.
+/// Adds every process a member of `family` started, however far down. What a member that
+/// has ended started is no longer told apart, so this runs before each signal.
 #[cfg(unix)]
-fn record_family(family: &mut Vec<OwnedProcess>) -> System {
-    let table = process_table();
+pub(crate) fn record_family(table: &System, family: &mut Vec<OwnedProcess>) {
     let identity = |pid: Pid| {
         table.process(pid).map(|process| OwnedProcess {
             pid,
@@ -176,24 +180,63 @@ fn record_family(family: &mut Vec<OwnedProcess>) -> System {
         let Some(process) = identity(*pid).filter(|process| !family.contains(process)) else {
             continue;
         };
-        let mut ancestor = *pid;
+        let mut ancestors = vec![*pid];
         for _ in 0..32 {
-            let Some(parent) = table.process(ancestor).and_then(|process| process.parent()) else {
+            let last = ancestors[ancestors.len() - 1];
+            let Some(parent) = table.process(last).and_then(|process| process.parent()) else {
                 break;
             };
             if identity(parent).is_some_and(|parent| family.contains(&parent)) {
-                family.push(process);
+                if !ancestors.into_iter().any(is_shared_server) {
+                    family.push(process);
+                }
                 break;
             }
-            ancestor = parent;
+            ancestors.push(parent);
         }
     }
-    table
+}
+
+/// Whether it is the server all of the user's Codex terminals share, or what keeps that up to
+/// date: the first terminal started it, and it goes on for the others (ADR 0115).
+fn is_shared_server(pid: Pid) -> bool {
+    #[cfg(unix)]
+    {
+        let leads = nix::unistd::Pid::from_raw(pid.as_u32().cast_signed());
+        if nix::unistd::getsid(Some(leads)) != Ok(leads) {
+            return false;
+        }
+    }
+    let mut system = System::new();
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&[pid]),
+        true,
+        ProcessRefreshKind::nothing().with_cmd(UpdateKind::Always),
+    );
+    system.process(pid).is_some_and(|process| {
+        let has = |wanted: &str| process.cmd().iter().any(|arg| arg == wanted);
+        let program = process
+            .cmd()
+            .first()
+            .and_then(|arg| Path::new(arg).file_stem());
+        program.is_some_and(|name| name == "codex")
+            && has("app-server")
+            && (has("--listen") || has("daemon"))
+    })
+}
+
+/// Whether Codex's terminals share a server now.
+pub fn shared_server_runs() -> bool {
+    process_table()
+        .processes()
+        .keys()
+        .copied()
+        .any(is_shared_server)
 }
 
 /// Whether `process` still runs. One that ended and waits for its parent to notice does not.
 #[cfg(unix)]
-fn runs(table: &System, process: OwnedProcess) -> bool {
+pub(crate) fn runs(table: &System, process: OwnedProcess) -> bool {
     table.process(process.pid).is_some_and(|running| {
         running.start_time() == process.started_at && running.status() != ProcessStatus::Zombie
     })
@@ -316,10 +359,10 @@ mod tests {
         end_left_behind(another, Duration::ZERO).unwrap();
         assert_eq!(agent.identity(), Some(identity), "another process");
 
-        // Its parent, here this test, reaps it as init would.
-        let reaper = std::thread::spawn(move || agent.child().wait().unwrap());
+        // Its parent, here this test, may take its time to notice.
         end_left_behind(identity, Duration::from_secs(5)).unwrap();
-        reaper.join().unwrap();
+        assert_eq!(agent.identity(), None);
+        agent.child().wait().unwrap();
         assert_ne!(ProcessIdentity::of(command.pid), Some(command));
     }
 }

@@ -735,6 +735,20 @@ impl TerminalRuntime {
         }
     }
 
+    /// [`Self::close`], for a conversation that goes on elsewhere (ADR 0115): what left the
+    /// shell's session goes too, everything has the time an agent CLI takes to end, and it
+    /// fails if anything stays. On Windows the Job has it all either way.
+    pub fn end_whole(&mut self) -> io::Result<()> {
+        #[cfg(unix)]
+        {
+            self.process_shutdown.whole = true;
+            // Before the end of its input, at which an agent may end and leave no trace of
+            // what it started.
+            refresh_owned_processes(&self.process, &mut self.process_shutdown.owned, true);
+        }
+        self.close()
+    }
+
     fn stop_process_and_io(
         &mut self,
         child: Option<&mut (dyn Child + Send + Sync)>,

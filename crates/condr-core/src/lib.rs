@@ -78,7 +78,7 @@ pub use paths::{
     config_directory, data_directory, log_directory, runtime_directory, state_directory,
 };
 #[cfg(feature = "runtime")]
-pub use process_tree::{ProcessIdentity, ProcessTree, end_left_behind};
+pub use process_tree::{ProcessIdentity, ProcessTree, end_left_behind, shared_server_runs};
 pub use protocol::RunConfiguration;
 #[cfg(feature = "runtime")]
 pub use repository_commands::{COMMANDS_FILE, RepositoryCommands, commands_root};
@@ -118,8 +118,8 @@ pub use terminal::{
 #[cfg(feature = "runtime")]
 pub use terminal::{
     CURSOR_POSITION_SETTLE, CommandBuilder, FinishedCommand, LONG_COMMAND, PaneEnvironment,
-    ShellError, ShellReadiness, TERMINAL_IDLE_CHECK, TerminalAgentProbe, TerminalCwdProbe,
-    TerminalImage, TerminalLaunchProbe, TerminalNoticeBatch, TerminalNoticeProbe,
+    ShellError, ShellReadiness, ShellRuns, TERMINAL_IDLE_CHECK, TerminalAgentProbe,
+    TerminalCwdProbe, TerminalImage, TerminalLaunchProbe, TerminalNoticeBatch, TerminalNoticeProbe,
     TerminalNotification, TerminalRuntime, TerminalViewSource, clone_command,
     default_shell_program, install_shell_integration, join_command, parse_command, parse_shell,
     script_command, script_program,

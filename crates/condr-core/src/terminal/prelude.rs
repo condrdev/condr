@@ -64,6 +64,10 @@ pub(super) const IO_CONTROL_POLL_INTERVAL: Duration = Duration::from_millis(10);
 /// How long a process tree gets to leave after a signal it may handle (hangup, term).
 #[cfg(unix)]
 pub(super) const PROCESS_SHUTDOWN_GRACE: Duration = Duration::from_millis(250);
+/// How long it gets after a term when all of it has to be gone before its conversation goes
+/// on elsewhere (ADR 0115), as a Chat's process does.
+#[cfg(unix)]
+pub(super) const WHOLE_SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 /// How long it gets after a kill it cannot handle. Exit is then certain, only the
 /// scheduler's timing is not: each poll enumerates every process, which on a loaded
 /// machine can cost more than the whole handled-signal grace, and declaring a

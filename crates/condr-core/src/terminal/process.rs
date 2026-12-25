@@ -34,6 +34,10 @@ fn command_line_processes(pids: &[Pid]) -> System {
 pub(super) struct ProcessShutdownState {
     #[cfg(unix)]
     pub(super) owned: Vec<OwnedProcess>,
+    /// A switch to a Chat ends it (ADR 0115): what left the session goes too, and all of it
+    /// gets the time an agent CLI has to end.
+    #[cfg(unix)]
+    pub(super) whole: bool,
     pub(super) status: Option<ExitStatus>,
     child_error: Option<io::Error>,
 }
@@ -46,7 +50,7 @@ pub(super) fn attempt_process_tree_shutdown(
     state: &mut ProcessShutdownState,
 ) -> io::Result<()> {
     poll_child_exit(child, &mut state.status, &mut state.child_error);
-    let mut system = refresh_owned_processes(process, &mut state.owned);
+    let mut system = refresh_owned_processes(process, &mut state.owned, state.whole);
     if process_tree_exited(
         &system,
         &state.owned,
@@ -63,23 +67,15 @@ pub(super) fn attempt_process_tree_shutdown(
         .enumerate()
     {
         if index > 0 {
-            system = refresh_owned_processes(process, &mut state.owned);
+            system = refresh_owned_processes(process, &mut state.owned, state.whole);
         }
         signal_processes(&system, &state.owned, signal);
-        let grace = if signal == Signal::Kill {
-            PROCESS_KILL_GRACE
-        } else {
-            PROCESS_SHUTDOWN_GRACE
+        let grace = match signal {
+            Signal::Kill => PROCESS_KILL_GRACE,
+            Signal::Term if state.whole => WHOLE_SHUTDOWN_GRACE,
+            _ => PROCESS_SHUTDOWN_GRACE,
         };
-        if wait_for_process_tree(
-            process,
-            &mut state.owned,
-            child,
-            &mut state.status,
-            &mut state.child_error,
-            requires_child_status,
-            grace,
-        ) {
+        if wait_for_process_tree(process, child, requires_child_status, state, grace) {
             return Ok(());
         }
     }
@@ -92,11 +88,9 @@ pub(super) fn attempt_process_tree_shutdown(
         }
         if wait_for_process_tree(
             process,
-            &mut state.owned,
             child,
-            &mut state.status,
-            &mut state.child_error,
             requires_child_status,
+            state,
             PROCESS_KILL_GRACE,
         ) {
             return Ok(());
@@ -241,37 +235,31 @@ pub(super) fn record_process_error(current: &mut Option<io::Error>, error: io::E
 }
 
 #[cfg(unix)]
-pub(super) fn wait_for_process_tree(
+fn wait_for_process_tree(
     process: &ProcessProbe,
-    owned: &mut Vec<OwnedProcess>,
     child: &mut Option<&mut (dyn Child + Send + Sync)>,
-    status: &mut Option<ExitStatus>,
-    child_error: &mut Option<io::Error>,
     requires_child_status: bool,
+    state: &mut ProcessShutdownState,
     timeout: Duration,
 ) -> bool {
     let deadline = Instant::now() + timeout;
     loop {
-        poll_child_exit(child, status, child_error);
+        poll_child_exit(child, &mut state.status, &mut state.child_error);
         // Poll only the known processes; a full scan per poll costs more than the grace
         // on a loaded machine. Once they are gone, one full scan confirms no descendant
         // forked since the last one still holds the tree open.
-        let known = owned_process_table(owned);
-        if process_tree_exited(
-            &known,
-            owned,
-            process.shell_pid,
-            status.is_some(),
-            requires_child_status,
-        ) {
-            let system = refresh_owned_processes(process, owned);
-            if process_tree_exited(
-                &system,
-                owned,
+        let exited = |system: &System, state: &ProcessShutdownState| {
+            process_tree_exited(
+                system,
+                &state.owned,
                 process.shell_pid,
-                status.is_some(),
+                state.status.is_some(),
                 requires_child_status,
-            ) {
+            )
+        };
+        if exited(&owned_process_table(&state.owned), state) {
+            let system = refresh_owned_processes(process, &mut state.owned, state.whole);
+            if exited(&system, state) {
                 return true;
             }
         }
@@ -286,6 +274,7 @@ pub(super) fn wait_for_process_tree(
 pub(super) fn refresh_owned_processes(
     process: &ProcessProbe,
     owned: &mut Vec<OwnedProcess>,
+    whole: bool,
 ) -> System {
     let system = process_table();
     let Some(shell_pid) = process.shell_pid.map(Pid::from_u32) else {
@@ -312,6 +301,9 @@ pub(super) fn refresh_owned_processes(
         if belongs && !owned.contains(&identity) {
             owned.push(identity);
         }
+    }
+    if whole {
+        record_family(&system, owned);
     }
     owned.sort_unstable_by_key(|process| (process.pid != shell_pid, process.pid.as_u32()));
     system
@@ -429,6 +421,66 @@ impl ProcessProbe {
                 let shell_pid = i32::try_from(self.shell_pid?).ok()?;
                 getpgid(Some(UnixPid::from_raw(shell_pid))).ok()
             })
+    }
+
+    /// Where the `agent` that is `in_front` works, and the names of what belongs to the
+    /// shell besides the two, the Agent's ancestors and what it started; `None` when no such
+    /// Agent is there.
+    pub(super) fn shell_runs(
+        &self,
+        agent: Option<AgentKind>,
+        in_front: impl Fn(Pid) -> bool,
+    ) -> Option<ShellRuns> {
+        let shell = Pid::from_u32(self.shell_pid?);
+        #[cfg(unix)]
+        let (system, members) = {
+            let mut owned = Vec::new();
+            let system = refresh_owned_processes(self, &mut owned, true);
+            owned.retain(|process| runs(&system, *process));
+            let members = owned.iter().map(|process| process.pid);
+            (system, members.collect::<Vec<_>>())
+        };
+        #[cfg(windows)]
+        let (system, members) = {
+            let members = self.job.as_ref()?.process_ids().ok()?;
+            let members = members.into_iter().map(Pid::from_u32);
+            (process_table(), members.collect::<Vec<_>>())
+        };
+        let started = |pid, by| descendant_depth(&system, pid, by);
+        let topmost = |agent| {
+            let candidates: Vec<Pid> = members.iter().copied().filter(|p| in_front(*p)).collect();
+            let commands = command_line_processes(&candidates);
+            let is_it =
+                |pid: &Pid| commands.process(*pid).and_then(identify_process) == Some(agent);
+            // It may run itself again.
+            let agents = candidates.into_iter().filter(is_it);
+            agents.min_by_key(|pid| started(*pid, shell).unwrap_or(usize::MAX))
+        };
+        let agent = match agent {
+            Some(agent) => Some(topmost(agent)?),
+            None => None,
+        };
+        let own = |pid| {
+            agent
+                .is_some_and(|agent| started(pid, agent).is_some() || started(agent, pid).is_some())
+        };
+        let name = |pid| Some(system.process(pid)?.name().to_string_lossy().into_owned());
+        let shell_name = name(shell);
+        let mut others: Vec<String> = members
+            .iter()
+            .copied()
+            .filter(|pid| *pid != shell && !own(*pid))
+            .filter_map(name)
+            // What a prompt keeps running is no work of the person's: forks of the shell, whose
+            // own programs are listed by themselves, and powerlevel10k's gitstatusd.
+            .filter(|name| Some(name) != shell_name.as_ref() && !name.starts_with("gitstatusd"))
+            .collect();
+        others.sort_unstable();
+        others.dedup();
+        Some(ShellRuns {
+            directory: process_cwd(agent.unwrap_or(shell)),
+            others,
+        })
     }
 
     /// Identifies the agent in the PTY's foreground job: the group
@@ -579,7 +631,6 @@ pub(super) fn process_snapshot() -> std::sync::MutexGuard<'static, ProcessSnapsh
     snapshot
 }
 
-#[cfg(unix)]
 pub(super) fn process_cwd(pid: Pid) -> Option<PathBuf> {
     let mut system = System::new();
     let pids = [pid];
