@@ -396,7 +396,8 @@ exit "$status"
         let mut server = portable_pty::CommandBuilder::new("/bin/bash");
         server.args([
             "-c",
-            r#""$0" --exact agent::hook::tests::detached_agent_fixture --ignored --nocapture; exit $?"#,
+            // Its input is a pipe, as a Chat's is.
+            r#": | "$0" --exact agent::hook::tests::detached_agent_fixture --ignored --nocapture; exit $?"#,
         ]);
         server.arg(std::env::current_exe().unwrap());
         server.env("CONDR_HOOK_TEST_AGENT", "1");
