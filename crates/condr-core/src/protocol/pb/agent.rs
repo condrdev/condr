@@ -188,6 +188,8 @@ impl CallPayload for domain::AgentStart {
             pane_id: self.pane_id.as_u64(),
             args: self.args.clone(),
             timeout_ms: self.timeout_ms,
+            session_id: self.conversation.clone(),
+            here: self.here,
         })
     }
 
@@ -198,6 +200,8 @@ impl CallPayload for domain::AgentStart {
             pane_id: pane(wire.pane_id),
             args: wire.args,
             timeout_ms: wire.timeout_ms,
+            conversation: wire.session_id,
+            here: wire.here,
         })
     }
 }

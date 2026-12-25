@@ -218,6 +218,8 @@ fn an_agent_start_that_panics_is_answered_with_an_error() {
                     pane_id,
                     args: Vec::new(),
                     timeout_ms: 1_000,
+                    conversation: None,
+                    here: false,
                 },
             ),
         },

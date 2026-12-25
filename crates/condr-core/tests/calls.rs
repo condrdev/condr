@@ -1871,6 +1871,27 @@ fn a_team_call_to_a_0_3_3_server_goes_flat_and_its_reply_answers_it() {
     assert!(compat::refused_by_name(&run.request));
 }
 
+/// A start names the past conversation it goes on with (ADR 0115).
+#[test]
+fn a_start_with_a_conversation_round_trips() {
+    let start = agent_call(
+        3,
+        AgentRequest::StartAgent(condr_core::protocol::AgentStart {
+            name: "worker".into(),
+            kind: condr_core::AgentKind::Codex,
+            pane_id: condr_core::PaneId::from_u64(5),
+            args: Vec::new(),
+            timeout_ms: 30_000,
+            conversation: Some("019b-old".into()),
+            here: true,
+        }),
+    );
+    assert_eq!(
+        round_trip(&ClientMessage::Call(start.clone())),
+        ClientMessage::Call(start)
+    );
+}
+
 fn agent_call(id: u64, request: AgentRequest) -> Call {
     Call {
         id,

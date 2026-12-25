@@ -432,6 +432,8 @@ fn discovers_on_server_starts_once_and_prompts_by_name() {
             pane_id: condr_core::PaneId::from_u64(pane.parse().unwrap()),
             args: Vec::new(),
             timeout_ms: 30_000,
+            conversation: None,
+            here: false,
         }))
         .unwrap()
         .unwrap_err();

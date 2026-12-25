@@ -524,6 +524,8 @@ impl Shared {
                     pane_id,
                     args: Vec::new(),
                     timeout_ms: AGENT_START_TIMEOUT_MS,
+                    conversation: None,
+                    here: false,
                 };
                 loop {
                     let answer = shared.ask(&address, AgentRequest::StartAgent(start.clone()));

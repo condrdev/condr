@@ -57,6 +57,11 @@ message AgentStart {
   uint64 pane_id = 3;
   repeated string args = 4;
   uint64 timeout_ms = 5;
+  // A past conversation to go on with, in its own folder; with `here`, in the Pane's
+  // (ADR 0115). A Client sets it only where `Welcome` names `ChatService`'s methods: an
+  // older Server ignores it and starts a new one.
+  optional string session_id = 6;
+  bool here = 7;
 }
 
 message AgentStates {

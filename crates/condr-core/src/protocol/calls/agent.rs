@@ -13,6 +13,11 @@ pub struct AgentStart {
     pub pane_id: PaneId,
     pub args: Vec<String>,
     pub timeout_ms: u64,
+    /// A past conversation to go on with, in its own folder; asked only of a Server that
+    /// names `ChatService`'s methods (ADR 0115).
+    pub conversation: Option<String>,
+    /// Go on with it in the Pane's directory, whatever its own folder is.
+    pub here: bool,
 }
 
 /// Submits `text` to the Agent `target` names, by name or Pane id.

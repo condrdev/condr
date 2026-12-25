@@ -164,6 +164,8 @@ pub(super) fn agent(
             pane_id: PaneId::from_u64(pane),
             args,
             timeout_ms: timeout,
+            conversation: None,
+            here: false,
         }),
         AgentCommand::Prompt {
             target,

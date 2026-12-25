@@ -350,6 +350,8 @@ impl RuntimeState {
             pane_id,
             args,
             timeout_ms,
+            conversation: _,
+            here: _,
         } = request;
         if !valid_name(&name) {
             return Err(Failure::new(
