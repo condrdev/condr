@@ -750,10 +750,10 @@ fn an_idle_process_ends_after_an_hour_and_the_next_message_starts_it_again() {
     rig.after(2 * 3600);
     assert_eq!(rig.ends, 0, "a Turn is never stopped for its length");
     rig.finish(1, "completed");
-    rig.say(json!({"type": "background", "on": true}));
+    rig.say(json!({"type": "background", "tasks": ["npm run dev"]}));
     rig.after(2 * 3600);
     assert_eq!(rig.ends, 0);
-    rig.say(json!({"type": "background", "on": false}));
+    rig.say(json!({"type": "background", "tasks": []}));
     rig.after(3599);
     assert_eq!(rig.ends, 0);
     rig.after(1);
@@ -1588,7 +1588,7 @@ fn a_subagent_at_work_after_its_turn_keeps_the_chat_working() {
     rig.finish(1, "completed");
     rig.say(works.clone());
     assert_eq!(rig.state(), (AgentState::Working, None));
-    assert_eq!(kind_of(rig.chat.leaves()), kind::AGENT_BUSY);
+    assert_eq!(kind_of(rig.chat.leaves(true)), kind::AGENT_BUSY);
     rig.after(2 * 3600);
     assert_eq!(rig.ends, 0);
     rig.say(json!({"type": "subagent", "id": "s", "turn": "t1", "over": true}));
@@ -1608,20 +1608,34 @@ fn a_subagent_at_work_after_its_turn_keeps_the_chat_working() {
 #[test]
 fn a_chat_leaves_for_a_terminal_only_with_nothing_left_behind() {
     let mut rig = Rig::running();
-    assert_eq!(kind_of(rig.chat.leaves()), kind::NO_CONVERSATION);
-    let refused = |rig: &Rig| kind_of(rig.chat.leaves()) == kind::AGENT_BUSY;
+    assert_eq!(kind_of(rig.chat.leaves(false)), kind::NO_CONVERSATION);
+    let refused = |rig: &Rig| kind_of(rig.chat.leaves(false)) == kind::AGENT_BUSY;
     rig.send(1, "one").unwrap();
     assert!(refused(&rig));
     rig.send(2, "two").unwrap();
     rig.begin(1);
     rig.finish(1, "failed");
     assert_eq!(rig.chat.paused(), Some(PauseReason::TurnFailed));
-    assert!(rig.chat.leaves().unwrap_err().message.contains("queue (1)"));
+    assert!(
+        rig.chat
+            .leaves(false)
+            .unwrap_err()
+            .message
+            .contains("queue (1)")
+    );
     rig.chat.take_back(MessageId::from_u128(2)).unwrap();
-    assert_eq!(rig.chat.leaves().unwrap(), "s1");
-    rig.say(json!({"type": "background", "on": true}));
-    assert!(refused(&rig));
-    rig.say(json!({"type": "background", "on": false}));
+    assert_eq!(rig.chat.leaves(false).unwrap(), "s1");
+    // What it left running ends with its process, once someone said so.
+    rig.say(json!({"type": "background", "tasks": ["npm run dev", "x".repeat(1_000)]}));
+    let others = rig.chat.leaves(false).unwrap_err();
+    assert!(others.is(kind::OTHER_PROCESSES), "{others:?}");
+    let named = &others.details["processes"];
+    assert!(named.starts_with("npm run dev, xxx") && named.len() < 200);
+    assert_eq!(rig.chat.leaves(true).unwrap(), "s1");
+    rig.begin(3);
+    let working = rig.chat.leaves(true).unwrap_err();
+    assert!(working.is(kind::AGENT_BUSY), "a Turn never ends for it");
+    rig.finish(3, "completed");
     rig.chat.hold();
     assert!(refused(&rig), "it leaves already");
     rig.settle();

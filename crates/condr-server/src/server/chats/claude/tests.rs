@@ -78,7 +78,6 @@ struct Chat {
     session: Option<String>,
     problem: Option<ChatProblem>,
     ready: bool,
-    background: bool,
     undelivered: Vec<String>,
     unread: Vec<String>,
     turn: bool,
@@ -96,7 +95,6 @@ impl Chat {
             session: None,
             problem: None,
             ready: false,
-            background: false,
             undelivered: Vec::new(),
             unread: Vec::new(),
             turn: false,
@@ -145,7 +143,7 @@ impl Chat {
                 assert!(self.turn, "it comes before the Turn's end");
                 self.unread.push(id.to_string());
             }
-            Event::Background(background) => self.background = background,
+            Event::Background(_) => {}
         }
     }
 

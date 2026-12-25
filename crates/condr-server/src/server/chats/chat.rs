@@ -257,7 +257,8 @@ pub(super) struct Chat {
     team_waits: bool,
     /// Answers given while no process could take them.
     unanswered: Vec<(EntryId, RequestAnswer)>,
-    background: bool,
+    /// What its process goes on with outside any Turn, as the CLI calls it.
+    background: Vec<String>,
     /// Why the last Turn came to nothing, until the next one.
     failure: Option<String>,
     /// There is such a Turn, for Continue to go on with.
@@ -321,7 +322,7 @@ impl Chat {
             pause: None,
             team_waits: false,
             unanswered: Vec::new(),
-            background: false,
+            background: Vec::new(),
             failure: None,
             unfinished: false,
             cut: None,
@@ -1324,8 +1325,9 @@ impl Chat {
         self.loud = true;
     }
 
-    /// Which conversation may go on in a terminal now, or why none may (ADR 0115).
-    pub(super) fn leaves(&self) -> Result<&str, Failure> {
+    /// Which conversation may go on in a terminal now, or why none may (ADR 0115). What the
+    /// Agent left running ends with its process, which `end_others` agrees to.
+    pub(super) fn leaves(&self, end_others: bool) -> Result<&str, Failure> {
         let gone = "the Agent no longer has the conversation";
         let session = match self.session() {
             Some(session) if !self.is_gone() => session,
@@ -1345,6 +1347,15 @@ impl Chat {
             "the Agent is not idle".into()
         } else if self.looking || !self.caught.is_empty() {
             "it is not known yet whether the last message arrived".into()
+        } else if !end_others && !self.background.is_empty() {
+            let all = self.background.join(", ");
+            let mut others = cut_text(&all, DETAIL_BYTES).to_owned();
+            if others != all {
+                others.push('…');
+            }
+            let message = format!("the Agent also runs {others}, which would end");
+            let failure = Failure::new(kind::OTHER_PROCESSES, message);
+            return Err(failure.with_detail("processes", others));
         } else {
             return Ok(session);
         };
@@ -1475,7 +1486,7 @@ impl Chat {
             .conversation
             .close(|_| true, EntryStatus::Failed, now);
         self.talk.forget_closed();
-        self.background = false;
+        self.background.clear();
         self.loud = true;
         if !self.caught.is_empty() && self.loaded {
             match self.session.clone() {
@@ -1627,7 +1638,7 @@ impl Chat {
             if past(running.heard, QUIET) {
                 self.drive(|adapter, out| adapter.quiet(out));
             }
-            if self.is_busy() {
+            if self.is_busy() || !self.background.is_empty() {
                 self.busy = now;
             } else if past(self.busy, IDLE_TIMEOUT) {
                 self.end();
@@ -1640,11 +1651,10 @@ impl Chat {
         self.talk.turn.is_some() || !self.sent.is_empty() || !self.talk.subagents.is_empty()
     }
 
-    /// Whether its process has something to do or to wait for.
+    /// Whether its process has something to do or to wait for, apart from what it left running.
     fn is_busy(&self) -> bool {
         self.is_working()
             || !self.queue.is_empty()
-            || self.background
             || self.talk.requests.iter().any(|request| {
                 let entry = self.talk.conversation.entry(request);
                 entry.and_then(Entry::request).is_some_and(|r| r.blocking)

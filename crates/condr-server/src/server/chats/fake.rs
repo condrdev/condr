@@ -219,7 +219,9 @@ impl Adapter for FakeAdapter {
             )),
             "undelivered" => Event::Undelivered(message().unwrap()),
             "unread" => Event::Unread(message().unwrap()),
-            "background" => Event::Background(line["on"] == json!(true)),
+            "background" => {
+                Event::Background(serde_json::from_value(line["tasks"].clone()).unwrap())
+            }
             "untrusted" => Event::Problem(ChatProblem::new(ChatProblemKind::FolderNotTrusted, "")),
             "signed_out" => Event::Problem(ChatProblem::new(ChatProblemKind::NotSignedIn, "")),
             "panics" => panic!("the adapter's own"),

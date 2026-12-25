@@ -781,7 +781,7 @@ message ChatChange {
 message AgentSwitch {
   uint64 pane_id = 1;
   bool to_chat = 2;
-  // End what else the terminal's shell runs.
+  // End what else the terminal's shell runs, or what the Chat's Agent left running.
   bool end_others = 3;
   optional uint64 caller = 4;
   ChatOrigin origin = 5;

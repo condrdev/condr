@@ -12,8 +12,8 @@ use condr_core::chat::{
     RequestContent, RequestKind, SenderKind, TurnId, TurnOutcome,
 };
 use condr_core::protocol::{
-    AgentRequest, AgentStart, AgentSwitch, Answer, Call, Caller, ChatActor, ChatAnswer,
-    ChatMessageRef, ChatOpen, ChatPlace, ChatRead, ChatRequest, ChatRequestPartQuery,
+    AgentRequest, AgentStart, AgentSwitch, AgentSwitchProgress, Answer, Call, Caller, ChatActor,
+    ChatAnswer, ChatMessageRef, ChatOpen, ChatPlace, ChatRead, ChatRequest, ChatRequestPartQuery,
     ChatRequestQuery, ChatSend, ChatWait, ChatWaited, ChatWatch, ConversationQuery, Failure,
     PastConversation, Request, TaskCreate, TaskRequest, TaskResponse, TaskStart, TaskStarted,
     TeamRunRequest, decode_chat_request, kind,
@@ -53,7 +53,8 @@ impl Chats {
         let script = fixture.root.join("agent");
         // It answers every message at once, but one that says `stay` never and one that says
         // `hold` once there is a file `go`, and says what the file `say` has to one that asks
-        // for it. With a file `deaf` it does not shake hands.
+        // for it. One that says `serve` leaves something running after its Turn. With a file
+        // `deaf` it does not shake hands.
         let text = r#"#!/bin/sh
 echo $$ >> '{root}/pids'
 echo "$PWD $*" >> '{root}/runs'
@@ -71,6 +72,7 @@ while IFS= read -r line; do
         *'"text":"stay"'*) continue ;;
         *'"text":"hold"'*) until [ -e '{root}/go' ]; do sleep 0.05; done ;;
         *'"text":"say"'*) cat '{root}/say'; continue ;;
+        *'"text":"serve"'*) echo '{"type":"background","tasks":["npm run dev"]}' ;;
       esac
       echo '{"type":"says","id":"a-'$id'","turn":"t-'$id'","text":"done"}'
       echo '{"type":"ended","turn":"t-'$id'"}' ;;
@@ -887,6 +889,29 @@ fn a_team_reaches_a_member_in_a_chat_as_one_message_once_it_is_at_rest() {
         state.chats.is_paused(dev)
     };
     assert!(paused);
+}
+
+#[test]
+fn what_an_agent_left_running_ends_with_its_chat_once_someone_said_so() {
+    let mut chats = Chats::new("chat-left-running");
+    let pane = chats.open();
+    let id = chats.say(pane, "serve");
+    assert_eq!(chats.outcome(pane, id), TurnOutcome::Completed);
+    let process = chats.process();
+    let mut switch = AgentSwitch {
+        pane,
+        to_chat: false,
+        end_others: false,
+        by: me(),
+    };
+    let refused = call!(chats.client, SwitchAgent(switch)).unwrap_err();
+    assert!(refused.is(kind::OTHER_PROCESSES), "{refused:?}");
+    assert_eq!(refused.details["processes"], "npm run dev");
+    assert!(!is_gone(process));
+    switch.end_others = true;
+    let step = call!(chats.client, SwitchAgent(switch));
+    assert_eq!(step, Ok(AgentSwitchProgress::Ending));
+    until(|| is_gone(process) && !chats.is_chat(pane));
 }
 
 /// Its Chat goes on, and no terminal has the conversation as well.

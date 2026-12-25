@@ -238,8 +238,8 @@ pub(in crate::server) enum Event {
     /// A steered message the Agent has and had not read when the Turn ended, whose
     /// `TurnEnded` follows: it begins the next.
     Unread(MessageId),
-    /// Whether work goes on outside any Turn, which keeps the process.
-    Background(bool),
+    /// What goes on outside any Turn, as the CLI calls it, which keeps the process.
+    Background(Vec<String>),
 }
 
 /// The protocol a Chat of an Agent speaks.

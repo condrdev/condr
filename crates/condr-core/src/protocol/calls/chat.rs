@@ -247,7 +247,7 @@ pub struct ChatChange {
 pub struct AgentSwitch {
     pub pane: PaneId,
     pub to_chat: bool,
-    /// End what else the terminal's shell runs.
+    /// End what else the terminal's shell runs, or what the Chat's Agent left running.
     pub end_others: bool,
     pub by: Caller,
 }

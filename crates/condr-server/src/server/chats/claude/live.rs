@@ -11,7 +11,7 @@ use crate::server::chats::entries::{Place, now, text, time};
 use condr_core::chat::{
     ChatAbilities, ChatChoice, ChatCommand, ChatModel, ChatOffer, ChatProblem, ChatProblemKind,
     ContextUse, EntryId, EntryStatus, MarkerKind, MessageId, RequestAnswer, RequestState, TurnId,
-    TurnOutcome,
+    TurnOutcome, summary_line,
 };
 use condr_core::{AgentSpec, ChatInterface};
 use serde_json::{Value, json};
@@ -52,7 +52,6 @@ pub(super) struct Live {
     terminal_commands: Vec<String>,
     offer: Option<ChatOffer>,
     context: Option<ContextUse>,
-    background: bool,
     title: Title,
 }
 
@@ -123,7 +122,6 @@ impl Live {
                 .to_vec(),
             offer: None,
             context: None,
-            background: false,
             title,
             start,
         }
@@ -381,13 +379,12 @@ impl Live {
                 self.tell_offer(out);
             }
             "background_tasks_changed" => {
-                let background = frame["tasks"]
-                    .as_array()
-                    .is_some_and(|tasks| !tasks.is_empty());
-                if background != self.background {
-                    self.background = background;
-                    out.event(Event::Background(background));
-                }
+                let tasks = frame["tasks"].as_array().into_iter().flatten();
+                let name = |task| match text(task, "description") {
+                    "" => text(task, "task_type").to_owned(),
+                    said => summary_line(said),
+                };
+                out.event(Event::Background(tasks.map(name).collect()));
             }
             "task_notification" => {
                 let (id, status) = (text(frame, "tool_use_id"), text(frame, "status"));

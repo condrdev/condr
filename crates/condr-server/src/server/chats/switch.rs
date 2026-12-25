@@ -141,7 +141,7 @@ pub(super) fn serve(
             if request.to_chat {
                 switch.to_chat(request.end_others)
             } else {
-                switch.to_terminal()
+                switch.to_terminal(request.end_others)
             }
         };
         let over = answer_or_fail(run, |_| Err(Failure::internal().into()));
@@ -348,7 +348,7 @@ impl Switch {
         }
     }
 
-    fn to_terminal(&self) -> Result<(), Stopped> {
+    fn to_terminal(&self, end_others: bool) -> Result<(), Stopped> {
         if self.locked().resume_again(self.pane)? {
             self.tell(AgentSwitchProgress::Starting);
             return self.agent_appears();
@@ -358,7 +358,7 @@ impl Switch {
         let (resuming, process) = {
             let mut state = self.locked();
             state.switch_goes_on(self.pane)?;
-            state.chat_leaves(self.pane)?
+            state.chat_leaves(self.pane, end_others)?
         };
         self.tell(AgentSwitchProgress::Ending);
         let ended = match process {
@@ -651,11 +651,12 @@ impl RuntimeState {
     fn chat_leaves(
         &mut self,
         pane: PaneId,
+        end_others: bool,
     ) -> Result<(Resuming, Option<Arc<ChatProcess>>), Failure> {
         let chat = self.chat_in(pane)?;
         let agent = chat.agent();
         switches(agent)?;
-        let session_id = chat.leaves()?.to_owned();
+        let session_id = chat.leaves(end_others)?.to_owned();
         self.not_open(agent, &session_id, Some(pane))?;
         let protocol = self.chats.protocol(agent);
         let protocol = protocol.ok_or_else(|| open::no_chat(agent))?;

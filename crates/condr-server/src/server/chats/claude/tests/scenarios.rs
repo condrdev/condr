@@ -490,10 +490,10 @@ fn work_it_goes_on_with_by_itself() {
         ],
     );
     let background = live.events.iter().filter_map(|event| match event {
-        Event::Background(background) => Some(*background),
+        Event::Background(tasks) => Some(tasks.join(", ")),
         _ => None,
     });
-    assert_eq!(background.collect::<Vec<_>>(), [true, false]);
+    assert_eq!(background.collect::<Vec<_>>(), ["Build", ""]);
 }
 
 #[test]
