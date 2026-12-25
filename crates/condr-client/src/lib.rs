@@ -40,4 +40,6 @@ pub use pairing::{PairingCode, PairingError};
 pub use remote::{RemoteEndpoint, RemoteStream};
 pub use streams::{Stream, StreamConnection, StreamFailure};
 pub use tcp::{DIRECT_PORT, TcpEndpoint, configure_tcp, direct_address};
-pub use transfer::{TransferCancel, download, drop_file, fetch_image, upload};
+pub use transfer::{
+    TransferCancel, download, drop_file, fetch_chat_image, fetch_image, upload, upload_chat_image,
+};

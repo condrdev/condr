@@ -5,9 +5,10 @@
 
 use crate::forward::StreamOpener;
 use crate::streams::{Stream, StreamFailure};
+use condr_core::chat::MAX_CHAT_IMAGE_BYTES;
 use condr_core::protocol::RelativePathBuf;
 use condr_core::protocol::{MAX_STREAM_CHUNK, StreamError, StreamFile, StreamTarget};
-use condr_core::{TerminalImageKey, WorkspaceId};
+use condr_core::{PaneId, TerminalImageKey, WorkspaceId};
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::Path;
@@ -143,22 +144,54 @@ pub fn fetch_image(
     opener: &dyn StreamOpener,
     key: TerminalImageKey,
 ) -> Result<Vec<u8>, StreamFailure> {
-    let stream = opener.open(StreamTarget::Image(key))?;
+    receive_image(opener, StreamTarget::Image(key), MAX_IMAGE_PNG_BYTES)
+}
+
+/// An image of `pane`'s Chat by its id (ADR 0115), in the format its message names.
+pub fn fetch_chat_image(
+    opener: &dyn StreamOpener,
+    pane: PaneId,
+    id: String,
+) -> Result<Vec<u8>, StreamFailure> {
+    receive_image(
+        opener,
+        StreamTarget::ChatImage { pane, id },
+        MAX_CHAT_IMAGE_BYTES,
+    )
+}
+
+fn receive_image(
+    opener: &dyn StreamOpener,
+    target: StreamTarget,
+    most: usize,
+) -> Result<Vec<u8>, StreamFailure> {
+    let stream = opener.open(target)?;
     let size = stream.opened()?;
-    let mut png = Vec::with_capacity(
+    let mut image = Vec::with_capacity(
         size.and_then(|size| usize::try_from(size).ok())
             .unwrap_or(0)
-            .min(MAX_IMAGE_PNG_BYTES),
+            .min(most),
     );
     while let Some(data) = stream.read()? {
-        if png.len() + data.len() > MAX_IMAGE_PNG_BYTES {
+        if image.len() + data.len() > most {
             stream.reset(StreamError::Other, "image too large");
             return Err(failure(StreamError::Other, "image too large"));
         }
-        png.extend_from_slice(&data);
+        image.extend_from_slice(&data);
     }
     stream.finish();
-    Ok(png)
+    Ok(image)
+}
+
+/// Uploads `image` for a message of `pane`'s Chat, to be named by `id` (ADR 0115).
+pub fn upload_chat_image(
+    opener: &dyn StreamOpener,
+    pane: PaneId,
+    id: String,
+    image: &[u8],
+) -> Result<(), StreamFailure> {
+    let stream = Arc::new(opener.open(StreamTarget::ChatImageUpload { pane, id })?);
+    send(&stream, &mut &image[..], |_| {}).map(|_| ())
 }
 
 /// Uploads `source` as `file`; `progress` hears bytes handed to the Stream, at most a
@@ -234,6 +267,16 @@ fn send_file(
     let size = meta.len();
     let stream = Arc::new(opener.open(target)?);
     let _attached = cancel.attach(&stream)?;
+    send(&stream, &mut input, |done| progress(done, Some(size)))
+}
+
+/// Writes all of `input` to `stream`, telling `progress` the bytes sent, and reads what the
+/// Server answers before finishing its side.
+fn send(
+    stream: &Stream,
+    input: &mut dyn Read,
+    mut progress: impl FnMut(u64),
+) -> Result<(u64, Vec<u8>), StreamFailure> {
     let mut buffer = vec![0; MAX_STREAM_CHUNK];
     let mut done = 0;
     loop {
@@ -248,7 +291,7 @@ fn send_file(
         };
         stream.write(&buffer[..read])?;
         done += read as u64;
-        progress(done, Some(size));
+        progress(done);
     }
     stream.finish();
     let mut answer = Vec::new();
