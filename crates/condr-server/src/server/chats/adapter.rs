@@ -135,6 +135,12 @@ pub(in crate::server) trait Adapter: Send {
     /// The arguments after the spec's own, and the variables beside a Pane's.
     fn command(&self) -> (Vec<String>, Vec<(String, String)>);
 
+    /// What an earlier process asked and did not wait for, which [`Self::answer`] may name now:
+    /// before [`Self::begin`], unless the adapter reads the conversation itself.
+    fn take_on(&mut self, requests: Vec<Entry>) {
+        let _ = requests;
+    }
+
     /// The process runs: the handshake's first lines.
     fn begin(&mut self, out: &mut Output);
 

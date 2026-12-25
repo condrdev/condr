@@ -726,8 +726,30 @@ impl Chat {
             heard: self.now.awake,
         });
         self.loud = true;
-        self.drive(|adapter, out| adapter.begin(out));
+        let asked = self.asked_before();
+        self.drive(|adapter, out| {
+            adapter.take_on(asked);
+            adapter.begin(out);
+        });
         true
+    }
+
+    /// The Requests that outlived the process that asked them, each whole, and those of them
+    /// answered since. A process that tells the conversation knows them by itself.
+    fn asked_before(&self) -> Vec<Entry> {
+        let conversation = &self.talk.conversation;
+        let answered = self.unanswered.iter().map(|(request, _)| request);
+        let asked = self.talk.requests.iter().chain(answered);
+        asked
+            .filter(|_| self.loaded)
+            .filter_map(|id| {
+                let whole = conversation.whole_request(id).filter(|r| !r.blocking)?;
+                Some(Entry {
+                    content: EntryContent::Request(whole.clone()),
+                    ..conversation.entry(id)?.clone()
+                })
+            })
+            .collect()
     }
 
     /// The store has the process's PID, or could not take it: a crash would leave that
