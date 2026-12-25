@@ -159,7 +159,7 @@ A process ended for being idle changes nothing. After a Server restart a Chat th
 **Starting.** One process per Chat, started directly, not through a shell, in a session of its own without a controlling terminal, when someone opens the Chat or a message is due. Opening it starts it because the sign-in, the models and the commands come with the handshake, which calls no model.
 
 - **Its environment is a terminal Pane's**: on Unix the Server's, which is the login shell's (ADR 0057), on Windows the registry's, read at each start, and the same `CONDR_*` variables, `CONDR_ENV=1` among them, so `condr`, its Skill and the person's scripts find themselves in a Pane. Nothing inherited is taken out. Claude Code gets two more, `CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS=1` and `CLAUDE_AGENT_SDK_CLIENT_APP=condr/<version>`; the undocumented `CLAUDE_CODE_ENTRYPOINT` is not set. What a shell sets on entering a directory, direnv's or mise's, is missing, and the documentation says so.
-- **Hooks stay quiet by themselves.** Condr's hooks run in a Chat too, but they write to a controlling terminal and there is none. `condr agent-hook` stops its search for one at the Pane's own process; today it climbs on and could reach the terminal of a Server run in the foreground.
+- **Hooks stay quiet by themselves.** Condr's hooks run in a Chat too, but they write to a controlling terminal and there is none. `condr agent-hook` stops its search for one at the Pane's own process, or it would climb on and could reach the terminal of a Server run in the foreground.
 - **Ended after an hour idle**, with no background work, no Request and nothing queued. The content stays, and the next message starts it again. A Claude process holds 260 to 430 MB.
 
 **When it goes wrong**, only that Chat is affected, and nothing is retried by itself.
@@ -177,7 +177,7 @@ A process ended for being idle changes nothing. After a Server restart a Chat th
 2. Send SIGTERM and wait up to 5 seconds. Windows has no SIGTERM: close its input and wait 3 seconds.
 3. Kill it, then whatever on the list is left. On Windows, terminate its Job.
 
-A command that left the session and whose own parent had already exited cannot be found and may be missed, as from a terminal today (ADR 0030). Killing the process group, as `ProcessTree` does today, is not enough. Claude Code and Codex run commands in sessions of their own, and when they were killed the command ran on; on SIGTERM each took its command with it within 0.1 seconds. Closing the input is not enough for a busy Claude, which was still running 12 seconds later. A dev server the Agent started ends with it, and closing a working Agent asks first, as today.
+A command that left the session and whose own parent had already exited cannot be found and may be missed, as from a terminal today (ADR 0030). Killing the process group alone is not enough. Claude Code and Codex run commands in sessions of their own, and when they were killed the command ran on; on SIGTERM each took its command with it within 0.1 seconds. Closing the input is not enough for a busy Claude, which was still running 12 seconds later. A dev server the Agent started ends with it, and closing a working Agent asks first, as today.
 
 **A message caught in between** is looked up by its id in the CLI's record. Found, it was delivered. Certainly absent, it returns to the front of the paused queue, as does a steered message the Agent had not read when it was interrupted or its process was lost, which Codex drops without a trace. If it cannot be told, as mostly with ACP v1, it is marked Unconfirmed with Send again. It is never sent again by itself: Codex would do the work twice.
 
@@ -200,7 +200,7 @@ An Agent offers it once the real CLI passes a fixed list: a Turn in the terminal
 - **`ChatService`**, in `proto/condr/v1/chat.proto`, holds the Calls, among them: open, watch, an earlier page, send, take back, wait for a message's Turn, read Turns, list Requests, answer, interrupt, continue, change the settings, trust, switch, search files, and list past conversations. Images are two Stream targets, one each way.
 - **One watch for each Chat on screen**; what a Client does not show is not sent. The sidebar's state keeps coming with the Session's events. The first Reply is the present state and the last stretch of Entries; earlier ones are paged. Every Reply is bounded in bytes as a whole, queued messages included, which are shown cut, because one too large for a frame ends its watch and would end it again on every reopening.
 - **Text is appended** and anything else about an Entry replaces it by id. Text is gathered for about 50 ms, and goes out before an Entry completes or a Request appears.
-- **A slow Client misses steps, never text.** A watch has at most one unsent update in the connection's reliable queue, and the next is made from the Server's present state when that one has gone, which the connection's writer does not report today. The Client lets Replies pass between the chunks of a large terminal frame; today one there makes it drop the frame and ask for a Bootstrap.
+- **A slow Client misses steps, never text.** A watch has at most one unsent update in the connection's reliable queue, and the next is made from the Server's present state when that one has gone, which the connection's writer reports. The Client lets Replies pass between the chunks of a large terminal frame; an older one drops the frame there and asks for a Bootstrap.
 - **Reconnecting sends the difference.** A watch opens with the position its Client has seen, so opened again after a Bootstrap (ADR 0104) it need not resend everything. After a Server restart or a reload the position is void, and the reply says so and replaces what the Client had.
 
 **Where the code goes.** `condr-core`'s `chat` has the types; `condr-server`'s `server/chats` the queue, the loading, the process and an adapter per protocol; `condr-client` the reading model the GUI and the phone share.
@@ -239,7 +239,7 @@ An Agent offers it once the real CLI passes a fixed list: a Turn in the terminal
 - **Enter opens it as a Chat**, `Cmd/Ctrl+Enter` in a terminal, in a new Tab of the current Workspace if that contains its folder, else of the one that contains it most closely, which is then shown, else of a new one at the root of its repository or worktree, or at the folder itself outside Git. The Agent works in the conversation's own folder.
 - **A folder that is gone**, as a merged worktree's is, is common enough to handle. Condr asks whether to go on in the current Workspace's Root Directory, because the Agent will then change other files; both CLIs resume there.
 
-**Fluency.** `app/syntax.rs` highlights a whole code block again for every piece of text today; it has to go on from the last line. A piece of new text rebuilds its Entry alone, a Chat redraws no terminal beside it and no sidebar row, and the reverse.
+**Fluency.** `app/syntax.rs` goes on highlighting a growing code block from its last line instead of starting over. A piece of new text rebuilds its Entry alone, a Chat redraws no terminal beside it and no sidebar row, and the reverse.
 
 ## On the phone
 
