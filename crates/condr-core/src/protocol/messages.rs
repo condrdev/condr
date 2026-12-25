@@ -335,7 +335,9 @@ pub enum LayoutCommand {
     /// `start`, a local or remote-tracking branch, is where a new branch starts (ADR 0083);
     /// `setup` is what its declared setup does (ADR 0084). `folder` is the new worktree's
     /// folder, else the Server's rule, and `copy_include` copies what `.worktreeinclude`
-    /// names (ADR 0087).
+    /// names (ADR 0087). `chat` makes its first Pane a Chat with that Agent once the setup
+    /// has ended, unless it failed; asked only of a Server that names `ChatService`'s
+    /// methods (ADR 0115).
     CreateWorktree {
         parent_workspace_id: WorkspaceId,
         branch: String,
@@ -343,6 +345,7 @@ pub enum LayoutCommand {
         setup: WorktreeSetup,
         folder: Option<WorktreeFolder>,
         copy_include: bool,
+        chat: Option<crate::AgentKind>,
     },
     /// The run configuration `name` of the Workspace's `condr.toml` in its Tab (ADR 0084,
     /// ADR 0088): again at that Tab's prompt, else in a new Tab; one that only runs alone

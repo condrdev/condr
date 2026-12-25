@@ -47,6 +47,7 @@ fn start_task(
             place,
             agent: AgentKind::Claude,
             setup: condr_core::WorktreeSetup::IfApproved,
+            chat: false,
         }))
         .unwrap()
         .map(|response| match response {
@@ -200,6 +201,7 @@ fn a_new_worktree_runs_its_setup_before_the_agent_and_a_failed_one_keeps_it() {
                 }),
                 agent: AgentKind::Claude,
                 setup: condr_core::WorktreeSetup::Run(None),
+                chat: false,
             }))
             .unwrap()
     };
@@ -491,6 +493,7 @@ fn a_second_start_is_refused_and_a_start_outlives_its_requester() {
                     place: None,
                     agent: AgentKind::Claude,
                     setup: condr_core::WorktreeSetup::IfApproved,
+                    chat: false,
                 }),
             },
         )
@@ -524,6 +527,7 @@ fn a_second_start_is_refused_and_a_start_outlives_its_requester() {
                 place: None,
                 agent: AgentKind::Claude,
                 setup: condr_core::WorktreeSetup::IfApproved,
+                chat: false,
             }),
         },
     )
@@ -743,6 +747,7 @@ fn a_server_stopped_mid_start_keeps_the_workspace_without_a_task() {
                 }),
                 agent: AgentKind::Claude,
                 setup: condr_core::WorktreeSetup::IfApproved,
+                chat: false,
             }),
         },
     )

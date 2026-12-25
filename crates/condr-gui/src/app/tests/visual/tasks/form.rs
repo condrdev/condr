@@ -874,6 +874,7 @@ fn a_worktrees_menu_writes_a_task_of_its_repository_that_starts_in_the_worktree(
                 setup: condr_core::WorktreeSetup::IfApproved,
                 folder: None,
                 copy_include: true,
+                chat: None,
             });
         });
     });

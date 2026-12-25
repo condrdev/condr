@@ -334,6 +334,7 @@ impl CallPayload for domain::TaskStart {
             agent: super::AgentKind::from(self.agent) as i32,
             setup,
             setup_command,
+            chat: self.chat,
         })
     }
 
@@ -358,6 +359,7 @@ impl CallPayload for domain::TaskStart {
                 .transpose()?,
             agent: command_agent_kind(wire.agent)?,
             setup: super::worktree::decode_worktree_setup(wire.setup, wire.setup_command),
+            chat: wire.chat,
         })
     }
 }

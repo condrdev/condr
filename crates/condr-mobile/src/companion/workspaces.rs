@@ -242,6 +242,7 @@ impl Companion {
                     },
                     folder: None,
                     copy_include: true,
+                    chat: None,
                 }
             }
         };

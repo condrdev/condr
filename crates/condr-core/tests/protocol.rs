@@ -227,6 +227,7 @@ fn worktree_command_round_trip_preserves_its_target() {
                 name: "phase-five".into(),
             }),
             copy_include: true,
+            chat: Some(condr_core::AgentKind::Codex),
         },
     };
     let mut bytes = Vec::new();

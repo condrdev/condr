@@ -1581,6 +1581,7 @@ fn removing_a_worktree_forces_past_its_changes_and_can_skip_a_failing_teardown()
                 setup: condr_core::WorktreeSetup::IfApproved,
                 folder: None,
                 copy_include: true,
+                chat: None,
             });
         });
     });

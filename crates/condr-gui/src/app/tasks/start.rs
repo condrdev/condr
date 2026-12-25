@@ -358,6 +358,7 @@ impl Condr {
                     place: Some(place),
                     agent,
                     setup,
+                    chat: false,
                 }),
                 TaskPurpose::Start(task_id),
             )

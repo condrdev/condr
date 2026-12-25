@@ -58,6 +58,9 @@ pub struct TaskStart {
     pub agent: AgentKind,
     /// What a new worktree's declared setup does (ADR 0084).
     pub setup: WorktreeSetup,
+    /// In a Chat, given the Task as its first message; asked only of a Server that names
+    /// `ChatService`'s methods (ADR 0115).
+    pub chat: bool,
 }
 
 /// Where a Start typed its Agent.

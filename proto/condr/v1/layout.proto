@@ -168,6 +168,10 @@ message CreateWorktree {
   optional string setup_command = 7;
   // The new worktree's folder; absent: the Server's rule (ADR 0087).
   optional WorktreeFolder folder = 8;
+  // Its first Pane becomes a Chat with this Agent, once its setup has ended and unless that
+  // failed (ADR 0115). A Client sets it only where `Welcome` names `ChatService`'s methods:
+  // an older Server ignores it.
+  AgentKind chat = 9;
 }
 
 message OpenWorktree {

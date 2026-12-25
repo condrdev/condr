@@ -120,6 +120,10 @@ message TaskStart {
   // With RUN: the setup the person saw, which the Server holds the file to; absent: what
   // the file says (ADR 0084).
   optional string setup_command = 5;
+  // The Agent in a Chat, given the title and the description as its first message
+  // (ADR 0115). A Client sets it only where `Welcome` names `ChatService`'s methods: an
+  // older Server ignores it and starts a terminal's.
+  bool chat = 6;
 }
 
 message StartPlace {

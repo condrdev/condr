@@ -1340,6 +1340,7 @@ fn task_start() -> TaskStart {
         place: Some(condr_core::StartPlace::Continue),
         agent: condr_core::AgentKind::Claude,
         setup: condr_core::WorktreeSetup::IfApproved,
+        chat: false,
     }
 }
 

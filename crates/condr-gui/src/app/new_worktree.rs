@@ -773,6 +773,7 @@ impl Condr {
                 setup: created.setup,
                 folder: Some(created.folder),
                 copy_include: created.copy_include,
+                chat: None,
             },
             window,
             cx,

@@ -1456,6 +1456,7 @@ fn git_graph(
             setup: condr_core::WorktreeSetup::IfApproved,
             folder: None,
             copy_include: true,
+            chat: None,
         })
         .unwrap()
         .unwrap()

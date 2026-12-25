@@ -314,6 +314,7 @@ fn task(
                     } else {
                         condr_core::WorktreeSetup::IfApproved
                     },
+                    chat: false,
                 }),
             )?
             else {

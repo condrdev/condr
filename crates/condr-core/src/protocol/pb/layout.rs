@@ -1,7 +1,7 @@
 //! Layout on the wire: the commands that change Workspaces, Tabs and Panes, and their
 //! answers, `LayoutService`'s messages (ADR 0104).
 
-use super::session::{pane_direction, split_direction};
+use super::session::{optional_command_agent, pane_direction, split_direction};
 use super::worktree::{
     decode_worktree_folder, decode_worktree_setup, encode_worktree_folder, encode_worktree_setup,
 };
@@ -52,6 +52,7 @@ impl TryFrom<&LayoutCommand> for super::LayoutCommand {
                 setup,
                 folder,
                 copy_include,
+                chat,
             } => {
                 let (setup, setup_command) = encode_worktree_setup(setup);
                 Command::CreateWorktree(super::CreateWorktree {
@@ -62,6 +63,7 @@ impl TryFrom<&LayoutCommand> for super::LayoutCommand {
                     folder: folder.as_ref().map(encode_worktree_folder).transpose()?,
                     skip_include: !copy_include,
                     setup_command,
+                    chat: chat.map_or(0, |agent| super::AgentKind::from(agent) as i32),
                 })
             }
             LayoutCommand::RunCommand {
@@ -285,6 +287,7 @@ impl TryFrom<super::LayoutCommand> for LayoutCommand {
                 setup: decode_worktree_setup(create.setup, create.setup_command),
                 folder: create.folder.map(decode_worktree_folder),
                 copy_include: !create.skip_include,
+                chat: optional_command_agent(create.chat)?,
             },
             Command::RunCommand(run) => Self::RunCommand {
                 workspace_id: workspace(run.workspace_id),

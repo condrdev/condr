@@ -2,7 +2,7 @@
 
 use super::session::{
     agent_kind, change_status, command_agent_kind, decode_change_status, decode_hunk, encode_hunk,
-    split_direction,
+    optional_command_agent, split_direction,
 };
 use super::*;
 use crate::chat::{
@@ -752,13 +752,6 @@ fn caller(pane: Option<u64>, origin: i32) -> WireResult<Caller> {
         pane: pane.map(PaneId::from_u64),
         origin: decode_origin(origin)?,
     })
-}
-
-fn optional_command_agent(raw: i32) -> WireResult<Option<crate::AgentKind>> {
-    if raw == 0 {
-        return Ok(None);
-    }
-    command_agent_kind(raw).map(Some)
 }
 
 /// A payload whose conversions are two expressions.

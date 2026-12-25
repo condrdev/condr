@@ -333,6 +333,7 @@ pub(super) fn plan(state: &RuntimeState, command: &LayoutCommand) -> Result<Plan
             setup,
             folder: chosen,
             copy_include,
+            chat: _,
         } => {
             let root_directory = chosen.as_ref().map(folder).transpose()?;
             Ok(Plan::Create(NewWorktree {

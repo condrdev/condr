@@ -582,6 +582,7 @@ pub(super) fn serve(requester: &Requester, call: TaskCall) -> bool {
                 place,
                 agent,
                 setup,
+                chat: _,
             },
             respond,
         ) => {

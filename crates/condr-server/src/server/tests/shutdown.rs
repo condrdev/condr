@@ -259,6 +259,7 @@ fn inflight_worktree() -> InflightWorktree {
                 setup: condr_core::WorktreeSetup::IfApproved,
                 folder: None,
                 copy_include: true,
+                chat: None,
             },
         },
     )
@@ -396,6 +397,7 @@ fn inflight_worktree_keeps_input_and_ping_responsive_and_rejects_more_layout() {
                 setup: condr_core::WorktreeSetup::IfApproved,
                 folder: None,
                 copy_include: true,
+                chat: None,
             },
         ),
     ] {

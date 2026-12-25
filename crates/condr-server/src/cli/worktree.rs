@@ -143,6 +143,7 @@ fn worktree(
                     },
                     folder: None,
                     copy_include: true,
+                    chat: None,
                 },
             )?
             else {

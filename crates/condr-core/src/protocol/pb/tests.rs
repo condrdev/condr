@@ -564,12 +564,14 @@ fn tasks_round_trip_in_records_events_requests_and_replies() {
             place: None,
             agent: crate::AgentKind::Codex,
             setup: crate::WorktreeSetup::Skip,
+            chat: true,
         }),
         TaskRequest::StartTask(TaskStart {
             task: id,
             place: Some(crate::StartPlace::Continue),
             agent: crate::AgentKind::Claude,
             setup: crate::WorktreeSetup::IfApproved,
+            chat: false,
         }),
         TaskRequest::StartTask(TaskStart {
             task: id,
@@ -578,6 +580,7 @@ fn tasks_round_trip_in_records_events_requests_and_replies() {
             ))),
             agent: crate::AgentKind::OpenCode,
             setup: crate::WorktreeSetup::Run(None),
+            chat: false,
         }),
         TaskRequest::StartTask(TaskStart {
             task: id,
@@ -592,6 +595,7 @@ fn tasks_round_trip_in_records_events_requests_and_replies() {
             }),
             agent: crate::AgentKind::Copilot,
             setup: crate::WorktreeSetup::Skip,
+            chat: false,
         }),
         TaskRequest::StartTask(TaskStart {
             task: id,
@@ -603,6 +607,7 @@ fn tasks_round_trip_in_records_events_requests_and_replies() {
             }),
             agent: crate::AgentKind::Copilot,
             setup: crate::WorktreeSetup::Run(Some("pnpm install\nmake".into())),
+            chat: false,
         }),
     ] {
         let message = ClientMessage::Task {
@@ -652,6 +657,7 @@ fn a_start_with_an_unknown_agent_is_an_unknown_request() {
                     agent: 99,
                     setup: 0,
                     setup_command: None,
+                    chat: false,
                 })),
             }),
         })),

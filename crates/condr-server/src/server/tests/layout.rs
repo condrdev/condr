@@ -368,6 +368,7 @@ fn a_worktree_goes_where_it_was_told_and_copies_ignored_files_only_when_asked() 
         setup: condr_core::WorktreeSetup::Skip,
         folder,
         copy_include,
+        chat: None,
     };
     // The Server joins the name, one plain component, to the location.
     for refused in ["", "..", "a/b", r"a\b", "C:foo"] {
@@ -444,6 +445,7 @@ fn layout_commands_create_and_remove_a_managed_worktree_without_deleting_its_bra
             setup: condr_core::WorktreeSetup::IfApproved,
             folder: None,
             copy_include: true,
+            chat: None,
         },
     );
 
@@ -568,6 +570,7 @@ fn failed_managed_worktree_removal_restarts_its_live_terminals() {
             setup: condr_core::WorktreeSetup::IfApproved,
             folder: None,
             copy_include: true,
+            chat: None,
         },
     );
     let child_workspace_id = state.session.workspaces()[1].id();
@@ -682,6 +685,7 @@ fn stopping_server_rolls_back_a_prepared_worktree() {
             setup: condr_core::WorktreeSetup::IfApproved,
             folder: None,
             copy_include: true,
+            chat: None,
         };
         let plan = external_layout_plan(&state, &command).unwrap().unwrap();
         let prepared = prepare_external_layout(plan).unwrap();

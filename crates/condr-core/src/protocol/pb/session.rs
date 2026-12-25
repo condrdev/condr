@@ -419,6 +419,14 @@ pub(crate) fn command_agent_kind(raw: i32) -> WireResult<AgentKind> {
     }
 }
 
+/// [`command_agent_kind`] where naming none is an answer too.
+pub(crate) fn optional_command_agent(raw: i32) -> WireResult<Option<AgentKind>> {
+    if raw == 0 {
+        return Ok(None);
+    }
+    command_agent_kind(raw).map(Some)
+}
+
 pub(crate) fn agent_kind(raw: i32) -> WireResult<AgentKind> {
     Ok(match enum_or(raw, "agent kind", super::AgentKind::Other)? {
         super::AgentKind::Unspecified => unreachable!("enum_or rejects 0"),
