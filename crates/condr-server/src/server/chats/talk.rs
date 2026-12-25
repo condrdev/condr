@@ -1,0 +1,224 @@
+//! What a Chat's Agent said and did, built from an adapter's events alike whether they come
+//! from the CLI's record or from its process (ADR 0115).
+
+use super::adapter::{Event, Settings};
+use super::conversation::Conversation;
+use condr_core::chat::{
+    ContextUse, Entry, EntryContent, EntryId, EntryStatus, MessageId, RequestState,
+    RunningSubagent, Sender, TodoItem, ToolCategory, Turn, TurnId, TurnOutcome,
+};
+use std::collections::HashMap;
+
+/// Who sent each message and answered each Request, which no CLI records.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Actors {
+    pub(super) senders: HashMap<MessageId, Sender>,
+    pub(super) answers: HashMap<EntryId, Sender>,
+}
+
+pub(super) struct Talk {
+    pub(super) conversation: Conversation,
+    pub(super) session: Option<String>,
+    pub(super) title: Option<String>,
+    /// The Turn under way.
+    pub(super) turn: Option<TurnId>,
+    /// The Requests that wait, oldest first.
+    pub(super) requests: Vec<EntryId>,
+    pub(super) subagents: Vec<RunningSubagent>,
+    pub(super) todo: Vec<TodoItem>,
+    pub(super) context: Option<ContextUse>,
+    /// What the CLI said it uses.
+    pub(super) reported: Settings,
+}
+
+impl Talk {
+    pub(super) fn new(epoch: u64) -> Self {
+        Self {
+            conversation: Conversation::new(epoch),
+            session: None,
+            title: None,
+            turn: None,
+            requests: Vec::new(),
+            subagents: Vec::new(),
+            todo: Vec::new(),
+            context: None,
+            reported: Settings::default(),
+        }
+    }
+
+    /// `now` stands in for a time the event does not say; what is past has none.
+    pub(super) fn apply(&mut self, event: Event, actors: &Actors, now: Option<u64>) {
+        match event {
+            Event::Session(id) => self.session = Some(id),
+            Event::Title(title) => self.title = Some(title),
+            Event::Offer(offer) => {
+                self.conversation.set_offer(offer);
+            }
+            Event::Settings(settings) => merge(&mut self.reported, settings),
+            Event::Context(context) => self.context = Some(context),
+            Event::Todo(todo) => self.todo = todo,
+            Event::TurnStarted { id, message, at } => {
+                self.begin_turn(id, message, actors, at.or(now));
+            }
+            Event::TurnEnded {
+                id,
+                outcome,
+                detail,
+                at,
+            } => self.end_turn(&id, outcome, detail, at.or(now)),
+            Event::Put(entry) => self.put(*entry, actors),
+            Event::Append { id, text } => self.conversation.append(&id, &text),
+            // The Chat's own, not the conversation's.
+            Event::Ready
+            | Event::Loaded
+            | Event::Problem(_)
+            | Event::Undelivered(_)
+            | Event::Background(_) => {}
+        }
+    }
+
+    fn begin_turn(
+        &mut self,
+        id: TurnId,
+        message: Option<MessageId>,
+        actors: &Actors,
+        at: Option<u64>,
+    ) {
+        if self.turn.as_ref() == Some(&id) {
+            return;
+        }
+        // One whose end was never told.
+        if let Some(open) = self.turn.clone() {
+            self.end_turn(&open, TurnOutcome::Unknown, None, at);
+        }
+        self.conversation.put_turn(Turn {
+            id: id.clone(),
+            message,
+            sender: message.and_then(|message| actors.senders.get(&message).cloned()),
+            started_at: at,
+            ended_at: None,
+            outcome: TurnOutcome::Running,
+            detail: None,
+            cut_by_restart: false,
+        });
+        if let Some(message) = message {
+            self.conversation.edit(&message_entry(message), |entry| {
+                entry.turn.get_or_insert_with(|| id.clone());
+            });
+        }
+        self.turn = Some(id);
+    }
+
+    pub(super) fn end_turn(
+        &mut self,
+        id: &TurnId,
+        outcome: TurnOutcome,
+        detail: Option<String>,
+        at: Option<u64>,
+    ) {
+        self.conversation.end_turn(id, outcome, detail, at);
+        if self.turn.as_ref() == Some(id) {
+            self.turn = None;
+        }
+        self.forget_closed();
+    }
+
+    /// Lets go of the Requests that no longer wait and the subagents that no longer run.
+    pub(super) fn forget_closed(&mut self) {
+        let conversation = &self.conversation;
+        self.requests.retain(|id| {
+            let request = conversation.entry(id).and_then(Entry::request);
+            request.is_some_and(|request| request.is_waiting())
+        });
+        self.subagents.retain(|subagent| {
+            conversation
+                .entry(&subagent.entry)
+                .is_some_and(|entry| entry.status == EntryStatus::Running)
+        });
+    }
+
+    fn put(&mut self, mut entry: Entry, actors: &Actors) {
+        let held = self.conversation.entry(&entry.id);
+        let mut waiting = None;
+        let mut subagent = None;
+        match &mut entry.content {
+            EntryContent::User(message) => {
+                // The Chat put it when it sent it, and knows more of it than an echo does.
+                if held.is_some() {
+                    return;
+                }
+                if message.sender.is_none() {
+                    message.sender = message.id.and_then(|id| actors.senders.get(&id).cloned());
+                }
+            }
+            EntryContent::Request(request) => {
+                let answered = |entry: &Entry| {
+                    let request = entry.request();
+                    request.is_some_and(|r| matches!(r.state, RequestState::Answered { .. }))
+                };
+                // The Chat closed it itself.
+                if held.is_some_and(answered) {
+                    return;
+                }
+                if let RequestState::Answered { by, .. } = &mut request.state
+                    && by.is_none()
+                {
+                    *by = actors.answers.get(&entry.id).cloned();
+                }
+                waiting = Some(request.is_waiting());
+            }
+            EntryContent::Tool(tool) if tool.category == ToolCategory::Subagent => {
+                subagent = Some(tool.title.clone());
+            }
+            _ => {}
+        }
+        let id = entry.id.clone();
+        if waiting == Some(true) && !self.requests.contains(&id) {
+            self.requests.push(id.clone());
+        }
+        if let Some(title) = subagent
+            && entry.status == EntryStatus::Running
+        {
+            match self
+                .subagents
+                .iter_mut()
+                .find(|running| running.entry == id)
+            {
+                Some(running) => running.title = title,
+                None => self.subagents.push(RunningSubagent { entry: id, title }),
+            }
+        }
+        self.conversation.put(entry);
+        self.forget_closed();
+    }
+
+    /// The last thing the Agent said in the Turn.
+    pub(super) fn answer(&self, turn: &TurnId) -> Option<String> {
+        self.conversation
+            .entries()
+            .rev()
+            .filter(|entry| entry.turn.as_ref() == Some(turn) && entry.parent.is_none())
+            .find_map(|entry| match &entry.content {
+                EntryContent::Answer { text } => Some(text.clone()),
+                _ => None,
+            })
+    }
+}
+
+/// Takes what `newer` says and keeps the rest.
+pub(super) fn merge(settings: &mut Settings, newer: Settings) {
+    for (old, new) in [
+        (&mut settings.mode, newer.mode),
+        (&mut settings.model, newer.model),
+        (&mut settings.effort, newer.effort),
+    ] {
+        if new.is_some() {
+            *old = new;
+        }
+    }
+}
+
+/// The Entry of a message the Chat sent.
+pub(super) fn message_entry(id: MessageId) -> EntryId {
+    EntryId::new(id.to_string())
+}

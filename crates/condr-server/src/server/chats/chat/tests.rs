@@ -1,0 +1,940 @@
+use super::super::fake::FakeAdapter;
+use super::*;
+use condr_core::chat::{RequestOutcome, TurnOutcome};
+use serde_json::{Value, json};
+
+/// A Chat with a process of the tests' own, which does what the Server does with the effects
+/// and keeps what it saw. The store answers at once unless `store` is off.
+struct Rig {
+    chat: Chat,
+    /// What the process was told, the handshake's line left out.
+    told: Vec<Value>,
+    jobs: Vec<Job>,
+    ends: usize,
+    look_ups: usize,
+    rows: std::collections::HashMap<MessageId, MessageRow>,
+    dropped: Vec<String>,
+    asked: Vec<MessageId>,
+    store: bool,
+}
+
+fn content(session: Option<&str>) -> ChatContent {
+    ChatContent {
+        agent: AgentKind::Claude,
+        directory: "/work/api".into(),
+        session_id: session.map(Into::into),
+        title: None,
+        mode: None,
+        model: None,
+        effort: None,
+    }
+}
+
+impl Rig {
+    fn new(session: Option<&str>) -> Self {
+        let now = Now {
+            awake: Duration::ZERO,
+            clock: 1_000,
+        };
+        Self {
+            chat: Chat::new(&content(session), "/work".into(), now),
+            told: Vec::new(),
+            jobs: Vec::new(),
+            ends: 0,
+            look_ups: 0,
+            rows: Default::default(),
+            dropped: Vec::new(),
+            asked: Vec::new(),
+            store: true,
+        }
+    }
+
+    /// One whose process has shaken hands.
+    fn running() -> Self {
+        let mut rig = Self::new(None);
+        rig.chat.wake();
+        rig.start();
+        rig.say(json!({"type": "session", "id": "s1"}));
+        rig.say(json!({"type": "offer"}));
+        rig.say(json!({"type": "ready"}));
+        rig
+    }
+
+    fn settle(&mut self) {
+        loop {
+            let effects = self.chat.settle();
+            if effects.is_empty() {
+                return;
+            }
+            for effect in effects {
+                match effect {
+                    Effect::Start(job) => self.jobs.push(*job),
+                    Effect::Write(lines) => self.told.extend(
+                        lines
+                            .iter()
+                            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+                            .filter(|line| line["type"] != "hello"),
+                    ),
+                    Effect::End => self.ends += 1,
+                    Effect::LookUp { .. } => self.look_ups += 1,
+                    Effect::Prepare { id, .. } => self.asked.push(id),
+                    Effect::Keep(Keep::Message(id, Some(row))) => {
+                        self.rows.insert(id, row);
+                        self.chat.written(id, self.store);
+                    }
+                    Effect::Keep(Keep::Message(id, None)) => {
+                        self.rows.remove(&id);
+                    }
+                    Effect::Keep(_) => {}
+                    Effect::DropImages(images) => self.dropped.extend(images),
+                }
+            }
+        }
+    }
+
+    /// Runs the last job's process, its conversation read as `events` where it asks.
+    fn start_with(&mut self, events: Vec<Event>, read: RecordRead) {
+        self.settle();
+        let job = self.jobs.pop().expect("a start was asked for");
+        if job.start.load {
+            let mut talk = Talk::new(job.epoch);
+            for event in events {
+                talk.apply(event, &job.actors, None);
+            }
+            if !self.chat.read(job.generation, talk, read) {
+                return self.settle();
+            }
+        }
+        let adapter = Box::new(FakeAdapter(job.start));
+        assert!(self.chat.started(job.generation, adapter));
+        self.chat.recorded(job.generation);
+        self.settle();
+    }
+
+    fn start(&mut self) {
+        self.start_with(Vec::new(), RecordRead::Whole);
+    }
+
+    fn say(&mut self, line: Value) {
+        self.chat.receive(self.chat.generation(), vec![line]);
+        self.settle();
+    }
+
+    fn after(&mut self, seconds: u64) {
+        self.chat.now.awake += Duration::from_secs(seconds);
+        self.chat.tick();
+        self.settle();
+    }
+
+    fn send(&mut self, id: u128, text: &str) -> Result<(), Failure> {
+        self.send_parts(id, vec![MessagePart::Text(text.into())], false)
+    }
+
+    fn send_parts(
+        &mut self,
+        id: u128,
+        parts: Vec<MessagePart>,
+        steer: bool,
+    ) -> Result<(), Failure> {
+        let sent = self
+            .chat
+            .send(MessageId::from_u128(id), parts, steer, user());
+        self.settle();
+        sent
+    }
+
+    /// The process begins the message's Turn, named as the message.
+    fn begin(&mut self, id: u128) {
+        let message = MessageId::from_u128(id).to_string();
+        self.say(json!({"type": "started", "turn": format!("t{id}"), "message": message}));
+    }
+
+    fn finish(&mut self, id: u128, outcome: &str) {
+        self.say(json!({"type": "ended", "turn": format!("t{id}"), "outcome": outcome}));
+    }
+
+    /// The messages the process was given, by their text.
+    fn given(&self) -> Vec<&str> {
+        let messages = self.told.iter().filter(|line| line["type"] == "message");
+        messages
+            .map(|line| line["text"].as_str().unwrap())
+            .collect()
+    }
+
+    fn state(&self) -> (AgentState, Option<String>) {
+        let snapshot = self.chat.snapshot();
+        (snapshot.state, snapshot.detail)
+    }
+
+    fn turn(&self, id: u128) -> &Turn {
+        let turns = &mut self.chat.talk.conversation.turns();
+        let id = Some(MessageId::from_u128(id));
+        turns.find(|turn| turn.message == id).unwrap()
+    }
+}
+
+fn user() -> Sender {
+    Sender {
+        kind: SenderKind::User,
+        name: None,
+        origin: Origin::Desktop,
+    }
+}
+
+fn agent(name: &str) -> Sender {
+    Sender {
+        kind: SenderKind::Agent,
+        name: Some(name.into()),
+        origin: Origin::Cli,
+    }
+}
+
+fn image(id: &str) -> MessagePart {
+    MessagePart::Image(ChatImage {
+        id: id.into(),
+        mime: "image/png".into(),
+        name: None,
+        bytes: 3,
+    })
+}
+
+fn kind_of<T>(result: Result<T, Failure>) -> String {
+    result.err().expect("it was refused").kind
+}
+
+#[test]
+fn each_queued_message_is_a_turn_of_its_own_in_the_order_they_came() {
+    let mut rig = Rig::running();
+    for (id, text) in [(1, "one"), (2, "two"), (3, "three")] {
+        rig.send(id, text).unwrap();
+    }
+    assert_eq!(rig.given(), ["one"]);
+    let sent = |rig: &Rig, id| rig.chat.sent(MessageId::from_u128(id)).unwrap().unwrap();
+    assert_eq!(sent(&rig, 1), ChatSent::Delivered);
+    assert_eq!(sent(&rig, 3), ChatSent::Queued { ahead: 1 });
+    // The Turn's end lets the next go, and nothing before it does.
+    rig.begin(1);
+    assert_eq!(rig.given(), ["one"]);
+    rig.finish(1, "completed");
+    assert_eq!(rig.given(), ["one", "two"]);
+    rig.begin(2);
+    rig.finish(2, "completed");
+    assert_eq!(rig.given(), ["one", "two", "three"]);
+}
+
+#[test]
+fn a_message_sent_twice_under_one_id_goes_once() {
+    let mut rig = Rig::running();
+    rig.send(1, "one").unwrap();
+    rig.send(2, "two").unwrap();
+    rig.send(2, "two").unwrap();
+    assert_eq!(rig.chat.queued(), 1);
+    rig.begin(1);
+    rig.finish(1, "completed");
+    rig.send(1, "one").unwrap();
+    rig.begin(2);
+    rig.finish(2, "completed");
+    rig.send(2, "two").unwrap();
+    assert_eq!(rig.given(), ["one", "two"]);
+    assert_eq!(rig.chat.queued(), 0);
+}
+
+#[test]
+fn a_full_queue_refuses_the_next_message() {
+    let mut rig = Rig::new(None);
+    for id in 0..MAX_QUEUED_MESSAGES as u128 {
+        rig.send(id, "more").unwrap();
+    }
+    let refused = rig.send(1_000, "too much");
+    assert_eq!(kind_of(refused), kind::QUEUE_FULL);
+    assert_eq!(rig.chat.queued(), MAX_QUEUED_MESSAGES);
+}
+
+#[test]
+fn a_message_the_store_could_not_keep_is_not_taken() {
+    let mut rig = Rig::running();
+    rig.store = false;
+    rig.send(1, "one").unwrap();
+    assert!(rig.given().is_empty());
+    let sent = rig.chat.sent(MessageId::from_u128(1)).unwrap();
+    assert_eq!(kind_of(sent), kind::MESSAGE_NOT_FOUND);
+}
+
+#[test]
+fn nothing_is_sent_before_the_store_has_the_process() {
+    let mut rig = Rig::new(None);
+    rig.send(1, "one").unwrap();
+    let job = rig.jobs.pop().unwrap();
+    let adapter = Box::new(FakeAdapter(job.start));
+    rig.chat.started(job.generation, adapter);
+    rig.say(json!({"type": "ready"}));
+    assert!(rig.given().is_empty());
+    rig.chat.recorded(job.generation);
+    rig.settle();
+    assert_eq!(rig.given(), ["one"]);
+}
+
+#[test]
+fn an_interrupt_pauses_the_queue_until_a_message_or_continue() {
+    let mut rig = Rig::running();
+    rig.send(1, "one").unwrap();
+    rig.begin(1);
+    rig.send(2, "two").unwrap();
+    rig.chat.interrupt();
+    rig.settle();
+    assert_eq!(rig.told.last().unwrap()["type"], "interrupt");
+    rig.finish(1, "interrupted");
+    assert_eq!(rig.chat.paused(), Some(PauseReason::Interrupted));
+    assert_eq!(rig.state(), (AgentState::Idle, None));
+    assert_eq!(rig.given(), ["one"]);
+    // A new message lets it run from its front.
+    rig.send(3, "three").unwrap();
+    assert_eq!(rig.given(), ["one", "two"]);
+
+    rig.begin(2);
+    rig.chat.interrupt();
+    rig.settle();
+    rig.finish(2, "interrupted");
+    // Nothing was cut off, so Continue adds nothing of its own.
+    rig.chat.go_on(Origin::Desktop).unwrap();
+    rig.settle();
+    assert_eq!(rig.given(), ["one", "two", "three"]);
+    rig.begin(3);
+    rig.finish(3, "completed");
+    let nothing = rig.chat.go_on(Origin::Desktop);
+    assert_eq!(kind_of(nothing), kind::NOTHING_TO_CONTINUE);
+}
+
+#[test]
+fn an_interrupt_not_obeyed_in_time_ends_the_process() {
+    let mut rig = Rig::running();
+    rig.send(1, "one").unwrap();
+    rig.begin(1);
+    rig.chat.interrupt();
+    rig.after(9);
+    assert_eq!(rig.ends, 0);
+    rig.after(1);
+    assert_eq!(rig.ends, 1);
+    assert_eq!(rig.turn(1).outcome, TurnOutcome::Interrupted);
+    assert_eq!(rig.state(), (AgentState::Idle, None));
+}
+
+#[test]
+fn a_failed_turn_pauses_the_queue_and_continue_asks_the_agent_to_go_on() {
+    let mut rig = Rig::running();
+    rig.send(1, "one").unwrap();
+    rig.begin(1);
+    rig.send(2, "two").unwrap();
+    rig.say(json!({"type": "ended", "turn": "t1", "outcome": "failed", "detail": "no quota"}));
+    assert_eq!(rig.state(), (AgentState::Error, Some("no quota".into())));
+    assert_eq!(rig.chat.paused(), Some(PauseReason::TurnFailed));
+    rig.chat.go_on(Origin::Phone).unwrap();
+    rig.settle();
+    assert_eq!(
+        rig.given(),
+        ["one", "Continue from where you left off."],
+        "the queue follows that Turn"
+    );
+    let entries = &mut rig.chat.talk.conversation.entries();
+    let EntryContent::User(message) = &entries.next_back().unwrap().content else {
+        panic!("Condr's own message is in the conversation");
+    };
+    assert_eq!(message.sender.as_ref().unwrap().kind, SenderKind::Condr);
+}
+
+#[test]
+fn a_steered_message_joins_the_turn_and_a_command_never_does() {
+    let mut rig = Rig::running();
+    rig.send(1, "one").unwrap();
+    rig.begin(1);
+    let text = |text: &str| vec![MessagePart::Text(text.into())];
+    rig.send_parts(2, text("and this"), true).unwrap();
+    assert_eq!(rig.told.last().unwrap()["steer"], true);
+    // It began no Turn, and is waited for as the one it joined.
+    rig.send_parts(3, text("/compact"), true).unwrap();
+    rig.send(4, "later").unwrap();
+    assert_eq!(rig.given(), ["one", "and this"]);
+    let refused = rig.chat.steer(MessageId::from_u128(3));
+    assert_eq!(kind_of(refused), kind::CANNOT_STEER);
+    rig.chat.steer(MessageId::from_u128(4)).unwrap();
+    rig.settle();
+    assert_eq!(rig.given(), ["one", "and this", "later"]);
+    rig.finish(1, "completed");
+    assert_eq!(rig.given(), ["one", "and this", "later", "/compact"]);
+    assert_eq!(rig.told.last().unwrap()["steer"], false);
+    let waited = rig.chat.waited(MessageId::from_u128(2)).unwrap().unwrap();
+    assert!(matches!(waited, ChatWaited::Ended { turn, .. } if turn.id.as_str() == "t1"));
+    let refused = rig.chat.steer(MessageId::from_u128(2));
+    assert_eq!(kind_of(refused), kind::MESSAGE_NOT_FOUND);
+}
+
+#[test]
+fn a_steered_message_the_agent_never_read_is_next_in_the_queue() {
+    let mut rig = Rig::running();
+    rig.send(1, "one").unwrap();
+    rig.begin(1);
+    rig.send(2, "after").unwrap();
+    rig.send_parts(3, vec![MessagePart::Text("steer".into())], true)
+        .unwrap();
+    rig.chat.interrupt();
+    let id = MessageId::from_u128(3).to_string();
+    rig.say(json!({"type": "undelivered", "message": id}));
+    rig.finish(1, "interrupted");
+    assert_eq!(rig.chat.queued(), 2);
+    assert!(rig.chat.is_queued(MessageId::from_u128(3)));
+    let shown = rig
+        .chat
+        .talk
+        .conversation
+        .entry(&message_entry(MessageId::from_u128(3)));
+    assert!(
+        shown.is_none(),
+        "it is in the queue and not in the conversation"
+    );
+}
+
+#[test]
+fn a_message_taken_back_comes_back_whole_and_a_delivered_one_does_not() {
+    let mut rig = Rig::running();
+    rig.send(1, "one").unwrap();
+    let parts = vec![MessagePart::Text("x".repeat(100_000)), image("up")];
+    rig.send_parts(2, parts.clone(), false).unwrap();
+    let QueuedMessage { cut, .. } = &rig.chat.talk.conversation.queue().messages[0];
+    assert!(cut, "a Client is shown a part of it");
+    assert_eq!(rig.chat.take_back(MessageId::from_u128(2)).unwrap(), parts);
+    rig.settle();
+    assert!(!rig.rows.contains_key(&MessageId::from_u128(2)));
+    let refused = rig.chat.take_back(MessageId::from_u128(1));
+    assert_eq!(kind_of(refused), kind::MESSAGE_NOT_FOUND);
+}
+
+#[test]
+fn images_go_before_the_text_and_their_files_go_once_the_turn_has_ended() {
+    let mut rig = Rig::running();
+    let parts = vec![MessagePart::Text("look".into()), image("up")];
+    rig.send_parts(1, parts, false).unwrap();
+    // Nothing goes before they are read, which is asked for once.
+    rig.send(2, "next").unwrap();
+    assert_eq!(rig.asked, [MessageId::from_u128(1)]);
+    assert!(rig.given().is_empty());
+    let read = vec![("image/png".to_owned(), "YWJj".to_owned())];
+    rig.chat.prepared(MessageId::from_u128(1), Ok(read));
+    rig.settle();
+    // `images` counts those before the first text.
+    assert_eq!(rig.told.last().unwrap()["images"], 1);
+    let entry = message_entry(MessageId::from_u128(1));
+    assert_eq!(rig.chat.staged_image(&entry, 0), Some("up"));
+    let shown = rig.chat.talk.conversation.entry(&entry).unwrap();
+    let EntryContent::User(message) = &shown.content else {
+        unreachable!()
+    };
+    assert!(
+        matches!(&message.parts[1], MessagePart::Image(image) if image.id == format!("{entry}:0"))
+    );
+    rig.begin(1);
+    assert!(rig.dropped.is_empty());
+    rig.finish(1, "completed");
+    assert_eq!(rig.dropped, ["up"]);
+}
+
+#[test]
+fn condrs_own_commands_never_reach_the_agent() {
+    let mut rig = Rig::running();
+    rig.send(1, "/model opus").unwrap();
+    rig.send(2, "/effort high").unwrap();
+    assert!(rig.given().is_empty());
+    assert_eq!(rig.told.last().unwrap()["effort"], "high");
+    assert_eq!(rig.chat.content().model.as_deref(), Some("opus"));
+    let waited = rig.chat.waited(MessageId::from_u128(1)).unwrap().unwrap();
+    assert!(
+        matches!(waited, ChatWaited::Ended { turn, .. } if turn.outcome == TurnOutcome::Completed)
+    );
+    assert_eq!(kind_of(rig.send(3, "/model ")), kind::INVALID_MESSAGE);
+}
+
+#[test]
+fn clear_starts_a_conversation_of_its_own_after_the_turn_and_keeps_the_queue() {
+    let mut rig = Rig::running();
+    rig.send(1, "one").unwrap();
+    rig.begin(1);
+    rig.send(2, "/clear").unwrap();
+    rig.send(3, "fresh").unwrap();
+    assert_eq!(rig.ends, 0);
+    rig.finish(1, "completed");
+    assert_eq!(rig.ends, 1);
+    assert_eq!(rig.chat.session(), None);
+    assert_eq!(rig.chat.talk.conversation.entries().count(), 0);
+    // The next process waits for the old one's end.
+    assert!(rig.jobs.is_empty());
+    rig.chat.ended(rig.chat.generation());
+    rig.start();
+    rig.say(json!({"type": "ready"}));
+    assert_eq!(rig.given(), ["one", "fresh"]);
+    assert!(!rig.rows.contains_key(&MessageId::from_u128(1)));
+}
+
+#[test]
+fn the_first_answer_to_a_request_counts_and_says_who_gave_it() {
+    let mut rig = Rig::running();
+    rig.send(1, "one").unwrap();
+    rig.begin(1);
+    rig.say(json!({"type": "asks", "id": "r1", "turn": "t1", "input": "cargo test"}));
+    rig.say(json!({"type": "asks", "id": "r2", "turn": "t1", "input": "rm -r x"}));
+    assert_eq!(
+        rig.state(),
+        (AgentState::Blocked, Some("Bash: cargo test (+1)".into()))
+    );
+    let waited = rig.chat.waited(MessageId::from_u128(1)).unwrap().unwrap();
+    assert!(matches!(waited, ChatWaited::Blocked { requests } if requests.len() == 2));
+    let request = EntryId::new("r1");
+    let answered = |rig: &mut Rig, answer, by| {
+        let answered = rig.chat.answer(&EntryId::new("r1"), answer, by);
+        rig.settle();
+        answered
+    };
+    answered(&mut rig, RequestAnswer::Allow, agent("dev-1")).unwrap();
+    let deny = RequestAnswer::Deny { reason: None };
+    let late = answered(&mut rig, deny, user());
+    assert_eq!(kind_of(late), kind::REQUEST_CLOSED);
+    let answers = rig.told.iter().filter(|line| line["type"] == "answer");
+    assert_eq!(answers.count(), 1);
+    let entry = rig.chat.talk.conversation.entry(&request).unwrap();
+    assert_eq!(
+        entry.request().unwrap().state,
+        RequestState::Answered {
+            outcome: RequestOutcome::Allowed,
+            by: Some(agent("dev-1")),
+            text: String::new(),
+        }
+    );
+    // The Turn's end closes the one that still waits.
+    rig.finish(1, "completed");
+    let entry = rig
+        .chat
+        .talk
+        .conversation
+        .entry(&EntryId::new("r2"))
+        .unwrap();
+    assert_eq!(entry.request().unwrap().state, RequestState::Withdrawn);
+    assert_eq!(rig.state(), (AgentState::Done, None));
+}
+
+#[test]
+fn a_request_that_holds_nothing_is_passed_over_by_a_message_and_outlives_its_process() {
+    let mut rig = Rig::running();
+    rig.send(1, "plan it").unwrap();
+    rig.begin(1);
+    rig.finish(1, "completed");
+    rig.say(json!({"type": "asks", "id": "r1", "input": "x", "blocking": false}));
+    assert_eq!(rig.state().0, AgentState::Blocked);
+    rig.after(3600);
+    assert_eq!(rig.ends, 1, "it does not keep the process");
+    rig.chat.ended(rig.chat.generation());
+    rig.settle();
+    assert_eq!(rig.state().0, AgentState::Blocked);
+    rig.send(2, "never mind").unwrap();
+    rig.start();
+    rig.say(json!({"type": "ready"}));
+    assert_eq!(rig.given(), ["plan it", "never mind"]);
+    let late = rig
+        .chat
+        .answer(&EntryId::new("r1"), RequestAnswer::Allow, user());
+    assert_eq!(kind_of(late), kind::REQUEST_CLOSED);
+}
+
+#[test]
+fn an_idle_process_ends_after_an_hour_and_the_next_message_starts_it_again() {
+    let mut rig = Rig::running();
+    rig.send(1, "one").unwrap();
+    rig.begin(1);
+    rig.after(2 * 3600);
+    assert_eq!(rig.ends, 0, "a Turn is never stopped for its length");
+    rig.finish(1, "completed");
+    rig.say(json!({"type": "background", "on": true}));
+    rig.after(2 * 3600);
+    assert_eq!(rig.ends, 0);
+    rig.say(json!({"type": "background", "on": false}));
+    rig.after(3599);
+    assert_eq!(rig.ends, 0);
+    rig.after(1);
+    assert_eq!(rig.ends, 1);
+    rig.chat.ended(rig.chat.generation());
+    rig.settle();
+    // Its row stays, and its conversation.
+    assert_eq!(rig.state(), (AgentState::Done, None));
+    rig.send(2, "two").unwrap();
+    assert_eq!(
+        rig.jobs[0].start.conversation,
+        Which::Resume("s1".to_owned())
+    );
+    assert!(!rig.jobs[0].start.load);
+}
+
+#[test]
+fn no_handshake_in_time_is_a_problem_that_keeps_the_messages() {
+    let mut rig = Rig::new(None);
+    rig.send(1, "one").unwrap();
+    rig.start();
+    rig.after(29);
+    assert_eq!(rig.ends, 0);
+    rig.after(1);
+    assert_eq!(rig.ends, 1);
+    rig.chat.ended(rig.chat.generation());
+    rig.settle();
+    assert_eq!(rig.state().0, AgentState::Error);
+    assert_eq!(rig.chat.queued(), 1);
+    assert!(rig.jobs.is_empty(), "nothing is tried again by itself");
+    rig.chat.go_on(Origin::Desktop).unwrap();
+    rig.start();
+    rig.say(json!({"type": "ready"}));
+    assert_eq!(rig.given(), ["one"]);
+}
+
+#[test]
+fn a_message_without_any_response_fails_and_is_looked_up() {
+    let mut rig = Rig::running();
+    rig.send(1, "one").unwrap();
+    rig.after(90);
+    assert_eq!(rig.ends, 1);
+    rig.chat.ended(rig.chat.generation());
+    rig.settle();
+    assert_eq!(rig.look_ups, 1);
+    rig.chat.looked_up(&RecordRead::Whole, &HashSet::new());
+    rig.settle();
+    assert_eq!(rig.chat.queued(), 1, "it never reached the Agent");
+    assert_eq!(rig.chat.paused(), Some(PauseReason::TurnFailed));
+}
+
+#[test]
+fn a_message_its_process_died_with_goes_back_is_delivered_or_is_unconfirmed() {
+    let lost = || {
+        let mut rig = Rig::running();
+        rig.send(1, "one").unwrap();
+        rig.send(2, "two").unwrap();
+        rig.chat.exited(rig.chat.generation(), "killed\n");
+        rig.settle();
+        rig
+    };
+    let id = MessageId::from_u128(1);
+    let mut rig = lost();
+    rig.chat.looked_up(&RecordRead::Whole, &HashSet::new());
+    rig.settle();
+    assert_eq!(
+        rig.chat.sent(id).unwrap().unwrap(),
+        ChatSent::Queued { ahead: 0 }
+    );
+    assert_eq!(rig.chat.paused(), Some(PauseReason::ProcessLost));
+
+    let mut rig = lost();
+    rig.chat.looked_up(&RecordRead::Whole, &HashSet::from([id]));
+    rig.settle();
+    assert_eq!(rig.chat.queued(), 1);
+    assert_eq!(rig.turn(1).outcome, TurnOutcome::Lost);
+    assert_eq!(rig.state(), (AgentState::Error, Some("killed".into())));
+
+    let mut rig = lost();
+    let unreadable = RecordRead::Unreadable("no".into());
+    rig.chat.looked_up(&unreadable, &HashSet::new());
+    rig.settle();
+    let marked = |rig: &Rig| {
+        let entry = rig
+            .chat
+            .talk
+            .conversation
+            .entry(&message_entry(id))
+            .unwrap();
+        matches!(&entry.content, EntryContent::User(message) if message.unconfirmed)
+    };
+    assert!(marked(&rig));
+    assert_eq!(rig.chat.queued(), 1, "it is not sent again by itself");
+    // Send again is a message of its own, which the CLI cannot take for the old one.
+    rig.chat.resend(id).unwrap();
+    rig.start();
+    rig.say(json!({"type": "ready"}));
+    assert!(!marked(&rig));
+    assert_eq!(rig.given(), ["one", "one"]);
+    assert_ne!(rig.told.last().unwrap()["id"], id.to_string());
+}
+
+#[test]
+fn a_process_lost_between_turns_is_one_line_and_no_error() {
+    let mut rig = Rig::running();
+    rig.send(1, "one").unwrap();
+    rig.begin(1);
+    rig.finish(1, "completed");
+    rig.chat.exited(rig.chat.generation(), "");
+    rig.settle();
+    assert_eq!(rig.state(), (AgentState::Done, None));
+    let entries = &mut rig.chat.talk.conversation.entries();
+    assert!(matches!(
+        &entries.next_back().unwrap().content,
+        EntryContent::Marker(marker) if marker.kind == MarkerKind::ProcessLost
+    ));
+}
+
+#[test]
+fn a_turn_cut_by_a_restart_is_lost_and_nothing_goes_on_by_itself() {
+    let id = MessageId::from_u128(1);
+    let row = |state, position, text: &str| MessageRow {
+        state,
+        position,
+        queued_at: 5,
+        sender: agent("dev-1"),
+        parts: Some(vec![MessagePart::Text(text.into())]),
+    };
+    let mut rig = Rig::new(Some("s1"));
+    let turn = Some(("t1".to_owned(), Some(id)));
+    let messages = vec![
+        (
+            id,
+            MessageRow {
+                parts: None,
+                ..row(MessageState::Delivered, 0, "")
+            },
+        ),
+        (MessageId::from_u128(2), row(MessageState::Queued, 1, "two")),
+    ];
+    rig.chat.restore(turn, messages, Vec::new());
+    rig.settle();
+    assert_eq!(rig.state().0, AgentState::Error);
+    assert_eq!(rig.chat.paused(), Some(PauseReason::ServerRestarted));
+    assert!(
+        rig.jobs.is_empty(),
+        "nothing starts before someone opens it"
+    );
+
+    rig.chat.wake();
+    let record = vec![
+        Event::TurnStarted {
+            id: TurnId::new("t1"),
+            message: Some(id),
+            at: Some(7),
+        },
+        Event::TurnEnded {
+            id: TurnId::new("t1"),
+            outcome: TurnOutcome::Unknown,
+            detail: None,
+            at: None,
+        },
+    ];
+    rig.start_with(record, RecordRead::Whole);
+    rig.say(json!({"type": "ready"}));
+    let turn = rig.turn(1);
+    assert_eq!(
+        (turn.outcome, turn.cut_by_restart),
+        (TurnOutcome::Lost, true)
+    );
+    assert_eq!(turn.sender, Some(agent("dev-1")));
+    assert!(rig.given().is_empty());
+    rig.chat.go_on(Origin::Desktop).unwrap();
+    rig.settle();
+    assert_eq!(rig.given(), ["Continue from where you left off."]);
+    assert_eq!(rig.chat.queued(), 1);
+}
+
+#[test]
+fn a_message_caught_by_a_restart_is_told_from_the_record() {
+    let restored = |record: Vec<Event>, read| {
+        let mut rig = Rig::new(Some("s1"));
+        let row = MessageRow {
+            state: MessageState::Sent,
+            position: 0,
+            queued_at: 5,
+            sender: user(),
+            parts: Some(vec![MessagePart::Text("one".into())]),
+        };
+        rig.chat
+            .restore(None, vec![(MessageId::from_u128(1), row)], Vec::new());
+        rig.chat.wake();
+        rig.start_with(record, read);
+        rig.say(json!({"type": "ready"}));
+        assert!(rig.given().is_empty());
+        rig
+    };
+    let rig = restored(Vec::new(), RecordRead::Whole);
+    assert_eq!(rig.chat.paused(), Some(PauseReason::ServerRestarted));
+    assert_eq!(rig.chat.queued(), 1);
+    assert_eq!(rig.state(), (AgentState::Idle, None), "no Turn was cut off");
+
+    let rig = restored(Vec::new(), RecordRead::Unreadable("newer".into()));
+    assert_eq!(rig.chat.queued(), 0);
+    assert_eq!(
+        rig.chat.talk.conversation.state().history,
+        ChatHistory::Unreadable("newer".into())
+    );
+    assert_eq!(
+        rig.rows[&MessageId::from_u128(1)].state,
+        MessageState::Unconfirmed
+    );
+
+    let id = Some(MessageId::from_u128(1));
+    let started = Event::TurnStarted {
+        id: TurnId::new("t1"),
+        message: id,
+        at: None,
+    };
+    let rig = restored(vec![started], RecordRead::Whole);
+    assert_eq!(rig.chat.queued(), 0);
+    assert_eq!(rig.turn(1).outcome, TurnOutcome::Lost);
+    assert_eq!(rig.state().0, AgentState::Error);
+}
+
+#[test]
+fn a_message_of_a_conversation_the_server_never_learned_of_is_unconfirmed() {
+    let mut rig = Rig::new(None);
+    let row = MessageRow {
+        state: MessageState::Sent,
+        position: 0,
+        queued_at: 5,
+        sender: user(),
+        parts: Some(vec![MessagePart::Text("one".into())]),
+    };
+    let id = MessageId::from_u128(1);
+    rig.chat.restore(None, vec![(id, row)], Vec::new());
+    rig.settle();
+    assert_eq!(rig.rows[&id].state, MessageState::Unconfirmed);
+    let shown = rig.chat.talk.conversation.entry(&message_entry(id));
+    assert!(shown.is_some());
+}
+
+#[test]
+fn a_conversation_the_cli_no_longer_has_starts_nothing_but_a_new_one() {
+    let mut rig = Rig::new(Some("s1"));
+    rig.send(1, "one").unwrap();
+    rig.start_with(Vec::new(), RecordRead::Gone);
+    assert_eq!(
+        rig.chat.problem().unwrap().kind,
+        ChatProblemKind::ConversationGone
+    );
+    rig.send(2, "two").unwrap();
+    assert!(rig.jobs.is_empty());
+    assert_eq!(rig.chat.queued(), 2);
+    rig.send(3, "/clear").unwrap();
+    assert!(matches!(rig.jobs[0].start.conversation, Which::New(_)));
+    assert_eq!(rig.chat.queued(), 2, "they wait for the new one");
+}
+
+#[test]
+fn a_conversation_only_its_process_can_tell_is_there_before_anything_goes() {
+    let mut rig = Rig::new(Some("s1"));
+    rig.send(1, "one").unwrap();
+    rig.start_with(Vec::new(), RecordRead::AskProcess);
+    rig.after(20);
+    rig.say(json!({"type": "says", "id": "a1", "text": "of before"}));
+    rig.after(20);
+    assert_eq!(rig.ends, 0, "it is still telling");
+    assert_eq!(rig.chat.talk.conversation.entries().count(), 0);
+    rig.say(json!({"type": "loaded"}));
+    rig.say(json!({"type": "ready"}));
+    let entries = rig.chat.talk.conversation.entries();
+    let ids: Vec<&str> = entries.map(|entry| entry.id.as_str()).collect();
+    let sent = MessageId::from_u128(1).to_string();
+    assert_eq!(ids, ["a1", &sent]);
+}
+
+#[test]
+fn a_chat_nobody_looks_at_frees_its_entries_and_reads_them_again() {
+    let mut rig = Rig::running();
+    rig.send(1, "one").unwrap();
+    rig.begin(1);
+    rig.finish(1, "completed");
+    rig.chat.free();
+    assert!(rig.chat.is_loaded(), "its process runs");
+    rig.after(3600);
+    rig.chat.ended(rig.chat.generation());
+    let before = rig.chat.talk.conversation.epoch();
+    rig.chat.free();
+    rig.settle();
+    assert_eq!(rig.chat.talk.conversation.entries().count(), 0);
+    assert_eq!(rig.state(), (AgentState::Done, None));
+    rig.chat.load();
+    rig.settle();
+    assert!(rig.jobs[0].start.load && !rig.jobs[0].run);
+    assert!(rig.jobs[0].epoch > before, "what a Client has is void");
+}
+
+#[test]
+fn a_folder_its_own_process_asks_about_waits_for_the_word() {
+    let mut rig = Rig::new(None);
+    rig.send(1, "one").unwrap();
+    rig.start();
+    rig.say(json!({"type": "untrusted"}));
+    rig.after(3600);
+    assert_eq!(rig.ends, 0);
+    assert_eq!(rig.state().0, AgentState::Blocked);
+    let refused = rig.chat.go_on(Origin::Desktop);
+    assert_eq!(kind_of(refused), kind::FOLDER_NOT_TRUSTED);
+    rig.chat.trust();
+    rig.settle();
+    assert_eq!(rig.told.last().unwrap()["type"], "trust");
+    rig.say(json!({"type": "ready"}));
+    assert_eq!(rig.given(), ["one"]);
+}
+
+#[test]
+fn an_adapter_that_panics_ends_its_own_chat() {
+    let mut rig = Rig::running();
+    rig.send(1, "one").unwrap();
+    rig.begin(1);
+    rig.say(json!({"type": "panics"}));
+    assert_eq!(rig.ends, 1);
+    assert_eq!(rig.state().0, AgentState::Error);
+    assert_eq!(rig.turn(1).outcome, TurnOutcome::Lost);
+}
+
+#[test]
+fn a_changed_setting_follows_the_agent_only_once_it_took_it() {
+    let mut rig = Rig::running();
+    let mode = |mode: &str| Settings {
+        mode: Some(mode.into()),
+        ..Settings::default()
+    };
+    // The CLI's own choice is not this Chat's.
+    rig.say(json!({"type": "settings", "mode": "default"}));
+    assert_eq!(rig.chat.content().mode, None);
+    rig.chat.set(mode("plan")).unwrap();
+    rig.settle();
+    rig.say(json!({"type": "settings", "mode": "default"}));
+    assert_eq!(rig.chat.content().mode.as_deref(), Some("plan"));
+    rig.say(json!({"type": "settings", "mode": "plan"}));
+    // An approved plan leaves the mode by itself.
+    rig.say(json!({"type": "settings", "mode": "edits"}));
+    assert_eq!(rig.chat.content().mode.as_deref(), Some("edits"));
+}
+
+#[test]
+fn an_agent_is_chosen_until_the_first_message() {
+    let mut rig = Rig::running();
+    rig.chat.set_agent(AgentKind::Codex).unwrap();
+    rig.settle();
+    assert_eq!(rig.ends, 1);
+    rig.chat.ended(rig.chat.generation());
+    rig.start();
+    rig.say(json!({"type": "ready"}));
+    rig.send(1, "one").unwrap();
+    assert_eq!(
+        kind_of(rig.chat.set_agent(AgentKind::Claude)),
+        kind::INVALID
+    );
+    assert_eq!(rig.chat.agent(), AgentKind::Codex);
+}
+
+#[test]
+fn a_chat_that_gives_way_stops_and_reads_again_what_was_said_elsewhere() {
+    let mut rig = Rig::running();
+    rig.send(1, "one").unwrap();
+    rig.begin(1);
+    let problem = ChatProblem {
+        pane: Some(condr_core::PaneId::from_u64(9)),
+        ..ChatProblem::new(ChatProblemKind::HeldElsewhere, "")
+    };
+    rig.chat.give_way(problem);
+    rig.settle();
+    assert_eq!(rig.ends, 1);
+    rig.chat.ended(rig.chat.generation());
+    rig.send(2, "two").unwrap();
+    assert!(rig.jobs.is_empty(), "the other Pane has it");
+    rig.chat.take_again();
+    rig.settle();
+    assert!(rig.jobs[0].start.load);
+}

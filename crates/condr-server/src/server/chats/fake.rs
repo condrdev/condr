@@ -1,0 +1,270 @@
+//! An agent CLI of the tests' own, for the rules and for a real child process: it speaks
+//! lines of JSON that name an [`Event`] each, and is told what an [`Adapter`] is asked.
+
+use super::adapter::{
+    Adapter, Conversation, Event, Message, Output, Part, Protocol, RecordRead, Settings, Start,
+};
+use condr_core::AgentSpec;
+use condr_core::chat::{
+    ChatAbilities, ChatCommand, ChatOffer, ChatProblem, ChatProblemKind, Entry, EntryContent,
+    EntryId, EntryStatus, OptionMeaning, RequestAnswer, RequestContent, RequestKind, RequestOption,
+    RequestState, ToolCategory, TurnId, TurnOutcome,
+};
+use condr_core::protocol::PastConversation;
+use serde_json::{Value, json};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+/// What the CLI keeps on the disk, as a test sets it.
+#[derive(Default)]
+pub(in crate::server) struct Fake {
+    pub(in crate::server) disk: Mutex<Disk>,
+}
+
+pub(in crate::server) struct Disk {
+    pub(in crate::server) trusted: Option<bool>,
+    pub(in crate::server) consents: Vec<PathBuf>,
+    pub(in crate::server) holder: Option<u32>,
+    pub(in crate::server) record: (Vec<Event>, RecordRead),
+    /// How often it was read.
+    pub(in crate::server) reads: usize,
+    pub(in crate::server) conversations: Result<Vec<PastConversation>, String>,
+    pub(in crate::server) image: Option<(String, Vec<u8>)>,
+}
+
+impl Default for Disk {
+    fn default() -> Self {
+        Self {
+            trusted: Some(true),
+            consents: Vec::new(),
+            holder: None,
+            record: (Vec::new(), RecordRead::Whole),
+            reads: 0,
+            conversations: Ok(Vec::new()),
+            image: None,
+        }
+    }
+}
+
+impl Fake {
+    pub(in crate::server) fn leak() -> &'static Self {
+        Box::leak(Box::default())
+    }
+}
+
+impl Protocol for Fake {
+    fn trusted(&self, _: &Path) -> io::Result<Option<bool>> {
+        Ok(self.disk.lock().unwrap().trusted)
+    }
+
+    fn trust(&self, directory: &Path) -> io::Result<()> {
+        let mut disk = self.disk.lock().unwrap();
+        disk.trusted = Some(true);
+        disk.consents.push(directory.to_owned());
+        Ok(())
+    }
+
+    fn holder(&self, _: &str) -> Option<u32> {
+        self.disk.lock().unwrap().holder
+    }
+
+    fn record(&self, _: &Path, _: &str, each: &mut dyn FnMut(Event)) -> RecordRead {
+        let mut disk = self.disk.lock().unwrap();
+        disk.reads += 1;
+        disk.record.0.iter().cloned().for_each(each);
+        disk.record.1.clone()
+    }
+
+    fn conversations(&self, folder: Option<&Path>) -> Result<Vec<PastConversation>, String> {
+        let mut all = self.disk.lock().unwrap().conversations.clone()?;
+        all.retain(|past| folder.is_none_or(|folder| past.folder.starts_with(folder)));
+        Ok(all)
+    }
+
+    fn image(
+        &self,
+        _: &Path,
+        _: &str,
+        _: &EntryId,
+        _: usize,
+    ) -> io::Result<Option<(String, Vec<u8>)>> {
+        Ok(self.disk.lock().unwrap().image.clone())
+    }
+
+    fn adapter(&self, _: &'static AgentSpec, start: Start) -> Box<dyn Adapter> {
+        Box::new(FakeAdapter(start))
+    }
+}
+
+pub(super) struct FakeAdapter(pub(super) Start);
+
+impl Adapter for FakeAdapter {
+    fn command(&self) -> (Vec<String>, Vec<(String, String)>) {
+        (Vec::new(), vec![("FAKE_AGENT".into(), "1".into())])
+    }
+
+    fn begin(&mut self, out: &mut Output) {
+        let conversation = match &self.0.conversation {
+            Conversation::New(id) => json!({"new": id}),
+            Conversation::Resume(id) => json!({"resume": id}),
+        };
+        out.line(&json!({"type": "hello", "conversation": conversation, "load": self.0.load}));
+    }
+
+    fn receive(&mut self, line: Value, out: &mut Output) {
+        let text = |key: &str| line[key].as_str().unwrap_or_default().to_owned();
+        let message = || line["message"].as_str().and_then(|id| id.parse().ok());
+        let turn = || TurnId::new(text("turn"));
+        let entry = |content, status| {
+            Box::new(Entry {
+                id: EntryId::new(text("id")),
+                order: 0,
+                turn: line["turn"].as_str().map(TurnId::new),
+                parent: None,
+                at: Some(1),
+                ended_at: None,
+                status,
+                summary: String::new(),
+                cut: None,
+                content,
+            })
+        };
+        out.event(match line["type"].as_str().unwrap_or_default() {
+            "ready" => Event::Ready,
+            "loaded" => Event::Loaded,
+            "session" => Event::Session(text("id")),
+            "title" => Event::Title(text("title")),
+            "offer" => Event::Offer(offer()),
+            "settings" => Event::Settings(Settings {
+                mode: line["mode"].as_str().map(Into::into),
+                model: line["model"].as_str().map(Into::into),
+                effort: line["effort"].as_str().map(Into::into),
+            }),
+            "started" => Event::TurnStarted {
+                id: turn(),
+                message: message(),
+                at: None,
+            },
+            "ended" => Event::TurnEnded {
+                id: turn(),
+                outcome: match line["outcome"].as_str() {
+                    Some("interrupted") => TurnOutcome::Interrupted,
+                    Some("failed") => TurnOutcome::Failed,
+                    _ => TurnOutcome::Completed,
+                },
+                detail: line["detail"].as_str().map(Into::into),
+                at: None,
+            },
+            "says" => Event::Put(entry(
+                EntryContent::Answer { text: text("text") },
+                EntryStatus::Running,
+            )),
+            "more" => Event::Append {
+                id: EntryId::new(text("id")),
+                text: text("text"),
+            },
+            "asks" => Event::Put(entry(
+                EntryContent::Request(asks(&text("input"), line["blocking"] != json!(false))),
+                EntryStatus::Running,
+            )),
+            "undelivered" => Event::Undelivered(message().unwrap()),
+            "background" => Event::Background(line["on"] == json!(true)),
+            "untrusted" => Event::Problem(ChatProblem::new(ChatProblemKind::FolderNotTrusted, "")),
+            "signed_out" => Event::Problem(ChatProblem::new(ChatProblemKind::NotSignedIn, "")),
+            "panics" => panic!("the adapter's own"),
+            _ => return,
+        });
+    }
+
+    fn send(&mut self, message: Message, steer: bool, out: &mut Output) {
+        let images = |part: &&Part| matches!(part, Part::Image { .. });
+        let text = message.parts.iter().map(|part| match part {
+            Part::Text(text) => text.clone(),
+            Part::File { path, .. } => format!("@{path}"),
+            Part::Image { .. } => String::new(),
+        });
+        out.line(&json!({
+            "type": "message",
+            "id": message.id.to_string(),
+            "text": text.collect::<String>(),
+            "images": message.parts.iter().take_while(images).count(),
+            "steer": steer,
+        }));
+    }
+
+    fn interrupt(&mut self, out: &mut Output) {
+        out.line(&json!({"type": "interrupt"}));
+    }
+
+    fn answer(&mut self, request: &EntryId, answer: &RequestAnswer, out: &mut Output) {
+        let answer = match answer {
+            RequestAnswer::Allow => "allow",
+            RequestAnswer::Deny { .. } => "deny",
+            RequestAnswer::Option { id, .. } => id,
+            RequestAnswer::Answers(_) => "answers",
+        };
+        out.line(&json!({"type": "answer", "id": request.as_str(), "answer": answer}));
+    }
+
+    fn change(&mut self, settings: &Settings, out: &mut Output) {
+        out.line(&json!({
+            "type": "change",
+            "mode": settings.mode,
+            "model": settings.model,
+            "effort": settings.effort,
+        }));
+    }
+
+    fn trust(&mut self, out: &mut Output) {
+        out.line(&json!({"type": "trust"}));
+    }
+
+    fn ended(&mut self, stderr: &str) -> Option<ChatProblem> {
+        stderr
+            .contains("signed out")
+            .then(|| ChatProblem::new(ChatProblemKind::NotSignedIn, stderr.trim()))
+    }
+}
+
+fn offer() -> ChatOffer {
+    ChatOffer {
+        abilities: ChatAbilities {
+            steer: true,
+            ..ChatAbilities::default()
+        },
+        commands: vec![ChatCommand {
+            name: "compact".into(),
+            description: None,
+            hint: None,
+        }],
+        ..ChatOffer::default()
+    }
+}
+
+fn asks(input: &str, blocking: bool) -> RequestContent {
+    let option = |id: &str, meaning| RequestOption {
+        id: id.into(),
+        label: Some(id.into()),
+        meaning,
+        rule: None,
+    };
+    RequestContent {
+        kind: RequestKind::Permission {
+            category: ToolCategory::Run,
+            tool: "Bash".into(),
+            title: String::new(),
+            reason: None,
+            input: input.into(),
+            diffs: Vec::new(),
+            call: None,
+        },
+        options: vec![
+            option("yes", OptionMeaning::AllowOnce),
+            option("always", OptionMeaning::AllowAlways),
+            option("no", OptionMeaning::DenyOnce),
+        ],
+        state: RequestState::Waiting,
+        blocking,
+    }
+}

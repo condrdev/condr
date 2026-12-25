@@ -2,6 +2,11 @@
 //! through the agent CLI's own structured protocol.
 
 pub(super) mod adapter;
+mod chat;
 mod claude;
 mod codex;
 pub(super) mod conversation;
+#[cfg(test)]
+pub(super) mod fake;
+mod requests;
+mod talk;
