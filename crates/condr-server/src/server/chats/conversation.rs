@@ -305,12 +305,17 @@ impl Conversation {
         self.trim();
     }
 
-    /// Lets the oldest Entries go, never the last.
+    /// Lets the oldest Entries go, never the last, nor a Request someone still has to answer.
     fn trim(&mut self) {
-        while self.bytes > self.limit && self.entries.len() > 1 {
-            let Some((_, held)) = self.entries.pop_first() else {
-                return;
-            };
+        let last = self.entries.keys().next_back().copied();
+        let may_go = |(order, held): &(&i64, &Held)| {
+            let waits = held.entry.request().is_some_and(RequestContent::is_waiting);
+            Some(**order) != last && !waits
+        };
+        while self.bytes > self.limit
+            && let Some((&order, _)) = self.entries.iter().find(may_go)
+        {
+            let held = self.entries.remove(&order).expect("just found");
             self.bytes -= held.bytes;
             self.orders.remove(&held.entry.id);
             self.dropped = true;
@@ -973,5 +978,30 @@ mod tests {
         assert_eq!(conversation.entries().count(), 4);
         assert_eq!(conversation.turns().count(), 4);
         assert!(conversation.entry(&EntryId::new("e0")).is_none());
+    }
+
+    #[test]
+    fn a_request_that_waits_stays_whatever_follows_it() {
+        let mut conversation = Conversation::new(1);
+        conversation.limit = 10_000;
+        conversation.put(plan("p", "do it".into()));
+        let more = |conversation: &mut Conversation, name: &str| {
+            for index in 0..10 {
+                let text = "x".repeat(2000);
+                conversation.put(answer(&format!("{name}{index}"), "t", &text));
+            }
+        };
+        more(&mut conversation, "a");
+        let id = EntryId::new("p");
+        assert!(conversation.whole_request(&id).is_some());
+        assert_eq!(conversation.entries().count(), 5);
+        assert!(conversation.bytes <= conversation.limit);
+        conversation.edit(&id, |entry| {
+            if let EntryContent::Request(request) = &mut entry.content {
+                request.state = RequestState::Withdrawn;
+            }
+        });
+        more(&mut conversation, "b");
+        assert!(conversation.entry(&id).is_none(), "it no longer waits");
     }
 }
