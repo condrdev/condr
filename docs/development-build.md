@@ -60,7 +60,7 @@ cwd 上报只对已知 shell 注入：Unix 上的 bash（wrapper rcfile）和 Wi
 
 ### 两个二进制
 
-- `condr`：Server 和命令行。`condr server start|restart|status|stop|run` 管理 Server；`condr workspace …`、`condr tab …`、`condr pane …` 从 Pane 内改 Session 结构、读终端文本（`pane read`，直接打纯文本）和向终端输入（`pane run` / `send-text` / `send-keys`）；`condr agent available|list|start|prompt|wait` 探测、启动和编排 agent。成功打 JSON 到 stdout，失败 `{"error":{"code","message"}}` 到 stderr 并退出 1，用法错误退出 2；`--help` 列出子命令。编排能力全部在 Server，所以 CLI 和 Server 是同一个二进制，无头 Linux 只需部署这一个文件。
+- `condr`：Server 和命令行。`condr server start|restart|status|stop|run` 管理 Server；`condr workspace …`、`condr tab …`、`condr pane …` 从 Pane 内改 Session 结构、读终端文本（`pane read`，直接打纯文本）和向终端输入（`pane run` / `send-text` / `send-keys`）；`condr agent available|list|start|prompt|wait` 探测、启动和编排 agent，`agent read|requests|answer|interrupt|continue|set|sessions` 用于 Chat。成功打 JSON 到 stdout，失败 `{"error":{"code","message"}}` 到 stderr 并退出 1，用法错误退出 2；`--help` 列出子命令。编排能力全部在 Server，所以 CLI 和 Server 是同一个二进制，无头 Linux 只需部署这一个文件。
 - `condr-gui`：GUI，只是 Server 的一个 client。它发现已有的本地 Server，或者用同目录下的 `condr server run` 启动一个。
 
 三个平台一致。Windows 上 `condr-gui.exe` 是 GUI 子系统程序，双击不出现控制台；`condr.exe` 是普通控制台程序。安装器和快捷方式负责把 GUI 以 Condr 的名字露给用户。
@@ -91,7 +91,14 @@ condr agent start worker --kind codex --pane 2 -- --model gpt-5
 condr agent list
 condr agent prompt worker "检查当前改动" --wait --timeout 120000
 condr agent wait worker --until idle --until blocked --timeout 120000
+
+condr agent start dev --kind claude --pane 3 --chat
+condr agent prompt dev "检查当前改动" --wait
+condr agent requests dev
+condr agent answer dev <request id> --allow
 ```
+
+`--chat` 让 Chat 取代空闲 shell，Pane 不变（[ADR 0115](adr/0115-a-chat-drives-an-agent-cli-through-its-structured-protocol.md)）；`task start` 和 `worktree create --agent` 也有它。向 Chat 发消息时，空闲就送达，忙时排队，输出带消息 id；`--wait` 等的是这条消息自己的 Turn，返回结果和回答，Agent 有 Request 时返回 `blocked` 和完整的 Request。`agent list` 的 `chat` 在终端里是 `null`。终端里的 Agent 遇到只属于 Chat 的命令报 `agent_not_chat`，`pane read` 和 `pane send-*` 遇到 Chat 报 `pane_not_terminal` 并指出该用的命令；Server 不认识 Chat 时，这些命令和 `--chat`、`--resume` 不发送请求，直接报 `feature_unavailable`。
 
 `condr-core::agent_discovery` 独立于 Pane 的进程/状态检测，按 Server 当前 PATH 查找 10 种已知 agent 的原生 CLI，返回类型和可执行文件的绝对路径；命令名取自每种 Agent 规格里的 `executable`，例如 `cursor-agent` 和 `agy`。Unix 检查文件执行位，Windows 查找 `.exe` / `.cmd` / `.bat` / `.ps1`；保留 symlink/shim 路径。每次查询重新扫描，不运行 CLI、不调用 `--version`、不安装 hook，也不搜索 PATH 外的安装目录或 shell alias。通过 TCP 连接时探测的仍是目标 Server。找到文件不代表已登录或 hook 已配置。Pi、OMP、Antigravity CLI、官方 Grok Build、Cursor CLI、GitHub Copilot CLI 已有 hook 安装入口；Kimi 仅识别（ADR 0035），Settings 显示 Recognition only，原生事件无法区分主任务和子 agent 的完成。版本、配置与测试范围见 [新增 Agent hooks 调查](research/additional-agent-hooks.md)。
 
