@@ -218,6 +218,11 @@ impl AgentDetector {
         if agent != event.agent {
             return AgentPublish::Nothing;
         }
+        // Codex's shared server runs the hooks of every terminal it serves below the one that
+        // first needed it. They only run in a Turn, and here there is none (ADR 0115).
+        if agent.spec().start_flag.is_some() && self.program_status && state.at_prompt() {
+            return AgentPublish::Nothing;
+        }
         if agent.spec().hooks().is_some_and(|hooks| hooks.prompt_ids) {
             match event.event {
                 AgentEventKind::SessionStart => self.prompt_id = None,

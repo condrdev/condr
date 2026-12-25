@@ -650,6 +650,32 @@ fn report(state: ProgramState) -> ProgramStatus {
     }
 }
 
+/// The server Codex's terminals share runs all their hooks below the one that first needed
+/// it, and each names its own conversation (ADR 0115).
+#[test]
+fn a_codex_without_a_turn_does_not_take_another_terminals_conversation() {
+    let now = Instant::now();
+    let mut detector = AgentDetector::new();
+    detector.observe_process(ProcessProbeResult::Agent(AgentKind::Codex), now);
+    let hook =
+        |event, session: &str| AgentEvent::new(AgentKind::Codex, event, None, Some(session.into()));
+    let mut had = |state, event, session: &str| {
+        detector.observe_status(&report(state));
+        detector.observe_event(&hook(event, session));
+        detector.resume().flatten().map(|resume| resume.session_id)
+    };
+    let own = Some("own".to_owned());
+    assert_eq!(
+        had(ProgramState::Idle, AgentEventKind::PromptSubmit, "other"),
+        None
+    );
+    assert_eq!(
+        had(ProgramState::Working, AgentEventKind::PromptSubmit, "own"),
+        own
+    );
+    assert_eq!(had(ProgramState::Done, AgentEventKind::Stop, "other"), own);
+}
+
 #[test]
 fn program_status_reports_take_over_from_hooks_and_follow_their_lifetime() {
     let mut detector = AgentDetector::new();
