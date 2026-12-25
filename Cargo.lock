@@ -1550,6 +1550,7 @@ name = "condr-server"
 version = "0.3.6"
 dependencies = [
  "atomicwrites",
+ "base64 0.22.1",
  "clap",
  "condr-client",
  "condr-core",

@@ -211,7 +211,7 @@ pub(in crate::server) enum Event {
 /// The protocol a Chat of an Agent speaks.
 pub(in crate::server) fn protocol(protocol: ChatProtocol) -> &'static dyn Protocol {
     match protocol {
-        ChatProtocol::StreamJson => unimplemented!("Claude Code's adapter"),
+        ChatProtocol::StreamJson => &*super::claude::CLAUDE,
         ChatProtocol::AppServer => unimplemented!("Codex's adapter"),
     }
 }

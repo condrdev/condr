@@ -1,0 +1,86 @@
+//! Claude Code's `stream-json`, the protocol its Agent SDK speaks to it, and the files it
+//! keeps of a conversation (ADR 0115). The protocol has no specification: what a version of
+//! the CLI adds is passed over and named in the log, and what it asks that Condr does not
+//! know is refused at once.
+
+mod config;
+mod content;
+mod live;
+mod past;
+mod record;
+mod requests;
+#[cfg(test)]
+mod tests;
+mod tools;
+
+use super::adapter::{Adapter, Event, Protocol, RecordRead, Start};
+use condr_core::AgentSpec;
+use condr_core::chat::EntryId;
+use condr_core::protocol::PastConversation;
+use config::Home;
+use content::Tasks;
+use std::io;
+use std::path::Path;
+use std::sync::LazyLock;
+
+pub(super) static CLAUDE: LazyLock<Claude> = LazyLock::new(Claude::default);
+
+#[derive(Default)]
+pub(super) struct Claude {
+    /// A test's own; `None` is where the environment says.
+    home: Option<Home>,
+    tasks: Tasks,
+    past: past::Past,
+}
+
+impl Claude {
+    fn home(&self) -> io::Result<Home> {
+        self.home.clone().map_or_else(Home::from_environment, Ok)
+    }
+}
+
+impl Protocol for Claude {
+    fn trusted(&self, directory: &Path) -> io::Result<Option<bool>> {
+        self.home()?.trusted(directory).map(Some)
+    }
+
+    fn trust(&self, directory: &Path) -> io::Result<()> {
+        self.home()?.trust(directory)
+    }
+
+    fn holder(&self, session_id: &str) -> Option<u32> {
+        self.home().ok()?.holder(session_id)
+    }
+
+    fn record(
+        &self,
+        directory: &Path,
+        session_id: &str,
+        each: &mut dyn FnMut(Event),
+    ) -> RecordRead {
+        match self.home() {
+            Ok(home) => record::read(&home, directory, session_id, &self.tasks, each),
+            Err(error) => RecordRead::Unreadable(error.to_string()),
+        }
+    }
+
+    fn conversations(&self, folder: Option<&Path>) -> Result<Vec<PastConversation>, String> {
+        self.home()
+            .and_then(|home| self.past.list(&home.folder.join("projects"), folder))
+            .map_err(|error| error.to_string())
+    }
+
+    fn image(
+        &self,
+        _directory: &Path,
+        session_id: &str,
+        entry: &EntryId,
+        index: usize,
+    ) -> io::Result<Option<(String, Vec<u8>)>> {
+        record::image(&self.home()?, session_id, entry.as_str(), index)
+    }
+
+    fn adapter(&self, spec: &'static AgentSpec, start: Start) -> Box<dyn Adapter> {
+        Box::new(live::Live::new(spec, start, self.tasks.clone()))
+    }
+}

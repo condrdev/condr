@@ -1,0 +1,881 @@
+//! One Claude Code process speaking `stream-json` both ways (ADR 0115). What it is to read
+//! are user messages and the control protocol; what it writes are frames about the
+//! conversation, and requests that wait for an answer.
+
+use super::content::{self, Content, Place, Said, Tasks, either, text, time};
+use super::requests::{self, Waiting};
+use crate::server::chats::adapter::{
+    Adapter, Conversation, Event, Message, Output, Part, Settings, Start,
+};
+use condr_core::chat::{
+    ChatAbilities, ChatChoice, ChatCommand, ChatModel, ChatOffer, ChatProblem, ChatProblemKind,
+    ContextUse, EntryId, EntryStatus, MarkerKind, MessageId, RequestAnswer, RequestState, TurnId,
+    TurnOutcome,
+};
+use condr_core::{AgentSpec, ChatInterface};
+use serde_json::{Value, json};
+use std::collections::{HashMap, HashSet};
+
+/// The commands Condr carries out itself (`/clear`, `/model`, `/effort`), and one that the
+/// CLI refuses outside its terminal without saying so in `terminal_slash_commands`.
+const HIDDEN_COMMANDS: [&str; 4] = ["clear", "model", "effort", "fast"];
+
+pub(super) struct Live {
+    oldest: [u32; 3],
+    switches: bool,
+    start: Start,
+    content: Content,
+    /// The handshake is over.
+    ready: bool,
+    problem: Option<ChatProblem>,
+    /// What Condr asked, by the id of its request.
+    asked: HashMap<String, Asked>,
+    requests: u64,
+    waiting: HashMap<String, Waiting>,
+    /// The messages the CLI has not finished with, and whether it began each.
+    sent: Vec<(MessageId, bool)>,
+    turn: Option<Turn>,
+    /// The reply that streams, and the block of it that is open.
+    reply: String,
+    open: Option<Block>,
+    /// The replies already shown, which come again after a compaction.
+    seen: HashSet<String>,
+    session: Option<String>,
+    settings: Settings,
+    /// The model as the CLI resolves it, whatever it was asked for by.
+    model: Option<String>,
+    bypass: bool,
+    models: Vec<Value>,
+    commands: Vec<Value>,
+    /// The commands that only its terminal carries out.
+    terminal_commands: Vec<String>,
+    offer: Option<ChatOffer>,
+    context: Option<ContextUse>,
+    background: bool,
+    title: Title,
+}
+
+struct Turn {
+    id: TurnId,
+    /// How it will have ended, by the last `result`.
+    result: Option<(TurnOutcome, Option<String>)>,
+}
+
+/// A block of the reply that streams.
+struct Block {
+    index: usize,
+    thought: bool,
+    /// When its Entry was put, to which the rest is added.
+    put: Option<u64>,
+}
+
+/// What a request of Condr's was for.
+enum Asked {
+    Initialize,
+    Settings,
+    Change,
+    Context,
+    Title,
+    Interrupt,
+}
+
+/// The CLI titles a new conversation itself, but does not say when.
+enum Title {
+    /// To be asked for by the first message's text.
+    Missing(String),
+    Known,
+}
+
+impl Live {
+    pub(super) fn new(spec: &'static AgentSpec, start: Start, tasks: Tasks) -> Self {
+        let (oldest, switches) = match &spec.chat {
+            ChatInterface::Protocol(chat) => (chat.oldest, chat.switches),
+            _ => ([0; 3], false),
+        };
+        let (id, session, title) = match &start.conversation {
+            Conversation::New(id) => (id, None, Title::Missing(String::new())),
+            Conversation::Resume(id) => (id, Some(id.clone()), Title::Known),
+        };
+        Self {
+            oldest,
+            switches,
+            content: Content::new(&start.directory, id.clone(), tasks),
+            ready: false,
+            problem: None,
+            asked: HashMap::new(),
+            requests: 0,
+            waiting: HashMap::new(),
+            sent: Vec::new(),
+            turn: None,
+            reply: String::new(),
+            open: None,
+            seen: HashSet::new(),
+            session,
+            settings: Settings::default(),
+            model: None,
+            bypass: false,
+            models: Vec::new(),
+            commands: Vec::new(),
+            // Said only with the first Turn.
+            terminal_commands: ["doctor", "color", "focus", "reload-plugins"]
+                .map(str::to_owned)
+                .to_vec(),
+            offer: None,
+            context: None,
+            background: false,
+            title,
+            start,
+        }
+    }
+
+    fn ask(&mut self, asked: Asked, request: Value, out: &mut Output) {
+        self.requests += 1;
+        let id = format!("condr-{}", self.requests);
+        out.line(&json!({"type": "control_request", "request_id": id, "request": request}));
+        self.asked.insert(id, asked);
+    }
+
+    fn place(&self, frame: &Value) -> Place {
+        Place {
+            turn: self.turn.as_ref().map(|turn| turn.id.clone()),
+            parent: frame["parent_tool_use_id"].as_str().map(EntryId::new),
+            at: Some(time(frame, "timestamp").unwrap_or_else(content::now)),
+        }
+    }
+
+    fn set_problem(&mut self, problem: ChatProblem, out: &mut Output) {
+        self.problem = Some(problem.clone());
+        out.event(Event::Problem(problem));
+    }
+
+    /// What Condr asked was answered.
+    fn answered(&mut self, response: &Value, out: &mut Output) {
+        let Some(asked) = self.asked.remove(text(response, "request_id")) else {
+            return;
+        };
+        let failure = (response["subtype"] == "error").then(|| text(response, "error"));
+        let answer = &response["response"];
+        match asked {
+            Asked::Initialize => match failure {
+                Some(why) => {
+                    let problem = ChatProblem::new(ChatProblemKind::StartFailed, why);
+                    self.set_problem(problem, out);
+                }
+                None => self.initialized(answer, out),
+            },
+            Asked::Settings => {
+                if let Some(model) = answer["applied"]["model"].as_str() {
+                    self.model = Some(model.to_owned());
+                    self.settings.effort = answer["applied"]["effort"].as_str().map(str::to_owned);
+                }
+                self.tell_settings(out);
+            }
+            Asked::Change => {
+                if let Some(why) = failure {
+                    let place = self.place(&Value::Null);
+                    let id = format!("{}:change", uuid::Uuid::now_v7());
+                    let notice = place.marker(id, MarkerKind::Notice, why);
+                    out.event(Event::Put(Box::new(notice)));
+                }
+                if let Some(mode) = answer["mode"].as_str() {
+                    self.settings.mode = Some(mode.to_owned());
+                }
+                // A model may take the effort down with it.
+                self.ask(Asked::Settings, json!({"subtype": "get_settings"}), out);
+            }
+            Asked::Context => {
+                let number = |key: &str| answer[key].as_u64();
+                if let (Some(used), Some(total)) = (number("totalTokens"), number("maxTokens")) {
+                    self.tell_context(ContextUse { used, total }, out);
+                }
+            }
+            Asked::Title => {
+                if let Some(title) = answer["title"].as_str() {
+                    out.event(Event::Title(title.to_owned()));
+                }
+            }
+            Asked::Interrupt => {
+                for id in answer["cancelled"].as_array().into_iter().flatten() {
+                    self.cancelled(id, out);
+                }
+            }
+        }
+    }
+
+    fn initialized(&mut self, answer: &Value, out: &mut Output) {
+        if !self.new_enough(answer, out) {
+            return;
+        }
+        let account = &answer["account"];
+        // Anything else that signs it in, a key or another provider, shows as one of these.
+        if account["apiProvider"] == "firstParty"
+            && account["tokenSource"] == "none"
+            && account["apiKeySource"].is_null()
+        {
+            return self.set_problem(ChatProblem::new(ChatProblemKind::NotSignedIn, ""), out);
+        }
+        let list = |key: &str| answer[key].as_array().cloned().unwrap_or_default();
+        self.models = list("models");
+        self.commands = list("commands");
+        self.settings.mode = answer["current_permission_mode"]
+            .as_str()
+            .map(str::to_owned);
+        // It is taken only from a process that started with it, so the mode is changed below
+        // and not by an argument, which would take it away.
+        self.bypass = self.settings.mode.as_deref() == Some("bypassPermissions");
+        if let Some(mode) = self.start.settings.mode.clone()
+            && self.settings.mode.as_ref() != Some(&mode)
+        {
+            let request = json!({"subtype": "set_permission_mode", "mode": mode});
+            self.ask(Asked::Change, request, out);
+        } else {
+            self.ask(Asked::Settings, json!({"subtype": "get_settings"}), out);
+        }
+        self.ask_context(out);
+        self.tell_offer(out);
+        self.ready = true;
+        // It reads what it is sent in order, so a message comes after the mode.
+        out.event(Event::Ready);
+    }
+
+    fn new_enough(&mut self, frame: &Value, out: &mut Output) -> bool {
+        let Some(found) = frame["claude_code_version"].as_str() else {
+            return true;
+        };
+        let mut parts = found
+            .split(['.', '-'])
+            .map(|part| part.parse().unwrap_or(0));
+        let version = [(); 3].map(|()| parts.next().unwrap_or(0_u32));
+        if version >= self.oldest {
+            return true;
+        }
+        let problem = ChatProblem {
+            needed: Some(self.oldest.map(|part| part.to_string()).join(".")),
+            found: Some(found.to_owned()),
+            ..ChatProblem::new(ChatProblemKind::TooOld, "")
+        };
+        self.set_problem(problem, out);
+        false
+    }
+
+    fn ask_context(&mut self, out: &mut Output) {
+        // It counts without asking the model.
+        let request = json!({"subtype": "get_context_usage", "detail": "summary"});
+        self.ask(Asked::Context, request, out);
+    }
+
+    fn tell_context(&mut self, context: ContextUse, out: &mut Output) {
+        if self.context != Some(context) {
+            self.context = Some(context);
+            out.event(Event::Context(context));
+        }
+    }
+
+    /// The listed model that is in use, by the id the person chose where that is it.
+    fn listed_model(&self) -> Option<&Value> {
+        let is = |model: &&Value, key: &str, id: &Option<String>| {
+            id.as_deref().is_some_and(|id| model[key] == id)
+        };
+        let find = |key: &str, id: &Option<String>| self.models.iter().find(|m| is(m, key, id));
+        if self.model.is_none() {
+            return find("value", &self.start.settings.model).or(self.models.first());
+        }
+        find("value", &self.start.settings.model)
+            .filter(|model| is(model, "resolvedModel", &self.model))
+            .or_else(|| find("value", &self.model))
+            .or_else(|| find("resolvedModel", &self.model))
+    }
+
+    fn tell_settings(&mut self, out: &mut Output) {
+        let model = self.model.is_some().then(|| self.listed_model()).flatten();
+        let model = model.map(|model| text(model, "value").to_owned());
+        self.settings.model = model.or(self.model.clone());
+        out.event(Event::Settings(self.settings.clone()));
+        self.tell_offer(out);
+    }
+
+    fn tell_offer(&mut self, out: &mut Output) {
+        let offer = self.offer();
+        if self.offer.as_ref() != Some(&offer) {
+            self.offer = Some(offer.clone());
+            out.event(Event::Offer(offer));
+        }
+    }
+
+    fn offer(&self) -> ChatOffer {
+        let some = |value: &Value, key: &str| {
+            let text = text(value, key);
+            (!text.is_empty()).then(|| text.to_owned())
+        };
+        let now = self.settings.mode.as_deref();
+        let auto = self
+            .listed_model()
+            .is_some_and(|model| model["supportsAutoMode"] == true);
+        let mut modes = vec!["default", "acceptEdits", "plan"];
+        if auto || now == Some("auto") {
+            modes.push("auto");
+        }
+        if self.bypass {
+            modes.push("bypassPermissions");
+        }
+        // One this build does not offer is shown while it is in use.
+        modes.extend(now.filter(|now| !modes.contains(now)));
+        let models = self.models.iter().map(|model| ChatModel {
+            id: text(model, "value").to_owned(),
+            label: some(model, "displayName").unwrap_or_else(|| text(model, "value").to_owned()),
+            description: some(model, "description"),
+            efforts: model["supportedEffortLevels"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(|effort| choice(effort, effort))
+                .collect(),
+            // Every model Claude Code lists does.
+            takes_images: true,
+        });
+        let commands = self.commands.iter().filter(|command| {
+            let name = text(command, "name");
+            !name.is_empty()
+                && !name.starts_with("__")
+                && !HIDDEN_COMMANDS.contains(&name)
+                && !self.terminal_commands.iter().any(|hidden| hidden == name)
+        });
+        ChatOffer {
+            abilities: ChatAbilities {
+                steer: true,
+                compact: true,
+                deny_reason: true,
+                switch: self.switches,
+            },
+            modes: modes
+                .into_iter()
+                .map(|mode| choice(mode, mode_label(mode)))
+                .collect(),
+            models: models.collect(),
+            commands: commands
+                .map(|command| ChatCommand {
+                    name: text(command, "name").to_owned(),
+                    description: some(command, "description"),
+                    hint: some(command, "argumentHint"),
+                })
+                .collect(),
+        }
+    }
+
+    fn system(&mut self, frame: &Value, out: &mut Output) {
+        match text(frame, "subtype") {
+            "init" => self.begun(frame, out),
+            "session_state_changed" => self.state(frame, out),
+            "status" => {
+                if let Some(mode) = frame["permissionMode"].as_str()
+                    && self.settings.mode.as_deref() != Some(mode)
+                {
+                    self.settings.mode = Some(mode.to_owned());
+                    self.tell_settings(out);
+                }
+            }
+            "commands_changed" => {
+                self.commands = frame["commands"].as_array().cloned().unwrap_or_default();
+                self.tell_offer(out);
+            }
+            "background_tasks_changed" => {
+                let background = frame["tasks"]
+                    .as_array()
+                    .is_some_and(|tasks| !tasks.is_empty());
+                if background != self.background {
+                    self.background = background;
+                    out.event(Event::Background(background));
+                }
+            }
+            "task_notification" => {
+                let (id, status) = (text(frame, "tool_use_id"), text(frame, "status"));
+                let at = Some(content::now());
+                let summary = text(frame, "summary");
+                self.content
+                    .background_ended(id, status, summary, at, &mut |event| out.event(event));
+            }
+            "session_title_changed" => {
+                self.title = Title::Known;
+                out.event(Event::Title(text(frame, "title").to_owned()));
+            }
+            kind => match content::system(frame, &self.place(frame)) {
+                Some(entry) => out.event(Event::Put(Box::new(entry))),
+                None => tracing::debug!(kind, "a system frame of Claude Code's shows nothing"),
+            },
+        }
+    }
+
+    /// `system/init`, which comes with every Turn.
+    fn begun(&mut self, frame: &Value, out: &mut Output) {
+        if !self.new_enough(frame, out) {
+            return;
+        }
+        let session = text(frame, "session_id");
+        if !session.is_empty() && self.session.as_deref() != Some(session) {
+            self.session = Some(session.to_owned());
+            session.clone_into(&mut self.content.session);
+            out.event(Event::Session(session.to_owned()));
+        }
+        if let Some(commands) = frame["terminal_slash_commands"].as_array() {
+            let commands = commands.iter().filter_map(Value::as_str);
+            self.terminal_commands = commands.map(str::to_owned).collect();
+        }
+        let model = frame["model"].as_str().map(str::to_owned);
+        let mode = frame["permissionMode"].as_str().map(str::to_owned);
+        if model != self.model || mode != self.settings.mode {
+            self.model = model.or(self.model.take());
+            self.settings.mode = mode.or(self.settings.mode.take());
+            self.tell_settings(out);
+        }
+        self.tell_offer(out);
+    }
+
+    fn state(&mut self, frame: &Value, out: &mut Output) {
+        let at = time(frame, "written_at");
+        match (text(frame, "state"), self.turn.take()) {
+            // `requires_action` is within a Turn too.
+            ("running" | "requires_action", None) => {
+                let message = self.sent.iter_mut().find(|(_, begun)| !begun);
+                let message = message.map(|(id, begun)| {
+                    *begun = true;
+                    *id
+                });
+                let id = match message {
+                    Some(id) => id.to_string(),
+                    None => text(frame, "uuid").to_owned(),
+                };
+                let id = TurnId::new(id);
+                self.turn = Some(Turn {
+                    id: id.clone(),
+                    result: None,
+                });
+                out.event(Event::TurnStarted { id, message, at });
+            }
+            ("idle", Some(turn)) => {
+                self.open = None;
+                self.content.close(&mut |event| out.event(event));
+                let (outcome, detail) = turn.result.unwrap_or((TurnOutcome::Unknown, None));
+                self.sent.retain(|(_, begun)| !begun);
+                out.event(Event::TurnEnded {
+                    id: turn.id,
+                    outcome,
+                    detail,
+                    at,
+                });
+                self.ask_context(out);
+                if outcome == TurnOutcome::Completed
+                    && let Title::Missing(said) = &self.title
+                    && !said.is_empty()
+                {
+                    // It gives the title it is making, or made, and makes one only when it
+                    // did not by itself.
+                    let request = json!({
+                        "subtype": "generate_session_title",
+                        "description": said,
+                        "persist": true,
+                    });
+                    self.title = Title::Known;
+                    self.ask(Asked::Title, request, out);
+                }
+            }
+            (_, turn) => self.turn = turn,
+        }
+    }
+
+    fn result(&mut self, frame: &Value, out: &mut Output) {
+        let errors = frame["errors"].as_array().into_iter().flatten();
+        let errors: Vec<_> = errors.filter_map(Value::as_str).collect();
+        let errors = errors.join("\n");
+        if !self.ready {
+            if self.problem.is_some() {
+                return;
+            }
+            let kind = startup_problem(text(frame, "startup_failure_reason"), &errors);
+            return self.set_problem(ChatProblem::new(kind, errors), out);
+        }
+        let Some(turn) = &mut self.turn else {
+            return;
+        };
+        let interrupted = text(frame, "terminal_reason").starts_with("aborted");
+        turn.result = Some(if interrupted {
+            (TurnOutcome::Interrupted, None)
+        } else if frame["is_error"] == true {
+            let why = [text(frame, "result"), &errors, text(frame, "subtype")];
+            let why = why.into_iter().find(|why| !why.is_empty());
+            (TurnOutcome::Failed, why.map(str::to_owned))
+        } else {
+            (TurnOutcome::Completed, None)
+        });
+    }
+
+    /// How far it is with a message.
+    fn lifecycle(&mut self, frame: &Value, out: &mut Output) {
+        let id = &frame["command_uuid"];
+        match text(frame, "state") {
+            "started" => {
+                if let Some(sent) = self.sent.iter_mut().find(|(sent, _)| is(sent, id)) {
+                    sent.1 = true;
+                }
+            }
+            "completed" => self.sent.retain(|(sent, _)| !is(sent, id)),
+            "cancelled" => self.cancelled(id, out),
+            _ => {}
+        }
+    }
+
+    /// It lets a message go: unread, unless it began it before.
+    fn cancelled(&mut self, id: &Value, out: &mut Output) {
+        if let Some(at) = self.sent.iter().position(|(sent, _)| is(sent, id)) {
+            let (id, begun) = self.sent.remove(at);
+            if !begun {
+                out.event(Event::Undelivered(id));
+            }
+        }
+    }
+
+    fn stream(&mut self, frame: &Value, out: &mut Output) {
+        // A subagent's replies come whole.
+        if frame["parent_tool_use_id"].is_string() {
+            return;
+        }
+        let event = &frame["event"];
+        let index = event["index"]
+            .as_u64()
+            .and_then(|index| usize::try_from(index).ok());
+        match text(event, "type") {
+            "message_start" => {
+                text(&event["message"], "id").clone_into(&mut self.reply);
+                self.open = None;
+                let usage = &event["message"]["usage"];
+                let tokens = [
+                    "input_tokens",
+                    "cache_read_input_tokens",
+                    "cache_creation_input_tokens",
+                ];
+                let tokens = tokens.map(|key| usage[key].as_u64().unwrap_or(0));
+                let used = tokens.into_iter().fold(0, u64::saturating_add);
+                if let Some(ContextUse { total, .. }) = self.context
+                    && used > 0
+                {
+                    self.tell_context(ContextUse { used, total }, out);
+                }
+            }
+            "content_block_start" => {
+                let block = &event["content_block"];
+                let kind = text(block, "type");
+                self.open = index.map(|index| Block {
+                    index,
+                    thought: kind == "thinking",
+                    put: None,
+                });
+                match kind {
+                    // Shown at once: a file it writes takes long to arrive.
+                    "tool_use" => {
+                        let place = self.place(frame);
+                        self.content
+                            .tool_use(block, &place, &mut |event| out.event(event));
+                    }
+                    "text" => self.grow(frame, text(block, "text"), out),
+                    "thinking" => self.grow(frame, text(block, "thinking"), out),
+                    _ => {}
+                }
+            }
+            "content_block_delta" => {
+                let delta = &event["delta"];
+                match text(delta, "type") {
+                    "text_delta" => self.grow(frame, text(delta, "text"), out),
+                    "thinking_delta" => self.grow(frame, text(delta, "thinking"), out),
+                    _ => {}
+                }
+            }
+            "content_block_stop" => self.open = None,
+            _ => {}
+        }
+    }
+
+    fn grow(&mut self, frame: &Value, more: &str, out: &mut Output) {
+        let place = self.place(frame);
+        let Some(open) = self.open.as_mut().filter(|_| !more.is_empty()) else {
+            return;
+        };
+        let id = format!("{}:{}", self.reply, open.index);
+        if open.put.is_some() {
+            return out.event(Event::Append {
+                id: EntryId::new(id),
+                text: more.to_owned(),
+            });
+        }
+        open.put = place.at;
+        let mut entry = if open.thought {
+            content::thought(&place, id, more)
+        } else {
+            content::answer(&place, id, more)
+        };
+        entry.status = EntryStatus::Running;
+        entry.ended_at = None;
+        out.event(Event::Put(Box::new(entry)));
+    }
+
+    fn user(&mut self, frame: &Value, out: &mut Output) {
+        let place = self.place(frame);
+        let results = self
+            .content
+            .tool_results(frame, &place, &mut |event| out.event(event));
+        let hidden = either(frame, "isSynthetic", "isMeta") == &Value::Bool(true);
+        if results || hidden {
+            return;
+        }
+        let uuid = text(frame, "uuid");
+        let entry = match content::said(uuid, &frame["message"]["content"]) {
+            Said::Interrupted => Some(place.marker(uuid, MarkerKind::Interrupted, "")),
+            Said::Output(said) => content::output(&place, uuid, &said),
+            // The Chat has the Entry of what it sent; a subagent's prompt is its call's.
+            Said::Message(message)
+                if place.parent.is_none()
+                    && !self.sent.iter().any(|(sent, _)| Some(*sent) == message.id) =>
+            {
+                Some(content::message(&place, uuid, message))
+            }
+            Said::Message(_) | Said::Notification | Said::Hidden => None,
+        };
+        if let Some(entry) = entry {
+            out.event(Event::Put(Box::new(entry)));
+        }
+    }
+
+    fn assistant(&mut self, frame: &Value, out: &mut Output) {
+        if !self.seen.insert(text(frame, "uuid").to_owned()) {
+            return;
+        }
+        let place = self.place(frame);
+        let streams = place.parent.is_none() && frame["message"]["id"] == self.reply.as_str();
+        // It comes before its block is closed, and ends what began to grow.
+        let block = self.open.as_ref().filter(|_| streams);
+        let began = block.and_then(|block| block.put);
+        let block = block.map(|block| block.index);
+        self.content
+            .assistant(frame, block, &place, &mut |mut event| {
+                if let (Event::Put(entry), Some(_)) = (&mut event, began) {
+                    entry.at = began;
+                }
+                out.event(event);
+            });
+    }
+
+    /// Claude Code asks, and waits.
+    fn request(&mut self, frame: &Value, out: &mut Output) {
+        let (id, request) = (text(frame, "request_id"), &frame["request"]);
+        let place = self.place(frame);
+        if let Some(waiting) = Waiting::new(id, request, &self.content, &place) {
+            if let Some(call) = request["tool_use_id"].as_str() {
+                self.content.asked.insert(call.to_owned());
+            }
+            out.event(Event::Put(Box::new(waiting.entry.clone())));
+            self.waiting.insert(id.to_owned(), waiting);
+            return;
+        }
+        let kind = text(request, "subtype");
+        tracing::warn!(kind, "Claude Code asked something this Condr cannot carry");
+        out.line(&json!({
+            "type": "control_response",
+            "response": {
+                "subtype": "error",
+                "request_id": id,
+                "error": format!("{kind} is not supported by Condr"),
+            },
+        }));
+        let entry = requests::unsupported(id, request, &place);
+        out.event(Event::Put(Box::new(entry)));
+    }
+
+    fn withdraw(&mut self, frame: &Value, out: &mut Output) {
+        if let Some(Waiting { mut entry, .. }) = self.waiting.remove(text(frame, "request_id")) {
+            if let condr_core::chat::EntryContent::Request(request) = &mut entry.content {
+                request.state = RequestState::Withdrawn;
+            }
+            out.event(Event::Put(Box::new(entry)));
+        }
+    }
+}
+
+impl Adapter for Live {
+    fn command(&self) -> (Vec<String>, Vec<(String, String)>) {
+        let (flag, id) = match &self.start.conversation {
+            Conversation::New(id) => ("--session-id", id),
+            Conversation::Resume(id) => ("--resume", id),
+        };
+        let mut arguments = vec![flag.to_owned(), id.clone()];
+        let settings = &self.start.settings;
+        for (flag, value) in [("--model", &settings.model), ("--effort", &settings.effort)] {
+            if let Some(value) = value {
+                arguments.extend([flag.to_owned(), value.clone()]);
+            }
+        }
+        let variables = [
+            // The only word on when it is idle.
+            ("CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS", "1"),
+            (
+                "CLAUDE_AGENT_SDK_CLIENT_APP",
+                concat!("condr/", env!("CARGO_PKG_VERSION")),
+            ),
+        ];
+        let variables = variables.map(|(name, value)| (name.to_owned(), value.to_owned()));
+        (arguments, variables.to_vec())
+    }
+
+    fn begin(&mut self, out: &mut Output) {
+        self.ask(Asked::Initialize, json!({"subtype": "initialize"}), out);
+    }
+
+    fn receive(&mut self, line: Value, out: &mut Output) {
+        match text(&line, "type") {
+            "system" => self.system(&line, out),
+            "stream_event" => self.stream(&line, out),
+            "assistant" => self.assistant(&line, out),
+            "user" => self.user(&line, out),
+            "result" => self.result(&line, out),
+            "command_lifecycle" => self.lifecycle(&line, out),
+            "control_request" => self.request(&line, out),
+            "control_cancel_request" => self.withdraw(&line, out),
+            "control_response" => self.answered(&line["response"], out),
+            kind => tracing::debug!(kind, "a frame of Claude Code's shows nothing"),
+        }
+    }
+
+    fn send(&mut self, message: Message, _steer: bool, out: &mut Output) {
+        // A message during a Turn joins it by itself, at the next step.
+        let mut content = Vec::new();
+        let mut said = String::new();
+        for part in message.parts {
+            match part {
+                Part::Text(text) => said.push_str(&text),
+                Part::File { path, folder } => {
+                    if said.ends_with(|before: char| !before.is_whitespace()) {
+                        said.push(' ');
+                    }
+                    let end = if folder && !path.ends_with('/') {
+                        "/"
+                    } else {
+                        ""
+                    };
+                    // Nothing escapes a quote there.
+                    said.push_str(&if path.contains('"') {
+                        format!("@{path}{end}")
+                    } else {
+                        format!("@\"{path}{end}\"")
+                    });
+                }
+                Part::Image { mime, base64 } => content.push(json!({
+                    "type": "image",
+                    "source": {"type": "base64", "media_type": mime, "data": base64},
+                })),
+            }
+        }
+        // Last, since only there does it read a command or an `@`.
+        if !said.is_empty() {
+            content.push(json!({"type": "text", "text": said}));
+        }
+        if let Title::Missing(first) = &mut self.title
+            && first.is_empty()
+        {
+            *first = said;
+        }
+        self.sent.push((message.id, false));
+        out.line(&json!({
+            "type": "user",
+            "message": {"role": "user", "content": content},
+            "parent_tool_use_id": null,
+            "uuid": message.id.to_string(),
+        }));
+    }
+
+    fn interrupt(&mut self, out: &mut Output) {
+        // Without the second it goes on with what was steered.
+        let request = json!({"subtype": "interrupt", "cancel_queued": true});
+        self.ask(Asked::Interrupt, request, out);
+    }
+
+    fn answer(&mut self, request: &EntryId, answer: &RequestAnswer, out: &mut Output) {
+        let waiting = self.waiting.iter();
+        let id = waiting
+            .filter(|(_, waiting)| &waiting.entry.id == request)
+            .map(|(id, _)| id.clone())
+            .next();
+        if let Some(id) = id
+            && let Some(waiting) = self.waiting.remove(&id)
+        {
+            let response = waiting.answer(answer);
+            out.line(&json!({
+                "type": "control_response",
+                "response": {"subtype": "success", "request_id": id, "response": response},
+            }));
+        }
+    }
+
+    fn change(&mut self, settings: &Settings, out: &mut Output) {
+        let mut requests = Vec::new();
+        if let Some(model) = &settings.model {
+            self.start.settings.model = Some(model.clone());
+            requests.push(json!({"subtype": "set_model", "model": model}));
+        }
+        if let Some(effort) = &settings.effort {
+            requests.push(json!({
+                "subtype": "apply_flag_settings",
+                "settings": {"effortLevel": effort},
+            }));
+        }
+        if let Some(mode) = &settings.mode {
+            requests.push(json!({"subtype": "set_permission_mode", "mode": mode}));
+        }
+        for request in requests {
+            self.ask(Asked::Change, request, out);
+        }
+    }
+
+    fn ended(&mut self, stderr: &str) -> Option<ChatProblem> {
+        if self.ready || self.problem.is_some() {
+            return self.problem.take();
+        }
+        let said = stderr.trim();
+        Some(ChatProblem::new(startup_problem("", said), said))
+    }
+}
+
+/// Why it could not start: by its reason, where it gives one, else by its words.
+fn startup_problem(reason: &str, said: &str) -> ChatProblemKind {
+    match reason {
+        "resume_target_not_found" => ChatProblemKind::ConversationGone,
+        "cli_version_too_old" => ChatProblemKind::TooOld,
+        "session_held_by_background" => ChatProblemKind::HeldElsewhere,
+        _ if reason.contains("signin") => ChatProblemKind::NotSignedIn,
+        _ if said.contains("No conversation found") => ChatProblemKind::ConversationGone,
+        _ if said.contains("is already in use") => ChatProblemKind::HeldElsewhere,
+        _ => ChatProblemKind::StartFailed,
+    }
+}
+
+fn is(id: &MessageId, value: &Value) -> bool {
+    value.as_str().and_then(|value| value.parse().ok()) == Some(*id)
+}
+
+fn choice(id: &str, label: &str) -> ChatChoice {
+    ChatChoice {
+        id: id.to_owned(),
+        label: label.to_owned(),
+        description: None,
+    }
+}
+
+/// As its own terminal names them; the protocol gives no names.
+pub(super) fn mode_label(mode: &str) -> &str {
+    match mode {
+        "default" => "Manual",
+        "acceptEdits" => "Accept edits",
+        "plan" => "Plan",
+        "auto" => "Auto",
+        "bypassPermissions" => "Bypass permissions",
+        "dontAsk" => "Don't ask",
+        other => other,
+    }
+}

@@ -2,4 +2,5 @@
 //! through the agent CLI's own structured protocol.
 
 pub(super) mod adapter;
+mod claude;
 pub(super) mod conversation;
