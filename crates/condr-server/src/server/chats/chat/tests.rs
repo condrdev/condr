@@ -994,6 +994,18 @@ fn a_conversation_only_its_process_can_tell_is_there_before_anything_goes() {
 }
 
 #[test]
+fn what_an_agent_began_by_itself_is_over_once_it_falls_silent() {
+    let mut rig = Rig::running();
+    rig.say(json!({"type": "started", "turn": "itself"}));
+    rig.after(14);
+    rig.say(json!({"type": "says", "id": "a1", "turn": "itself", "text": "still"}));
+    rig.after(14);
+    assert_eq!(rig.state().0, AgentState::Working);
+    rig.after(1);
+    assert_eq!(rig.state().0, AgentState::Done);
+}
+
+#[test]
 fn a_chat_nobody_looks_at_frees_its_entries_and_reads_them_again() {
     let mut rig = Rig::running();
     rig.send(1, "one").unwrap();

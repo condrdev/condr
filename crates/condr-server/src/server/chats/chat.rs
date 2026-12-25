@@ -25,6 +25,9 @@ use std::time::Duration;
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
 const RESPONSE_TIMEOUT: Duration = Duration::from_secs(90);
 const INTERRUPT_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long an Agent says nothing before what it began by itself is taken as over, where its
+/// protocol does not tell.
+const QUIET: Duration = Duration::from_secs(15);
 const IDLE_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 /// How many commands Condr carried out itself a wait may still ask about.
 const KEPT_DONE: usize = 100;
@@ -101,6 +104,8 @@ struct Running {
     recorded: bool,
     /// When it started, or last told more of a conversation only it can tell.
     since: Duration,
+    /// When it last said anything.
+    heard: Duration,
 }
 
 struct Queued {
@@ -697,6 +702,7 @@ impl Chat {
             ready: false,
             recorded: false,
             since: self.now.awake,
+            heard: self.now.awake,
         });
         self.loud = true;
         self.drive(|adapter, out| adapter.begin(out));
@@ -729,6 +735,7 @@ impl Chat {
             let Process::Running(running) = &mut self.process else {
                 return;
             };
+            running.heard = self.now.awake;
             if self.loading.is_some() {
                 running.since = self.now.awake;
             }
@@ -1476,10 +1483,15 @@ impl Chat {
             let detail = format!("no response for {} seconds", RESPONSE_TIMEOUT.as_secs());
             self.cut_off(TurnOutcome::Failed, Some(detail), PauseReason::TurnFailed);
             self.end();
-        } else if self.is_busy() {
-            self.busy = now;
-        } else if past(self.busy, IDLE_TIMEOUT) {
-            self.end();
+        } else {
+            if past(running.heard, QUIET) {
+                self.drive(|adapter, out| adapter.quiet(out));
+            }
+            if self.is_busy() {
+                self.busy = now;
+            } else if past(self.busy, IDLE_TIMEOUT) {
+                self.end();
+            }
         }
     }
 

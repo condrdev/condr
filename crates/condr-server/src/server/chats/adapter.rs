@@ -159,6 +159,12 @@ pub(in crate::server) trait Adapter: Send {
         let _ = out;
     }
 
+    /// The process has said nothing for a while: for a protocol that does not say when work
+    /// ends that its Agent began by itself.
+    fn quiet(&mut self, out: &mut Output) {
+        let _ = out;
+    }
+
     /// The process ended by itself, having last written `stderr`: what that says of the Chat,
     /// when it is more than a lost process.
     fn ended(&mut self, stderr: &str) -> Option<ChatProblem>;

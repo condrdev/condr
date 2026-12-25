@@ -8,8 +8,8 @@ use super::adapter::{
 use condr_core::AgentSpec;
 use condr_core::chat::{
     ChatAbilities, ChatCommand, ChatOffer, ChatProblem, ChatProblemKind, Entry, EntryContent,
-    EntryId, EntryStatus, OptionMeaning, RequestAnswer, RequestContent, RequestKind, RequestOption,
-    RequestState, ToolCategory, TurnId, TurnOutcome,
+    EntryId, EntryStatus, MessagePart, OptionMeaning, RequestAnswer, RequestContent, RequestKind,
+    RequestOption, RequestState, ToolCategory, TurnId, TurnOutcome, UserMessage,
 };
 use serde_json::{Value, json};
 use std::io;
@@ -164,6 +164,16 @@ impl Adapter for FakeAdapter {
                 EntryContent::Answer { text: text("text") },
                 EntryStatus::Running,
             )),
+            "hears" => Event::Put(entry(
+                EntryContent::User(UserMessage {
+                    id: message(),
+                    sender: None,
+                    parts: vec![MessagePart::Text(text("text"))],
+                    steered: false,
+                    unconfirmed: false,
+                }),
+                EntryStatus::Completed,
+            )),
             "more" => Event::Append {
                 id: EntryId::new(text("id")),
                 text: text("text"),
@@ -223,6 +233,16 @@ impl Adapter for FakeAdapter {
 
     fn trust(&mut self, out: &mut Output) {
         out.line(&json!({"type": "trust"}));
+    }
+
+    /// Takes the Turn `itself` as over.
+    fn quiet(&mut self, out: &mut Output) {
+        out.event(Event::TurnEnded {
+            id: TurnId::new("itself"),
+            outcome: TurnOutcome::Completed,
+            detail: None,
+            at: None,
+        });
     }
 
     fn ended(&mut self, stderr: &str) -> Option<ChatProblem> {
