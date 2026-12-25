@@ -14,9 +14,13 @@ use condr_core::chat::{
 use condr_core::protocol::{
     Answer, Caller, ChatActor, ChatAnswer, ChatMessageRef, ChatOpen, ChatPlace, ChatRequest,
     ChatRequestPartQuery, ChatRequestQuery, ChatSend, ChatWait, ChatWaited, ChatWatch,
-    ConversationQuery, Failure, PastConversation, Request, decode_chat_request, kind,
+    ConversationQuery, Failure, PastConversation, Request, TaskCreate, TaskRequest, TaskResponse,
+    TaskStart, TaskStarted, decode_chat_request, kind,
 };
-use condr_core::{AgentKind, AgentResume, AgentState, ProcessIdentity, SplitDirection};
+use condr_core::{
+    AgentKind, AgentResume, AgentState, ProcessIdentity, SplitDirection, StartPlace, TaskId,
+    WorktreeSetup,
+};
 use std::path::Path;
 
 const SESSION: &str = "11111111-2222-4333-8444-555555555555";
@@ -40,7 +44,10 @@ struct Chats {
 
 impl Chats {
     fn new(name: &str) -> Self {
-        let fixture = Fixture::new(name);
+        Self::with(Fixture::new(name))
+    }
+
+    fn with(fixture: Fixture) -> Self {
         std::fs::create_dir_all(&fixture.root).unwrap();
         let script = fixture.root.join("agent");
         // It answers every message at once, but one that says `stay`, and says what the file
@@ -181,6 +188,47 @@ done
     fn agent_state(&self, pane: PaneId) -> AgentState {
         let info = self.fixture.handle.state.lock().unwrap().agent_info(pane);
         info.expect("its Agent").agent.state
+    }
+
+    /// A worktree of `parent` on a branch of its own, for a Chat: its first Pane.
+    fn worktree(&mut self, parent: WorkspaceId, branch: &str) -> PaneId {
+        let create = LayoutCommand::CreateWorktree {
+            parent_workspace_id: parent,
+            branch: branch.into(),
+            start: None,
+            setup: WorktreeSetup::Run(None),
+            folder: None,
+            copy_include: false,
+            chat: Some(AgentKind::Claude),
+        };
+        match self.client.layout(create).unwrap().unwrap() {
+            LayoutResult::WorkspaceCreated { pane_id, .. } => pane_id,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn try_start(&mut self, start: TaskStart) -> Result<TaskStarted, Failure> {
+        match self.client.task(TaskRequest::StartTask(start)).unwrap()? {
+            TaskResponse::StartTask(started) => Ok(started),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn task(&mut self, title: &str, repository: Option<&Path>) -> TaskId {
+        let create = TaskCreate {
+            title: title.into(),
+            description: "It grows.\nFor ever.".into(),
+            repository: repository.map(Path::to_path_buf),
+        };
+        match self.client.task(TaskRequest::CreateTask(create)).unwrap() {
+            Ok(TaskResponse::CreateTask(task)) => task.id,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn is_chat(&self, pane: PaneId) -> bool {
+        let state = self.fixture.handle.state.lock().unwrap();
+        state.chats.contains(pane)
     }
 
     fn close(&mut self, pane: PaneId) {
@@ -539,4 +587,98 @@ fn removing_a_worktree_ends_the_chats_in_it_and_a_removal_that_fails_lets_them_g
     assert!(is_gone(process), "before the folder goes");
     assert!(!root.exists() && Path::new(&repository).exists());
     assert!(chats.fixture.session().pane(pane).is_none());
+}
+
+#[test]
+fn a_task_starts_in_a_chat_with_its_text_as_the_first_message_and_no_file() {
+    let mut chats = Chats::new("chat-task");
+    let task = chats.task("/clear the cache", None);
+    let start = |agent| TaskStart {
+        task,
+        place: None,
+        agent,
+        setup: WorktreeSetup::IfApproved,
+        chat: true,
+    };
+    let refused = chats.try_start(start(AgentKind::Cursor)).unwrap_err();
+    assert!(refused.is(kind::CHAT_UNSUPPORTED), "{refused:?}");
+    let tabs = |chats: &Chats| {
+        let session = chats.fixture.session();
+        session.workspace(chats.workspace).unwrap().tabs().len()
+    };
+    assert_eq!(tabs(&chats), 1, "it opened nothing");
+
+    let started = chats.try_start(start(AgentKind::Claude)).unwrap();
+    assert_eq!(started.workspace_id, chats.workspace);
+    assert_eq!(tabs(&chats), 2);
+    let session = chats.fixture.session();
+    let tab = session.tab(started.tab_id).unwrap();
+    assert_eq!(tab.name(), "/clear the cache");
+    let chat = tab.panes()[0].chat().expect("a Chat");
+    assert_eq!(chat.directory, chats.fixture.root.join("work"));
+    until(|| chats.agent_state(started.pane_id) == AgentState::Done);
+    let got = chats.lines("got");
+    let got = got.iter().map(|line| serde_json::from_str(line).unwrap());
+    let sent: Vec<serde_json::Value> = got
+        .filter(|line: &serde_json::Value| line["type"] == "message")
+        .collect();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0]["text"], "/clear the cache\n\nIt grows.\nFor ever.");
+    assert_eq!(sent[0]["literal"], true, "it is no command");
+    let state = chats.fixture.handle.state.lock().unwrap();
+    let file = state.tasks.as_ref().unwrap().file(task);
+    assert!(!file.exists());
+}
+
+/// ADR 0084: an Agent waits for the setup, in the shell that runs it, and does not follow one
+/// that failed.
+#[test]
+fn a_worktrees_chat_takes_the_shells_place_once_the_setup_has_succeeded() {
+    let mut chats = Chats::with(Fixture::marking_commands("chat-setup"));
+    let (repository, parent) = chats.fixture.repository(&mut chats.client);
+    let pane = chats.worktree(parent, "plain");
+    until(|| chats.is_chat(pane));
+
+    let setup = |command: &str| {
+        let text = format!("[worktree]\nsetup = \"{command}\"\n");
+        std::fs::write(repository.join("condr.toml"), text).unwrap();
+    };
+    setup("sleep 1; printf ok > setup-done");
+    let pane = chats.worktree(parent, "ready");
+    assert!(!chats.is_chat(pane), "the shell runs the setup");
+    until(|| chats.is_chat(pane));
+    let session = chats.fixture.session();
+    let directory = &session.pane(pane).unwrap().chat().unwrap().directory;
+    assert!(directory.join("setup-done").exists());
+    let id = chats.say(pane, "hello");
+    assert_eq!(chats.outcome(pane, id), TurnOutcome::Completed);
+
+    let start = |task, branch: &str| TaskStart {
+        task,
+        place: Some(StartPlace::NewWorktree {
+            branch: Some(branch.into()),
+            start: None,
+            folder: None,
+            copy_include: false,
+        }),
+        agent: AgentKind::Claude,
+        setup: WorktreeSetup::Run(None),
+        chat: true,
+    };
+    let task = chats.task("Fix it", Some(&repository));
+    let pane = chats.try_start(start(task, "task")).unwrap().pane_id;
+    assert!(chats.is_chat(pane), "it answers once the Agent has it");
+    until(|| chats.agent_state(pane) == AgentState::Done);
+
+    setup("exit 4");
+    let task = chats.task("Fix it again", Some(&repository));
+    let failed = chats.try_start(start(task, "failed-task")).unwrap();
+    assert!(!chats.is_chat(failed.pane_id));
+    let pane = chats.worktree(parent, "failed");
+    until(|| {
+        let state = chats.fixture.handle.state.lock().unwrap();
+        state.setup_settled(pane) == Some(false)
+    });
+    thread::sleep(Duration::from_millis(300));
+    assert!(!chats.is_chat(pane));
 }

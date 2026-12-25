@@ -33,6 +33,7 @@ use condr_core::chat::{ChatProblem, ChatProblemKind, MessageId, MessagePart, Sen
 use condr_core::protocol::{AgentChat, Caller, ChatSent, Failure, Respond, kind};
 use condr_core::{AgentKind, ChatContent, PaneContent, ProcessIdentity};
 use conversation::Cursor;
+pub(super) use open::instead_of_shell;
 pub(super) use process::ChatProcess;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -652,6 +653,17 @@ impl RuntimeState {
         }
     }
 
+    /// [`Self::send_to_chat`] for a message of the Server's own.
+    pub(super) fn send_from_server(
+        &mut self,
+        pane: PaneId,
+        text: String,
+        sender: Sender,
+    ) -> Result<(), Failure> {
+        let id = MessageId::from_uuid(uuid::Uuid::new_v4());
+        self.send_to_chat(pane, id, vec![MessagePart::Text(text)], false, sender, None)
+    }
+
     /// Tells `respond` what became of the message, now or once the store has it.
     fn answer_sent(&mut self, pane: PaneId, id: MessageId, respond: Respond<ChatSent>) {
         let Some(slot) = self.chats.slots.get_mut(&pane) else {
@@ -664,6 +676,27 @@ impl RuntimeState {
             }
             None => slot.sending.push((id, respond)),
         }
+    }
+
+    /// Whether there are Chats with `agent`, or why not.
+    pub(super) fn chat_with(&self, agent: AgentKind) -> Result<(), Failure> {
+        let protocol = self.chats.protocol(agent);
+        protocol.map(|_| ()).ok_or_else(|| open::no_chat(agent))
+    }
+
+    /// A Chat takes the place of a new worktree's first shell: at once, or once the setup
+    /// that runs there has succeeded.
+    pub(super) fn chat_after_setup(&self, pane: PaneId, agent: AgentKind) {
+        let setup = self.setup_pending(pane);
+        self.chats.off_lock(move |state, lifecycle| {
+            if setup && !worktrees::wait_for_setup(state, lifecycle, pane) {
+                return;
+            }
+            if let Err(failure) = open::instead_of_shell(state, lifecycle, pane, agent, setup) {
+                let said = format!("Condr did not open the Chat: {}", failure.message);
+                state.lock().or_abort().print_in_pane(pane, &said);
+            }
+        });
     }
 
     /// The Chat in `pane`, or why there is none.

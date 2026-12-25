@@ -12,13 +12,13 @@ mod setup;
 #[cfg(test)]
 pub(in crate::server) use removal::Removed;
 pub(in crate::server) use removal::{RemovalFailure, removable, restore_failed_removal};
-pub(in crate::server) use setup::SetupRun;
+pub(in crate::server) use setup::{SetupRun, wait_for_setup};
 
 use super::chats::ChatProcess;
 use super::layout::{LayoutEffect, Refusal, validate_root_directory};
 use super::*;
 use condr_core::protocol::WorktreeCall;
-use condr_core::{GitError, WorktreeSetup, delete_branch_at};
+use condr_core::{AgentKind, GitError, WorktreeSetup, delete_branch_at};
 use setup::Readiness;
 use std::path::Path;
 
@@ -101,6 +101,8 @@ pub(in crate::server) struct NewWorktree {
     pub(in crate::server) setup: WorktreeSetup,
     pub(in crate::server) copy_include: bool,
     pub(in crate::server) requester: Option<ClientWriter>,
+    /// Whose Chat takes its first Pane, once the setup is over (ADR 0115).
+    pub(in crate::server) chat: Option<AgentKind>,
 }
 
 impl NewWorktree {
@@ -136,6 +138,7 @@ impl NewWorktree {
             base_branch,
             readiness: Some(readiness),
             rollback: Some(Rollback::new(parent, child, branch)),
+            chat: self.chat,
         })
     }
 }
@@ -151,6 +154,7 @@ pub(in crate::server) struct Creation {
     readiness: Option<Readiness>,
     /// What takes it back should it not open; `None` for one reopened, which stays.
     rollback: Option<Rollback>,
+    chat: Option<AgentKind>,
 }
 
 /// A worktree a Task's record names, still a linked worktree of the repository it names,
@@ -169,6 +173,7 @@ pub(in crate::server) fn reopen(
         base_branch,
         readiness: None,
         rollback: None,
+        chat: None,
     })
 }
 
@@ -187,6 +192,7 @@ impl Creation {
             base_branch,
             readiness,
             rollback: _,
+            chat,
         } = self;
         let mut candidate = state.session.clone();
         if candidate
@@ -242,6 +248,9 @@ impl Creation {
         set_workspace_git(state, workspace_id, vec![child]);
         if let Some(readiness) = readiness {
             state.begin_worktree_setup(workspace_id, pane_id, readiness);
+        }
+        if let Some(agent) = chat {
+            state.chat_after_setup(pane_id, agent);
         }
         Ok(effect)
     }
@@ -334,8 +343,12 @@ pub(super) fn plan(state: &RuntimeState, command: &LayoutCommand) -> Result<Plan
             setup,
             folder: chosen,
             copy_include,
-            chat: _,
+            chat,
         } => {
+            if let Some(agent) = chat {
+                let offered = state.chat_with(*agent);
+                offered.map_err(|failure| failure.message)?;
+            }
             let root_directory = chosen.as_ref().map(folder).transpose()?;
             Ok(Plan::Create(NewWorktree {
                 parent_workspace_id: *parent_workspace_id,
@@ -347,6 +360,7 @@ pub(super) fn plan(state: &RuntimeState, command: &LayoutCommand) -> Result<Plan
                 setup: setup.clone(),
                 copy_include: *copy_include,
                 requester: None,
+                chat: *chat,
             }))
         }
         LayoutCommand::OpenWorktree {

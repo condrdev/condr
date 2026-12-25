@@ -339,6 +339,26 @@ impl PendingInput for SetupInput {
     }
 }
 
+/// Waits until the setup of `pane_id`'s worktree settles; whether an Agent may follow:
+/// not after a failure, nor when the Pane or the Server goes.
+pub(in crate::server) fn wait_for_setup(
+    state: &Arc<Mutex<RuntimeState>>,
+    lifecycle: &ServerLifecycle,
+    pane_id: PaneId,
+) -> bool {
+    loop {
+        if lifecycle.is_stopping() {
+            return false;
+        }
+        // Not in the `match`: its guard would hold the lock through the sleep.
+        let settled = state.lock().or_abort().setup_settled(pane_id);
+        match settled {
+            Some(succeeded) => return succeeded,
+            None => thread::sleep(PROMPT_POLL_INTERVAL),
+        }
+    }
+}
+
 /// `GetWorktreeSetupStatus`: where a worktree's setup stands.
 pub(super) fn status(
     requester: &Requester,

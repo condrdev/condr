@@ -97,7 +97,7 @@ pub(super) fn chat(
     let place = match place {
         ChatPlace::NewTab(workspace) => Place::Tab(workspace),
         ChatPlace::Beside { pane, direction } => Place::Beside(pane, direction),
-        ChatPlace::InsteadOf(pane) => Place::InsteadOf(pane, idle_shell(state, pane)?),
+        ChatPlace::InsteadOf(pane) => Place::InsteadOf(pane, idle_shell(state, pane, false)?),
     };
     let content = ChatContent {
         session_id: conversation,
@@ -235,21 +235,48 @@ fn busy(why: &str) -> Failure {
     Failure::new(kind::PANE_BUSY, why)
 }
 
-/// Waits for the Pane's shell to be at its prompt, and gives its terminal's instance.
-fn idle_shell(state: &Mutex<RuntimeState>, pane: PaneId) -> Result<u64, Failure> {
+/// Puts a Chat in the place of a shell Condr opened for the Agent, in its Workspace's Root
+/// Directory. One `used`, by a worktree's setup, has to be back at its prompt.
+pub(in crate::server) fn instead_of_shell(
+    state: &Arc<Mutex<RuntimeState>>,
+    lifecycle: &Arc<ServerLifecycle>,
+    pane: PaneId,
+    agent: AgentKind,
+    used: bool,
+) -> Result<(), Failure> {
+    launch::installation(state, agent)?;
+    let instance = if used {
+        idle_shell(state, pane, true)?
+    } else {
+        state.lock().or_abort().running_shell(pane)?.0
+    };
+    let directory = {
+        let state = state.lock().or_abort();
+        let workspace = state.session.workspace_for_pane(pane);
+        let workspace = workspace.ok_or_else(|| no_pane(pane))?;
+        workspace.root_directory().to_owned()
+    };
+    let opening = Opening {
+        place: Place::InsteadOf(pane, instance),
+        content: PaneContent::Chat(ChatContent::new(agent, directory)),
+        name: None,
+        consent: None,
+        focus: false,
+    };
+    open(state, lifecycle, opening).map(|_| ())
+}
+
+/// Waits for the Pane's shell to be at its prompt, and gives its terminal's instance. What it
+/// runs is waited for too when it `ends` soon, a prompt's own hook after a setup.
+fn idle_shell(state: &Mutex<RuntimeState>, pane: PaneId, ends: bool) -> Result<u64, Failure> {
     let deadline = Instant::now() + launch::SHELL_READY_TIMEOUT;
     loop {
-        let (instance, probe) = {
-            let mut state = state.lock().or_abort();
-            state.takes_agent(pane)?;
-            let (instance, terminal) = state.terminals.running(pane).ok_or_else(|| {
-                let message = format!("Pane {} has no live Terminal", pane.as_u64());
-                Failure::new(kind::PANE_NOT_RUNNING, message)
-            })?;
-            (instance, terminal.launch_probe())
-        };
+        let (instance, probe) = state.lock().or_abort().running_shell(pane)?;
         match probe.readiness() {
             ShellReadiness::Ready(_) => return Ok(instance),
+            ShellReadiness::Busy if ends && Instant::now() < deadline => {
+                thread::sleep(PROMPT_POLL_INTERVAL);
+            }
             ShellReadiness::Busy => return Err(busy("the Pane's shell runs something")),
             ShellReadiness::Starting if Instant::now() < deadline => {
                 thread::sleep(PROMPT_POLL_INTERVAL);
@@ -297,6 +324,20 @@ impl RuntimeState {
             pane,
             already_open,
         })
+    }
+
+    /// The Pane's terminal, which an Agent may take.
+    fn running_shell(
+        &mut self,
+        pane: PaneId,
+    ) -> Result<(u64, condr_core::TerminalLaunchProbe), Failure> {
+        self.takes_agent(pane)?;
+        let running = self.terminals.running(pane);
+        let (instance, terminal) = running.ok_or_else(|| {
+            let message = format!("Pane {} has no live Terminal", pane.as_u64());
+            Failure::new(kind::PANE_NOT_RUNNING, message)
+        })?;
+        Ok((instance, terminal.launch_probe()))
     }
 
     /// Whether an Agent may take the Pane's shell now.

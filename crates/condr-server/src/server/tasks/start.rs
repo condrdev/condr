@@ -1,12 +1,15 @@
 //! `StartTask` (ADR 0068): reserve the Task, prepare its Workspace, write its file, wait
 //! for the shell and type the Agent's command, then link. Typing is the commit point: a
 //! failure before it undoes only what this Start made, and nothing after it is undone. A
-//! new worktree's setup moves the commit point to its start (ADR 0084).
+//! new worktree's setup moves the commit point to its start (ADR 0084). In a Chat there is no
+//! file: the Chat takes the shell's place and the Task's text is its first message, which is
+//! the commit point (ADR 0115).
 
-use super::super::worktrees::{self, Rollback};
+use super::super::worktrees::{self, Rollback, wait_for_setup};
 use super::launch::{self, Placed};
 use super::*;
 use condr_core::WorktreeSetup;
+use condr_core::chat::{Origin, Sender};
 use condr_core::protocol::{Failure, TaskStarted, kind};
 use condr_core::{
     AgentKind, StartPlace, TabId, TaskId, branch_is_checked_out, default_task_branch,
@@ -76,13 +79,14 @@ pub(in crate::server) fn start(
     task: TaskId,
     place: Option<StartPlace>,
     agent: AgentKind,
+    chat: bool,
     setup: (WorktreeSetup, Option<ClientWriter>),
 ) -> Result<TaskStarted, Failure> {
     let Some(_operation) = lifecycle.begin_operation() else {
         return Err(error(kind::SERVER_STOPPING, "the Server is stopping"));
     };
     answer_or_fail(
-        || run(state, lifecycle, task, place, agent, setup),
+        || run(state, lifecycle, task, place, agent, chat, setup),
         |message| Err(error(kind::INTERNAL_ERROR, message)),
     )
 }
@@ -93,9 +97,12 @@ fn run(
     id: TaskId,
     place: Option<StartPlace>,
     agent: AgentKind,
+    chat: bool,
     setup: (WorktreeSetup, Option<ClientWriter>),
 ) -> Result<TaskStarted, Failure> {
-    if agent.spec().initial_prompt.args("").is_none() {
+    if chat {
+        state.lock().or_abort().chat_with(agent)?;
+    } else if agent.spec().initial_prompt.args("").is_none() {
         return Err(error(
             kind::AGENT_UNSUPPORTED,
             format!("{} cannot be started on a Task", agent.label()),
@@ -157,8 +164,13 @@ fn run(
             .and_then(|(workspace_id, tab_id, pane_id)| {
                 #[cfg(test)]
                 RuntimeState::panic_if_injected(state, "task-start", workspace_id.as_u64());
-                write_task_file(&files, &title, &description)
-                    .map_err(|error| error.with_detail("step", "task_file"))?;
+                let task = if chat {
+                    GivenTask::Message(first_message(&title, &description))
+                } else {
+                    write_task_file(&files, &title, &description)
+                        .map_err(|error| error.with_detail("step", "task_file"))?;
+                    GivenTask::File(&files)
+                };
                 let place = (workspace_id, made.placed.workspace().is_some());
                 if state.lock().or_abort().setup_pending(pane_id) {
                     // A worktree's setup may take minutes and may fail; the Start commits as it
@@ -170,7 +182,7 @@ fn run(
                     }
                     if wait_for_setup(state, lifecycle, pane_id)
                         && let Err(failure) =
-                            type_agent(state, lifecycle, None, id, agent, &files, place, pane_id)
+                            start_agent(state, lifecycle, None, id, agent, &task, place, pane_id)
                     {
                         tracing::info!(
                             task = %id,
@@ -179,13 +191,13 @@ fn run(
                         );
                     }
                 } else {
-                    type_agent(
+                    start_agent(
                         state,
                         lifecycle,
                         Some(&mut reservation),
                         id,
                         agent,
-                        &files,
+                        &task,
                         place,
                         pane_id,
                     )
@@ -498,6 +510,7 @@ fn prepare(
                 setup,
                 copy_include: *copy_include,
                 requester,
+                chat: None,
             }
             .create()
             .map_err(failed)?;
@@ -552,29 +565,21 @@ fn write_task_file(file: &std::path::Path, title: &str, description: &str) -> Re
     )
 }
 
+/// What tells the Agent its Task.
+enum GivenTask<'a> {
+    /// A command line cannot take the text, so it names the Task's file.
+    File(&'a std::path::Path),
+    /// A Chat's first message is the text itself (ADR 0115).
+    Message(String),
+}
+
+fn first_message(title: &str, description: &str) -> String {
+    format!("{title}\n\n{description}").trim_end().to_owned()
+}
+
 /// The one short sentence the Agent starts on (ADR 0068).
 pub(in crate::server) fn initial_prompt(file: &std::path::Path) -> String {
     format!("Read {} and do the task it describes.", file.display())
-}
-
-/// Waits until the setup of `pane_id`'s worktree settles; whether an Agent may follow:
-/// not after a failure, nor when the Pane or the Server goes.
-fn wait_for_setup(
-    state: &Arc<Mutex<RuntimeState>>,
-    lifecycle: &ServerLifecycle,
-    pane_id: PaneId,
-) -> bool {
-    loop {
-        if lifecycle.is_stopping() {
-            return false;
-        }
-        // Not in the `match`: its guard would hold the lock through the sleep.
-        let settled = state.lock().or_abort().setup_settled(pane_id);
-        match settled {
-            Some(succeeded) => return succeeded,
-            None => thread::sleep(PROMPT_POLL_INTERVAL),
-        }
-    }
 }
 
 /// Links the Task to the Workspace it started in: from here on nothing is undone.
@@ -605,20 +610,44 @@ fn commit(
     );
 }
 
-/// Waits for the Pane's shell and types the Agent's command; with a `reservation`, links
-/// the Task in the same step: the commit point.
+/// Waits for the Pane's shell and types the Agent's command, or puts a Chat in its place and
+/// sends the message; with a `reservation`, links the Task in the same step: the commit
+/// point.
 #[allow(clippy::too_many_arguments)]
-fn type_agent(
+fn start_agent(
     state: &Arc<Mutex<RuntimeState>>,
-    lifecycle: &ServerLifecycle,
+    lifecycle: &Arc<ServerLifecycle>,
     reservation: Option<&mut Reservation<'_>>,
     id: TaskId,
     agent: AgentKind,
-    file: &std::path::Path,
+    task: &GivenTask<'_>,
     // The Workspace, and whether this Start made it rather than borrowing it.
     (workspace_id, made_workspace): (WorkspaceId, bool),
     pane_id: PaneId,
 ) -> Result<(), Failure> {
+    // A setup ran in it, when the Task is linked already.
+    let used = reservation.is_none();
+    let commit = |state: &mut RuntimeState| {
+        if let Some(reservation) = reservation {
+            commit(
+                state,
+                reservation,
+                id,
+                (workspace_id, made_workspace),
+                agent,
+            );
+        }
+    };
+    let file = match task {
+        GivenTask::File(file) => file,
+        GivenTask::Message(text) => {
+            chats::instead_of_shell(state, lifecycle, pane_id, agent, used)?;
+            let mut state = state.lock().or_abort();
+            state.send_from_server(pane_id, text.clone(), Sender::user(Origin::Server))?;
+            commit(&mut state);
+            return Ok(());
+        }
+    };
     let installation = launch::installation(state, agent)?;
     launch::start_agent(
         state,
@@ -626,17 +655,7 @@ fn type_agent(
         &installation,
         (file, &initial_prompt(file)),
         (workspace_id, pane_id),
-        |state| {
-            if let Some(reservation) = reservation {
-                commit(
-                    state,
-                    reservation,
-                    id,
-                    (workspace_id, made_workspace),
-                    agent,
-                );
-            }
-        },
+        commit,
     )?;
     Ok(())
 }
