@@ -83,6 +83,8 @@ pub(in crate::app) struct ChatView {
     held: bool,
     /// The first Entry here when an earlier page was asked for.
     loading: Option<i64>,
+    /// Why the earlier page did not come, until it is asked for again.
+    pub(super) earlier_failed: Option<SharedString>,
     pub(super) sending: Vec<Sending>,
     /// The Requests answered here, until the Server says so.
     pub(super) answering: HashSet<EntryId>,
@@ -172,6 +174,7 @@ impl ChatView {
             folds: Folds::default(),
             held: false,
             loading: None,
+            earlier_failed: None,
             sending: Vec::new(),
             answering: HashSet::new(),
             whole: HashMap::new(),
@@ -230,6 +233,7 @@ impl ChatView {
         }
         if changes.replaced {
             self.loading = None;
+            self.earlier_failed = None;
             let model = &self.model;
             self.texts.retain(|key| {
                 let id = key.split('\n').next().unwrap_or_default();
@@ -266,6 +270,7 @@ impl ChatView {
         self.model.disconnected();
         self.images.disconnected();
         self.loading = None;
+        self.earlier_failed = None;
         self.answering.clear();
     }
 
@@ -480,7 +485,7 @@ impl ChatView {
         else {
             return;
         };
-        if self.loading == Some(first.order) {
+        if self.loading == Some(first.order) || self.earlier_failed.is_some() {
             return;
         }
         let page = ChatPageRequest {
@@ -493,6 +498,13 @@ impl ChatView {
         }
     }
 
+    /// Asks again for the page that did not come.
+    pub(super) fn retry_earlier(&mut self, cx: &mut Context<Self>) {
+        self.earlier_failed = None;
+        self.list.remeasure_items(0..1);
+        cx.notify();
+    }
+
     /// An earlier page, put before what is here without moving it.
     pub(super) fn earlier_page(
         &mut self,
@@ -503,10 +515,15 @@ impl ChatView {
         if self.loading != Some(request.before) {
             return;
         }
-        let Ok(page) = page else {
-            // Asked again once the row comes back into sight.
-            self.loading = None;
-            return;
+        let page = match page {
+            Ok(page) => page,
+            Err(reason) => {
+                self.loading = None;
+                self.earlier_failed = Some(reason.into());
+                self.list.remeasure_items(0..1);
+                cx.notify();
+                return;
+            }
         };
         if page.void {
             return;
@@ -616,7 +633,7 @@ impl ChatView {
                 if self.model.has_earlier() {
                     self.load_earlier(cx);
                 }
-                self.render_loading(cx)
+                self.render_earlier(cx)
             }
             Row::HistoryNote => self.render_history_note(cx),
             Row::User(id) => self.render_user(&id, cx),

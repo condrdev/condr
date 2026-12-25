@@ -132,21 +132,42 @@ impl ChatView {
             .text_color(cx.theme().muted_foreground)
     }
 
-    pub(super) fn render_loading(&self, cx: &App) -> AnyElement {
-        self.dim_line(cx)
-            .w_full()
-            .justify_center()
-            .child(spinner(cx.theme().muted_foreground).size_3p5())
-            .child(t!("chat.history.loading"))
+    /// An earlier page on its way, or why it did not come.
+    pub(super) fn render_earlier(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(reason) = &self.earlier_failed else {
+            return self
+                .dim_line(cx)
+                .w_full()
+                .justify_center()
+                .child(spinner(cx.theme().muted_foreground).size_3p5())
+                .child(t!("chat.history.loading"))
+                .into_any_element();
+        };
+        let title = t!("chat.history.not_loaded");
+        problem_box("earlier", title, Some(reason.to_string()), Tone::Danger, cx)
+            .debug_selector(|| "chat-earlier-failed".into())
+            .child(
+                Button::new("chat-earlier-again")
+                    .debug_selector(|| "chat-earlier-again".into())
+                    .flex_none()
+                    .outline()
+                    .small()
+                    .label(t!("chat.retry"))
+                    .on_click(cx.listener(|this, _, _, cx| this.retry_earlier(cx))),
+            )
             .into_any_element()
     }
 
-    pub(super) fn render_history_note(&self, _: &App) -> AnyElement {
-        let text = match &self.model.state().history {
-            ChatHistory::Unreadable(_) => t!("chat.history.unreadable"),
-            _ => t!("chat.history.dropped"),
+    /// Why there is nothing before what is here.
+    pub(super) fn render_history_note(&self, cx: &App) -> AnyElement {
+        let ChatHistory::Unreadable(reason) = &self.model.state().history else {
+            return separator(t!("chat.history.dropped").into_owned());
         };
-        separator(text.into_owned())
+        let reason = Some(reason.clone()).filter(|reason| !reason.is_empty());
+        let title = t!("chat.history.unreadable");
+        problem_box("history", title, reason, Tone::Warning, cx)
+            .debug_selector(|| "chat-history-unreadable".into())
+            .into_any_element()
     }
 
     pub(super) fn render_marker(&self, id: &EntryId, _: &App) -> AnyElement {

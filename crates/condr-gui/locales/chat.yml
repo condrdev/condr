@@ -89,6 +89,11 @@ chat:
       zh-CN: 正在载入以前的内容
       zh-TW: 正在載入先前的內容
       ja: 以前の内容を読み込み中
+    not_loaded:
+      en: Earlier content could not be loaded
+      zh-CN: 以前的内容没有载入
+      zh-TW: 無法載入先前的內容
+      ja: 以前の内容を読み込めませんでした
     unreadable:
       en: Earlier content could not be read
       zh-CN: 以前的内容读不出来

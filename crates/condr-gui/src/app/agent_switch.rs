@@ -301,18 +301,24 @@ impl Condr {
             SwitchState::Failed(_) if connection.model.agents().contains_key(&pane) => return None,
             SwitchState::Failed(message) => {
                 let title = t!("chat.problem.start_failed", agent = agent);
-                problem_box("agent-switch", title, Some(message.clone()), Tone::Danger, cx)
-                    .debug_selector(|| "agent-switch-failed".into())
-                    .child(button(
-                        "agent-switch-back",
-                        t!("agent_switch.back_to_chat"),
-                        |app, key, pane, cx| app.switch_agent(key, pane, true, false, cx),
-                    ))
-                    .child(button(
-                        "agent-switch-retry",
-                        t!("chat.retry"),
-                        |app, key, pane, cx| app.switch_agent(key, pane, false, false, cx),
-                    ))
+                problem_box(
+                    "agent-switch",
+                    title,
+                    Some(message.clone()),
+                    Tone::Danger,
+                    cx,
+                )
+                .debug_selector(|| "agent-switch-failed".into())
+                .child(button(
+                    "agent-switch-back",
+                    t!("agent_switch.back_to_chat"),
+                    |app, key, pane, cx| app.switch_agent(key, pane, true, false, cx),
+                ))
+                .child(button(
+                    "agent-switch-retry",
+                    t!("chat.retry"),
+                    |app, key, pane, cx| app.switch_agent(key, pane, false, false, cx),
+                ))
             }
         };
         Some(

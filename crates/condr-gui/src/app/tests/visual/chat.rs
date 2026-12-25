@@ -4,24 +4,23 @@
 mod real;
 
 use super::rendering::{deliver_frame, panel_renders, sidebar_renders, workspace_with_a_pane};
+use super::tasks::answered;
 use super::*;
 use crate::app::chat::ChatView;
 use crate::app::chat::sample::{Sample, permission};
 use condr_core::ChatContent;
 use condr_core::GitChangeStatus;
 use condr_core::chat::{
-    ChatPosition, ChatUpdate, EntryChange, EntryContent, EntryId, EntryStatus, MessagePart,
-    Question, QuestionFormat, RequestAnswer, RequestKind, ToolCategory, ToolDiff, TurnOutcome,
-    diff_stat, parse_unified_diff,
+    ChatHistory, ChatPosition, ChatUpdate, EntryChange, EntryContent, EntryId, EntryStatus,
+    MessagePart, Question, QuestionFormat, RequestAnswer, RequestKind, ToolCategory, ToolDiff,
+    TurnOutcome, diff_stat, parse_unified_diff,
 };
 use condr_core::protocol::{
     Answer, Call, ChatAnswer, ChatRequest, ChatRequestPart, ChatRequestPartQuery, Failure, Request,
     encode_chat_request,
 };
 use gpui_kit::base::TextSelection;
-use gpui_kit::{
-    ExternalPaths, FileDropEvent, Focusable as _, KeyDownEvent, KeyUpEvent, Keystroke,
-};
+use gpui_kit::{ExternalPaths, FileDropEvent, Focusable as _, KeyDownEvent, KeyUpEvent, Keystroke};
 use std::sync::mpsc::Receiver;
 
 /// The Pane of a new Workspace as a Chat that holds `sample`, with the keyboard.
@@ -287,6 +286,66 @@ fn of_ten_thousand_entries_only_those_in_sight_are_built() {
     assert!(distinct(window).len() < 60);
 }
 
+/// ADR 0115, "Where a problem is said": an earlier page that does not come says why where it
+/// would be, and is asked for again only by the person.
+#[test]
+fn an_earlier_page_that_does_not_come_says_why_and_is_asked_for_once() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let pane = workspace_with_a_pane(window, &view);
+    let received = capture_outgoing(window, &view);
+    let mut sample = Sample::new();
+    sample.turn(TurnOutcome::Completed, 5);
+    sample.user("Look again");
+    sample.answer("Done");
+    sample.earlier = true;
+    let chat = show(window, &view, pane, &sample);
+    let page = |window: &mut VisualTestContext| {
+        draw(window);
+        match &asked(&received)[..] {
+            [] => None,
+            [ChatRequest::GetChatEntries(page)] => Some(page.clone()),
+            other => panic!("one page, not {other:?}"),
+        }
+    };
+    let request = page(window).expect("the page is asked for");
+    let failed = Answer::GetChatEntries {
+        id: 0,
+        request,
+        outcome: Err(Failure::new("busy", "The record is being written")),
+    };
+    answered(window, &view, failed);
+    for _ in 0..3 {
+        chat.update(window, |_, cx| cx.notify());
+        assert_eq!(page(window), None, "it is not asked for by drawing");
+    }
+    assert!(shows(window, "chat-earlier-failed"));
+    click(window, "chat-earlier-again");
+    assert!(page(window).is_some());
+    assert!(!shows(window, "chat-earlier-failed"));
+}
+
+/// A record that cannot be read says why, in the words of who could not.
+#[test]
+fn a_record_that_cannot_be_read_says_why() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let pane = workspace_with_a_pane(window, &view);
+    let mut sample = Sample::new();
+    sample.state.history = ChatHistory::Unreadable("line 3 is no JSON".into());
+    sample.turn(TurnOutcome::Completed, 5);
+    sample.answer("Done");
+    show(window, &view, pane, &sample);
+    assert!(shows(window, "chat-history-unreadable"));
+    sample.state.history = ChatHistory::Dropped;
+    show(window, &view, pane, &sample);
+    assert!(!shows(window, "chat-history-unreadable"));
+}
+
 /// A selection in an answer stays while the answer goes on, and holds the conversation where
 /// it is until it is let go of.
 #[test]
@@ -411,7 +470,7 @@ fn a_request_that_came_cut_is_allowed_only_once_it_is_whole() {
             data,
         }),
     };
-    window.update(|_, cx| view.update(cx, |this, cx| this.chat_answered(1, part, cx)));
+    answered(window, &view, part);
     click(window, "chat-option-e1-allow");
     click(window, "chat-option-e1-allow");
     assert_eq!(
@@ -439,7 +498,7 @@ fn a_key_answers_the_request_it_was_meant_for() {
     let chat = show(window, &view, pane, &sample);
     // Back from the composer, past its menu, is the last button of the last card, and once
     // that one is answered, of the card before.
-    let mut answered = Vec::new();
+    let mut requests = Vec::new();
     for _ in 0..2 {
         window.update(|window, cx| {
             chat.read(cx).focus_handle(cx).focus(window, cx);
@@ -454,12 +513,12 @@ fn a_key_answers_the_request_it_was_meant_for() {
             prefer_character_input: false,
         });
         window.simulate_event(KeyUpEvent { keystroke });
-        answered.extend(asked(&received).into_iter().map(|request| match request {
+        requests.extend(asked(&received).into_iter().map(|request| match request {
             ChatRequest::AnswerChatRequest(answer) => answer.request.to_string(),
             other => panic!("an answer, not {other:?}"),
         }));
     }
-    assert_eq!(answered, ["e2", "e1"]);
+    assert_eq!(requests, ["e2", "e1"]);
 }
 
 /// ADR 0115, "Requests": what this build does not know is shown by what the Server says of
@@ -595,7 +654,7 @@ fn text_typed_after_sending_is_kept() {
         request: sent[0].clone(),
         outcome: Err(Failure::new("busy", "Not now")),
     };
-    window.update(|_, cx| view.update(cx, |this, cx| this.chat_answered(1, refused, cx)));
+    answered(window, &view, refused);
     draw(window);
     assert_eq!(written(window, &view, pane), text("one\ntwo"));
 
