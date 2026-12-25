@@ -33,7 +33,7 @@ use condr_core::chat::{ChatProblem, ChatProblemKind, MessageId, MessagePart, Sen
 use condr_core::protocol::{AgentChat, Caller, ChatSent, Failure, Respond, kind};
 use condr_core::{AgentKind, ChatContent, PaneContent, ProcessIdentity};
 use conversation::Cursor;
-pub(super) use open::instead_of_shell;
+pub(super) use open::{instead_of_shell, resume_in_shell};
 pub(super) use process::ChatProcess;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;

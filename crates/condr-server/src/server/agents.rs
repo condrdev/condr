@@ -401,6 +401,7 @@ impl RuntimeState {
             pane_id,
             args,
             timeout_ms,
+            // Among `args` by now.
             conversation: _,
             here: _,
         } = request;
@@ -1030,17 +1031,29 @@ fn admitted<'a>(
 }
 
 /// Starts an Agent once a fresh Pane's shell reaches its first prompt, waiting for that up
-/// to the start's own timeout (ADR 0059).
+/// to the start's own timeout (ADR 0059). One that goes on with a past conversation does so
+/// in that one's folder (ADR 0115).
 fn start(
     state: &Arc<Mutex<RuntimeState>>,
-    lifecycle: &ServerLifecycle,
+    lifecycle: &Arc<ServerLifecycle>,
     client_id: u64,
-    request: AgentStart,
+    mut request: AgentStart,
     respond: Respond<AgentInfo>,
 ) {
     #[cfg(test)]
     RuntimeState::panic_if_injected(state, "agent-start", request.pane_id.as_u64());
-    let installations = condr_core::agent_discovery::discover();
+    let installations = launch::installed(state);
+    if request.conversation.is_some() {
+        match chats::resume_in_shell(state, lifecycle, &request) {
+            Ok(args) => {
+                request.args.splice(0..0, args);
+            }
+            Err(failure) => {
+                respond.fail(failure);
+                return;
+            }
+        }
+    }
     let waited_until = Instant::now() + Duration::from_millis(request.timeout_ms.min(300_000));
     let probe = loop {
         let probe = {

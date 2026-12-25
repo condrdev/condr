@@ -12,10 +12,10 @@ use condr_core::chat::{
     RequestContent, RequestKind, TurnId, TurnOutcome,
 };
 use condr_core::protocol::{
-    Answer, Caller, ChatActor, ChatAnswer, ChatMessageRef, ChatOpen, ChatPlace, ChatRequest,
-    ChatRequestPartQuery, ChatRequestQuery, ChatSend, ChatWait, ChatWaited, ChatWatch,
-    ConversationQuery, Failure, PastConversation, Request, TaskCreate, TaskRequest, TaskResponse,
-    TaskStart, TaskStarted, decode_chat_request, kind,
+    AgentRequest, AgentStart, Answer, Caller, ChatActor, ChatAnswer, ChatMessageRef, ChatOpen,
+    ChatPlace, ChatRequest, ChatRequestPartQuery, ChatRequestQuery, ChatSend, ChatWait, ChatWaited,
+    ChatWatch, ConversationQuery, Failure, PastConversation, Request, TaskCreate, TaskRequest,
+    TaskResponse, TaskStart, TaskStarted, decode_chat_request, kind,
 };
 use condr_core::{
     AgentKind, AgentResume, AgentState, ProcessIdentity, SplitDirection, StartPlace, TaskId,
@@ -54,6 +54,7 @@ impl Chats {
         // `say` has to one that asks for it. With a file `deaf` it does not shake hands.
         let text = r#"#!/bin/sh
 echo $$ >> '{root}/pids'
+echo "$PWD $*" >> '{root}/runs'
 while IFS= read -r line; do
   printf '%s\n' "$line" >> '{root}/got'
   id=${line#*'"id":"'}; id=${id%%'"'*}
@@ -226,6 +227,19 @@ done
         }
     }
 
+    /// A new Tab's.
+    fn shell(&mut self) -> PaneId {
+        let tab = LayoutCommand::CreateTab {
+            workspace_id: self.workspace,
+            name: None,
+            cwd_from: None,
+        };
+        match self.client.layout(tab).unwrap().unwrap() {
+            LayoutResult::TabCreated { pane_id, .. } => pane_id,
+            other => panic!("{other:?}"),
+        }
+    }
+
     fn is_chat(&self, pane: PaneId) -> bool {
         let state = self.fixture.handle.state.lock().unwrap();
         state.chats.contains(pane)
@@ -234,6 +248,19 @@ done
     fn close(&mut self, pane: PaneId) {
         let close = LayoutCommand::ClosePane { pane_id: pane };
         self.client.layout(close).unwrap().unwrap();
+    }
+}
+
+fn past(id: &str, folder: impl Into<PathBuf>) -> PastConversation {
+    PastConversation {
+        agent: AgentKind::Claude,
+        session_id: id.into(),
+        title: String::new(),
+        folder: folder.into(),
+        folder_missing: false,
+        branch: Some("main".into()),
+        updated_at: 1,
+        pane: None,
     }
 }
 
@@ -490,14 +517,8 @@ fn a_search_covers_first_messages_besides_what_a_list_shows() {
     let mut chats = Chats::new("chat-search");
     let past = |id: &str, title: &str, first: &str| {
         let past = PastConversation {
-            agent: AgentKind::Claude,
-            session_id: id.into(),
             title: title.into(),
-            folder: "/work/api".into(),
-            folder_missing: false,
-            branch: Some("main".into()),
-            updated_at: 1,
-            pane: None,
+            ..past(id, "/work/api")
         };
         (past, first.to_owned())
     };
@@ -681,4 +702,57 @@ fn a_worktrees_chat_takes_the_shells_place_once_the_setup_has_succeeded() {
     });
     thread::sleep(Duration::from_millis(300));
     assert!(!chats.is_chat(pane));
+}
+
+#[test]
+fn a_past_conversation_goes_on_in_a_terminal_in_its_own_folder() {
+    let mut chats = Chats::new("chat-resume");
+    let root = chats.fixture.root.clone();
+    let (gone, other) = (root.join("gone"), root.join("other"));
+    std::fs::create_dir_all(&other).unwrap();
+    let recorded = [past("lost", gone), past(SESSION, other.clone())];
+    chats.fake.disk.lock().unwrap().conversations =
+        Ok(recorded.map(|past| (past, String::new())).to_vec());
+    let start = |pane: PaneId, id: &str, here: bool| {
+        AgentRequest::StartAgent(AgentStart {
+            name: format!("dev-{}", pane.as_u64()),
+            kind: AgentKind::Claude,
+            pane_id: pane,
+            args: vec!["--verbose".into()],
+            timeout_ms: 30_000,
+            conversation: Some(id.into()),
+            here,
+        })
+    };
+    let refused = |chats: &Chats, pane: PaneId, id: &str| {
+        let answer = chats.fixture.connect().agent(start(pane, id, false));
+        answer.unwrap().unwrap_err()
+    };
+    // The script reports no state, so nobody waits for that.
+    let runs = |chats: &Chats, pane: PaneId, id: &str, here: bool| {
+        let (mut client, request) = (chats.fixture.connect(), start(pane, id, here));
+        let before = chats.lines("runs").len();
+        thread::spawn(move || client.agent(request));
+        until(|| chats.lines("runs").len() > before);
+        chats.lines("runs").pop().unwrap()
+    };
+    let pane = chats.shell();
+    let unheard = refused(&chats, pane, "unheard-of");
+    assert!(unheard.is(kind::CONVERSATION_NOT_FOUND), "{unheard:?}");
+    let lost = refused(&chats, pane, "lost");
+    assert!(lost.is(kind::FOLDER_MISSING), "{lost:?}");
+
+    let ran = |folder: &Path, id: &str| format!("{} --resume {id} --verbose", folder.display());
+    assert_eq!(runs(&chats, pane, SESSION, false), ran(&other, SESSION));
+    let pane = chats.shell();
+    let work = root.join("work");
+    assert_eq!(runs(&chats, pane, "lost", true), ran(&work, "lost"));
+
+    let chat = chats.open();
+    let id = chats.say(chat, "hello");
+    assert_eq!(chats.outcome(chat, id), TurnOutcome::Completed);
+    let pane = chats.shell();
+    let open = refused(&chats, pane, SESSION);
+    assert!(open.is(kind::CONVERSATION_OPEN), "{open:?}");
+    assert_eq!(open.details["pane"], chat.as_u64().to_string());
 }

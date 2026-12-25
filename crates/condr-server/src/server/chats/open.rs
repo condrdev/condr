@@ -4,7 +4,9 @@
 use super::super::*;
 use super::{conversations, stopping};
 use condr_core::chat::{Origin, Sender};
-use condr_core::protocol::{ChatOpen, ChatOpened, ChatPlace, ConversationOpen, Failure, kind};
+use condr_core::protocol::{
+    AgentStart, ChatOpen, ChatOpened, ChatPlace, ConversationOpen, Failure, kind,
+};
 use condr_core::{
     AgentKind, AgentResume, ChatContent, ChatInterface, PaneContent, SplitDirection,
     discover_repository, workspace_repositories,
@@ -266,6 +268,59 @@ pub(in crate::server) fn instead_of_shell(
     open(state, lifecycle, opening).map(|_| ())
 }
 
+/// Readies the Pane's shell for an Agent to go on with a past conversation, and gives the
+/// arguments that do. Unless it goes on `here`, the shell is one in the conversation's own
+/// folder: another takes its place when it is elsewhere.
+pub(in crate::server) fn resume_in_shell(
+    state: &Arc<Mutex<RuntimeState>>,
+    lifecycle: &Arc<ServerLifecycle>,
+    start: &AgentStart,
+) -> Result<Vec<String>, Failure> {
+    let (pane, agent) = (start.pane_id, start.kind);
+    let resume = AgentResume {
+        kind: agent,
+        session_id: start.conversation.clone().unwrap_or_default(),
+    };
+    let args = resume.args();
+    if args.is_empty() {
+        let message = format!("{} resumes no conversation", agent.label());
+        return Err(Failure::new(kind::AGENT_UNSUPPORTED, message));
+    }
+    let recorded = {
+        let mut state = state.lock().or_abort();
+        state.agent_name_free(&start.name)?;
+        state.takes_agent(pane)?;
+        state.not_open(agent, &resume.session_id)?;
+        state.chats.protocol(agent).is_some()
+    };
+    // Only a Chat's protocol tells where one started, or that there is none.
+    if !recorded {
+        return Ok(args);
+    }
+    let folder = conversations::find(state, agent, &resume.session_id)?.folder;
+    if start.here {
+        return Ok(args);
+    }
+    if !folder.is_dir() {
+        return Err(missing(&folder));
+    }
+    let real = |path: &Path| condr_core::real_path(path).ok();
+    if real(&directory_of(state, ChatPlace::InsteadOf(pane))?) != real(&folder) {
+        let opening = Opening {
+            place: Place::InsteadOf(pane, idle_shell(state, pane, false)?),
+            content: PaneContent::Terminal {
+                cwd: Some(folder),
+                agent_resume: None,
+            },
+            name: None,
+            consent: None,
+            focus: false,
+        };
+        open(state, lifecycle, opening)?;
+    }
+    Ok(args)
+}
+
 /// Waits for the Pane's shell to be at its prompt, and gives its terminal's instance. What it
 /// runs is waited for too when it `ends` soon, a prompt's own hook after a setup.
 fn idle_shell(state: &Mutex<RuntimeState>, pane: PaneId, ends: bool) -> Result<u64, Failure> {
@@ -326,6 +381,16 @@ impl RuntimeState {
         })
     }
 
+    /// Refuses a conversation some Pane has, and says which.
+    fn not_open(&self, agent: AgentKind, session: &str) -> Result<(), Failure> {
+        let Some(pane) = self.conversation_pane(agent, session, None) else {
+            return Ok(());
+        };
+        let message = format!("the conversation is open in Pane {}", pane.as_u64());
+        let failure = Failure::new(kind::CONVERSATION_OPEN, message);
+        Err(failure.with_detail("pane", pane.as_u64().to_string()))
+    }
+
     /// The Pane's terminal, which an Agent may take.
     fn running_shell(
         &mut self,
@@ -374,12 +439,8 @@ impl RuntimeState {
             }
             _ => None,
         };
-        if let Some((agent, session)) = conversation
-            && let Some(pane) = self.conversation_pane(agent, session, None)
-        {
-            let message = format!("the conversation is open in Pane {}", pane.as_u64());
-            let failure = Failure::new(kind::CONVERSATION_OPEN, message);
-            return Err(failure.with_detail("pane", pane.as_u64().to_string()));
+        if let Some((agent, session)) = conversation {
+            self.not_open(agent, session)?;
         }
         if let Some(name) = &name {
             self.agent_name_free(name)?;
@@ -430,14 +491,16 @@ impl RuntimeState {
         let rejected = |reason| Failure::new(kind::REJECTED, reason);
         let shell = (!is_chat).then(|| layout::start_shell(self, &candidate, pane));
         let shell = shell.transpose().map_err(rejected)?;
-        let mut effect = commit_layout_candidate(self, candidate, None, shell).map_err(rejected)?;
+        let mut replaced = None;
         if replaces {
+            // The commit cannot fail after this, with the terminal gone.
+            validate_persistable_snapshot(&candidate.snapshot()).map_err(rejected)?;
             self.clear_terminal_reports(pane);
-            effect
-                .removed_terminals
-                .extend(self.terminal_pane_closed(pane));
+            replaced = self.terminal_pane_closed(pane);
             self.agent_pane_closed(pane);
         }
+        let mut effect = commit_layout_candidate(self, candidate, None, shell).map_err(rejected)?;
+        effect.removed_terminals.extend(replaced);
         if let Place::Workspace { git, .. } = place {
             let workspace = self.session.workspace_for_pane(pane).expect("just made");
             set_workspace_git(self, workspace.id(), git);
