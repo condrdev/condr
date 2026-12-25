@@ -161,6 +161,20 @@ impl Rig {
             .collect()
     }
 
+    /// The conversation's own lines: what, how, and who did it.
+    fn said(&self) -> Vec<String> {
+        let entries = self.chat.talk.conversation.entries();
+        let markers = entries.filter_map(|entry| match &entry.content {
+            EntryContent::Marker(marker) => Some(marker),
+            _ => None,
+        });
+        let said = markers.map(|marker| {
+            let by = marker.by.as_ref().and_then(|by| by.name.as_deref());
+            format!("{:?} {} {}", marker.kind, marker.text, by.unwrap_or("-"))
+        });
+        said.collect()
+    }
+
     fn state(&self) -> (AgentState, Option<String>) {
         let snapshot = self.chat.snapshot();
         (snapshot.state, snapshot.detail)
@@ -280,7 +294,7 @@ fn an_interrupt_pauses_the_queue_until_a_message_or_continue() {
     rig.send(1, "one").unwrap();
     rig.begin(1);
     rig.send(2, "two").unwrap();
-    rig.chat.interrupt();
+    rig.chat.interrupt(user());
     rig.settle();
     assert_eq!(rig.told.last().unwrap()["type"], "interrupt");
     rig.finish(1, "interrupted");
@@ -292,7 +306,7 @@ fn an_interrupt_pauses_the_queue_until_a_message_or_continue() {
     assert_eq!(rig.given(), ["one", "two"]);
 
     rig.begin(2);
-    rig.chat.interrupt();
+    rig.chat.interrupt(user());
     rig.settle();
     rig.finish(2, "interrupted");
     // Nothing was cut off, so Continue adds nothing of its own.
@@ -310,7 +324,7 @@ fn an_interrupt_not_obeyed_in_time_ends_the_process() {
     let mut rig = Rig::running();
     rig.send(1, "one").unwrap();
     rig.begin(1);
-    rig.chat.interrupt();
+    rig.chat.interrupt(user());
     rig.after(9);
     assert_eq!(rig.ends, 0);
     rig.after(1);
@@ -376,7 +390,7 @@ fn a_steered_message_the_agent_never_read_is_next_in_the_queue() {
     rig.send(2, "after").unwrap();
     rig.send_parts(3, vec![MessagePart::Text("steer".into())], true)
         .unwrap();
-    rig.chat.interrupt();
+    rig.chat.interrupt(user());
     let id = MessageId::from_u128(3).to_string();
     rig.say(json!({"type": "undelivered", "message": id}));
     rig.finish(1, "interrupted");
@@ -942,11 +956,108 @@ fn a_folder_its_own_process_asks_about_waits_for_the_word() {
     assert_eq!(rig.state().0, AgentState::Blocked);
     let refused = rig.chat.go_on(Origin::Desktop);
     assert_eq!(kind_of(refused), kind::FOLDER_NOT_TRUSTED);
-    rig.chat.trust();
+    rig.chat.trust(agent("dev-1"));
     rig.settle();
     assert_eq!(rig.told.last().unwrap()["type"], "trust");
+    assert_eq!(rig.said(), ["FolderTrusted  dev-1"]);
     rig.say(json!({"type": "ready"}));
     assert_eq!(rig.given(), ["one"]);
+}
+
+#[test]
+fn what_anyone_but_the_user_in_an_app_does_is_said_in_the_conversation() {
+    let mut rig = Rig::running();
+    rig.say(json!({"type": "settings", "mode": "default", "model": "opus"}));
+    let set = |mode: &str, model: &str| Settings {
+        mode: Some(mode.into()),
+        model: Some(model.into()),
+        effort: None,
+    };
+    rig.chat.set(set("plan", "opus"), user()).unwrap();
+    assert!(rig.said().is_empty(), "who did it knows");
+    let dev = || agent("dev-1");
+    rig.chat.set(set("bypass", "opus"), dev()).unwrap();
+    assert_eq!(
+        rig.said(),
+        ["ModeChanged bypass dev-1"],
+        "the model did not"
+    );
+    rig.chat.set(set("bypass", "haiku"), dev()).unwrap();
+    let effort = vec![MessagePart::Text("/effort high".into())];
+    let id = MessageId::from_u128(9);
+    rig.chat.send(id, effort, false, dev()).unwrap();
+    rig.settle();
+    rig.send(1, "one").unwrap();
+    rig.begin(1);
+    rig.chat.interrupt(dev());
+    rig.settle();
+    // The CLI says the same of two of them, and that is said once.
+    let marker = |kind, turn: Option<&str>, text: &str| {
+        let content = Marker {
+            kind,
+            text: text.into(),
+            by: None,
+        };
+        Event::Put(Box::new(Entry {
+            id: EntryId::new(format!("{kind:?}{text}")),
+            order: 0,
+            turn: turn.map(TurnId::new),
+            parent: None,
+            at: None,
+            ended_at: None,
+            status: EntryStatus::Completed,
+            summary: String::new(),
+            cut: None,
+            content: EntryContent::Marker(content),
+        }))
+    };
+    let interrupted = |turn| marker(MarkerKind::Interrupted, Some(turn), "");
+    let model = |name| marker(MarkerKind::ModelChanged, None, name);
+    for event in [interrupted("t1"), model("haiku (haiku-5)"), model("sonnet")] {
+        rig.chat.event(event);
+    }
+    rig.finish(1, "interrupted");
+    let mut said = vec![
+        "ModeChanged bypass dev-1",
+        "ModelChanged haiku dev-1",
+        "EffortChanged high dev-1",
+        "Interrupted  dev-1",
+        "ModelChanged sonnet -",
+    ];
+    assert_eq!(rig.said(), said);
+    // Another Turn's is another one's doing.
+    rig.chat.event(interrupted("t2"));
+    said.push("Interrupted  -");
+    assert_eq!(rig.said(), said);
+}
+
+#[test]
+fn a_mode_changed_while_nobody_looks_is_said_once_the_conversation_is_read() {
+    let mut rig = Rig::running();
+    rig.send(1, "one").unwrap();
+    rig.begin(1);
+    rig.finish(1, "completed");
+    let mode = |mode: &str| Settings {
+        mode: Some(mode.into()),
+        ..Settings::default()
+    };
+    rig.chat.set(mode("edits"), agent("dev-1")).unwrap();
+    rig.after(3600);
+    rig.chat.ended(rig.chat.generation());
+    rig.chat.free();
+    rig.chat.set(mode("bypass"), agent("dev-2")).unwrap();
+    assert!(rig.said().is_empty(), "it is not loaded");
+    rig.chat.wake();
+    let turn = TurnId::new("t1");
+    let (message, at) = (Some(MessageId::from_u128(1)), None);
+    let read = vec![Event::TurnStarted {
+        id: turn,
+        message,
+        at,
+    }];
+    rig.start_with(read, RecordRead::Whole);
+    let said = ["ModeChanged edits dev-1", "ModeChanged bypass dev-2"];
+    assert_eq!(rig.said(), said);
 }
 
 #[test]
@@ -970,7 +1081,7 @@ fn a_changed_setting_follows_the_agent_only_once_it_took_it() {
     // The CLI's own choice is not this Chat's.
     rig.say(json!({"type": "settings", "mode": "default"}));
     assert_eq!(rig.chat.content().mode, None);
-    rig.chat.set(mode("plan")).unwrap();
+    rig.chat.set(mode("plan"), user()).unwrap();
     rig.settle();
     rig.say(json!({"type": "settings", "mode": "default"}));
     assert_eq!(rig.chat.content().mode.as_deref(), Some("plan"));

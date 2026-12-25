@@ -7,7 +7,7 @@ use super::chat::{Chat, REQUESTS_BYTES};
 use super::{conversations, files, images, open, requests, stopping};
 use condr_core::PaneId;
 use condr_core::protocol::{
-    Caller, ChatAnswer, ChatCall, ChatChange, ChatDraft, ChatMessageRef, ChatPage, ChatPageRequest,
+    ChatAnswer, ChatCall, ChatChange, ChatDraft, ChatMessageRef, ChatPage, ChatPageRequest,
     ChatRequestPart, ChatRequestPartQuery, ChatRequests, ChatSend, Failure, encode_chat_request,
 };
 
@@ -92,8 +92,10 @@ pub(in crate::server) fn serve(requester: &Requester, call: ChatCall) -> bool {
             respond.answer(state.in_chat(pane, |chat| chat.answer(&request, answer, sender)))
         }
         ChatCall::InterruptChat(actor, respond) => {
-            respond.answer(locked().in_chat(actor.pane, |chat| {
-                chat.interrupt();
+            let mut state = locked();
+            let sender = state.chat_sender(actor.by);
+            respond.answer(state.in_chat(actor.pane, |chat| {
+                chat.interrupt(sender);
                 Ok(())
             }))
         }
@@ -101,8 +103,10 @@ pub(in crate::server) fn serve(requester: &Requester, call: ChatCall) -> bool {
             respond.answer(locked().in_chat(actor.pane, |chat| chat.go_on(actor.by.origin)))
         }
         ChatCall::TrustChatFolder(actor, respond) => {
-            respond.answer(locked().in_chat(actor.pane, |chat| {
-                chat.trust();
+            let mut state = locked();
+            let sender = state.chat_sender(actor.by);
+            respond.answer(state.in_chat(actor.pane, |chat| {
+                chat.trust(sender);
                 Ok(())
             }))
         }
@@ -200,7 +204,7 @@ impl RuntimeState {
             mode,
             model,
             effort,
-            by: Caller { .. },
+            by,
         } = change;
         if let Some(agent) = agent {
             if self.chats.protocol(agent).is_none() {
@@ -217,6 +221,7 @@ impl RuntimeState {
         if settings == Settings::default() {
             return Ok(());
         }
-        self.in_chat(pane, |chat| chat.set(settings))
+        let sender = self.chat_sender(by);
+        self.in_chat(pane, |chat| chat.set(settings, sender))
     }
 }

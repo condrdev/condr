@@ -249,10 +249,12 @@ pub(super) struct Chat {
     cut: Option<Cut>,
     /// Its folder is being removed: nothing starts.
     held: bool,
-    /// The person trusts the folder, for a CLI that asks for itself.
-    consented: bool,
+    /// Who trusts the folder, until the CLI's record says it.
+    consented: Option<Sender>,
     completed: bool,
     interrupted: Option<Duration>,
+    /// Who did what while `talk` did not hold the conversation.
+    unsaid: Vec<Entry>,
     /// When it last had anything to do.
     busy: Duration,
     /// Images of messages the Turn under way has, gone with it.
@@ -305,9 +307,10 @@ impl Chat {
             unfinished: false,
             cut: None,
             held: false,
-            consented: false,
+            consented: None,
             completed: false,
             interrupted: None,
+            unsaid: Vec::new(),
             busy: now.awake,
             staged: Vec::new(),
             next_position: 0,
@@ -558,15 +561,15 @@ impl Chat {
             _ if self.held => {}
             Process::Ending => self.again = true,
             Process::None if self.looking => self.again = true,
-            Process::None if self.problem.is_none() => self.start(true, false),
+            Process::None if self.problem.is_none() => self.start(true, None),
             _ => {}
         }
     }
 
-    /// [`Self::wake`] with the person's word that the folder is trusted.
-    pub(super) fn open_trusted(&mut self) {
+    /// [`Self::wake`] with someone's word that the folder is trusted.
+    pub(super) fn open_trusted(&mut self, by: Sender) {
         if matches!(self.process, Process::None) {
-            self.start(true, true);
+            self.start(true, Some(by));
         }
     }
 
@@ -575,11 +578,11 @@ impl Chat {
     pub(super) fn load(&mut self) {
         let idle = matches!(self.process, Process::None) && !self.looking && !self.held;
         if !self.loaded && self.problem.is_none() && idle {
-            self.start(false, false);
+            self.start(false, None);
         }
     }
 
-    fn start(&mut self, run: bool, consent: bool) {
+    fn start(&mut self, run: bool, consent: Option<Sender>) {
         self.generation += 1;
         self.process = Process::Starting;
         self.problem = None;
@@ -607,7 +610,7 @@ impl Chat {
             actors: self.actors.clone(),
             epoch,
             run,
-            consent,
+            consent: self.consented.is_some(),
         })));
     }
 
@@ -662,6 +665,15 @@ impl Chat {
             self.process = Process::None;
             self.problem = Some(problem);
             self.loud = true;
+        }
+    }
+
+    /// The CLI's record has the consent it lacked.
+    pub(super) fn trusted(&mut self, generation: u64) {
+        if self.is_starting(generation)
+            && let Some(by) = self.consented.take()
+        {
+            self.say(MarkerKind::FolderTrusted, "", by);
         }
     }
 
@@ -805,6 +817,7 @@ impl Chat {
                     self.turn_over(outcome, detail);
                 }
             }
+            Event::Put(entry) if self.said(&entry) => {}
             event => self.talk.apply(event, &self.actors, now),
         }
     }
@@ -849,6 +862,10 @@ impl Chat {
     fn adopt(&mut self, talk: Talk, found: Found) {
         let old = std::mem::replace(&mut self.talk, talk);
         self.loaded = true;
+        let unsaid = std::mem::take(&mut self.unsaid);
+        for said in last_said(&old).into_iter().chain(unsaid) {
+            self.talk.conversation.put(said);
+        }
         if self.talk.conversation.offer() == &Default::default() {
             let offer = old.conversation.offer().clone();
             self.talk.conversation.set_offer(offer);
@@ -1067,7 +1084,8 @@ impl Chat {
         self.loud = true;
         // Its process waits for the word itself.
         let waits = problem.kind == ChatProblemKind::FolderNotTrusted;
-        if waits && std::mem::take(&mut self.consented) {
+        if waits && let Some(by) = self.consented.take() {
+            self.say(MarkerKind::FolderTrusted, "", by);
             self.drive(|adapter, out| adapter.trust(out));
             return;
         }
@@ -1187,7 +1205,8 @@ impl Chat {
         });
         let idle = self.talk.turn.is_none() && self.sent.is_empty();
         if problem.is_none() && running.ready && idle {
-            self.put_marker(MarkerKind::ProcessLost);
+            let said = "The Agent's process ended.";
+            self.put_marker(MarkerKind::ProcessLost, "", said, None);
         }
         if problem.is_some() {
             self.problem = problem;
@@ -1196,23 +1215,58 @@ impl Chat {
         self.gone();
     }
 
-    fn put_marker(&mut self, kind: MarkerKind) {
-        self.talk.conversation.put(Entry {
+    /// Says in the conversation who did it, which the user in an app knows already.
+    fn say(&mut self, kind: MarkerKind, text: &str, by: Sender) {
+        if !by.is_user_in_app() {
+            self.put_marker(kind, text, text, Some(by));
+        }
+    }
+
+    /// Whether `entry` is the CLI's own line about what [`Self::say`] said.
+    fn said(&self, entry: &Entry) -> bool {
+        let EntryContent::Marker(line) = &entry.content else {
+            return false;
+        };
+        let mut entries = self.talk.conversation.entries().rev();
+        let last = entries.find_map(|entry| match &entry.content {
+            EntryContent::Marker(marker) if marker.kind == line.kind => Some((entry, marker)),
+            _ => None,
+        });
+        last.is_some_and(|(said, marker)| {
+            marker.by.is_some()
+                && match line.kind {
+                    MarkerKind::Interrupted => said.turn == entry.turn,
+                    // `haiku` becomes `haiku (claude-haiku-5-5)`.
+                    MarkerKind::ModelChanged => {
+                        line.text.split(' ').next() == Some(marker.text.as_str())
+                    }
+                    _ => false,
+                }
+        })
+    }
+
+    fn put_marker(&mut self, kind: MarkerKind, text: &str, summary: &str, by: Option<Sender>) {
+        let entry = Entry {
             id: EntryId::new(uuid::Uuid::new_v4().to_string()),
             order: 0,
-            turn: None,
+            turn: self.talk.turn.clone(),
             parent: None,
             at: Some(self.now.clock),
             ended_at: Some(self.now.clock),
             status: EntryStatus::Completed,
-            summary: "The Agent's process ended.".into(),
+            summary: summary.into(),
             cut: None,
             content: EntryContent::Marker(Marker {
                 kind,
-                text: String::new(),
-                by: None,
+                text: text.into(),
+                by,
             }),
-        });
+        };
+        if self.loaded {
+            self.talk.conversation.put(entry);
+        } else {
+            self.unsaid.push(entry);
+        }
     }
 
     fn gone(&mut self) {
@@ -1395,6 +1449,7 @@ impl Chat {
         if self.session.is_none() || !self.loaded || needed {
             return;
         }
+        self.unsaid = last_said(&self.talk);
         let epoch = self.next_epoch();
         let mut talk = Talk::new(epoch);
         talk.conversation
@@ -1657,13 +1712,14 @@ impl Chat {
     }
 
     /// Stops the Turn under way. The queue waits for a new message, or for Continue.
-    pub(super) fn interrupt(&mut self) {
+    pub(super) fn interrupt(&mut self, by: Sender) {
         if self.interrupted.is_some() || self.talk.turn.is_none() && self.sent.is_empty() {
             return;
         }
         self.interrupted = Some(self.now.awake);
         self.pause(PauseReason::Interrupted);
         self.loud = true;
+        self.say(MarkerKind::Interrupted, "", by);
         self.drive(|adapter, out| adapter.interrupt(out));
     }
 
@@ -1723,8 +1779,8 @@ impl Chat {
         Ok(())
     }
 
-    /// The person trusts the folder.
-    pub(super) fn trust(&mut self) {
+    /// Someone trusts the folder.
+    pub(super) fn trust(&mut self, by: Sender) {
         let asked = ChatProblemKind::FolderNotTrusted;
         if self.problem.as_ref().is_none_or(|p| p.kind != asked) {
             return;
@@ -1734,15 +1790,16 @@ impl Chat {
             Process::Running(running) => {
                 running.since = self.now.awake;
                 self.problem = None;
+                self.say(MarkerKind::FolderTrusted, "", by);
                 self.drive(|adapter, out| adapter.trust(out));
             }
-            Process::None => self.start(true, true),
+            Process::None => self.start(true, Some(by)),
             Process::Starting | Process::Ending => {}
         }
     }
 
     /// Changes what the Agent uses, for this Chat alone.
-    pub(super) fn set(&mut self, settings: Settings) -> Result<(), Failure> {
+    pub(super) fn set(&mut self, settings: Settings, by: Sender) -> Result<(), Failure> {
         let modes = &self.talk.conversation.offer().modes;
         if let Some(mode) = &settings.mode
             && !modes.is_empty()
@@ -1753,6 +1810,19 @@ impl Chat {
                 kind::INVALID,
                 format!("no mode {mode}; it has {}", modes.join(", ")),
             ));
+        }
+        let mut had = self.talk.reported.clone();
+        merge(&mut had, self.settings());
+        for (kind, had, to) in [
+            (MarkerKind::ModeChanged, had.mode, &settings.mode),
+            (MarkerKind::ModelChanged, had.model, &settings.model),
+            (MarkerKind::EffortChanged, had.effort, &settings.effort),
+        ] {
+            if let Some(to) = to
+                && had.as_ref() != Some(to)
+            {
+                self.say(kind, to, by.clone());
+            }
         }
         self.mode.set(settings.mode.clone());
         self.model.set(settings.model.clone());
@@ -1806,6 +1876,7 @@ impl Chat {
         self.loaded = true;
         self.loading = None;
         self.unreadable = None;
+        self.unsaid.clear();
         self.problem = None;
         self.untold = Settings::default();
         self.queue_changed = true;
@@ -2112,7 +2183,7 @@ impl Chat {
             Command::Agent => unreachable!("the Agent's own go to it"),
         };
         if settings != Settings::default() {
-            let _ = self.set(settings);
+            let _ = self.set(settings, message.sender.clone());
         }
         if self.done.len() >= KEPT_DONE {
             self.done.pop_front();
@@ -2245,6 +2316,20 @@ impl Chat {
             paused: self.paused(),
         }
     }
+}
+
+/// Who did what since anything else was said, which no CLI records.
+fn last_said(talk: &Talk) -> Vec<Entry> {
+    let mut said = Vec::new();
+    for entry in talk.conversation.entries().rev() {
+        match &entry.content {
+            EntryContent::Marker(marker) if marker.by.is_some() => said.push(entry.clone()),
+            EntryContent::Marker(_) => {}
+            _ => break,
+        }
+    }
+    said.reverse();
+    said
 }
 
 /// A queued message as Clients see it, its text cut.

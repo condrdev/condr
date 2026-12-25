@@ -5,7 +5,7 @@ use super::super::paced_watch::PacedWatch;
 use super::super::*;
 use super::Chat;
 use super::conversation::{Cursor, UPDATE_BYTES, weight};
-use condr_core::chat::{ChatUpdate, Entry, MessageId, Turn};
+use condr_core::chat::{ChatUpdate, Entry, EntryContent, MessageId, Turn};
 use condr_core::protocol::{
     ChatRead, ChatTurns, ChatWait, ChatWaited, ChatWatch, Failure, Respond, Watch, kind,
 };
@@ -280,8 +280,15 @@ fn turns(chat: &Chat, count: usize) -> ChatTurns {
     let mut cut = false;
     let mut turns: Vec<(Turn, Vec<Entry>)> = Vec::new();
     let mut entries: HashMap<_, Vec<&Entry>> = HashMap::new();
+    // A line about the Chat itself is told with the Turn before it, or the first.
+    let mut before = conversation.turns().next().map(|turn| &turn.id);
     for entry in conversation.entries() {
-        if let Some(turn) = &entry.turn {
+        let turn = match &entry.content {
+            EntryContent::Marker(_) => entry.turn.as_ref().or(before),
+            _ => entry.turn.as_ref(),
+        };
+        if let Some(turn) = turn {
+            before = Some(turn);
             entries.entry(turn).or_default().push(entry);
         }
     }

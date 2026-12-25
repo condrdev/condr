@@ -496,6 +496,7 @@ fn entry_info(entry: &Entry) -> Value {
             "type": "marker",
             "marker": marker.kind,
             "text": marker.text,
+            "by": marker.by.as_ref().map(sender_info),
         }),
         EntryContent::Unknown { kind } => json!({ "type": "unknown", "kind": kind }),
     };

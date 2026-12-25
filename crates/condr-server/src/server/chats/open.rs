@@ -3,7 +3,7 @@
 
 use super::super::*;
 use super::{conversations, stopping};
-use condr_core::chat::Origin;
+use condr_core::chat::{Origin, Sender};
 use condr_core::protocol::{ChatOpen, ChatOpened, ChatPlace, ConversationOpen, Failure, kind};
 use condr_core::{
     AgentKind, AgentResume, ChatContent, ChatInterface, PaneContent, SplitDirection,
@@ -16,8 +16,8 @@ struct Opening {
     place: Place,
     content: PaneContent,
     name: Option<String>,
-    /// The person trusts its folder.
-    consent: bool,
+    /// Who trusts its folder.
+    consent: Option<Sender>,
     /// A split takes its Tab's focus.
     focus: bool,
 }
@@ -107,7 +107,7 @@ pub(super) fn chat(
         place,
         content: PaneContent::Chat(content),
         name,
-        consent: trust_folder,
+        consent: trust_folder.then(|| state.lock().or_abort().chat_sender(by)),
         focus: by.origin != Origin::Cli,
     };
     open(state, lifecycle, opening)
@@ -172,7 +172,7 @@ pub(super) fn conversation(
         place,
         content,
         name: None,
-        consent: false,
+        consent: None,
         focus: true,
     };
     match open(state, lifecycle, opening) {
@@ -264,7 +264,7 @@ fn open(
     lifecycle: &Arc<ServerLifecycle>,
     opening: Opening,
 ) -> Result<ChatOpened, Failure> {
-    let consent = opening.consent;
+    let consent = opening.consent.clone();
     let mut refused = None;
     let committed = Layouts::own(state, lifecycle).commit(|state| {
         state.put_opening(opening).map_err(|failure| {
@@ -282,12 +282,9 @@ fn open(
     };
     let mut state = state.lock().or_abort();
     // After the Layout's event, so that no Client hears of an Agent in a Pane it lacks.
-    state.with_chat(pane, |chat| {
-        if consent {
-            chat.open_trusted();
-        } else {
-            chat.wake();
-        }
+    state.with_chat(pane, |chat| match consent {
+        Some(by) => chat.open_trusted(by),
+        None => chat.wake(),
     });
     state.opened(pane, false).ok_or_else(|| no_pane(pane))
 }

@@ -87,7 +87,10 @@ fn run(
         let gone = format!("its folder is gone: {}", start.directory.display());
         return Err(problem(ChatProblemKind::StartFailed, gone));
     }
-    trust(protocol, &start.directory, consent)?;
+    if trust(protocol, &start.directory, consent)? {
+        let mut state = state.lock().or_abort();
+        state.with_chat(pane, |chat| chat.trusted(generation));
+    }
     if let Some(session) = &session {
         only_writer(state, protocol, pane, agent, session)?;
     }
@@ -141,16 +144,20 @@ fn run(
     Ok(())
 }
 
-/// Nothing runs in a folder the CLI was never told to trust, before `consent`.
-fn trust(protocol: &dyn Protocol, directory: &Path, consent: bool) -> Result<(), ChatProblem> {
+/// Nothing runs in a folder the CLI was never told to trust, before `consent`. Says whether
+/// that is recorded now.
+fn trust(protocol: &dyn Protocol, directory: &Path, consent: bool) -> Result<bool, ChatProblem> {
     match protocol.trusted(directory) {
-        Ok(Some(true) | None) => Ok(()),
+        Ok(Some(true) | None) => Ok(false),
         // What cannot be read says no more than a folder never seen.
         Ok(Some(false)) | Err(_) if !consent => Err(problem(ChatProblemKind::FolderNotTrusted, "")),
-        Ok(Some(false)) | Err(_) => protocol.trust(directory).map_err(|error| {
-            let message = format!("cannot record that the folder is trusted: {error}");
-            problem(ChatProblemKind::StartFailed, message)
-        }),
+        Ok(Some(false)) | Err(_) => match protocol.trust(directory) {
+            Ok(()) => Ok(true),
+            Err(error) => {
+                let message = format!("cannot record that the folder is trusted: {error}");
+                Err(problem(ChatProblemKind::StartFailed, message))
+            }
+        },
     }
 }
 
