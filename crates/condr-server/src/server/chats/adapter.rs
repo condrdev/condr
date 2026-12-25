@@ -238,6 +238,7 @@ pub(in crate::server) fn protocol(protocol: ChatProtocol) -> &'static dyn Protoc
     match protocol {
         ChatProtocol::StreamJson => &*super::claude::CLAUDE,
         ChatProtocol::AppServer => &super::codex::CODEX,
+        ChatProtocol::Acp(spec) => spec,
     }
 }
 

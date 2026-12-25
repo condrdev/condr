@@ -67,7 +67,7 @@ pub(super) fn run(
         settle(cx, window);
     };
     each(cx, "13c-search", &search);
-    installed(cx, &[AgentKind::OpenCode]);
+    installed(cx, &[AgentKind::Pi]);
     each(cx, "13d-no-agent-menu", &|cx| click(cx, NEW_TAB_MENU));
     each(cx, "13e-no-agent-pane-menu", &|cx| click(cx, PANE_MENU));
     each(cx, "13f-no-agent-search", &search);

@@ -1,0 +1,299 @@
+# answer
+
+-- Completed
+user says: scenario answer
+answer: # Sorting a list//Use the **built-in** sort, it is stable://```rust/fn main() {/    let mut words = vec!["pear", "fig", "apple"];/    words.sort_by_key(|word| word.len());/    println!("{words:?}");/}/```//1. `sort_by_key` runs in *O(n log n)*./2. See [the documentation](https://doc.rust-lang.org/std/).//| Method | Stable |/| --- | --- |/| `sort` | yes |/| `sort_unstable` | no |
+
+# clear
+
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+
+# command
+
+-- Completed
+user says: scenario command
+Run run_terminal_command: Run echo -> out (0)
+Run run_terminal_command: Run ls -> ls: missing: No such file or directory (1)
+answer: The second one failed.
+
+# commands
+
+-- Completed
+user says: /condr-test scenario short
+answer: Hello from the fake model.
+
+# compact
+
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+-- Completed
+user says: /compact
+marker Compacted: 
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+
+Read again:
+- -- Completed
++ -- Unknown
+- marker Compacted: 
+
+# cut
+
+-- Interrupted
+user says: scenario cut
+Run run_terminal_command: Run sleep (Interrupted)
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+
+Read again:
+- -- Interrupted
++ -- Unknown
+- Run run_terminal_command: Run sleep (Interrupted)
+
+# edit
+
+-- Completed
+user says: scenario edit
+answer: I will write the note.
+Edit write: note.txt {Added note.txt +2 -0}
+may Edit write: note.txt {Added note.txt +2 -0} = Allowed
+Edit search_replace: note.txt {Modified note.txt +1 -1}
+may Edit search_replace: note.txt {Modified note.txt +1 -1} = Allowed
+answer: Edited `note.txt`.
+
+Read again:
+- may Edit write: note.txt {Added note.txt +2 -0} = Allowed
+- may Edit search_replace: note.txt {Modified note.txt +1 -1} = Allowed
+
+# failed-quota
+
+-- Failed: Rate limited: API error (status 429 Too Many Requests): rate_limit_error: This request would exceed your account's rate limit.
+user says: scenario failed-quota
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+
+Read again:
+- -- Failed: Rate limited: API error (status 429 Too Many Requests): rate_limit_error: This request would exceed your account's rate limit.
++ -- Unknown
+
+# gone
+
+
+ConversationGone: Path not found.: No such file or directory (os error 2)
+
+ConversationGone: Path not found.: No such file or directory (os error 2)
+
+# image
+
+-- Completed
+user says: [image/png 75] scenario image
+answer: It is red.
+
+Read again:
+- user says: [image/png 75] scenario image
++ user says: [image/png 74] scenario image
+
+# interrupt-answer
+
+-- Interrupted
+user says: scenario interrupt-answer
+answer: word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word
+
+Read again:
+- -- Interrupted
++ -- Completed
+
+# interrupt-command
+
+-- Interrupted
+user says: scenario interrupt-command
+Run run_terminal_command: Run sleep (Interrupted)
+
+Read again:
+- -- Interrupted
++ -- Unknown
+- Run run_terminal_command: Run sleep (Interrupted)
+
+# interrupt-permission
+
+-- Interrupted
+user says: scenario interrupt-permission
+Run run_terminal_command: Run git (Interrupted)
+may Run run_terminal_command: Run git = withdrawn (Interrupted)
+
+Read again:
+- -- Interrupted
++ -- Unknown
+- Run run_terminal_command: Run git (Interrupted)
+- may Run run_terminal_command: Run git = withdrawn (Interrupted)
+
+# permission-allow
+
+-- Completed
+user says: scenario permission-allow
+Run run_terminal_command: Run git (0)
+may Run run_terminal_command: Run git = Allowed
+answer: Created.
+
+Read again:
+- may Run run_terminal_command: Run git = Allowed
+
+# permission-always
+
+-- Completed
+user says: scenario permission-always
+Run run_terminal_command: Run git (0)
+may Run run_terminal_command: Run git = AlwaysAllowed
+Run run_terminal_command: Run git (0)
+answer: Created twice.
+
+Read again:
+- may Run run_terminal_command: Run git = AlwaysAllowed
+
+# permission-deny
+
+-- Interrupted
+user says: scenario permission-deny
+Run run_terminal_command: Run git -> User rejected the execution for tool `run_terminal_command` (Failed)
+may Run run_terminal_command: Run git = Denied
+-- Completed
+user says: Use another name.
+answer: Then I leave it.
+
+Read again:
+- -- Interrupted
++ -- Unknown
+- may Run run_terminal_command: Run git = Denied
+
+# plan
+
+-- Completed
+user says: scenario plan
+Other enter_plan_mode: Plan mode entered -> Plan file: /condr-chat/home/.grok/sessions/%2Fcondr-chat%2Fwork/00000000-0000-7000-8000-c0de00000003/plan.md
+Edit write: /condr-chat/home/.grok/sessions/%2Fcondr-chat%2Fwork/00000000-0000-7000-8000-c0de00000003/plan.md {Added /condr-chat/home/.grok/sessions/%2Fcondr-chat%2Fwork/00000000-0000-7000-8000-c0de00000003/plan.md +4 -0}
+Other exit_plan_mode: Plan: Exit -> The user wants to revise the plan. The user said:/Add a check.
+plans # Plan//1. Create `plan.txt`/2. Check it = Denied
+Other exit_plan_mode: Plan mode exited -> Plan file: /condr-chat/home/.grok/sessions/%2Fcondr-chat%2Fwork/00000000-0000-7000-8000-c0de00000003/plan.md
+plans # Plan//1. Create `plan.txt`/2. Check it = Allowed
+answer: Starting on the plan.
+
+Read again:
+- plans # Plan//1. Create `plan.txt`/2. Check it = Denied
+- plans # Plan//1. Create `plan.txt`/2. Check it = Allowed
+
+# question
+
+-- Completed
+user says: scenario question
+Other ask_user_question: Ask 2 questions -> User has answered your questions: "Which colour?"="Blue", "Which sizes?"="Small, Large". You can now continue with the user's answers in mind.
+asks Which colour? [Red, Blue, or] Which sizes? [Small, Large, or] = Answered
+answer: Noted.
+
+Read again:
+- asks Which colour? [Red, Blue, or] Which sizes? [Small, Large, or] = Answered
+
+# queued
+
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+
+# resume
+
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+
+# settings
+
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+
+# signed-out
+
+NotSignedIn: Authentication required: no auth method id provided
+
+# subagent
+
+-- Completed
+user says: scenario subagent
+Subagent spawn_subagent: Say hello -> The subagent's report.//<subagent_meta>id=00000000-0000-7000-8000-c0de00000007, tool_calls=1, turns=1, duration_ms=388</subagent_meta>//<subagent_result>/subagent_id: 00000000-0000-7000-8000-c0de00000007/To continue this subagent's conversation, use resume_from="00000000-0000-7000-8000-c0de00000007"./</subagent_result>
+may Subagent spawn_subagent: Say hello = Allowed
+    answer: I look around.
+    Run run_terminal_command: Run echo -> from-subagent (0)
+    thought: Nearly there.
+    answer: The subagent's report.
+answer: The subagent is back.
+
+Read again:
+- may Subagent spawn_subagent: Say hello = Allowed
+-     answer: I look around.
+-     Run run_terminal_command: Run echo -> from-subagent (0)
+-     thought: Nearly there.
+-     answer: The subagent's report.
+
+# subagent-background
+
+-- Completed
+user says: scenario subagent-background
+Subagent spawn_subagent: Say hello -> Subagent started in background./subagent_id: 00000000-0000-7000-8000-c0de00000007/description: Say hello//When you need its result, use get_command_or_subagent_output with task_ids=["00000000-0000-7000-8000-c0de00000007"] and a positive timeout_ms.
+may Subagent spawn_subagent: Say hello = Allowed
+answer: It works in the background.
+    answer: I look around.
+    Run run_terminal_command: Run echo -> from-subagent (0)
+    thought: Nearly there.
+    answer: The subagent's report.
+-- Completed by itself
+answer: It works in the background.
+
+Read again:
+- may Subagent spawn_subagent: Say hello = Allowed
+-     answer: I look around.
+-     Run run_terminal_command: Run echo -> from-subagent (0)
+-     thought: Nearly there.
+-     answer: The subagent's report.
+
+# thinking
+
+-- Completed
+user says: scenario thinking
+thought: **Weighing it**//The user wants a short answer, so I keep it short.
+answer: Thought about it.
+
+# todo
+
+-- Completed
+user says: scenario todo
+Other todo_write: Updating plan
+to do: [x] First step [x] Second step
+Other todo_write: Updating plan
+answer: One of two is done.
+
+Read again:
+- to do: [x] First step [x] Second step
++ to do: [x] First step [>] Second step
+
+# trust
+
+FolderNotTrusted: 
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+

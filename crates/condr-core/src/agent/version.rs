@@ -28,7 +28,7 @@ fn installed(executable: &Path) -> Option<[u32; 3]> {
 
 /// The first `x.y.z` in what `--version` prints; what follows it, as in `-alpha.1`, is
 /// left out.
-fn parse(printed: &str) -> Option<[u32; 3]> {
+pub fn parse(printed: &str) -> Option<[u32; 3]> {
     printed.split_whitespace().find_map(|word| {
         let mut numbers = word.trim_start_matches('v').splitn(3, '.').map(|part| {
             let digits = part.find(|c: char| !c.is_ascii_digit());

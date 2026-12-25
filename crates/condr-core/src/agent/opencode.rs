@@ -2,7 +2,10 @@
 
 use super::hooks::{HookFormat, HookSpec, HookTarget};
 use super::skill::SkillsFolder;
-use super::{AgentSpec, AgentSupport, ChatInterface, InitialPrompt};
+use super::{
+    AcpChild, AcpSpec, AgentKind, AgentSpec, AgentSupport, ChatInterface, ChatProtocol, ChatSpec,
+    InitialPrompt,
+};
 
 pub(super) const SPEC: AgentSpec = AgentSpec {
     id: "opencode",
@@ -19,7 +22,12 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
     program_status: true,
     initial_prompt: InitialPrompt::Flag("--prompt"),
     start_flag: None,
-    chat: ChatInterface::None("its ACP is not verified yet"),
+    chat: ChatInterface::Protocol(ChatSpec {
+        protocol: ChatProtocol::Acp(&ACP),
+        args: &["acp"],
+        oldest: [2, 6, 7],
+        switches: false,
+    }),
     support: AgentSupport::Full(HookSpec {
         // OpenCode's TUI owns the selected conversation; backend events may belong to
         // other roots or subagents. The plugin reads the current route and its native
@@ -45,4 +53,21 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
     }),
     install_url: "https://opencode.ai/docs",
     skills: SkillsFolder::Shared,
+};
+
+/// Of 2.x: 1.x never sends a subagent's permission request, and its Turn waits for good.
+const ACP: AcpSpec = AcpSpec {
+    agent: AgentKind::OpenCode,
+    subagent: "subagent",
+    subagent_title: "/rawInput/description",
+    command: "/rawInput/command",
+    exit_code: "/rawOutput/metadata/exit",
+    gone: "session not found",
+    child: Some(AcpChild::Noted("/_meta/opencode~1child-session")),
+    own_words: Some("_custom"),
+    untitled: Some("New session - "),
+    failure: None,
+    trusted_folders: None,
+    terminal_flags: [None; 3],
+    extensions: None,
 };

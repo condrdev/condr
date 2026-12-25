@@ -53,6 +53,8 @@ pub(crate) use process::{KNOWN_SHELLS, is_shell};
 #[cfg(feature = "runtime")]
 pub use process::{ProcessInfo, identify_agent_among, identify_agent_process};
 pub use program_status::{BlockedKind, ProgramState, ProgramStatus};
+#[cfg(feature = "runtime")]
+pub use version::parse as parse_version;
 
 /// Everything Condr knows about one supported agent CLI (ADR 0035). Each agent's module
 /// holds its one `SPEC`; no field has a default, so an agent added without a thought for
@@ -133,6 +135,83 @@ pub enum ChatProtocol {
     StreamJson,
     /// `codex app-server`.
     AppServer,
+    /// The Agent Client Protocol.
+    Acp(&'static AcpSpec),
+}
+
+impl ChatProtocol {
+    /// Whether the CLI's record has the id a message was sent under, by which the Server
+    /// tells if the Agent got it. ACP version 1 has no such id.
+    pub const fn keeps_ids(self) -> bool {
+        !matches!(self, Self::Acp(_))
+    }
+}
+
+/// What an Agent on ACP does beside the specification, which is all the adapter knows of any
+/// one of them. What starts with a slash is a JSON pointer.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct AcpSpec {
+    pub agent: AgentKind,
+    /// The tool that starts a subagent, and where its call says what that one is for.
+    pub subagent: &'static str,
+    pub subagent_title: &'static str,
+    /// A command's line and its exit code, in its tool call.
+    pub command: &'static str,
+    pub exit_code: &'static str,
+    /// What an error says of a conversation the CLI does not have.
+    pub gone: &'static str,
+    /// How a subagent's updates are told from the main conversation's that they come under.
+    pub child: Option<AcpChild>,
+    /// How the form field for one's own words ends that stands beside a question's.
+    pub own_words: Option<&'static str>,
+    /// How a conversation is titled that has no message yet.
+    pub untitled: Option<&'static str>,
+    /// How the answer begins that stands for an error, for one whose prompt returns after it as
+    /// if all had gone well.
+    pub failure: Option<&'static str>,
+    /// The JSON file in the home folder, and the list in it, where the CLI keeps the folders a
+    /// person trusts, for one that asks in a terminal and over ACP does not.
+    pub trusted_folders: Option<(&'static str, &'static str)>,
+    /// The flags that set the mode, the model and the effort in a terminal. What has none, the
+    /// CLI's own record carries there.
+    pub terminal_flags: [Option<&'static str>; 3],
+    pub extensions: Option<&'static AcpExtensions>,
+}
+
+/// Where the conversation of a subagent is named that an update, a tool call or a listed
+/// conversation is of.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AcpChild {
+    /// Here, with a title.
+    Noted(&'static str),
+    /// Before a colon in the ids of its tool calls. A prompt returns once it is done.
+    CallId,
+}
+
+/// Methods and fields of an Agent's own, with the content Grok Build gives them, for what the
+/// specification has no word for.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct AcpExtensions {
+    /// The request that asks questions, and the one that hands in a plan.
+    pub question: &'static str,
+    pub plan: &'static str,
+    /// The request to trust the folder, which comes to a Client that declares the capability.
+    pub trust: &'static str,
+    pub trust_capability: &'static str,
+    /// The notification of subagents, a compaction and the end of every Turn, one the Agent
+    /// began by itself among them.
+    pub notification: &'static str,
+    pub version: &'static str,
+    pub tool_name: &'static str,
+    /// The line a diff begins at, for one that has only the text around a change.
+    pub diff_line: &'static str,
+    /// Marks a message in the record as the Agent's own words to itself.
+    pub synthetic: &'static str,
+    /// When an update was made, in milliseconds since the Unix epoch.
+    pub time: &'static str,
+    /// The tokens in use when a prompt returned, and those a model takes.
+    pub tokens: &'static str,
+    pub model_tokens: &'static str,
 }
 
 /// A flag an agent CLI refuses until the version that brought it.

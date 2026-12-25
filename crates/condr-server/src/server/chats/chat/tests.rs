@@ -18,9 +18,9 @@ struct Rig {
     store: bool,
 }
 
-fn content(session: Option<&str>) -> ChatContent {
+fn content(agent: AgentKind, session: Option<&str>) -> ChatContent {
     ChatContent {
-        agent: AgentKind::Claude,
+        agent,
         directory: "/work/api".into(),
         session_id: session.map(Into::into),
         title: None,
@@ -32,12 +32,16 @@ fn content(session: Option<&str>) -> ChatContent {
 
 impl Rig {
     fn new(session: Option<&str>) -> Self {
+        Self::of(AgentKind::Claude, session)
+    }
+
+    fn of(agent: AgentKind, session: Option<&str>) -> Self {
         let now = Now {
             awake: Duration::ZERO,
             clock: 1_000,
         };
         Self {
-            chat: Chat::new(&content(session), "/work".into(), now),
+            chat: Chat::new(&content(agent, session), "/work".into(), now),
             told: Vec::new(),
             jobs: Vec::new(),
             ends: 0,
@@ -51,7 +55,11 @@ impl Rig {
 
     /// One whose process has shaken hands.
     fn running() -> Self {
-        let mut rig = Self::new(None);
+        Self::running_of(AgentKind::Claude)
+    }
+
+    fn running_of(agent: AgentKind) -> Self {
+        let mut rig = Self::of(agent, None);
         rig.chat.wake();
         rig.start();
         rig.say(json!({"type": "session", "id": "s1"}));
@@ -991,6 +999,78 @@ fn a_conversation_only_its_process_can_tell_is_there_before_anything_goes() {
     let ids: Vec<&str> = entries.map(|entry| entry.id.as_str()).collect();
     let sent = MessageId::from_u128(1).to_string();
     assert_eq!(ids, ["a1", &sent]);
+}
+
+/// OpenCode's, whose record names no message.
+#[test]
+fn a_message_no_record_names_is_delivered_once_its_turn_began_and_unconfirmed_before() {
+    let id = MessageId::from_u128(1);
+    let lost = |began: bool| {
+        let mut rig = Rig::running_of(AgentKind::OpenCode);
+        rig.send(1, "one").unwrap();
+        if began {
+            rig.begin(1);
+        }
+        rig.chat.exited(rig.chat.generation(), "killed");
+        rig.settle();
+        rig.chat.looked_up(&RecordRead::AskProcess, &HashSet::new());
+        rig.settle();
+        assert!(rig.chat.is_loaded(), "asking again would tell no more");
+        assert_eq!(rig.chat.queued(), 0);
+        rig
+    };
+    assert_eq!(lost(true).rows[&id].state, MessageState::Delivered);
+    assert_eq!(lost(false).rows[&id].state, MessageState::Unconfirmed);
+
+    // The Server stopped under it, and the CLI takes what was written so far for an answer.
+    let mut rig = Rig::of(AgentKind::OpenCode, Some("s1"));
+    let row = MessageRow {
+        state: MessageState::Sent,
+        position: 0,
+        queued_at: 5,
+        sender: agent("dev-1"),
+        parts: Some(vec![MessagePart::Text("one".into())]),
+    };
+    let turn = Some((id.to_string(), Some(id)));
+    rig.chat.restore(turn, vec![(id, row)], Vec::new(), false);
+    rig.chat.wake();
+    rig.start_with(Vec::new(), RecordRead::AskProcess);
+    for (turn, text) in [("load:1", "one"), ("load:2", "elsewhere")] {
+        rig.say(json!({"type": "started", "turn": turn}));
+        rig.say(json!({"type": "hears", "id": format!("{turn}:1"), "turn": turn, "text": text}));
+        rig.say(json!({"type": "ended", "turn": turn, "outcome": "completed"}));
+    }
+    rig.say(json!({"type": "ready"}));
+    assert_eq!(rig.chat.queued(), 0);
+    assert_eq!(rig.rows[&id].state, MessageState::Delivered);
+    let turn = rig.turn(1);
+    assert_eq!(turn.id, TurnId::new("load:1"));
+    assert_eq!(
+        (turn.outcome, turn.cut_by_restart),
+        (TurnOutcome::Lost, true)
+    );
+    assert_eq!(rig.chat.talk.conversation.turns().count(), 2);
+    assert_eq!(rig.state().0, AgentState::Error);
+}
+
+#[test]
+fn an_image_no_record_can_give_back_stays_while_the_conversation_does() {
+    let mut rig = Rig::running_of(AgentKind::OpenCode);
+    rig.send_parts(1, vec![image("up")], false).unwrap();
+    let read = vec![("image/png".to_owned(), "YWJj".to_owned())];
+    rig.chat.prepared(MessageId::from_u128(1), Ok(read));
+    rig.settle();
+    rig.begin(1);
+    rig.finish(1, "completed");
+    rig.after(3600);
+    rig.chat.ended(rig.chat.generation());
+    rig.settle();
+    let entry = message_entry(MessageId::from_u128(1));
+    assert_eq!(rig.chat.staged_image(&entry, 0), Some("up"));
+    assert!(rig.dropped.is_empty());
+    rig.chat.free();
+    rig.settle();
+    assert_eq!(rig.dropped, ["up"]);
 }
 
 #[test]

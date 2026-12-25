@@ -1,0 +1,338 @@
+# answer
+
+-- Completed
+user says: scenario answer
+answer: # Sorting a list//Use the **built-in** sort, it is stable://```rust/fn main() {/    let mut words = vec!["pear", "fig", "apple"];/    words.sort_by_key(|word| word.len());/    println!("{words:?}");/}/```//1. `sort_by_key` runs in *O(n log n)*./2. See [the documentation](https://doc.rust-lang.org/std/).//| Method | Stable |/| --- | --- |/| `sort` | yes |/| `sort_unstable` | no |
+
+# clear
+
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+
+# command
+
+-- Completed
+user says: scenario command
+Run bash: echo out -> out
+may Run bash: echo out = Allowed
+Run bash: ls missing -> ls: cannot access 'missing': No such file or directory///[exit code 2] (2) (Failed)
+may Run bash: ls missing = Allowed
+answer: The second one failed.
+
+Read again:
+- may Run bash: echo out = Allowed
+- may Run bash: ls missing = Allowed
+
+# commands
+
+-- Completed
+user says: /condr-test scenario short
+answer: Hello from the fake model.
+
+# compact
+
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+-- Completed
+user says: /compact
+answer: Soft compacted. Tokens: 1700 -> 10340 (saved -8640).
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+
+Read again:
+- user says: scenario short
+- -- Completed
+- user says: /compact
+- answer: Soft compacted. Tokens: 1700 -> 10340 (saved -8640).
+
+# cut
+
+-- Interrupted
+user says: scenario cut
+Run bash: sleep 59.7 (Failed)
+may Run bash: sleep 59.7 = Allowed
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+
+Read again:
+- -- Interrupted
++ -- Unknown
+- Run bash: sleep 59.7 (Failed)
+- may Run bash: sleep 59.7 = Allowed
++ Run bash: sleep 59.7 -> [aborted] (Failed)
+
+# edit
+
+-- Completed
+user says: scenario edit
+answer: I will write the note.
+Edit write: note.txt -> Successfully wrote 8 bytes to note.txt
+may Edit write: note.txt = Allowed
+Edit edit: note.txt {Modified note.txt +1 -1} -> [note.txt]/1:one/2:three
+may Edit edit: note.txt = Allowed
+answer: Edited `note.txt`.
+
+Read again:
+- may Edit write: note.txt = Allowed
+- may Edit edit: note.txt = Allowed
+
+# failed-quota
+
+-- Failed: Internal error: Provider request failed: 429 {"type": "error", "error": {"type": "rate_limit_error", "message": "This request would exceed your account's rate limit."}}
+user says: scenario failed-quota
+answer: 429 {"type": "error", "error": {"type": "rate_limit_error", "message": "This request would exceed your account's rate limit."}}
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+
+Read again:
+- -- Failed: Internal error: Provider request failed: 429 {"type": "error", "error": {"type": "rate_limit_error", "message": "This request would exceed your account's rate limit."}}
++ -- Unknown
+- answer: 429 {"type": "error", "error": {"type": "rate_limit_error", "message": "This request would exceed your account's rate limit."}}
+
+# gone
+
+
+ConversationGone: ACP session not found: 00000000-0000-7000-8000-c0de00000002
+
+ConversationGone: ACP session not found: 00000000-0000-7000-8000-c0de00000002
+
+# image
+
+-- Completed
+user says: [image/png 75] scenario image
+answer: It is red.
+
+Read again:
+- user says: [image/png 75] scenario image
++ user says: scenario image [image/webp 164]
+
+# interrupt-answer
+
+-- Interrupted
+user says: scenario interrupt-answer
+answer: word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word wordword word word word word word word word word word word word word word word word word word word word word word word word
+
+Read again:
+- -- Interrupted
++ -- Unknown
+- answer: word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word wordword word word word word word word word word word word word word word word word word word word word word word word word
+
+# interrupt-command
+
+-- Interrupted
+user says: scenario interrupt-command
+Run bash: sleep 60 (Failed)
+may Run bash: sleep 60 = Allowed
+
+Read again:
+- -- Interrupted
++ -- Unknown
+- Run bash: sleep 60 (Failed)
+- may Run bash: sleep 60 = Allowed
++ Run bash: sleep 60 -> [aborted] (Failed)
+
+# interrupt-permission
+
+-- Interrupted
+user says: scenario interrupt-permission
+Run bash: git init -q never (Failed)
+may Run bash: git init -q never = withdrawn (Interrupted)
+
+Read again:
+- -- Interrupted
++ -- Unknown
+- Run bash: git init -q never (Failed)
+- may Run bash: git init -q never = withdrawn (Interrupted)
++ Run bash: git init -q never -> Permission request cancelled (Failed)
+
+# permission-allow
+
+-- Completed
+user says: scenario permission-allow
+Run bash: git init -q allowed -> (no output, exit code 0)
+may Run bash: git init -q allowed = Allowed
+answer: Created.
+
+Read again:
+- may Run bash: git init -q allowed = Allowed
+
+# permission-always
+
+-- Completed
+user says: scenario permission-always
+Run bash: git init -q always -> (no output, exit code 0)
+may Run bash: git init -q always = AlwaysAllowed
+Run bash: git init -q always -> (no output, exit code 0)
+answer: Created twice.
+
+Read again:
+- may Run bash: git init -q always = AlwaysAllowed
+
+# permission-deny
+
+-- Completed
+user says: scenario permission-deny
+Run bash: git init -q denied -> Tool call rejected by user (bash) (Failed)
+may Run bash: git init -q denied = Denied
+answer: Then I leave it.
+-- Completed
+user says: Use another name.
+answer: Then I leave it.
+
+Read again:
+- may Run bash: git init -q denied = Denied
+
+# plan
+
+-- Completed
+user says: scenario plan
+Edit write: /condr-chat/home/.omp/agent/sessions/--condr-chat-work--/2026-01-01T00-00-00-000Z_00000000-0000-7000-8000-c0de00000001/local/note-plan.md -> Successfully wrote 41 bytes to local://note-plan.md
+Run bash: propose note -> Plan refinement requested. Update the plan file, then submit note with `propose` again when ready.
+asks Approve plan "note" and start implementation?
+
+# Plan
+
+1. Create `plan.txt`
+2. Check it
+ [Approve and execute, Refine plan] = Answered
+Run bash: propose note -> Plan approved at local://note-plan.md. Plan mode exited; proceed with the implementation.
+asks Approve plan "note" and start implementation?
+
+# Plan
+
+1. Create `plan.txt`
+2. Check it
+ [Approve and execute, Refine plan] = Answered
+answer: Starting on the plan.
+
+Read again:
+- asks Approve plan "note" and start implementation?
+- 
+- # Plan
+- 
+- 1. Create `plan.txt`
+- 2. Check it
+-  [Approve and execute, Refine plan] = Answered
+- asks Approve plan "note" and start implementation?
+- 
+- # Plan
+- 
+- 1. Create `plan.txt`
+- 2. Check it
+-  [Approve and execute, Refine plan] = Answered
+
+# question
+
+-- Completed
+user says: scenario question
+asks Which colour? [Red, Blue, or] Which sizes? [Small, Large, or] = Answered
+Other ask: ask -> User answers:/{/  "Colour": "Blue",/  "Sizes": [/    "Small",/    "Large"/  ]/}
+answer: Noted.
+
+Read again:
+- asks Which colour? [Red, Blue, or] Which sizes? [Small, Large, or] = Answered
+
+# queued
+
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+
+# resume
+
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+
+# settings
+
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+answer: Hello from the fake model.
+
+# signed-out
+
+-- Failed: No model selected.
+
+Use /login, set an API key environment variable, or create /condr-chat/home/.omp/agent/agent.db
+
+Then use /model to select a model.
+user says: scenario short
+
+Read again:
+- -- Failed: No model selected.
+- 
+- Use /login, set an API key environment variable, or create /condr-chat/home/.omp/agent/agent.db
+- 
+- Then use /model to select a model.
+- user says: scenario short
+
+# subagent
+
+-- Completed
+user says: scenario subagent
+Subagent task: Say hello -> Background task SayHello complete.
+may Subagent task: Say hello = Allowed
+Other wait: wait -> ## Completed (1)//### SayHello [task] — completed/Label: SayHello/Delivery: delivered by this wait — it finished while you were waiting./```/<task-result id="SayHello" agent="task" status="completed" model="fake/fake-model:high" duration="177ms">/<output>/The subagent's report./</output>/</task-result>//SayHello is now idle — message it via `write agent://SayHello` to follow up; transcript at history://SayHello/```
+answer: The subagent is back.
+
+Read again:
+- Subagent task: Say hello -> Background task SayHello complete.
+- may Subagent task: Say hello = Allowed
++ Subagent task: Say hello -> Spawned agent `SayHello` (job `SayHello`)./read proc:// lists jobs/services; read proc://<id> inspects status/output without consuming delivery; write proc://<id>/kill with empty `content` cancels/stops./Job IDs are process-local; delivered results expire shortly (~30s), unconsumed results within ~5min. Agent output/transcripts remain readable at agent://<id> / history://<id>. write agent://<id> messages a live agent.
+
+# subagent-background
+
+-- Completed
+user says: scenario subagent-background
+Subagent task: Say hello -> Background task SayHello complete.
+may Subagent task: Say hello = Allowed
+answer: It works in the background.
+marker Notice: Background job SayHello finished after 167ms: SayHello
+answer: It works in the background.
+
+Read again:
+- Subagent task: Say hello -> Background task SayHello complete.
+- may Subagent task: Say hello = Allowed
++ Subagent task: Say hello -> Spawned agent `SayHello` (job `SayHello`)./read proc:// lists jobs/services; read proc://<id> inspects status/output without consuming delivery; write proc://<id>/kill with empty `content` cancels/stops./Job IDs are process-local; delivered results expire shortly (~30s), unconsumed results within ~5min. Agent output/transcripts remain readable at agent://<id> / history://<id>. write agent://<id> messages a live agent.
+- marker Notice: Background job SayHello finished after 167ms: SayHello
++ -- Completed
++ user says: Background job SayHello finished after 167ms: SayHello
+
+# thinking
+
+-- Completed
+user says: scenario thinking
+thought: **Weighing it**//The user wants a short answer, so I keep it short.
+answer: Thought about it.
+
+# todo
+
+-- Completed
+user says: scenario todo
+Other todo: todo -> Remaining items (2):/  - First step [in_progress] (Work)/  - Second step [pending] (Work)/Overall: 0/2 done, 2 open./Active phase 1/1 "Work" (0/2)./  Work:/    - [ ] First step (in progress)/    - [ ] Second step
+to do: [>] Second step
+Other todo: todo -> Remaining items (1):/  - Second step [in_progress] (Work)/Overall: 1/2 done, 1 open./Active phase 1/1 "Work" (1/2)./  Work:/    - [X] First step/    - [ ] Second step (in progress)
+answer: One of two is done.
+answer: One of two is done.
+
+Read again:
+- to do: [>] Second step
++ to do: [x] First step [>] Second step
+

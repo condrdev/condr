@@ -195,7 +195,7 @@ fn a_device_that_can_have_no_chat_greys_what_opens_one() {
         assert_eq!(opens(&sent), [Opens::Terminal]);
         reason
     };
-    installed(window, &view, &[AgentKind::OpenCode]);
+    installed(window, &view, &[AgentKind::Pi]);
     let no_agent = assert_only_terminals(window);
 
     installed(window, &view, &[AgentKind::Claude]);

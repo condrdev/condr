@@ -988,7 +988,7 @@ fn tasks(
     // Start as a Chat (ADR 0115), which the Agent chosen after it has none of.
     for (agent, name) in [
         (AgentKind::Claude, "10b2-task-start-chat"),
-        (AgentKind::OpenCode, "10b3-task-start-no-chat"),
+        (AgentKind::Pi, "10b3-task-start-no-chat"),
     ] {
         update(cx, window, view, move |this, _, cx| {
             this.connection_mut(1).unwrap().agents.available = Some(vec![agent]);
@@ -1407,7 +1407,7 @@ fn git_graph(
     // As a Chat (ADR 0115), and where no Agent that can have one is installed.
     for (agent, name) in [
         (AgentKind::Claude, "05j2-create-worktree-chat"),
-        (AgentKind::OpenCode, "05j3-create-worktree-no-chat"),
+        (AgentKind::Pi, "05j3-create-worktree-no-chat"),
     ] {
         update(cx, window, view, move |this, _, cx| {
             let opens = match agent {

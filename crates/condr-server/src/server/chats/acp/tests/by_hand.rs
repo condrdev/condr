@@ -1,0 +1,965 @@
+//! What no recording has: what the recorded Agents leave out of the protocol, older and
+//! newer ones, odd orders and refusals.
+
+use super::*;
+use condr_core::chat::{
+    ChatProblemKind, ContextUse, EntryContent, EntryId, EntryStatus, Marker, MarkerKind,
+    MessagePart, OptionMeaning, QuestionFormat, RequestKind, TodoStatus,
+};
+use std::collections::BTreeMap;
+
+const MAIN: &str = "main";
+
+fn agent(kind: AgentKind, which: Which, load: bool) -> Chat {
+    Chat::new(client(kind.spec(), which, load))
+}
+
+/// A Chat ready for its first message, whose Agent opened the conversation with `opened`.
+fn started(kind: AgentKind, mut opened: Value) -> Chat {
+    let mut chat = agent(kind, Which::New("ours".into()), false);
+    chat.reply("initialize", hello(json!({})));
+    opened["sessionId"] = MAIN.into();
+    chat.reply("session/new", opened);
+    chat.settle();
+    assert!(chat.ready);
+    chat
+}
+
+fn plain() -> Chat {
+    started(AgentKind::OpenCode, json!({}))
+}
+
+impl Chat {
+    /// An update as the protocol has it.
+    fn told(&mut self, session: &str, update: Value) {
+        let params = json!({ "sessionId": session, "update": update });
+        let read = serde_json::from_value::<acp::SessionNotification>(params.clone());
+        let read = serde_json::to_value(read.unwrap()).unwrap();
+        assert!(is_within(&params, &read), "{params} is read as {read}");
+        self.update(params);
+    }
+
+    /// One it may not have.
+    fn update(&mut self, params: Value) {
+        self.receive(json!({ "jsonrpc": "2.0", "method": "session/update", "params": params }));
+    }
+
+    fn says(&mut self, session: &str, said: &str) {
+        let content = json!({ "type": "text", "text": said });
+        self.told(
+            session,
+            json!({ "sessionUpdate": "agent_message_chunk", "content": content }),
+        );
+    }
+
+    /// The Agent asks, with the id `rpc`.
+    fn asks(&mut self, rpc: &str, method: &str, params: Value) {
+        self.receive(json!({ "jsonrpc": "2.0", "id": rpc, "method": method, "params": params }));
+    }
+
+    fn asks_permission(&mut self, rpc: &str, session: &str, call: Value) {
+        let option = |id: &str, kind: &str| json!({ "optionId": id, "name": id, "kind": kind });
+        let options = [
+            option("yes", "allow_once"),
+            option("always", "allow_always"),
+            option("no", "reject_once"),
+        ];
+        let params = json!({ "sessionId": session, "toolCall": call, "options": options });
+        self.asks(rpc, "session/request_permission", params);
+    }
+
+    /// The prompt under way returns.
+    fn returns(&mut self, reason: &str) -> Value {
+        self.reply("session/prompt", json!({ "stopReason": reason }))
+    }
+
+    fn lines_shown(&self) -> Vec<String> {
+        self.shown().lines().map(str::to_owned).collect()
+    }
+}
+
+fn texts(params: &Value) -> Vec<&str> {
+    let prompt = params["prompt"].as_array().unwrap().iter();
+    prompt.map(|part| part["text"].as_str().unwrap()).collect()
+}
+
+// The start.
+
+#[test]
+fn another_version_of_the_protocol_or_too_old_a_cli_is_no_start() {
+    let kind = |answer: Value| {
+        let mut chat = agent(AgentKind::OpenCode, Which::New("ours".into()), false);
+        chat.reply("initialize", answer);
+        chat.problem.take().map(|problem| {
+            let found = problem.found.unwrap_or_default();
+            (problem.kind, found, problem.needed.unwrap_or_default())
+        })
+    };
+    let with = |version: &str| {
+        let mut answer = hello(json!({}));
+        answer["agentInfo"] = json!({ "name": "it", "version": version });
+        answer
+    };
+    let failed = (ChatProblemKind::StartFailed, String::new(), String::new());
+    let newer = json!({ "protocolVersion": 2, "agentCapabilities": {} });
+    assert_eq!(kind(newer), Some(failed));
+    let too_old = (ChatProblemKind::TooOld, "2.6.6".into(), "2.6.7".into());
+    assert_eq!(kind(with("2.6.6")), Some(too_old));
+    for good in ["2.6.7", "10.0.0-beta.1", "local"] {
+        assert_eq!(kind(with(good)), None, "{good}");
+    }
+}
+
+#[test]
+fn a_conversation_the_agent_cannot_tell_again_goes_on_all_the_same() {
+    let which = || Which::Resume(MAIN.into());
+    // It resumes and cannot load.
+    let mut chat = agent(AgentKind::OpenCode, which(), true);
+    let resumes = json!({ "sessionCapabilities": { "resume": {} } });
+    chat.reply("initialize", hello(resumes));
+    assert!(chat.loaded && !chat.ready);
+    chat.reply("session/resume", json!({}));
+    assert!(chat.ready);
+    let said = [
+        "-- outside any Turn",
+        "marker Notice: It cannot show what was said before.",
+    ];
+    assert_eq!(chat.lines_shown(), said);
+
+    // It loads and cannot resume, so what it tells again is known already.
+    let mut chat = agent(AgentKind::OpenCode, which(), false);
+    chat.reply("initialize", hello(json!({ "loadSession": true })));
+    chat.says(MAIN, "From before.");
+    chat.told(
+        MAIN,
+        json!({ "sessionUpdate": "session_info_update", "title": "Its title" }),
+    );
+    chat.reply("session/load", json!({}));
+    assert!(chat.ready && chat.lines_shown().is_empty());
+    assert_eq!(chat.title.as_deref(), Some("Its title"));
+    chat.say("go");
+    chat.says(MAIN, "On.");
+    chat.returns("end_turn");
+    let shown = ["-- Completed", "user says: go", "answer: On."];
+    assert_eq!(chat.lines_shown(), shown);
+}
+
+// Settings.
+
+#[test]
+fn the_older_modes_and_models_are_settings_too() {
+    let opened = json!({
+        "modes": {
+            "currentModeId": "ask",
+            "availableModes": [{ "id": "ask", "name": "Ask" }, { "id": "code", "name": "Code" }],
+        },
+        "models": {
+            "currentModelId": "small",
+            "availableModels": [
+                { "modelId": "small", "name": "Small" },
+                { "modelId": "big", "name": "Big", "description": "Slower" },
+            ],
+        },
+    });
+    let mut chat = started(AgentKind::OpenCode, opened);
+    let modes: Vec<_> = chat.offer.modes.iter().map(|mode| &*mode.label).collect();
+    assert_eq!(modes, ["Ask", "Code"]);
+    assert_eq!(chat.offer.models[1].description.as_deref(), Some("Slower"));
+    let settings = |mode: &str, model: &str| Settings {
+        mode: Some(mode.to_owned()),
+        model: Some(model.to_owned()),
+        effort: None,
+    };
+    assert_eq!(chat.settings, settings("ask", "small"));
+
+    // One after the other, and the message after both. There is no effort to set.
+    let wanted = Settings {
+        effort: Some("high".into()),
+        ..settings("code", "big")
+    };
+    chat.run(|adapter, out| adapter.change(&wanted, out));
+    chat.say("go");
+    let asked = chat.reply("session/set_mode", json!({}));
+    assert_eq!(asked, json!({ "sessionId": MAIN, "modeId": "code" }));
+    assert_eq!(chat.settings, settings("code", "small"));
+    let asked = chat.reply("session/set_model", json!({}));
+    assert_eq!(asked, json!({ "sessionId": MAIN, "modelId": "big" }));
+    assert_eq!(chat.settings, settings("code", "big"));
+    chat.returns("end_turn");
+
+    let now = json!({ "sessionUpdate": "current_mode_update", "currentModeId": "ask" });
+    chat.told(MAIN, now);
+    assert_eq!(chat.settings, settings("ask", "big"));
+}
+
+#[test]
+fn a_setting_the_agent_refuses_is_said_and_the_message_goes() {
+    let model = json!({
+        "id": "m", "name": "Model", "category": "model", "type": "select",
+        "currentValue": "small", "options": [{ "value": "small", "name": "Small" }],
+    });
+    let mut chat = started(AgentKind::OpenCode, json!({ "configOptions": [model] }));
+    let wanted = Settings {
+        model: Some("gone".into()),
+        ..Settings::default()
+    };
+    chat.settings = wanted.clone();
+    chat.run(|adapter, out| adapter.change(&wanted, out));
+    chat.say("go");
+    let error = json!({ "code": -32602, "message": "Invalid params", "data": "no such model" });
+    chat.refuse("session/set_config_option", error);
+    // The Chat showed what was asked for.
+    assert_eq!(chat.settings.model.as_deref(), Some("small"));
+    assert!(
+        chat.shown()
+            .contains("marker Notice: Invalid params: no such model")
+    );
+    chat.returns("end_turn");
+}
+
+// Messages.
+
+#[test]
+fn a_file_is_a_link_and_an_image_goes_only_where_it_is_taken() {
+    let parts = || {
+        vec![
+            Part::Image {
+                mime: "image/png".into(),
+                base64: "AAAA".into(),
+            },
+            Part::File {
+                path: "src/a b.rs".into(),
+                folder: false,
+            },
+            Part::Text("look".into()),
+        ]
+    };
+    let mut chat = plain();
+    chat.send(Message {
+        parts: parts(),
+        ..message("")
+    });
+    let left_out = "marker Notice: It takes no images, so they were left out.";
+    assert!(chat.shown().contains(left_out));
+    let link = json!({
+        "type": "resource_link",
+        "name": "src/a b.rs",
+        "uri": "file:///condr-chat/work/src/a%20b.rs",
+    });
+    let said = json!({ "type": "text", "text": "look" });
+    let sent = chat.returns("end_turn");
+    if cfg!(unix) {
+        assert_eq!(sent["prompt"], json!([link, said]));
+    }
+
+    let mut chat = agent(AgentKind::OpenCode, Which::New("ours".into()), false);
+    let takes = json!({ "promptCapabilities": { "image": true } });
+    chat.reply("initialize", hello(takes));
+    chat.reply("session/new", json!({ "sessionId": MAIN }));
+    chat.send(Message {
+        parts: parts(),
+        ..message("")
+    });
+    let image = json!({ "type": "image", "mimeType": "image/png", "data": "AAAA" });
+    assert_eq!(chat.returns("end_turn")["prompt"][0], image);
+    assert!(!chat.shown().contains(left_out));
+}
+
+/// Every Agent looks for a command past spaces and in the first of several texts.
+#[test]
+fn a_literal_message_is_no_command_and_reads_the_same_again() {
+    let mut chat = plain();
+    let mut sent = |text: &str, literal| {
+        chat.send(Message {
+            literal,
+            ..message(text)
+        });
+        texts(&chat.returns("end_turn")).concat()
+    };
+    assert_eq!(sent("/compact", false), "/compact");
+    assert_eq!(sent("no /compact", true), "no /compact");
+    let hidden = sent(" /compact it", true);
+    assert_eq!(hidden, "\u{200b} /compact it");
+
+    let mut chat = agent(AgentKind::OpenCode, Which::Resume(MAIN.into()), true);
+    chat.reply("initialize", hello(json!({ "loadSession": true })));
+    let content = json!({ "type": "text", "text": hidden });
+    chat.told(
+        MAIN,
+        json!({ "sessionUpdate": "user_message_chunk", "content": content }),
+    );
+    chat.reply("session/load", json!({}));
+    let user = chat.conversation.entries().next().unwrap();
+    let EntryContent::User(user) = &user.content else {
+        panic!("{user:?}");
+    };
+    assert_eq!(user.parts, [MessagePart::Text(" /compact it".into())]);
+}
+
+#[test]
+fn a_message_into_a_turn_or_interrupted_before_it_went_comes_back() {
+    let option = json!({
+        "id": "m", "name": "Mode", "category": "mode", "type": "select",
+        "currentValue": "a", "options": [{ "value": "a", "name": "A" }],
+    });
+    let mut chat = started(AgentKind::OpenCode, json!({ "configOptions": [option] }));
+    let steering = message("no, this");
+    let id = steering.id;
+    chat.run(|adapter, out| adapter.send(steering, true, out));
+    assert_eq!(chat.undelivered, [id]);
+
+    let mode = Settings {
+        mode: Some("a".into()),
+        ..Settings::default()
+    };
+    chat.run(|adapter, out| adapter.change(&mode, out));
+    let held = chat.say("wait");
+    chat.run(|adapter, out| adapter.interrupt(out));
+    assert_eq!(chat.undelivered, [id, held]);
+    chat.reply("session/set_config_option", json!({ "configOptions": [] }));
+    assert!(chat.lines.is_empty());
+}
+
+/// The Turn begins when the Agent is heard at the message, not when it was sent.
+#[test]
+fn a_turn_begins_once_the_agent_has_the_message() {
+    let mut chat = plain();
+    chat.say("go");
+    assert_eq!(chat.turn, None);
+    let usage = json!({ "sessionUpdate": "usage_update", "used": 10, "size": 100 });
+    chat.told(MAIN, usage);
+    let context = ContextUse {
+        used: 10,
+        total: 100,
+    };
+    assert_eq!((chat.turn.clone(), chat.context), (None, Some(context)));
+    chat.says(MAIN, "Going.");
+    assert!(chat.turn.is_some());
+    chat.returns("end_turn");
+    // Nothing was heard of this one but its end.
+    chat.say("again");
+    chat.returns("end_turn");
+    let shown = [
+        "-- Completed",
+        "user says: go",
+        "answer: Going.",
+        "-- Completed",
+        "user says: again",
+    ];
+    assert_eq!(chat.lines_shown(), shown);
+}
+
+#[test]
+fn how_a_turn_ended_that_did_not_end_well() {
+    let mut chat = plain();
+    for reason in ["cancelled", "max_tokens", "refusal", "of_a_later_version"] {
+        chat.say("go");
+        chat.returns(reason);
+    }
+    chat.say("go");
+    chat.refuse(
+        "session/prompt",
+        json!({ "code": -32000, "message": "Authentication required" }),
+    );
+    let outcomes: Vec<_> = chat
+        .conversation
+        .turns()
+        .map(|turn| (turn.outcome, turn.detail.as_deref().unwrap_or_default()))
+        .collect();
+    let expected = [
+        (TurnOutcome::Interrupted, ""),
+        (TurnOutcome::Failed, "max_tokens"),
+        (TurnOutcome::Failed, "refusal"),
+        (TurnOutcome::Unknown, "of_a_later_version"),
+        (TurnOutcome::Failed, "Authentication required"),
+    ];
+    assert_eq!(outcomes, expected);
+    let problem = chat.problem.as_ref().unwrap();
+    assert_eq!(problem.kind, ChatProblemKind::NotSignedIn);
+}
+
+// What an Agent tells.
+
+#[test]
+fn what_this_build_does_not_know_is_shown_as_unknown_once_in_a_turn() {
+    let mut chat = plain();
+    chat.say("go");
+    chat.says(MAIN, "Now.");
+    for _ in 0..3 {
+        let update = json!({ "sessionUpdate": "dream_update", "dream": "of sheep" });
+        chat.update(json!({ "sessionId": MAIN, "update": update }));
+    }
+    let odd = json!({ "type": "hologram", "data": "" });
+    let update = json!({ "sessionUpdate": "agent_message_chunk", "content": odd });
+    chat.update(json!({ "sessionId": MAIN, "update": update }));
+    let call = json!({
+        "sessionUpdate": "tool_call", "toolCallId": "t", "title": "Dream",
+        "kind": "sleep", "status": "postponed",
+    });
+    chat.update(json!({ "sessionId": MAIN, "update": call }));
+    chat.returns("end_turn");
+    let shown = [
+        "-- Completed",
+        "user says: go",
+        "answer: Now.",
+        "unknown dream_update (Unknown)",
+        "unknown hologram (Unknown)",
+        "Other sleep: Dream (Unknown)",
+    ];
+    assert_eq!(chat.lines_shown(), shown);
+}
+
+#[test]
+fn what_the_protocol_has_and_no_recorded_agent_sends() {
+    let mut chat = plain();
+    chat.say("go");
+    chat.told(
+        MAIN,
+        json!({ "sessionUpdate": "notice", "severity": "warning", "title": "Slow", "description": "Try later." }),
+    );
+    let plan = |plan: Value| json!({ "sessionUpdate": "plan_update", "plan": plan });
+    let step = json!({ "content": "One", "priority": "low", "status": "in_progress" });
+    chat.told(
+        MAIN,
+        plan(json!({ "type": "items", "planId": "p", "entries": [step] })),
+    );
+    assert_eq!(chat.todo[0].status, TodoStatus::Running);
+    chat.told(
+        MAIN,
+        plan(json!({ "type": "markdown", "planId": "q", "content": "# Plan" })),
+    );
+    chat.told(
+        MAIN,
+        plan(json!({ "type": "markdown", "planId": "q", "content": "# Plan\n\nMore." })),
+    );
+    chat.told(
+        MAIN,
+        json!({ "sessionUpdate": "plan_removed", "planId": "p" }),
+    );
+    assert!(chat.todo.is_empty());
+    chat.told(
+        MAIN,
+        json!({ "sessionUpdate": "compaction_update", "compactionId": "c", "status": "failed", "error": "Too short" }),
+    );
+    chat.returns("end_turn");
+    let shown = [
+        "-- Completed",
+        "user says: go",
+        "marker Notice: Slow/Try later.",
+        "to do: [>] One",
+        "answer: # Plan//More.",
+        "marker Failed: Too short",
+    ];
+    assert_eq!(chat.lines_shown(), shown);
+}
+
+/// Output that grows is told whole each time, and sent on as what is new.
+#[test]
+fn a_calls_output_grows_by_what_is_new() {
+    let mut chat = plain();
+    chat.say("go");
+    let update = |kind: &str, status: &str, output: &str| {
+        let content = json!({ "type": "text", "text": output });
+        json!({
+            "sessionUpdate": kind, "toolCallId": "t", "title": "count", "kind": "execute",
+            "status": status, "rawInput": { "command": "count" },
+            "content": [{ "type": "content", "content": content }],
+        })
+    };
+    chat.told(MAIN, update("tool_call", "in_progress", "1"));
+    chat.events.clear();
+    chat.told(MAIN, update("tool_call_update", "in_progress", "1\n2"));
+    chat.told(MAIN, update("tool_call_update", "in_progress", "1\n2\n3"));
+    // The same again is nothing new.
+    chat.told(MAIN, update("tool_call_update", "in_progress", "1\n2\n3"));
+    let grew = chat.events.iter().map(|event| match event {
+        Event::Append { text, .. } => text.as_str(),
+        other => panic!("{other:?}"),
+    });
+    let grew: Vec<_> = grew.collect();
+    assert_eq!(grew, ["\n2", "\n3"]);
+    chat.told(MAIN, update("tool_call_update", "completed", "1\n2\n3"));
+    chat.returns("end_turn");
+    let shown = [
+        "-- Completed",
+        "user says: go",
+        "Run execute: count -> 1/2/3",
+    ];
+    assert_eq!(chat.lines_shown(), shown);
+}
+
+// Subagents.
+
+/// The protocol's own way: a session of its own, and an update for how it is.
+#[test]
+fn a_subagent_told_of_works_on_after_the_turn_and_ends_when_it_says() {
+    let mut chat = plain();
+    chat.say("go");
+    let call = json!({
+        "sessionUpdate": "tool_call", "toolCallId": "t", "name": "subagent",
+        "title": "subagent", "status": "completed",
+        "rawInput": { "description": "Look around" },
+    });
+    chat.told(MAIN, call);
+    let is = |state: Value| {
+        json!({
+            "sessionUpdate": "subagent_update", "sessionId": "child",
+            "title": "Look around", "state": state,
+        })
+    };
+    chat.told(MAIN, is(json!({ "state": "running" })));
+    chat.returns("end_turn");
+    assert!(chat.background);
+    chat.says("child", "I look.");
+    chat.asks_permission("a", "child", json!({ "toolCallId": "u", "title": "peek" }));
+    // Silence is no end of what will tell its own.
+    chat.quiet();
+    chat.answer(RequestAnswer::Allow);
+    assert_eq!(
+        chat.next()["result"]["outcome"],
+        json!({ "outcome": "selected", "optionId": "yes" })
+    );
+    chat.quiet();
+    assert!(chat.background);
+    chat.told(
+        MAIN,
+        is(json!({ "state": "idle", "stopReason": "cancelled" })),
+    );
+    assert!(!chat.background);
+    let shown = [
+        "-- Completed",
+        "user says: go",
+        "Subagent subagent: Look around (Interrupted)",
+        "    answer: I look.",
+        "    Other tool: peek (Unknown)",
+        "    may Other tool: peek = Allowed",
+    ];
+    assert_eq!(chat.lines_shown(), shown);
+}
+
+/// One known only by the ids of its calls, for which the prompt waits: what is still said of it
+/// after that is late, until another Turn sets it to work again.
+#[test]
+fn a_subagent_without_words_of_its_own_ends_with_its_turn() {
+    let mut chat = started(AgentKind::Antigravity, json!({}));
+    let child = "0198c0de-0000-7000-8000-000000000001";
+    let call = |kind: &str, id: &str, name: &str, status: &str| {
+        json!({
+            "sessionUpdate": kind, "toolCallId": id, "name": name, "title": name,
+            "status": status,
+        })
+    };
+    let works = |call_id: &str, status: &str| {
+        let id = format!("{child}:{call_id}");
+        call("tool_call", &id, "look", status)
+    };
+    chat.say("go");
+    chat.told(
+        MAIN,
+        call("tool_call", "a:1", "invoke_subagent", "completed"),
+    );
+    chat.told(MAIN, works("x", "in_progress"));
+    chat.run(|adapter, out| adapter.interrupt(out));
+    chat.returns("cancelled");
+    assert_eq!(chat.next()["method"], "session/cancel");
+    let mut late = works("x", "failed");
+    late["sessionUpdate"] = "tool_call_update".into();
+    chat.told(MAIN, late);
+    let of_it = |chat: &Chat| {
+        let shown = chat.lines_shown().into_iter();
+        let shown = shown.filter(|line| line.contains("Subagent"));
+        (shown.collect::<Vec<_>>(), chat.background)
+    };
+    let interrupted = "Subagent invoke_subagent: invoke_subagent (Interrupted)";
+    assert_eq!(of_it(&chat), (vec![interrupted.to_owned()], false));
+
+    chat.say("go on");
+    chat.says(MAIN, "I ask it again.");
+    chat.told(MAIN, works("y", "in_progress"));
+    let running = "Subagent invoke_subagent: invoke_subagent (Running)";
+    assert_eq!(of_it(&chat), (vec![running.to_owned()], false));
+    chat.returns("end_turn");
+    let done = "Subagent invoke_subagent: invoke_subagent";
+    assert_eq!(of_it(&chat), (vec![done.to_owned()], false));
+}
+
+// Work that no message began.
+
+#[test]
+fn what_the_agent_begins_by_itself_is_over_once_it_is_quiet_and_no_tool_runs() {
+    let mut chat = plain();
+    chat.says(MAIN, "By the way");
+    let call = |status: &str| json!({ "toolCallId": "t", "title": "wait", "status": status });
+    let mut began = call("in_progress");
+    began["sessionUpdate"] = "tool_call".into();
+    chat.told(MAIN, began);
+    chat.quiet();
+    assert!(chat.turn.is_some());
+    let mut done = call("completed");
+    done["sessionUpdate"] = "tool_call_update".into();
+    chat.told(MAIN, done);
+    chat.quiet();
+    assert_eq!(chat.turn, None);
+    // A prompt is waited for, however long.
+    chat.say("go");
+    chat.says(MAIN, "Hm");
+    chat.quiet();
+    assert!(chat.turn.is_some());
+    chat.returns("end_turn");
+
+    chat.says(MAIN, "And");
+    chat.run(|adapter, out| adapter.interrupt(out));
+    assert_eq!(chat.next()["method"], "session/cancel");
+    let turns = chat.conversation.turns();
+    let outcomes: Vec<_> = turns.map(|turn| turn.outcome).collect();
+    let expected = [
+        TurnOutcome::Completed,
+        TurnOutcome::Completed,
+        TurnOutcome::Interrupted,
+    ];
+    assert_eq!(outcomes, expected);
+}
+
+/// What was told by itself is another Turn than that of the message which comes then.
+#[test]
+fn a_message_into_the_agents_own_work_has_its_own_turn() {
+    let mut chat = plain();
+    chat.says(MAIN, "By the way");
+    // The Chat sends it only once the Turn is over.
+    chat.quiet();
+    chat.say("go");
+    chat.says(MAIN, "Going.");
+    chat.returns("end_turn");
+    let shown = [
+        "-- Completed by itself",
+        "answer: By the way",
+        "-- Completed",
+        "user says: go",
+        "answer: Going.",
+    ];
+    assert_eq!(chat.lines_shown(), shown);
+}
+
+// Requests.
+
+fn waiting(chat: &Chat) -> (&EntryId, &RequestKind) {
+    let entry = chat.waiting().unwrap();
+    (&entry.id, &entry.request().unwrap().kind)
+}
+
+#[test]
+fn a_reason_goes_as_the_next_message_once_the_turn_is_over() {
+    let mut chat = plain();
+    chat.say("go");
+    let call = json!({ "toolCallId": "t", "title": "rm", "kind": "delete" });
+    chat.asks_permission("a", MAIN, call);
+    chat.answer(RequestAnswer::Deny {
+        reason: Some("Ask me first.".into()),
+    });
+    // The Agent goes on with its Turn, whose prompt is still the front line.
+    let prompt = chat.next();
+    let answer = chat.next();
+    assert_eq!(answer["result"]["outcome"]["optionId"], "no");
+    assert!(chat.lines.is_empty());
+    chat.lines.push_back(prompt);
+    chat.returns("end_turn");
+    assert_eq!(texts(&chat.returns("end_turn")), ["Ask me first."]);
+    let shown = [
+        "-- Completed",
+        "user says: go",
+        "Edit delete: rm (Unknown)",
+        "may Edit delete: rm = Denied",
+        "-- Completed",
+        "user says: Ask me first.",
+    ];
+    assert_eq!(chat.lines_shown(), shown);
+}
+
+#[test]
+fn an_interrupt_takes_the_reason_and_the_questions_back() {
+    let mut chat = plain();
+    chat.say("go");
+    chat.says(MAIN, "Now.");
+    let prompt = chat.next();
+    chat.asks_permission("a", MAIN, json!({ "toolCallId": "t", "title": "one" }));
+    chat.asks_permission("b", MAIN, json!({ "toolCallId": "u", "title": "two" }));
+    chat.answer(RequestAnswer::Deny {
+        reason: Some("No.".into()),
+    });
+    chat.next();
+    chat.run(|adapter, out| adapter.interrupt(out));
+    assert_eq!(chat.next()["method"], "session/cancel");
+    let answer = chat.next();
+    assert_eq!(answer["id"], "b");
+    assert_eq!(
+        answer["result"],
+        json!({ "outcome": { "outcome": "cancelled" } })
+    );
+    chat.lines.push_back(prompt);
+    chat.returns("cancelled");
+    assert!(chat.lines.is_empty() && chat.waiting().is_none());
+}
+
+#[test]
+fn the_agent_takes_a_question_back() {
+    let mut chat = plain();
+    chat.say("go");
+    let prompt = chat.next();
+    chat.asks_permission("a", MAIN, json!({ "toolCallId": "t", "title": "one" }));
+    let params = json!({ "requestId": "a" });
+    chat.receive(json!({ "jsonrpc": "2.0", "method": "$/cancel_request", "params": params }));
+    let answer = chat.next();
+    assert_eq!(
+        (&answer["id"], &answer["error"]["code"]),
+        (&json!("a"), &json!(-32800))
+    );
+    assert!(chat.waiting().is_none());
+    assert!(chat.shown().contains("may Other tool: one = withdrawn"));
+    chat.lines.push_back(prompt);
+    chat.returns("end_turn");
+}
+
+#[test]
+fn the_vendors_options_keep_their_order_and_words_and_a_new_kind_allows_nothing() {
+    let mut chat = plain();
+    chat.say("go");
+    let prompt = chat.next();
+    let ask = |chat: &mut Chat, options: Value| {
+        let call = json!({ "toolCallId": "t", "title": "run", "kind": "execute" });
+        let params = json!({ "sessionId": MAIN, "toolCall": call, "options": options });
+        chat.asks("a", "session/request_permission", params);
+    };
+    let option = |id: &str, kind: &str| json!({ "optionId": id, "name": id, "kind": kind });
+    ask(
+        &mut chat,
+        json!([
+            option("Never", "reject_always"),
+            option("Maybe", "allow_on_mondays"),
+            option("Always", "allow_always"),
+        ]),
+    );
+    let request = chat.waiting().unwrap().request().unwrap();
+    let options: Vec<_> = request
+        .options
+        .iter()
+        .map(|option| (option.label.as_deref().unwrap(), option.meaning))
+        .collect();
+    let expected = [
+        ("Never", OptionMeaning::DenyAlways),
+        ("Maybe", OptionMeaning::Other),
+        ("Always", OptionMeaning::AllowAlways),
+    ];
+    assert_eq!(options, expected);
+    // None allows it once, and allowing for good is not that.
+    chat.answer(RequestAnswer::Allow);
+    let outcome = json!({ "outcome": "cancelled" });
+    assert_eq!(chat.next()["result"]["outcome"], outcome);
+    chat.lines.push_back(prompt);
+    chat.returns("end_turn");
+}
+
+#[test]
+fn a_form_is_asked_and_filled_by_its_schema() {
+    let mut chat = plain();
+    chat.say("go");
+    let prompt = chat.next();
+    let schema = json!({
+        "type": "object",
+        "properties": {
+            "name": { "type": "string", "title": "Name", "description": "What is it called?" },
+            "count": { "type": "integer", "title": "How many?" },
+            "kind": { "type": "string", "oneOf": [{ "const": "a", "title": "An A" }] },
+            "kind_custom": { "type": "string" },
+        },
+        "required": ["name"],
+    });
+    let ask = json!({
+        "sessionId": MAIN, "mode": "form", "message": "Tell me", "requestedSchema": schema,
+    });
+    chat.asks("a", "elicitation/create", ask.clone());
+    let RequestKind::Question { message, questions } = waiting(&chat).1.clone() else {
+        panic!();
+    };
+    assert_eq!(message.as_deref(), Some("Tell me"));
+    let read: Vec<_> = questions
+        .iter()
+        .map(|question| (&*question.text, question.format, question.own_words))
+        .collect();
+    let expected = [
+        ("What is it called?", QuestionFormat::Text, true),
+        ("How many?", QuestionFormat::Integer, true),
+        // OpenCode's field for one's own words, which is no question of its own.
+        ("kind", QuestionFormat::Text, true),
+    ];
+    assert_eq!(read, expected);
+    let given = |id: &str, value: &str| (id.to_owned(), vec![value.to_owned()]);
+    let answers = [
+        given("name", "it"),
+        given("count", "3"),
+        given("kind", "a B"),
+    ];
+    chat.answer(RequestAnswer::Answers(BTreeMap::from(answers)));
+    let content = json!({ "name": "it", "count": 3, "kind_custom": "a B" });
+    let filled = json!({ "action": "accept", "content": content });
+    assert_eq!(chat.next()["result"], filled);
+
+    chat.asks("b", "elicitation/create", ask);
+    chat.answer(RequestAnswer::Deny { reason: None });
+    assert_eq!(chat.next()["result"], json!({ "action": "decline" }));
+    chat.lines.push_back(prompt);
+    chat.returns("end_turn");
+}
+
+#[test]
+fn a_request_this_build_cannot_carry_is_refused_at_once_and_shown() {
+    let mut chat = plain();
+    chat.say("go");
+    let prompt = chat.next();
+    let link = json!({
+        "sessionId": MAIN, "mode": "url", "elicitationId": "e",
+        "message": "Sign in there", "url": "https://example.com",
+    });
+    for (method, params) in [
+        ("elicitation/create", link),
+        (
+            "fs/read_text_file",
+            json!({ "sessionId": MAIN, "path": "/etc/passwd" }),
+        ),
+    ] {
+        chat.asks("a", method, params);
+        assert_eq!(chat.next()["error"]["code"], -32601, "{method}");
+    }
+    assert!(chat.waiting().is_none());
+    let unsupported = chat.shown().matches("unsupported").count();
+    assert_eq!(unsupported, 2);
+    chat.lines.push_back(prompt);
+    chat.returns("end_turn");
+}
+
+/// Grok Build's own: one's own words are beside the answer.
+#[test]
+fn an_answer_in_ones_own_words_to_an_extensions_question() {
+    let mut chat = started(AgentKind::Grok, json!({}));
+    chat.say("go");
+    let prompt = chat.next();
+    let question = json!({
+        "question": "Which?", "options": [{ "label": "A", "description": "The first" }],
+    });
+    let params = json!({ "sessionId": MAIN, "toolCallId": "t", "questions": [question] });
+    chat.asks("a", "_x.ai/ask_user_question", params);
+    let own = ("Which?".to_owned(), vec!["Neither".to_owned()]);
+    chat.answer(RequestAnswer::Answers(BTreeMap::from([own])));
+    let answer = json!({
+        "outcome": "accepted",
+        "answers": { "Which?": ["Other"] },
+        "annotations": { "Which?": { "notes": "Neither" } },
+    });
+    assert_eq!(chat.next()["result"], answer);
+    chat.lines.push_back(prompt);
+    chat.returns("end_turn");
+}
+
+/// Grok Build may ask only after it opened the conversation.
+#[test]
+fn no_message_goes_before_the_agent_had_time_to_ask_about_the_folder() {
+    let mut chat = agent(AgentKind::Grok, Which::New("ours".into()), false);
+    chat.reply("initialize", hello(json!({})));
+    chat.reply("session/new", json!({ "sessionId": MAIN }));
+    assert!(!chat.ready);
+    let trusts = |chat: &mut Chat| {
+        let params = json!({ "sessionId": MAIN, "folder": WORK });
+        chat.asks("a", "_x.ai/folder_trust/request", params);
+        let problem = chat.problem.take().unwrap();
+        assert_eq!(problem.kind, ChatProblemKind::FolderNotTrusted);
+        chat.settle();
+        assert!(!std::mem::take(&mut chat.ready));
+        chat.run(|adapter, out| adapter.trust(out));
+        assert_eq!(chat.next()["result"], json!({ "outcome": "trust" }));
+        assert!(chat.ready);
+    };
+    trusts(&mut chat);
+    // And whenever else it asks.
+    chat.ready = false;
+    trusts(&mut chat);
+}
+
+#[test]
+fn a_setting_the_agent_does_not_have_is_said() {
+    let mut chat = plain();
+    let settings = Settings {
+        mode: Some("plan".into()),
+        ..Settings::default()
+    };
+    chat.run(|adapter, out| adapter.change(&settings, out));
+    assert!(chat.lines.is_empty());
+    assert!(chat.shown().contains("Notice: It has no mode to change."));
+}
+
+#[test]
+fn a_marker_is_of_its_kind() {
+    let mut chat = plain();
+    chat.say("/compact");
+    let update = json!({
+        "sessionUpdate": "compaction_update", "compactionId": "c", "status": "completed",
+    });
+    chat.told(MAIN, update);
+    chat.returns("end_turn");
+    let entry = chat.conversation.entries().last().unwrap();
+    assert_eq!(
+        (entry.status, &*entry.summary),
+        (EntryStatus::Completed, "Compacted")
+    );
+    let kind = MarkerKind::Compacted;
+    assert!(matches!(&entry.content, EntryContent::Marker(Marker { kind: of, .. }) if *of == kind));
+}
+
+/// Kept as the CLI's terminal writes it, which asks for a folder below a trusted one again.
+#[test]
+fn a_folder_is_trusted_where_the_cli_keeps_it() {
+    use super::super::trust::{is_trusted, trust};
+    let home = std::env::temp_dir().join(format!("condr-acp-{}", uuid::Uuid::now_v7()));
+    let work = home.join("work");
+    let below = work.join("below");
+    std::fs::create_dir_all(&below).unwrap();
+    let file = home.join(".cli/settings.json");
+    let trusts = |folder: &Path| is_trusted(&file, "trusted", folder).unwrap();
+    assert!(!trusts(&work));
+    trust(&file, "trusted", &work).unwrap();
+    assert!(trusts(&work) && !trusts(&below));
+
+    std::fs::write(&file, r#"{"model": "one", "trusted": ["/other"]}"#).unwrap();
+    trust(&file, "trusted", &below).unwrap();
+    let kept: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    let real = condr_core::real_path(&below).unwrap();
+    assert_eq!(
+        kept,
+        json!({ "model": "one", "trusted": ["/other", real.to_str().unwrap()] })
+    );
+
+    // Nothing of the person's is written over.
+    for odd in ["{\"trusted\": true}", "// mine\n{}"] {
+        std::fs::write(&file, odd).unwrap();
+        assert!(trust(&file, "trusted", &work).is_err());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), odd);
+    }
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn a_terminal_is_told_what_was_set_in_the_chat_where_it_has_a_flag() {
+    use super::super::super::adapter::Protocol as _;
+    let args = |agent: AgentKind| {
+        let condr_core::ChatProtocol::Acp(spec) = agent.chat().unwrap().protocol else {
+            panic!("on ACP");
+        };
+        let settings = Settings {
+            mode: Some("plan".into()),
+            model: None,
+            effort: Some("low".into()),
+        };
+        spec.in_terminal(&settings).join(" ")
+    };
+    assert_eq!(args(AgentKind::Antigravity), "--mode plan --effort low");
+    assert_eq!(args(AgentKind::Grok), "--reasoning-effort low");
+    assert_eq!(args(AgentKind::OpenCode), "");
+}

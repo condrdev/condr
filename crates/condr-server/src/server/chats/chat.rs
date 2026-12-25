@@ -143,6 +143,8 @@ struct Sent {
 struct Cut {
     turn: TurnId,
     message: Option<MessageId>,
+    /// What that message says, to find it by where the CLI keeps no ids.
+    text: Option<String>,
     outcome: TurnOutcome,
     detail: Option<String>,
     /// The Server stopped, not the process alone.
@@ -371,6 +373,9 @@ impl Chat {
                     if self.cut.is_none() {
                         self.cut_by_restart(TurnId::new(id.to_string()), Some(id));
                     }
+                    if let Some(cut) = self.cut.as_mut().filter(|cut| cut.message == Some(id)) {
+                        cut.text = Some(plain_text(&message.parts));
+                    }
                     self.caught.push(Caught {
                         message,
                         turn,
@@ -399,6 +404,7 @@ impl Chat {
         self.cut = Some(Cut {
             turn,
             message,
+            text: None,
             outcome: TurnOutcome::Lost,
             detail: None,
             restart: true,
@@ -866,7 +872,12 @@ impl Chat {
     /// The process told the whole conversation.
     fn told(&mut self) {
         if let Some(talk) = self.loading.take() {
-            self.adopt(talk, Found::Read);
+            let found = if self.keeps_ids() {
+                Found::Read
+            } else {
+                Found::Unknown
+            };
+            self.adopt(talk, found);
         }
     }
 
@@ -917,11 +928,22 @@ impl Chat {
         let is_cut = |turn: &&Turn| {
             turn.id == cut.turn || cut.message.is_some() && turn.message == cut.message
         };
-        let found = self.talk.conversation.turns().rev().find(is_cut).cloned();
-        // It ended before the Server did, which only had not heard.
-        if found
-            .as_ref()
-            .is_some_and(|turn| turn.outcome == TurnOutcome::Completed)
+        let keeps_ids = self.keeps_ids();
+        // Without one, nobody has gone on since.
+        let reads_the_same = |turn: &&Turn| {
+            !keeps_ids && (cut.text.is_none() || self.begun_with(&turn.id) == cut.text)
+        };
+        let turns = || self.talk.conversation.turns().rev();
+        let found = turns()
+            .find(is_cut)
+            .or_else(|| turns().find(reads_the_same))
+            .cloned();
+        // It ended before the Server did, which only had not heard. A record without ids is
+        // one without outcomes too.
+        if keeps_ids
+            && found
+                .as_ref()
+                .is_some_and(|turn| turn.outcome == TurnOutcome::Completed)
         {
             self.uncut();
             if self.queue.is_empty() && !self.team_waits {
@@ -948,10 +970,27 @@ impl Chat {
             detail: None,
             cut_by_restart: false,
         });
+        turn.message = turn.message.or(cut.message);
         turn.outcome = cut.outcome;
         turn.detail.clone_from(&cut.detail);
         turn.cut_by_restart = cut.restart;
         self.talk.conversation.put_turn(turn);
+    }
+
+    /// The text of the message a Turn began with.
+    fn begun_with(&self, turn: &TurnId) -> Option<String> {
+        let mut entries = self.talk.conversation.entries();
+        entries.find_map(|entry| match &entry.content {
+            EntryContent::User(message) if entry.turn.as_ref() == Some(turn) => {
+                Some(plain_text(&message.parts))
+            }
+            _ => None,
+        })
+    }
+
+    /// [`condr_core::ChatProtocol::keeps_ids`] of its Agent.
+    fn keeps_ids(&self) -> bool {
+        (self.agent.chat()).is_none_or(|chat| chat.protocol.keeps_ids())
     }
 
     /// No Turn was cut off after all.
@@ -1021,11 +1060,15 @@ impl Chat {
         self.queue_changed = true;
     }
 
+    /// Lets go of the images of messages whose Turn is over, which the CLI gives from now on.
+    /// One that keeps no ids cannot tell which, so theirs stay while the conversation does.
     fn drop_staged(&mut self) {
-        let images: Vec<String> = std::mem::take(&mut self.staged)
-            .into_iter()
-            .flat_map(|(_, images)| images)
-            .collect();
+        let keeps_ids = self.keeps_ids();
+        let conversation = &self.talk.conversation;
+        let gone = self.staged.extract_if(.., |(entry, _)| {
+            keeps_ids || conversation.entry(entry).is_none()
+        });
+        let images: Vec<String> = gone.flat_map(|(_, images)| images).collect();
         if !images.is_empty() {
             self.effects.push(Effect::DropImages(images));
         }
@@ -1129,6 +1172,7 @@ impl Chat {
                     .conversation
                     .turn(turn)
                     .and_then(|turn| turn.message),
+                text: self.begun_with(turn),
                 outcome,
                 detail: detail.clone(),
                 restart: false,
@@ -1363,6 +1407,8 @@ impl Chat {
         match read {
             RecordRead::Whole | RecordRead::Gone => self.resolve(Found::Only(ids)),
             RecordRead::Unreadable(_) => self.resolve(Found::Unknown),
+            // Nor would the next process know them.
+            RecordRead::AskProcess if !self.keeps_ids() => self.resolve(Found::Unknown),
             // The next process tells the conversation again, and those with it.
             RecordRead::AskProcess => self.loaded = false,
         }
@@ -1401,11 +1447,7 @@ impl Chat {
                 self.keep(&caught.message, MessageState::Unconfirmed);
                 self.unconfirmed.push(caught.message);
             } else {
-                self.keep(&caught.message, MessageState::Delivered);
-                let images = image_ids(&caught.message.parts);
-                if !images.is_empty() {
-                    self.effects.push(Effect::DropImages(images));
-                }
+                self.delivered(caught.message);
             }
             let begun = |turn: &Turn| turn.message == Some(id);
             if caught.turn.is_none() && !self.talk.conversation.turns().any(begun) {
@@ -1423,6 +1465,7 @@ impl Chat {
                 self.unfinished = caught.outcome != TurnOutcome::Interrupted;
             }
         }
+        self.drop_staged();
         self.show_unconfirmed();
     }
 
@@ -1526,6 +1569,7 @@ impl Chat {
             .set_offer(self.talk.conversation.offer().clone());
         talk.reported = self.talk.reported.clone();
         self.talk = talk;
+        self.drop_staged();
         self.loaded = false;
         self.unreadable = None;
         self.queue_changed = true;
@@ -1972,7 +2016,6 @@ impl Chat {
         if !dropped.is_empty() {
             self.effects.push(Effect::DropImages(dropped));
         }
-        self.drop_staged();
         for id in std::mem::take(&mut self.actors.senders).into_keys() {
             self.effects.push(Effect::Keep(Keep::Message(id, None)));
         }
@@ -1983,6 +2026,7 @@ impl Chat {
         self.looking = false;
         self.at_work();
         self.start_over(true);
+        self.drop_staged();
     }
 
     /// Answers a Request. The first answer counts.

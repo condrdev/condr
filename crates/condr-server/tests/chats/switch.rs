@@ -2,6 +2,11 @@
 
 use super::*;
 
+/// Runs `test` with a Server for each Agent that switches.
+fn with_each(test: impl Fn(Server)) {
+    with_those(|chat| chat.switches, test);
+}
+
 /// A switch as its Client hears of it, on a connection of its own.
 struct Switch {
     stream: EndpointStream,
@@ -334,7 +339,7 @@ struct Broken(PathBuf, PathBuf);
 impl Broken {
     fn new(server: &Server) -> Self {
         use std::os::unix::fs::PermissionsExt as _;
-        let cli = server.root.join("bin").join(server.agent.id());
+        let cli = server.root.join("bin").join(server.agent.spec().executable);
         let real = std::fs::read_link(&cli).unwrap();
         std::fs::remove_file(&cli).unwrap();
         // Long enough to be seen in a terminal.
@@ -549,11 +554,17 @@ fn a_real_cli_passes_the_list() {
     // This one writes by itself, so it must be told of the private home as well.
     let mut install = server.condr(None, &["agent", "hooks", "install", agent_kind.id()]);
     printed(install.envs(environment.clone()).output().unwrap()).unwrap();
-    if agent_kind == AgentKind::Codex {
-        // It asks once whether it may run them.
-        server.types(pane, "codex --no-daemon");
-        server.shows(pane, "hooks");
-        server.run(&["pane", "send-keys", &shown, "down", "enter"]);
+    // What one asks at its first start: Codex whether it may run the hooks, Grok Build about
+    // the folder.
+    let asks = match agent_kind {
+        AgentKind::Codex => Some(("codex --no-daemon", "hooks", &["down", "enter"][..])),
+        AgentKind::Grok => Some(("grok", "Do you trust", &["y"][..])),
+        _ => None,
+    };
+    if let Some((command, asks, answer)) = asks {
+        server.types(pane, command);
+        server.shows(pane, asks);
+        server.run(&[&["pane", "send-keys", &shown], answer].concat());
         idle(&mut client);
         server.types(pane, "/quit");
         until("it ends", || {

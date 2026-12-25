@@ -401,7 +401,7 @@ fn chat_menu_item(label: impl Into<SharedString>, reason: Option<SharedString>) 
 mod tests {
     // Not `super::*`: the app module's glob brings in GPUI's `#[test]` macro.
     use super::{DeviceNewChats, NoChat};
-    use condr_core::AgentKind::{Claude, Codex, OpenCode};
+    use condr_core::AgentKind::{Claude, Codex, Pi};
 
     #[test]
     fn a_new_chat_gets_the_agent_used_last_else_the_first_installed_that_can_have_one() {
@@ -412,9 +412,6 @@ mod tests {
         assert_eq!(chats.agent(None, Some(Codex)), Ok(Codex), "not known yet");
         assert_eq!(chats.agent(Some(&[Claude, Codex]), Some(Codex)), Ok(Codex));
         assert_eq!(chats.agent(Some(&[Codex]), Some(Claude)), Ok(Codex));
-        assert_eq!(
-            chats.agent(Some(&[OpenCode]), Some(OpenCode)),
-            Err(NoChat::NoAgent)
-        );
+        assert_eq!(chats.agent(Some(&[Pi]), Some(Pi)), Err(NoChat::NoAgent));
     }
 }

@@ -1,0 +1,265 @@
+# answer
+
+-- Completed
+user says: scenario answer
+answer: # Sorting a list//Use the **built-in** sort, it is stable://```rust/fn main() {/    let mut words = vec!["pear", "fig", "apple"];/    words.sort_by_key(|word| word.len());/    println!("{words:?}");/}/```//1. `sort_by_key` runs in *O(n log n)*./2. See [the documentation](https://doc.rust-lang.org/std/).//| Method | Stable |/| --- | --- |/| `sort` | yes |/| `sort_unstable` | no |
+
+# clear
+
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+
+# command
+
+-- Completed
+user says: scenario command
+Run shell: echo out -> out (0)
+may Run shell: echo out = Allowed
+Run shell: ls missing -> ls: missing: No such file or directory (1)
+may Run shell: ls missing = Allowed
+answer: The second one failed.
+
+Read again:
+- may Run shell: echo out = Allowed
+- may Run shell: ls missing = Allowed
+
+# commands
+
+-- Completed
+user says: /condr-test scenario short
+answer: Hello from the fake model.
+
+# compact
+
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+-- Completed
+user says: /compact
+marker Compacted: 
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+
+Read again:
+- -- Completed
+- user says: /compact
+
+# cut
+
+-- Interrupted
+user says: scenario cut
+Run shell: sleep 59.7 -> Cancelled (Failed)
+may Run shell: sleep 59.7 = Allowed
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+
+Read again:
+- -- Interrupted
++ -- Unknown
+- Run shell: sleep 59.7 -> Cancelled (Failed)
+- may Run shell: sleep 59.7 = Allowed
++ Run shell: sleep 59.7 -> [no output; output file: /condr-chat/home/.local/share/opencode/shell/a55c164bb9ecca29b77e9afe6f6a286163027638/sh_2aeb29959002jLDaEWFqNlRFjl.out]//Command interrupted by the user (shell ID: sh_2aeb29959002jLDaEWFqNlRFjl). (Failed)
+
+# edit
+
+-- Completed
+user says: scenario edit
+answer: I will write the note.
+Edit write: note.txt -> Created file successfully: note.txt
+Edit edit: note.txt {Modified note.txt +1 -1} -> Edited note.txt (1 replacement)
+answer: Edited `note.txt`.
+
+# failed-quota
+
+-- Failed: Internal error: This request would exceed your account's rate limit.
+user says: scenario failed-quota
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+
+Read again:
+- -- Failed: Internal error: This request would exceed your account's rate limit.
++ -- Unknown
+
+# gone
+
+
+ConversationGone: Invalid params: session not found: ses_c0de00000002
+
+ConversationGone: Invalid params: session not found: ses_c0de00000002
+
+# image
+
+-- Completed
+user says: [image/png 75] scenario image
+answer: It is red.
+
+Read again:
+- user says: [image/png 75] scenario image
++ user says: scenario image [image/png 74]
+
+# interrupt-answer
+
+-- Interrupted
+user says: scenario interrupt-answer
+answer: word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word
+
+Read again:
+- -- Interrupted
++ -- Completed
+
+# interrupt-command
+
+-- Interrupted
+user says: scenario interrupt-command
+Run shell: sleep 60 -> [no output; output file: /condr-chat/home/.local/share/opencode/shell/d403ba99874fcdc541b418b17497b9fd697e44b5/sh_2aeb18690002BOPSwmLc4tBfIz.out]//Command interrupted by the user (shell ID: sh_2aeb18690002BOPSwmLc4tBfIz). (Failed)
+may Run shell: sleep 60 = Allowed
+
+Read again:
+- -- Interrupted
++ -- Unknown
+- may Run shell: sleep 60 = Allowed
+
+# interrupt-permission
+
+-- Interrupted
+user says: scenario interrupt-permission
+Run shell: git init -q never -> The user declined this tool call (Failed)
+may Run shell: git init -q never = withdrawn (Interrupted)
+
+Read again:
+- -- Interrupted
++ -- Unknown
+- may Run shell: git init -q never = withdrawn (Interrupted)
+
+# permission-allow
+
+-- Completed
+user says: scenario permission-allow
+Run shell: git init -q allowed -> (no output, exit code 0) (0)
+may Run shell: git init -q allowed = Allowed
+answer: Created.
+
+Read again:
+- may Run shell: git init -q allowed = Allowed
+
+# permission-always
+
+-- Completed
+user says: scenario permission-always
+Run shell: git init -q always -> (no output, exit code 0) (0)
+may Run shell: git init -q always = AlwaysAllowed
+Run shell: git init -q always -> (no output, exit code 0) (0)
+answer: Created twice.
+
+Read again:
+- may Run shell: git init -q always = AlwaysAllowed
+
+# permission-deny
+
+-- Interrupted
+user says: scenario permission-deny
+Run shell: git init -q denied -> The user declined this tool call (Failed)
+may Run shell: git init -q denied = Denied
+-- Completed
+user says: Use another name.
+answer: Then I leave it.
+
+Read again:
+- -- Interrupted
++ -- Unknown
+- may Run shell: git init -q denied = Denied
+
+# question
+
+-- Completed
+user says: scenario question
+Other question: question -> User has answered your questions: "Which colour?"="Blue", "Which sizes?"="Small, Large". You can now continue with the user's answers in mind.
+asks Which colour? [Red, Blue, or] Which sizes? [Small, Large, or] = Answered
+answer: Noted.
+
+Read again:
+- asks Which colour? [Red, Blue, or] Which sizes? [Small, Large, or] = Answered
+
+# queued
+
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+
+# resume
+
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+
+# settings
+
+-- Completed
+user says: scenario short
+answer: Hello from the fake model.
+
+# subagent
+
+-- Completed
+user says: scenario subagent
+Subagent subagent: Say hello -> The subagent is working in the background (sessionID: ses_c0de00000003). You will receive a <background-result kind="subagent"> message when it goes idle, and again after each later round of work./DO NOT sleep, poll, proactively check on its progress, or duplicate this subagent's work./Work on non-overlapping tasks, or briefly tell the user what you launched and end your response./To send it follow-ups or change its instructions while it runs, call subagent again with this sessionID.
+answer: The subagent is back.
+    answer: I look around.
+    Run shell: echo from-subagent (Unknown)
+    may Run shell: echo from-subagent = Allowed
+-- Completed by itself
+answer: Nothing more to do.
+
+Read again:
+-     answer: I look around.
+-     Run shell: echo from-subagent (Unknown)
+-     may Run shell: echo from-subagent = Allowed
+- -- Completed
+
+# subagent-background
+
+-- Completed
+user says: scenario subagent-background
+Subagent subagent: Say hello -> The subagent is working in the background (sessionID: ses_c0de00000003). You will receive a <background-result kind="subagent"> message when it goes idle, and again after each later round of work./DO NOT sleep, poll, proactively check on its progress, or duplicate this subagent's work./Work on non-overlapping tasks, or briefly tell the user what you launched and end your response./To send it follow-ups or change its instructions while it runs, call subagent again with this sessionID.
+answer: It works in the background.
+    answer: I look around.
+    Run shell: echo from-subagent (Unknown)
+    may Run shell: echo from-subagent = Allowed
+-- Completed by itself
+answer: The background subagent is back.
+
+Read again:
+-     answer: I look around.
+-     Run shell: echo from-subagent (Unknown)
+-     may Run shell: echo from-subagent = Allowed
+- -- Completed
+
+# thinking
+
+-- Completed
+user says: scenario thinking
+thought: **Weighing it**//The user wants a short answer, so I keep it short.
+answer: Thought about it.
+
+# todo
+
+-- Completed
+user says: scenario todo
+Other todowrite: todowrite -> No tool named "todowrite" is currently available. Please use a tool from the available tool list. (Failed)
+Other todowrite: todowrite -> No tool named "todowrite" is currently available. Please use a tool from the available tool list. (Failed)
+answer: One of two is done.
+

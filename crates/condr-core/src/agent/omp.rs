@@ -2,7 +2,10 @@
 
 use super::hooks::{HookFormat, HookSpec, HookTarget};
 use super::skill::SkillsFolder;
-use super::{AgentSpec, AgentSupport, ChatInterface, InitialPrompt};
+use super::{
+    AcpSpec, AgentKind, AgentSpec, AgentSupport, ChatInterface, ChatProtocol, ChatSpec,
+    InitialPrompt,
+};
 use std::path::PathBuf;
 
 pub(super) const SPEC: AgentSpec = AgentSpec {
@@ -19,7 +22,12 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
     program_status: true,
     initial_prompt: InitialPrompt::Positional,
     start_flag: None,
-    chat: ChatInterface::None("its ACP is not verified yet"),
+    chat: ChatInterface::Protocol(ChatSpec {
+        protocol: ChatProtocol::Acp(&ACP),
+        args: &["acp"],
+        oldest: [19, 8, 14],
+        switches: false,
+    }),
     support: AgentSupport::Full(HookSpec {
         format: HookFormat::Script {
             template: super::pi::EXTENSION,
@@ -38,6 +46,22 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
     }),
     install_url: "https://omp.sh",
     skills: SkillsFolder::Shared,
+};
+
+const ACP: AcpSpec = AcpSpec {
+    agent: AgentKind::Omp,
+    subagent: "task",
+    subagent_title: "/rawInput/context",
+    command: "/rawInput/command",
+    exit_code: "/rawOutput/details/exitCode",
+    gone: "session not found",
+    child: None,
+    own_words: Some("__other"),
+    untitled: None,
+    failure: None,
+    trusted_folders: None,
+    terminal_flags: [None, Some("--model"), Some("--thinking")],
+    extensions: None,
 };
 
 fn dir(target: &HookTarget) -> PathBuf {

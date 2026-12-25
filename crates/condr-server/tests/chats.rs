@@ -1,13 +1,16 @@
-//! Chats of a real Server whose `claude` and `codex` are the stand-in (ADR 0115, "Tests"): what
-//! the rules alone cannot show, processes, files, connections and restarts.
+//! Chats of a real Server whose Agents' CLIs are the stand-in (ADR 0115, "Tests"): what the
+//! rules alone cannot show, processes, files, connections and restarts.
 
 use condr_client::{StreamConnection, StreamFailure, chat::ChatModel};
 use condr_core::chat::{
     ChatImage, ChatPhase, ChatProblemKind, Entry, EntryContent, MarkerKind, MessageId, MessagePart,
-    Origin, PauseReason, RequestAnswer, RequestState, SenderKind, TurnOutcome, plain_text,
+    Origin, PauseReason, RequestAnswer, RequestState, SenderKind, Turn, TurnOutcome, plain_text,
 };
 use condr_core::protocol::*;
-use condr_core::{AgentKind, AgentState, PaneId, ProcessIdentity, SplitDirection, WorkspaceId};
+use condr_core::{
+    AgentKind, AgentState, ChatProtocol, ChatSpec, PaneId, ProcessIdentity, SplitDirection,
+    WorkspaceId,
+};
 use condr_host::{ClientConnection, Endpoint, EndpointStream};
 use serde_json::{Value, json};
 use std::io::BufRead as _;
@@ -48,11 +51,22 @@ struct Server {
     child: Child,
 }
 
+fn on_acp(chat: &ChatSpec) -> bool {
+    matches!(chat.protocol, ChatProtocol::Acp(_))
+}
+
 /// Runs `test` with a Server for each Agent.
 fn with_each(test: impl Fn(Server)) {
-    for agent in [AgentKind::Claude, AgentKind::Codex] {
-        eprintln!("with {}", agent.label());
-        test(Server::with(agent, |_| {}));
+    with_those(|_| true, test);
+}
+
+/// Runs `test` with a Server for each Agent whose Chat is one of `those`.
+fn with_those(those: impl Fn(&ChatSpec) -> bool, test: impl Fn(Server)) {
+    for agent in AgentKind::ALL {
+        if agent.chat().is_some_and(&those) {
+            eprintln!("with {}", agent.label());
+            test(Server::with(agent, |_| {}));
+        }
     }
 }
 
@@ -63,7 +77,7 @@ impl Server {
 
     fn with(agent: AgentKind, configure: impl FnOnce(&mut Command)) -> Self {
         let root = std::env::temp_dir().join(format!("condr-chats-{}", unique_suffix()));
-        for directory in ["bin", "work", "condr", "claude", "codex"] {
+        for directory in ["bin", "work", "condr", "claude", "codex", "acp"] {
             std::fs::create_dir_all(root.join(directory)).unwrap();
         }
         // The CLIs name a directory by its real path, as a process sees it.
@@ -71,12 +85,14 @@ impl Server {
         #[cfg(windows)]
         let root = PathBuf::from(root.to_string_lossy().trim_start_matches(r"\\?\"));
         let fake = env!("CARGO_BIN_EXE_fake-agent");
-        for cli in ["claude", "codex"] {
+        for cli in ["claude", "codex", "opencode", "grok", "omp", "agy"] {
             #[cfg(unix)]
             std::os::unix::fs::symlink(fake, root.join("bin").join(cli)).unwrap();
             #[cfg(windows)]
             std::fs::copy(fake, root.join(format!("bin/{cli}.exe"))).unwrap();
         }
+        // Grok Build asks only about a folder with settings of its own.
+        std::fs::write(root.join("work/.mcp.json"), "{}").unwrap();
         // None of the person's own shell, whose files may do anything.
         let shell = if cfg!(windows) {
             "powershell.exe"
@@ -104,8 +120,12 @@ impl Server {
             .env("CONDR_LOG_DIR", root.join("condr"))
             .env("CONDR_LOG", "trace")
             .env("PATH", path.unwrap())
+            // Antigravity keeps the folders it trusts there.
+            .env("HOME", &root)
+            .env("USERPROFILE", &root)
             .env("CLAUDE_CONFIG_DIR", root.join("claude"))
             .env("CODEX_HOME", root.join("codex"))
+            .env("CONDR_FAKE_AGENT_HOME", root.join("acp"))
             .env("CONDR_FAKE_AGENT_LOG", root.join("log"))
             .stdout(Stdio::null())
             .stderr(Stdio::inherit());
@@ -235,8 +255,9 @@ impl Server {
     fn starts(&self) -> Vec<Value> {
         let mut log = self.log();
         log.retain(|line| {
-            let codex = |args: &Vec<Value>| args.iter().any(|arg| arg == "app-server");
-            line["args"].as_array().map(codex) == Some(self.agent == AgentKind::Codex)
+            let name = line["args"][0].as_str().map(Path::new);
+            let name = name.and_then(Path::file_stem);
+            name.is_some_and(|name| name == self.agent.spec().executable)
         });
         log
     }
@@ -253,6 +274,7 @@ impl Server {
             AgentKind::Codex if frame["method"] == "turn/start" => {
                 Some(frame["params"]["input"].clone())
             }
+            _ if frame["method"] == "session/prompt" => Some(frame["params"]["prompt"].clone()),
             _ if frame["type"] == "user" => Some(frame["message"]["content"].clone()),
             _ => None,
         };
@@ -327,6 +349,15 @@ fn wait(client: &mut ClientConnection, pane: PaneId, id: MessageId) -> ChatWaite
         caller: None,
     };
     call!(client, WaitForChatMessage(wait)).unwrap()
+}
+
+/// Waits until its Turn is over, whatever the Agent asks before.
+fn over(client: &mut ClientConnection, pane: PaneId, id: MessageId) -> Turn {
+    until("its Turn is over", || match wait(client, pane, id) {
+        ChatWaited::Ended { turn, .. } => Some(turn),
+        ChatWaited::Blocked { .. } => None,
+        other => panic!("{other:?}"),
+    })
 }
 
 /// Says something and hears how that went.
@@ -932,15 +963,18 @@ fn a_crashed_servers_turn_is_lost_and_its_queue_waits_with_its_images() {
         let pane = server.chat(&mut client);
         let id = say(&mut client, pane, "scenario permission-allow");
         wait(&mut client, pane, id);
-        let plan = ChatChange {
+        // Grok Build tells of no modes.
+        let has_modes = server.agent != AgentKind::Grok;
+        let set = if has_modes { "plan" } else { "other-model" };
+        let change = ChatChange {
             pane,
             agent: None,
-            mode: Some("plan".into()),
-            model: None,
+            mode: has_modes.then(|| set.into()),
+            model: (!has_modes).then(|| set.into()),
             effort: None,
             by: me(),
         };
-        call!(client, SetChat(plan)).unwrap();
+        call!(client, SetChat(change)).unwrap();
         let left = process(&server.starts()[0]["pid"]);
         let image = server.upload(pane, PNG).unwrap();
         let queued = message(
@@ -972,14 +1006,9 @@ fn a_crashed_servers_turn_is_lost_and_its_queue_waits_with_its_images() {
             (turn.outcome, turn.cut_by_restart),
             (TurnOutcome::Lost, true)
         );
-        assert_eq!(
-            model
-                .entries()
-                .iter()
-                .filter(|e| e.id.to_string() == id.to_string())
-                .count(),
-            1
-        );
+        let messages = conversation(model);
+        let messages = messages.iter().filter(|text| text.starts_with("scenario"));
+        assert_eq!(messages.count(), 1);
         assert_eq!(server.given().len(), 1, "nothing goes on by itself");
         assert_eq!(server.starts().len(), 2);
 
@@ -995,14 +1024,15 @@ fn a_crashed_servers_turn_is_lost_and_its_queue_waits_with_its_images() {
             "{}",
             given[1]
         );
-        assert!(given[2].contains("base64"));
+        assert!(given[2].contains(r#""type":"image""#), "{}", given[2]);
         // The mode it was in is given to the new process, before its Turn or with it.
         let log = server.log();
         let since = log.iter().rposition(|line| line["args"].is_array());
         let mut told = log[since.unwrap()..].iter().map(|line| &line["got"]);
         assert!(told.any(|frame| {
-            frame["request"]["mode"] == "plan"
-                || frame["params"]["collaborationMode"]["mode"] == "plan"
+            frame["request"]["mode"] == set
+                || frame["params"]["collaborationMode"]["mode"] == set
+                || frame["params"]["value"] == set
         }));
     });
 }
@@ -1021,10 +1051,7 @@ fn a_process_that_dies_stops_its_own_chat_alone() {
             .pane;
         let id = say(&mut client, pane, "misbehave crash");
         let next = say(&mut client, pane, "scenario short");
-        let ChatWaited::Ended { turn, .. } = wait(&mut client, pane, id) else {
-            panic!("its Turn is over");
-        };
-        assert_eq!(turn.outcome, TurnOutcome::Lost);
+        assert_eq!(over(&mut client, pane, id).outcome, TurnOutcome::Lost);
         let info = agent(&mut client, pane);
         assert_eq!(info.agent.state, AgentState::Error);
         assert_eq!(info.chat.unwrap().paused, Some(PauseReason::ProcessLost));
@@ -1044,7 +1071,9 @@ fn a_process_that_dies_stops_its_own_chat_alone() {
             ChatWaited::Ended { .. }
         ));
         let args = server.starts().pop().unwrap()["args"].to_string();
-        let resumes = |frame: Value| frame["method"] == "thread/resume";
+        let resumes = |frame: Value| {
+            frame["method"] == "thread/resume" || frame["method"] == "session/resume"
+        };
         assert!(
             args.contains("--resume") || server.told().into_iter().any(resumes),
             "{args}"
@@ -1168,6 +1197,72 @@ fn a_past_conversation_opens_once_where_it_belongs_and_goes_on_there() {
     );
 }
 
+/// Over ACP the CLI alone has them, a page at a time, and each image with its conversation.
+#[test]
+fn past_conversations_over_acp_come_from_the_cli_and_are_told_again() {
+    with_those(on_acp, |server| {
+        let mut client = server.connect();
+        let mut panes = Vec::new();
+        for text in ["scenario short", "scenario answer", "scenario image"] {
+            let pane = server.chat(&mut client);
+            let mut parts = vec![MessagePart::Text(text.into())];
+            if text.ends_with("image") {
+                parts.insert(0, server.upload(pane, PNG).unwrap());
+            }
+            let message = message(pane, parts);
+            let id = message.id;
+            call!(client, SendChatMessage(message)).unwrap();
+            assert_eq!(over(&mut client, pane, id).outcome, TurnOutcome::Completed);
+            panes.push(pane);
+        }
+        let query = ConversationQuery {
+            limit: 10,
+            ..ConversationQuery::default()
+        };
+        let listed = call!(client, ListConversations(query)).unwrap();
+        assert!(listed.failures.is_empty(), "{:?}", listed.failures);
+        let listed = listed.conversations;
+        // The latest first.
+        let of: Vec<_> = listed.iter().map(|past| past.pane.unwrap()).collect();
+        assert_eq!(of, [panes[2], panes[1], panes[0]]);
+
+        for pane in panes {
+            let close = LayoutCommand::ClosePane { pane_id: pane };
+            client.layout(close).unwrap().unwrap();
+        }
+        let open = ConversationOpen {
+            agent: server.agent,
+            session_id: listed[0].session_id.clone(),
+            folder: listed[0].folder.clone(),
+            workspace: None,
+            in_terminal: false,
+            here: false,
+            by: me(),
+        };
+        let pane = call!(client, OpenConversation(open)).unwrap().pane;
+        let mut view = View::open(&server, pane);
+        let model = view.until_turns(1);
+        let parts = model
+            .entries()
+            .iter()
+            .find_map(|entry| match &entry.content {
+                EntryContent::User(message) => Some(message.parts.clone()),
+                _ => None,
+            });
+        let parts = parts.unwrap();
+        assert_eq!(plain_text(&parts), "scenario image");
+        let image = parts.iter().find_map(|part| match part {
+            MessagePart::Image(image) => Some(image.id.clone()),
+            _ => None,
+        });
+        let id = image.expect("the message shows its image");
+        let streams = server.streams();
+        let stream = streams.open(StreamTarget::ChatImage { pane, id }).unwrap();
+        stream.opened().unwrap();
+        assert_eq!(stream.read().unwrap().as_deref(), Some(PNG));
+    });
+}
+
 #[test]
 fn at_finds_what_git_does_not_ignore_and_what_a_turn_has_just_made() {
     let server = Server::new();
@@ -1210,7 +1305,8 @@ fn at_finds_what_git_does_not_ignore_and_what_a_turn_has_just_made() {
 
 #[test]
 fn a_conversation_another_process_has_is_left_to_it() {
-    with_each(is_left_to_another);
+    // ACP does not tell.
+    with_those(|chat| !on_acp(chat), is_left_to_another);
 }
 
 fn is_left_to_another(server: Server) {
@@ -1381,7 +1477,10 @@ fn the_condr_command_drives_a_chat_from_its_start_to_its_answers() {
             run(None, &[&args, more].concat())
         };
         // The folder's consent is asked for once, and the refused start can be repeated.
-        assert_eq!(start("lead", first, &[]).unwrap_err(), "folder_not_trusted");
+        let asks = !matches!(server.agent, AgentKind::OpenCode | AgentKind::Omp);
+        if asks {
+            assert_eq!(start("lead", first, &[]).unwrap_err(), "folder_not_trusted");
+        }
         for (name, pane, more) in [
             ("lead", first, &["--trust-folder"][..]),
             ("dev", second, &[]),
@@ -1401,7 +1500,7 @@ fn the_condr_command_drives_a_chat_from_its_start_to_its_answers() {
         assert_eq!(blocked["outcome"], "blocked");
         let request = &blocked["requests"][0];
         assert_eq!(request["type"], "permission");
-        assert!(request["input"].to_string().contains("mkdir allowed"));
+        assert!(request["input"].to_string().contains("allowed"));
         assert_eq!(
             run(None, &["agent", "requests"]).unwrap()["requests"],
             blocked["requests"]
@@ -1426,11 +1525,14 @@ fn the_condr_command_drives_a_chat_from_its_start_to_its_answers() {
         let wait = ["agent", "wait", "dev", "--until", "blocked"];
         run(lead, &wait).unwrap();
         run(lead, &["agent", "interrupt", "dev"]).unwrap();
-        let loose = match server.agent {
-            AgentKind::Claude => "acceptEdits",
-            _ => "full-access",
+        let (setting, value) = match server.agent {
+            AgentKind::Claude => ("mode", "acceptEdits"),
+            AgentKind::Codex => ("mode", "full-access"),
+            AgentKind::Grok => ("model", "other-model"),
+            _ => ("mode", "plan"),
         };
-        run(lead, &["agent", "set", "dev", "--mode", loose]).unwrap();
+        let set = ["agent", "set", "dev", &format!("--{setting}"), value];
+        run(lead, &set).unwrap();
         let read = until("it is cut off", || {
             let read = run(None, &["agent", "read", "dev", "--turns", "9"]).unwrap();
             let last = read["turns"].as_array().unwrap().last()?;
@@ -1461,16 +1563,22 @@ fn the_condr_command_drives_a_chat_from_its_start_to_its_answers() {
             markers,
             [
                 (&json!("interrupted"), &json!(""), &by_lead),
-                (&json!("mode_changed"), &json!(loose), &by_lead)
+                (
+                    &json!(format!("{setting}_changed")),
+                    &json!(value),
+                    &by_lead
+                )
             ]
         );
 
         let text = ["agent", "prompt", "lead", "scenario short"];
         run(None, &[&text[..], &waits].concat()).unwrap();
         let read = run(None, &["agent", "read", "lead"]).unwrap();
-        let trusted = &read["turns"][0]["entries"][0];
-        assert_eq!(trusted["marker"], "folder_trusted");
-        assert_eq!(trusted["by"]["origin"], "cli");
+        if asks {
+            let trusted = &read["turns"][0]["entries"][0];
+            assert_eq!(trusted["marker"], "folder_trusted");
+            assert_eq!(trusted["by"]["origin"], "cli");
+        }
 
         let sessions = |more: &[&str]| -> Vec<PaneId> {
             let workspace = workspace.to_string();
@@ -1483,7 +1591,10 @@ fn the_condr_command_drives_a_chat_from_its_start_to_its_answers() {
             open
         };
         assert_eq!(sessions(&[]), [first, second]);
-        assert_eq!(sessions(&["--search", "permission-allow"]), [second]);
+        // Over ACP there is a title to search in, and no first message.
+        if !server.agent.chat().is_some_and(on_acp) {
+            assert_eq!(sessions(&["--search", "permission-allow"]), [second]);
+        }
     });
 }
 

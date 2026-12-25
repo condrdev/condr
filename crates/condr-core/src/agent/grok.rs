@@ -2,7 +2,10 @@
 
 use super::hooks::{HookEntry, HookFormat, HookShell, HookSpec, HookTarget, entry};
 use super::skill::SkillsFolder;
-use super::{AgentEventKind, AgentSpec, AgentSupport, ChatInterface, InitialPrompt};
+use super::{
+    AcpExtensions, AcpSpec, AgentEventKind, AgentKind, AgentSpec, AgentSupport, ChatInterface,
+    ChatProtocol, ChatSpec, InitialPrompt,
+};
 
 pub(super) const SPEC: AgentSpec = AgentSpec {
     id: "grok",
@@ -18,7 +21,12 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
     program_status: true,
     initial_prompt: InitialPrompt::Positional,
     start_flag: None,
-    chat: ChatInterface::None("its ACP is not verified yet"),
+    chat: ChatInterface::Protocol(ChatSpec {
+        protocol: ChatProtocol::Acp(&ACP),
+        args: &["--no-auto-update", "agent", "stdio"],
+        oldest: [1, 0, 116],
+        switches: false,
+    }),
     support: AgentSupport::Full(HookSpec {
         format: HookFormat::NestedMap {
             events: HOOKS,
@@ -38,6 +46,35 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
     }),
     install_url: "https://docs.grok.com/build/overview",
     skills: SkillsFolder::Shared,
+};
+
+const ACP: AcpSpec = AcpSpec {
+    agent: AgentKind::Grok,
+    subagent: "spawn_subagent",
+    subagent_title: "/rawInput/description",
+    command: "/rawInput/command",
+    exit_code: "/rawOutput/exit_code",
+    gone: "FS_NOT_FOUND",
+    child: None,
+    own_words: None,
+    untitled: None,
+    failure: None,
+    trusted_folders: None,
+    terminal_flags: [None, Some("--model"), Some("--reasoning-effort")],
+    extensions: Some(&AcpExtensions {
+        question: "_x.ai/ask_user_question",
+        plan: "_x.ai/exit_plan_mode",
+        trust: "_x.ai/folder_trust/request",
+        trust_capability: "x.ai/folderTrust",
+        notification: "_x.ai/session_notification",
+        version: "/_meta/agentVersion",
+        tool_name: "/_meta/x.ai~1tool/name",
+        diff_line: "/_meta/details/0/old_line",
+        synthetic: "/_meta/syntheticPrompt",
+        time: "/_meta/agentTimestampMs",
+        tokens: "/_meta/totalTokens",
+        model_tokens: "/_meta/totalContextTokens",
+    }),
 };
 
 const HOOKS: &[HookEntry] = &[

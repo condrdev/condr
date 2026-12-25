@@ -643,7 +643,7 @@ fn a_task_starts_as_a_chat_only_when_chosen_and_the_agent_can_have_one() {
     window.update(|_, cx| {
         view.update(cx, |this, cx| {
             this.connection_mut(1).unwrap().agents.available =
-                Some(vec![AgentKind::Claude, AgentKind::OpenCode]);
+                Some(vec![AgentKind::Claude, AgentKind::Pi]);
             cx.notify();
         })
     });
@@ -678,13 +678,13 @@ fn a_task_starts_as_a_chat_only_when_chosen_and_the_agent_can_have_one() {
     assert_eq!(start(window), (AgentKind::Claude, true));
     window.update(|_, cx| {
         view.update(cx, |this, cx| {
-            this.tasks.form.as_mut().unwrap().start.agent = Some(AgentKind::OpenCode);
+            this.tasks.form.as_mut().unwrap().start.agent = Some(AgentKind::Pi);
             cx.notify();
         })
     });
     assert_eq!(
         start(window),
-        (AgentKind::OpenCode, false),
+        (AgentKind::Pi, false),
         "that Agent has no Chat"
     );
 }

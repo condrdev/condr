@@ -3,7 +3,10 @@
 use super::hook::HookInput;
 use super::hooks::{HookEntry, HookFormat, HookSpec, HookTarget, entry};
 use super::skill::SkillsFolder;
-use super::{AgentEventKind, AgentSpec, AgentSupport, ChatInterface, InitialPrompt};
+use super::{
+    AcpChild, AcpSpec, AgentEventKind, AgentKind, AgentSpec, AgentSupport, ChatInterface,
+    ChatProtocol, ChatSpec, InitialPrompt,
+};
 
 pub(super) const SPEC: AgentSpec = AgentSpec {
     id: "antigravity",
@@ -20,7 +23,12 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
     program_status: true,
     initial_prompt: InitialPrompt::Flag("-i"),
     start_flag: None,
-    chat: ChatInterface::None("its ACP is not verified yet"),
+    chat: ChatInterface::Protocol(ChatSpec {
+        protocol: ChatProtocol::Acp(&ACP),
+        args: &["acp"],
+        oldest: [1, 6, 4],
+        switches: false,
+    }),
     support: AgentSupport::Full(HookSpec {
         format: HookFormat::Plugin { events: HOOKS },
         dir: |target: &HookTarget| target.home.join(".gemini/antigravity-cli"),
@@ -38,6 +46,22 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
     }),
     install_url: "https://antigravity.google/docs/install?tab=cli",
     skills: SkillsFolder::Shared,
+};
+
+const ACP: AcpSpec = AcpSpec {
+    agent: AgentKind::Antigravity,
+    subagent: "invoke_subagent",
+    subagent_title: "/rawInput/Role",
+    command: "/rawInput/CommandLine",
+    exit_code: "/rawOutput/exit_code",
+    gone: "Session not found",
+    child: Some(AcpChild::CallId),
+    own_words: Some("_other"),
+    untitled: None,
+    failure: Some("⚠ agent executor error: "),
+    trusted_folders: Some((".gemini/antigravity-cli/settings.json", "trustedWorkspaces")),
+    terminal_flags: [Some("--mode"), Some("--model"), Some("--effort")],
+    extensions: None,
 };
 
 const HOOKS: &[HookEntry] = &[

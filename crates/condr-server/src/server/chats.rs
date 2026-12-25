@@ -4,6 +4,7 @@
 //! follows from it; what blocks, starting and ending processes, the CLI's files and images,
 //! runs off the lock and comes back through the same door.
 
+mod acp;
 pub(super) mod adapter;
 mod calls;
 mod chat;

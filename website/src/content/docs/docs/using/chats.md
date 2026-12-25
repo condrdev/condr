@@ -11,6 +11,12 @@ A Chat shows an Agent as a conversation instead of a terminal: messages, answers
 | :--- | :--- | :--- |
 | Claude Code | 2.1.285 | Yes |
 | Codex | 0.165 | Yes |
+| OpenCode | 2.6.7 | No |
+| Grok Build | 1.0.116 | No |
+| Oh My Pi | 19.8.14 | No |
+| Antigravity CLI | 1.6.4 | No |
+
+OpenCode 2 comes from its [own installer](https://opencode.ai/v2/install); the npm package `opencode-ai` is still 1.x, which a Chat does not support.
 
 The CLI must be installed and signed in on the Device; Condr installs no CLI and handles no credentials. When a CLI is missing, signed out or too old, the Chat says so and offers **Open Terminal**.
 
@@ -25,7 +31,7 @@ A new Chat uses the Agent chosen last; choose another at the left below the text
 
 ### Folder trust
 
-Hooks and MCP servers configured in a folder run without asking. When a folder has not been trusted in that Agent, the Chat asks **Trust this folder?** before starting anything. **Trust** is recorded in the Agent's own configuration, so its terminal does not ask again; **Don't Trust** closes the Chat.
+Hooks and MCP servers configured in a folder run without asking. When a folder has not been trusted in that Agent, the Chat asks **Trust this folder?** before starting anything. **Trust** is recorded in the Agent's own configuration, so its terminal does not ask again; **Don't Trust** closes the Chat. Grok Build asks only when the folder has settings of its own or Hooks are installed. OpenCode and Oh My Pi have no such question, in a terminal either.
 
 ## Conversation
 
@@ -38,7 +44,7 @@ Hooks and MCP servers configured in a folder run without asking. When a folder h
 
 When an Agent asks before it acts, the Chat shows the request in full:
 
-- **Permission**: the command or diff, with **Allow** and **Deny**. **Always allow** states the rule it creates, where the rule is kept and whether it applies in terminals too. A message sent while a permission request is waiting denies it, with that message as the reason.
+- **Permission**: the command or diff, with **Allow** and **Deny**. **Always allow**, where the Agent offers it, states the rule it creates, where the rule is kept and whether it applies in terminals too. A message sent while a permission request is waiting denies it, with that message as the reason.
 - **Question**: one or several choices, or an answer in your own words.
 - **Plan review**: the whole plan, with **Approve**, **Approve and accept edits** where the Agent has it, and **Keep planning**. A message sent while a plan is waiting is a comment on it.
 
@@ -46,7 +52,7 @@ A waiting Agent is Blocked and appears in **Needs you**, with a notification, li
 
 ## Messages
 
-- **Queuing**: while the Agent works, `Enter` queues the message for the next turn, and `Cmd + Enter` on macOS or `Ctrl + Enter` on Windows and Linux sends it into the current one. Queued messages are listed above the text field, each with **Send now** and **Take back**. `↑` in an empty field takes back the last queued message, or recalls earlier ones.
+- **Queuing**: while the Agent works, `Enter` queues the message for the next turn, and `Cmd + Enter` on macOS or `Ctrl + Enter` on Windows and Linux sends it into the current one. Only Claude Code and Codex take a message in the middle of a turn; with the others it waits in the queue. Queued messages are listed above the text field, each with **Send now** and **Take back**. `↑` in an empty field takes back the last queued message, or recalls earlier ones.
 - **Interrupting**: the send button becomes **Interrupt** while the Agent works and the field is empty.
 - **Paused queue**: an interrupt, a failed turn or a Server restart pauses the queue without losing messages. **Continue** or a new message resumes it.
 - **Commands**: type `/` to list the Agent's commands and Skills. `/clear` starts a new conversation in the same Pane, and `/model` and `/effort` open their menus.
@@ -57,7 +63,7 @@ Mode, model and effort are below the text field. A new Chat follows the CLI's ow
 
 ## Switching between a Chat and a terminal
 
-The button in the Pane's header continues the same conversation in a terminal, or a terminal's conversation in a Chat. The Pane keeps its place, name and pin.
+For the Agents that support it, the button in the Pane's header continues the same conversation in a terminal, or a terminal's conversation in a Chat. The Pane keeps its place, name and pin.
 
 - Switching is available while the Agent is idle and nothing is waiting for an answer.
 - From a terminal, the Agent must have reported its session ID, which requires its [Hooks](/docs/using/agents/#state-sources-and-hooks). The terminal and its scrollback are closed; when other programs run in it, Condr lists them and asks first.
@@ -67,9 +73,9 @@ A conversation is open in at most one Pane per Device. Opening one that is alrea
 
 ## Past conversations
 
-Choose **Past Conversations** in the **⌄** menu beside **+**, or in **Search**, to list the conversations the Agents have recorded for the current Workspace or the whole Device, including those started in a terminal outside Condr. Search covers titles, first messages, folders and branches.
+Choose **Past Conversations** in the **⌄** menu beside **+**, or in **Search**, to list the conversations the Agents have recorded for the current Workspace or the whole Device, including those started in a terminal outside Condr. Search covers titles, folders and branches, and for Claude Code and Codex the first message.
 
-`Enter` opens a conversation in a Chat, and `Cmd + Enter` or `Ctrl + Enter` opens it in a terminal. When its folder no longer exists, as after a worktree is removed, Condr asks whether to continue in the current Workspace instead.
+`Enter` opens a conversation in a Chat, and `Cmd + Enter` or `Ctrl + Enter` opens it in a terminal. When its folder no longer exists, as after a worktree is removed, Condr asks whether to continue in the current Workspace instead. OpenCode, Grok Build and Oh My Pi open a conversation only in its own folder.
 
 ## Running and restarting
 

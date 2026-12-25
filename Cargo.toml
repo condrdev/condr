@@ -29,6 +29,8 @@ license = "Apache-2.0"
 repository = "https://github.com/condrdev/condr"
 
 [workspace.dependencies]
+# ACP's own types (ADR 0115), which the tests hold the adapter's lines to.
+agent-client-protocol-schema = { version = "=1.26.1", default-features = false }
 async-channel = "2.5"
 atomicwrites = "0.4.4"
 base64 = "0.22"

@@ -28,16 +28,16 @@ pub mod update;
 pub mod uri;
 
 pub use agent::{
-    AgentAlert, AgentDetector, AgentDisplayState, AgentEvent, AgentEventKind, AgentKind,
-    AgentPublish, AgentResume, AgentSnapshot, AgentSpec, AgentState, AgentSupport, BlockedKind,
-    ChatInterface, ChatProtocol, ChatSpec, InitialPrompt, ProcessProbeResult, ProgramState,
-    ProgramStatus, bound_detail, discovery as agent_discovery, hook as agent_hook,
-    hooks as agent_hooks, skill as agent_skill,
+    AcpChild, AcpExtensions, AcpSpec, AgentAlert, AgentDetector, AgentDisplayState, AgentEvent,
+    AgentEventKind, AgentKind, AgentPublish, AgentResume, AgentSnapshot, AgentSpec, AgentState,
+    AgentSupport, BlockedKind, ChatInterface, ChatProtocol, ChatSpec, InitialPrompt,
+    ProcessProbeResult, ProgramState, ProgramStatus, bound_detail, discovery as agent_discovery,
+    hook as agent_hook, hooks as agent_hooks, skill as agent_skill,
 };
 #[cfg(feature = "runtime")]
 pub use agent::{
     ProcessIdentity, ProcessInfo, end_left_behind, identify_agent_among, identify_agent_process,
-    shared_server_runs,
+    parse_version, shared_server_runs,
 };
 pub use clone::{
     DirectoryNameError, MAX_CLONE_URL_BYTES, clone_directory_name, validate_clone_url,
