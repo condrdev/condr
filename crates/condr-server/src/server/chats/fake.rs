@@ -190,6 +190,7 @@ impl Adapter for FakeAdapter {
             "text": text.collect::<String>(),
             "images": message.parts.iter().take_while(images).count(),
             "steer": steer,
+            "literal": message.literal,
         }));
     }
 

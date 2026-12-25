@@ -342,7 +342,7 @@ impl Chat {
             };
             let message = Queued {
                 id,
-                command: self.command(&parts),
+                command: self.command(&parts, &row.sender),
                 sender: row.sender,
                 parts,
                 queued_at: row.queued_at,
@@ -1479,7 +1479,7 @@ impl Chat {
         if text.trim().is_empty() && image_ids(&parts).is_empty() {
             return Err(Failure::new(kind::INVALID_MESSAGE, "the message is empty"));
         }
-        let command = self.command(&parts);
+        let command = self.command(&parts, &sender);
         if matches!(&command, Some(Command::Model(value) | Command::Effort(value)) if value.is_empty())
         {
             return Err(Failure::new(
@@ -1544,8 +1544,12 @@ impl Chat {
         passed
     }
 
-    /// What Condr or the Agent runs as a command: the message starts with its name.
-    fn command(&self, parts: &[MessagePart]) -> Option<Command> {
+    /// What Condr or the Agent runs as a command: the message starts with its name, and is
+    /// not one of the Server's own, whose text comes from elsewhere.
+    fn command(&self, parts: &[MessagePart], sender: &Sender) -> Option<Command> {
+        if sender.origin == Origin::Server {
+            return None;
+        }
         let text = plain_text(parts);
         let text = text.trim();
         let (name, value) = text
@@ -2230,13 +2234,17 @@ impl Chat {
         self.keep(&message, MessageState::Sent);
         let parts = self.compose(&message);
         let (id, steer) = (message.id, steered.is_some());
+        let literal = message.sender.origin == Origin::Server;
         self.sent.push(Sent {
             message,
             turn: steered,
             at: self.now.awake,
             heard: false,
         });
-        self.drive(|adapter, out| adapter.send(Message { id, parts }, steer, out));
+        self.drive(|adapter, out| {
+            let message = Message { id, parts, literal };
+            adapter.send(message, steer, out);
+        });
     }
 
     /// The message as an adapter takes it, images first.

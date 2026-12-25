@@ -51,6 +51,7 @@ fn message(text: &str) -> Message {
     Message {
         id: MessageId::from_uuid(uuid::Uuid::now_v7()),
         parts: vec![Part::Text(text.to_owned())],
+        literal: false,
     }
 }
 
@@ -667,6 +668,7 @@ impl Chat {
                 let mut message = Message {
                     id: id.unwrap(),
                     parts: Vec::new(),
+                    literal: false,
                 };
                 let skill = params["input"].as_array().unwrap().iter();
                 let mut skill = skill.filter(|input| input["type"] == "skill");

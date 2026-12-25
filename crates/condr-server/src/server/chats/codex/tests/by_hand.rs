@@ -935,6 +935,7 @@ fn a_message_has_its_paths_as_text_and_its_images_first() {
                 base64: "AAAA".into(),
             },
         ],
+        literal: false,
     };
     chat.send(message, false);
     assert_eq!(
@@ -965,5 +966,31 @@ fn a_command_of_the_terminal_alone_is_plain_text() {
         assert_eq!(sent["method"], method, "{text}");
         assert_eq!(sent["params"]["input"][0]["text"].as_str(), input);
         assert_eq!(sent["params"]["input"][1], Value::Null);
+    }
+}
+
+#[test]
+fn a_literal_message_is_no_command_and_calls_no_skill() {
+    let skill = json!({ "name": "deploy", "path": "/s/SKILL.md", "enabled": true });
+    let sent = |text: &str, literal| {
+        let mut chat = Chat::started();
+        chat.adapter.in_use.skills = Some(vec![super::super::wire::read(skill.clone())]);
+        let message = Message {
+            literal,
+            ..message(text)
+        };
+        chat.send(message, false);
+        chat.next()
+    };
+    assert_eq!(sent("/review", false)["method"], "review/start");
+    assert_eq!(
+        sent("/deploy it", false)["params"]["input"][1]["type"],
+        "skill"
+    );
+    for text in ["/review", "/review the login", "/compact", "/deploy it"] {
+        let sent = sent(text, true);
+        assert_eq!(sent["method"], "turn/start");
+        let input = json!([{ "type": "text", "text": text }]);
+        assert_eq!(sent["params"]["input"], input);
     }
 }

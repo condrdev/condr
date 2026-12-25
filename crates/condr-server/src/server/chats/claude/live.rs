@@ -773,7 +773,12 @@ impl Adapter for Live {
             }
         }
         // Last, since only there does it read a command or an `@`.
-        if !said.is_empty() {
+        let after = said.trim_start_matches('/');
+        if message.literal && !after.is_empty() && after.len() < said.len() {
+            let slashes = &said[..said.len() - after.len()];
+            content.push(json!({"type": "text", "text": slashes}));
+            content.push(json!({"type": "text", "text": after}));
+        } else if !said.is_empty() {
             content.push(json!({"type": "text", "text": said}));
         }
         if let Title::Missing(first) = &mut self.title

@@ -379,6 +379,7 @@ impl Live {
         let message = Message {
             id: condr_core::chat::MessageId::from_u128(id),
             parts: vec![Part::Text(text.to_owned())],
+            literal: false,
         };
         self.sends_message(message, false)
     }
@@ -607,6 +608,7 @@ fn recorded_message(frame: &Value) -> Message {
     Message {
         id: text(frame, "uuid").parse().unwrap(),
         parts: parts.collect(),
+        literal: false,
     }
 }
 

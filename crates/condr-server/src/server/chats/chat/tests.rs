@@ -467,6 +467,31 @@ fn condrs_own_commands_never_reach_the_agent() {
 }
 
 #[test]
+fn what_the_server_sends_itself_is_never_a_command() {
+    let mut rig = Rig::running();
+    let parts = |text: &str| vec![MessagePart::Text(text.into())];
+    let task = || Sender::user(Origin::Server);
+    let id = MessageId::from_u128(1);
+    rig.chat.send(id, parts("/clear"), false, task()).unwrap();
+    rig.settle();
+    assert_eq!(rig.given(), ["/clear"]);
+    assert_eq!(rig.told.last().unwrap()["literal"], true);
+
+    // Nor after a restart, from its row.
+    let row = MessageRow {
+        state: MessageState::Queued,
+        position: 1,
+        queued_at: 5,
+        sender: task(),
+        parts: Some(parts("/compact")),
+    };
+    let mut rig = Rig::new(Some("s1"));
+    rig.chat.restore(None, vec![(id, row)], Vec::new());
+    rig.settle();
+    assert!(!rig.chat.talk.conversation.queue().messages[0].command);
+}
+
+#[test]
 fn clear_starts_a_conversation_of_its_own_after_the_turn_and_keeps_the_queue() {
     let mut rig = Rig::running();
     rig.send(1, "one").unwrap();

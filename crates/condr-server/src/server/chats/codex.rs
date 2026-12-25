@@ -822,7 +822,8 @@ impl Adapter for AppServer {
         if self.thread.is_none() || (steer && self.transcript.turn().is_none()) {
             return out.event(Event::Undelivered(message.id));
         }
-        if !steer && images.is_empty() && self.command(message.id, text.trim(), out) {
+        let may_command = !steer && !message.literal;
+        if may_command && images.is_empty() && self.command(message.id, text.trim(), out) {
             return;
         }
         let mut input = images;
@@ -835,6 +836,7 @@ impl Adapter for AppServer {
         }
         let name = text
             .strip_prefix('/')
+            .filter(|_| may_command)
             .and_then(|text| text.split_whitespace().next());
         if let Some(skill) = name.and_then(|name| self.in_use.skill(name)) {
             input.push(json!({ "type": "skill", "name": skill.name, "path": skill.path }));

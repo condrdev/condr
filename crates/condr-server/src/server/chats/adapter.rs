@@ -99,6 +99,8 @@ pub(in crate::server) struct Settings {
 pub(in crate::server) struct Message {
     pub id: MessageId,
     pub parts: Vec<Part>,
+    /// Its text is no command, whatever it begins with, and arrives unchanged all the same.
+    pub literal: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

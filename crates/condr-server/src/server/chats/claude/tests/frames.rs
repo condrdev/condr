@@ -491,6 +491,7 @@ fn a_steered_message_an_interrupt_dropped_is_undelivered() {
     let steered = Message {
         id: condr_core::chat::MessageId::from_u128(2),
         parts: vec![Part::Text("and this".to_owned())],
+        literal: false,
     };
     live.sends_message(steered, true);
     live.says(lifecycle(2, "queued"));
@@ -529,6 +530,29 @@ fn a_turn_without_a_result_ended_nobody_knows_how() {
 }
 
 #[test]
+fn a_literal_message_is_no_command() {
+    let mut live = Live::ready();
+    let mut blocks = |text: &str, literal| -> Vec<String> {
+        let message = Message {
+            id: condr_core::chat::MessageId::from_uuid(uuid::Uuid::new_v4()),
+            parts: vec![Part::Text(text.to_owned())],
+            literal,
+        };
+        let line = live.sends_message(message, false);
+        let blocks = line["message"]["content"].as_array().unwrap().iter();
+        blocks
+            .map(|block| block["text"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let text = "/clear the cache\n\nIt grows.";
+    assert_eq!(blocks(text, false), [text]);
+    // It takes a command from the last block alone, and hands on both as they are.
+    assert_eq!(blocks(text, true), ["/", "clear the cache\n\nIt grows."]);
+    assert_eq!(blocks("//", true), ["//"]);
+    assert_eq!(blocks("Fix it", true), ["Fix it"]);
+}
+
+#[test]
 fn how_a_message_is_written() {
     let mut live = Live::ready();
     let file = |path: &str, folder| Part::File {
@@ -550,6 +574,7 @@ fn how_a_message_is_written() {
                 Part::Text(" and ".to_owned()),
                 file("/etc/my hosts", false),
             ],
+            literal: false,
         },
         false,
     );
