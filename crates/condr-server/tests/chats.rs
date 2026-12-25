@@ -11,7 +11,7 @@ use condr_core::{AgentKind, AgentState, PaneId, ProcessIdentity, SplitDirection,
 use condr_host::{ClientConnection, Endpoint, EndpointStream};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, Output, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -71,6 +71,14 @@ impl Server {
             #[cfg(windows)]
             std::fs::copy(fake, root.join(format!("bin/{cli}.exe"))).unwrap();
         }
+        // None of the person's own shell, whose files may do anything.
+        let shell = if cfg!(windows) {
+            "powershell.exe"
+        } else {
+            "/bin/sh"
+        };
+        let config = format!("[server.terminal]\nshell = '{shell}'\n");
+        std::fs::write(root.join("condr/config.toml"), config).unwrap();
         let bin = [root.join("bin")];
         let path = if cfg!(windows) {
             let own = std::env::var_os("PATH").unwrap();
@@ -130,6 +138,23 @@ impl Server {
 
     fn connect(&self) -> ClientConnection {
         ClientConnection::connect_overview(&self.endpoint, "chat-test").unwrap()
+    }
+
+    /// `condr <args>` as run in `pane`, with this Server's files alone.
+    fn condr(&self, pane: Option<PaneId>, args: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_condr"));
+        command
+            .args(args)
+            .env("CONDR_SOCKET_PATH", self.endpoint.as_local_path().unwrap())
+            .env("CONDR_CONFIG_DIR", self.root.join("condr"))
+            .env("CONDR_DATA_DIR", self.root.join("condr"))
+            .env("CONDR_LOG_DIR", self.root.join("condr"))
+            .env_remove("CONDR_DEVICE")
+            .env_remove("CONDR_PANE_ID");
+        if let Some(pane) = pane {
+            command.env("CONDR_PANE_ID", pane.as_u64().to_string());
+        }
+        command
     }
 
     fn workspace(&self, client: &mut ClientConnection, root: &Path) -> WorkspaceId {
@@ -320,6 +345,18 @@ fn agent(client: &mut ClientConnection, pane: PaneId) -> AgentInfo {
         .into_iter()
         .find(|agent| agent.pane_id == pane)
         .unwrap()
+}
+
+/// What a `condr` printed; its error's code when it failed.
+fn printed(output: Output) -> Result<Value, String> {
+    let ok = output.status.success();
+    let text = if ok { output.stdout } else { output.stderr };
+    let value: Value = serde_json::from_slice(&text)
+        .unwrap_or_else(|_| panic!("{}", String::from_utf8_lossy(&text)));
+    match ok {
+        true => Ok(value),
+        false => Err(value["error"]["code"].as_str().unwrap().to_owned()),
+    }
 }
 
 /// A Chat as an app shows it, on a connection of its own.
@@ -1216,4 +1253,165 @@ fn clear_starts_another_conversation_in_the_same_pane() {
         };
         assert!(!view.until_turns(1).entries().iter().any(lost));
     });
+}
+
+/// One Agent directs another as the Condr Skill has it, through `condr` alone.
+#[test]
+fn the_condr_command_drives_a_chat_from_its_start_to_its_answers() {
+    with_each(|server| {
+        let mut client = server.connect();
+        let workspace = server.workspace(&mut client, &server.work).as_u64();
+        let run = |pane, args: &[&str]| printed(server.condr(pane, args).output().unwrap());
+        let pane = |value: &Value| PaneId::from_u64(value.as_u64().unwrap());
+        let listed = run(None, &["pane", "list"]).unwrap();
+        let first = pane(&listed["panes"][0]["pane_id"]);
+        let split = first.as_u64().to_string();
+        let split = ["pane", "split", &split, "--direction", "right"];
+        let second = pane(&run(None, &split).unwrap()["pane"]["pane_id"]);
+
+        let kind = server.agent.id();
+        let start = |name: &str, pane: PaneId, more: &[&str]| {
+            let pane = pane.as_u64().to_string();
+            let args = [
+                "agent", "start", name, "--kind", kind, "--pane", &pane, "--chat",
+            ];
+            run(None, &[&args, more].concat())
+        };
+        // The folder's consent is asked for once, and the refused start can be repeated.
+        assert_eq!(start("lead", first, &[]).unwrap_err(), "folder_not_trusted");
+        for (name, pane, more) in [
+            ("lead", first, &["--trust-folder"][..]),
+            ("dev", second, &[]),
+        ] {
+            let agent = &start(name, pane, more).unwrap()["agent"];
+            assert_eq!(agent["agent_status"], "idle");
+            assert_eq!(agent["launch_pending"], false, "messages can go");
+            assert_eq!(agent["chat"], json!({ "queued": 0, "paused": null }));
+        }
+
+        let lead = Some(first);
+        let prompt = |text: &str, more: &[&str]| {
+            run(lead, &[&["agent", "prompt", "dev", text], more].concat()).unwrap()
+        };
+        let waits = ["--wait", "--timeout", "20000"];
+        let blocked = prompt("scenario permission-allow", &waits);
+        assert_eq!(blocked["outcome"], "blocked");
+        let request = &blocked["requests"][0];
+        assert_eq!(request["type"], "permission");
+        assert!(request["input"].to_string().contains("mkdir allowed"));
+        assert_eq!(
+            run(None, &["agent", "requests"]).unwrap()["requests"],
+            blocked["requests"]
+        );
+
+        // One waits for its own message's answer between two others'.
+        assert_eq!(prompt("scenario answer", &[])["ahead"], 0);
+        let mut mine = server.condr(lead, &["agent", "prompt", "dev", "scenario short"]);
+        let mine = mine.args(waits).stdout(Stdio::piped()).spawn().unwrap();
+        until("it is queued", || {
+            (agent(&mut client, second).chat.unwrap().queued == 2).then_some(())
+        });
+        prompt("scenario permission-allow", &[]);
+        let answer = ["agent", "answer", "dev", request["id"].as_str().unwrap()];
+        let allow = [&answer[..], &["--allow"]].concat();
+        run(lead, &allow).unwrap();
+        assert_eq!(run(lead, &allow).unwrap_err(), "request_closed");
+        let mine = printed(mine.wait_with_output().unwrap()).unwrap();
+        assert_eq!(mine["outcome"], "completed");
+
+        // The last one asks again, and is cut off.
+        let wait = ["agent", "wait", "dev", "--until", "blocked"];
+        run(lead, &wait).unwrap();
+        run(lead, &["agent", "interrupt", "dev"]).unwrap();
+        let loose = match server.agent {
+            AgentKind::Claude => "acceptEdits",
+            _ => "full-access",
+        };
+        run(lead, &["agent", "set", "dev", "--mode", loose]).unwrap();
+        let read = until("it is cut off", || {
+            let read = run(None, &["agent", "read", "dev", "--turns", "9"]).unwrap();
+            let last = read["turns"].as_array().unwrap().last()?;
+            (last["outcome"] == "interrupted").then(|| read.clone())
+        });
+        let turns = read["turns"].as_array().unwrap();
+        let outcomes: Vec<_> = turns.iter().map(|turn| &turn["outcome"]).collect();
+        assert_eq!(
+            outcomes,
+            ["completed", "completed", "completed", "interrupted"]
+        );
+        let entries = |turn: usize, kind: &str| {
+            let entries = turns[turn]["entries"].as_array().unwrap().iter();
+            entries
+                .filter(|entry| entry["type"] == kind)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(turns[2]["message_id"], mine["message_id"]);
+        assert_eq!(entries(2, "answer").last().unwrap()["text"], mine["answer"]);
+        let by_lead = json!({ "kind": "agent", "name": "lead", "origin": "cli" });
+        assert_eq!(turns[0]["from"], by_lead);
+        assert_eq!(entries(0, "permission")[0]["answered"]["by"], by_lead);
+        let markers: Vec<_> = entries(3, "marker")
+            .iter()
+            .map(|marker| (&marker["marker"], &marker["text"], &marker["by"]))
+            .collect();
+        assert_eq!(
+            markers,
+            [
+                (&json!("interrupted"), &json!(""), &by_lead),
+                (&json!("mode_changed"), &json!(loose), &by_lead)
+            ]
+        );
+
+        let text = ["agent", "prompt", "lead", "scenario short"];
+        run(None, &[&text[..], &waits].concat()).unwrap();
+        let read = run(None, &["agent", "read", "lead"]).unwrap();
+        let trusted = &read["turns"][0]["entries"][0];
+        assert_eq!(trusted["marker"], "folder_trusted");
+        assert_eq!(trusted["by"]["origin"], "cli");
+
+        let sessions = |more: &[&str]| -> Vec<PaneId> {
+            let workspace = workspace.to_string();
+            let args = ["agent", "sessions", "--workspace", &workspace];
+            let sessions = run(None, &[&args, more].concat()).unwrap();
+            let sessions = sessions["sessions"].as_array().unwrap();
+            let mut open: Vec<_> = sessions.iter().map(|past| pane(&past["pane_id"])).collect();
+            // Codex tells the time in seconds, in which both were.
+            open.sort();
+            open
+        };
+        assert_eq!(sessions(&[]), [first, second]);
+        assert_eq!(sessions(&["--search", "permission-allow"]), [second]);
+    });
+}
+
+#[test]
+fn a_condr_from_before_chats_prompts_one() {
+    let server = Server::new();
+    let mut client = server.connect();
+    let pane = server.chat(&mut client);
+    let mut prompt = |text: &str, until: Option<&[AgentState]>| {
+        let prompt = AgentPrompt {
+            target: pane.as_u64().to_string(),
+            text: text.into(),
+            until: until.map(<[_]>::to_vec),
+            timeout_ms: PATIENCE.as_millis() as u64,
+        };
+        match client.agent(AgentRequest::PromptAgent(prompt)).unwrap() {
+            Ok(AgentResponse::PromptAgent(info)) => info,
+            other => panic!("{other:?}"),
+        }
+    };
+    let info = prompt("scenario answer", Some(&AgentState::SETTLED));
+    assert_eq!(info.agent.state, AgentState::Done);
+    let info = prompt("scenario permission-allow", Some(&AgentState::SETTLED));
+    assert_eq!(info.agent.state, AgentState::Blocked);
+    // It queues where a terminal would have refused.
+    assert_eq!(prompt("scenario short", None).chat.unwrap().queued, 1);
+    let mut view = View::open(&server, pane);
+    let model = view.until_turns(1);
+    let sender = model.turns()[0].sender.as_ref().unwrap();
+    assert_eq!(
+        (sender.kind, sender.origin),
+        (SenderKind::User, Origin::Cli)
+    );
 }
