@@ -1,13 +1,18 @@
 //! What the Server keeps in its database (`store`), written off its lock: the Device's
-//! Tasks (ADR 0068), the repository commands the person approved (ADR 0084), and its Teams
-//! and their runs (ADR 0082). They live in the Server's state under its lock; this worker
-//! writes their changes, as the Snapshot worker writes the Session (ADR 0005).
+//! Tasks (ADR 0068), the repository commands the person approved (ADR 0084), its Teams and
+//! their runs (ADR 0082), and what no agent CLI records of its Chats (ADR 0115). They live
+//! in the Server's state under its lock; this worker writes their changes, as the Snapshot
+//! worker writes the Session (ADR 0005).
 
 use crate::poison::{OrAbort, abort_server};
+use crate::server::stored_chats::{ChatRow, MessageRow, StoredChat, Written};
+use condr_core::chat::{EntryId, MessageId, Sender};
 use condr_core::protocol::{
     decode_team_record, decode_team_run_record, encode_team_record, encode_team_run_record,
 };
-use condr_core::{LastPlace, Task, TaskId, Team, TeamId, TeamRunId, TeamRunRecord, WorkspaceId};
+use condr_core::{
+    LastPlace, PaneId, Task, TaskId, Team, TeamId, TeamRunId, TeamRunRecord, WorkspaceId,
+};
 use rusqlite::{Connection, params};
 use std::collections::{BTreeMap, HashSet};
 use std::io;
@@ -30,6 +35,11 @@ enum Key {
     TeamRun(TeamRunId),
     /// An approval, by its key (ADR 0084); kept once written, never changed.
     Approval(String),
+    /// All a Chat's rows, gone before any of the next Chat in its Pane is written.
+    ChatGone(PaneId),
+    Chat(PaneId),
+    ChatMessage(PaneId, MessageId),
+    ChatAnswer(PaneId, EntryId),
 }
 
 /// A row's whole content.
@@ -39,6 +49,9 @@ enum Row {
     Team(Team),
     TeamRun(TeamRunRecord),
     Approval,
+    Chat(ChatRow),
+    ChatMessage(MessageRow),
+    ChatAnswer(Sender),
 }
 
 /// A change to one row: the whole row, or `None` once it is deleted.
@@ -57,6 +70,8 @@ struct Shared {
 #[derive(Default)]
 struct Pending {
     writes: Writes,
+    /// Who is told once these are written.
+    waiting: Vec<Written>,
     deadline: Option<Instant>,
     stopping: bool,
 }
@@ -70,6 +85,7 @@ pub(crate) struct Opened {
     pub(crate) approvals: HashSet<String>,
     pub(crate) teams: Vec<Team>,
     pub(crate) runs: Vec<TeamRunRecord>,
+    pub(crate) chats: BTreeMap<PaneId, StoredChat>,
 }
 
 /// What the database holds, as `store::open` reads it.
@@ -78,6 +94,7 @@ struct Read {
     approvals: HashSet<String>,
     teams: Vec<Team>,
     runs: Vec<TeamRunRecord>,
+    chats: BTreeMap<PaneId, StoredChat>,
 }
 
 impl StoreWriter {
@@ -107,6 +124,7 @@ impl StoreWriter {
             approvals: read.approvals,
             teams: read.teams,
             runs: read.runs,
+            chats: read.chats,
         })
     }
 
@@ -127,6 +145,54 @@ impl StoreWriter {
 
     pub(crate) fn schedule_team_run(&self, id: TeamRunId, run: Option<TeamRunRecord>) {
         self.schedule(Key::TeamRun(id), run.map(Row::TeamRun));
+    }
+
+    // A Chat's rows are written at once: a message is answered once its own is there.
+    // `written` is not called when this says that the store is closing.
+
+    pub(crate) fn keep_chat(&self, pane: PaneId, row: ChatRow, written: Option<Written>) -> bool {
+        self.schedule_now(Key::Chat(pane), Some(Row::Chat(row)), written)
+    }
+
+    pub(crate) fn keep_chat_message(
+        &self,
+        pane: PaneId,
+        id: MessageId,
+        row: Option<MessageRow>,
+        written: Option<Written>,
+    ) -> bool {
+        self.schedule_now(
+            Key::ChatMessage(pane, id),
+            row.map(Row::ChatMessage),
+            written,
+        )
+    }
+
+    pub(crate) fn keep_chat_answer(&self, pane: PaneId, id: EntryId, sender: Option<Sender>) {
+        self.schedule_now(Key::ChatAnswer(pane, id), sender.map(Row::ChatAnswer), None);
+    }
+
+    /// The Chat closed: all its rows go.
+    pub(crate) fn forget_chat(&self, pane: PaneId) {
+        let mut state = self.shared.state.lock().or_abort();
+        state.writes.retain(|key, _| match key {
+            Key::Chat(of) | Key::ChatMessage(of, _) | Key::ChatAnswer(of, _) => *of != pane,
+            _ => true,
+        });
+        drop(state);
+        self.schedule_now(Key::ChatGone(pane), None, None);
+    }
+
+    fn schedule_now(&self, key: Key, row: Option<Row>, written: Option<Written>) -> bool {
+        let mut state = self.shared.state.lock().or_abort();
+        if state.stopping {
+            return false;
+        }
+        state.writes.insert(key, row);
+        state.waiting.extend(written);
+        state.deadline = Some(Instant::now());
+        self.shared.wake.notify_one();
+        true
     }
 
     fn schedule(&self, key: Key, row: Option<Row>) {
@@ -175,6 +241,7 @@ fn read(connection: &Connection) -> rusqlite::Result<Read> {
             "SELECT run FROM team_runs",
             decode_team_run_record,
         )?,
+        chats: chats::read(connection)?,
     })
 }
 
@@ -249,10 +316,14 @@ fn read_tasks(connection: &Connection) -> rusqlite::Result<Vec<Task>> {
 fn run_worker(mut connection: Connection, shared: &Shared) -> io::Result<()> {
     let mut shutdown_attempts = 0;
     loop {
-        let Some(writes) = wait_for_writes(shared) else {
+        let Some((writes, waiting)) = wait_for_writes(shared) else {
             return Ok(());
         };
-        let Err(error) = write(&mut connection, &writes) else {
+        let result = write(&mut connection, &writes);
+        for written in waiting {
+            written(result.is_ok());
+        }
+        let Err(error) = result else {
             continue;
         };
         let mut state = shared.state.lock().or_abort();
@@ -276,11 +347,17 @@ fn run_worker(mut connection: Connection, shared: &Shared) -> io::Result<()> {
     }
 }
 
-fn wait_for_writes(shared: &Shared) -> Option<Writes> {
+fn wait_for_writes(shared: &Shared) -> Option<(Writes, Vec<Written>)> {
     let mut state = shared.state.lock().or_abort();
+    let take = |state: &mut Pending| {
+        (
+            std::mem::take(&mut state.writes),
+            std::mem::take(&mut state.waiting),
+        )
+    };
     loop {
         if state.stopping {
-            return (!state.writes.is_empty()).then(|| std::mem::take(&mut state.writes));
+            return (!state.writes.is_empty()).then(|| take(&mut state));
         }
         let Some(deadline) = state.deadline else {
             state = shared.wake.wait(state).or_abort();
@@ -289,7 +366,7 @@ fn wait_for_writes(shared: &Shared) -> Option<Writes> {
         let now = Instant::now();
         if now >= deadline {
             state.deadline = None;
-            return Some(std::mem::take(&mut state.writes));
+            return Some(take(&mut state));
         }
         state = shared.wake.wait_timeout(state, deadline - now).or_abort().0;
     }
@@ -343,6 +420,30 @@ fn write(connection: &mut Connection, writes: &Writes) -> rusqlite::Result<()> {
                 )?;
                 continue;
             }
+            (Key::ChatGone(pane), _) => {
+                chats::forget(&transaction, *pane)?;
+                continue;
+            }
+            (Key::Chat(pane), Some(Row::Chat(row))) => {
+                chats::write(&transaction, *pane, row)?;
+                continue;
+            }
+            (Key::ChatMessage(pane, id), row) => {
+                let row = match row {
+                    Some(Row::ChatMessage(row)) => Some(row),
+                    _ => None,
+                };
+                chats::write_message(&transaction, *pane, *id, row)?;
+                continue;
+            }
+            (Key::ChatAnswer(pane, id), row) => {
+                let sender = match row {
+                    Some(Row::ChatAnswer(sender)) => Some(sender),
+                    _ => None,
+                };
+                chats::write_answer(&transaction, *pane, id, sender)?;
+                continue;
+            }
             (_, Some(Row::Task(task))) => task,
             _ => unreachable!("a row is scheduled under its own key"),
         };
@@ -373,5 +474,6 @@ fn write(connection: &mut Connection, writes: &Writes) -> rusqlite::Result<()> {
     transaction.commit()
 }
 
+mod chats;
 #[cfg(test)]
 mod tests;

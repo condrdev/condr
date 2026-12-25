@@ -266,3 +266,62 @@ fn teams_and_their_runs_survive_a_restart() {
     assert_eq!(reopened.runs, vec![run]);
     assert!(reopened.tasks.is_empty());
 }
+
+#[test]
+fn a_chats_rows_come_back_and_go_with_it() {
+    use crate::server::stored_chats::MessageState;
+    use condr_core::ProcessIdentity;
+    use condr_core::chat::{MessagePart, Origin, SenderKind};
+    let directory = TestDirectory::new();
+    let sender = Sender {
+        kind: SenderKind::Agent,
+        name: Some("dev-1".into()),
+        origin: Origin::Cli,
+    };
+    let message = |state, position, text: Option<&str>| MessageRow {
+        state,
+        position,
+        queued_at: 7,
+        sender: sender.clone(),
+        parts: text.map(|text| vec![MessagePart::Text(text.into())]),
+    };
+    let id = MessageId::from_u128;
+    let row = ChatRow {
+        process: Some(ProcessIdentity {
+            pid: 40,
+            started_at: 9,
+        }),
+        turn: Some(("t1".into(), Some(id(1)))),
+    };
+    let chat = StoredChat {
+        row: row.clone(),
+        messages: vec![
+            (id(3), message(MessageState::Queued, -1, Some("first"))),
+            (id(1), message(MessageState::Delivered, 0, None)),
+            (id(2), message(MessageState::Sent, 1, Some("sent"))),
+        ],
+        answers: vec![(EntryId::new("r1"), sender.clone())],
+    };
+    let (written, told) = std::sync::mpsc::channel();
+    {
+        let store = StoreWriter::open(&directory.store()).unwrap().store;
+        for pane in [1, 2] {
+            let pane = PaneId::from_u64(pane);
+            store.keep_chat(pane, chat.row.clone(), None);
+            for (id, row) in chat.messages.clone() {
+                store.keep_chat_message(pane, id, Some(row), None);
+            }
+            store.keep_chat_answer(pane, EntryId::new("r1"), Some(sender.clone()));
+        }
+        // A sender is answered once its message is on the disk.
+        let written: Written = Box::new(move |done| written.send(done).unwrap());
+        assert!(store.keep_chat_message(PaneId::from_u64(2), id(9), None, Some(written)));
+        assert!(told.recv_timeout(Duration::from_secs(10)).unwrap());
+        // The next Chat in a closed one's Pane finds nothing of it.
+        store.forget_chat(PaneId::from_u64(2));
+        store.keep_chat(PaneId::from_u64(2), ChatRow::default(), None);
+    }
+    let opened = StoreWriter::open(&directory.store()).unwrap();
+    assert_eq!(opened.chats[&PaneId::from_u64(1)], chat);
+    assert_eq!(opened.chats[&PaneId::from_u64(2)], StoredChat::default());
+}

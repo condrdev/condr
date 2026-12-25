@@ -9,4 +9,5 @@ pub(super) mod conversation;
 #[cfg(test)]
 pub(super) mod fake;
 mod requests;
+pub(crate) mod stored;
 mod talk;

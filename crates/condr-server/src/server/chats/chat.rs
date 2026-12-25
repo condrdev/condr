@@ -6,15 +6,16 @@
 use super::adapter::Conversation as Which;
 use super::adapter::{Adapter, Event, Message, Output, Part, RecordRead, Settings, Start};
 use super::requests;
+use super::stored::{MessageRow, MessageState, TurnRow};
 use super::talk::{Actors, Talk, merge, message_entry};
 use condr_core::chat::{
     ChatHistory, ChatImage, ChatPhase, ChatProblem, ChatProblemKind, ChatQueue, ChatState, Entry,
     EntryContent, EntryId, EntryStatus, MAX_QUEUED_MESSAGES, Marker, MarkerKind, MessageId,
-    MessagePart, Origin, PauseReason, QueuedMessage, RequestAnswer, RequestState,
+    MessagePart, Origin, PauseReason, QueuedMessage, RequestAnswer, RequestContent, RequestState,
     SHOWN_QUEUED_TEXT_BYTES, Sender, SenderKind, Turn, TurnId, TurnOutcome, UserMessage, cut_text,
     plain_text, summary_line,
 };
-use condr_core::protocol::{ChatSent, ChatWaited, Failure, kind};
+use condr_core::protocol::{ChatSent, ChatWaited, Failure, encode_chat_request, kind};
 use condr_core::{AgentKind, AgentSnapshot, AgentState, ChatContent};
 use std::collections::{HashSet, VecDeque};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -29,6 +30,8 @@ const IDLE_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 const KEPT_DONE: usize = 100;
 /// What `Blocked` says of the oldest Request, leaving room for how many more there are.
 const DETAIL_BYTES: usize = 160;
+/// How much of whole Requests one answer carries; a frame holds 2 MiB.
+pub(super) const REQUESTS_BYTES: usize = 1024 * 1024;
 
 /// When something happens: the time the machine was awake, for the limits, and the clock's,
 /// in milliseconds since the Unix epoch.
@@ -68,29 +71,6 @@ pub(super) enum Keep {
     /// [`Chat::turn_row`].
     Turn,
 }
-
-/// A message as the store keeps it.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct MessageRow {
-    pub(crate) state: MessageState,
-    pub(crate) position: i64,
-    pub(crate) queued_at: u64,
-    pub(crate) sender: Sender,
-    /// `None` once it is delivered.
-    pub(crate) parts: Option<Vec<MessagePart>>,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum MessageState {
-    Queued,
-    /// Given to the process, which has not said it has it.
-    Sent,
-    Delivered,
-    Unconfirmed,
-}
-
-/// The Turn under way, as the store keeps it.
-pub(crate) type TurnRow = Option<(String, Option<MessageId>)>;
 
 /// What starting takes.
 pub(super) struct Job {
@@ -306,7 +286,8 @@ impl Chat {
             loading: None,
             unreadable: None,
             process: Process::None,
-            generation: 0,
+            // Unlike that of any Chat before it in the Pane, whose threads may still come back.
+            generation: now.clock,
             problem: None,
             again: false,
             queue: VecDeque::new(),
@@ -617,7 +598,7 @@ impl Chat {
         self.epoch
     }
 
-    fn is_starting(&self, generation: u64) -> bool {
+    pub(super) fn is_starting(&self, generation: u64) -> bool {
         self.generation == generation && matches!(self.process, Process::Starting)
     }
 
@@ -684,12 +665,20 @@ impl Chat {
         true
     }
 
-    /// The store has the process's PID.
-    pub(super) fn recorded(&mut self, generation: u64) {
-        if self.generation == generation
-            && let Process::Running(running) = &mut self.process
-        {
-            running.recorded = true;
+    /// The store has the process's PID, or could not take it: a crash would leave that
+    /// process behind, so it gets no message.
+    pub(super) fn recorded(&mut self, generation: u64, recorded: bool) {
+        if self.generation != generation {
+            return;
+        }
+        if let Process::Running(running) = &mut self.process {
+            running.recorded = recorded;
+            if !recorded {
+                self.fail(ChatProblem::new(
+                    ChatProblemKind::StartFailed,
+                    "cannot write the Server database",
+                ));
+            }
         }
     }
 
@@ -1360,11 +1349,13 @@ impl Chat {
     /// Frees the conversation of a Chat nobody looks at, which is read again when someone
     /// does.
     pub(super) fn free(&mut self) {
-        if self.session.is_none()
-            || !self.loaded
-            || self.looking
-            || !matches!(self.process, Process::None)
-        {
+        let needed = self.looking
+            // Nothing would read it again before that is dealt with.
+            || self.problem.is_some()
+            // One that outlives its process, which no record has as waiting.
+            || !self.talk.requests.is_empty()
+            || !matches!(self.process, Process::None);
+        if self.session.is_none() || !self.loaded || needed {
             return;
         }
         let epoch = self.next_epoch();
@@ -1498,6 +1489,7 @@ impl Chat {
         } else if !self.queue[index].written {
             self.queue.remove(index);
             self.queue_changed = true;
+            self.effects.push(Effect::Keep(Keep::Message(id, None)));
         }
         self.loud = true;
     }
@@ -1589,7 +1581,7 @@ impl Chat {
 
     /// Sends a message no one can tell of once more, under a new id: a CLI that had it after
     /// all would drop the old one.
-    pub(super) fn resend(&mut self, id: MessageId) -> Result<(), Failure> {
+    pub(super) fn resend(&mut self, id: MessageId) -> Result<MessageId, Failure> {
         let Some(index) = self.unconfirmed.iter().position(|m| m.id == id) else {
             return Err(Failure::new(
                 kind::MESSAGE_NOT_FOUND,
@@ -1618,12 +1610,13 @@ impl Chat {
             steer: false,
             ..old
         };
+        let id = message.id;
         self.next_position = self.next_position.max(message.position + 1);
         self.keep(&message, MessageState::Queued);
         self.enqueue(message);
         self.retry();
         self.unpause();
-        Ok(())
+        Ok(id)
     }
 
     /// Stops the Turn under way. The queue waits for a new message, or for Continue.
@@ -1898,12 +1891,7 @@ impl Chat {
         });
         match turn {
             Some(turn) if turn.outcome == TurnOutcome::Running => {
-                let requests: Vec<Entry> = self
-                    .talk
-                    .requests
-                    .iter()
-                    .filter_map(|id| self.whole_request(id))
-                    .collect();
+                let requests = self.waiting_requests(&mut { REQUESTS_BYTES });
                 (!requests.is_empty()).then_some(Ok(ChatWaited::Blocked { requests }))
             }
             Some(turn) => ended(turn),
@@ -1921,18 +1909,26 @@ impl Chat {
         self.queue.iter().any(|queued| queued.id == id)
     }
 
-    /// A Request's Entry with all of it, as the one who answers reads it.
-    pub(super) fn whole_request(&self, id: &EntryId) -> Option<Entry> {
+    /// The Requests that wait, oldest first, each whole while `room` lasts and after that
+    /// cut and marked, for [`Self::request`] to give in parts.
+    pub(super) fn waiting_requests(&self, room: &mut usize) -> Vec<Entry> {
         let conversation = &self.talk.conversation;
-        let mut entry = conversation.entry(id)?.clone();
-        let whole = conversation.whole_request(id)?.clone();
-        entry.content = EntryContent::Request(whole);
-        entry.cut = None;
-        Some(entry)
+        let waiting = self.talk.requests.iter().filter_map(|id| {
+            let mut entry = conversation.entry(id)?.clone();
+            let whole = conversation.whole_request(id)?;
+            let size = encode_chat_request(whole).len();
+            if size <= *room {
+                *room -= size;
+                entry.content = EntryContent::Request(whole.clone());
+                entry.cut = None;
+            }
+            Some(entry)
+        });
+        waiting.collect()
     }
 
-    pub(super) fn waiting_requests(&self) -> &[EntryId] {
-        &self.talk.requests
+    pub(super) fn request(&self, id: &EntryId) -> Option<&RequestContent> {
+        self.talk.conversation.whole_request(id)
     }
 
     /// The uploaded image behind the `index`th of a message's Entry, while it is kept.

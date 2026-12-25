@@ -107,7 +107,7 @@ impl Rig {
         }
         let adapter = Box::new(FakeAdapter(job.start));
         assert!(self.chat.started(job.generation, adapter));
-        self.chat.recorded(job.generation);
+        self.chat.recorded(job.generation, true);
         self.settle();
     }
 
@@ -269,7 +269,7 @@ fn nothing_is_sent_before_the_store_has_the_process() {
     rig.chat.started(job.generation, adapter);
     rig.say(json!({"type": "ready"}));
     assert!(rig.given().is_empty());
-    rig.chat.recorded(job.generation);
+    rig.chat.recorded(job.generation, true);
     rig.settle();
     assert_eq!(rig.given(), ["one"]);
 }

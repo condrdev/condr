@@ -36,6 +36,9 @@ mod terminals;
 mod workspace_git;
 mod worktrees;
 
+#[cfg(feature = "store")]
+pub(crate) use chats::stored as stored_chats;
+
 use crate::client_writer::{ClientWriteItem, ClientWriter, ReliableSendError};
 use crate::endpoint::EndpointListener;
 use crate::noise::ServerIdentity;

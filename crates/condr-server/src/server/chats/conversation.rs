@@ -81,10 +81,12 @@ impl Conversation {
         }
     }
 
+    #[cfg(test)]
     pub(super) fn state(&self) -> &ChatState {
         &self.state.0
     }
 
+    #[cfg(test)]
     pub(super) fn queue(&self) -> &ChatQueue {
         &self.queue.0
     }
@@ -362,13 +364,16 @@ impl Conversation {
             .collect()
     }
 
+    pub(super) fn position(&self) -> ChatPosition {
+        ChatPosition {
+            epoch: self.epoch,
+            revision: self.revision,
+        }
+    }
+
     /// Whether the watch's Client has everything.
     pub(super) fn seen_by(&self, cursor: &Cursor) -> bool {
-        cursor.position
-            == Some(ChatPosition {
-                epoch: self.epoch,
-                revision: self.revision,
-            })
+        cursor.position == Some(self.position())
     }
 
     pub(super) fn epoch(&self) -> u64 {
@@ -378,10 +383,7 @@ impl Conversation {
     /// What the watch's Client is missing, as much as one update holds, and moves its cursor
     /// there. A Client whose position is of another epoch gets the last stretch afresh.
     pub(super) fn update(&self, cursor: &mut Cursor) -> ChatUpdate {
-        let now = ChatPosition {
-            epoch: self.epoch,
-            revision: self.revision,
-        };
+        let now = self.position();
         let since = match cursor.position {
             Some(position)
                 if position.epoch == self.epoch && position.revision <= self.revision =>
@@ -489,7 +491,7 @@ fn entry_limit(entry: &Entry) -> usize {
     }
 }
 
-fn weight(entry: &Entry) -> usize {
+pub(super) fn weight(entry: &Entry) -> usize {
     ENTRY_OVERHEAD + entry.summary.len() + content_bytes(&entry.content)
 }
 

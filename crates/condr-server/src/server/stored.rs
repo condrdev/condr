@@ -1,7 +1,10 @@
 //! The Server's database, opened once as the Server starts for the Tasks (ADR 0068), the
-//! approved repository commands (ADR 0084) and the Teams (ADR 0082) it keeps.
+//! approved repository commands (ADR 0084), the Teams (ADR 0082) and what it needs of the
+//! Chats across a restart (ADR 0115).
 
-use condr_core::{Task, Team, TeamRunRecord};
+use super::chats::stored::StoredChat;
+use condr_core::{PaneId, Task, Team, TeamRunRecord};
+use std::collections::BTreeMap;
 
 /// What the database held when the Server started, and the writer that keeps it.
 #[derive(Default)]
@@ -12,6 +15,7 @@ pub(super) struct Stored {
     pub(super) approvals: std::collections::HashSet<String>,
     pub(super) teams: Vec<Team>,
     pub(super) runs: Vec<TeamRunRecord>,
+    pub(super) chats: BTreeMap<PaneId, StoredChat>,
 }
 
 /// What the database in `data_directory` keeps; empty, kept in memory, for a Server
@@ -36,11 +40,12 @@ pub(super) fn open(data_directory: Option<&std::path::Path>) -> Option<Stored> {
                 approvals: opened.approvals,
                 teams: opened.teams,
                 runs: opened.runs,
+                chats: opened.chats,
             },
             Err(error) => {
                 tracing::error!(
-                    "cannot open the Server database {}: {error}; Tasks and Teams are kept in \
-                     memory until the Server restarts",
+                    "cannot open the Server database {}: {error}; Tasks, Teams and queued \
+                     messages are kept in memory until the Server restarts",
                     path.display()
                 );
                 Stored::default()
