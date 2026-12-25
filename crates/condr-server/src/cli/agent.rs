@@ -1,4 +1,6 @@
 use super::*;
+use condr_core::chat::RequestAnswer;
+use condr_core::protocol::{Failure, kind};
 
 const DEFAULT_AGENT_WAIT_MS: u64 = 120_000;
 
@@ -6,7 +8,8 @@ const DEFAULT_AGENT_WAIT_MS: u64 = 120_000;
 pub(crate) enum AgentCommand {
     /// List native agent CLIs available on the Server's PATH
     Available,
-    /// List agents currently detected in Panes
+    /// List the agents in Panes; `.chat` is null for one in a terminal, else holds how many
+    /// messages are `queued` and why the queue is `paused`
     List,
     /// Start a named agent in an existing idle shell and wait until it is ready
     Start {
@@ -15,29 +18,111 @@ pub(crate) enum AgentCommand {
         kind: String,
         #[arg(long)]
         pane: u64,
+        /// As a Chat, which takes the terminal's place in the Pane
+        #[arg(long)]
+        chat: bool,
+        /// Consent to the hooks and MCP servers the folder brings, which the agent then
+        /// remembers; without it an untrusted folder is `folder_not_trusted`
+        #[arg(long, requires = "chat")]
+        trust_folder: bool,
+        /// Go on with this past conversation (see `agent sessions`) in its own folder
+        #[arg(long, value_name = "SESSION_ID")]
+        resume: Option<String>,
+        /// Go on in the Pane's directory instead, as when the conversation's folder is gone
+        #[arg(long, requires = "resume")]
+        here: bool,
         #[arg(long, default_value_t = 30_000)]
         timeout: u64,
-        #[arg(last = true)]
+        /// The terminal CLI's own arguments
+        #[arg(last = true, conflicts_with = "chat")]
         args: Vec<String>,
     },
-    /// Send a prompt to an agent; optionally wait for a settled state
+    /// Send a prompt to an agent; optionally wait for what comes of it
+    ///
+    /// An agent in a terminal must be at its prompt, and --wait returns its settled state.
+    ///
+    /// An agent in a Chat takes a message at any time: `.message_id` names it, and `.status`
+    /// says whether it was `delivered` or `queued` behind `.ahead` others. --wait waits for
+    /// that message's own turn: `.outcome` is `completed`, `interrupted`, `failed`, `lost` or
+    /// `unknown`, with its `.answer`; `blocked`, with the whole `.requests` it waits on; or
+    /// `timeout`, which leaves the message queued or its turn going on.
     Prompt {
         target: String,
         text: String,
+        /// Send it into the turn under way instead of queueing it (Chats only)
+        #[arg(long)]
+        steer: bool,
         #[arg(long)]
         wait: bool,
+        /// The states to wait for (terminals only)
         #[arg(long = "until", requires = "wait")]
         until: Vec<String>,
+        /// Milliseconds, at most 300000 [default: 120000]
         #[arg(long, requires = "wait")]
         timeout: Option<u64>,
     },
-    /// Wait for an agent to reach a state
+    /// Wait for an agent to reach a state; `.agent.chat.paused` says why a Chat's queue
+    /// stands still
     Wait {
         target: String,
         #[arg(long = "until")]
         until: Vec<String>,
+        /// Milliseconds, at most 300000
         #[arg(long, default_value_t = DEFAULT_AGENT_WAIT_MS)]
         timeout: u64,
+    },
+    /// Read a Chat: its last turns, each with its messages, answers, tool calls and requests
+    Read {
+        target: String,
+        #[arg(long, value_name = "N", default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..))]
+        turns: u32,
+    },
+    /// The requests Chats wait on, whole: permissions, questions and plans to review
+    Requests {
+        /// One Chat's; else every one's
+        target: Option<String>,
+    },
+    /// Answer a request a Chat waits on
+    Answer {
+        target: String,
+        /// The request's `.id` in `agent requests`
+        request: String,
+        #[command(flatten)]
+        answer: RequestAnswerArgs,
+        /// With --deny: why, for the agent to read
+        #[arg(long, value_name = "TEXT", conflicts_with_all = ["allow", "option", "answers"])]
+        reason: Option<String>,
+    },
+    /// Interrupt a Chat's turn; its queued messages then wait for `agent continue` or a new
+    /// message
+    Interrupt { target: String },
+    /// Go on after a turn that was cut off or failed, or let a paused queue run
+    Continue { target: String },
+    /// Change a Chat's mode, model or effort, for this Chat alone
+    #[command(group = clap::ArgGroup::new("change").required(true).multiple(true))]
+    Set {
+        target: String,
+        #[arg(long, group = "change")]
+        mode: Option<String>,
+        #[arg(long, group = "change")]
+        model: Option<String>,
+        #[arg(long, group = "change")]
+        effort: Option<String>,
+    },
+    /// List past conversations, newest first, to go on with through `agent start --resume`;
+    /// `.pane_id` is where one is open already
+    Sessions {
+        /// Those of this Workspace's folder and below; defaults to the calling Pane's
+        #[arg(long, value_name = "ID")]
+        workspace: Option<u64>,
+        /// Every folder's on the Device
+        #[arg(long, conflicts_with = "workspace")]
+        all: bool,
+        #[arg(long)]
+        kind: Option<String>,
+        /// Look in titles, first messages, folders and branches
+        #[arg(long, value_name = "TEXT")]
+        search: Option<String>,
     },
     /// Install, inspect or remove the hooks that report an agent's status to Condr; edits
     /// that agent's own configuration on this machine
@@ -55,6 +140,23 @@ pub(crate) enum AgentCommand {
     },
 }
 
+#[derive(clap::Args)]
+#[group(required = true, multiple = false)]
+pub(crate) struct RequestAnswerArgs {
+    /// Allow a permission this once, or approve a plan
+    #[arg(long)]
+    allow: bool,
+    /// Deny a permission, turn a question away, or send a plan back
+    #[arg(long)]
+    deny: bool,
+    /// One of the request's `.options`, by id
+    #[arg(long, value_name = "ID")]
+    option: Option<String>,
+    /// A question's answers: `{"<question id>": ["<option id or own words>"]}`
+    #[arg(long, value_name = "JSON")]
+    answers: Option<String>,
+}
+
 /// What `agent hooks` and `agent skill` do on this machine.
 #[derive(Clone, Copy, clap::ValueEnum)]
 pub(crate) enum LocalAction {
@@ -67,7 +169,7 @@ pub(crate) fn run_agent(device: Option<&str>, command: AgentCommand) -> i32 {
     let name = match command {
         AgentCommand::Hooks { .. } => "agent hooks",
         AgentCommand::Skill { .. } => "agent skill",
-        command => return run(device, |client| agent(client, command)),
+        command => return run(device, |client| agent(client, device, command)),
     };
     // Refused rather than run here: `install` on the wrong machine edits this user's files
     // while the Device's agents go without.
@@ -140,12 +242,43 @@ fn agent_hooks(action: LocalAction, agent: &str) -> Result<Value, CliError> {
     serde_json::to_value(report).map_err(|error| CliError::new("io", error.to_string()))
 }
 
+/// Asks for an Agent's start until the Pane can take it.
+pub(super) fn once_ready<T>(
+    mut start: impl FnMut() -> io::Result<Result<T, Failure>>,
+) -> Result<T, CliError> {
+    let mut retry_until = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    loop {
+        let started = start()?;
+        let failed = |code| started.as_ref().is_err_and(|failure| failure.is(code));
+        // A worktree's setup may take minutes: the Agent waits for it however long, and
+        // the shell's own wait starts after it (ADR 0084).
+        if failed(kind::SETUP_RUNNING) {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            retry_until = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            continue;
+        }
+        // A new shell can still be initializing. Retrying is safe only when the
+        // Server explicitly rejected the launch before enqueueing any input.
+        if failed(kind::PANE_BUSY) && std::time::Instant::now() < retry_until {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            continue;
+        }
+        return Ok(started?);
+    }
+}
+
+pub(super) fn agent_kind(label: &str) -> Result<AgentKind, CliError> {
+    AgentKind::parse_label(label)
+        .ok_or_else(|| CliError::new("unknown_agent_kind", format!("unknown agent kind {label}")))
+}
+
 pub(super) fn agent(
     client: &mut ClientConnection,
+    device: Option<&str>,
     command: AgentCommand,
 ) -> Result<Value, CliError> {
     use condr_core::protocol::{
-        AgentPrompt, AgentRequest as Request, AgentResponse, AgentStart, AgentWait, kind,
+        AgentPrompt, AgentRequest as Request, AgentResponse, AgentStart, AgentWait,
     };
     let request = match command {
         AgentCommand::Available => Request::ListAvailableAgents(()),
@@ -154,64 +287,128 @@ pub(super) fn agent(
             name,
             kind,
             pane,
+            chat,
+            trust_folder,
+            resume,
+            here,
             timeout,
             args,
-        } => Request::StartAgent(AgentStart {
-            name,
-            kind: AgentKind::parse_label(&kind).ok_or_else(|| {
-                CliError::new("unknown_agent_kind", format!("unknown agent kind {kind}"))
-            })?,
-            pane_id: PaneId::from_u64(pane),
-            args,
-            timeout_ms: timeout,
-            conversation: None,
-            here: false,
-        }),
+        } => {
+            let kind = agent_kind(&kind)?;
+            let pane = PaneId::from_u64(pane);
+            if chat {
+                let start = chat::Start {
+                    name,
+                    kind,
+                    pane,
+                    trust_folder,
+                    resume,
+                    here,
+                    timeout_ms: timeout,
+                };
+                return chat::start(client, device, start);
+            }
+            // An older Server would start a new conversation instead.
+            if resume.is_some() {
+                chat::takes_chats(client)?;
+            }
+            Request::StartAgent(AgentStart {
+                name,
+                kind,
+                pane_id: pane,
+                args,
+                timeout_ms: timeout,
+                conversation: resume,
+                here,
+            })
+        }
         AgentCommand::Prompt {
             target,
             text,
+            steer,
             wait,
             until,
             timeout,
-        } => Request::PromptAgent(AgentPrompt {
-            target,
-            text,
-            until: wait.then(|| parse_until(&until)).transpose()?,
-            timeout_ms: timeout.unwrap_or(DEFAULT_AGENT_WAIT_MS),
-        }),
+        } => {
+            let timeout_ms = timeout.unwrap_or(DEFAULT_AGENT_WAIT_MS);
+            if steer {
+                chat::takes_chats(client)?;
+            }
+            // One that is not there, or only an older Server's, is the Server's to refuse.
+            let found = chat::find_agent(client, &target)?;
+            if let Some(found) = found.filter(|found| found.chat.is_some()) {
+                if !until.is_empty() {
+                    return Err(CliError::new(
+                        kind::INVALID_AGENT_STATE,
+                        "in a Chat, --wait ends with the message's own turn; leave out --until",
+                    ));
+                }
+                let wait = wait.then_some(timeout_ms);
+                return chat::prompt(client, device, found, text, steer, wait);
+            }
+            if steer {
+                return Err(CliError::new(
+                    kind::AGENT_NOT_CHAT,
+                    "only an agent in a Chat can be steered",
+                ));
+            }
+            Request::PromptAgent(AgentPrompt {
+                target,
+                text,
+                until: wait.then(|| parse_until(&until)).transpose()?,
+                timeout_ms,
+            })
+        }
         AgentCommand::Wait {
             target,
             until,
             timeout,
-        } => Request::WaitAgent(AgentWait {
+        } => {
+            if let Some(found) = chat::find_agent(client, &target)? {
+                chat::not_itself(device, &found)?;
+            }
+            Request::WaitAgent(AgentWait {
+                target,
+                until: parse_until(&until)?,
+                timeout_ms: timeout,
+            })
+        }
+        AgentCommand::Read { target, turns } => return chat::read(client, &target, turns),
+        AgentCommand::Requests { target } => return chat::requests(client, target.as_deref()),
+        AgentCommand::Answer {
             target,
-            until: parse_until(&until)?,
-            timeout_ms: timeout,
-        }),
+            request,
+            answer,
+            reason,
+        } => {
+            let answer = answer.with(reason)?;
+            return chat::answer(client, device, &target, request, answer);
+        }
+        AgentCommand::Interrupt { target } => return chat::interrupt(client, device, &target),
+        AgentCommand::Continue { target } => return chat::go_on(client, device, &target),
+        AgentCommand::Set {
+            target,
+            mode,
+            model,
+            effort,
+        } => return chat::set(client, device, &target, mode, model, effort),
+        AgentCommand::Sessions {
+            workspace,
+            all,
+            kind,
+            search,
+        } => {
+            let kind = kind.as_deref().map(agent_kind).transpose()?;
+            return chat::sessions(client, device, workspace, all, kind, search);
+        }
         AgentCommand::Hooks { .. } | AgentCommand::Skill { .. } => {
             unreachable!("handled locally by run_agent")
         }
     };
-    let mut retry_until = std::time::Instant::now() + std::time::Duration::from_secs(2);
-    let response = loop {
-        let response = client.agent(request.clone())?;
-        let failed = |code| response.as_ref().is_err_and(|failure| failure.is(code));
-        let starting = matches!(request, Request::StartAgent(_));
-        // A worktree's setup may take minutes: the Agent waits for it however long, and
-        // the shell's own wait starts after it (ADR 0084).
-        if starting && failed(kind::SETUP_RUNNING) {
-            std::thread::sleep(std::time::Duration::from_millis(500));
-            retry_until = std::time::Instant::now() + std::time::Duration::from_secs(2);
-            continue;
-        }
-        // A new shell can still be initializing. Retrying is safe only when the
-        // Server explicitly rejected the launch before enqueueing any input.
-        if starting && failed(kind::PANE_BUSY) && std::time::Instant::now() < retry_until {
-            std::thread::sleep(std::time::Duration::from_millis(100));
-            continue;
-        }
-        break response;
-    }?;
+    let response = match &request {
+        Request::StartAgent(_) => once_ready(|| client.agent(request.clone()))?,
+        _ => client.agent(request)??,
+    };
     match response {
         AgentResponse::ListAvailableAgents(agents) => Ok(json!({
             "agents": agents.into_iter().map(|entry| json!({
@@ -246,7 +443,23 @@ pub(super) fn agent_info(info: condr_core::protocol::AgentInfo) -> Value {
         "detail": info.agent.detail,
         "session_id": info.agent.session_id,
         "launch_pending": info.launch_pending,
+        "chat": info.chat.map(|chat| json!({
+            "queued": chat.queued,
+            "paused": chat.paused,
+        })),
     })
+}
+
+impl RequestAnswerArgs {
+    /// The one answer given; `reason` goes with a denial.
+    fn with(self, reason: Option<String>) -> Result<RequestAnswer, CliError> {
+        Ok(match (self.option, self.answers) {
+            (Some(id), _) => RequestAnswer::Option { id, reason: None },
+            (_, Some(answers)) => RequestAnswer::Answers(chat::parse_answers(&answers)?),
+            _ if self.allow => RequestAnswer::Allow,
+            _ => RequestAnswer::Deny { reason },
+        })
+    }
 }
 
 const AGENT_STATES: [AgentState; 6] = [

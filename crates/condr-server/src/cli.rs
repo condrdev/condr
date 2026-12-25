@@ -4,6 +4,7 @@
 //! Agent targets are numeric Pane ids or names assigned by `agent start`.
 
 mod agent;
+mod chat;
 mod device;
 mod file;
 mod interrupt;

@@ -134,7 +134,7 @@ pub(crate) fn run_pane(device: Option<&str>, command: PaneCommand) -> i32 {
     // `read` prints the text itself so agents can consume it without a JSON step.
     if let PaneCommand::Read { pane_id, lines } = command {
         return match connect(device).and_then(|mut client| {
-            terminal_pane(&client.session()?, pane_id)?;
+            terminal_pane(&client.session()?, pane_id, "read")?;
             client
                 .read_pane(PaneId::from_u64(pane_id), lines)?
                 .map_err(CliError::from)
@@ -159,8 +159,8 @@ pub(super) struct PaneInfo {
     pub(super) pane_id: u64,
     pub(super) tab_id: u64,
     pub(super) workspace_id: u64,
-    /// `terminal`, or the viewer it is (ADR 0078): `diff`, `preview`, `git-graph`, or
-    /// `unsupported` for a kind a newer Condr added.
+    /// `terminal`, `chat`, or the viewer it is (ADR 0078): `diff`, `preview`, `git-graph`,
+    /// or `unsupported` for a kind a newer Condr added.
     pub(super) kind: &'static str,
     /// The focused Pane of its Tab.
     pub(super) focused: bool,
@@ -245,20 +245,21 @@ pub(super) fn find_pane(session: &Session, id: u64) -> Result<(&Workspace, &Tab)
 }
 
 /// `find_pane`, refusing a Pane that is no terminal: a viewer has nothing to read or type
-/// into (ADR 0078).
-fn terminal_pane(session: &Session, id: u64) -> Result<(), CliError> {
+/// into (ADR 0078), and a Chat has `condr agent <instead>` for it (ADR 0115).
+fn terminal_pane(session: &Session, id: u64, instead: &str) -> Result<(), CliError> {
     find_pane(session, id)?;
-    if session
-        .pane(PaneId::from_u64(id))
-        .is_some_and(Pane::is_terminal)
-    {
-        Ok(())
-    } else {
-        Err(CliError::new(
-            "pane_not_terminal",
-            format!("pane {id} is not a terminal"),
-        ))
-    }
+    let content = session.pane(PaneId::from_u64(id)).map(Pane::content);
+    let message = match content {
+        Some(PaneContent::Terminal { .. }) => return Ok(()),
+        Some(PaneContent::Chat(_)) => {
+            format!("pane {id} holds a Chat; use `condr agent {instead} {id}`")
+        }
+        _ => format!("pane {id} is not a terminal"),
+    };
+    Err(CliError::new(
+        condr_core::protocol::kind::PANE_NOT_TERMINAL,
+        message,
+    ))
 }
 
 /// The Pane this process runs in, or a usage-style error when there is none. With
@@ -570,12 +571,12 @@ fn pane(
         }
         PaneCommand::Read { .. } => unreachable!("read prints text, see run_pane"),
         PaneCommand::SendText { pane_id, text } => {
-            terminal_pane(&client.session()?, pane_id)?;
+            terminal_pane(&client.session()?, pane_id, "prompt")?;
             send(client, pane_id, vec![TerminalCommand::Text(text)])?;
             Ok(json!({ "ok": true }))
         }
         PaneCommand::SendKeys { pane_id, keys } => {
-            terminal_pane(&client.session()?, pane_id)?;
+            terminal_pane(&client.session()?, pane_id, "prompt")?;
             // Every key is validated before anything is typed.
             let commands = keys
                 .iter()
@@ -585,7 +586,7 @@ fn pane(
             Ok(json!({ "ok": true }))
         }
         PaneCommand::Run { pane_id, command } => {
-            terminal_pane(&client.session()?, pane_id)?;
+            terminal_pane(&client.session()?, pane_id, "prompt")?;
             // A paste, then Enter once the program has taken it: an Enter that follows at
             // once is absorbed by a TUI's paste detector (Codex), leaving the line unrun.
             send(client, pane_id, vec![TerminalCommand::Submit(command)])?;

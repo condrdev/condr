@@ -50,6 +50,9 @@ pub(crate) enum TaskCommand {
         /// Agent kind (see `condr agent available`)
         #[arg(long)]
         kind: String,
+        /// In a Chat, which gets the title and the description as its first message
+        #[arg(long)]
+        chat: bool,
         /// A new Tab in this Workspace
         #[arg(long, value_name = "ID", conflicts_with_all = ["worktree", "resume"])]
         workspace: Option<u64>,
@@ -261,6 +264,7 @@ fn task(
         TaskCommand::Start {
             task,
             kind,
+            chat,
             workspace,
             worktree,
             from,
@@ -271,6 +275,10 @@ fn task(
             let agent = AgentKind::parse_label(&kind).ok_or_else(|| {
                 CliError::new("unknown_agent_kind", format!("unknown agent kind {kind}"))
             })?;
+            // An older Server would start the Agent in a terminal instead.
+            if chat {
+                super::chat::takes_chats(client)?;
+            }
             let task = task_id(client, device, task)?;
             let mut warnings = Vec::new();
             if let Some(start) = &from {
@@ -314,7 +322,7 @@ fn task(
                     } else {
                         condr_core::WorktreeSetup::IfApproved
                     },
-                    chat: false,
+                    chat,
                 }),
             )?
             else {

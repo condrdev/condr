@@ -23,6 +23,9 @@ pub(crate) enum WorktreeCommand {
         /// Start this Agent in the new Workspace's first Pane, named after the branch
         #[arg(long, value_name = "KIND")]
         agent: Option<String>,
+        /// The Agent in a Chat, with --prompt as its first message
+        #[arg(long, requires = "agent")]
+        chat: bool,
         /// The Agent's first prompt; `-` reads it from stdin
         #[arg(long, value_name = "TEXT", requires = "agent")]
         prompt: Option<String>,
@@ -88,26 +91,37 @@ fn worktree(
             parent,
             from,
             agent,
+            chat,
             prompt,
             trust,
             focus,
         } => {
+            // Before the worktree is made: what the Agent could not start with leaves none.
+            if chat {
+                super::chat::takes_chats(client)?;
+            }
             let parent = parent_workspace(client, device, parent)?;
+            let mut prompt = match prompt {
+                Some(prompt) if prompt == "-" => {
+                    let mut text = String::new();
+                    io::stdin().read_to_string(&mut text)?;
+                    Some(text)
+                }
+                prompt => prompt,
+            };
             let agent = agent
                 .map(|kind| {
-                    let kind = AgentKind::parse_label(&kind).ok_or_else(|| {
-                        CliError::new("unknown_agent_kind", format!("unknown agent kind {kind}"))
-                    })?;
-                    let args = match prompt {
+                    let kind = super::agent::agent_kind(&kind)?;
+                    if chat && kind.chat().is_none() {
+                        return Err(CliError::new(
+                            condr_core::protocol::kind::CHAT_UNSUPPORTED,
+                            format!("{} has no Chat", kind.label()),
+                        ));
+                    }
+                    // A Chat is sent its first message once it is open.
+                    let args = match prompt.take_if(|_| !chat) {
                         None => Vec::new(),
                         Some(prompt) => {
-                            let prompt = if prompt == "-" {
-                                let mut text = String::new();
-                                io::stdin().read_to_string(&mut text)?;
-                                text
-                            } else {
-                                prompt
-                            };
                             kind.spec().initial_prompt.args(&prompt).ok_or_else(|| {
                                 CliError::new(
                                     "agent_unsupported",
@@ -171,15 +185,36 @@ fn worktree(
             if let (Some((kind, args)), Some(pane)) = (agent, pane) {
                 let started = super::agent::agent(
                     client,
+                    device,
                     super::AgentCommand::Start {
                         name: agent_name(&branch),
                         kind: kind.id().to_owned(),
                         pane: pane.as_u64(),
+                        chat,
+                        trust_folder: false,
+                        resume: None,
+                        here: false,
                         timeout: 30_000,
                         args,
                     },
                 )?;
                 output["agent"] = started["agent"].clone();
+                if let Some(text) = prompt {
+                    let sent = super::agent::agent(
+                        client,
+                        device,
+                        super::AgentCommand::Prompt {
+                            target: pane.as_u64().to_string(),
+                            text,
+                            steer: false,
+                            wait: false,
+                            until: Vec::new(),
+                            timeout: None,
+                        },
+                    )?;
+                    output["agent"] = sent["agent"].clone();
+                    output["message_id"] = sent["message_id"].clone();
+                }
             }
             Ok(output)
         }
