@@ -2,6 +2,9 @@
 //! `tests/chat_recordings/` say, with the ids, paths and words it is really sent, keeps a
 //! record as they do, and never runs a command or reaches a network (ADR 0115, "Tests").
 //!
+//! As Codex it trusts the folders its `config.toml` says, which `config/value/write` changes.
+//! What a thread runs with is kept too, and is what was last set, whatever the recording had.
+//!
 //! It is Codex when `app-server` is among its arguments or its file is named `codex`, and
 //! Claude Code otherwise. It wants a `CODEX_HOME` or `CLAUDE_CONFIG_DIR` of the test's own.
 //!

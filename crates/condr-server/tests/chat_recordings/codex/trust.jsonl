@@ -1,0 +1,22 @@
+{"ms": 1, "process": "start", "args": ["codex", "app-server"]}
+{"ms": 4, "to": "cli", "frame": {"id": 1, "method": "initialize", "params": {"clientInfo": {"name": "condr", "title": "Condr", "version": "0.0.0"}, "capabilities": {"experimentalApi": true}}}}
+{"ms": 48, "to": "condr", "frame": {"id": 1, "result": {"userAgent": "condr/0.177.4 (Mac OS 27.2.1; arm64) unknown (condr; 0.0.0)", "codexHome": "/condr-chat/config", "platformFamily": "unix", "platformOs": "macos"}}}
+{"ms": 48, "to": "condr", "frame": {"method": "remoteControl/status/changed", "params": {"status": "disabled", "serverName": "host", "installationId": "00000000-0000-4000-8000-c0de00000001", "environmentId": null}, "emittedAtMs": 1767225600047}}
+{"ms": 48, "to": "cli", "frame": {"method": "initialized"}}
+{"ms": 48, "to": "cli", "frame": {"id": 2, "method": "account/read", "params": {}}}
+{"ms": 48, "to": "condr", "frame": {"id": 2, "result": {"account": null, "userId": null, "requiresOpenaiAuth": false, "workspaceRouting": null}}}
+{"ms": 48, "to": "cli", "frame": {"id": 3, "method": "config/read", "params": {"cwd": "/condr-chat/work"}}}
+{"ms": 51, "to": "condr", "frame": {"id": 3, "result": {"config": {"model": "gpt-6-luna", "projects": null}}}}
+{"ms": 51, "to": "cli", "frame": {"id": 4, "method": "config/value/write", "params": {"keyPath": "projects.\"/condr-chat/work\".trust_level", "value": "trusted", "mergeStrategy": "upsert"}}}
+{"ms": 53, "to": "condr", "frame": {"id": 4, "result": {"status": "ok", "version": "sha256:12ff0106ba4d1b9bb1580ab818bb434b77481636d0f8d775f6322582a3e98667", "filePath": "/condr-chat/config/config.toml", "overriddenMetadata": null}}}
+{"ms": 155, "process": "exit", "code": 0, "stderr": ""}
+{"ms": 155, "process": "start", "args": ["codex", "app-server"]}
+{"ms": 158, "to": "cli", "frame": {"id": 5, "method": "initialize", "params": {"clientInfo": {"name": "condr", "title": "Condr", "version": "0.0.0"}, "capabilities": {"experimentalApi": true}}}}
+{"ms": 178, "to": "condr", "frame": {"id": 5, "result": {"userAgent": "condr/0.177.4 (Mac OS 27.2.1; arm64) unknown (condr; 0.0.0)", "codexHome": "/condr-chat/config", "platformFamily": "unix", "platformOs": "macos"}}}
+{"ms": 178, "to": "condr", "frame": {"method": "remoteControl/status/changed", "params": {"status": "disabled", "serverName": "host", "installationId": "00000000-0000-4000-8000-c0de00000001", "environmentId": null}, "emittedAtMs": 1767225600178}}
+{"ms": 179, "to": "cli", "frame": {"method": "initialized"}}
+{"ms": 179, "to": "cli", "frame": {"id": 6, "method": "account/read", "params": {}}}
+{"ms": 179, "to": "condr", "frame": {"id": 6, "result": {"account": null, "userId": null, "requiresOpenaiAuth": false, "workspaceRouting": null}}}
+{"ms": 179, "to": "cli", "frame": {"id": 7, "method": "config/read", "params": {"cwd": "/condr-chat/work"}}}
+{"ms": 180, "to": "condr", "frame": {"id": 7, "result": {"config": {"model": "gpt-6-luna", "projects": {"/condr-chat/work": {"trust_level": "trusted"}}}}}}
+{"ms": 292, "process": "exit", "code": 0, "stderr": ""}

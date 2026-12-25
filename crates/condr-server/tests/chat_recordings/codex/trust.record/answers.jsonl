@@ -1,0 +1,1 @@
+{"method": "thread/list", "params": {}, "result": {"data": [], "readStates": {}, "nextCursor": null, "backwardsCursor": null}}

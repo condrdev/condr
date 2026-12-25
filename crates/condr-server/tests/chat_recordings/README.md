@@ -18,7 +18,7 @@ Taken out or replaced:
 - **Paths**: `/condr-chat/work` is the directory the CLI ran in, `/condr-chat/config` its `CLAUDE_CONFIG_DIR` or `CODEX_HOME`.
 - **Ids** keep their form and end in `c0de` and eight digits, counted from the first in each scenario. The same id is the same number in the frames and the record.
 - **Times** count from 2026-01-01T00:00:00Z. Process ids are 4242, ports 4000.
-- **Lists** of models, commands, tools and Skills keep a few entries; `condr-test` is a Skill the script put there. Long texts are cut and say so. `api-request…` lines of Claude's record keep only their plain fields.
+- **Lists** of models, commands, tools and Skills keep a few entries; `condr-test` is a Skill the script put there. Of what `config/read` answers only the model and the projects are left. Long texts are cut and say so. `api-request…` lines of Claude's record keep only their plain fields.
 
 ## Scenarios
 
@@ -44,6 +44,8 @@ The first message is `scenario <name>`; `scenario short` is a second Turn. Both 
 | `compact`, `clear` | compacted; a new conversation in the same process |
 | `failed-overloaded`, `failed-quota`, `signed-out` | the model refuses; the quota is used up; no sign-in |
 | `settings`, `commands` | model, effort and mode changed; the lists of models, commands and Skills, a Skill used |
+| `modes` (Codex) | what each of the terminal's modes sets, a model with an effort, and plan mode, each in a `thread/settings/update` between Turns; then what a new process says is in use |
+| `trust` (Codex) | a folder Codex does not know, trusted through `config/value/write`, and read again by a new process |
 | `resume`, `cut` | ended while idle, or while a command runs, and resumed |
 | `gone`, `held` (Codex) | a conversation the CLI does not have; one another process has |
 

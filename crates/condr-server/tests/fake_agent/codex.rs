@@ -2,9 +2,12 @@
 
 use std::collections::BTreeMap;
 use std::fs::File;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
+use toml_edit::{DocumentMut, Key};
+
+use crate::fail;
 
 pub fn kind(frame: &Value) -> &str {
     let decision = &frame["result"]["decision"];
@@ -34,6 +37,51 @@ pub fn error(frame: &Value, message: &str) -> Value {
     json!({ "error": { "code": -32600, "message": message }, "id": frame["id"] })
 }
 
+/// The settings in `CODEX_HOME`, which a test may write as a person would.
+fn config(home: &Path) -> (PathBuf, DocumentMut) {
+    let path = home.join("config.toml");
+    let text = std::fs::read_to_string(&path).unwrap_or_default();
+    (path, text.parse().expect("a config.toml"))
+}
+
+/// Keeps what `config/value/write` says.
+pub fn configure(home: &Path, params: &Value) {
+    let (Some(keys), Some(text)) = (params["keyPath"].as_str(), params["value"].as_str()) else {
+        fail("it writes only a text to its settings");
+    };
+    let (path, mut config) = config(home);
+    let keys = Key::parse(keys).expect("a path of keys");
+    let place = keys
+        .iter()
+        .fold(config.as_item_mut(), |item, key| &mut item[key.get()]);
+    *place = toml_edit::value(text);
+    std::fs::write(path, config.to_string()).expect("the settings can be written");
+}
+
+/// The folders the settings know, each with whether it is trusted.
+pub fn projects(home: &Path) -> Value {
+    let (_, config) = config(home);
+    let Some(projects) = config.get("projects").and_then(|item| item.as_table_like()) else {
+        return Value::Null;
+    };
+    let project = |(folder, project): (&str, &toml_edit::Item)| {
+        let trust = project.get("trust_level").and_then(|trust| trust.as_str());
+        (folder.to_owned(), json!({ "trust_level": trust }))
+    };
+    Value::Object(projects.iter().map(project).collect())
+}
+
+/// What a thread runs with: in the answer that opens it, and in `thread/settings/updated`.
+const OPENED: [(&str, &str); 7] = [
+    ("model", "model"),
+    ("reasoningEffort", "effort"),
+    ("approvalPolicy", "approvalPolicy"),
+    ("approvalsReviewer", "approvalsReviewer"),
+    ("sandbox", "sandboxPolicy"),
+    ("activePermissionProfile", "activePermissionProfile"),
+    ("collaborationMode", "collaborationMode"),
+];
+
 /// The conversations below `CODEX_HOME`, a file and a lock for each.
 ///
 /// shortcut: a file of its own form, not Codex's rollouts, since Condr only asks Codex.
@@ -41,6 +89,9 @@ pub struct Threads {
     directory: PathBuf,
     /// Those this process has, each with the lock that says so.
     held: BTreeMap<String, (Thread, File)>,
+    /// What each runs with, as `thread/settings/updated` has it, and whether it has yet to
+    /// say so.
+    settings: BTreeMap<String, (Value, bool)>,
 }
 
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
@@ -48,6 +99,7 @@ pub struct Thread {
     thread: Value,
     turns: Vec<Value>,
     items: Vec<Value>,
+    settings: Value,
 }
 
 impl Threads {
@@ -55,6 +107,7 @@ impl Threads {
         Self {
             directory: home.join("fake-agent"),
             held: BTreeMap::new(),
+            settings: BTreeMap::new(),
         }
     }
 
@@ -136,6 +189,9 @@ impl Threads {
             }
             _ => return,
         }
+        if let Some((settings, _)) = self.settings.get(&id) {
+            kept.settings = settings.clone();
+        }
         let text = serde_json::to_vec(&kept).expect("JSON");
         self.held.get_mut(&id).expect("held").0 = kept;
         // Whole or not at all, for the process that reads it meanwhile.
@@ -172,17 +228,90 @@ impl Threads {
         )
     }
 
-    /// What a thread said to be resumed is, from what is kept of it.
-    pub fn resumed(&self, id: &str, thread: &mut Value, with_turns: bool) {
+    /// What a thread that was started or resumed is, from what is kept of it, and runs with.
+    pub fn opened(&mut self, id: &str, opened: &mut Value, with_turns: bool) {
+        if let Some((kept, _)) = self.held.get(id)
+            && kept.settings.is_object()
+        {
+            for (field, setting) in OPENED {
+                // As recorded, no word of a mode when it is the usual one.
+                if kept.settings[setting]["mode"] != "default" {
+                    opened[field] = kept.settings[setting].clone();
+                }
+            }
+        }
+        let mut settings = json!({});
+        for (field, setting) in OPENED {
+            settings[setting] = opened[field].clone();
+        }
+        if settings["collaborationMode"].is_null() {
+            settings["collaborationMode"] = json!({ "mode": "default", "settings": {} });
+        }
+        self.settings.insert(id.to_owned(), (settings, false));
+
         let Some((kept, _)) = self.held.get(id) else {
             return;
         };
+        let thread = &mut opened["thread"];
         for field in ["preview", "createdAt", "updatedAt", "path", "name"] {
             thread[field] = kept.thread[field].clone();
         }
         if with_turns {
             thread["turns"] = kept.turns("full").into();
         }
+    }
+
+    /// Takes the settings in a request, which hold from now on, as Codex does.
+    pub fn change(&mut self, id: &str, params: &Value) {
+        let Some((settings, untold)) = self.settings.get_mut(id) else {
+            return;
+        };
+        let before = settings.clone();
+        for name in ["approvalPolicy", "approvalsReviewer", "model", "effort"] {
+            if !params[name].is_null() {
+                settings[name] = params[name].clone();
+            }
+        }
+        if let Some(profile) = params["permissions"].as_str() {
+            settings["activePermissionProfile"] = json!({ "id": profile, "extends": null });
+            settings["sandboxPolicy"] = match profile {
+                ":read-only" => json!({ "type": "readOnly", "networkAccess": false }),
+                ":workspace" => {
+                    json!({ "type": "workspaceWrite", "writableRoots": [], "networkAccess": false, "excludeTmpdirEnvVar": false, "excludeSlashTmp": false })
+                }
+                ":danger-full-access" => json!({ "type": "dangerFullAccess" }),
+                other => fail(&format!("no recording has the permissions {other}")),
+            };
+        } else if params["sandboxPolicy"] == json!({ "type": "readOnly" }) {
+            settings["activePermissionProfile"] = Value::Null;
+            settings["sandboxPolicy"] = json!({ "type": "readOnly", "networkAccess": false });
+        }
+        let mode = &params["collaborationMode"];
+        if mode.is_object() {
+            // It carries a model, which goes before the one beside it.
+            settings["collaborationMode"] = mode.clone();
+            settings["model"] = mode["settings"]["model"].clone();
+            settings["effort"] = mode["settings"]["reasoning_effort"].clone();
+        }
+        settings["collaborationMode"]["settings"] = json!({
+            "model": settings["model"],
+            "reasoning_effort": settings["effort"],
+            "developer_instructions": null,
+        });
+        *untold |= *settings != before;
+    }
+
+    /// Puts what the thread runs with into a `thread/settings/updated`; `false` when that is
+    /// what it last said, which Codex does not repeat.
+    pub fn tell(&mut self, params: &mut Value) -> bool {
+        let id = params["threadId"].as_str().unwrap_or_default();
+        let Some((settings, untold)) = self.settings.get_mut(id) else {
+            return true;
+        };
+        for (name, value) in settings.as_object().expect("settings") {
+            params["threadSettings"][name] = value.clone();
+        }
+        std::mem::take(untold)
     }
 
     /// Answers what is asked about the conversations, whichever process has them.

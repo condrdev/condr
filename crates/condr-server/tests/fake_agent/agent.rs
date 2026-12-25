@@ -12,7 +12,7 @@ use crate::replay::{Fill, Recording, What, now};
 use crate::{Cli, fail, leave, note, start_orphan};
 
 /// Where a request is answered that the conversation's own recording does not have next.
-const OTHERS: [&str; 8] = [
+const OTHERS: [&str; 10] = [
     "answer",
     "resume",
     "commands",
@@ -21,6 +21,8 @@ const OTHERS: [&str; 8] = [
     "review",
     "by-itself",
     "clear",
+    "modes",
+    "trust",
 ];
 
 pub struct Agent {
@@ -35,6 +37,8 @@ pub struct Agent {
     gone: bool,
     running: Option<Running>,
     threads: Threads,
+    /// The notifications Condr does not want.
+    unwanted: Value,
     play: Option<Play>,
     busy: bool,
     /// The id of the request it waits for an answer to.
@@ -85,6 +89,7 @@ impl Agent {
             gone: false,
             running: None,
             threads: Threads::new(config.clone().into()),
+            unwanted: Value::Null,
             config: config.into(),
             cwd: cwd.to_string_lossy().into_owned(),
             conversation: resumed
@@ -154,6 +159,17 @@ impl Agent {
             }
             if let Some(thread) = frame["params"]["threadId"].as_str() {
                 self.conversation = thread.to_owned();
+            }
+            let params = &frame["params"];
+            match kind.as_str() {
+                "initialize" => {
+                    self.unwanted = params["capabilities"]["optOutNotificationMethods"].clone();
+                }
+                "config/value/write" => codex::configure(&self.config, params),
+                "thread/settings/update" | "message" => {
+                    self.threads.change(&self.conversation, params);
+                }
+                _ => {}
             }
             if kind == "thread/resume" {
                 if let Err(why) = self.threads.resume(&self.conversation) {
@@ -463,6 +479,23 @@ impl Agent {
                 play.next += 1;
                 continue;
             }
+            if frame["method"] == "thread/settings/updated"
+                && !self.threads.tell(&mut frame["params"])
+            {
+                play.next += 1;
+                continue;
+            }
+            // Condr answers sooner than the script did, which moves the recorded times: what has
+            // begun has begun.
+            if frame["method"] == "item/completed"
+                && let Some((_, began)) = self.turn.iter().find(|(_, said)| {
+                    said["method"] == "item/started"
+                        && said["params"]["item"]["id"] == frame["params"]["item"]["id"]
+                })
+            {
+                frame["params"]["item"]["startedAtMs"] =
+                    began["params"]["item"]["startedAtMs"].clone();
+            }
             self.clock = crate::replay::at(line.ms) + play.fill.behind;
             if self.cli == Cli::Codex {
                 let id = recorded["id"].to_string();
@@ -488,11 +521,11 @@ impl Agent {
                         .as_str()
                         .unwrap_or_default()
                         .to_owned();
-                    self.threads.resumed(
-                        &self.conversation,
-                        &mut frame["result"]["thread"],
-                        with_turns,
-                    );
+                    self.threads
+                        .opened(&self.conversation, &mut frame["result"], with_turns);
+                }
+                if frame["result"]["config"].is_object() {
+                    frame["result"]["config"]["projects"] = codex::projects(&self.config);
                 }
                 self.threads.keep(&frame);
             }
@@ -510,7 +543,10 @@ impl Agent {
                 .cli
                 .busy(&frame, Some(&self.conversation))
                 .unwrap_or(self.busy);
-            say(&frame);
+            let unwanted = self.unwanted.as_array();
+            if !unwanted.is_some_and(|unwanted| unwanted.contains(&frame["method"])) {
+                say(&frame);
+            }
             // By its recorded shape, whatever word stands in its place.
             self.turn.push((self.shape(recorded), frame));
             if let Some(record) = &mut play.record {

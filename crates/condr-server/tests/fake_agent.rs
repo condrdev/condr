@@ -259,6 +259,34 @@ fn shape(frame: &Value) -> String {
         .join(" ")
 }
 
+/// What a frame says of a Codex thread's settings and of the folders it trusts, which come from
+/// what was set and not from the recording.
+fn in_use(frame: &Value) -> Vec<&Value> {
+    let parts = [
+        "/result/config/projects",
+        "/result/model",
+        "/result/reasoningEffort",
+        "/result/approvalPolicy",
+        "/result/approvalsReviewer",
+        "/result/sandbox",
+        "/result/activePermissionProfile",
+        "/result/collaborationMode/mode",
+        "/params/threadSettings/model",
+        "/params/threadSettings/effort",
+        "/params/threadSettings/approvalPolicy",
+        "/params/threadSettings/approvalsReviewer",
+        "/params/threadSettings/sandboxPolicy",
+        "/params/threadSettings/activePermissionProfile",
+        "/params/threadSettings/collaborationMode/mode",
+        "/params/threadSettings/collaborationMode/settings/model",
+        "/params/threadSettings/collaborationMode/settings/reasoning_effort",
+    ];
+    parts
+        .iter()
+        .filter_map(|part| frame.pointer(part))
+        .collect()
+}
+
 /// Every line of Claude's file follows one before it, from the first on.
 fn assert_joined(record: &[Value]) {
     let mut known: Vec<&Value> = Vec::new();
@@ -290,6 +318,7 @@ fn replay(cli: &str, path: &Path) {
     let (mut fake, mut thread, mut asked) = (None::<Fake>, Value::Null, Vec::new());
     let (mut expected, mut said) = (Vec::new(), Vec::new());
     let mut named = false;
+    let work = json!(home.root.join("work")).to_string();
     // How many frames come of themselves, the last ones not if the process was told to end.
     let mut due = 0;
     for (at, line) in lines.iter().enumerate() {
@@ -357,7 +386,6 @@ fn replay(cli: &str, path: &Path) {
                 if frame["response"]["request_id"].is_string() {
                     frame["response"]["request_id"] = asked.pop().unwrap()["request_id"].clone();
                 }
-                let work = json!(home.root.join("work")).to_string();
                 let mut frame = frame
                     .to_string()
                     .replace("c0de", "abcd")
@@ -376,6 +404,19 @@ fn replay(cli: &str, path: &Path) {
     expected.sort();
     shapes.sort();
     assert_eq!(shapes, expected, "{cli} {name}");
+    if cli == "codex" {
+        let recorded = json!(lines).to_string();
+        let recorded = recorded.replace("/condr-chat/work", work.trim_matches('"'));
+        let recorded: Vec<Value> = serde_json::from_str(&recorded).unwrap();
+        let recorded = recorded.iter().filter(|line| line["to"] == "condr");
+        let recorded: Vec<_> = recorded.map(|line| in_use(&line["frame"])).collect();
+        let mut said: Vec<_> = said.iter().map(in_use).collect();
+        said.retain(|said| !said.is_empty());
+        assert!(
+            recorded.into_iter().filter(|r| !r.is_empty()).eq(said),
+            "{name}"
+        );
+    }
 
     let text = format!("{said:?}");
     for left in ["c0de0", "/condr-chat", "2026-01-01T00:"] {

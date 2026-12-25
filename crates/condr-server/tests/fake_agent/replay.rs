@@ -226,7 +226,8 @@ impl Fill {
             let id = here
                 .strip_prefix(&recorded[..found.start])
                 .and_then(|here| here.strip_suffix(&recorded[found.end..]));
-            if let Some(id) = id {
+            // Codex takes no id, too, for the Turn under way.
+            if let Some(id) = id.filter(|id| !id.is_empty()) {
                 self.ids.insert(recorded[found].to_owned(), id.to_owned());
             }
         } else if recorded.len() < 5 {

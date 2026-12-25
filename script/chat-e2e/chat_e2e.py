@@ -537,6 +537,38 @@ def settings(cli):
     cli.idle()
 
 
+def modes(cli):
+    """What the terminal's modes set, a model and an effort, changed between Turns; and what another process says is left of them."""
+    cli.open()
+    for change in (
+        {"permissions": ":workspace", "approvalPolicy": "on-request", "approvalsReviewer": "auto_review"},
+        {"permissions": ":danger-full-access", "approvalPolicy": "never", "approvalsReviewer": "user"},
+        {"permissions": ":workspace", "approvalPolicy": "on-request", "approvalsReviewer": "user"},
+        {"permissions": ":read-only", "approvalPolicy": "on-request", "approvalsReviewer": "user"},
+        {"model": "gpt-6-astra", "effort": "low"},
+        {"collaborationMode": {"mode": "plan", "settings": {"model": "gpt-6-astra", "reasoning_effort": "low", "developer_instructions": None}}},
+    ):
+        cli.call("thread/settings/update", threadId=cli.thread, **change)
+        cli.settle()
+    cli.ask("scenario short")
+    cli.idle()
+    cli.stop(terminate=True)
+    cli.open(resume=True)
+    cli.settle()
+
+
+def trust(cli):
+    """A folder Codex was never told about: asked, told, and asked again by another process."""
+    config = cli.config / "config.toml"
+    config.write_text(config.read_text().partition("[projects.")[0])
+    cli.connect()
+    cli.call("config/read", cwd=str(cli.work))
+    cli.call("config/value/write", keyPath=f"projects.{json.dumps(str(cli.work))}.trust_level", value="trusted", mergeStrategy="upsert")
+    cli.stop(terminate=True)
+    cli.connect()
+    cli.call("config/read", cwd=str(cli.work))
+
+
 def commands(cli):
     (cli.work / "src").mkdir()
     (cli.work / "src/main.rs").write_text("fn main() {}\n")
@@ -692,7 +724,7 @@ BOTH = {
     "failed-overloaded": failed, "failed-quota": failed_quota, "signed-out": signed_out,
     "settings": settings, "commands": commands, "resume": resume, "gone": gone, "cut": cut, "clear": clear,
 }
-SCENARIOS = {"claude": BOTH, "codex": {**BOTH, "held": held, "permission-decline": permission_decline, "permission-rule": permission_rule, "edit-permission": edit_permission, "question-message": simple, "review": review}}
+SCENARIOS = {"claude": BOTH, "codex": {**BOTH, "held": held, "permission-decline": permission_decline, "permission-rule": permission_rule, "edit-permission": edit_permission, "question-message": simple, "review": review, "modes": modes, "trust": trust}}
 
 
 
@@ -801,6 +833,8 @@ LISTS = {"commands", "models", "agents", "slash_commands", "skills", "plugins", 
 def trim(value, text=4000, key=None, lists=LISTS):
     """Cuts long lists of the CLI's, keeping what these tests put there, and long texts."""
     if isinstance(value, dict):
+        if key == "result" and "config" in value:  # Every setting of Codex's, of which Condr reads one.
+            value = {"config": {name: value["config"][name] for name in ("model", "projects")}}
         return {name: trim(inner, 300 if name in ("description", "developer_instructions") else text, name, lists) for name, inner in value.items()}
     if isinstance(value, list):
         if key in lists and len(value) > 4:
