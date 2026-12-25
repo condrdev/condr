@@ -342,6 +342,30 @@ fn an_interrupt_not_obeyed_in_time_ends_the_process() {
 }
 
 #[test]
+fn a_message_sent_after_an_interrupt_not_obeyed_goes_to_the_next_process() {
+    let had = HashSet::from([MessageId::from_u128(1)]);
+    // The second's record has no ids to say so.
+    for (agent, read, had) in [
+        (AgentKind::Claude, RecordRead::Whole, had),
+        (AgentKind::OpenCode, RecordRead::AskProcess, HashSet::new()),
+    ] {
+        let mut rig = Rig::running_of(agent);
+        rig.send(1, "one").unwrap();
+        rig.begin(1);
+        rig.chat.interrupt(user());
+        rig.send(2, "two").unwrap();
+        rig.after(10);
+        assert_eq!(rig.ends, 1);
+        assert_eq!(rig.chat.paused(), None, "the message let the queue run");
+        rig.chat.ended(rig.chat.generation());
+        rig.chat.looked_up(&read, &had);
+        rig.start();
+        rig.say(json!({"type": "ready"}));
+        assert_eq!(rig.given(), ["one", "two"]);
+    }
+}
+
+#[test]
 fn a_failed_turn_pauses_the_queue_and_continue_asks_the_agent_to_go_on() {
     let mut rig = Rig::running();
     rig.send(1, "one").unwrap();

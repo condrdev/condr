@@ -1517,7 +1517,9 @@ impl Chat {
             .interrupted
             .is_some_and(|since| past(since, INTERRUPT_TIMEOUT))
         {
-            self.stop();
+            // The queue is as the interrupt left it, or a message since.
+            self.cut_off(TurnOutcome::Interrupted, None, PauseReason::Interrupted);
+            self.end();
         } else if self
             .sent
             .iter()
