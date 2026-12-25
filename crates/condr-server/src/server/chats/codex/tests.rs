@@ -6,6 +6,8 @@ mod by_hand;
 mod process;
 mod scenarios;
 mod schema;
+#[cfg(feature = "fake-agent")]
+mod stand_in;
 
 use super::super::adapter::{Adapter as _, Conversation as Which, Event, Message, Output, Part};
 use super::super::adapter::{Settings, Start};
@@ -59,8 +61,10 @@ struct Chat {
     conversation: Conversation,
     /// What the adapter wrote and nobody answered yet.
     lines: VecDeque<Value>,
-    /// The requests no recording has an answer to, which are answered at once.
+    /// The requests that are answered at once, in the same way for every test.
     aside: Vec<Value>,
+    /// A process answers, and those too.
+    piped: bool,
     /// All that the adapter wrote.
     said: Vec<Value>,
     events: Vec<Event>,
@@ -106,6 +110,7 @@ impl Chat {
             conversation: Conversation::new(1),
             lines: VecDeque::new(),
             aside: Vec::new(),
+            piped: false,
             said: Vec::new(),
             events: Vec::new(),
             ready: false,
@@ -198,6 +203,10 @@ impl Chat {
             let line: Value = serde_json::from_str(&line).unwrap();
             self.said.push(line.clone());
             let result = match line["method"].as_str() {
+                _ if self.piped => {
+                    self.lines.push_back(line);
+                    continue;
+                }
                 Some("config/read") => json!({ "config": { "projects": self.projects } }),
                 Some("model/list" | "skills/list") => {
                     answer_to("commands.jsonl", line["method"].as_str().unwrap())
