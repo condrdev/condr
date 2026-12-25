@@ -83,7 +83,7 @@ Condr 由两部分组成：
 
 | 平台             | 安装方式                                                                          |
 | ---------------- | --------------------------------------------------------------------------------- |
-| iPhone（iOS 26+） | [App Store](https://apps.apple.com/app/condr/id6822124264)（中国大陆正在备案中） |
+| iPhone（iOS 26+） | [App Store](https://apps.apple.com/app/condr/id6822124264)                        |
 | Android 10+      | 从 [Companion 发布页](https://github.com/condrdev/condr/releases?q=companion)下载 APK |
 
 配对步骤见官方文档站 [手机端](https://condr.dev/zh-cn/docs/using/mobile/)。
