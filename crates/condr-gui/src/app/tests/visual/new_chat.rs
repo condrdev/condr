@@ -356,21 +356,15 @@ fn a_new_workspace_opens_on_what_the_setting_says_and_a_clone_on_a_terminal() {
     let (view, window, _server, sent) = chat_gui(&mut cx);
     let (workspace_id, pane_id) = presented(window, &view);
     let tab_id = window.read(|app| view.read(app).presented().unwrap().3);
-    let make = |window: &mut VisualTestContext, clone_url: Option<&str>| {
-        let command = LayoutCommand::CreateWorkspaceDirectory {
-            parent_directory: empty_root(),
-            directory_name: "api".into(),
-            name: None,
-            clone_url: clone_url.map(Into::into),
-        };
-        window.update(|window, cx| {
-            view.update(cx, |this, cx| {
-                this.send_new_workspace_layout(1, command.clone(), window, cx)
-            })
-        });
-        let id = calls(&sent)
+    // What `ask` asks for, answered with `made`.
+    let make = |window: &mut VisualTestContext, made: WorkspaceId, ask: Ask| {
+        window.update(|window, cx| view.update(cx, |this, cx| ask(this, window, cx)));
+        let (id, command) = calls(&sent)
             .into_iter()
-            .find_map(|call| matches!(call.request, Request::Layout(_)).then_some(call.id))
+            .find_map(|call| match call.request {
+                Request::Layout(LayoutRequest::ApplyLayout(command)) => Some((call.id, command)),
+                _ => None,
+            })
             .expect("the Workspace is asked for");
         answered(
             window,
@@ -381,7 +375,7 @@ fn a_new_workspace_opens_on_what_the_setting_says_and_a_clone_on_a_terminal() {
                 outcome: Ok(LayoutApplied {
                     sequence: 0,
                     result: LayoutResult::WorkspaceCreated {
-                        workspace_id,
+                        workspace_id: made,
                         tab_id,
                         pane_id,
                     },
@@ -390,14 +384,42 @@ fn a_new_workspace_opens_on_what_the_setting_says_and_a_clone_on_a_terminal() {
         );
         opens(&sent)
     };
-    assert_eq!(make(window, None), []);
+    let new: Ask = |this, window, cx| {
+        this.send_new_workspace_layout(1, new_directory(None), window, cx);
+    };
+    let clone: Ask = |this, window, cx| {
+        let url = "https://example.com/api.git";
+        this.send_new_workspace_layout(1, new_directory(Some(url)), window, cx);
+    };
+    let worktree: Ask = |this, window, cx| {
+        let parent = this.presented().unwrap().2;
+        this.open_worktree_on(1, parent, empty_root(), window, cx);
+    };
+    let made = WorkspaceId::from_u64(workspace_id.as_u64() + 1_000);
+    let chat = [Opens::Chat(
+        ChatPlace::InsteadOf(pane_id),
+        AgentKind::Claude,
+    )];
+    assert_eq!(make(window, made, new), []);
+    assert_eq!(make(window, made, worktree), []);
     new_tabs_open(window, &view, OpensAs::Chat);
+    assert_eq!(make(window, made, new), chat);
+    assert_eq!(make(window, made, worktree), chat);
     assert_eq!(
-        make(window, None),
-        [Opens::Chat(
-            ChatPlace::InsteadOf(pane_id),
-            AgentKind::Claude
-        )]
+        make(window, workspace_id, worktree),
+        [],
+        "one that is open keeps its shell"
     );
-    assert_eq!(make(window, Some("https://example.com/api.git")), []);
+    assert_eq!(make(window, made, clone), []);
+}
+
+type Ask = fn(&mut Condr, &mut gpui_kit::Window, &mut gpui_kit::Context<Condr>);
+
+fn new_directory(clone_url: Option<&str>) -> LayoutCommand {
+    LayoutCommand::CreateWorkspaceDirectory {
+        parent_directory: empty_root(),
+        directory_name: "api".into(),
+        name: None,
+        clone_url: clone_url.map(Into::into),
+    }
 }

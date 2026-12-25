@@ -81,7 +81,7 @@ Condr 不设用户账号，不收集遥测数据。运行期间仅访问以下�
 
 Server 通过 Condr Cloud（`push.condr.dev`，运行在 Cloudflare Worker 上）向 `authorized-clients.json` 中 `push` 为真的已配对手机推送通知，再由 Condr Cloud 转交 Apple 或 Google。
 
-- **可见内容**：Condr Cloud、Cloudflare、Apple 与 Google 可见 Agent 名称与状态、Workspace、Agent 的 `detail`、终端标题、Server 名称及手机为其设置的名称，以及双方设备公钥，无法看到终端内容。推送为明文，未做端到端加密。
+- **可见内容**：Condr Cloud、Cloudflare、Apple 与 Google 可见 Agent 名称与状态、Workspace、Agent 的 `detail`、终端或对话的标题、Server 名称及手机为其设置的名称，以及双方设备公钥。对话的标题可能是第一条消息开头的文字；终端内容与会话的其余内容均不可见。推送为明文，未做端到端加密。
 - **存储内容**：手机设备公钥与推送令牌、允许向其推送的设备及手机为其设置的名称、最近注册时间。超过 90 天未更新的注册会被清除；Apple 或 Google 报告令牌失效时立即删除。
 - **身份认证**：每次请求均以调用方设备密钥签名，不设用户账号。
 - **关闭方式**：拒绝通知权限的手机不连接 Condr Cloud。在手机上关闭通知即可停止推送；撤销该手机后，当前 Server 也不再向其推送。

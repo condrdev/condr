@@ -155,9 +155,9 @@ pub(super) fn start(
         return Err(CliError::new(
             kind::FOLDER_NOT_TRUSTED,
             format!(
-                "{} was never told to trust this folder, whose hooks and MCP servers would run; its Chat in pane {} waits, and the same command with --trust-folder goes on",
+                "{} was never told to trust this folder, whose hooks and MCP servers would run; its Chat in pane {pane} waits, and `condr agent trust {pane}` goes on",
                 start.kind.label(),
-                start.pane.as_u64()
+                pane = start.pane.as_u64()
             ),
         ));
     }
@@ -335,6 +335,17 @@ pub(super) fn go_on(
     let pane = chat_pane(client, target)?;
     let by = caller(device);
     ask!(client, ContinueChat(ChatActor { pane, by }));
+    Ok(json!({ "ok": true }))
+}
+
+pub(super) fn trust(
+    client: &mut ClientConnection,
+    device: Option<&str>,
+    target: &str,
+) -> Result<Value, CliError> {
+    let pane = chat_pane(client, target)?;
+    let by = caller(device);
+    ask!(client, TrustChatFolder(ChatActor { pane, by }));
     Ok(json!({ "ok": true }))
 }
 

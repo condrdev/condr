@@ -45,7 +45,8 @@ Condr splits the runtime and the graphical interface into two processes. The Ser
 1. Agents supporting the Program Status Protocol query the terminal with `OSC 7501 ; ?`; the Server replies ahead of the terminal emulator's response to the subsequent device-attributes query, after which the Agent writes an OSC 7501 sequence on its PTY on every state transition.
 2. For other Agents, `condr agent hooks install` writes Hooks into the Agent's own configuration. When triggered, the Hook runs `condr agent-hook <agent> <event>`, reading the Agent's JSON payload and writing an OSC 777 sequence back to the controlling terminal.
 3. The Server intercepts both sequences from the PTY stream and updates the Pane's Agent state to Unknown, Idle, Working, Blocked, Done or Error. Once an Agent reports over OSC 7501, its Hooks supply only the session ID needed to resume after a restart. Blocked and Error may carry a `detail` string describing what the Agent is waiting for or why it failed.
-4. An Agent that has never reported remains Unknown. Condr never infers Agent state by parsing screen text.
+4. For an Agent in a Chat, the state comes from the structured protocol between the Server and the Agent's CLI, without Hooks or OSC sequences.
+5. An Agent that has never reported remains Unknown. Condr never infers Agent state by parsing screen text.
 
 Done is the state an Agent reports when a turn finishes. The Server adds a shared seen bit across all windows and phones: a Done state arriving while its Pane has focus, or whose Pane any Client focuses afterward, displays as Idle everywhere, including after restarting the desktop or mobile app.
 
@@ -71,8 +72,8 @@ Running `condr --device <name>` connects directly to a Device recorded in `[[cli
 
 | File | Format | Contents |
 | :--- | :--- | :--- |
-| `condr-server-<id>.snapshot` | Protocol Buffers | Session structure: Workspaces, Tabs, Pane layout and split ratios, working directories, Agent kind and resume session ID, and worktree associations. Contains no terminal scrollback. |
-| `server.sqlite` | SQLite | Tasks, Teams and their runs, and approved repository commands; opened only by the Server |
+| `condr-server-<id>.snapshot` | Protocol Buffers | Session structure: Workspaces, Tabs, Pane layout and split ratios, working directories, Agent kind and resume session ID, the mode, model and effort set in a Chat, and worktree associations. Contains no terminal scrollback. |
+| `server.sqlite` | SQLite | Tasks, Teams and their runs, approved repository commands, and for each open Chat its queued messages, who sent each message and answered each request, and its process. The conversation itself stays in the Agent's own records. Opened only by the Server |
 | `condr-gui.state` | Protocol Buffers | Window position and size, sidebar widths, and per-Device and per-Workspace View state. Read and written only by the window; the Server never accesses it. |
 | `config.toml` | TOML | Shared configuration file for desktop app, Server and CLI. All reads and writes go through `condr_core::{read_config_value, update_config_values}` under a cross-process file lock, preserving formatting. |
 

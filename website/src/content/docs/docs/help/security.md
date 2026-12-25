@@ -81,7 +81,7 @@ Deleting only `device-key` allows the desktop app to generate a new key before t
 
 The Server sends notifications through Condr Cloud (`push.condr.dev`, a Cloudflare Worker) to each paired phone with `push` enabled in `authorized-clients.json`, which then forwards them to Apple or Google.
 
-- **Visible contents**: Condr Cloud, Cloudflare, Apple and Google can see the Agent name and state, Workspace, Agent `detail`, terminal title, Server name and phone-assigned name, and both Device public keys; they cannot see terminal contents. Pushes are plaintext and not end-to-end encrypted.
+- **Visible contents**: Condr Cloud, Cloudflare, Apple and Google can see the Agent name and state, Workspace, Agent `detail`, the title of the terminal or Chat, Server name and phone-assigned name, and both Device public keys. A Chat's title can be the opening words of its first message; terminal contents and the rest of a conversation are not visible. Pushes are plaintext and not end-to-end encrypted.
 - **Stored data**: each phone's Device public key and push token, allowed sender Devices and phone-assigned names, and last registration time. Registrations not refreshed for 90 days are purged; tokens reported invalid by Apple or Google are deleted immediately.
 - **Authentication**: every request is signed with the caller's Device key, with no user accounts.
 - **Disabling**: a phone that declines notification permission never contacts Condr Cloud. Disabling notifications on the phone stops pushes; revoking the phone stops pushes from that Server as well.

@@ -348,8 +348,9 @@ fn wait_for_workspace_of(
 }
 
 #[test]
-fn a_new_worktree_is_a_chat_once_one_is_chosen() {
-    with_stand_in("a_new_worktree_is_a_chat_once_one_is_chosen", |root| {
+fn a_new_worktree_is_what_the_setting_says_or_what_is_chosen() {
+    let name = "a_new_worktree_is_what_the_setting_says_or_what_is_chosen";
+    with_stand_in(name, |root| {
         let _serial_guard = acquire_visual_test_lock();
         let work = root.join("work");
         run_git(&work, ["init", "--initial-branch", "main"]);
@@ -366,9 +367,8 @@ fn a_new_worktree_is_a_chat_once_one_is_chosen() {
             view.presented().is_some() && !connection.model.workspace_git().is_empty()
         })));
         let parent = presented(window, &view).0;
-        // What a new Tab opens as is not what this dialog starts with.
-        new_tabs_open(window, &view, OpensAs::Chat);
-        let create = |window: &mut VisualTestContext, branch: &str, chat: bool| {
+        // It starts with what a new Tab opens as.
+        let create = |window: &mut VisualTestContext, branch: &str, other: Option<&'static str>| {
             window.update(|window, cx| {
                 view.update(cx, |this, cx| {
                     this.prompt_create_worktree_on(1, parent, None, window, cx)
@@ -386,21 +386,36 @@ fn a_new_worktree_is_a_chat_once_one_is_chosen() {
                         .is_some_and(|source| source.fetching.is_none())
             })));
             draw(window);
-            if chat {
-                click(window, "new-worktree-opens-chat");
+            if let Some(other) = other {
+                click(window, other);
             }
             click(window, "dialog-primary-action");
         };
-        create(window, "in-a-terminal", false);
-        wait_for_workspace_of(window, &view, |pane| {
-            pane.is_terminal() && pane.cwd().is_some_and(|cwd| cwd.ends_with("in-a-terminal"))
-        });
-        create(window, "in-a-chat", true);
-        wait_for_workspace_of(window, &view, |pane| {
-            pane.chat().is_some_and(|chat| {
-                chat.agent == AgentKind::Claude && chat.directory.ends_with("in-a-chat")
-            })
-        });
+        let terminal_in = |window: &mut VisualTestContext, name: &'static str| {
+            wait_for_workspace_of(window, &view, |pane| {
+                pane.is_terminal() && pane.cwd().is_some_and(|cwd| cwd.ends_with(name))
+            });
+        };
+        let chat_in = |window: &mut VisualTestContext, name: &'static str| {
+            wait_for_workspace_of(window, &view, |pane| {
+                pane.chat().is_some_and(|chat| {
+                    chat.agent == AgentKind::Claude && chat.directory.ends_with(name)
+                })
+            });
+        };
+        create(window, "a-terminal", None);
+        terminal_in(window, "a-terminal");
+        create(window, "a-chosen-chat", Some("new-worktree-opens-chat"));
+        chat_in(window, "a-chosen-chat");
+        new_tabs_open(window, &view, OpensAs::Chat);
+        create(window, "a-chat", None);
+        chat_in(window, "a-chat");
+        create(
+            window,
+            "a-chosen-terminal",
+            Some("new-worktree-opens-terminal"),
+        );
+        terminal_in(window, "a-chosen-terminal");
     });
 }
 

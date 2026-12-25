@@ -18,7 +18,7 @@ The CLI must be installed and signed in on the Device; Condr installs no CLI and
 
 - **New Tab menu**: click **⌄** beside **+** and choose **Chat**, or press `Cmd + Shift + T` on macOS and `Alt + Shift + T` on Windows and Linux. **Search** has **New chat**.
 - **Beside a Pane**: **Open Chat to the Right** in a Pane's menu starts the Chat in that Pane's directory. Everywhere else a Chat starts in the Workspace's Root Directory.
-- **By default**: under **Settings › Terminal**, set **New tab opens** to **Chat** for **+**, its shortcut and the first Pane of a new Workspace.
+- **By default**: under **Settings › Terminal**, set **New tab opens** to **Chat** for **+**, its shortcut and the first Pane of a new Workspace or worktree.
 - **Worktrees and Tasks**: **Create Worktree** and a Task's **Start** section offer **Terminal** or **Chat**. A Chat started on a Task receives the title and description as its first message.
 
 A new Chat uses the Agent chosen last; choose another at the left below the text field. The first message fixes the Agent.

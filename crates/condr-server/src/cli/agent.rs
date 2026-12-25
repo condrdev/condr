@@ -58,7 +58,8 @@ pub(crate) enum AgentCommand {
         #[arg(long = "until", requires = "wait")]
         until: Vec<String>,
         /// Milliseconds, at most 300000 [default: 120000]
-        #[arg(long, requires = "wait")]
+        // Refused here: a wait the Server refuses comes after the message was sent.
+        #[arg(long, requires = "wait", value_parser = clap::value_parser!(u64).range(..=300_000))]
         timeout: Option<u64>,
     },
     /// Wait for an agent to reach a state; `.agent.chat.paused` says why a Chat's queue
@@ -98,6 +99,9 @@ pub(crate) enum AgentCommand {
     Interrupt { target: String },
     /// Go on after a turn that was cut off or failed, or let a paused queue run
     Continue { target: String },
+    /// Trust the folder a Chat asks about, whose hooks and MCP servers then run, which the
+    /// agent remembers
+    Trust { target: String },
     /// Change a Chat's mode, model or effort, for this Chat alone
     #[command(group = clap::ArgGroup::new("change").required(true).multiple(true))]
     Set {
@@ -386,6 +390,7 @@ pub(super) fn agent(
         }
         AgentCommand::Interrupt { target } => return chat::interrupt(client, device, &target),
         AgentCommand::Continue { target } => return chat::go_on(client, device, &target),
+        AgentCommand::Trust { target } => return chat::trust(client, device, &target),
         AgentCommand::Set {
             target,
             mode,

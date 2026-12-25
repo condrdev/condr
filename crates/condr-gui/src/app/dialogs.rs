@@ -362,15 +362,7 @@ impl Condr {
             t!("dialogs.open_worktree_from", workspace = workspace_name).into_owned(),
             t!("dialogs.open"),
             move |this, root_directory, window, cx| {
-                this.send_presenting_layout_to(
-                    key,
-                    LayoutCommand::OpenWorktree {
-                        parent_workspace_id,
-                        root_directory,
-                    },
-                    window,
-                    cx,
-                );
+                this.open_worktree_on(key, parent_workspace_id, root_directory, window, cx)
             },
             window,
             cx,

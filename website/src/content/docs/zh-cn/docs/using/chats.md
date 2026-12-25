@@ -18,7 +18,7 @@ CLI 需要已在该设备上安装并登录；Condr 不安装 CLI，也不处理
 
 - **新建 Tab 菜单**：点击 **+** 旁的 **⌄** 并选择 **对话**（Chat），或按 `Cmd + Shift + T`（macOS）、`Alt + Shift + T`（Windows 与 Linux）。**搜索**（Search）中也有 **新建对话**（New chat）。
 - **在 Pane 旁边**：Pane 菜单中的 **在右侧打开对话**（Open Chat to the Right）在该 Pane 的目录中开始对话。其他入口均从 Workspace 的根目录开始。
-- **设为默认**：在 **设置 › 终端**（Settings › Terminal）中将 **新建 Tab 时打开**（New tab opens）设为 **对话**，对 **+**、其快捷键以及新 Workspace 的首个 Pane 生效。
+- **设为默认**：在 **设置 › 终端**（Settings › Terminal）中将 **新建 Tab 时打开**（New tab opens）设为 **对话**，对 **+**、其快捷键以及新 Workspace 或新 Worktree 的首个 Pane 生效。
 - **Worktree 与 Task**：**新建 Worktree**（Create Worktree）与 Task 的 **开始**（Start）区域可选择 **终端**（Terminal）或 **对话**。从 Task 开始的对话会以标题与描述作为第一条消息。
 
 新对话使用上次选择的 Agent，可在输入框左下方更换。发出第一条消息后，Agent 不再更改。

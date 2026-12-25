@@ -349,7 +349,11 @@ impl Condr {
             setup_open: false,
             copy_include: None,
             run_setup: None,
-            opens: OpensAs::default(),
+            opens: if self.opens_chat(key) {
+                OpensAs::Chat
+            } else {
+                OpensAs::Terminal
+            },
             _subscriptions: Vec::new(),
         }));
         // Each holds its own form: the dialog's and a Task's can be open together.
@@ -805,7 +809,7 @@ fn label(text: impl Into<SharedString>) -> Div {
         .child(text.into())
 }
 
-/// The dialog's Terminal or Chat, a terminal at first whatever "New tab opens" says.
+/// The dialog's Terminal or Chat, at first what "New tab opens" says.
 fn render_opens_as(condr: &Condr, form: &Rc<RefCell<NewWorktreeForm>>, cx: &App) -> AnyElement {
     let (key, opens) = (form.borrow().key, form.borrow().opens);
     let form = form.clone();

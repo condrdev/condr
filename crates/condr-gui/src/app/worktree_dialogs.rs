@@ -243,17 +243,7 @@ fn render_worktree_list(
                     this.branch_source = None;
                     match open {
                         Some(workspace_id) => this.select_workspace(key, workspace_id, window, cx),
-                        None => {
-                            this.send_presenting_layout_to(
-                                key,
-                                LayoutCommand::OpenWorktree {
-                                    parent_workspace_id,
-                                    root_directory: root,
-                                },
-                                window,
-                                cx,
-                            );
-                        }
+                        None => this.open_worktree_on(key, parent_workspace_id, root, window, cx),
                     }
                 });
             })
@@ -266,6 +256,24 @@ fn render_worktree_list(
 }
 
 impl Condr {
+    /// A worktree that is there already, as a Workspace.
+    pub(super) fn open_worktree_on(
+        &mut self,
+        key: ConnectionKey,
+        parent_workspace_id: WorkspaceId,
+        root_directory: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let command = LayoutCommand::OpenWorktree {
+            parent_workspace_id,
+            root_directory,
+        };
+        if let Some(request) = self.send_presenting_layout_to(key, command, window, cx) {
+            self.new_workspace_asked(key, request);
+        }
+    }
+
     /// What the Server said of a worktree this Client asked for (ADR 0084): what its include
     /// file failed to copy.
     pub(super) fn worktree_ready(&mut self, copy_failures: Vec<String>, cx: &mut Context<Self>) {

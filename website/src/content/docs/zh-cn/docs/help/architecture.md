@@ -45,7 +45,8 @@ Condr 将运行时与图形界面拆分为两个进程。Server 托管终端、A
 1. 支持 Program Status Protocol 的 Agent 先以 `OSC 7501 ; ?` 询问终端；Server 抢在终端模拟器回复紧随其后的设备属性查询之前应答，此后 Agent 每次状态变化都在自身 PTY 上写入 OSC 7501 序列。
 2. 其余 Agent 由 `condr agent hooks install` 将 Hook 写入其配置。触发 Hook 时执行 `condr agent-hook <agent> <event>`，读取 Agent 输出的 JSON 并转为 OSC 777 序列写回当前终端。
 3. Server 从 PTY 输出流拦截上述两种序列，更新对应 Pane 的 Agent 状态为 Unknown、Idle、Working、Blocked、Done 或 Error。Agent 一旦通过 OSC 7501 上报过，其 Hook 仅提供重启后恢复会话所需的会话 ID。Blocked 与 Error 可附带 `detail` 字段，说明等待的原因或失败原因。
-4. 未曾上报的 Agent 状态保持为 Unknown。Condr 不通过解析屏幕文本推断 Agent 状态。
+4. 对话中的 Agent，其状态来自 Server 与 Agent CLI 之间的结构化协议，不经过 Hook 与 OSC 序列。
+5. 未曾上报的 Agent 状态保持为 Unknown。Condr 不通过解析屏幕文本推断 Agent 状态。
 
 Done 是 Agent 在一轮工作结束后上报的状态。Server 额外维护一位所有窗口与手机共用的已读标记：在 Pane 处于焦点时到达的 Done，或此后任意客户端聚焦过该 Pane 的 Done，在所有客户端上均显示为 Idle，重启 GUI 或手机 App 后同样保持。
 
@@ -71,8 +72,8 @@ Done 是 Agent 在一轮工作结束后上报的状态。Server 额外维护一�
 
 | 文件 | 格式 | 内容 |
 | :--- | :--- | :--- |
-| `condr-server-<id>.snapshot` | Protocol Buffers | Session 结构：Workspace、Tab、Pane 布局与比例、工作目录、Agent 类型与会话恢复 ID、Worktree 关联关系。不包含终端历史回滚内容。 |
-| `server.sqlite` | SQLite | Task、Team 及其运行记录、已确认的仓库命令；仅由 Server 打开 |
+| `condr-server-<id>.snapshot` | Protocol Buffers | Session 结构：Workspace、Tab、Pane 布局与比例、工作目录、Agent 类型与会话恢复 ID、在对话中设置的模式、模型与思考强度、Worktree 关联关系。不包含终端历史回滚内容。 |
+| `server.sqlite` | SQLite | Task、Team 及其运行记录、已确认的仓库命令，以及每个打开的对话中排队的消息、各条消息的发送者与各个请求的回答者、所属进程。会话内容仍保存在 Agent 自己的记录中。仅由 Server 打开 |
 | `condr-gui.state` | Protocol Buffers | 窗口位置与尺寸、侧边栏宽度，以及各设备与 Workspace 的视图状态。仅由窗口读写，Server 不访问。 |
 | `config.toml` | TOML | 窗口、Server 与命令行共用的配置文件。所有读写均通过 `condr_core::{read_config_value, update_config_values}` 完成，带跨进程文件锁并保留原有格式。 |
 

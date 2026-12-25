@@ -88,7 +88,7 @@ Read from source on 2026-12-25: paseo (Apache-2.0), T3 Code and Orca (MIT); JetB
 
 **To revisit**: whether to keep the conversation in SQLite after all, once phase one is built and verified, which is before anything merges. Every source already becomes the same Entries, so a change would touch only the loading. Nothing is built for it before then.
 
-**Entries.** Eight kinds: the user's message, an answer, a thought, a tool call, a plan or to-do list, a Request, a marker (compacted, interrupted, failed, model changed), and unknown.
+**Entries.** Eight kinds: the user's message, an answer, a thought, a tool call, a plan or to-do list, a Request, a marker (compacted, interrupted, failed, process lost, mode, model or effort changed, folder trusted, or a notice from the CLI), and unknown.
 
 - An Entry is a common shell, its id, Turn, parent, time, status and a one-line plain summary, around a `oneof` of contents. A new kind is one more member, and an older Client shows its summary.
 - Tool calls are not typed by vendor. Each has a category (read, edit, run, search, subagent and so on), a title, a status, its input, its output and a diff. A subagent's work sits under the tool call that started it.
@@ -104,7 +104,7 @@ Read from source on 2026-12-25: paseo (Apache-2.0), T3 Code and Orca (MIT); JetB
 
 - The id goes to the CLI as it is, Claude's `uuid` and Codex's `clientUserMessageId`. Sending the same id twice queues it once, and after a crash the id tells whether the CLI's record has the message.
 - The text reaches the Agent unchanged. A sender that wants to be known to the Agent writes its name in the text.
-- **The sender** is recorded as a kind (the user, an Agent in a Pane, a Team Member, later a timer), the name it had then, and where it came from (desktop, phone or `condr`). It is taken from `CONDR_PANE_ID`, as a Team message's is, and is not verified, being a record and not a permission. The user's own messages from the desktop and the phone carry no label; any other says who sent it.
+- **The sender** is recorded as a kind (the user, an Agent in a Pane, a Team Member, Condr itself when it asks an Agent to go on, later a timer), the name it had then, and where it came from (desktop, phone or `condr`). It is taken from `CONDR_PANE_ID`, as a Team message's is, and is not verified, being a record and not a permission. The user's own messages from the desktop and the phone carry no label; any other says who sent it.
 - **The queue** is the Server's, one per Chat, in order of arrival, of at most 100 messages; the next is refused with that reason. Every Client sees it and may take a message back until it is delivered. Each queued message is a Turn of its own.
 - **It pauses** after an interrupt, a failed Turn, a lost process or a Server restart, and keeps its messages. A new message from anyone, or Continue, lets it run again, from its front.
 - **Automatic senders queue** by default. Steering is there for those that need it.
@@ -150,7 +150,7 @@ A process ended for being idle changes nothing. After a Server restart a Chat th
 
 ## Folder trust, mode and model
 
-**A Chat asks before it starts in a folder no one trusted.** Claude's structured interface runs such a folder's hooks and MCP servers without asking, while ignoring its allow rules. Codex, started with a writable sandbox, marks the folder trusted by itself. So the Server first reads the CLI's own record of trust, and if there is none the Pane asks "Trust this folder?", says that its hooks and MCP servers will run without asking, and starts nothing until told. Yes is written to the CLI's own record, so the terminal does not ask again: Codex's through its config request, Claude's as `hasTrustDialogAccepted` in `~/.claude.json`, which its documentation lets people set, under the CLI's own lock file and by atomic replacement. Claude keeps it by a repository's main checkout, so its worktrees are not asked about again. Each Agent has its own record, so choosing another in an empty Chat looks there. No closes the Chat. From the CLI it is `folder_not_trusted`, and `--trust-folder` gives the consent; `--trust` already approves a repository's setup (ADR 0084).
+**A Chat asks before it starts in a folder no one trusted.** Claude's structured interface runs such a folder's hooks and MCP servers without asking, while ignoring its allow rules. Codex, started with a writable sandbox, marks the folder trusted by itself. So the Server first reads the CLI's own record of trust, and if there is none the Pane asks "Trust this folder?", says that its hooks and MCP servers will run without asking, and starts nothing in the folder until told: no Claude process, and for Codex, whose app-server is what reads and writes its record, no conversation. Yes is written to the CLI's own record, so the terminal does not ask again: Codex's through its config request, Claude's as `hasTrustDialogAccepted` in `~/.claude.json`, which its documentation lets people set, under the CLI's own lock file and by atomic replacement. Claude keeps it by a repository's main checkout, so its worktrees are not asked about again. Each Agent has its own record, so choosing another in an empty Chat looks there. No closes the Chat. From the CLI it is `folder_not_trusted`, and `--trust-folder`, or `condr agent trust` for a Chat that waits, gives the consent; `--trust` already approves a repository's setup (ADR 0084).
 
 **A new Chat follows the CLI's own settings** for mode, model and effort, as a terminal does, and shows what the CLI then reports. What is changed in a Chat is that Chat's alone, is kept in the Snapshot, is given again whenever its process starts, and goes with it to a terminal. During a Turn, Claude takes a new mode at once, a new model from its next request to the model and a new effort from the next Turn; Codex takes all three from the next Turn. None touches a Request already waiting.
 
@@ -212,7 +212,7 @@ An Agent offers it once the real CLI passes a fixed list: a Turn in the terminal
 **Starting one.**
 
 - **`+` still opens a terminal.** A `⌄` beside it offers Terminal, Chat and, under a line, Past conversations. Search has New Chat, a Pane's menu has Open Chat to the Right, and the key is `Cmd+Shift+T`, or `Alt+Shift+T` on Linux and Windows. The sidebar, the Start Page and First-run setup gain nothing.
-- **"New tab opens"**, Terminal or Chat, is a setting of the GUI, a terminal by default, for `+`, its shortcut and a new Workspace's first Pane. The menu always has both. Clone Repository still opens a terminal, for its `git clone`, and a new worktree whose setup is to run (ADR 0084) has a terminal until it has ended; the Chat asked for then takes that Pane, or does not if the setup failed, as with any Agent.
+- **"New tab opens"**, Terminal or Chat, is a setting of the GUI, a terminal by default, for `+`, its shortcut and a new Workspace's first Pane, a worktree's included, whose dialog starts on it. The menu always has both. Clone Repository still opens a terminal, for its `git clone`, and a new worktree whose setup is to run (ADR 0084) has a terminal until it has ended; the Chat asked for then takes that Pane, or does not if the setup failed, as with any Agent.
 - **An empty Chat** is a title, "Start a chat with Claude Code", and the composer in the middle, with the directory above it when it is not the Root Directory. The Agent is chosen at the left under the composer and is fixed by the first message; the default is the one used last, else the first installed. Agents not installed are greyed; those without a Chat are not listed. A Chat starts in the Root Directory, and Open Chat to the Right in that Pane's.
 - With no supported Agent installed, or on a Device whose Server is too old, the entries are greyed with the reason.
 
@@ -263,6 +263,7 @@ condr agent requests [<target>]
 condr agent answer <target> <request id> --allow | --deny [--reason <text>] | --option <id> | --answers <json>
 condr agent interrupt <target>
 condr agent continue <target>
+condr agent trust <target>                           # the folder a Chat asks about
 condr agent set <target> [--mode <m>] [--model <m>] [--effort <e>]
 condr agent sessions [--workspace <id> | --all] [--kind <agent>] [--search <text>]
 ```

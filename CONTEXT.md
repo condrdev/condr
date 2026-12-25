@@ -177,7 +177,7 @@ The conversation interface a Pane presents to one Agent, which Condr starts and 
 _Avoid_: Thread, Session, Conversation
 
 **Entry**:
-One item of a Chat: a message, an answer, a thought, a tool call, a plan, a Request, a marker (compacted, interrupted, failed, model changed), or one this build does not know, which is shown by a line of plain text and never dropped (ADR 0115).
+One item of a Chat: a message, an answer, a thought, a tool call, a plan, a Request, a marker of what happened between them (compacted, interrupted, model changed), or one this build does not know, which is shown by a line of plain text and never dropped (ADR 0115).
 _Avoid_: event, block
 
 **Turn**:

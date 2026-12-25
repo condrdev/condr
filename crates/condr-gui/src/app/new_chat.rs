@@ -71,8 +71,9 @@ pub(in crate::app) enum NoChat {
 pub(in crate::app) struct DeviceNewChats {
     /// The Server's `Welcome` named `ChatService`'s methods.
     pub(in crate::app) supported: bool,
-    /// The new Workspaces on their way whose first Pane is to be a Chat, by request.
-    workspaces: HashSet<u64>,
+    /// The new Workspaces on their way whose first Pane is to be a Chat, by request, with
+    /// the ones open then: a worktree that is one of them is only shown.
+    workspaces: HashMap<u64, Vec<WorkspaceId>>,
 }
 
 impl DeviceNewChats {
@@ -126,7 +127,7 @@ impl Condr {
 
     /// Whether what follows "New tab opens" opens as a Chat on `key`: a terminal where the
     /// Device can have none.
-    fn opens_chat(&self, key: ConnectionKey) -> bool {
+    pub(in crate::app) fn opens_chat(&self, key: ConnectionKey) -> bool {
         self.new_tab_opens == OpensAs::Chat && self.new_chat_agent(key).is_ok()
     }
 
@@ -213,7 +214,10 @@ impl Condr {
         if self.opens_chat(key)
             && let Some(connection) = self.connection_mut(key)
         {
-            connection.new_chats.workspaces.insert(request);
+            let open = connection.session().map_or_else(Vec::new, |session| {
+                session.workspaces().iter().map(Workspace::id).collect()
+            });
+            connection.new_chats.workspaces.insert(request, open);
         }
     }
 
@@ -223,14 +227,20 @@ impl Condr {
         request: u64,
         outcome: &Result<LayoutApplied, Failure>,
     ) {
-        let asked = self
+        let open = self
             .connection_mut(key)
-            .is_some_and(|connection| connection.new_chats.workspaces.remove(&request));
-        if asked
+            .and_then(|connection| connection.new_chats.workspaces.remove(&request));
+        if let Some(open) = open
             && let Ok(LayoutApplied {
-                result: LayoutResult::WorkspaceCreated { pane_id, .. },
+                result:
+                    LayoutResult::WorkspaceCreated {
+                        workspace_id,
+                        pane_id,
+                        ..
+                    },
                 ..
             }) = outcome
+            && !open.contains(workspace_id)
         {
             self.open_chat(key, ChatPlace::InsteadOf(*pane_id));
         }

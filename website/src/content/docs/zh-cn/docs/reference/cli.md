@@ -326,6 +326,9 @@ condr agent answer <目标> <请求 id> --answers '{"<问题 id>": ["<选项 id 
 condr agent interrupt <目标>
 condr agent continue <目标>
 
+# 信任对话所询问的文件夹，Agent 会记住该选择
+condr agent trust <目标>
+
 # 更改模式、模型或思考强度，仅对该对话生效
 condr agent set <目标> [--mode <模式>] [--model <模型>] [--effort <思考强度>]
 
@@ -333,7 +336,7 @@ condr agent set <目标> [--mode <模式>] [--model <模型>] [--effort <思考�
 condr agent sessions [--workspace <id> | --all] [--kind <种类>] [--search <文字>]
 ```
 
-`pane read` 与 `pane send-*` 用于对话时返回 `pane_not_terminal`。`worktree create --agent` 与 `task start` 同样支持 `--chat`。
+`pane read` 与 `pane send-*` 用于对话时返回 `pane_not_terminal`。`worktree create --agent` 与 `task start` 同样支持 `--chat`，`worktree create --chat` 还支持 `--trust-folder`。
 
 #### Hook 集成
 
@@ -493,9 +496,14 @@ condr device list
 | `pane_not_terminal` | 对对话或查看器 Pane 使用了 `pane read` 或 `pane send-*`；对话请使用 `agent read` 与 `agent prompt` |
 | `agent_not_chat` | 该命令仅适用于对话中的 Agent |
 | `chat_unsupported` | 该 Agent 不支持以对话方式运行 |
-| `folder_not_trusted` | Agent 尚未信任该文件夹；传入 `--trust-folder` 表示同意 |
+| `folder_not_trusted` | Agent 尚未信任该文件夹；传入 `--trust-folder` 表示同意，对话已打开时可运行 `condr agent trust` |
+| `folder_missing` | `--resume` 指定的会话所在的文件夹已不存在；传入 `--here` 可在 Pane 的目录中继续 |
+| `conversation_not_found` | Agent 没有 `--resume` 所指定 ID 的会话 |
 | `conversation_open` | 该会话已在其他 Pane 中打开，`message` 会说明位置 |
 | `queue_full` | 该对话已有 100 条排队的消息 |
+| `cannot_steer` | 在 Agent 空闲时使用了 `--steer`，或该 Agent 不支持在一轮中途接收消息，或消息是命令 |
+| `waits_for_itself` | Agent 对自己所在的对话使用了 `--wait` |
+| `nothing_to_continue` | `agent continue` 没有找到被打断的一轮或暂停的队列 |
 | `request_closed` | 该请求已被回答或撤回 |
 | `agent_timeout` | 在 `agent start`、`agent prompt` 或 `agent wait` 指定的超时时间内未等到目标状态 |
 | `not_authorized` | 本机设备密钥不在目标设备的配对名单中，或配对已撤销 |

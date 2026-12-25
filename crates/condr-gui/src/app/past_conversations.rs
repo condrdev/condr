@@ -224,7 +224,7 @@ impl PastConversations {
     }
 
     fn can_open(&self, row: &PastConversation) -> bool {
-        !row.folder_missing || self.workspace.is_some()
+        row.pane.is_some() || !row.folder_missing || self.workspace.is_some()
     }
 
     /// Moves the selection by a row, around both ends as Kit's own keys do.

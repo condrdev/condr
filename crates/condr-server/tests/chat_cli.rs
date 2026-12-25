@@ -340,6 +340,20 @@ fn a_prompt_to_a_chat_is_a_message_from_the_calling_pane() {
     );
 }
 
+/// The Server refuses such a wait only once the message has gone.
+#[test]
+fn a_prompt_whose_wait_is_too_long_is_never_sent() {
+    let output = Command::new(env!("CARGO_BIN_EXE_condr"))
+        .args(["agent", "prompt", "dev", "Go", "--wait"])
+        .args(["--timeout", "300001"])
+        .env("CONDR_SOCKET_PATH", "/nonexistent/condr.sock")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(said.contains("300000"), "{said}");
+}
+
 /// `--wait` returns the message's own Turn, not the Agent's state.
 #[test]
 fn a_prompt_that_waits_prints_what_came_of_its_message() {
@@ -581,9 +595,9 @@ fn a_chat_is_interrupted_continued_and_changed() {
     let done = |args: &[&str]| {
         let played = ask(args, |call| {
             match call {
-                ChatCall::InterruptChat(_, respond) | ChatCall::ContinueChat(_, respond) => {
-                    respond.ok(())
-                }
+                ChatCall::InterruptChat(_, respond)
+                | ChatCall::ContinueChat(_, respond)
+                | ChatCall::TrustChatFolder(_, respond) => respond.ok(()),
                 ChatCall::SetChat(_, respond) => respond.ok(()),
                 _ => unreachable!(),
             };
@@ -598,6 +612,10 @@ fn a_chat_is_interrupted_continued_and_changed() {
     assert_eq!(
         done(&["agent", "continue", "dev"]),
         ChatRequest::ContinueChat(actor)
+    );
+    assert_eq!(
+        done(&["agent", "trust", "dev"]),
+        ChatRequest::TrustChatFolder(actor)
     );
     let ChatRequest::SetChat(change) =
         done(&["agent", "set", "dev", "--model", "opus", "--effort", "high"])
@@ -734,13 +752,14 @@ fn past_conversations_are_listed_to_the_last_one() {
 }
 
 /// The commands only a Chat takes, on `target`.
-fn only_chats(target: &str) -> [Vec<&str>; 6] {
+fn only_chats(target: &str) -> [Vec<&str>; 7] {
     [
         vec!["agent", "read", target],
         vec!["agent", "requests", target],
         vec!["agent", "answer", target, "r1", "--allow"],
         vec!["agent", "interrupt", target],
         vec!["agent", "continue", target],
+        vec!["agent", "trust", target],
         vec!["agent", "set", target, "--mode", "plan"],
     ]
 }
@@ -787,7 +806,15 @@ fn a_server_without_chats_is_never_asked_for_one() {
             "claude",
             "--chat",
         ],
-        vec!["worktree", "create", "x", "--agent", "claude", "--chat"],
+        vec![
+            "worktree",
+            "create",
+            "x",
+            "--agent",
+            "claude",
+            "--chat",
+            "--trust-folder",
+        ],
     ]);
     for args in commands {
         let played = play(&args, TERMINAL, OLDER, none);

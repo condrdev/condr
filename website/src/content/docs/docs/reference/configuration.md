@@ -366,7 +366,7 @@ Environment variables injected into every Pane are listed in [Agent orchestratio
 | `config.toml` | Config | Shared configuration for desktop app, Server and CLI | All settings revert to defaults and the saved remote Device list is cleared |
 | `device-key` | Data | Device Ed25519 key pair | Next startup generates a new key pair; existing peer Devices must pair again |
 | `authorized-clients.json` | Data | Paired Device list (JSON array, one entry per Device) | Paired Devices are refused on next connection and must pair again |
-| `server.sqlite` | Data | Server database storing Tasks, Teams and their runs, and approved repository commands | Remove only while the Server is stopped; removing it loses those records |
+| `server.sqlite` | Data | Server database storing Tasks, Teams and their runs, approved repository commands, and the messages queued in Chats | Remove only while the Server is stopped; removing it loses those records |
 | `updates/` | Data | Downloaded update packages (macOS and Windows only) | Downloaded again on the next update check |
 | `condr-server-<id>.snapshot` | State | Session Snapshot (Workspace, Tab and Pane layout) | Remove only while the Server is stopped; next startup discards Session layout (disk files and worktrees remain) |
 | `condr-gui.state` | State | Window position and size, sidebar widths and per-Workspace View state | Window resets to default size and layout |

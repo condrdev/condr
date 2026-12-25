@@ -26,6 +26,10 @@ pub(crate) enum WorktreeCommand {
         /// The Agent in a Chat, with --prompt as its first message
         #[arg(long, requires = "agent")]
         chat: bool,
+        /// Consent to the hooks and MCP servers the worktree brings, which the Agent then
+        /// remembers
+        #[arg(long, requires = "chat")]
+        trust_folder: bool,
         /// The Agent's first prompt; `-` reads it from stdin
         #[arg(long, value_name = "TEXT", requires = "agent")]
         prompt: Option<String>,
@@ -94,6 +98,7 @@ fn worktree(
             chat,
             prompt,
             trust,
+            trust_folder,
             focus,
         } => {
             // Before the worktree is made: what the Agent could not start with leaves none.
@@ -191,7 +196,7 @@ fn worktree(
                         kind: kind.id().to_owned(),
                         pane: pane.as_u64(),
                         chat,
-                        trust_folder: false,
+                        trust_folder,
                         resume: None,
                         here: false,
                         timeout: 30_000,

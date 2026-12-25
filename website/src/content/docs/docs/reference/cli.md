@@ -328,6 +328,9 @@ condr agent answer <target> <request id> --answers '{"<question id>": ["<option 
 condr agent interrupt <target>
 condr agent continue <target>
 
+# Trust the folder a Chat asks about, which the Agent remembers
+condr agent trust <target>
+
 # Change the mode, model or effort of this Chat only
 condr agent set <target> [--mode <mode>] [--model <model>] [--effort <effort>]
 
@@ -335,7 +338,7 @@ condr agent set <target> [--mode <mode>] [--model <model>] [--effort <effort>]
 condr agent sessions [--workspace <id> | --all] [--kind <kind>] [--search <text>]
 ```
 
-`pane read` and `pane send-*` return `pane_not_terminal` for a Chat. `worktree create --agent` and `task start` also accept `--chat`.
+`pane read` and `pane send-*` return `pane_not_terminal` for a Chat. `worktree create --agent` and `task start` also accept `--chat`, and `worktree create --chat` accepts `--trust-folder`.
 
 #### Hook integration
 
@@ -496,9 +499,14 @@ Scripts can branch on `error.code`. Error codes from the Server match the `Failu
 | `pane_not_terminal` | `pane read` or `pane send-*` was used on a Chat or a viewer Pane; use `agent read` and `agent prompt` for a Chat |
 | `agent_not_chat` | The command works only for an Agent in a Chat |
 | `chat_unsupported` | The Agent cannot run in a Chat |
-| `folder_not_trusted` | The Agent does not trust the folder yet; pass `--trust-folder` to consent |
+| `folder_not_trusted` | The Agent does not trust the folder yet; pass `--trust-folder` to consent, or run `condr agent trust` for a Chat that is already open |
+| `folder_missing` | The folder of the conversation passed to `--resume` no longer exists; pass `--here` to continue in the Pane's directory |
+| `conversation_not_found` | The Agent has no conversation with the ID passed to `--resume` |
 | `conversation_open` | The conversation is already open in another Pane; `message` says which |
 | `queue_full` | The Chat already holds 100 queued messages |
+| `cannot_steer` | `--steer` was used while the Agent is idle, for an Agent that cannot take a message mid-turn, or for a command |
+| `waits_for_itself` | An Agent used `--wait` on its own Chat |
+| `nothing_to_continue` | `agent continue` found no turn that was cut off and no paused queue |
 | `request_closed` | The request was answered already or withdrawn |
 | `agent_timeout` | Target state was not reached within the timeout for `agent start`, `agent prompt` or `agent wait` |
 | `not_authorized` | Local Device key is not in the target Device's paired list, or pairing was revoked |

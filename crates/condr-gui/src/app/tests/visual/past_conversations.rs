@@ -253,7 +253,14 @@ fn a_conversation_that_is_open_is_shown_where_it_is() {
         })
     });
     draw(window);
-    open_dialog(window);
+    // Without a Workspace, where one whose folder is gone has nowhere else to open.
+    window.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.open_past_conversations(1, None, window, cx)
+        })
+    });
+    window.run_until_parked();
+    draw(window);
     let question = asked(&sent);
     let mut rows = conversations(0..1);
     rows[0].pane = Some(pane);

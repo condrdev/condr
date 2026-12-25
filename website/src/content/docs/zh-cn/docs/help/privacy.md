@@ -16,7 +16,7 @@ Condr 没有账号，也没有统计分析。桌面端、Server 与手机端均�
 - **Peer-to-peer 中继与 DNS**（`relay.condr.dev`、`la.relay.condr.dev`、`dns.condr.dev`）：仅用于 Peer-to-peer 连接。中继无法读取传输流量；但当中继处在连接路径上时，可获知通信双方的设备标识、连接时间以及来源 IP 地址。中继不在磁盘上存储任何内容。详见 [安全模型](/zh-cn/docs/help/security/)。
 - **Condr Cloud**（`push.condr.dev`，运行在 Cloudflare Workers 上）：负责向手机端送达通知，并查找正在显示配对码的电脑。当 Agent 完成、出错或需要用户处理时，用户的 Server 会请求 Condr Cloud 推送，Condr Cloud 再转交 Apple（Android 上为 Google）。
   - **存储内容**：对每台允许通知的手机，保存其设备标识、推送令牌、允许向其推送的设备及用户在 App 中为它们设置的名称，以及最近一次注册时间。不保存任何通知。超过 90 天未更新的注册会被删除；Apple 或 Google 报告令牌失效时，该令牌立即删除。
-  - **推送中可见的内容**：Condr Cloud、运行它的 Cloudflare、Apple 与 Google 可见 Agent 的名称与状态、Workspace、Agent 给出的简短说明（如有）、终端标题、Server 的名称及用户在 App 中为它设置的名称，以及双方的设备标识，无法看到终端内容。推送为明文，未做端到端加密。
+  - **推送中可见的内容**：Condr Cloud、运行它的 Cloudflare、Apple 与 Google 可见 Agent 的名称与状态、Workspace、Agent 给出的简短说明（如有）、终端或对话的标题、Server 的名称及用户在 App 中为它设置的名称，以及双方的设备标识。对话的标题可能是第一条消息开头的文字。终端内容与会话的其余内容均不可见。推送为明文，未做端到端加密。
   - **无账号**：每个请求均使用设备密钥签名。
   - **配对码**：开启 Peer-to-peer 的电脑显示配对码时，Condr Cloud 会保存配对码的前 4 位及该电脑的设备标识，最长 10 分钟，以便输入配对码的设备找到它。Condr Cloud 无法看到配对码的其余部分。仅开启 Direct 的电脑不登记任何内容。
 - **更新检查**：桌面端每 5 小时读取一次 `https://condr.dev/version.txt`（跟随 `nightly` 通道时查询 GitHub API），以确认是否有新版本；在 macOS 与 Windows 上，随后会从 GitHub 下载新版本的安装包。这些请求不会携带任何能够识别用户个人或当前安装实例的信息。可在 **设置 › 关于**（Settings › About）关闭自动检查。

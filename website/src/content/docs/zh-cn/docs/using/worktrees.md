@@ -14,6 +14,7 @@ description: Managed Worktree 的创建、环境准备与移除，运行配置�
 - **远程分支获取**：对话框打开时，Condr 在后台于仓库所在设备上运行 `git fetch`，使用该设备上用户自己的密钥、凭据与代理配置。获取失败时，起点下方会显示原因，远程分支保持上次获取的状态。
 - **名称**（Name）：Worktree 的文件夹名称。默认将分支名中的 `/` 替换为 `-`，可手动修改。
 - **位置**（Location）：Worktree 的存放目录。默认为仓库旁的 `<仓库名>.worktrees`，可通过 Server 配置项 `worktree_root` 修改。Condr 会记住每个仓库上次选择的位置。
+- **打开为**（Opens as）：终端或[对话](/zh-cn/docs/using/chats/)，默认与 **新建 Tab 时打开**（New tab opens）的设置一致。需要运行 **Setup** 时，对话在其成功后打开。
 
 点击 **创建并打开 Worktree**（Create and Open Worktree）后，新 Worktree 会作为独立 Workspace 打开并列在仓库下方。
 

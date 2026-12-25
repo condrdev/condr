@@ -14,6 +14,7 @@ Right-click a repository's Workspace in the sidebar and select **Create Worktree
 - **Remote branch fetching**: while the dialog is open, Condr runs `git fetch` in the background on the Device holding the repository, using the user's own keys, credentials, and proxy settings on that Device. If fetching fails, the reason appears beneath **From** and remote branches remain as last fetched.
 - **Name**: the Worktree's folder name. Defaults to the branch name with `/` replaced by `-`, and can be edited manually.
 - **Location**: the parent directory for the Worktree. Defaults to `<repository>.worktrees` beside the repository and can be configured via `worktree_root` in the Server configuration. Condr remembers the last location chosen for each repository.
+- **Opens as**: a terminal or a [Chat](/docs/using/chats/). Starts on what **New tab opens** is set to. With **Setup** to run, the Chat opens once it has succeeded.
 
 Clicking **Create and Open Worktree** opens the new Worktree as its own Workspace beneath the parent repository.
 

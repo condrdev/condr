@@ -32,7 +32,10 @@ pub(super) fn conversations(codex: &Codex, folder: Option<&Path>) -> Result<Vec<
     });
     let mut found = Vec::new();
     let mut process = Process::start(codex)?;
-    let params = json!({ "sortKey": "updated_at", "sortDirection": "desc", "archived": false });
+    // Without the empty list Codex leaves out what other providers than today's answered.
+    let params = json!({
+        "sortKey": "updated_at", "sortDirection": "desc", "archived": false, "modelProviders": [],
+    });
     process.pages("thread/list", params, |thread| {
         let thread: Thread = wire::read(thread);
         let folder = PathBuf::from(&thread.cwd);
