@@ -20,14 +20,44 @@ Never guess a state from the screen (ADR 0014). If the hooks cannot tell the mai
 2. **The identity.** Add the module to `agent/mod.rs`, a value to `AgentKind`, `AgentKind::ALL` and `spec()`, and an `AGENT_KIND_<ID>` after the last value in `proto/condr/v1/session.proto`. The compiler names each `match` that misses it. An older peer reads the new value as `OTHER` (ADR 0028).
 3. **What only this agent needs.** Put it in its module: a field when a value says it (`question_tool`, `prompt_ids`, `reply`), a function when it takes logic (`adjust`, `enable`). A new hook format goes into `agent/hooks.rs` only when no existing one fits.
 4. **The mark.** Add `assets/agents/<id>.svg`, recolored to `currentColor`, with its line in `assets/agents/NOTICE`, then add it to `CONDR_ICON_PATHS` and the `load` match in `crates/condr-gui/src/assets.rs`. Run `cargo xtask licenses` so the Settings › Licenses page, `crates/condr-gui/assets/licenses.md`, carries the new NOTICE line.
-5. **The snapshot.** Run `CONDR_UPDATE_SNAPSHOTS=1 cargo test -p condr-core --test agent_hooks every_agent_installs_exactly_its_snapshot` and review every file it writes under `crates/condr-core/tests/hook_snapshots/<id>/`. A fully supported agent must write at least one file; a recognized-only agent writes none.
-6. **The documentation.** Add the agent to its level on the website's Agents page (`website/src/content/docs/zh-cn/docs/using/agents.md` first, then the English page), to the `--kind` list in both CLI references, and to the `agents` list on the home page, `website/src/pages/index.astro`. If its `reports_at_startup` is `false`, add it to the Agents the troubleshooting page names as sending no state before their first prompt, in both languages. Record the CLI version, the hook schema it was built against, and which platforms have run a real session through the whole chain in `docs/research/additional-agent-hooks.md`.
+5. **The Chat.** Set `chat` to `ChatInterface::None` with the reason, which people read. An Agent that speaks a structured protocol gets its Chat afterwards, below.
+6. **The snapshot.** Run `CONDR_UPDATE_SNAPSHOTS=1 cargo test -p condr-core --test agent_hooks every_agent_installs_exactly_its_snapshot` and review every file it writes under `crates/condr-core/tests/hook_snapshots/<id>/`. A fully supported agent must write at least one file; a recognized-only agent writes none.
+7. **The documentation.** Add the agent to its level on the website's Agents page (`website/src/content/docs/zh-cn/docs/using/agents.md` first, then the English page), to the `--kind` list in both CLI references, and to the `agents` list on the home page, `website/src/pages/index.astro`. If its `reports_at_startup` is `false`, add it to the Agents the troubleshooting page names as sending no state before their first prompt, in both languages. Record the CLI version, the hook schema it was built against, and which platforms have run a real session through the whole chain in `docs/research/additional-agent-hooks.md`.
+
+## Its Chat
+
+An Agent's `chat` says how Condr starts it for a Chat (ADR 0115): the protocol, the arguments, the oldest version tested, and whether a conversation switches between a Chat and a terminal. Claude Code and Codex have adapters of their own; every other Agent goes through the Agent Client Protocol, `crates/condr-server/src/server/chats/acp.rs`, which names no Agent. What one does beside the specification is data in its `AcpSpec`; write a field for a difference you saw in a recording, never for one you expect.
+
+It opens to people once the real CLI passes **the opening list**, with a fake model and without an account:
+
+1. a streamed answer
+2. a permission allowed, and one denied
+3. an interrupt
+4. a question, where it has them
+5. the conversation goes on after a Server restart
+
+To get there:
+
+- Give the CLI a class in `script/chat-e2e/chat_e2e.py` with its configuration for the fake model, a home of its own and nothing of the person's, and its tool calls a script in `fake_model.py`. Look for a base URL or a model provider in its documentation before you call it impossible: Antigravity CLI has one. A CLI that cannot be pointed at a fake model stays `None`, with that as the reason.
+- `chat_e2e.py record <cli>` writes its recordings, `crates/condr-server/tests/chat_recordings/README.md` says how to read them. Add it to the stand-in's `Cli` in `crates/condr-server/tests/fake_agent/bin.rs`, and to the replays in `chats/acp/tests/scenarios.rs`: each recording is played live and loaded again, and both are compared.
+- `cargo test -p condr-server --features fake-agent --test chats` then runs a real Server's tests on it, the list among them.
+- Say in the spec which version was tested, as `oldest`. Try older ones when people have them, and name the first that passes.
+
+An Agent whose Chat may say `switches` also passes **the switching list**, on one Unix and on Windows:
+
+1. a Turn in the terminal is remembered in the Chat
+2. a Turn there and back in the terminal leaves both
+3. after each switch the old process and its children are gone
+4. a switch that fails halfway leaves the conversation intact
+
+Set `switches: true` in your checkout and run `chat_e2e.py switch <cli>`: with the CLI's hooks installed and a server of its own for it to start, a real Condr Server goes back and forth in one Pane. It runs on macOS and Linux; on Windows go through the list by hand. An Agent that fails has a Chat without the switch.
+
+Record what was tested, and what was found, in [chat-agents.md](../research/chat-agents.md), and add the Agent to the table on the website's Chats page, `website/src/content/docs/docs/using/chats.md` and its `zh-cn` twin.
 
 ## Check it
 
 - `cargo test -p condr-core` covers the spec table, process recognition and the snapshots.
 - `cargo test -p condr-gui` covers the mark: its asset test fails when `CONDR_ICON_PATHS` or the `load` match misses it.
 - `script/agent-e2e/run.sh <id>` runs the CLI through a real Session in a throwaway Docker container, on the model the host's Codex config names, and nothing touches the host: hooks, `agent start`, a turn watched from `Working` to `Idle`, the session ID, `agent prompt --wait`, resuming after `server restart`, and a permission prompt. `CONDR_VERSION=local` tests this checkout, built for Linux in a throwaway Rust container; otherwise it tests a release, nightly unless `CONDR_VERSION` names another. A new agent needs its install line in `script/agent-e2e/Dockerfile` and its model configuration in `e2e.py`'s `PROFILES`; its report row goes into `docs/research/additional-agent-hooks.md`.
-- An Agent whose Chat may say `switches` passes this list first, with the real CLI on a fake model (ADR 0115): a Turn in the terminal is remembered in the Chat; a Turn there and back in the terminal leaves both; after each switch the old process and its children are gone; a switch that fails halfway leaves the conversation intact. `script/chat-e2e/chat_e2e.py switch <id>` runs it for Claude Code and Codex, on macOS and Linux.
 - Run one real session in a Condr Pane: install the hooks from Settings, start the CLI, submit a prompt, and watch the sidebar go from `Working` to `Idle`. On Windows, the shell that runs the hook command decides whether a quoted path needs PowerShell's call operator, so check the hooks run there too when the CLI uses PowerShell.
 - A gap in real-session coverage is a known limitation to record, not a reason to change the agent's level.
