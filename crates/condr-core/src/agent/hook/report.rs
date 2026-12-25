@@ -130,7 +130,7 @@ impl Ancestors {
 }
 
 #[cfg(unix)]
-fn open_controlling_terminal(pane_process: Option<u32>) -> Option<File> {
+pub(super) fn open_controlling_terminal(pane_process: Option<u32>) -> Option<File> {
     if let Ok(tty) = File::options().write(true).open("/dev/tty") {
         return Some(tty);
     }
@@ -143,8 +143,6 @@ fn open_controlling_terminal(pane_process: Option<u32>) -> Option<File> {
     {
         return Some(terminal);
     }
-    #[cfg(not(target_os = "linux"))]
-    let _ = pane_process;
     // Without a controlling terminal of our own, the nearest ancestor that has one is
     // the agent, or the shell it runs in.
     let mut pid = std::os::unix::process::parent_id();
@@ -166,6 +164,11 @@ fn open_controlling_terminal(pane_process: Option<u32>) -> Option<File> {
         if !tty.is_empty() && tty != "?" && tty != "??" {
             return File::options().write(true).open(format!("/dev/{tty}")).ok();
         }
+        // Past the Pane's own process sits the Server: the terminal it runs in, if any,
+        // is not the Pane's. A Chat's process has none (ADR 0115).
+        if pane_process == Some(pid) {
+            break;
+        }
         pid = parent;
     }
     None
@@ -173,7 +176,7 @@ fn open_controlling_terminal(pane_process: Option<u32>) -> Option<File> {
 
 #[cfg(windows)]
 #[allow(unsafe_code)] // Win32 console attach; the only way to reach an ancestor's ConPTY.
-fn open_controlling_terminal(pane_process: Option<u32>) -> Option<File> {
+pub(super) fn open_controlling_terminal(pane_process: Option<u32>) -> Option<File> {
     use windows_sys::Win32::System::Console::{AttachConsole, FreeConsole};
 
     // The Pane's process sits on the ConPTY. The inherited console need not be: Claude
@@ -209,6 +212,10 @@ fn open_controlling_terminal(pane_process: Option<u32>) -> Option<File> {
         };
         if attached && let Some(out) = open_console_out() {
             return Some(out);
+        }
+        // The Server's console, past the Pane's own process, is not the Pane's.
+        if pane_process == Some(parent.as_u32()) {
+            return None;
         }
         pid = parent;
     }

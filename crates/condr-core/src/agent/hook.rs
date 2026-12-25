@@ -363,4 +363,49 @@ exit "$status"
         }
         std::fs::remove_dir_all(root).unwrap();
     }
+
+    /// The two processes of the test below: an agent in a session without a terminal, as a
+    /// Chat's is, and the hook it runs.
+    #[cfg(unix)]
+    #[test]
+    #[ignore = "invoked by the terminal-bound regression below"]
+    fn detached_agent_fixture() {
+        if std::env::var_os("CONDR_HOOK_TEST_AGENT").is_none() {
+            let pane_process = std::os::unix::process::parent_id();
+            assert!(report::open_controlling_terminal(Some(pane_process)).is_none());
+            return;
+        }
+        nix::unistd::setsid().unwrap();
+        let hook = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "agent::hook::tests::detached_agent_fixture"])
+            .args(["--ignored", "--nocapture"])
+            .env_remove("CONDR_HOOK_TEST_AGENT")
+            .status()
+            .unwrap();
+        assert!(hook.success());
+    }
+
+    /// A hook of a Pane with no terminal of its own finds none, though the Server above it
+    /// runs in one (ADR 0115).
+    #[cfg(unix)]
+    #[test]
+    fn a_hook_does_not_climb_past_the_panes_own_process() {
+        let pty = portable_pty::native_pty_system()
+            .openpty(portable_pty::PtySize::default())
+            .unwrap();
+        let mut server = portable_pty::CommandBuilder::new("/bin/bash");
+        server.args([
+            "-c",
+            r#""$0" --exact agent::hook::tests::detached_agent_fixture --ignored --nocapture; exit $?"#,
+        ]);
+        server.arg(std::env::current_exe().unwrap());
+        server.env("CONDR_HOOK_TEST_AGENT", "1");
+        let mut server = pty.slave.spawn_command(server).unwrap();
+        drop(pty.slave);
+        let mut output = String::new();
+        // A PTY whose last writer left may end in an error instead of an end.
+        let _ =
+            std::io::Read::read_to_string(&mut pty.master.try_clone_reader().unwrap(), &mut output);
+        assert!(server.wait().unwrap().success(), "{output}");
+    }
 }
