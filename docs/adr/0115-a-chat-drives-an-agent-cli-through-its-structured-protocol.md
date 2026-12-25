@@ -102,7 +102,7 @@ Read from source on 2026-12-25: paseo (Apache-2.0), T3 Code and Orca (MIT); JetB
 
 **One way in.** A message carries its sender, an id its sender made, its content, and whether it queues or steers. The Server answers refused with a reason, queued or delivered, and a sender may then wait for that message's Turn to end and receive the outcome and the answer.
 
-- The id goes to the CLI as it is, Claude's `uuid` and Codex's `clientUserMessageId`. Sending the same id twice queues it once, and after a crash the id tells whether the CLI's record has the message.
+- The id goes to the CLI as it is, Claude's `uuid` and Codex's `clientUserMessageId`. Sending the same id twice queues it once, after a restart and `/clear` too, which keeps the last 1000 ids, and after a crash the id tells whether the CLI's record has the message.
 - The text reaches the Agent unchanged. A sender that wants to be known to the Agent writes its name in the text.
 - **The sender** is recorded as a kind (the user, an Agent in a Pane, a Team Member, Condr itself when it asks an Agent to go on, later a timer), the name it had then, and where it came from (desktop, phone or `condr`). It is taken from `CONDR_PANE_ID`, as a Team message's is, and is not verified, being a record and not a permission. The user's own messages from the desktop and the phone carry no label; any other says who sent it.
 - **The queue** is the Server's, one per Chat, in order of arrival, of at most 100 messages; the next is refused with that reason. Every Client sees it and may take a message back until it is delivered. Each queued message is a Turn of its own.

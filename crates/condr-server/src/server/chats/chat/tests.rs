@@ -541,7 +541,52 @@ fn clear_starts_a_conversation_of_its_own_after_the_turn_and_keeps_the_queue() {
     rig.start();
     rig.say(json!({"type": "ready"}));
     assert_eq!(rig.given(), ["one", "fresh"]);
-    assert!(!rig.rows.contains_key(&MessageId::from_u128(1)));
+}
+
+#[test]
+fn a_message_id_stays_taken_after_clear_and_a_restart() {
+    let mut rig = Rig::running();
+    rig.send(1, "one").unwrap();
+    rig.begin(1);
+    rig.finish(1, "completed");
+    rig.send(2, "/model opus").unwrap();
+    rig.send(3, "/clear").unwrap();
+    rig.chat.ended(rig.chat.generation());
+    rig.start();
+    rig.say(json!({"type": "ready"}));
+    let again = |rig: &mut Rig| {
+        for (id, text) in [(1, "one"), (2, "/model haiku"), (3, "/clear")] {
+            rig.send(id, text).unwrap();
+            let sent = rig.chat.sent(MessageId::from_u128(id)).unwrap();
+            assert_eq!(sent.unwrap(), ChatSent::Delivered);
+        }
+    };
+    again(&mut rig);
+    assert_eq!(rig.given(), ["one"]);
+    assert_eq!(rig.chat.content().model.as_deref(), Some("opus"));
+    assert_eq!(rig.ends, 1);
+
+    let mut rows: Vec<_> = rig.rows.into_iter().collect();
+    rows.sort_by_key(|(_, row)| row.position);
+    assert!(rows.iter().all(|(_, row)| row.parts.is_none()));
+    let mut rig = Rig::new(None);
+    rig.chat.restore(None, rows, Vec::new(), false);
+    again(&mut rig);
+    assert_eq!(rig.chat.content().model, None);
+    assert!(rig.jobs.is_empty());
+}
+
+#[test]
+fn so_many_ids_outlive_their_conversation() {
+    let mut rig = Rig::running();
+    for id in 0..KEPT_IDS as u128 + 5 {
+        rig.send(id, "/model opus").unwrap();
+    }
+    rig.send(10_000, "/clear").unwrap();
+    assert_eq!(rig.rows.len(), KEPT_IDS);
+    let known = |rig: &Rig, id| rig.chat.sent(MessageId::from_u128(id)).unwrap().is_ok();
+    assert!(!known(&rig, 5));
+    assert!(known(&rig, 6) && known(&rig, 10_000), "the last ones");
 }
 
 #[test]

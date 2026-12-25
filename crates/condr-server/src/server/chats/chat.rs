@@ -31,6 +31,8 @@ const QUIET: Duration = Duration::from_secs(15);
 const IDLE_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 /// How many commands Condr carried out itself a wait may still ask about.
 const KEPT_DONE: usize = 100;
+/// How many messages' ids `/clear` keeps, for one that is sent again.
+const KEPT_IDS: usize = 1000;
 /// What `Blocked` says of the oldest Request, leaving room for how many more there are.
 const DETAIL_BYTES: usize = 160;
 /// How much of whole Requests one answer carries; a frame holds 2 MiB.
@@ -217,6 +219,9 @@ pub(super) struct Chat {
     pub(super) now: Now,
     pub(super) talk: Talk,
     actors: Actors,
+    /// The messages delivered or carried out, oldest first, of conversations before this one
+    /// too: no id is taken twice.
+    taken: VecDeque<MessageId>,
     /// The conversation that goes on with the next process; none before the first message.
     session: Option<String>,
     /// The CLI's, else the first message's opening.
@@ -290,6 +295,7 @@ impl Chat {
             now,
             talk: Talk::new(now.clock),
             actors: Actors::default(),
+            taken: VecDeque::new(),
             session: content.session_id.clone(),
             title: content.title.clone(),
             mode: changed(&content.mode),
@@ -349,8 +355,10 @@ impl Chat {
         }
         for (id, row) in messages {
             self.next_position = self.next_position.max(row.position + 1);
+            if row.state != MessageState::Queued {
+                self.remember(id, row.sender.clone());
+            }
             let Some(parts) = row.parts else {
-                self.actors.senders.insert(id, row.sender);
                 continue;
             };
             let message = Queued {
@@ -368,7 +376,6 @@ impl Chat {
                 MessageState::Queued => self.enqueue(message),
                 MessageState::Unconfirmed => self.unconfirmed.push(message),
                 MessageState::Sent | MessageState::Delivered => {
-                    self.actors.senders.insert(id, message.sender.clone());
                     let turn = self.began(id);
                     if self.cut.is_none() {
                         self.cut_by_restart(TurnId::new(id.to_string()), Some(id));
@@ -387,11 +394,6 @@ impl Chat {
         }
         if self.cut.is_some() || !self.queue.is_empty() || team_waits {
             self.pause = Some(PauseReason::ServerRestarted);
-        }
-        for message in &self.unconfirmed {
-            self.actors
-                .senders
-                .insert(message.id, message.sender.clone());
         }
         self.show_unconfirmed();
         // The Server stopped before it could keep which conversation that is.
@@ -1638,7 +1640,13 @@ impl Chat {
         self.queue.iter().any(|queued| queued.id == id)
             || self.caught.iter().any(|caught| caught.message.id == id)
             || self.actors.senders.contains_key(&id)
-            || self.done.iter().any(|turn| turn.message == Some(id))
+    }
+
+    /// Keeps who sent the message, and with that its id.
+    fn remember(&mut self, id: MessageId, sender: Sender) {
+        if self.actors.senders.insert(id, sender).is_none() {
+            self.taken.push_back(id);
+        }
     }
 
     fn is_gone(&self) -> bool {
@@ -2007,19 +2015,24 @@ impl Chat {
     /// `/clear`: the conversation goes, the Pane, its Agent and its queue stay.
     fn clear(&mut self) {
         let mut dropped = Vec::new();
-        for message in std::mem::take(&mut self.unconfirmed) {
+        let caught = std::mem::take(&mut self.caught).into_iter();
+        for message in std::mem::take(&mut self.unconfirmed)
+            .into_iter()
+            .chain(caught.map(|caught| caught.message))
+        {
             dropped.extend(image_ids(&message.parts));
-        }
-        for caught in std::mem::take(&mut self.caught) {
-            dropped.extend(image_ids(&caught.message.parts));
-            self.effects
-                .push(Effect::Keep(Keep::Message(caught.message.id, None)));
+            self.keep(&message, MessageState::Delivered);
         }
         if !dropped.is_empty() {
             self.effects.push(Effect::DropImages(dropped));
         }
-        for id in std::mem::take(&mut self.actors.senders).into_keys() {
-            self.effects.push(Effect::Keep(Keep::Message(id, None)));
+        let over = self.taken.len().saturating_sub(KEPT_IDS);
+        for id in self.taken.drain(..over) {
+            // One that came back to the queue is still to go.
+            if !self.queue.iter().any(|queued| queued.id == id) {
+                self.actors.senders.remove(&id);
+                self.effects.push(Effect::Keep(Keep::Message(id, None)));
+            }
         }
         for id in std::mem::take(&mut self.actors.answers).into_keys() {
             self.effects.push(Effect::Keep(Keep::Answer(id, None)));
@@ -2285,8 +2298,8 @@ impl Chat {
             .expect("the front was just looked at");
         self.queue_changed = true;
         self.loud = true;
-        self.effects
-            .push(Effect::Keep(Keep::Message(message.id, None)));
+        self.remember(message.id, message.sender.clone());
+        self.keep(&message, MessageState::Delivered);
         let settings = match command {
             Command::Clear => {
                 self.clear();
@@ -2340,9 +2353,7 @@ impl Chat {
             self.title = Some(entry.summary.clone());
         }
         self.talk.conversation.put(entry);
-        self.actors
-            .senders
-            .insert(message.id, message.sender.clone());
+        self.remember(message.id, message.sender.clone());
         if self.session.is_none() {
             self.session.clone_from(&self.talk.session);
         }
