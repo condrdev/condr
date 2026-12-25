@@ -300,8 +300,8 @@ impl Condr {
             // It came up after all, or the person started one.
             SwitchState::Failed(_) if connection.model.agents().contains_key(&pane) => return None,
             SwitchState::Failed(message) => {
-                let title = t!("chat.problem.start_failed", agent = agent).into_owned();
-                problem_box(title, Some(message.clone()), Tone::Danger, cx)
+                let title = t!("chat.problem.start_failed", agent = agent);
+                problem_box("agent-switch", title, Some(message.clone()), Tone::Danger, cx)
                     .debug_selector(|| "agent-switch-failed".into())
                     .child(button(
                         "agent-switch-back",

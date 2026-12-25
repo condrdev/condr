@@ -19,7 +19,9 @@ use condr_core::protocol::{
     encode_chat_request,
 };
 use gpui_kit::base::TextSelection;
-use gpui_kit::{ExternalPaths, FileDropEvent, Focusable as _};
+use gpui_kit::{
+    ExternalPaths, FileDropEvent, Focusable as _, KeyDownEvent, KeyUpEvent, Keystroke,
+};
 use std::sync::mpsc::Receiver;
 
 /// The Pane of a new Workspace as a Chat that holds `sample`, with the keyboard.
@@ -389,7 +391,7 @@ fn a_request_that_came_cut_is_allowed_only_once_it_is_whole() {
         "the rest is asked for"
     );
 
-    click(window, "chat-option-allow");
+    click(window, "chat-option-e1-allow");
     assert_eq!(answers(&received), []);
 
     let EntryContent::Request(mut whole) = sample.entries[0].content.clone() else {
@@ -410,8 +412,8 @@ fn a_request_that_came_cut_is_allowed_only_once_it_is_whole() {
         }),
     };
     window.update(|_, cx| view.update(cx, |this, cx| this.chat_answered(1, part, cx)));
-    click(window, "chat-option-allow");
-    click(window, "chat-option-allow");
+    click(window, "chat-option-e1-allow");
+    click(window, "chat-option-e1-allow");
     assert_eq!(
         answers(&received),
         [RequestAnswer::Option {
@@ -419,6 +421,45 @@ fn a_request_that_came_cut_is_allowed_only_once_it_is_whole() {
             reason: None
         }]
     );
+}
+
+/// Two Requests may wait at once, and a key reaches the button that has the keyboard.
+#[test]
+fn a_key_answers_the_request_it_was_meant_for() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let pane = workspace_with_a_pane(window, &view);
+    let received = capture_outgoing(window, &view);
+    let mut sample = Sample::new();
+    sample.turn(TurnOutcome::Running, 5);
+    sample.request(permission("ls", "ls", None));
+    sample.request(permission("rm", "rm -r build", None));
+    let chat = show(window, &view, pane, &sample);
+    // Back from the composer, past its menu, is the last button of the last card, and once
+    // that one is answered, of the card before.
+    let mut answered = Vec::new();
+    for _ in 0..2 {
+        window.update(|window, cx| {
+            chat.read(cx).focus_handle(cx).focus(window, cx);
+            window.focus_prev(cx);
+            window.focus_prev(cx);
+        });
+        draw(window);
+        let keystroke = Keystroke::parse("enter").unwrap();
+        window.simulate_event(KeyDownEvent {
+            keystroke: keystroke.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        window.simulate_event(KeyUpEvent { keystroke });
+        answered.extend(asked(&received).into_iter().map(|request| match request {
+            ChatRequest::AnswerChatRequest(answer) => answer.request.to_string(),
+            other => panic!("an answer, not {other:?}"),
+        }));
+    }
+    assert_eq!(answered, ["e2", "e1"]);
 }
 
 /// ADR 0115, "Requests": what this build does not know is shown by what the Server says of

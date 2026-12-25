@@ -250,7 +250,7 @@ impl ChatView {
                 }))
             });
         Some(
-            problem_box(title.into_owned(), detail, tone, cx)
+            problem_box("chat", title, detail, tone, cx)
                 .debug_selector(|| "chat-problem".into())
                 .children(back)
                 .child(action)

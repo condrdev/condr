@@ -104,12 +104,12 @@ fn converse(
     );
     let allow = chat.read_with(window, |chat, _| {
         let model = chat.model();
-        let request = model.entry(&model.state().requests[0]).unwrap();
-        let options = &request.request().unwrap().options;
+        let id = &model.state().requests[0];
+        let options = &model.entry(id).unwrap().request().unwrap().options;
         let allow = options
             .iter()
             .find(|option| option.meaning == OptionMeaning::AllowOnce);
-        format!("chat-option-{}", allow.unwrap().id)
+        format!("chat-option-{id}-{}", allow.unwrap().id)
     });
     assert!(wait_until(window, |window| {
         window.read(|app| {

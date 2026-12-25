@@ -54,9 +54,9 @@ impl ChatView {
         };
         let (request, summary) = (request.clone(), entry.summary.clone());
         match &request.state {
-            RequestState::Unsupported => self.render_unsupported(false, summary, cx),
+            RequestState::Unsupported => self.render_unsupported(id, false, summary, cx),
             RequestState::Waiting => match &request.kind {
-                RequestKind::Unknown => self.render_unsupported(true, summary, cx),
+                RequestKind::Unknown => self.render_unsupported(id, true, summary, cx),
                 RequestKind::Question { questions, .. } => self.render_asks(questions.len(), cx),
                 RequestKind::Permission { .. } | RequestKind::PlanReview { .. } => {
                     self.render_card(id, request, window, cx)
@@ -71,6 +71,7 @@ impl ChatView {
     /// One nobody here can answer: what it wanted, and where a Condr that can is had.
     fn render_unsupported(
         &self,
+        id: &EntryId,
         waits: bool,
         summary: String,
         cx: &mut Context<Self>,
@@ -81,10 +82,10 @@ impl ChatView {
         } else {
             t!("chat.request.unsupported", agent = agent)
         };
-        problem_box(title.into_owned(), Some(summary), Tone::Warning, cx)
+        problem_box(id.as_str(), title, Some(summary), Tone::Warning, cx)
             .debug_selector(|| "chat-unsupported".into())
             .child(
-                Button::new("chat-check-updates")
+                Button::new(SharedString::from(format!("chat-check-updates-{id}")))
                     .flex_none()
                     .outline()
                     .small()
@@ -163,11 +164,10 @@ impl ChatView {
                     );
                 })
             };
-            let button = Button::new(SharedString::from(format!("chat-option-{}", option.id)))
-                .debug_selector({
-                    let id = option.id.clone();
-                    move || format!("chat-option-{id}")
-                })
+            // Several Requests may wait, each with an Allow.
+            let name = SharedString::from(format!("chat-option-{id}-{}", option.id));
+            let button = Button::new(name.clone())
+                .debug_selector(move || name.to_string())
                 .label(label)
                 .disabled(busy || (unread && option.meaning.allows()))
                 .on_click(choose);
@@ -213,13 +213,14 @@ impl ChatView {
                     let id = id.clone();
                     this.child(
                         problem_box(
-                            t!("chat.request.not_whole").into_owned(),
+                            id.as_str(),
+                            t!("chat.request.not_whole"),
                             Some(reason.to_string()),
                             Tone::Danger,
                             cx,
                         )
                         .child(
-                            Button::new("chat-request-again")
+                            Button::new(SharedString::from(format!("chat-request-again-{id}")))
                                 .flex_none()
                                 .outline()
                                 .small()

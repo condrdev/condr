@@ -617,7 +617,7 @@ impl ChatView {
                     this.ask(ChatRequest::ContinueChat(actor(this.pane)), cx);
                 }))
         });
-        problem_box(title.into_owned(), detail, Tone::Danger, cx)
+        problem_box(id.as_str(), title, detail, Tone::Danger, cx)
             .debug_selector(|| "chat-turn-problem".into())
             .children(action)
             .into_any_element()
@@ -695,8 +695,9 @@ pub(in crate::app) enum Tone {
 }
 
 /// What went wrong, in a frame of its colour: a title, and below it the words of the CLI or
-/// the system. What can be done comes after.
+/// the system. What can be done comes after. `id` tells it from any other in its Pane.
 pub(in crate::app) fn problem_box(
+    id: &str,
     title: impl Into<SharedString>,
     detail: Option<String>,
     tone: Tone,
@@ -736,7 +737,7 @@ pub(in crate::app) fn problem_box(
                         .text_size(rems(0.75))
                         .text_color(theme.muted_foreground)
                         .child(SelectableText::new(
-                            SharedString::from(format!("chat-problem-{detail}")),
+                            SharedString::from(format!("problem-{id}")),
                             detail,
                         ))
                 })),
