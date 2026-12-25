@@ -8,7 +8,7 @@
 
 **为什么**：长回答和 diff 在终端里不好读，手机宽度下终端几乎没法用，有些人不习惯终端；以后的 Team 群聊和定时任务，也需要一个比往终端里打字更可靠的底座。官方 CLI 现在有结构化协议，Condr 可以启动同一个 CLI，用原生界面显示对话。
 
-**做到哪**（ADR 0115，在 `chat` 分支上开发，三个阶段都完成才合并）：
+**做到哪**（ADR 0115，在 `worktree/chat-ui` 分支上开发，三个阶段都完成才合并）：
 
 1. 桌面：Claude Code 和 Codex，与终端互换，打开以前的会话，`condr agent` 的新命令，Tasks 的 Start 能选对话。
 2. 用 ACP 接入 OpenCode、Grok Build、Oh My Pi 和 Antigravity，其余逐家加。

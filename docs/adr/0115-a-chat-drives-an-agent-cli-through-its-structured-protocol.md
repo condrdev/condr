@@ -322,7 +322,7 @@ Not verified: nothing here has run on Linux or Windows, starting npm's `claude.c
 
 ## Tests
 
-**Two layers, neither with an account or a cost.** A fake CLI in the ordinary tests, on all three systems with every push, replays output recorded from the real ones, and can hang, crash and say things no one knows. The real CLI against a fake model is a CI job of its own, on three systems with the newest version: it finds a vendor's change, and what a fake cannot show, ending processes, resuming, reading the real record. It warns and blocks nothing. It runs on pushes to `chat` that touch Chat code, and after the merge daily and with such changes on `main`. `script/agent-e2e` stays the terminal's.
+**Two layers, neither with an account or a cost.** A fake CLI in the ordinary tests, on all three systems with every push, replays output recorded from the real ones, and can hang, crash and say things no one knows. The real CLI against a fake model is a CI job of its own, on three systems with the newest version: it finds a vendor's change, and what a fake cannot show, ending processes, resuming, reading the real record. It warns and blocks nothing. It runs on pushes to the branch that touch Chat code, and after the merge daily and with such changes on `main`. `script/agent-e2e` stays the terminal's.
 
 A phase is not done without automatic tests of these:
 
@@ -341,7 +341,7 @@ By hand, at the end of each phase and once more before the merge, with the maint
 
 ## Delivery
 
-Everything is built on a branch, `chat`, made from the one this decision is on, and merges into `main` when all three phases are done, so no nightly carries half of it and nothing needs an experimental switch. `main` is merged into it often. Where a protocol field, a migration or this decision's number collides, `chat` gives way, since it has not shipped. A build of `chat` therefore runs only on data of its own (`script/isolated`): a migration renumbered later makes a Server set the whole `server.sqlite` aside. `ci.yml` and `mobile.yml` run on `chat` as well.
+Everything is built on this decision's own branch, `worktree/chat-ui`, and merges into `main` when all three phases are done, so no nightly carries half of it and nothing needs an experimental switch. `main` is merged into it often. Where a protocol field, a migration or this decision's number collides, the branch gives way, since it has not shipped. A build of it therefore runs only on data of its own (`script/isolated`): a migration renumbered later makes a Server set the whole `server.sqlite` aside. `ci.yml` and `mobile.yml` run on it as well.
 
 **Phase one, the desktop with Claude Code and Codex.**
 
