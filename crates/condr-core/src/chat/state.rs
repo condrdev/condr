@@ -1,0 +1,185 @@
+//! What a Chat is now, apart from its Entries.
+
+use super::{EntryId, QueuedMessage, TodoItem, TurnId};
+use crate::PaneId;
+
+/// The part that changes often.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChatState {
+    pub phase: ChatPhase,
+    /// No message was sent yet, so its Agent may still be changed.
+    pub empty: bool,
+    pub history: ChatHistory,
+    /// The Turn under way.
+    pub turn: Option<TurnId>,
+    /// The Requests that wait, oldest first, by their Entries' ids.
+    pub requests: Vec<EntryId>,
+    /// What the CLI reports it uses, by id among the offer's choices.
+    pub mode: Option<String>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    pub context: Option<ContextUse>,
+    pub todo: Vec<TodoItem>,
+    pub subagents: Vec<RunningSubagent>,
+}
+
+impl Default for ChatState {
+    fn default() -> Self {
+        Self {
+            phase: ChatPhase::Stopped,
+            empty: true,
+            history: ChatHistory::Whole,
+            turn: None,
+            requests: Vec::new(),
+            mode: None,
+            model: None,
+            effort: None,
+            context: None,
+            todo: Vec::new(),
+            subagents: Vec::new(),
+        }
+    }
+}
+
+/// Its process. Unknown values decode to `Stopped`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ChatPhase {
+    /// None runs; the next message starts one.
+    Stopped,
+    Starting,
+    Ready,
+    /// None can run until the problem is dealt with.
+    Problem(ChatProblem),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChatProblem {
+    pub kind: ChatProblemKind,
+    /// As the CLI or the system says it; may be empty.
+    pub message: String,
+    /// `TooOld`: the version needed, and the one here.
+    pub needed: Option<String>,
+    pub found: Option<String>,
+    /// `HeldElsewhere`: the Pane that has the conversation, when it is one of Condr's.
+    pub pane: Option<PaneId>,
+}
+
+impl ChatProblem {
+    pub fn new(kind: ChatProblemKind, message: impl Into<String>) -> Self {
+        Self {
+            kind,
+            message: message.into(),
+            needed: None,
+            found: None,
+            pane: None,
+        }
+    }
+}
+
+/// Unknown values decode to `StartFailed`, whose message says it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ChatProblemKind {
+    /// Its folder is one the CLI was never told to trust.
+    FolderNotTrusted,
+    NotInstalled,
+    NotSignedIn,
+    TooOld,
+    /// It did not start, or did not answer in time.
+    StartFailed,
+    /// Another process has the conversation.
+    HeldElsewhere,
+    /// The CLI no longer has the conversation.
+    ConversationGone,
+    /// A switch to the Chat stopped halfway.
+    SwitchFailed,
+}
+
+/// What of the conversation can be read. Unknown values decode to `Whole`.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ChatHistory {
+    Loading,
+    /// The first Entry the Server has is the conversation's first.
+    Whole,
+    /// Older Entries were let go to stay within `MAX_CHAT_BYTES`.
+    Dropped,
+    /// Earlier messages cannot be shown, and why.
+    Unreadable(String),
+}
+
+/// How much of the model's context the conversation takes, in tokens.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ContextUse {
+    pub used: u64,
+    pub total: u64,
+}
+
+/// A subagent at work, by the tool call that started it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RunningSubagent {
+    pub entry: EntryId,
+    pub title: String,
+}
+
+/// The messages waiting, front first, and why they do not go.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ChatQueue {
+    pub messages: Vec<QueuedMessage>,
+    pub paused: Option<PauseReason>,
+}
+
+/// Unknown values decode to `Interrupted`: the queue waits all the same.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PauseReason {
+    Interrupted,
+    TurnFailed,
+    ProcessLost,
+    ServerRestarted,
+}
+
+/// What its Agent offers, which comes with the handshake and seldom changes.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ChatOffer {
+    pub abilities: ChatAbilities,
+    pub modes: Vec<ChatChoice>,
+    pub models: Vec<ChatModel>,
+    /// What `/` lists, without the slash.
+    pub commands: Vec<ChatCommand>,
+}
+
+/// A Client reads these and never the Agent's name.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ChatAbilities {
+    /// A message can join the Turn under way.
+    pub steer: bool,
+    /// The conversation can be compacted on request.
+    pub compact: bool,
+    /// A denied permission can carry a reason.
+    pub deny_reason: bool,
+    /// The conversation can go on in a terminal.
+    pub switch: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ChatChoice {
+    pub id: String,
+    pub label: String,
+    pub description: Option<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ChatModel {
+    pub id: String,
+    pub label: String,
+    pub description: Option<String>,
+    /// The efforts it takes, lowest first; empty where it has none.
+    pub efforts: Vec<ChatChoice>,
+    pub takes_images: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ChatCommand {
+    pub name: String,
+    pub description: Option<String>,
+    /// What follows it, such as `[instructions]`.
+    pub hint: Option<String>,
+}

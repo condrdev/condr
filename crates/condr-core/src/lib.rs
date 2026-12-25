@@ -3,6 +3,7 @@
 #![cfg_attr(not(feature = "runtime"), allow(dead_code))]
 
 mod agent;
+pub mod chat;
 mod clone;
 #[cfg(feature = "runtime")]
 mod config;
@@ -29,8 +30,9 @@ pub mod uri;
 pub use agent::{
     AgentAlert, AgentDetector, AgentDisplayState, AgentEvent, AgentEventKind, AgentKind,
     AgentPublish, AgentResume, AgentSnapshot, AgentSpec, AgentState, AgentSupport, BlockedKind,
-    InitialPrompt, ProcessProbeResult, ProgramState, ProgramStatus, discovery as agent_discovery,
-    hook as agent_hook, hooks as agent_hooks, skill as agent_skill,
+    ChatInterface, ChatProtocol, ChatSpec, InitialPrompt, ProcessProbeResult, ProgramState,
+    ProgramStatus, discovery as agent_discovery, hook as agent_hook, hooks as agent_hooks,
+    skill as agent_skill,
 };
 #[cfg(feature = "runtime")]
 pub use agent::{ProcessInfo, identify_agent_among, identify_agent_process};
@@ -63,7 +65,7 @@ pub use git::{
 pub use git::{
     GitBase, GitError, GitFingerprint, GitRepository, RemovalBlockers, branch_is_checked_out,
     create_worktree, create_worktree_at, delete_branch_at, discover_repository, open_worktree,
-    real_path, remove_worktree, validate_worktree_removal, workspace_repositories,
+    real_path, remove_worktree, text_hunks, validate_worktree_removal, workspace_repositories,
     worktree_destination, worktree_folder_name,
 };
 #[cfg(feature = "runtime")]
@@ -81,9 +83,9 @@ pub use protocol::RunConfiguration;
 #[cfg(feature = "runtime")]
 pub use repository_commands::{COMMANDS_FILE, RepositoryCommands, commands_root};
 pub use session::{
-    CloseOutcome, Pane, PaneContent, PaneDirection, PaneId, PaneLayout, PaneRect, Session,
-    SessionSnapshot, SnapshotError, SplitDirection, Tab, TabId, Viewer, ViewerKind, Workspace,
-    WorkspaceId, WorktreeAssociation, valid_diff_path,
+    ChatContent, CloseOutcome, Pane, PaneContent, PaneDirection, PaneId, PaneLayout, PaneRect,
+    Session, SessionSnapshot, SnapshotError, SplitDirection, Tab, TabId, Viewer, ViewerKind,
+    Workspace, WorkspaceId, WorktreeAssociation, valid_diff_path,
 };
 #[cfg(feature = "runtime")]
 pub use task::default_task_branch;

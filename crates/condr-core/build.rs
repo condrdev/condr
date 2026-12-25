@@ -19,6 +19,7 @@ fn main() {
         "git",
         "files",
         "agent",
+        "chat",
         "admin",
         "layout",
         "messages",

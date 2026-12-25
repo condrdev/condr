@@ -2,7 +2,7 @@
 
 use super::hooks::{HookFormat, HookSpec, HookTarget};
 use super::skill::SkillsFolder;
-use super::{AgentSpec, AgentSupport, InitialPrompt};
+use super::{AgentSpec, AgentSupport, ChatInterface, InitialPrompt};
 use std::path::PathBuf;
 
 pub(super) const SPEC: AgentSpec = AgentSpec {
@@ -19,6 +19,7 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
     program_status: true,
     initial_prompt: InitialPrompt::Positional,
     start_flag: None,
+    chat: ChatInterface::None("its ACP is not verified yet"),
     support: AgentSupport::Full(HookSpec {
         format: HookFormat::Script {
             template: super::pi::EXTENSION,

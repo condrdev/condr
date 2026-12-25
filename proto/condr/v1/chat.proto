@@ -1,0 +1,804 @@
+// Chats (ADR 0115): the conversation a Pane presents to one Agent, which the Server drives
+// through the agent CLI's own structured protocol. No message here names a CLI: an adapter
+// in the Server turns each one's protocol into these.
+//
+// Fields and oneof members are only added. An Entry whose content a build does not know
+// keeps its shell, and is shown by its `summary`.
+
+syntax = "proto3";
+
+package condr.v1;
+
+import "condr/v1/handshake.proto";
+import "condr/v1/session.proto";
+
+// A Server built without Chats leaves these out of its Welcome, so a Client offers a Chat
+// only where it names them.
+service ChatService {
+  // A Chat in a Pane of its own, or in the place of an idle shell.
+  rpc OpenChat(ChatOpen) returns (ChatOpened);
+  // A past conversation, as a Chat or in a terminal; goes to the Pane that has it open.
+  rpc OpenConversation(ConversationOpen) returns (ChatOpened);
+  // What the agent CLIs have recorded, newest first.
+  rpc ListConversations(ConversationQuery) returns (Conversations);
+  // One Chat on screen: whole first, or from the position the Client has seen, then each
+  // change.
+  rpc WatchChat(ChatWatch) returns (stream ChatUpdate);
+  // The Entries before one the Client has.
+  rpc GetChatEntries(ChatPageRequest) returns (ChatPage);
+  rpc SendChatMessage(ChatSend) returns (ChatSent);
+  // Takes a queued message out of the queue, whole.
+  rpc TakeBackChatMessage(ChatMessageRef) returns (ChatDraft);
+  // Steers a queued message into the Turn under way.
+  rpc SteerChatMessage(ChatMessageRef) returns (Empty);
+  // Sends an Unconfirmed message once more.
+  rpc ResendChatMessage(ChatMessageRef) returns (ChatSent);
+  // Answers once the Turn the message began, or joined, has ended or a Request blocks it.
+  rpc WaitForChatMessage(ChatWait) returns (ChatWaited);
+  // The last Turns with their Entries.
+  rpc GetChatTurns(ChatRead) returns (ChatTurns);
+  // The Requests that wait, one Chat's or every one's.
+  rpc ListChatRequests(ChatRequestQuery) returns (ChatRequests);
+  // A part of one too large to come whole with its Entry.
+  rpc GetChatRequest(ChatRequestPartQuery) returns (ChatRequestPart);
+  rpc AnswerChatRequest(ChatAnswer) returns (Empty);
+  rpc InterruptChat(ChatActor) returns (Empty);
+  // Goes on after a Turn that was cut or failed, lets a paused queue run, or tries a start
+  // that failed again.
+  rpc ContinueChat(ChatActor) returns (Empty);
+  // Consents to what the Chat's folder brings, in the CLI's own record, and starts it.
+  rpc TrustChatFolder(ChatActor) returns (Empty);
+  rpc SetChat(ChatChange) returns (Empty);
+  // Moves the Pane's conversation between a terminal and a Chat. Cancelled, it stops where
+  // that still leaves the Pane as it was.
+  rpc SwitchAgent(AgentSwitch) returns (stream AgentSwitchProgress);
+  // The Workspace's files and folders whose path fits `query`, best first.
+  rpc SearchChatFiles(ChatFileQuery) returns (ChatFiles);
+}
+
+// Who acts: a record, not a permission.
+message ChatActor {
+  uint64 pane_id = 1;
+  // The Pane the request comes from.
+  optional uint64 caller = 2;
+  ChatOrigin origin = 3;
+}
+
+// Unknown decodes to UNKNOWN.
+enum ChatOrigin {
+  CHAT_ORIGIN_UNSPECIFIED = 0;
+  CHAT_ORIGIN_DESKTOP = 1;
+  CHAT_ORIGIN_PHONE = 2;
+  CHAT_ORIGIN_CLI = 3;
+  CHAT_ORIGIN_SERVER = 4;
+  CHAT_ORIGIN_UNKNOWN = 5;
+}
+
+// Unknown decodes to UNKNOWN.
+enum ChatSenderKind {
+  CHAT_SENDER_KIND_UNSPECIFIED = 0;
+  CHAT_SENDER_KIND_USER = 1;
+  CHAT_SENDER_KIND_AGENT = 2;
+  CHAT_SENDER_KIND_TEAM_MEMBER = 3;
+  CHAT_SENDER_KIND_CONDR = 4;
+  CHAT_SENDER_KIND_UNKNOWN = 5;
+}
+
+message ChatSender {
+  ChatSenderKind kind = 1;
+  optional string name = 2;
+  ChatOrigin origin = 3;
+}
+
+message ChatOpen {
+  // No fallback: a place this Server does not know opens nothing.
+  oneof place {
+    // A new Tab of this Workspace.
+    uint64 workspace_id = 1;
+    ChatBeside beside = 2;
+    // In the place of this Pane's idle shell, keeping the Pane.
+    uint64 instead_of = 3;
+  }
+  AgentKind agent = 4;
+  // Absent: the Pane's, else the Workspace's Root Directory.
+  optional string directory = 5;
+  // A past conversation to go on with. With `here` its own folder does not matter.
+  optional string session_id = 6;
+  bool here = 7;
+  bool trust_folder = 8;
+  // The name `condr agent` addresses it by.
+  optional string name = 9;
+  optional uint64 caller = 10;
+  ChatOrigin origin = 11;
+}
+
+message ChatBeside {
+  uint64 pane_id = 1;
+  SplitDirection direction = 2;
+}
+
+message ChatOpened {
+  uint64 workspace_id = 1;
+  uint64 tab_id = 2;
+  uint64 pane_id = 3;
+  // The conversation was open already, in this Pane.
+  bool already_open = 4;
+}
+
+message ConversationOpen {
+  AgentKind agent = 1;
+  string session_id = 2;
+  // The folder it was listed with.
+  string folder = 3;
+  // The Workspace on screen.
+  optional uint64 workspace_id = 4;
+  bool terminal = 5;
+  // Go on in `workspace_id`'s Root Directory, its own folder being gone.
+  bool here = 6;
+  optional uint64 caller = 7;
+  ChatOrigin origin = 8;
+}
+
+message ConversationQuery {
+  // Those of this Workspace's folder and below; absent, the whole Device's.
+  optional uint64 workspace_id = 1;
+  // Absent: every Agent's.
+  AgentKind agent = 2;
+  optional string search = 3;
+  // An earlier answer's `next`.
+  optional string after = 4;
+  uint32 limit = 5;
+}
+
+message Conversations {
+  repeated PastConversation conversations = 1;
+  optional string next = 2;
+  // The Agents whose list failed, and why; the others' are here.
+  repeated ConversationFailure failures = 3;
+}
+
+message PastConversation {
+  AgentKind agent = 1;
+  string session_id = 2;
+  string title = 3;
+  // The folder it started in.
+  string folder = 4;
+  bool folder_missing = 5;
+  optional string branch = 6;
+  // Milliseconds since the Unix epoch.
+  uint64 updated_at = 7;
+  // The Pane that has it open.
+  optional uint64 pane_id = 8;
+}
+
+message ConversationFailure {
+  AgentKind agent = 1;
+  string message = 2;
+}
+
+message ChatWatch {
+  uint64 pane_id = 1;
+  // What the Client has of this Chat; absent, nothing.
+  ChatPosition position = 2;
+}
+
+message ChatPosition {
+  uint64 epoch = 1;
+  uint64 revision = 2;
+}
+
+message ChatUpdate {
+  ChatPosition position = 1;
+  // The Client drops every Turn and Entry it had.
+  bool replace = 2;
+  bool caught_up = 3;
+  // Each is absent when it did not change.
+  ChatState state = 4;
+  ChatQueue queue = 5;
+  ChatOffer offer = 6;
+  repeated ChatTurn turns = 7;
+  repeated ChatEntryChange changes = 8;
+  // With `replace`: there are Entries before the first of `changes`.
+  bool earlier = 9;
+}
+
+// A change of a kind this build does not know opens the watch again.
+message ChatEntryChange {
+  oneof change {
+    ChatEntry put = 1;
+    ChatAppend append = 2;
+  }
+}
+
+message ChatAppend {
+  string id = 1;
+  // The byte of the Entry's growing text this goes on from.
+  uint64 at = 2;
+  string text = 3;
+}
+
+message ChatPageRequest {
+  uint64 pane_id = 1;
+  uint64 epoch = 2;
+  // The order of the first Entry the Client has.
+  int64 before = 3;
+}
+
+// Empty with `void` when the Server has read the conversation again since `epoch`.
+message ChatPage {
+  repeated ChatEntry entries = 1;
+  repeated ChatTurn turns = 2;
+  bool earlier = 3;
+  bool void = 4;
+}
+
+message ChatState {
+  ChatPhase phase = 1;
+  // With PROBLEM.
+  ChatProblem problem = 2;
+  bool empty = 3;
+  ChatHistory history = 4;
+  // With UNREADABLE.
+  string history_error = 5;
+  optional string turn = 6;
+  repeated string requests = 7;
+  optional string mode = 8;
+  optional string model = 9;
+  optional string effort = 10;
+  ChatContext context = 11;
+  repeated ChatTodoItem todo = 12;
+  repeated ChatSubagent subagents = 13;
+}
+
+// Unknown decodes to STOPPED.
+enum ChatPhase {
+  CHAT_PHASE_UNSPECIFIED = 0;
+  CHAT_PHASE_STOPPED = 1;
+  CHAT_PHASE_STARTING = 2;
+  CHAT_PHASE_READY = 3;
+  CHAT_PHASE_PROBLEM = 4;
+}
+
+// Unknown decodes to START_FAILED.
+enum ChatProblemKind {
+  CHAT_PROBLEM_KIND_UNSPECIFIED = 0;
+  CHAT_PROBLEM_KIND_FOLDER_NOT_TRUSTED = 1;
+  CHAT_PROBLEM_KIND_NOT_INSTALLED = 2;
+  CHAT_PROBLEM_KIND_NOT_SIGNED_IN = 3;
+  CHAT_PROBLEM_KIND_TOO_OLD = 4;
+  CHAT_PROBLEM_KIND_START_FAILED = 5;
+  CHAT_PROBLEM_KIND_HELD_ELSEWHERE = 6;
+  CHAT_PROBLEM_KIND_CONVERSATION_GONE = 7;
+  CHAT_PROBLEM_KIND_SWITCH_FAILED = 8;
+}
+
+message ChatProblem {
+  ChatProblemKind kind = 1;
+  string message = 2;
+  optional string needed = 3;
+  optional string found = 4;
+  optional uint64 pane_id = 5;
+}
+
+// Unknown decodes to WHOLE.
+enum ChatHistory {
+  CHAT_HISTORY_UNSPECIFIED = 0;
+  CHAT_HISTORY_LOADING = 1;
+  CHAT_HISTORY_WHOLE = 2;
+  CHAT_HISTORY_DROPPED = 3;
+  CHAT_HISTORY_UNREADABLE = 4;
+}
+
+message ChatContext {
+  uint64 used = 1;
+  uint64 total = 2;
+}
+
+message ChatSubagent {
+  string entry = 1;
+  string title = 2;
+}
+
+message ChatQueue {
+  repeated ChatQueuedMessage messages = 1;
+  // Unspecified: it runs.
+  ChatPauseReason paused = 2;
+}
+
+// Unknown decodes to INTERRUPTED.
+enum ChatPauseReason {
+  CHAT_PAUSE_REASON_UNSPECIFIED = 0;
+  CHAT_PAUSE_REASON_INTERRUPTED = 1;
+  CHAT_PAUSE_REASON_TURN_FAILED = 2;
+  CHAT_PAUSE_REASON_PROCESS_LOST = 3;
+  CHAT_PAUSE_REASON_SERVER_RESTARTED = 4;
+}
+
+message ChatQueuedMessage {
+  // The UUID's 16 bytes.
+  bytes id = 1;
+  ChatSender sender = 2;
+  repeated ChatMessagePart parts = 3;
+  // The text goes on beyond what is shown.
+  bool cut = 4;
+  uint64 queued_at = 5;
+  bool command = 6;
+}
+
+message ChatOffer {
+  bool steer = 1;
+  bool compact = 2;
+  bool deny_reason = 3;
+  bool switch = 4;
+  repeated ChatChoice modes = 5;
+  repeated ChatModel models = 6;
+  repeated ChatCommand commands = 7;
+}
+
+message ChatChoice {
+  string id = 1;
+  string label = 2;
+  optional string description = 3;
+}
+
+message ChatModel {
+  string id = 1;
+  string label = 2;
+  optional string description = 3;
+  repeated ChatChoice efforts = 4;
+  bool takes_images = 5;
+}
+
+message ChatCommand {
+  string name = 1;
+  optional string description = 2;
+  optional string hint = 3;
+}
+
+message ChatTurn {
+  string id = 1;
+  optional bytes message = 2;
+  ChatSender sender = 3;
+  optional uint64 started_at = 4;
+  optional uint64 ended_at = 5;
+  ChatTurnOutcome outcome = 6;
+  optional string detail = 7;
+  bool cut_by_restart = 8;
+}
+
+// Unknown decodes to UNKNOWN.
+enum ChatTurnOutcome {
+  CHAT_TURN_OUTCOME_UNSPECIFIED = 0;
+  CHAT_TURN_OUTCOME_RUNNING = 1;
+  CHAT_TURN_OUTCOME_COMPLETED = 2;
+  CHAT_TURN_OUTCOME_INTERRUPTED = 3;
+  CHAT_TURN_OUTCOME_FAILED = 4;
+  CHAT_TURN_OUTCOME_LOST = 5;
+  CHAT_TURN_OUTCOME_UNKNOWN = 6;
+}
+
+message ChatEntry {
+  string id = 1;
+  int64 order = 2;
+  optional string turn = 3;
+  optional string parent = 4;
+  // Milliseconds since the Unix epoch.
+  optional uint64 at = 5;
+  optional uint64 ended_at = 6;
+  ChatEntryStatus status = 7;
+  string summary = 8;
+  // The content's size before it was cut.
+  optional uint64 cut = 9;
+  // Unset, or one added later, is an unknown Entry.
+  oneof content {
+    ChatUserMessage user = 10;
+    string answer = 11;
+    string thought = 12;
+    ChatToolCall tool = 13;
+    ChatTodo todo = 14;
+    ChatRequestContent request = 15;
+    ChatMarker marker = 16;
+    // What the adapter could not read, as the CLI names it.
+    string unknown = 17;
+  }
+}
+
+// Unknown decodes to UNKNOWN.
+enum ChatEntryStatus {
+  CHAT_ENTRY_STATUS_UNSPECIFIED = 0;
+  CHAT_ENTRY_STATUS_RUNNING = 1;
+  CHAT_ENTRY_STATUS_COMPLETED = 2;
+  CHAT_ENTRY_STATUS_FAILED = 3;
+  CHAT_ENTRY_STATUS_INTERRUPTED = 4;
+  CHAT_ENTRY_STATUS_UNKNOWN = 5;
+}
+
+message ChatUserMessage {
+  optional bytes id = 1;
+  ChatSender sender = 2;
+  repeated ChatMessagePart parts = 3;
+  bool steered = 4;
+  bool unconfirmed = 5;
+}
+
+// No fallback in a message sent; one shown leaves out a part it does not know.
+message ChatMessagePart {
+  oneof part {
+    string text = 1;
+    ChatReference reference = 2;
+    // An absolute path on the Server's machine.
+    string file = 3;
+    ChatImage image = 4;
+  }
+}
+
+message ChatReference {
+  // `/`-separated and relative to the Workspace's Root Directory.
+  string path = 1;
+  bool folder = 2;
+}
+
+message ChatImage {
+  string id = 1;
+  string mime = 2;
+  optional string name = 3;
+  uint64 bytes = 4;
+}
+
+message ChatToolCall {
+  ChatToolCategory category = 1;
+  string name = 2;
+  string title = 3;
+  string input = 4;
+  string output = 5;
+  repeated ChatToolDiff diffs = 6;
+  repeated ChatImage images = 7;
+  optional int32 exit_code = 8;
+}
+
+// Unknown decodes to OTHER.
+enum ChatToolCategory {
+  CHAT_TOOL_CATEGORY_UNSPECIFIED = 0;
+  CHAT_TOOL_CATEGORY_READ = 1;
+  CHAT_TOOL_CATEGORY_EDIT = 2;
+  CHAT_TOOL_CATEGORY_RUN = 3;
+  CHAT_TOOL_CATEGORY_SEARCH = 4;
+  CHAT_TOOL_CATEGORY_FETCH = 5;
+  CHAT_TOOL_CATEGORY_SUBAGENT = 6;
+  CHAT_TOOL_CATEGORY_OTHER = 7;
+}
+
+message ChatToolDiff {
+  string path = 1;
+  optional string old_path = 2;
+  GitChangeStatus status = 3;
+  uint32 added = 4;
+  uint32 deleted = 5;
+  repeated DiffHunk hunks = 6;
+}
+
+message ChatTodo {
+  repeated ChatTodoItem items = 1;
+}
+
+message ChatTodoItem {
+  string text = 1;
+  ChatTodoStatus status = 2;
+}
+
+// Unknown decodes to PENDING.
+enum ChatTodoStatus {
+  CHAT_TODO_STATUS_UNSPECIFIED = 0;
+  CHAT_TODO_STATUS_PENDING = 1;
+  CHAT_TODO_STATUS_RUNNING = 2;
+  CHAT_TODO_STATUS_COMPLETED = 3;
+}
+
+message ChatMarker {
+  ChatMarkerKind kind = 1;
+  string text = 2;
+}
+
+// Unknown decodes to NOTICE.
+enum ChatMarkerKind {
+  CHAT_MARKER_KIND_UNSPECIFIED = 0;
+  CHAT_MARKER_KIND_COMPACTED = 1;
+  CHAT_MARKER_KIND_INTERRUPTED = 2;
+  CHAT_MARKER_KIND_FAILED = 3;
+  CHAT_MARKER_KIND_MODEL_CHANGED = 4;
+  CHAT_MARKER_KIND_PROCESS_LOST = 5;
+  CHAT_MARKER_KIND_NOTICE = 6;
+}
+
+message ChatRequestContent {
+  // Unset, or one added later, is an unknown Request.
+  oneof kind {
+    ChatPermission permission = 1;
+    ChatQuestions question = 2;
+    // The plan, whole, in Markdown.
+    string plan_review = 3;
+  }
+  repeated ChatRequestOption options = 4;
+  bool blocking = 5;
+  // Unset, or one added later, takes no answer from this build.
+  oneof state {
+    Empty waiting = 6;
+    ChatRequestAnswered answered = 7;
+    Empty withdrawn = 8;
+    Empty unsupported = 9;
+  }
+}
+
+message ChatPermission {
+  ChatToolCategory category = 1;
+  string tool = 2;
+  string title = 3;
+  optional string reason = 4;
+  string input = 5;
+  repeated ChatToolDiff diffs = 6;
+  // The tool call's Entry.
+  optional string call = 7;
+}
+
+message ChatQuestions {
+  optional string message = 1;
+  repeated ChatQuestion questions = 2;
+}
+
+message ChatQuestion {
+  string id = 1;
+  optional string header = 2;
+  string text = 3;
+  repeated ChatQuestionOption options = 4;
+  bool multiple = 5;
+  bool own_words = 6;
+  ChatQuestionFormat format = 7;
+  bool secret = 8;
+  bool required = 9;
+}
+
+message ChatQuestionOption {
+  string id = 1;
+  string label = 2;
+  optional string description = 3;
+  optional string preview = 4;
+}
+
+// Unknown decodes to TEXT.
+enum ChatQuestionFormat {
+  CHAT_QUESTION_FORMAT_UNSPECIFIED = 0;
+  CHAT_QUESTION_FORMAT_TEXT = 1;
+  CHAT_QUESTION_FORMAT_NUMBER = 2;
+  CHAT_QUESTION_FORMAT_INTEGER = 3;
+}
+
+message ChatRequestOption {
+  string id = 1;
+  ChatOptionMeaning meaning = 2;
+  // Absent: a Client writes it from `meaning`.
+  optional string label = 3;
+  ChatAllowRule rule = 4;
+}
+
+// Unknown decodes to OTHER.
+enum ChatOptionMeaning {
+  CHAT_OPTION_MEANING_UNSPECIFIED = 0;
+  CHAT_OPTION_MEANING_ALLOW_ONCE = 1;
+  CHAT_OPTION_MEANING_ALLOW_ALWAYS = 2;
+  CHAT_OPTION_MEANING_ALLOW_WITH_EDITS = 3;
+  CHAT_OPTION_MEANING_DENY_ONCE = 4;
+  CHAT_OPTION_MEANING_DENY_ALWAYS = 5;
+  CHAT_OPTION_MEANING_OTHER = 6;
+}
+
+message ChatAllowRule {
+  string text = 1;
+  ChatRuleReach reach = 2;
+  bool in_terminal = 3;
+}
+
+// Unknown decodes to EVERYWHERE.
+enum ChatRuleReach {
+  CHAT_RULE_REACH_UNSPECIFIED = 0;
+  CHAT_RULE_REACH_CONVERSATION = 1;
+  CHAT_RULE_REACH_FOLDER = 2;
+  CHAT_RULE_REACH_SHARED_FOLDER = 3;
+  CHAT_RULE_REACH_EVERYWHERE = 4;
+}
+
+message ChatRequestAnswered {
+  ChatRequestOutcome outcome = 1;
+  ChatSender by = 2;
+  string text = 3;
+}
+
+// Unknown decodes to ANSWERED.
+enum ChatRequestOutcome {
+  CHAT_REQUEST_OUTCOME_UNSPECIFIED = 0;
+  CHAT_REQUEST_OUTCOME_ALLOWED = 1;
+  CHAT_REQUEST_OUTCOME_ALWAYS_ALLOWED = 2;
+  CHAT_REQUEST_OUTCOME_DENIED = 3;
+  CHAT_REQUEST_OUTCOME_ANSWERED = 4;
+}
+
+message ChatSend {
+  uint64 pane_id = 1;
+  // The UUID's 16 bytes, the sender's own; sent again, the message is queued once.
+  bytes id = 2;
+  repeated ChatMessagePart parts = 3;
+  // Into the Turn under way, else it queues.
+  bool steer = 4;
+  optional uint64 caller = 5;
+  ChatOrigin origin = 6;
+}
+
+message ChatSent {
+  // Queued, else it reached the Agent.
+  bool queued = 1;
+  // How many messages go before it.
+  uint32 ahead = 2;
+}
+
+message ChatMessageRef {
+  uint64 pane_id = 1;
+  bytes id = 2;
+  optional uint64 caller = 3;
+  ChatOrigin origin = 4;
+}
+
+// A message as it was written.
+message ChatDraft {
+  repeated ChatMessagePart parts = 1;
+}
+
+message ChatWait {
+  uint64 pane_id = 1;
+  bytes id = 2;
+  uint64 timeout_ms = 3;
+  optional uint64 caller = 4;
+}
+
+message ChatWaited {
+  // No fallback.
+  oneof result {
+    ChatTurnEnded ended = 1;
+    // What blocks its Turn, whole.
+    ChatEntries blocked = 2;
+    // Time ran out, with the message still in the queue or its Turn going on.
+    ChatWaitTimeout timeout = 3;
+  }
+}
+
+message ChatTurnEnded {
+  ChatTurn turn = 1;
+  // The last answer; absent when it gave none.
+  optional string answer = 2;
+}
+
+message ChatEntries {
+  repeated ChatEntry entries = 1;
+}
+
+message ChatWaitTimeout {
+  bool queued = 1;
+}
+
+message ChatRead {
+  uint64 pane_id = 1;
+  // How many Turns, the last ones.
+  uint32 turns = 2;
+}
+
+message ChatTurns {
+  repeated ChatTurnContent turns = 1;
+  // Older ones asked for did not fit.
+  bool cut = 2;
+}
+
+message ChatTurnContent {
+  ChatTurn turn = 1;
+  repeated ChatEntry entries = 2;
+}
+
+message ChatRequestQuery {
+  // Absent: every Chat's.
+  optional uint64 pane_id = 1;
+}
+
+message ChatRequests {
+  repeated ChatPaneRequest requests = 1;
+}
+
+message ChatPaneRequest {
+  uint64 pane_id = 1;
+  ChatEntry entry = 2;
+}
+
+message ChatRequestPartQuery {
+  uint64 pane_id = 1;
+  string request = 2;
+  uint64 offset = 3;
+}
+
+// Bytes of a `ChatRequestContent` message, which its parts make whole in order.
+message ChatRequestPart {
+  uint64 total = 1;
+  bytes data = 2;
+}
+
+message ChatAnswer {
+  uint64 pane_id = 1;
+  // The Request's Entry.
+  string request = 2;
+  // No fallback.
+  oneof answer {
+    Empty allow = 3;
+    ChatDeny deny = 4;
+    ChatOptionChosen option = 5;
+    ChatAnswers answers = 6;
+  }
+  optional uint64 caller = 7;
+  ChatOrigin origin = 8;
+}
+
+message ChatDeny {
+  optional string reason = 1;
+}
+
+message ChatOptionChosen {
+  string id = 1;
+  optional string reason = 2;
+}
+
+message ChatAnswers {
+  repeated ChatQuestionAnswer answers = 1;
+}
+
+message ChatQuestionAnswer {
+  string question = 1;
+  repeated string values = 2;
+}
+
+// Only what is set changes.
+message ChatChange {
+  uint64 pane_id = 1;
+  // Only while the Chat is empty.
+  AgentKind agent = 2;
+  optional string mode = 3;
+  optional string model = 4;
+  optional string effort = 5;
+  optional uint64 caller = 6;
+  ChatOrigin origin = 7;
+}
+
+message AgentSwitch {
+  uint64 pane_id = 1;
+  bool to_chat = 2;
+  // End what else the terminal's shell runs.
+  bool end_others = 3;
+  optional uint64 caller = 4;
+  ChatOrigin origin = 5;
+}
+
+message AgentSwitchProgress {
+  AgentSwitchStep step = 1;
+}
+
+// Unknown decodes to STARTING.
+enum AgentSwitchStep {
+  AGENT_SWITCH_STEP_UNSPECIFIED = 0;
+  AGENT_SWITCH_STEP_ENDING = 1;
+  // The old side's CLI still holds the conversation.
+  AGENT_SWITCH_STEP_WAITING = 2;
+  AGENT_SWITCH_STEP_STARTING = 3;
+  AGENT_SWITCH_STEP_DONE = 4;
+}
+
+message ChatFileQuery {
+  uint64 pane_id = 1;
+  string query = 2;
+}
+
+message ChatFiles {
+  repeated ChatReference files = 1;
+}

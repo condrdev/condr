@@ -1468,6 +1468,30 @@ fn a_viewer_pane_of_a_newer_kind_is_unsupported_and_never_a_terminal() {
         Some(&crate::Viewer::GitGraph)
     );
 
+    // A Chat (ADR 0115) says `viewer`, so a build without one starts no shell for it.
+    let mut chats = crate::Session::restore(encoded.clone().try_into().unwrap()).unwrap();
+    let content = crate::ChatContent {
+        session_id: Some("0198f0c0-1".into()),
+        title: Some("fix it".into()),
+        mode: Some("plan".into()),
+        model: Some("opus".into()),
+        effort: Some("high".into()),
+        ..crate::ChatContent::new(crate::AgentKind::Claude, "/work/a".into())
+    };
+    let terminal = chats.workspaces()[0].tabs()[0].panes()[0].id();
+    assert!(!chats.set_pane_content(diff, crate::PaneContent::Chat(content.clone())));
+    let bad = crate::ChatContent {
+        session_id: Some("--resume".into()),
+        ..content.clone()
+    };
+    assert!(!chats.set_pane_content(terminal, crate::PaneContent::Chat(bad)));
+    assert!(chats.set_pane_content(terminal, crate::PaneContent::Chat(content.clone())));
+    let wire = super::SessionSnapshot::try_from(&chats.snapshot()).unwrap();
+    assert!(panes(&wire, 0)[0].viewer);
+    let mut chats = crate::Session::restore(wire.try_into().unwrap()).unwrap();
+    assert_eq!(chats.pane(terminal).unwrap().chat(), Some(&content));
+    assert_eq!(chats.drop_unsupported_panes(), 0);
+
     // A kind added after this build: kept where it is, and dropped by a Server.
     let mut newer = encoded.clone();
     let layout = newer.workspaces[0].tabs[0].layout.as_mut().unwrap();

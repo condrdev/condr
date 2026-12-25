@@ -13,7 +13,7 @@ use gix::bstr::{BStr, BString};
 use gix::diff::blob::unified_diff::{
     ConsumeHunk, ContextSize, DiffLineKind as GixLineKind, HunkHeader,
 };
-use gix::diff::blob::{Diff, InternedInput, ResourceKind, UnifiedDiff};
+use gix::diff::blob::{Algorithm, Diff, InternedInput, ResourceKind, UnifiedDiff};
 use gix::object::tree::EntryKind;
 use relative_path::{RelativePath, RelativePathBuf};
 
@@ -438,6 +438,17 @@ fn fold_status_item(item: gix::status::Item) -> Option<FoldedStatus> {
             }
         },
     })
+}
+
+/// The change from `old` to `new` as a diff's hunks, for the two texts an agent CLI gives in
+/// place of one (ADR 0115). Empty past the size limit, as when nothing changed.
+pub fn text_hunks(old: &str, new: &str) -> Vec<DiffHunk> {
+    let input = InternedInput::new(old.as_bytes(), new.as_bytes());
+    let diff = Diff::compute(Algorithm::Histogram, &input);
+    match hunks_content(&diff, &input, DIFF_CONTEXT_LINES) {
+        Ok(FileDiffContent::Text { hunks }) => hunks,
+        _ => Vec::new(),
+    }
 }
 
 /// The diff as hunks with `context` lines around each change, or the placeholder for hunks

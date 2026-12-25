@@ -2,7 +2,7 @@
 
 use super::hooks::{HookEntry, HookFormat, HookSpec, HookTarget, entry};
 use super::skill::SkillsFolder;
-use super::{AgentEventKind, AgentSpec, AgentSupport, InitialPrompt};
+use super::{AgentEventKind, AgentSpec, AgentSupport, ChatInterface, InitialPrompt};
 
 pub(super) const SPEC: AgentSpec = AgentSpec {
     id: "cursor",
@@ -19,6 +19,7 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
     program_status: false,
     initial_prompt: InitialPrompt::Positional,
     start_flag: None,
+    chat: ChatInterface::None("its CLI is becoming Grok Build, and its ACP pages are gone"),
     support: AgentSupport::Full(HookSpec {
         format: HookFormat::FlatList {
             events: HOOKS,

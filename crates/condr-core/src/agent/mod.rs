@@ -89,12 +89,44 @@ pub struct AgentSpec {
     /// What every start of Condr's own adds, a resume too; a command a person types is
     /// theirs (ADR 0115).
     pub start_flag: Option<StartFlag>,
+    /// What its Chat speaks to it with, or why it has none (ADR 0115).
+    pub chat: ChatInterface,
     pub support: AgentSupport,
     /// Its official install page, which First-run setup links when no Agent is found, and
     /// Settings while this one is not (ADR 0105).
     pub install_url: &'static str,
     /// The user skills folder it reads the Condr Skill from (ADR 0105).
     pub skills: skill::SkillsFolder,
+}
+
+/// How a Chat drives an agent CLI (ADR 0115). It is no part of `AgentSupport`, which says
+/// how far a terminal's state can be trusted.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ChatInterface {
+    Protocol(ChatSpec),
+    /// It has none, and why.
+    None(&'static str),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ChatSpec {
+    pub protocol: ChatProtocol,
+    /// What starts it, after the executable, and before what the adapter adds.
+    pub args: &'static [&'static str],
+    /// The oldest version tested.
+    pub oldest: [u32; 3],
+    /// Whether a conversation may move between a terminal and a Chat: the real CLI passed
+    /// the list in `docs/agents/adding-an-agent.md`.
+    pub switches: bool,
+}
+
+/// The adapter that drives it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ChatProtocol {
+    /// Claude Code's `stream-json`, both ways.
+    StreamJson,
+    /// `codex app-server`.
+    AppServer,
 }
 
 /// A flag an agent CLI refuses until the version that brought it.
@@ -167,6 +199,7 @@ const OTHER: AgentSpec = AgentSpec {
     program_status: false,
     initial_prompt: InitialPrompt::None,
     start_flag: None,
+    chat: ChatInterface::None("a newer Server's Agent"),
     support: AgentSupport::RecognitionOnly("this build does not know that agent"),
     install_url: "",
     skills: skill::SkillsFolder::Shared,
@@ -216,6 +249,14 @@ impl AgentKind {
         Self::MiniMax,
         Self::Vibe,
     ];
+
+    /// What its Chat is driven with; `None` for one without (ADR 0115).
+    pub const fn chat(self) -> Option<&'static ChatSpec> {
+        match &self.spec().chat {
+            ChatInterface::Protocol(spec) => Some(spec),
+            ChatInterface::None(_) => None,
+        }
+    }
 
     /// The one `match` on the kind: everything else asks its spec.
     pub const fn spec(self) -> &'static AgentSpec {

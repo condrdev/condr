@@ -3,7 +3,7 @@
 use super::hook::HookInput;
 use super::hooks::{HookEntry, HookFormat, HookShell, HookSpec, HookTarget, entry};
 use super::skill::SkillsFolder;
-use super::{AgentEventKind, AgentSpec, AgentSupport, InitialPrompt};
+use super::{AgentEventKind, AgentSpec, AgentSupport, ChatInterface, InitialPrompt};
 
 pub(super) const SPEC: AgentSpec = AgentSpec {
     id: "qwen",
@@ -20,6 +20,7 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
     program_status: true,
     initial_prompt: InitialPrompt::Flag("-i"),
     start_flag: None,
+    chat: ChatInterface::None("its ACP is not verified yet"),
     support: AgentSupport::Full(HookSpec {
         format: HookFormat::NestedMap {
             events: HOOKS,

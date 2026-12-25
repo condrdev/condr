@@ -212,9 +212,46 @@ pub enum PaneContent {
         agent_resume: Option<crate::AgentResume>,
     },
     Viewer(Viewer),
+    Chat(ChatContent),
     /// A kind a newer peer added that this build does not know: it keeps its place and
     /// shows nothing.
     Unsupported,
+}
+
+/// The little of a Chat the Session keeps (ADR 0115): the CLI has the conversation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChatContent {
+    pub agent: crate::AgentKind,
+    /// Where its Agent works, fixed when the Chat started.
+    pub directory: PathBuf,
+    /// The Agent Conversation, `None` before the first message.
+    pub session_id: Option<String>,
+    pub title: Option<String>,
+    /// What was changed in this Chat, given again whenever its process starts; `None`
+    /// follows the CLI's own settings.
+    pub mode: Option<String>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+}
+
+impl ChatContent {
+    pub fn new(agent: crate::AgentKind, directory: PathBuf) -> Self {
+        Self {
+            agent,
+            directory,
+            session_id: None,
+            title: None,
+            mode: None,
+            model: None,
+            effort: None,
+        }
+    }
+
+    fn valid(&self) -> bool {
+        self.session_id
+            .as_deref()
+            .is_none_or(crate::agent::valid_session_id)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -505,10 +542,18 @@ impl Pane {
         matches!(self.content, PaneContent::Terminal { .. })
     }
 
-    /// `None` for a Pane that is no terminal.
+    /// Where a terminal's shell is or a Chat's Agent works; `None` for any other Pane.
     pub fn cwd(&self) -> Option<&Path> {
         match &self.content {
             PaneContent::Terminal { cwd, .. } => cwd.as_deref(),
+            PaneContent::Chat(chat) => Some(&chat.directory),
+            _ => None,
+        }
+    }
+
+    pub fn chat(&self) -> Option<&ChatContent> {
+        match &self.content {
+            PaneContent::Chat(chat) => Some(chat),
             _ => None,
         }
     }

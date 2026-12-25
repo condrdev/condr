@@ -2,7 +2,7 @@
 
 use super::hooks::{HookEntry, HookFormat, HookSpec, HookTarget, TomlKeys, entry};
 use super::skill::SkillsFolder;
-use super::{AgentEventKind, AgentSpec, AgentSupport, InitialPrompt};
+use super::{AgentEventKind, AgentSpec, AgentSupport, ChatInterface, InitialPrompt};
 
 pub(super) const SPEC: AgentSpec = AgentSpec {
     id: "kimi",
@@ -22,6 +22,7 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
     start_flag: None,
     // A subagent's Stop arrives under the main session's ID, so the hooks only name the
     // conversation; the state is what Kimi Code reports itself.
+    chat: ChatInterface::None("its ACP is not verified yet"),
     support: AgentSupport::ProgramStatus(HookSpec {
         format: HookFormat::TomlArray {
             events: HOOKS,

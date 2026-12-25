@@ -2,7 +2,7 @@
 
 use super::hooks::{HookEntry, HookFormat, HookSpec, HookTarget, TomlKeys, entry};
 use super::skill::SkillsFolder;
-use super::{AgentEventKind, AgentSpec, AgentSupport, InitialPrompt};
+use super::{AgentEventKind, AgentSpec, AgentSupport, ChatInterface, InitialPrompt};
 
 pub(super) const SPEC: AgentSpec = AgentSpec {
     id: "vibe",
@@ -19,6 +19,7 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
     program_status: true,
     initial_prompt: InitialPrompt::Positional,
     start_flag: None,
+    chat: ChatInterface::None("its ACP is not verified yet"),
     support: AgentSupport::Full(HookSpec {
         format: HookFormat::TomlArray {
             events: HOOKS,

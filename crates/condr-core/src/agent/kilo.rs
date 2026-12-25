@@ -2,7 +2,7 @@
 
 use super::hooks::{HookFormat, HookSpec, HookTarget};
 use super::skill::SkillsFolder;
-use super::{AgentSpec, AgentSupport, InitialPrompt};
+use super::{AgentSpec, AgentSupport, ChatInterface, InitialPrompt};
 
 pub(super) const SPEC: AgentSpec = AgentSpec {
     id: "kilo",
@@ -18,6 +18,7 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
     program_status: false,
     initial_prompt: InitialPrompt::Flag("--prompt"),
     start_flag: None,
+    chat: ChatInterface::None("its ACP is not verified yet"),
     support: AgentSupport::Full(HookSpec {
         format: HookFormat::Script {
             template: include_str!("opencode.js"),

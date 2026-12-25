@@ -2,7 +2,7 @@
 
 use super::hooks::{HookFormat, HookSpec, HookTarget};
 use super::skill::SkillsFolder;
-use super::{AgentSpec, AgentSupport, InitialPrompt};
+use super::{AgentSpec, AgentSupport, ChatInterface, InitialPrompt};
 
 pub(super) const SPEC: AgentSpec = AgentSpec {
     id: "opencode",
@@ -19,6 +19,7 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
     program_status: true,
     initial_prompt: InitialPrompt::Flag("--prompt"),
     start_flag: None,
+    chat: ChatInterface::None("its ACP is not verified yet"),
     support: AgentSupport::Full(HookSpec {
         // OpenCode's TUI owns the selected conversation; backend events may belong to
         // other roots or subagents. The plugin reads the current route and its native

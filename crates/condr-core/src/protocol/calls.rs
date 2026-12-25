@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 mod admin;
 mod agent;
+mod chat;
 mod files;
 mod git;
 mod layout;
@@ -26,6 +27,13 @@ pub use admin::{
     SaveListen, SaveP2p, ServerClients, ServerInvite, ServerStatus, SetServerSettings, UsedOf,
 };
 pub use agent::{AgentHooks, AgentPrompt, AgentSkill, AgentStart, AgentWait};
+pub use chat::{
+    AgentSwitch, AgentSwitchProgress, Caller, ChatActor, ChatAnswer, ChatChange, ChatDraft,
+    ChatFile, ChatFileQuery, ChatMessageRef, ChatOpen, ChatOpened, ChatPage, ChatPageRequest,
+    ChatPlace, ChatRead, ChatRequestPart, ChatRequestPartQuery, ChatRequestQuery, ChatSend,
+    ChatSent, ChatTurns, ChatWait, ChatWaited, ChatWatch, ConversationOpen, ConversationQuery,
+    Conversations, PastConversation,
+};
 pub use files::{
     BrowseDirectory, FileMutationDone, FileMutationRequest, PathRequest, RefreshWorkspace,
 };
@@ -46,6 +54,7 @@ pub use worktree::WorkspaceQuery;
 use crate::agent::discovery::AgentInstallation;
 use crate::agent_hooks::HooksReport;
 use crate::agent_skill::SkillReport;
+use crate::chat::ChatUpdate;
 use crate::{
     BrowsedDirectory, CommitDetails, DirectoryListing, FileContent, FileDiff, GitBranches, GitLog,
     OldFile, Task, TaskId, Team, TeamLogUpdate,
@@ -54,6 +63,10 @@ use crate::{
 pub type AgentInstallations = Vec<AgentInstallation>;
 /// The Agents `ListAgents` answers, by Pane.
 pub type AgentInfos = Vec<AgentInfo>;
+/// The files and folders `SearchChatFiles` answers, best first.
+pub type ChatFiles = Vec<ChatFile>;
+/// The Requests `ListChatRequests` answers, by Pane, oldest first.
+pub type ChatRequests = Vec<(PaneId, crate::chat::Entry)>;
 /// The full ref names `GetGitCommitBranches` answers.
 pub type BranchNames = Vec<String>;
 /// The way `GetPeerPath` found; `None` without a connection or before it chose one.
@@ -207,6 +220,38 @@ pub mod kind {
     pub const TEARDOWN_FAILED: &str = "teardown_failed";
     /// The Pane is not there, or no longer.
     pub const PANE_NOT_FOUND: &str = "pane_not_found";
+
+    // A Chat's (ADR 0115), which the CLI documents as `.error.code`.
+    /// The Agent has no Chat, or this build has none for it.
+    pub const CHAT_UNSUPPORTED: &str = "chat_unsupported";
+    /// The Agent is in a terminal, and only a Chat can do this.
+    pub const AGENT_NOT_CHAT: &str = "agent_not_chat";
+    /// The Pane is a Chat or a viewer, and only a terminal can do this.
+    pub const PANE_NOT_TERMINAL: &str = "pane_not_terminal";
+    pub const FOLDER_NOT_TRUSTED: &str = "folder_not_trusted";
+    /// The conversation is open in the detail `pane`.
+    pub const CONVERSATION_OPEN: &str = "conversation_open";
+    pub const CONVERSATION_NOT_FOUND: &str = "conversation_not_found";
+    pub const QUEUE_FULL: &str = "queue_full";
+    /// The message is not in the queue, or no longer.
+    pub const MESSAGE_NOT_FOUND: &str = "message_not_found";
+    /// No Turn is under way, the Agent cannot be steered, or the message is a command.
+    pub const CANNOT_STEER: &str = "cannot_steer";
+    pub const REQUEST_NOT_FOUND: &str = "request_not_found";
+    /// Someone answered it first, or its Turn ended.
+    pub const REQUEST_CLOSED: &str = "request_closed";
+    pub const IMAGE_NOT_FOUND: &str = "image_not_found";
+    /// An Agent cannot wait for its own Turn.
+    pub const WAITS_FOR_ITSELF: &str = "waits_for_itself";
+    /// Nothing is there to go on with.
+    pub const NOTHING_TO_CONTINUE: &str = "nothing_to_continue";
+    /// The Agent is not idle, or a Request blocks it.
+    pub const AGENT_BUSY: &str = "agent_busy";
+    /// The terminal's Agent has reported no conversation to go on with.
+    pub const NO_CONVERSATION: &str = "no_conversation";
+    /// The terminal's shell runs something else, which the detail `processes` lists.
+    pub const OTHER_PROCESSES: &str = "other_processes";
+    pub const SWITCH_FAILED: &str = "switch_failed";
 
     // A Task's (ADR 0068), which the CLI documents as `.error.code`; a Start's say which
     // step failed in the detail `step`: `workspace`, `task_file` or `agent`.

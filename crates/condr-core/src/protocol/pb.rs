@@ -19,6 +19,7 @@ pub(crate) use generated::*;
 mod admin;
 mod agent;
 mod calls;
+mod chat;
 mod files;
 mod git;
 mod handshake;
@@ -33,6 +34,10 @@ mod terminal;
 mod workspace_request;
 mod worktree;
 
+pub use chat::{
+    decode_chat_message, decode_chat_request, decode_chat_sender, encode_chat_message,
+    encode_chat_request, encode_chat_sender,
+};
 pub(crate) use messages::decode_bootstrap_record;
 pub use team::{
     decode_team_record, decode_team_run_record, encode_team_record, encode_team_run_record,

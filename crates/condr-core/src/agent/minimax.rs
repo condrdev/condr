@@ -1,7 +1,7 @@
 //! MiniMax Code, recognized only (ADR 0035, ADR 0071).
 
 use super::skill::SkillsFolder;
-use super::{AgentSpec, AgentSupport, InitialPrompt};
+use super::{AgentSpec, AgentSupport, ChatInterface, InitialPrompt};
 
 pub(super) const SPEC: AgentSpec = AgentSpec {
     id: "minimax",
@@ -19,6 +19,7 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
     program_status: true,
     initial_prompt: InitialPrompt::Positional,
     start_flag: None,
+    chat: ChatInterface::None("its ACP is not verified yet"),
     support: AgentSupport::RecognitionOnly(
         "MiniMax Code loads hooks only from plugins its own plugin system has installed, which Condr cannot add to: its state shows only as MiniMax Code reports it to the terminal, and its conversations do not resume",
     ),

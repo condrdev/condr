@@ -3,7 +3,7 @@
 //! [`StreamClientMessage`] or [`StreamServerMessage`]. Both wrap a [`StreamMessage`],
 //! and each direction encodes only the members it may send.
 
-use crate::{TerminalImageKey, WorkspaceId};
+use crate::{PaneId, TerminalImageKey, WorkspaceId};
 use relative_path::RelativePathBuf;
 use std::fmt;
 
@@ -37,6 +37,17 @@ pub enum StreamTarget {
     Drop {
         workspace: WorkspaceId,
         name: String,
+    },
+    /// An image of a Chat (ADR 0115), by the id its [`crate::chat::ChatImage`] has.
+    ChatImage {
+        pane: PaneId,
+        id: String,
+    },
+    /// An image added to a message of this Chat, kept by the Server under `id`, a UUID its
+    /// Client makes and then names it by.
+    ChatImageUpload {
+        pane: PaneId,
+        id: String,
     },
     /// A target from a newer Client; the Server answers [`StreamError::Unsupported`].
     Unknown,

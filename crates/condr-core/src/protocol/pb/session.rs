@@ -7,11 +7,11 @@ use crate::session::{
     WorkspaceSnapshot,
 };
 use crate::{
-    AgentKind, AgentResume, AgentSnapshot, AgentState, CommitDetails, CommitPerson, CommitSummary,
-    DiffHunk, DiffLine, DiffLineKind, DirectoryEntry, DirectoryListing, FileContent, FileDiff,
-    FileDiffContent, FileKind, GitChangeEntry, GitChangeStatus, GitChanges, GitDiffStat, GitLog,
-    GitRef, GitUpstream, PaneContent, PaneDirection, PaneId, SessionSnapshot, SplitDirection,
-    TabId, Viewer, WorkspaceId, WorktreeAssociation,
+    AgentKind, AgentResume, AgentSnapshot, AgentState, ChatContent, CommitDetails, CommitPerson,
+    CommitSummary, DiffHunk, DiffLine, DiffLineKind, DirectoryEntry, DirectoryListing, FileContent,
+    FileDiff, FileDiffContent, FileKind, GitChangeEntry, GitChangeStatus, GitChanges, GitDiffStat,
+    GitLog, GitRef, GitUpstream, PaneContent, PaneDirection, PaneId, SessionSnapshot,
+    SplitDirection, TabId, Viewer, WorkspaceId, WorktreeAssociation,
     agent::discovery::AgentInstallation,
     agent_hooks::{HooksAction, HooksReport, HooksState},
 };
@@ -218,6 +218,19 @@ impl TryFrom<&PaneSnapshot> for super::PaneSnapshot {
                     Viewer::TeamLog => Kind::TeamLog(super::Empty {}),
                 }),
             ),
+            PaneContent::Chat(chat) => (
+                None,
+                None,
+                Some(Kind::Chat(super::ChatContent {
+                    agent: super::AgentKind::from(chat.agent) as i32,
+                    directory: path_text(&chat.directory)?,
+                    session_id: chat.session_id.clone(),
+                    title: chat.title.clone(),
+                    mode: chat.mode.clone(),
+                    model: chat.model.clone(),
+                    effort: chat.effort.clone(),
+                })),
+            ),
             // Unset, as it arrived.
             PaneContent::Unsupported => (None, None, None),
         };
@@ -256,6 +269,15 @@ impl TryFrom<super::PaneSnapshot> for PaneSnapshot {
             }),
             (true, Some(Kind::GitGraph(_))) => PaneContent::Viewer(Viewer::GitGraph),
             (true, Some(Kind::TeamLog(_))) => PaneContent::Viewer(Viewer::TeamLog),
+            (true, Some(Kind::Chat(chat))) => PaneContent::Chat(ChatContent {
+                agent: agent_kind(chat.agent)?,
+                directory: PathBuf::from(chat.directory),
+                session_id: chat.session_id,
+                title: chat.title,
+                mode: chat.mode,
+                model: chat.model,
+                effort: chat.effort,
+            }),
             (true, None) => PaneContent::Unsupported,
         };
         Ok(Self {
@@ -591,6 +613,31 @@ impl From<super::GitUpstream> for GitUpstream {
     }
 }
 
+pub(super) fn change_status(status: GitChangeStatus) -> super::GitChangeStatus {
+    match status {
+        GitChangeStatus::Added => super::GitChangeStatus::Added,
+        GitChangeStatus::Modified => super::GitChangeStatus::Modified,
+        GitChangeStatus::Deleted => super::GitChangeStatus::Deleted,
+        GitChangeStatus::Renamed => super::GitChangeStatus::Renamed,
+        GitChangeStatus::Untracked => super::GitChangeStatus::Untracked,
+        GitChangeStatus::Conflicted => super::GitChangeStatus::Conflicted,
+    }
+}
+
+pub(super) fn decode_change_status(raw: i32) -> WireResult<GitChangeStatus> {
+    Ok(
+        match enum_or(raw, "change status", super::GitChangeStatus::Modified)? {
+            super::GitChangeStatus::Unspecified => unreachable!("enum_or rejects 0"),
+            super::GitChangeStatus::Added => GitChangeStatus::Added,
+            super::GitChangeStatus::Modified => GitChangeStatus::Modified,
+            super::GitChangeStatus::Deleted => GitChangeStatus::Deleted,
+            super::GitChangeStatus::Renamed => GitChangeStatus::Renamed,
+            super::GitChangeStatus::Untracked => GitChangeStatus::Untracked,
+            super::GitChangeStatus::Conflicted => GitChangeStatus::Conflicted,
+        },
+    )
+}
+
 impl From<&GitChanges> for super::GitChanges {
     fn from(changes: &GitChanges) -> Self {
         Self {
@@ -600,14 +647,7 @@ impl From<&GitChanges> for super::GitChanges {
                 .map(|entry| super::GitChangeEntry {
                     path: entry.path.to_string(),
                     old_path: entry.old_path.as_ref().map(ToString::to_string),
-                    status: match entry.status {
-                        GitChangeStatus::Added => super::GitChangeStatus::Added,
-                        GitChangeStatus::Modified => super::GitChangeStatus::Modified,
-                        GitChangeStatus::Deleted => super::GitChangeStatus::Deleted,
-                        GitChangeStatus::Renamed => super::GitChangeStatus::Renamed,
-                        GitChangeStatus::Untracked => super::GitChangeStatus::Untracked,
-                        GitChangeStatus::Conflicted => super::GitChangeStatus::Conflicted,
-                    } as i32,
+                    status: change_status(entry.status) as i32,
                     stat: entry.stat.map(|stat| super::GitDiffStat {
                         added: stat.added,
                         deleted: stat.deleted,
@@ -628,23 +668,10 @@ impl TryFrom<super::GitChanges> for GitChanges {
                 .entries
                 .into_iter()
                 .map(|entry| {
-                    let status = match enum_or(
-                        entry.status,
-                        "change status",
-                        super::GitChangeStatus::Modified,
-                    )? {
-                        super::GitChangeStatus::Unspecified => unreachable!("enum_or rejects 0"),
-                        super::GitChangeStatus::Added => GitChangeStatus::Added,
-                        super::GitChangeStatus::Modified => GitChangeStatus::Modified,
-                        super::GitChangeStatus::Deleted => GitChangeStatus::Deleted,
-                        super::GitChangeStatus::Renamed => GitChangeStatus::Renamed,
-                        super::GitChangeStatus::Untracked => GitChangeStatus::Untracked,
-                        super::GitChangeStatus::Conflicted => GitChangeStatus::Conflicted,
-                    };
                     Ok(GitChangeEntry {
                         path: relative_path(entry.path)?,
                         old_path: entry.old_path.map(relative_path).transpose()?,
-                        status,
+                        status: decode_change_status(entry.status)?,
                         stat: entry.stat.map(|stat| GitDiffStat {
                             added: stat.added,
                             deleted: stat.deleted,
@@ -657,34 +684,65 @@ impl TryFrom<super::GitChanges> for GitChanges {
     }
 }
 
+pub(super) fn encode_hunk(hunk: &DiffHunk) -> super::DiffHunk {
+    super::DiffHunk {
+        old_start: hunk.old_start,
+        old_lines: hunk.old_lines,
+        new_start: hunk.new_start,
+        new_lines: hunk.new_lines,
+        lines: hunk
+            .lines
+            .iter()
+            .map(|line| super::DiffLine {
+                kind: match line.kind {
+                    DiffLineKind::Context => super::DiffLineKind::Context,
+                    DiffLineKind::Added => super::DiffLineKind::Added,
+                    DiffLineKind::Removed => super::DiffLineKind::Removed,
+                } as i32,
+                old_number: line.old_number,
+                new_number: line.new_number,
+                text: line.text.clone(),
+            })
+            .collect(),
+    }
+}
+
+pub(super) fn decode_hunk(hunk: super::DiffHunk) -> WireResult<DiffHunk> {
+    Ok(DiffHunk {
+        old_start: hunk.old_start,
+        old_lines: hunk.old_lines,
+        new_start: hunk.new_start,
+        new_lines: hunk.new_lines,
+        lines: hunk
+            .lines
+            .into_iter()
+            .map(|line| {
+                let kind = match enum_or(line.kind, "diff line kind", super::DiffLineKind::Context)?
+                {
+                    super::DiffLineKind::Unspecified => {
+                        unreachable!("enum_or rejects 0")
+                    }
+                    super::DiffLineKind::Context => DiffLineKind::Context,
+                    super::DiffLineKind::Added => DiffLineKind::Added,
+                    super::DiffLineKind::Removed => DiffLineKind::Removed,
+                };
+                Ok(DiffLine {
+                    kind,
+                    old_number: line.old_number,
+                    new_number: line.new_number,
+                    text: line.text,
+                })
+            })
+            .collect::<WireResult<_>>()?,
+    })
+}
+
 impl From<&FileDiff> for super::FileDiff {
     fn from(diff: &FileDiff) -> Self {
         use file_diff::Content;
         let content = match &diff.content {
             FileDiffContent::Text { hunks } => Content::Text(DiffHunks {
-                hunks: hunks
-                    .iter()
-                    .map(|hunk| super::DiffHunk {
-                        old_start: hunk.old_start,
-                        old_lines: hunk.old_lines,
-                        new_start: hunk.new_start,
-                        new_lines: hunk.new_lines,
-                        lines: hunk
-                            .lines
-                            .iter()
-                            .map(|line| super::DiffLine {
-                                kind: match line.kind {
-                                    DiffLineKind::Context => super::DiffLineKind::Context,
-                                    DiffLineKind::Added => super::DiffLineKind::Added,
-                                    DiffLineKind::Removed => super::DiffLineKind::Removed,
-                                } as i32,
-                                old_number: line.old_number,
-                                new_number: line.new_number,
-                                text: line.text.clone(),
-                            })
-                            .collect(),
-                    })
-                    .collect(),
+                hunks: hunks.iter().map(encode_hunk).collect(),
             }),
             FileDiffContent::Binary => Content::Binary(Empty {}),
             FileDiffContent::TooLarge { bytes } => Content::TooLarge(*bytes),
@@ -706,38 +764,7 @@ impl TryFrom<super::FileDiff> for FileDiff {
                 hunks: text
                     .hunks
                     .into_iter()
-                    .map(|hunk| {
-                        Ok(DiffHunk {
-                            old_start: hunk.old_start,
-                            old_lines: hunk.old_lines,
-                            new_start: hunk.new_start,
-                            new_lines: hunk.new_lines,
-                            lines: hunk
-                                .lines
-                                .into_iter()
-                                .map(|line| {
-                                    let kind = match enum_or(
-                                        line.kind,
-                                        "diff line kind",
-                                        super::DiffLineKind::Context,
-                                    )? {
-                                        super::DiffLineKind::Unspecified => {
-                                            unreachable!("enum_or rejects 0")
-                                        }
-                                        super::DiffLineKind::Context => DiffLineKind::Context,
-                                        super::DiffLineKind::Added => DiffLineKind::Added,
-                                        super::DiffLineKind::Removed => DiffLineKind::Removed,
-                                    };
-                                    Ok(DiffLine {
-                                        kind,
-                                        old_number: line.old_number,
-                                        new_number: line.new_number,
-                                        text: line.text,
-                                    })
-                                })
-                                .collect::<WireResult<_>>()?,
-                        })
-                    })
+                    .map(decode_hunk)
                     .collect::<WireResult<_>>()?,
             },
             Content::Binary(_) => FileDiffContent::Binary,

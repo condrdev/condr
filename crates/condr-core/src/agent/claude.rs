@@ -4,7 +4,9 @@ use std::path::PathBuf;
 
 use super::hooks::{HookEntry, HookFormat, HookShell, HookSpec, HookTarget, entry};
 use super::skill::SkillsFolder;
-use super::{AgentEventKind, AgentSpec, AgentSupport, InitialPrompt};
+use super::{
+    AgentEventKind, AgentSpec, AgentSupport, ChatInterface, ChatProtocol, ChatSpec, InitialPrompt,
+};
 
 pub(super) const SPEC: AgentSpec = AgentSpec {
     id: "claude",
@@ -21,6 +23,26 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
     program_status: true,
     initial_prompt: InitialPrompt::Positional,
     start_flag: None,
+    chat: ChatInterface::Protocol(ChatSpec {
+        protocol: ChatProtocol::StreamJson,
+        // No `-p`, as Anthropic's SDKs pass none: it is to imply `--bare`, which drops
+        // hooks, MCP, skills and the sign-in.
+        args: &[
+            "--input-format",
+            "stream-json",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--include-partial-messages",
+            "--permission-prompt-tool",
+            "stdio",
+            "--thinking-display",
+            "summarized",
+        ],
+        // From which a background subagent's permission requests arrive.
+        oldest: [2, 1, 285],
+        switches: false,
+    }),
     support: AgentSupport::Full(HookSpec {
         format: HookFormat::NestedMap {
             events: HOOKS,

@@ -2,7 +2,7 @@
 
 use super::hooks::{HookFormat, HookSpec, HookTarget};
 use super::skill::SkillsFolder;
-use super::{AgentSpec, AgentSupport, InitialPrompt};
+use super::{AgentSpec, AgentSupport, ChatInterface, InitialPrompt};
 
 /// The extension Pi and Oh My Pi both load, named for the agent it is installed into.
 pub(super) const EXTENSION: &str = include_str!("pi-extension.js");
@@ -24,6 +24,7 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
     program_status: true,
     initial_prompt: InitialPrompt::Positional,
     start_flag: None,
+    chat: ChatInterface::None("it has only an RPC of its own"),
     support: AgentSupport::Full(HookSpec {
         format: HookFormat::Script {
             template: EXTENSION,

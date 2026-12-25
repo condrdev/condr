@@ -80,6 +80,16 @@ impl TryFrom<&StreamClientMessage> for super::StreamClientMessage {
                         workspace: workspace.as_u64(),
                         name: name.clone(),
                     }),
+                    StreamTarget::ChatImage { pane, id } => Target::ChatImage(StreamChatImage {
+                        pane_id: pane.as_u64(),
+                        id: id.clone(),
+                    }),
+                    StreamTarget::ChatImageUpload { pane, id } => {
+                        Target::ChatImageUpload(StreamChatImage {
+                            pane_id: pane.as_u64(),
+                            id: id.clone(),
+                        })
+                    }
                     StreamTarget::Unknown => return Err("an unknown target cannot be sent".into()),
                 };
                 Message::Open(StreamOpen {
@@ -143,6 +153,14 @@ impl TryFrom<super::StreamClientMessage> for StreamClientMessage {
                     Some(Target::Drop(drop)) => StreamTarget::Drop {
                         workspace: WorkspaceId::from_u64(drop.workspace),
                         name: drop.name,
+                    },
+                    Some(Target::ChatImage(image)) => StreamTarget::ChatImage {
+                        pane: pane(image.pane_id),
+                        id: image.id,
+                    },
+                    Some(Target::ChatImageUpload(image)) => StreamTarget::ChatImageUpload {
+                        pane: pane(image.pane_id),
+                        id: image.id,
                     },
                 };
                 StreamMessage::Open {

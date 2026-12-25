@@ -707,6 +707,8 @@ pub fn request(call: &Call) -> Option<ClientMessage> {
                 command,
             });
         }
+        // Nor Chats (ADR 0115).
+        Request::Chat(_) => return None,
         // A 0.3.3 Server has no Condr Skill (ADR 0105).
         Request::Agent(AgentRequest::AgentSkill(_)) => return None,
         // It carries no request id: its reply answers the oldest Call it can.

@@ -17,6 +17,7 @@ const LAYERS: &[&str] = &[
     "session",
     "files",
     "git",
+    "chat",
     "task",
     "team",
     "terminal",

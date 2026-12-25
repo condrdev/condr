@@ -48,6 +48,7 @@ pub(super) fn serve(requester: &Requester, call: InboundCall) -> bool {
         }
         Request::Team(request) => teams::serve(requester, request.into_call(responder)),
         Request::Agent(request) => agents::serve(requester, request.into_call(responder)),
+        Request::Chat(_) => responder.fail(Failure::unsupported()),
         Request::Layout(request) => layout::serve(requester, request.into_call(responder)),
         Request::Pane(request) => terminal_state::serve(requester, request.into_call(responder)),
     }

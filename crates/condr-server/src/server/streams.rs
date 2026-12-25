@@ -88,7 +88,9 @@ fn open(state: &Arc<Mutex<RuntimeState>>, stream: Stream, target: StreamTarget) 
             })
         }
         StreamTarget::Image(key) => Box::new(move |stream| image(stream, &key)),
-        StreamTarget::Unknown => return stream.refuse(StreamError::Unsupported, ""),
+        StreamTarget::ChatImage { .. }
+        | StreamTarget::ChatImageUpload { .. }
+        | StreamTarget::Unknown => return stream.refuse(StreamError::Unsupported, ""),
     };
     // Off the reader thread, which must never block on a consumer.
     let spawned = thread::Builder::new()

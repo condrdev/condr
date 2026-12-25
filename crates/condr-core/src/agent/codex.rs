@@ -2,7 +2,10 @@
 
 use super::hooks::{HookEntry, HookFormat, HookShell, HookSpec, HookTarget, entry};
 use super::skill::SkillsFolder;
-use super::{AgentEventKind, AgentKind, AgentSpec, AgentSupport, InitialPrompt, StartFlag};
+use super::{
+    AgentEventKind, AgentKind, AgentSpec, AgentSupport, ChatInterface, ChatProtocol, ChatSpec,
+    InitialPrompt, StartFlag,
+};
 
 pub(super) const SPEC: AgentSpec = AgentSpec {
     id: "codex",
@@ -23,6 +26,13 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
     start_flag: Some(StartFlag {
         flag: "--no-daemon",
         since: [0, 165, 0],
+    }),
+    chat: ChatInterface::Protocol(ChatSpec {
+        protocol: ChatProtocol::AppServer,
+        args: &["app-server"],
+        // The first with `--no-daemon`, without which a terminal keeps the conversation.
+        oldest: [0, 165, 0],
+        switches: false,
     }),
     support: AgentSupport::Full(HookSpec {
         format: HookFormat::NestedMap {

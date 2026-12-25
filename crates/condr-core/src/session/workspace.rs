@@ -143,7 +143,8 @@ impl Session {
         Some((tab_id, pane_id))
     }
 
-    /// Drops the Panes of kinds this build does not know, with a Tab or Workspace they leave
+    /// Drops the Panes of kinds this build does not know, a Chat's whose Agent it does not
+    /// know among them, with a Tab or Workspace they leave
     /// empty, as a Server does with a Snapshot a newer one wrote (ADR 0078); how many went.
     pub fn drop_unsupported_panes(&mut self) -> usize {
         let unsupported: Vec<PaneId> = self
@@ -151,7 +152,11 @@ impl Session {
             .iter()
             .flat_map(Workspace::tabs)
             .flat_map(Tab::panes)
-            .filter(|pane| pane.content == PaneContent::Unsupported)
+            .filter(|pane| match &pane.content {
+                PaneContent::Unsupported => true,
+                PaneContent::Chat(chat) => chat.agent == crate::AgentKind::Other,
+                _ => false,
+            })
             .map(Pane::id)
             .collect();
         for pane_id in &unsupported {

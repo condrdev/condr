@@ -265,6 +265,11 @@ impl Session {
                                 ));
                             }
                         }
+                        PaneContent::Chat(chat) => {
+                            if !chat.valid() {
+                                return Err(SnapshotError::Invalid("invalid Chat session ID"));
+                            }
+                        }
                         PaneContent::Unsupported => {}
                     }
                     if !pane_ids.insert(pane.id) || !tab_pane_ids.insert(pane.id) {

@@ -30,14 +30,19 @@ pub use relative_path::{RelativePath, RelativePathBuf};
 pub use bootstrap::BootstrapAssembler;
 pub use calls::{
     AdminCall, AdminRequest, AdminResponse, AgentCall, AgentHooks, AgentInfos, AgentInstallations,
-    AgentPrompt, AgentRequest, AgentResponse, AgentSkill, AgentStart, AgentWait, Answer,
-    BranchNames, BrowseDirectory, Call, CopySelection, DeviceRevoked, DiskStatus, EncodedPayload,
+    AgentPrompt, AgentRequest, AgentResponse, AgentSkill, AgentStart, AgentSwitch,
+    AgentSwitchProgress, AgentWait, Answer, BranchNames, BrowseDirectory, Call, Caller, ChatActor,
+    ChatAnswer, ChatCall, ChatChange, ChatDraft, ChatFile, ChatFileQuery, ChatFiles,
+    ChatMessageRef, ChatOpen, ChatOpened, ChatPage, ChatPageRequest, ChatPlace, ChatRead,
+    ChatRequest, ChatRequestPart, ChatRequestPartQuery, ChatRequestQuery, ChatRequests,
+    ChatResponse, ChatSend, ChatSent, ChatTurns, ChatWait, ChatWaited, ChatWatch, ConversationOpen,
+    ConversationQuery, Conversations, CopySelection, DeviceRevoked, DiskStatus, EncodedPayload,
     Failure, FileMutationDone, FileMutationRequest, FilesCall, FilesRequest, FilesResponse,
     GitBranchesRequest, GitCall, GitCommitBranchesRequest, GitCommitRequest, GitDiffRequest,
     GitLogRequest, GitOldFileRequest, GitRequest, GitResponse, GpuStatus, InboundCall,
     LayoutApplied, LayoutCall, LayoutRequest, LayoutResponse, METHODS, MachineStatus, PaneCall,
-    PaneRequest, PaneResponse, PaneText, PathRequest, PeerPath, PeerPathRequest, PeerRoute,
-    ReadPane, RefreshWorkspace, Reply, ReplySink, RepositoryCall, RepositoryRequest,
+    PaneRequest, PaneResponse, PaneText, PastConversation, PathRequest, PeerPath, PeerPathRequest,
+    PeerRoute, ReadPane, RefreshWorkspace, Reply, ReplySink, RepositoryCall, RepositoryRequest,
     RepositoryResponse, Request, Respond, Responder, Response, RevokeDevice, SaveListen, SaveP2p,
     SaveRepositorySettings, SaveRunConfigurations, SendInput, ServerClients, ServerInvite,
     ServerStatus, SetServerSettings, TaskArchive, TaskCall, TaskCreate, TaskEdit, TaskList,
@@ -67,7 +72,9 @@ pub use messages::{
     WorktreeTeardown,
 };
 pub use pb::{
-    decode_team_record, decode_team_run_record, encode_team_record, encode_team_run_record,
+    decode_chat_message, decode_chat_request, decode_chat_sender, decode_team_record,
+    decode_team_run_record, encode_chat_message, encode_chat_request, encode_chat_sender,
+    encode_team_record, encode_team_run_record,
 };
 pub use stream::{
     MAX_STREAM_CHUNK, MAX_STREAM_FRAME_SIZE, MAX_STREAMS, STREAM_WINDOW, StreamClientMessage,

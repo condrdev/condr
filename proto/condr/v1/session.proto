@@ -67,9 +67,25 @@ message PaneSnapshot {
     Empty git_graph = 7;
     // A Team run's Team log (ADR 0082).
     Empty team_log = 8;
+    // `viewer` is set for it too (ADR 0115).
+    ChatContent chat = 10;
   }
   // Its Agent heads the Agents section's Pinned group while one runs here (ADR 0103).
   bool pinned = 9;
+}
+
+// The little of a Chat the Session keeps (ADR 0115): the CLI has the conversation.
+message ChatContent {
+  AgentKind agent = 1;
+  // Where its Agent works.
+  string directory = 2;
+  // The Agent Conversation, absent before the first message.
+  optional string session_id = 3;
+  optional string title = 4;
+  // What was changed in this Chat; absent, it follows the CLI's own settings.
+  optional string mode = 5;
+  optional string model = 6;
+  optional string effort = 7;
 }
 
 // The split tree as a flat arena of nodes that name their children by index.

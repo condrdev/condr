@@ -342,6 +342,26 @@ impl Condr {
             Answer::AgentSkill { id, outcome, .. } => {
                 self.agent_call_answered(index, id, outcome.map(AgentResponse::AgentSkill), cx)
             }
+            Answer::OpenChat { .. }
+            | Answer::OpenConversation { .. }
+            | Answer::ListConversations { .. }
+            | Answer::WatchChat { .. }
+            | Answer::GetChatEntries { .. }
+            | Answer::SendChatMessage { .. }
+            | Answer::TakeBackChatMessage { .. }
+            | Answer::SteerChatMessage { .. }
+            | Answer::ResendChatMessage { .. }
+            | Answer::WaitForChatMessage { .. }
+            | Answer::GetChatTurns { .. }
+            | Answer::ListChatRequests { .. }
+            | Answer::GetChatRequest { .. }
+            | Answer::AnswerChatRequest { .. }
+            | Answer::InterruptChat { .. }
+            | Answer::ContinueChat { .. }
+            | Answer::TrustChatFolder { .. }
+            | Answer::SetChat { .. }
+            | Answer::SwitchAgent { .. }
+            | Answer::SearchChatFiles { .. } => IncomingEffect::default(),
             Answer::ApplyLayout { id, outcome, .. } => self.layout_answered(index, id, outcome, cx),
             // Only the CLI reads a Pane's text or types through a Call.
             Answer::ReadPane { .. } | Answer::SendInput { .. } => IncomingEffect::default(),

@@ -32,6 +32,9 @@ pub use repository::{
     worktree_destination, worktree_folder_name,
 };
 
+#[cfg(feature = "runtime")]
+pub use status::text_hunks;
+
 /// How far the branch has diverged from its upstream, as of the last local fetch.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct GitUpstream {

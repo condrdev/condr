@@ -52,6 +52,11 @@ message StreamOpen {
     // Once it is in place the Server's direction carries the path it chose, `/`-separated
     // and relative to the Root Directory, and finishes.
     StreamDrop drop = 6;
+    // An image of a Chat (ADR 0115); one its CLI's record no longer has is NOT_FOUND.
+    StreamChatImage chat_image = 7;
+    // An image added to a message of a Chat, at most 16 MiB; the Server's direction only
+    // finishes, once it is whole and in place.
+    StreamChatImage chat_image_upload = 8;
   }
 }
 
@@ -71,6 +76,12 @@ message StreamDrop {
   uint64 workspace = 1;
   // One plain name, the dropped file's own.
   string name = 2;
+}
+
+message StreamChatImage {
+  uint64 pane_id = 1;
+  // The image's id; for an upload a UUID its Client makes.
+  string id = 2;
 }
 
 message StreamOpened {

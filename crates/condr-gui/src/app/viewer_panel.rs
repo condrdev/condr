@@ -167,7 +167,7 @@ impl Condr {
                     title,
                 )
             }
-            PaneContent::Unsupported | PaneContent::Terminal { .. } => {
+            PaneContent::Unsupported | PaneContent::Chat(_) | PaneContent::Terminal { .. } => {
                 let title = SharedString::from("?");
                 (
                     titled(

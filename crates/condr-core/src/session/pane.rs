@@ -28,6 +28,27 @@ impl Session {
         true
     }
 
+    /// Makes a terminal or a Chat of the Pane, which keeps its id, place, pin and focus
+    /// (ADR 0115); `false` for a viewer, or a conversation id no CLI would give.
+    pub fn set_pane_content(&mut self, pane_id: PaneId, content: PaneContent) -> bool {
+        let valid = match &content {
+            PaneContent::Terminal { agent_resume, .. } => agent_resume
+                .as_ref()
+                .is_none_or(|resume| crate::agent::valid_session_id(&resume.session_id)),
+            PaneContent::Chat(chat) => chat.valid(),
+            PaneContent::Viewer(_) | PaneContent::Unsupported => false,
+        };
+        let Some((workspace, tab, pane)) = self.find_pane(pane_id).filter(|_| valid) else {
+            return false;
+        };
+        let current = &mut self.tab_layout_mut(workspace, tab).panes[pane].content;
+        if !matches!(current, PaneContent::Terminal { .. } | PaneContent::Chat(_)) {
+            return false;
+        }
+        *current = content;
+        true
+    }
+
     pub fn split_pane(
         &mut self,
         pane_id: PaneId,
