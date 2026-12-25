@@ -738,6 +738,8 @@ def shape(name, log):
         fields.setdefault(what, set()).update(paths(line["frame"]))
         frame = line["frame"]
         lane = frame.get("agent_id") or frame.get("sessionId") if name == "claude" else (frame.get("params") or {}).get("threadId")
+        if name == "codex" and not lane:
+            continue  # It is about no conversation, like a warning about the machine.
         lanes = order.setdefault(lane, [])
         if not UNORDERED.match(what) and lanes[-1:] != [what]:
             lanes.append(what)
