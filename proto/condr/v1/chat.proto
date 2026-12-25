@@ -497,6 +497,8 @@ enum ChatTodoStatus {
 message ChatMarker {
   ChatMarkerKind kind = 1;
   string text = 2;
+  // Unset when the user did it in an app, or nobody did.
+  ChatSender by = 3;
 }
 
 // Unknown decodes to NOTICE.
@@ -508,6 +510,9 @@ enum ChatMarkerKind {
   CHAT_MARKER_KIND_MODEL_CHANGED = 4;
   CHAT_MARKER_KIND_PROCESS_LOST = 5;
   CHAT_MARKER_KIND_NOTICE = 6;
+  CHAT_MARKER_KIND_MODE_CHANGED = 7;
+  CHAT_MARKER_KIND_EFFORT_CHANGED = 8;
+  CHAT_MARKER_KIND_FOLDER_TRUSTED = 9;
 }
 
 message ChatRequestContent {

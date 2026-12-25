@@ -1210,6 +1210,7 @@ impl Chat {
             content: EntryContent::Marker(Marker {
                 kind,
                 text: String::new(),
+                by: None,
             }),
         });
     }

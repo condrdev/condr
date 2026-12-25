@@ -464,7 +464,9 @@ fn show(entry: &Entry) -> String {
                 .collect();
             format!("to do: {}", items.join(" "))
         }
-        EntryContent::Marker(Marker { kind, text }) => format!("marker {kind:?}: {}", line(text)),
+        EntryContent::Marker(Marker { kind, text, .. }) => {
+            format!("marker {kind:?}: {}", line(text))
+        }
         EntryContent::Request(request) => show_request(request),
         EntryContent::Unknown { kind } => format!("unknown {kind}"),
     };

@@ -87,16 +87,16 @@ pub enum ChatRowContent {
     },
     Marker {
         kind: ChatMarker,
+        /// What the CLI said about it, or the new mode's or effort's id or the new model's
+        /// name.
         text: String,
+        /// Who did it, when that was anyone but the user in an app.
+        by: Option<ChatSender>,
     },
     /// The Agent asked something this Condr cannot carry; a newer one is needed.
-    Unsupported {
-        summary: String,
-    },
+    Unsupported { summary: String },
     /// Of a kind this build does not know.
-    Unknown {
-        summary: String,
-    },
+    Unknown { summary: String },
 }
 
 /// A piece of a message, as it is written and as it is shown.
@@ -169,6 +169,9 @@ pub enum ChatMarker {
     ModelChanged,
     ProcessLost,
     Notice,
+    ModeChanged,
+    EffortChanged,
+    FolderTrusted,
 }
 
 /// One file, every change a Turn made to it added up.
@@ -735,6 +738,9 @@ impl From<chat::MarkerKind> for ChatMarker {
             chat::MarkerKind::ModelChanged => Self::ModelChanged,
             chat::MarkerKind::ProcessLost => Self::ProcessLost,
             chat::MarkerKind::Notice => Self::Notice,
+            chat::MarkerKind::ModeChanged => Self::ModeChanged,
+            chat::MarkerKind::EffortChanged => Self::EffortChanged,
+            chat::MarkerKind::FolderTrusted => Self::FolderTrusted,
         }
     }
 }

@@ -344,6 +344,7 @@ fn a_turn_that_was_cut_says_so_and_offers_to_go_on_in_one_place() {
                     EntryContent::Marker(Marker {
                         kind: MarkerKind::Failed,
                         text: "overloaded".into(),
+                        by: None,
                     }),
                 ),
             ],
@@ -374,6 +375,33 @@ fn a_turn_that_was_cut_says_so_and_offers_to_go_on_in_one_place() {
         ChatRowContent::Outcome { goes_on: false, .. }
     ));
     assert!(taken.queue.unwrap().goes_on);
+}
+
+#[test]
+fn who_interrupted_a_turn_is_told_beside_its_end() {
+    let interrupted = |by| {
+        let marker = Marker {
+            kind: MarkerKind::Interrupted,
+            text: String::new(),
+            by,
+        };
+        open(whole(
+            vec![turn("t", Ended::Interrupted)],
+            None,
+            vec![
+                user(0, "ask", Some("t"), "Go"),
+                entry(1, "stopped", Some("t"), EntryContent::Marker(marker)),
+            ],
+        ))
+        .1
+    };
+    assert_eq!(interrupted(None).order, ["entry:ask", "outcome:t"]);
+    let app = interrupted(Some(Sender::user(Origin::Cli)));
+    assert_eq!(app.order, ["entry:ask", "entry:stopped", "outcome:t"]);
+    assert!(matches!(
+        app.row("entry:stopped"),
+        ChatRowContent::Marker { by: Some(_), .. }
+    ));
 }
 
 #[test]

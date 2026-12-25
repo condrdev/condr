@@ -57,7 +57,11 @@ impl Place {
         self.entry(
             id,
             summary_line(&text),
-            EntryContent::Marker(Marker { kind, text }),
+            EntryContent::Marker(Marker {
+                kind,
+                text,
+                by: None,
+            }),
         )
     }
 }

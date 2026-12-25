@@ -569,7 +569,15 @@ impl Transcript {
         let id = uuid::Uuid::now_v7().to_string();
         out.event(Event::Put(Box::new(Entry {
             turn: self.turn().map(TurnId::new),
-            ..entry(id, EntryContent::Marker(Marker { kind, text }), summary)
+            ..entry(
+                id,
+                EntryContent::Marker(Marker {
+                    kind,
+                    text,
+                    by: None,
+                }),
+                summary,
+            )
         })));
     }
 }

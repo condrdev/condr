@@ -158,12 +158,15 @@ fn group_rows(rows: &mut Vec<Row>, group: &Group<'_>, children: &Children<'_>) {
                 true
             }
             EntryContent::Request(request) => request.state == RequestState::Unsupported,
-            // The Turn's outcome says it.
-            EntryContent::Marker(marker) => !matches!(
-                (marker.kind, group.turn.map(|turn| turn.outcome)),
-                (MarkerKind::Interrupted, Some(Outcome::Interrupted))
-                    | (MarkerKind::Failed, Some(Outcome::Failed))
-            ),
+            // The Turn's outcome says it, though not who did it.
+            EntryContent::Marker(marker) => {
+                marker.by.is_some()
+                    || !matches!(
+                        (marker.kind, group.turn.map(|turn| turn.outcome)),
+                        (MarkerKind::Interrupted, Some(Outcome::Interrupted))
+                            | (MarkerKind::Failed, Some(Outcome::Failed))
+                    )
+            }
             _ => false,
         };
         if shows {
@@ -423,6 +426,7 @@ pub(super) fn entry_row(entry: &Entry) -> ChatRowContent {
         EntryContent::Marker(marker) => ChatRowContent::Marker {
             kind: marker.kind.into(),
             text: marker.text.clone(),
+            by: sender(marker.by.as_ref()),
         },
         EntryContent::Request(_) => ChatRowContent::Unsupported {
             summary: entry.summary.clone(),

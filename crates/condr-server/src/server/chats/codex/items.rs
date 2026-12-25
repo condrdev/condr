@@ -239,7 +239,14 @@ pub(super) fn marker(item: &Item) -> Option<(EntryContent, String)> {
         MarkerKind::Compacted => "Compacted".to_owned(),
         _ => summary_line(&text),
     };
-    Some((EntryContent::Marker(Marker { kind, text }), summary))
+    Some((
+        EntryContent::Marker(Marker {
+            kind,
+            text,
+            by: None,
+        }),
+        summary,
+    ))
 }
 
 /// The user's message, and the Entry's id: the message's own where it has one, which the

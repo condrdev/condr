@@ -56,7 +56,8 @@ wire_enum!(encode_category, decode_category, ToolCategory, ChatToolCategory, els
 wire_enum!(encode_todo_status, decode_todo_status, TodoStatus, ChatTodoStatus, else Pending,
     Pending, Running, Completed);
 wire_enum!(encode_marker_kind, decode_marker_kind, MarkerKind, ChatMarkerKind, else Notice,
-    Compacted, Interrupted, Failed, ModelChanged, ProcessLost, Notice);
+    Compacted, Interrupted, Failed, ModelChanged, ProcessLost, Notice, ModeChanged,
+    EffortChanged, FolderTrusted);
 wire_enum!(encode_format, decode_format, QuestionFormat, ChatQuestionFormat, else Text,
     Text, Number, Integer);
 wire_enum!(encode_meaning, decode_meaning, OptionMeaning, ChatOptionMeaning, else Other,
@@ -437,6 +438,7 @@ fn encode_entry(entry: &Entry) -> ChatEntry {
             EntryContent::Marker(marker) => Content::Marker(ChatMarker {
                 kind: encode_marker_kind(marker.kind),
                 text: marker.text.clone(),
+                by: marker.by.as_ref().map(encode_sender),
             }),
             EntryContent::Unknown { kind } => Content::Unknown(kind.clone()),
         }),
@@ -483,6 +485,7 @@ fn decode_entry(entry: ChatEntry) -> WireResult<Entry> {
             Some(Content::Marker(marker)) => EntryContent::Marker(Marker {
                 kind: decode_marker_kind(marker.kind)?,
                 text: marker.text,
+                by: marker.by.map(decode_sender).transpose()?,
             }),
             Some(Content::Unknown(kind)) => EntryContent::Unknown { kind },
             None => EntryContent::Unknown {
@@ -1529,8 +1532,9 @@ mod tests {
                 state: RequestState::Unsupported,
             }),
             EntryContent::Marker(Marker {
-                kind: MarkerKind::Compacted,
-                text: String::new(),
+                kind: MarkerKind::ModeChanged,
+                text: "acceptEdits".into(),
+                by: Some(dev()),
             }),
             EntryContent::Unknown {
                 kind: "hologram".into(),
