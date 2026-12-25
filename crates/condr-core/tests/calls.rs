@@ -2660,8 +2660,9 @@ fn a_layout_or_read_call_to_a_0_3_3_server_goes_flat_and_its_reply_finds_it() {
 }
 
 /// ADR 0104: a watch answers with a Reply that says `more` per update until its final one:
-/// an empty payload once its Client cancelled it, a Failure, or `internal_error` when it
-/// is dropped open; one forgotten with its connection says nothing. A 0.3.3 Client's
+/// its last update when it comes to an end by itself, an empty payload once its Client
+/// cancelled it, a Failure, or `internal_error` when it is dropped open; one forgotten with
+/// its connection says nothing. A 0.3.3 Client's
 /// watch hears each update as `TeamLog` and nothing at its end, compat(0.3.3).
 #[test]
 fn a_watch_sends_updates_that_say_more_until_its_final_reply() {
@@ -2719,6 +2720,20 @@ fn a_watch_sends_updates_that_say_more_until_its_final_reply() {
             ServerMessage::Reply(Reply::last(4, Err(closed))),
             ServerMessage::Reply(Reply::last(5, Err(Failure::internal()))),
         ]
+    );
+
+    open(7, &sink).done(update.clone());
+    let [ServerMessage::Reply(last)] = &sent.take()[..] else {
+        panic!("one Reply ends it");
+    };
+    assert!(!last.more);
+    assert_eq!(
+        Request::from(request.clone()).answer(7, last.outcome.clone()),
+        Answer::WatchTeamLog {
+            id: 7,
+            request: WorkspaceQuery { workspace_id },
+            outcome: Ok(update.clone()),
+        }
     );
 
     let mut calls = compat::accept_team_log_watches(vec![workspace_id], &sink);

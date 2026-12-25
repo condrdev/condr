@@ -697,14 +697,8 @@ fn a_terminal_becomes_a_chat_step_by_step_until_it_is_done_or_stopped() {
         steps.send(told);
         app.until("the step", |app| pane(app).1.switching == Some(shown));
     }
-    steps.send(AgentSwitchProgress::Done);
-    steps.end();
+    steps.done(AgentSwitchProgress::Done);
     result(&done).unwrap();
-    // The watch's own end, which came before this, is neither a step nor a failure.
-    app.open(device.chat);
-    let mut watch = opened(&connection, None);
-    watch.send(conversation(1, "One.", Vec::new()));
-    app.shows("One.");
     assert_eq!(pane(&app).1.switching, None);
     assert_eq!(app.companion.take_events(), []);
 

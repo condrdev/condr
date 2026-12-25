@@ -49,8 +49,9 @@ service ChatService {
   // Consents to what the Chat's folder brings, in the CLI's own record, and starts it.
   rpc TrustChatFolder(ChatActor) returns (Empty);
   rpc SetChat(ChatChange) returns (Empty);
-  // Moves the Pane's conversation between a terminal and a Chat. Cancelled, it stops where
-  // that still leaves the Pane as it was.
+  // Moves the Pane's conversation between a terminal and a Chat. DONE comes in the final
+  // Reply. Cancelled, it stops where that still leaves the Pane as it was, and otherwise
+  // goes on without telling.
   rpc SwitchAgent(AgentSwitch) returns (stream AgentSwitchProgress);
   // The Workspace's files and folders whose path fits `query`, best first.
   rpc SearchChatFiles(ChatFileQuery) returns (ChatFiles);

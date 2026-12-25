@@ -35,7 +35,7 @@ impl Device {
         else {
             return false;
         };
-        // One given up, or the watch's own end after its last step.
+        // One given up.
         if !self.waiting.contains_key(id) {
             return true;
         }

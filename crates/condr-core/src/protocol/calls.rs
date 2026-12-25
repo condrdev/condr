@@ -499,8 +499,9 @@ impl<T> Respond<T> {
 }
 
 /// The typed handle that sends one watch's updates (ADR 0104), each a Reply that says
-/// `more`, until [`Self::end`] or [`Self::fail`] sends the final one. One dropped open
-/// answers like a dropped [`Respond`]; [`Self::forget`] drops one whose connection is gone.
+/// `more`, until [`Self::done`], [`Self::end`] or [`Self::fail`] sends the final one. One
+/// dropped open answers like a dropped [`Respond`]; [`Self::forget`] drops one whose
+/// connection is gone.
 pub struct Watch<T> {
     responder: Responder,
     wrap: fn(T) -> Response,
@@ -562,6 +563,12 @@ impl<T> Watch<T> {
             Some(Form::Call(id)) => Some(id),
             _ => None,
         }
+    }
+
+    /// The last update, in the final Reply: for a watch that comes to its end by itself.
+    pub fn done(mut self, last: T) -> bool {
+        let wrap = self.wrap;
+        self.responder.finish(Ok(wrap(last)))
     }
 
     /// The final Reply to a watch its Client cancelled.
