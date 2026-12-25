@@ -85,12 +85,23 @@ fn past_conversations_are_those_a_person_began_below_the_folder() {
     let found = codex.conversations(Some(&link)).unwrap();
     let shown: Vec<_> = found
         .iter()
-        .map(|past| (past.session_id.as_str(), past.title.as_str()))
+        .map(|(past, first)| {
+            (
+                past.session_id.as_str(),
+                past.title.as_str(),
+                first.as_str(),
+            )
+        })
         .collect();
-    assert_eq!(shown, [("a", "The fix"), ("c", "First line")]);
-    assert_eq!(found[0].branch.as_deref(), Some("fix"));
-    assert_eq!(found[0].updated_at, 5000);
-    assert_eq!(found[0].folder, real.join("sub"));
+    let expected = [
+        ("a", "The fix", "Fix\nthis"),
+        ("c", "First line", "First line\nsecond"),
+    ];
+    assert_eq!(shown, expected);
+    let (named, _) = &found[0];
+    assert_eq!(named.branch.as_deref(), Some("fix"));
+    assert_eq!(named.updated_at, 5000);
+    assert_eq!(named.folder, real.join("sub"));
     // It was not killed.
     assert!(home.ended());
     // Everywhere, there is one more.

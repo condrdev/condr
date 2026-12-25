@@ -2,6 +2,7 @@
 //! index of Condr's own.
 
 use super::super::*;
+use super::adapter::Past;
 use condr_core::AgentKind;
 use condr_core::protocol::{ConversationQuery, Conversations, Failure, PastConversation, kind};
 use std::path::Path;
@@ -27,6 +28,7 @@ pub(super) fn list(
             .map(|installation| installation.kind)
             .collect(),
     };
+    let search = query.search.as_deref().unwrap_or_default().to_lowercase();
     let mut answer = Conversations::default();
     for agent in agents {
         let protocol = state.lock().or_abort().chats.protocol(agent);
@@ -35,17 +37,13 @@ pub(super) fn list(
         };
         // One CLI's failure leaves the others' lists alone.
         match answer_or_fail(|| protocol.conversations(folder.as_deref()), Err) {
-            Ok(list) => answer.conversations.extend(list),
+            Ok(list) => {
+                let list = list.into_iter().filter(|past| fits(past, &search));
+                answer.conversations.extend(list.map(|(past, _)| past));
+            }
             Err(error) => answer.failures.push((agent, error)),
         }
     }
-    let search = query
-        .search
-        .as_deref()
-        .unwrap_or_default()
-        .trim()
-        .to_lowercase();
-    answer.conversations.retain(|past| fits(past, &search));
     let key = |past: &PastConversation| {
         let last = std::cmp::Reverse(past.updated_at);
         (last, past.agent as u32, past.session_id.clone())
@@ -88,11 +86,11 @@ fn position(after: &str) -> Option<(std::cmp::Reverse<u64>, u32, String)> {
     Some((std::cmp::Reverse(updated_at), agent, parts.next()?.into()))
 }
 
-/// Every word of `search` is in the title, the folder or the branch.
-fn fits(past: &PastConversation, search: &str) -> bool {
+/// Every word of `search` is in the title, the first message, the folder or the branch.
+fn fits((past, opening): &Past, search: &str) -> bool {
     let folder = past.folder.to_string_lossy();
     let branch = past.branch.as_deref().unwrap_or_default();
-    let text = format!("{}\n{folder}\n{branch}", past.title).to_lowercase();
+    let text = format!("{}\n{opening}\n{folder}\n{branch}", past.title).to_lowercase();
     search.split_whitespace().all(|word| text.contains(word))
 }
 
@@ -107,8 +105,8 @@ pub(super) fn find(
     let conversations = protocol.conversations(None);
     let conversations = conversations.map_err(|error| Failure::new(kind::IO, error))?;
     let mut conversations = conversations.into_iter();
-    let found = conversations.find(|past| past.session_id == session_id);
-    found.ok_or_else(|| {
+    let found = conversations.find(|(past, _)| past.session_id == session_id);
+    found.map(|(past, _)| past).ok_or_else(|| {
         let message = format!("{} has no conversation {session_id}", agent.label());
         Failure::new(kind::CONVERSATION_NOT_FOUND, message)
     })

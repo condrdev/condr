@@ -6,9 +6,9 @@ use super::items::{self, Source};
 use super::transcript::started_threads;
 use super::wire::{self, HistoryItem, Item, Page, Thread, Turn};
 use super::{Codex, NOT_READ};
-use crate::server::chats::adapter::parse_line;
+use crate::server::chats::adapter::{OPENING_BYTES, Past, parse_line};
 use base64::Engine as _;
-use condr_core::chat::{EntryId, summary_line};
+use condr_core::chat::{EntryId, cut_text, summary_line};
 use condr_core::protocol::PastConversation;
 use condr_core::{AgentKind, ProcessTree, agent_discovery, real_path};
 use serde_json::{Value, json};
@@ -23,10 +23,7 @@ const ANSWER: Duration = Duration::from_secs(30);
 /// How long the process has to end by itself once nobody asks.
 const ENDING: Duration = Duration::from_secs(2);
 
-pub(super) fn conversations(
-    codex: &Codex,
-    folder: Option<&Path>,
-) -> Result<Vec<PastConversation>, String> {
+pub(super) fn conversations(codex: &Codex, folder: Option<&Path>) -> Result<Vec<Past>, String> {
     // Codex compares folders as they are written and takes no part of one, so all of them are
     // read and those below picked here.
     let within: Option<Vec<PathBuf>> = folder.map(|folder| {
@@ -45,7 +42,8 @@ pub(super) fn conversations(
         let title = thread.name.filter(|name| !name.trim().is_empty());
         let title = title.unwrap_or_else(|| summary_line(&thread.preview));
         if wanted && !thread.ephemeral && thread.parent_thread_id.is_none() && !title.is_empty() {
-            found.push(PastConversation {
+            let opening = cut_text(&thread.preview, OPENING_BYTES).to_owned();
+            let past = PastConversation {
                 agent: AgentKind::Codex,
                 session_id: thread.id,
                 title,
@@ -54,7 +52,8 @@ pub(super) fn conversations(
                 branch: thread.git_info.and_then(|git| git.branch),
                 updated_at: thread.updated_at * 1000,
                 pane: None,
-            });
+            };
+            found.push((past, opening));
         }
         true
     })?;

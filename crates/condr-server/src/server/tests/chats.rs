@@ -13,8 +13,8 @@ use condr_core::chat::{
 };
 use condr_core::protocol::{
     Answer, Caller, ChatActor, ChatAnswer, ChatMessageRef, ChatOpen, ChatPlace, ChatRequest,
-    ChatRequestPartQuery, ChatRequestQuery, ChatSend, ChatWait, ChatWaited, ChatWatch, Failure,
-    Request, decode_chat_request, kind,
+    ChatRequestPartQuery, ChatRequestQuery, ChatSend, ChatWait, ChatWaited, ChatWatch,
+    ConversationQuery, Failure, PastConversation, Request, decode_chat_request, kind,
 };
 use condr_core::{AgentKind, AgentResume, AgentState, ProcessIdentity, SplitDirection};
 use std::path::Path;
@@ -435,6 +435,42 @@ fn a_request_too_large_for_a_frame_comes_in_parts_and_whole() {
             .iter()
             .any(|line| line.contains(r#""answer":"allow""#))
     });
+}
+
+#[test]
+fn a_search_covers_first_messages_besides_what_a_list_shows() {
+    let mut chats = Chats::new("chat-search");
+    let past = |id: &str, title: &str, first: &str| {
+        let past = PastConversation {
+            agent: AgentKind::Claude,
+            session_id: id.into(),
+            title: title.into(),
+            folder: "/work/api".into(),
+            folder_missing: false,
+            branch: Some("main".into()),
+            updated_at: 1,
+            pane: None,
+        };
+        (past, first.to_owned())
+    };
+    chats.fake.disk.lock().unwrap().conversations = Ok(vec![
+        past("a", "Login", "Fix the login\nthat is Flaky on Linux"),
+        past("b", "Logout", "Remove it"),
+    ]);
+    let mut found = |search: &str| -> Vec<String> {
+        let query = ConversationQuery {
+            search: Some(search.into()),
+            ..ConversationQuery::default()
+        };
+        let list = call!(chats.client, ListConversations(query)).unwrap();
+        list.conversations
+            .into_iter()
+            .map(|it| it.session_id)
+            .collect()
+    };
+    assert_eq!(found("flaky login"), ["a"]);
+    assert_eq!(found("api main"), ["a", "b"]);
+    assert!(found("flaky logout").is_empty());
 }
 
 /// However it falls: before its process starts, while that does, or with it there.

@@ -20,13 +20,13 @@ use self::requests::Asked;
 use self::settings::InUse;
 use self::transcript::{CARRY_OUT, Transcript};
 use super::adapter::{
-    Adapter, Conversation, Event, Message, Output, Part, Protocol, RecordRead, Settings, Start,
+    Adapter, Conversation, Event, Message, Output, Part, Past, Protocol, RecordRead, Settings,
+    Start,
 };
 use condr_core::chat::{
     ChatProblem, ChatProblemKind, ContextUse, EntryId, MarkerKind, MessageId, RequestAnswer,
     RequestState, TodoItem, TodoStatus,
 };
-use condr_core::protocol::PastConversation;
 use condr_core::{AgentSpec, ChatInterface, discover_repository, real_path};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
@@ -69,7 +69,7 @@ impl Protocol for Codex {
         RecordRead::AskProcess
     }
 
-    fn conversations(&self, folder: Option<&Path>) -> Result<Vec<PastConversation>, String> {
+    fn conversations(&self, folder: Option<&Path>) -> Result<Vec<Past>, String> {
         past::conversations(self, folder)
     }
 

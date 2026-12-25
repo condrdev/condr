@@ -1,7 +1,7 @@
 //! What the CLI keeps in the home folder, under one of the test's own.
 
 use super::*;
-use condr_core::protocol::PastConversation;
+use crate::server::chats::adapter::Past;
 use std::process::Command;
 
 fn git(folder: &Path, arguments: &[&str]) {
@@ -520,9 +520,11 @@ fn past_conversations() {
         &[at(user("1", None, "A subagent's"), 8, "/work")],
     );
 
-    let told = |list: Vec<PastConversation>| -> Vec<_> {
+    let list = claude.conversations(None).unwrap();
+    assert_eq!(list[2].1, "Fix the login\nplease");
+    let told = |list: Vec<Past>| -> Vec<_> {
         let list = list.into_iter();
-        list.map(|it| {
+        list.map(|(it, _)| {
             (
                 it.title,
                 it.folder.display().to_string(),
@@ -557,7 +559,7 @@ fn a_past_conversation_is_read_again_only_once_it_changed() {
     let claude = folder.claude();
     let titles = || -> Vec<_> {
         let list = claude.conversations(None).unwrap();
-        list.into_iter().map(|it| it.title).collect()
+        list.into_iter().map(|(it, _)| it.title).collect()
     };
     let file = folder.rows(SESSION, &[user("1", None, "one")]);
     assert_eq!(titles(), ["one"]);
@@ -586,7 +588,8 @@ fn a_long_conversation_is_told_by_its_ends() {
     rows.push(last);
     folder.rows(SESSION, &rows);
     let list = folder.claude().conversations(None).unwrap();
-    assert_eq!(list[0].title, "The beginning");
-    assert_eq!(list[0].branch.as_deref(), Some("later"));
-    assert_eq!(list[0].updated_at, 1_767_225_600_000 + 24 * 60 * 60 * 1000);
+    let (past, _) = &list[0];
+    assert_eq!(past.title, "The beginning");
+    assert_eq!(past.branch.as_deref(), Some("later"));
+    assert_eq!(past.updated_at, 1_767_225_600_000 + 24 * 60 * 60 * 1000);
 }

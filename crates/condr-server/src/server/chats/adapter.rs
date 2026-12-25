@@ -32,7 +32,7 @@ pub(in crate::server) trait Protocol: Send + Sync {
 
     /// Every conversation the CLI recorded that started in `folder` or below it, or on the
     /// whole machine, latest first. `pane` and `folder_missing` are the caller's to fill.
-    fn conversations(&self, folder: Option<&Path>) -> Result<Vec<PastConversation>, String>;
+    fn conversations(&self, folder: Option<&Path>) -> Result<Vec<Past>, String>;
 
     /// The `index`th image of `entry`, as the CLI recorded it: its media type and bytes.
     fn image(
@@ -46,6 +46,12 @@ pub(in crate::server) trait Protocol: Send + Sync {
     /// An adapter for one process.
     fn adapter(&self, spec: &'static AgentSpec, start: Start) -> Box<dyn Adapter>;
 }
+
+/// A past conversation and its first message, [`OPENING_BYTES`] at most, which a search looks
+/// in and no Client is told.
+pub(in crate::server) type Past = (PastConversation, String);
+
+pub(in crate::server) const OPENING_BYTES: usize = 2048;
 
 /// How reading the CLI's record went.
 #[derive(Clone, Debug, Eq, PartialEq)]

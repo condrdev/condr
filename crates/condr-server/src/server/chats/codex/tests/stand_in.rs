@@ -187,8 +187,8 @@ fn a_conversation_over_pipes_goes_on_in_another_process() {
     };
     let past = codex.conversations(Some(&home.0)).unwrap();
     assert_eq!(past.len(), 1);
-    assert_eq!(past[0].session_id, session);
-    assert_eq!(past[0].title, "scenario answer");
+    assert_eq!(past[0].0.session_id, session);
+    assert_eq!(past[0].0.title, "scenario answer");
 
     drop(first.child.stdin.take());
     first.child.wait().unwrap();

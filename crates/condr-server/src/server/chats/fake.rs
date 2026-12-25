@@ -2,7 +2,8 @@
 //! lines of JSON that name an [`Event`] each, and is told what an [`Adapter`] is asked.
 
 use super::adapter::{
-    Adapter, Conversation, Event, Message, Output, Part, Protocol, RecordRead, Settings, Start,
+    Adapter, Conversation, Event, Message, Output, Part, Past, Protocol, RecordRead, Settings,
+    Start,
 };
 use condr_core::AgentSpec;
 use condr_core::chat::{
@@ -10,7 +11,6 @@ use condr_core::chat::{
     EntryId, EntryStatus, OptionMeaning, RequestAnswer, RequestContent, RequestKind, RequestOption,
     RequestState, ToolCategory, TurnId, TurnOutcome,
 };
-use condr_core::protocol::PastConversation;
 use serde_json::{Value, json};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -29,7 +29,7 @@ pub(in crate::server) struct Disk {
     pub(in crate::server) record: (Vec<Event>, RecordRead),
     /// How often it was read.
     pub(in crate::server) reads: usize,
-    pub(in crate::server) conversations: Result<Vec<PastConversation>, String>,
+    pub(in crate::server) conversations: Result<Vec<Past>, String>,
     pub(in crate::server) image: Option<(String, Vec<u8>)>,
 }
 
@@ -76,9 +76,9 @@ impl Protocol for Fake {
         disk.record.1.clone()
     }
 
-    fn conversations(&self, folder: Option<&Path>) -> Result<Vec<PastConversation>, String> {
+    fn conversations(&self, folder: Option<&Path>) -> Result<Vec<Past>, String> {
         let mut all = self.disk.lock().unwrap().conversations.clone()?;
-        all.retain(|past| folder.is_none_or(|folder| past.folder.starts_with(folder)));
+        all.retain(|(past, _)| folder.is_none_or(|folder| past.folder.starts_with(folder)));
         Ok(all)
     }
 

@@ -13,10 +13,9 @@ mod requests;
 mod tests;
 mod tools;
 
-use super::adapter::{Adapter, Event, Protocol, RecordRead, Start};
+use super::adapter::{Adapter, Event, Past, Protocol, RecordRead, Start};
 use condr_core::AgentSpec;
 use condr_core::chat::EntryId;
-use condr_core::protocol::PastConversation;
 use config::Home;
 use content::Tasks;
 use std::io;
@@ -64,7 +63,7 @@ impl Protocol for Claude {
         }
     }
 
-    fn conversations(&self, folder: Option<&Path>) -> Result<Vec<PastConversation>, String> {
+    fn conversations(&self, folder: Option<&Path>) -> Result<Vec<Past>, String> {
         self.home()
             .and_then(|home| self.past.list(&home.folder.join("projects"), folder))
             .map_err(|error| error.to_string())

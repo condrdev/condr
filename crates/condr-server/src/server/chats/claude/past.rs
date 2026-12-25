@@ -1,6 +1,7 @@
 //! The conversations Claude Code has recorded, told from the first and last part of each
 //! file (ADR 0115).
 
+use super::super::adapter::{self, OPENING_BYTES};
 use super::content::{self, Said, text, time};
 use condr_core::chat::{plain_text, summary_line};
 use condr_core::protocol::PastConversation;
@@ -25,7 +26,7 @@ struct Told {
     changed: SystemTime,
     size: u64,
     /// `None` for a subagent's, or one nothing was said in.
-    conversation: Option<PastConversation>,
+    conversation: Option<adapter::Past>,
 }
 
 impl Past {
@@ -34,7 +35,7 @@ impl Past {
         &self,
         projects: &Path,
         folder: Option<&Path>,
-    ) -> io::Result<Vec<PastConversation>> {
+    ) -> io::Result<Vec<adapter::Past>> {
         let mut told = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let mut now = HashMap::new();
         let projects = match fs::read_dir(projects) {
@@ -70,7 +71,7 @@ impl Past {
         }
         *told = now;
         let real = folder.and_then(|folder| real_path(folder).ok());
-        let within = |conversation: &&PastConversation| {
+        let within = |(conversation, _): &&adapter::Past| {
             folder.is_none_or(|folder| {
                 conversation.folder.starts_with(folder)
                     || real
@@ -81,7 +82,7 @@ impl Past {
         let all = told.values().filter_map(|told| told.conversation.as_ref());
         let mut list: Vec<_> = all.filter(within).cloned().collect();
         list.sort_by(|a, b| {
-            let key = |it: &PastConversation| (it.updated_at, it.session_id.clone());
+            let key = |(it, _): &adapter::Past| (it.updated_at, it.session_id.clone());
             key(b).cmp(&key(a))
         });
         Ok(list)
@@ -100,7 +101,7 @@ fn read(
     session_id: String,
     changed: SystemTime,
     size: u64,
-) -> io::Result<Option<PastConversation>> {
+) -> io::Result<Option<adapter::Past>> {
     let mut file = File::open(path)?;
     let head = part(&mut file, 0)?;
     let tail = if size > PART {
@@ -126,12 +127,13 @@ fn read(
     if first.is_none() && !answered && size <= PART {
         return Ok(None);
     }
-    let first = first.or_else(|| head.iter().find_map(prompt));
+    let mut first = first
+        .or_else(|| head.iter().find_map(prompt))
+        .unwrap_or_default();
     let title = last("customTitle")
         .or(last("aiTitle"))
-        .map(summary_line)
-        .or(first)
-        .unwrap_or_default();
+        .map_or_else(|| summary_line(&first), summary_line);
+    first.truncate(first.floor_char_boundary(OPENING_BYTES));
     let Some(folder) = both()
         .map(|row| text(row, "cwd"))
         .find(|cwd| !cwd.is_empty())
@@ -140,7 +142,7 @@ fn read(
     };
     let updated = both().rev().find_map(|row| time(row, "timestamp"));
     let changed = changed.duration_since(UNIX_EPOCH).unwrap_or_default();
-    Ok(Some(PastConversation {
+    let past = PastConversation {
         agent: AgentKind::Claude,
         session_id,
         title,
@@ -152,7 +154,8 @@ fn read(
             .map(str::to_owned),
         updated_at: updated.unwrap_or(changed.as_millis().try_into().unwrap_or(u64::MAX)),
         pane: None,
-    }))
+    };
+    Ok(Some((past, first)))
 }
 
 fn part(file: &mut File, from: u64) -> io::Result<Vec<u8>> {
@@ -167,7 +170,7 @@ fn rows(part: &[u8]) -> impl Iterator<Item = Value> {
         .filter_map(|line| serde_json::from_slice(line).ok())
 }
 
-/// The opening of a message.
+/// What a message says.
 fn prompt(row: &Value) -> Option<String> {
     let whole = row["type"] == "user" && row["isMeta"] != true && row["isCompactSummary"] != true;
     if !whole {
@@ -176,6 +179,6 @@ fn prompt(row: &Value) -> Option<String> {
     let Said::Message(message) = content::said("", &row["message"]["content"]) else {
         return None;
     };
-    let said = summary_line(&plain_text(&message.parts));
+    let said = plain_text(&message.parts).trim().to_owned();
     (!said.is_empty()).then_some(said)
 }
