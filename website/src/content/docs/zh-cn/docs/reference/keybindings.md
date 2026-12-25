@@ -81,6 +81,7 @@ Condr 的快捷键分为两层：
 | 操作 | macOS | Windows / Linux |
 | :--- | :--- | :--- |
 | 新建 Tab | `Cmd + T` | `Ctrl + Shift + T` |
+| 新建对话 | `Cmd + Shift + T` | `Alt + Shift + T` |
 | 下一个 Tab | `Cmd + }` 或 `Ctrl + Tab` | `Ctrl + Tab` |
 | 上一个 Tab | `Cmd + {` 或 `Ctrl + Shift + Tab` | `Ctrl + Shift + Tab` |
 | 前往 Tab 1 ~ 9 | `Cmd + 1` ~ `Cmd + 9` | `Alt + 1` ~ `Alt + 9` |

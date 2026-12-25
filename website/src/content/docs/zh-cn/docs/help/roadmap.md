@@ -42,5 +42,5 @@ Workspace 将展示当前分支关联的 GitHub PR、PR 状态与 CI 检查结�
 ## 不在计划内
 
 - **Web 客户端**：Condr 仅提供原生桌面客户端，不将界面移植到浏览器。离开电脑时的使用场景由 Peer-to-peer 连接与手机端满足。
-- **自建对话界面**：Condr 专注于编排原生 Agent CLI，不重写对话循环，也不绑定特定模型供应商。输入框、模型选择与语音交互均由各 CLI 自行处理。
+- **自建对话循环**：Condr 专注于编排原生 Agent CLI，不重写其对话与工具循环，也不绑定特定模型供应商。[对话](/zh-cn/docs/using/chats/)是同一个 CLI 的另一种界面。语音交互由各 CLI 自行处理。
 - **自定义 Agent**：Condr 仅集成官方支持的 Agent CLI，不提供通过配置文件或插件接入其他 CLI 的方式。每种 CLI 的状态依赖专门编写并实测过的 Hook 集成。如需支持新的 CLI，可提交 Issue 或 PR。

@@ -3,13 +3,13 @@ title: Core concepts
 description: Condr's entity hierarchy, Session Snapshot recovery, and multi-client collaboration rules
 ---
 
-Condr runs each vendor's native Agent CLI inside a terminal. A single Server hosts the terminal processes, Agent states, and layouts, while client windows render views and handle interaction.
+Condr runs each vendor's native Agent CLI, in a terminal or as a Chat. A single Server hosts the processes, Agent states, and layouts, while client windows render views and handle interaction.
 
 ## Design principles
 
-- **Terminal execution**: Condr does not rebuild a chat interface or take over the conversation loop. Agents such as Claude Code and Codex run as native subprocesses inside a PTY, keeping their own configuration, context management, and toolchains.
+- **Official CLIs**: Condr does not take over the conversation loop. Agents such as Claude Code and Codex run as native subprocesses, inside a PTY or, as a [Chat](/docs/using/chats/), through the structured protocol the CLI provides, keeping their own configuration, context management, and toolchains.
 - **Runtime and view separation**: the Server (`condr server`) owns terminal processes, Agent states, and the Session Snapshot. The desktop app (`condr-gui`) and CLI (`condr`) connect as clients. Closing a window does not stop background processes, and multiple clients can connect to the same Server at once.
-- **Report-based state detection**: Condr does not parse screen text. Agent states come strictly from what each CLI reports through the Program Status Protocol (OSC 7501) or official lifecycle Hooks (OSC 777).
+- **Report-based state detection**: Condr does not parse screen text. Agent states come strictly from what each CLI reports through the Program Status Protocol (OSC 7501), official lifecycle Hooks (OSC 777) or, in a Chat, its structured protocol.
 
 ## Entity hierarchy
 
@@ -35,8 +35,9 @@ Device (computer or virtual machine, holds a unique Ed25519 key)
 | Workspace | Project container anchored to a unique absolute Root Directory. Closing a Workspace stops its terminals without deleting files on disk or any Git Worktree. |
 | Managed Worktree | Isolated Git Worktree created by Condr and associated with its parent repository, opened as its own Workspace. |
 | Tab | Page container within a Workspace, numbered sequentially from `1` in its current order and optionally named. |
-| Pane | Layout leaf within a Tab: either a terminal Pane (powered by Ghostty's `libghostty-vt`) or a viewer Pane (Diff Pane, Preview Pane, or Git Graph). |
-| Agent | Recognized command-line program running inside a terminal Pane, reporting state through terminal protocols or Hooks. |
+| Pane | Layout leaf within a Tab: a terminal Pane (powered by Ghostty's `libghostty-vt`), a Chat, or a viewer Pane (Diff Pane, Preview Pane, or Git Graph). |
+| Chat | Conversation interface to one Agent, started by Condr through the CLI's structured protocol. The conversation stays in the CLI's own records and can move to a terminal and back. |
+| Agent | Recognized command-line program running inside a terminal Pane or behind a Chat, reporting its own state. |
 | Client | The desktop app (`condr-gui`), CLI (`condr`), or mobile app connecting to a Server. Clients do not own terminal processes. |
 
 ## Session Snapshot and restart recovery
@@ -48,10 +49,10 @@ A Session and an Agent Conversation live at separate layers:
 
 The Session Snapshot covers the following scope:
 
-- **Saved**: the Workspace tree, Tab and Pane split layouts, working directories, and native session IDs of running Agents.
+- **Saved**: the Workspace tree, Tab and Pane split layouts, working directories, and native session IDs of running Agents and Chats.
 - **Not saved**: terminal scrollback history, process memory state, and Agent conversation contents (which remain owned by the native CLI).
 
-After a Server restart, Condr rebuilds layouts and working directories, then runs the resume command for Agents that support conversation recovery.
+After a Server restart, Condr rebuilds layouts and working directories, then runs the resume command for Agents that support conversation recovery. Chats load their conversations from the CLI's records.
 
 ## Managed Worktree
 
@@ -73,6 +74,7 @@ Agent states consist of Unknown, Idle, Working, Blocked, Done, Error, and Bell. 
 
 - [Workspaces, Tabs and Panes](/docs/using/workspaces/): Workspace creation, Tab and Pane layouts, and separate windows
 - [Worktrees and run configurations](/docs/using/worktrees/): Managed Worktree creation, environment setup, removal, and Run Configurations
+- [Chats](/docs/using/chats/): using an Agent through a conversation interface
 - [Agent integrations](/docs/using/agents/): supported Agents, support levels, state sources, and Hooks
 - [Changes and files](/docs/using/changes/): Diff Pane, Preview Pane, and Git Graph
 - [Remote connections](/docs/using/remote/): SSH, Direct, and Peer-to-peer connection methods

@@ -28,7 +28,7 @@ For running multiple Agents in isolated Git Worktrees and branches, see [Worktre
 
 ## Tabs
 
-- **New**: click the **+** button (**New Tab**) on the Tab bar. Each new Tab inherits the current working directory.
+- **New**: click the **+** button (**New Tab**) on the Tab bar. Each new Tab inherits the current working directory. The **⌄** menu beside it opens a terminal, a [Chat](/docs/using/chats/) or a past conversation.
 - **Rename**: right-click a Tab and select **Rename Tab**.
 - **Reordering**: press and drag a Tab to change its order.
 - **Numbering**: unnamed Tabs show a centered number starting from `1`; named Tabs show the number followed by the name. Numbers recalculate after reordering or closing. `Alt + 1` through `Alt + 9` (`Cmd + 1` through `Cmd + 9` on macOS) switch to the corresponding Tab number; `9` targets the ninth Tab and does nothing if fewer than nine Tabs are open.

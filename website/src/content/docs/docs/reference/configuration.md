@@ -77,6 +77,7 @@ fps_monitor = false
 | `notifications` | bool | `true` | System notifications toggle covering finished or blocked Agents, program notification requests (OSC 9 or 777), and long-running commands finishing in unfocused Panes |
 | `keep_awake` | bool | `false` | Keeps the screen awake and prevents idle system sleep |
 | `keep_running_after_quit` | bool | `true` | Keeps the local Server, with its terminals and Agents, running after the desktop app quits; `false` stops it on quit |
+| `new_tab_opens` | `terminal` / `chat` | `terminal` | What **+**, its shortcut and the first Pane of a new Workspace open; `chat` applies where the Device supports [Chats](/docs/using/chats/) |
 | `fps_monitor` | bool | `false` | Overlays live frame rate and resource usage on the interface |
 | `editor` | string | Empty | Name of the editor last used via **Open in**, also serving as the default editor (maintained automatically by Condr) |
 

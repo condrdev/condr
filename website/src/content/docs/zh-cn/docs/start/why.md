@@ -14,8 +14,8 @@ Condr 是面向多命令行 Agent 协作的原生桌面与跨设备工作台，�
 ## 设计目标
 
 - **Server 持有的终端进程**：Server 持有所有终端进程、Agent 状态与 Session 快照，窗口只是视图。每台计算机运行一个后台 Server（`condr server`），桌面应用（`condr-gui`）、命令行工具与手机端均作为客户端接入；关闭窗口不会停止后台进程，断网重连后恢复画面；多个客户端可同时连接同一 Server 并保持各自独立的视图。
-- **官方 CLI 的直接运行**：Condr 直接运行官方 CLI，不提供自建对话界面，不重写对话循环，也不代发模型 API 请求。Claude Code、Codex、OpenCode 等官方 CLI 作为原生子进程运行在真实 PTY 中，保留各工具自身的本地配置、上下文管理、权限提示与工具生态。
-- **基于上报的 Agent 状态**：状态只来自 Agent 自身的上报，不对终端输出做正则表达式匹配或屏幕文本解析。Agent 的状态与等待原因仅来自 CLI 通过 Program Status Protocol（OSC 7501）或官方生命周期 Hook（OSC 777）的上报；未收到上报时显示为 Unknown。
+- **官方 CLI 的直接运行**：Condr 直接运行官方 CLI，不重写对话循环，也不代发模型 API 请求。Claude Code、Codex、OpenCode 等官方 CLI 作为原生子进程运行，可以在终端中使用，也可以通过 CLI 自身提供的结构化协议以[对话](/zh-cn/docs/using/chats/)方式使用，保留各工具自身的本地配置、上下文管理、权限提示与工具生态。
+- **基于上报的 Agent 状态**：状态只来自 Agent 自身的上报，不对终端输出做正则表达式匹配或屏幕文本解析。Agent 的状态与等待原因仅来自 CLI 通过 Program Status Protocol（OSC 7501）、官方生命周期 Hook（OSC 777）或对话中的结构化协议的上报；未收到上报时显示为 Unknown。
 - **原生界面**：Condr 使用 Rust 与 GPUI 编写桌面界面，终端内核为 Ghostty 的 `libghostty-vt`。应用不依赖 Electron 与 WebView。
 - **连接方式与隐私**：远程连接支持 SSH、Direct（基于 TCP 的 Noise 协议双向加密认证）与 Peer-to-peer 三种方式。Peer-to-peer 在两端均位于 NAT 之后时无需公网 IP 与端口映射。Condr 不需要注册账号，也不收集遥测数据。
 
@@ -37,7 +37,7 @@ Condr 是面向多命令行 Agent 协作的原生桌面与跨设备工作台，�
 以下需求目前不适合使用 Condr，相关方向的状态见 [路线图](/zh-cn/docs/help/roadmap/)：
 
 - **Web 客户端**：需要浏览器客户端时，Condr 仅提供原生桌面应用与手机端，不提供 Web 界面。
-- **自建聊天界面**：需要统一聊天框时，Condr 直接运行官方命令行 Agent，不提供自建对话界面，也不绑定特定模型供应商。
+- **直接与模型对话**：对话是已安装的 Agent CLI 的一种界面，登录与模型均由 CLI 提供，Condr 自身不调用模型 API。
 - **内置浏览器**：需要内置浏览器时，该功能目前仅列于远期计划，当前版本不提供。
 
 ## 相关文档

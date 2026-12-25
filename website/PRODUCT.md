@@ -22,7 +22,7 @@ The workspace for coding agents, built so they never hang up: the Server and the
 
 ## Operating Context
 
-- Embeds each vendor's own agent CLI in a real terminal Pane; Condr never runs its own chat or tool loop.
+- Embeds each vendor's own agent CLI in a real terminal Pane, or in a Chat, a native conversation interface over the CLI's structured protocol (ADR 0115); Condr never runs its own conversation or tool loop.
 - Workspaces, Tabs and split Panes; any Tab, Workspace or Device can open in a window of its own on another display.
 - Left sidebar: every Device's Workspaces and agents; Needs you lists agents waiting for approval or stopped on an error, with what they said; OS notifications when an agent finishes.
 - Right side: Changes, Diff, Preview (edit and save, remote too), Git History, Git Graph, Files with uploads and downloads, Ports forwarding a remote dev server to localhost.

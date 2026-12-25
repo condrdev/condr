@@ -3,11 +3,11 @@ title: Agent integrations
 description: Supported Agent levels, state sources and Hook management, Agent state definitions, and per-Agent setup
 ---
 
-Condr identifies and monitors command-line Agents running in terminals, aggregating completion, wait, and error states in the sidebar and system notifications.
+Condr identifies and monitors command-line Agents running in terminals or in [Chats](/docs/using/chats/), aggregating completion, wait, and error states in the sidebar and system notifications.
 
 ## Support levels
 
-Condr supports only Agents with official integrations, grouped into three levels based on how each Agent reports state. Requests for additional CLIs can be submitted via [Issue](https://github.com/condrdev/condr/issues) or pull request.
+Condr supports only Agents with official integrations, grouped into three levels based on how each Agent reports state in a terminal. Requests for additional CLIs can be submitted via [Issue](https://github.com/condrdev/condr/issues) or pull request.
 
 | Level | State source | Conversation recovery | `agent wait` | Agents |
 | :--- | :--- | :--- | :--- | :--- |
@@ -29,6 +29,8 @@ Condr does not infer state by matching screen text against regular expressions; 
 - **Versions supporting Program Status Protocol**: Claude Code 2.1.295, Codex 0.163, OpenCode 2.2 (not the 1.x line), Pi 1.1, Oh My Pi 18.8.7, Antigravity CLI 1.4, Grok Build 1.0.52, GitHub Copilot CLI 1.0.107, Kimi Code 2.4, Qwen Code 0.26.9, Goose 1.56, MiniMax Code 0.6.12, Mistral Vibe 3.0 (Linux and macOS only), and newer releases. **Settings › Agent integrations** marks these Agents **OSC 7501**; the mark does not check the installed version.
 - **GUI management**: open **Settings › Agent integrations** to install, update, or uninstall Hooks. **Found** and **Not found** say whether the Agent itself is on the Server's `PATH`, and the buttons act on its Hooks. Installing Hooks does not install the Agent; **Install guide** opens its official install page.
 - **Command-line management**: run `condr agent hooks install <agent>` (for example `condr agent hooks install claude`), check status with `condr agent hooks status <agent>`, and remove Hooks with `condr agent hooks uninstall <agent>`.
+
+An Agent in a Chat reports its state through its structured protocol, so a Chat needs no Hooks.
 
 ## Agent states
 

@@ -42,5 +42,5 @@ The following directions are planned after all items above and begin only when t
 ## Not planned
 
 - **Web client**: Condr provides a native desktop client only and does not port its interface to a browser. Working away from a computer is covered by Peer-to-peer connections and the mobile app.
-- **Custom chat interface**: Condr focuses on orchestrating native Agent CLIs, does not rebuild a conversation loop, and does not bind to a specific model provider. Prompt input, model selection and voice interaction remain with each CLI.
+- **Own conversation loop**: Condr orchestrates native Agent CLIs, does not rebuild their conversation or tool loop, and does not bind to a specific model provider. A [Chat](/docs/using/chats/) is another interface to the same CLI. Voice interaction remains with each CLI.
 - **Custom Agents**: Condr integrates only officially supported Agent CLIs and does not provide configuration-based or plugin-based support for arbitrary CLIs, because reliable state detection depends on dedicated, tested Hook integrations. Open an Issue or pull request to request support for a new CLI.

@@ -178,7 +178,7 @@ condr workspace close <id>
 # setup; without --trust, an unapproved setup is skipped.
 # Returns .workspace, .tab, .root_pane, .setup (null without setup; otherwise running, succeeded,
 # failed … or skipped: …) and .agent
-condr worktree create <branch> [--parent <id>] [--from <ref>] [--trust] [--agent <kind> [--prompt <text|->]] [--focus]
+condr worktree create <branch> [--parent <id>] [--from <ref>] [--trust] [--agent <kind> [--chat] [--prompt <text|->]] [--focus]
 
 # List the repository's linked worktrees, Workspaces open on them, and local and remote branches from last fetch
 condr worktree list [--parent <id>]
@@ -297,6 +297,46 @@ Supported kinds (`--kind`): `claude`, `codex`, `opencode`, `pi`, `omp`, `antigra
 
 For recognition-only Agents, `agent wait` and `agent prompt --wait` immediately return error code `agent_reports_no_state`; see [Support levels](/docs/using/agents/#support-levels).
 
+#### Chats
+
+Commands for an Agent in a [Chat](/docs/using/chats/). `agent prompt`, `agent wait` and `agent list` take both kinds of Agent; the others return `agent_not_chat` for one in a terminal.
+
+```bash
+# Start an Agent as a Chat, which takes the place of the idle shell in the Pane
+# --trust-folder consents to the hooks and MCP servers the folder brings
+condr agent start <name> --kind <kind> --pane <id> --chat [--trust-folder]
+
+# Continue a past conversation in its own folder, in a terminal or with --chat; --here uses the Pane's directory
+condr agent start <name> --kind <kind> --pane <id> --resume <session id> [--here] [--chat]
+
+# Send a message; it is queued while the Agent works, or joins the current turn with --steer
+# Returns .status (delivered or queued) and .message_id. --wait waits for that message's own turn and adds
+# .outcome (completed, interrupted, failed, lost, unknown, blocked or timeout), .answer and .requests
+condr agent prompt <target> <text> [--steer] [--wait] [--timeout <ms>]
+
+# Read the last turns: messages, answers, tool calls and requests
+condr agent read <target> [--turns <n>]
+
+# List the requests waiting for an answer, and answer one
+condr agent requests [<target>]
+condr agent answer <target> <request id> --allow
+condr agent answer <target> <request id> --deny [--reason <text>]
+condr agent answer <target> <request id> --option <id>
+condr agent answer <target> <request id> --answers '{"<question id>": ["<option id or own words>"]}'
+
+# Interrupt the current turn, which pauses the queue; continue a turn that was cut off, or a paused queue
+condr agent interrupt <target>
+condr agent continue <target>
+
+# Change the mode, model or effort of this Chat only
+condr agent set <target> [--mode <mode>] [--model <model>] [--effort <effort>]
+
+# List past conversations, newest first; defaults to the current Workspace
+condr agent sessions [--workspace <id> | --all] [--kind <kind>] [--search <text>]
+```
+
+`pane read` and `pane send-*` return `pane_not_terminal` for a Chat. `worktree create --agent` and `task start` also accept `--chat`.
+
 #### Hook integration
 
 ```bash
@@ -338,7 +378,7 @@ condr task edit [<id>] [--title <text>] [--description <text> | --description-fi
 # Start an Agent on a Task: uses the GUI default location, or a Workspace, new worktree or last location
 # Returns .workspace, .tab and .pane; --focus asks all connected windows to show the Workspace
 # --from <ref> sets the new worktree branch start point; remote branches are fetched first
-condr task start [<id>] --kind <kind> [--workspace <id> | --worktree [<branch>] [--from <ref>] [--trust] | --continue] [--focus]
+condr task start [<id>] --kind <kind> [--chat] [--workspace <id> | --worktree [<branch>] [--from <ref>] [--trust] | --continue] [--focus]
 
 # Archive a Task; closes its Workspace or removes its worktree only when requested
 # (--remove-worktree requires --close-workspace)
@@ -349,7 +389,7 @@ condr task restore [<id>]
 condr task delete [<id>]
 ```
 
-When a Task starts, the Agent receives a single initial instruction to read the Task file in the Server's data directory and perform the described work. Related error codes include `task_not_found`, `no_task`, `task_starting`, `task_started`, `workspace_has_task`, `where_required` (no default location; specify one explicitly) and `feature_unavailable` (the target Server does not support Tasks).
+When a Task starts, the Agent receives a single initial instruction to read the Task file in the Server's data directory and perform the described work; with `--chat` it receives the title and description as its first message. Related error codes include `task_not_found`, `no_task`, `task_starting`, `task_started`, `workspace_has_task`, `where_required` (no default location; specify one explicitly) and `feature_unavailable` (the target Server does not support Tasks).
 
 ### `team`
 
@@ -453,6 +493,13 @@ Scripts can branch on `error.code`. Error codes from the Server match the `Failu
 | `workspace_not_found` / `tab_not_found` / `pane_not_found` | Target entity ID does not exist or is already closed |
 | `unavailable` | What the command needs is not available, such as the terminal of a Pane whose program has exited for `pane send-text`, `pane send-keys` or `pane run`; `message` provides the reason |
 | `pane_busy` | Target Pane already holds an Agent or pending Agent launch, or its shell is not ready |
+| `pane_not_terminal` | `pane read` or `pane send-*` was used on a Chat or a viewer Pane; use `agent read` and `agent prompt` for a Chat |
+| `agent_not_chat` | The command works only for an Agent in a Chat |
+| `chat_unsupported` | The Agent cannot run in a Chat |
+| `folder_not_trusted` | The Agent does not trust the folder yet; pass `--trust-folder` to consent |
+| `conversation_open` | The conversation is already open in another Pane; `message` says which |
+| `queue_full` | The Chat already holds 100 queued messages |
+| `request_closed` | The request was answered already or withdrawn |
 | `agent_timeout` | Target state was not reached within the timeout for `agent start`, `agent prompt` or `agent wait` |
 | `not_authorized` | Local Device key is not in the target Device's paired list, or pairing was revoked |
 | `local_only` | `--device` was passed to `agent hooks` or `agent skill`; those commands run only locally on the target machine |

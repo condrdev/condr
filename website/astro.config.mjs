@@ -47,6 +47,7 @@ export default defineConfig({
             { slug: 'docs/using/worktrees' },
             { slug: 'docs/using/terminal' },
             { slug: 'docs/using/agents' },
+            { slug: 'docs/using/chats' },
             { slug: 'docs/using/tasks' },
             { slug: 'docs/using/teams' },
             { slug: 'docs/using/changes' },

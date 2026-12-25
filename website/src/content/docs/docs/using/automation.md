@@ -7,7 +7,7 @@ Agents running inside Condr terminal Panes can use the `condr` command-line tool
 
 ## Environment and behavior
 
-When a process runs inside a Condr terminal Pane, the Server injects the following environment variables automatically:
+When a process runs inside a Condr terminal Pane, or an Agent in a [Chat](/docs/using/chats/) starts it, the Server injects the following environment variables automatically:
 
 - `CONDR_ENV=1`: Indicates that the process runs inside a Condr Pane.
 - `CONDR_PANE_ID`: The ID of the current Pane.
@@ -74,6 +74,19 @@ When running an Agent inside a sandbox, ensure the sandbox allows access to the 
 :::note
 `agent start`, `agent wait` and `--wait` require the Agent to report state (either a version supporting the Program Status Protocol, or installed Hooks; see [Agent integrations](/docs/using/agents/#state-sources-and-hooks)). Recognition-only Agents (Goose, MiniMax Code) cause wait commands to return `agent_reports_no_state` immediately; other Agents that have not yet reported state cause wait commands to time out.
 :::
+
+### Chats
+
+An Agent started with `--chat` runs in a [Chat](/docs/using/chats/) and returns answers as JSON, with no terminal output to parse:
+
+```sh
+condr agent start reviewer --kind claude --pane 12 --chat
+condr agent prompt reviewer "Review the changes in src/auth.rs" --wait   # returns .outcome and .answer
+condr agent requests reviewer                                            # what it is waiting for
+condr agent answer reviewer <request id> --allow
+```
+
+A message sent while the Agent works is queued. Messages, answers and interrupts have the same effect whether they come from a person, a script or another Agent, and the conversation shows who sent them.
 
 ### Isolated Worktrees
 

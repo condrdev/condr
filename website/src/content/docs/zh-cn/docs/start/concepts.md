@@ -3,13 +3,13 @@ title: 核心概念
 description: Condr 的实体分层模型、Session 快照机制与多客户端协作规则
 ---
 
-Condr 将各厂商原生的 Agent CLI 运行在终端中，由 Server 统一托管终端进程、Agent 状态与布局，客户端窗口负责呈现视图与交互。
+Condr 在终端或对话中运行各厂商原生的 Agent CLI，由 Server 统一托管进程、Agent 状态与布局，客户端窗口负责呈现视图与交互。
 
 ## 设计原则
 
-- **终端运行**：Condr 不自建对话界面，也不接管对话循环。Claude Code、Codex 等 Agent 作为原生子进程运行在 PTY 中，保留各自的配置、上下文管理与工具链。
+- **官方 CLI**：Condr 不接管对话循环。Claude Code、Codex 等 Agent 作为原生子进程运行，可以在 PTY 中使用，也可以通过 CLI 自身提供的结构化协议以[对话](/zh-cn/docs/using/chats/)方式使用，保留各自的配置、上下文管理与工具链。
 - **运行时与视图分离**：Server（`condr server`）持有终端进程、Agent 状态与 Session 快照，桌面应用（`condr-gui`）与命令行工具（`condr`）均作为客户端接入。关闭窗口不会停止后台进程，多个客户端可同时连接同一 Server。
-- **基于上报的状态识别**：Condr 不解析屏幕文本。Agent 状态仅来自 CLI 自身通过终端输出的 Program Status Protocol（OSC 7501）或官方生命周期 Hook（OSC 777）。
+- **基于上报的状态识别**：Condr 不解析屏幕文本。Agent 状态仅来自 CLI 自身通过终端输出的 Program Status Protocol（OSC 7501）、官方生命周期 Hook（OSC 777），或对话中的结构化协议。
 
 ## 实体层级模型
 
@@ -35,8 +35,9 @@ Device（计算机或虚拟机，持有唯一的 Ed25519 密钥）
 | Workspace | 项目容器，绑定唯一的绝对路径根目录；关闭 Workspace 会停止其中的终端，不删除磁盘文件或 Git Worktree。 |
 | Managed Worktree | 由 Condr 创建并与所属仓库关联的独立 Git Worktree，作为独立的 Workspace 打开。 |
 | Tab | Workspace 内的页面容器，按当前顺序从 `1` 开始编号，可自定义名称。 |
-| Pane | Tab 中的布局节点，分为终端 Pane 与查看器 Pane（Diff Pane、Preview Pane、Git Graph）；终端基于 Ghostty 的 `libghostty-vt`。 |
-| Agent | 运行在终端 Pane 内受识别的命令行程序，状态通过终端协议或 Hook 上报。 |
+| Pane | Tab 中的布局节点，分为终端 Pane、对话与查看器 Pane（Diff Pane、Preview Pane、Git Graph）；终端基于 Ghostty 的 `libghostty-vt`。 |
+| 对话（Chat） | 单个 Agent 的对话界面，由 Condr 通过 CLI 的结构化协议启动。会话保存在 CLI 自身的记录中，可以切换到终端或切换回来。 |
+| Agent | 运行在终端 Pane 内或对话背后的受识别命令行程序，自行上报状态。 |
 | 客户端 | 连接到 Server 的桌面应用（`condr-gui`）、命令行工具（`condr`）或手机端，不持有终端进程。 |
 
 ## Session 快照与重启恢复
@@ -48,10 +49,10 @@ Session 与 Agent 会话属于不同层级：
 
 Session 快照的保存范围如下：
 
-- **保存的内容**：Workspace 树形结构、Tab 与 Pane 的拆分布局、工作目录以及正在运行的 Agent 原生会话 ID。
+- **保存的内容**：Workspace 树形结构、Tab 与 Pane 的拆分布局、工作目录以及正在运行的 Agent 与对话的原生会话 ID。
 - **不保存的内容**：终端历史输出、进程内存状态以及 Agent 对话内容（后者仍由原生 CLI 持有）。
 
-重启 Server 后，Condr 会重建布局与工作目录，并对支持恢复的 Agent 自动执行恢复命令以重新接入原对话。
+重启 Server 后，Condr 会重建布局与工作目录，并对支持恢复的 Agent 自动执行恢复命令以重新接入原会话。对话从 CLI 的记录中重新载入会话内容。
 
 ## Managed Worktree
 
@@ -73,6 +74,7 @@ Agent 状态包含 Unknown、Idle、Working、Blocked、Done、Error 与 Bell，
 
 - [Workspace、Tab 与 Pane](/zh-cn/docs/using/workspaces/)：Workspace 创建、Tab 与 Pane 布局、独立窗口
 - [Worktree 与运行配置](/zh-cn/docs/using/worktrees/)：Managed Worktree 的创建、环境准备、移除与运行配置
+- [对话](/zh-cn/docs/using/chats/)：用对话界面使用 Agent
 - [Agent 集成](/zh-cn/docs/using/agents/)：支持的 Agent 列表、支持级别、状态来源与 Hook
 - [变更与文件](/zh-cn/docs/using/changes/)：Diff Pane、Preview Pane 与 Git Graph
 - [远程连接](/zh-cn/docs/using/remote/)：SSH、Direct 与 Peer-to-peer 连接方式

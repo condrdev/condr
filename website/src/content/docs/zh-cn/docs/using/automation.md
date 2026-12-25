@@ -7,7 +7,7 @@ description: 环境变量注入、Condr Skill 安装、命令行多 Agent 编排
 
 ## 工作方式
 
-进程在 Condr 的终端 Pane 中运行时，Server 会自动注入以下环境变量：
+进程在 Condr 的终端 Pane 中运行，或由[对话](/zh-cn/docs/using/chats/)中的 Agent 启动时，Server 会自动注入以下环境变量：
 
 - `CONDR_ENV=1`：标识当前运行于 Condr Pane 中。
 - `CONDR_PANE_ID`：当前 Pane 的编号。
@@ -74,6 +74,19 @@ Condr Skill 向 Agent 提供使用 `condr` 命令行工具的操作说明。
 :::note
 `agent start`、`agent wait` 与 `--wait` 的前提是 Agent 能够上报状态（使用支持 Program Status Protocol 的版本，或已安装 Hook，参见 [Agent 集成](/zh-cn/docs/using/agents/#状态来源与-hook)）。仅识别级别的 Agent（Goose、MiniMax Code）会使等待命令立即返回 `agent_reports_no_state` 错误；其他尚未上报状态的 Agent 会使等待命令超时。
 :::
+
+### 对话
+
+以 `--chat` 启动的 Agent 在[对话](/zh-cn/docs/using/chats/)中运行，回答以 JSON 返回，无需解析终端输出：
+
+```sh
+condr agent start reviewer --kind claude --pane 12 --chat
+condr agent prompt reviewer "审查 src/auth.rs 的改动" --wait   # 返回 .outcome 与 .answer
+condr agent requests reviewer                                  # 查看其等待回答的请求
+condr agent answer reviewer <请求 id> --allow
+```
+
+Agent 工作期间发出的消息会排队。消息、回答与中断无论来自用户、脚本还是其他 Agent，效果相同，对话中会注明发送者。
 
 ### 独立 Worktree
 

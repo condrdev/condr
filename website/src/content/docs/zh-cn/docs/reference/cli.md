@@ -177,7 +177,7 @@ condr workspace close <id>
 # 不加 --trust 时，未确认的 setup 会被跳过。
 # 返回 .workspace、.tab、.root_pane、.setup（无 setup 时为 null，否则为 running、succeeded、
 # failed … 或 skipped: …）与 .agent
-condr worktree create <分支> [--parent <id>] [--from <ref>] [--trust] [--agent <kind> [--prompt <文本|->]] [--focus]
+condr worktree create <分支> [--parent <id>] [--from <ref>] [--trust] [--agent <kind> [--chat] [--prompt <文本|->]] [--focus]
 
 # 列出仓库的 linked worktree、打开它们的 Workspace，以及上次获取时的本地与远程分支
 condr worktree list [--parent <id>]
@@ -295,6 +295,46 @@ condr agent wait <目标> [--until <状态>] [--timeout <毫秒>]
 
 对仅识别级别的 Agent，`agent wait` 与 `agent prompt --wait` 会立即返回错误码 `agent_reports_no_state`，见 [支持级别](/zh-cn/docs/using/agents/#支持级别)。
 
+#### 对话
+
+以下命令用于[对话](/zh-cn/docs/using/chats/)中的 Agent。`agent prompt`、`agent wait` 与 `agent list` 适用于两种 Agent；其余命令用于终端中的 Agent 时返回 `agent_not_chat`。
+
+```bash
+# 以对话方式启动 Agent，取代 Pane 中空闲的 Shell
+# --trust-folder 表示同意运行该文件夹自带的 Hook 与 MCP 服务器
+condr agent start <名称> --kind <种类> --pane <id> --chat [--trust-folder]
+
+# 在会话原来的文件夹中继续以前的会话，默认在终端中，加 --chat 则在对话中；--here 改用 Pane 的目录
+condr agent start <名称> --kind <种类> --pane <id> --resume <会话 id> [--here] [--chat]
+
+# 发送消息；Agent 工作时排队，加 --steer 则加入当前这一轮
+# 返回 .status（delivered 或 queued）与 .message_id。--wait 等待该消息对应的一轮结束，另返回
+# .outcome（completed、interrupted、failed、lost、unknown、blocked 或 timeout）、.answer 与 .requests
+condr agent prompt <目标> <内容> [--steer] [--wait] [--timeout <毫秒>]
+
+# 读取最近几轮的消息、回答、工具调用与请求
+condr agent read <目标> [--turns <n>]
+
+# 列出等待回答的请求，以及回答请求
+condr agent requests [<目标>]
+condr agent answer <目标> <请求 id> --allow
+condr agent answer <目标> <请求 id> --deny [--reason <理由>]
+condr agent answer <目标> <请求 id> --option <选项 id>
+condr agent answer <目标> <请求 id> --answers '{"<问题 id>": ["<选项 id 或自行填写的内容>"]}'
+
+# 中断当前这一轮并暂停队列；继续被打断的一轮，或恢复暂停的队列
+condr agent interrupt <目标>
+condr agent continue <目标>
+
+# 更改模式、模型或思考强度，仅对该对话生效
+condr agent set <目标> [--mode <模式>] [--model <模型>] [--effort <思考强度>]
+
+# 列出以前的会话，最新的在前；默认为当前 Workspace
+condr agent sessions [--workspace <id> | --all] [--kind <种类>] [--search <文字>]
+```
+
+`pane read` 与 `pane send-*` 用于对话时返回 `pane_not_terminal`。`worktree create --agent` 与 `task start` 同样支持 `--chat`。
+
 #### Hook 集成
 
 ```bash
@@ -336,7 +376,7 @@ condr task edit [<id>] [--title <文本>] [--description <文本> | --descriptio
 # 为 Task 启动 Agent：默认位置与 GUI 一致，也可指定 Workspace、新建 Worktree 或在上次位置继续
 # 返回 .workspace、.tab 与 .pane；--focus 使全部已连接窗口显示该 Workspace
 # --from <ref> 指定新 Worktree 分支起点；远程分支会先获取
-condr task start [<id>] --kind <kind> [--workspace <id> | --worktree [<分支>] [--from <ref>] [--trust] | --continue] [--focus]
+condr task start [<id>] --kind <kind> [--chat] [--workspace <id> | --worktree [<分支>] [--from <ref>] [--trust] | --continue] [--focus]
 
 # 归档 Task；仅在显式指定时关闭其 Workspace 或移除其 Worktree（--remove-worktree 须同时指定 --close-workspace）
 condr task archive [<id>] [--close-workspace] [--remove-worktree]
@@ -346,7 +386,7 @@ condr task restore [<id>]
 condr task delete [<id>]
 ```
 
-启动 Task 时，Agent 收到的首条消息仅指示其读取 Server 数据目录中对应的 Task 文件并按描述执行。相关错误码包括 `task_not_found`、`no_task`、`task_starting`、`task_started`、`workspace_has_task`、`where_required`（无默认位置，须显式指定）与 `feature_unavailable`（目标 Server 不支持 Task）。
+启动 Task 时，Agent 收到的首条消息仅指示其读取 Server 数据目录中对应的 Task 文件并按描述执行；加上 `--chat` 时，首条消息即为标题与描述。相关错误码包括 `task_not_found`、`no_task`、`task_starting`、`task_started`、`workspace_has_task`、`where_required`（无默认位置，须显式指定）与 `feature_unavailable`（目标 Server 不支持 Task）。
 
 ### `team`
 
@@ -450,6 +490,13 @@ condr device list
 | `workspace_not_found` / `tab_not_found` / `pane_not_found` | 指定的实体 ID 不存在或已关闭 |
 | `unavailable` | 命令所需的对象不可用，例如对程序已退出的 Pane 执行 `pane send-text`、`pane send-keys` 或 `pane run`；`message` 附带具体原因 |
 | `pane_busy` | 目标 Pane 已有 Agent 或待启动 Agent，或其 Shell 尚未就绪 |
+| `pane_not_terminal` | 对对话或查看器 Pane 使用了 `pane read` 或 `pane send-*`；对话请使用 `agent read` 与 `agent prompt` |
+| `agent_not_chat` | 该命令仅适用于对话中的 Agent |
+| `chat_unsupported` | 该 Agent 不支持以对话方式运行 |
+| `folder_not_trusted` | Agent 尚未信任该文件夹；传入 `--trust-folder` 表示同意 |
+| `conversation_open` | 该会话已在其他 Pane 中打开，`message` 会说明位置 |
+| `queue_full` | 该对话已有 100 条排队的消息 |
+| `request_closed` | 该请求已被回答或撤回 |
 | `agent_timeout` | 在 `agent start`、`agent prompt` 或 `agent wait` 指定的超时时间内未等到目标状态 |
 | `not_authorized` | 本机设备密钥不在目标设备的配对名单中，或配对已撤销 |
 | `local_only` | 对 `agent hooks` 或 `agent skill` 传入了 `--device`；这两组命令仅可在目标本机运行 |

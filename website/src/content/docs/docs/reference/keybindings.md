@@ -81,6 +81,7 @@ On macOS, `Option` types special characters by default (for example, `Option + S
 | Action | macOS | Windows / Linux |
 | :--- | :--- | :--- |
 | New tab | `Cmd + T` | `Ctrl + Shift + T` |
+| New chat | `Cmd + Shift + T` | `Alt + Shift + T` |
 | Next tab | `Cmd + }` or `Ctrl + Tab` | `Ctrl + Tab` |
 | Previous tab | `Cmd + {` or `Ctrl + Shift + Tab` | `Ctrl + Shift + Tab` |
 | Go to tab 1 ~ 9 | `Cmd + 1` ~ `Cmd + 9` | `Alt + 1` ~ `Alt + 9` |

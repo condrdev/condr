@@ -3,11 +3,11 @@ title: Agent 集成
 description: 支持的 Agent 级别、状态来源与 Hook 管理、Agent 状态定义及附加配置
 ---
 
-Condr 在终端中识别并监控命令行 Agent 的运行状态，将完成、阻塞与错误状态汇总到侧边栏与系统通知。
+Condr 识别并监控终端或[对话](/zh-cn/docs/using/chats/)中命令行 Agent 的运行状态，将完成、阻塞与错误状态汇总到侧边栏与系统通知。
 
 ## 支持级别
 
-Condr 仅对官方提供集成的 Agent 提供支持，按状态上报方式分为三个级别。尚未收录的命令行工具可通过 [Issue](https://github.com/condrdev/condr/issues) 或 PR 提出。
+Condr 仅对官方提供集成的 Agent 提供支持，按其在终端中的状态上报方式分为三个级别。尚未收录的命令行工具可通过 [Issue](https://github.com/condrdev/condr/issues) 或 PR 提出。
 
 | 级别 | 状态来源 | 会话恢复 | `agent wait` | Agent 列表 |
 | :--- | :--- | :--- | :--- | :--- |
@@ -29,6 +29,8 @@ Condr 不通过屏幕文本正则匹配推断状态，只采信 Agent 自身的�
 - **支持 Program Status Protocol 的版本**：Claude Code 2.1.295、Codex 0.163、OpenCode 2.2（1.x 系列除外）、Pi 1.1、Oh My Pi 18.8.7、Antigravity CLI 1.4、Grok Build 1.0.52、GitHub Copilot CLI 1.0.107、Kimi Code 2.4、Qwen Code 0.26.9、Goose 1.56、MiniMax Code 0.6.12、Mistral Vibe 3.0（仅 Linux 与 macOS）及更新版本。**设置 › Agent 集成** 以 **OSC 7501** 标签标示这些 Agent，标签不检查已安装的版本。
 - **图形界面管理**：前往 **设置 › Agent 集成**（Settings › Agent integrations）安装、更新或卸载 Hook。**已检测到**（Found）与 **未检测到**（Not found）表示 Agent 本身是否位于 Server 的 `PATH` 中，按钮仅作用于其 Hook。安装 Hook 不会安装 Agent；**安装说明**（Install guide）打开其官方安装页面。
 - **命令行管理**：运行 `condr agent hooks install <agent>` 安装（例如 `condr agent hooks install claude`），运行 `condr agent hooks status <agent>` 查看状态，运行 `condr agent hooks uninstall <agent>` 卸载。
+
+对话中的 Agent 通过其结构化协议上报状态，因此对话不需要安装 Hook。
 
 ## Agent 状态
 

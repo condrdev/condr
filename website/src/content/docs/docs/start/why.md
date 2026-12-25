@@ -14,8 +14,8 @@ Condr is a native desktop and cross-device workbench for working with multiple c
 ## Design goals
 
 - **Server-owned terminal processes**: the Server holds all terminal processes, Agent states, and the Session Snapshot, while windows act strictly as views. Each computer runs one background Server (`condr server`), and the desktop app (`condr-gui`), CLI, and mobile app connect as clients. Closing a window does not stop background processes, reconnecting after a network drop restores the screen, and multiple clients can connect concurrently with independent views.
-- **Direct execution of official CLIs**: Condr runs official Agent CLIs directly without building a custom chat interface, rewriting the conversation loop, or proxying model API requests. Official CLIs such as Claude Code, Codex, and OpenCode run as native subprocesses inside real PTYs, preserving their local configuration, context management, permission prompts, and tool ecosystems.
-- **Report-based Agent states**: states come exclusively from each Agent's own reports, with no regular-expression matching or screen-text parsing. States and wait reasons arrive via the Program Status Protocol (OSC 7501) or official lifecycle Hooks (OSC 777); an Agent that has not reported shows as Unknown.
+- **Direct execution of official CLIs**: Condr runs official Agent CLIs directly without rewriting the conversation loop or proxying model API requests. Official CLIs such as Claude Code, Codex, and OpenCode run as native subprocesses, in a terminal or, as a [Chat](/docs/using/chats/), through the structured protocol the CLI provides, preserving their local configuration, context management, permission prompts, and tool ecosystems.
+- **Report-based Agent states**: states come exclusively from each Agent's own reports, with no regular-expression matching or screen-text parsing. States and wait reasons arrive via the Program Status Protocol (OSC 7501), official lifecycle Hooks (OSC 777), or, in a Chat, the CLI's structured protocol; an Agent that has not reported shows as Unknown.
 - **Native interface**: Condr is written in Rust with GPUI for the desktop interface and uses Ghostty's `libghostty-vt` as its terminal core. It does not depend on Electron or WebView.
 - **Connection methods and privacy**: remote access supports SSH, Direct (TCP with mutual Noise encryption and authentication), and Peer-to-peer. Peer-to-peer connects across NAT without a public IP or port forwarding. Condr requires no account and collects no telemetry.
 
@@ -37,7 +37,7 @@ The table below compares Condr with a standard terminal multiplexer setup (`SSH 
 The following requirements are outside Condr's current scope; see the [Roadmap](/docs/help/roadmap/) for status and plans:
 
 - **Web client**: Condr ships native desktop and mobile apps and provides no browser-based client.
-- **Built-in chat interface**: Condr hosts official command-line Agents directly; it provides no chat interface of its own and is not bound to a specific model provider.
+- **Chatting with a model directly**: a Chat is an interface to an installed Agent CLI, which provides the sign-in and the models; Condr calls no model API itself.
 - **Built-in browser**: a built-in browser is listed only under long-term plans and is not included in current releases.
 
 ## Related documents

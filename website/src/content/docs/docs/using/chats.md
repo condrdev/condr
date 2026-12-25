@@ -1,0 +1,90 @@
+---
+title: Chats
+description: Using an Agent through a conversation interface instead of its terminal, answering its requests, queuing messages, switching to the terminal and back, and past conversations
+---
+
+A Chat shows an Agent as a conversation instead of a terminal: messages, answers, commands with their output, and diffs, drawn by Condr. It starts the same official CLI through the structured protocol that CLI provides, so the conversation loop, tools, sign-in, models and conversation history stay with the CLI. The terminal remains the default, and a conversation can move from one to the other.
+
+## Supported Agents
+
+| Agent | Oldest version | Switching to and from a terminal |
+| :--- | :--- | :--- |
+| Claude Code | 2.1.285 | Yes |
+| Codex | 0.165 | Yes |
+
+The CLI must be installed and signed in on the Device; Condr installs no CLI and handles no credentials. When a CLI is missing, signed out or too old, the Chat says so and offers **Open Terminal**.
+
+## Starting a Chat
+
+- **New Tab menu**: click **⌄** beside **+** and choose **Chat**, or press `Cmd + Shift + T` on macOS and `Alt + Shift + T` on Windows and Linux. **Search** has **New chat**.
+- **Beside a Pane**: **Open Chat to the Right** in a Pane's menu starts the Chat in that Pane's directory. Everywhere else a Chat starts in the Workspace's Root Directory.
+- **By default**: under **Settings › Terminal**, set **New tab opens** to **Chat** for **+**, its shortcut and the first Pane of a new Workspace.
+- **Worktrees and Tasks**: **Create Worktree** and a Task's **Start** section offer **Terminal** or **Chat**. A Chat started on a Task receives the title and description as its first message.
+
+A new Chat uses the Agent chosen last; choose another at the left below the text field. The first message fixes the Agent.
+
+### Folder trust
+
+Hooks and MCP servers configured in a folder run without asking. When a folder has not been trusted in that Agent, the Chat asks **Trust this folder?** before starting anything. **Trust** is recorded in the Agent's own configuration, so its terminal does not ask again; **Don't Trust** closes the Chat.
+
+## Conversation
+
+- **Steps**: while the Agent works, each edit, command and subagent has a row, and consecutive reads, searches and thoughts share one. Click a row to open its output or diff. When the turn ends, the steps fold into one line above the answer; **Expand All Steps** in the Pane's menu opens them all.
+- **Changed files**: a card after the answer lists the files the turn changed.
+- **To-dos and subagents**: shown beside the conversation in a wide Pane and above the text field in a narrow one.
+- **Scrolling**: the view follows new content while it is at the bottom. After scrolling up, a button leads back down and indicates when the Agent is waiting for an answer.
+
+## Requests
+
+When an Agent asks before it acts, the Chat shows the request in full:
+
+- **Permission**: the command or diff, with **Allow** and **Deny**. **Always allow** states the rule it creates, where the rule is kept and whether it applies in terminals too. A message sent while a permission request is waiting denies it, with that message as the reason.
+- **Question**: one or several choices, or an answer in your own words.
+- **Plan review**: the whole plan, with **Approve**, **Approve and accept edits** where the Agent has it, and **Keep planning**. A message sent while a plan is waiting is a comment on it.
+
+A waiting Agent is Blocked and appears in **Needs you**, with a notification, like an Agent in a terminal. The first answer counts, whether it comes from the desktop app, the mobile app, the `condr` command or another Agent; the conversation shows who answered when it was not you.
+
+## Messages
+
+- **Queuing**: while the Agent works, `Enter` queues the message for the next turn, and `Cmd + Enter` on macOS or `Ctrl + Enter` on Windows and Linux sends it into the current one. Queued messages are listed above the text field, each with **Send now** and **Take back**. `↑` in an empty field takes back the last queued message, or recalls earlier ones.
+- **Interrupting**: the send button becomes **Interrupt** while the Agent works and the field is empty.
+- **Paused queue**: an interrupt, a failed turn or a Server restart pauses the queue without losing messages. **Continue** or a new message resumes it.
+- **Commands**: type `/` to list the Agent's commands and Skills. `/clear` starts a new conversation in the same Pane, and `/model` and `/effort` open their menus.
+- **Files**: type `@` to refer to a file or folder of the Workspace. Files that Git ignores are not listed.
+- **Images and attachments**: paste, drop or add them with **+**. An image can be up to 16 MiB. Any other file is passed to the Agent as a path; on a remote Device it is first uploaded to `.condr/drops/`, as in a [file drop](/docs/using/terminal/#file-drop).
+
+Mode, model and effort are below the text field. A new Chat follows the CLI's own settings, and a change applies to that Chat alone. The ring shows how much of the context is used; click it for the numbers and **Compact**.
+
+## Switching between a Chat and a terminal
+
+The button in the Pane's header continues the same conversation in a terminal, or a terminal's conversation in a Chat. The Pane keeps its place, name and pin.
+
+- Switching is available while the Agent is idle and nothing is waiting for an answer.
+- From a terminal, the Agent must have reported its session ID, which requires its [Hooks](/docs/using/agents/#state-sources-and-hooks). The terminal and its scrollback are closed; when other programs run in it, Condr lists them and asks first.
+- When the other side does not start, the Pane gives the reason and offers to switch back. The conversation is not affected.
+
+A conversation is open in at most one Pane per Device. Opening one that is already open goes to its Pane.
+
+## Past conversations
+
+Choose **Past Conversations** in the **⌄** menu beside **+**, or in **Search**, to list the conversations the Agents have recorded for the current Workspace or the whole Device, including those started in a terminal outside Condr. Search covers titles, first messages, folders and branches.
+
+`Enter` opens a conversation in a Chat, and `Cmd + Enter` or `Ctrl + Enter` opens it in a terminal. When its folder no longer exists, as after a worktree is removed, Condr asks whether to continue in the current Workspace instead.
+
+## Running and restarting
+
+- **In the background**: the Server runs the Chat, so it continues with every window closed. Closing the Pane ends the Agent; the conversation stays in **Past Conversations**.
+- **Idle Agents**: after an hour without work the Agent's process ends to free memory, and starts again with the next message.
+- **After a restart**: a Server restart does not resume a turn that was under way. The Chat shows that the turn was cut off and offers **Continue**.
+- **History**: Condr reads the conversation from the CLI's own records and keeps no copy. A conversation the CLI has deleted cannot be shown; Claude Code deletes its records after 30 days by default.
+- **Environment**: the Agent is started directly rather than from a Shell, with the same `CONDR_*` variables as in a terminal Pane. Variables that direnv or mise set on entering a directory are not present; use a terminal for projects that depend on them.
+
+## Command line
+
+`condr agent start --chat` starts a Chat, and `condr agent prompt`, `read`, `requests` and `answer` work with one from a script or another Agent. See [CLI reference](/docs/reference/cli/#chats).
+
+## Related documents
+
+- [Agent integrations](/docs/using/agents/): support levels, Agent states and Hooks
+- [Mobile app](/docs/using/mobile/): Chats on iPhone and Android
+- [Agent orchestration](/docs/using/automation/): controlling Agents with the `condr` command
