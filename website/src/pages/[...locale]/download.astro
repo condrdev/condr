@@ -7,7 +7,7 @@ import { companionVersion, version } from "../../version";
 export { getStaticPaths } from "../../i18n";
 
 const { locale } = Astro.props as { locale: Locale };
-const { site, install, download: t } = locale.text;
+const { site, hero, install, download: t } = locale.text;
 
 const repo = "https://github.com/condrdev/condr";
 const release = `${repo}/releases/tag/v${version}`;
@@ -48,12 +48,9 @@ const commands = [
 
 <Site title={t.title} description={fill(t.description, { version })} locale={locale} page="/download/">
     <section class="download shell">
-        <div class="download-intro">
-            <h1>{t.headline}</h1>
-            <p>{fill(install.version, { version })}</p>
-        </div>
+        <h1>{t.headline}</h1>
+        <p class="download-version">{fill(install.version, { version })}</p>
         <div class="download-main">
-
             {platforms.map((platform) => (
                 <div class="download-platform" data-os={platform.os}>
                     <div class="download-head">
@@ -77,7 +74,7 @@ const commands = [
                         <svg viewBox="0 0 16 16" aria-hidden="true">
                             <path d="M8 2v8m-3.5-3.5L8 10l3.5-3.5M3 13.5h10" />
                         </svg>
-                        {site.download}
+                        {fill(hero.download_for, { os: platform.name })}
                     </a>
                     {platform.note && (
                         <p class="download-note">
@@ -97,7 +94,7 @@ const commands = [
                 </div>
             </div>
             <script is:inline>
-                // Inline so the visitor's platform moves to the top before the first paint.
+                // Inline so the visitor's platform takes the middle before the first paint.
                 {
                     const os = document.documentElement.dataset.os;
                     const current = os && document.querySelector(`.download-platform[data-os~="${os}"]`);
@@ -107,28 +104,30 @@ const commands = [
                     }
                 }
             </script>
-            <hr />
-
+        </div>
+        <div class="download-server">
             <h2>{t.server_headline}</h2>
             <p class="download-note">{t.server_text}</p>
-            {commands.map((row) => (
-                <div class="cmd">
-                    <span class="cmd-label">{row.platform}</span>
-                    <code>{row.command}</code>
-                    <button type="button" data-copy={row.command} aria-label={site.copy}>
-                        <svg viewBox="0 0 16 16" aria-hidden="true">
-                            <rect x="5.5" y="5.5" width="8" height="8" />
-                            <path d="M10.5 5.5V2h-8v8h3" />
-                        </svg>
-                    </button>
-                </div>
-            ))}
+            <div class="download-commands">
+                {commands.map((row) => (
+                    <div class="cmd">
+                        <span class="cmd-label">{row.platform}</span>
+                        <code>{row.command}</code>
+                        <button type="button" data-copy={row.command} aria-label={site.copy}>
+                            <svg viewBox="0 0 16 16" aria-hidden="true">
+                                <rect x="5.5" y="5.5" width="8" height="8" />
+                                <path d="M10.5 5.5V2h-8v8h3" />
+                            </svg>
+                        </button>
+                    </div>
+                ))}
+            </div>
             <p class="download-note" set:html={t.archive.replace("<a>", `<a href="${release}">`)} />
         </div>
         <ul class="download-links">
             <li><a class="download-link" href={release}>{fill(t.whats_new, { version })}</a></li>
             <li><a class="download-link" href={`${locale.docs}/docs/help/roadmap/`}>{t.whats_next}</a><span>{t.whats_next_note}</span></li>
-            <li class="download-links-break"><a class="download-link" href={`${repo}/releases`}>{t.all_releases}</a></li>
+            <li><a class="download-link" href={`${repo}/releases`}>{t.all_releases}</a></li>
             <li><a class="download-link" href={`${repo}/releases/download/v${version}/SHA256SUMS`}>{t.checksums}</a></li>
             <li><a class="download-link" href={`${repo}/releases/tag/nightly`}>{t.nightly}</a><span>{t.nightly_note}</span></li>
         </ul>

@@ -212,7 +212,7 @@ A near-black terminal night with ink type, where every hue is a state.
 - **Display** (900, clamp 3rem to 7rem, 0.92): the hero headline only.
 - **Headline** (900, clamp 2.4rem to 4.5rem, 0.98): every chapter headline, two to five words ending in a full stop. Under each, one sentence of copy and no more: the screenshot or demo carries the chapter.
 - **Title** (800, 26 to 30px, about 1): Doto labels on selectable items: connection methods, review tabs, the Install chapter's platform keys, the step numbers.
-- **Lede** (400, 17px, 1.6): the hero lede only, at most 36em wide.
+- **Lede** (400, 17px, 1.6): the hero lede only, balanced over its lines.
 - **Body** (400, 15px, 1.7): the page default.
 - **Body secondary** (400, 14px, Dim): the paragraph beside a chapter headline, at most about 46em wide.
 - **Label** (400, 11 to 13px, Faint or Dim): command labels, frame titles, figure captions, meta lines, the status line (11.5px). No uppercase, no tracking.
@@ -228,6 +228,8 @@ A near-black terminal night with ink type, where every hue is a state.
 Content sits in a shell `min(1320px, 100% - 64px)` wide, narrowing to `100% - 32px` at 760px and below. Chapters lay out on a 12-column grid with a 24px gap. The default chapter head puts the headline on columns 1 to 7 and the copy on columns 8 to 12, aligned to the bottom. At 1100px and below the copy drops under the headline, and at 760px everything stacks.
 
 The vertical rhythm is set by chapter spacing: 168px between chapters (112px on phones), 56px from a chapter head to its demo. The two full-bleed chapters, red Needs you and inverse Install, pad 120 to 128px inside (88px on phones).
+
+The hero and the download page are centred on the page's axis, because that is where a visitor looks first: headline, one sentence, then the Download key, 60px tall, in the middle of the first screen, with the server command as one small line under it. The headline shrinks on a low screen so the app window still shows. On the download page the visitor's own platform is a wide box in that place with the other three in a row under it; with no platform known, all four are equal. The chapters below keep the grid.
 
 Five blocks: the hero with its showcase, remote Devices, the Companion, agents running agents, install. The showcase is one stage the shape of the app window (1232 by 800), as wide as the shell, under a row of Tabs in a hairline box, the selected one in inverse video with a Focus Blue progress line while they advance on their own; each Tab's one line sits right of the row. Every panel is the Condr window in another view (Agents, Panes, Tasks, Git Graph, Diff) and takes the stage's shape, so switching never moves the page; under each, one Faint line says what is simulated and what to try. Clicking or typing into a panel stops the Tabs advancing. On phones the stage takes each panel's height. Every screen reserves 32px at the bottom for the status line.
 
@@ -255,7 +257,7 @@ Corners are small and square-leaning. Inline marks get 2 to 3px, keys and comman
 
 ### Buttons (Keys)
 - **Shape:** gently squared (4px), 44px tall, 1px Hairline outline.
-- **Primary:** inverse video, Ink ground with Night type, 600 weight at 13px, an optional 16px square-capped stroke icon. Used for Download and the header's Download link.
+- **Primary:** inverse video, Ink ground with Night type, 600 weight at 13px, an optional 16px square-capped stroke icon. Used for Download and the header's Download link. The one Download in the middle of a page is 60px tall at 16px.
 - **Hover / Focus:** primary turns Focus Blue. Outline keys move their border to Ink. Pressing nudges the key down 1px, which is dropped under reduced motion. Focus is a 2px Focus Blue outline offset 3px.
 - **Outline:** transparent with a Hairline border, and an optional Faint `kbd` shortcut beside the verb (Split Right ⌘D).
 - **Dark key:** on the inverse Install chapter: a Night key 88px tall with the platform in Doto at 26px over a Dim build line. The visitor's own platform gets a Focus Blue inset ring.
@@ -276,7 +278,7 @@ Corners are small and square-leaning. Inline marks get 2 to 3px, keys and comman
 - **Style:** a 1px currentColor outline, 3px radius, 11px at 600, Working Amber. It is used only for preview status ("Early preview").
 
 ### Navigation
-- **Header:** brand plus Docs, GitHub and an inverse Download key, 72px tall (60px on phones), scrolling away with the page. Links are Dim, and on hover go Ink on Hover. A globe opens the language menu, a Hairline popover on Surface naming each language in itself. On phones only Docs and Download stay.
+- **Header:** brand plus Docs, GitHub and an inverse Download key, 72px tall (60px on phones), scrolling away with the page. Links are Dim, and on hover go Ink on Hover. A 32px globe, no label, opens the language menu, a Hairline popover on Surface naming each language in itself. On phones only Docs and Download stay.
 - **Status line:** fixed to the bottom, 32px, ground #0b0f14 with a #21262d top rule, 11.5px. It reads left to right: a Focus Blue `condr` session block, the numbered chapter windows (the current one on Hover with a blue tmux `*`), live Working, Needs you and Done counts with dots, the clock, and an inverse Download block. Transient messages from the demo replace the window list in Focus Blue.
 
 ### The Condr window (signature)

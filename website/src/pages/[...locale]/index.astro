@@ -66,20 +66,16 @@ const copyIcon = `<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5
 <Site title={t.hero.title} description={t.hero.description} locale={locale} page="/">
   <section class="hero shell" id="top">
     <h1 class="lit" data-lit>{t.hero.headline}</h1>
-    <div class="hero-side">
-      <p class="hero-lede">{t.hero.lede}</p>
-      <div class="hero-actions">
-        <a class="key key-primary" href={download} data-download={t.hero.download_for}>
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8m-3.5-3.5L8 10.5l3.5-3.5M3 13.5h10" /></svg>
-          <span>{t.site.download}</span>
-        </a>
-        <div class="cmd">
-          <span class="cmd-label">{t.hero.on_server}</span>
-          <code><span class="cmd-prompt">$</span> {install.unix}</code>
-          <button type="button" data-copy={install.unix} aria-label={t.site.copy} set:html={copyIcon} />
-        </div>
-      </div>
-      <p class="hero-meta">{t.hero.platforms}</p>
+    <p class="hero-lede">{t.hero.lede}</p>
+    <a class="key key-primary" href={download} data-download={t.hero.download_for}>
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8m-3.5-3.5L8 10.5l3.5-3.5M3 13.5h10" /></svg>
+      <span>{t.site.download}</span>
+    </a>
+    <p class="hero-meta">{t.hero.platforms}</p>
+    <div class="cmd">
+      <span class="cmd-label">{t.hero.on_server}</span>
+      <code><span class="cmd-prompt">$</span> {install.unix}</code>
+      <button type="button" data-copy={install.unix} aria-label={t.site.copy} set:html={copyIcon} />
     </div>
   </section>
 

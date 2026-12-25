@@ -97,7 +97,6 @@ const card = await getImage({ src: hero, width: 1200, format: "jpg" });
           <a href={github}>GitHub<svg class="nav-star" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.751.751 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25Z" /></svg></a>
           <button class="lang" type="button" popovertarget="languages" aria-label={`${t.language}: ${locale.name}`}>
             <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" /><path d="M2 8h12M8 2c2 1.8 2.8 3.8 2.8 6S10 12.2 8 14C6 12.2 5.2 10.2 5.2 8S6 3.8 8 2Z" /></svg>
-            <span>{locale.name}</span>
           </button>
           <a class="nav-get" href={localePath(locale, "/download/")}>{t.download}</a>
         </nav>
