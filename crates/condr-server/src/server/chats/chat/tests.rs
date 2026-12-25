@@ -13,6 +13,8 @@ struct Rig {
     ends: usize,
     look_ups: usize,
     rows: std::collections::HashMap<MessageId, MessageRow>,
+    /// The Requests the store says were answered.
+    answers: Vec<EntryId>,
     dropped: Vec<String>,
     asked: Vec<MessageId>,
     store: bool,
@@ -47,6 +49,7 @@ impl Rig {
             ends: 0,
             look_ups: 0,
             rows: Default::default(),
+            answers: Vec::new(),
             dropped: Vec::new(),
             asked: Vec::new(),
             store: true,
@@ -93,6 +96,7 @@ impl Rig {
                     Effect::Keep(Keep::Message(id, None)) => {
                         self.rows.remove(&id);
                     }
+                    Effect::Keep(Keep::Answer(id, Some(_))) => self.answers.push(id),
                     Effect::Keep(_) => {}
                     Effect::DropImages(images) => self.dropped.extend(images),
                 }
@@ -113,7 +117,7 @@ impl Rig {
                 return self.settle();
             }
         }
-        let adapter = Box::new(FakeAdapter(job.start));
+        let adapter = Box::new(FakeAdapter::new(job.start));
         assert!(self.chat.started(job.generation, adapter));
         self.chat.recorded(job.generation, true);
         self.settle();
@@ -287,7 +291,7 @@ fn nothing_is_sent_before_the_store_has_the_process() {
     let mut rig = Rig::new(None);
     rig.send(1, "one").unwrap();
     let job = rig.jobs.pop().unwrap();
-    let adapter = Box::new(FakeAdapter(job.start));
+    let adapter = Box::new(FakeAdapter::new(job.start));
     rig.chat.started(job.generation, adapter);
     rig.say(json!({"type": "ready"}));
     assert!(rig.given().is_empty());
@@ -656,6 +660,41 @@ fn a_request_that_holds_nothing_is_passed_over_by_a_message_and_outlives_its_pro
         .chat
         .answer(&EntryId::new("r1"), RequestAnswer::Allow, user());
     assert_eq!(kind_of(late), kind::REQUEST_CLOSED);
+}
+
+#[test]
+fn an_answer_to_what_an_earlier_process_asked_goes_to_the_next() {
+    let asked = || {
+        let mut rig = Rig::running();
+        rig.send(1, "plan it").unwrap();
+        rig.begin(1);
+        rig.finish(1, "completed");
+        let long = "x".repeat(condr_core::chat::MAX_ENTRY_BYTES + 1);
+        rig.say(json!({"type": "asks", "id": "r1", "input": long, "blocking": false}));
+        rig.after(3600);
+        rig.chat.ended(rig.chat.generation());
+        rig
+    };
+    let r1 = EntryId::new("r1");
+    let takes_on = json!({"type": "takes_on", "ids": ["r1"]});
+    let answer = json!({"type": "answer", "id": "r1", "answer": "allow"});
+    let mut rig = asked();
+    rig.chat.answer(&r1, RequestAnswer::Allow, user()).unwrap();
+    rig.settle();
+    assert!(rig.answers.is_empty(), "no process has it yet");
+    rig.start();
+    rig.say(json!({"type": "ready"}));
+    assert_eq!(rig.told[1..], [takes_on.clone(), answer.clone()]);
+    assert_eq!(rig.answers, std::slice::from_ref(&r1));
+
+    // Someone opened the Chat before that.
+    let mut rig = asked();
+    rig.chat.wake();
+    rig.start();
+    rig.say(json!({"type": "ready"}));
+    rig.chat.answer(&r1, RequestAnswer::Allow, user()).unwrap();
+    rig.settle();
+    assert_eq!(rig.told[1..], [takes_on, answer]);
 }
 
 #[test]

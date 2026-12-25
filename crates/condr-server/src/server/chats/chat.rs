@@ -895,8 +895,17 @@ impl Chat {
             self.drive(|adapter, out| adapter.change(&untold, out));
         }
         for (request, answer) in std::mem::take(&mut self.unanswered) {
-            self.drive(|adapter, out| adapter.answer(&request, &answer, out));
+            self.tell_answer(&request, &answer);
         }
+    }
+
+    /// Gives the answer to the process. The store has it from then on alone, so one no process
+    /// was told of is gone with the Server, and its Request waits again.
+    fn tell_answer(&mut self, request: &EntryId, answer: &RequestAnswer) {
+        self.drive(|adapter, out| adapter.answer(request, answer, out));
+        let by = self.actors.answers.get(request).cloned();
+        self.effects
+            .push(Effect::Keep(Keep::Answer(request.clone(), by)));
     }
 
     fn reported(&mut self, settings: Settings) {
@@ -1619,7 +1628,7 @@ impl Chat {
         let needed = self.looking
             // Nothing would read it again before that is dealt with.
             || self.problem.is_some()
-            // One that outlives its process, which no record has as waiting.
+            // One that outlives its process, which the state says while it is here.
             || !self.talk.requests.is_empty()
             || !matches!(self.process, Process::None);
         if self.session.is_none() || !self.loaded || needed {
@@ -2142,13 +2151,11 @@ impl Chat {
             entry.status = EntryStatus::Completed;
             entry.ended_at = Some(now);
         });
-        self.actors.answers.insert(request.clone(), by.clone());
-        self.effects
-            .push(Effect::Keep(Keep::Answer(request.clone(), Some(by))));
+        self.actors.answers.insert(request.clone(), by);
         self.talk.forget_closed();
         self.loud = true;
         if matches!(&self.process, Process::Running(running) if running.ready) {
-            self.drive(|adapter, out| adapter.answer(request, &answer, out));
+            self.tell_answer(request, &answer);
         } else {
             // One that held up nothing, so its process was let go.
             self.unanswered.push((request.clone(), answer));

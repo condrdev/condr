@@ -25,7 +25,7 @@ use super::adapter::{
 };
 use super::one_off::Runs;
 use condr_core::chat::{
-    ChatProblem, ChatProblemKind, ContextUse, EntryId, MarkerKind, MessageId, RequestAnswer,
+    ChatProblem, ChatProblemKind, ContextUse, Entry, EntryId, MarkerKind, MessageId, RequestAnswer,
     RequestState, TodoItem, TodoStatus,
 };
 use condr_core::{AgentSpec, ChatInterface, discover_repository, real_path};
@@ -781,6 +781,10 @@ impl Adapter for AppServer {
         (Vec::new(), Vec::new())
     }
 
+    fn take_on(&mut self, requests: Vec<Entry>) {
+        self.transcript.take_on(requests);
+    }
+
     fn begin(&mut self, out: &mut Output) {
         let params = json!({
             "clientInfo": {
@@ -829,6 +833,11 @@ impl Adapter for AppServer {
         let (text, images) = input(&message.parts);
         if self.thread.is_none() || (steer && self.transcript.turn().is_none()) {
             return out.event(Event::Undelivered(message.id));
+        }
+        if !steer && self.transcript.expects() {
+            // Codex would take it into the Turn an answer is about to begin, whose end gives
+            // it back.
+            return self.transcript.sent(message.id, true, true);
         }
         let may_command = !steer && !message.literal;
         if may_command && images.is_empty() && self.command(message.id, text.trim(), out) {

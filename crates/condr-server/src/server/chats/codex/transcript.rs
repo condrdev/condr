@@ -107,6 +107,11 @@ impl Transcript {
         self.next = Some(message);
     }
 
+    /// A Turn is about to begin.
+    pub(super) fn expects(&self) -> bool {
+        self.next.is_some()
+    }
+
     /// It was refused: it is nowhere. `false` when its Turn's end said so already.
     pub(super) fn refused(&mut self, id: MessageId) -> bool {
         self.next.take_if(|next| *next == id);
@@ -143,6 +148,8 @@ impl Transcript {
 
     pub(super) fn begin(&mut self, id: &str, review: bool, at: Option<u64>, out: &mut Output) {
         if self.turn() == Some(id) {
+            // A message that was to begin one joined this.
+            self.next = None;
             return;
         }
         self.end(out);
@@ -274,6 +281,11 @@ impl Transcript {
     fn ask(&mut self, request: Entry, out: &mut Output) {
         self.open.push(request.clone());
         out.event(Event::Put(Box::new(request)));
+    }
+
+    /// The Requests an earlier process left open.
+    pub(super) fn take_on(&mut self, requests: Vec<Entry>) {
+        self.open = requests;
     }
 
     /// The open Request with this id, which is answered now.

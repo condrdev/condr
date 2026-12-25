@@ -488,13 +488,92 @@ fn a_plan_is_sent_back_with_comments_or_passed_over() {
     assert!(chat.waiting().is_none());
 }
 
+/// A message of the Agent's that asks and goes on.
+fn asking() -> Value {
+    json!({
+        "type": "agentMessage", "id": "q", "text": "Which colour?\n- Red\n- Blue",
+        "questions": [{ "title": "Which colour?", "options": ["Red", "Blue"] }],
+    })
+}
+
+#[test]
+fn what_an_earlier_process_asked_is_answered_through_the_next() {
+    let plan = json!({ "type": "plan", "id": "p", "text": "1. Think" });
+    let again = |item: Value| {
+        let mut chat = Chat::in_turn("t1");
+        chat.item("completed", "t1", item);
+        chat.completes("t1", "completed");
+        let mut next = adapter(Which::Resume(THREAD.into()), false);
+        next.take_on(vec![chat.waiting().unwrap().clone()]);
+        chat.restart(next);
+        chat.reply("thread/resume", answer_to("resume.jsonl", "thread/resume"));
+        chat
+    };
+    let mut chat = again(plan.clone());
+    chat.answer(RequestAnswer::Allow);
+    let leaves = &chat.aside.last().unwrap()["params"]["collaborationMode"];
+    assert_eq!(leaves["mode"], "default");
+    let begins = chat.next();
+    assert_eq!(begins["method"], "turn/start");
+    assert_eq!(
+        begins["params"]["input"][0]["text"],
+        super::super::CARRY_OUT
+    );
+
+    let mut chat = again(asking());
+    chat.answer(answers(&[("0", &["Blue"])]));
+    let begins = chat.next();
+    assert_eq!(begins["method"], "turn/start");
+    let reply = begins["params"]["input"][0]["text"].as_str().unwrap();
+    assert!(reply.contains("Which colour?") && reply.contains("Blue"));
+
+    let mut chat = again(plan);
+    chat.say("Something else.");
+    assert!(chat.waiting().is_none(), "it is passed over");
+}
+
+#[test]
+fn a_message_sent_while_an_answer_begins_its_turn_waits_for_that_one() {
+    let planned = || {
+        let mut chat = Chat::in_turn("t1");
+        let plan = json!({ "type": "plan", "id": "p", "text": "1. Think" });
+        chat.item("completed", "t1", plan);
+        chat.completes("t1", "completed");
+        chat.answer(RequestAnswer::Allow);
+        // Codex would take it for more of the Turn it is about to begin.
+        let id = chat.say("And then?");
+        assert_eq!(chat.lines.len(), 1);
+        (chat, id)
+    };
+    let (mut chat, id) = planned();
+    chat.begins("t2");
+    assert_ne!(chat.conversation.turns().last().unwrap().message, Some(id));
+    assert!(chat.undelivered.is_empty());
+    chat.completes("t2", "completed");
+    assert_eq!(chat.undelivered, [id]);
+
+    let (mut chat, id) = planned();
+    chat.refuse("turn/start", "the model is gone");
+    assert_eq!(chat.undelivered, [id]);
+
+    // The answer joined a Turn that Codex had begun by itself, so none is to come.
+    let mut chat = Chat::in_turn("t1");
+    let plan = json!({ "type": "plan", "id": "p", "text": "1. Think" });
+    chat.item("completed", "t1", plan);
+    chat.completes("t1", "completed");
+    let begun = json!({ "threadId": THREAD, "turn": { "id": "t2" } });
+    chat.tell("turn/started", begun);
+    chat.answer(RequestAnswer::Allow);
+    chat.reply("turn/start", json!({ "turn": { "id": "t2" } }));
+    chat.completes("t2", "completed");
+    chat.say("And then?");
+    assert_eq!(chat.next()["method"], "turn/start");
+}
+
 #[test]
 fn an_answer_to_a_question_in_a_message_goes_as_codex_knows_it() {
     let mut chat = Chat::in_turn("t1");
-    let question = json!({
-        "type": "agentMessage", "id": "q", "text": "Which colour?\n- Red\n- Blue",
-        "questions": [{ "title": "Which colour?", "options": ["Red", "Blue"] }],
-    });
+    let question = asking();
     chat.item("completed", "t1", question.clone());
     chat.answer(answers(&[("0", &["Blue"])]));
     let steer = chat.next();

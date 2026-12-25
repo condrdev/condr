@@ -93,7 +93,7 @@ impl Protocol for Fake {
     }
 
     fn adapter(&self, _: &'static AgentSpec, start: Start) -> Box<dyn Adapter> {
-        Box::new(FakeAdapter(start))
+        Box::new(FakeAdapter::new(start))
     }
 
     fn in_terminal(&self, settings: &Settings) -> Vec<String> {
@@ -101,19 +101,38 @@ impl Protocol for Fake {
     }
 }
 
-pub(super) struct FakeAdapter(pub(super) Start);
+pub(super) struct FakeAdapter {
+    start: Start,
+    /// What an earlier process asked.
+    asked: Vec<EntryId>,
+}
+
+impl FakeAdapter {
+    pub(super) fn new(start: Start) -> Self {
+        let asked = Vec::new();
+        Self { start, asked }
+    }
+}
 
 impl Adapter for FakeAdapter {
     fn command(&self) -> (Vec<String>, Vec<(String, String)>) {
         (Vec::new(), vec![("FAKE_AGENT".into(), "1".into())])
     }
 
+    fn take_on(&mut self, requests: Vec<Entry>) {
+        self.asked = requests.into_iter().map(|request| request.id).collect();
+    }
+
     fn begin(&mut self, out: &mut Output) {
-        let conversation = match &self.0.conversation {
+        let conversation = match &self.start.conversation {
             Conversation::New(id) => json!({"new": id}),
             Conversation::Resume(id) => json!({"resume": id}),
         };
-        out.line(&json!({"type": "hello", "conversation": conversation, "load": self.0.load}));
+        out.line(&json!({"type": "hello", "conversation": conversation, "load": self.start.load}));
+        if !self.asked.is_empty() {
+            let asked: Vec<_> = self.asked.iter().map(EntryId::as_str).collect();
+            out.line(&json!({"type": "takes_on", "ids": asked}));
+        }
     }
 
     fn receive(&mut self, line: Value, out: &mut Output) {
