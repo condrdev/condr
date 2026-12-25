@@ -1,6 +1,6 @@
 use super::super::fake::FakeAdapter;
 use super::*;
-use condr_core::chat::{RequestOutcome, TurnOutcome};
+use condr_core::chat::{MAX_QUEUED_MESSAGES, QueuedMessage, RequestOutcome, TurnOutcome};
 use serde_json::{Value, json};
 
 /// A Chat with a process of the tests' own, which does what the Server does with the effects
@@ -390,6 +390,27 @@ fn a_failed_turn_pauses_the_queue_and_continue_asks_the_agent_to_go_on() {
         panic!("Condr's own message is in the conversation");
     };
     assert_eq!(message.sender.as_ref().unwrap().kind, SenderKind::Condr);
+}
+
+#[test]
+fn continue_adds_nothing_to_a_full_queue_and_changes_nothing() {
+    let mut rig = Rig::running();
+    rig.send(1_000, "one").unwrap();
+    rig.begin(1_000);
+    for id in 0..MAX_QUEUED_MESSAGES as u128 {
+        rig.send(id, "more").unwrap();
+    }
+    rig.finish(1_000, "failed");
+    assert_eq!(kind_of(rig.chat.go_on(Origin::Desktop)), kind::QUEUE_FULL);
+    rig.settle();
+    assert_eq!(rig.chat.queued(), MAX_QUEUED_MESSAGES);
+    assert_eq!(rig.chat.paused(), Some(PauseReason::TurnFailed));
+    assert_eq!(rig.given(), ["one"]);
+    // With room again it asks the Agent to go on, as it would have.
+    rig.chat.take_back(MessageId::from_u128(0)).unwrap();
+    rig.chat.go_on(Origin::Desktop).unwrap();
+    rig.settle();
+    assert_eq!(rig.given(), ["one", "Continue from where you left off."]);
 }
 
 #[test]

@@ -3,20 +3,22 @@
 //! takes one thing that happened and leaves what is to be done in `effects`, so the rules
 //! are tested without either.
 
+mod queue;
+
 use super::adapter::Conversation as Which;
 use super::adapter::{Adapter, Event, Message, Output, Part, RecordRead, Settings, Start};
 use super::requests;
 use super::stored::{MessageRow, MessageState, TurnRow};
 use super::talk::{Actors, Talk, merge, message_entry};
 use condr_core::chat::{
-    ChatHistory, ChatImage, ChatPhase, ChatProblem, ChatProblemKind, ChatQueue, ChatState, Entry,
-    EntryContent, EntryId, EntryStatus, MAX_QUEUED_MESSAGES, Marker, MarkerKind, MessageId,
-    MessagePart, Origin, PauseReason, QueuedMessage, RequestAnswer, RequestContent, RequestState,
-    SHOWN_QUEUED_TEXT_BYTES, Sender, SenderKind, Turn, TurnId, TurnOutcome, UserMessage, cut_text,
-    plain_text, summary_line,
+    ChatHistory, ChatImage, ChatPhase, ChatProblem, ChatProblemKind, ChatState, Entry,
+    EntryContent, EntryId, EntryStatus, Marker, MarkerKind, MessageId, MessagePart, Origin,
+    PauseReason, RequestAnswer, RequestContent, RequestState, Sender, SenderKind, Turn, TurnId,
+    TurnOutcome, UserMessage, cut_text, plain_text, summary_line,
 };
 use condr_core::protocol::{ChatSent, ChatWaited, Failure, encode_chat_request, kind};
 use condr_core::{AgentKind, AgentSnapshot, AgentState, ChatContent};
+use queue::{Images, Place, Queue, Queued};
 use std::collections::{HashSet, VecDeque};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
@@ -108,30 +110,6 @@ struct Running {
     since: Duration,
     /// When it last said anything.
     heard: Duration,
-}
-
-struct Queued {
-    id: MessageId,
-    sender: Sender,
-    parts: Vec<MessagePart>,
-    queued_at: u64,
-    position: i64,
-    command: Option<Command>,
-    /// Into the Turn under way.
-    steer: bool,
-    /// Its row is in the store.
-    written: bool,
-    /// By that row alone, which the Server may have had no time to change once it was sent.
-    restored: bool,
-    images: Images,
-}
-
-enum Images {
-    /// Not read yet.
-    Named,
-    Reading,
-    /// Each one's media type and base64, in the message's order.
-    Read(Vec<(String, String)>),
 }
 
 struct Sent {
@@ -244,17 +222,13 @@ pub(super) struct Chat {
     problem: Option<ChatProblem>,
     /// Start again once the process that ends has ended.
     again: bool,
-    queue: VecDeque<Queued>,
+    queue: Queue,
     sent: Vec<Sent>,
     caught: Vec<Caught>,
     looking: bool,
     unconfirmed: Vec<Queued>,
     /// What Condr carried out itself, each as a Turn.
     done: VecDeque<Turn>,
-    pause: Option<PauseReason>,
-    /// A Team's messages waited for it when the Server restarted, which its queue does not
-    /// show.
-    team_waits: bool,
     /// Answers given while no process could take them.
     unanswered: Vec<(EntryId, RequestAnswer)>,
     /// What its process goes on with outside any Turn, as the CLI calls it.
@@ -277,9 +251,7 @@ pub(super) struct Chat {
     busy: Duration,
     /// Images of messages the Turn under way has, gone with it.
     staged: Vec<(EntryId, Vec<String>)>,
-    next_position: i64,
     epoch: u64,
-    queue_changed: bool,
     /// Something changed besides a growing text.
     pub(super) loud: bool,
     effects: Vec<Effect>,
@@ -313,14 +285,12 @@ impl Chat {
             generation: now.clock,
             problem: None,
             again: false,
-            queue: VecDeque::new(),
+            queue: Queue::default(),
             sent: Vec::new(),
             caught: Vec::new(),
             looking: false,
             unconfirmed: Vec::new(),
             done: VecDeque::new(),
-            pause: None,
-            team_waits: false,
             unanswered: Vec::new(),
             background: Vec::new(),
             failure: None,
@@ -333,9 +303,7 @@ impl Chat {
             unsaid: Vec::new(),
             busy: now.awake,
             staged: Vec::new(),
-            next_position: 0,
             epoch: now.clock,
-            queue_changed: true,
             loud: true,
             effects: Vec::new(),
         };
@@ -351,37 +319,31 @@ impl Chat {
         answers: Vec<(EntryId, Sender)>,
         team_waits: bool,
     ) {
-        self.team_waits = team_waits;
         self.actors.answers = answers.into_iter().collect();
         if let Some((id, message)) = turn {
             self.cut_by_restart(TurnId::new(id), message);
         }
         for (id, row) in messages {
-            self.next_position = self.next_position.max(row.position + 1);
+            self.queue.starts_after(row.position);
             self.remember(id, row.sender.clone());
             let Some(parts) = row.parts else {
                 continue;
             };
+            let command = self.command(&parts, &row.sender);
             let message = Queued {
-                id,
-                command: self.command(&parts, &row.sender),
-                sender: row.sender,
-                parts,
-                queued_at: row.queued_at,
                 position: row.position,
-                steer: false,
                 written: true,
                 restored: true,
-                images: Images::Named,
+                ..Queued::new(id, row.sender, parts, command, row.queued_at)
             };
             match row.state {
-                MessageState::Queued => self.enqueue(message),
+                MessageState::Queued => self.queue.put_back(message),
                 MessageState::Unconfirmed => self.unconfirmed.push(message),
                 MessageState::Sent | MessageState::Delivered => self.catch(message),
             }
         }
-        if self.cut.is_some() || !self.queue.is_empty() || team_waits {
-            self.pause = Some(PauseReason::ServerRestarted);
+        if self.cut.is_some() || self.queued() > 0 || team_waits {
+            self.queue.pause_after_restart(team_waits);
         }
         self.show_unconfirmed();
         // The Server stopped before it could keep which conversation that is.
@@ -431,10 +393,12 @@ impl Chat {
     pub(super) fn left_behind(&mut self) {
         self.process = Process::Ending;
         // It may have had the first message, and no record can tell in which conversation.
-        let to_agent = |message: &Queued| matches!(message.command, None | Some(Command::Agent));
-        if self.session.is_none() && self.queue.front().is_some_and(to_agent) {
-            let message = self.queue.pop_front().expect("just looked at");
-            self.queue_changed = true;
+        let to_agent = |message: &&Queued| matches!(message.command, None | Some(Command::Agent));
+        let first = self.queue.iter().next().filter(to_agent);
+        if self.session.is_none()
+            && let Some(first) = first.map(|first| first.id)
+            && let Some(message) = self.queue.take(first)
+        {
             self.catch(message);
             self.resolve(Found::Unknown);
         }
@@ -480,22 +444,22 @@ impl Chat {
 
     /// Whether what comes into the queue would wait there, unless it is a message of its own.
     pub(super) fn is_paused(&self) -> bool {
-        self.pause.is_some()
+        self.queue.is_paused()
     }
 
     /// Why the messages in the queue wait.
     pub(super) fn paused(&self) -> Option<PauseReason> {
-        self.pause.filter(|_| !self.queue.is_empty())
+        self.queue.paused()
     }
 
     pub(super) fn queued(&self) -> usize {
-        self.queue.len()
+        self.queue.iter().len()
     }
 
     /// No message was sent yet.
     pub(super) fn is_empty(&self) -> bool {
         self.session.is_none()
-            && self.queue.is_empty()
+            && self.queued() == 0
             && self.sent.is_empty()
             && self.caught.is_empty()
             && self.talk.conversation.turns().next().is_none()
@@ -971,18 +935,18 @@ impl Chat {
         let reads_the_same = |next: &&Queued| {
             !self.keeps_ids() && self.last_message() == Some(plain_text(&next.parts))
         };
-        let next = self.queue.front().filter(reads_the_same);
+        let next = self.queue.iter().next().filter(reads_the_same);
         let next = next.map(|next| next.id);
-        let (had, queue) = std::mem::take(&mut self.queue)
-            .into_iter()
-            .partition(|m| m.restored && (self.has(m.id) || Some(m.id) == next));
-        self.queue = queue;
-        for message in had {
+        let restored = self.queue.iter().filter(|queued| queued.restored);
+        let restored = restored.map(|queued| queued.id);
+        let had = restored.filter(|id| self.has(*id) || Some(*id) == next);
+        for id in had.collect::<Vec<_>>() {
+            let message = self.queue.take(id).expect("just found");
             self.catch(message);
         }
         self.resolve(found);
         self.close_the_past();
-        self.queue_changed = true;
+        self.queue.show_again();
     }
 
     /// Nothing in a conversation just read is under way, whatever the record says. What it
@@ -1025,9 +989,7 @@ impl Chat {
                 .is_some_and(|turn| turn.outcome == TurnOutcome::Completed)
         {
             self.uncut();
-            if self.queue.is_empty() && !self.team_waits {
-                self.pause = None;
-            }
+            self.queue.run_if_nothing_waits();
             return;
         }
         if let Some(open) = open {
@@ -1127,27 +1089,16 @@ impl Chat {
             TurnOutcome::Completed => {}
             // The one who interrupted paused the queue then; a message sent since let it go.
             TurnOutcome::Interrupted if asked => {}
-            TurnOutcome::Interrupted => self.pause(PauseReason::Interrupted),
+            TurnOutcome::Interrupted => self.queue.pause(PauseReason::Interrupted),
             TurnOutcome::Failed
             | TurnOutcome::Lost
             | TurnOutcome::Unknown
             | TurnOutcome::Running => {
                 self.failure = Some(detail.unwrap_or_else(|| "the Turn failed".into()));
                 self.unfinished = true;
-                self.pause(PauseReason::TurnFailed);
+                self.queue.pause(PauseReason::TurnFailed);
             }
         }
-    }
-
-    fn pause(&mut self, reason: PauseReason) {
-        self.pause = Some(reason);
-        self.queue_changed = true;
-    }
-
-    fn unpause(&mut self) {
-        self.pause = None;
-        self.team_waits = false;
-        self.queue_changed = true;
     }
 
     /// Lets go of the images of messages whose Turn is over, which the CLI gives from now on.
@@ -1200,30 +1151,20 @@ impl Chat {
         }
         message.steer = false;
         self.keep(&message, MessageState::Queued);
-        self.enqueue(message);
-    }
-
-    /// Puts the message where it was in line.
-    fn enqueue(&mut self, message: Queued) {
-        let index = self
-            .queue
-            .partition_point(|queued| queued.position < message.position);
-        self.queue.insert(index, message);
-        self.queue_changed = true;
+        self.queue.put_back(message);
         self.loud = true;
     }
 
+    /// The one way into the queue for a new message, whoever has it sent.
+    fn enqueue(&mut self, message: Queued, place: Place) -> Result<(), Failure> {
+        let message = self.queue.add(message, place)?;
+        self.effects.push(kept(message, MessageState::Queued));
+        self.loud = true;
+        Ok(())
+    }
+
     fn keep(&mut self, message: &Queued, state: MessageState) {
-        self.effects.push(Effect::Keep(Keep::Message(
-            message.id,
-            Some(MessageRow {
-                state,
-                position: message.position,
-                queued_at: message.queued_at,
-                sender: message.sender.clone(),
-                parts: (state != MessageState::Delivered).then(|| message.parts.clone()),
-            }),
-        )));
+        self.effects.push(kept(message, state));
     }
 
     /// The Chat cannot go on until the problem is dealt with.
@@ -1285,7 +1226,7 @@ impl Chat {
         if outcome != TurnOutcome::Interrupted {
             self.failure = Some(detail.unwrap_or_else(|| "its process ended".into()));
             self.unfinished = turn.is_some();
-            self.pause(reason);
+            self.queue.pause(reason);
         }
     }
 
@@ -1301,7 +1242,7 @@ impl Chat {
     /// Interrupts what is under way and ends the process.
     fn stop(&mut self) {
         if self.talk.turn.is_some() || !self.sent.is_empty() {
-            self.pause(PauseReason::Interrupted);
+            self.queue.pause(PauseReason::Interrupted);
         }
         self.cut_off(TurnOutcome::Interrupted, None, PauseReason::Interrupted);
         self.end();
@@ -1367,7 +1308,7 @@ impl Chat {
     pub(super) fn come_back(&mut self, directory: PathBuf) {
         self.directory = directory;
         self.at_work();
-        self.pause = None;
+        self.queue.run();
         self.mode = Changed::default();
         self.model = Changed::default();
         self.effort = Changed::default();
@@ -1654,7 +1595,7 @@ impl Chat {
     /// Whether its process has something to do or to wait for, apart from what it left running.
     fn is_busy(&self) -> bool {
         self.is_working()
-            || !self.queue.is_empty()
+            || self.queued() > 0
             || self.talk.requests.iter().any(|request| {
                 let entry = self.talk.conversation.entry(request);
                 entry.and_then(Entry::request).is_some_and(|r| r.blocking)
@@ -1683,7 +1624,7 @@ impl Chat {
         self.drop_staged();
         self.loaded = false;
         self.unreadable = None;
-        self.queue_changed = true;
+        self.queue.show_again();
         self.loud = true;
     }
 
@@ -1712,40 +1653,22 @@ impl Chat {
                 format!("{} needs a value", text.trim()),
             ));
         }
-        if self.queue.len() >= MAX_QUEUED_MESSAGES {
-            return Err(Failure::new(
-                kind::QUEUE_FULL,
-                format!("the queue holds {MAX_QUEUED_MESSAGES} messages"),
-            ));
-        }
-        self.retry();
         // A conversation that is gone takes nothing else, so this does not wait behind it.
-        let first = command == Some(Command::Clear) && self.is_gone();
-        let position = match self.queue.front() {
-            Some(front) if first => front.position - 1,
-            _ => self.next_position,
+        let place = match &command {
+            Some(Command::Clear) if self.is_gone() => Place::First,
+            _ => Place::Last,
         };
-        self.next_position = self.next_position.max(position + 1);
-        self.unpause();
         let message = Queued {
-            id,
-            sender,
-            parts,
-            queued_at: self.now.clock,
-            position,
             steer: steer && command.is_none(),
-            command,
-            written: false,
-            restored: false,
-            images: Images::Named,
+            ..Queued::new(id, sender, parts, command, self.now.clock)
         };
-        self.keep(&message, MessageState::Queued);
-        self.enqueue(message);
+        self.enqueue(message, place)?;
+        self.retry();
         Ok(())
     }
 
     fn knows(&self, id: MessageId) -> bool {
-        self.queue.iter().any(|queued| queued.id == id)
+        self.queue.has(id)
             || self.caught.iter().any(|caught| caught.message.id == id)
             || self.actors.senders.contains_key(&id)
     }
@@ -1809,14 +1732,13 @@ impl Chat {
     /// The message's row is in the store, or could not be written, which takes the message
     /// back: it would be lost with this Server.
     pub(super) fn written(&mut self, id: MessageId, written: bool) {
-        let Some(index) = self.queue.iter().position(|queued| queued.id == id) else {
+        let Some(message) = self.queue.get_mut(id) else {
             return;
         };
         if written {
-            self.queue[index].written = true;
-        } else if !self.queue[index].written {
-            self.queue.remove(index);
-            self.queue_changed = true;
+            message.written = true;
+        } else if !message.written {
+            self.queue.take(id);
             self.effects.push(Effect::Keep(Keep::Message(id, None)));
         }
         self.loud = true;
@@ -1824,8 +1746,9 @@ impl Chat {
 
     /// What its sender is told; `None` before the store has it.
     pub(super) fn sent(&self, id: MessageId) -> Option<Result<ChatSent, Failure>> {
-        if let Some(ahead) = self.queue.iter().position(|queued| queued.id == id) {
-            return self.queue[ahead].written.then_some(Ok(ChatSent::Queued {
+        let mut queued = self.queue.iter().enumerate();
+        if let Some((ahead, message)) = queued.find(|(_, queued)| queued.id == id) {
+            return message.written.then_some(Ok(ChatSent::Queued {
                 ahead: ahead as u32,
             }));
         }
@@ -1845,7 +1768,7 @@ impl Chat {
         id: MessageId,
         images: Result<Vec<(String, String)>, String>,
     ) {
-        let Some(message) = self.queue.iter_mut().find(|queued| queued.id == id) else {
+        let Some(message) = self.queue.get_mut(id) else {
             return;
         };
         match images {
@@ -1856,44 +1779,33 @@ impl Chat {
                 self.failure = Some(error);
                 self.unfinished = false;
                 self.completed = false;
-                self.pause(PauseReason::TurnFailed);
+                self.queue.pause(PauseReason::TurnFailed);
                 self.loud = true;
             }
         }
     }
 
     pub(super) fn take_back(&mut self, id: MessageId) -> Result<Vec<MessagePart>, Failure> {
-        let index = self.queued_index(id)?;
-        let message = self.queue.remove(index).expect("just found");
+        let message = self.queue.take(id).ok_or_else(not_queued)?;
         self.actors.senders.remove(&id);
         self.taken.retain(|taken| *taken != id);
         self.effects.push(Effect::Keep(Keep::Message(id, None)));
-        self.queue_changed = true;
         self.loud = true;
         Ok(message.parts)
     }
 
-    fn queued_index(&self, id: MessageId) -> Result<usize, Failure> {
-        let index = self.queue.iter().position(|queued| queued.id == id);
-        index.ok_or_else(|| {
-            Failure::new(
-                kind::MESSAGE_NOT_FOUND,
-                "the message is not in the queue; it may have been delivered",
-            )
-        })
-    }
-
     /// Sends a queued message into the Turn under way.
     pub(super) fn steer(&mut self, id: MessageId) -> Result<(), Failure> {
-        let index = self.queued_index(id)?;
+        let can_steer = self.can_steer();
+        let message = self.queue.get_mut(id).ok_or_else(not_queued)?;
         let refuse = |reason: &str| Err(Failure::new(kind::CANNOT_STEER, reason));
-        if self.queue[index].command.is_some() {
+        if message.command.is_some() {
             return refuse("a command waits for the Turn to end");
         }
-        if !self.can_steer() {
+        if !can_steer {
             return refuse("no Turn is under way that a message can join");
         }
-        self.queue[index].steer = true;
+        message.steer = true;
         Ok(())
     }
 
@@ -1918,36 +1830,20 @@ impl Chat {
                 "no such message is unconfirmed",
             ));
         };
-        if self.queue.len() >= MAX_QUEUED_MESSAGES {
-            return Err(Failure::new(
-                kind::QUEUE_FULL,
-                format!("the queue holds {MAX_QUEUED_MESSAGES} messages"),
-            ));
-        }
+        let old = &self.unconfirmed[index];
+        let (sender, parts) = (old.sender.clone(), old.parts.clone());
+        let new = MessageId::from_uuid(uuid::Uuid::new_v4());
+        let message = Queued::new(new, sender, parts, old.command.clone(), self.now.clock);
+        self.enqueue(message, Place::First)?;
         let old = self.unconfirmed.remove(index);
+        self.keep(&old, MessageState::Delivered);
         self.talk.conversation.edit(&message_entry(id), |entry| {
             if let EntryContent::User(message) = &mut entry.content {
                 message.unconfirmed = false;
             }
         });
-        self.keep(&old, MessageState::Delivered);
-        let front = self.queue.front().map(|front| front.position - 1);
-        let message = Queued {
-            id: MessageId::from_uuid(uuid::Uuid::new_v4()),
-            queued_at: self.now.clock,
-            position: front.unwrap_or(self.next_position),
-            written: false,
-            restored: false,
-            steer: false,
-            ..old
-        };
-        let id = message.id;
-        self.next_position = self.next_position.max(message.position + 1);
-        self.keep(&message, MessageState::Queued);
-        self.enqueue(message);
         self.retry();
-        self.unpause();
-        Ok(id)
+        Ok(new)
     }
 
     /// Stops the Turn under way. The queue waits for a new message, or for Continue.
@@ -1956,7 +1852,7 @@ impl Chat {
             return;
         }
         self.interrupted = Some(self.now.awake);
-        self.pause(PauseReason::Interrupted);
+        self.queue.pause(PauseReason::Interrupted);
         self.loud = true;
         self.say(MarkerKind::Interrupted, "", by);
         self.drive(|adapter, out| adapter.interrupt(out));
@@ -1979,36 +1875,24 @@ impl Chat {
                 _ => {}
             }
         }
-        let retried = self.problem.take().is_some();
-        self.loud = true;
         if self.unfinished && self.talk.turn.is_none() && self.sent.is_empty() {
-            let front = self.queue.front().map(|front| front.position - 1);
-            let message = Queued {
-                id: MessageId::from_uuid(uuid::Uuid::new_v4()),
-                sender: Sender {
-                    kind: SenderKind::Condr,
-                    name: None,
-                    origin,
-                },
-                parts: vec![MessagePart::Text(
-                    "Continue from where you left off.".into(),
-                )],
-                queued_at: self.now.clock,
-                position: front.unwrap_or(self.next_position),
-                command: None,
-                steer: false,
-                written: false,
-                restored: false,
-                images: Images::Named,
+            let id = MessageId::from_uuid(uuid::Uuid::new_v4());
+            let sender = Sender {
+                kind: SenderKind::Condr,
+                name: None,
+                origin,
             };
-            self.next_position = self.next_position.max(message.position + 1);
+            let parts = vec![MessagePart::Text(
+                "Continue from where you left off.".into(),
+            )];
+            let message = Queued::new(id, sender, parts, None, self.now.clock);
+            self.enqueue(message, Place::First)?;
             self.unfinished = false;
-            self.keep(&message, MessageState::Queued);
-            self.enqueue(message);
-            self.unpause();
+            self.problem = None;
         } else if self.paused().is_some() {
-            self.unpause();
-        } else if retried {
+            self.queue.run();
+            self.problem = None;
+        } else if self.problem.take().is_some() {
             self.wake();
         } else {
             return Err(Failure::new(
@@ -2016,6 +1900,7 @@ impl Chat {
                 "nothing was cut off and the queue is not paused",
             ));
         }
+        self.loud = true;
         Ok(())
     }
 
@@ -2119,7 +2004,7 @@ impl Chat {
         self.unsaid.clear();
         self.problem = None;
         self.untold = Settings::default();
-        self.queue_changed = true;
+        self.queue.show_again();
         self.loud = true;
         self.wake();
     }
@@ -2141,7 +2026,7 @@ impl Chat {
         let over = self.taken.len().saturating_sub(KEPT_IDS);
         for id in self.taken.drain(..over) {
             // One that came back to the queue is still to go.
-            if !self.queue.iter().any(|queued| queued.id == id) {
+            if !self.queue.has(id) {
                 self.actors.senders.remove(&id);
                 self.effects.push(Effect::Keep(Keep::Message(id, None)));
             }
@@ -2235,7 +2120,7 @@ impl Chat {
         let asked = self.looking || matches!(self.process, Process::Ending);
         let caught = self.caught.iter().any(|caught| caught.message.id == id)
             && (asked || !conversation.turns().any(|turn| turn.message == Some(id)));
-        if caught || self.queue.iter().any(|queued| queued.id == id) {
+        if caught || self.queue.has(id) {
             return None;
         }
         let mut turns = conversation.turns().rev();
@@ -2262,7 +2147,7 @@ impl Chat {
     }
 
     pub(super) fn is_queued(&self, id: MessageId) -> bool {
-        self.queue.iter().any(|queued| queued.id == id)
+        self.queue.has(id)
     }
 
     /// The Requests that wait, oldest first, each whole while `room` lasts and after that
@@ -2323,8 +2208,7 @@ impl Chat {
     /// Does what has become due and brings what Clients see up to date.
     pub(super) fn settle(&mut self) -> Vec<Effect> {
         self.advance();
-        if std::mem::take(&mut self.queue_changed) {
-            let queue = self.shown_queue();
+        if let Some(queue) = self.queue.changes() {
             self.loud |= self.talk.conversation.set_queue(queue);
         }
         if self.loud {
@@ -2335,31 +2219,29 @@ impl Chat {
     }
 
     fn advance(&mut self) {
-        while let Some(index) = self.due() {
-            if !self.has_images(index) {
+        while let Some(id) = self.due() {
+            if !self.has_images(id) {
                 return;
             }
-            self.deliver(index);
+            self.deliver(id);
         }
     }
 
     /// The message that can go now, its own commands done on the way.
-    fn due(&mut self) -> Option<usize> {
-        if let Some(index) = self.queue.iter().position(|m| m.steer && m.written) {
-            if self.can_steer() {
-                return Some(index);
-            }
-            // Into that Turn or none.
-            self.queue[index].steer = false;
-        }
+    fn due(&mut self) -> Option<MessageId> {
         loop {
-            let front = self.queue.front().filter(|front| front.written)?;
-            if self.pause.is_some() || self.talk.turn.is_some() || !self.sent.is_empty() {
+            let can_steer = self.can_steer();
+            let next = self.queue.next(can_steer)?;
+            let id = next.id;
+            if next.steer {
+                return Some(id);
+            }
+            let own = next.command.clone().filter(|c| *c != Command::Agent);
+            if self.talk.turn.is_some() || !self.sent.is_empty() {
                 return None;
             }
-            let own = front.command.clone().filter(|c| *c != Command::Agent);
             if own == Some(Command::Clear) && self.is_gone() {
-                self.carry_out(Command::Clear);
+                self.carry_out(id, Command::Clear);
                 continue;
             }
             if !self.caught.is_empty() {
@@ -2367,11 +2249,11 @@ impl Chat {
                 return None;
             }
             if let Some(command) = own {
-                self.carry_out(command);
+                self.carry_out(id, command);
                 continue;
             }
             if self.is_ready() {
-                return Some(0);
+                return Some(id);
             }
             self.wake();
             return None;
@@ -2379,8 +2261,8 @@ impl Chat {
     }
 
     /// Whether the message's images are read, which this asks for once.
-    fn has_images(&mut self, index: usize) -> bool {
-        let message = &mut self.queue[index];
+    fn has_images(&mut self, id: MessageId) -> bool {
+        let message = self.queue.get_mut(id).expect("it is due");
         let named: Vec<ChatImage> = images(&message.parts).cloned().collect();
         match message.images {
             Images::Read(_) => true,
@@ -2391,22 +2273,15 @@ impl Chat {
             }
             Images::Named => {
                 message.images = Images::Reading;
-                self.effects.push(Effect::Prepare {
-                    id: message.id,
-                    images: named,
-                });
+                self.effects.push(Effect::Prepare { id, images: named });
                 false
             }
         }
     }
 
-    /// Carries out the front message, one of Condr's own commands.
-    fn carry_out(&mut self, command: Command) {
-        let message = self
-            .queue
-            .pop_front()
-            .expect("the front was just looked at");
-        self.queue_changed = true;
+    /// Carries out the message that is due, one of Condr's own commands.
+    fn carry_out(&mut self, id: MessageId, command: Command) {
+        let message = self.queue.take(id).expect("it is due");
         self.loud = true;
         self.remember(message.id, message.sender.clone());
         self.keep(&message, MessageState::Delivered);
@@ -2443,9 +2318,8 @@ impl Chat {
         });
     }
 
-    fn deliver(&mut self, index: usize) {
-        let message = self.queue.remove(index).expect("it was found there");
-        self.queue_changed = true;
+    fn deliver(&mut self, id: MessageId) {
+        let message = self.queue.take(id).expect("it is due");
         self.loud = true;
         // A message passes over what does not hold the Agent.
         for request in self.talk.requests.clone() {
@@ -2470,7 +2344,7 @@ impl Chat {
         self.at_work();
         self.keep(&message, MessageState::Sent);
         let parts = self.compose(&message);
-        let (id, steer) = (message.id, steered.is_some());
+        let steer = steered.is_some();
         let literal = message.sender.origin == Origin::Server;
         self.sent.push(Sent {
             message,
@@ -2554,13 +2428,6 @@ impl Chat {
             subagents: self.talk.subagents.clone(),
         }
     }
-
-    fn shown_queue(&self) -> ChatQueue {
-        ChatQueue {
-            messages: self.queue.iter().map(shown).collect(),
-            paused: self.paused(),
-        }
-    }
 }
 
 /// Who did what since anything else was said, which no CLI records.
@@ -2577,30 +2444,23 @@ fn last_said(talk: &Talk) -> Vec<Entry> {
     said
 }
 
-/// A queued message as Clients see it, its text cut.
-fn shown(message: &Queued) -> QueuedMessage {
-    let mut room = SHOWN_QUEUED_TEXT_BYTES;
-    let mut cut = false;
-    let mut parts = Vec::new();
-    for part in &message.parts {
-        parts.push(match part {
-            MessagePart::Text(text) => {
-                let kept = cut_text(text, room);
-                room -= kept.len();
-                cut |= kept.len() < text.len();
-                MessagePart::Text(kept.to_owned())
-            }
-            part => part.clone(),
-        });
-    }
-    QueuedMessage {
-        id: message.id,
-        sender: message.sender.clone(),
-        parts,
-        cut,
+/// What the store keeps of the message.
+fn kept(message: &Queued, state: MessageState) -> Effect {
+    let row = MessageRow {
+        state,
+        position: message.position,
         queued_at: message.queued_at,
-        command: message.command.is_some(),
-    }
+        sender: message.sender.clone(),
+        parts: (state != MessageState::Delivered).then(|| message.parts.clone()),
+    };
+    Effect::Keep(Keep::Message(message.id, Some(row)))
+}
+
+fn not_queued() -> Failure {
+    Failure::new(
+        kind::MESSAGE_NOT_FOUND,
+        "the message is not in the queue; it may have been delivered",
+    )
 }
 
 /// The message as an Entry of the conversation, whose images are its own by number, since
