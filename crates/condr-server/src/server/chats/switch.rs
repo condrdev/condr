@@ -296,7 +296,9 @@ impl Switch {
             }
             if Instant::now() >= deadline {
                 let agent = leaving.resume.kind.label();
-                let message = format!("{agent} still has the conversation open after 90 seconds");
+                let seconds = LET_GO.as_secs();
+                let message =
+                    format!("{agent} still has the conversation open after {seconds} seconds");
                 return Err(rejected(message).into());
             }
         }

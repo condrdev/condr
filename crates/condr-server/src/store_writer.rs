@@ -4,6 +4,8 @@
 //! in the Server's state under its lock; this worker writes their changes, as the Snapshot
 //! worker writes the Session (ADR 0005).
 
+mod chats;
+
 use crate::poison::{OrAbort, abort_server};
 use crate::server::stored_chats::{ChatRow, MessageRow, StoredChat, Written};
 use condr_core::chat::{EntryId, MessageId, Sender};
@@ -474,6 +476,5 @@ fn write(connection: &mut Connection, writes: &Writes) -> rusqlite::Result<()> {
     transaction.commit()
 }
 
-mod chats;
 #[cfg(test)]
 mod tests;

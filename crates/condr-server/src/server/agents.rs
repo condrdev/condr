@@ -643,8 +643,8 @@ impl RuntimeState {
         }
     }
 
-    /// A `condr` from before Chats prompts one: its message queues when the Agent is busy
-    /// (ADR 0115).
+    /// compat(0.3.6): a `condr` from before Chats prompts one with `PromptAgent`, and its
+    /// message queues when the Agent is busy (ADR 0115). Delete this and refuse the Chat.
     fn prompt_chat(
         &mut self,
         info: AgentInfo,

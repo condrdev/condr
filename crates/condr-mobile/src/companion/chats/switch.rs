@@ -1,7 +1,7 @@
 //! Moving a Pane's conversation between a terminal and a Chat (ADR 0115).
 
 use super::*;
-use condr_core::{AgentState, ChatInterface};
+use condr_core::ChatInterface;
 
 /// How far a switch is.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, uniffi::Enum)]
@@ -20,7 +20,7 @@ impl Device {
             && self.model.agents().get(&pane).is_some_and(|agent| {
                 matches!(agent.kind.spec().chat, ChatInterface::Protocol(chat) if chat.switches)
                     && agent.session_id.is_some()
-                    && matches!(agent.state, AgentState::Idle | AgentState::Done)
+                    && agent.state.at_prompt()
             })
     }
 

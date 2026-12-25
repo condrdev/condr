@@ -189,7 +189,8 @@ impl Chats {
         Some(adapter::protocol(spec.protocol))
     }
 
-    /// Runs `work` off the Server's lock, which the caller holds.
+    /// Runs `work` off the Server's lock, which the caller holds. A panic in it drops only
+    /// that work (ADR 0053).
     fn off_lock(
         &self,
         work: impl FnOnce(&Arc<Mutex<RuntimeState>>, &Arc<ServerLifecycle>) + Send + 'static,
@@ -199,7 +200,7 @@ impl Chats {
         };
         thread::spawn(move || {
             if let Some(state) = server.upgrade() {
-                work(&state, &lifecycle);
+                answer_or_fail(|| work(&state, &lifecycle), |_| ());
             }
         });
     }
@@ -642,11 +643,7 @@ impl RuntimeState {
     /// Who acts, as every message and answer records it: the Agent or Team Member of the
     /// Pane the request came from, else the user.
     pub(super) fn chat_sender(&self, by: Caller) -> Sender {
-        let user = Sender {
-            kind: SenderKind::User,
-            name: None,
-            origin: by.origin,
-        };
+        let user = Sender::user(by.origin);
         let Some(pane) = by.pane else {
             return user;
         };
@@ -756,7 +753,7 @@ impl RuntimeState {
                 format!("Pane {} holds no Chat", pane.as_u64()),
             )
         } else {
-            Failure::new(kind::PANE_NOT_FOUND, format!("no Pane {}", pane.as_u64()))
+            open::no_pane(pane)
         })
     }
 
@@ -948,7 +945,8 @@ impl Chats {
     fn end_process(&self, pane: PaneId, generation: u64, process: &Arc<ChatProcess>) {
         let process = Arc::clone(process);
         self.off_lock(move |state, _| {
-            let ended = process.end().is_ok();
+            // The Chat waits to hear of it, whatever happens.
+            let ended = answer_or_fail(|| process.end().is_ok(), |_| false);
             let mut state = state.lock().or_abort();
             state.with_slot(pane, |slot| {
                 if slot.chat.generation() == generation {
