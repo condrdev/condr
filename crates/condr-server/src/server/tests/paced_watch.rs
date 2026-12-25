@@ -24,7 +24,8 @@ fn open(state: &State, writer: &ClientWriter, id: u64) -> PacedWatch<TaskUpdate>
         unreachable!("a request is served as its own method");
     };
     let watch = PacedWatch::new(state, watch, |state| {
-        TaskUpdate::Removed(condr_core::TaskId::from_u128(state.sequence.into()))
+        let update = TaskUpdate::Removed(condr_core::TaskId::from_u128(state.sequence.into()));
+        (update, false)
     });
     watch.changed(&state.lock().unwrap());
     watch

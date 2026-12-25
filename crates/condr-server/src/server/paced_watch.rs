@@ -13,10 +13,14 @@ use std::sync::Weak;
 /// while the thread that holds it queues, which never waits for the writer.
 pub(super) struct PacedWatch<T>(Arc<Mutex<Paced<T>>>);
 
+/// Makes the next update, and says whether another follows it at once: one carries only so
+/// much.
+type Build<T> = Box<dyn FnMut(&RuntimeState) -> (T, bool) + Send>;
+
 struct Paced<T> {
     /// `None` once taken to end it.
     watch: Option<Watch<T>>,
-    build: Box<dyn FnMut(&RuntimeState) -> T + Send>,
+    build: Build<T>,
     state: Weak<Mutex<RuntimeState>>,
     /// An update is queued or being written. It stays so when a lag or the closing
     /// connection takes that update from the queue: a later one would leave a gap, so the
@@ -33,7 +37,7 @@ impl<T: 'static> PacedWatch<T> {
     pub(super) fn new(
         state: &Arc<Mutex<RuntimeState>>,
         watch: Watch<T>,
-        build: impl FnMut(&RuntimeState) -> T + Send + 'static,
+        build: impl FnMut(&RuntimeState) -> (T, bool) + Send + 'static,
     ) -> Self {
         Self(Arc::new(Mutex::new(Paced {
             watch: Some(watch),
@@ -71,8 +75,10 @@ impl<T: 'static> PacedWatch<T> {
         // Weak, since the queue drops this unrun under locks that dropping either of them
         // would take again.
         let (server, this) = (paced.state.clone(), Arc::downgrade(&self.0));
+        let (update, more) = (paced.build)(state);
+        paced.changed = more;
         watch.send_then(
-            (paced.build)(state),
+            update,
             Box::new(move || {
                 let Some(server) = server.upgrade() else {
                     return;
