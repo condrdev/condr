@@ -4,7 +4,7 @@ name: CI
 # `*.md` is the root's alone: skills/condr/SKILL.md is compiled into the binaries.
 on:
   push:
-    branches: [main]
+    branches: [main, worktree/chat-ui]
     paths-ignore: ['website/**', 'mobile/**', 'docs/**', '*.md']
   pull_request:
     paths-ignore: ['website/**', 'mobile/**', 'docs/**', '*.md']
