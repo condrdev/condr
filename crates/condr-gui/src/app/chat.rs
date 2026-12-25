@@ -22,6 +22,7 @@ mod view;
 
 use self::composer::Picture;
 pub(super) use self::device::{BY, DeviceChats};
+pub(super) use self::entries::{Tone, problem_box};
 use self::texts::Places;
 use self::view::ChatFacts;
 pub(super) use self::view::ChatView;
@@ -67,7 +68,7 @@ impl Condr {
                     )
                 })
                 .collect(),
-            started: chat.session_id.is_some(),
+            started: connection.chat_begun(pane_id, chat),
             connected: connection.status == ConnectionStatus::Connected,
             working: connection
                 .model
@@ -149,15 +150,19 @@ impl Condr {
         let Some(session) = connection.model.session() else {
             return;
         };
-        let open: HashSet<PaneId> = session
+        let (mut open, mut panes) = (HashSet::new(), HashSet::new());
+        for pane in session
             .workspaces()
             .iter()
             .flat_map(Workspace::tabs)
             .flat_map(Tab::panes)
-            .filter(|pane| pane.chat().is_some())
-            .map(|pane| pane.id())
-            .collect();
-        connection.chats.retain(&open);
+        {
+            panes.insert(pane.id());
+            if pane.chat().is_some() {
+                open.insert(pane.id());
+            }
+        }
+        connection.chats.retain(&open, &panes);
         self.chats
             .views
             .retain(|(connection, pane), _| *connection != key || open.contains(pane));
@@ -169,7 +174,7 @@ impl Condr {
             .views
             .retain(|(connection, _), _| *connection != key);
         if let Some(connection) = self.connection_mut(key) {
-            connection.chats.retain(&HashSet::new());
+            connection.chats.retain(&HashSet::new(), &HashSet::new());
         }
     }
 

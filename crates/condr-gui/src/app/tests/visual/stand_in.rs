@@ -21,12 +21,16 @@ pub(super) fn with_stand_in(module: &str, name: &str, test: impl FnOnce(&Path)) 
     if let Some(root) = std::env::var_os(ROOT) {
         return test(Path::new(&root));
     }
-    let file = format!("fake-agent{}", std::env::consts::EXE_SUFFIX);
     let own = std::env::current_exe().unwrap();
-    // `cargo test --workspace` builds it; for `-p condr-gui` alone it is as it last was.
-    let fake = (own.ancestors().map(|directory| directory.join(&file)))
-        .find(|path| path.is_file())
-        .expect("`cargo build -p condr-server --features fake-agent` builds it");
+    // `cargo test --workspace` builds them; for `-p condr-gui` alone they are as they last
+    // were.
+    let built = |name: &str| {
+        let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
+        (own.ancestors().map(|directory| directory.join(&file)))
+            .find(|path| path.is_file())
+            .expect("`cargo build -p condr-server --features fake-agent` builds it")
+    };
+    let fake = built("fake-agent");
     let root = TestDirectory::new("stand-in");
     for directory in ["bin", "work", "home", "claude", "codex"] {
         std::fs::create_dir_all(root.0.join(directory)).unwrap();
@@ -35,6 +39,9 @@ pub(super) fn with_stand_in(module: &str, name: &str, test: impl FnOnce(&Path)) 
         let cli = format!("{cli}{}", std::env::consts::EXE_SUFFIX);
         std::fs::copy(&fake, root.0.join("bin").join(cli)).unwrap();
     }
+    // What the stand-in's hooks run in a terminal.
+    let condr = built("condr");
+    std::fs::copy(&condr, root.0.join("bin").join(condr.file_name().unwrap())).unwrap();
     let bin = [root.0.join("bin")];
     let path = if cfg!(windows) {
         let own = std::env::var_os("PATH").unwrap();
@@ -42,8 +49,15 @@ pub(super) fn with_stand_in(module: &str, name: &str, test: impl FnOnce(&Path)) 
     } else {
         std::env::join_paths(bin.into_iter().chain(["/usr/bin".into(), "/bin".into()]))
     };
-    let mut command = Command::new(own);
+    let mut command = Command::new(&own);
     let module = module.split_once("::").unwrap().1;
+    // The Server is in this process: a hook that looks for it above its Agent stops here, not
+    // at the Agent a developer may run the tests from.
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt as _;
+        command.arg0("condr").arg("server");
+    }
     command
         .args(["--exact", &format!("{module}::{name}"), "--nocapture"])
         .env(ROOT, &root.0)

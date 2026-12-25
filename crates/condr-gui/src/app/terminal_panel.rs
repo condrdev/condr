@@ -1,5 +1,6 @@
 //! A terminal Pane as a GPUI Dock panel.
 
+use super::agent_switch::{switch_button, switch_item};
 use super::*;
 use crate::terminal_element::TerminalScrollbar;
 use condr_core::{TerminalProgress, TerminalProgressState, TerminalScroll};
@@ -433,6 +434,15 @@ impl Render for TerminalPanel {
             });
 
         let pane_menu = pane_menu(&self.owner, key, pane_id, can_mutate, PaneMenu::Terminal);
+        let (way, switch) = self
+            .owner
+            .read_with(cx, |app, cx| {
+                (
+                    app.switch_way(key, pane_id),
+                    app.render_switch(key, pane_id, &self.owner, cx),
+                )
+            })
+            .unwrap_or_default();
         let panel = cx.weak_entity();
         let header_buttons = (!self.header_buttons_hidden).then(|| {
             // Its own gap to the menu included, so hiding it frees just what it measures.
@@ -441,6 +451,10 @@ impl Render for TerminalPanel {
                 .items_center()
                 .gap_1()
                 .pr_1()
+                .children(
+                    way.as_ref()
+                        .map(|way| switch_button(&self.owner, key, pane_id, way, can_mutate)),
+                )
                 .child(split_button(
                     &self.owner,
                     key,
@@ -701,8 +715,10 @@ impl Render for TerminalPanel {
                     ),
             )
             .child(body)
+            .relative()
+            .children(switch)
             .when(takes_drops, |this| {
-                this.relative().child(super::pane_drop::drop_target(
+                this.child(super::pane_drop::drop_target(
                     self.owner.clone(),
                     key,
                     pane_id,
@@ -752,6 +768,14 @@ pub(super) fn pane_menu(
                 .ok()
                 .flatten();
             let (chat_owner, move_owner) = (menu_owner.clone(), menu_owner.clone());
+            let way = menu_owner
+                .read_with(cx, |app, _| app.switch_way(key, pane_id))
+                .ok()
+                .flatten();
+            let menu = match way {
+                Some(way) => menu.item(switch_item(&menu_owner, key, pane_id, &way, can_mutate)),
+                None => menu,
+            };
             let menu = match &kind {
                 PaneMenu::Terminal => menu
                     .menu_with_enable(t!("terminal.pane_menu.find"), Box::new(Find), can_mutate)

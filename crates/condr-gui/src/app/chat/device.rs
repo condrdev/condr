@@ -217,12 +217,13 @@ impl DeviceChats {
         Some(condr_core::protocol::decode_chat_request(&bytes))
     }
 
-    /// Forgets the Panes the Session no longer has.
-    pub(in crate::app) fn retain(&mut self, panes: &HashSet<PaneId>) {
-        self.positions.retain(|pane, _| panes.contains(pane));
+    /// Forgets every Chat but `chats`. What is written in one stays as long as its Pane is
+    /// in `panes`: the conversation may be in a terminal meanwhile.
+    pub(in crate::app) fn retain(&mut self, chats: &HashSet<PaneId>, panes: &HashSet<PaneId>) {
+        self.positions.retain(|pane, _| chats.contains(pane));
         self.sending
-            .retain(|(_, message)| panes.contains(&message.pane));
-        self.requests.retain(|(pane, _), _| panes.contains(pane));
+            .retain(|(_, message)| chats.contains(&message.pane));
+        self.requests.retain(|(pane, _), _| chats.contains(pane));
         self.drafts.retain(|pane, _| panes.contains(pane));
     }
 }

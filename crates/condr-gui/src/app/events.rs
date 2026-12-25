@@ -373,7 +373,14 @@ impl Condr {
                 self.chat_answered(key, answer, cx);
                 IncomingEffect::default()
             }
-            Answer::SwitchAgent { .. } => IncomingEffect::default(),
+            Answer::SwitchAgent {
+                id,
+                request,
+                outcome,
+            } => {
+                self.agent_switched(key, id, request, outcome, cx);
+                IncomingEffect::default()
+            }
             // Only the CLI waits for a message or reads a Chat through a Call.
             Answer::WaitForChatMessage { .. }
             | Answer::GetChatTurns { .. }

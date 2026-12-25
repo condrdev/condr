@@ -360,7 +360,10 @@ pub(in crate::app) fn opens_as_choice(
 }
 
 /// A menu item that opens a Chat, greyed with `reason` at its end where none can be had.
-fn chat_menu_item(label: impl Into<SharedString>, reason: Option<SharedString>) -> PopupMenuItem {
+pub(super) fn chat_menu_item(
+    label: impl Into<SharedString>,
+    reason: Option<SharedString>,
+) -> PopupMenuItem {
     let label = label.into();
     let Some(reason) = reason else {
         return PopupMenuItem::new(label);

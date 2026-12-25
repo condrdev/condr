@@ -36,21 +36,25 @@ impl Condr {
         // A Pane switched between a Chat and a terminal keeps its ID (ADR 0115), so its Tab's
         // layout is the one the Dock holds: it is given the other panel all the same.
         for tab in session.workspaces().iter().flat_map(|w| w.tabs()) {
-            let switched = tab.panes().iter().any(|pane| {
+            for pane in tab.panes() {
                 let pane_key = (key, pane.id());
-                if pane.is_terminal() {
+                let switched = if pane.is_terminal() {
                     self.viewer_panels.remove(&pane_key).is_some()
                 } else {
                     self.panels.remove(&pane_key).is_some()
+                };
+                if !switched {
+                    continue;
                 }
-            });
-            if switched
-                && let Some(surface) = self.dock_surfaces.get_mut(&DockSurfaceKey {
+                if let Some(surface) = self.dock_surfaces.get_mut(&DockSurfaceKey {
                     connection_key: key,
                     tab_id: tab.id(),
-                })
-            {
-                surface.installed = None;
+                }) {
+                    surface.installed = None;
+                }
+                for view in &mut self.windows {
+                    view.tasks.dock.take_if(|dock| dock.pane == pane_key);
+                }
             }
         }
         let tab_ids = session

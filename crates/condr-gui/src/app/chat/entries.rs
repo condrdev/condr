@@ -689,14 +689,14 @@ pub(super) fn cut_note(whole: u64, cx: &App) -> AnyElement {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub(super) enum Tone {
+pub(in crate::app) enum Tone {
     Warning,
     Danger,
 }
 
 /// What went wrong, in a frame of its colour: a title, and below it the words of the CLI or
 /// the system. What can be done comes after.
-pub(super) fn problem_box(
+pub(in crate::app) fn problem_box(
     title: impl Into<SharedString>,
     detail: Option<String>,
     tone: Tone,

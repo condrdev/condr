@@ -242,3 +242,43 @@ fn a_conversation_from_the_first_word_to_a_restart() {
         );
     });
 }
+
+/// ADR 0115, "Switching", with the header's button against a real Server: the terminal has
+/// the conversation the Chat had, and the next Chat what was said in the terminal.
+#[test]
+fn a_chat_goes_to_a_terminal_and_back() {
+    let name = "a_chat_goes_to_a_terminal_and_back";
+    with_stand_in(module_path!(), name, |root| {
+        let _serial_guard = acquire_visual_test_lock();
+        let mut cx = TestAppContext::single();
+        let (server, endpoint) = start(root);
+        let (view, window, _server) = gui(&mut cx, server, endpoint);
+        new_workspace(window, &view, &root.join("work"));
+        wait_for_panes(window, &view, |panes| panes.len() == 1);
+        settle_sidebars(window, &view);
+        let (pane, chat) = new_chat(window, &view, AgentKind::Claude);
+        assert!(wait_until(window, |window| shows(window, "chat-trust-yes")));
+        click(window, "chat-trust-yes");
+        assert!(wait_until(window, |window| shows(window, "chat-composer")));
+        say(window, &chat, "Tell me, scenario answer");
+        ended(window, &chat, &[TurnOutcome::Completed]);
+
+        let button = leaked_selector(format!("pane-switch-{}", pane.as_u64()));
+        let over = |window: &mut VisualTestContext| {
+            window.read(|app| {
+                let app = view.read(app);
+                assert_eq!(app.last_error, None);
+                app.switch_way(1, pane).is_some_and(|way| way.is_open())
+            })
+        };
+        assert!(wait_until(window, over));
+        click(window, button);
+        assert!(wait_until(window, |window| shows(
+            window,
+            terminal_selector(pane)
+        ) && over(window)));
+        click(window, button);
+        assert!(wait_until(window, |window| shows(window, "chat-answer")
+            && over(window)));
+    });
+}

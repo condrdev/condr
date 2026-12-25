@@ -232,9 +232,27 @@ impl ChatView {
                 | ChatProblemKind::TooOld => return None,
             }
         };
+        let back = self
+            .problem()
+            .filter(|problem| {
+                self.watch_failed.is_none() && problem.kind == ChatProblemKind::SwitchFailed
+            })
+            .map(|_| {
+                button(
+                    "chat-switch-back",
+                    t!("agent_switch.back_to_terminal").into(),
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    let (key, pane) = (this.key, this.pane);
+                    let _ = this.owner.update(cx, |app, cx| {
+                        app.switch_agent(key, pane, false, false, cx);
+                    });
+                }))
+            });
         Some(
             problem_box(title.into_owned(), detail, tone, cx)
                 .debug_selector(|| "chat-problem".into())
+                .children(back)
                 .child(action)
                 .into_any_element(),
         )

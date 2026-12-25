@@ -2,6 +2,7 @@
 //! (ADR 0078) or a Chat (ADR 0115) in a Pane's card, its header taking the Pane's click, drag
 //! and menu as a terminal's does.
 
+use super::agent_switch::switch_button;
 use super::dock::{DraggedPane, PANE_RADIUS};
 use super::terminal_panel::{INNER_RADIUS, PaneMenu, pane_menu, split_button, zoom_button};
 use super::*;
@@ -227,6 +228,10 @@ impl Condr {
             }
         };
         let owner = cx.weak_entity();
+        // As a terminal's in Tasks mode's area (see `TerminalPanel`).
+        let in_tasks_mode = self.in_tasks_mode(self.window_view(window));
+        let way = self.switch_way(key, pane_id);
+        let switch = self.render_switch(key, pane_id, &owner, cx);
         let chat = self.chat_view(key, pane_id).map(Entity::downgrade);
         let takes_drops = chat.is_some() && can_mutate;
         let menu = chat.map_or(PaneMenu::Viewer, PaneMenu::Chat);
@@ -254,7 +259,7 @@ impl Condr {
                 }
             })
             // Dragged onto another Pane, or onto the Tab strip (ADR 0078).
-            .when(can_mutate && !zoomed, |this| {
+            .when(can_mutate && !zoomed && !in_tasks_mode, |this| {
                 this.on_drag(
                     AnyDrag::new(DraggedPane { key, pane_id }),
                     move |_, offset, _, cx| {
@@ -268,20 +273,27 @@ impl Condr {
                     },
                 )
             })
-            .child(
-                h_flex()
-                    .flex_none()
-                    .gap_1()
-                    // A Chat is as much a Pane to work in as a terminal, and has its buttons.
-                    .when(takes_drops, |this| {
-                        let split =
-                            |direction| split_button(&owner, key, pane_id, direction, can_mutate);
-                        this.child(split(SplitDirection::Horizontal))
-                            .child(split(SplitDirection::Vertical))
-                            .child(zoom_button(&owner, key, pane_id, zoomed, can_mutate))
-                    })
-                    .child(menu),
-            );
+            .when(!in_tasks_mode, |this| {
+                this.child(
+                    h_flex()
+                        .flex_none()
+                        .gap_1()
+                        .children(
+                            way.map(|way| switch_button(&owner, key, pane_id, &way, can_mutate)),
+                        )
+                        // A Chat is as much a Pane to work in as a terminal, and has its
+                        // buttons.
+                        .when(takes_drops, |this| {
+                            let split = |direction| {
+                                split_button(&owner, key, pane_id, direction, can_mutate)
+                            };
+                            this.child(split(SplitDirection::Horizontal))
+                                .child(split(SplitDirection::Vertical))
+                                .child(zoom_button(&owner, key, pane_id, zoomed, can_mutate))
+                        })
+                        .child(menu),
+                )
+            });
         let theme = cx.theme();
         v_flex()
             .size_full()
@@ -303,8 +315,10 @@ impl Condr {
             })
             .child(header)
             .child(body)
+            .relative()
+            .children(switch)
             .when(takes_drops, |this| {
-                this.relative().child(super::pane_drop::drop_target(
+                this.child(super::pane_drop::drop_target(
                     owner,
                     key,
                     pane_id,

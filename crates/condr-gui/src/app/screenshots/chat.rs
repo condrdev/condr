@@ -853,6 +853,11 @@ pub(super) fn chats(
             "49-chat-start-failed",
         ),
         (
+            ChatProblemKind::SwitchFailed,
+            "No answer within 30 seconds",
+            "49f-chat-switch-failed",
+        ),
+        (
             ChatProblemKind::HeldElsewhere,
             "claude, PID 48213",
             "49b-chat-held-elsewhere",
@@ -980,6 +985,52 @@ pub(super) fn chats(
             .and_then(|session| session.pane(pane))
             .is_some_and(condr_core::Pane::is_terminal)
     });
+    switches(&stage, cx);
     stage.tell(cx, None, None);
     settle(cx, window);
+}
+
+/// The terminal side of a switch: the button, the wait for a CLI that holds the
+/// conversation, and an Agent that did not start.
+fn switches(stage: &Stage<'_>, cx: &mut VisualTestAppContext) {
+    let (window, view, pane) = (stage.window, stage.view, stage.pane);
+    let agent = |kind| AgentSnapshot {
+        session_id: Some("0f3a9c1e".into()),
+        kind,
+        state: AgentState::Idle,
+        detail: None,
+    };
+    let codex = AgentKind::Codex;
+    stage.tell(cx, Some("Preview Pane flashes".into()), Some(agent(codex)));
+    update(cx, window, view, |this, _, cx| {
+        this.connection_mut(1).unwrap().chats.supported = true;
+        cx.notify();
+    });
+    settle(cx, window);
+    stage.shot(cx, "52-switch-to-chat");
+    stage.light(cx, "52-switch-to-chat-light");
+    update(cx, window, view, move |this, _, cx| {
+        let switches = &mut this.connection_mut(1).unwrap().switches;
+        switches.put_waiting(pane, codex);
+        cx.notify();
+    });
+    settle(cx, window);
+    stage.shot(cx, "52b-switch-waiting");
+    stage.light(cx, "52b-switch-waiting-light");
+    in_chinese(cx, window, view, |cx| {
+        stage.shot(cx, "52b-switch-waiting-zh")
+    });
+    stage.tell(cx, None, None);
+    update(cx, window, view, move |this, _, cx| {
+        let switches = &mut this.connection_mut(1).unwrap().switches;
+        switches.put_failed(pane, codex, "codex did not start within 30 seconds");
+        cx.notify();
+    });
+    settle(cx, window);
+    stage.shot(cx, "52c-switch-failed");
+    stage.light(cx, "52c-switch-failed-light");
+    update(cx, window, view, |this, _, cx| {
+        this.connection_mut(1).unwrap().switches = Default::default();
+        cx.notify();
+    });
 }
