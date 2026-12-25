@@ -4,7 +4,7 @@
 
 use super::items;
 use super::transcript::{Ended, Transcript, started_threads};
-use super::wire::{self, HistoryItem, Item, Page, Turn};
+use super::wire::{self, HistoryItem, Item, Kind, Page, Turn};
 use crate::server::chats::adapter::Output;
 use condr_core::chat::{MarkerKind, TurnOutcome};
 use serde_json::{Value, json};
@@ -248,6 +248,10 @@ impl History {
         self.end(transcript, out);
         if let (_, Some(message)) = items::message_id(item) {
             transcript.expect(message);
+        }
+        // `/compact` and `/review`, of which Codex keeps no message.
+        if matches!(item.kind, Kind::Compaction | Kind::ReviewBegan(_)) {
+            transcript.pass_over(out);
         }
         let at = self.known(turn).and_then(|turn| turn.started_at);
         transcript.begin(turn, false, at.map(|at| at * 1000), out);

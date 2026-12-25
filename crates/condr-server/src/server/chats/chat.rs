@@ -972,11 +972,18 @@ impl Chat {
         self.queue_changed = true;
     }
 
-    /// Nothing in a conversation just read is under way, whatever the record says.
+    /// Nothing in a conversation just read is under way, whatever the record says. What it
+    /// asked without waiting still stands, unless it was answered with no word to it.
     fn close_the_past(&mut self) {
-        for request in std::mem::take(&mut self.talk.requests) {
-            self.withdraw(&request);
+        for request in self.talk.requests.clone() {
+            let asked = self.talk.conversation.entry(&request);
+            if asked.and_then(Entry::request).is_some_and(|r| r.blocking)
+                || self.actors.answers.contains_key(&request)
+            {
+                self.withdraw(&request);
+            }
         }
+        self.talk.forget_closed();
         let open = self.talk.turn.clone();
         let Some(cut) = &self.cut else {
             if let Some(open) = open {

@@ -488,6 +488,51 @@ fn a_plan_is_sent_back_with_comments_or_passed_over() {
     assert!(chat.waiting().is_none());
 }
 
+/// A conversation of two Turns, the second beginning with `item`, read again after the first
+/// asked something.
+fn read_again(item: Value) -> Chat {
+    let turn = |id: &str| json!({ "id": id, "status": "completed" });
+    let list = |method: &str, data: Value| {
+        let params = json!({ "threadId": THREAD });
+        json!({ "method": method, "params": params, "result": { "data": data } })
+    };
+    let first = said(message("go").id);
+    let record = Record {
+        lines: vec![
+            list("thread/turns/list", json!([turn("t1"), turn("t2")])),
+            list(
+                "thread/items/list",
+                json!([
+                    { "turnId": "t1", "item": first },
+                    { "turnId": "t1", "item": asking() },
+                    { "turnId": "t2", "item": item },
+                ]),
+            ),
+        ],
+        old: false,
+    };
+    let mut chat = Chat::open(adapter(Which::Resume(THREAD.into()), true));
+    record.answer(&mut chat);
+    assert!(chat.loaded);
+    chat
+}
+
+#[test]
+fn a_question_read_again_waits_unless_the_user_went_on() {
+    let went_on = [
+        said(message("go").id),
+        json!({ "type": "contextCompaction", "id": "c" }),
+        json!({ "type": "enteredReviewMode", "id": "r", "review": "changes" }),
+    ];
+    for item in went_on {
+        let shown = item.to_string();
+        assert!(read_again(item).waiting().is_none(), "{shown}");
+    }
+    // Codex went on by itself, towards its goal.
+    let answer = json!({ "type": "agentMessage", "id": "a", "text": "Further." });
+    assert!(read_again(answer).waiting().is_some());
+}
+
 /// A message of the Agent's that asks and goes on.
 fn asking() -> Value {
     json!({

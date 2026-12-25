@@ -1037,6 +1037,46 @@ fn a_crashed_servers_turn_is_lost_and_its_queue_waits_with_its_images() {
     });
 }
 
+/// Neither the process that made the plan is there to be told, nor the Server that showed it.
+#[cfg(unix)]
+#[test]
+fn a_plan_waits_through_a_restart_and_a_lost_process_and_is_then_carried_out() {
+    let mut server = Server::with(AgentKind::Codex, |_| {});
+    let mut client = server.connect();
+    let pane = server.chat(&mut client);
+    let (outcome, _) = ask(&mut client, pane, "scenario plan");
+    assert_eq!(outcome, TurnOutcome::Completed);
+    assert_eq!(agent(&mut client, pane).agent.state, AgentState::Blocked);
+    // The Snapshot is written a moment after.
+    thread::sleep(Duration::from_secs(2));
+    drop(client);
+    server.crash();
+
+    server.start();
+    let mut client = server.connect();
+    let mut view = View::open(&server, pane);
+    let waits = |phase: ChatPhase| {
+        move |model: &ChatModel| model.state().phase == phase && model.state().requests.len() == 1
+    };
+    view.until("it is read and waits", waits(ChatPhase::Ready));
+    let left = process(&server.starts().last().unwrap()["pid"]);
+    condr_core::end_left_behind(left, Duration::from_secs(5)).unwrap();
+    let model = view.until("its process is lost", waits(ChatPhase::Stopped));
+    let approve = ChatAnswer {
+        pane,
+        request: model.state().requests[0].clone(),
+        answer: RequestAnswer::Allow,
+        by: me(),
+    };
+    assert_eq!(agent(&mut client, pane).agent.state, AgentState::Blocked);
+    call!(client, AnswerChatRequest(approve)).unwrap();
+    view.until_turns(2);
+    assert_eq!(server.starts().len(), 3);
+    let given = server.given();
+    assert_eq!(given.len(), 2);
+    assert_eq!(given[1][0]["text"], "Implement the plan.");
+}
+
 #[test]
 fn a_process_that_dies_stops_its_own_chat_alone() {
     with_each(|server| {

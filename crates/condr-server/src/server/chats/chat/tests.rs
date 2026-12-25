@@ -1121,6 +1121,38 @@ fn a_queued_message_the_agent_had_before_a_crash_is_not_sent_again() {
 }
 
 #[test]
+fn a_request_that_holds_nothing_waits_on_after_a_restart_unless_it_was_answered() {
+    let asks = |id: &str, blocking| json!({"type": "asks", "id": id, "blocking": blocking});
+    let mut record = Output::default();
+    let mut cli = FakeAdapter::new(Start {
+        directory: "/work".into(),
+        conversation: Which::Resume("s1".into()),
+        load: true,
+        settings: Settings::default(),
+    });
+    for line in [asks("r1", true), asks("r2", false), asks("r3", false)] {
+        cli.receive(line, &mut record);
+    }
+    let mut rig = Rig::new(Some("s1"));
+    let answers = vec![(EntryId::new("r2"), user())];
+    rig.chat.restore(None, Vec::new(), answers, false);
+    rig.chat.load();
+    rig.settle();
+    let job = rig.jobs.pop().unwrap();
+    let mut talk = Talk::new(job.epoch);
+    for event in record.events {
+        talk.apply(event, &job.actors, None);
+    }
+    rig.chat.read(job.generation, talk, RecordRead::Whole);
+    rig.chat.read_only(job.generation);
+    rig.settle();
+    let waiting = rig.chat.waiting_requests(&mut { REQUESTS_BYTES });
+    let waiting: Vec<_> = waiting.iter().map(|entry| entry.id.as_str()).collect();
+    assert_eq!(waiting, ["r3"]);
+    assert_eq!(rig.state().0, AgentState::Blocked);
+}
+
+#[test]
 fn a_message_of_a_conversation_the_server_never_learned_of_is_unconfirmed() {
     let mut rig = Rig::new(None);
     let row = MessageRow {
