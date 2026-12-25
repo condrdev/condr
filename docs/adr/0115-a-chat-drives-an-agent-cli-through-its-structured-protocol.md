@@ -249,7 +249,7 @@ An Agent offers it once the real CLI passes a fixed list: a Turn in the terminal
 - **Photos** become JPEG of at most 2000 px before they go up, unlike the desktop: Codex takes no HEIC, mobile data is slow, and Claude scales to that size itself.
 - **A Chat can be made here**, from a Workspace's menu, and the New Workspace and New Worktree forms ask whether the Agent opens as a Chat or in a terminal. A Chat is the first default, then whatever was chosen last: showing a terminal means resizing it for the desktop too (ADR 0041), and a Chat has no size. Past conversations and switching are here as on the desktop.
 - **Back from the background** the old content stays, headed "Updating…", and a draft can be written; sending waits until it has caught up. What was missed appears at once. The phone stores no conversation and queues nothing offline, since the queue is the Server's.
-- **Drawing.** `condr-mobile` parses Markdown into blocks with `pulldown-cmark`, only the last block again as text arrives, and gives the apps the blocks that changed. Each app draws them with its own controls, a `UICollectionView` holding SwiftUI cells and a reversed `LazyColumn`. Code is monospaced without colours at first.
+- **Drawing.** `condr-mobile` parses Markdown into blocks with `pulldown-cmark`, only the last block again as text arrives, and gives the apps the blocks that changed. Text is laid out in the background, in pieces of at most 16 lines whose heights are known before they are drawn, and the main thread only draws them: left to SwiftUI, an answer that grows held it for 15 to 20 ms (p95) at each update, on a simulator, and Compose's cost grows with the answer (`docs/research/chat-phone-text-layout.md`). The lists are a `UICollectionView` with a layout of its own and a reversed `LazyColumn`, and SwiftUI cells hold only rows that do not grow. Code is monospaced without colours at first.
 
 ## The `condr` command, Tasks and Teams
 
@@ -318,7 +318,7 @@ Consequences:
 - **Agents may allow Agents**, as said above.
 - **Two dependencies**: `agent-client-protocol` in the Server with phase two, `pulldown-cmark` in `condr-mobile` with phase three.
 
-Not verified: nothing here has run on Linux or Windows, starting npm's `claude.cmd` there included. ACP Agents were studied from documentation, source and the registry's probe, not run; whether they can load history, trust folders or stay out of a second process's way is found out in phase two, and Grok Build 2.x may be replaced by the next in line. The limits of 30 and 90 seconds and one hour follow the others' and were not measured for Condr. Claude's command line was tested in parts. On the phone, laying out a long answer as it streams is the largest risk.
+Not verified: nothing here has run on Linux or Windows, starting npm's `claude.cmd` there included. ACP Agents were studied from documentation, source and the registry's probe, not run; whether they can load history, trust folders or stay out of a second process's way is found out in phase two, and Grok Build 2.x may be replaced by the next in line. The limits of 30 and 90 seconds and one hour follow the others' and were not measured for Condr. Claude's command line was tested in parts. On the phone, laying out a long answer as it streams is the largest risk; it was measured on a simulator and an emulator, not on a phone.
 
 ## Tests
 
