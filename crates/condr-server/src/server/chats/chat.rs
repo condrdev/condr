@@ -238,6 +238,9 @@ pub(super) struct Chat {
     /// What Condr carried out itself, each as a Turn.
     done: VecDeque<Turn>,
     pause: Option<PauseReason>,
+    /// A Team's messages waited for it when the Server restarted, which its queue does not
+    /// show.
+    team_waits: bool,
     /// Answers given while no process could take them.
     unanswered: Vec<(EntryId, RequestAnswer)>,
     background: bool,
@@ -301,6 +304,7 @@ impl Chat {
             unconfirmed: Vec::new(),
             done: VecDeque::new(),
             pause: None,
+            team_waits: false,
             unanswered: Vec::new(),
             background: false,
             failure: None,
@@ -329,7 +333,9 @@ impl Chat {
         turn: TurnRow,
         messages: Vec<(MessageId, MessageRow)>,
         answers: Vec<(EntryId, Sender)>,
+        team_waits: bool,
     ) {
+        self.team_waits = team_waits;
         self.actors.answers = answers.into_iter().collect();
         if let Some((id, message)) = turn {
             self.cut_by_restart(TurnId::new(id), message);
@@ -369,7 +375,7 @@ impl Chat {
                 }
             }
         }
-        if self.cut.is_some() || !self.queue.is_empty() {
+        if self.cut.is_some() || !self.queue.is_empty() || team_waits {
             self.pause = Some(PauseReason::ServerRestarted);
         }
         for message in &self.unconfirmed {
@@ -911,7 +917,7 @@ impl Chat {
             .is_some_and(|turn| turn.outcome == TurnOutcome::Completed)
         {
             self.uncut();
-            if self.queue.is_empty() {
+            if self.queue.is_empty() && !self.team_waits {
                 self.pause = None;
             }
             return;
@@ -1004,6 +1010,7 @@ impl Chat {
 
     fn unpause(&mut self) {
         self.pause = None;
+        self.team_waits = false;
         self.queue_changed = true;
     }
 

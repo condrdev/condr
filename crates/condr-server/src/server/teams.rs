@@ -4,6 +4,7 @@
 //! when its Agent is at its prompt; the Team log goes only to connections watching it.
 
 use super::*;
+use condr_core::chat::{Origin, Sender, SenderKind};
 use condr_core::protocol::{
     Failure, Respond, TeamCall, TeamLog, TeamRunRequest, TeamRunResponse, TeamSent, TeamStart,
     Watch, WorkspaceQuery, kind,
@@ -514,7 +515,7 @@ impl RuntimeState {
         teams.persist_run(run);
         self.publish_team_log(run, &[entry]);
         for recipient in recipients {
-            self.deliver(run, recipient);
+            self.deliver(run, recipient, true);
         }
         Ok(TeamRunResponse::Sent(TeamSent {
             run,
@@ -523,8 +524,10 @@ impl RuntimeState {
     }
 
     /// Types every message waiting for `recipient` into its Agent, as one prompt, when the
-    /// Agent is at its prompt; otherwise they keep waiting.
-    fn deliver(&mut self, run: TeamRunId, recipient: Recipient) {
+    /// Agent is at its prompt; otherwise they keep waiting. A Chat gets them as one message,
+    /// and one that stopped, by an interrupt, an error or a restart, only once another is
+    /// `sent`, which lets it run again as anyone's does (ADR 0115).
+    fn deliver(&mut self, run: TeamRunId, recipient: Recipient, sent: bool) {
         let Some(record) = self.teams.as_ref().and_then(|teams| teams.runs.get(&run)) else {
             return;
         };
@@ -551,46 +554,49 @@ impl RuntimeState {
         let Some(info) = self.agent_info(pane) else {
             return;
         };
-        let running = self
-            .terminals
-            .get(pane)
-            .and_then(TerminalRuntime::running_agent);
-        if info.launch_pending || !info.agent.state.at_prompt() || running != Some(info.agent.kind)
-        {
+        let ready = !info.launch_pending && info.agent.state.at_prompt();
+        let in_chat = info.chat.is_some();
+        let goes = if in_chat {
+            let stopped = self.chats.is_paused(pane) || info.agent.state == AgentState::Error;
+            if stopped { sent } else { ready }
+        } else {
+            let terminal = self.terminals.get(pane);
+            let running = terminal.and_then(TerminalRuntime::running_agent);
+            ready && running == Some(info.agent.kind)
+        };
+        if !goes {
             return;
         }
-        let prompt = queue
+        let messages = queue
             .iter()
             .filter_map(|id| record.log.iter().find(|entry| entry.id == *id))
             .filter_map(|entry| match &entry.event {
-                TeamLogEvent::Message(message) => Some(prompt_line(record, message)),
+                TeamLogEvent::Message(message) => Some(message),
                 _ => None,
-            })
+            });
+        let prompt = messages
+            .clone()
+            .map(|message| prompt_line(record, message))
             .collect::<Vec<_>>()
             .join("\n");
-        match self
-            .terminals
-            .get(pane)
-            .expect("its Agent runs")
-            .submit(&prompt)
-        {
-            Ok(()) => {}
-            Err(io) => {
-                tracing::debug!(pane = pane.as_u64(), "a Team message waits: {io}");
-                return;
-            }
+        let sender = chat_sender(messages.map(|message| message.from.as_str()));
+        // First, since a Chat that a message changes asks at once for what waits.
+        self.waiting(run, &recipient).clear();
+        let submitted = if in_chat {
+            let sent = self.send_from_server(pane, prompt, sender);
+            sent.map_err(|failure| failure.message)
+        } else {
+            let terminal = self.terminals.get(pane).expect("its Agent runs");
+            terminal.submit(&prompt).map_err(|io| io.to_string())
+        };
+        if let Err(reason) = submitted {
+            tracing::debug!(pane = pane.as_u64(), "a Team message waits: {reason}");
+            *self.waiting(run, &recipient) = queue;
+            return;
         }
         let at = now_ms();
         let teams = self.teams.as_mut().expect("checked");
         let record = teams.runs.get_mut(&run).expect("checked");
-        match &recipient {
-            Recipient::Member(name) => {
-                if let Some(member) = record.members.iter_mut().find(|m| &m.name == name) {
-                    member.queue.clear();
-                }
-            }
-            Recipient::Requester => record.requester_queue.clear(),
-        }
         for entry in record
             .log
             .iter_mut()
@@ -606,6 +612,30 @@ impl RuntimeState {
         }
         teams.persist_run(run);
         self.publish_team_log(run, &queue);
+    }
+
+    /// The ids of the messages that wait for `recipient`, one of `run`'s.
+    fn waiting(&mut self, run: TeamRunId, recipient: &Recipient) -> &mut Vec<u64> {
+        let teams = self.teams.as_mut().expect("a run implies Teams");
+        let record = teams.runs.get_mut(&run).expect("a run of theirs");
+        match recipient {
+            Recipient::Member(name) => {
+                let mut members = record.members.iter_mut();
+                let member = members.find(|member| &member.name == name);
+                &mut member.expect("a Member of it").queue
+            }
+            Recipient::Requester => &mut record.requester_queue,
+        }
+    }
+
+    /// Whether Team messages wait for the Agent in `pane`.
+    pub(super) fn team_messages_wait(&self, pane: PaneId) -> bool {
+        let runs = self.teams.iter().flat_map(|teams| teams.runs.values());
+        runs.filter(|run| !run.ended).any(|run| {
+            let mut members = run.members.iter();
+            members.any(|member| member.pane == pane && !member.queue.is_empty())
+                || run.requester == Some(pane) && !run.requester_queue.is_empty()
+        })
     }
 
     fn team_remove_member(
@@ -842,7 +872,7 @@ impl RuntimeState {
             })
             .collect::<Vec<_>>();
         for (run, recipient) in touched {
-            self.deliver(run, recipient);
+            self.deliver(run, recipient, false);
             self.publish_team_log(run, &[]);
         }
     }
@@ -1058,6 +1088,24 @@ fn prompt_line(run: &TeamRunRecord, message: &TeamMessage) -> String {
             file.display()
         ),
         None => format!("[team · from {from}] {}", message.text),
+    }
+}
+
+/// Who a Chat says its Team messages came from, several as one.
+fn chat_sender<'a>(from: impl Iterator<Item = &'a str>) -> Sender {
+    let mut names: Vec<&str> = Vec::new();
+    for name in from {
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    if names == [USER] {
+        return Sender::user(Origin::Server);
+    }
+    Sender {
+        kind: SenderKind::TeamMember,
+        name: Some(names.join(", ")),
+        origin: Origin::Server,
     }
 }
 

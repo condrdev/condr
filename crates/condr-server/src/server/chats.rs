@@ -168,7 +168,6 @@ impl Chats {
 
     /// Whether messages for the Chat in `pane` have to wait until someone lets its queue run
     /// again, those not in it yet too.
-    #[expect(dead_code)] // Until Team messages wait by it.
     pub(super) fn is_paused(&self, pane: PaneId) -> bool {
         self.chat(pane).is_some_and(Chat::is_paused)
     }
@@ -284,6 +283,7 @@ impl RuntimeState {
         // Out of the map meanwhile, so that what it leads to can reach the rest.
         let mut slot = self.chats.slots.remove(&pane)?;
         slot.chat.now = self.chats.now();
+        let was_paused = slot.chat.is_paused();
         let result = act(&mut slot);
         loop {
             let effects = slot.chat.settle();
@@ -295,9 +295,14 @@ impl RuntimeState {
             }
         }
         let loud = std::mem::take(&mut slot.chat.loud);
+        let goes_on = was_paused && !slot.chat.is_paused();
         self.chats.slots.insert(pane, slot);
         if loud {
             self.chat_changed(pane);
+        }
+        // Its Agent's state may be what it was, after a `/model` for one.
+        if goes_on {
+            self.team_agent_changed(pane);
         }
         Some(result)
     }
@@ -441,8 +446,9 @@ impl RuntimeState {
                 answers,
             } = stored.remove(&pane).unwrap_or_default();
             self.install_chat(pane, None);
+            let team_waits = self.team_messages_wait(pane);
             self.with_slot(pane, |slot| {
-                slot.chat.restore(row.turn, messages, answers);
+                slot.chat.restore(row.turn, messages, answers, team_waits);
                 if let Some(process) = row.process {
                     slot.chat.left_behind();
                     slot.identity = Some(process);

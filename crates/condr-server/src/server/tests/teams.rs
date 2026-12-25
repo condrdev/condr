@@ -12,7 +12,7 @@ use condr_core::{
     TeamRunId, TeamRunRecord,
 };
 
-fn team(name: &str) -> Team {
+pub(super) fn team(name: &str) -> Team {
     let role = |name: &str, agent, leader| Role {
         name: name.into(),
         agent,
@@ -32,7 +32,10 @@ fn team(name: &str) -> Team {
     }
 }
 
-fn act(state: &mut RuntimeState, request: TeamRunRequest) -> Result<TeamRunResponse, Failure> {
+pub(super) fn act(
+    state: &mut RuntimeState,
+    request: TeamRunRequest,
+) -> Result<TeamRunResponse, Failure> {
     let mut closing = Vec::new();
     let result = state.act_on_team_run(request, &mut closing);
     // As `teams::serve` closes them, off the lock.

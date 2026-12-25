@@ -486,7 +486,7 @@ fn what_the_server_sends_itself_is_never_a_command() {
         parts: Some(parts("/compact")),
     };
     let mut rig = Rig::new(Some("s1"));
-    rig.chat.restore(None, vec![(id, row)], Vec::new());
+    rig.chat.restore(None, vec![(id, row)], Vec::new(), false);
     rig.settle();
     assert!(!rig.chat.talk.conversation.queue().messages[0].command);
 }
@@ -802,7 +802,7 @@ fn a_turn_cut_by_a_restart_is_lost_and_nothing_goes_on_by_itself() {
         ),
         (MessageId::from_u128(2), row(MessageState::Queued, 1, "two")),
     ];
-    rig.chat.restore(turn, messages, Vec::new());
+    rig.chat.restore(turn, messages, Vec::new(), false);
     rig.settle();
     assert_eq!(rig.state().0, AgentState::Error);
     assert_eq!(rig.chat.paused(), Some(PauseReason::ServerRestarted));
@@ -841,6 +841,46 @@ fn a_turn_cut_by_a_restart_is_lost_and_nothing_goes_on_by_itself() {
 }
 
 #[test]
+fn a_chat_a_team_waits_for_is_stopped_by_a_restart_until_someone_sends() {
+    let id = MessageId::from_u128(1);
+    let turn = Some(("t1".to_owned(), Some(id)));
+    // Its Turn had ended, which the Server had not heard.
+    let ended = |waits| {
+        let mut rig = Rig::new(Some("s1"));
+        rig.chat
+            .restore(turn.clone(), Vec::new(), Vec::new(), waits);
+        rig.chat.wake();
+        let record = vec![
+            Event::TurnStarted {
+                id: TurnId::new("t1"),
+                message: Some(id),
+                at: Some(7),
+            },
+            Event::TurnEnded {
+                id: TurnId::new("t1"),
+                outcome: TurnOutcome::Completed,
+                detail: None,
+                at: None,
+            },
+        ];
+        rig.start_with(record, RecordRead::Whole);
+        rig.say(json!({"type": "ready"}));
+        rig
+    };
+    assert!(!ended(false).chat.is_paused());
+    let mut rig = ended(true);
+    assert!(rig.chat.is_paused());
+    assert_eq!(rig.chat.paused(), None, "nothing of its own waits");
+    rig.send(2, "two").unwrap();
+    assert!(!rig.chat.is_paused());
+    assert_eq!(rig.given(), ["two"]);
+
+    let mut idle = Rig::new(Some("s1"));
+    idle.chat.restore(None, Vec::new(), Vec::new(), true);
+    assert!(idle.chat.is_paused());
+}
+
+#[test]
 fn a_message_caught_by_a_restart_is_told_from_the_record() {
     let began = Some(("t1".to_owned(), Some(MessageId::from_u128(1))));
     let restored_in = |turn: TurnRow, record: Vec<Event>, read| {
@@ -852,8 +892,12 @@ fn a_message_caught_by_a_restart_is_told_from_the_record() {
             sender: user(),
             parts: Some(vec![MessagePart::Text("one".into())]),
         };
-        rig.chat
-            .restore(turn, vec![(MessageId::from_u128(1), row)], Vec::new());
+        rig.chat.restore(
+            turn,
+            vec![(MessageId::from_u128(1), row)],
+            Vec::new(),
+            false,
+        );
         rig.chat.wake();
         rig.start_with(record, read);
         rig.say(json!({"type": "ready"}));
@@ -907,7 +951,7 @@ fn a_message_of_a_conversation_the_server_never_learned_of_is_unconfirmed() {
         parts: Some(vec![MessagePart::Text("one".into())]),
     };
     let id = MessageId::from_u128(1);
-    rig.chat.restore(None, vec![(id, row)], Vec::new());
+    rig.chat.restore(None, vec![(id, row)], Vec::new(), false);
     rig.settle();
     assert_eq!(rig.rows[&id].state, MessageState::Unconfirmed);
     let shown = rig.chat.talk.conversation.entry(&message_entry(id));
