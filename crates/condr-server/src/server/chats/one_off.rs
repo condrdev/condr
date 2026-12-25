@@ -1,10 +1,10 @@
 //! A process of its own for what an Agent's CLI tells only while it runs, its conversations
 //! above all, without a Chat being open (ADR 0115): it is asked, answers and ends.
 
-use super::adapter::parse_line;
+use super::process::{GRACE, read_lines};
 use condr_core::{AgentKind, ProcessTree, agent_discovery, real_path};
 use serde_json::Value;
-use std::io::{BufRead as _, BufReader, Write as _};
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
@@ -12,8 +12,6 @@ use std::time::{Duration, Instant};
 
 /// How long one answer may take.
 const ANSWER: Duration = Duration::from_secs(30);
-/// How long the process has to end by itself once nobody asks.
-const ENDING: Duration = Duration::from_secs(2);
 
 /// What such a process runs with, which the tests replace.
 #[derive(Default)]
@@ -26,7 +24,10 @@ pub(super) struct Runs {
 pub(super) struct OneOff {
     name: &'static str,
     tree: ProcessTree,
-    lines: mpsc::Receiver<Value>,
+    /// Its lines, those that came together as one step.
+    steps: mpsc::Receiver<Vec<Value>>,
+    /// The rest of the step at hand.
+    lines: std::vec::IntoIter<Value>,
 }
 
 impl OneOff {
@@ -49,29 +50,24 @@ impl OneOff {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
-        // The Server runs without a console; a console child would pop up a window.
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt as _;
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            command.creation_flags(CREATE_NO_WINDOW);
-        }
-        let mut tree = ProcessTree::spawn(&mut command)
+        let mut tree = ProcessTree::spawn_apart(&mut command)
             .map_err(|error| format!("cannot start {name}: {error}"))?;
         let stdout = tree.child().stdout.take();
         let stdout = stdout.ok_or_else(|| format!("{name} has no output"))?;
-        let (sender, lines) = mpsc::channel();
+        // One that writes faster than it is read waits.
+        let (sender, steps) = mpsc::sync_channel(1);
         std::thread::spawn(move || {
-            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                let Ok(line) = parse_line(line.as_bytes()) else {
-                    continue;
-                };
-                if sender.send(line).is_err() {
-                    return;
-                }
-            }
+            read_lines(stdout, &mut |step| {
+                // What comes once nobody asks is let go, until its end.
+                let _ = sender.send(step);
+            });
         });
-        Ok(Self { name, tree, lines })
+        Ok(Self {
+            name,
+            tree,
+            steps,
+            lines: Vec::new().into_iter(),
+        })
     }
 
     pub(super) fn write(&mut self, line: &Value) -> Result<(), String> {
@@ -92,11 +88,15 @@ impl OneOff {
         let name = self.name;
         let mut deadline = Instant::now() + ANSWER;
         loop {
-            let left = deadline.saturating_duration_since(Instant::now());
-            let line = self.lines.recv_timeout(left).map_err(|error| match error {
-                mpsc::RecvTimeoutError::Timeout => format!("{name} did not answer {method}"),
-                mpsc::RecvTimeoutError::Disconnected => format!("{name} ended"),
-            })?;
+            let Some(line) = self.lines.next() else {
+                let left = deadline.saturating_duration_since(Instant::now());
+                let step = self.steps.recv_timeout(left).map_err(|error| match error {
+                    mpsc::RecvTimeoutError::Timeout => format!("{name} did not answer {method}"),
+                    mpsc::RecvTimeoutError::Disconnected => format!("{name} ended"),
+                })?;
+                self.lines = step.into_iter();
+                continue;
+            };
             if line["id"] == id && line.get("method").is_none() {
                 return Ok(line);
             }
@@ -104,11 +104,6 @@ impl OneOff {
                 deadline = Instant::now() + ANSWER;
             }
         }
-    }
-
-    /// Ends it now, with all it started.
-    pub(super) fn end(mut self) -> std::io::Result<()> {
-        self.tree.end(ENDING).map(drop)
     }
 }
 
@@ -126,9 +121,10 @@ pub(super) fn below(folder: Option<&Path>) -> impl Fn(&Path) -> bool {
 }
 
 impl Drop for OneOff {
+    /// Ends it with all it started, its hooks and MCP servers for one.
     fn drop(&mut self) {
-        // It ends once its input does.
-        drop(self.tree.child().stdin.take());
-        let _ = self.tree.wait_for(ENDING);
+        if let Err(error) = self.tree.end(GRACE) {
+            tracing::warn!("{} did not end: {error}", self.name);
+        }
     }
 }

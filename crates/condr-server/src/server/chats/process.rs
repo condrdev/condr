@@ -14,7 +14,7 @@ use std::time::Duration;
 
 /// How long it has to end by itself: after SIGTERM, or on Windows, which has none, after
 /// its input closed.
-const GRACE: Duration = Duration::from_secs(if cfg!(windows) { 3 } else { 5 });
+pub(super) const GRACE: Duration = Duration::from_secs(if cfg!(windows) { 3 } else { 5 });
 /// How often one whose output stays open is asked whether it still runs: a command it left
 /// running may hold that.
 const POLL: Duration = Duration::from_millis(500);
@@ -184,7 +184,7 @@ impl ChatProcess {
 }
 
 /// Reads one JSON value a line, those that came together as one step.
-fn read_lines(output: impl Read, hear: &mut impl FnMut(Vec<Value>)) {
+pub(super) fn read_lines(output: impl Read, hear: &mut impl FnMut(Vec<Value>)) {
     let mut output = BufReader::with_capacity(64 * 1024, output);
     let mut line = Vec::new();
     let mut batch = Vec::new();

@@ -121,8 +121,6 @@ pub(super) fn is_held(codex: &Codex, thread: &str) -> bool {
         return false;
     };
     let resumed = process.call("thread/resume", params);
-    // With what it started for the thread, its MCP servers for one.
-    let _ = process.one_off.end();
     resumed.is_err_and(|error| error.contains(HELD))
 }
 

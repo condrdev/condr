@@ -5,17 +5,21 @@ use super::*;
 use crate::server::chats::one_off::Runs;
 use std::os::unix::fs::PermissionsExt as _;
 
-/// Runs `test` with an OpenCode that answers its requests with `answers`, in order.
-fn with(answers: &[Value], test: impl FnOnce(&dyn Fn(&Path) -> Result<Vec<Value>, String>)) {
+/// Runs `test` with an OpenCode that answers its requests with `answers`, in order. It starts
+/// what runs on after it, whose PID is in the file given to `test`, and writes a line that is
+/// no text before each answer.
+fn with(answers: &[Value], test: impl FnOnce(&dyn Fn(&Path) -> Result<Vec<Value>, String>, &Path)) {
     let home = std::env::temp_dir().join(format!("condr-acp-{}", uuid::Uuid::now_v7()));
     std::fs::create_dir_all(&home).unwrap();
     for (at, answer) in answers.iter().enumerate() {
         let mut answer = answer.clone();
         answer["id"] = (at + 1).into();
-        std::fs::write(home.join((at + 1).to_string()), format!("{answer}\n")).unwrap();
+        let told = [b"\xff\n", format!("{answer}\n").as_bytes()].concat();
+        std::fs::write(home.join((at + 1).to_string()), told).unwrap();
     }
     let executable = home.join("opencode");
     let script = "#!/bin/sh\n[ \"$*\" = acp ] || exit 2\nat=1\n\
+        sleep 60 &\necho $! > \"${0%/*}/server\"\n\
         while IFS= read -r line; do cat \"${0%/*}/$at\"; at=$((at + 1)); done\n";
     std::fs::write(&executable, script).unwrap();
     std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -34,7 +38,7 @@ fn with(answers: &[Value], test: impl FnOnce(&dyn Fn(&Path) -> Result<Vec<Value>
         });
         Ok(shown.collect())
     };
-    test(&listed);
+    test(&listed, &home.join("server"));
     std::fs::remove_dir_all(home).unwrap();
 }
 
@@ -67,7 +71,7 @@ fn past_conversations_are_those_a_person_began_below_the_folder() {
         // The last page over and over.
         last,
     ];
-    with(&answers, |listed| {
+    with(&answers, |listed, _| {
         assert_eq!(
             listed(Path::new("/work")).unwrap(),
             [json!(["b", "OpenCode", 5000]), json!(["a", "Fix", 2000])]
@@ -79,12 +83,26 @@ fn past_conversations_are_those_a_person_began_below_the_folder() {
 fn a_list_that_cannot_be_had_says_why() {
     let refused = json!({ "error": { "code": -32603, "message": "The database is locked" } });
     let can = json!({ "sessionCapabilities": { "list": {} } });
-    with(&[json!({ "result": hello(can) }), refused], |listed| {
+    with(&[json!({ "result": hello(can) }), refused], |listed, _| {
         let error = listed(Path::new("/work")).unwrap_err();
         assert!(error.contains("The database is locked"), "{error}");
     });
     // One that keeps no list has no conversations to show, and no second answer here.
-    with(&[json!({ "result": hello(json!({})) })], |listed| {
+    with(&[json!({ "result": hello(json!({})) })], |listed, _| {
         assert!(listed(Path::new("/work")).unwrap().is_empty());
     });
+}
+
+/// An MCP server for one, which the end of its CLI's input does not end.
+#[test]
+fn what_the_cli_started_ends_with_it() {
+    with(
+        &[json!({ "result": hello(json!({})) })],
+        |listed, server| {
+            listed(Path::new("/work")).unwrap();
+            let server = std::fs::read_to_string(server).unwrap();
+            let server = server.trim().parse().unwrap();
+            assert_eq!(condr_core::ProcessIdentity::of(server), None);
+        },
+    );
 }

@@ -7,7 +7,7 @@ use crate::server::chats::one_off::Runs;
 use condr_core::ProcessTree;
 use std::path::PathBuf;
 
-/// Answers each request with the file named after it, and notes that it ended by itself.
+/// Answers each request with the file named after it.
 const SCRIPT: &str = r#"#!/bin/sh
 [ "$*" = app-server ] || exit 2
 value() { case $line in *"\"$1\":\""*) rest=${line#*"\"$1\":\""}; printf %s "-${rest%%\"*}" ;; esac; }
@@ -23,7 +23,6 @@ while IFS= read -r line; do
         printf '{"id":%s,"error":{"message":"%s"}}\n' "$id" "$why"
     fi
 done
-echo ended >> "$CODEX_HOME/ended"
 "#;
 
 struct Home(PathBuf);
@@ -53,10 +52,6 @@ impl Home {
 
     fn answer(&self, name: &str, answer: &Value) {
         std::fs::write(self.0.join(format!("answer-{name}")), answer.to_string()).unwrap();
-    }
-
-    fn ended(&self) -> bool {
-        self.0.join("ended").exists()
     }
 }
 
@@ -105,8 +100,6 @@ fn past_conversations_are_those_a_person_began_below_the_folder() {
     assert_eq!(named.branch.as_deref(), Some("fix"));
     assert_eq!(named.updated_at, 5000);
     assert_eq!(named.folder, real.join("sub"));
-    // It was not killed.
-    assert!(home.ended());
     // Everywhere, there is one more.
     assert_eq!(codex.conversations(None).unwrap().len(), 3);
 }
@@ -116,7 +109,6 @@ fn a_list_that_fails_says_why() {
     let (home, codex) = Home::new();
     let error = codex.conversations(None).unwrap_err();
     assert_eq!(error, "no answer to -thread.list");
-    assert!(home.ended());
     let missing = Codex(Runs {
         executable: Some(home.0.join("nowhere")),
         environment: Vec::new(),
