@@ -14,8 +14,8 @@ use crate::{Cli, leave};
 /// No frame is said there.
 pub static IN_TERMINAL: AtomicBool = AtomicBool::new(false);
 
-/// Runs the hook Condr installed for `event`, in this terminal.
-fn hook(cli: Cli, event: &str, session: &str, source: &str) {
+/// Runs the hook Condr installed for `event`, where this process runs.
+pub fn hook(cli: Cli, event: &str, session: &str, source: &str) {
     let mut hook = Command::new("condr")
         .args(["agent-hook", cli.name(), event])
         .stdin(Stdio::piped())

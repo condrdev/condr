@@ -328,6 +328,8 @@ impl Agent {
         self.play = Some(play);
         self.go(at, frame);
         if how == Some("crash") {
+            // In its Turn, which whoever listens knows of by now.
+            std::thread::sleep(std::time::Duration::from_millis(300));
             leave(101);
         }
     }

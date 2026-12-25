@@ -22,13 +22,14 @@
 //! `CONDR_FAKE_AGENT` is how the whole process misbehaves, words with commas between:
 //! `no-handshake` (answers nothing), `signed-out` (as recorded), `refuse` (says so and ends),
 //! `old` (an old version), `stubborn` (goes on after SIGTERM, interrupts and the end of its
-//! input, for a minute), `server` (starts one in a session of its own, which outlives it), and
-//! for Codex in a terminal `daemon` (without `--no-daemon`, what it shares with other terminals
-//! has the conversation for some seconds more).
+//! input, for a minute), `server` (starts one in a session of its own, which outlives it),
+//! `hook` (runs Condr's own in a Chat too, as the CLIs do), and for Codex in a terminal `daemon`
+//! (without `--no-daemon`, what it shares with other terminals has the conversation for some
+//! seconds more).
 //!
 //! `CONDR_FAKE_AGENT_LOG` is a file it adds a line of JSON to for its start (`args`, `env`,
 //! `cwd`), each frame it is sent (`got`), a command it starts (`started`, its PID), a SIGTERM
-//! it is sent (`signal`) and its end (`exit`), each with its `pid`.
+//! it is sent (`signal`), a hook that has run (`hook`) and its end (`exit`), each with its `pid`.
 
 mod agent;
 mod claude;
@@ -236,6 +237,7 @@ fn main() {
     }
     let stubborn = is("stubborn");
     let is_server = is("server");
+    let runs_hook = is("hook");
     let shares = is("daemon") && !args.iter().any(|arg| arg == "--no-daemon");
 
     // Before any other thread, so that only the one that waits for it gets the signal.
@@ -267,6 +269,10 @@ fn main() {
     }
     if in_terminal {
         terminal::run(cli, &agent, &args, shares);
+    }
+    if runs_hook {
+        terminal::hook(cli, "session-start", "any", "startup");
+        note(json!({ "hook": "session-start" }));
     }
     for line in std::io::stdin().lock().lines() {
         let line = line.expect("UTF-8");

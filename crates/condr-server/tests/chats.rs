@@ -10,6 +10,7 @@ use condr_core::protocol::*;
 use condr_core::{AgentKind, AgentState, PaneId, ProcessIdentity, SplitDirection, WorkspaceId};
 use condr_host::{ClientConnection, Endpoint, EndpointStream};
 use serde_json::{Value, json};
+use std::io::BufRead as _;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::thread;
@@ -1168,8 +1169,51 @@ fn a_past_conversation_opens_once_where_it_belongs_and_goes_on_there() {
 }
 
 #[test]
-fn a_conversation_another_process_has_starts_nothing() {
+fn at_finds_what_git_does_not_ignore_and_what_a_turn_has_just_made() {
     let server = Server::new();
+    let made = Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&server.work)
+        .status();
+    assert!(made.unwrap().success());
+    std::fs::create_dir_all(server.work.join("src/built")).unwrap();
+    for (file, text) in [
+        (".gitignore", "built/\n"),
+        ("src/main.rs", ""),
+        ("src/built/main.o", ""),
+    ] {
+        std::fs::write(server.work.join(file), text).unwrap();
+    }
+    let mut client = server.connect();
+    let pane = server.chat(&mut client);
+    let mut find = |query: &str| {
+        let query = ChatFileQuery {
+            pane,
+            query: query.into(),
+        };
+        let found = call!(client, SearchChatFiles(query)).unwrap();
+        let shown = found
+            .iter()
+            .map(|file| format!("{}{}", file.path, if file.folder { "/" } else { "" }));
+        shown.collect::<Vec<_>>()
+    };
+    // The Workspace's repository is found a moment after it opens.
+    until("the ignored one goes", || {
+        (find("main") == ["src/main.rs"]).then_some(())
+    });
+    assert_eq!(find("src"), ["src/", "src/main.rs"]);
+    std::fs::write(server.work.join("main.md"), "").unwrap();
+    until("the new one is found", || {
+        (find("main") == ["main.md", "src/main.rs"]).then_some(())
+    });
+}
+
+#[test]
+fn a_conversation_another_process_has_is_left_to_it() {
+    with_each(is_left_to_another);
+}
+
+fn is_left_to_another(server: Server) {
     let mut client = server.connect();
     let pane = server.chat(&mut client);
     ask(&mut client, pane, "scenario short");
@@ -1187,26 +1231,33 @@ fn a_conversation_another_process_has_starts_nothing() {
         .unwrap();
     gone_soon(&server.starts()[0]["pid"]);
 
-    let mut outside = Command::new(server.root.join("bin/claude"))
-        .args([
-            "--output-format",
-            "stream-json",
-            "--resume",
-            &past.session_id,
-        ])
+    // As in a terminal that is not Condr's.
+    let resume = match server.agent {
+        AgentKind::Codex => "resume",
+        _ => "--resume",
+    };
+    let condr = Path::new(env!("CARGO_BIN_EXE_condr")).parent().unwrap();
+    let path = std::env::var_os("PATH").unwrap();
+    let path = std::iter::once(condr.to_owned()).chain(std::env::split_paths(&path));
+    let mut outside = Command::new(server.root.join("bin").join(server.agent.id()))
+        .args([resume, &past.session_id])
         .current_dir(&server.work)
+        .env("PATH", std::env::join_paths(path).unwrap())
         .env("CLAUDE_CONFIG_DIR", server.root.join("claude"))
+        .env("CODEX_HOME", server.root.join("codex"))
         .env("CONDR_FAKE_AGENT_LOG", server.root.join("log"))
         .stdin(Stdio::piped())
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .spawn()
         .unwrap();
-    let holds = server
-        .root
-        .join(format!("claude/sessions/{}.json", outside.id()));
-    until("it has the conversation", || holds.exists().then_some(()));
+    // Said once it has the conversation.
+    let mut said = String::new();
+    std::io::BufReader::new(outside.stdout.as_mut().unwrap())
+        .read_line(&mut said)
+        .unwrap();
+    assert!(said.contains("at your service"), "{said}");
     let open = ConversationOpen {
-        agent: AgentKind::Claude,
+        agent: server.agent,
         session_id: past.session_id,
         folder: past.folder,
         workspace: None,
@@ -1220,7 +1271,10 @@ fn a_conversation_another_process_has_starts_nothing() {
         matches!(&model.state().phase, ChatPhase::Problem(problem)
             if problem.kind == ChatProblemKind::HeldElsewhere)
     });
-    assert_eq!(server.starts().len(), 2);
+    if server.agent == AgentKind::Claude {
+        // Its record says so, and none is started to ask.
+        assert_eq!(server.starts().len(), 2);
+    }
     drop(outside.stdin.take());
     outside.wait().unwrap();
     call!(client, ContinueChat(ChatActor { pane, by: me() })).unwrap();
@@ -1228,6 +1282,44 @@ fn a_conversation_another_process_has_starts_nothing() {
         ask(&mut client, pane, "scenario short").0,
         TurnOutcome::Completed
     );
+}
+
+/// A Server may run in someone's terminal, which is no Chat's.
+#[cfg(unix)]
+#[test]
+fn a_chats_hooks_do_not_reach_the_terminal_its_server_runs_in() {
+    let screen = std::env::temp_dir().join(format!("condr-chats-screen-{}", unique_suffix()));
+    let server = Server::with(AgentKind::Claude, |command| {
+        let mut run = vec![command.get_program().to_owned()];
+        run.extend(command.get_args().map(ToOwned::to_owned));
+        let set = command.get_envs();
+        let set: Vec<_> = set
+            .map(|(key, value)| (key.to_owned(), value.map(ToOwned::to_owned)))
+            .collect();
+        *command = Command::new("script");
+        command.arg("-q");
+        if cfg!(target_os = "macos") {
+            command.arg(&screen).args(run);
+        } else {
+            command.arg("-c").arg(run.join(" ".as_ref())).arg(&screen);
+        }
+        for (key, value) in set {
+            command.env(key, value.unwrap());
+        }
+        command
+            .env("CONDR_FAKE_AGENT", "hook")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null());
+    });
+    let mut client = server.connect();
+    let pane = server.chat(&mut client);
+    ask(&mut client, pane, "scenario short");
+    assert!(server.log().iter().any(|line| line["hook"].is_string()));
+    drop(server);
+    let said = std::fs::read(&screen).unwrap();
+    std::fs::remove_file(screen).unwrap();
+    let said = String::from_utf8_lossy(&said);
+    assert!(!said.contains("\x1b]777"), "{said:?}");
 }
 
 fn gone_soon(pid: &Value) {
