@@ -19,6 +19,7 @@ mod rendering;
 mod search;
 mod session_model;
 mod settings;
+mod stand_in;
 mod tasks;
 mod terminal;
 mod transfers;

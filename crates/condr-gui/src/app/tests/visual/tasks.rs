@@ -143,7 +143,7 @@ fn tasks_gui(
     (view, window, server, cli)
 }
 
-fn create_task(
+pub(super) fn create_task(
     cli: &mut ClientConnection,
     title: &str,
     repository: Option<std::path::PathBuf>,
@@ -278,7 +278,7 @@ fn moved_task(id: u128) -> condr_core::Task {
 }
 
 /// Opens a To do Task's form and waits for its description.
-fn open_form(window: &mut VisualTestContext, view: &Entity<Condr>, task: TaskId) {
+pub(super) fn open_form(window: &mut VisualTestContext, view: &Entity<Condr>, task: TaskId) {
     click(window, todo_card(task));
     assert!(wait_until(window, |window| window.read(|app| {
         view.read(app)
