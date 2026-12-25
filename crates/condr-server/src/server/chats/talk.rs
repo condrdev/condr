@@ -73,6 +73,7 @@ impl Talk {
             | Event::Loaded
             | Event::Problem(_)
             | Event::Undelivered(_)
+            | Event::Unread(_)
             | Event::Background(_) => {}
         }
     }

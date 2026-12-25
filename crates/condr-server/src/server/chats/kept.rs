@@ -115,6 +115,7 @@ impl Kept {
                 assert!(!gone, "its Turn's end said that the Agent had it");
                 self.undelivered.push(message);
             }
+            Event::Unread(_) => panic!("only Claude Code goes on with what it has not read"),
             Event::Background(on) => self.background = on,
         }
     }

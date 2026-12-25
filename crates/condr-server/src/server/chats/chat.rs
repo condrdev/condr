@@ -835,6 +835,12 @@ impl Chat {
             Event::Loaded => {}
             Event::Problem(problem) => self.fail(problem),
             Event::Undelivered(id) => self.undelivered(id),
+            Event::Unread(id) => {
+                if let Some(index) = self.sent_index(Some(id)) {
+                    self.sent[index].turn = None;
+                    steer_into(&mut self.talk, id, None);
+                }
+            }
             Event::Background(background) => self.background = background,
             Event::Session(id) => {
                 // Without a message there is nothing to come back to.
@@ -853,8 +859,14 @@ impl Chat {
             }
             Event::Settings(settings) => self.reported(settings),
             Event::TurnStarted { id, message, at } => {
-                if let Some(index) = self.sent_index(message) {
-                    self.sent[index].turn = Some(id.clone());
+                if self.sent_index(message).is_some() {
+                    for sent in self.sent.iter_mut().filter(|sent| sent.turn.is_none()) {
+                        sent.turn = Some(id.clone());
+                        // What else the last Turn left unread joins this one.
+                        if Some(sent.message.id) != message {
+                            steer_into(&mut self.talk, sent.message.id, Some(&id));
+                        }
+                    }
                 }
                 self.at_work();
                 let event = Event::TurnStarted { id, message, at };
@@ -2606,6 +2618,16 @@ fn user_entry(message: &Queued, steered: bool, at: u64) -> Entry {
         }),
         id,
     }
+}
+
+/// Shows the message in the Turn it was steered into, or in none: it is to begin the next.
+fn steer_into(talk: &mut Talk, message: MessageId, turn: Option<&TurnId>) {
+    talk.conversation.edit(&message_entry(message), |entry| {
+        entry.turn = turn.cloned();
+        if let EntryContent::User(message) = &mut entry.content {
+            message.steered = turn.is_some();
+        }
+    });
 }
 
 fn images(parts: &[MessagePart]) -> impl Iterator<Item = &ChatImage> {

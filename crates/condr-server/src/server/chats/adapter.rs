@@ -235,6 +235,9 @@ pub(in crate::server) enum Event {
     },
     /// A message, steered or not, that certainly never reached the Agent.
     Undelivered(MessageId),
+    /// A steered message the Agent has and had not read when the Turn ended, whose
+    /// `TurnEnded` follows: it begins the next.
+    Unread(MessageId),
     /// Whether work goes on outside any Turn, which keeps the process.
     Background(bool),
 }

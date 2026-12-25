@@ -517,6 +517,27 @@ fn a_steered_message_an_interrupt_dropped_is_undelivered() {
 }
 
 #[test]
+fn a_steered_message_not_read_when_it_goes_idle_begins_the_next_turn() {
+    let mut live = running();
+    for (id, text) in [(2, "in time"), (3, "too late")] {
+        let steered = Message {
+            id: condr_core::chat::MessageId::from_u128(id),
+            parts: vec![Part::Text(text.to_owned())],
+            literal: false,
+        };
+        live.sends_message(steered, true);
+    }
+    live.says(lifecycle(2, "started"));
+    live.says(json!({"type": "result", "is_error": false, "terminal_reason": "completed"}));
+    live.state("idle");
+    let third = uuid::Uuid::from_u128(3).to_string();
+    assert_eq!(live.chat.unread, std::slice::from_ref(&third));
+    live.state("running");
+    let turn = live.chat.conversation.turns().last().unwrap();
+    assert_eq!(turn.id, TurnId::new(third));
+}
+
+#[test]
 fn a_turn_without_a_result_ended_nobody_knows_how() {
     let mut live = running();
     live.state("requires_action");

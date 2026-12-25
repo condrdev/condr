@@ -458,6 +458,9 @@ impl Live {
                 self.content.close(&mut |event| out.event(event));
                 let (outcome, detail) = turn.result.unwrap_or((TurnOutcome::Unknown, None));
                 self.sent.retain(|(_, begun)| !begun);
+                for (unread, _) in &self.sent {
+                    out.event(Event::Unread(*unread));
+                }
                 out.event(Event::TurnEnded {
                     id: turn.id,
                     outcome,

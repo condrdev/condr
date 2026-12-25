@@ -444,6 +444,51 @@ fn a_steered_message_the_agent_never_read_is_next_in_the_queue() {
 }
 
 #[test]
+fn a_steered_message_the_ended_turn_never_had_is_a_turn_of_its_own() {
+    let mut rig = Rig::running();
+    let id = MessageId::from_u128;
+    rig.send(1, "one").unwrap();
+    rig.begin(1);
+    for (id, text) in [(2, "and this"), (3, "and that")] {
+        rig.send_parts(id, vec![MessagePart::Text(text.into())], true)
+            .unwrap();
+    }
+    rig.send(4, "later").unwrap();
+    for unread in [2, 3] {
+        rig.say(json!({"type": "unread", "message": id(unread).to_string()}));
+    }
+    rig.finish(1, "completed");
+    // The Agent has them and is about to begin: nothing else goes, and the end of the Turn
+    // before is not theirs.
+    assert_eq!(rig.given(), ["one", "and this", "and that"]);
+    assert_eq!(rig.state(), (AgentState::Working, None));
+    assert!(rig.chat.waited(id(2)).is_none());
+    assert!(rig.chat.waited(id(3)).is_none());
+
+    rig.begin(2);
+    rig.say(json!({"type": "says", "id": "a", "turn": "t2", "text": "Done."}));
+    rig.finish(2, "completed");
+    for message in [2, 3] {
+        let waited = rig.chat.waited(id(message)).unwrap().unwrap();
+        assert!(matches!(waited, ChatWaited::Ended { turn, .. } if turn.id.as_str() == "t2"));
+        assert_eq!(rig.rows[&id(message)].state, MessageState::Delivered);
+    }
+    let steered = |message| {
+        let entry = rig
+            .chat
+            .talk
+            .conversation
+            .entry(&message_entry(id(message)));
+        let EntryContent::User(message) = &entry.unwrap().content else {
+            panic!("a message's own Entry");
+        };
+        message.steered
+    };
+    assert_eq!((steered(2), steered(3)), (false, true));
+    assert_eq!(rig.given(), ["one", "and this", "and that", "later"]);
+}
+
+#[test]
 fn a_message_taken_back_comes_back_whole_and_a_delivered_one_does_not() {
     let mut rig = Rig::running();
     rig.send(1, "one").unwrap();

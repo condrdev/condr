@@ -202,6 +202,7 @@ impl Adapter for FakeAdapter {
                 EntryStatus::Running,
             )),
             "undelivered" => Event::Undelivered(message().unwrap()),
+            "unread" => Event::Unread(message().unwrap()),
             "background" => Event::Background(line["on"] == json!(true)),
             "untrusted" => Event::Problem(ChatProblem::new(ChatProblemKind::FolderNotTrusted, "")),
             "signed_out" => Event::Problem(ChatProblem::new(ChatProblemKind::NotSignedIn, "")),

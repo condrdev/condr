@@ -80,6 +80,7 @@ struct Chat {
     ready: bool,
     background: bool,
     undelivered: Vec<String>,
+    unread: Vec<String>,
     turn: bool,
 }
 
@@ -97,6 +98,7 @@ impl Chat {
             ready: false,
             background: false,
             undelivered: Vec::new(),
+            unread: Vec::new(),
             turn: false,
         }
     }
@@ -139,6 +141,10 @@ impl Chat {
             Event::Put(entry) => self.conversation.put(*entry),
             Event::Append { id, text } => self.conversation.append(&id, &text),
             Event::Undelivered(id) => self.undelivered.push(id.to_string()),
+            Event::Unread(id) => {
+                assert!(self.turn, "it comes before the Turn's end");
+                self.unread.push(id.to_string());
+            }
             Event::Background(background) => self.background = background,
         }
     }
