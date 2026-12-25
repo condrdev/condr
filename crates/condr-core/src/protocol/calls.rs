@@ -335,10 +335,16 @@ pub mod kind {
     pub const SETUP_FAILED: &str = "setup_failed";
 }
 
+/// What the connection runs once a message is written; dropped unrun when it never is.
+pub type Written = Box<dyn FnOnce() + Send>;
+
 /// Where a Server's answers to one connection go.
 pub trait ReplySink: Send + Sync {
     /// Queues `message` for the connection; says whether the connection must close.
     fn send(&self, message: ServerMessage) -> bool;
+
+    /// [`Self::send`], running `written` once the connection has written `message`.
+    fn send_then(&self, message: ServerMessage, written: Written) -> bool;
 }
 
 /// A Call as the Server serves it, in whichever form it arrived.
@@ -508,6 +514,16 @@ impl<T> Watch<T> {
     /// Sends one update; says whether the connection must close. One too large for a frame
     /// ends the watch with `internal_error`, as it would a Call's answer.
     pub fn send(&mut self, update: T) -> bool {
+        self.queue(update, None)
+    }
+
+    /// [`Self::send`], running `written` once the connection has written the update, so
+    /// the next can wait for it (ADR 0115).
+    pub fn send_then(&mut self, update: T, written: Written) -> bool {
+        self.queue(update, Some(written))
+    }
+
+    fn queue(&mut self, update: T, written: Option<Written>) -> bool {
         if !self.is_open() {
             return false;
         }
@@ -529,7 +545,10 @@ impl<T> Watch<T> {
             },
             _ => return false,
         };
-        self.responder.sink.send(message)
+        match written {
+            Some(written) => self.responder.sink.send_then(message, written),
+            None => self.responder.sink.send(message),
+        }
     }
 
     /// Whether updates still go: it has not ended.

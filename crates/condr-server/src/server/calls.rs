@@ -3,11 +3,18 @@
 //! service to the module that serves it.
 
 use super::*;
-use condr_core::protocol::{Failure, InboundCall, ReplySink, Request, kind};
+use condr_core::protocol::{Failure, InboundCall, ReplySink, Request, Written, kind};
 
 impl ReplySink for ClientWriter {
     fn send(&self, message: ServerMessage) -> bool {
         queue_message(self, message)
+    }
+
+    fn send_then(&self, message: ServerMessage, written: Written) -> bool {
+        let queued = frame_message(&message)
+            .map_err(|_| ReliableSendError::Disconnected)
+            .and_then(|data| self.send_reliable_then(data, written));
+        queued == Err(ReliableSendError::Disconnected)
     }
 }
 

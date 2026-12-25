@@ -11,6 +11,8 @@ mod images;
 mod launch;
 mod layout;
 mod local;
+#[cfg_attr(not(test), expect(dead_code, reason = "a Chat's watch is the first"))]
+mod paced_watch;
 mod pairing;
 mod pane_input;
 mod push;

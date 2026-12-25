@@ -14,6 +14,12 @@ impl ReplySink for Sent {
         self.0.lock().unwrap().push(message);
         false
     }
+
+    fn send_then(&self, message: ServerMessage, written: Written) -> bool {
+        self.send(message);
+        written();
+        false
+    }
 }
 
 impl Sent {
@@ -2652,7 +2658,9 @@ fn a_watch_sends_updates_that_say_more_until_its_final_reply() {
     let mut watch = open(3, &sink);
     assert_eq!(watch.id(), Some(3));
     watch.send(update.clone());
-    watch.send(update.clone());
+    let (written, reported) = std::sync::mpsc::channel();
+    watch.send_then(update.clone(), Box::new(move || written.send(()).unwrap()));
+    reported.try_recv().expect("the sink reports it written");
     watch.end();
     let replies = sent.take();
     assert_eq!(replies.len(), 3);

@@ -1,9 +1,10 @@
 use std::collections::VecDeque;
+use std::fmt;
 use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
-use condr_core::protocol::{MAX_FRAME_PREFIX, MAX_FRAME_SIZE, MAX_FRAMED_BOOTSTRAP_BYTES};
+use condr_core::protocol::{MAX_FRAME_PREFIX, MAX_FRAME_SIZE, MAX_FRAMED_BOOTSTRAP_BYTES, Written};
 
 const MAX_RELIABLE_QUEUE_ITEMS: usize = 512;
 // Room for the largest framed Bootstrap the protocol allows plus one ordinary frame, so a
@@ -31,6 +32,11 @@ pub(crate) struct ClientWriterReceiver {
 #[derive(Debug)]
 pub(crate) enum ClientWriteItem {
     Reliable(Vec<u8>),
+    /// The writer runs `written` once `data` is written.
+    ReliableThen {
+        data: Vec<u8>,
+        written: OnWritten,
+    },
     ReliableBatch(Vec<Vec<u8>>),
     ClosingReliable {
         data: Vec<u8>,
@@ -40,6 +46,14 @@ pub(crate) enum ClientWriteItem {
         data: Vec<u8>,
         slot_drained: bool,
     },
+}
+
+pub(crate) struct OnWritten(pub(crate) Written);
+
+impl fmt::Debug for OnWritten {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("OnWritten")
+    }
 }
 
 pub(crate) struct ClientWriteReceipt {
@@ -98,33 +112,39 @@ impl ClientWriter {
     }
 
     pub(crate) fn send_reliable(&self, data: Vec<u8>) -> Result<(), ReliableSendError> {
-        let mut state = self.queue.lock_state();
-        state.refusal()?;
-        if let Err(error) = state.reserve_reliable(data.len()) {
-            self.queue.ready.notify_all();
-            return Err(error);
-        }
-        state.reliable.push_back(ClientWriteItem::Reliable(data));
-        self.queue.ready.notify_one();
-        Ok(())
+        self.queue_reliable(ClientWriteItem::Reliable(data))
+    }
+
+    /// [`Self::send_reliable`], after which the writer thread runs `written`, holding no
+    /// lock. A message that is refused, or that a lag or the closing connection takes out
+    /// of the queue, drops it unrun, perhaps under the Server's lock and this queue's: what
+    /// it holds must take neither when dropped.
+    pub(crate) fn send_reliable_then(
+        &self,
+        data: Vec<u8>,
+        written: Written,
+    ) -> Result<(), ReliableSendError> {
+        self.queue_reliable(ClientWriteItem::ReliableThen {
+            data,
+            written: OnWritten(written),
+        })
     }
 
     pub(crate) fn send_reliable_batch(
         &self,
         frames: Vec<Vec<u8>>,
     ) -> Result<(), ReliableSendError> {
+        self.queue_reliable(ClientWriteItem::ReliableBatch(frames))
+    }
+
+    fn queue_reliable(&self, item: ClientWriteItem) -> Result<(), ReliableSendError> {
         let mut state = self.queue.lock_state();
         state.refusal()?;
-        let bytes = frames
-            .iter()
-            .fold(0usize, |total, frame| total.saturating_add(frame.len()));
-        if let Err(error) = state.reserve_reliable(bytes) {
+        if let Err(error) = state.reserve_reliable(reliable_item_bytes(&item)) {
             self.queue.ready.notify_all();
             return Err(error);
         }
-        state
-            .reliable
-            .push_back(ClientWriteItem::ReliableBatch(frames));
+        state.reliable.push_back(item);
         self.queue.ready.notify_one();
         Ok(())
     }
@@ -305,9 +325,9 @@ impl ClientWriterQueueState {
 
 fn reliable_item_bytes(item: &ClientWriteItem) -> usize {
     match item {
-        ClientWriteItem::Reliable(data) | ClientWriteItem::ClosingReliable { data, .. } => {
-            data.len()
-        }
+        ClientWriteItem::Reliable(data)
+        | ClientWriteItem::ReliableThen { data, .. }
+        | ClientWriteItem::ClosingReliable { data, .. } => data.len(),
         ClientWriteItem::ReliableBatch(frames) => frames
             .iter()
             .fold(0usize, |total, frame| total.saturating_add(frame.len())),
@@ -487,6 +507,37 @@ mod tests {
             receiver.recv(),
             Some(ClientWriteItem::Reliable(b"event".to_vec()))
         );
+    }
+
+    #[test]
+    fn a_message_that_is_never_written_drops_its_callback_unrun() {
+        let held = Arc::new(());
+        let written = || -> Written {
+            let held = Arc::clone(&held);
+            Box::new(move || panic!("reported written, held by {}", Arc::strong_count(&held)))
+        };
+        let dropped = || Arc::strong_count(&held) == 1;
+
+        let (writer, receiver) = ClientWriter::channel_with_lag_notice(b"resync".to_vec());
+        writer.send_reliable_then(vec![0], written()).unwrap();
+        assert!(!dropped(), "it waits for the writer");
+        while writer.send_reliable(vec![0]).is_ok() {}
+        assert!(dropped(), "the lag notice took its place");
+        assert_eq!(
+            writer.send_reliable_then(vec![0], written()),
+            Err(ReliableSendError::Lagged)
+        );
+        assert!(dropped(), "a lagged queue takes none");
+
+        writer.resume_after_lag();
+        writer.send_reliable_then(vec![0], written()).unwrap();
+        receiver.close();
+        assert!(dropped(), "the connection closed first");
+        assert_eq!(
+            writer.send_reliable_then(vec![0], written()),
+            Err(ReliableSendError::Disconnected)
+        );
+        assert!(dropped());
     }
 
     #[test]

@@ -7,6 +7,7 @@ mod hooks;
 #[cfg(unix)]
 mod launch;
 mod layout;
+mod paced_watch;
 mod pairing;
 mod panics;
 mod persistence;

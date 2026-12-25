@@ -342,6 +342,9 @@ pub(super) fn handle_client(
         while let Some(item) = outbound_rx.recv() {
             let result = match item {
                 ClientWriteItem::Reliable(data) => send_framed(&mut writer_stream, &data),
+                ClientWriteItem::ReliableThen { data, written } => {
+                    send_framed(&mut writer_stream, &data).map(|()| (written.0)())
+                }
                 ClientWriteItem::ReliableBatch(frames) => frames
                     .into_iter()
                     .try_for_each(|data| send_framed(&mut writer_stream, &data)),
