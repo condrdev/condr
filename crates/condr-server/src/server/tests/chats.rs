@@ -466,6 +466,24 @@ fn a_chat_takes_the_place_of_an_idle_shell_alone() {
     assert!(state.terminals.running(pane).is_none());
 }
 
+/// The CLI could give it again only by a second process on the conversation.
+#[test]
+fn an_image_the_process_told_is_not_asked_for_again() {
+    let mut chats = Chats::new("chat-image");
+    chats.fake.disk.lock().unwrap().image = Some(("image/gif".into(), b"again".to_vec()));
+    let image = serde_json::json!({"type": "image", "id": "t:0", "data": "dG9sZA=="});
+    let says = serde_json::json!({"type": "says", "id": "a", "turn": "t", "text": "here"});
+    let said = format!("{image}\n{says}\n");
+    std::fs::write(chats.fixture.root.join("say"), said).unwrap();
+    let pane = chats.open();
+    chats.say(pane, "say");
+    let read = |id: &str| crate::server::chats::images::read(&chats.fixture.handle.state, pane, id);
+    let told = Some(("image/png".to_owned(), b"told".to_vec()));
+    until(|| read("t:0").unwrap() == told);
+    // Another is still the CLI's record's to give.
+    assert_eq!(read("t:1").unwrap().unwrap().1, b"again");
+}
+
 #[test]
 fn a_request_too_large_for_a_frame_comes_in_parts_and_whole() {
     let mut chats = Chats::new("chat-large");

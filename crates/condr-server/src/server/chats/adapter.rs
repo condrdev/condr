@@ -34,7 +34,8 @@ pub(in crate::server) trait Protocol: Send + Sync {
     /// whole machine, latest first. `pane` and `folder_missing` are the caller's to fill.
     fn conversations(&self, folder: Option<&Path>) -> Result<Vec<Past>, String>;
 
-    /// The `index`th image of `entry`, as the CLI recorded it: its media type and bytes.
+    /// The `index`th image of `entry`, as the CLI recorded it: its media type and bytes. Not
+    /// asked for one that came as an [`Event::Image`].
     fn image(
         &self,
         directory: &Path,
@@ -229,6 +230,13 @@ pub(in crate::server) enum Event {
     /// A Request is one whose state is `Waiting`; one the CLI took back comes again as
     /// `Withdrawn`.
     Put(Box<Entry>),
+    /// The image an Entry names by this id, before that Entry: for a CLI that gives it only
+    /// as it tells the conversation.
+    Image {
+        id: String,
+        mime: String,
+        base64: String,
+    },
     /// More of an Entry's growing text.
     Append {
         id: EntryId,

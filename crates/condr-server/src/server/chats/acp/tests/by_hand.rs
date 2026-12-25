@@ -488,6 +488,92 @@ fn a_calls_output_grows_by_what_is_new() {
     assert_eq!(chat.lines_shown(), shown);
 }
 
+/// Only a second process could tell them again while this one runs.
+#[test]
+fn an_image_comes_with_its_entry_live_and_told_again() {
+    let image = |data: &str| json!({ "type": "image", "mimeType": "image/png", "data": data });
+    let shot = json!({
+        "sessionUpdate": "tool_call", "toolCallId": "t", "title": "shot", "kind": "read",
+        "status": "completed", "content": [{ "type": "content", "content": image("AAAA") }],
+    });
+    let images = |chat: &Chat| -> Vec<(String, String)> {
+        let events = chat.events.iter();
+        let told = events.filter_map(|event| match event {
+            Event::Image { id, base64, .. } => Some((id.clone(), base64.clone())),
+            _ => None,
+        });
+        told.collect()
+    };
+    let mut chat = plain();
+    chat.say("go");
+    chat.told(MAIN, shot.clone());
+    chat.returns("end_turn");
+    assert_eq!(images(&chat), [("t:0".into(), "AAAA".into())]);
+
+    let mut chat = agent(AgentKind::OpenCode, Which::Resume(MAIN.into()), true);
+    chat.reply("initialize", hello(json!({ "loadSession": true })));
+    for part in [json!({ "type": "text", "text": "look" }), image("BBBB")] {
+        let said = json!({ "sessionUpdate": "user_message_chunk", "content": part });
+        chat.told(MAIN, said);
+    }
+    chat.told(MAIN, shot);
+    chat.reply("session/load", json!({}));
+    let user = chat.conversation.entries().next().unwrap();
+    let expected = [
+        (format!("{}:0", user.id), "BBBB".to_owned()),
+        ("t:0".to_owned(), "AAAA".to_owned()),
+    ];
+    assert_eq!(images(&chat), expected);
+}
+
+/// What a call said may be long, and its Entry is the Chat's to keep.
+#[test]
+fn a_call_that_is_over_is_let_go_and_its_diffs_are_computed_once() {
+    let mut chat = plain();
+    chat.say("go");
+    let diff = |new: &str| json!([{ "type": "diff", "path": "a", "oldText": "1", "newText": new }]);
+    for id in 0..3 {
+        let id = format!("t{id}");
+        let call = |kind: &str, status: &str| json!({ "sessionUpdate": kind, "toolCallId": id, "status": status });
+        let mut began = call("tool_call", "in_progress");
+        began["title"] = "edit".into();
+        began["kind"] = "edit".into();
+        began["content"] = diff("2");
+        chat.told(MAIN, began);
+        for status in ["in_progress", "in_progress", "completed"] {
+            let mut more = call("tool_call_update", status);
+            // Some say it all again with every update.
+            more["content"] = diff("2");
+            chat.told(MAIN, more);
+        }
+        assert_eq!(chat.adapter.transcript.calls_held(), 0);
+    }
+    assert_eq!(chat.adapter.transcript.diffed, 3);
+
+    let mut began = json!({
+        "sessionUpdate": "tool_call", "toolCallId": "u", "title": "edit", "kind": "edit",
+        "status": "in_progress", "content": diff("2"),
+    });
+    chat.told(MAIN, began.clone());
+    began["sessionUpdate"] = "tool_call_update".into();
+    began["content"] = diff("2\n3");
+    chat.told(MAIN, began);
+    assert_eq!(chat.adapter.transcript.diffed, 5);
+    chat.returns("end_turn");
+    let edited = "Edit edit: edit {Modified a +1 -1}".to_owned();
+    let last = "Edit edit: edit {Modified a +2 -1} (Unknown)".to_owned();
+    let said = "user says: go".to_owned();
+    let shown = [
+        "-- Completed".to_owned(),
+        said,
+        edited.clone(),
+        edited.clone(),
+        edited,
+        last,
+    ];
+    assert_eq!(chat.lines_shown(), shown);
+}
+
 // Subagents.
 
 /// The protocol's own way: a session of its own, and an update for how it is.

@@ -4,10 +4,12 @@
 use super::adapter::{Event, Settings};
 use super::conversation::Conversation;
 use condr_core::chat::{
-    ContextUse, Entry, EntryContent, EntryId, EntryStatus, MessageId, RequestState,
-    RunningSubagent, Sender, TodoItem, ToolCategory, Turn, TurnId, TurnOutcome,
+    ContextUse, Entry, EntryContent, EntryId, EntryStatus, MAX_CHAT_BYTES, MAX_CHAT_IMAGE_BYTES,
+    MessageId, RequestState, RunningSubagent, Sender, TodoItem, ToolCategory, Turn, TurnId,
+    TurnOutcome,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
+use std::sync::Arc;
 
 /// Who sent each message and answered each Request, which no CLI records.
 #[derive(Clone, Debug, Default)]
@@ -29,6 +31,13 @@ pub(super) struct Talk {
     pub(super) context: Option<ContextUse>,
     /// What the CLI said it uses.
     pub(super) reported: Settings,
+    /// Those of [`Event::Image`], the newest of them, by their ids.
+    images: VecDeque<(String, Arc<ToldImage>)>,
+}
+
+pub(super) struct ToldImage {
+    pub(super) mime: String,
+    pub(super) base64: String,
 }
 
 impl Talk {
@@ -43,6 +52,7 @@ impl Talk {
             todo: Vec::new(),
             context: None,
             reported: Settings::default(),
+            images: VecDeque::new(),
         }
     }
 
@@ -68,6 +78,7 @@ impl Talk {
             } => self.end_turn(&id, outcome, detail, at.or(now)),
             Event::Put(entry) => self.put(*entry, actors),
             Event::Append { id, text } => self.conversation.append(&id, &text),
+            Event::Image { id, mime, base64 } => self.keep_image(id, ToldImage { mime, base64 }),
             // The Chat's own, not the conversation's.
             Event::Ready
             | Event::Loaded
@@ -76,6 +87,27 @@ impl Talk {
             | Event::Unread(_)
             | Event::Background(_) => {}
         }
+    }
+
+    /// Keeps as many bytes of images as of Entries, the oldest going first.
+    fn keep_image(&mut self, id: String, image: ToldImage) {
+        self.images.retain(|(kept, _)| *kept != id);
+        if image.base64.len() / 4 * 3 > MAX_CHAT_IMAGE_BYTES {
+            return;
+        }
+        self.images.push_back((id, Arc::new(image)));
+        let size = |(_, image): &(String, Arc<ToldImage>)| image.base64.len();
+        let mut bytes: usize = self.images.iter().map(size).sum();
+        while bytes > MAX_CHAT_BYTES
+            && let Some(oldest) = self.images.pop_front()
+        {
+            bytes -= size(&oldest);
+        }
+    }
+
+    pub(super) fn image(&self, id: &str) -> Option<Arc<ToldImage>> {
+        let mut images = self.images.iter();
+        images.find_map(|(kept, image)| (kept == id).then(|| Arc::clone(image)))
     }
 
     fn begin_turn(
@@ -222,4 +254,32 @@ pub(super) fn merge(settings: &mut Settings, newer: Settings) {
 /// The Entry of a message the Chat sent.
 pub(super) fn message_entry(id: MessageId) -> EntryId {
     EntryId::new(id.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_newest_images_are_kept_and_none_that_is_too_large() {
+        let mut talk = Talk::new(1);
+        // Three of these fit.
+        let third = MAX_CHAT_BYTES / 3;
+        let huge = MAX_CHAT_IMAGE_BYTES / 3 * 4 + 8;
+        let told = [("huge", huge), ("a", third), ("b", third), ("a", third)];
+        for (id, length) in told.into_iter().chain([("c", third), ("d", third)]) {
+            let event = Event::Image {
+                id: id.to_owned(),
+                mime: "image/png".to_owned(),
+                base64: "A".repeat(length),
+            };
+            talk.apply(event, &Actors::default(), None);
+        }
+        let kept = |id: &&str| talk.image(id).is_some();
+        let kept: Vec<_> = ["huge", "a", "b", "c", "d"]
+            .into_iter()
+            .filter(kept)
+            .collect();
+        assert_eq!(kept, ["a", "c", "d"]);
+    }
 }

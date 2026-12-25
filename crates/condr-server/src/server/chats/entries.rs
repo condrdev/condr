@@ -48,13 +48,24 @@ impl Place {
         let text = text.into();
         self.entry(
             id,
-            summary_line(&text),
+            marker_summary(kind, &text),
             EntryContent::Marker(Marker {
                 kind,
                 text,
                 by: None,
             }),
         )
+    }
+}
+
+/// What says a marker in a line, for a Client that knows it by nothing else.
+pub(super) fn marker_summary(kind: MarkerKind, text: &str) -> String {
+    match kind {
+        _ if !text.is_empty() => summary_line(text),
+        MarkerKind::Compacted => "Compacted".to_owned(),
+        MarkerKind::Interrupted => "Interrupted".to_owned(),
+        MarkerKind::FolderTrusted => "Folder trusted".to_owned(),
+        _ => String::new(),
     }
 }
 
@@ -93,6 +104,23 @@ pub(super) fn diff(
 
 pub(super) fn text<'a>(value: &'a Value, key: &str) -> &'a str {
     value[key].as_str().unwrap_or_default()
+}
+
+/// What a JSON-RPC error says, whose own message is often only "Internal error".
+pub(super) fn said(error: &Value) -> String {
+    let message = text(error, "message");
+    let data = &error["data"];
+    let more = ["details", "detail", "message"]
+        .iter()
+        .find_map(|key| data[*key].as_str());
+    match data.as_str().or(more) {
+        Some(more) if message == "Internal error" || message.is_empty() => more.to_owned(),
+        Some(more) if !more.contains(message) && !message.contains(more) => {
+            format!("{message}: {more}")
+        }
+        Some(more) if more.len() > message.len() => more.to_owned(),
+        _ => message.to_owned(),
+    }
 }
 
 pub(super) fn now() -> u64 {

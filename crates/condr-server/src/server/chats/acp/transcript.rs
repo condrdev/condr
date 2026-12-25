@@ -25,11 +25,7 @@ pub(super) struct Transcript {
     pub(super) session: Option<String>,
     /// It is told again, not happening.
     loading: bool,
-    /// What the ids begin with that no CLI gives. Those of a conversation told again are the
-    /// same each time, which finds an image again.
-    // shortcut: a CLI that leaves out messages it compacted, as Oh My Pi does, moves them, and
-    // an image shown before that is not found or another; count per message id once every
-    // Agent keeps one.
+    /// What the ids begin with that no CLI gives.
     ids: String,
     last_id: u64,
     /// When the update at hand was made, where that is told, and the one before it.
@@ -47,9 +43,9 @@ pub(super) struct Transcript {
     calls: Vec<Call>,
     /// The ids of every call so far. Some models number theirs anew in each answer.
     called: HashSet<String>,
-    /// The image looked for, by its id, and its content.
-    pub(super) wanted: Option<String>,
-    pub(super) found: Option<Value>,
+    /// How often diffs were computed.
+    #[cfg(test)]
+    pub(super) diffed: usize,
 }
 
 struct Turn {
@@ -90,6 +86,7 @@ struct Child {
 /// [`Transcript::children`].
 pub(super) type Lane = Option<usize>;
 
+/// A call that is not over, or a subagent's, who may be heard of long after.
 struct Call {
     /// All its updates in one.
     said: Value,
@@ -118,15 +115,14 @@ impl Transcript {
             children: Vec::new(),
             calls: Vec::new(),
             called: HashSet::new(),
-            wanted: None,
-            found: None,
+            #[cfg(test)]
+            diffed: 0,
         }
     }
 
     /// The conversation is told again from its beginning, until [`Self::loaded`].
     pub(super) fn load(&mut self) {
         self.loading = true;
-        self.ids = "load".to_owned();
     }
 
     pub(super) fn loaded(&mut self, out: &mut Output) {
@@ -135,7 +131,6 @@ impl Transcript {
         self.at = None;
         self.children.clear();
         self.loading = false;
-        self.ids = uuid::Uuid::new_v4().to_string();
         self.calls.clear();
     }
 
@@ -328,7 +323,9 @@ impl Transcript {
             }
             "tool_call" | "tool_call_update" => {
                 let lane = self.lane(params, update, out);
-                self.tool(lane, update, kind == "tool_call", out);
+                if let Some(index) = self.tool(lane, update, kind == "tool_call", out) {
+                    self.let_go(index);
+                }
             }
             "plan" => {
                 let lane = self.lane(params, update, out);
@@ -476,7 +473,7 @@ impl Transcript {
             let parts = user.content.iter().map(|content| {
                 if content["type"] == "image" {
                     images += 1;
-                    return MessagePart::Image(self.image(&id, images - 1, content));
+                    return MessagePart::Image(image(&id, images - 1, content, out));
                 }
                 let file = Url::parse(text(content, "uri"))
                     .ok()
@@ -508,14 +505,6 @@ impl Transcript {
             out.event(Event::Put(Box::new(entry)));
         }
         self.at = now;
-    }
-
-    fn image(&mut self, entry: &EntryId, index: usize, content: &Value) -> ChatImage {
-        let image = tools::image(entry, index, content);
-        if self.wanted.as_ref() == Some(&image.id) {
-            self.found = Some(content.clone());
-        }
-        image
     }
 
     fn growing(&mut self, lane: Lane) -> &mut Option<Growing> {
@@ -602,10 +591,7 @@ impl Transcript {
     pub(super) fn mark(&mut self, lane: Lane, kind: MarkerKind, text: String, out: &mut Output) {
         self.close(lane, out);
         let id = self.id();
-        let mut marker = self.place(lane).marker(id, kind, text);
-        if kind == MarkerKind::Compacted {
-            marker.summary = "Compacted".to_owned();
-        }
+        let marker = self.place(lane).marker(id, kind, text);
         out.event(Event::Put(Box::new(marker)));
     }
 
@@ -682,16 +668,16 @@ impl Transcript {
             !(new && finished)
         });
         if let Some(index) = known {
-            tools::merge(&mut self.calls[index].said, update);
+            let changed = tools::merge(&mut self.calls[index].said, update);
             // The Chat closed it with its Turn, so only its end is news.
             let over = lane.is_none() && self.turn.is_none();
             if !over || tools::status(&self.calls[index].said) != EntryStatus::Running {
-                self.show(index, out);
+                self.show(index, changed, out);
             }
             return Some(index);
         }
         if !new && self.called.contains(id) {
-            tracing::debug!("an Agent told of a tool call of an earlier Turn");
+            tracing::debug!("an Agent told of a tool call that is over");
             return None;
         }
         self.begins(lane, out);
@@ -712,16 +698,48 @@ impl Transcript {
         };
         let entry = self.place(lane).entry(id, String::new(), content);
         self.calls.push(Call { said, lane, entry });
-        self.show(self.calls.len() - 1, out);
+        self.show(self.calls.len() - 1, true, out);
         self.calls.len() - 1
     }
 
-    /// Shows the call as it is now, if that changed.
-    fn show(&mut self, index: usize, out: &mut Output) {
+    /// Lets go of a call nothing more comes of: what it said may be long, and its Entry is the
+    /// Chat's.
+    fn let_go(&mut self, index: usize) {
+        let said = &self.calls[index].said;
+        let over = matches!(
+            tools::status(said),
+            EntryStatus::Completed | EntryStatus::Failed
+        );
+        if over && !tools::is_subagent(&self.spec, said) {
+            self.calls.remove(index);
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn calls_held(&self) -> usize {
+        self.calls.len()
+    }
+
+    /// Shows the call as it is now, if that changed. Its diffs and images are only read again
+    /// when what they come from `changed`.
+    fn show(&mut self, index: usize, changed: bool, out: &mut Output) {
         let now = self.time();
         let call = &self.calls[index];
         let old = &call.entry;
-        let tool = tools::call(&self.spec, &old.id, &call.said, &self.directories);
+        let diffs = match &old.content {
+            EntryContent::Tool(tool) if !changed => tool.diffs.clone(),
+            _ => {
+                #[cfg(test)]
+                {
+                    self.diffed += 1;
+                }
+                for (index, content) in tools::images(&call.said).enumerate() {
+                    image(&old.id, index, content, out);
+                }
+                tools::diffs(&self.spec, &call.said, &self.directories)
+            }
+        };
+        let tool = tools::call(&self.spec, &old.id, &call.said, diffs, &self.directories);
         let works = |child: &Child| child.active && child.is_of(call);
         let status = if self.children.iter().any(works) {
             // A call that only started it is over at once.
@@ -748,12 +766,6 @@ impl Transcript {
         let more = more_output(old, &entry).map(str::to_owned);
         let id = entry.id.clone();
         self.calls[index].entry = entry.clone();
-        if self.wanted.is_some() {
-            let images: Vec<_> = tools::images(&self.calls[index].said).cloned().collect();
-            for (index, content) in images.iter().enumerate() {
-                self.image(&id, index, content);
-            }
-        }
         out.event(match more {
             Some(text) => Event::Append { id, text },
             None => Event::Put(Box::new(entry)),
@@ -766,7 +778,8 @@ impl Transcript {
             Some(index) => self.calls[index].entry.clone(),
             None => {
                 let id = EntryId::new(text(said, "toolCallId"));
-                let tool = tools::call(&self.spec, &id, said, &self.directories);
+                let diffs = tools::diffs(&self.spec, said, &self.directories);
+                let tool = tools::call(&self.spec, &id, said, diffs, &self.directories);
                 let summary = summary_line(&tool.title);
                 self.place(lane)
                     .entry(id.as_str(), summary, EntryContent::Tool(tool))
@@ -826,7 +839,7 @@ impl Transcript {
                     _ => "unknown",
                 };
                 self.calls[index].said["status"] = word.into();
-                self.show(index, out);
+                self.show(index, false, out);
             }
         }
     }
@@ -873,7 +886,7 @@ impl Transcript {
             child.is_of(call)
         });
         if let Some(call) = call.next().map(|(call, _)| call) {
-            self.show(call, out);
+            self.show(call, false, out);
         }
         index
     }
@@ -907,6 +920,17 @@ impl Child {
     fn is_of(&self, call: &Call) -> bool {
         self.call.parent.as_ref() == Some(&call.entry.id)
     }
+}
+
+/// The `index`th image of the Entry `entry`, whose content the Chat is to keep.
+fn image(entry: &EntryId, index: usize, content: &Value, out: &mut Output) -> ChatImage {
+    let image = tools::image(entry, index, content);
+    out.event(Event::Image {
+        id: image.id.clone(),
+        mime: image.mime.clone(),
+        base64: text(content, "data").to_owned(),
+    });
+    image
 }
 
 /// What `new` adds to the output of `old` when nothing else of it changed: some CLIs tell all

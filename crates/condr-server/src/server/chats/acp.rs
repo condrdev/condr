@@ -21,7 +21,7 @@ use self::transcript::Transcript;
 use super::adapter::{
     Adapter, Event, Message, Output, Part, Past, Protocol, RecordRead, Settings, Start, StartFrom,
 };
-use super::entries::text;
+use super::entries::{said, text};
 use super::one_off::Runs;
 use condr_core::chat::{
     ChatProblem, ChatProblemKind, ContextUse, EntryContent, EntryId, EntryStatus, MarkerKind,
@@ -74,14 +74,16 @@ impl Protocol for AcpSpec {
         past::conversations(self, &Runs::default(), folder)
     }
 
+    /// The Chat has them, as [`Event::Image`]: only a second process on the conversation
+    /// could tell them again.
     fn image(
         &self,
-        directory: &Path,
-        session_id: &str,
-        entry: &EntryId,
-        index: usize,
+        _directory: &Path,
+        _session_id: &str,
+        _entry: &EntryId,
+        _index: usize,
     ) -> io::Result<Option<(String, Vec<u8>)>> {
-        past::image(self, &Runs::default(), directory, session_id, entry, index)
+        Ok(None)
     }
 
     fn adapter(&self, spec: &'static AgentSpec, start: Start) -> Box<dyn Adapter> {
@@ -773,22 +775,5 @@ fn stopped(reason: &str) -> (TurnOutcome, Option<String>) {
             (TurnOutcome::Failed, Some(reason.to_owned()))
         }
         _ => (TurnOutcome::Unknown, Some(reason.to_owned())),
-    }
-}
-
-/// What a JSON-RPC error says, whose own message is often only "Internal error".
-fn said(error: &Value) -> String {
-    let message = text(error, "message");
-    let data = &error["data"];
-    let more = ["details", "detail", "message"]
-        .iter()
-        .find_map(|key| data[*key].as_str());
-    match data.as_str().or(more) {
-        Some(more) if message == "Internal error" || message.is_empty() => more.to_owned(),
-        Some(more) if !more.contains(message) && !message.contains(more) => {
-            format!("{message}: {more}")
-        }
-        Some(more) if more.len() > message.len() => more.to_owned(),
-        _ => message.to_owned(),
     }
 }

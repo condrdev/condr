@@ -2,7 +2,7 @@
 //! a Chat asks of the process.
 
 use super::*;
-use condr_core::chat::{MarkerKind, QuestionFormat, RuleReach, TurnId};
+use condr_core::chat::{MarkerKind, MessageId, QuestionFormat, RuleReach, TurnId};
 use relative_path::RelativePathBuf;
 
 fn stream(event: Value) -> Value {
@@ -489,7 +489,7 @@ fn a_tool_call_shows_before_its_arguments_are_whole() {
 fn a_steered_message_an_interrupt_dropped_is_undelivered() {
     let mut live = running();
     let steered = Message {
-        id: condr_core::chat::MessageId::from_u128(2),
+        id: MessageId::from_u128(2),
         parts: vec![Part::Text("and this".to_owned())],
         literal: false,
     };
@@ -511,7 +511,7 @@ fn a_steered_message_an_interrupt_dropped_is_undelivered() {
     // The first was read, so it was delivered.
     live.says(lifecycle(1, "cancelled"));
     live.state("idle");
-    assert_eq!(live.chat.undelivered, [second]);
+    assert_eq!(live.chat.undelivered, [MessageId::from_u128(2)]);
     let turn = live.chat.conversation.turns().last().unwrap();
     assert_eq!(turn.outcome, TurnOutcome::Interrupted);
 }
@@ -521,7 +521,7 @@ fn a_steered_message_not_read_when_it_goes_idle_begins_the_next_turn() {
     let mut live = running();
     for (id, text) in [(2, "in time"), (3, "too late")] {
         let steered = Message {
-            id: condr_core::chat::MessageId::from_u128(id),
+            id: MessageId::from_u128(id),
             parts: vec![Part::Text(text.to_owned())],
             literal: false,
         };
@@ -530,11 +530,11 @@ fn a_steered_message_not_read_when_it_goes_idle_begins_the_next_turn() {
     live.says(lifecycle(2, "started"));
     live.says(json!({"type": "result", "is_error": false, "terminal_reason": "completed"}));
     live.state("idle");
-    let third = uuid::Uuid::from_u128(3).to_string();
-    assert_eq!(live.chat.unread, std::slice::from_ref(&third));
+    let third = MessageId::from_u128(3);
+    assert_eq!(live.chat.unread, [third]);
     live.state("running");
     let turn = live.chat.conversation.turns().last().unwrap();
-    assert_eq!(turn.id, TurnId::new(third));
+    assert_eq!(turn.id, TurnId::new(third.to_string()));
 }
 
 #[test]
@@ -582,7 +582,7 @@ fn how_a_message_is_written() {
     };
     let line = live.sends_message(
         Message {
-            id: condr_core::chat::MessageId::from_u128(1),
+            id: MessageId::from_u128(1),
             parts: vec![
                 Part::Text("Compare".to_owned()),
                 file("src/main.rs", false),
@@ -743,7 +743,7 @@ fn the_model_is_named_as_it_was_chosen() {
         };
         let mut live = Live::ready_with(settings, models);
         live.answers("get_settings", json!({"applied": {"model": model}}));
-        live.chat.settings.model.unwrap()
+        live.chat.settings.model.clone().unwrap()
     };
     assert_eq!(used(Some("opus"), "claude-opus-5-6"), "opus");
     assert_eq!(used(None, "claude-opus-5-6"), "default");
@@ -857,7 +857,7 @@ fn why_a_process_ended() {
             json!({"type": "result", "is_error": true, "startup_failure_reason": reason,
             "errors": ["It did not start."]}),
         );
-        let problem = live.chat.problem.expect("a problem");
+        let problem = live.chat.problem.clone().expect("a problem");
         assert_eq!(
             (problem.kind, problem.message.as_str()),
             (kind, "It did not start.")

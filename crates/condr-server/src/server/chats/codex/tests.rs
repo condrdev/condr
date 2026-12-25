@@ -177,6 +177,10 @@ impl Chat {
         let mut out = Output::default();
         act(&mut self.adapter, &mut out);
         for event in out.events {
+            if let Event::Background(tasks) = &event {
+                let own = self.turn.is_none() || tasks.is_empty();
+                assert!(own, "what runs in a Turn is the Turn's");
+            }
             self.keep(event);
         }
         for line in out.lines {

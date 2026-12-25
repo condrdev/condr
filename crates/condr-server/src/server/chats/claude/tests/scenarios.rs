@@ -539,7 +539,7 @@ fn a_quota_used_up() {
 fn no_sign_in() {
     let live = replay("signed-out");
     assert!(!live.chat.ready);
-    let problem = live.chat.problem.expect("a problem");
+    let problem = live.chat.problem.clone().expect("a problem");
     assert_eq!(problem.kind, ChatProblemKind::NotSignedIn);
     // One that was signed in until then.
     let back = recorded("signed-out", SESSION);
@@ -619,7 +619,7 @@ fn a_command_cut_off_by_the_end_of_its_process() {
 fn a_conversation_that_is_gone() {
     let live = replay("gone");
     assert!(!live.chat.ready);
-    let problem = live.chat.problem.expect("a problem");
+    let problem = live.chat.problem.clone().expect("a problem");
     assert_eq!(problem.kind, ChatProblemKind::ConversationGone);
     assert!(problem.message.contains("No conversation found"));
     let read = Folder::new()

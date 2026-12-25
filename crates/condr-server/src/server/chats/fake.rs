@@ -216,6 +216,11 @@ impl Adapter for FakeAdapter {
                     false => EntryStatus::Running,
                 },
             )),
+            "image" => Event::Image {
+                id: text("id"),
+                mime: "image/png".into(),
+                base64: text("data"),
+            },
             "undelivered" => Event::Undelivered(message().unwrap()),
             "unread" => Event::Unread(message().unwrap()),
             "background" => {

@@ -1,14 +1,17 @@
 //! What a tool call over ACP does and shows (ADR 0115).
 
 use crate::server::chats::entries::{diff, shown_path, text};
-use condr_core::chat::{ChatImage, EntryId, EntryStatus, ToolCall, ToolCategory, summary_line};
+use condr_core::chat::{
+    ChatImage, EntryId, EntryStatus, ToolCall, ToolCategory, ToolDiff, summary_line,
+};
 use condr_core::{AcpSpec, DiffHunk, GitChangeStatus, text_hunks};
 use serde_json::Value;
 use std::path::PathBuf;
 
 /// Adds what an update says to the call it is of: a field it leaves out stays as it was, and
-/// so does each of an Agent's own notes.
-pub(super) fn merge(call: &mut Value, update: &Value) {
+/// so does each of an Agent's own notes. Says whether its diffs and images may be others.
+pub(super) fn merge(call: &mut Value, update: &Value) -> bool {
+    let mut changed = false;
     for (key, value) in update.as_object().into_iter().flatten() {
         match (key.as_str(), value) {
             ("sessionUpdate", _) | (_, Value::Null) => {}
@@ -17,9 +20,13 @@ pub(super) fn merge(call: &mut Value, update: &Value) {
                     call["_meta"][key] = note.clone();
                 }
             }
-            _ => call[key] = value.clone(),
+            (name, _) => {
+                changed |= matches!(name, "content" | "kind") && call[name] != *value;
+                call[key] = value.clone();
+            }
         }
     }
+    changed
 }
 
 /// `None` when it does not say: one without a status has not begun.
@@ -46,11 +53,35 @@ fn name<'a>(spec: &AcpSpec, call: &'a Value) -> &'a str {
     named.unwrap_or("tool")
 }
 
-/// The call as it is shown, for the Entry `id`.
+/// What the call changes in files.
+pub(super) fn diffs(spec: &AcpSpec, call: &Value, directories: &[PathBuf]) -> Vec<ToolDiff> {
+    let content = call["content"].as_array().into_iter().flatten();
+    content
+        .filter(|item| item["type"] == "diff")
+        .map(|item| {
+            let (old, new) = (text(item, "oldText"), text(item, "newText"));
+            let status = if old.is_empty() {
+                GitChangeStatus::Added
+            } else if new.is_empty() && call["kind"] == "delete" {
+                GitChangeStatus::Deleted
+            } else {
+                GitChangeStatus::Modified
+            };
+            let line = spec
+                .extensions
+                .and_then(|own| item.pointer(own.diff_line)?.as_u64());
+            let hunks = from_line(line.unwrap_or(1), text_hunks(old, new));
+            diff(text(item, "path"), status, hunks, directories)
+        })
+        .collect()
+}
+
+/// The call as it is shown, for the Entry `id`, with its [`diffs`].
 pub(super) fn call(
     spec: &AcpSpec,
     id: &EntryId,
     call: &Value,
+    diffs: Vec<ToolDiff>,
     directories: &[PathBuf],
 ) -> ToolCall {
     let name = name(spec, call);
@@ -81,23 +112,6 @@ pub(super) fn call(
         .or(call["title"].as_str().filter(|title| *title != name))
         .or(place.as_deref())
         .map_or_else(|| name.to_owned(), summary_line);
-
-    let diffs: Vec<_> = content()
-        .filter(|item| item["type"] == "diff")
-        .map(|item| {
-            let (old, new) = (text(item, "oldText"), text(item, "newText"));
-            let status = match category {
-                _ if old.is_empty() => GitChangeStatus::Added,
-                _ if new.is_empty() && call["kind"] == "delete" => GitChangeStatus::Deleted,
-                _ => GitChangeStatus::Modified,
-            };
-            let line = spec
-                .extensions
-                .and_then(|own| item.pointer(own.diff_line)?.as_u64());
-            let hunks = from_line(line.unwrap_or(1), text_hunks(old, new));
-            diff(text(item, "path"), status, hunks, directories)
-        })
-        .collect();
 
     let finished = status(call) != EntryStatus::Running;
     let exit_code = call

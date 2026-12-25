@@ -98,7 +98,7 @@ pub(in crate::server) fn read(
         let index: usize = index.parse().ok()?;
         Some((EntryId::new(entry), index))
     });
-    let (path, recorded) = {
+    let (path, told, recorded) = {
         let state = state.lock().or_abort();
         let chat = state.chats.chat(pane).ok_or_else(not_found)?;
         let staged = match &entry {
@@ -111,7 +111,7 @@ pub(in crate::server) fn read(
             let protocol = state.chats.protocol(chat.agent());
             (protocol, chat.directory().to_owned(), session, entry, index)
         });
-        (path, recorded)
+        (path, chat.talk.image(id), recorded)
     };
     if let Some(path) = path {
         match fs::read(&path) {
@@ -123,6 +123,10 @@ pub(in crate::server) fn read(
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(error),
         }
+    }
+    if let Some(told) = told {
+        let bytes = base64::prelude::BASE64_STANDARD.decode(&told.base64);
+        return Ok(Some((told.mime.clone(), bytes.map_err(io::Error::other)?)));
     }
     match recorded {
         Some((Some(protocol), directory, session, entry, index)) => {

@@ -8,6 +8,7 @@ mod queue;
 use super::adapter::{
     Adapter, Event, Message, Output, Part, RecordRead, Settings, Start, StartFrom,
 };
+use super::entries::marker_summary;
 use super::requests;
 use super::stored::{MessageRow, MessageState, TurnRow};
 use super::talk::{Actors, Talk, merge, message_entry};
@@ -1369,7 +1370,7 @@ impl Chat {
     /// Says in the conversation who did it, which the user in an app knows already.
     fn say(&mut self, kind: MarkerKind, text: &str, by: Sender) {
         if !by.is_user_in_app() {
-            self.put_marker(kind, text, text, Some(by));
+            self.put_marker(kind, text, &marker_summary(kind, text), Some(by));
         }
     }
 

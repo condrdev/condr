@@ -21,12 +21,12 @@ pub(super) fn conversations(codex: &Codex, folder: Option<&Path>) -> Result<Vec<
     // read and those below picked here.
     let wanted = below(folder);
     let mut found = Vec::new();
-    let mut process = Process::start(codex)?;
+    let mut process = start(codex)?;
     // Without the empty list Codex leaves out what other providers than today's answered.
     let params = json!({
         "sortKey": "updated_at", "sortDirection": "desc", "archived": false, "modelProviders": [],
     });
-    process.pages("thread/list", params, |thread| {
+    pages(&mut process, "thread/list", params, |thread| {
         let thread: Thread = wire::read(thread);
         let folder = PathBuf::from(&thread.cwd);
         let title = thread.name.filter(|name| !name.trim().is_empty());
@@ -60,7 +60,7 @@ pub(super) fn image(
     entry: &EntryId,
     index: usize,
 ) -> io::Result<Option<(String, Vec<u8>)>> {
-    let mut process = Process::start(codex).map_err(io::Error::other)?;
+    let mut process = start(codex).map_err(io::Error::other)?;
     let mut found = None;
     // Then the subagents', whose Entries are in the same Chat.
     let mut threads = vec![thread.to_owned()];
@@ -81,17 +81,18 @@ pub(super) fn image(
             found = items::images(&item).into_iter().nth(index);
             false
         };
-        let read = process.pages("thread/items/list", history::by_item(&thread), |item| {
+        let by_item = history::by_item(&thread);
+        let read = pages(&mut process, "thread/items/list", by_item, |item| {
             look(wire::read::<HistoryItem>(item).item)
         });
         // An older conversation has only Turns with their items.
         if read.is_err() {
-            process
-                .pages("thread/turns/list", history::by_turn(&thread), |turn| {
-                    let turn: Turn = wire::read(turn);
-                    turn.items.into_iter().all(&mut look)
-                })
-                .map_err(io::Error::other)?;
+            let by_turn = history::by_turn(&thread);
+            pages(&mut process, "thread/turns/list", by_turn, |turn| {
+                let turn: Turn = wire::read(turn);
+                turn.items.into_iter().all(&mut look)
+            })
+            .map_err(io::Error::other)?;
         }
     }
     let Some((image, source)) = found else {
@@ -117,72 +118,51 @@ pub(super) fn is_held(codex: &Codex, thread: &str) -> bool {
         return false;
     }
     let params = json!({ "threadId": thread, "excludeTurns": true });
-    let Ok(mut process) = Process::start(codex) else {
+    let Ok(mut process) = start(codex) else {
         return false;
     };
     let resumed = process.call("thread/resume", params);
     resumed.is_err_and(|error| error.contains(HELD))
 }
 
-struct Process {
-    one_off: OneOff,
-    last_id: u64,
+/// A process that has shaken hands.
+fn start(codex: &Codex) -> Result<OneOff, String> {
+    let mut process = OneOff::start(AgentKind::Codex, &codex.0, json!({}))?;
+    process.call(
+        "initialize",
+        json!({
+            "clientInfo": {
+                "name": "condr",
+                "title": "Condr",
+                "version": env!("CARGO_PKG_VERSION"),
+            },
+            "capabilities": {
+                "experimentalApi": true,
+                "optOutNotificationMethods": NOT_READ,
+            },
+        }),
+    )?;
+    process.write(&json!({ "method": "initialized" }))?;
+    Ok(process)
 }
 
-impl Process {
-    fn start(codex: &Codex) -> Result<Self, String> {
-        let mut process = Self {
-            one_off: OneOff::start(AgentKind::Codex, &codex.0)?,
-            last_id: 0,
-        };
-        process.call(
-            "initialize",
-            json!({
-                "clientInfo": {
-                    "name": "condr",
-                    "title": "Condr",
-                    "version": env!("CARGO_PKG_VERSION"),
-                },
-                "capabilities": {
-                    "experimentalApi": true,
-                    "optOutNotificationMethods": NOT_READ,
-                },
-            }),
-        )?;
-        process.one_off.write(&json!({ "method": "initialized" }))?;
-        Ok(process)
-    }
-
-    fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
-        self.last_id += 1;
-        let id = self.last_id;
-        self.one_off
-            .write(&json!({ "id": id, "method": method, "params": params }))?;
-        let mut line = self.one_off.answer(id, method, |_| false)?;
-        match line.get("error") {
-            Some(error) => Err(error["message"].as_str().unwrap_or(method).to_owned()),
-            None => Ok(line["result"].take()),
+/// Every entry of a list, until `each` has had enough.
+fn pages(
+    process: &mut OneOff,
+    method: &str,
+    mut params: Value,
+    mut each: impl FnMut(Value) -> bool,
+) -> Result<(), String> {
+    params["limit"] = json!(history::PAGE);
+    loop {
+        let page: Page = wire::read(process.call(method, params.clone())?);
+        let more = !page.data.is_empty();
+        if !page.data.into_iter().all(&mut each) {
+            return Ok(());
         }
-    }
-
-    /// Every entry of a list, until `each` has had enough.
-    fn pages(
-        &mut self,
-        method: &str,
-        mut params: Value,
-        mut each: impl FnMut(Value) -> bool,
-    ) -> Result<(), String> {
-        params["limit"] = json!(history::PAGE);
-        loop {
-            let page: Page = wire::read(self.call(method, params.clone())?);
-            let more = !page.data.is_empty();
-            if !page.data.into_iter().all(&mut each) {
-                return Ok(());
-            }
-            match page.next_cursor.filter(|_| more) {
-                Some(cursor) => params["cursor"] = json!(cursor),
-                None => return Ok(()),
-            }
+        match page.next_cursor.filter(|_| more) {
+            Some(cursor) => params["cursor"] = json!(cursor),
+            None => return Ok(()),
         }
     }
 }

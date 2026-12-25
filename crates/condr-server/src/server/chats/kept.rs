@@ -24,6 +24,7 @@ pub(super) struct Kept {
     pub context: Option<ContextUse>,
     pub todo: Vec<TodoItem>,
     pub undelivered: Vec<MessageId>,
+    pub unread: Vec<MessageId>,
     /// Those sent into the Turn under way, and into Turns that are over.
     steered: Vec<MessageId>,
     taken: Vec<MessageId>,
@@ -46,6 +47,7 @@ impl Kept {
             context: None,
             todo: Vec::new(),
             undelivered: Vec::new(),
+            unread: Vec::new(),
             steered: Vec::new(),
             taken: Vec::new(),
             turn: None,
@@ -115,12 +117,12 @@ impl Kept {
                 assert!(!gone, "its Turn's end said that the Agent had it");
                 self.undelivered.push(message);
             }
-            Event::Unread(_) => panic!("only Claude Code goes on with what it has not read"),
-            Event::Background(tasks) => {
-                let own = self.turn.is_none() || tasks.is_empty();
-                assert!(own, "what runs in a Turn is the Turn's");
-                self.background = tasks;
+            Event::Image { .. } => {}
+            Event::Unread(message) => {
+                assert!(self.turn.is_some(), "it comes before the Turn's end");
+                self.unread.push(message);
             }
+            Event::Background(tasks) => self.background = tasks,
         }
     }
 

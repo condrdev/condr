@@ -1,6 +1,7 @@
 //! A process of its own for what an Agent's CLI tells only while it runs, its conversations
 //! above all, without a Chat being open (ADR 0115): it is asked, answers and ends.
 
+use super::entries::said;
 use super::process::{GRACE, read_lines};
 use condr_core::{AgentKind, ProcessTree, agent_discovery, real_path};
 use serde_json::Value;
@@ -23,6 +24,9 @@ pub(super) struct Runs {
 
 pub(super) struct OneOff {
     name: &'static str,
+    /// What each request of its protocol has beside the request's own.
+    frame: Value,
+    last_id: u64,
     tree: ProcessTree,
     /// Its lines, those that came together as one step.
     steps: mpsc::Receiver<Vec<Value>>,
@@ -31,7 +35,7 @@ pub(super) struct OneOff {
 }
 
 impl OneOff {
-    pub(super) fn start(agent: AgentKind, runs: &Runs) -> Result<Self, String> {
+    pub(super) fn start(agent: AgentKind, runs: &Runs, frame: Value) -> Result<Self, String> {
         let name = agent.spec().executable;
         let executable = match &runs.executable {
             Some(executable) => executable.clone(),
@@ -64,6 +68,8 @@ impl OneOff {
         });
         Ok(Self {
             name,
+            frame,
+            last_id: 0,
             tree,
             steps,
             lines: Vec::new().into_iter(),
@@ -77,18 +83,19 @@ impl OneOff {
         writeln!(stdin, "{line}").map_err(|error| format!("cannot write to {name}: {error}"))
     }
 
-    /// The line that answers the request `id`, of `method`. `other` takes each before it, and
-    /// says whether that was part of the answer, which gives the rest its time again.
-    pub(super) fn answer(
-        &mut self,
-        id: u64,
-        method: &str,
-        mut other: impl FnMut(Value) -> bool,
-    ) -> Result<Value, String> {
+    /// Asks, and gives the result, or what the error says. What it writes before that is no
+    /// answer to anything.
+    pub(super) fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
+        self.last_id += 1;
+        let mut request = self.frame.clone();
+        request["id"] = self.last_id.into();
+        request["method"] = method.into();
+        request["params"] = params;
+        self.write(&request)?;
         let name = self.name;
-        let mut deadline = Instant::now() + ANSWER;
+        let deadline = Instant::now() + ANSWER;
         loop {
-            let Some(line) = self.lines.next() else {
+            let Some(mut line) = self.lines.next() else {
                 let left = deadline.saturating_duration_since(Instant::now());
                 let step = self.steps.recv_timeout(left).map_err(|error| match error {
                     mpsc::RecvTimeoutError::Timeout => format!("{name} did not answer {method}"),
@@ -97,11 +104,11 @@ impl OneOff {
                 self.lines = step.into_iter();
                 continue;
             };
-            if line["id"] == id && line.get("method").is_none() {
-                return Ok(line);
-            }
-            if other(line) {
-                deadline = Instant::now() + ANSWER;
+            if line["id"] == self.last_id && line.get("method").is_none() {
+                return match line.get("error") {
+                    Some(error) => Err(said(error)),
+                    None => Ok(line["result"].take()),
+                };
             }
         }
     }

@@ -1,6 +1,7 @@
 //! What one of Codex's items says, as an Entry's content (ADR 0115).
 
 use super::wire::{Block, Change, CommandItem, Input, Item, Kind};
+use crate::server::chats::entries::marker_summary;
 use condr_core::chat::{
     ChatImage, EntryContent, EntryId, EntryStatus, Marker, MarkerKind, MessageId, MessagePart,
     ToolCall, ToolCategory, ToolDiff, UserMessage, diff_stat, parse_unified_diff, plain_text,
@@ -235,10 +236,7 @@ pub(super) fn marker(item: &Item) -> Option<(EntryContent, String)> {
         ),
         _ => return None,
     };
-    let summary = match kind {
-        MarkerKind::Compacted => "Compacted".to_owned(),
-        _ => summary_line(&text),
-    };
+    let summary = marker_summary(kind, &text);
     Some((
         EntryContent::Marker(Marker {
             kind,

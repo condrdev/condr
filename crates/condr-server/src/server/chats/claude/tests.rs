@@ -11,13 +11,13 @@ use super::{Claude, config::Home};
 use crate::server::chats::adapter::{
     self, Adapter, Event, Message, Output, Part, Protocol as _, RecordRead, Settings, Start,
 };
-use crate::server::chats::conversation::Conversation;
 use crate::server::chats::entries::{Place, text};
+use crate::server::chats::kept::Kept;
 use condr_core::AgentKind;
 use condr_core::chat::{
-    ChatOffer, ChatProblem, ChatProblemKind, ContextUse, Entry, EntryContent, EntryId, EntryStatus,
-    MessagePart, OptionMeaning, RequestAnswer, RequestKind, RequestOutcome, RequestState, TodoItem,
-    TodoStatus, ToolDiff, Turn, TurnOutcome,
+    ChatProblemKind, Entry, EntryContent, EntryId, EntryStatus, MessagePart, OptionMeaning,
+    RequestAnswer, RequestKind, RequestOutcome, RequestState, TodoItem, TodoStatus, ToolDiff, Turn,
+    TurnOutcome,
 };
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
@@ -67,86 +67,24 @@ impl Drop for Folder {
     }
 }
 
-/// What a Server would hold of a Chat, given what the adapter says.
-struct Chat {
-    conversation: Conversation,
-    offer: ChatOffer,
-    settings: Settings,
-    context: Option<ContextUse>,
-    todo: Vec<TodoItem>,
-    title: Option<String>,
-    session: Option<String>,
-    problem: Option<ChatProblem>,
-    ready: bool,
-    undelivered: Vec<String>,
-    unread: Vec<String>,
-    turn: bool,
+/// What a Server would hold of a Chat, given what the adapter says, in this module's words.
+struct Chat(Kept);
+
+impl std::ops::Deref for Chat {
+    type Target = Kept;
+
+    fn deref(&self) -> &Kept {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for Chat {
+    fn deref_mut(&mut self) -> &mut Kept {
+        &mut self.0
+    }
 }
 
 impl Chat {
-    fn new() -> Self {
-        Self {
-            conversation: Conversation::new(1),
-            offer: ChatOffer::default(),
-            settings: Settings::default(),
-            context: None,
-            todo: Vec::new(),
-            title: None,
-            session: None,
-            problem: None,
-            ready: false,
-            undelivered: Vec::new(),
-            unread: Vec::new(),
-            turn: false,
-        }
-    }
-
-    fn take(&mut self, event: Event) {
-        match event {
-            Event::Ready => self.ready = true,
-            Event::Loaded => panic!("the record tells the conversation"),
-            Event::Problem(problem) => self.problem = Some(problem),
-            Event::Session(session) => self.session = Some(session),
-            Event::Title(title) => self.title = Some(title),
-            Event::Offer(offer) => self.offer = offer,
-            Event::Settings(settings) => self.settings = settings,
-            Event::Context(context) => self.context = Some(context),
-            Event::Todo(todo) => self.todo = todo,
-            Event::TurnStarted { id, message, at } => {
-                assert!(!self.turn, "a Turn in a Turn");
-                self.turn = true;
-                self.conversation.put_turn(Turn {
-                    id,
-                    message,
-                    sender: None,
-                    started_at: at,
-                    ended_at: None,
-                    outcome: TurnOutcome::Running,
-                    detail: None,
-                    cut_by_restart: false,
-                });
-            }
-            Event::TurnEnded {
-                id,
-                outcome,
-                detail,
-                at,
-            } => {
-                assert!(self.turn, "the end of no Turn");
-                self.turn = false;
-                self.conversation.end_turn(&id, outcome, detail, at);
-            }
-            Event::Put(entry) => self.conversation.put(*entry),
-            Event::Append { id, text } => self.conversation.append(&id, &text),
-            Event::Undelivered(id) => self.undelivered.push(id.to_string()),
-            Event::Unread(id) => {
-                assert!(self.turn, "it comes before the Turn's end");
-                self.unread.push(id.to_string());
-            }
-            Event::Background(_) => {}
-        }
-    }
-
     fn entry(&self, id: &str) -> &Entry {
         self.conversation.entry(&EntryId::new(id)).expect(id)
     }
@@ -317,7 +255,7 @@ impl Live {
             settings,
         };
         let mut live = Self {
-            chat: Chat::new(),
+            chat: Chat(Kept::new()),
             adapter: claude.adapter(AgentKind::Claude.spec(), start),
             written: Vec::new(),
             events: Vec::new(),
@@ -350,7 +288,7 @@ impl Live {
         what(&mut *self.adapter, &mut out);
         for event in out.events {
             self.events.push(event.clone());
-            self.chat.take(event);
+            self.chat.keep(event);
         }
         let lines = out.lines.iter();
         let lines: Vec<Value> = lines
@@ -513,10 +451,9 @@ fn replay(scenario: &str) -> Live {
             if let Some(problem) = live.adapter.ended(&stderr) {
                 live.chat.problem = Some(problem);
             }
-            if live.chat.turn {
-                // What a Chat does about a process it lost.
-                let id = live.chat.conversation.turns().last().unwrap().id.clone();
-                live.chat.take(Event::TurnEnded {
+            // What a Chat does about a process it lost.
+            if let Some(id) = live.chat.turn.clone() {
+                live.chat.keep(Event::TurnEnded {
                     id,
                     outcome: TurnOutcome::Lost,
                     detail: None,
@@ -541,7 +478,7 @@ fn replay(scenario: &str) -> Live {
         }
         let written = match text(&frame, "type") {
             "user" => {
-                let steer = live.chat.turn;
+                let steer = live.chat.turn.is_some();
                 // The CLI's own queue, which Condr never uses.
                 frame.as_object_mut().unwrap().remove("priority");
                 live.sends_message(recorded_message(&frame), steer)
@@ -661,10 +598,11 @@ fn recorded(scenario: &str, session: &str) -> Chat {
 }
 
 fn read(claude: &Claude, session: &str) -> Chat {
-    let mut chat = Chat::new();
+    let mut chat = Chat(Kept::new());
     let directory = Path::new("/condr-chat/work");
-    let read = claude.record(directory, session, &mut |event| chat.take(event));
+    let read = claude.record(directory, session, &mut |event| chat.keep(event));
     assert_eq!(read, RecordRead::Whole);
+    assert!(!chat.loaded, "the record tells the conversation");
     chat
 }
 
