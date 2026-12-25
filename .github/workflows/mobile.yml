@@ -81,9 +81,18 @@ jobs:
         run: >
           xcodebuild test -project Condr.xcodeproj -scheme Condr
           -destination 'platform=iOS Simulator,name=iPhone 17'
+          -derivedDataPath "$RUNNER_TEMP/derived"
           -retry-tests-on-failure -test-iterations 2
           -skipPackagePluginValidation -skipMacroValidation
           CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO
+      - name: Check that the String Catalog holds every text the app uses
+        working-directory: mobile/ios
+        run: |
+          find "$RUNNER_TEMP/derived/Build/Intermediates.noindex/Condr.build" \
+            -path '*/Condr.build/Objects-normal/*.stringsdata' -print0 |
+            xargs -0 -n1 printf -- '--stringsdata\0%s\0' |
+            xargs -0 xcrun xcstringstool sync Condr/Resources/Localizable.xcstrings
+          git diff --exit-code Condr/Resources
 
   android:
     name: Android

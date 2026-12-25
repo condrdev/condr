@@ -28,8 +28,13 @@ object Notifications {
   const val PANE = "pane"
 
   fun createChannel(context: Context) {
-    val channel = NotificationChannel(CHANNEL, "Agents", NotificationManager.IMPORTANCE_HIGH)
-    channel.description = "An agent finished, failed or needs you"
+    val channel =
+      NotificationChannel(
+        CHANNEL,
+        context.getString(R.string.agents),
+        NotificationManager.IMPORTANCE_HIGH,
+      )
+    channel.description = context.getString(R.string.channel_description)
     context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
   }
 

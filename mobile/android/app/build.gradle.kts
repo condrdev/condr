@@ -49,6 +49,9 @@ android {
     ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
   }
 
+  // The languages the system's own page for the app offers, from `res/values-*` (ADR 0066).
+  androidResources { generateLocaleConfig = true }
+
   buildFeatures {
     compose = true
     buildConfig = true

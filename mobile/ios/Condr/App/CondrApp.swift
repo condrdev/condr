@@ -10,18 +10,21 @@ struct CondrApp: App {
 
     var body: some Scene {
         WindowGroup {
-            switch delegate.stores {
-            case .success(let stores):
-                Root()
-                    .environment(stores.session)
-                    .environment(stores.router)
-                    .environment(stores.preferences)
-                    .environment(stores.lock)
-                    .environment(stores.alerts)
-                    .environment(stores.push)
-            case .failure(let error):
-                StartupFailure(message: error.localizedDescription)
+            Group {
+                switch delegate.stores {
+                case .success(let stores):
+                    Root()
+                        .environment(stores.session)
+                        .environment(stores.router)
+                        .environment(stores.preferences)
+                        .environment(stores.lock)
+                        .environment(stores.alerts)
+                        .environment(stores.push)
+                case .failure(let error):
+                    StartupFailure(message: error.localizedDescription)
+                }
             }
+            .inAppLanguage()
         }
     }
 }
@@ -103,7 +106,10 @@ struct Stores {
     let push: Push?
 
     static func make() throws -> Stores {
-        if let scene = DemoScene.launched { return demo(scene) }
+        if let scene = DemoScene.launched {
+            AppLanguage.shared.chosen = nil
+            return demo(scene)
+        }
         let preferences = Preferences()
         let router = Router()
         let alerts = Alerts()
@@ -313,7 +319,7 @@ struct Root: View {
 
     private func raiseCurtain() {
         if lock.locked {
-            curtain.show(.lock) { AnyView(LockView().environment(lock)) }
+            curtain.show(.lock) { AnyView(LockView().environment(lock).inAppLanguage()) }
         } else {
             curtain.hide()
         }

@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import dev.condr.companion.R
 import dev.condr.companion.persistence.SavedDeviceStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -129,7 +130,8 @@ class Session(
     val clipboard = context.getSystemService(ClipboardManager::class.java)
     clipboard.setPrimaryClip(ClipData.newPlainText("Condr", text))
     // From Android 13 on the system confirms a copy itself.
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) alerts.notify("Copied to clipboard")
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU)
+      alerts.notify(context.getString(R.string.copied))
   }
 
   /**
@@ -146,16 +148,16 @@ class Session(
       if (shown == item.ref) continue
       val title =
         when (status) {
-          AgentStatus.BLOCKED -> "${item.agent.label} needs you"
-          AgentStatus.ERROR -> "${item.agent.label} failed"
-          else -> "${item.agent.label} is done"
+          AgentStatus.BLOCKED -> R.string.agent_needs_you
+          AgentStatus.ERROR -> R.string.agent_failed
+          else -> R.string.agent_done
         }
       alerts.raise(
         Banner(
           ref = item.ref,
           status = status,
           kind = item.agent.kind,
-          title = title,
+          title = context.getString(title, item.agent.label),
           detail = "${item.pane.name(item.agent.label)} · ${place(item.workspace, item.device)}",
           quiet = router.showsHome,
         ),

@@ -43,6 +43,7 @@ On a computer without the desktop app, run `condr server invite` and scan the pr
 - **Workspaces**: Open a computer from **Devices** and tap **+** to create a Workspace by opening a folder, cloning a repository, creating a folder, or creating a worktree of an open repository; except for a clone, choose which Agent to start in it. Tap **…** (**⋮** on Android) beside a Workspace, or long-press its name, to open a terminal, create a worktree, rename, pin or close the Workspace, or remove its worktree. Use **Reorder** in the menu at the top right to change the order. Changes appear on the computer as well. To close a terminal, long-press it or use the menu at its top right.
 - **Unsupported actions**: Splitting and arranging Panes, editing files and managing Tasks are available only on the computer.
 - **App lock**: When enabled, the app requires authentication on launch or when returning after more than 5 minutes in the background (Face ID, Touch ID or passcode on iPhone; fingerprint, face or screen lock on Android). App lock is disabled by default and can be enabled in the app's **Settings**.
+- **Language**: The app speaks English, Simplified Chinese, Traditional Chinese and Japanese, and follows the phone's language. To choose another, use **Language** in the app's **Settings**; on Android this requires Android 13 or later.
 
 ## Limitations
 

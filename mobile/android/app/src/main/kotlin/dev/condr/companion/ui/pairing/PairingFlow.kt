@@ -85,16 +85,20 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.fromHtml
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -128,6 +132,7 @@ import dev.condr.companion.ui.theme.Logo
 import dev.condr.companion.ui.theme.NumberedStep
 import dev.condr.companion.ui.theme.StepTitle
 import dev.condr.companion.ui.theme.agentStatusLine
+import dev.condr.companion.ui.theme.phrased
 import dev.condr.companion.ui.theme.reducedMotion
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
@@ -315,7 +320,7 @@ private fun Welcome(next: () -> Unit) {
       Spacer(Modifier.weight(1f))
       Column(Modifier.alpha(wordsAlpha).offset(y = wordsRise)) {
         Text(
-          "Every agent,\nwithin reach.",
+          stringResource(R.string.welcome_title),
           style = MaterialTheme.typography.displaySmall,
           fontWeight = FontWeight.Bold,
           color = paper,
@@ -323,7 +328,7 @@ private fun Welcome(next: () -> Unit) {
         )
         Spacer(Modifier.height(14.dp))
         Text(
-          "See which agent waits for you, read what it did, and answer it. From anywhere.",
+          stringResource(R.string.welcome_text),
           style = MaterialTheme.typography.titleMedium,
           color = paper.copy(alpha = 0.6f),
         )
@@ -338,7 +343,7 @@ private fun Welcome(next: () -> Unit) {
           modifier = Modifier.fillMaxWidth().height(56.dp).alpha(wordsAlpha),
         ) {
           Text(
-            "Pair with your computer",
+            stringResource(R.string.pair_with_computer),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
           )
@@ -363,6 +368,7 @@ private fun InviteStep(
   tryDemo: (() -> Unit)? = null,
 ) {
   val context = LocalContext.current
+  val resources = LocalResources.current
   val stores = LocalStores.current
   var pasting by remember { mutableStateOf(false) }
   // A demo scene shows the step as a phone with Google Play services would.
@@ -378,15 +384,15 @@ private fun InviteStep(
         scope.launch {
           val again =
             snackbars.showSnackbar(
-              "That isn't a Condr QR code.",
-              actionLabel = "Scan again",
+              resources.getString(R.string.not_a_condr_code),
+              actionLabel = resources.getString(R.string.scan_again),
               duration = SnackbarDuration.Long,
             )
           if (again == SnackbarResult.ActionPerformed) scanCode()
         }
       },
       failed = {
-        scope.launch { snackbars.showSnackbar("The scanner didn't open. Enter the code instead.") }
+        scope.launch { snackbars.showSnackbar(resources.getString(R.string.scanner_failed)) }
       },
     )
   }
@@ -398,12 +404,17 @@ private fun InviteStep(
         navigationIcon = {
           if (back != null)
             IconButton(onClick = back) {
-              Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+              Icon(
+                Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = stringResource(R.string.back),
+              )
             }
         },
         actions = {
           if (cancel != null)
-            IconButton(onClick = cancel) { Icon(Icons.Filled.Close, contentDescription = "Cancel") }
+            IconButton(onClick = cancel) {
+              Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.cancel))
+            }
         },
       )
     },
@@ -417,16 +428,22 @@ private fun InviteStep(
             ) {
               Icon(painterResource(R.drawable.ic_qr_scanner), contentDescription = null)
               Spacer(Modifier.size(8.dp))
-              Text("Scan code", style = MaterialTheme.typography.titleMedium)
+              Text(stringResource(R.string.scan_code), style = MaterialTheme.typography.titleMedium)
             }
           } else {
             Button(onClick = { pasting = true }, modifier = Modifier.fillMaxWidth().height(56.dp)) {
-              Text("Enter a code", style = MaterialTheme.typography.titleMedium)
+              Text(
+                stringResource(R.string.enter_code),
+                style = MaterialTheme.typography.titleMedium,
+              )
             }
           }
         },
         secondary = {
-          if (scannable) TextButton(onClick = { pasting = true }) { Text("Enter a code instead") }
+          if (scannable)
+            TextButton(onClick = { pasting = true }) {
+              Text(stringResource(R.string.enter_code_instead))
+            }
         },
         below = {
           if (tryDemo != null) {
@@ -434,9 +451,10 @@ private fun InviteStep(
               Text(
                 buildAnnotatedString {
                   withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)) {
-                    append("No computer to pair? ")
+                    append(stringResource(R.string.no_computer))
+                    append(" ")
                   }
-                  append("Try demo")
+                  append(stringResource(R.string.try_demo))
                 },
                 style = MaterialTheme.typography.bodySmall,
               )
@@ -453,12 +471,12 @@ private fun InviteStep(
         .padding(horizontal = 24.dp, vertical = 8.dp),
       verticalArrangement = Arrangement.spacedBy(28.dp),
     ) {
-      StepTitle("Show the pairing code on your computer")
+      StepTitle(stringResource(R.string.show_code_title))
       InviteIllustration()
       Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        NumberedStep(1, bold("Open ", "Condr", " on your computer."))
-        NumberedStep(2, bold("Go to ", "Settings › Pair device", "."))
-        NumberedStep(3, bold("Choose ", "Show pairing code", "."))
+        NumberedStep(1, AnnotatedString.fromHtml(stringResource(R.string.step_open)))
+        NumberedStep(2, AnnotatedString.fromHtml(stringResource(R.string.step_go_to)))
+        NumberedStep(3, AnnotatedString.fromHtml(stringResource(R.string.step_choose)))
       }
     }
   }
@@ -468,12 +486,6 @@ private fun InviteStep(
       found(link)
     }
   }
-}
-
-private fun bold(before: String, strong: String, after: String) = buildAnnotatedString {
-  append(before)
-  withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(strong) }
-  append(after)
 }
 
 /**
@@ -499,17 +511,14 @@ private fun scan(context: Context, found: (String) -> Unit, other: () -> Unit, f
 @Composable
 private fun InviteIllustration() {
   val white = Color.White
+  val label = stringResource(R.string.desktop_label)
   Surface(
     shape = RoundedCornerShape(16.dp),
     color = Color(0xFF16181C),
     contentColor = white,
     border = BorderStroke(1.dp, white.copy(alpha = 0.1f)),
     shadowElevation = 12.dp,
-    modifier =
-      Modifier.fillMaxWidth().clearAndSetSemantics {
-        contentDescription =
-          "Condr's Settings on your computer, with the Pair device page open and a pairing code showing"
-      },
+    modifier = Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = label },
   ) {
     // Desktop sizes: the text's own line height, not Material's roomy one.
     CompositionLocalProvider(LocalTextStyle provides TextStyle.Default) { WindowContent() }
@@ -527,7 +536,7 @@ private fun WindowContent() {
         }
       }
       Text(
-        "Settings",
+        stringResource(R.string.settings),
         fontSize = 11.sp,
         fontWeight = FontWeight.SemiBold,
         color = white.copy(alpha = 0.55f),
@@ -539,14 +548,21 @@ private fun WindowContent() {
         Modifier.width(120.dp).padding(horizontal = 8.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
       ) {
-        for (item in listOf("General", "Appearance", "Terminal", "Pair device", "About")) {
-          val selected = item == "Pair device"
+        for (item in
+          listOf(
+            R.string.desktop_general,
+            R.string.desktop_appearance,
+            R.string.terminal,
+            R.string.desktop_pair_device,
+            R.string.desktop_about,
+          )) {
+          val selected = item == R.string.desktop_pair_device
           Text(
-            item,
+            stringResource(item),
             fontSize = 10.5.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             color = white.copy(alpha = if (selected) 1f else 0.55f),
-            maxLines = 1,
+            lineHeight = 14.sp,
             modifier =
               Modifier.fillMaxWidth()
                 .background(
@@ -567,7 +583,7 @@ private fun WindowContent() {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
-              "Pair with another device",
+              stringResource(R.string.desktop_pair_another),
               fontSize = 9.sp,
               fontWeight = FontWeight.SemiBold,
               maxLines = 1,
@@ -602,15 +618,31 @@ private fun WindowContent() {
               modifier =
                 Modifier.size(58.dp).background(white, RoundedCornerShape(6.dp)).padding(4.dp),
             )
-            Text("Peer-to-peer link", fontSize = 6.5.sp, color = white.copy(alpha = 0.5f))
+            Text(
+              stringResource(R.string.desktop_peer_to_peer_link),
+              fontSize = 6.5.sp,
+              color = white.copy(alpha = 0.5f),
+            )
           }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(white.copy(alpha = 0.08f)))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-          Text("New code", fontSize = 7.5.sp, fontWeight = FontWeight.Medium)
-          Text("Copy link", fontSize = 7.5.sp, fontWeight = FontWeight.Medium)
+          Text(
+            stringResource(R.string.desktop_new_code),
+            fontSize = 7.5.sp,
+            fontWeight = FontWeight.Medium,
+          )
+          Text(
+            stringResource(R.string.desktop_copy_link),
+            fontSize = 7.5.sp,
+            fontWeight = FontWeight.Medium,
+          )
           Spacer(Modifier.weight(1f))
-          Text("Expires in 9:12", fontSize = 7.5.sp, color = white.copy(alpha = 0.5f))
+          Text(
+            stringResource(R.string.desktop_expires, "9:12"),
+            fontSize = 7.5.sp,
+            color = white.copy(alpha = 0.5f),
+          )
         }
       }
     }
@@ -664,6 +696,7 @@ internal fun typedCode(raw: String): Typed =
 @Composable
 private fun EnterCode(dismiss: () -> Unit, done: (String) -> Unit) {
   val session = LocalStores.current.session
+  val resources = LocalResources.current
   val scope = rememberCoroutineScope()
   var code by remember { mutableStateOf("") }
   var link by remember { mutableStateOf("") }
@@ -688,16 +721,16 @@ private fun EnterCode(dismiss: () -> Unit, done: (String) -> Unit) {
       val typed = link.filter { it.isLetterOrDigit() || it in "-_.:@/[]" }
       problem =
         when {
-          typed.isEmpty() -> "Paste the link from your computer."
+          typed.isEmpty() -> resources.getString(R.string.paste_link_text)
           isInvite(typed) -> return@submit done(typed)
-          else -> "That isn't a pairing link. It starts with p2p:// or tcp://."
+          else -> resources.getString(R.string.not_a_link)
         }
       return@submit
     }
     when {
-      code.isEmpty() -> problem = "Type the code your computer shows."
+      code.isEmpty() -> problem = resources.getString(R.string.type_code_text)
       runCatching { pairingSlot(code) }.isFailure ->
-        problem = "A pairing code has 8 letters and digits, like K7QF-2M9X."
+        problem = resources.getString(R.string.code_malformed)
       else -> {
         val direct = address.trim().takeIf { it.isNotEmpty() }
         val typed = code
@@ -707,7 +740,8 @@ private fun EnterCode(dismiss: () -> Unit, done: (String) -> Unit) {
           } catch (error: CancellationException) {
             throw error
           } catch (error: Exception) {
-            val (atAddress, message) = pairingFailure(error, direct != null)
+            val (atAddress, words) = pairingFailure(error, direct != null)
+            val message = words?.let(resources::getString) ?: error.message ?: error.toString()
             if (atAddress) addressProblem = message else problem = message
           } finally {
             redeeming = null
@@ -718,11 +752,11 @@ private fun EnterCode(dismiss: () -> Unit, done: (String) -> Unit) {
   }
   AlertDialog(
     onDismissRequest = dismiss,
-    title = { Text(if (pastingLink) "Paste a link" else "Enter a code") },
+    title = { Text(stringResource(if (pastingLink) R.string.paste_link else R.string.enter_code)) },
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (pastingLink) {
-          Text("Paste the link from your computer.")
+          Text(stringResource(R.string.paste_link_text))
           OutlinedTextField(
             value = link,
             onValueChange = {
@@ -743,7 +777,7 @@ private fun EnterCode(dismiss: () -> Unit, done: (String) -> Unit) {
             modifier = Modifier.fillMaxWidth().focusRequester(linkFocus).testTag("pairingLink"),
           )
         } else {
-          Text("Type the code your computer shows.")
+          Text(stringResource(R.string.type_code_text))
           CodeInput(
             code = code,
             onCode = {
@@ -769,7 +803,7 @@ private fun EnterCode(dismiss: () -> Unit, done: (String) -> Unit) {
               address = it
               addressProblem = null
             },
-            label = { Text("Address (optional)") },
+            label = { Text(stringResource(R.string.address_optional)) },
             placeholder = { Text("host[:port]") },
             isError = addressProblem != null,
             supportingText = addressProblem?.let { { Text(it) } },
@@ -791,13 +825,17 @@ private fun EnterCode(dismiss: () -> Unit, done: (String) -> Unit) {
           enabled = redeeming == null,
           modifier = Modifier.testTag("pairingSwitch"),
         ) {
-          Text(if (pastingLink) "Enter a code instead" else "Paste a link instead")
+          Text(
+            stringResource(
+              if (pastingLink) R.string.enter_code_instead else R.string.paste_link_instead,
+            ),
+          )
         }
       }
     },
     confirmButton = {
       if (redeeming != null) CircularProgressIndicator(Modifier.size(24.dp))
-      else TextButton(onClick = submit) { Text("Continue") }
+      else TextButton(onClick = submit) { Text(stringResource(R.string.next)) }
     },
     dismissButton = {
       TextButton(
@@ -806,7 +844,7 @@ private fun EnterCode(dismiss: () -> Unit, done: (String) -> Unit) {
           dismiss()
         },
       ) {
-        Text("Cancel")
+        Text(stringResource(R.string.cancel))
       }
     },
   )
@@ -824,6 +862,7 @@ private fun CodeInput(
   focus: FocusRequester,
 ) {
   var focused by remember { mutableStateOf(false) }
+  val label = stringResource(R.string.pairing_code)
   BasicTextField(
     value = code,
     onValueChange = {
@@ -845,7 +884,7 @@ private fun CodeInput(
       Modifier.fillMaxWidth()
         .focusRequester(focus)
         .onFocusChanged { focused = it.isFocused }
-        .semantics { contentDescription = "Pairing code" }
+        .semantics { contentDescription = label }
         .testTag("pairingCode"),
     decorationBox = { field ->
       Box {
@@ -907,18 +946,19 @@ private fun CodeCells(
   }
 }
 
-/** Where a failed redemption shows, under the address or the code, and in what words. */
-internal fun pairingFailure(error: Exception, direct: Boolean): Pair<Boolean, String> =
+/**
+ * Where a failed redemption shows, under the address or the code, and in what words; none for an
+ * error that speaks for itself.
+ */
+internal fun pairingFailure(error: Exception, direct: Boolean): Pair<Boolean, Int?> =
   when (error) {
-    is MobileException.CodeUnknown -> false to "No device is showing this code."
-    is MobileException.CodeWrong -> false to "This code is wrong."
-    is MobileException.CodeRetired ->
-      false to "This code was entered wrong too many times; show a new one."
-    is MobileException.CodeGone -> false to "This code has expired or was already used."
-    is MobileException.CodeOutdated ->
-      false to "That device's Condr is too old for pairing codes; paste its link."
+    is MobileException.CodeUnknown -> false to R.string.code_unknown
+    is MobileException.CodeWrong -> false to R.string.code_wrong
+    is MobileException.CodeRetired -> false to R.string.code_retired
+    is MobileException.CodeGone -> false to R.string.code_gone
+    is MobileException.CodeOutdated -> false to R.string.code_outdated
     // Direct could not reach the address; Condr Cloud or the dial failed otherwise.
-    else -> direct to (error.message ?: error.toString())
+    else -> direct to null
   }
 
 // The name
@@ -937,7 +977,10 @@ private fun NameStep(name: String, onName: (String) -> Unit, back: () -> Unit, n
         title = {},
         navigationIcon = {
           IconButton(onClick = back) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            Icon(
+              Icons.AutoMirrored.Filled.ArrowBack,
+              contentDescription = stringResource(R.string.back),
+            )
           }
         },
       )
@@ -950,7 +993,7 @@ private fun NameStep(name: String, onName: (String) -> Unit, back: () -> Unit, n
             enabled = trimmed.isNotEmpty(),
             modifier = Modifier.fillMaxWidth().height(56.dp),
           ) {
-            Text("Continue", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.next), style = MaterialTheme.typography.titleMedium)
           }
         },
       )
@@ -960,17 +1003,17 @@ private fun NameStep(name: String, onName: (String) -> Unit, back: () -> Unit, n
       Modifier.fillMaxSize().padding(insets).padding(horizontal = 24.dp, vertical = 8.dp),
       verticalArrangement = Arrangement.spacedBy(28.dp),
     ) {
-      StepTitle("Name this phone", "Your computer's Pair device page lists it by this name.")
+      StepTitle(stringResource(R.string.name_title), stringResource(R.string.name_text))
       OutlinedTextField(
         value = name,
         onValueChange = onName,
         singleLine = true,
-        label = { Text("Name") },
+        label = { Text(stringResource(R.string.name)) },
         leadingIcon = { Icon(painterResource(R.drawable.ic_phone), contentDescription = null) },
         trailingIcon = {
           if (name.isNotEmpty()) {
             IconButton(onClick = { onName("") }) {
-              Icon(Icons.Filled.Close, contentDescription = "Clear")
+              Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.clear))
             }
           }
         },
@@ -990,15 +1033,13 @@ private fun NameStep(name: String, onName: (String) -> Unit, back: () -> Unit, n
 @Composable
 private fun PairedPreview(name: String, key: String) {
   val white = Color.White
+  val label = stringResource(R.string.listed_as, name)
   Surface(
     shape = RoundedCornerShape(14.dp),
     color = Color(0xFF16181C),
     contentColor = white,
     border = BorderStroke(1.dp, white.copy(alpha = 0.1f)),
-    modifier =
-      Modifier.fillMaxWidth().clearAndSetSemantics {
-        contentDescription = "Your computer will list this phone as $name"
-      },
+    modifier = Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = label },
   ) {
     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
       CompositionLocalProvider(LocalTextStyle provides TextStyle.Default) { PreviewRow(name, key) }
@@ -1010,7 +1051,7 @@ private fun PairedPreview(name: String, key: String) {
 private fun PreviewRow(name: String, key: String) {
   val white = Color.White
   Text(
-    "Paired devices on your computer",
+    stringResource(R.string.paired_devices),
     fontSize = 11.sp,
     fontWeight = FontWeight.SemiBold,
     color = white.copy(alpha = 0.5f),
@@ -1037,7 +1078,7 @@ private fun PreviewRow(name: String, key: String) {
       ) {
         Box(Modifier.size(6.dp).background(Color(TerminalPalette.GREEN), CircleShape))
         val muted = white.copy(alpha = 0.5f)
-        Text("Connected", fontSize = 11.sp, color = muted)
+        Text(stringResource(R.string.connected), fontSize = 11.sp, color = muted)
         Text("·", fontSize = 11.sp, color = muted)
         Text(key.take(8), fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = muted)
       }
@@ -1090,7 +1131,7 @@ class Pairing(
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
-        phase = Phase.Failed(e.message ?: "Couldn't pair.")
+        phase = Phase.Failed(e.message ?: e.toString())
       }
     }
   }
@@ -1124,7 +1165,7 @@ private fun ConnectingStep(
             primary = {
               Button(onClick = finish, modifier = Modifier.fillMaxWidth().height(56.dp)) {
                 Text(
-                  if (firstLaunch) "Show my agents" else "Done",
+                  stringResource(if (firstLaunch) R.string.show_my_agents else R.string.done),
                   style = MaterialTheme.typography.titleMedium,
                 )
               }
@@ -1137,10 +1178,13 @@ private fun ConnectingStep(
                 onClick = { pairing.retry() },
                 modifier = Modifier.fillMaxWidth().height(56.dp),
               ) {
-                Text("Try again", style = MaterialTheme.typography.titleMedium)
+                Text(
+                  stringResource(R.string.try_again),
+                  style = MaterialTheme.typography.titleMedium,
+                )
               }
             },
-            secondary = { TextButton(onClick = back) { Text("Back") } },
+            secondary = { TextButton(onClick = back) { Text(stringResource(R.string.back)) } },
           )
         Pairing.Phase.Pairing -> {}
       }
@@ -1176,15 +1220,17 @@ private fun ConnectingStep(
       }
       val (title, detail) =
         when (val phase = pairing.phase) {
-          Pairing.Phase.Pairing -> "Pairing…" to "Exchanging keys with your computer."
+          Pairing.Phase.Pairing ->
+            stringResource(R.string.pairing) to stringResource(R.string.pairing_text)
           is Pairing.Phase.Paired ->
-            "Paired with ${phase.device.label}" to "Its agents show up here now."
-          is Pairing.Phase.Failed -> "Couldn't pair" to phase.reason
+            stringResource(R.string.paired_with, phase.device.label) to
+              stringResource(R.string.paired_text)
+          is Pairing.Phase.Failed -> stringResource(R.string.pairing_failed) to phase.reason
         }
       Spacer(Modifier.height(18.dp))
       Text(
         title,
-        style = MaterialTheme.typography.headlineMedium,
+        style = MaterialTheme.typography.headlineMedium.phrased,
         fontWeight = FontWeight.Bold,
         textAlign = TextAlign.Center,
       )

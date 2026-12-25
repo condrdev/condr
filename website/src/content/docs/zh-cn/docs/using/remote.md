@@ -73,7 +73,7 @@ Condr 使用本机 OpenSSH 配置建立加密连接，并自动启动或复用�
 
 - **配对码输错**：连续输错 5 次后配对码失效，二维码与链接仍可使用。在远程设备的 **设置 › 配对设备** 点击 **更换配对码**（New code），或重新运行 `condr server invite`，即可生成新的配对码。
 - **链接配对**：在 **Direct** 或 **Peer-to-peer** 表单中点击 **粘贴链接**（Paste link），输入框切换为链接模式以粘贴 `tcp://` 或 `p2p://` 链接；点击 **输入配对码**（Enter code）可切回。当对方 Condr 版本过低不支持配对码，或仅启用 Peer-to-peer 且无法连接 Condr Cloud 而未显示配对码时，改用链接。在 **设置 › 配对设备** 点击 **复制链接**（Copy link）可复制链接，`condr server invite` 同样会输出 `p2p://` 链接。
-- **手机配对**：手机端支持扫描二维码或在 **Enter a Code Instead** 中输入配对码，详见 [手机端](/zh-cn/docs/using/mobile/)。
+- **手机配对**：手机端支持扫描二维码或在 **改为输入配对码**（Enter a Code Instead）中输入配对码，详见 [手机端](/zh-cn/docs/using/mobile/)。
 
 ## 连接详情
 

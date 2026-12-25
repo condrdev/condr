@@ -15,8 +15,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import dev.condr.companion.R
 import dev.condr.companion.model.DeviceRoute
 import dev.condr.companion.ui.LocalStores
 import uniffi.condr_mobile.MobileException
@@ -61,9 +64,12 @@ fun RemoveWorktreePage(route: DeviceRoute.RemoveWorktree) {
   }
 
   AskingPage(
-    title = "Remove worktree",
+    title = stringResource(R.string.remove_worktree),
     subtitle = workspace?.name,
-    confirm = if ((removal?.changeCount ?: 0u) > 0u) "Remove anyway" else "Remove",
+    confirm =
+      stringResource(
+        if ((removal?.changeCount ?: 0u) > 0u) R.string.remove_anyway else R.string.remove,
+      ),
     ready = removal != null,
     asking = asking,
     close = { stores.router.path.remove(route) },
@@ -78,16 +84,17 @@ fun RemoveWorktreePage(route: DeviceRoute.RemoveWorktree) {
     }
     Code(shown.folder)
     val agents = workspace?.panes?.count { it.runsAgent } ?: 0
-    if (agents > 0) Head("${counted(agents, "running agent")} will be stopped")
+    if (agents > 0) Head(pluralStringResource(R.plurals.agents_stopped, agents, agents))
     if (shown.changeCount > 0u) {
-      Head("${counted(shown.changeCount.toInt(), "uncommitted file")} will be lost")
+      val lost = shown.changeCount.toInt()
+      Head(pluralStringResource(R.plurals.files_lost, lost, lost))
       for (change in shown.changes) Code(change)
-      val more = shown.changeCount.toInt() - shown.changes.size
-      if (more > 0) Note("And $more more")
+      val more = lost - shown.changes.size
+      if (more > 0) Note(stringResource(R.string.and_more, more))
     }
     shown.branch?.let { branch ->
       ListItem(
-        headlineContent = { Text("Delete branch") },
+        headlineContent = { Text(stringResource(R.string.delete_branch)) },
         supportingContent = {
           Text(
             branch,
@@ -99,27 +106,28 @@ fun RemoveWorktreePage(route: DeviceRoute.RemoveWorktree) {
         modifier = Modifier.padding(top = 12.dp).clickable { deleteBranch = !deleteBranch },
       )
       val unmerged = shown.unmerged?.toInt()
-      if (unmerged == null) Note("Its commits could not be compared with another branch.")
-      else if (unmerged > 0) Note("${counted(unmerged, "commit")} on no other branch.")
+      if (unmerged == null) Note(stringResource(R.string.unmerged_unknown))
+      else if (unmerged > 0) Note(pluralStringResource(R.plurals.unmerged, unmerged, unmerged))
     }
     shown.teardown?.let { teardown ->
-      Head("Teardown")
+      Head(stringResource(R.string.teardown))
       Code(teardown)
-      if (!shown.teardownApproved) Note("It has not run before; removing approves it.")
+      if (!shown.teardownApproved) Note(stringResource(R.string.teardown_unapproved))
       if (teardownFailed) {
         TextButton(
           enabled = !asking.working,
           onClick = { asking.run { remove(skipTeardown = true) } },
           modifier = Modifier.padding(horizontal = 4.dp),
         ) {
-          Text("Remove without the teardown", color = MaterialTheme.colorScheme.error)
+          Text(
+            stringResource(R.string.remove_without_teardown),
+            color = MaterialTheme.colorScheme.error,
+          )
         }
       }
     }
   }
 }
-
-private fun counted(count: Int, noun: String) = if (count == 1) "1 $noun" else "$count ${noun}s"
 
 @Composable
 private fun Head(text: String) {

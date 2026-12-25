@@ -29,6 +29,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -38,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.condr.companion.R
 import dev.condr.companion.model.title
 import kotlin.math.sin
 import uniffi.condr_mobile.AgentStatus
@@ -169,6 +172,7 @@ fun StatusGlyph(
         )
         .value
     else 0f
+  val title = stringResource(status.title)
   // The info mark gets a layer of its own, so its "i" clears to what is behind the glyph; the
   // others draw unclipped, a ripple past their bounds.
   Canvas(
@@ -179,7 +183,7 @@ fun StatusGlyph(
           if (status == AgentStatus.UNKNOWN) CompositingStrategy.Offscreen
           else CompositingStrategy.Auto,
       )
-      .semantics { contentDescription = status.title },
+      .semantics { contentDescription = title },
   ) {
     val radius = this.size.minDimension / 2
     if (rippling) {
@@ -241,23 +245,27 @@ fun agentSummary(statuses: List<AgentStatus>): AnnotatedString {
   val blocked = count(AgentStatus.BLOCKED)
   val rest =
     listOf(
-        count(AgentStatus.ERROR) to "failed",
-        count(AgentStatus.WORKING) to "working",
-        count(AgentStatus.DONE) to "done",
+        count(AgentStatus.ERROR) to R.string.count_failed,
+        count(AgentStatus.WORKING) to R.string.count_working,
+        count(AgentStatus.DONE) to R.string.count_done,
       )
       .filter { it.first > 0 }
-      .joinToString(" · ") { "${it.first} ${it.second}" }
+      .map { stringResource(it.second, it.first) }
+      .joinToString(" · ")
   val need = AgentStatus.BLOCKED.tint
   return buildAnnotatedString {
     if (blocked > 0) {
       withStyle(SpanStyle(color = need, fontWeight = FontWeight.SemiBold)) {
-        append("$blocked ${if (blocked == 1) "needs" else "need"} you")
+        append(pluralStringResource(R.plurals.count_needs_you, blocked, blocked))
       }
       if (rest.isNotEmpty()) append(" · $rest")
     } else if (rest.isNotEmpty()) {
       append(rest)
     } else {
-      append(if (statuses.isEmpty()) "No agents" else "${statuses.size} idle")
+      append(
+        if (statuses.isEmpty()) stringResource(R.string.no_agents)
+        else stringResource(R.string.count_idle, statuses.size),
+      )
     }
   }
 }
@@ -273,10 +281,10 @@ fun agentStatusLine(
   if (kind) append("$label · ")
   if (status == AgentStatus.BLOCKED || status == AgentStatus.ERROR) {
     withStyle(SpanStyle(color = status.tint, fontWeight = FontWeight.SemiBold)) {
-      append(status.title)
+      append(stringResource(status.title))
     }
     if (detail != null) append(" · $detail")
   } else {
-    append(status.title)
+    append(stringResource(status.title))
   }
 }

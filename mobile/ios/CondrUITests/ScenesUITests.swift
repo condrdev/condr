@@ -27,6 +27,28 @@ final class ScenesUITests: XCTestCase {
         }
     }
 
+    @MainActor func testALanguagePickedInSettingsShowsAtOnce() {
+        let app = launch("settings")
+        app.tabBars.buttons["Devices"].tap()
+        XCTAssertTrue(app.navigationBars["Devices"].waitForExistence(timeout: 15))
+        app.tabBars.buttons["Settings"].tap()
+        let row = { (title: String) in
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+        }
+        XCTAssertTrue(row("Language").waitForExistence(timeout: 15))
+        row("Language").tap()
+        app.buttons["日本語"].tap()
+        XCTAssertTrue(app.navigationBars["設定"].waitForExistence(timeout: 5))
+        app.tabBars.buttons["デバイス"].tap()
+        XCTAssertTrue(
+            app.navigationBars["デバイス"].waitForExistence(timeout: 5),
+            "a page already shown follows too")
+        app.tabBars.buttons["設定"].tap()
+        row("言語").tap()
+        app.buttons["システム"].tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+    }
+
     @MainActor func testTheWelcomeOffersPairing() {
         assertLandmark("welcome") { $0.buttons["Pair with Your Computer"] }
     }

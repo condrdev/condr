@@ -159,7 +159,11 @@ private struct ClosingTerminal: ViewModifier {
         ) {
             Button("Close Terminal", role: .destructive) { session.closeTerminal(ref) }
         } message: {
-            Text("\(pane.agent?.label ?? "Its program") will be stopped.")
+            if let agent = pane.agent {
+                Text("\(agent.label) will be stopped.")
+            } else {
+                Text("Its program will be stopped.")
+            }
         }
     }
 }

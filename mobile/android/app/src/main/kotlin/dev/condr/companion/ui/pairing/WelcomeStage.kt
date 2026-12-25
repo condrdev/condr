@@ -1,5 +1,6 @@
 package dev.condr.companion.ui.pairing
 
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -39,10 +40,12 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import dev.condr.companion.R
 import dev.condr.companion.ui.agents.AgentMarks
 import dev.condr.companion.ui.theme.barHeight
 import dev.condr.companion.ui.theme.reducedMotion
@@ -57,15 +60,16 @@ private class Story(
   val bar: Int,
   val status: AgentStatus,
   val kind: String,
-  val words: String,
+  val agent: String,
+  @get:StringRes val words: Int,
 )
 
 private val stories =
   listOf(
-    Story(0, 2, AgentStatus.BLOCKED, "claude", "Claude needs you"),
-    Story(1, 4, AgentStatus.DONE, "codex", "Codex is done"),
-    Story(2, 1, AgentStatus.BLOCKED, "claude", "Claude asks a question"),
-    Story(1, 0, AgentStatus.DONE, "opencode", "OpenCode is done"),
+    Story(0, 2, AgentStatus.BLOCKED, "claude", "Claude", R.string.agent_needs_you),
+    Story(1, 4, AgentStatus.DONE, "codex", "Codex", R.string.agent_done),
+    Story(2, 1, AgentStatus.BLOCKED, "claude", "Claude", R.string.agent_asks),
+    Story(1, 0, AgentStatus.DONE, "opencode", "OpenCode", R.string.agent_done),
   )
 private val computers = listOf("macmini", "buildbox", "thinkbook")
 /** Each bar's own state when no story uses it. */
@@ -242,7 +246,7 @@ fun WelcomeStage(playing: Boolean, modifier: Modifier = Modifier) {
               Icon(painterResource(it), contentDescription = null, modifier = Modifier.size(15.dp))
             }
             Text(
-              s.words,
+              stringResource(s.words, s.agent),
               style = MaterialTheme.typography.labelLarge,
               fontWeight = FontWeight.SemiBold,
               maxLines = 1,

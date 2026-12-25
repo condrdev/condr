@@ -47,6 +47,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
@@ -81,7 +82,7 @@ fun WorkspaceHeading(address: String, workspace: WorkspaceView, path: MutableLis
       Modifier.fillMaxWidth()
         .padding(top = 12.dp)
         .combinedClickable(
-          onClickLabel = "Actions",
+          onClickLabel = stringResource(R.string.actions),
           onClick = { menu = true },
           onLongClick = { menu = true },
         )
@@ -104,7 +105,7 @@ fun WorkspaceHeading(address: String, workspace: WorkspaceView, path: MutableLis
       if (workspace.pinned) {
         Icon(
           painterResource(R.drawable.ic_pin),
-          contentDescription = "Pinned",
+          contentDescription = stringResource(R.string.pinned),
           tint = MaterialTheme.colorScheme.onSurfaceVariant,
           modifier = Modifier.size(14.dp),
         )
@@ -114,7 +115,7 @@ fun WorkspaceHeading(address: String, workspace: WorkspaceView, path: MutableLis
       IconButton(onClick = { menu = true }) {
         Icon(
           Icons.Filled.MoreVert,
-          contentDescription = "${workspace.name} actions",
+          contentDescription = stringResource(R.string.workspace_actions, workspace.name),
           tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       }
@@ -124,38 +125,38 @@ fun WorkspaceHeading(address: String, workspace: WorkspaceView, path: MutableLis
           action()
         }
         DropdownMenuItem(
-          text = { Text("New terminal") },
+          text = { Text(stringResource(R.string.new_terminal)) },
           leadingIcon = { Icon(painterResource(R.drawable.ic_terminal), null) },
           onClick = act { starting = true },
         )
         if (workspace.takesWorktrees) {
           DropdownMenuItem(
-            text = { Text("New worktree") },
+            text = { Text(stringResource(R.string.new_worktree)) },
             leadingIcon = { Icon(painterResource(R.drawable.ic_branch), null) },
             onClick = act { path.add(DeviceRoute.NewWorkspace(address, workspace.id)) },
           )
         }
         HorizontalDivider()
         DropdownMenuItem(
-          text = { Text("Rename") },
+          text = { Text(stringResource(R.string.rename)) },
           leadingIcon = { Icon(Icons.Filled.Edit, null) },
           onClick = act { renaming = true },
         )
         DropdownMenuItem(
-          text = { Text(if (workspace.pinned) "Unpin" else "Pin") },
+          text = { Text(stringResource(if (workspace.pinned) R.string.unpin else R.string.pin)) },
           leadingIcon = { Icon(painterResource(R.drawable.ic_pin), null) },
           onClick = act { session.pinWorkspace(address, workspace.id, !workspace.pinned) },
         )
         HorizontalDivider()
         DropdownMenuItem(
-          text = { Text("Close workspace") },
+          text = { Text(stringResource(R.string.close_workspace)) },
           leadingIcon = { Icon(Icons.Filled.Close, null) },
           colors = destructive(),
           onClick = act { closing = true },
         )
         if (workspace.managedWorktree) {
           DropdownMenuItem(
-            text = { Text("Remove worktree") },
+            text = { Text(stringResource(R.string.remove_worktree)) },
             leadingIcon = { Icon(Icons.Filled.Delete, null) },
             colors = destructive(),
             onClick = act { path.add(DeviceRoute.RemoveWorktree(address, workspace.id)) },
@@ -169,13 +170,13 @@ fun WorkspaceHeading(address: String, workspace: WorkspaceView, path: MutableLis
     var name by remember { mutableStateOf(workspace.name) }
     AlertDialog(
       onDismissRequest = { renaming = false },
-      title = { Text("Rename ${workspace.name}") },
+      title = { Text(stringResource(R.string.rename_title, workspace.name)) },
       text = {
         OutlinedTextField(
           value = name,
           onValueChange = { name = it },
           singleLine = true,
-          label = { Text("Name") },
+          label = { Text(stringResource(R.string.name)) },
         )
       },
       confirmButton = {
@@ -186,17 +187,19 @@ fun WorkspaceHeading(address: String, workspace: WorkspaceView, path: MutableLis
             renaming = false
           },
         ) {
-          Text("Rename")
+          Text(stringResource(R.string.rename))
         }
       },
-      dismissButton = { TextButton(onClick = { renaming = false }) { Text("Cancel") } },
+      dismissButton = {
+        TextButton(onClick = { renaming = false }) { Text(stringResource(R.string.cancel)) }
+      },
     )
   }
   if (closing) {
     ConfirmDialog(
-      title = "Close ${workspace.name}?",
-      text = "The workspace terminals will be stopped. Files on disk are not deleted.",
-      confirm = "Close workspace",
+      title = stringResource(R.string.close_title, workspace.name),
+      text = stringResource(R.string.close_workspace_text),
+      confirm = stringResource(R.string.close_workspace),
       dismiss = { closing = false },
     ) {
       session.closeWorkspace(address, workspace.id)
@@ -233,7 +236,7 @@ private fun ConfirmDialog(
         Text(confirm, color = MaterialTheme.colorScheme.error)
       }
     },
-    dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } },
+    dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.cancel)) } },
   )
 }
 
@@ -244,7 +247,7 @@ val PaneView.runsAgent: Boolean
 @Composable
 fun CloseTerminalItem(close: () -> Unit) {
   DropdownMenuItem(
-    text = { Text("Close terminal") },
+    text = { Text(stringResource(R.string.close_terminal)) },
     leadingIcon = { Icon(Icons.Filled.Close, null) },
     colors = destructive(),
     onClick = close,
@@ -256,9 +259,11 @@ fun CloseTerminalItem(close: () -> Unit) {
 fun CloseTerminalDialog(ref: PaneRef, pane: PaneView, dismiss: () -> Unit) {
   val session = LocalStores.current.session
   ConfirmDialog(
-    title = "Close ${pane.name}?",
-    text = "${pane.agent?.label ?: "Its program"} will be stopped.",
-    confirm = "Close terminal",
+    title = stringResource(R.string.close_title, pane.name),
+    text =
+      pane.agent?.let { stringResource(R.string.close_agent_text, it.label) }
+        ?: stringResource(R.string.close_program_text),
+    confirm = stringResource(R.string.close_terminal),
     dismiss = dismiss,
   ) {
     session.closeTerminal(ref)
@@ -281,6 +286,8 @@ fun WorkspaceOrder(address: String) {
   val pinned = workspaces.count { it.pinned }
   var dragged by remember { mutableStateOf<ULong?>(null) }
   var offset by remember { mutableFloatStateOf(0f) }
+  val up = stringResource(R.string.move_up)
+  val down = stringResource(R.string.move_down)
 
   /** The indices a Workspace can take. */
   fun part(workspace: WorkspaceView) =
@@ -294,7 +301,7 @@ fun WorkspaceOrder(address: String) {
     workspaces.forEachIndexed { index, workspace ->
       if (pinned > 0 && (index == 0 || index == pinned)) {
         Text(
-          if (index == 0) "Pinned" else "Others",
+          stringResource(if (index == 0) R.string.pinned else R.string.others),
           style = MaterialTheme.typography.labelLarge,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
@@ -344,8 +351,8 @@ fun WorkspaceOrder(address: String) {
                       )
                     }
                   }
-                  offer("Move up", index - 1)
-                  offer("Move down", index + 1)
+                  offer(up, index - 1)
+                  offer(down, index + 1)
                 }
               },
           ) {
@@ -379,7 +386,7 @@ fun WorkspaceOrder(address: String) {
             ) {
               Icon(
                 Icons.Filled.Menu,
-                contentDescription = "Drag ${workspace.name}",
+                contentDescription = stringResource(R.string.drag, workspace.name),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
               )
             }

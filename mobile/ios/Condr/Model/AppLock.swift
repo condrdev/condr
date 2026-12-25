@@ -25,7 +25,7 @@ struct DeviceAuthenticator: Authenticator {
         case .faceID: "Face ID"
         case .touchID: "Touch ID"
         case .opticID: "Optic ID"
-        default: String(localized: "Passcode")
+        default: localized("Passcode")
         }
     }
 
@@ -96,7 +96,7 @@ final class AppLock {
 
     func unlock() async {
         guard locked, !authenticating else { return }
-        if await ask(String(localized: "Unlock to reach your computers.")) {
+        if await ask(localized("Unlock to reach your computers.")) {
             locked = false
         }
     }
@@ -105,7 +105,7 @@ final class AppLock {
     /// phone unlocked must not be able to leave it open for the next person.
     func setEnabled(_ on: Bool) async {
         guard on != enabled else { return }
-        if !on, !(await ask(String(localized: "Confirm it is you to turn off the app lock."))) {
+        if !on, !(await ask(localized("Confirm it is you to turn off the app lock."))) {
             return
         }
         enabled = on

@@ -12,7 +12,7 @@ struct FolderRow: View {
             FolderBrowser(address: address, folder: $folder)
         } label: {
             LabeledContent(title) {
-                Text(folder.isEmpty ? "Choose" : folder)
+                (folder.isEmpty ? Text("Choose") : Text(folder))
                     .lineLimit(1)
                     .truncationMode(.head)
             }
@@ -63,9 +63,11 @@ struct FolderBrowser: View {
             if let listing {
                 Section {
                     if let parent = listing.parent {
-                        row("Up", "arrow.turn.left.up", parent)
+                        row(
+                            Text("folder.up", comment: "Opens the folder above"),
+                            "arrow.turn.left.up", parent)
                     }
-                    ForEach(listing.folders, id: \.path) { row($0.name, "folder", $0.path) }
+                    ForEach(listing.folders, id: \.path) { row(Text($0.name), "folder", $0.path) }
                 } footer: {
                     if listing.truncated {
                         Text("Only the first \(listing.folders.count) are listed.")
@@ -86,11 +88,16 @@ struct FolderBrowser: View {
         .onDisappear { opening?.cancel() }
     }
 
-    private func row(_ name: String, _ image: String, _ path: String) -> some View {
+    private func row(_ name: Text, _ image: String, _ path: String) -> some View {
         Button {
             open(path)
         } label: {
-            Label(name, systemImage: image).lineLimit(1)
+            Label {
+                name
+            } icon: {
+                Image(systemName: image)
+            }
+            .lineLimit(1)
         }
         .foregroundStyle(.primary)
     }

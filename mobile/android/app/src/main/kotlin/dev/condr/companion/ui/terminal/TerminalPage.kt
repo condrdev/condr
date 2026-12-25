@@ -65,6 +65,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -188,7 +189,10 @@ fun TerminalPage(ref: PaneRef) {
           TopAppBarDefaults.topAppBarColors(containerColor = Color(TerminalPalette.BACKGROUND)),
         navigationIcon = {
           IconButton(onClick = { path.removeAt(path.lastIndex) }) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            Icon(
+              Icons.AutoMirrored.Filled.ArrowBack,
+              contentDescription = stringResource(R.string.back),
+            )
           }
         },
         title = {
@@ -216,7 +220,7 @@ fun TerminalPage(ref: PaneRef) {
                 if (agent != null) {
                   StatusGlyph(agent.status, 6.dp, ripple = true)
                   Text(
-                    agent.status.title,
+                    stringResource(agent.status.title),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight =
                       if (agent.status.needsYou) FontWeight.SemiBold else FontWeight.Medium,
@@ -244,17 +248,17 @@ fun TerminalPage(ref: PaneRef) {
         actions = {
           var menu by remember { mutableStateOf(false) }
           IconButton(onClick = { menu = true }) {
-            Icon(Icons.Filled.MoreVert, contentDescription = "More")
+            Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.more))
           }
           DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             Text(
-              "Text size",
+              stringResource(R.string.text_size),
               style = MaterialTheme.typography.labelMedium,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
               modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
             )
             DropdownMenuItem(
-              text = { Text("Smaller") },
+              text = { Text(stringResource(R.string.smaller)) },
               leadingIcon = { Text("A", style = MaterialTheme.typography.labelSmall) },
               onClick = {
                 preferences.fontSize -= 1f
@@ -262,7 +266,7 @@ fun TerminalPage(ref: PaneRef) {
               },
             )
             DropdownMenuItem(
-              text = { Text("Larger") },
+              text = { Text(stringResource(R.string.larger)) },
               leadingIcon = { Text("A", style = MaterialTheme.typography.titleLarge) },
               onClick = {
                 preferences.fontSize += 1f
@@ -305,7 +309,7 @@ fun TerminalPage(ref: PaneRef) {
             ) {
               Icon(
                 painterResource(R.drawable.ic_keyboard_hide),
-                contentDescription = "Hide keyboard",
+                contentDescription = stringResource(R.string.hide_keyboard),
               )
             }
           }
@@ -353,9 +357,9 @@ fun TerminalPage(ref: PaneRef) {
                   if (text.isEmpty()) {
                     Text(
                       when {
-                        agent == null -> "Command"
-                        agent.status == AgentStatus.BLOCKED -> "Reply, or pick with ↑ ↓ and return"
-                        else -> "Message ${agent.label}"
+                        agent == null -> stringResource(R.string.command)
+                        agent.status == AgentStatus.BLOCKED -> stringResource(R.string.reply_hint)
+                        else -> stringResource(R.string.message_agent, agent.label)
                       },
                       style = MaterialTheme.typography.bodyLarge,
                       color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -371,7 +375,10 @@ fun TerminalPage(ref: PaneRef) {
             enabled = text.isNotEmpty(),
             modifier = Modifier.size(48.dp),
           ) {
-            Icon(painterResource(R.drawable.ic_send), contentDescription = "Send")
+            Icon(
+              painterResource(R.drawable.ic_send),
+              contentDescription = stringResource(R.string.send),
+            )
           }
         }
       }
@@ -417,7 +424,7 @@ fun TerminalPage(ref: PaneRef) {
         ) {
           Icon(
             painterResource(R.drawable.ic_arrow_down),
-            contentDescription = "Jump to the newest output",
+            contentDescription = stringResource(R.string.newest_output),
           )
         }
       }
@@ -432,7 +439,7 @@ fun TerminalPage(ref: PaneRef) {
           ) {
             CircularProgressIndicator(color = Color.White)
             Text(
-              "Reconnecting to ${device.label}…",
+              stringResource(R.string.reconnecting_to, device.label),
               color = Color.White,
               fontWeight = FontWeight.Medium,
             )
@@ -464,7 +471,7 @@ fun TerminalPage(ref: PaneRef) {
                 contentDescription = null,
                 modifier = Modifier.size(18.dp),
               )
-              Text("Copy", modifier = Modifier.padding(start = 8.dp))
+              Text(stringResource(R.string.copy), modifier = Modifier.padding(start = 8.dp))
             }
           }
         }

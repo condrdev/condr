@@ -33,7 +33,7 @@ class PairingCodeTest {
     val error = runCatching { lookUp(200 to """{"code":"404"}""") }.exceptionOrNull()
     assertEquals(MobileException.CodeUnknown::class, error!!::class)
     assertEquals(
-      false to "No device is showing this code.",
+      false to R.string.code_unknown,
       pairingFailure(error as Exception, direct = false),
     )
   }
@@ -47,10 +47,10 @@ class PairingCodeTest {
   @Test
   fun eachRefusalIsWordedUnderItsField() {
     val unreachable = MobileException.Connection("connection refused")
-    assertEquals(true to "connection refused", pairingFailure(unreachable, direct = true))
-    assertEquals(false to "connection refused", pairingFailure(unreachable, direct = false))
+    assertEquals(true to null, pairingFailure(unreachable, direct = true))
+    assertEquals(false to null, pairingFailure(unreachable, direct = false))
     assertEquals(
-      false to "This code was entered wrong too many times; show a new one.",
+      false to R.string.code_retired,
       pairingFailure(MobileException.CodeRetired(""), direct = true),
     )
   }

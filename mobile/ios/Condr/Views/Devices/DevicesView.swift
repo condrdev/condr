@@ -270,7 +270,7 @@ struct DeviceScreen: View {
 
 /// The head of a computer it can't reach: the score's fallen bars over what went wrong.
 struct Gone: View {
-    let title: String
+    let title: LocalizedStringKey
 
     var body: some View {
         VStack(spacing: 22) {

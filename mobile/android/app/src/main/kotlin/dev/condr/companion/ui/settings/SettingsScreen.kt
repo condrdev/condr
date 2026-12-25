@@ -1,9 +1,12 @@
 package dev.condr.companion.ui.settings
 
+import android.app.LocaleManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.os.Build
+import android.os.LocaleList
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -59,7 +62,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -74,6 +80,7 @@ import dev.condr.companion.R
 import dev.condr.companion.model.Preferences
 import dev.condr.companion.model.SettingsRoute
 import dev.condr.companion.ui.LocalStores
+import dev.condr.companion.ui.devices.ChoiceRow
 import dev.condr.companion.ui.terminal.TerminalFont
 import dev.condr.companion.ui.terminal.TerminalPalette
 import kotlin.math.roundToInt
@@ -88,11 +95,17 @@ fun SettingsScreen() {
   val session = stores.session
   val lock = stores.lock
   val context = LocalContext.current
+  val resources = LocalResources.current
   val scope = rememberCoroutineScope()
   val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
   Scaffold(
     modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
-    topBar = { MediumFlexibleTopAppBar(title = { Text("Settings") }, scrollBehavior = scroll) },
+    topBar = {
+      MediumFlexibleTopAppBar(
+        title = { Text(stringResource(R.string.settings)) },
+        scrollBehavior = scroll,
+      )
+    },
   ) { insets ->
     Column(
       Modifier.fillMaxSize()
@@ -132,7 +145,7 @@ fun SettingsScreen() {
             )
             val count = session.devices.size
             Text(
-              "Paired with $count ${if (count == 1) "computer" else "computers"}",
+              pluralStringResource(R.plurals.paired_computers, count, count),
               style = MaterialTheme.typography.bodyMedium,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -141,17 +154,20 @@ fun SettingsScreen() {
         }
       }
 
-      SectionHeader("Terminal")
+      // Before Android 13 an app has no language of its own and follows the phone's.
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Group { LanguageRow() }
+
+      SectionHeader(stringResource(R.string.terminal))
       Group { TextSize(preferences) }
 
-      SectionHeader("Security")
+      SectionHeader(stringResource(R.string.security))
       Group {
         Row(
           verticalAlignment = Alignment.CenterVertically,
           modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp),
         ) {
           Text(
-            "Lock with ${lock.method}",
+            stringResource(R.string.lock_with, stringResource(lock.method)),
             style = MaterialTheme.typography.bodyLarge,
             modifier = Modifier.weight(1f),
           )
@@ -177,13 +193,17 @@ fun SettingsScreen() {
                     .setPrimaryClip(ClipData.newPlainText("Condr key", session.fingerprint))
                   // From Android 13 on the system confirms a copy itself.
                   if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU)
-                    stores.alerts.notify("Copied to clipboard")
+                    stores.alerts.notify(resources.getString(R.string.copied))
                 },
-                onLongClickLabel = "Copy the whole key",
+                onLongClickLabel = stringResource(R.string.copy_key),
               )
               .padding(horizontal = 16.dp),
         ) {
-          Text("Key", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+          Text(
+            stringResource(R.string.key),
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.weight(1f),
+          )
           Text(
             session.fingerprint.take(8) + "…",
             style = MaterialTheme.typography.bodyLarge,
@@ -192,14 +212,15 @@ fun SettingsScreen() {
           )
         }
         Separator()
-        NavigationRow("If you lose this phone") { router.settingsPath.add(SettingsRoute.LostPhone) }
+        NavigationRow(stringResource(R.string.lost_phone)) {
+          router.settingsPath.add(SettingsRoute.LostPhone)
+        }
       }
       Footer(
         when {
-          !lock.available -> "Set a screen lock on this phone to lock Condr."
-          lock.enabled ->
-            "Condr asks for your ${lock.method} when it opens and after five minutes away."
-          else -> "Anyone who can open this phone can open Condr and reach your computers."
+          !lock.available -> stringResource(R.string.lock_unavailable)
+          lock.enabled -> stringResource(R.string.lock_on, stringResource(lock.method))
+          else -> stringResource(R.string.lock_off)
         },
       )
 
@@ -210,7 +231,7 @@ fun SettingsScreen() {
           modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp),
         ) {
           Text(
-            "Version",
+            stringResource(R.string.version),
             style = MaterialTheme.typography.bodyLarge,
             modifier = Modifier.weight(1f),
           )
@@ -248,6 +269,30 @@ fun SettingsScreen() {
       }
       Spacer(Modifier.height(24.dp))
     }
+  }
+}
+
+/** The languages the app speaks, each by its own name, as `values-*` names them. */
+private val languages =
+  listOf("en" to "English", "zh-Hans" to "简体中文", "zh-Hant" to "繁體中文", "ja" to "日本語")
+
+/**
+ * The app's language, which the system keeps: the same choice as its page for Condr in the phone's
+ * own settings (ADR 0066).
+ */
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+@Composable
+private fun LanguageRow() {
+  val locales = LocalContext.current.getSystemService(LocaleManager::class.java)
+  val system = stringResource(R.string.language_system)
+  // Choosing one recreates the Activity, so what is read here is never stale.
+  val chosen = locales.applicationLocales.takeIf { !it.isEmpty }?.get(0)?.toLanguageTag()
+  ChoiceRow(
+    stringResource(R.string.language),
+    languages.firstOrNull { (tag, _) -> chosen?.startsWith(tag) == true }?.second ?: system,
+    listOf("" to system) + languages,
+  ) {
+    locales.applicationLocales = LocaleList.forLanguageTags(it)
   }
 }
 
@@ -324,7 +369,11 @@ private fun TextSize(preferences: Preferences) {
   val density = LocalDensity.current
   Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-      Text("Text size", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+      Text(
+        stringResource(R.string.text_size),
+        style = MaterialTheme.typography.bodyLarge,
+        modifier = Modifier.weight(1f),
+      )
       Text(
         "%.1f sp".format(preferences.fontSize),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -390,7 +439,7 @@ private fun TextSize(preferences: Preferences) {
           )
         }
         Text(
-          "About $columns columns in portrait",
+          stringResource(R.string.columns, columns),
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -427,10 +476,13 @@ fun PhoneNameScreen() {
   Scaffold(
     topBar = {
       TopAppBar(
-        title = { Text("Name") },
+        title = { Text(stringResource(R.string.name)) },
         navigationIcon = {
           IconButton(onClick = { router.settingsPath.removeLastOrNull() }) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            Icon(
+              Icons.AutoMirrored.Filled.ArrowBack,
+              contentDescription = stringResource(R.string.back),
+            )
           }
         },
       )
@@ -440,11 +492,11 @@ fun PhoneNameScreen() {
       value = draft,
       onValueChange = { draft = it },
       singleLine = true,
-      label = { Text("Name") },
+      label = { Text(stringResource(R.string.name)) },
       trailingIcon = {
         if (draft.isNotEmpty()) {
           IconButton(onClick = { draft = "" }) {
-            Icon(Icons.Filled.Close, contentDescription = "Clear")
+            Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.clear))
           }
         }
       },
@@ -466,7 +518,10 @@ fun LostPhoneScreen() {
         title = {},
         navigationIcon = {
           IconButton(onClick = { router.settingsPath.removeLastOrNull() }) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            Icon(
+              Icons.AutoMirrored.Filled.ArrowBack,
+              contentDescription = stringResource(R.string.back),
+            )
           }
         },
       )
@@ -483,16 +538,16 @@ fun LostPhoneScreen() {
         modifier = Modifier.size(40.dp),
       )
       Text(
-        "If you lose this phone",
+        stringResource(R.string.lost_phone),
         style = MaterialTheme.typography.headlineSmall,
         fontWeight = FontWeight.Bold,
       )
       Step(
         1,
-        "On each computer this phone is paired with, open Condr's Settings › Pair device and remove it. Each computer keeps its own list, so removing it on one doesn't remove it on the others.",
+        stringResource(R.string.lost_phone_revoke),
       )
-      Step(2, "Then look over each list for a device you don't recognize, and remove that too.")
-      Step(3, "A new phone is a new device: pair it with an invite as you did this one.")
+      Step(2, stringResource(R.string.lost_phone_look))
+      Step(3, stringResource(R.string.lost_phone_new))
     }
   }
 }

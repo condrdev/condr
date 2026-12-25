@@ -268,17 +268,15 @@ struct Score: View {
     private func spoken(_ device: DeviceView, _ statuses: [AgentStatus]) -> String {
         switch device.status {
         case .connected:
-            let parts = [
-                (AgentStatus.blocked, "need you"), (.error, "failed"), (.working, "working"),
-                (.done, "done"), (.idle, "idle"),
-            ]
-            .map { status, words in (statuses.filter { $0 == status }.count, words) }
-            .filter { $0.0 > 0 }
-            .map { "\($0.0) \($0.1)" }
-            return parts.isEmpty ? "no agents" : parts.joined(separator: ", ")
-        case .connecting, .suspended: return "connecting"
-        case .failed: return "can't connect"
-        case .revoked: return "needs pairing again"
+            let parts = [AgentStatus.blocked, .error, .working, .done, .idle]
+                .map { status in (status, statuses.filter { $0 == status }.count) }
+                .filter { $0.1 > 0 }
+                .map { localized($0.0.counted($0.1)) }
+            return parts.isEmpty
+                ? localized("No agents") : parts.joined(separator: ", ")
+        case .connecting, .suspended: return localized("Connecting…")
+        case .failed: return localized("Can't connect")
+        case .revoked: return localized("Needs pairing again")
         }
     }
 }

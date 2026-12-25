@@ -38,9 +38,11 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.condr.companion.R
 import dev.condr.companion.model.Banner
 import dev.condr.companion.ui.agents.AgentAvatar
 import dev.condr.companion.ui.theme.tint
@@ -85,7 +87,7 @@ fun BannerView(modifier: Modifier = Modifier) {
           .pointerInput(shown.id) {
             detectVerticalDragGestures { _, delta -> if (delta < -4) alerts.dismissBanner() }
           }
-          .clickable(onClickLabel = "Opens its terminal") {
+          .clickable(onClickLabel = stringResource(R.string.opens_terminal)) {
             alerts.dismissBanner()
             stores.router.open(shown.ref)
           },
@@ -117,7 +119,7 @@ fun BannerView(modifier: Modifier = Modifier) {
           )
         }
         Text(
-          "Open",
+          stringResource(R.string.open),
           style = MaterialTheme.typography.labelLarge,
           fontWeight = FontWeight.SemiBold,
           color = shown.status.tint,
@@ -167,12 +169,12 @@ fun ErrorToast(modifier: Modifier = Modifier) {
               .setPrimaryClip(ClipData.newPlainText("Condr", shown))
           },
         ) {
-          Text("Copy")
+          Text(stringResource(R.string.copy))
         }
         IconButton(onClick = { alerts.dismissError() }) {
           Icon(
             Icons.Filled.Close,
-            contentDescription = "Dismiss",
+            contentDescription = stringResource(R.string.dismiss),
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
           )
         }

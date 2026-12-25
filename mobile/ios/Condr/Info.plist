@@ -7,5 +7,8 @@
 	     what Apple's key calls "exempt". A year-end self-classification report to BIS remains. -->
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<!-- iOS's Settings offer the app's language even to a phone that speaks only one. -->
+	<key>UIPrefersShowingLanguageSettings</key>
+	<true/>
 </dict>
 </plist>

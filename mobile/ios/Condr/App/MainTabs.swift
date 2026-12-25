@@ -21,5 +21,8 @@ struct MainTabs: View {
             }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
+        // A navigation title keeps the language it was first shown in, so another builds the
+        // tabs anew; the router keeps where each one is.
+        .id(AppLanguage.shared.locale)
     }
 }

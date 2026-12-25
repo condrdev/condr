@@ -200,11 +200,14 @@ struct WelcomeStage: View {
         let kind: String
         let words: LocalizedStringResource
     }
+    /// The names are arguments, so a story reads as the banner it pictures does.
     private let stories = [
-        Story(column: 0, bar: 2, status: .blocked, kind: "claude", words: "Claude needs you"),
-        Story(column: 1, bar: 4, status: .done, kind: "codex", words: "Codex is done"),
-        Story(column: 2, bar: 1, status: .blocked, kind: "claude", words: "Claude asks a question"),
-        Story(column: 1, bar: 0, status: .done, kind: "opencode", words: "OpenCode is done"),
+        Story(column: 0, bar: 2, status: .blocked, kind: "claude", words: "\("Claude") needs you"),
+        Story(column: 1, bar: 4, status: .done, kind: "codex", words: "\("Codex") is done"),
+        Story(
+            column: 2, bar: 1, status: .blocked, kind: "claude",
+            words: "\("Claude") asks a question"),
+        Story(column: 1, bar: 0, status: .done, kind: "opencode", words: "\("OpenCode") is done"),
     ]
     private let computers = ["macmini", "buildbox", "thinkbook"]
     /// Each bar's own state when no story uses it.
@@ -412,6 +415,10 @@ struct StepTitle: View {
 /// The desktop's Settings window as the person will find it, invite code showing.
 struct InviteIllustration: View {
     private static let window = Color(hex: 0x16181c)
+    private static let pages: [LocalizedStringKey] = [
+        "General", "Appearance", "Terminal", "Pair device", "About",
+    ]
+    private static let pairDevice = 3
 
     var body: some View {
         VStack(spacing: 0) {
@@ -429,21 +436,20 @@ struct InviteIllustration: View {
             .padding(.vertical, 10)
             HStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 3) {
-                    ForEach(
-                        ["General", "Appearance", "Terminal", "Pair device", "About"], id: \.self
-                    ) { item in
-                        Text(item)
+                    ForEach(Array(Self.pages.enumerated()), id: \.offset) { index, page in
+                        let shown = index == Self.pairDevice
+                        Text(page)
                             .font(
                                 .system(
                                     size: 10.5,
-                                    weight: item == "Pair device" ? .semibold : .regular)
+                                    weight: shown ? .semibold : .regular)
                             )
-                            .foregroundStyle(.white.opacity(item == "Pair device" ? 1 : 0.55))
+                            .foregroundStyle(.white.opacity(shown ? 1 : 0.55))
                             .padding(.horizontal, 8)
                             .padding(.vertical, 5)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(
-                                item == "Pair device" ? Color.white.opacity(0.1) : .clear,
+                                shown ? Color.white.opacity(0.1) : .clear,
                                 in: .rect(cornerRadius: 6, style: .continuous))
                     }
                     Spacer()
@@ -674,17 +680,23 @@ struct EnterCode: View {
             // A paste may bring whitespace or invisible marks along; a link is letters,
             // digits and a few signs.
             let typed = link.filter { $0.isLetter || $0.isNumber || "-_.:@/[]".contains($0) }
-            guard !typed.isEmpty else { return show("Paste the link from your computer.") }
+            guard !typed.isEmpty else {
+                return show(localized("Paste the link from your computer."))
+            }
             if CodeScanner.isInvite(typed) {
                 done(typed)
             } else {
-                show("That isn't a pairing link. It starts with p2p:// or tcp://.")
+                show(
+                    localized("That isn't a pairing link. It starts with p2p:// or tcp://."))
             }
             return
         }
-        guard !code.isEmpty else { return show("Type the code your computer shows.") }
+        guard !code.isEmpty else {
+            return show(localized("Type the code your computer shows."))
+        }
         guard (try? pairingSlot(code: code)) != nil else {
-            return show("A pairing code has 8 letters and digits, like K7QF-2M9X.")
+            return show(
+                localized("A pairing code has 8 letters and digits, like K7QF-2M9X."))
         }
         let address = address.trimmingCharacters(in: .whitespacesAndNewlines)
         let direct = !address.isEmpty
@@ -712,16 +724,19 @@ struct EnterCode: View {
     nonisolated static func failure(_ error: any Error, direct: Bool) -> (
         atAddress: Bool, message: String
     ) {
+        let words: LocalizedStringResource
         switch error as? MobileError {
-        case .CodeUnknown: (false, "No device is showing this code.")
-        case .CodeWrong: (false, "This code is wrong.")
-        case .CodeRetired: (false, "This code was entered wrong too many times; show a new one.")
-        case .CodeGone: (false, "This code has expired or was already used.")
+        case .CodeUnknown: words = "No device is showing this code."
+        case .CodeWrong: words = "This code is wrong."
+        case .CodeRetired:
+            words = "This code was entered wrong too many times; show a new one."
+        case .CodeGone: words = "This code has expired or was already used."
         case .CodeOutdated:
-            (false, "That device's Condr is too old for pairing codes; paste its link.")
+            words = "That device's Condr is too old for pairing codes; paste its link."
         // Direct could not reach the address; Condr Cloud or the dial failed otherwise.
-        default: (direct, error.words)
+        default: return (direct, error.words)
         }
+        return (false, localized(words))
     }
 }
 

@@ -58,6 +58,10 @@ TEST_RUNNER_CONDR_INVITE='tcp://…@127.0.0.1:7418' TEST_RUNNER_CONDR_DEVICE_NAM
 - `Condr/Terminal`：`ScreenEncoder` 把 Server 的帧按行差分编成 ANSI，`TerminalHost` 喂给 SwiftTerm，`KeyRow` 和 `TerminalPage`
 - `Condr/Theme`：颜色、Bars、标与头像、Logo、主按钮
 
+### 文案与语言
+
+界面有英文、简体、繁体（台湾用语）和日文四种（ADR 0114）。文案在 `Condr/Resources/Localizable.xcstrings`，以英文原文为键；权限说明在 `InfoPlist.xcstrings`。加了新文案后，在 Xcode 里构建一次就会写进目录；命令行构建不会，要按 `mobile.yml` 里 “Check that the String Catalog holds every text the app uses” 那一步运行 `xcstringstool sync`。然后补上三种译文，各语言读起来一样的标 `shouldTranslate: false`。缺译文由 `CatalogTests` 报错，缺键由 CI 报错。不在 View 里的文字用 `localized(_:)` 而不是 `String(localized:)`，否则在 App 内切换语言后仍是旧语言。
+
 ### 演示场景
 
 首次配对的二维码说明页在 **Scan Code**、**Paste a Link Instead** 下方提供 **No computer to pair? Try Demo** 入口；已配对用户从 Devices 页添加电脑时不显示。点击演示入口后可浏览示例 Agents、Devices 和终端，顶部始终注明示例数据并提供 **Exit Demo**；退出或点击 **Pair a Computer** 会关闭演示，回到真实配对页。演示独立保存临时偏好，不连接真实设备，也不修改已有配对。当前沿用设计评审的静态场景，终端输入不执行命令，不代表完整的联网审核流程。
@@ -92,6 +96,10 @@ cd android
 - `demo/`：演示世界与 `DemoClient`，和 iOS 的 `Demo.swift` 一一对应
 - `push/`：通知渠道与 FCM 服务
 - `ui/`：`agents`（首页与 Score）、`devices`、`settings`、`pairing`、`terminal`（Canvas 渲染、键排、输入栏）、`theme`
+
+### 文案与语言
+
+文案在 `app/src/main/res/values/strings.xml`，译文在 `values-b+zh+Hans`、`values-b+zh+Hant` 和 `values-ja`，措辞与 iOS 一致（ADR 0114）；缺译文或占位符不同由 `lintDebug` 报错。Composable 里用 `stringResource`，回调里用 `LocalResources`。
 
 ### 演示场景
 

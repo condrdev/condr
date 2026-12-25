@@ -41,9 +41,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.condr.companion.R
 import dev.condr.companion.model.DeviceRoute
 import dev.condr.companion.ui.LocalStores
 import kotlinx.coroutines.CoroutineScope
@@ -108,7 +110,9 @@ fun AskingPage(
     topBar = {
       TopAppBar(
         navigationIcon = {
-          IconButton(onClick = close) { Icon(Icons.Filled.Close, contentDescription = "Cancel") }
+          IconButton(onClick = close) {
+            Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.cancel))
+          }
         },
         title = {
           Column {
@@ -250,11 +254,12 @@ fun AgentPicker(address: String, agent: String?, pick: (String) -> Unit) {
     }
   }
   val offered = choices
+  val none = stringResource(R.string.no_agent)
   ChoiceRow(
-    "Agent",
+    stringResource(R.string.agent),
     if (offered == null || agent == null) null
-    else offered.firstOrNull { it.kind == agent }?.label ?: "None",
-    listOf("" to "None") + offered.orEmpty().map { it.kind to it.label },
+    else offered.firstOrNull { it.kind == agent }?.label ?: none,
+    listOf("" to none) + offered.orEmpty().map { it.kind to it.label },
     pick,
   )
   problem?.let { Problem(it) }
@@ -268,7 +273,7 @@ fun NewTerminalDialog(address: String, workspace: WorkspaceView, dismiss: () -> 
   var agent by remember { mutableStateOf<String?>(null) }
   AlertDialog(
     onDismissRequest = dismiss,
-    title = { Text("New terminal") },
+    title = { Text(stringResource(R.string.new_terminal)) },
     text = {
       Column {
         AgentPicker(address, agent) { agent = it }
@@ -276,13 +281,13 @@ fun NewTerminalDialog(address: String, workspace: WorkspaceView, dismiss: () -> 
       }
     },
     confirmButton = {
-      ConfirmButton("Create", agent != null, asking, destructive = false) {
+      ConfirmButton(stringResource(R.string.create), agent != null, asking, destructive = false) {
         val ref = stores.session.createTerminal(address, workspace.id, agent?.ifEmpty { null })
         stores.preferences.lastAgent = agent
         dismiss()
         stores.router.path.add(DeviceRoute.Pane(ref))
       }
     },
-    dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } },
+    dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.cancel)) } },
   )
 }

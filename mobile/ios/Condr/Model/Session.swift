@@ -99,7 +99,7 @@ final class Session {
                 alerts.report(message)
             case .copied(let text), .clipboard(let text):
                 UIPasteboard.general.string = text
-                alerts.notify("Copied to clipboard")
+                alerts.notify(localized("Copied to clipboard"))
             }
         }
         noticeChanges()
@@ -117,9 +117,9 @@ final class Session {
             else { continue }
             let title =
                 switch item.agent.status {
-                case .blocked: "\(item.agent.label) needs you"
-                case .error: "\(item.agent.label) failed"
-                default: "\(item.agent.label) is done"
+                case .blocked: localized("\(item.agent.label) needs you")
+                case .error: localized("\(item.agent.label) failed")
+                default: localized("\(item.agent.label) is done")
                 }
             alerts.raise(
                 Banner(

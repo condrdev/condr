@@ -180,17 +180,19 @@ struct Bars: View {
 func agentSummary(_ statuses: [AgentStatus]) -> Text {
     let count = { (status: AgentStatus) in statuses.filter { $0 == status }.count }
     let blocked = count(.blocked)
-    let rest = [(count(.error), "failed"), (count(.working), "working"), (count(.done), "done")]
-        .filter { $0.0 > 0 }
-        .map { "\($0.0) \($0.1)" }
-        .joined(separator: " · ")
-    guard blocked > 0 else {
-        if !rest.isEmpty { return Text(rest) }
-        return Text(statuses.isEmpty ? "No agents" : "\(statuses.count) idle")
+    var parts: [Text] = []
+    if blocked > 0 {
+        parts.append(
+            Text(AgentStatus.blocked.counted(blocked)).fontWeight(.semibold)
+                .foregroundStyle(AgentStatus.blocked.tint))
     }
-    let need = Text("\(blocked) \(blocked == 1 ? "needs" : "need") you").fontWeight(.semibold)
-        .foregroundStyle(AgentStatus.blocked.tint)
-    return rest.isEmpty ? need : Text("\(need) · \(rest)")
+    for status in [AgentStatus.error, .working, .done] where count(status) > 0 {
+        parts.append(Text(status.counted(count(status))))
+    }
+    guard let first = parts.first else {
+        return Text(statuses.isEmpty ? "No agents" : AgentStatus.idle.counted(statuses.count))
+    }
+    return parts.dropFirst().reduce(first) { Text("\($0) · \($1)") }
 }
 
 /// A computer it can't reach, everywhere the same: three bars of falling height toppled
@@ -350,11 +352,13 @@ struct AppMark: View {
 /// A screen's one main action: the accent, ink in light and paper in dark, with its label
 /// in the background's colour so it reads in both.
 struct PrimaryButton: View {
-    let title: String
+    let title: LocalizedStringKey
     var systemImage: String?
     let action: () -> Void
 
-    init(_ title: String, systemImage: String? = nil, action: @escaping () -> Void) {
+    init(
+        _ title: LocalizedStringKey, systemImage: String? = nil, action: @escaping () -> Void
+    ) {
         self.title = title
         self.systemImage = systemImage
         self.action = action

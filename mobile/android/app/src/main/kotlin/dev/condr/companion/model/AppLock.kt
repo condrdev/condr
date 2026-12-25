@@ -5,9 +5,11 @@ import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
 import android.os.CancellationSignal
+import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import dev.condr.companion.R
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 
@@ -16,11 +18,11 @@ interface Authenticator {
   /** Whether the phone can ask at all; one without a screen lock cannot. */
   val available: Boolean
   /** What it asks for, for the setting's name. */
-  val method: String
+  @get:StringRes val method: Int
   /** Whether the lock asks as soon as it shows, or waits for the button. */
   val promptsOnAppear: Boolean
 
-  suspend fun authenticate(reason: String): Boolean
+  suspend fun authenticate(@StringRes reason: Int): Boolean
 }
 
 /** Android's own prompt (ADR 0048): a weak biometric or the device credential. */
@@ -40,24 +42,24 @@ class DeviceAuthenticator(private val context: Context) : Authenticator {
         context.getSystemService(android.app.KeyguardManager::class.java)?.isDeviceSecure == true
       }
 
-  override val method: String
+  override val method: Int
     get() {
       val biometric =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
           manager?.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) ==
             BiometricManager.BIOMETRIC_SUCCESS
         else manager?.canAuthenticate() == BiometricManager.BIOMETRIC_SUCCESS
-      return if (biometric) "biometrics" else "screen lock"
+      return if (biometric) R.string.biometrics else R.string.screen_lock
     }
 
   override val promptsOnAppear: Boolean = true
 
-  override suspend fun authenticate(reason: String): Boolean =
+  override suspend fun authenticate(@StringRes reason: Int): Boolean =
     suspendCancellableCoroutine { continuation ->
       val builder =
         BiometricPrompt.Builder(context)
           .setTitle("Condr")
-          .setDescription(reason)
+          .setDescription(context.getString(reason))
           .setConfirmationRequired(false)
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
         builder.setAllowedAuthenticators(authenticators)
@@ -85,10 +87,10 @@ class DeviceAuthenticator(private val context: Context) : Authenticator {
 /** A demo scene's lock opens on request, without the phone's owner. */
 object DemoAuthenticator : Authenticator {
   override val available = true
-  override val method = "biometrics"
+  override val method = R.string.biometrics
   override val promptsOnAppear = false
 
-  override suspend fun authenticate(reason: String) = true
+  override suspend fun authenticate(@StringRes reason: Int) = true
 }
 
 /**
@@ -117,7 +119,8 @@ class AppLock(
   val available: Boolean
     get() = authenticator.available
 
-  val method: String
+  @get:StringRes
+  val method: Int
     get() = authenticator.method
 
   val promptsOnAppear: Boolean
@@ -142,7 +145,7 @@ class AppLock(
 
   suspend fun unlock() {
     if (!locked || authenticating) return
-    if (ask("Unlock to reach your computers.")) locked = false
+    if (ask(R.string.unlock_reason)) locked = false
   }
 
   /**
@@ -151,11 +154,11 @@ class AppLock(
    */
   suspend fun setEnabled(on: Boolean) {
     if (on == enabled) return
-    if (!on && !ask("Confirm it is you to turn off the app lock.")) return
+    if (!on && !ask(R.string.unlock_to_turn_off)) return
     preferences.lockOn = on
   }
 
-  private suspend fun ask(reason: String): Boolean {
+  private suspend fun ask(@StringRes reason: Int): Boolean {
     if (authenticating) return false
     authenticating = true
     try {

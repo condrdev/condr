@@ -108,6 +108,10 @@ targets:
     sources:
       - path: CondrTests
         type: syncedFolder
+      # The String Catalogs as they are written, for CatalogTests to read.
+      - path: Condr/Resources
+        type: folder
+        buildPhase: resources
     dependencies:
       - target: Condr
       - package: SwiftTerm
@@ -142,6 +146,9 @@ schemes:
       config: Debug
     test:
       config: Debug
+      # The tests read the app's English, whatever the simulator's language is.
+      language: en
+      region: US
       targets:
         - CondrTests
         - CondrUITests

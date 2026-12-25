@@ -1,5 +1,7 @@
 package dev.condr.companion.model
 
+import androidx.annotation.StringRes
+import dev.condr.companion.R
 import uniffi.condr_mobile.AgentStatus
 import uniffi.condr_mobile.DeviceStatus
 import uniffi.condr_mobile.DeviceView
@@ -36,15 +38,16 @@ val AgentStatus.urgency: Int
       AgentStatus.IDLE -> 5
     }
 
-val AgentStatus.title: String
+@get:StringRes
+val AgentStatus.title: Int
   get() =
     when (this) {
-      AgentStatus.WORKING -> "Working"
-      AgentStatus.BLOCKED -> "Needs you"
-      AgentStatus.ERROR -> "Failed"
-      AgentStatus.DONE -> "Done"
-      AgentStatus.IDLE -> "Idle"
-      AgentStatus.UNKNOWN -> "Not reporting"
+      AgentStatus.WORKING -> R.string.status_working
+      AgentStatus.BLOCKED -> R.string.status_needs_you
+      AgentStatus.ERROR -> R.string.status_failed
+      AgentStatus.DONE -> R.string.status_done
+      AgentStatus.IDLE -> R.string.status_idle
+      AgentStatus.UNKNOWN -> R.string.status_not_reporting
     }
 
 fun urgencyOf(status: AgentStatus): Int = status.urgency

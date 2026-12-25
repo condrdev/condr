@@ -35,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -82,17 +83,20 @@ fun FolderBrowser(address: String, start: String, back: () -> Unit, choose: (Str
       TopAppBar(
         navigationIcon = {
           IconButton(onClick = back) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            Icon(
+              Icons.AutoMirrored.Filled.ArrowBack,
+              contentDescription = stringResource(R.string.back),
+            )
           }
         },
-        title = { Text("Choose folder") },
+        title = { Text(stringResource(R.string.choose_folder)) },
         actions = {
           // A typed path is looked at first, so what is chosen is a folder that is there.
           TextButton(
             enabled = path.isNotBlank(),
             onClick = { if (path == listing?.path) choose(path) else open(path, choose) },
           ) {
-            Text("Choose")
+            Text(stringResource(R.string.choose))
           }
         },
       )
@@ -104,7 +108,7 @@ fun FolderBrowser(address: String, start: String, back: () -> Unit, choose: (Str
           value = path,
           onValueChange = { path = it },
           singleLine = true,
-          label = { Text("Path") },
+          label = { Text(stringResource(R.string.path)) },
           isError = problem != null,
           supportingText = problem?.let { { Text(it) } },
           textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
@@ -132,7 +136,7 @@ fun FolderBrowser(address: String, start: String, back: () -> Unit, choose: (Str
       shown.parent?.let { parent ->
         item {
           ListItem(
-            headlineContent = { Text("Up") },
+            headlineContent = { Text(stringResource(R.string.parent_folder)) },
             leadingContent = { Icon(Icons.Filled.KeyboardArrowUp, null) },
             modifier = Modifier.clickable { open(parent) },
           )
@@ -150,7 +154,7 @@ fun FolderBrowser(address: String, start: String, back: () -> Unit, choose: (Str
       if (shown.truncated) {
         item {
           Text(
-            "Only the first ${shown.folders.size} are listed.",
+            stringResource(R.string.folders_truncated, shown.folders.size),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(16.dp),

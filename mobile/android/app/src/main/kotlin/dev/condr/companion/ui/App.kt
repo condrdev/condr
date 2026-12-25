@@ -58,6 +58,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -165,15 +166,15 @@ private fun MainTabs() {
       if (covered) return@Scaffold
       NavigationBar {
         val needsYou = session.agents(AgentStatus.BLOCKED, AgentStatus.ERROR).size
-        TabItem(AppTab.AGENTS, "Agents") {
+        TabItem(AppTab.AGENTS, stringResource(R.string.agents)) {
           BadgedBox(badge = { if (needsYou > 0) Badge { Text("$needsYou") } }) {
             Icon(painterResource(R.drawable.ic_tab_agents), contentDescription = null)
           }
         }
-        TabItem(AppTab.DEVICES, "Devices") {
+        TabItem(AppTab.DEVICES, stringResource(R.string.devices)) {
           Icon(painterResource(R.drawable.ic_tab_devices), contentDescription = null)
         }
-        TabItem(AppTab.SETTINGS, "Settings") {
+        TabItem(AppTab.SETTINGS, stringResource(R.string.settings)) {
           Icon(Icons.Filled.Settings, contentDescription = null)
         }
       }
@@ -329,14 +330,15 @@ private fun LockScreen() {
       Spacer(Modifier.weight(1f))
       AppMark(80.dp)
       Text(
-        "Condr is locked",
+        stringResource(R.string.locked),
         style = MaterialTheme.typography.headlineSmall,
         fontWeight = FontWeight.Bold,
         modifier = Modifier.padding(top = 24.dp),
       )
       Text(
-        "Unlock to reach your computers.",
+        stringResource(R.string.unlock_reason),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
         modifier = Modifier.padding(top = 6.dp),
       )
       Icon(
@@ -354,7 +356,7 @@ private fun LockScreen() {
         enabled = !lock.authenticating,
         modifier = Modifier.fillMaxWidth().height(56.dp),
       ) {
-        Text("Unlock", style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.unlock), style = MaterialTheme.typography.titleMedium)
       }
       Spacer(Modifier.height(12.dp))
     }
@@ -398,7 +400,7 @@ fun StartupFailure(message: String) {
       modifier = Modifier.size(44.dp),
     )
     Text(
-      "Condr can't start",
+      stringResource(R.string.cannot_start),
       style = MaterialTheme.typography.headlineSmall,
       fontWeight = FontWeight.Bold,
       modifier = Modifier.padding(top = 20.dp),
@@ -417,7 +419,7 @@ fun StartupFailure(message: String) {
       },
       modifier = Modifier.padding(top = 12.dp),
     ) {
-      Text("Copy error")
+      Text(stringResource(R.string.copy_error))
     }
   }
 }
@@ -445,17 +447,17 @@ private fun DemoExperience(exit: () -> Unit) {
       ) {
         Column(Modifier.weight(1f)) {
           Text(
-            "Demo mode",
+            stringResource(R.string.demo_mode),
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
           )
           Text(
-            "Sample data · No live connection",
+            stringResource(R.string.demo_note),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
         }
-        TextButton(onClick = exit) { Text("Exit demo") }
+        TextButton(onClick = exit) { Text(stringResource(R.string.exit_demo)) }
       }
       Box(Modifier.fillMaxSize()) {
         MainTabs()

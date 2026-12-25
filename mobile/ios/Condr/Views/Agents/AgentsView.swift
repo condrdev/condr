@@ -19,9 +19,9 @@ struct AgentsView: View {
                 VStack(alignment: .leading, spacing: 30) {
                     Score(zoom: zoom, scrubbing: $scrubbing)
                     needsYou
-                    group("Done", session.agents(.done))
-                    group("Working", session.agents(.working))
-                    group("Idle", session.agents(.idle, .unknown))
+                    group(AgentStatus.done.title, session.agents(.done))
+                    group(AgentStatus.working.title, session.agents(.working))
+                    group(AgentStatus.idle.title, session.agents(.idle, .unknown))
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 14)
@@ -53,7 +53,8 @@ struct AgentsView: View {
     private var needsYou: some View {
         let items = session.agents(.blocked, .error)
         return VStack(alignment: .leading, spacing: 10) {
-            SectionTitle("Needs you", count: items.count, tint: AgentStatus.blocked.tint)
+            SectionTitle(
+                AgentStatus.blocked.title, count: items.count, tint: AgentStatus.blocked.tint)
             if items.isEmpty {
                 AllClear(working: session.agents(.working).count)
             } else {

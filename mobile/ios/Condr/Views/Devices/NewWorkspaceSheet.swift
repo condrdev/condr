@@ -47,7 +47,10 @@ struct NewWorkspaceSheet: View {
                         TextField("Repository URL", text: $url)
                             .keyboardType(.URL)
                             .typedVerbatim()
-                        TextField(cloneName ?? "Folder Name", text: $name).typedVerbatim()
+                        TextField(
+                            "Folder Name", text: $name, prompt: cloneName.map { Text($0) }
+                        )
+                        .typedVerbatim()
                         FolderRow(title: "In", address: address, folder: $parent)
                     }
                 case .folder:
@@ -159,9 +162,13 @@ private struct WorktreeFields: View {
                 NavigationLink {
                     BranchList(branches: options.branches, chosen: $draft.start)
                 } label: {
-                    LabeledContent(
-                        "Start From", value: draft.start ?? options.current ?? "Current Commit"
-                    )
+                    LabeledContent("Start From") {
+                        if let start = draft.start ?? options.current {
+                            Text(start)
+                        } else {
+                            Text("Current Commit")
+                        }
+                    }
                     .lineLimit(1)
                 }
             } else if problem == nil {

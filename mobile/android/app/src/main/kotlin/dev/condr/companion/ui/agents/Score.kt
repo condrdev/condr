@@ -51,6 +51,8 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -136,9 +138,10 @@ fun Score(fold: Float, modifier: Modifier = Modifier) {
   val fadeStart by animateDpAsState(if (scroll.value > 1) 36.dp else 0.dp, label = "start")
   val fadeEnd by
     animateDpAsState(if (scroll.value < scroll.maxValue - 1) 56.dp else 0.dp, label = "end")
+  val label = stringResource(R.string.agents)
   Box(
     modifier.edgeToEdge(16.dp).fillMaxWidth().semantics {
-      contentDescription = "Agents"
+      contentDescription = label
       heading()
     },
   ) {
@@ -213,16 +216,18 @@ fun Score(fold: Float, modifier: Modifier = Modifier) {
             else -> -1
           }
         val connected = device.connected
+        val spoken = "${device.label}, ${spoken(device, statuses)}"
         Column(
           verticalArrangement = Arrangement.spacedBy(10.dp),
           modifier =
             Modifier.widthIn(min = 44.dp)
-              .clickable(enabled = !active, onClickLabel = "Opens the computer") {
+              .clickable(
+                enabled = !active,
+                onClickLabel = stringResource(R.string.opens_computer),
+              ) {
                 router.agentsPath.add(DeviceRoute.Device(device.address))
               }
-              .clearAndSetSemantics {
-                contentDescription = "${device.label}, ${spoken(device, statuses)}"
-              }
+              .clearAndSetSemantics { contentDescription = spoken }
               .onGloballyPositioned { columns[device.address] = it.boundsInParent() },
         ) {
           Box(Modifier.height(tall), contentAlignment = Alignment.BottomStart) {
@@ -324,26 +329,30 @@ private fun Modifier.edgeToEdge(margin: Dp) = layout { measurable, constraints -
 }
 
 /** A computer's Agents in words, for TalkBack. */
+@Composable
 private fun spoken(device: DeviceView, statuses: List<AgentStatus>): String =
   when (device.status) {
     is DeviceStatus.Connected -> {
       val parts =
         listOf(
-            AgentStatus.BLOCKED to "need you",
-            AgentStatus.ERROR to "failed",
-            AgentStatus.WORKING to "working",
-            AgentStatus.DONE to "done",
-            AgentStatus.IDLE to "idle",
+            AgentStatus.BLOCKED to R.plurals.count_needs_you,
+            AgentStatus.ERROR to R.string.count_failed,
+            AgentStatus.WORKING to R.string.count_working,
+            AgentStatus.DONE to R.string.count_done,
+            AgentStatus.IDLE to R.string.count_idle,
           )
           .map { (status, words) -> statuses.count { it == status } to words }
           .filter { it.first > 0 }
-          .map { "${it.first} ${it.second}" }
-      if (parts.isEmpty()) "no agents" else parts.joinToString(", ")
+          .map { (count, words) ->
+            if (words == R.plurals.count_needs_you) pluralStringResource(words, count, count)
+            else stringResource(words, count)
+          }
+      if (parts.isEmpty()) stringResource(R.string.no_agents) else parts.joinToString(", ")
     }
     is DeviceStatus.Connecting,
-    is DeviceStatus.Suspended -> "connecting"
-    is DeviceStatus.Failed -> "can't connect"
-    is DeviceStatus.Revoked -> "needs pairing again"
+    is DeviceStatus.Suspended -> stringResource(R.string.connecting)
+    is DeviceStatus.Failed -> stringResource(R.string.cannot_connect)
+    is DeviceStatus.Revoked -> stringResource(R.string.needs_pairing)
   }
 
 /** What the finger is on while scrubbing, in a floating capsule. */
@@ -378,7 +387,7 @@ private fun ScrubCaption(shown: PaneRef?, touching: Boolean) {
           ) {
             StatusGlyph(agent.status, 6.dp)
             Text(
-              "${agent.status.title} · ${device.label}",
+              "${stringResource(agent.status.title)} · ${device.label}",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -386,7 +395,7 @@ private fun ScrubCaption(shown: PaneRef?, touching: Boolean) {
         }
       } else {
         Text(
-          if (touching) "Let go to cancel" else "Slide to an agent",
+          stringResource(if (touching) R.string.scrub_cancel else R.string.scrub_hint),
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

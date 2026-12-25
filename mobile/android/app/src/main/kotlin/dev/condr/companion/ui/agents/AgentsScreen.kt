@@ -1,5 +1,6 @@
 package dev.condr.companion.ui.agents
 
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -49,12 +50,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.condr.companion.R
 import dev.condr.companion.model.AgentItem
 import dev.condr.companion.model.BlockedOn
 import dev.condr.companion.model.DeviceRoute
@@ -108,7 +111,7 @@ fun AgentsScreen() {
         item(key = "score") { Score(fold = fold) }
         item(key = "title-needs") {
           SectionTitle(
-            "Needs you",
+            stringResource(R.string.status_needs_you),
             needsYou.size,
             AgentStatus.BLOCKED.tint,
             Modifier.animateItem().padding(top = 30.dp, bottom = 10.dp),
@@ -121,9 +124,9 @@ fun AgentsScreen() {
             NeedsYouCard(item, Modifier.animateItem().padding(bottom = 10.dp)) { open(item) }
           }
         }
-        group("Done", done, open)
-        group("Working", working, open)
-        group("Idle", idle, open)
+        group(R.string.status_done, done, open)
+        group(R.string.status_working, working, open)
+        group(R.string.status_idle, idle, open)
       }
       StatusBarFade()
     }
@@ -137,11 +140,15 @@ private val AgentItem.key: String
  * A group's rows as one card, each row an item of its own, so a row slides from one group to the
  * next.
  */
-private fun LazyListScope.group(title: String, items: List<AgentItem>, open: (AgentItem) -> Unit) {
+private fun LazyListScope.group(
+  @StringRes title: Int,
+  items: List<AgentItem>,
+  open: (AgentItem) -> Unit,
+) {
   if (items.isEmpty()) return
   item(key = "title-$title") {
     SectionTitle(
-      title,
+      stringResource(title),
       items.size,
       null,
       Modifier.animateItem().padding(top = 30.dp, bottom = 10.dp),
@@ -218,7 +225,11 @@ private fun NeedsYouCard(item: AgentItem, modifier: Modifier = Modifier, open: (
   Card(
     shape = shape,
     modifier =
-      modifier.fillMaxWidth().clip(shape).clickable(onClickLabel = "Opens the terminal") { open() },
+      modifier.fillMaxWidth().clip(shape).clickable(
+        onClickLabel = stringResource(R.string.opens_terminal),
+      ) {
+        open()
+      },
   ) {
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
       AgentHeading(item, side = 42.dp, titleStyle = MaterialTheme.typography.titleMedium)
@@ -271,7 +282,7 @@ fun AgentHeading(
 private fun Failed(text: String) {
   Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
     Text(
-      "FAILED",
+      stringResource(R.string.label_failed),
       style = MaterialTheme.typography.labelSmall,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -300,7 +311,9 @@ private fun BlockedOnView(detail: BlockedOn) {
         verticalArrangement = Arrangement.spacedBy(6.dp),
       ) {
         Text(
-          if (detail.tool == null) "ASKS" else "WANTS TO RUN",
+          stringResource(
+            if (detail.tool == null) R.string.label_asks else R.string.label_wants_to_run,
+          ),
           style = MaterialTheme.typography.labelSmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -356,11 +369,17 @@ private fun AgentRow(item: AgentItem, open: () -> Unit) {
 private fun AllClear(working: Int, modifier: Modifier = Modifier) {
   Card(shape = RoundedCornerShape(24.dp), modifier = modifier.fillMaxWidth()) {
     ListItem(
-      headlineContent = { Text("Nothing needs you", style = MaterialTheme.typography.titleMedium) },
+      headlineContent = {
+        Text(
+          stringResource(R.string.nothing_needs_you),
+          style = MaterialTheme.typography.titleMedium,
+        )
+      },
       supportingContent = {
         Text(
-          if (working > 0) "Condr brings an agent here the moment it waits for you."
-          else "Every agent is at rest.",
+          stringResource(
+            if (working > 0) R.string.all_clear_working else R.string.all_clear_resting,
+          ),
         )
       },
       leadingContent = {

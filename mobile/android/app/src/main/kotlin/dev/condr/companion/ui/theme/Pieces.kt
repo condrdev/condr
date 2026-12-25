@@ -20,7 +20,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -49,7 +51,11 @@ fun Logo(side: Dp, color: Color, modifier: Modifier = Modifier, assembly: Float 
 @Composable
 fun StepTitle(title: String, detail: String? = null) {
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+    Text(
+      title,
+      style = MaterialTheme.typography.headlineMedium.phrased,
+      fontWeight = FontWeight.Bold,
+    )
     if (detail != null) {
       Text(
         detail,
@@ -92,3 +98,7 @@ fun AppMark(side: Dp, modifier: Modifier = Modifier) {
     Logo(side, Color(0xFFF5F5F7))
   }
 }
+
+/** For a title: a Japanese one breaks between its phrases, not inside a word. */
+val TextStyle.phrased: TextStyle
+  get() = copy(lineBreak = LineBreak.Simple.copy(wordBreak = LineBreak.WordBreak.Phrase))

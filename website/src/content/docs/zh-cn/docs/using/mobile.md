@@ -30,19 +30,20 @@ description: iPhone 与 Android 手机端的系统要求、安装、配对、功
 1. 在电脑端 Condr 中打开 **设置 › 配对设备**（Settings › Pair device）。
 2. 若 **添加手机或电脑**（Add a phone or computer）提示其他设备尚无法连接，点击 **允许连接**（Allow connections），然后点击 **重启**（Restart）。此操作会启用适用于各类网络环境的 Peer-to-peer，重启将停止该电脑上的所有 Pane 与 Agent。若手机可直接访问电脑的 IP 地址，也可改为在 **连接方式**（Connections）下启用 **Direct**。
 3. 点击 **显示配对码**（Show pairing code）。
-4. 在手机上轻点 **Pair with Your Computer**，再轻点 **Scan Code** 扫描二维码，并为该电脑设置名称。
+4. 在手机上轻点 **与电脑配对**（Pair with Your Computer），再轻点 **扫描二维码**（Scan Code），并为该电脑设置名称。
 
-二维码限用一次，有效期 10 分钟。摄像头无法对焦时，轻点 **Enter a Code Instead** 输入二维码旁的配对码（若对方仅启用 Direct，还需填写电脑地址）；如需使用链接，轻点 **Paste a Link Instead**，或直接将链接粘贴至配对码输入框，界面会自动切换。
+二维码限用一次，有效期 10 分钟。摄像头无法对焦时，轻点 **改为输入配对码**（Enter a Code Instead），输入二维码旁的配对码（若对方仅启用 Direct，还需填写电脑地址）；如需使用链接，轻点 **改为粘贴链接**（Paste a Link Instead），或直接将链接粘贴至配对码输入框，界面会自动切换。
 
-未安装桌面应用的电脑可运行 `condr server invite`，在足够宽的终端中扫描输出的二维码或输入配对码；命令行启用 Peer-to-peer 或 Direct 的方式见 [远程连接](/zh-cn/docs/using/remote/)。若暂无可配对的电脑，可轻点 **Scan Code** 下方的 **No computer to pair? Try Demo** 进入演示模式。
+未安装桌面应用的电脑可运行 `condr server invite`，在足够宽的终端中扫描输出的二维码或输入配对码；命令行启用 Peer-to-peer 或 Direct 的方式见 [远程连接](/zh-cn/docs/using/remote/)。若暂无可配对的电脑，可轻点 **扫描二维码** 下方的 **体验演示**（Try Demo）进入演示模式。
 
 ## 功能
 
 - **Agents**：显示所有已配对电脑上的 Agent，顶部为 **Needs you** 列表，汇总处于 Blocked 或 Error 状态的 Agent 及其说明；轻点任意条目可打开对应的 Pane。
 - **Pane 交互**：手机作为该终端的一个客户端窗口，按手机屏幕自动调整终端尺寸。在电脑端的该 Pane 中点击或输入时，终端尺寸恢复为电脑尺寸；在手机上退出该 Pane 后，数秒内自动恢复电脑尺寸。支持软键盘输入，键盘上方提供按键排（包含 `Escape`、`Tab`、`Shift + Tab`、`Control`、方向键、`Home`、`End`、`Page Up` 与 `Page Down`）；支持滑动滚动内容、轻点触发点击或打开链接，以及长按选中复制。
-- **Workspace 管理**：在 **Devices** 中打开一台电脑，轻点 **+** 新建 Workspace，可打开文件夹、克隆仓库、新建文件夹，或从已打开的仓库新建 worktree；除克隆外，均可选择要启动的 Agent。轻点 Workspace 旁的 **…**（Android 为 **⋮**），或长按其名称，可新建终端、新建 worktree、重命名、置顶、关闭 Workspace 或移除 worktree。通过右上角菜单中的 **Reorder** 调整顺序。所有更改会同步显示在电脑端。关闭终端可长按该终端，或使用终端页右上角的菜单。
+- **Workspace 管理**：在 **设备**（Devices）中打开一台电脑，轻点 **+** 新建 Workspace，可打开文件夹、克隆仓库、新建文件夹，或从已打开的仓库新建 worktree；除克隆外，均可选择要启动的 Agent。轻点 Workspace 旁的 **…**（Android 为 **⋮**），或长按其名称，可新建终端、新建 worktree、重命名、置顶、关闭 Workspace 或移除 worktree。通过右上角菜单中的 **排序**（Reorder）调整顺序。所有更改会同步显示在电脑端。关闭终端可长按该终端，或使用终端页右上角的菜单。
 - **不支持的操作**：拆分与排列 Pane、编辑文件以及管理任务仅可在电脑端完成。
-- **App 锁**：启用后，App 启动时或切至后台超过 5 分钟再次返回时要求验证身份（iPhone 使用 Face ID、触控 ID 或锁屏密码，Android 使用指纹、人脸或锁屏密码）。此锁定默认停用，可在 App 内的 **Settings** 中启用。
+- **App 锁**：启用后，App 启动时或切至后台超过 5 分钟再次返回时要求验证身份（iPhone 使用 Face ID、触控 ID 或锁屏密码，Android 使用指纹、人脸或锁屏密码）。此锁定默认停用，可在 App 内的 **设置**（Settings）中启用。
+- **界面语言**：支持英文、简体中文、繁体中文与日文，默认跟随手机系统语言。可在 App 内的 **设置**（Settings）› **语言**（Language）中另选；Android 需 13 或更高版本。
 
 ## 限制
 

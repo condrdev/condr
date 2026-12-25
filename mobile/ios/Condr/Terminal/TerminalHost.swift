@@ -295,8 +295,7 @@ struct TerminalHost: UIViewRepresentable {
             suggestedActions: [UIMenuElement]
         ) -> UIMenu? {
             UIMenu(children: [
-                UIAction(title: String(localized: "Copy"), image: UIImage(systemName: "doc.on.doc"))
-                {
+                UIAction(title: localized("Copy"), image: UIImage(systemName: "doc.on.doc")) {
                     [weak self] _ in
                     self?.host.session.copySelection()
                 }

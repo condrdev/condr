@@ -58,14 +58,28 @@ extension AgentStatus {
         }
     }
 
-    var title: String {
+    /// The same words in every language, as the desktop's (ADR 0066).
+    var title: LocalizedStringResource {
         switch self {
-        case .working: String(localized: "Working")
-        case .blocked: String(localized: "Needs you")
-        case .error: String(localized: "Failed")
-        case .done: String(localized: "Done")
-        case .idle: String(localized: "Idle")
-        case .unknown: String(localized: "Not reporting")
+        case .working: "Working"
+        case .blocked: "Needs you"
+        case .error: "Failed"
+        // A key of its own: the buttons that say Done are translated.
+        case .done: LocalizedStringResource("status.done", defaultValue: "Done")
+        case .idle: "Idle"
+        case .unknown: "Not reporting"
+        }
+    }
+
+    /// "2 working": how many Agents are in this state.
+    func counted(_ count: Int) -> LocalizedStringResource {
+        switch self {
+        case .blocked where count == 1: "1 needs you"
+        case .blocked: "\(count) need you"
+        case .error: "\(count) failed"
+        case .working: "\(count) working"
+        case .done: "\(count) done"
+        case .idle, .unknown: "\(count) idle"
         }
     }
 

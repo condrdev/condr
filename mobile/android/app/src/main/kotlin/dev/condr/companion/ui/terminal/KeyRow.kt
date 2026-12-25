@@ -43,6 +43,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
@@ -164,10 +165,18 @@ private fun ArrowKeys(press: (Key) -> Unit) {
   ) {
     for ((icon, label, key) in
       listOf(
-        Triple(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Left", Key.Left),
-        Triple(Icons.Filled.KeyboardArrowUp, "Up", Key.Up),
-        Triple(Icons.Filled.KeyboardArrowDown, "Down", Key.Down),
-        Triple(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Right", Key.Right),
+        Triple(
+          Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+          stringResource(R.string.key_left),
+          Key.Left,
+        ),
+        Triple(Icons.Filled.KeyboardArrowUp, stringResource(R.string.key_up), Key.Up),
+        Triple(Icons.Filled.KeyboardArrowDown, stringResource(R.string.key_down), Key.Down),
+        Triple(
+          Icons.AutoMirrored.Filled.KeyboardArrowRight,
+          stringResource(R.string.key_right),
+          Key.Right,
+        ),
       )) {
       Box(
         Modifier.size(width = 34.dp, height = 40.dp)

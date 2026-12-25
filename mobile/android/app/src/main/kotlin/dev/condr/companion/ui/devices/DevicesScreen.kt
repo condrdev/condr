@@ -61,6 +61,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
@@ -96,7 +97,12 @@ fun DevicesScreen() {
   val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
   Scaffold(
     modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
-    topBar = { MediumFlexibleTopAppBar(title = { Text("Devices") }, scrollBehavior = scroll) },
+    topBar = {
+      MediumFlexibleTopAppBar(
+        title = { Text(stringResource(R.string.devices)) },
+        scrollBehavior = scroll,
+      )
+    },
   ) { insets ->
     LazyColumn(Modifier.fillMaxSize().padding(insets)) {
       items(stores.session.devices, key = { it.address }) { device ->
@@ -105,7 +111,12 @@ fun DevicesScreen() {
       item {
         HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
         ListItem(
-          headlineContent = { Text("Pair a computer", color = MaterialTheme.colorScheme.primary) },
+          headlineContent = {
+            Text(
+              stringResource(R.string.pair_a_computer),
+              color = MaterialTheme.colorScheme.primary,
+            )
+          },
           leadingContent = {
             Icon(
               painterResource(R.drawable.ic_qr_scanner),
@@ -197,9 +208,12 @@ private fun DeviceRow(device: DeviceView, open: () -> Unit) {
         when (device.status) {
           is DeviceStatus.Connected -> agentSummary(statuses)
           is DeviceStatus.Connecting,
-          is DeviceStatus.Suspended -> androidx.compose.ui.text.AnnotatedString("Connecting…")
-          is DeviceStatus.Failed -> androidx.compose.ui.text.AnnotatedString("Can't connect")
-          is DeviceStatus.Revoked -> androidx.compose.ui.text.AnnotatedString("Needs pairing again")
+          is DeviceStatus.Suspended ->
+            androidx.compose.ui.text.AnnotatedString(stringResource(R.string.connecting))
+          is DeviceStatus.Failed ->
+            androidx.compose.ui.text.AnnotatedString(stringResource(R.string.cannot_connect))
+          is DeviceStatus.Revoked ->
+            androidx.compose.ui.text.AnnotatedString(stringResource(R.string.needs_pairing))
         },
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
@@ -243,26 +257,29 @@ fun DeviceScreen(address: String) {
         scrollBehavior = scroll,
         navigationIcon = {
           IconButton(onClick = { path.removeAt(path.lastIndex) }) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            Icon(
+              Icons.AutoMirrored.Filled.ArrowBack,
+              contentDescription = stringResource(R.string.back),
+            )
           }
         },
         actions = {
           if (reordering && device.connected) {
-            TextButton(onClick = { reordering = false }) { Text("Done") }
+            TextButton(onClick = { reordering = false }) { Text(stringResource(R.string.done)) }
             return@MediumFlexibleTopAppBar
           }
           if (device.connected) {
             IconButton(onClick = { path.add(DeviceRoute.NewWorkspace(address)) }) {
-              Icon(Icons.Filled.Add, contentDescription = "New workspace")
+              Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.new_workspace))
             }
           }
           IconButton(onClick = { menu = true }) {
-            Icon(Icons.Filled.MoreVert, contentDescription = "More")
+            Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.more))
           }
           DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             if (device.connected && workspaces.size > 1) {
               DropdownMenuItem(
-                text = { Text("Reorder") },
+                text = { Text(stringResource(R.string.reorder)) },
                 leadingIcon = { Icon(Icons.Filled.Menu, contentDescription = null) },
                 onClick = {
                   menu = false
@@ -271,7 +288,7 @@ fun DeviceScreen(address: String) {
               )
             }
             DropdownMenuItem(
-              text = { Text("Rename…") },
+              text = { Text(stringResource(R.string.rename_item)) },
               leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
               onClick = {
                 menu = false
@@ -280,7 +297,7 @@ fun DeviceScreen(address: String) {
               },
             )
             DropdownMenuItem(
-              text = { Text("Forget ${device.label}") },
+              text = { Text(stringResource(R.string.forget_device, device.label)) },
               leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
               colors =
                 MenuDefaults.itemColors(
@@ -311,13 +328,16 @@ fun DeviceScreen(address: String) {
             CircularProgressIndicator()
             Spacer(Modifier.height(16.dp))
             Text(
-              "Connecting to ${device.label}…",
+              stringResource(R.string.connecting_to, device.label),
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
           }
         is DeviceStatus.Failed ->
-          Gone(title = "Can't reach ${device.label}", description = status.reason) {
-            Button(onClick = { session.resume() }) { Text("Try again") }
+          Gone(
+            title = stringResource(R.string.cannot_reach, device.label),
+            description = status.reason,
+          ) {
+            Button(onClick = { session.resume() }) { Text(stringResource(R.string.try_again)) }
             TextButton(
               onClick = {
                 context
@@ -325,16 +345,17 @@ fun DeviceScreen(address: String) {
                   .setPrimaryClip(ClipData.newPlainText("Condr", status.reason))
               },
             ) {
-              Text("Copy error")
+              Text(stringResource(R.string.copy_error))
             }
           }
         is DeviceStatus.Revoked ->
           Gone(
-            title = "${device.label} doesn't know this phone",
-            description =
-              "It was removed under Settings › Pair device on ${device.label}. Create an invite there and scan it to connect again.",
+            title = stringResource(R.string.unknown_here_title, device.label),
+            description = stringResource(R.string.unknown_here_text, device.label),
           ) {
-            Button(onClick = { router.pairingAnother = true }) { Text("Pair again") }
+            Button(onClick = { router.pairingAnother = true }) {
+              Text(stringResource(R.string.pair_again))
+            }
           }
       }
     }
@@ -342,13 +363,13 @@ fun DeviceScreen(address: String) {
   if (renaming) {
     AlertDialog(
       onDismissRequest = { renaming = false },
-      title = { Text("Rename ${device.label}") },
+      title = { Text(stringResource(R.string.rename_title, device.label)) },
       text = {
         OutlinedTextField(
           value = newLabel,
           onValueChange = { newLabel = it },
           singleLine = true,
-          label = { Text("Name") },
+          label = { Text(stringResource(R.string.name)) },
           keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
         )
       },
@@ -360,19 +381,21 @@ fun DeviceScreen(address: String) {
             renaming = false
           },
         ) {
-          Text("Rename")
+          Text(stringResource(R.string.rename))
         }
       },
-      dismissButton = { TextButton(onClick = { renaming = false }) { Text("Cancel") } },
+      dismissButton = {
+        TextButton(onClick = { renaming = false }) { Text(stringResource(R.string.cancel)) }
+      },
     )
   }
   if (forgetting) {
     AlertDialog(
       onDismissRequest = { forgetting = false },
-      title = { Text("Forget ${device.label}?") },
+      title = { Text(stringResource(R.string.forget_title, device.label)) },
       text = {
         Text(
-          "This phone stops connecting to it. To revoke this phone as well, remove it under Pair device in Condr's Settings on ${device.label}.",
+          stringResource(R.string.forget_text, device.label),
         )
       },
       confirmButton = {
@@ -382,10 +405,12 @@ fun DeviceScreen(address: String) {
             session.forget(address)
           },
         ) {
-          Text("Forget", color = MaterialTheme.colorScheme.error)
+          Text(stringResource(R.string.forget), color = MaterialTheme.colorScheme.error)
         }
       },
-      dismissButton = { TextButton(onClick = { forgetting = false }) { Text("Cancel") } },
+      dismissButton = {
+        TextButton(onClick = { forgetting = false }) { Text(stringResource(R.string.cancel)) }
+      },
     )
   }
 }
@@ -492,7 +517,7 @@ private fun PaneRow(ref: PaneRef, pane: PaneView, open: () -> Unit) {
         Text(
           when {
             agent != null -> agentStatusLine(agent.label, agent.status, agent.detail)
-            pane.exited -> androidx.compose.ui.text.AnnotatedString("Exited")
+            pane.exited -> androidx.compose.ui.text.AnnotatedString(stringResource(R.string.exited))
             else -> androidx.compose.ui.text.AnnotatedString("Shell")
           },
           maxLines = 1,
@@ -512,7 +537,7 @@ private fun PaneRow(ref: PaneRef, pane: PaneView, open: () -> Unit) {
           if (pane.attention) {
             Icon(
               Icons.Filled.Notifications,
-              contentDescription = "Rang the bell",
+              contentDescription = stringResource(R.string.rang_the_bell),
               tint = MaterialTheme.colorScheme.onSurfaceVariant,
               modifier = Modifier.size(18.dp),
             )
@@ -528,7 +553,7 @@ private fun PaneRow(ref: PaneRef, pane: PaneView, open: () -> Unit) {
       modifier =
         Modifier.combinedClickable(
           onClick = open,
-          onLongClickLabel = "Actions",
+          onLongClickLabel = stringResource(R.string.actions),
           onLongClick = { menu = true },
         ),
     )

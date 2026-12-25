@@ -1,6 +1,7 @@
 package dev.condr.companion.ui.devices
 
 import androidx.activity.compose.BackHandler
+import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -31,10 +32,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.condr.companion.R
 import dev.condr.companion.model.DeviceRoute
 import dev.condr.companion.ui.LocalStores
 import uniffi.condr_mobile.MobileException
@@ -43,11 +46,11 @@ import uniffi.condr_mobile.WorktreeOptions
 import uniffi.condr_mobile.cleanBranchName
 import uniffi.condr_mobile.cloneDirectoryName
 
-private enum class Way(val label: String, val confirm: String) {
-  OPEN("Open", "Open"),
-  CLONE("Clone", "Clone"),
-  FOLDER("New folder", "Create"),
-  WORKTREE("Worktree", "Create"),
+private enum class Way(@get:StringRes val label: Int, @get:StringRes val confirm: Int) {
+  OPEN(R.string.open, R.string.open),
+  CLONE(R.string.clone, R.string.clone),
+  FOLDER(R.string.new_folder, R.string.create),
+  WORKTREE(R.string.worktree, R.string.create),
 }
 
 /** What the page shows over its form while one of its rows is being chosen. */
@@ -154,11 +157,14 @@ fun NewWorkspacePage(route: DeviceRoute.NewWorkspace) {
   // A clone runs in the Workspace's first terminal, so no Agent can.
   val startsAgent = way != Way.CLONE
   AskingPage(
-    title = if (route.repository == null) "New workspace" else "New worktree",
+    title =
+      stringResource(
+        if (route.repository == null) R.string.new_workspace else R.string.new_worktree,
+      ),
     subtitle =
       if (route.repository == null) session.device(address)?.label
       else repositories.firstOrNull()?.name,
-    confirm = way.confirm,
+    confirm = stringResource(way.confirm),
     ready = place != null && (!startsAgent || agent != null),
     asking = asking,
     close = { stores.router.path.remove(route) },
@@ -183,27 +189,46 @@ fun NewWorkspacePage(route: DeviceRoute.NewWorkspace) {
             onClick = { way = each },
             shape = SegmentedButtonDefaults.itemShape(index, ways.size),
             icon = {},
-            label = { Text(each.label, maxLines = 1, softWrap = false) },
+            label = { Text(stringResource(each.label), maxLines = 1, softWrap = false) },
           )
         }
       }
     }
     when (way) {
-      Way.OPEN -> FormRow("Folder", opened.ifEmpty { "Choose" }) { choosing = Choosing.OPENED }
+      Way.OPEN ->
+        FormRow(
+          stringResource(R.string.folder),
+          opened.ifEmpty { stringResource(R.string.choose) },
+        ) {
+          choosing = Choosing.OPENED
+        }
       Way.CLONE -> {
-        Field("Repository URL", url, keyboard = KeyboardType.Uri) { url = it }
-        Field("Folder name", name, placeholder = cloneName) { name = it }
-        FormRow("In", parent.ifEmpty { "Choose" }) { choosing = Choosing.PARENT }
+        Field(stringResource(R.string.repository_url), url, keyboard = KeyboardType.Uri) {
+          url = it
+        }
+        Field(stringResource(R.string.folder_name), name, placeholder = cloneName) { name = it }
+        FormRow(
+          stringResource(R.string.in_folder),
+          parent.ifEmpty { stringResource(R.string.choose) },
+        ) {
+          choosing = Choosing.PARENT
+        }
       }
       Way.FOLDER -> {
-        Field("Folder name", name) { name = it }
-        FormRow("In", parent.ifEmpty { "Choose" }) { choosing = Choosing.PARENT }
+        Field(stringResource(R.string.folder_name), name) { name = it }
+        FormRow(
+          stringResource(R.string.in_folder),
+          parent.ifEmpty { stringResource(R.string.choose) },
+        ) {
+          choosing = Choosing.PARENT
+        }
       }
       Way.WORKTREE -> {
         if (repositories.size > 1) {
           ChoiceRow(
-            "Repository",
-            repositories.firstOrNull { it.id == repository }?.name ?: "Choose",
+            stringResource(R.string.repository),
+            repositories.firstOrNull { it.id == repository }?.name
+              ?: stringResource(R.string.choose),
             repositories.map { it.id to it.name },
           ) {
             if (it != repository) {
@@ -213,17 +238,17 @@ fun NewWorkspacePage(route: DeviceRoute.NewWorkspace) {
             }
           }
         }
-        Field("New branch", branch) { branch = cleanBranchName(it) }
+        Field(stringResource(R.string.new_branch), branch) { branch = cleanBranchName(it) }
         optionsProblem?.let { Problem(it) }
           ?: FormRow(
-            "Start from",
-            options?.let { start ?: it.current ?: "Current commit" },
+            stringResource(R.string.start_from),
+            options?.let { start ?: it.current ?: stringResource(R.string.current_commit) },
           ) {
             choosing = Choosing.START
           }
         options?.setup?.let { setup ->
           ListItem(
-            headlineContent = { Text("Run setup") },
+            headlineContent = { Text(stringResource(R.string.run_setup)) },
             supportingContent = {
               Text(
                 setup,
@@ -236,7 +261,7 @@ fun NewWorkspacePage(route: DeviceRoute.NewWorkspace) {
           )
           if (options?.setupApproved == false) {
             Text(
-              "Not approved yet; running it approves this setup for later worktrees.",
+              stringResource(R.string.setup_unapproved),
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
               modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
@@ -283,20 +308,24 @@ private fun BranchList(
       TopAppBar(
         navigationIcon = {
           IconButton(onClick = back) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            Icon(
+              Icons.AutoMirrored.Filled.ArrowBack,
+              contentDescription = stringResource(R.string.back),
+            )
           }
         },
-        title = { Text("Start from") },
+        title = { Text(stringResource(R.string.start_from)) },
       )
     },
   ) { insets ->
     LazyColumn(Modifier.padding(insets).imePadding()) {
-      item { Field("Search", search) { search = it } }
+      item { Field(stringResource(R.string.search), search) { search = it } }
       items(branches.filter { it.contains(search, ignoreCase = true) }, key = { it }) { branch ->
         ListItem(
           headlineContent = { Text(branch, maxLines = 1, overflow = TextOverflow.MiddleEllipsis) },
           trailingContent = {
-            if (branch == chosen) Icon(Icons.Filled.Check, contentDescription = "Chosen")
+            if (branch == chosen)
+              Icon(Icons.Filled.Check, contentDescription = stringResource(R.string.chosen))
           },
           modifier = Modifier.clickable { choose(branch) },
         )

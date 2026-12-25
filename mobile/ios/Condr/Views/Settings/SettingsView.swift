@@ -11,6 +11,7 @@ struct SettingsView: View {
     var body: some View {
         @Bindable var router = router
         @Bindable var preferences = preferences
+        @Bindable var language = AppLanguage.shared
         NavigationStack(path: $router.settingsPath) {
             Form {
                 Section {
@@ -36,6 +37,15 @@ struct SettingsView: View {
                             }
                         }
                         .padding(.vertical, 4)
+                    }
+                }
+
+                Section {
+                    Picker("Language", selection: $language.chosen) {
+                        Text("System").tag(String?.none)
+                        ForEach(AppLanguage.choices, id: \.0) { language, name in
+                            Text(verbatim: name).tag(String?.some(language))
+                        }
                     }
                 }
 
