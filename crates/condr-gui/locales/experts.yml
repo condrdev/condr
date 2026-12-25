@@ -3,224 +3,366 @@ experts:
   title:
     en: Experts
     zh-CN: Experts
+    zh-TW: Experts
+    ja: Experts
   back:
     en: All Teams
     zh-CN: 全部 Team
+    zh-TW: 全部 Team
+    ja: すべてのTeam
   update_server:
     en: "Update %{device}'s Server to keep Teams"
     zh-CN: '更新 %{device} 的 Server 后才能保存 Team'
+    zh-TW: '更新 %{device} 的 Server 後才能儲存 Team'
+    ja: 'Teamを保存するには%{device}のサーバーをアップデートしてください'
   no_device:
     en: Connect a Device to keep Teams on it.
     zh-CN: 连接一台设备后才能在上面保存 Team。
+    zh-TW: 連線一台裝置後，即可在上面儲存 Team。
+    ja: Teamを保存するにはデバイスを接続してください。
   new_team:
     en: New team
     zh-CN: 新建 Team
+    zh-TW: 新增 Team
+    ja: 新規Team
   mine:
     en: Your Teams
     zh-CN: 我的 Team
+    zh-TW: 你的 Team
+    ja: 自分のTeam
   templates:
     en: Templates
     zh-CN: 模板
+    zh-TW: 範本
+    ja: テンプレート
   loading:
     en: Loading…
     zh-CN: 正在加载…
+    zh-TW: 正在載入…
+    ja: 読み込み中…
   no_teams:
     en: No Teams yet. Make one with New team, or start from a template below.
     zh-CN: 还没有 Team。点「新建 Team」从空白开始，或使用下面的模板。
+    zh-TW: 目前還沒有 Team。按一下「新增 Team」建立，或從下方範本開始。
+    ja: Teamはまだありません。「新規Team」から作成するか、下のテンプレートを使ってください。
   not_connected:
     en: '%{device} is not connected'
     zh-CN: '%{device} 未连接'
+    zh-TW: '%{device} 未連線'
+    ja: '%{device}は未接続です'
   request_failed:
     en: 'The Team request failed: %{error}'
     zh-CN: 'Team 请求失败：%{error}'
+    zh-TW: '無法完成 Team 請求：%{error}'
+    ja: 'Teamのリクエストを処理できませんでした：%{error}'
   more:
     en: More
     zh-CN: 更多
+    zh-TW: 更多
+    ja: その他
   edit:
     en: Edit
     zh-CN: 编辑
+    zh-TW: 編輯
+    ja: 編集
   members:
     en: 'The Leader brings these in as the work needs, at most %{count} at once, the Leader included'
     zh-CN: 'Leader 按需拉入下面的成员，同时最多 %{count} 人（含 Leader）'
+    zh-TW: 'Leader 會視工作需要加入以下成員，同時最多 %{count} 人（含 Leader）'
+    ja: 'Leaderが必要に応じて以下のメンバーを招集します（Leaderを含め同時最大%{count}人）'
   form:
     name:
       en: Name
       zh-CN: 名称
+      zh-TW: 名稱
+      ja: 名前
     description:
       en: Description
       zh-CN: 描述
+      zh-TW: 說明
+      ja: 説明
     max_members:
       en: Max members
       zh-CN: 成员上限
+      zh-TW: 成員上限
+      ja: 最大メンバー数
     roles:
       en: Roles
       zh-CN: Role
+      zh-TW: Role
+      ja: Role
     save:
       en: Save
       zh-CN: 保存
+      zh-TW: 儲存
+      ja: 保存
     delete:
       en: Delete
       zh-CN: 删除
+      zh-TW: 刪除
+      ja: 削除
     name_placeholder:
       en: e.g. Full stack
       zh-CN: 例如 全栈小队
+      zh-TW: 例如：全端團隊
+      ja: 例：フルスタックチーム
     description_placeholder:
       en: What the Team is for
       zh-CN: 这个 Team 做什么
+      zh-TW: 這個 Team 的用途
+      ja: このTeamの用途
     name_required:
       en: Give the Team a name
       zh-CN: 请给 Team 起个名字
+      zh-TW: 請輸入 Team 名稱
+      ja: Team名を入力してください
     max_members_range:
       en: 'From 1 to %{max}, the Leader included'
       zh-CN: '1 到 %{max}，包括 Leader'
+      zh-TW: '1 到 %{max}，包含 Leader'
+      ja: '1〜%{max}（Leaderを含む）'
     too_long:
       en: Too long
       zh-CN: 太长了
+      zh-TW: 內容過長
+      ja: 長すぎます
     one_leader:
       en: Choose one Role as the Leader
       zh-CN: 请选一个 Role 作为 Leader
+      zh-TW: 請選擇一個 Role 作為 Leader
+      ja: LeaderにするRoleを1つ選んでください
     new_team:
       en: New team
       zh-CN: 新 Team
+      zh-TW: 新增 Team
+      ja: 新規Team
   role:
     name_placeholder:
       en: e.g. dev
       zh-CN: 例如 dev
+      zh-TW: 例如 dev
+      ja: 例：dev
     description_placeholder:
       en: When the Leader should bring one in
       zh-CN: Leader 什么时候该叫它
+      zh-TW: Leader 應該在何時加入這個 Role
+      ja: LeaderがこのRoleを呼び出すタイミング
     prompt_placeholder:
       en: What a Member of this Role is told
       zh-CN: 这个 Role 的成员收到的 Prompt
+      zh-TW: 給予此 Role 成員的 Prompt
+      ja: このRoleのメンバーに渡すPrompt
     description:
       en: Description
       zh-CN: 描述
+      zh-TW: 說明
+      ja: 説明
     prompt:
       en: Prompt
       zh-CN: Prompt
+      zh-TW: Prompt
+      ja: Prompt
     leader:
       en: Leader
       zh-CN: Leader
+      zh-TW: Leader
+      ja: Leader
     make_leader:
       en: Make Leader
       zh-CN: 设为 Leader
+      zh-TW: 設為 Leader
+      ja: Leaderに設定
     not_installed:
       en: '%{agent} (not installed)'
       zh-CN: '%{agent}（未安装）'
+      zh-TW: '%{agent}（未安裝）'
+      ja: '%{agent}（未インストール）'
     remove:
       en: Remove
       zh-CN: 移除
+      zh-TW: 移除
+      ja: 削除
     add:
       en: Add role
       zh-CN: 添加 Role
+      zh-TW: 新增 Role
+      ja: Roleを追加
     show_all:
       en: Show all
       zh-CN: 展开
+      zh-TW: 顯示全部
+      ja: すべて表示
     show_less:
       en: Show less
       zh-CN: 收起
+      zh-TW: 收合
+      ja: 折りたたむ
     name_rule:
       en: 'A lowercase letter, then lowercase letters, digits and -, not ending in - and digits'
       zh-CN: '以小写字母开头，只用小写字母、数字和 -，不能以 - 加数字结尾'
+      zh-TW: 須以小寫字母開頭，僅能使用小寫字母、數字與 -，且不可用 - 加數字結尾
+      ja: 小文字で始まり、小文字・数字・-のみ使用でき、-と数字の組み合わせでは終われません
     name_taken:
       en: 'Another Role is named %{name}'
       zh-CN: '已有 Role 叫 %{name}'
+      zh-TW: '已有其他 Role 命名為 %{name}'
+      ja: '%{name}という名前のRoleがすでにあります'
   start:
     button:
       en: Start
       zh-CN: 启动
+      zh-TW: 啟動
+      ja: 開始
     title:
       en: 'Start ‘%{name}’'
       zh-CN: '启动“%{name}”'
+      zh-TW: '啟動「%{name}」'
+      ja: '「%{name}」を開始'
     workspace:
       en: Workspace
       zh-CN: Workspace
+      zh-TW: Workspace
+      ja: Workspace
     no_workspaces:
       en: This Device has no Workspace to start in.
       zh-CN: 这台设备上还没有 Workspace。
+      zh-TW: 此裝置上沒有可啟動的 Workspace。
+      ja: このデバイスには開始できるWorkspaceがありません。
     message:
       en: What to do
       zh-CN: 要做什么
+      zh-TW: 要做什麼
+      ja: 作業内容
     message_placeholder:
       en: e.g. Add a dark mode switch to Settings
       zh-CN: 例如：给设置页加一个深色模式开关
+      zh-TW: 例如：在設定頁加入深色模式切換開關
+      ja: 例：設定画面にダークモード切替を追加する
     message_hint:
       en: "Optional. Left empty, the Leader works from its Brief: the Workspace's Task when it holds one."
       zh-CN: 可以不填。留空时 Leader 按 Brief 工作：Workspace 带 Task 时就做那个 Task。
+      zh-TW: 選填。留空時，Leader 會依 Brief 進行：若 Workspace 有指定 Task，便執行該 Task。
+      ja: 任意です。空欄の場合、LeaderはBrief（WorkspaceにTaskがある場合はそのTask）に沿って作業します。
     submit:
       en: Start
       zh-CN: 启动
+      zh-TW: 啟動
+      ja: 開始
   template:
     use:
       en: Use template
       zh-CN: 使用模板
+      zh-TW: 使用範本
+      ja: テンプレートを使用
     name:
       en: Full stack
       zh-CN: 全栈小队
+      zh-TW: 全端團隊
+      ja: フルスタックチーム
     description:
       en: A lead who splits the work, devs who build it, a reviewer and a tester who check it
       zh-CN: 一个领队拆分任务，开发负责实现，审查和测试负责把关
+      zh-TW: 由 Leader 拆分工作、開發人員實作，再由審查與測試人員把關
+      ja: Leaderが作業を分割し、開発者が実装、レビュー担当とテスト担当が確認します
     lead:
       description:
         en: Splits the task, brings in the others, and merges their results
         zh-CN: 拆分任务，拉入其他成员，汇总他们的结果
+        zh-TW: 拆分工作、加入其他成員，並整合所有人的成果
+        ja: 作業を分割して他メンバーを招集し、成果を統合します
       prompt:
         en: "You lead this team. Split the task into parts that touch different files and bring in a dev for each. When a dev reports a change, ask review to check it and test to cover it. Report back once every part is reviewed and its tests pass."
         zh-CN: 你是这个 Team 的领队。把任务拆成互不改同一批文件的几部分，每部分拉一个 dev。dev 报告改动后，让 review 审查、让 test 补测试。每部分都审查通过、测试通过后再汇报。
+        zh-TW: 你是這個 Team 的 Leader。請把工作拆成彼此不修改同一批檔案的部分，並為每個部分加入一位 dev。當 dev 回報變更後，請交給 review 審查，並請 test 補齊測試。等每個部分都通過審查與測試後，再回報結果。
+        ja: このTeamのLeaderとして作業を進めてください。同じファイルを変更しない単位に作業を分割し、それぞれにdevを割り当ててください。devから変更の報告を受けたら、reviewにレビューを、testにテストを依頼してください。すべての部分のレビューとテストが通ったら結果を報告してください。
     dev:
       description:
         en: Implements one clearly bounded change
         zh-CN: 实现一个边界清楚的改动
+        zh-TW: 實作一項邊界清楚的變更
+        ja: 範囲が明確な変更を1つ実装します
       prompt:
         en: Change only the files your assignment names. When you are done, tell the leader what you changed and how you checked it.
         zh-CN: 只改分派给你的文件。完成后告诉 leader 你改了什么、怎么验证的。
+        zh-TW: 只修改指派給你的檔案。完成後，告訴 leader 你修改了什麼以及如何驗證。
+        ja: 割り当てられたファイルのみ変更してください。完了したら、変更内容と確認方法をleaderに報告してください。
     review:
       description:
         en: Reviews a change without editing it
         zh-CN: 审查改动，不动代码
+        zh-TW: 審查變更但不修改程式碼
+        ja: ファイルを編集せずに変更をレビューします
       prompt:
         en: Read the change you are pointed to and list its problems by file and line, the most serious first. Do not edit files. Send your findings to the leader.
         zh-CN: 阅读指给你的改动，按文件和行号列出问题，严重的排前面。不要修改文件。把结论发给 leader。
+        zh-TW: 檢視指派給你的變更，依檔案與行號列出問題，並將最嚴重的排在前面。請勿修改任何檔案。完成後將結果傳送給 leader。
+        ja: 指定された変更を読み、問題点をファイルと行番号付きで重大な順に挙げてください。ファイルは編集しないでください。結果をleaderに送ってください。
     test:
       description:
         en: Writes and runs the tests for a change
         zh-CN: 为改动编写并运行测试
+        zh-TW: 為變更撰寫並執行測試
+        ja: 変更に対するテストを作成・実行します
       prompt:
         en: Write or update the tests for the change you are given and run them. Change only test files. Tell the leader which pass and which fail.
         zh-CN: 为交给你的改动编写或更新测试并运行。只改测试文件。告诉 leader 哪些通过、哪些失败。
+        zh-TW: 為指派給你的變更撰寫或更新測試並執行。只修改測試檔案。回報 leader 哪些測試通過、哪些失敗。
+        ja: 指定された変更に対するテストを作成または更新して実行してください。テストファイルのみ変更してください。成功・失敗の結果をleaderに報告してください。
   delete:
     title:
       en: 'Delete ‘%{name}’?'
       zh-CN: '删除“%{name}”？'
+      zh-TW: '刪除「%{name}」？'
+      ja: '「%{name}」を削除しますか？'
     description:
       en: "This can't be undone. Team runs already going keep their copy."
       zh-CN: 此操作无法撤销。正在运行的 Team 不受影响。
+      zh-TW: 此動作無法復原。已在執行中的 Team 會保留各自的複本。
+      ja: この操作は取り消せません。すでに実行中のTeamには影響しません。
     ok:
       en: Delete
       zh-CN: 删除
+      zh-TW: 刪除
+      ja: 削除
   discard:
     title:
       en: 'Discard the changes to ‘%{name}’?'
       zh-CN: '放弃对“%{name}”的修改？'
+      zh-TW: '捨棄對「%{name}」的變更？'
+      ja: '「%{name}」への変更を破棄しますか？'
     description:
       en: "They can't be recovered."
       zh-CN: 放弃后无法找回。
+      zh-TW: 捨棄後將無法還原。
+      ja: 破棄した変更は元に戻せません。
     ok:
       en: Discard changes
       zh-CN: 放弃修改
+      zh-TW: 捨棄變更
+      ja: 変更を破棄
   unsaved:
     title:
       en: 'Save the changes to ‘%{name}’?'
       zh-CN: '保存对“%{name}”的修改？'
+      zh-TW: '儲存對「%{name}」的變更？'
+      ja: '「%{name}」への変更を保存しますか？'
     description:
       en: Your changes are lost if you don't save them.
       zh-CN: 不保存的话，修改会丢失。
+      zh-TW: 未儲存的變更將會遺失。
+      ja: 保存しない場合、変更は失われます。
     discard:
       en: Discard
       zh-CN: 放弃
+      zh-TW: 捨棄
+      ja: 破棄
     cancel:
       en: Cancel
       zh-CN: 取消
+      zh-TW: 取消
+      ja: キャンセル
     save:
       en: Save
       zh-CN: 保存
+      zh-TW: 儲存
+      ja: 保存

@@ -3,64 +3,104 @@ first_run:
   title:
     en: First-run setup
     zh-CN: 首次设置
+    zh-TW: 初次設定
+    ja: 初回設定
   later:
     en: Later
     zh-CN: 以后再说
+    zh-TW: 稍後再說
+    ja: 後で
   back:
     en: Back
     zh-CN: 上一步
+    zh-TW: 上一步
+    ja: 戻る
   continue:
     en: Continue
     zh-CN: 继续
+    zh-TW: 繼續
+    ja: 続行
   done:
     en: Done
     zh-CN: 完成
+    zh-TW: 完成
+    ja: 完了
   step:
     appearance:
       en: Appearance
       zh-CN: 外观
+      zh-TW: 外觀
+      ja: 外観
     agents:
       en: Agents
       zh-CN: Agent
+      zh-TW: Agent
+      ja: Agent
     workspaces:
       en: Workspaces
       zh-CN: Workspace
+      zh-TW: Workspace
+      ja: Workspace
     orchestration:
       en: Orchestration
       zh-CN: 编排
+      zh-TW: 編排
+      ja: 連携
     phone:
       en: Phone
       zh-CN: 手机
+      zh-TW: 手機
+      ja: スマートフォン
   summary:
     agents:
       en: Live Agent status. Conversations that outlast a restart.
       zh-CN: 实时的 Agent 状态，重启后依然延续的对话。
+      zh-TW: 即時掌握 Agent 狀態，重新啟動後對話依然延續。
+      ja: Agentの状態をリアルタイムに表示。再起動後も会話を引き継げます。
     orchestration:
       en: Workspaces, Panes and other Agents, at your Agents' command.
       zh-CN: Workspace、Pane 与其他 Agent，皆由 Agent 调度。
+      zh-TW: Workspace、Pane 與其他 Agent，都能交由 Agent 調度。
+      ja: Workspace、Pane、他のAgentを、Agentから直接操作できます。
   agents:
     install_all:
       en: Install all hooks
       zh-CN: 全部安装 Hook
+      zh-TW: 安裝全部 Hook
+      ja: すべてのHookをインストール
     install:
       en: Install hooks
       zh-CN: 安装 Hook
+      zh-TW: 安裝 Hook
+      ja: Hookをインストール
     update:
       en: Update hooks
       zh-CN: 更新 Hook
+      zh-TW: 更新 Hook
+      ja: Hookをアップデート
     not_found:
       en: Not found
       zh-CN: 未检测到
+      zh-TW: 未偵測到
+      ja: 見つかりません
     supported:
       en: Supported agents
       zh-CN: 支持的 Agent
+      zh-TW: 支援的 Agent
+      ja: 対応Agent
     install_guide:
       en: Install guide
       zh-CN: 安装说明
+      zh-TW: 安裝說明
+      ja: インストール手順
   skill:
     install:
       en: Install Skill
       zh-CN: 安装 Skill
+      zh-TW: 安裝 Skill
+      ja: Skillをインストール
     update:
       en: Update Skill
       zh-CN: 更新 Skill
+      zh-TW: 更新 Skill
+      ja: Skillをアップデート

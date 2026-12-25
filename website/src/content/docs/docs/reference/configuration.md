@@ -73,7 +73,7 @@ fps_monitor = false
 | Key | Type or values | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `appearance` | `system` / `light` / `dark` | `dark` | Interface theme mode; invalid values fall back to `dark` |
-| `language` | `en` / `zh-CN` | Unset | Interface language. When unset, follows the system preferred languages: Simplified Chinese shows Chinese, and all others show English; invalid values are treated as unset. |
+| `language` | `en` / `zh-CN` / `zh-TW` / `ja` | Unset | Interface language. When unset, follows the system preferred languages, or English when Condr speaks none of them; invalid values are treated as unset. |
 | `notifications` | bool | `true` | System notifications toggle covering finished or blocked Agents, program notification requests (OSC 9 or 777), and long-running commands finishing in unfocused Panes |
 | `keep_awake` | bool | `false` | Keeps the screen awake and prevents idle system sleep |
 | `keep_running_after_quit` | bool | `true` | Keeps the local Server, with its terminals and Agents, running after the desktop app quits; `false` stops it on quit |

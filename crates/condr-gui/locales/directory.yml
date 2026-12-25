@@ -3,12 +3,20 @@ directory:
   loading:
     en: Loading…
     zh-CN: 正在加载…
+    zh-TW: 正在載入…
+    ja: 読み込み中…
   this_directory:
     en: This directory
     zh-CN: 当前目录
+    zh-TW: 目前目錄
+    ja: 現在のディレクトリ
   no_subdirectories:
     en: No subdirectories
     zh-CN: 没有子目录
+    zh-TW: 沒有子目錄
+    ja: サブディレクトリなし
   no_matches:
     en: No matching directories
     zh-CN: 没有匹配的目录
+    zh-TW: 沒有符合的目錄
+    ja: 一致するディレクトリなし

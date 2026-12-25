@@ -3,18 +3,30 @@ right_sidebar:
   files:
     en: Files
     zh-CN: 文件
+    zh-TW: 檔案
+    ja: ファイル
   changes:
     en: Changes
     zh-CN: 变更
+    zh-TW: 變更
+    ja: 変更
   changes_count:
     en: 'Changes (%{count})'
     zh-CN: '变更（%{count}）'
+    zh-TW: '變更（%{count}）'
+    ja: '変更（%{count}）'
   git_history:
     en: Git History
     zh-CN: Git 历史
+    zh-TW: Git 歷史
+    ja: Git履歴
   open_git_graph:
     en: Open Git Graph
     zh-CN: 打开 Git Graph
+    zh-TW: 開啟 Git Graph
+    ja: Git Graphを開く
   refresh:
     en: Refresh
     zh-CN: 刷新
+    zh-TW: 重新整理
+    ja: 更新

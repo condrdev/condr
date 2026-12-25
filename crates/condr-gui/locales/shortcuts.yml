@@ -3,59 +3,97 @@ shortcuts:
   title:
     en: Shortcuts
     zh-CN: 快捷键
+    zh-TW: 快速鍵
+    ja: キーボードショートカット
   unknown:
     en: '[client.keybindings] names no shortcut: %{names}.'
     zh-CN: '[client.keybindings] 中这些名称不是快捷键：%{names}。'
+    zh-TW: '[client.keybindings] 中包含無效的快速鍵名稱：%{names}。'
+    ja: '[client.keybindings]に不明なショートカット名があります：%{names}。'
   search:
     en: Search
     zh-CN: 搜索
+    zh-TW: 搜尋
+    ja: 検索
   keyboard:
     en: Keyboard
     zh-CN: 键盘
+    zh-TW: 鍵盤
+    ja: キーボード
   option_as_meta:
     title:
       en: Option as Meta
       zh-CN: 将 Option 用作 Meta 键
+      zh-TW: 將 Option 作為 Meta 鍵
+      ja: OptionをMetaキーとして使用
     description:
       en: Sends Esc and the key, as a shell expects of Meta, instead of typing a character such as ∫.
       zh-CN: 像 Shell 对 Meta 键所期望的那样发送 Esc 和该键，而不是输入 ∫ 之类的字符。
+      zh-TW: 比照 Shell 對 Meta 鍵的預期傳送 Esc 與該按鍵，而非輸入 ∫ 之類的字元。
+      ja: ∫などの文字を入力する代わりに、MetaキーとしてEscとキーをシェルへ送信します。
     disabled:
       en: 'Off'
       zh-CN: 关闭
+      zh-TW: 關閉
+      ja: オフ
     left:
       en: Left Option
       zh-CN: 左 Option
+      zh-TW: 左側 Option
+      ja: 左Option
     right:
       en: Right Option
       zh-CN: 右 Option
+      zh-TW: 右側 Option
+      ja: 右Option
     both:
       en: Both
       zh-CN: 两侧
+      zh-TW: 兩側
+      ja: 両方
   press_a_key:
     en: Press a key…
     zh-CN: 请按下按键…
+    zh-TW: 請按下按鍵…
+    ja: キーを押してください…
   esc_cancels:
     en: Esc cancels
     zh-CN: 按 Esc 取消
+    zh-TW: 按 Esc 取消
+    ja: Escでキャンセル
   change_key:
     en: Change key
     zh-CN: 更改按键
+    zh-TW: 變更按鍵
+    ja: キーを変更
   terminal:
     title:
       en: Terminal
       zh-CN: 终端
+      zh-TW: 終端機
+      ja: ターミナル
     copy_selection:
       en: Copy selection
       zh-CN: 复制所选内容
+      zh-TW: 複製選取內容
+      ja: 選択範囲をコピー
     paste_text:
       en: Paste text
       zh-CN: 粘贴文本
+      zh-TW: 貼上文字
+      ja: テキストを貼り付け
     paste_image:
       en: Paste image to a remote Device
       zh-CN: 向远程设备粘贴图片
+      zh-TW: 貼上圖片至遠端裝置
+      ja: リモートデバイスに画像を貼り付け
     previous_prompt:
       en: Previous prompt
       zh-CN: 上一个提示符
+      zh-TW: 上一個提示字元
+      ja: 前のプロンプト
     next_prompt:
       en: Next prompt
       zh-CN: 下一个提示符
+      zh-TW: 下一個提示字元
+      ja: 次のプロンプト

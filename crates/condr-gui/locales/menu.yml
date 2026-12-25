@@ -4,53 +4,87 @@ menu:
     settings:
       en: Settings
       zh-CN: 设置
+      zh-TW: 設定
+      ja: 設定
     first_run_setup:
       en: First-run Setup
       zh-CN: 首次设置
+      zh-TW: 初次設定
+      ja: 初回設定
     services:
       en: Services
       zh-CN: 服务
+      zh-TW: 服務
+      ja: サービス
     hide:
       en: 'Hide %{app}'
       zh-CN: '隐藏 %{app}'
+      zh-TW: '隱藏 %{app}'
+      ja: '%{app}を非表示'
     hide_others:
       en: Hide Others
       zh-CN: 隐藏其他
+      zh-TW: 隱藏其他
+      ja: ほかを非表示
     show_all:
       en: Show All
       zh-CN: 全部显示
+      zh-TW: 顯示全部
+      ja: すべてを表示
     quit:
       en: 'Quit %{app}'
       zh-CN: '退出 %{app}'
+      zh-TW: '結束 %{app}'
+      ja: '%{app}を終了'
   edit:
     title:
       en: Edit
       zh-CN: 编辑
+      zh-TW: 編輯
+      ja: 編集
     undo:
       en: Undo
       zh-CN: 撤销
+      zh-TW: 還原
+      ja: 取り消す
     redo:
       en: Redo
       zh-CN: 重做
+      zh-TW: 重做
+      ja: やり直す
     cut:
       en: Cut
       zh-CN: 剪切
+      zh-TW: 剪下
+      ja: カット
     copy:
       en: Copy
       zh-CN: 拷贝
+      zh-TW: 複製
+      ja: コピー
     paste:
       en: Paste
       zh-CN: 粘贴
+      zh-TW: 貼上
+      ja: 貼り付け
     select_all:
       en: Select All
       zh-CN: 全选
+      zh-TW: 全選
+      ja: すべてを選択
   window:
     minimize:
       en: Minimize
       zh-CN: 最小化
+      zh-TW: 縮到最小
+      ja: 最小化
     zoom:
       en: Zoom
       zh-CN: 缩放
+      zh-TW: 縮放
+      ja: 拡大/縮小
     full_screen:
       en: Toggle Full Screen
       zh-CN: 切换全屏幕
+      zh-TW: 切換全螢幕
+      ja: フルスクリーンを切り替え

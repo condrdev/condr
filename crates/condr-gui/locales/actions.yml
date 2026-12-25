@@ -4,30 +4,48 @@ actions:
     title:
       en: Quit Condr?
       zh-CN: 退出 Condr？
+      zh-TW: 結束 Condr？
+      ja: Condrを終了しますか？
     description:
       one:
         en: An Agent at work will be interrupted.
         zh-CN: 1 个工作中的 Agent 会被中断。
+        zh-TW: 1 個工作中的 Agent 將會中斷。
+        ja: 作業中のAgentが1件中断されます。
       other:
         en: '%{count} Agents at work will be interrupted.'
         zh-CN: '%{count} 个工作中的 Agent 会被中断。'
+        zh-TW: '%{count} 個工作中的 Agent 將會中斷。'
+        ja: '作業中のAgentが%{count}件中断されます。'
     quit:
       en: Quit
       zh-CN: 退出
+      zh-TW: 結束
+      ja: 終了
   quit_transfers:
     title:
       one:
         en: A transfer is running
         zh-CN: 有 1 个传输正在进行
+        zh-TW: 有 1 項傳輸正在進行
+        ja: 1件の転送が実行中
       other:
         en: '%{count} transfers are running'
         zh-CN: '有 %{count} 个传输正在进行'
+        zh-TW: '有 %{count} 項傳輸正在進行'
+        ja: '%{count}件の転送が実行中'
     description:
       en: Quitting cancels the transfers in progress.
       zh-CN: 退出将会取消正在进行的传输。
+      zh-TW: 結束會取消正在進行的傳輸。
+      ja: 終了すると進行中の転送はキャンセルされます。
     quit:
       en: Quit
       zh-CN: 退出
+      zh-TW: 結束
+      ja: 終了
     keep_going:
       en: Keep Going
       zh-CN: 继续传输
+      zh-TW: 繼續傳輸
+      ja: 転送を続ける

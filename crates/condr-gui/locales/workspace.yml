@@ -4,56 +4,92 @@ workspace:
     close:
       en: Close Tab
       zh-CN: 关闭 Tab
+      zh-TW: 關閉 Tab
+      ja: Tabを閉じる
     rename:
       en: Rename Tab
       zh-CN: 重命名 Tab
+      zh-TW: 重新命名 Tab
+      ja: Tabの名前を変更
     open_in_new_window:
       en: Open in New Window
       zh-CN: 在新窗口中打开
+      zh-TW: 在新視窗中開啟
+      ja: 新しいウィンドウで開く
     download:
       en: Download
       zh-CN: 下载
+      zh-TW: 下載
+      ja: ダウンロード
   new_tab:
     en: New Tab
     zh-CN: 新建 Tab
+    zh-TW: 新增 Tab
+    ja: 新規Tab
   welcome:
     title:
       en: 'Welcome to %{app}'
       zh-CN: '欢迎使用 %{app}'
+      zh-TW: '歡迎使用 %{app}'
+      ja: '%{app}へようこそ'
     get_started:
       en: GET STARTED
       zh-CN: 开始使用
+      zh-TW: 開始使用
+      ja: はじめに
     connect_remote_device:
       en: Connect Remote Device
       zh-CN: 连接远程设备
+      zh-TW: 連線遠端裝置
+      ja: リモートデバイスを接続
     docs:
       en: Docs
       zh-CN: 文档
+      zh-TW: 說明文件
+      ja: ドキュメント
   expand_sidebar:
     en: Expand Sidebar
     zh-CN: 展开侧边栏
+    zh-TW: 展開側邊欄
+    ja: サイドバーを展開
   collapse_sidebar:
     en: Collapse Sidebar
     zh-CN: 折叠侧边栏
+    zh-TW: 收合側邊欄
+    ja: サイドバーを折りたたむ
   bring_back:
     en: Bring Back
     zh-CN: 移回主窗口
+    zh-TW: 移回主視窗
+    ja: メインウィンドウに戻す
   shown_elsewhere:
     main:
       en: This is shown in another window.
       zh-CN: 它正显示在另一个窗口中。
+      zh-TW: 此內容正顯示於另一個視窗中。
+      ja: この画面は別のウィンドウで表示されています。
     tasks:
       en: Tasks is shown in another window.
       zh-CN: Tasks 正显示在另一个窗口中。
+      zh-TW: Tasks 正顯示於另一個視窗中。
+      ja: Tasksは別のウィンドウで表示されています。
     device:
       en: This Device is shown in another window.
       zh-CN: 这台设备正显示在另一个窗口中。
+      zh-TW: 此裝置正顯示於另一個視窗中。
+      ja: このデバイスは別のウィンドウで表示されています。
     workspace:
       en: This Workspace is shown in another window.
       zh-CN: 这个 Workspace 正显示在另一个窗口中。
+      zh-TW: 此 Workspace 正顯示於另一個視窗中。
+      ja: このWorkspaceは別のウィンドウで表示されています。
     tab:
       en: This Tab is shown in another window.
       zh-CN: 这个 Tab 正显示在另一个窗口中。
+      zh-TW: 此 Tab 正顯示於另一個視窗中。
+      ja: このTabは別のウィンドウで表示されています。
   go_to_window:
     en: Go to Window
     zh-CN: 前往该窗口
+    zh-TW: 前往該視窗
+    ja: ウィンドウへ移動

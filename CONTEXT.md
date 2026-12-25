@@ -269,41 +269,41 @@ _Avoid_: Run Command, script, task (a Task is written work)
 A durable description of Session structure and references to Agent Conversations, including an empty Session, used to rebuild the arrangement after a Server restart. It contains neither terminal history nor live processes nor conversation contents; those contents remain owned by the native CLI.
 _Avoid_: Backup, process snapshot
 
-## In the Chinese interface
+## In the other languages
 
-The GUI's Simplified Chinese keeps Condr's own concepts in English, as condr.dev's Chinese documentation does, and translates the rest (ADR 0066).
+Condr's interface, on the desktop and the phone, keeps its own concepts in English in every language, as condr.dev does, and translates the rest (ADR 0066, ADR 0114). `zh-TW` is Taiwan's wording and serves all of Traditional Chinese. On the phone, the computer it is paired with is 电脑, 電腦 and PC.
 
-| English | zh-CN |
-|---|---|
-| Workspace, Tab, Pane, Session, Server, Agent, Worktree, Managed Worktree, Diff Pane, Preview Pane, Git Graph, Needs you, Direct, Peer-to-peer, Task, Tasks, To do, Team, Role, Leader, Experts, Forward Ports | unchanged |
-| Unknown, Idle, Working, Blocked, Done, Error (Agent states), Bell | unchanged |
-| Condr, Condr Cloud, Condr Skill, Companion, Shell, agent CLI and editor names, `Local` (this machine's Device name) | unchanged |
-| Device | 设备 |
-| Pair device | 配对设备 |
-| Client | 客户端 |
-| Agent Conversation | Agent 会话 |
-| Session Snapshot | Session 快照 |
-| Invite | 邀请 |
-| Pairing code | 配对码 |
-| QR code | 二维码 |
-| Relay | 中继 |
-| Direct path | 直连 |
-| Latency | 延迟 |
-| Forward | 端口转发 |
-| Settings | 设置 |
-| Appearance | 外观 |
-| Color Scheme | 配色方案 |
-| Search | 搜索 |
-| Find (a Pane's) | 查找 |
-| Start Page | 起始页 |
-| First-run setup | 首次设置 |
-| Terminal | 终端 |
-| Shell Integration | Shell 集成 |
-| Root Directory | 根目录 |
-| Base Branch | 基准分支 |
-| Repository Settings, Open Settings | 仓库设置、打开设置 |
-| Run Configuration, Run, Stop | 运行配置、运行、停止 |
-| Changes, Files, Git History | 变更、文件、Git 历史 |
-| Start Condr at login (Autostart) | 登录时启动 Condr |
-| Update Channel | 更新通道 |
-| View | 视图 |
+| English | zh-CN | zh-TW | ja |
+|---|---|---|---|
+| Workspace, Tab, Pane, Session, Server, Agent, Worktree, Managed Worktree, Diff Pane, Preview Pane, Git Graph, Needs you, Direct, Peer-to-peer, Task, Tasks, To do, Team, Role, Leader, Experts, Forward Ports | unchanged | unchanged | unchanged |
+| Unknown, Idle, Working, Blocked, Done, Error (Agent states), Bell | unchanged | unchanged | unchanged |
+| Condr, Condr Cloud, Condr Skill, Companion, Shell, agent CLI and editor names, `Local` (this machine's Device name) | unchanged | unchanged | unchanged |
+| Device | 设备 | 裝置 | デバイス |
+| Pair device | 配对设备 | 配對裝置 | デバイスをペアリング |
+| Client | 客户端 | 用戶端 | クライアント |
+| Agent Conversation | Agent 会话 | Agent 對話 | Agentの会話 |
+| Session Snapshot | Session 快照 | Session 快照 | Sessionスナップショット |
+| Invite | 邀请 | 邀請 | 招待 |
+| Pairing code | 配对码 | 配對碼 | ペアリングコード |
+| QR code | 二维码 | QR Code | QRコード |
+| Relay | 中继 | 中繼 | リレー |
+| Direct path | 直连 | 直接連線 | 直接接続 |
+| Latency | 延迟 | 延遲 | 遅延 |
+| Forward | 端口转发 | 轉送 | 転送 |
+| Settings | 设置 | 設定 | 設定 |
+| Appearance | 外观 | 外觀 | 外観 |
+| Color Scheme | 配色方案 | 配色 | 配色 |
+| Search | 搜索 | 搜尋 | 検索 |
+| Find (a Pane's) | 查找 | 尋找 | 検索 |
+| Start Page | 起始页 | 起始頁 | スタートページ |
+| First-run setup | 首次设置 | 初次設定 | 初回設定 |
+| Terminal | 终端 | 終端機 | ターミナル |
+| Shell Integration | Shell 集成 | Shell 整合 | シェル統合 |
+| Root Directory | 根目录 | 根目錄 | ルートディレクトリ |
+| Base Branch | 基准分支 | 基準分支 | ベースブランチ |
+| Repository Settings, Open Settings | 仓库设置、打开设置 | 儲存庫設定、開啟設定 | リポジトリ設定、設定を開く |
+| Run Configuration, Run, Stop | 运行配置、运行、停止 | 執行設定、執行、停止 | 実行構成、実行、停止 |
+| Changes, Files, Git History | 变更、文件、Git 历史 | 變更、檔案、Git 歷史 | 変更、ファイル、Git履歴 |
+| Start Condr at login (Autostart) | 登录时启动 Condr | 登入時啟動 Condr | ログイン時にCondrを起動 |
+| Update Channel | 更新通道 | 更新頻道 | アップデートチャンネル |
+| View | 视图 | 檢視 | 表示 |

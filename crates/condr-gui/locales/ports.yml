@@ -3,88 +3,144 @@ ports:
   port_placeholder:
     en: e.g. 3000
     zh-CN: 例如 3000
+    zh-TW: 例如 3000
+    ja: 例：3000
   local_placeholder:
     en: Optional
     zh-CN: 可选
+    zh-TW: 選填
+    ja: 任意
   enter_port:
     en: Enter a port from 1 to 65535
     zh-CN: 请输入 1 到 65535 之间的端口
+    zh-TW: 請輸入 1 到 65535 之間的連接埠
+    ja: 1〜65535のポート番号を入力してください
   enter_local_port:
     en: Enter a local port from 1 to 65535
     zh-CN: 请输入 1 到 65535 之间的本地端口
+    zh-TW: 請輸入 1 到 65535 之間的本機連接埠
+    ja: 1〜65535のローカルポート番号を入力してください
   not_connected:
     en: '%{device} is not connected'
     zh-CN: '%{device} 未连接'
+    zh-TW: '%{device} 未連線'
+    ja: '%{device}は未接続です'
   disconnected:
     en: '%{device} (not connected)'
     zh-CN: '%{device}（未连接）'
+    zh-TW: '%{device}（未連線）'
+    ja: '%{device}（未接続）'
   already_forwarded:
     en: 'Port %{port} on %{device} is already forwarded'
     zh-CN: '%{device} 的端口 %{port} 已经转发'
+    zh-TW: '%{device} 的連接埠 %{port} 已經轉送'
+    ja: '%{device}のポート%{port}はすでに転送されています'
   local_port_taken:
     en: 'localhost:%{remote} was in use, so %{local} is used'
     zh-CN: 'localhost:%{remote} 已被占用，因此改用 %{local}'
+    zh-TW: 'localhost:%{remote} 已被佔用，因此改用 %{local}'
+    ja: 'localhost:%{remote}は使用中のため、%{local}を使用します'
   title:
     en: Forward Ports
     zh-CN: Forward Ports
+    zh-TW: Forward Ports
+    ja: Forward Ports
   title_count:
     en: 'Forward Ports (%{count})'
     zh-CN: 'Forward Ports（%{count}）'
+    zh-TW: 'Forward Ports（%{count}）'
+    ja: 'Forward Ports（%{count}）'
   all_devices:
     en: All Devices
     zh-CN: 所有设备
+    zh-TW: 所有裝置
+    ja: すべてのデバイス
   nothing_forwarded:
     en: Nothing forwarded yet
     zh-CN: 还没有端口转发
+    zh-TW: 尚未轉送任何連接埠
+    ja: 転送中のポートはありません
   empty:
     no_device:
       en: No remote Device connected
       zh-CN: 还没有连接远程设备
+      zh-TW: 尚未連線任何遠端裝置
+      ja: リモートデバイスが接続されていません
   form:
     title:
       en: Forward a Port
       zh-CN: 转发端口
+      zh-TW: 轉送連接埠
+      ja: ポートを転送
     device:
       en: Device
       zh-CN: 设备
+      zh-TW: 裝置
+      ja: デバイス
     device_port:
       en: 'Port on %{device}'
       zh-CN: '%{device} 的端口'
+      zh-TW: '%{device} 上的連接埠'
+      ja: '%{device}のポート'
     local_port:
       en: Local port
       zh-CN: 本地端口
+      zh-TW: 本機連接埠
+      ja: ローカルポート
     local_hint:
       en: Leave it empty to use the same port; when that is in use, a free one nearby is used.
       zh-CN: 留空则使用相同端口；该端口被占用时，自动改用附近空闲的端口。
+      zh-TW: 留空會使用相同連接埠；若該連接埠已被佔用，則自動改用鄰近的可用連接埠。
+      ja: 空欄にすると同じポート番号を使用します。使用中の場合は近くの空きポートが割り当てられます。
     forward:
       en: Forward
       zh-CN: 转发
+      zh-TW: 轉送
+      ja: 転送
   card:
     reconnecting:
       en: 'reconnecting: %{reason}'
       zh-CN: '正在重新连接：%{reason}'
+      zh-TW: '正在重新連線：%{reason}'
+      ja: '再接続中：%{reason}'
     waiting:
       en: 'waiting for %{device}'
       zh-CN: '正在等待 %{device}'
+      zh-TW: '正在等待 %{device}'
+      ja: '%{device}を待機中'
     connections:
       one:
         en: '%{count} connection'
         zh-CN: '%{count} 个连接'
+        zh-TW: '%{count} 個連線'
+        ja: '%{count}件の接続'
       other:
         en: '%{count} connections'
         zh-CN: '%{count} 个连接'
+        zh-TW: '%{count} 個連線'
+        ja: '%{count}件の接続'
     refused:
       en: 'Connection refused: nothing listens on port %{port}.'
       zh-CN: '连接被拒绝：端口 %{port} 上没有服务在监听。'
+      zh-TW: '連線遭拒：連接埠 %{port} 上沒有服務正在監聽。'
+      ja: '接続が拒否されました：ポート%{port}で待機しているサービスがありません。'
     more:
       en: More
       zh-CN: 更多
+      zh-TW: 更多
+      ja: その他
     open_in_browser:
       en: Open in Browser
       zh-CN: 在浏览器中打开
+      zh-TW: 在瀏覽器中開啟
+      ja: ブラウザで開く
     copy_address:
       en: Copy Address
       zh-CN: 复制地址
+      zh-TW: 複製位址
+      ja: アドレスをコピー
     stop:
       en: Stop
       zh-CN: 停止
+      zh-TW: 停止
+      ja: 停止

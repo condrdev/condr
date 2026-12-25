@@ -3,59 +3,97 @@ team_log:
   pane:
     en: 'Pane %{pane}'
     zh-CN: 'Pane %{pane}'
+    zh-TW: 'Pane %{pane}'
+    ja: 'Pane %{pane}'
   you:
     en: You
     zh-CN: 你
+    zh-TW: 你
+    ja: 自分
   no_run:
     en: No Team has run in this Workspace yet.
     zh-CN: 这个 Workspace 还没有运行过 Team。
+    zh-TW: 此 Workspace 尚未執行過 Team。
+    ja: このWorkspaceではまだTeamが実行されていません。
   ended:
     en: Ended
     zh-CN: 已结束
+    zh-TW: 已結束
+    ja: 終了済み
   running:
     en: Running
     zh-CN: 进行中
+    zh-TW: 執行中
+    ja: 実行中
   started_at:
     en: 'started %{time}'
     zh-CN: '%{time} 开始'
+    zh-TW: '%{time} 開始'
+    ja: '開始：%{time}'
   waiting:
     one:
       en: '%{count} message waiting'
       zh-CN: '%{count} 条消息待投递'
+      zh-TW: '%{count} 則訊息待送出'
+      ja: '%{count}件のメッセージが送信待ち'
     other:
       en: '%{count} messages waiting'
       zh-CN: '%{count} 条消息待投递'
+      zh-TW: '%{count} 則訊息待送出'
+      ja: '%{count}件のメッセージが送信待ち'
   started:
     en: '%{team} started'
     zh-CN: '%{team} 开始'
+    zh-TW: '%{team} 已開始'
+    ja: '%{team}を開始しました'
   joined:
     en: '%{member} joined (%{agent})'
     zh-CN: '%{member} 加入（%{agent}）'
+    zh-TW: '%{member} 已加入（%{agent}）'
+    ja: '%{member}が参加しました（%{agent}）'
   joined_bare:
     en: '%{member} joined'
     zh-CN: '%{member} 加入'
+    zh-TW: '%{member} 已加入'
+    ja: '%{member}が参加しました'
   left:
     en: '%{member} left'
     zh-CN: '%{member} 已离开'
+    zh-TW: '%{member} 已離開'
+    ja: '%{member}が退出しました'
   ended_at:
     en: The run ended
     zh-CN: 运行已结束
+    zh-TW: 執行已結束
+    ja: 実行が終了しました
   fold:
     en: Show less
     zh-CN: 收起
+    zh-TW: 收合
+    ja: 折りたたむ
   unfold:
     en: '%{count} more lines'
     zh-CN: '还有 %{count} 行'
+    zh-TW: '還有 %{count} 行'
+    ja: 'ほか%{count}行'
   in_file:
     en: 'The whole message is in %{path}'
     zh-CN: '完整消息在 %{path}'
+    zh-TW: '完整訊息位於 %{path}'
+    ja: 'メッセージ全文は%{path}にあります'
   delivery:
     waiting:
       en: waiting
       zh-CN: 待投递
+      zh-TW: 等待送出
+      ja: 送信待ち
     delivered:
       en: delivered
       zh-CN: 已投递
+      zh-TW: 已送達
+      ja: 配信済み
     undelivered:
       en: undelivered
       zh-CN: 未送达
+      zh-TW: 未送達
+      ja: 未配信

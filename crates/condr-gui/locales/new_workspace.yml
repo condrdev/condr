@@ -4,65 +4,107 @@ new_workspace:
     open_project:
       en: Open Project
       zh-CN: 打开项目
+      zh-TW: 開啟專案
+      ja: プロジェクトを開く
     clone_repository:
       en: Clone Repository
       zh-CN: 克隆仓库
+      zh-TW: 複製儲存庫
+      ja: リポジトリをクローン
     new_directory:
       en: New Directory
       zh-CN: 新建目录
+      zh-TW: 新增目錄
+      ja: 新規ディレクトリ
   title:
     chooser:
       en: 'New Workspace on %{device}'
       zh-CN: '在 %{device} 上新建 Workspace'
+      zh-TW: '在 %{device} 上新增 Workspace'
+      ja: '%{device}に新規Workspace'
     open_project:
       en: 'Open Project on %{device}'
       zh-CN: '在 %{device} 上打开项目'
+      zh-TW: '在 %{device} 上開啟專案'
+      ja: '%{device}でプロジェクトを開く'
     clone_repository:
       en: 'Clone Repository on %{device}'
       zh-CN: '在 %{device} 上克隆仓库'
+      zh-TW: '在 %{device} 上複製儲存庫'
+      ja: '%{device}にリポジトリをクローン'
     new_directory:
       en: 'New Directory on %{device}'
       zh-CN: '在 %{device} 上新建目录'
+      zh-TW: '在 %{device} 上新增目錄'
+      ja: '%{device}に新規ディレクトリ'
   description:
     open_project:
       en: 'Choose a directory on %{device}'
       zh-CN: '在 %{device} 上选择一个目录'
+      zh-TW: '在 %{device} 上選擇一個目錄'
+      ja: '%{device}上のディレクトリを選択'
     clone_repository:
       en: 'Clone a Git repository into a new directory on %{device}'
       zh-CN: '把 Git 仓库克隆到 %{device} 上的新目录'
+      zh-TW: '將 Git 儲存庫複製到 %{device} 上的新目錄'
+      ja: 'Gitリポジトリを%{device}上の新しいディレクトリにクローン'
     new_directory:
       en: 'Create an empty directory on %{device}'
       zh-CN: '在 %{device} 上创建一个空目录'
+      zh-TW: '在 %{device} 上建立一個空目錄'
+      ja: '%{device}上に空のディレクトリを作成'
   choose_parent:
     en: 'Choose Where on %{device}'
     zh-CN: '选择 %{device} 上的位置'
+    zh-TW: '選擇 %{device} 上的位置'
+    ja: '%{device}上の作成先を選択'
   choose:
     en: Choose
     zh-CN: 选择
+    zh-TW: 選擇
+    ja: 選択
   name_taken:
     en: A directory with this name is already here
     zh-CN: 这里已有同名目录
+    zh-TW: 此處已有同名目錄
+    ja: 同じ名前のディレクトリがすでに存在します
   parent_missing:
     en: Choose where to create it
     zh-CN: 请选择创建位置
+    zh-TW: 請選擇建立位置
+    ja: 作成先を選択してください
   clone:
     en: Clone
     zh-CN: 克隆
+    zh-TW: 複製
+    ja: クローン
   create:
     en: Create
     zh-CN: 创建
+    zh-TW: 建立
+    ja: 作成
   looking_up:
     en: Looking it up…
     zh-CN: 正在查找…
+    zh-TW: 正在查詢…
+    ja: 確認中…
   repository_url:
     en: Repository URL
     zh-CN: 仓库 URL
+    zh-TW: 儲存庫 URL
+    ja: リポジトリURL
   location:
     en: Location
     zh-CN: 位置
+    zh-TW: 位置
+    ja: 場所
   change:
     en: Change…
     zh-CN: 更改…
+    zh-TW: 變更…
+    ja: 変更…
   name:
     en: Name
     zh-CN: 名称
+    zh-TW: 名稱
+    ja: 名前

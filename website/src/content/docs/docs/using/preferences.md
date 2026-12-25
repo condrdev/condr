@@ -8,20 +8,20 @@ Condr's graphical settings are organized by topic, covering appearance, sidebar 
 ## Settings page
 
 - **Opening Settings**: press `Cmd + ,` on macOS or `Ctrl + ,` on Windows and Linux, or click **Settings** at the bottom of the sidebar. Settings covers the entire main window; click **Back**, press `Esc`, or press the shortcut again to return.
-- **Searching**: type the name of a setting in the field at the top, where Settings opens, then press `Enter` or click a result to go to it. English names work in the Chinese interface too. `Cmd + F` on macOS or `Ctrl + F` on Windows and Linux returns to the field, and `Esc` clears it.
+- **Searching**: type the name of a setting in the field at the top, where Settings opens, then press `Enter` or click a result to go to it. English names work in every interface language. `Cmd + F` on macOS or `Ctrl + F` on Windows and Linux returns to the field, and `Esc` clears it.
 - **Two sections**:
   - **App**: local client preferences, including appearance, terminal, sidebar, external apps, notifications, power, and shortcuts.
   - **Device**: settings for the Device selected at the top of the section, including general options (default Shell, Shell Integration, startup), network, paired devices, Agent integrations, and Workspace repository settings.
 
 ## Interface language
 
-Condr provides English and Simplified Chinese interfaces. By default it follows the system's preferred languages: Simplified Chinese displays Chinese, while all other languages (including Traditional Chinese) display English.
+Condr's interface comes in English, Simplified Chinese, Traditional Chinese (Taiwan wording), and Japanese. By default it follows the system's preferred languages: the first one Condr speaks is used, and English when there is none.
 
-Select English or Simplified Chinese explicitly under **Settings › Appearance** in **Language**; changes take effect immediately without restarting.
+Select a language explicitly under **Settings › Appearance** in **Language**; changes take effect immediately without restarting. The phone app has its own setting: see [Mobile](/docs/using/mobile/).
 
-The Chinese interface keeps the following items in English:
+The following items stay in English in every language:
 
-- Condr concepts such as Workspace, Tab, Pane, and Agent (matching the Chinese documentation).
+- Condr concepts such as Workspace, Tab, Pane, and Agent, and the Agent states.
 - Error messages and status details sent by a Server, the operating system, or an Agent.
 - The macOS Window menu title, so the operating system continues listing application windows inside it.
 

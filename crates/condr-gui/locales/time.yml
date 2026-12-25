@@ -3,52 +3,84 @@ time:
   just_now:
     en: just now
     zh-CN: 刚刚
+    zh-TW: 剛剛
+    ja: たった今
   minutes_ago:
     one:
       en: '%{count} minute ago'
       zh-CN: '%{count} 分钟前'
+      zh-TW: '%{count} 分鐘前'
+      ja: '%{count}分前'
     other:
       en: '%{count} minutes ago'
       zh-CN: '%{count} 分钟前'
+      zh-TW: '%{count} 分鐘前'
+      ja: '%{count}分前'
   hours_ago:
     one:
       en: '%{count} hour ago'
       zh-CN: '%{count} 小时前'
+      zh-TW: '%{count} 小時前'
+      ja: '%{count}時間前'
     other:
       en: '%{count} hours ago'
       zh-CN: '%{count} 小时前'
+      zh-TW: '%{count} 小時前'
+      ja: '%{count}時間前'
   days_ago:
     one:
       en: '%{count} day ago'
       zh-CN: '%{count} 天前'
+      zh-TW: '%{count} 天前'
+      ja: '%{count}日前'
     other:
       en: '%{count} days ago'
       zh-CN: '%{count} 天前'
+      zh-TW: '%{count} 天前'
+      ja: '%{count}日前'
   moments_ago:
     en: Moments ago
     zh-CN: 刚刚
+    zh-TW: 剛剛
+    ja: たった今
   a_minute_ago:
     en: A minute ago
     zh-CN: 1 分钟前
+    zh-TW: 1 分鐘前
+    ja: 1分前
   an_hour_ago:
     en: 1 hour ago
     zh-CN: 1 小时前
+    zh-TW: 1 小時前
+    ja: 1時間前
   today_at:
     en: 'Today %{time}'
     zh-CN: '今天 %{time}'
+    zh-TW: '今天 %{time}'
+    ja: '今日%{time}'
   yesterday_at:
     en: 'Yesterday %{time}'
     zh-CN: '昨天 %{time}'
+    zh-TW: '昨天 %{time}'
+    ja: '昨日%{time}'
   uptime:
     seconds:
       en: '%{seconds}s'
       zh-CN: '%{seconds} 秒'
+      zh-TW: '%{seconds} 秒'
+      ja: '%{seconds}秒'
     minutes:
       en: '%{minutes}m'
       zh-CN: '%{minutes} 分钟'
+      zh-TW: '%{minutes} 分'
+      ja: '%{minutes}分'
     hours:
       en: '%{hours}h %{minutes}m'
       zh-CN: '%{hours} 小时 %{minutes} 分钟'
+      zh-TW: '%{hours} 小時 %{minutes} 分'
+      ja: '%{hours}時間%{minutes}分'
     days:
       en: '%{days}d %{hours}h %{minutes}m'
       zh-CN: '%{days} 天 %{hours} 小时 %{minutes} 分钟'
+      zh-TW: '%{days} 天 %{hours} 小時 %{minutes} 分'
+      ja: '%{days}日%{hours}時間%{minutes}分'

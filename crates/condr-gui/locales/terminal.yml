@@ -3,83 +3,137 @@ terminal:
   title:
     en: Terminal
     zh-CN: 终端
+    zh-TW: 終端機
+    ja: ターミナル
   unavailable:
     en: Terminal unavailable
     zh-CN: 终端不可用
+    zh-TW: 終端機無法使用
+    ja: ターミナルを利用できません
   find:
     placeholder:
       en: Find
       zh-CN: 查找
+      zh-TW: 尋找
+      ja: 検索
     no_results:
       en: No results
       zh-CN: 无结果
+      zh-TW: 找不到結果
+      ja: 一致なし
     older:
       en: Previous match (Enter)
       zh-CN: 上一个匹配（Enter）
+      zh-TW: 上一個符合項目（Enter）
+      ja: 前の一致（Enter）
     newer:
       en: Next match (Shift+Enter)
       zh-CN: 下一个匹配（Shift+Enter）
+      zh-TW: 下一個符合項目（Shift+Enter）
+      ja: 次の一致（Shift+Enter）
     close:
       en: Close (Escape)
       zh-CN: 关闭（Esc）
+      zh-TW: 關閉（Esc）
+      ja: 閉じる（Esc）
   pane_menu:
     tooltip:
       en: Pane actions
       zh-CN: Pane 操作
+      zh-TW: Pane 動作
+      ja: Paneの操作
     find:
       en: Find
       zh-CN: 查找
+      zh-TW: 尋找
+      ja: 検索
     split_right:
       en: Split Right
       zh-CN: 向右拆分
+      zh-TW: 向右分割
+      ja: 右に分割
     split_down:
       en: Split Down
       zh-CN: 向下拆分
+      zh-TW: 向下分割
+      ja: 下に分割
     swap:
       en: Swap
       zh-CN: 交换
+      zh-TW: 交換
+      ja: 入れ替え
     swap_left:
       en: Left
       zh-CN: 左侧
+      zh-TW: 左側
+      ja: 左
     swap_right:
       en: Right
       zh-CN: 右侧
+      zh-TW: 右側
+      ja: 右
     swap_up:
       en: Up
       zh-CN: 上方
+      zh-TW: 上方
+      ja: 上
     swap_down:
       en: Down
       zh-CN: 下方
+      zh-TW: 下方
+      ja: 下
     toggle_zoom:
       en: Toggle Zoom
       zh-CN: 切换放大
+      zh-TW: 切換放大
+      ja: 最大化を切り替え
     close_pane:
       en: Close Pane
       zh-CN: 关闭 Pane
+      zh-TW: 關閉 Pane
+      ja: Paneを閉じる
     move_to_new_tab:
       en: Move to New Tab
       zh-CN: 移到新 Tab
+      zh-TW: 移至新 Tab
+      ja: 新しいTabへ移動
   zoom_in:
     en: Zoom In
     zh-CN: 放大
+    zh-TW: 放大
+    ja: 最大化
   zoom_out:
     en: Zoom Out
     zh-CN: 取消放大
+    zh-TW: 取消放大
+    ja: 最大化を解除
   bell:
     en: Terminal bell
     zh-CN: 终端响铃
+    zh-TW: 終端機響鈴
+    ja: ターミナルベル
   pasting_image:
     en: Pasting image…
     zh-CN: 正在粘贴图片…
+    zh-TW: 正在貼上圖片…
+    ja: 画像を貼り付け中…
   copied:
     en: Copied to clipboard
     zh-CN: 已复制到剪贴板
+    zh-TW: 已複製至剪貼簿
+    ja: クリップボードにコピーしました
   image_too_large:
     en: Image exceeds 16 MiB
     zh-CN: 图片超过 16 MiB
+    zh-TW: 圖片大小超過 16 MiB
+    ja: 画像が16 MiBを超えています
   image_not_converted:
     en: 'Could not convert clipboard image to PNG: %{error}'
     zh-CN: '无法将剪贴板图片转换为 PNG：%{error}'
+    zh-TW: '無法將剪貼簿圖片轉換為 PNG：%{error}'
+    ja: 'クリップボードの画像をPNGに変換できませんでした：%{error}'
   converted_image_too_large:
     en: Converted image exceeds 16 MiB
     zh-CN: 转换后的图片超过 16 MiB
+    zh-TW: 轉換後的圖片大小超過 16 MiB
+    ja: 変換後の画像が16 MiBを超えています

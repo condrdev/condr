@@ -4,151 +4,249 @@ devices:
     title:
       en: Connect Remote Device
       zh-CN: 连接远程设备
+      zh-TW: 連線遠端裝置
+      ja: リモートデバイスを接続
     ssh_title:
       en: Connect over SSH
       zh-CN: 通过 SSH 连接
+      zh-TW: 透過 SSH 連線
+      ja: SSHで接続
     ssh_placeholder:
       en: Type user@host[:port] or pick a host
       zh-CN: 输入 user@host[:port] 或选择主机
+      zh-TW: 輸入 user@host[:port] 或選擇主機
+      ja: user@host[:port]を入力またはホストを選択
     direct_title:
       en: Connect over Direct
       zh-CN: 通过 Direct 连接
+      zh-TW: 透過 Direct 連線
+      ja: Directで接続
     direct_description:
       en: Connect to its address with end-to-end encryption
       zh-CN: 连接它的地址，端到端加密
+      zh-TW: 以端對端加密連線至裝置位址
+      ja: エンドツーエンド暗号化でアドレスへ接続
     p2p_title:
       en: Connect over Peer-to-peer
       zh-CN: 通过 Peer-to-peer 连接
+      zh-TW: 透過 Peer-to-peer 連線
+      ja: Peer-to-peerで接続
     p2p_description:
       en: Connect from any network with end-to-end encryption
       zh-CN: 从任何网络连接，端到端加密
+      zh-TW: 從任何網路以端對端加密連線
+      ja: どのネットワークからでもエンドツーエンド暗号化で接続
     code:
       en: Pairing code
       zh-CN: 配对码
+      zh-TW: 配對碼
+      ja: ペアリングコード
     pairing_link:
       en: Pairing link
       zh-CN: 配对链接
+      zh-TW: 配對連結
+      ja: ペアリングリンク
     link_placeholder:
       en: Paste the pairing link
       zh-CN: 粘贴配对链接
+      zh-TW: 貼上配對連結
+      ja: ペアリングリンクを貼り付け
     paste_link:
       en: Paste link
       zh-CN: 粘贴链接
+      zh-TW: 貼上連結
+      ja: リンクを貼り付け
     enter_code:
       en: Enter code
       zh-CN: 输入配对码
+      zh-TW: 輸入配對碼
+      ja: コードを入力
     connect:
       en: Connect
       zh-CN: 连接
+      zh-TW: 連線
+      ja: 接続
     connect_to:
       en: 'Connect %{address}'
       zh-CN: '连接 %{address}'
+      zh-TW: '連線至 %{address}'
+      ja: '%{address}に接続'
     code_empty:
       en: Enter the pairing code
       zh-CN: 请输入配对码
+      zh-TW: 請輸入配對碼
+      ja: ペアリングコードを入力してください
     code_malformed:
       en: A pairing code has 8 letters and digits, like K7QF-2M9X
       zh-CN: 配对码由 8 位字母和数字组成，例如 K7QF-2M9X
+      zh-TW: 配對碼為 8 碼英數字，例如 K7QF-2M9X
+      ja: ペアリングコードはK7QF-2M9Xのような8文字の英数字です
     address_empty:
       en: Enter the other device's address
       zh-CN: 请输入对方设备的地址
+      zh-TW: 請輸入對方裝置的位址
+      ja: 接続先デバイスのアドレスを入力してください
     code_unknown:
       en: No device is showing this code
       zh-CN: 没有设备在显示这个配对码
+      zh-TW: 沒有裝置正在顯示此配對碼
+      ja: このコードを表示しているデバイスはありません
     code_wrong:
       en: This code is wrong
       zh-CN: 配对码不对
+      zh-TW: 配對碼不正確
+      ja: このコードは正しくありません
     code_retired:
       en: This code was entered wrong too many times; show a new one
       zh-CN: 这个配对码输错次数太多，已失效，请重新生成
+      zh-TW: 此配對碼輸入錯誤次數過多，請顯示一組新的配對碼
+      ja: 入力ミスが多すぎたためこのコードは無効になりました。新しいコードを表示してください
     code_gone:
       en: This code has expired or was already used
       zh-CN: 这个配对码已过期或已被使用
+      zh-TW: 此配對碼已過期或已使用
+      ja: このコードは期限切れか、すでに使用されています
     code_outdated:
       en: That device's Condr is too old for pairing codes; paste its link
       zh-CN: 对方的 Condr 版本太旧，不支持配对码，请粘贴链接
+      zh-TW: 對方的 Condr 版本過舊，不支援配對碼；請改為貼上連結
+      ja: 接続先のCondrが古いためペアリングコードに対応していません。リンクを貼り付けてください
     link_empty:
       en: Paste the link
       zh-CN: 请粘贴链接
+      zh-TW: 請貼上連結
+      ja: リンクを貼り付けてください
     wrong_link:
       en: Paste a tcp:// or p2p:// link
       zh-CN: 请粘贴 tcp:// 或 p2p:// 链接
+      zh-TW: 請貼上 tcp:// 或 p2p:// 連結
+      ja: tcp://またはp2p://のリンクを貼り付けてください
     already_added:
       en: This device is already added
       zh-CN: 这台设备已经添加过了
+      zh-TW: 已新增過這台裝置
+      ja: このデバイスはすでに追加されています
   invalid_address:
     en: 'Invalid address: %{error}'
     zh-CN: '地址无效：%{error}'
+    zh-TW: '位址無效：%{error}'
+    ja: '無効なアドレス：%{error}'
   edit:
     title:
       en: Edit Remote Device
       zh-CN: 编辑远程设备
+      zh-TW: 編輯遠端裝置
+      ja: リモートデバイスを編集
     save:
       en: Save
       zh-CN: 保存
+      zh-TW: 儲存
+      ja: 保存
     host_placeholder:
       en: host or IP
       zh-CN: 主机名或 IP
+      zh-TW: 主機名稱或 IP
+      ja: ホスト名またはIP
     port_placeholder:
       en: port
       zh-CN: 端口
+      zh-TW: 連接埠
+      ja: ポート
     port_placeholder_ssh:
       en: SSH config
       zh-CN: SSH 配置
+      zh-TW: SSH 設定
+      ja: SSH設定
     name:
       en: Name
       zh-CN: 名称
+      zh-TW: 名稱
+      ja: 名前
     address:
       en: Address
       zh-CN: 地址
+      zh-TW: 位址
+      ja: アドレス
     host:
       en: Host
       zh-CN: 主机
+      zh-TW: 主機
+      ja: ホスト
     port:
       en: Port
       zh-CN: 端口
+      zh-TW: 連接埠
+      ja: ポート
     fingerprint:
       en: Fingerprint
       zh-CN: 指纹
+      zh-TW: 指紋
+      ja: フィンガープリント
     needs_name:
       en: Enter a device name
       zh-CN: 请输入设备名称
+      zh-TW: 請輸入裝置名稱
+      ja: デバイス名を入力してください
     address_taken:
       en: This address is already used by another device
       zh-CN: 该地址已被其它设备使用
+      zh-TW: 此位址已被其他裝置使用
+      ja: このアドレスは別のデバイスで使用されています
   update_restart:
     title:
       en: Restart Condr to finish updating?
       zh-CN: 重启 Condr 以完成更新？
+      zh-TW: 重新啟動 Condr 以完成更新？
+      ja: Condrを再起動してアップデートを完了しますか？
     description:
       en: 'This device still runs Condr %{server}; this window is %{this}. Restarting stops every program in this device''s panes and interrupts agents at work. The layout then returns, and agents with hooks reopen their conversations.'
       zh-CN: '这台设备仍在运行 Condr %{server}，而这个窗口是 %{this}。重启会停止所有 Pane 中的程序，并中断正在工作的 Agent。之后布局会恢复，已安装 Hook 的 Agent 会重新打开对话。'
+      zh-TW: '此裝置仍在執行 Condr %{server}，而這個視窗是 %{this}。重新啟動會停止此裝置上所有 Pane 中的程式，並中斷正在工作的 Agent。之後版面配置會復原，已安裝 Hook 的 Agent 也會重新開啟對話。'
+      ja: 'このデバイスではCondr %{server}が実行中で、このウィンドウは%{this}です。再起動するとこのデバイスのPaneにあるすべてのプログラムが停止し、作業中のAgentが中断されます。その後レイアウトが復元され、HookのあるAgentは会話を再開します。'
     ok:
       en: Restart
       zh-CN: 重启
+      zh-TW: 重新啟動
+      ja: 再起動
     cancel:
       en: Later
       zh-CN: 稍后
+      zh-TW: 稍後
+      ja: 後で
   delete:
     title:
       en: 'Delete “%{name}”?'
       zh-CN: '删除“%{name}”？'
+      zh-TW: '刪除「%{name}」？'
+      ja: '「%{name}」を削除しますか？'
     description:
       en: This removes the device from Condr.
       zh-CN: 将此台设备从 Condr 中移除。
+      zh-TW: 這會將此裝置從 Condr 中移除。
+      ja: このデバイスをCondrから削除します。
     ok:
       en: Delete
       zh-CN: 删除
+      zh-TW: 刪除
+      ja: 削除
   build_notice:
     stale:
       en: '%{device} still runs Condr %{server}; this window is %{this}. Restart Condr on %{device} to switch.'
       zh-CN: '%{device} 仍在运行 Condr %{server}，而这个窗口是 %{this}。在 %{device} 上重启 Condr 即可切换。'
+      zh-TW: '%{device} 仍在執行 Condr %{server}，而這個視窗是 %{this}。請在 %{device} 上重新啟動 Condr 以切換版本。'
+      ja: '%{device}ではCondr %{server}が実行中で、このウィンドウは%{this}です。切り替えるには%{device}でCondrを再起動してください。'
     other_older:
       en: '%{device} runs Condr %{server}; this window is %{this}. Run `condr server upgrade` on %{device}.'
       zh-CN: '%{device} 运行的是 Condr %{server}，而这个窗口是 %{this}。请在 %{device} 上运行 `condr server upgrade`。'
+      zh-TW: '%{device} 執行的是 Condr %{server}，而這個視窗是 %{this}。請在 %{device} 上執行 `condr server upgrade`。'
+      ja: '%{device}はCondr %{server}を実行しており、このウィンドウは%{this}です。%{device}で`condr server upgrade`を実行してください。'
     other_newer:
       en: '%{device} runs Condr %{server}; this window is %{this}. Update Condr on this device.'
       zh-CN: '%{device} 运行的是 Condr %{server}，而这个窗口是 %{this}。请在这台设备上更新 Condr。'
+      zh-TW: '%{device} 執行的是 Condr %{server}，而這個視窗是 %{this}。請在此裝置上更新 Condr。'
+      ja: '%{device}はCondr %{server}を実行しており、このウィンドウは%{this}です。このデバイスのCondrをアップデートしてください。'
     different_commit:
       en: '%{device} runs a different Condr build (%{server}); this window is %{this}. Update both to the same version.'
       zh-CN: '%{device} 运行的是另一个 Condr 构建（%{server}），而这个窗口是 %{this}。请把两端更新到同一版本。'
+      zh-TW: '%{device} 執行的是不同的 Condr 建置版本（%{server}），而這個視窗是 %{this}。請將兩端更新至相同版本。'
+      ja: '%{device}は別のCondrビルド（%{server}）を実行しており、このウィンドウは%{this}です。両方を同じバージョンにアップデートしてください。'

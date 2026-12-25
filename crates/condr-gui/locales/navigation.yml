@@ -3,36 +3,58 @@ navigation:
   new_workspace_on:
     en: 'New Workspace on %{device}'
     zh-CN: '在 %{device} 上新建 Workspace'
+    zh-TW: '在 %{device} 上新增 Workspace'
+    ja: '%{device}に新規Workspace'
   close_workspace:
     title:
       en: Close Workspace?
       zh-CN: 关闭 Workspace？
+      zh-TW: 關閉 Workspace？
+      ja: Workspaceを閉じますか？
     description:
       en: The workspace terminals will be stopped. Files on disk are not deleted.
       zh-CN: 这个 Workspace 的终端会被停止，磁盘中的文件不会被删除。
+      zh-TW: 此 Workspace 中的終端機將會停止，但不會刪除磁碟上的檔案。
+      ja: このWorkspaceのターミナルは停止します。ディスク上のファイルは削除されません。
   close_pane:
     title:
       en: Close Pane?
       zh-CN: 关闭 Pane？
+      zh-TW: 關閉 Pane？
+      ja: Paneを閉じますか？
     agent:
       en: '%{agent} is running and will be stopped.'
       zh-CN: '%{agent} 正在运行，关闭后会被停止。'
+      zh-TW: '%{agent} 正在執行，關閉後將會停止。'
+      ja: '%{agent}が実行中です。閉じると停止します。'
     agents:
       en: '%{count} agents are running and will be stopped.'
       zh-CN: '当前有 %{count} 个 Agent 正在运行，关闭后会被停止。'
+      zh-TW: '有 %{count} 個 Agent 正在執行，關閉後將會停止。'
+      ja: '%{count}件のAgentが実行中です。閉じると停止します。'
   close_tab:
     title:
       en: Close Tab?
       zh-CN: 关闭 Tab？
+      zh-TW: 關閉 Tab？
+      ja: Tabを閉じますか？
     agent:
       en: '%{agent} is running and will be stopped.'
       zh-CN: '%{agent} 正在运行，关闭后会被停止。'
+      zh-TW: '%{agent} 正在執行，關閉後將會停止。'
+      ja: '%{agent}が実行中です。閉じると停止します。'
     agents:
       en: '%{count} agents are running and will be stopped.'
       zh-CN: '当前有 %{count} 个 Agent 正在运行，关闭后都会被停止。'
+      zh-TW: '有 %{count} 個 Agent 正在執行，關閉後將會停止。'
+      ja: '%{count}件のAgentが実行中です。閉じると停止します。'
   create:
     en: Create
     zh-CN: 创建
+    zh-TW: 建立
+    ja: 作成
   close:
     en: Close
     zh-CN: 关闭
+    zh-TW: 關閉
+    ja: 閉じる

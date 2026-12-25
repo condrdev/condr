@@ -3,93 +3,149 @@ transfers:
   upload:
     en: Upload
     zh-CN: 上传
+    zh-TW: 上傳
+    ja: アップロード
   folder_refused:
     en: '“%{name}” is a folder. Only files can be uploaded for now.'
     zh-CN: '“%{name}”是文件夹。目前只支持文件上传。'
+    zh-TW: '「%{name}」是資料夾。目前僅支援上傳檔案。'
+    ja: '「%{name}」はフォルダです。現在はファイルのみアップロードできます。'
   replace:
     title_in_root:
       one:
         en: '“%{name}” already exists in the Root Directory'
         zh-CN: '根目录中已有“%{name}”'
+        zh-TW: '根目錄中已存在「%{name}」'
+        ja: 'ルートディレクトリに「%{name}」がすでに存在します'
       other:
         en: '%{count} files already exist in the Root Directory'
         zh-CN: '根目录中已有 %{count} 个同名文件'
+        zh-TW: '根目錄中已有 %{count} 個同名檔案'
+        ja: 'ルートディレクトリに%{count}件の同名ファイルがすでに存在します'
     title:
       one:
         en: '“%{name}” already exists in %{directory}'
         zh-CN: '%{directory} 中已有“%{name}”'
+        zh-TW: '%{directory} 中已存在「%{name}」'
+        ja: '%{directory}に「%{name}」がすでに存在します'
       other:
         en: '%{count} files already exist in %{directory}'
         zh-CN: '%{directory} 中已有 %{count} 个同名文件'
+        zh-TW: '%{directory} 中已有 %{count} 個同名檔案'
+        ja: '%{directory}に%{count}件の同名ファイルがすでに存在します'
     description:
       one:
         en: "%{names}\n\nReplacing overwrites it on the Device. This cannot be undone."
         zh-CN: "%{names}\n\n替换会覆盖设备上的这个文件，且无法撤销。"
+        zh-TW: "%{names}\n\n取代會覆寫裝置上的檔案，且無法復原。"
+        ja: "%{names}\n\n置き換えるとデバイス上のファイルが上書きされます。この操作は取り消せません。"
       other:
         en: "%{names}\n\nReplacing overwrites them on the Device. This cannot be undone."
         zh-CN: "%{names}\n\n替换会覆盖设备上的这些文件，且无法撤销。"
+        zh-TW: "%{names}\n\n取代會覆寫裝置上的這些檔案，且無法復原。"
+        ja: "%{names}\n\n置き換えるとデバイス上のこれらのファイルが上書きされます。この操作は取り消せません。"
     ok:
       en: Replace
       zh-CN: 替换
+      zh-TW: 取代
+      ja: 置き換える
     skip:
       one:
         en: Skip
         zh-CN: 跳过
+        zh-TW: 略過
+        ja: スキップ
       other:
         en: Skip All
         zh-CN: 跳过全部
+        zh-TW: 全部略過
+        ja: すべてスキップ
   not_connected:
     en: '%{device} is not connected'
     zh-CN: '%{device} 未连接'
+    zh-TW: '%{device} 未連線'
+    ja: '%{device}は未接続です'
   drop_aborted:
     en: File transfer aborted
     zh-CN: 文件传输已中止
+    zh-TW: 檔案傳輸已中止
+    ja: ファイル転送を中止しました
   disconnected:
     en: '%{device} disconnected'
     zh-CN: '%{device} 已断开连接'
+    zh-TW: '%{device} 已中斷連線'
+    ja: '%{device}が切断されました'
   download_failed:
     en: 'Could not download %{name} on %{device}: %{error}'
     zh-CN: '无法下载 %{device} 上的 %{name}：%{error}'
+    zh-TW: '無法從 %{device} 下載 %{name}：%{error}'
+    ja: '%{device}の%{name}をダウンロードできませんでした：%{error}'
   upload_failed:
     en: 'Could not upload %{name} on %{device}: %{error}'
     zh-CN: '无法上传 %{name} 到 %{device}：%{error}'
+    zh-TW: '無法上傳 %{name} 至 %{device}：%{error}'
+    ja: '%{device}へ%{name}をアップロードできませんでした：%{error}'
   downloaded:
     en: 'Downloaded %{name}'
     zh-CN: '已下载 %{name}'
+    zh-TW: '已下載 %{name}'
+    ja: '%{name}をダウンロードしました'
   strip:
     finished:
       one:
         en: '⇅ %{count} finished'
         zh-CN: '⇅ %{count} 个已完成'
+        zh-TW: '⇅ %{count} 項已完成'
+        ja: '⇅ %{count}件完了'
       other:
         en: '⇅ %{count} finished'
         zh-CN: '⇅ %{count} 个已完成'
+        zh-TW: '⇅ %{count} 項已完成'
+        ja: '⇅ %{count}件完了'
     running:
       one:
         en: '⇅ %{count} transfer · %{percent}%'
         zh-CN: '⇅ %{count} 个传输 · %{percent}%'
+        zh-TW: '⇅ %{count} 項傳輸 · %{percent}%'
+        ja: '⇅ %{count}件転送中 · %{percent}%'
       other:
         en: '⇅ %{count} transfers · %{percent}%'
         zh-CN: '⇅ %{count} 个传输 · %{percent}%'
+        zh-TW: '⇅ %{count} 項傳輸 · %{percent}%'
+        ja: '⇅ %{count}件転送中 · %{percent}%'
     clear:
       en: Clear
       zh-CN: 清除
+      zh-TW: 清除
+      ja: クリア
     cancel:
       en: Cancel
       zh-CN: 取消
+      zh-TW: 取消
+      ja: キャンセル
   state:
     waiting:
       en: waiting
       zh-CN: 等待中
+      zh-TW: 等待中
+      ja: 待機中
     downloaded:
       en: downloaded
       zh-CN: 已下载
+      zh-TW: 已下載
+      ja: ダウンロード済み
     uploaded:
       en: uploaded
       zh-CN: 已上传
+      zh-TW: 已上傳
+      ja: アップロード済み
     failed:
       en: failed
       zh-CN: 失败
+      zh-TW: 失敗
+      ja: 失敗
     cancelled:
       en: cancelled
       zh-CN: 已取消
+      zh-TW: 已取消
+      ja: キャンセル済み

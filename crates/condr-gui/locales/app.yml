@@ -4,9 +4,15 @@ app:
     diff:
       en: 'Diff too large to show (%{size})'
       zh-CN: '差异太大，无法显示（%{size}）'
+      zh-TW: 'Diff 過大，無法顯示（%{size}）'
+      ja: 'Diffが大きすぎるため表示できません（%{size}）'
     file:
       en: 'File too large to show (%{size})'
       zh-CN: '文件太大，无法显示（%{size}）'
+      zh-TW: '檔案過大，無法顯示（%{size}）'
+      ja: 'ファイルが大きすぎるため表示できません（%{size}）'
     image:
       en: 'Image too large to show (%{size})'
       zh-CN: '图片太大，无法显示（%{size}）'
+      zh-TW: '圖片過大，無法顯示（%{size}）'
+      ja: '画像が大きすぎるため表示できません（%{size}）'

@@ -3,6 +3,10 @@ preview:
   not_an_image:
     en: Not an image
     zh-CN: 不是图片
+    zh-TW: 不是圖片檔案
+    ja: 画像ファイルではありません
   no_frames:
     en: the image has no frames
     zh-CN: 图片没有任何帧
+    zh-TW: 圖片沒有任何影格
+    ja: 画像にフレームがありません

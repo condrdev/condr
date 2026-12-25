@@ -3,763 +3,1253 @@ settings:
   back:
     en: Back
     zh-CN: 返回
+    zh-TW: 返回
+    ja: 戻る
   back_to:
     en: Back to %{page}
     zh-CN: 返回 %{page}
+    zh-TW: '返回 %{page}'
+    ja: '%{page}に戻る'
   search:
     en: Search settings…
     zh-CN: 搜索设置…
+    zh-TW: 搜尋設定…
+    ja: 設定を検索…
   section:
     app:
       en: App
       zh-CN: 应用
+      zh-TW: 應用程式
+      ja: アプリ
     device:
       en: Device
       zh-CN: 设备
+      zh-TW: 裝置
+      ja: デバイス
   reset:
     en: Reset to default
     zh-CN: 恢复默认值
+    zh-TW: 重設為預設值
+    ja: デフォルトに戻す
   leave:
     title:
       en: Save changes to repository settings?
       zh-CN: 要保存对仓库设置的更改吗？
+      zh-TW: 儲存對儲存庫設定的變更？
+      ja: リポジトリ設定の変更を保存しますか？
     description:
       en: 'Your changes are lost if you don''t save them.'
       zh-CN: 如果不保存，你的更改将会丢失。
+      zh-TW: 未儲存的變更將會遺失。
+      ja: 保存しない場合、変更は失われます。
   device_offline:
     en: This device's settings appear once it connects.
     zh-CN: 待设备连接后显示它的设置。
+    zh-TW: 此裝置的設定會在連線後顯示。
+    ja: このデバイスの設定は接続後に表示されます。
   terminal:
     en: Terminal
     zh-CN: 终端
+    zh-TW: 終端機
+    ja: ターミナル
   copy_on_select:
     en: Copy on select
     zh-CN: 选中即复制
+    zh-TW: 選取時自動複製
+    ja: 選択時にコピー
   connected:
     en: Connected
     zh-CN: 已连接
+    zh-TW: 已連線
+    ja: 接続済み
   reachability_locked:
     en: This change can cut this connection. Make it on the remote device.
     zh-CN: 此更改可能切断当前连接。请在远程设备上进行修改。
+    zh-TW: 這項變更可能會中斷目前連線。請在遠端裝置上修改。
+    ja: この変更は現在の接続を切断する可能性があります。リモートデバイス上で変更してください。
   licenses:
     title:
       en: Licenses
       zh-CN: 许可证
+      zh-TW: 授權條款
+      ja: ライセンス
   sidebar:
     title:
       en: Sidebar
       zh-CN: 侧边栏
+      zh-TW: 側邊欄
+      ja: サイドバー
     entries:
       en: Rows at the top
       zh-CN: 顶部入口
+      zh-TW: 頂端項目
+      ja: 上部の項目
   external_apps:
     title:
       en: External apps
       zh-CN: 外部应用
+      zh-TW: 外部應用程式
+      ja: 外部アプリ
     editors:
       en: Editors
       zh-CN: 编辑器
+      zh-TW: 編輯器
+      ja: エディタ
     add:
       en: Add
       zh-CN: 添加
+      zh-TW: 新增
+      ja: 追加
     detected:
       en: Detected
       zh-CN: 自动检测
+      zh-TW: 已偵測到
+      ja: 自動検出
     no_editors:
       en: No editors found
       zh-CN: 未找到编辑器
+      zh-TW: 找不到編輯器
+      ja: エディタが見つかりません
     edit:
       en: 'Edit %{name}'
       zh-CN: '编辑 %{name}'
+      zh-TW: '編輯 %{name}'
+      ja: '%{name}を編集'
     remove:
       en: 'Remove %{name}'
       zh-CN: '移除 %{name}'
+      zh-TW: '移除 %{name}'
+      ja: '%{name}を削除'
     add_editor:
       en: Add editor
       zh-CN: 添加编辑器
+      zh-TW: 新增編輯器
+      ja: エディタを追加
     name:
       en: Name
       zh-CN: 名称
+      zh-TW: 名稱
+      ja: 名前
     command:
       en: Command
       zh-CN: 命令
+      zh-TW: 命令
+      ja: コマンド
     enter_command:
       en: Enter a command
       zh-CN: 请输入命令
+      zh-TW: 請輸入命令
+      ja: コマンドを入力してください
     name_taken:
       en: '"%{name}" is already in the list'
       zh-CN: '列表中已有“%{name}”'
+      zh-TW: '清單中已有「%{name}」'
+      ja: '「%{name}」はすでにリストにあります'
     file_manager:
       en: File manager
       zh-CN: 文件管理器
+      zh-TW: 檔案管理員
+      ja: ファイルマネージャー
     open_folders:
       en: Open folders
       zh-CN: 打开文件夹
+      zh-TW: 開啟資料夾
+      ja: フォルダを開く
     reveal_files:
       en: Reveal files
       zh-CN: 显示文件
+      zh-TW: 顯示檔案
+      ja: ファイルを表示
     system_default:
       en: System default
       zh-CN: 跟随系统
+      zh-TW: 系統預設
+      ja: システムデフォルト
   notifications:
     title:
       en: Notifications
       zh-CN: 通知
+      zh-TW: 通知
+      ja: 通知
     enable:
       en: Enable notifications
       zh-CN: 启用通知
+      zh-TW: 啟用通知
+      ja: 通知を有効にする
     enable_description:
       en: Agent finished or needs input.
       zh-CN: Agent 完成或需要你输入时。
+      zh-TW: 在 Agent 完成工作或需要輸入時通知。
+      ja: Agentが完了したときや入力が必要なときに通知します。
     test:
       en: Send a test notification
       zh-CN: 发送测试通知
+      zh-TW: 傳送測試通知
+      ja: テスト通知を送信
     send:
       en: Send
       zh-CN: 发送
+      zh-TW: 傳送
+      ja: 送信
   power:
     title:
       en: Power
       zh-CN: 电源
+      zh-TW: 電源
+      ja: 電源
     keep_awake_description:
       en: Keeps your device from blanking the screen, locking or sleeping when idle.
       zh-CN: 保持你的设备不熄屏、不锁屏，也不因闲置而睡眠。
+      zh-TW: 防止裝置在閒置時關閉螢幕、鎖定或進入睡眠。
+      ja: アイドル時に画面オフ、ロック、スリープになるのを防ぎます。
   developer:
     open_failed:
       en: 'Couldn''t open %{location}'
       zh-CN: '无法打开“%{location}”'
+      zh-TW: '無法開啟「%{location}」'
+      ja: '「%{location}」を開けませんでした'
     title:
       en: Developer
       zh-CN: 开发者
+      zh-TW: 開發人員
+      ja: 開発者
     diagnostics:
       en: Diagnostics
       zh-CN: 诊断
+      zh-TW: 診斷
+      ja: 診断
     fps_monitor:
       en: FPS monitor
       zh-CN: FPS 监视器
+      zh-TW: FPS 監視器
+      ja: FPSモニター
     fps_monitor_description:
       en: Show GPUI frame rate and resource telemetry.
       zh-CN: 显示 GPUI 帧率和资源遥测。
+      zh-TW: 顯示 GPUI 畫面更新率與資源遙測資料。
+      ja: GPUIのフレームレートとリソース情報を表示します。
     locations:
       en: Locations
       zh-CN: 位置
+      zh-TW: 位置
+      ja: 保存場所
     application:
       en: Application
       zh-CN: 应用程序
+      zh-TW: 應用程式
+      ja: アプリケーション
     config:
       en: Config
       zh-CN: 配置
+      zh-TW: 設定檔
+      ja: 設定
     data:
       en: Data
       zh-CN: 数据
+      zh-TW: 資料
+      ja: データ
     state:
       en: State
       zh-CN: 状态
+      zh-TW: 狀態
+      ja: 状態
     logs:
       en: Logs
       zh-CN: 日志
+      zh-TW: 日誌
+      ja: ログ
     unavailable:
       en: Not available on this platform.
       zh-CN: 此平台不支持。
+      zh-TW: 此平台不支援。
+      ja: このプラットフォームでは利用できません。
     open:
       en: Open
       zh-CN: 打开
+      zh-TW: 開啟
+      ja: 開く
   about:
     title:
       en: About
       zh-CN: 关于
+      zh-TW: 關於
+      ja: Condrについて
     version:
       en: 'Version %{version}'
       zh-CN: '版本 %{version}'
+      zh-TW: '版本 %{version}'
+      ja: 'バージョン%{version}'
     source_code:
       en: Source code
       zh-CN: 源代码
+      zh-TW: 原始碼
+      ja: ソースコード
     documentation:
       en: Documentation
       zh-CN: 文档
+      zh-TW: 說明文件
+      ja: ドキュメント
     docs:
       en: Docs
       zh-CN: 查看文档
+      zh-TW: 說明文件
+      ja: ドキュメント
   updates:
     title:
       en: Updates
       zh-CN: 更新
+      zh-TW: 更新
+      ja: アップデート
     unchecked:
       en: Not checked yet
       zh-CN: 尚未检查更新
+      zh-TW: 尚未檢查
+      ja: 未確認
     look_now:
       en: Check for a new version now.
       zh-CN: 立即检查新版本。
+      zh-TW: 立即檢查新版本。
+      ja: 新しいバージョンを今すぐ確認します。
     checking:
       en: Checking for updates
       zh-CN: 正在检查更新
+      zh-TW: 正在檢查更新
+      ja: アップデートを確認中
     up_to_date:
       en: Condr is up to date
       zh-CN: Condr 已是最新版本
+      zh-TW: Condr 已是最新版本
+      ja: Condrは最新です
     checked:
       en: 'Checked %{age}.'
       zh-CN: '%{age}检查过。'
+      zh-TW: '上次檢查：%{age}。'
+      ja: '最終確認は%{age}です。'
     check_failed:
       en: Couldn't check for updates
       zh-CN: 无法检查更新
+      zh-TW: 無法檢查更新
+      ja: アップデートを確認できませんでした
     available:
       en: '%{name} is available'
       zh-CN: '%{name} 已发布'
+      zh-TW: '有新版本 %{name} 可供更新'
+      ja: '%{name}が利用可能です'
     downloading:
       en: 'Downloading %{name}'
       zh-CN: '正在下载 %{name}'
+      zh-TW: '正在下載 %{name}'
+      ja: '%{name}をダウンロード中'
     progress:
       en: '%{percent}% (%{received} of %{total})'
       zh-CN: '%{percent}%（%{received} / %{total}）'
+      zh-TW: '%{percent}%（%{received}／%{total}）'
+      ja: '%{percent}%（%{received}／%{total}）'
     downloaded:
       en: '%{name} is ready to install'
       zh-CN: '%{name} 已下载'
+      zh-TW: '%{name} 已準備好安裝'
+      ja: '%{name}のインストール準備ができました'
     install_description:
       en: Condr quits and opens the installer.
       zh-CN: Condr 会退出并打开安装程序。
+      zh-TW: Condr 會結束並開啟安裝程式。
+      ja: Condrを終了してインストーラーを開きます。
     download_failed:
       en: 'Couldn''t download %{name}'
       zh-CN: '无法下载 %{name}'
+      zh-TW: '無法下載 %{name}'
+      ja: '%{name}をダウンロードできませんでした'
     check:
       en: Check
       zh-CN: 检查
+      zh-TW: 檢查
+      ja: 確認
     retry:
       en: Retry
       zh-CN: 重试
+      zh-TW: 重試
+      ja: 再試行
     install:
       en: Install
       zh-CN: 安装
+      zh-TW: 安裝
+      ja: インストール
     view:
       en: View
       zh-CN: 查看
+      zh-TW: 檢視
+      ja: 表示
     automatic:
       en: Check automatically
       zh-CN: 自动检查
+      zh-TW: 自動檢查
+      ja: 自動確認
     automatic_description:
       en: Every five hours while Condr runs.
       zh-CN: Condr 运行期间每五小时检查一次。
+      zh-TW: Condr 執行期間每五小時檢查一次。
+      ja: Condrの実行中、5時間ごとに確認します。
     automatic_download:
       en: Check and download automatically
       zh-CN: 自动检查并下载
+      zh-TW: 自動檢查並下載
+      ja: 自動確認とダウンロード
     automatic_download_description:
       en: Every five hours while Condr runs; a newer version downloads in the background.
       zh-CN: Condr 运行期间每五小时检查一次，发现新版本就在后台下载。
+      zh-TW: Condr 執行期間每五小時檢查一次，發現新版本時在背景下載。
+      ja: Condrの実行中、5時間ごとに確認し、新しいバージョンがあればバックグラウンドでダウンロードします。
     channel:
       en: Update channel
       zh-CN: 更新通道
+      zh-TW: 更新頻道
+      ja: アップデートチャンネル
     channel_description:
       en: Stable releases, or the daily build of main.
       zh-CN: 稳定版，或 main 分支的每日构建。
+      zh-TW: 穩定版本，或 main 分支的每日建置版本。
+      ja: 安定版リリース、またはmainブランチのデイリービルドを選択します。
   appearance:
     title:
       en: Appearance
       zh-CN: 外观
+      zh-TW: 外觀
+      ja: 外観
     language:
       en: Language
       zh-CN: 语言
+      zh-TW: 語言
+      ja: 言語
     language_description:
       en: Follow the system language, or pick one.
       zh-CN: 跟随系统语言，或自定义。
+      zh-TW: 跟隨系統語言，或自行選擇。
+      ja: システム言語に合わせるか、個別に選択します。
     theme:
       en: Theme
       zh-CN: 主题
+      zh-TW: 主題
+      ja: テーマ
     theme_description:
       en: Follow the system appearance, or pick one.
       zh-CN: 跟随系统外观，或自定义。
+      zh-TW: 跟隨系統外觀，或自行選擇。
+      ja: システム外観に合わせるか、個別に選択します。
     system:
       en: System
       zh-CN: 跟随系统
+      zh-TW: 系統
+      ja: システム
     light:
       en: Light
       zh-CN: 浅色
+      zh-TW: 淺色
+      ja: ライト
     dark:
       en: Dark
       zh-CN: 深色
+      zh-TW: 深色
+      ja: ダーク
     default_scheme:
       en: Default
       zh-CN: 默认
+      zh-TW: 預設
+      ja: デフォルト
     font:
       en: Font
       zh-CN: 字体
+      zh-TW: 字型
+      ja: フォント
     font_description:
       en: Font family used in terminals.
       zh-CN: 终端中使用的字体。
+      zh-TW: 終端機使用的字型。
+      ja: ターミナルで使用するフォント。
     default_font:
       en: Default (%{family})
       zh-CN: 默认（%{family}）
+      zh-TW: '預設（%{family}）'
+      ja: 'デフォルト（%{family}）'
     font_not_installed:
       en: "%{family} is not installed, so terminals use %{default}."
       zh-CN: 未安装 %{family}，终端正在使用 %{default}。
+      zh-TW: '尚未安裝 %{family}，終端機將改用 %{default}。'
+      ja: '%{family}がインストールされていないため、ターミナルでは%{default}を使用します。'
     font_undrawable:
       en: "%{family} cannot be drawn on Linux, so terminals use %{default}."
       zh-CN: "%{family} 在 Linux 上无法绘制，终端正在使用 %{default}。"
+      zh-TW: '%{family} 無法在 Linux 上繪製，終端機將改用 %{default}。'
+      ja: '%{family}はLinuxで描画できないため、ターミナルでは%{default}を使用します。'
     font_size:
       en: Font size
       zh-CN: 字号
+      zh-TW: 字型大小
+      ja: フォントサイズ
     font_size_description:
       en: In pixels.
       zh-CN: 单位为像素。
+      zh-TW: 單位為像素。
+      ja: ピクセル単位。
     decrease_font_size:
       en: Decrease font size
       zh-CN: 减小字号
+      zh-TW: 縮小字型
+      ja: フォントサイズを縮小
     increase_font_size:
       en: Increase font size
       zh-CN: 增大字号
+      zh-TW: 放大字型
+      ja: フォントサイズを拡大
     syntax:
       en: Syntax
       zh-CN: 语法高亮
+      zh-TW: 語法醒目提示
+      ja: シンタックスハイライト
     dark_colors:
       en: Dark colors
       zh-CN: 深色配色
+      zh-TW: 深色配色
+      ja: ダーク配色
     dark_colors_description:
       en: Color scheme for terminals and window in dark mode.
       zh-CN: 深色模式下终端和窗口的配色方案。
+      zh-TW: 深色模式下的終端機與視窗配色。
+      ja: ダークモード時のターミナルとウィンドウの配色。
     light_colors:
       en: Light colors
       zh-CN: 浅色配色
+      zh-TW: 淺色配色
+      ja: ライト配色
     light_colors_description:
       en: Color scheme for terminals and window in light mode.
       zh-CN: 浅色模式下终端和窗口的配色方案。
+      zh-TW: 淺色模式下的終端機與視窗配色。
+      ja: ライトモード時のターミナルとウィンドウの配色。
     highlight_theme:
       en: Highlight theme
       zh-CN: 高亮主题
+      zh-TW: 醒目提示主題
+      ja: ハイライトテーマ
     highlight_theme_description:
       en: Syntax themes for files and diffs.
       zh-CN: 文件和 Diff 的语法高亮主题。
+      zh-TW: 檔案與 Diff 的語法醒目提示主題。
+      ja: ファイルとDiffのシンタックスハイライトテーマ。
   text_field:
     enter_host_port:
       en: Enter host:port
       zh-CN: 请输入 host:port
+      zh-TW: 請輸入 host:port
+      ja: host:portを入力してください
     program_not_found:
       en: Can't find "%{program}"
       zh-CN: 找不到程序“%{program}”
+      zh-TW: '找不到「%{program}」'
+      ja: '「%{program}」が見つかりません'
     unclosed_quote:
       en: Unclosed quote
       zh-CN: 引号没有闭合
+      zh-TW: 引號未閉合
+      ja: 引用符が閉じられていません
     save:
       en: Save
       zh-CN: 保存
+      zh-TW: 儲存
+      ja: 保存
     saved:
       en: Saved
       zh-CN: 已保存
+      zh-TW: 已儲存
+      ja: 保存済み
   general:
     autostart_on_failed:
       en: 'Couldn''t turn on %{title}'
       zh-CN: '无法开启“%{title}”'
+      zh-TW: '無法開啟「%{title}」'
+      ja: '「%{title}」を有効にできませんでした'
     autostart_off_failed:
       en: 'Couldn''t turn off %{title}'
       zh-CN: '无法关闭“%{title}”'
+      zh-TW: '無法關閉「%{title}」'
+      ja: '「%{title}」を無効にできませんでした'
     title:
       en: General
       zh-CN: 通用
+      zh-TW: 一般
+      ja: 一般
     shell_description:
       en: Empty uses the system default.
       zh-CN: 留空则使用系统默认值。
+      zh-TW: 留空會使用系統預設值。
+      ja: 空欄の場合はシステムのデフォルトを使用します。
     shell_integration:
       en: Shell integration
       zh-CN: Shell 集成
+      zh-TW: Shell 整合
+      ja: シェル統合
     shell_integration_description:
       en: Prompt jumps and long-command alerts.
       zh-CN: 提示符跳转和长命令提醒。
+      zh-TW: 提示字元跳轉與長命令提醒。
+      ja: プロンプト移動と長時間コマンドの通知。
     startup:
       en: Startup
       zh-CN: 启动
+      zh-TW: 啟動
+      ja: 起動
     autostart_boot:
       en: Start Condr at boot
       zh-CN: 开机时启动 Condr
+      zh-TW: 開機時啟動 Condr
+      ja: システム起動時にCondrを起動
     autostart_login:
       en: Start Condr at login
       zh-CN: 登录时启动 Condr
+      zh-TW: 登入時啟動 Condr
+      ja: ログイン時にCondrを起動
     autostart_remote:
       en: 'Run `condr server autostart on` on that device.'
       zh-CN: '在目标设备上运行 `condr server autostart on`。'
+      zh-TW: 請在該裝置上執行 `condr server autostart on`。
+      ja: そのデバイスで`condr server autostart on`を実行してください。
     autostart_description:
       en: Starts automatically after the device restarts.
       zh-CN: 设备重启后可自动启动。
+      zh-TW: 裝置重新啟動後會自動啟動。
+      ja: デバイスの再起動後に自動で起動します。
     keep_running:
       en: Keep terminals and Agents running after quit
       zh-CN: 退出后保持终端和 Agent 继续运行
+      zh-TW: 結束後讓終端機與 Agent 繼續執行
+      ja: 終了後もターミナルとAgentを実行し続ける
   restart:
     ok:
       en: Restart
       zh-CN: 重启
+      zh-TW: 重新啟動
+      ja: 再起動
     title:
       en: Restart
       zh-CN: 重启
+      zh-TW: 重新啟動
+      ja: 再起動
     row:
       en: Restart Condr
       zh-CN: 重启 Condr
+      zh-TW: 重新啟動 Condr
+      ja: Condrを再起動
     button:
       en: Restart
       zh-CN: 重启
+      zh-TW: 重新啟動
+      ja: 再起動
     waiting:
       en: Waiting for Condr to come back…
       zh-CN: 正在等待 Condr 恢复…
+      zh-TW: 正在等待 Condr 恢復連線…
+      ja: Condrの復帰を待機中…
     restarting:
       en: Restarting…
       zh-CN: 正在重启…
+      zh-TW: 正在重新啟動…
+      ja: 再起動中…
     to_apply:
       en: Restart to apply
       zh-CN: 重启以应用
+      zh-TW: 重新啟動以套用
+      ja: 再起動して適用
     description:
       en: Stops every pane and agent on this device. The layout returns and conversations reopen.
       zh-CN: 停止这台设备上的所有 Pane 和 Agent。布局会恢复，对话会重新打开。
+      zh-TW: 會停止此裝置上所有的 Pane 與 Agent。之後版面配置會復原，對話也會重新開啟。
+      ja: このデバイスのすべてのPaneとAgentを停止します。その後レイアウトが復元され、会話が再開されます。
     pending_description:
       en: Connection and proxy settings take effect when Condr starts. Restarting stops every pane and agent on this device.
       zh-CN: 连接和代理设置在 Condr 启动时生效。重启会停止这台设备上的所有 Pane 和 Agent。
+      zh-TW: 連線與代理伺服器設定會在 Condr 啟動時生效。重新啟動會停止此裝置上所有的 Pane 與 Agent。
+      ja: 接続とプロキシの設定はCondrの起動時に適用されます。再起動するとこのデバイスのすべてのPaneとAgentが停止します。
     confirm_title:
       en: Restart Condr on this device?
       zh-CN: 要重启这台设备上的 Condr 吗？
+      zh-TW: 重新啟動此裝置上的 Condr？
+      ja: このデバイスでCondrを再起動しますか？
     confirm_description:
       en: Every program in this device's panes stops, and agents at work are interrupted. The layout then returns, and agents with hooks reopen their conversations. This window stays open and reconnects on its own.
       zh-CN: 这台设备上所有 Pane 中的程序都会停止，正在工作的 Agent 会被中断。之后布局会恢复，已安装 Hook 的 Agent 会重新打开对话。这个窗口会保持打开并自动重新连接。
+      zh-TW: 此裝置上所有 Pane 中的程式都會停止，正在工作的 Agent 會被中斷。之後版面配置會復原，已安裝 Hook 的 Agent 會重新開啟對話。這個視窗會保持開啟並自動重新連線。
+      ja: このデバイスのPaneにあるすべてのプログラムが停止し、作業中のAgentが中断されます。その後レイアウトが復元され、HookのあるAgentは会話を再開します。このウィンドウは開いたまま自動で再接続します。
   network:
     title:
       en: Network
       zh-CN: 网络
+      zh-TW: 網路
+      ja: ネットワーク
     proxy:
       en: Proxy
       zh-CN: 代理
+      zh-TW: 代理伺服器
+      ja: プロキシ
     proxy_description:
       en: The proxy to use for network requests.
       zh-CN: 网络请求所用的代理。
+      zh-TW: 網路請求所使用的代理伺服器。
+      ja: ネットワークリクエストに使用するプロキシ。
     proxy_url:
       en: Proxy URL
       zh-CN: 代理 URL
+      zh-TW: 代理伺服器 URL
+      ja: プロキシURL
     proxy_url_description:
       en: http:// or https://, with user:password@ if the proxy asks.
       zh-CN: http:// 或 https://，代理需要认证时加上 user:password@。
+      zh-TW: http:// 或 https://，若需要驗證請加上 user:password@。
+      ja: http://またはhttps://。認証が必要な場合はuser:password@を付けます。
     proxy_system:
       en: System
       zh-CN: 系统
+      zh-TW: 系統
+      ja: システム
     proxy_none:
       en: 'None'
       zh-CN: 不使用
+      zh-TW: 無
+      ja: なし
     proxy_manual:
       en: Manual
       zh-CN: 手动
+      zh-TW: 手動
+      ja: 手動
   pair_device:
     title:
       en: Pair device
       zh-CN: 配对设备
+      zh-TW: 配對裝置
+      ja: デバイスをペアリング
   header:
     over_ssh:
       en: over SSH
       zh-CN: 通过 SSH
+      zh-TW: 透過 SSH
+      ja: SSH経由
     over_direct:
       en: over Direct
       zh-CN: 通过 Direct
+      zh-TW: 透過 Direct
+      ja: Direct経由
     over_p2p:
       en: over Peer-to-peer
       zh-CN: 通过 Peer-to-peer
+      zh-TW: 透過 Peer-to-peer
+      ja: Peer-to-peer経由
     connecting:
       en: Connecting
       zh-CN: 正在连接
+      zh-TW: 正在連線
+      ja: 接続中
     disconnected:
       en: Disconnected
       zh-CN: 已断开
+      zh-TW: 已中斷連線
+      ja: 切断済み
   status:
     title:
       en: Status
       zh-CN: 状态
+      zh-TW: 狀態
+      ja: ステータス
     waiting:
       en: Waiting for the Server's status…
       zh-CN: 正在等待 Server 的状态…
+      zh-TW: 正在等待 Server 狀態…
+      ja: サーバーの状態を待機中…
     version:
       en: Version
       zh-CN: 版本
+      zh-TW: 版本
+      ja: バージョン
     version_differs:
       en: 'Differs from this window, which is %{version}.'
       zh-CN: '与此窗口的版本 %{version} 不同。'
+      zh-TW: '與此視窗的版本 %{version} 不同。'
+      ja: 'このウィンドウのバージョン（%{version}）と異なります。'
     uptime:
       en: Uptime
       zh-CN: 运行时长
+      zh-TW: 執行時間
+      ja: 稼働時間
     recent_errors:
       en: Recent errors
       zh-CN: 最近的错误
+      zh-TW: 最近的錯誤
+      ja: 最近のエラー
     workspaces:
       one:
         en: '%{count} workspace'
         zh-CN: '%{count} 个 Workspace'
+        zh-TW: '%{count} 個 Workspace'
+        ja: '%{count}件のWorkspace'
       other:
         en: '%{count} workspaces'
         zh-CN: '%{count} 个 Workspace'
+        zh-TW: '%{count} 個 Workspace'
+        ja: '%{count}件のWorkspace'
     tabs:
       one:
         en: '%{count} tab'
         zh-CN: '%{count} 个 Tab'
+        zh-TW: '%{count} 個 Tab'
+        ja: '%{count}件のTab'
       other:
         en: '%{count} tabs'
         zh-CN: '%{count} 个 Tab'
+        zh-TW: '%{count} 個 Tab'
+        ja: '%{count}件のTab'
     panes:
       one:
         en: '%{count} pane'
         zh-CN: '%{count} 个 Pane'
+        zh-TW: '%{count} 個 Pane'
+        ja: '%{count}件のPane'
       other:
         en: '%{count} panes'
         zh-CN: '%{count} 个 Pane'
+        zh-TW: '%{count} 個 Pane'
+        ja: '%{count}件のPane'
     agents:
       one:
         en: '%{count} agent'
         zh-CN: '%{count} 个 Agent'
+        zh-TW: '%{count} 個 Agent'
+        ja: '%{count}件のAgent'
       other:
         en: '%{count} agents'
         zh-CN: '%{count} 个 Agent'
+        zh-TW: '%{count} 個 Agent'
+        ja: '%{count}件のAgent'
     clients:
       one:
         en: '%{count} client'
         zh-CN: '%{count} 个客户端'
+        zh-TW: '%{count} 個用戶端'
+        ja: '%{count}件のクライアント'
       other:
         en: '%{count} clients'
         zh-CN: '%{count} 个客户端'
+        zh-TW: '%{count} 個用戶端'
+        ja: '%{count}件のクライアント'
   connections:
     title:
       en: Connections
       zh-CN: 连接方式
+      zh-TW: 連線方式
+      ja: 接続
     p2p:
       en: Peer-to-peer
       zh-CN: Peer-to-peer
+      zh-TW: Peer-to-peer
+      ja: Peer-to-peer
     direct:
       en: Direct
       zh-CN: Direct
+      zh-TW: Direct
+      ja: Direct
     p2p_description:
       en: Connects directly or through a relay, from any network.
       zh-CN: 点对点或通过中继连接，支持任何网络环境。
+      zh-TW: 從任何網路直接連線或透過中繼連線。
+      ja: どのネットワークからでも直接接続またはリレー経由で接続します。
     direct_description:
       en: Devices dial this computer's address.
       zh-CN: 其他设备直接连接这台电脑的地址。
+      zh-TW: 其他裝置直接連線至此電腦的位址。
+      ja: 他のデバイスからこのPCのアドレスへ直接接続します。
     listen:
       en: Listen on
       zh-CN: 监听地址
+      zh-TW: 監聽位址
+      ja: 待ち受けアドレス
     listen_description:
       en: '0.0.0.0 answers on every network.'
       zh-CN: '0.0.0.0 会在所有网络上响应。'
+      zh-TW: 0.0.0.0 會在所有網路介面上回應。
+      ja: 0.0.0.0はすべてのネットワークで応答します。
   pair:
     title:
       en: Pair
       zh-CN: 配对
+      zh-TW: 配對
+      ja: ペアリング
     host_placeholder:
       en: Address or name
       zh-CN: 地址或名称
+      zh-TW: 位址或名稱
+      ja: アドレスまたは名前
     add:
       en: Add a phone or computer
       zh-CN: 添加手机或电脑
+      zh-TW: 新增手機或電腦
+      ja: スマートフォンまたはPCを追加
     closed:
       en: Other devices can't connect to this one yet.
       zh-CN: 其他设备还无法连接到这台设备。
+      zh-TW: 其他裝置目前尚無法連線至此裝置。
+      ja: 他のデバイスからはまだこのデバイスに接続できません。
     closed_elsewhere:
       en: Other devices can't connect to this one yet. Allow it on the device itself.
       zh-CN: 其他设备还无法连接到这台设备。请在这台设备本机上允许连接。
+      zh-TW: 其他裝置目前尚無法連線至此裝置。請在該裝置本機上允許連線。
+      ja: 他のデバイスからはまだこのデバイスに接続できません。このデバイス本体で接続を許可してください。
     allow:
       en: Allow connections
       zh-CN: 允许连接
+      zh-TW: 允許連線
+      ja: 接続を許可
     restart_title:
       en: Restart Condr to finish
       zh-CN: 重启 Condr 以完成设置
+      zh-TW: 重新啟動 Condr 以完成設定
+      ja: Condrを再起動して完了
     restart_body:
       en: Connection settings take effect when Condr starts. Devices can connect after a restart.
       zh-CN: 连接设置在 Condr 启动时生效，重启后其他设备才能连接。
+      zh-TW: 連線設定會在 Condr 啟動時生效。重新啟動後其他裝置即可連線。
+      ja: 接続設定はCondrの起動時に適用されます。再起動すると他のデバイスから接続できるようになります。
     restarting:
       en: Restarting Condr…
       zh-CN: 正在重启 Condr…
+      zh-TW: 正在重新啟動 Condr…
+      ja: Condrを再起動中…
     ready:
       en: Scan the QR code with Condr on your phone, or enter the pairing code on another computer.
       zh-CN: 请打开手机上的 Condr 扫描二维码，或者在其他电脑上输入配对码。
+      zh-TW: 使用手機上的 Condr 掃描 QR Code，或是在另一台電腦上輸入配對碼。
+      ja: スマートフォンのCondrでQRコードをスキャンするか、別のPCでペアリングコードを入力してください。
     show_code:
       en: Show pairing code
       zh-CN: 显示配对码
+      zh-TW: 顯示配對碼
+      ja: ペアリングコードを表示
     expired:
       en: The code expired
       zh-CN: 配对码已过期
+      zh-TW: 配對碼已過期
+      ja: コードの有効期限が切れました
     expired_body:
       en: Show a new one when the device is ready.
       zh-CN: 等设备准备好后，再显示一个新的配对码。
+      zh-TW: 等裝置準備好時，再顯示新的配對碼。
+      ja: デバイスの準備ができたら新しいコードを表示してください。
     show_new_code:
       en: Show a new code
       zh-CN: 显示新的配对码
+      zh-TW: 顯示新配對碼
+      ja: 新しいコードを表示
     paired:
       en: '%{name} is paired'
       zh-CN: '%{name} 已配对'
+      zh-TW: '%{name} 已配對'
+      ja: '%{name}をペアリングしました'
     paired_body:
       en: Added to the list of paired devices.
       zh-CN: 已添加至配对设备列表。
+      zh-TW: 已新增至已配對裝置清單。
+      ja: ペアリング済みデバイス一覧に追加しました。
     pair_another:
       en: Pair another device
       zh-CN: 配对其他设备
+      zh-TW: 配對其他裝置
+      ja: 別のデバイスをペアリング
     copied:
       en: Copied
       zh-CN: 已复制
+      zh-TW: 已複製
+      ja: コピー済み
     copy_link:
       en: Copy link
       zh-CN: 复制链接
+      zh-TW: 複製連結
+      ja: リンクをコピー
     copy_code:
       en: Copy code
       zh-CN: 复制配对码
+      zh-TW: 複製配對碼
+      ja: コードをコピー
     expires_in:
       en: 'Expires in %{time}'
       zh-CN: '%{time} 后过期'
+      zh-TW: '將於 %{time} 後過期'
+      ja: '有効期限まで%{time}'
     new_code:
       en: New code
       zh-CN: 更换配对码
+      zh-TW: 換一組配對碼
+      ja: 新しいコード
     other_device:
       en: Pair with another device
       zh-CN: 与其他设备配对
+      zh-TW: 與其他裝置配對
+      ja: 別のデバイスとペアリング
     step_open:
       en: 'In Condr on the other computer, open %{place}'
       zh-CN: '在另一台电脑的 Condr 中打开%{place}'
+      zh-TW: '在另一台電腦的 Condr 中開啟「%{place}」'
+      ja: '別のPCのCondrで「%{place}」を開く'
     step_method:
       en: Pairing method
       zh-CN: 配对方式
+      zh-TW: 配對方式
+      ja: ペアリング方法
     step_method_route:
       en: 'Pairing method: %{route}'
       zh-CN: '配对方式：%{route}'
+      zh-TW: '配對方式：%{route}'
+      ja: 'ペアリング方法：%{route}'
     step_code:
       en: Enter the pairing code
       zh-CN: 输入配对码
+      zh-TW: 輸入配對碼
+      ja: ペアリングコードを入力
     step_code_address:
       en: Enter the pairing code, host and port
       zh-CN: 输入配对码、主机和端口
+      zh-TW: 輸入配對碼、主機與連接埠
+      ja: ペアリングコード、ホスト、ポートを入力
     step_paste:
       en: 'Choose %{paste} and paste the link copied below'
       zh-CN: '选择%{paste}，粘贴下方复制的链接'
+      zh-TW: '選擇「%{paste}」並貼上下方複製的連結'
+      ja: '「%{paste}」を選び、下でコピーしたリンクを貼り付け'
     host:
       en: Host
       zh-CN: 主机
+      zh-TW: 主機
+      ja: ホスト
     port:
       en: Port
       zh-CN: 端口
+      zh-TW: 連接埠
+      ja: ポート
     or:
       en: or
       zh-CN: 或
+      zh-TW: 或
+      ja: または
     scan:
       en: Scan with Condr on your phone
       zh-CN: 用手机上的 Condr 扫描
+      zh-TW: 使用手機上的 Condr 掃描
+      ja: スマートフォンのCondrでスキャン
     link_p2p:
       en: Peer-to-peer link
       zh-CN: Peer-to-peer 链接
+      zh-TW: Peer-to-peer 連結
+      ja: Peer-to-peerリンク
     link_direct:
       en: 'Direct link · %{address}'
       zh-CN: 'Direct 链接 · %{address}'
+      zh-TW: 'Direct 連結 · %{address}'
+      ja: 'Directリンク · %{address}'
     choose_address:
       en: Enter a host to show the QR code
       zh-CN: 填写主机后显示二维码
+      zh-TW: 輸入主機以顯示 QR Code
+      ja: QRコードを表示するにはホストを入力してください
   devices:
     title:
       en: Devices
       zh-CN: 设备
+      zh-TW: 裝置
+      ja: デバイス
     empty:
       en: No paired devices.
       zh-CN: 没有已配对的设备。
+      zh-TW: 沒有已配對的裝置。
+      ja: ペアリング済みのデバイスはありません。
     this_window:
       en: This window
       zh-CN: 此窗口
+      zh-TW: 此視窗
+      ja: このウィンドウ
     revoke:
       en: Revoke
       zh-CN: 取消配对
+      zh-TW: 取消配對
+      ja: 解除
     revoke_this_window:
       en: Current connection.
       zh-CN: 当前连接。
+      zh-TW: 目前的連線。
+      ja: 現在の接続です。
     revoke_title:
       en: 'Revoke “%{name}”?'
       zh-CN: '要取消与“%{name}”的配对吗？'
+      zh-TW: '取消「%{name}」的配對？'
+      ja: '「%{name}」のペアリングを解除しますか？'
     revoke_description:
       en: Revokes the device's pairing and disconnects it.
       zh-CN: 撤销该设备的配对并断开连接。
+      zh-TW: 撤銷此裝置的配對並中斷連線。
+      ja: このデバイスのペアリングを解除し、接続を切断します。
     revoke_ok:
       en: Revoke
       zh-CN: 取消配对
+      zh-TW: 取消配對
+      ja: 解除
   agents:
     title:
       en: Agent integrations
       zh-CN: Agent 集成
+      zh-TW: Agent 整合
+      ja: Agent統合
     hooks:
       en: Hooks
       zh-CN: Hook
+      zh-TW: Hook
+      ja: Hook
     hooks_description:
       en: 'Extensions written into each Agent''s configuration: live status, and conversations that resume after a restart.'
       zh-CN: 写入 Agent 配置的扩展插件：感知实时状态，重启后自动恢复对话。
+      zh-TW: 寫入各 Agent 設定中的擴充功能：提供即時狀態，並在重新啟動後恢復對話。
+      ja: 各Agentの設定に書き込む拡張機能です。状態のリアルタイム表示と、再起動後の会話再開に対応します。
     hooks_failed:
       en: 'Hooks request failed: %{error}'
       zh-CN: '无法完成 Hook 请求：%{error}'
+      zh-TW: '無法完成 Hook 請求：%{error}'
+      ja: 'Hookのリクエストを処理できませんでした：%{error}'
     uninstall_hooks:
       en: Uninstall hooks
       zh-CN: 卸载 Hook
+      zh-TW: 解除安裝 Hook
+      ja: Hookをアンインストール
     found:
       en: Found
       zh-CN: 已检测到
+      zh-TW: 已偵測到
+      ja: 検出済み
     program_status:
       en: Live status without hooks
       zh-CN: 无需 Hook 的实时状态
+      zh-TW: 免 Hook 即時狀態
+      ja: Hook不要のリアルタイム状態表示
     skill:
       en: Condr Skill
       zh-CN: Condr Skill
+      zh-TW: Condr Skill
+      ja: Condr Skill
     skill_failed:
       en: 'Skill request failed: %{error}'
       zh-CN: '无法完成 Skill 请求：%{error}'
+      zh-TW: '無法完成 Skill 請求：%{error}'
+      ja: 'Skillのリクエストを処理できませんでした：%{error}'
     installed:
       en: Installed
       zh-CN: 已安装
+      zh-TW: 已安裝
+      ja: インストール済み
     outdated:
       en: Outdated
       zh-CN: 已过时
+      zh-TW: 需更新
+      ja: 更新あり
     missing:
       en: Not installed
       zh-CN: 未安装
+      zh-TW: 未安裝
+      ja: 未インストール
     unsupported:
       en: Recognition only
       zh-CN: 仅识别
+      zh-TW: 僅辨識
+      ja: 検出のみ
     checking:
       en: Checking…
       zh-CN: 正在检查…
+      zh-TW: 正在檢查…
+      ja: 確認中…
     install:
       en: Install
       zh-CN: 安装
+      zh-TW: 安裝
+      ja: インストール
     update:
       en: Update
       zh-CN: 更新
+      zh-TW: 更新
+      ja: アップデート
     uninstall:
       en: Uninstall
       zh-CN: 卸载
+      zh-TW: 解除安裝
+      ja: アンインストール
   repositories:
     title:
       en: Workspaces
       zh-CN: Workspace
+      zh-TW: Workspace
+      ja: Workspace
     loading:
       en: Reading the repository's files…
       zh-CN: 正在读取仓库的文件…
+      zh-TW: 正在讀取儲存庫檔案…
+      ja: リポジトリのファイルを読み込み中…
     read_failed:
       en: 'Cannot read this repository''s settings: %{error}'
       zh-CN: 无法读取这个仓库的设置：%{error}
+      zh-TW: '無法讀取此儲存庫設定：%{error}'
+      ja: 'このリポジトリの設定を読み込めませんでした：%{error}'
     save_failed:
       en: 'Cannot save the repository''s settings: %{error}'
       zh-CN: 无法保存仓库设置：%{error}
+      zh-TW: '無法儲存儲存庫設定：%{error}'
+      ja: 'リポジトリの設定を保存できませんでした：%{error}'
     include:
       en: Files to copy into new worktrees
       zh-CN: 复制到新 Worktree 的文件
+      zh-TW: 要複製至新 Worktree 的檔案
+      ja: 新しいWorktreeにコピーするファイル
     include_description:
       en: Files Git ignores, such as .env. Saved as .worktreeinclude.
       zh-CN: Git 忽略的文件，如 .env，保存为 .worktreeinclude。
+      zh-TW: Git 忽略的檔案（如 .env），會儲存在 .worktreeinclude。
+      ja: .envなどGitの無視対象ファイル。.worktreeincludeに保存されます。
     setup:
       en: Setup
       zh-CN: Setup
+      zh-TW: Setup
+      ja: Setup
     teardown:
       en: Teardown
       zh-CN: Teardown
+      zh-TW: Teardown
+      ja: Teardown
     windows_overrides:
       en: condr.toml also has [windows] commands, which run instead of these on Windows.
       zh-CN: condr.toml 里还有 [windows] 命令，在 Windows 上会替代这里的命令运行。
+      zh-TW: condr.toml 中也設有 [windows] 命令，在 Windows 上會改為執行該區段的命令。
+      ja: condr.tomlに[windows]のコマンドも定義されており、Windowsではそちらが代わりに実行されます。
     run:
       en: Run configurations
       zh-CN: 运行配置
+      zh-TW: 執行設定
+      ja: 実行構成
     empty:
       en: No Workspace on this Device is a Git repository.
       zh-CN: 这台设备上没有属于 Git 仓库的 Workspace。
+      zh-TW: 此裝置上沒有屬於 Git 儲存庫的 Workspace。
+      ja: このデバイスにGitリポジトリのWorkspaceはありません。
     cancel:
       en: Cancel
       zh-CN: 取消
+      zh-TW: 取消
+      ja: キャンセル
     save:
       en: Save
       zh-CN: 保存
+      zh-TW: 儲存
+      ja: 保存
     saved:
       en: Saved %{name}
       zh-CN: 已保存 %{name}
+      zh-TW: '已儲存 %{name}'
+      ja: '%{name}を保存しました'

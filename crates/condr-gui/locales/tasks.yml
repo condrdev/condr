@@ -3,299 +3,489 @@ tasks:
   title:
     en: Tasks
     zh-CN: Tasks
+    zh-TW: Tasks
+    ja: Tasks
   open_in_new_window:
     en: Open in New Window
     zh-CN: 在新窗口中打开
+    zh-TW: 在新視窗中開啟
+    ja: 新しいウィンドウで開く
   scope:
     all:
       en: All Devices
       zh-CN: 所有设备
+      zh-TW: 所有裝置
+      ja: すべてのデバイス
   layout:
     button:
       en: Layout
       zh-CN: 布局
+      zh-TW: 版面配置
+      ja: レイアウト
     list:
       en: Table
       zh-CN: 表格
+      zh-TW: 表格
+      ja: テーブル
     board:
       en: Board
       zh-CN: 看板
+      zh-TW: 看板
+      ja: ボード
   compact_cards:
     label:
       en: Compact cards
       zh-CN: 紧凑卡片
+      zh-TW: 精簡卡片
+      ja: コンパクトカード
     "on":
       en: "On"
       zh-CN: 开
+      zh-TW: 開啟
+      ja: オン
     "off":
       en: "Off"
       zh-CN: 关
+      zh-TW: 關閉
+      ja: オフ
   column:
     to_do:
       en: To do
       zh-CN: To do
+      zh-TW: To do
+      ja: To do
     needs_you:
       en: Needs you
       zh-CN: Needs you
+      zh-TW: Needs you
+      ja: Needs you
     done:
       en: Done
       zh-CN: Done
+      zh-TW: Done
+      ja: Done
     working:
       en: Working
       zh-CN: Working
+      zh-TW: Working
+      ja: Working
     idle:
       en: Idle
       zh-CN: Idle
+      zh-TW: Idle
+      ja: Idle
   nothing_here:
     en: Nothing here
     zh-CN: 这里没有 Agent
+    zh-TW: 這裡沒有項目
+    ja: 項目はありません
   list:
     title:
       en: Title
       zh-CN: 标题
+      zh-TW: 標題
+      ja: タイトル
     workspace:
       en: Workspace
       zh-CN: Workspace
+      zh-TW: Workspace
+      ja: Workspace
     branch:
       en: Branch
       zh-CN: 分支
+      zh-TW: 分支
+      ja: ブランチ
     device:
       en: Device
       zh-CN: 设备
+      zh-TW: 裝置
+      ja: デバイス
     changes:
       en: Changes
       zh-CN: 变更
+      zh-TW: 變更
+      ja: 変更
     state:
       en: State
       zh-CN: 状态
+      zh-TW: 狀態
+      ja: 状態
   area:
     open_in_workspace:
       en: Open in Workspace
       zh-CN: 在 Workspace 中打开
+      zh-TW: 在 Workspace 中開啟
+      ja: Workspaceで開く
     close:
       en: Close
       zh-CN: 关闭
+      zh-TW: 關閉
+      ja: 閉じる
     agent_exited:
       en: Agent exited
       zh-CN: Agent 已退出
+      zh-TW: Agent 已結束
+      ja: Agentは終了しました
   not_connected:
     en: "%{device} is not connected"
     zh-CN: "%{device} 未连接"
+    zh-TW: '%{device} 未連線'
+    ja: '%{device}は未接続です'
   request_failed:
     en: "The Task request failed: %{error}"
     zh-CN: "Task 请求失败：%{error}"
+    zh-TW: '無法完成 Task 請求：%{error}'
+    ja: 'Taskのリクエストを処理できませんでした：%{error}'
   todo:
     new:
       en: New task
       zh-CN: 新建 Task
+      zh-TW: 新增 Task
+      ja: 新規Task
     archived:
       en: Archived
       zh-CN: 已归档
+      zh-TW: 已封存
+      ja: アーカイブ済み
     restore:
       en: Restore
       zh-CN: 恢复
+      zh-TW: 還原
+      ja: 復元
     starting:
       en: Starting…
       zh-CN: 正在开始…
+      zh-TW: 正在啟動…
+      ja: 開始中…
     no_agent:
       en: No agent running
       zh-CN: 没有运行中的 Agent
+      zh-TW: 沒有執行中的 Agent
+      ja: 実行中のAgentなし
   form:
     new_title:
       en: New task
       zh-CN: 新建 Task
+      zh-TW: 新增 Task
+      ja: 新規Task
     title:
       en: Title
       zh-CN: 标题
+      zh-TW: 標題
+      ja: タイトル
     title_placeholder:
       en: What needs doing?
       zh-CN: 要做什么？
+      zh-TW: 需要做什麼？
+      ja: 何を行いますか？
     description:
       en: Description
       zh-CN: 描述
+      zh-TW: 說明
+      ja: 説明
     description_hint:
       en: — sent to the Agent with the title
       zh-CN: —— 和标题一起发给 Agent
+      zh-TW: — 會與標題一併傳送給 Agent
+      ja: — タイトルと一緒にAgentへ送信されます
     description_placeholder:
       en: What should the Agent do?
       zh-CN: Agent 该做什么？
+      zh-TW: Agent 該做什麼？
+      ja: Agentに依頼する内容
     loading:
       en: Loading…
       zh-CN: 正在载入…
+      zh-TW: 正在載入…
+      ja: 読み込み中…
     device:
       en: Device
       zh-CN: 设备
+      zh-TW: 裝置
+      ja: デバイス
     repository:
       en: Repository (optional)
       zh-CN: 仓库（可选）
+      zh-TW: 儲存庫（選填）
+      ja: リポジトリ（任意）
     no_repository:
       en: None
       zh-CN: 无
+      zh-TW: 無
+      ja: なし
     save:
       en: Save
       zh-CN: 保存
+      zh-TW: 儲存
+      ja: 保存
     cancel:
       en: Cancel
       zh-CN: 取消
+      zh-TW: 取消
+      ja: キャンセル
     duplicate:
       en: Duplicate
       zh-CN: 创建副本
+      zh-TW: 製作複本
+      ja: 複製
     archive:
       en: Archive
       zh-CN: 归档
+      zh-TW: 封存
+      ja: アーカイブ
     delete:
       en: Delete
       zh-CN: 删除
+      zh-TW: 刪除
+      ja: 削除
     title_one_line:
       en: A title is one line of text.
       zh-CN: 标题只能是一行文字。
+      zh-TW: 標題只能是單行文字。
+      ja: タイトルは1行で入力してください。
     title_too_long:
       en: A title is at most %{bytes} bytes.
       zh-CN: 标题最多 %{bytes} 字节。
+      zh-TW: '標題最多 %{bytes} 位元組。'
+      ja: 'タイトルは最大%{bytes}バイトです。'
     description_too_long:
       en: A description is at most 64 KiB.
       zh-CN: 描述最多 64 KiB。
+      zh-TW: 說明最多 64 KiB。
+      ja: 説明は最大64 KiBです。
     load_failed:
       en: "Couldn't load the description: %{error}"
       zh-CN: "无法载入描述：%{error}"
+      zh-TW: '無法載入說明：%{error}'
+      ja: '説明を読み込めませんでした：%{error}'
     retry:
       en: Retry
       zh-CN: 重试
+      zh-TW: 重試
+      ja: 再試行
     save_to_start:
       en: Save the task to start it.
       zh-CN: 保存 Task 之后才能开始。
+      zh-TW: 儲存 Task 後即可開始。
+      ja: 開始するにはTaskを保存してください。
     no_device:
       en: No connected Device keeps Tasks.
       zh-CN: 没有已连接的设备保存 Task。
+      zh-TW: 目前沒有已連線的裝置可儲存 Task。
+      ja: Taskを保存できる接続済みデバイスがありません。
     save_failed:
       en: "Couldn't save ‘%{title}’: %{error}"
       zh-CN: "无法保存“%{title}”：%{error}"
+      zh-TW: '無法儲存「%{title}」：%{error}'
+      ja: '「%{title}」を保存できませんでした：%{error}'
     move_failed:
       en: "‘%{title}’ is on both %{device} and %{old}: deleting it from %{old} failed: %{error}"
       zh-CN: "“%{title}”现在同时在 %{device} 和 %{old} 上：从 %{old} 删除失败：%{error}"
+      zh-TW: '「%{title}」同時存在於 %{device} 與 %{old}；無法從 %{old} 刪除：%{error}'
+      ja: '「%{title}」は%{device}と%{old}の両方に存在します。%{old}から削除できませんでした：%{error}'
     unsaved:
       title:
         en: Save changes to ‘%{title}’?
         zh-CN: 保存对“%{title}”的修改？
+        zh-TW: '儲存對「%{title}」的變更？'
+        ja: '「%{title}」への変更を保存しますか？'
       description:
         en: Your changes are lost if you don't save them.
         zh-CN: 未保存的修改将会丢失。
+        zh-TW: 未儲存的變更將會遺失。
+        ja: 保存しない場合、変更は失われます。
       discard:
         en: Discard
         zh-CN: 放弃
+        zh-TW: 捨棄
+        ja: 破棄
   delete:
     title:
       en: Delete ‘%{title}’?
       zh-CN: 删除“%{title}”？
+      zh-TW: '刪除「%{title}」？'
+      ja: '「%{title}」を削除しますか？'
     description:
       en: This can't be undone.
       zh-CN: 删除后无法恢复。
+      zh-TW: 此動作無法復原。
+      ja: この操作は取り消せません。
   start:
     heading:
       en: Start
       zh-CN: 开始
+      zh-TW: 開始
+      ja: 開始
     where:
       en: Where
       zh-CN: 位置
+      zh-TW: 位置
+      ja: 場所
     continue:
       en: Continue in ↺ %{branch}
       zh-CN: 在 ↺ %{branch} 继续
+      zh-TW: '在 ↺ %{branch} 繼續'
+      ja: '↺ %{branch}で続行'
     folder_missing:
       en: The folder no longer exists
       zh-CN: 文件夹已不存在
+      zh-TW: 資料夾已不存在
+      ja: フォルダが存在しません
     held:
       en: ‘%{title}’ holds its Workspace
       zh-CN: “%{title}”占用着它的 Workspace
+      zh-TW: '「%{title}」正在使用此 Workspace'
+      ja: '「%{title}」がこのWorkspaceを使用中です'
     existing:
       en: Existing Workspace
       zh-CN: 已有 Workspace
+      zh-TW: 現有 Workspace
+      ja: 既存のWorkspace
     has_agents:
       one:
         en: Its %{count} Agent will show this Task's title.
         zh-CN: 其中的 %{count} 个 Agent 会显示这个 Task 的标题。
+        zh-TW: '其中的 %{count} 個 Agent 會顯示此 Task 的標題。'
+        ja: '中の%{count}件のAgentにこのTaskのタイトルが表示されます。'
       other:
         en: Its %{count} Agents will show this Task's title.
         zh-CN: 其中的 %{count} 个 Agent 会显示这个 Task 的标题。
+        zh-TW: '其中的 %{count} 個 Agent 會顯示此 Task 的標題。'
+        ja: '中の%{count}件のAgentにこのTaskのタイトルが表示されます。'
     new_worktree:
       en: New worktree
       zh-CN: 新建 Worktree
+      zh-TW: 建立 Worktree
+      ja: 新規Worktree
     from:
       en: from %{repository} · branch
       zh-CN: 从 %{repository} 新建 · 分支
+      zh-TW: '從 %{repository} 建立 · 分支'
+      ja: '%{repository}から · ブランチ'
     no_repository:
       en: Choose a repository first.
       zh-CN: 先选一个仓库。
+      zh-TW: 請先選擇儲存庫。
+      ja: 先にリポジトリを選択してください。
     open_first:
       en: Open %{repository} first
       zh-CN: 先打开 %{repository}
+      zh-TW: '請先開啟 %{repository}'
+      ja: '先に%{repository}を開いてください'
     nowhere:
       en: Open a Workspace on %{device} first.
       zh-CN: 先在 %{device} 上打开一个 Workspace。
+      zh-TW: '請先在 %{device} 上開啟一個 Workspace。'
+      ja: '先に%{device}でWorkspaceを開いてください。'
     agent:
       en: Agent
       zh-CN: Agent
+      zh-TW: Agent
+      ja: Agent
     checking:
       en: Checking…
       zh-CN: 正在检查…
+      zh-TW: 正在檢查…
+      ja: 確認中…
     no_agents:
       en: No Agent that can start a Task is on %{device}'s PATH.
       zh-CN: "%{device} 的 PATH 上没有能开始 Task 的 Agent。"
+      zh-TW: '%{device} 的 PATH 中沒有可啟動 Task 的 Agent。'
+      ja: '%{device}のPATHにTaskを開始できるAgentがありません。'
     hooks_missing:
       en: "Hooks not installed: the conversation won't resume after a restart."
       zh-CN: 未安装 Hook：重启后对话不会恢复。
+      zh-TW: 尚未安裝 Hook：重新啟動後將無法恢復對話。
+      ja: Hookが未インストールのため、再起動後に会話は再開されません。
     install:
       en: Install
       zh-CN: 安装
+      zh-TW: 安裝
+      ja: インストール
     install_failed:
       en: "Couldn't install the hooks: %{error}"
       zh-CN: "无法安装 Hook：%{error}"
+      zh-TW: '無法安裝 Hook：%{error}'
+      ja: 'Hookをインストールできませんでした：%{error}'
     button:
       en: Start %{agent}
       zh-CN: 用 %{agent} 开始
+      zh-TW: '以 %{agent} 開始'
+      ja: '%{agent}で開始'
     save_first:
       en: Save your changes first.
       zh-CN: 请先保存修改。
+      zh-TW: 請先儲存變更。
+      ja: 先に変更を保存してください。
     failed:
       en: "Couldn't start ‘%{title}’: %{error}"
       zh-CN: "无法开始“%{title}”：%{error}"
+      zh-TW: '無法啟動「%{title}」：%{error}'
+      ja: '「%{title}」を開始できませんでした：%{error}'
     no_agent_started:
       en: The Agent for ‘%{title}’ did not start; look at its Pane.
       zh-CN: “%{title}”的 Agent 没有启动，请查看它的 Pane。
+      zh-TW: '「%{title}」的 Agent 未能啟動，請查看對應的 Pane。'
+      ja: '「%{title}」のAgentが起動しませんでした。Paneを確認してください。'
   archive:
     button:
       en: Archive task
       zh-CN: 归档 Task
+      zh-TW: 封存 Task
+      ja: Taskをアーカイブ
     title:
       en: Archive ‘%{title}’
       zh-CN: 归档“%{title}”
+      zh-TW: '封存「%{title}」'
+      ja: '「%{title}」をアーカイブ'
     ok:
       en: Archive
       zh-CN: 归档
+      zh-TW: 封存
+      ja: アーカイブ
     close:
       en: Close its Workspace
       zh-CN: 关闭它的 Workspace
+      zh-TW: 關閉對應的 Workspace
+      ja: Workspaceを閉じる
     agents_end:
       one:
         en: "%{count} Agent will end."
         zh-CN: "%{count} 个 Agent 会结束。"
+        zh-TW: '%{count} 個 Agent 將會結束。'
+        ja: '%{count}件のAgentが終了します。'
       other:
         en: "%{count} Agents will end."
         zh-CN: "%{count} 个 Agent 会结束。"
+        zh-TW: '%{count} 個 Agent 將會結束。'
+        ja: '%{count}件のAgentが終了します。'
     working:
       en: "%{agent} is working."
       zh-CN: "%{agent} 正在工作。"
+      zh-TW: '%{agent} 正在工作中。'
+      ja: '%{agent}は作業中です。'
     waiting:
       en: "%{agent} is waiting for you."
       zh-CN: "%{agent} 正在等你。"
+      zh-TW: '%{agent} 正在等你。'
+      ja: '%{agent}は応答を待っています。'
     remove:
       en: Remove the worktree (keeps branch %{branch})
       zh-CN: 移除 Worktree（保留分支 %{branch}）
+      zh-TW: '移除 Worktree（保留分支 %{branch}）'
+      ja: 'Worktreeを削除（ブランチ%{branch}は残す）'
     remove_no_branch:
       en: Remove the worktree
       zh-CN: 移除 Worktree
+      zh-TW: 移除 Worktree
+      ja: Worktreeを削除
     dirty:
       en: It has uncommitted changes.
       zh-CN: 它有未提交的修改。
+      zh-TW: 含有未提交的變更。
+      ja: 未コミットの変更があります。
     kept:
       en: The Workspace stays open; its Agents become cards of their own.
       zh-CN: Workspace 保持打开，其中的 Agent 变成不属于 Task 的卡片。
+      zh-TW: Workspace 會保持開啟，其中的 Agent 會成為獨立的卡片。
+      ja: Workspaceは開いたままになり、中のAgentは独立したカードになります。

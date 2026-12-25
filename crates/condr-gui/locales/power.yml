@@ -3,12 +3,20 @@ power:
   keep_awake:
     en: Keep the screen awake
     zh-CN: 保持屏幕常亮
+    zh-TW: 保持螢幕常亮
+    ja: 画面のスリープを防止
   keeping_awake:
     en: Keeping the screen awake
     zh-CN: 正在保持屏幕常亮
+    zh-TW: 正在保持螢幕常亮
+    ja: 画面のスリープを防止中
   reason:
     en: Waiting on agents
     zh-CN: 正在等待 Agent
+    zh-TW: 正在等待 Agent
+    ja: Agentを待機中
   keep_awake_failed:
     en: 'Failed to keep the screen awake: %{error}'
     zh-CN: '无法保持屏幕常亮：%{error}'
+    zh-TW: '無法保持螢幕常亮：%{error}'
+    ja: '画面のスリープを防止できませんでした：%{error}'

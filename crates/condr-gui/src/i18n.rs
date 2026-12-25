@@ -1,5 +1,5 @@
 //! The GUI's own messages live in `locales/*.yml`, one file per area, each key with its
-//! `en` and `zh-CN` text side by side; `rust_i18n::t!` looks one up under the current
+//! text in every language side by side; `rust_i18n::t!` looks one up under the current
 //! locale (ADR 0066). Kit's components translate their own strings under the same locale.
 
 use gpui_kit::SharedString;
@@ -39,8 +39,14 @@ macro_rules! message {
 }
 pub(crate) use message;
 
-/// The languages the GUI speaks, as `[client] language` names them.
-pub(crate) const LANGUAGES: [&str; 2] = ["en", "zh-CN"];
+/// The languages the GUI speaks, as `[client] language` names them, each with its own name
+/// for itself, so someone who cannot read the one shown finds theirs.
+pub(crate) const LANGUAGES: [(&str, &str); 4] = [
+    ("en", "English"),
+    ("zh-CN", "简体中文"),
+    ("zh-TW", "繁體中文"),
+    ("ja", "日本語"),
+];
 
 /// The language to show: `configured` when the GUI speaks it, otherwise the first of the
 /// system's preferred languages it speaks, otherwise English.
@@ -52,14 +58,15 @@ pub(crate) fn resolve(
         .and_then(|configured| {
             LANGUAGES
                 .into_iter()
+                .map(|(language, _)| language)
                 .find(|language| *language == configured)
         })
         .or_else(|| preferred.into_iter().find_map(|tag| spoken(&tag)))
         .unwrap_or("en")
 }
 
-/// Which of `LANGUAGES` a system locale (`zh-Hans-CN`, `zh_CN.UTF-8`) asks for. Traditional
-/// Chinese asks for none: it reads Simplified no better than it reads English.
+/// Which of `LANGUAGES` a system locale (`zh-Hans-CN`, `zh_CN.UTF-8`) asks for. Hong Kong and
+/// Macau read the one Traditional Chinese there is, Taiwan's.
 fn spoken(tag: &str) -> Option<&'static str> {
     let tag = tag
         .split(['.', '@'])
@@ -69,13 +76,14 @@ fn spoken(tag: &str) -> Option<&'static str> {
     let mut parts = tag.split('-');
     match parts.next()? {
         "en" => Some("en"),
+        "ja" => Some("ja"),
         "zh" => {
             let parts = parts.collect::<Vec<_>>();
             let traditional = !parts.contains(&"hans")
                 && parts
                     .iter()
                     .any(|part| matches!(*part, "hant" | "tw" | "hk" | "mo"));
-            (!traditional).then_some("zh-CN")
+            Some(if traditional { "zh-TW" } else { "zh-CN" })
         }
         _ => None,
     }
@@ -171,50 +179,64 @@ mod tests {
         assert_eq!(super::resolve(None, system(&["zh_CN.UTF-8"])), "zh-CN");
         assert_eq!(super::resolve(None, system(&["zh-SG"])), "zh-CN");
         assert_eq!(super::resolve(None, system(&["zh-Hans-HK"])), "zh-CN");
-        assert_eq!(super::resolve(None, system(&["zh-Hant-TW", "en-US"])), "en");
-        assert_eq!(super::resolve(None, system(&["zh-HK"])), "en");
+        assert_eq!(super::resolve(Some("ja"), system(&["en-US"])), "ja");
         assert_eq!(
-            super::resolve(None, system(&["ja-JP", "zh-Hans", "en"])),
-            "zh-CN"
+            super::resolve(None, system(&["zh-Hant-TW", "en-US"])),
+            "zh-TW"
+        );
+        assert_eq!(super::resolve(None, system(&["zh_TW.UTF-8"])), "zh-TW");
+        assert_eq!(super::resolve(None, system(&["zh-HK"])), "zh-TW");
+        assert_eq!(super::resolve(None, system(&["ja_JP.UTF-8"])), "ja");
+        assert_eq!(
+            super::resolve(None, system(&["ko-KR", "ja-JP", "zh-Hans"])),
+            "ja"
         );
         assert_eq!(super::resolve(None, system(&["de-DE"])), "en");
         assert_eq!(super::resolve(None, system(&[])), "en");
     }
 
     #[test]
-    fn every_message_has_english_and_chinese() {
-        let locales = crate::_rust_i18n_backend().available_locales();
+    fn every_message_is_in_every_language() {
+        let backend = crate::_rust_i18n_backend();
+        let locales = backend.available_locales();
         assert_eq!(
-            locales,
-            super::LANGUAGES,
+            locales
+                .iter()
+                .map(|locale| &**locale)
+                .collect::<BTreeSet<_>>(),
+            BTreeSet::from(super::LANGUAGES.map(|(language, _)| language)),
             "locales/*.yml holds exactly these languages"
         );
         let english = keys("en");
-        let chinese = keys("zh-CN");
-        let no_chinese = english.difference(&chinese).collect::<Vec<_>>();
-        let no_english = chinese.difference(&english).collect::<Vec<_>>();
-        assert!(no_chinese.is_empty(), "no zh-CN text: {no_chinese:#?}");
-        assert!(no_english.is_empty(), "no en text: {no_english:#?}");
+        for (language, _) in super::LANGUAGES {
+            let own = keys(language);
+            let missing = english.difference(&own).collect::<Vec<_>>();
+            let no_english = own.difference(&english).collect::<Vec<_>>();
+            assert!(missing.is_empty(), "no {language} text: {missing:#?}");
+            assert!(no_english.is_empty(), "no en text: {no_english:#?}");
+        }
     }
 
     #[test]
     fn translations_keep_every_placeholder() {
-        let chinese = messages("zh-CN")
+        let english = messages("en")
             .into_iter()
             .collect::<std::collections::HashMap<_, _>>();
-        let mismatched = messages("en")
-            .into_iter()
-            .filter(|(key, english)| {
-                chinese
-                    .get(key)
-                    .is_some_and(|text| placeholders(text) != placeholders(english))
-            })
-            .map(|(key, _)| key)
-            .collect::<Vec<_>>();
-        assert!(
-            mismatched.is_empty(),
-            "placeholders differ: {mismatched:#?}"
-        );
+        for (language, _) in super::LANGUAGES {
+            let mismatched = messages(language)
+                .into_iter()
+                .filter(|(key, text)| {
+                    english
+                        .get(key)
+                        .is_some_and(|english| placeholders(text) != placeholders(english))
+                })
+                .map(|(key, _)| key)
+                .collect::<Vec<_>>();
+            assert!(
+                mismatched.is_empty(),
+                "{language} placeholders differ: {mismatched:#?}"
+            );
+        }
     }
 
     #[test]

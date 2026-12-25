@@ -3,37 +3,61 @@ updates:
   stable:
     en: Stable
     zh-CN: 稳定版
+    zh-TW: 穩定版
+    ja: 安定版
   nightly:
     en: Nightly
     zh-CN: Nightly 版
+    zh-TW: Nightly
+    ja: Nightly
   answered:
     en: '%{url} answered %{status}'
     zh-CN: '%{url} 返回了 %{status}'
+    zh-TW: '%{url} 回傳了 %{status}'
+    ja: '%{url}が%{status}を返しました'
   no_version:
     en: 'no version in %{url}''s answer'
     zh-CN: '%{url} 的响应中没有版本号'
+    zh-TW: '%{url} 的回應中缺少版本號'
+    ja: '%{url}の応答にバージョンが含まれていません'
   no_field:
     en: 'no %{field} in %{url}''s answer'
     zh-CN: '%{url} 的响应中没有 %{field}'
+    zh-TW: '%{url} 的回應中缺少 %{field}'
+    ja: '%{url}の応答に%{field}が含まれていません'
   no_package:
     en: '%{url} names no package for this device'
     zh-CN: '%{url} 中没有这台设备的安装包'
+    zh-TW: '%{url} 中沒有適用於此裝置的安裝套件'
+    ja: '%{url}にこのデバイス向けのパッケージがありません'
   mismatch:
     en: '%{file} does not match its checksum in SHA256SUMS'
     zh-CN: '%{file} 与 SHA256SUMS 中的校验和不符'
+    zh-TW: '%{file} 與 SHA256SUMS 中的總和檢查碼不符'
+    ja: '%{file}がSHA256SUMSのチェックサムと一致しません'
   open_failed:
     en: 'Failed to open the installer: %{error}'
     zh-CN: '无法打开安装程序：%{error}'
+    zh-TW: '無法開啟安裝程式：%{error}'
+    ja: 'インストーラーを開けませんでした：%{error}'
   install:
     title:
       en: Install the update?
       zh-CN: 安装更新？
+      zh-TW: 安裝更新？
+      ja: アップデートをインストールしますか？
     description:
       en: The installer stops Condr, and Agents at work are interrupted.
       zh-CN: 安装程序会停止 Condr，工作中的 Agent 会被中断。
+      zh-TW: 安裝程式會停止 Condr，工作中的 Agent 將會中斷。
+      ja: インストーラーを実行するとCondrが停止し、作業中のAgentが中断されます。
     ok:
       en: Install
       zh-CN: 安装
+      zh-TW: 安裝
+      ja: インストール
     cancel:
       en: Cancel
       zh-CN: 取消
+      zh-TW: 取消
+      ja: キャンセル

@@ -3,45 +3,75 @@ git_history:
   repository_menu:
     en: 'Repository: %{name}'
     zh-CN: '仓库：%{name}'
+    zh-TW: '儲存庫：%{name}'
+    ja: 'リポジトリ：%{name}'
   detached:
     en: detached
     zh-CN: 分离 HEAD
+    zh-TW: 分離 HEAD
+    ja: 分離HEAD
   no_workspace:
     en: No Workspace
     zh-CN: 没有 Workspace
+    zh-TW: 沒有 Workspace
+    ja: Workspaceなし
   loading:
     en: Loading history…
     zh-CN: 正在加载历史…
+    zh-TW: 正在載入歷史…
+    ja: 履歴を読み込み中…
   no_commits:
     en: No commits yet
     zh-CN: 还没有提交
+    zh-TW: 尚未有任何提交
+    ja: コミットはまだありません
   show_more:
     en: Show more
     zh-CN: 显示更多
+    zh-TW: 顯示更多
+    ja: さらに表示
   copy_commit_id:
     en: Copy Commit ID
     zh-CN: 复制提交 ID
+    zh-TW: 複製提交 ID
+    ja: コミットIDをコピー
   copy_subject:
     en: Copy Subject
     zh-CN: 复制提交主题
+    zh-TW: 複製提交主旨
+    ja: 件名をコピー
   show_diff:
     en: Show Diff
     zh-CN: 显示差异
+    zh-TW: 顯示 Diff
+    ja: Diffを表示
   loading_commit:
     en: Loading…
     zh-CN: 正在加载…
+    zh-TW: 正在載入…
+    ja: 読み込み中…
   truncated:
     en: 'Only the first %{limit} files are listed.'
     zh-CN: '仅列出前 %{limit} 个文件。'
+    zh-TW: '僅列出前 %{limit} 個檔案。'
+    ja: '最初の%{limit}件のファイルのみ表示しています。'
   no_file_changes:
     en: No file changes
     zh-CN: 没有文件变更
+    zh-TW: 沒有檔案變更
+    ja: ファイル変更なし
   changed_files:
     en: 'Changed files (%{count})'
     zh-CN: '变更的文件（%{count}）'
+    zh-TW: '變更的檔案（%{count}）'
+    ja: '変更されたファイル（%{count}）'
   hide_message:
     en: Hide Message
     zh-CN: 隐藏提交说明
+    zh-TW: 隱藏提交訊息
+    ja: メッセージを隠す
   show_message:
     en: Show Message
     zh-CN: 显示提交说明
+    zh-TW: 顯示提交訊息
+    ja: メッセージを表示

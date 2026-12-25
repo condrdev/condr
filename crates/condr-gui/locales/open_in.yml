@@ -3,18 +3,30 @@ open_in:
   open_in:
     en: 'Open in %{editor}'
     zh-CN: '在 %{editor} 中打开'
+    zh-TW: '在 %{editor} 中開啟'
+    ja: '%{editor}で開く'
   file_manager:
     en: File Manager
     zh-CN: 文件管理器
+    zh-TW: 檔案管理員
+    ja: ファイルマネージャー
   needs_local:
     en: Opening in an editor needs a local Server
     zh-CN: 在编辑器中打开需要本机的 Server
+    zh-TW: 在編輯器中開啟需要本機的 Server
+    ja: エディタで開くにはローカルのサーバーが必要です
   open_failed:
     en: 'Couldn''t open %{path} in %{editor}'
     zh-CN: '无法在 %{editor} 中打开 %{path}'
+    zh-TW: '無法在 %{editor} 中開啟 %{path}'
+    ja: '%{editor}で%{path}を開けませんでした'
   path_missing:
     en: '%{path} does not exist'
     zh-CN: '%{path} 不存在'
+    zh-TW: '%{path} 不存在'
+    ja: '%{path}が存在しません'
   launch_failed:
     en: '%{failure}: %{error}'
     zh-CN: '%{failure}：%{error}'
+    zh-TW: '%{failure}：%{error}'
+    ja: '%{failure}：%{error}'

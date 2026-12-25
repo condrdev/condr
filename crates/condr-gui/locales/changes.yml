@@ -3,78 +3,126 @@ changes:
   not_a_repository:
     en: '%{workspace} is not a Git repository'
     zh-CN: '%{workspace} 不是 Git 仓库'
+    zh-TW: '%{workspace} 不是 Git 儲存庫'
+    ja: '%{workspace}はGitリポジトリではありません'
   no_base:
     en: No base branch to compare with
     zh-CN: 没有可供比较的基准分支
+    zh-TW: 沒有可供比較的基準分支
+    ja: 比較対象のベースブランチがありません
   divergence:
     ahead:
       en: '%{ahead} ahead'
       zh-CN: '领先 %{ahead}'
+      zh-TW: '領先 %{ahead}'
+      ja: '%{ahead}件先行'
     behind:
       en: '%{behind} behind'
       zh-CN: '落后 %{behind}'
+      zh-TW: '落後 %{behind}'
+      ja: '%{behind}件遅れ'
     both:
       en: '%{ahead} ahead · %{behind} behind'
       zh-CN: '领先 %{ahead} · 落后 %{behind}'
+      zh-TW: '領先 %{ahead} · 落後 %{behind}'
+      ja: '%{ahead}件先行 · %{behind}件遅れ'
   none:
     en: No changes
     zh-CN: 没有变更
+    zh-TW: 沒有變更
+    ja: 変更なし
   tree:
     expand_all:
       en: Expand All
       zh-CN: 全部展开
+      zh-TW: 全部展開
+      ja: すべて展開
     collapse_all:
       en: Collapse All
       zh-CN: 全部收起
+      zh-TW: 全部收合
+      ja: すべて折りたたむ
   truncated:
     en: 'Only the first %{count} changes are listed here.'
     zh-CN: '此处只列出前 %{count} 项变更。'
+    zh-TW: '此處僅列出前 %{count} 項變更。'
+    ja: 'ここには最初の%{count}件の変更のみ表示しています。'
   repository_files:
     one:
       en: '%{count} file'
       zh-CN: '%{count} 个文件'
+      zh-TW: '%{count} 個檔案'
+      ja: '%{count}件のファイル'
     other:
       en: '%{count} files'
       zh-CN: '%{count} 个文件'
+      zh-TW: '%{count} 個檔案'
+      ja: '%{count}件のファイル'
   section:
     conflicts:
       en: 'Conflicts (%{count})'
       zh-CN: '冲突（%{count}）'
+      zh-TW: '衝突（%{count}）'
+      ja: '競合（%{count}）'
     tracked:
       en: 'Tracked (%{count})'
       zh-CN: '已跟踪（%{count}）'
+      zh-TW: '已追蹤（%{count}）'
+      ja: '追跡済み（%{count}）'
     untracked:
       en: 'Untracked (%{count})'
       zh-CN: '未跟踪（%{count}）'
+      zh-TW: '未追蹤（%{count}）'
+      ja: '未追跡（%{count}）'
   comparison:
     head:
       en: Against HEAD
       zh-CN: 对比 HEAD
+      zh-TW: 與 HEAD 比較
+      ja: HEADと比較
     base:
       en: 'Against %{branch}'
       zh-CN: '对比 %{branch}'
+      zh-TW: '與 %{branch} 比較'
+      ja: '%{branch}と比較'
     commit:
       en: 'Commit %{id}'
       zh-CN: '提交 %{id}'
+      zh-TW: '提交 %{id}'
+      ja: 'コミット%{id}'
   diff:
     split:
       en: Split
       zh-CN: 并排
+      zh-TW: 並排
+      ja: 分割
     unified:
       en: Unified
       zh-CN: 统一
+      zh-TW: 統一
+      ja: 統合
     show_file:
       en: Show File
       zh-CN: 显示文件
+      zh-TW: 顯示檔案
+      ja: ファイルを表示
     loading:
       en: Loading diff…
       zh-CN: 正在加载差异…
+      zh-TW: 正在載入 Diff…
+      ja: Diffを読み込み中…
     unchanged:
       en: 'No changes in %{path}'
       zh-CN: '%{path} 没有变更'
+      zh-TW: '%{path} 沒有變更'
+      ja: '%{path}に変更はありません'
     binary:
       en: Binary file
       zh-CN: 二进制文件
+      zh-TW: 二進位檔案
+      ja: バイナリファイル
     failed:
       en: 'Could not show this diff: %{error}'
       zh-CN: '无法显示这个差异：%{error}'
+      zh-TW: '無法顯示此 Diff：%{error}'
+      ja: 'このDiffを表示できませんでした：%{error}'

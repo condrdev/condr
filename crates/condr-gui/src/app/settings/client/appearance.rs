@@ -197,9 +197,9 @@ pub(in crate::app) fn default_color_scheme_label() -> SharedString {
 
 pub(in crate::app) fn color_scheme_name(label: &SharedString) -> SharedString {
     // A list made before the language changed still says Default in the old one.
-    let default = crate::i18n::LANGUAGES
-        .iter()
-        .any(|locale| label.as_ref() == t!("settings.appearance.default_scheme", locale = locale));
+    let default = crate::i18n::LANGUAGES.iter().any(|(locale, _)| {
+        label.as_ref() == t!("settings.appearance.default_scheme", locale = locale)
+    });
     if default {
         SharedString::default()
     } else {
@@ -515,15 +515,12 @@ pub(in crate::app) fn appearance_page(
 /// The interface's language, as Appearance and First-run setup show it.
 pub(in crate::app) fn language_row(owner: &WeakEntity<Condr>) -> SettingRow {
     let (language_get, language_set) = (owner.clone(), owner.clone());
-    // Each language by its own name, so someone who cannot read this one finds theirs.
-    let languages = vec![
-        (
-            SYSTEM_LANGUAGE.into(),
-            t!("settings.appearance.system").into(),
-        ),
-        ("en".into(), "English".into()),
-        ("zh-CN".into(), "简体中文".into()),
-    ];
+    let system = (SYSTEM_LANGUAGE, t!("settings.appearance.system").into());
+    let own_names = crate::i18n::LANGUAGES.map(|(language, name)| (language, name.into()));
+    let languages = std::iter::once(system)
+        .chain(own_names)
+        .map(|(language, name): (_, SharedString)| (language.into(), name))
+        .collect();
     SettingRow::dropdown(
         "language",
         message!("settings.appearance.language"),

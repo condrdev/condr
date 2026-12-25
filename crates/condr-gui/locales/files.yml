@@ -3,211 +3,343 @@ files:
   loading:
     en: Loading…
     zh-CN: 正在加载…
+    zh-TW: 正在載入…
+    ja: 読み込み中…
   loading_file:
     en: Loading file…
     zh-CN: 正在加载文件…
+    zh-TW: 正在載入檔案…
+    ja: ファイルを読み込み中…
   loading_image:
     en: Loading image…
     zh-CN: 正在加载图片…
+    zh-TW: 正在載入圖片…
+    ja: 画像を読み込み中…
   empty_directory:
     en: Empty directory
     zh-CN: 空目录
+    zh-TW: 空目錄
+    ja: 空のディレクトリ
   binary:
     en: Binary file
     zh-CN: 二进制文件
+    zh-TW: 二進位檔案
+    ja: バイナリファイル
   truncated:
     en: 'Only the first %{count} entries are listed.'
     zh-CN: '只列出前 %{count} 项。'
+    zh-TW: '僅列出前 %{count} 個項目。'
+    ja: '最初の%{count}件のみ表示しています。'
   menu:
     show_file:
       en: Show File
       zh-CN: 显示文件
+      zh-TW: 顯示檔案
+      ja: ファイルを表示
     locate:
       en: Locate in Files
       zh-CN: 在文件视图中定位
+      zh-TW: 在檔案中定位
+      ja: ファイル一覧で表示
     download:
       en: Download
       zh-CN: 下载
+      zh-TW: 下載
+      ja: ダウンロード
     open_in_editor:
       en: Open in Editor
       zh-CN: 在编辑器中打开
+      zh-TW: 在編輯器中開啟
+      ja: エディタで開く
     insert_path:
       en: Insert Path into Terminal
       zh-CN: 将路径插入终端
+      zh-TW: 將路徑插入終端機
+      ja: パスをターミナルに挿入
     copy_relative_path:
       en: Copy Relative Path
       zh-CN: 复制相对路径
+      zh-TW: 複製相對路徑
+      ja: 相対パスをコピー
     copy_path:
       en: Copy Path
       zh-CN: 复制路径
+      zh-TW: 複製路徑
+      ja: パスをコピー
     upload:
       en: Upload Files
       zh-CN: 上传文件
+      zh-TW: 上傳檔案
+      ja: ファイルをアップロード
     new_file:
       en: New File
       zh-CN: 新建文件
+      zh-TW: 新增檔案
+      ja: 新規ファイル
     new_folder:
       en: New Folder
       zh-CN: 新建文件夹
+      zh-TW: 新增資料夾
+      ja: 新規フォルダ
     rename:
       en: Rename
       zh-CN: 重命名
+      zh-TW: 重新命名
+      ja: 名前を変更
     delete:
       en: Delete
       zh-CN: 删除
+      zh-TW: 刪除
+      ja: 削除
     reveal:
       macos:
         en: Reveal in Finder
         zh-CN: 在 Finder 中显示
+        zh-TW: 在 Finder 中顯示
+        ja: Finderで表示
       windows:
         en: Reveal in File Explorer
         zh-CN: 在文件资源管理器中显示
+        zh-TW: 在檔案總管中顯示
+        ja: エクスプローラーで表示
       linux:
         en: Open Containing Folder
         zh-CN: 打开所在文件夹
+        zh-TW: 開啟所在資料夾
+        ja: 含まれるフォルダを開く
       custom:
         en: Reveal in File Manager
         zh-CN: 在文件管理器中显示
+        zh-TW: 在檔案管理員中顯示
+        ja: ファイルマネージャーで表示
   reveal_failed:
     en: 'Couldn''t show %{path}'
     zh-CN: '无法显示 %{path}'
+    zh-TW: '無法顯示 %{path}'
+    ja: '%{path}を表示できませんでした'
   note:
     gone:
       en: No longer on disk
       zh-CN: 已不在磁盘上
+      zh-TW: 磁碟上已無此檔案
+      ja: ディスク上に存在しません
     changed:
       en: Changed on disk
       zh-CN: 磁盘上的文件已更改
+      zh-TW: 磁碟上的檔案已變更
+      ja: ディスク上で変更されています
     not_utf8:
       en: Not valid UTF-8; read-only
       zh-CN: 不是有效的 UTF-8，只读
+      zh-TW: 非有效的 UTF-8，僅供唯讀
+      ja: 有効なUTF-8ではないため読み取り専用です
     old_server:
       en: 'Update this device''s Server to edit'
       zh-CN: 更新这台设备的 Server 后才能编辑
+      zh-TW: 更新此裝置的 Server 後才能編輯
+      ja: 編集するにはこのデバイスのサーバーをアップデートしてください
   mode:
     preview:
       en: Preview
       zh-CN: 预览
+      zh-TW: 預覽
+      ja: プレビュー
     source:
       en: Source
       zh-CN: 源码
+      zh-TW: 原始碼
+      ja: ソース
   name:
     empty:
       en: Enter a name
       zh-CN: 输入名称
+      zh-TW: 請輸入名稱
+      ja: 名前を入力してください
     separator:
       en: 'A name cannot hold / or \'
       zh-CN: '名称不能包含 / 或 \'
+      zh-TW: "名稱不可包含 / 或 \\"
+      ja: "名前には / や \\ を含められません"
     dots:
       en: Not a name
       zh-CN: 不是有效的名称
+      zh-TW: 無效的名稱
+      ja: 有効な名前ではありません
     git:
       en: Condr does not change .git
       zh-CN: Condr 不会修改 .git
+      zh-TW: Condr 不會變更 .git
+      ja: Condrは.gitを変更しません
     exists:
       en: Already exists
       zh-CN: 已存在
+      zh-TW: 名稱已存在
+      ja: すでに存在します
   new:
     file:
       en: New File
       zh-CN: 新建文件
+      zh-TW: 新增檔案
+      ja: 新規ファイル
     folder:
       en: New Folder
       zh-CN: 新建文件夹
+      zh-TW: 新增資料夾
+      ja: 新規フォルダ
     file_in:
       en: 'New File in %{parent}'
       zh-CN: '在 %{parent} 中新建文件'
+      zh-TW: '在 %{parent} 中新增檔案'
+      ja: '%{parent}に新規ファイルを作成'
     folder_in:
       en: 'New Folder in %{parent}'
       zh-CN: '在 %{parent} 中新建文件夹'
+      zh-TW: '在 %{parent} 中新增資料夾'
+      ja: '%{parent}に新規フォルダを作成'
   rename_title:
     en: 'Rename %{path}'
     zh-CN: '重命名 %{path}'
+    zh-TW: '重新命名 %{path}'
+    ja: '%{path}の名前を変更'
   delete:
     title:
       en: 'Delete “%{name}”?'
       zh-CN: '要删除“%{name}”吗？'
+      zh-TW: '刪除「%{name}」？'
+      ja: '「%{name}」を削除しますか？'
     directory:
       en: '%{path} and everything in it will be deleted permanently.'
       zh-CN: '%{path} 及其中的所有内容将被永久删除。'
+      zh-TW: '將會永久刪除 %{path} 及其中的所有內容。'
+      ja: '%{path}とその中身は完全に削除されます。'
     file:
       en: '%{path} will be deleted permanently.'
       zh-CN: '%{path} 将被永久删除。'
+      zh-TW: '將會永久刪除 %{path}。'
+      ja: '%{path}は完全に削除されます。'
   failed:
     create:
       en: 'Couldn''t create %{path}: %{error}'
       zh-CN: '无法创建 %{path}：%{error}'
+      zh-TW: '無法建立 %{path}：%{error}'
+      ja: '%{path}を作成できませんでした：%{error}'
     rename:
       en: 'Couldn''t rename %{path}: %{error}'
       zh-CN: '无法重命名 %{path}：%{error}'
+      zh-TW: '無法重新命名 %{path}：%{error}'
+      ja: '%{path}の名前を変更できませんでした：%{error}'
     delete:
       en: 'Couldn''t delete %{path}: %{error}'
       zh-CN: '无法删除 %{path}：%{error}'
+      zh-TW: '無法刪除 %{path}：%{error}'
+      ja: '%{path}を削除できませんでした：%{error}'
   not_connected:
     en: '%{device} is not connected'
     zh-CN: '%{device} 未连接'
+    zh-TW: '%{device} 未連線'
+    ja: '%{device}は未接続です'
   save_too_large:
     en: '%{path} was not saved: it is larger than %{size} KiB'
     zh-CN: '%{path} 未保存：文件超过 %{size} KiB'
+    zh-TW: '未儲存 %{path}：檔案大小超過 %{size} KiB'
+    ja: '%{path}を保存できませんでした：%{size} KiBを超えています'
   save_failed:
     en: 'Couldn''t save %{path}: %{error}'
     zh-CN: '无法保存 %{path}：%{error}'
+    zh-TW: '無法儲存 %{path}：%{error}'
+    ja: '%{path}を保存できませんでした：%{error}'
   conflict:
     title:
       en: '%{path} changed on disk'
       zh-CN: '%{path} 在磁盘上已更改'
+      zh-TW: '%{path} 在磁碟上已變更'
+      ja: '%{path}がディスク上で変更されています'
     description:
       en: Another program changed this file. Overwrite it, or discard your edits and reload it.
       zh-CN: 该文件已被其它程序修改。请重新保存，或者放弃编辑并重新加载。
+      zh-TW: 此檔案已被其他程式修改。請選擇覆寫，或是捨棄編輯並重新載入。
+      ja: 別のプログラムがこのファイルを変更しました。上書き保存するか、編集を破棄して再読み込みしてください。
   unsaved:
     title:
       en: '%{path} has unsaved changes'
       zh-CN: '%{path} 有未保存的更改'
+      zh-TW: '%{path} 有未儲存的變更'
+      ja: '%{path}に未保存の変更があります'
     conflicted:
       en: Another program changed this file. Overwrite it, copy your text, or discard your edits.
       zh-CN: 该文件已被其它程序修改。请覆盖保存、复制文本，或者放弃编辑。
+      zh-TW: 此檔案已被其他程式修改。請選擇覆寫、複製文字，或是捨棄編輯。
+      ja: 別のプログラムがこのファイルを変更しました。上書き保存するか、テキストをコピーするか、編集を破棄してください。
     orphaned:
       en: Its Preview Pane no longer shows this file. Save it, copy your text, or discard your edits.
       zh-CN: Preview Pane 已不再显示该文件。请保存、复制文本，或者放弃编辑。
+      zh-TW: Preview Pane 已不再顯示此檔案。請選擇儲存、複製文字，或是捨棄編輯。
+      ja: Preview Paneにこのファイルは表示されなくなりました。保存するか、テキストをコピーするか、編集を破棄してください。
   save_prompt:
     title:
       en: 'Save changes to %{path}?'
       zh-CN: '要保存对 %{path} 的更改吗？'
+      zh-TW: '儲存對 %{path} 的變更？'
+      ja: '%{path}への変更を保存しますか？'
     connected:
       en: 'Your changes are lost if you don''t save them.'
       zh-CN: 如果不保存，你的更改将会丢失。
+      zh-TW: 未儲存的變更將會遺失。
+      ja: 保存しない場合、変更は失われます。
     disconnected:
       en: The device is not connected, so the file cannot be saved now.
       zh-CN: 设备未连接，现在无法保存文件。
+      zh-TW: 裝置尚未連線，目前無法儲存此檔案。
+      ja: デバイスが未接続のため、今はファイルを保存できません。
   choice:
     cancel:
       en: Cancel
       zh-CN: 取消
+      zh-TW: 取消
+      ja: キャンセル
     discard_and_reload:
       en: Discard and Reload
       zh-CN: 放弃并重新加载
+      zh-TW: 捨棄並重新載入
+      ja: 破棄して再読み込み
     overwrite:
       en: Overwrite
       zh-CN: 覆盖
+      zh-TW: 覆寫
+      ja: 上書き
     discard:
       en: Discard
       zh-CN: 放弃
+      zh-TW: 捨棄
+      ja: 破棄
     copy:
       en: Copy
       zh-CN: 复制
+      zh-TW: 複製
+      ja: コピー
     save:
       en: Save
       zh-CN: 保存
+      zh-TW: 儲存
+      ja: 保存
     dont_save:
       en: 'Don''t Save'
       zh-CN: 不保存
+      zh-TW: 不要儲存
+      ja: 保存しない
   button:
     create:
       en: Create
       zh-CN: 创建
+      zh-TW: 建立
+      ja: 作成
     rename:
       en: Rename
       zh-CN: 重命名
+      zh-TW: 重新命名
+      ja: 名前を変更
     delete:
       en: Delete
       zh-CN: 删除
+      zh-TW: 刪除
+      ja: 削除

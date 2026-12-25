@@ -4,32 +4,52 @@ notifications:
     finished:
       en: '%{agent} finished'
       zh-CN: '%{agent} 已完成'
+      zh-TW: '%{agent} 已完成'
+      ja: '%{agent}が完了しました'
     failed:
       en: '%{agent} failed'
       zh-CN: '%{agent} 运行失败'
+      zh-TW: '%{agent} 執行失敗'
+      ja: '%{agent}が失敗しました'
     needs_input:
       en: '%{agent} needs your input'
       zh-CN: '%{agent} 需要你的输入'
+      zh-TW: '%{agent} 需要你輸入'
+      ja: '%{agent}が入力を待っています'
   command:
     failed:
       en: 'Command failed with exit code %{code}'
       zh-CN: '命令失败，退出码 %{code}'
+      zh-TW: '命令失敗，結束代碼 %{code}'
+      ja: 'コマンドが終了コード%{code}で失敗しました'
     finished:
       en: Command finished
       zh-CN: 命令已完成
+      zh-TW: 命令已完成
+      ja: コマンドが完了しました
     after_seconds:
       en: 'after %{seconds}s'
       zh-CN: '用时 %{seconds} 秒'
+      zh-TW: '耗時 %{seconds} 秒'
+      ja: '所要時間：%{seconds}秒'
     after_minutes:
       en: 'after %{minutes}m %{seconds}s'
       zh-CN: '用时 %{minutes} 分 %{seconds} 秒'
+      zh-TW: '耗時 %{minutes} 分 %{seconds} 秒'
+      ja: '所要時間：%{minutes}分%{seconds}秒'
     after_hours:
       en: 'after %{hours}h %{minutes}m'
       zh-CN: '用时 %{hours} 小时 %{minutes} 分'
+      zh-TW: '耗時 %{hours} 小時 %{minutes} 分'
+      ja: '所要時間：%{hours}時間%{minutes}分'
   test:
     title:
       en: Condr notifications work
       zh-CN: Condr 通知可以正常显示
+      zh-TW: Condr 通知運作正常
+      ja: Condrの通知は正常です
     body:
       en: Agents that need you while Condr is in the background show up like this.
       zh-CN: 当程序在后台时，需要你处理的 Agent 会这样提醒你。
+      zh-TW: 當 Condr 在背景執行時，需要處理的 Agent 會以這種方式通知你。
+      ja: Condrがバックグラウンドにあるとき、対応が必要なAgentはこのように通知されます。

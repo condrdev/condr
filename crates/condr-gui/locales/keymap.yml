@@ -4,203 +4,337 @@ keymap:
     application:
       en: Application
       zh-CN: 应用
+      zh-TW: 應用程式
+      ja: アプリケーション
     devices:
       en: Devices
       zh-CN: 设备
+      zh-TW: 裝置
+      ja: デバイス
     workspaces:
       en: Workspaces
       zh-CN: Workspace
+      zh-TW: Workspace
+      ja: Workspace
     agents:
       en: Agents
       zh-CN: Agent
+      zh-TW: Agent
+      ja: Agent
     tabs:
       en: Tabs
       zh-CN: Tab
+      zh-TW: Tab
+      ja: Tab
     panes:
       en: Panes
       zh-CN: Pane
+      zh-TW: Pane
+      ja: Pane
   action:
     open_settings:
       en: Open Settings
       zh-CN: 打开设置
+      zh-TW: 開啟設定
+      ja: 設定を開く
     open_first_run_setup:
       en: Open First-run Setup
       zh-CN: 打开首次设置
+      zh-TW: 開啟初次設定
+      ja: 初回設定を開く
     toggle_sidebar:
       en: Toggle sidebar
       zh-CN: 切换侧边栏
+      zh-TW: 切換側邊欄
+      ja: サイドバーを切り替え
     toggle_right_sidebar:
       en: Toggle right sidebar
       zh-CN: 切换右侧栏
+      zh-TW: 切換右側邊欄
+      ja: 右サイドバーを切り替え
     open_git_graph:
       en: Open Git Graph
       zh-CN: 打开 Git Graph
+      zh-TW: 開啟 Git Graph
+      ja: Git Graphを開く
     toggle_experts:
       en: Toggle Experts
       zh-CN: 切换 Experts
+      zh-TW: 切換 Experts
+      ja: Expertsを切り替え
     toggle_ports:
       en: Toggle Forward Ports
       zh-CN: 切换 Forward Ports
+      zh-TW: 切換 Forward Ports
+      ja: Forward Portsを切り替え
     toggle_tasks:
       en: Toggle Tasks
       zh-CN: 切换 Tasks
+      zh-TW: 切換 Tasks
+      ja: Tasksを切り替え
     new_task:
       en: New Task
       zh-CN: 新建 Task
+      zh-TW: 新增 Task
+      ja: 新規Task
     search_actions:
       en: 'Search: Actions'
       zh-CN: '搜索：操作'
+      zh-TW: 搜尋：動作
+      ja: 検索：アクション
     go_to:
       en: 'Search: Go to'
       zh-CN: '搜索：前往'
+      zh-TW: 搜尋：前往
+      ja: 検索：移動
     go_back:
       en: Go Back
       zh-CN: 后退
+      zh-TW: 上一頁
+      ja: 戻る
     go_forward:
       en: Go Forward
       zh-CN: 前进
+      zh-TW: 下一頁
+      ja: 進む
     connect_remote_device:
       en: Connect remote device
       zh-CN: 连接远程设备
+      zh-TW: 連線遠端裝置
+      ja: リモートデバイスを接続
     reconnect_device:
       en: Reconnect device
       zh-CN: 重新连接设备
+      zh-TW: 重新連線裝置
+      ja: デバイスを再接続
     next_workspace:
       en: Next workspace
       zh-CN: 下一个 Workspace
+      zh-TW: 下一個 Workspace
+      ja: 次のWorkspace
     previous_workspace:
       en: Previous workspace
       zh-CN: 上一个 Workspace
+      zh-TW: 上一個 Workspace
+      ja: 前のWorkspace
     new_workspace:
       en: New workspace
       zh-CN: 新建 Workspace
+      zh-TW: 新增 Workspace
+      ja: 新規Workspace
     rename_workspace:
       en: Rename workspace
       zh-CN: 重命名 Workspace
+      zh-TW: 重新命名 Workspace
+      ja: Workspaceの名前を変更
     run:
       en: Run
       zh-CN: 运行
+      zh-TW: 執行
+      ja: 実行
     edit_run_configurations:
       en: Edit run configurations
       zh-CN: 编辑运行配置
+      zh-TW: 編輯執行設定
+      ja: 実行構成を編集
     close_workspace:
       en: Close workspace
       zh-CN: 关闭 Workspace
+      zh-TW: 關閉 Workspace
+      ja: Workspaceを閉じる
     next_agent:
       en: Next agent
       zh-CN: 下一个 Agent
+      zh-TW: 下一個 Agent
+      ja: 次のAgent
     previous_agent:
       en: Previous agent
       zh-CN: 上一个 Agent
+      zh-TW: 上一個 Agent
+      ja: 前のAgent
     new_tab:
       en: New tab
       zh-CN: 新建 Tab
+      zh-TW: 新增 Tab
+      ja: 新規Tab
     next_tab:
       en: Next tab
       zh-CN: 下一个 Tab
+      zh-TW: 下一個 Tab
+      ja: 次のTab
     previous_tab:
       en: Previous tab
       zh-CN: 上一个 Tab
+      zh-TW: 上一個 Tab
+      ja: 前のTab
     rename_tab:
       en: Rename tab
       zh-CN: 重命名 Tab
+      zh-TW: 重新命名 Tab
+      ja: Tabの名前を変更
     close_tab:
       en: Close tab
       zh-CN: 关闭 Tab
+      zh-TW: 關閉 Tab
+      ja: Tabを閉じる
     go_to_tab_1:
       en: Go to tab 1
       zh-CN: 前往 Tab 1
+      zh-TW: 前往 Tab 1
+      ja: Tab 1へ移動
     go_to_tab_2:
       en: Go to tab 2
       zh-CN: 前往 Tab 2
+      zh-TW: 前往 Tab 2
+      ja: Tab 2へ移動
     go_to_tab_3:
       en: Go to tab 3
       zh-CN: 前往 Tab 3
+      zh-TW: 前往 Tab 3
+      ja: Tab 3へ移動
     go_to_tab_4:
       en: Go to tab 4
       zh-CN: 前往 Tab 4
+      zh-TW: 前往 Tab 4
+      ja: Tab 4へ移動
     go_to_tab_5:
       en: Go to tab 5
       zh-CN: 前往 Tab 5
+      zh-TW: 前往 Tab 5
+      ja: Tab 5へ移動
     go_to_tab_6:
       en: Go to tab 6
       zh-CN: 前往 Tab 6
+      zh-TW: 前往 Tab 6
+      ja: Tab 6へ移動
     go_to_tab_7:
       en: Go to tab 7
       zh-CN: 前往 Tab 7
+      zh-TW: 前往 Tab 7
+      ja: Tab 7へ移動
     go_to_tab_8:
       en: Go to tab 8
       zh-CN: 前往 Tab 8
+      zh-TW: 前往 Tab 8
+      ja: Tab 8へ移動
     go_to_tab_9:
       en: Go to tab 9
       zh-CN: 前往 Tab 9
+      zh-TW: 前往 Tab 9
+      ja: Tab 9へ移動
     find:
       en: Find in terminal
       zh-CN: 在终端中查找
+      zh-TW: 在終端機中尋找
+      ja: ターミナル内を検索
     split_right:
       en: Split right
       zh-CN: 向右拆分
+      zh-TW: 向右分割
+      ja: 右に分割
     split_down:
       en: Split down
       zh-CN: 向下拆分
+      zh-TW: 向下分割
+      ja: 下に分割
     close_pane:
       en: Close pane
       zh-CN: 关闭 Pane
+      zh-TW: 關閉 Pane
+      ja: Paneを閉じる
     toggle_zoom:
       en: Toggle zoom
       zh-CN: 切换放大
+      zh-TW: 切換放大
+      ja: 最大化を切り替え
     focus_left:
       en: Focus left
       zh-CN: 聚焦左侧 Pane
+      zh-TW: 聚焦左側 Pane
+      ja: 左のPaneにフォーカス
     focus_right:
       en: Focus right
       zh-CN: 聚焦右侧 Pane
+      zh-TW: 聚焦右側 Pane
+      ja: 右のPaneにフォーカス
     focus_up:
       en: Focus up
       zh-CN: 聚焦上方 Pane
+      zh-TW: 聚焦上方 Pane
+      ja: 上のPaneにフォーカス
     focus_down:
       en: Focus down
       zh-CN: 聚焦下方 Pane
+      zh-TW: 聚焦下方 Pane
+      ja: 下のPaneにフォーカス
     resize_left:
       en: Resize left
       zh-CN: 向左调整大小
+      zh-TW: 向左調整大小
+      ja: 左にサイズ変更
     resize_right:
       en: Resize right
       zh-CN: 向右调整大小
+      zh-TW: 向右調整大小
+      ja: 右にサイズ変更
     resize_up:
       en: Resize up
       zh-CN: 向上调整大小
+      zh-TW: 向上調整大小
+      ja: 上にサイズ変更
     resize_down:
       en: Resize down
       zh-CN: 向下调整大小
+      zh-TW: 向下調整大小
+      ja: 下にサイズ変更
     swap_left:
       en: Swap left
       zh-CN: 与左侧交换
+      zh-TW: 與左側交換
+      ja: 左と入れ替え
     swap_right:
       en: Swap right
       zh-CN: 与右侧交换
+      zh-TW: 與右側交換
+      ja: 右と入れ替え
     swap_up:
       en: Swap up
       zh-CN: 与上方交换
+      zh-TW: 與上方交換
+      ja: 上と入れ替え
     swap_down:
       en: Swap down
       zh-CN: 与下方交换
+      zh-TW: 與下方交換
+      ja: 下と入れ替え
   error:
     not_a_list:
       en: 'Takes a list of keys, not %{value}.'
       zh-CN: '需要一个按键列表，而不是 %{value}。'
+      zh-TW: '需要按鍵清單，而非 %{value}。'
+      ja: '%{value}ではなくキーのリストを指定してください。'
     not_a_key:
       en: '%{key} is not a key.'
       zh-CN: '%{key} 不是按键。'
+      zh-TW: '%{key} 不是有效的按鍵。'
+      ja: '%{key}は有効なキーではありません。'
     taken:
       en: '%{key} is already %{action}.'
       zh-CN: '%{key} 已分配给“%{action}”。'
+      zh-TW: '%{key} 已指派給「%{action}」。'
+      ja: '%{key}はすでに「%{action}」に割り当てられています。'
     needs_modifier_mac:
       en: '%{key} needs Cmd, Ctrl or Option.'
       zh-CN: '%{key} 需要搭配 Cmd、Ctrl 或 Option。'
+      zh-TW: '%{key} 需要搭配 Cmd、Ctrl 或 Option。'
+      ja: '%{key}にはCmd、Ctrl、またはOptionが必要です。'
     needs_modifier:
       en: '%{key} needs Ctrl or Alt.'
       zh-CN: '%{key} 需要搭配 Ctrl 或 Alt。'
+      zh-TW: '%{key} 需要搭配 Ctrl 或 Alt。'
+      ja: '%{key}にはCtrlまたはAltが必要です。'
     belongs_to_macos:
       en: '%{key} belongs to macOS.'
       zh-CN: '%{key} 由 macOS 保留。'
+      zh-TW: '%{key} 為 macOS 保留鍵。'
+      ja: '%{key}はmacOSで予約されています。'

@@ -3,291 +3,477 @@ dialogs:
   back:
     en: Back
     zh-CN: 返回
+    zh-TW: 返回
+    ja: 戻る
   chooser:
     navigate:
       en: Navigate
       zh-CN: 移动
+      zh-TW: 移動
+      ja: 移動
     select:
       en: Select
       zh-CN: 选择
+      zh-TW: 選取
+      ja: 選択
     close:
       en: Close
       zh-CN: 关闭
+      zh-TW: 關閉
+      ja: 閉じる
   cancel:
     en: Cancel
     zh-CN: 取消
+    zh-TW: 取消
+    ja: キャンセル
   ok:
     en: OK
     zh-CN: 确定
+    zh-TW: 確定
+    ja: OK
   enter_name:
     en: Enter a name
     zh-CN: 请输入名称
+    zh-TW: 請輸入名稱
+    ja: 名前を入力してください
   directory_name:
     dots:
       en: The name cannot be . or ..
       zh-CN: 名称不能是 . 或 ..
+      zh-TW: 名稱不可為 . 或 ..
+      ja: 名前には . や .. を使えません
     characters:
       en: 'The name cannot contain / \ < > : " | ? * or control characters'
       zh-CN: '名称不能包含 / \ < > : " | ? * 或控制字符'
+      zh-TW: "名稱不可包含 / \\ < > : \" | ? * 或控制字元"
+      ja: "名前には / \\ < > : \" | ? * や制御文字を含められません"
     trailing:
       en: The name cannot end in a dot or a space
       zh-CN: 名称不能以句点或空格结尾
+      zh-TW: 名稱結尾不可為句點或空白
+      ja: 名前の末尾にドットやスペースは使えません
     reserved:
       en: '%{name} is a reserved name on Windows'
       zh-CN: '%{name} 是 Windows 的保留名称'
+      zh-TW: '%{name} 是 Windows 的保留名稱'
+      ja: '%{name}はWindowsの予約語です'
   copy:
     en: Copy
     zh-CN: 复制
+    zh-TW: 複製
+    ja: コピー
   root_directory:
     en: Root directory
     zh-CN: 根目录
+    zh-TW: 根目錄
+    ja: ルートディレクトリ
   absolute_path:
     en: Absolute path on the device
     zh-CN: 设备上的绝对路径
+    zh-TW: 裝置上的絕對路徑
+    ja: デバイス上の絶対パス
   enter_path:
     en: Enter a path
     zh-CN: 请输入路径
+    zh-TW: 請輸入路徑
+    ja: パスを入力してください
   folder_picker_closed:
     en: The folder picker closed without a result
     zh-CN: 文件夹选择器关闭后没有返回结果
+    zh-TW: 資料夾選擇器已關閉，未傳回結果
+    ja: フォルダ選択がキャンセルされました
   rename_workspace:
     en: Rename Workspace
     zh-CN: 重命名 Workspace
+    zh-TW: 重新命名 Workspace
+    ja: Workspaceの名前を変更
   save:
     en: Save
     zh-CN: 保存
+    zh-TW: 儲存
+    ja: 保存
   create_worktree:
     en: Create Worktree
     zh-CN: 创建 Worktree
+    zh-TW: 建立 Worktree
+    ja: Worktreeを作成
   create:
     en: Create
     zh-CN: 创建
+    zh-TW: 建立
+    ja: 作成
   open_worktree_from:
     en: 'Open Existing Worktree from %{workspace}'
     zh-CN: '从 %{workspace} 打开已有 Worktree'
+    zh-TW: '從 %{workspace} 開啟現有 Worktree'
+    ja: '%{workspace}の既存Worktreeを開く'
   open:
     en: Open
     zh-CN: 打开
+    zh-TW: 開啟
+    ja: 開く
   browse:
     en: Browse…
     zh-CN: 浏览…
+    zh-TW: 瀏覽…
+    ja: 参照…
   worktree:
     fetching:
       en: Fetching remote branches…
       zh-CN: 正在获取远程分支…
+      zh-TW: 正在擷取遠端分支…
+      ja: リモートブランチを取得中…
     fetch_failed:
       en: 'Remote branches are as last fetched: %{error}'
       zh-CN: '远程分支停留在上次获取的状态：%{error}'
+      zh-TW: '遠端分支停留在上次擷取的狀態：%{error}'
+      ja: 'リモートブランチは前回取得時のままです：%{error}'
     none:
       en: This repository has no other worktree.
       zh-CN: 这个仓库没有其他 Worktree。
+      zh-TW: 此儲存庫沒有其他 Worktree。
+      ja: このリポジトリには他にWorktreeがありません。
     open_already:
       en: Open
       zh-CN: 已打开
+      zh-TW: 已開啟
+      ja: 開いています
     copy_failed:
       en: "The new worktree lacks what its .worktreeinclude names:\n%{failures}"
       zh-CN: "新 Worktree 缺少 .worktreeinclude 指定的文件：\n%{failures}"
+      zh-TW: "新 Worktree 缺少 .worktreeinclude 中指定的檔案：\n%{failures}"
+      ja: "新しいWorktreeに.worktreeincludeで指定されたファイルがありません：\n%{failures}"
     run_remembered:
       en: Condr will not ask again until these commands change.
       zh-CN: 这些命令改变之前不会再问。
+      zh-TW: 在這些命令變更前，Condr 不會再次詢問。
+      ja: これらのコマンドが変更されるまで、以降は確認しません。
     run:
       en: Run
       zh-CN: 运行
+      zh-TW: 執行
+      ja: 実行
   new_worktree:
     from:
       en: From
       zh-CN: 起点
+      zh-TW: 起始位置
+      ja: 作成元
     new_branch:
       en: New branch
       zh-CN: 新分支
+      zh-TW: 新分支
+      ja: 新規ブランチ
     branch_placeholder:
       en: Branch name
       zh-CN: 分支名
+      zh-TW: 分支名稱
+      ja: ブランチ名
     name:
       en: Name
       zh-CN: 名称
+      zh-TW: 名稱
+      ja: 名前
     location:
       en: Location
       zh-CN: 位置
+      zh-TW: 位置
+      ja: 場所
     change:
       en: Change
       zh-CN: 更改
+      zh-TW: 變更
+      ja: 変更
     choose_location:
       en: 'Where new worktrees of %{repository} go'
       zh-CN: '%{repository} 的新 Worktree 放在哪里'
+      zh-TW: '選擇 %{repository} 新 Worktree 的存放位置'
+      ja: '%{repository}の新しいWorktreeの作成先'
     choose:
       en: Choose
       zh-CN: 选择
+      zh-TW: 選擇
+      ja: 選択
     submit:
       en: Create and Open Worktree
       zh-CN: 创建并打开 Worktree
+      zh-TW: 建立並開啟 Worktree
+      ja: Worktreeを作成して開く
     from_missing:
       en: This repository has no branch to start from yet.
       zh-CN: 这个仓库还没有可作起点的分支。
+      zh-TW: 此儲存庫還沒有可作為起點的分支。
+      ja: このリポジトリには作成元となるブランチがまだありません。
     branch_exists:
       en: 'A branch named %{branch} already exists.'
       zh-CN: '已有名为 %{branch} 的分支。'
+      zh-TW: '名為 %{branch} 的分支已存在。'
+      ja: '%{branch}という名前のブランチはすでに存在します。'
     checked_out:
       en: '%{branch} is checked out in %{folder}; tick New branch to start one from it.'
       zh-CN: '%{branch} 已在 %{folder} 中检出；勾选“新分支”从它新建一个。'
+      zh-TW: '%{branch} 已在 %{folder} 中簽出；勾選「新分支」即可從此建立新分支。'
+      ja: '%{branch}は%{folder}でチェックアウトされています。ここから作成するには「新規ブランチ」にチェックを入れてください。'
     name_taken:
       en: '%{name} already exists in this location.'
       zh-CN: '这个位置已有 %{name}。'
+      zh-TW: '此位置已存在 %{name}。'
+      ja: 'この場所にはすでに%{name}が存在します。'
     setup_section:
       en: Copy local project setup
       zh-CN: 复制本地项目配置
+      zh-TW: 複製本機專案設定
+      ja: ローカルのプロジェクト設定をコピー
     copy_include:
       en: Copy files listed in .worktreeinclude
       zh-CN: 复制 .worktreeinclude 中列出的文件
+      zh-TW: 複製 .worktreeinclude 中列出的檔案
+      ja: .worktreeincludeに記載されたファイルをコピー
     run_setup:
       en: Run setup
       zh-CN: 运行 Setup
+      zh-TW: 執行 Setup
+      ja: Setupを実行
     setup_none:
       en: None
       zh-CN: 无
+      zh-TW: 無
+      ja: なし
     setup_unapproved:
       en: Not approved yet; running it approves this setup for later worktrees.
       zh-CN: 尚未批准；运行一次即批准这段 Setup，以后的 Worktree 也会运行。
+      zh-TW: 尚未核准；執行一次即核准此 Setup，之後建立 Worktree 時也會執行。
+      ja: 未承認です。実行するとこのSetupが承認され、以降のWorktreeでも実行されます。
     edit:
       en: Edit
       zh-CN: 编辑
+      zh-TW: 編輯
+      ja: 編集
     configure:
       en: Configure
       zh-CN: 配置
+      zh-TW: 設定
+      ja: 設定
   remove_worktree:
     title:
       en: 'Remove worktree “%{workspace}”?'
       zh-CN: '移除 Worktree“%{workspace}”？'
+      zh-TW: '移除 Worktree「%{workspace}」？'
+      ja: 'Worktree「%{workspace}」を削除しますか？'
     folder:
       en: 'The folder %{folder} will be deleted.'
       zh-CN: '文件夹 %{folder} 会被删除。'
+      zh-TW: '將會刪除資料夾 %{folder}。'
+      ja: 'フォルダ%{folder}が削除されます。'
     changes:
       one:
         en: '%{count} file with uncommitted or untracked changes will be lost:'
         zh-CN: '%{count} 个有未提交或未跟踪改动的文件会丢失：'
+        zh-TW: '有 %{count} 個檔案含有未提交或未追蹤的變更，將會遺失：'
+        ja: '未コミットまたは未追跡の変更がある%{count}件のファイルが失われます：'
       other:
         en: '%{count} files with uncommitted or untracked changes will be lost:'
         zh-CN: '%{count} 个有未提交或未跟踪改动的文件会丢失：'
+        zh-TW: '有 %{count} 個檔案含有未提交或未追蹤的變更，將會遺失：'
+        ja: '未コミットまたは未追跡の変更がある%{count}件のファイルが失われます：'
     more:
       en: 'and %{count} more'
       zh-CN: '还有 %{count} 个'
+      zh-TW: '以及其他 %{count} 個'
+      ja: 'ほか%{count}件'
     teardown:
       en: "Its condr.toml's teardown runs first:"
       zh-CN: 先运行 condr.toml 里的 teardown：
+      zh-TW: 會先執行 condr.toml 中的 teardown：
+      ja: 先にcondr.tomlのteardownを実行します：
     teardown_new:
       en: It has not run before; removing approves it.
       zh-CN: 它之前没有运行过；移除即表示确认运行。
+      zh-TW: 此命令之前未執行過；移除即表示核准執行。
+      ja: まだ実行されていないコマンドです。削除すると実行が承認されます。
     delete_branch:
       en: 'Delete the branch %{branch}'
       zh-CN: '删除分支 %{branch}'
+      zh-TW: '刪除分支 %{branch}'
+      ja: 'ブランチ%{branch}を削除'
     unmerged:
       one:
         en: '%{count} commit is on no other branch'
         zh-CN: '有 %{count} 个提交不在其他分支上'
+        zh-TW: '%{count} 筆提交未包含在其他分支中'
+        ja: '%{count}件のコミットは他のブランチに含まれていません'
       other:
         en: '%{count} commits are on no other branch'
         zh-CN: '有 %{count} 个提交不在其他分支上'
+        zh-TW: '%{count} 筆提交未包含在其他分支中'
+        ja: '%{count}件のコミットは他のブランチに含まれていません'
     ok:
       en: Remove
       zh-CN: 移除
+      zh-TW: 移除
+      ja: 削除
     ok_force:
       en: Remove anyway
       zh-CN: 仍然移除
+      zh-TW: 仍然移除
+      ja: 強制削除
     teardown_failed:
       en: The teardown failed
       zh-CN: teardown 运行失败
+      zh-TW: teardown 執行失敗
+      ja: teardownの実行に失敗しました
     skip_teardown:
       en: Remove without the teardown
       zh-CN: 跳过 teardown 移除
+      zh-TW: 略過 teardown 並移除
+      ja: teardownを実行せずに削除
   rename_tab:
     en: Rename Tab
     zh-CN: 重命名 Tab
+    zh-TW: 重新命名 Tab
+    ja: Tabの名前を変更
 run:
   approve_title:
     en: 'Run “%{name}” from condr.toml?'
     zh-CN: '运行 condr.toml 里的“%{name}”？'
+    zh-TW: '執行 condr.toml 中的「%{name}」？'
+    ja: 'condr.tomlの「%{name}」を実行しますか？'
   widget:
     choose:
       en: Run configurations
       zh-CN: 运行配置
+      zh-TW: 執行設定
+      ja: 実行構成
     run:
       en: 'Run “%{name}”'
       zh-CN: '运行“%{name}”'
+      zh-TW: '執行「%{name}」'
+      ja: '「%{name}」を実行'
     rerun:
       en: 'Rerun “%{name}”'
       zh-CN: '重新运行“%{name}”'
+      zh-TW: '重新執行「%{name}」'
+      ja: '「%{name}」を再実行'
     stop:
       en: 'Stop “%{name}”'
       zh-CN: '停止“%{name}”'
+      zh-TW: '停止「%{name}」'
+      ja: '「%{name}」を停止'
     stop_several:
       en: 'Stop one of %{count} runs'
       zh-CN: '停止 %{count} 个运行中的一个'
+      zh-TW: '停止執行中的項目（共 %{count} 個）'
+      ja: '実行中の%{count}件から1つ停止'
     stop_all:
       en: Stop All
       zh-CN: 全部停止
+      zh-TW: 全部停止
+      ja: すべて停止
     edit:
       en: Edit Configurations
       zh-CN: 编辑配置
+      zh-TW: 編輯設定
+      ja: 構成を編集
   running:
     title:
       en: 'Process “%{name}” Is Running'
       zh-CN: '进程“%{name}”正在运行'
+      zh-TW: '「%{name}」正在執行中'
+      ja: 'プロセス「%{name}」は実行中です'
     description:
       en: '“%{name}” is not allowed to run in parallel. Stop the running one and run it again?'
       zh-CN: '“%{name}”不允许并行运行。要停止正在运行的进程并重新运行吗？'
+      zh-TW: '「%{name}」不允許平行執行。要停止目前執行中的程序並重新執行嗎？'
+      ja: '「%{name}」は並列実行が許可されていません。実行中のプロセスを停止して再実行しますか？'
     do_not_ask:
       en: Do not ask again
       zh-CN: 不再询问
+      zh-TW: 不再詢問
+      ja: 今後確認しない
     stop_and_rerun:
       en: Stop and Rerun
       zh-CN: 停止并重新运行
+      zh-TW: 停止並重新執行
+      ja: 停止して再実行
   configurations:
     title:
       en: Run Configurations
       zh-CN: 运行配置
+      zh-TW: 執行設定
+      ja: 実行構成
     add:
       en: Add Configuration
       zh-CN: 添加配置
+      zh-TW: 新增設定
+      ja: 構成を追加
     remove:
       en: Remove Configuration
       zh-CN: 移除配置
+      zh-TW: 移除設定
+      ja: 構成を削除
     copy:
       en: Copy Configuration
       zh-CN: 复制配置
+      zh-TW: 複製設定
+      ja: 構成を複製
     up:
       en: Move Up
       zh-CN: 上移
+      zh-TW: 上移
+      ja: 上へ移動
     down:
       en: Move Down
       zh-CN: 下移
+      zh-TW: 下移
+      ja: 下へ移動
     none:
       en: No run configurations added.
       zh-CN: 还没有添加运行配置。
+      zh-TW: 尚未新增任何執行設定。
+      ja: 実行構成が追加されていません。
     unnamed:
       en: Unnamed
       zh-CN: 未命名
+      zh-TW: 未命名
+      ja: 名称未設定
     name:
       en: Name
       zh-CN: 名称
+      zh-TW: 名稱
+      ja: 名前
     parallel:
       en: Allow multiple instances
       zh-CN: 允许多个实例
+      zh-TW: 允許多個執行個體
+      ja: 複数インスタンスを許可
     command:
       en: Command
       zh-CN: 命令
+      zh-TW: 命令
+      ja: コマンド
     command_description:
       en: Runs in the Workspace's root, in a Tab named after the configuration. Saved in condr.toml's [run], and approved by saving.
       zh-CN: 在 Workspace 的根目录中、以配置命名的 Tab 里运行。保存在 condr.toml 的 [run] 中，保存即批准。
+      zh-TW: 在 Workspace 的根目錄中，以設定名稱命名的 Tab 裡執行。會儲存在 condr.toml 的 [run] 中，儲存即核准執行。
+      ja: Workspaceのルートディレクトリで、構成名のTabで実行されます。condr.tomlの[run]に保存され、保存時に承認されます。
     save_failed:
       en: 'Could not save the run configurations: %{error}'
       zh-CN: '无法保存运行配置：%{error}'
+      zh-TW: '無法儲存執行設定：%{error}'
+      ja: '実行構成を保存できませんでした：%{error}'
     error:
       no_name:
         en: Every configuration needs a name.
         zh-CN: 每个配置都需要名称。
+        zh-TW: 每個設定都需要名稱。
+        ja: すべての構成に名前が必要です。
       twice:
         en: 'Two configurations are named “%{name}”.'
         zh-CN: '有两个配置都叫“%{name}”。'
+        zh-TW: '有兩個設定都名為「%{name}」。'
+        ja: '「%{name}」という名前の構成が2つあります。'
       no_command:
         en: '“%{name}” has no command.'
         zh-CN: '“%{name}”没有命令。'
+        zh-TW: '「%{name}」尚未填寫命令。'
+        ja: '「%{name}」にコマンドが指定されていません。'

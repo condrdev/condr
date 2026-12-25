@@ -220,7 +220,11 @@ impl LoadedConfig {
                 .unwrap_or_default(),
             language: value(LANGUAGE_KEY)
                 .and_then(toml::Value::as_str)
-                .filter(|language| crate::i18n::LANGUAGES.contains(language))
+                .filter(|language| {
+                    crate::i18n::LANGUAGES
+                        .iter()
+                        .any(|(known, _)| known == language)
+                })
                 .map(str::to_owned),
             fps_monitor: value(FPS_MONITOR_KEY)
                 .and_then(toml::Value::as_bool)

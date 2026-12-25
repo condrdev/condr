@@ -4,93 +4,153 @@ connection:
     incompatible_protocol:
       en: Condr there and here are different versions. Update both to the same version.
       zh-CN: 两端的 Condr 版本不同，请将两端更新到同一版本。
+      zh-TW: 兩端的 Condr 版本不同。請將兩端更新至相同版本。
+      ja: 接続先とこのデバイスのCondrのバージョンが異なります。両方を同じバージョンにアップデートしてください。
     local_start_failed:
       en: The Condr server could not start on this device. Click Connect to try again.
       zh-CN: Condr 服务无法在这台设备上启动。请点击“连接”重试。
+      zh-TW: Condr 服務無法在此裝置上啟動。請按一下「連線」再試一次。
+      ja: このデバイスでCondrサーバーを起動できませんでした。「接続」をクリックして再試行してください。
     ssh_not_running:
       en: SSH connected, but no Condr server was found. Run `condr server start` on the device.
       zh-CN: SSH 已连接，但未找到 Condr 服务。请在目标设备上执行启动命令 `condr server start`。
+      zh-TW: SSH 已連線，但找不到 Condr 服務。請在該裝置上執行 `condr server start`。
+      ja: SSHには接続できましたが、Condrサーバーが見つかりません。接続先のデバイスで`condr server start`を実行してください。
     nothing_listening:
       en: Nothing answers at this address. Check that the address is right and that the Condr server is running.
       zh-CN: 目标地址没有响应。请确认地址是否正确或 Condr 服务是否正常。
+      zh-TW: 此位址沒有回應。請確認位址是否正確，以及 Condr 服務是否正在執行。
+      ja: このアドレスからの応答がありません。アドレスが正しいか、Condrサーバーが実行中か確認してください。
     no_answer:
       en: The device did not answer.
       zh-CN: 设备没有响应。
+      zh-TW: 裝置沒有回應。
+      ja: デバイスから応答がありませんでした。
     unreachable:
       en: Cannot reach that address. Check the network and VPN settings.
       zh-CN: 无法访问目标地址。请检查网络和 VPN 设置。
+      zh-TW: 無法連線至該位址。請檢查網路與 VPN 設定。
+      ja: このアドレスに接続できません。ネットワークとVPNの設定を確認してください。
     refused:
       en: The device refused the connection. Check that the devices are still paired.
       zh-CN: 对方拒绝了连接。请确认设备配对状态是否正常。
+      zh-TW: 對方裝置拒絕了連線。請確認裝置是否仍處於配對狀態。
+      ja: 接続が拒否されました。デバイスが引き続きペアリングされているか確認してください。
     closed:
       en: The device closed the connection. Check that the Condr server is running there.
       zh-CN: 对方关闭了连接。请检查 Condr 服务状态是否正常。
+      zh-TW: 對方裝置關閉了連線。請確認對方裝置上的 Condr 服務是否正在執行。
+      ja: 接続先から切断されました。接続先でCondrサーバーが実行中か確認してください。
     ssh_failed:
       en: SSH could not connect. Check your SSH configuration.
       zh-CN: SSH 连接失败。请检查 SSH 连接配置。
+      zh-TW: SSH 無法連線。請檢查 SSH 設定。
+      ja: SSHで接続できませんでした。SSH設定を確認してください。
     retry:
       en: Click Connect to try again.
       zh-CN: 点击“连接”进行重试。
+      zh-TW: 請按一下「連線」再試一次。
+      ja: 「接続」をクリックして再試行してください。
   title:
     reconnecting:
       en: 'Reconnecting to %{device}…'
       zh-CN: '正在重新连接 %{device}…'
+      zh-TW: '正在重新連線至 %{device}…'
+      ja: '%{device}に再接続中…'
     connecting:
       en: 'Connecting to %{device}…'
       zh-CN: '正在连接 %{device}…'
+      zh-TW: '正在連線至 %{device}…'
+      ja: '%{device}に接続中…'
     disconnected:
       en: 'Disconnected from %{device}'
       zh-CN: '已断开与 %{device} 的连接'
+      zh-TW: '已中斷與 %{device} 的連線'
+      ja: '%{device}から切断されました'
     unreachable:
       en: "Can't reach %{device}"
       zh-CN: '无法连接 %{device}'
+      zh-TW: '無法連線至 %{device}'
+      ja: '%{device}に接続できません'
   copy_error:
     en: Copy error
     zh-CN: 复制错误信息
+    zh-TW: 複製錯誤訊息
+    ja: エラーをコピー
   connect:
     en: Connect
     zh-CN: 连接
+    zh-TW: 連線
+    ja: 接続
   edit_device:
     en: Edit device
     zh-CN: 编辑设备
+    zh-TW: 編輯裝置
+    ja: デバイスを編集
   link:
     title:
       en: Connection
       zh-CN: 连接
+      zh-TW: 連線
+      ja: 接続
     method:
       en: Method
       zh-CN: 方式
+      zh-TW: 方式
+      ja: 接続方式
     address:
       en: Address
       zh-CN: 地址
+      zh-TW: 位址
+      ja: アドレス
     path:
       en: Path
       zh-CN: 路径
+      zh-TW: 路徑
+      ja: 経路
     latency:
       en: Latency
       zh-CN: 延迟
+      zh-TW: 延遲
+      ja: 遅延
     direct:
       en: Direct path
       zh-CN: 直连
+      zh-TW: 直接連線
+      ja: 直接接続
     relay:
       en: Relay
       zh-CN: 中继
+      zh-TW: 中繼
+      ja: リレー
   machine:
     system:
       en: System
       zh-CN: 系统
+      zh-TW: 系統
+      ja: システム
     memory:
       en: Memory
       zh-CN: 内存
+      zh-TW: 記憶體
+      ja: メモリ
     vram_used:
       en: 'VRAM %{used}'
       zh-CN: '显存 %{used}'
+      zh-TW: 'VRAM %{used}'
+      ja: 'VRAM %{used}'
     disk:
       en: Disk
       zh-CN: 磁盘
+      zh-TW: 磁碟
+      ja: ディスク
     free:
       en: '%{free} free'
       zh-CN: '剩余 %{free}'
+      zh-TW: '可用 %{free}'
+      ja: '空き%{free}'
     free_of:
       en: '%{free} free of %{total}'
       zh-CN: '剩余 %{free}，共 %{total}'
+      zh-TW: '可用 %{free}／共 %{total}'
+      ja: '空き%{free}／合計%{total}'
