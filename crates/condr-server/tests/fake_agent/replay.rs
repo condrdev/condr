@@ -290,7 +290,7 @@ pub fn now() -> i64 {
 }
 
 /// `2026-12-26T08:30:00.123Z`; the days are Howard Hinnant's `civil_from_days`.
-fn utc(ms: i64) -> String {
+pub fn utc(ms: i64) -> String {
     let (days, ms) = (
         ms.div_euclid(86_400_000) + 719_468,
         ms.rem_euclid(86_400_000),

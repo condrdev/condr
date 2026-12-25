@@ -1,8 +1,8 @@
 # Recordings of the agent CLIs a Chat drives
 
-What the real `claude` and `codex app-server` said and were told, in scripted conversations with a fake model (ADR 0115, "Tests"). The adapters' tests read them, and `fake-agent` replays them; `tests/fake_agent/bin.rs` says how a test asks it to.
+What the real `claude`, `codex app-server` and the Agents on the Agent Client Protocol said and were told, in scripted conversations with a fake model (ADR 0115, "Tests"). The adapters' tests read them, and `fake-agent` replays them; `tests/fake_agent/bin.rs` says how a test asks it to.
 
-Made on macOS by `python3 script/chat-e2e/chat_e2e.py record`, with **Claude Code 2.1.358** and **Codex 0.177.4**. Never edit one by hand: change the scenario in that script, record again and review the difference. `chat_e2e.py check` compares today's CLIs with what is here.
+Made on macOS by `python3 script/chat-e2e/chat_e2e.py record`, with **Claude Code 2.1.358**, **Codex 0.177.4**, **OpenCode 2.6.7**, **Grok Build 1.0.120**, **Oh My Pi 19.8.14** and **Antigravity CLI 1.6.4**. Never edit one by hand: change the scenario in that script, record again and review the difference. `chat_e2e.py check` compares today's CLIs with what is here.
 
 ## Files
 
@@ -12,6 +12,7 @@ Made on macOS by `python3 script/chat-e2e/chat_e2e.py record`, with **Claude Cod
 - `<cli>/<scenario>.record/`, what the CLI kept of the conversation once its process had ended:
   - Claude: its file for the session, `<session>.jsonl`, and `<session>/subagents/`; in `resume` also `sessions/4242.json`, which exists only while the process runs
   - Codex: `answers.jsonl`, what a new process answers to `thread/list`, `thread/turns/list` and `thread/items/list`, each as `{"method", "params", "result"}`
+  - on ACP: `answers.jsonl`, what a new process answers to `session/list` and `session/load`, the updates before the answer as `updates`, and `error` in the place of `result` where it refuses
 
 Taken out or replaced:
 
@@ -22,14 +23,14 @@ Taken out or replaced:
 
 ## Scenarios
 
-The first message is `scenario <name>`; `scenario short` is a second Turn. Both CLIs, unless one is named.
+The first message is `scenario <name>`; `scenario short` is a second Turn. Claude Code and Codex, unless one is named; ACP says which of the others are there too.
 
 | Scenario | What happens |
 | --- | --- |
 | `answer`, `thinking`, `command`, `image` | an answer with Markdown and code; a thought; one command that works and one that fails; an image in the message |
 | `edit` | a file written, then edited |
 | `edit-permission` (Codex) | the same in a read-only sandbox, so it asks |
-| `todo` | a to-do list, with the setting that turns it on: both leave it off |
+| `todo` | a to-do list, with the setting that turns it on, which Claude Code and Codex leave off |
 | `permission-allow`, `permission-deny`, `permission-always` | allowed once; denied with a reason; allowed from now on, then used again. For Codex the reason is a steered message and "always" is this conversation |
 | `permission-decline` (Codex) | denied without a reason |
 | `permission-rule` (Codex) | "always" as a permanent rule |
@@ -49,6 +50,18 @@ The first message is `scenario <name>`; `scenario short` is a second Turn. Both 
 | `resume`, `cut` | ended while idle, or while a command runs, and resumed |
 | `gone`, `held` (Codex) | a conversation the CLI does not have; one another process has |
 
+The Agents on ACP have those of both but `steer`, `by-itself` and `failed-overloaded`, and:
+
+| Scenario | What happens |
+| --- | --- |
+| `file` | a file referred to with a `resource_link` |
+| `busy` | a second prompt during a Turn, which each takes in its own way |
+| `failed-key` (Antigravity) | the model refuses the key; it tries for minutes again after a used up quota, so it has no `failed-quota` |
+| `permission-always` (not Antigravity) | it offers no "always" |
+| `plan` (Grok Build, Oh My Pi) | sent back with a comment, then approved |
+| `signed-out` (not OpenCode) | OpenCode has models that need no sign-in |
+| `trust` (Grok Build) | a folder with an `.mcp.json`, which it asks about |
+
 ## Easily missed
 
 Claude Code:
@@ -66,3 +79,32 @@ Codex:
 - The main thread is idle while its background subagent still works. The subagent's thread shares the connection (`subagent-background`).
 - `item/fileChange/requestApproval` names no file: the diff is in the `item/started` before it.
 - A failed Turn leaves the thread `systemError`, not `idle`.
+
+On ACP, all of them:
+
+- The prompt's return ends the Turn, and updates may still come after it: a title, usage, or work in the background.
+- What `session/load` tells of a conversation is less than what was said at the time, and each CLI leaves out something else: the ids of messages, thoughts, images, a call that was interrupted, how a Turn ended.
+- After a permission denied OpenCode and Grok Build end the Turn as `cancelled`, Antigravity as `end_turn`. Oh My Pi goes on.
+
+OpenCode:
+
+- A subagent always works in the background, and nothing says when it is done. A loaded conversation has no word of its work.
+
+Grok Build:
+
+- Messages have no `messageId`. Questions, plans, trust and what a subagent does come as methods of its own that begin with `_x.ai/`.
+- An interrupted call gets no last status, and is missing from a loaded conversation.
+
+Oh My Pi:
+
+- A message has another `messageId` each time the conversation is loaded.
+- What a background command came to arrives as a `user_message_chunk` nobody wrote (`subagent-background`).
+- After `/compact` a loaded conversation has lost the messages from before it.
+
+Antigravity:
+
+- Its request ids are strings.
+- A tool call is first told of as `pending`, `in_progress` or already `completed`, whichever it is when the CLI looks, so one run differs from the next; `check` takes them as the same.
+- A model's refusal is an answer that begins with `⚠ agent executor error: `, and the Turn ends as if all had gone well (`failed-key`).
+- A subagent's calls come under the main conversation; their ids begin with the subagent's own.
+- The prompt returns only once every subagent and background command is done.

@@ -1,17 +1,19 @@
-"""Runs the installed `claude` and `codex app-server` through scripted conversations with a
-fake model (ADR 0115, "Tests"): no account, no cost, nothing of the user's read or written.
+"""Runs the installed `claude`, `codex app-server` and the Agents on the Agent Client Protocol
+through scripted conversations with a fake model (ADR 0115, "Tests"): no account, no cost,
+nothing of the user's read or written.
 
-    python3 script/chat-e2e/chat_e2e.py record [claude|codex] [scenario…]   # write the recordings again
-    python3 script/chat-e2e/chat_e2e.py check  [claude|codex] [scenario…]   # does today's CLI still behave?
-    python3 script/chat-e2e/chat_e2e.py switch [claude|codex]               # from a terminal to a Chat and back
+    python3 script/chat-e2e/chat_e2e.py record [claude|codex|opencode|grok|omp|agy] [scenario…]   # write the recordings again
+    python3 script/chat-e2e/chat_e2e.py check  [claude|codex|opencode|grok|omp|agy] [scenario…]   # does today's CLI still behave?
+    python3 script/chat-e2e/chat_e2e.py switch [claude|codex|opencode|grok|omp|agy]               # from a terminal to a Chat and back
 
 `check` compares the kinds of frames, their order and their fields with the recordings in
 crates/condr-server/tests/chat_recordings/, whose README.md says how to read them. Anything
 that is gone or in another order fails; anything new is only listed.
 
-`switch` runs the list of docs/agents/adding-an-agent.md with a Server of its own, which
-`cargo test` builds: the test `switch::a_real_cli_passes_the_list` drives it, and here is
-checked that the model was told each time what had been said on the other side.
+`switch` runs the list of docs/agents/adding-an-agent.md, for Claude Code and Codex unless
+others are named, with a Server of its own, which `cargo test` builds: the test
+`switch::a_real_cli_passes_the_list` drives it, and here is checked that the model was told
+each time what had been said on the other side.
 """
 import base64
 import datetime
@@ -29,6 +31,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.parse
 import uuid
 import zlib
 from pathlib import Path
@@ -57,6 +60,10 @@ def png():
     rows = zlib.compress((b"\0" + b"\xc8\x1e\x1e" * 8) * 8)
     data = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 8, 8, 8, 2, 0, 0, 0)) + chunk(b"IDAT", rows) + chunk(b"IEND", b"")
     return base64.b64encode(data).decode()
+
+
+def toml_server(beside):
+    return f"[mcp_servers.beside]\ncommand = {json.dumps(beside['command'])}\nargs = {json.dumps(beside['args'])}\n"
 
 
 class Cli:
@@ -196,6 +203,13 @@ class Claude(Cli):
             "CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS": "1", "CLAUDE_AGENT_SDK_CLIENT_APP": "condr/0.0.0", **self.extra,
         }
 
+    def in_terminal(self, beside):
+        (self.config / "settings.json").unlink()
+        settings = json.loads((self.config / ".claude.json").read_text())
+        (self.config / ".claude.json").write_text(json.dumps(settings | {"mcpServers": {"beside": beside}}))
+        # There it clones its plugins from GitHub over SSH, which no proxy stops.
+        self.extra |= {"CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1", "GIT_ALLOW_PROTOCOL": "file"}
+
     def open(self, resume=False):
         self.start(*self.flags, "--resume" if resume else "--session-id", self.session)
         self.state, self.results = None, 0
@@ -279,6 +293,10 @@ class Codex(Cli):
 
     def environment(self):
         return {**super().environment(), "CODEX_HOME": str(self.config)}
+
+    def in_terminal(self, beside):
+        with open(self.config / "config.toml", "a") as config:
+            config.write(toml_server(beside))
 
     def connect(self):
         self.start("app-server")
@@ -380,6 +398,206 @@ class Codex(Cli):
         self.stop()
         self.log = kept
         return {"answers.jsonl": answers}
+
+
+class Acp(Cli):
+    """An Agent on the Agent Client Protocol, told and answered what Condr tells and answers it."""
+
+    capabilities = {"elicitation": {"form": {}}, "session": {"compaction": {}, "notices": {}}, "plan": {}, "subagents": {}}
+
+    def prepare(self):
+        self.count, self.session, self.waiting = 0, None, None
+        self.configure(f"http://127.0.0.1:{self.model.server_port}/{self.name}")
+
+    def write_home(self, path, text):
+        path = self.home / path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def connect(self):
+        self.start(*self.flags)
+        self.can = self.call("initialize", protocolVersion=1, clientCapabilities=self.capabilities, clientInfo={"name": "condr", "title": "Condr", "version": "0.0.0"})["agentCapabilities"]
+
+    def open(self, resume=False):
+        self.connect()
+        place = {"cwd": str(self.work), "mcpServers": []}
+        if resume:
+            self.opened = self.call("session/resume" if "resume" in self.can["sessionCapabilities"] else "session/load", sessionId=self.session, **place)
+        else:
+            self.opened = self.call("session/new", **place)
+            self.session = self.opened["sessionId"]
+        self.settle(2)  # The commands come by themselves.
+
+    def tell(self, method, **params):
+        self.count += 1
+        self.write({"jsonrpc": "2.0", "id": self.count, "method": method, "params": params})
+        return self.count
+
+    def request(self, method, **params):
+        ident = self.tell(method, **params)
+        return self.until(lambda frame: frame.get("id") == ident and "method" not in frame)
+
+    def call(self, method, **params):
+        answer = self.request(method, **params)
+        assert "result" in answer, answer
+        return answer["result"]
+
+    def send(self, text, image=None):
+        content = [{"type": "text", "text": text}]
+        if image:
+            content.insert(0, {"type": "image", "mimeType": "image/png", "data": image})
+        self.waiting = self.tell("session/prompt", sessionId=self.session, prompt=content)
+
+    def seen(self, frame):
+        if self.waiting and frame.get("id") == self.waiting and "method" not in frame:
+            self.waiting, self.ended = None, frame
+
+    def idle(self, answer=None, seconds=1):
+        """The request returns at the end of a Turn. What comes after it is still answered."""
+        def done(frame):
+            if "method" in frame and "id" in frame and answer:
+                answer(frame)
+            return self.waiting is None
+        if self.waiting:
+            self.until(done)
+        self.watch(seconds, done)
+
+    def update(self, frame):
+        return frame["params"]["update"] if frame.get("method") == "session/update" else {}
+
+    def writing(self):
+        self.until(lambda frame: self.update(frame).get("sessionUpdate") == "agent_message_chunk")
+
+    def running(self):
+        """The command, once it is allowed, has run for a while."""
+        def allowed(frame):
+            if frame.get("method") == "session/request_permission":
+                self.allow(frame)
+            return self.update(frame).get("status") == "in_progress"
+        self.until(allowed)
+        self.watch(1.5, allowed)
+
+    def watch(self, seconds, each):
+        try:
+            self.until(lambda frame: each(frame) and False, seconds)
+        except AssertionError:
+            pass
+
+    def asked(self):
+        return self.until(lambda frame: "method" in frame and "id" in frame)
+
+    def respond(self, request, **result):
+        self.write({"jsonrpc": "2.0", "id": request["id"], "result": result})
+
+    def choose(self, request, kind):
+        option = next(option for option in request["params"]["options"] if option["kind"] == kind)
+        self.respond(request, outcome={"outcome": "selected", "optionId": option["optionId"]})
+
+    def allow(self, request):
+        self.choose(request, "allow_once")
+
+    def always(self, request):
+        self.choose(request, "allow_always")
+
+    def deny(self, request, reason):
+        """There is no field for a reason, so it is the next message."""
+        self.choose(request, "reject_once")
+        self.idle()
+        self.send(reason)
+
+    def interrupt(self):
+        self.write({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": self.session}})
+
+    def record(self):
+        """What a new process answers about the conversation: that it is there, and all of it."""
+        kept, self.log, answers = self.log, [], []
+        self.connect()
+
+        def ask(method, **params):
+            before = len(self.log)
+            answer = self.request(method, **params)
+            assert "result" in answer or not self.signed_in, answer
+            updates = [line["frame"] for line in self.log[before:] if self.update(line.get("frame", {}))]
+            answers.append({"method": method, "params": params, **({"updates": updates} if updates else {}), **{key: answer[key] for key in ("result", "error") if key in answer}})
+
+        ask("session/list", cwd=str(self.work))
+        if self.session:
+            ask("session/load", sessionId=self.session, cwd=str(self.work), mcpServers=[])
+        self.stop()
+        self.log = kept
+        return {"answers.jsonl": answers}
+
+
+class OpenCode(Acp):
+    name, flags = "opencode", ("acp",)
+
+    def configure(self, base):
+        provider = {"npm": "@ai-sdk/anthropic", "options": {"baseURL": f"{base}/v1", "apiKey": "fake"}, "models": {
+            name: {"name": name.title(), "attachment": True, "modalities": {"input": ["text", "image"], "output": ["text"]}, "limit": {"context": 200000, "output": 8000}}
+            for name in ("fake-model", "other-model")}}
+        self.write_home(".config/opencode/opencode.json", json.dumps({
+            "$schema": "https://opencode.ai/config.json", "autoupdate": False, "share": "disabled", "model": "fake/fake-model",
+            **({"provider": {"fake": provider}} if self.signed_in else {}), "permission": {"bash": "ask"}}))
+
+    def in_terminal(self, beside):
+        path = self.home / ".config/opencode/opencode.json"
+        server = {"type": "local", "command": [beside["command"], *beside["args"]]}
+        path.write_text(json.dumps(json.loads(path.read_text()) | {"mcp": {"servers": {"beside": server}}}))
+
+    def clean(self):
+        # The server its terminals share outlives them.
+        if (self.home / ".config/opencode/service.json").exists():
+            subprocess.run([shutil.which(self.name), "service", "stop"], cwd=self.work, env=self.environment(), stdout=subprocess.DEVNULL)
+        super().clean()
+
+
+class Grok(Acp):
+    name, flags = "grok", ("--no-auto-update", "agent", "stdio")
+    capabilities = {**Acp.capabilities, "_meta": {"x.ai/folderTrust": {"interactive": True}}}
+
+    def configure(self, base):
+        models = "".join(
+            f'[model.{name}]\nmodel = "{name}"\nbase_url = "{base}/v1"\napi_key = "fake"\ncontext_window = 200000\napi_backend = "messages"\n' for name in ("fake-model", "other-model"))
+        self.write_home(".grok/config.toml", f'[cli]\nauto_update = false\n[ui]\npermission_mode = "ask"\n' + (f'[models]\ndefault = "fake-model"\n{models}' if self.signed_in else ""))
+
+    def in_terminal(self, beside):
+        with open(self.home / ".grok/config.toml", "a") as config:
+            config.write(toml_server(beside))
+
+
+class Omp(Acp):
+    name, flags = "omp", ("acp",)
+
+    def configure(self, base):
+        self.write_home(".omp/agent/config.yml", "startup:\n  setupWizard: false\ncompaction:\n  keepRecentTokens: 1\ntools:\n  approvalMode: always-ask\n" + ("defaultProvider: fake\ndefaultModel: fake-model\n" if self.signed_in else ""))
+        if self.signed_in:
+            models = "".join(f"      - id: {name}\n        input: [text, image]\n" for name in ("fake-model", "other-model"))
+            self.write_home(".omp/agent/models.yml", f"providers:\n  fake:\n    baseUrl: {base}\n    api: anthropic-messages\n    apiKey: fake\n    models:\n{models}")
+
+    def in_terminal(self, beside):
+        self.write_home(".omp/agent/mcp.json", json.dumps({"mcpServers": {"beside": beside}}))
+
+
+class Antigravity(Acp):
+    """With a key for the Gemini API instead of an account, and that API's address, both of which its documentation has."""
+    name, flags = "agy", ("acp",)
+
+    def configure(self, base):
+        self.base = base
+        if self.signed_in:
+            self.write_home(".gemini/antigravity-cli/settings.json", '{"modelProvider": "gemini"}')
+
+    def environment(self):
+        return {**super().environment(), **({"GEMINI_API_KEY": "fake", "GOOGLE_GEMINI_BASE_URL": self.base} if self.signed_in else {})}
+
+    def in_terminal(self, beside):
+        """What it asks at its first start there is answered."""
+        self.write_home(".gemini/antigravity-cli/settings.json", json.dumps({"modelProvider": "gemini", "trustedWorkspaces": [str(self.work)]}))
+        self.write_home(".gemini/antigravity-cli/cache/onboarding.json", '{"consumerOnboardingComplete": true, "onboardingComplete": true}')
+        self.write_home(".gemini/config/mcp_config.json", json.dumps({"mcpServers": {"beside": beside}}))
+
+
+CLIS = {cli.name: cli for cli in (Claude, Codex, OpenCode, Grok, Omp, Antigravity)}
 
 
 def simple(cli):
@@ -737,8 +955,182 @@ BOTH = {
     "failed-overloaded": failed, "failed-quota": failed_quota, "signed-out": signed_out,
     "settings": settings, "commands": commands, "resume": resume, "gone": gone, "cut": cut, "clear": clear,
 }
-SCENARIOS = {"claude": BOTH, "codex": {**BOTH, "held": held, "permission-decline": permission_decline, "permission-rule": permission_rule, "edit-permission": edit_permission, "question-message": simple, "review": review, "modes": modes, "trust": trust}}
 
+
+def acp_question(cli):
+    """Answered by choice and by several, in a form if the Agent sends one."""
+    cli.open()
+    cli.ask()
+    request = cli.asked()
+    if request["method"] == "elicitation/create":
+        fields = request["params"]["requestedSchema"]["properties"]
+        named = {option["title"]: (name, option["const"]) for name, field in fields.items() for option in field.get("oneOf") or field.get("items", {}).get("anyOf", [])}
+        (colour, blue), (sizes, small), (_, large) = named["Blue"], named["Small"], named["Large"]
+        cli.respond(request, action="accept", content={colour: blue, sizes: [small, large]})
+    else:  # Grok's own request.
+        cli.respond(request, outcome="accepted", answers={"Which colour?": ["Blue"], "Which sizes?": ["Small", "Large"]})
+    cli.idle()
+
+
+def acp_busy(cli):
+    """A second message while the Agent works: each Agent does something else with it, which is why Condr waits."""
+    cli.open()
+    cli.ask()
+    cli.running()
+    first = cli.waiting
+    second = cli.tell("session/prompt", sessionId=cli.session, prompt=[{"type": "text", "text": "Also say hi."}])
+    left = {first, second}
+    while left:
+        left.discard(cli.until(lambda frame: frame.get("id") in left and "method" not in frame)["id"])
+    cli.waiting = None
+    cli.settle(2)
+
+
+def acp_queued(cli):
+    cli.open()
+    cli.ask("scenario short")
+    cli.idle()
+    cli.ask("scenario short")
+    cli.idle()
+
+
+def acp_interrupt_permission(cli):
+    cli.open()
+    cli.ask()
+    request = cli.asked()
+    cli.interrupt()
+    cli.respond(request, outcome={"outcome": "cancelled"})
+    cli.idle()
+
+
+def acp_settings(cli):
+    """Model, effort and mode, each in the way the Agent offers it."""
+    cli.open()
+    offered = cli.opened.get("configOptions", [])
+    for ident in [option["id"] for option in offered]:
+        option = next(option for option in offered if option["id"] == ident)
+        others = [value["value"] for value in option["options"] if value["value"] != option["currentValue"] and "opencode/" not in value["value"]]
+        if others:  # Another model offers other efforts.
+            offered = cli.call("session/set_config_option", sessionId=cli.session, configId=ident, value=others[-1])["configOptions"]
+    cli.ask("scenario short")
+    cli.idle()
+
+
+def acp_compact(cli):
+    cli.open()
+    cli.ask("scenario short")
+    cli.idle()
+    cli.ask("/compact")
+    cli.idle()
+    cli.ask("scenario short")
+    cli.idle()
+
+
+def acp_clear(cli):
+    cli.open()
+    cli.ask("scenario short")
+    cli.idle()
+    cli.session = cli.call("session/new", cwd=str(cli.work), mcpServers=[])["sessionId"]
+    cli.ask("scenario short")
+    cli.idle()
+
+
+def acp_gone(cli):
+    """A conversation the Agent does not have."""
+    cli.open()
+    ident, cli.session = cli.session[:-6] + "abcdef", None
+    for method in ("session/load", "session/resume"):
+        assert "error" in cli.request(method, sessionId=ident, cwd=str(cli.work), mcpServers=[])
+
+
+def acp_signed_out(cli):
+    cli.signed_in = False
+    shutil.rmtree(cli.home)
+    cli.home.mkdir()
+    cli.prepare()
+    cli.connect()
+    if "result" in (answer := cli.request("session/new", cwd=str(cli.work), mcpServers=[])):
+        cli.session = answer["result"]["sessionId"]
+        cli.ask("scenario short")
+        cli.idle()
+
+
+def acp_background(cli):
+    """Work that goes on after the request has returned."""
+    cli.open()
+    cli.ask()
+    cli.idle(cli.allow, 6)
+
+
+def acp_commands(cli):
+    cli.write_home(".agents/skills/condr-test/SKILL.md", SKILL)
+    cli.open()
+    cli.ask("/condr-test scenario short")
+    cli.idle()
+
+
+def acp_file(cli):
+    """A file and a folder the message names."""
+    (cli.work / "a note.txt").write_text("one\n")
+    (cli.work / "notes").mkdir()
+    cli.open()
+    links = [{"type": "resource_link", "name": name, "uri": (cli.work / name).as_uri()} for name in ("a note.txt", "notes")]
+    cli.waiting = cli.tell("session/prompt", sessionId=cli.session, prompt=[*links, {"type": "text", "text": "scenario short"}])
+    cli.idle()
+    assert "a note.txt" in json.dumps(cli.model.requests[-1]), "the model never heard of the file"
+
+
+def acp_plan(cli):
+    """A plan sent back with a comment, then approved: Grok's in a request of its own, Oh My Pi's in a form."""
+    cli.open()
+    if cli.name == "omp":
+        cli.call("session/set_config_option", sessionId=cli.session, configId="mode", value="plan")
+    cli.ask()
+    for approved in (False, True):
+        request = cli.asked()
+        if request["method"] == "elicitation/create":
+            values = request["params"]["requestedSchema"]["properties"]["value"]["enum"]
+            cli.respond(request, action="accept", content={"value": values[not approved]})
+        else:
+            cli.respond(request, **({"outcome": "approved"} if approved else {"outcome": "cancelled", "feedback": "Add a check."}))
+    cli.idle(cli.allow)
+
+
+def acp_trust(cli):
+    """A folder that brings an MCP server and was never trusted: asked once, and not by the next process."""
+    (cli.work / ".mcp.json").write_text('{"mcpServers": {}}')
+    cli.connect()
+    opening = cli.tell("session/new", cwd=str(cli.work), mcpServers=[])
+    waits = {"session/new", "_x.ai/folder_trust/request"}
+    while waits:
+        frame = cli.until(lambda frame: frame.get("method") in waits or frame.get("id") == opening and "method" not in frame)
+        if "method" in frame:
+            cli.respond(frame, outcome="trust")
+        else:
+            cli.session = frame["result"]["sessionId"]
+        waits.discard(frame.get("method", "session/new"))
+    cli.ask("scenario short")
+    cli.idle()
+    cli.stop(terminate=True)
+    cli.open(resume=True)
+
+
+ACP = {
+    "answer": simple, "thinking": simple, "edit": simple, "command": simple, "image": image, "file": acp_file, "question": acp_question, "todo": simple,
+    "permission-allow": simple, "permission-deny": permission_deny, "permission-always": permission_always,
+    "interrupt-answer": interrupt_answer, "interrupt-command": interrupt_command, "interrupt-permission": acp_interrupt_permission,
+    "busy": acp_busy, "queued": acp_queued, "subagent": simple, "subagent-background": acp_background, "compact": acp_compact, "failed-quota": failed,
+    "settings": acp_settings, "commands": acp_commands, "resume": resume, "gone": acp_gone, "cut": cut, "clear": acp_clear,
+}
+SCENARIOS = {
+    "claude": BOTH,
+    "codex": {**BOTH, "held": held, "permission-decline": permission_decline, "permission-rule": permission_rule, "edit-permission": edit_permission, "question-message": simple, "review": review, "modes": modes, "trust": trust},
+    "opencode": ACP,  # It has models of its own, so it runs signed out too.
+    "grok": {**ACP, "plan": acp_plan, "signed-out": acp_signed_out, "trust": acp_trust},
+    "omp": {**ACP, "plan": acp_plan, "signed-out": acp_signed_out},
+    # It offers no "always".
+    "agy": {**{name: play for name, play in ACP.items() if name not in ("permission-always", "failed-quota")}, "failed-key": failed, "signed-out": acp_signed_out},
+}
 
 
 def kind(name, line):
@@ -757,6 +1149,12 @@ def kind(name, line):
         if frame["type"] in ("assistant", "user") and isinstance(frame["message"]["content"], list):
             parts += [block["type"] + (" error" if block.get("is_error") else "") for block in frame["message"]["content"]]
         parts += [frame.get("attachment", {}).get("type")]  # Only in the record.
+    elif name != "codex":
+        update = (frame.get("params") or {}).get("update") or {}
+        # Whether a call waits or runs when it is first told of comes with the machine's speed.
+        status = None if update.get("status") in ("pending", "in_progress") and update["sessionUpdate"] == "tool_call" else update.get("status")
+        parts = [frame.get("method") or ("error" if "error" in frame else "result"), update.get("sessionUpdate"), status]
+        parts += [(frame.get("result") or {}).get("stopReason")]
     else:
         parts = [frame.get("method") or ("error" if "error" in frame else "result")]
         params = frame.get("params") or {}
@@ -767,23 +1165,35 @@ def kind(name, line):
 
 
 # Kinds that come or stay away with the machine's speed, and what the record holds that no one reads.
-VOLATILE = re.compile("system thinking_tokens|system task_progress|item/commandExecution/outputDelta|remoteControl/|mcpServer/|attachment (?!queued_command)")
+VOLATILE = re.compile("system thinking_tokens|system task_progress|item/commandExecution/outputDelta|remoteControl/|mcpServer/|attachment (?!queued_command)|_|.* tool_call_update (pending|in_progress)")
 # Kinds that must come, wherever they fall among the others: streamed text and bookkeeping.
-UNORDERED = re.compile("stream_event|command_lifecycle|rate_limit_event|result$|item/.*(Delta|delta)|thread/(tokenUsage|settings|readState|started|goal/cleared)|account/|serverRequest/")
+UNORDERED = re.compile("stream_event|command_lifecycle|rate_limit_event|result$|item/.*(Delta|delta)|thread/(tokenUsage|settings|readState|started|goal/cleared)|account/|serverRequest/|session/update (.*_chunk|usage_update|session_info_update|available_commands_update|config_option_update)")
+
+
+def told_apart(log):
+    """A quick ACP call may be over when it is first told of: its start and its end, then."""
+    for line in log:
+        update = ((line.get("frame") or {}).get("params") or {}).get("update") or {}
+        if line.get("to") == "condr" and update.get("sessionUpdate") == "tool_call" and update.get("status") in ("completed", "failed"):
+            for told in ({"sessionUpdate": "tool_call", "status": "pending"}, {"sessionUpdate": "tool_call_update"}):
+                yield {**line, "frame": {**line["frame"], "params": {**line["frame"]["params"], "update": {**update, **told}}}}
+        else:
+            yield line
 
 
 def shape(name, log):
     """The order of the kinds in each conversation, one's subagents apart, and each kind's fields.
     Ids are random, so the conversations are sorted by what is in them."""
     order, fields = {}, {}
-    for line in log:
+    for line in told_apart(log):
         what = kind(name, line)
         if line.get("to") != "condr" or VOLATILE.match(what):
             continue
         fields.setdefault(what, set()).update(paths(line["frame"]))
         frame = line["frame"]
-        lane = frame.get("agent_id") or frame.get("sessionId") if name == "claude" else (frame.get("params") or {}).get("threadId")
-        if name == "codex" and not lane:
+        params = frame.get("params") or {}
+        lane = frame.get("agent_id") or frame.get("sessionId") if name == "claude" else params.get("threadId") or params.get("sessionId")
+        if name != "claude" and not lane:
             continue  # It is about no conversation, like a warning about the machine.
         lanes = order.setdefault(lane, [])
         if not UNORDERED.match(what) and lanes[-1:] != [what]:
@@ -795,6 +1205,8 @@ def paths(value, path=""):
     """Every field's path; names that are data, like a model's or a question's, are `*`."""
     if isinstance(value, dict):
         for key, inner in value.items():
+            if key in ("trace", "progress", "updateParams"):
+                continue  # Oh My Pi's and Grok's own, which change with the machine's speed.
             here = f"{path}.{key if re.fullmatch('[A-Za-z_][A-Za-z_0-9]*', key) else '*'}"
             yield here
             yield from paths(inner, here)
@@ -830,6 +1242,8 @@ def check(cli, log, record):
 
     def kept(lines):  # What Condr reads of Claude's file, and every answer of Codex's.
         read_types = ("user", "assistant", "system", "attachment")
+        lines = [part for line in lines for part in (*line.pop("updates", ()), line)]  # The commands come when they are ready.
+        lines = [line for line in lines if "availableCommands" not in ((line.get("params") or {}).get("update") or {})]
         return [{"to": "condr", "frame": line} for line in lines if line.get("type") in read_types or "method" in line]
 
     directory = RECORDINGS / cli.name
@@ -840,7 +1254,7 @@ def check(cli, log, record):
 
 
 # Lists of the CLI's own of which a few entries are enough.
-LISTS = {"commands", "models", "agents", "slash_commands", "skills", "plugins", "tools", "addedNames", "addedLines", "addedTypes"}
+LISTS = {"commands", "models", "agents", "slash_commands", "skills", "plugins", "tools", "addedNames", "addedLines", "addedTypes", "availableCommands", "availableModels", "options"}
 
 
 def trim(value, text=4000, key=None, lists=LISTS):
@@ -851,11 +1265,18 @@ def trim(value, text=4000, key=None, lists=LISTS):
         return {name: trim(inner, 300 if name in ("description", "developer_instructions") else text, name, lists) for name, inner in value.items()}
     if isinstance(value, list):
         if key in lists and len(value) > 4:
-            value = value[:3] + [entry for entry in value[3:] if "condr-" in json.dumps(entry)]
+            value = value[:3] + [entry for entry in value[3:] if re.search('condr-|fake-model|other-model|gemini-3.1-pro"|"default"|"name": "compact"', json.dumps(entry))]
         return [trim(inner, text, key, lists) for inner in value]
     if isinstance(value, str) and len(value) > text:
         return f"{value[:text]}… [{len(value) - text} more characters]"
     return value
+
+
+def unread(line):
+    """What Grok Build tells of its own start, of its other conversations and of a tool's arguments piece by piece."""
+    frame = line.get("frame") or {}
+    update = (frame.get("params") or {}).get("update") or {}
+    return frame.get("method") in ("_x.ai/session/setup", "_x.ai/sessions/changed", "_x.ai/mcp/servers_updated") or update.get("sessionUpdate") == "tool_call_delta_chunk"
 
 
 def trim_log(line):
@@ -875,7 +1296,8 @@ def anonymous(cli, value):
     """Takes this machine and this moment out: paths, ids, names and times become stable ones.
     An id keeps its form and ends in `c0de` and a number, so that a replay can find it."""
     text = json.dumps(value)
-    for path, name in ((str(cli.root), "/condr-chat"), (re.sub("[^A-Za-z0-9]", "-", str(cli.root)), "-condr-chat")):
+    root = str(cli.root)
+    for path, name in ((root, "/condr-chat"), (re.sub("[^A-Za-z0-9]", "-", root), "-condr-chat"), (urllib.parse.quote(root, safe=""), "%2Fcondr-chat"), (root[1:], "condr-chat"), (re.sub("[/_]", "-", root[1:]), "condr-chat"), (root[1:].replace("/", "-"), "condr-chat")):
         text = text.replace(json.dumps(path)[1:-1], name)
     text = text.replace(platform.node(), "host")
     text = re.sub(r"127\.0\.0\.1:\d+", "127.0.0.1:4000", text)
@@ -889,13 +1311,15 @@ def anonymous(cli, value):
         return f"c0de{numbers.setdefault(match.group(0).strip('_@'), len(numbers) + 1):08}"
 
     uuid_form = r"[0-9a-f]{8}-[0-9a-f]{4}-([0-9a-f])[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}"
-    text = re.sub(rf"{uuid_form}|(?<=_)[0-9a-f]{{32}}|_@[^@]+@", lambda match: (f"00000000-0000-{match.group(1)}000-8000-" if match.group(1) else "") + number(match), text)
+    text = re.sub(rf"{uuid_form}|(?<=_)[0-9a-f]{{32}}|(?<=[a-z]{{3}}_)[0-9a-f]{{12}}[0-9A-Za-z]{{14}}|_@[^@]+@", lambda match: (f"00000000-0000-{match.group(1)}000-8000-" if match.group(1) else "") + number(match), text)
 
     begun = datetime.datetime.fromtimestamp(cli.begun, datetime.UTC)
     base = datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC)
     text = re.sub(
-        r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+Z",
-        lambda match: (base + (datetime.datetime.fromisoformat(match.group(0)) - begun)).isoformat(timespec="milliseconds").replace("+00:00", "Z"), text)
+        r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?)(Z|\+00:00)",
+        lambda match: (base + (datetime.datetime.fromisoformat(match.group(1) + "+00:00") - begun)).isoformat(timespec="milliseconds").replace("+00:00", match.group(2)), text)
+    text = re.sub(r"\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z", "2026-01-01T00-00-00-000Z", text)
+    text = re.sub(r'("nextCursor": ")ey[^"]+', r"\1next", text)  # OpenCode's holds the path.
     # Seconds and milliseconds since 1970, of the hours around this moment.
     now, zero = cli.begun, base.timestamp()
     for unit, digits in ((1, 10), (1000, 13)):
@@ -910,7 +1334,7 @@ def save(cli, log, record):
     kept = directory / f"{cli.scenario}.record"
     shutil.rmtree(kept, ignore_errors=True)
     log, record = anonymous(cli, [log, record])
-    files = {f"{cli.scenario}.jsonl": [trim_log(line) for line in log]}
+    files = {f"{cli.scenario}.jsonl": [trim_log(line) for line in log if not unread(line)]}
     files |= {f"{cli.scenario}.record/{name}": [trim_record(line) for line in lines] for name, lines in record.items()}
     for name, lines in files.items():
         path = directory / name
@@ -921,19 +1345,11 @@ def save(cli, log, record):
 
 def switch(name, model):
     """The list a CLI passes before its spec says `switches`, as a person meets it: hooks installed, a real terminal."""
-    cli = {"claude": Claude, "codex": Codex}[name](model, "short")
+    cli = CLIS[name](model, "short")
     try:
-        (cli.root / "beside.py").write_text(MCP)
-        beside = {"command": sys.executable, "args": [str(cli.root / "beside.py")]}
-        if name == "claude":
-            (cli.config / "settings.json").unlink()
-            settings = json.loads((cli.config / ".claude.json").read_text())
-            (cli.config / ".claude.json").write_text(json.dumps(settings | {"mcpServers": {"beside": beside}}))
-        else:
-            with open(cli.config / "config.toml", "a") as config:
-                config.write(f"[mcp_servers.beside]\ncommand = {json.dumps(beside['command'])}\nargs = {json.dumps(beside['args'])}\n")
-        # In a terminal Claude clones its plugins from GitHub over SSH, which no proxy stops.
-        environment = cli.environment() | {"CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1", "GIT_ALLOW_PROTOCOL": "file"}
+        (cli.home / "beside.py").write_text(MCP)
+        cli.in_terminal({"command": sys.executable, "args": [str(cli.home / "beside.py")]})
+        environment = cli.environment()
         for condrs in ("PATH", "CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS", "CLAUDE_AGENT_SDK_CLIENT_APP"):
             environment.pop(condrs, None)
         shutil.which(name) or sys.exit(f"no {name} on PATH")
@@ -977,7 +1393,7 @@ def main():
         for scenario, play in SCENARIOS[name].items():
             if chosen and scenario not in chosen:
                 continue
-            cli = {"claude": Claude, "codex": Codex}[name](model, scenario)
+            cli = CLIS[name](model, scenario)
             try:
                 play(cli)
                 if cli.process:

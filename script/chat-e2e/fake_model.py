@@ -1,5 +1,5 @@
-"""A model that costs nothing: Anthropic's Messages stream and OpenAI's Responses stream on
-one local port, for the real `claude` and `codex` to talk to. What it answers is scripted by
+"""A model that costs nothing: Anthropic's Messages stream, OpenAI's Responses stream and the
+Gemini API's on one local port, for the real CLIs to talk to. What it answers is scripted by
 the last `scenario <name>` in the prompt; each tool result moves the script one step on.
 It is also the CLIs' HTTP proxy, and refuses every tunnel, so that nothing leaves the machine.
 """
@@ -153,6 +153,95 @@ CODEX = {
         [say("One of two is done.")],
     ],
 }
+
+
+def acp(shell, write, edit, ask, todo, subagent, waits, background):
+    """The scripts of the Agents on ACP, which differ in the names of their tools."""
+    def command(line):
+        return shell(line, "Run " + line.split()[0])
+    return {
+        **BOTH,
+        "edit": [[say("I will write the note."), write("note.txt", "one\ntwo\n")], [edit("note.txt", "two", "three")], [say("Edited `note.txt`.")]],
+        "command": [[command("echo out")], [command("ls missing")], [say("The second one failed.")]],
+        "permission-allow": [[command("git init -q allowed")], [say("Created.")]],
+        "permission-deny": [[command("git init -q denied")], [say("Then I leave it.")]],
+        "permission-always": [[command("git init -q always")], [command("git init -q always")], [say("Created twice.")]],
+        "interrupt-permission": [[command("git init -q never")], [say("Created.")]],
+        "interrupt-command": [[command("sleep 60")], [say("Waited.")]],
+        "cut": [[command("sleep 59.7")], [say("Waited.")]],
+        "busy": [[command("sleep 3")], [say("The first is done.")]],
+        "question": [[ask([("Which colour?", "Colour", False, [("Red", "Warm"), ("Blue", "Cool")]), ("Which sizes?", "Sizes", True, [("Small", "S"), ("Large", "L")])])], [say("Noted.")]],
+        "todo": [
+            [todo([("First step", "in_progress"), ("Second step", "pending")])],
+            [todo([("First step", "completed"), ("Second step", "in_progress")])],
+            [say("One of two is done.")],
+        ],
+        "subagent": [[subagent("Say hello", "scenario subagent-work", waits)], [say("The subagent is back.")]],
+        "subagent-background": [[subagent("Say hello", "scenario subagent-work", background)], [say("It works in the background.")], [say("The background subagent is back.")]],
+        "subagent-work": [[say("I look around."), command("echo from-subagent")], [think("Nearly there."), say("The subagent's report.")]],
+    }
+
+
+def options(pairs):
+    return [{"label": label, "description": description} for label, description in pairs]
+
+
+def form(question, name, several, pairs):
+    kind = "checkbox" if several else "radio"
+    choices = "".join(f'<label><input type="{kind}" name="{name}" value="{label}">{label}</label>' for label, _ in pairs)
+    return f"<fieldset><legend>{question}</legend>{choices}</fieldset>"
+
+
+ACP = {
+    "opencode": acp(
+        shell=lambda command, description: tool("shell", command=command),
+        write=lambda path, content: tool("write", path=path, content=content),
+        edit=lambda path, old, new: tool("edit", path=path, oldString=old, newString=new),
+        ask=lambda questions: tool("question", questions=[{"question": text, "header": header, "multiple": several, "options": options(pairs)} for text, header, several, pairs in questions]),
+        todo=lambda steps: tool("todowrite", todos=[{"content": text, "status": status, "priority": "medium"} for text, status in steps]),
+        subagent=lambda title, prompt, how: tool("subagent", agent="general", description=title, prompt=prompt, **how),
+        waits={}, background={"background": True},
+    ),
+    "grok": acp(
+        shell=lambda command, description: tool("run_terminal_command", command=command, description=description),
+        write=lambda path, content: tool("write", file_path=f"@CWD@/{path}", content=content),
+        edit=lambda path, old, new: tool("search_replace", file_path=f"@CWD@/{path}", old_string=old, new_string=new),
+        ask=lambda questions: tool("ask_user_question", questions=[{"question": text, "multi_select": several, "options": options(pairs)} for text, _, several, pairs in questions]),
+        todo=lambda steps: tool("todo_write", merge=False, todos=[{"id": text.split()[0].lower(), "content": text, "status": status} for text, status in steps]),
+        subagent=lambda title, prompt, how: tool("spawn_subagent", description=title, prompt=prompt, **how),
+        waits={"background": False}, background={"background": True},
+    ),
+    "omp": acp(
+        shell=lambda command, description: tool("_bash", command=command),
+        write=lambda path, content: tool("_write", path=path, content=content),
+        edit=lambda path, old, new: tool("_edit", input=f"@@:open {path}\n@@:find\n{old}\n@@:rep\n{new}\n"),
+        ask=lambda questions: tool("_ask", html="<form>" + "".join(form(*question) for question in questions) + "</form>"),
+        todo=lambda steps: tool("_todo", op="init", list=[{"phase": "Work", "items": [text for text, _ in steps]}]) if steps[0][1] == "in_progress" else tool("_todo", op="done", task=steps[0][0]),
+        subagent=lambda title, prompt, how: tool("_task", context=title, tasks=[{"task": prompt, "solutionSpace": "one answer", "name": "SayHello"}]),
+        waits={}, background={},
+    ),
+    "agy": acp(
+        shell=lambda command, description: tool("run_command", CommandLine=command, toolSummary=description, WaitMsBeforeAsync=10000),
+        write=lambda path, content: tool("write_file", Path=f"@CWD@/{path}", Content=content),
+        edit=lambda path, old, new: tool("edit_file", Path=f"@CWD@/{path}", Target=old, Replacement=new),
+        ask=lambda questions: tool("ask_question", questions=[{"question": text, "is_multi_select": several, "options": [label for label, _ in pairs]} for text, _, several, pairs in questions]),
+        todo=lambda steps: tool("update_steps", steps=[{"title": text, "status": status.replace("completed", "done")} for text, status in steps]),
+        subagent=lambda title, prompt, how: tool("invoke_subagent", TypeName="self", Role=title, Prompt=prompt),
+        waits={}, background={},
+    ),
+}
+ACP["omp"]["subagent"].insert(1, [tool("_wait")])
+ACP["grok"]["plan"] = [[tool("enter_plan_mode")], [tool("write", file_path="@PLAN@", content=PLAN)], [tool("exit_plan_mode")], [tool("exit_plan_mode")], [say("Starting on the plan.")]]
+ACP["omp"]["plan"] = [[tool("_write", path="local://note-plan.md", content=PLAN)], [tool("_bash", command="propose note")], [tool("_bash", command="propose note")], [say("Starting on the plan.")]]
+OPENCODE_1 = acp(
+    shell=lambda command, description: tool("bash", command=command),
+    write=lambda path, content: tool("write", filePath=f"@CWD@/{path}", content=content),
+    edit=lambda path, old, new: tool("edit", filePath=f"@CWD@/{path}", oldString=old, newString=new),
+    ask=lambda _: say("It has no tool to ask with."),
+    todo=lambda steps: tool("todowrite", todos=[{"content": text, "status": status, "priority": "medium"} for text, status in steps]),
+    subagent=lambda title, prompt, how: tool("task", subagent_type="general", description=title, prompt=prompt),
+    waits={}, background={},
+)
 # Refused before any stream: HTTP status, body and headers.
 RESET = int(time.time()) + 3600
 CLAUDE_FAILS = {
@@ -171,6 +260,8 @@ CODEX_FAILS = {
     "failed-overloaded": (503, {"error": {"code": "server_is_overloaded", "message": "The server is overloaded."}}, {}),
     "failed-quota": (429, {"error": {"type": "usage_limit_reached", "message": "The usage limit has been reached", "plan_type": "plus", "resets_at": RESET}}, {}),
 }
+# Antigravity tries again for two and a half minutes after a 429 or a 503.
+GEMINI_FAILS = {"failed-key": (400, {"error": {"code": 400, "message": "API key not valid.", "status": "INVALID_ARGUMENT"}}, {})}
 
 
 def scripted(messages, results):
@@ -191,8 +282,15 @@ def claude_messages(request):
         for block in [{"type": "text", "text": content}] if isinstance(content, str) else content:
             if message["role"] == "user" and block["type"] in ("text", "tool_result"):
                 # Work that comes back by itself is the next step too.
-                back = "<task-notification>" in block.get("text", "")
+                back = re.search("<task-notification>|<background-result", block.get("text", ""))
                 yield block.get("text", ""), back or block["type"] == "tool_result"
+
+
+def gemini_messages(request):
+    for content in request["contents"]:
+        for part in content.get("parts", []):
+            if "functionResponse" in part or content.get("role") != "model":
+                yield part.get("text", ""), "functionResponse" in part
 
 
 def codex_messages(request):
@@ -203,7 +301,8 @@ def codex_messages(request):
         elif item.get("type", "").endswith("call_output"):
             yield "", True
         elif item.get("role") == "user" or item.get("type") == "agent_message":
-            for block in item["content"]:
+            content = item["content"]
+            for block in [{"text": content}] if isinstance(content, str) else content:
                 text = block.get("text") or block.get("encrypted_content") or ""
                 # Codex goes on with a goal by itself: the next step, but for the first time.
                 yield text, 'source="goal"' in text and before != "goal_objective"
@@ -221,8 +320,11 @@ class Model(BaseHTTPRequestHandler):
         self.send_response(status)
         for key, value in {"content-type": "application/json", "content-length": str(len(data)), **headers}.items():
             self.send_header(key, value)
-        self.end_headers()
-        self.wfile.write(data)
+        try:
+            self.end_headers()
+            self.wfile.write(data)
+        except OSError:
+            self.close_connection = True  # Some hang up as soon as they are refused.
 
     def do_CONNECT(self):
         self.server.refused.append(self.path)
@@ -243,7 +345,14 @@ class Model(BaseHTTPRequestHandler):
         if "count_tokens" in self.path:
             self.answer(200, {"input_tokens": 100})
         elif "/v1/messages" in self.path:
-            self.reply(body, list(claude_messages(body)), CLAUDE, CLAUDE_FAILS, self.claude)
+            scripts = ACP.get(self.path.split("/")[1], CLAUDE)  # `/v1/messages` is Claude's.
+            if scripts is ACP["opencode"] and any(tool["name"] == "bash" for tool in body.get("tools") or []):
+                scripts = OPENCODE_1
+            self.reply(body, list(claude_messages(body)), scripts, CLAUDE_FAILS, self.claude)
+        elif "/models/" in self.path:  # The Gemini API, whose tools are one list or several.
+            body["model"] = self.path.split("/models/")[1].split(":")[0]
+            body["tools"] = [tool for group in body.get("tools") or [] for tool in group.get("functionDeclarations", [])]
+            self.reply(body, list(gemini_messages(body)), ACP["agy"], GEMINI_FAILS, self.gemini)
         elif self.path.endswith("/responses"):
             self.reply(body, list(codex_messages(body)), CODEX, CODEX_FAILS, self.codex)
         else:
@@ -256,11 +365,16 @@ class Model(BaseHTTPRequestHandler):
         script = scripts.get(name, BOTH["short"])
         blocks = script[step] if step < len(script) else [say("Nothing more to do.")]
         last = messages[-1][0] if messages else ""
+        if scripts is not CLAUDE and scripts is not CODEX and len(body.get("tools") or []) < 2:
+            blocks = [say("A short title")]
         if "summary of the conversation" in last or "CONTEXT CHECKPOINT COMPACTION" in last:
-            blocks = [say(SUMMARY)]
+            # Grok refuses a short one.
+            blocks = [say(SUMMARY.replace("</summary>", " Nothing else was asked." * 40 + "</summary>") if scripts is ACP["grok"] else SUMMARY)]
+        elif "## Objective" in last:  # OpenCode's own headings.
+            blocks = [say("## Objective\n- Answer shortly\n\n## Work State\n### Completed\n- One answer\n")]
         whole = json.dumps(body)
-        cwd = re.search(r"(?:working directory: |<cwd>)((?:[^<\\]|\\\\)+)", whole)
-        plan = re.findall(r"((?:/|[A-Z]:)[^\s\"`]*?plans[/\\]+[\w-]+\.md)", whole)
+        cwd = re.search(r"(?:[Ww]orking [Dd]irectory: |<cwd>)((?:[^<\\]|\\\\)+)", whole)
+        plan = re.findall(r"((?:/|[A-Z]:)[^\s\"`]*?(?:plans[/\\]+[\w-]+|[/\\]plan)\.md)", whole)
         text = json.dumps(blocks).replace("@CWD@", cwd.group(1).strip() if cwd else ".").replace("@PLAN@", plan[-1] if plan else "plan.md")
         self.send_response(200)
         self.send_header("content-type", "text/event-stream")
@@ -301,6 +415,18 @@ class Model(BaseHTTPRequestHandler):
             self.event("content_block_stop", index=index)
         self.event("message_delta", delta={"stop_reason": "tool_use" if "tool" in blocks[-1] else "end_turn", "stop_sequence": None}, usage={"output_tokens": 50})
         self.event("message_stop")
+
+    def gemini(self, _body, blocks):
+        def part(**part):
+            self.wfile.write(f"data: {json.dumps({'candidates': [{'content': {'role': 'model', 'parts': [part]}, 'index': 0}], 'modelVersion': 'fake-model'})}\n\n".encode())
+            self.wfile.flush()
+        for block in blocks:
+            if "tool" in block:
+                part(functionCall={"id": uuid.uuid4().hex[:8], "name": block["tool"], "args": block["input"]}, thoughtSignature="ZmFrZQ==")
+            for piece in self.pieces(block.get("say") or block.get("think") or ""):
+                part(text=piece, **({"thought": True} if "think" in block else {}))
+        usage = {"promptTokenCount": 1000, "cachedContentTokenCount": 400, "candidatesTokenCount": 50, "totalTokenCount": 1050}
+        self.wfile.write(f"data: {json.dumps({'candidates': [{'content': {'role': 'model', 'parts': [{'text': ''}]}, 'finishReason': 'STOP', 'index': 0}], 'usageMetadata': usage, 'modelVersion': 'fake-model'})}\n\n".encode())
 
     def codex(self, _body, blocks):
         response = f"resp_{uuid.uuid4().hex}"

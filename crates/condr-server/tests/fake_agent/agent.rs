@@ -1,12 +1,13 @@
 //! The conversation: which recording it follows, and from where.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 
 use serde_json::{Value, json};
 
+use crate::acp::{self, Sessions};
 use crate::claude::{self, Record, Running};
 use crate::codex::{self, Threads};
 use crate::replay::{Fill, Recording, What, now};
@@ -39,13 +40,18 @@ pub struct Agent {
     gone: bool,
     running: Option<Running>,
     threads: Threads,
+    sessions: Sessions,
+    /// The settings made over ACP.
+    settings: BTreeMap<String, Value>,
     /// The notifications Condr does not want.
     unwanted: Value,
     play: Option<Play>,
     busy: bool,
     /// The id of the request it waits for an answer to.
     asked: Option<Value>,
-    /// How many requests Codex has made, which is the next one's id.
+    /// The id of the message over ACP that has no answer yet.
+    prompted: Option<Value>,
+    /// How many requests it has made over JSON-RPC, which is the next one's id.
     requests: u64,
     /// What went each way since the last message, by its shape.
     turn: Vec<(String, Value)>,
@@ -59,7 +65,7 @@ struct Play {
     next: usize,
     fill: Fill,
     record: Option<Record>,
-    /// JSON-RPC ids, by the recorded one: of what Condr asked, and of what Codex asks.
+    /// JSON-RPC ids, by the recorded one: of what Condr asked, and of what the CLI asks.
     calls: HashMap<String, Value>,
     requests: HashMap<String, Value>,
     /// Whatever the answer is, the recording goes on.
@@ -68,11 +74,7 @@ struct Play {
 
 impl Agent {
     pub fn new(cli: Cli, version: &'static str, misbehaves: Vec<String>, args: &[String]) -> Self {
-        let variable = if cli == Cli::Claude {
-            "CLAUDE_CONFIG_DIR"
-        } else {
-            "CODEX_HOME"
-        };
+        let variable = cli.home();
         // It writes there, and must not where the person's own conversations are.
         let config =
             std::env::var_os(variable).unwrap_or_else(|| fail(&format!("it needs {variable}")));
@@ -91,6 +93,8 @@ impl Agent {
             gone: false,
             running: None,
             threads: Threads::new(config.clone().into()),
+            sessions: Sessions::new(Path::new(&config).join(cli.name())),
+            settings: BTreeMap::new(),
             unwanted: Value::Null,
             config: config.into(),
             cwd: cwd.to_string_lossy().into_owned(),
@@ -101,6 +105,7 @@ impl Agent {
             play: None,
             busy: false,
             asked: None,
+            prompted: None,
             requests: 0,
             turn: Vec::new(),
             clock: 0,
@@ -134,6 +139,7 @@ impl Agent {
         match self.cli {
             Cli::Claude => !self.gone,
             Cli::Codex => self.threads.has(&self.conversation),
+            _ => unreachable!("one on ACP only plays a Chat"),
         }
     }
 
@@ -171,7 +177,7 @@ impl Agent {
         if self.is("no-handshake") {
             return;
         }
-        let kind = self.cli.kind(frame, self.busy);
+        let mut kind = self.cli.kind(frame, self.busy);
         if kind == "interrupt" && self.is("stubborn") {
             return;
         }
@@ -206,9 +212,38 @@ impl Agent {
                     .unwrap_or(self.cwd.clone());
             }
         }
+        if self.cli.is_on_acp() {
+            let params = &frame["params"];
+            if let Some(id) = params["sessionId"].as_str() {
+                self.conversation = id.to_owned();
+            }
+            match kind.as_str() {
+                "session/list" => return say(&self.sessions.list(frame)),
+                "session/load" | "session/resume" if !self.sessions.has(&self.conversation) => {
+                    return self.follow("gone", &kind, frame);
+                }
+                "session/load" => {
+                    for told in self.sessions.told(&self.conversation) {
+                        say(&told);
+                    }
+                    kind = "session/resume".to_owned();
+                }
+                "session/set_config_option" => {
+                    let setting = params["configId"].as_str().unwrap_or_default();
+                    self.settings
+                        .insert(setting.to_owned(), params["value"].clone());
+                }
+                "message" => {
+                    let prompt = &params["prompt"];
+                    self.sessions.asked(&self.conversation, &self.cwd, prompt);
+                }
+                "trust" => self.sessions.trust(&self.cwd),
+                _ => {}
+            }
+        }
         let answers = match self.cli {
             Cli::Claude => frame["response"].get("request_id"),
-            Cli::Codex => frame.get("id").filter(|_| frame.get("method").is_none()),
+            _ => frame.get("id").filter(|_| frame.get("method").is_none()),
         };
         // An answer that comes too late says nothing to the CLIs either.
         if answers.is_some() && answers != self.asked.as_ref() {
@@ -226,6 +261,15 @@ impl Agent {
             _ if answers.is_some() => self.turn_to(&kind, frame),
             _ => self.aside(&kind, frame),
         }
+    }
+
+    /// Answers a frame as the recording of this name does.
+    fn follow(&mut self, name: &str, kind: &str, frame: &Value) {
+        let recording = self.recording(name);
+        let at = recording.sent(kind, 0);
+        let at = at.unwrap_or_else(|| fail(&format!("no {kind} in the recording {name}")));
+        self.play = Some(self.play_from(recording, at));
+        self.go(at, frame);
     }
 
     /// Where the recording goes on, if this is what it has next.
@@ -313,9 +357,16 @@ impl Agent {
                     ("item/reasoning/summaryTextDelta", "item/hologram/delta"),
                 ]);
             }
+            (Some("unknown-frame"), _) => {
+                let update = json!({ "sessionUpdate": "hologram" });
+                let params = json!({ "sessionId": self.conversation, "update": update });
+                say(&json!({ "jsonrpc": "2.0", "method": "session/update", "params": params }));
+                unknown(&[("agent_thought_chunk", "hologram_chunk")]);
+            }
             (Some("unknown-request"), _) => {
                 unknown(&[
                     ("can_use_tool", "allow_hologram"),
+                    ("session/request_permission", "session/request_hologram"),
                     (
                         "item/commandExecution/requestApproval",
                         "item/hologram/requestApproval",
@@ -402,8 +453,12 @@ impl Agent {
                 let (_, here) = said.remove(pair);
                 learn(&mut play.fill, recorded, &here);
                 if recorded.get("method").is_some() && recorded.get("id").is_some() {
-                    play.requests
-                        .insert(recorded["id"].to_string(), here["id"].clone());
+                    let ids = if shape.starts_with('>') {
+                        &mut play.calls
+                    } else {
+                        &mut play.requests
+                    };
+                    ids.insert(recorded["id"].to_string(), here["id"].clone());
                 }
             }
             if shape == "> message" {
@@ -417,7 +472,9 @@ impl Agent {
     /// Answers what the recording does not have next from the one that has it. Between Turns
     /// that one is followed from there.
     fn aside(&mut self, kind: &str, frame: &Value) {
-        let base = self.is("signed-out").then_some("signed-out");
+        let asks = self.cli == Cli::Grok && !self.sessions.trusts(&self.cwd);
+        let base = (self.is("signed-out").then_some("signed-out"))
+            .or((asks && kind == "initialize").then_some("trust"));
         let mut recordings = base
             .into_iter()
             .chain(OTHERS)
@@ -435,6 +492,11 @@ impl Agent {
                     &format!("fake-agent has no answer to {kind}"),
                 )),
                 Cli::Codex => {}
+                _ if frame.get("id").is_some() => {
+                    let why = format!("fake-agent has no answer to {kind}");
+                    say(&acp::error(frame, &why));
+                }
+                _ => {}
             };
         };
         let mut play = self.play_from(recording, at);
@@ -475,6 +537,10 @@ impl Agent {
         }
         if kind == "message" {
             self.turn.clear();
+            if self.cli.is_on_acp() {
+                self.busy = true;
+                self.prompted = Some(frame["id"].clone());
+            }
         }
         self.turn.push((format!("> {kind}"), frame.clone()));
         if frame.get("method").is_none()
@@ -524,7 +590,7 @@ impl Agent {
                     began["params"]["item"]["startedAtMs"].clone();
             }
             self.clock = crate::replay::at(line.ms) + play.fill.behind;
-            if self.cli == Cli::Codex {
+            if self.cli != Cli::Claude {
                 let id = recorded["id"].to_string();
                 if recorded.get("method").is_none() {
                     frame["id"] = play.calls.get(&id).cloned().unwrap_or_default();
@@ -532,10 +598,26 @@ impl Agent {
                     frame["id"] = play
                         .requests
                         .entry(id)
-                        .or_insert_with(|| self.requests.into())
+                        .or_insert_with(|| match &recorded["id"] {
+                            Value::String(_) => (self.requests + 1).to_string().into(),
+                            _ => self.requests.into(),
+                        })
                         .clone();
                     self.requests += 1;
                 }
+            }
+            if self.cli.is_on_acp() {
+                if let Some(session) = frame["result"]["sessionId"].as_str() {
+                    self.conversation = session.to_owned();
+                }
+                acp::set(&mut frame, &self.settings);
+                self.sessions.keep(&frame);
+                let answers = |id: &mut Value| frame["method"].is_null() && *id == frame["id"];
+                if self.prompted.take_if(answers).is_some() {
+                    self.busy = false;
+                }
+            }
+            if self.cli == Cli::Codex {
                 if recorded["method"] == "serverRequest/resolved" {
                     let id = play
                         .requests
@@ -593,6 +675,7 @@ impl Agent {
         match self.cli {
             Cli::Claude => claude::shape(frame),
             Cli::Codex => codex::shape(frame),
+            _ => acp::shape(frame),
         }
     }
 
@@ -610,14 +693,14 @@ impl Agent {
         }
     }
 
-    /// SIGTERM: Claude Code finishes its record and says it was a signal, Codex says nothing.
+    /// SIGTERM: Codex alone says nothing more, and not that it was a signal.
     #[cfg(unix)]
     pub fn terminate(&mut self) -> ! {
         if self.cli == Cli::Codex {
             leave(0);
         }
         self.finish();
-        leave(143)
+        leave(if self.cli == Cli::Antigravity { 0 } else { 143 })
     }
 
     /// Its input ended.
@@ -648,6 +731,8 @@ impl Agent {
 fn text(frame: &Value) -> String {
     let content = if frame["type"] == "user" {
         &frame["message"]["content"]
+    } else if frame["method"] == "session/prompt" {
+        &frame["params"]["prompt"]
     } else {
         &frame["params"]["input"]
     };
@@ -673,7 +758,9 @@ fn learn(fill: &mut Fill, recorded: &Value, here: &Value) {
     }
     let mut recorded = recorded.clone();
     recorded["message"].take();
-    recorded["params"]["input"].take();
+    for words in ["input", "prompt"] {
+        recorded["params"][words].take();
+    }
     fill.bind(&recorded, here);
     fill.bind_text(&words, &spoken);
 }

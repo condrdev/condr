@@ -1,5 +1,4 @@
-//! The CLI the other tests run in place of `claude` and `codex` (ADR 0115, "Tests"): what it
-//! says is what was recorded, about this conversation, and each way it can misbehave.
+//! The CLI the other tests run in place of an Agent's (ADR 0115, "Tests"): what it says is what was recorded, about this conversation, and each way it can misbehave.
 
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::path::{Path, PathBuf};
@@ -39,20 +38,31 @@ impl Home {
         }
     }
 
-    fn command(&self) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fake-agent"));
+    /// The one of this name, by which it tells whom to play.
+    fn command(&self, cli: &str) -> Command {
+        let file = format!("{cli}{}", std::env::consts::EXE_SUFFIX);
+        let path = self.root.join(file);
+        if !path.exists() {
+            let fake = env!("CARGO_BIN_EXE_fake-agent");
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(fake, &path).unwrap();
+            #[cfg(windows)]
+            std::fs::copy(fake, &path).unwrap();
+        }
+        let mut command = Command::new(path);
         command
             .current_dir(self.root.join("work"))
             .env("CLAUDE_CONFIG_DIR", self.root.join("config"))
             .env("CODEX_HOME", self.root.join("config"))
+            .env("CONDR_FAKE_AGENT_HOME", self.root.join("config"))
             .env("CONDR_FAKE_AGENT", self.misbehaves)
             .env("CONDR_FAKE_AGENT_LOG", self.root.join("log"));
         command
     }
 
-    fn start(&self, args: &[&str]) -> Fake {
+    fn start(&self, cli: &str, args: &[&str]) -> Fake {
         let mut child = self
-            .command()
+            .command(cli)
             .args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -76,20 +86,21 @@ impl Home {
     }
 
     fn claude(&self, flag: &str, session: &str) -> Fake {
-        let mut fake = self.start(&[
+        let args = [
             "--input-format",
             "stream-json",
             "--output-format",
             "stream-json",
             flag,
             session,
-        ]);
+        ];
+        let mut fake = self.start("claude", &args);
         fake.send(json!({ "type": "control_request", "request_id": "first", "request": { "subtype": "initialize" } }));
         fake
     }
 
     fn codex(&self) -> Fake {
-        let mut fake = self.start(&["app-server"]);
+        let mut fake = self.start("codex", &["app-server"]);
         fake.call("initialize", json!({ "clientInfo": { "name": "condr" } }));
         fake.send(json!({ "method": "initialized" }));
         fake
@@ -102,6 +113,17 @@ impl Home {
             .as_str()
             .unwrap()
             .to_owned();
+        fake
+    }
+
+    /// OpenCode with a new conversation.
+    fn on_acp(&self) -> Fake {
+        let mut fake = self.start("opencode", &["acp"]);
+        fake.call("initialize", json!({ "protocolVersion": 1 }));
+        let params = json!({ "cwd": self.root.join("work"), "mcpServers": [] });
+        let opened = fake.call("session/new", params);
+        let session = opened["result"]["sessionId"].as_str();
+        fake.thread = session.unwrap().to_owned();
         fake
     }
 
@@ -189,6 +211,13 @@ impl Fake {
         self.call("turn/start", params)["result"]["turn"]["id"].clone()
     }
 
+    /// A message over ACP, whose answer is its Turn's end.
+    fn prompt(&mut self, text: &str) {
+        let prompt = json!([{ "type": "text", "text": text }]);
+        let params = json!({ "sessionId": self.thread, "prompt": prompt });
+        self.send(json!({ "id": "prompt", "method": "session/prompt", "params": params }));
+    }
+
     fn answer(&mut self, request: &Value, response: Value) {
         self.send(json!({ "type": "control_response", "response": { "subtype": "success", "request_id": request["request_id"], "response": response } }));
     }
@@ -247,6 +276,8 @@ fn shape(frame: &Value) -> String {
         "/method",
         "/params/item/type",
         "/params/item/status",
+        "/params/update/sessionUpdate",
+        "/params/update/status",
     ];
     parts
         .map(|part| {
@@ -305,13 +336,17 @@ fn assert_joined(record: &[Value]) {
 /// Sends what was sent in a recording, with ids of this conversation's own, and compares.
 fn replay(cli: &str, path: &Path) {
     let name = path.file_stem().unwrap().to_str().unwrap();
-    // These need two processes at once, or none at all.
-    if ["held", "gone"].contains(&name) {
+    // These need two processes at once, none at all, or a message no Chat sends.
+    if ["held", "gone", "busy"].contains(&name) {
         return;
     }
+    eprintln!("{cli} {name}");
     let mut home = Home::new();
     if name == "signed-out" {
         home.misbehaves = "signed-out";
+    }
+    if (cli, name) == ("grok", "trust") {
+        std::fs::write(home.root.join("work/.mcp.json"), "{}").unwrap();
     }
     let session = "11111111-2222-4333-8444-555555555555";
     let lines = lines_of(path);
@@ -332,7 +367,7 @@ fn replay(cli: &str, path: &Path) {
                     .into_iter()
                     .map(|arg| if arg.contains("c0de") { session } else { arg })
                     .collect();
-                fake = Some(home.start(&args));
+                fake = Some(home.start(cli, &args));
             }
             (Some(_), _) => {
                 let mut fake = fake.take().unwrap();
@@ -376,12 +411,17 @@ fn replay(cli: &str, path: &Path) {
                     if asks(last) {
                         asked.push(last.clone());
                     }
-                    if last["result"]["thread"].is_object() {
-                        thread = last["result"]["thread"]["id"].clone();
+                    let opened = &last["result"];
+                    for id in [&opened["thread"]["id"], &opened["sessionId"]] {
+                        if id.is_string() {
+                            thread = id.clone();
+                        }
                     }
                 }
-                if frame["params"]["threadId"].is_string() {
-                    frame["params"]["threadId"] = thread.clone();
+                for id in ["threadId", "sessionId"] {
+                    if frame["params"][id].is_string() {
+                        frame["params"][id] = thread.clone();
+                    }
                 }
                 if frame["response"]["request_id"].is_string() {
                     frame["response"]["request_id"] = asked.pop().unwrap()["request_id"].clone();
@@ -449,7 +489,7 @@ fn replay(cli: &str, path: &Path) {
 #[test]
 fn every_recording_is_said_again_and_kept() {
     let recordings = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/chat_recordings");
-    for cli in ["claude", "codex"] {
+    for cli in ["claude", "codex", "opencode", "grok", "omp", "agy"] {
         let mut paths: Vec<_> = std::fs::read_dir(recordings.join(cli))
             .unwrap()
             .map(|entry| entry.unwrap().path())
@@ -580,6 +620,58 @@ fn a_turn_goes_the_way_codex_is_answered() {
     assert!(fake.call("thread/compact/start", params)["result"].is_object());
     fake.until(completed);
     assert!(fake.call("unheard/of", json!({}))["error"].is_object());
+}
+
+#[test]
+fn a_turn_goes_the_way_an_agent_on_acp_is_answered() {
+    let home = Home::new();
+    let mut fake = home.on_acp();
+    let ended = |frame: &Value| frame["id"] == "prompt";
+    let choose = |id: &str| json!({ "outcome": { "outcome": "selected", "optionId": id } });
+    fake.prompt("scenario permission-allow");
+    let asked = fake.until(asks).pop().unwrap();
+    fake.send(json!({ "id": asked["id"], "result": choose("reject") }));
+    let frames = fake.until(ended);
+    let call = |frame: &&Value| frame["params"]["update"]["status"] == "failed";
+    let call = &frames.iter().find(call).unwrap()["params"]["update"];
+    assert_eq!(
+        call["toolCallId"],
+        asked["params"]["toolCall"]["toolCallId"]
+    );
+    assert_eq!(frames.last().unwrap()["result"]["stopReason"], "cancelled");
+
+    fake.prompt("scenario permission-allow");
+    let asked = fake.until(asks).pop().unwrap();
+    fake.send(json!({ "method": "session/cancel", "params": { "sessionId": fake.thread } }));
+    let cancelled = json!({ "outcome": { "outcome": "cancelled" } });
+    fake.send(json!({ "id": asked["id"], "result": cancelled }));
+    let end = fake.until(ended).pop().unwrap();
+    assert_eq!(end["result"]["stopReason"], "cancelled");
+
+    // What is set is what is told from then on.
+    let mode = json!({ "sessionId": fake.thread, "configId": "mode", "value": "plan" });
+    let set = fake.call("session/set_config_option", mode);
+    let options = set["result"]["configOptions"].as_array().unwrap().iter();
+    let mut set = options.filter(|option| option["currentValue"] == "plan");
+    assert_eq!(set.next().unwrap()["id"], "mode");
+    assert!(fake.call("unheard/of", json!({}))["error"].is_object());
+
+    // Another process lists it and tells it again.
+    let mut other = home.on_acp();
+    let listed = other.call("session/list", json!({}));
+    let listed = listed["result"]["sessions"].as_array().unwrap();
+    assert_eq!(listed.len(), 1, "one without a message is none");
+    assert_eq!(listed[0]["sessionId"], fake.thread);
+    let again = json!({ "sessionId": fake.thread, "cwd": home.root.join("work") });
+    let params = json!({ "id": 9, "method": "session/load", "params": again });
+    other.send(params);
+    let told = other.until(|frame| frame["id"] == 9);
+    let said = |frame: &&Value| frame["params"]["update"]["sessionUpdate"] == "user_message_chunk";
+    assert_eq!(told.iter().filter(said).count(), 2);
+    assert!(told.last().unwrap()["result"].is_object());
+    let gone = json!({ "sessionId": "ses_none", "cwd": "/" });
+    let gone = other.call("session/load", gone)["error"].to_string();
+    assert!(gone.contains("ses_none"), "{gone}");
 }
 
 #[test]
@@ -777,6 +869,20 @@ fn it_misbehaves_when_a_message_says_so() {
     codex.send(json!({ "id": asked["id"], "error": { "code": -32601, "message": "unknown" } }));
     codex.until(completed);
 
+    let mut acp = home.on_acp();
+    let ended = |frame: &Value| frame["id"] == "prompt";
+    acp.prompt("misbehave unknown-frame");
+    let frames = acp.until(ended);
+    for unknown in ["hologram", "hologram_chunk"] {
+        let is = |frame: &Value| frame["params"]["update"]["sessionUpdate"] == unknown;
+        assert!(frames.iter().any(is), "{unknown}");
+    }
+    acp.prompt("misbehave unknown-request");
+    let asked = acp.until(asks).pop().unwrap();
+    assert_eq!(asked["method"], "session/request_hologram");
+    acp.send(json!({ "id": asked["id"], "error": { "code": -32601, "message": "unknown" } }));
+    acp.until(ended);
+
     // What no recording has fails, and says why.
     codex.send(json!({ "id": 1, "method": "turn/start", "params": { "threadId": codex.thread, "input": [{ "type": "text", "text": "scenario unheard-of" }] } }));
     let (code, stderr) = codex.ended();
@@ -790,14 +896,14 @@ fn it_misbehaves_when_a_message_says_so() {
 #[test]
 fn it_misbehaves_from_its_start() {
     let mut home = Home::new();
-    let version = |home: &Home, arg: &str| {
-        let output = home.command().args(["--version", arg]).output().unwrap();
+    let version = |home: &Home, cli: &str| {
+        let output = home.command(cli).arg("--version").output().unwrap();
         String::from_utf8(output.stdout).unwrap().trim().to_owned()
     };
-    assert_eq!(version(&home, ""), "2.1.358 (Claude Code)");
-    assert_eq!(version(&home, "app-server"), "codex-cli 0.177.4");
+    assert_eq!(version(&home, "claude"), "2.1.358 (Claude Code)");
+    assert_eq!(version(&home, "codex"), "codex-cli 0.177.4");
     home.misbehaves = "old";
-    assert_eq!(version(&home, ""), "0.1.0 (Claude Code)");
+    assert_eq!(version(&home, "claude"), "0.1.0 (Claude Code)");
     let agent = home.codex().call("initialize", json!({}))["result"]["userAgent"].to_string();
     assert!(agent.contains("condr/0.1.0"), "{agent}");
 
@@ -806,7 +912,7 @@ fn it_misbehaves_from_its_start() {
     assert!(fake.silent());
     drop(fake);
     home.misbehaves = "refuse";
-    let (code, stderr) = home.start(&["app-server"]).ended();
+    let (code, stderr) = home.start("codex", &["app-server"]).ended();
     assert_eq!(
         (code, stderr.trim()),
         (Some(1), "Not logged in · Please run codex login")

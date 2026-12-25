@@ -1,0 +1,1 @@
+{"method": "session/list", "params": {"cwd": "/condr-chat/work"}, "error": {"code": -32000, "message": "Authentication required"}}

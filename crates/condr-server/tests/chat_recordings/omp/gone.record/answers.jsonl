@@ -1,0 +1,1 @@
+{"method": "session/list", "params": {"cwd": "/condr-chat/work"}, "result": {"sessions": []}}

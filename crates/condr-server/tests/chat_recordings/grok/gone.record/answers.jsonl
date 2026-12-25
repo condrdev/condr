@@ -1,0 +1,1 @@
+{"method": "session/list", "params": {"cwd": "/condr-chat/work"}, "result": {"sessions": [], "_meta": {"x.ai/facets": {"scope": "window", "keys": []}, "x.ai/partial": {"conversations": false}}}}

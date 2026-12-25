@@ -1,12 +1,16 @@
-//! Plays `claude` or `codex app-server` for the tests: it says what the recordings in
-//! `tests/chat_recordings/` say, with the ids, paths and words it is really sent, keeps a
-//! record as they do, and never runs a command or reaches a network (ADR 0115, "Tests").
+//! Plays `claude`, `codex app-server` or an Agent on ACP for the tests: it says what the
+//! recordings in `tests/chat_recordings/` say, with the ids, paths and words it is really
+//! sent, keeps a record as they do, and never runs a command or reaches a network (ADR 0115,
+//! "Tests").
 //!
 //! As Codex it trusts the folders its `config.toml` says, which `config/value/write` changes.
 //! What a thread runs with is kept too, and is what was last set, whatever the recording had.
 //!
-//! It is Codex when `app-server` is among its arguments or its file is named `codex`, and
-//! Claude Code otherwise. It wants a `CODEX_HOME` or `CLAUDE_CONFIG_DIR` of the test's own.
+//! As Grok Build it asks about a folder that has an `.mcp.json`, once.
+//!
+//! It is Codex when `app-server` is among its arguments or its file is named `codex`, one on
+//! ACP by its file's name, `opencode`, `grok`, `omp` or `agy`, and Claude Code otherwise. It wants a
+//! `CODEX_HOME`, `CONDR_FAKE_AGENT_HOME` or `CLAUDE_CONFIG_DIR` of the test's own.
 //!
 //! A message picks what happens by its last words:
 //! - `scenario <name>`, a recording's name. Asked something, it takes any answer: one the
@@ -16,8 +20,8 @@
 //!   command in a session of its own, which outlives it), `unknown-frame`, `unknown-request`
 //!   and `not-json`.
 //!
-//! Without `stream-json` or `app-server` it is the CLI in a terminal, in which a line is a
-//! message.
+//! Without `stream-json` or `app-server` Claude Code and Codex are the CLI in a terminal, in
+//! which a line is a message.
 //!
 //! `CONDR_FAKE_AGENT` is how the whole process misbehaves, words with commas between:
 //! `no-handshake` (answers nothing), `signed-out` (as recorded), `refuse` (says so and ends),
@@ -31,6 +35,7 @@
 //! `cwd`), each frame it is sent (`got`), a command it starts (`started`, its PID), a SIGTERM
 //! it is sent (`signal`), a hook that has run (`hook`) and its end (`exit`), each with its `pid`.
 
+mod acp;
 mod agent;
 mod claude;
 mod codex;
@@ -51,6 +56,10 @@ use agent::Agent;
 pub enum Cli {
     Claude,
     Codex,
+    OpenCode,
+    Grok,
+    Omp,
+    Antigravity,
 }
 
 impl Cli {
@@ -58,6 +67,23 @@ impl Cli {
         match self {
             Self::Claude => "claude",
             Self::Codex => "codex",
+            Self::OpenCode => "opencode",
+            Self::Grok => "grok",
+            Self::Omp => "omp",
+            Self::Antigravity => "agy",
+        }
+    }
+
+    pub fn is_on_acp(self) -> bool {
+        !matches!(self, Self::Claude | Self::Codex)
+    }
+
+    /// Where it keeps its things.
+    pub fn home(self) -> &'static str {
+        match self {
+            Self::Claude => "CLAUDE_CONFIG_DIR",
+            Self::Codex => "CODEX_HOME",
+            _ => "CONDR_FAKE_AGENT_HOME",
         }
     }
 
@@ -66,21 +92,27 @@ impl Cli {
         match self {
             Self::Claude => "2.1.358",
             Self::Codex => "0.177.4",
+            Self::OpenCode => "2.6.7",
+            Self::Grok => "1.0.116",
+            Self::Omp => "19.8.14",
+            Self::Antigravity => "1.6.4",
         }
     }
 
-    /// What a frame sent to the CLI is, in words both share: `message`, `steer`, `queue`,
+    /// What a frame sent to the CLI is, in words all share: `message`, `steer`, `queue`,
     /// `interrupt`, and for an answer `allow`, `always`, `deny` and so on. Any other request
     /// is its own name.
     pub fn kind(self, frame: &Value, busy: bool) -> String {
         match self {
             Self::Claude => claude::kind(frame, busy),
             Self::Codex => codex::kind(frame),
+            _ => acp::kind(frame),
         }
         .to_owned()
     }
 
-    /// Whether a frame says that the conversation has a Turn under way, or has none.
+    /// Whether a frame says that the conversation has a Turn under way, or has none. On ACP
+    /// only the answer to the message does.
     pub fn busy(self, frame: &Value, conversation: Option<&str>) -> Option<bool> {
         match self {
             Self::Claude => {
@@ -89,6 +121,7 @@ impl Cli {
             Self::Codex => (frame["method"] == "thread/status/changed"
                 && frame["params"]["threadId"].as_str() == conversation)
                 .then(|| frame["params"]["status"]["type"] == "active"),
+            _ => None,
         }
     }
 }
@@ -201,13 +234,20 @@ fn main() {
     if args.get(1).is_some_and(|arg| arg == ORPHAN) {
         return orphan();
     }
-    let named_codex = Path::new(&args[0])
-        .file_stem()
-        .is_some_and(|name| name == "codex");
-    let cli = if named_codex || args.iter().any(|arg| arg == "app-server") {
-        Cli::Codex
-    } else {
-        Cli::Claude
+    let name = Path::new(&args[0]).file_stem();
+    let named = |cli: &Cli| name.is_some_and(|name| name == cli.name());
+    let known = [
+        Cli::Codex,
+        Cli::OpenCode,
+        Cli::Grok,
+        Cli::Omp,
+        Cli::Antigravity,
+    ];
+    let named = known.into_iter().find(named);
+    let cli = match named {
+        Some(cli) => cli,
+        None if args.iter().any(|arg| arg == "app-server") => Cli::Codex,
+        None => Cli::Claude,
     };
     note(json!({
         "args": args,
@@ -225,12 +265,16 @@ fn main() {
         match cli {
             Cli::Claude => println!("{version} (Claude Code)"),
             Cli::Codex => println!("codex-cli {version}"),
+            _ => println!("{version}"),
         }
         return;
     }
     let in_terminal = !args
         .iter()
-        .any(|arg| arg == "stream-json" || arg == "app-server");
+        .any(|arg| ["stream-json", "app-server", "acp", "stdio"].contains(&&**arg));
+    if in_terminal && !matches!(cli, Cli::Claude | Cli::Codex) {
+        fail("one on ACP only plays a Chat");
+    }
     if is("refuse") {
         eprintln!("Not logged in · Please run {} login", cli.name());
         leave(1);

@@ -112,6 +112,7 @@ pub fn run(cli: Cli, agent: &Mutex<Agent>, args: &[String], daemon: bool) -> ! {
         agent().receive(&match cli {
             Cli::Claude => json!({ "type": "user", "uuid": uuid, "message": { "role": "user", "content": words } }),
             Cli::Codex => request(count as u64 + 2, "turn/start", json!({ "threadId": session, "input": words })),
+            _ => unreachable!("one on ACP only plays a Chat"),
         });
         // One that waits for an answer goes on waiting.
         if agent().is_busy() {
