@@ -103,22 +103,38 @@ pub(super) fn start(
     start: Start,
 ) -> Result<Value, CliError> {
     takes_chats(client)?;
-    let open = ChatOpen {
-        place: ChatPlace::InsteadOf(start.pane),
-        agent: start.kind,
-        directory: None,
-        conversation: start.resume,
-        here: start.here,
-        trust_folder: start.trust_folder,
-        name: Some(start.name),
-        by: caller(device),
-    };
-    super::agent::once_ready(|| match client.call(ChatRequest::OpenChat(open.clone()))? {
-        Answer::OpenChat { outcome, .. } => Ok(outcome),
-        _ => unreachable!("a Call is answered as its own method"),
-    })?;
+    let by = caller(device);
+    let target = start.pane.as_u64().to_string();
+    // Codex says that it lacks the consent only once it runs, so its Chat may be here from
+    // the start that was refused for that.
+    let refused = start.trust_folder
+        && find_agent(client, &target)?.is_some_and(|agent| {
+            agent.chat.is_some()
+                && agent.agent.kind == start.kind
+                && agent.agent.state == AgentState::Blocked
+                && agent.name.as_ref() == Some(&start.name)
+        });
+    if refused {
+        let pane = start.pane;
+        ask!(client, TrustChatFolder(ChatActor { pane, by }));
+    } else {
+        let open = ChatOpen {
+            place: ChatPlace::InsteadOf(start.pane),
+            agent: start.kind,
+            directory: None,
+            conversation: start.resume,
+            here: start.here,
+            trust_folder: start.trust_folder,
+            name: Some(start.name),
+            by,
+        };
+        super::agent::once_ready(|| match client.call(ChatRequest::OpenChat(open.clone()))? {
+            Answer::OpenChat { outcome, .. } => Ok(outcome),
+            _ => unreachable!("a Call is answered as its own method"),
+        })?;
+    }
     let AgentResponse::WaitAgent(agent) = client.agent(AgentRequest::WaitAgent(AgentWait {
-        target: start.pane.as_u64().to_string(),
+        target,
         until: AgentState::SETTLED.to_vec(),
         timeout_ms: start.timeout_ms,
     }))??
@@ -132,6 +148,17 @@ pub(super) fn start(
                 .agent
                 .detail
                 .unwrap_or_else(|| "the Chat did not start; its name remains available".into()),
+        ));
+    }
+    // Nothing else holds up a Chat no one has said anything in.
+    if agent.agent.state == AgentState::Blocked && !start.trust_folder {
+        return Err(CliError::new(
+            kind::FOLDER_NOT_TRUSTED,
+            format!(
+                "{} was never told to trust this folder, whose hooks and MCP servers would run; its Chat in pane {} waits, and the same command with --trust-folder goes on",
+                start.kind.label(),
+                start.pane.as_u64()
+            ),
         ));
     }
     Ok(json!({ "agent": super::agent::agent_info(agent) }))
