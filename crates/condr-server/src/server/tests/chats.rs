@@ -1,0 +1,506 @@
+//! Chats (ADR 0115) with a real process that is a script, and an adapter of the tests' own:
+//! what waits for hours, and what another Pane does. `tests/chats.rs` has the ones a real
+//! Claude Code's protocol goes through.
+
+use super::launch::Fixture;
+use super::*;
+use crate::server::chats::adapter::Event;
+use crate::server::chats::fake::Fake;
+use condr_core::agent_discovery::AgentInstallation;
+use condr_core::chat::{
+    ChatPhase, ChatProblemKind, ChatState, EntryId, MessageId, MessagePart, Origin, RequestAnswer,
+    RequestContent, RequestKind, TurnId, TurnOutcome,
+};
+use condr_core::protocol::{
+    Answer, Caller, ChatActor, ChatAnswer, ChatMessageRef, ChatOpen, ChatPlace, ChatRequest,
+    ChatRequestPartQuery, ChatRequestQuery, ChatSend, ChatWait, ChatWaited, ChatWatch, Failure,
+    Request, decode_chat_request, kind,
+};
+use condr_core::{AgentKind, AgentResume, AgentState, ProcessIdentity, SplitDirection};
+use std::path::Path;
+
+const SESSION: &str = "11111111-2222-4333-8444-555555555555";
+
+/// One Call to `ChatService` and its method's own response.
+macro_rules! call {
+    ($client:expr, $method:ident($request:expr)) => {
+        match $client.call(ChatRequest::$method($request)).unwrap() {
+            Answer::$method { outcome, .. } => outcome,
+            other => panic!("{other:?}"),
+        }
+    };
+}
+
+struct Chats {
+    fixture: Fixture,
+    fake: &'static Fake,
+    client: ClientConnection,
+    workspace: WorkspaceId,
+}
+
+impl Chats {
+    fn new(name: &str) -> Self {
+        let fixture = Fixture::new(name);
+        std::fs::create_dir_all(&fixture.root).unwrap();
+        let script = fixture.root.join("agent");
+        // It answers every message at once, but one that says `stay`, and says what the file
+        // `say` has to one that asks for it. With a file `deaf` it does not shake hands.
+        let text = r#"#!/bin/sh
+echo $$ >> '{root}/pids'
+while IFS= read -r line; do
+  printf '%s\n' "$line" >> '{root}/got'
+  id=${line#*'"id":"'}; id=${id%%'"'*}
+  case "$line" in
+    *'"type":"hello"'*)
+      [ -e '{root}/deaf' ] && continue
+      echo '{"type":"session","id":"{session}"}'
+      echo '{"type":"ready"}' ;;
+    *'"type":"message"'*)
+      echo '{"type":"started","turn":"t-'$id'","message":"'$id'"}'
+      case "$line" in
+        *'"text":"stay"'*) continue ;;
+        *'"text":"say"'*) cat '{root}/say'; continue ;;
+      esac
+      echo '{"type":"says","id":"a-'$id'","turn":"t-'$id'","text":"done"}'
+      echo '{"type":"ended","turn":"t-'$id'"}' ;;
+  esac
+done
+"#;
+        let text = text
+            .replace("{root}", fixture.root.to_str().unwrap())
+            .replace("{session}", SESSION);
+        std::fs::write(&script, text).unwrap();
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        fixture.agents(vec![AgentInstallation {
+            kind: AgentKind::Claude,
+            executable: script,
+        }]);
+        let fake = Fake::leak();
+        fixture.handle.state.lock().unwrap().chats.fake = Some(fake);
+        let mut client = fixture.connect();
+        let folder = fixture.root.join("work");
+        std::fs::create_dir_all(&folder).unwrap();
+        let workspace = fixture.workspace(&mut client, &folder);
+        Self {
+            fixture,
+            fake,
+            client,
+            workspace,
+        }
+    }
+
+    fn try_open(&mut self, place: ChatPlace) -> Result<PaneId, Failure> {
+        let open = ChatOpen {
+            place,
+            agent: AgentKind::Claude,
+            directory: None,
+            conversation: None,
+            here: false,
+            trust_folder: false,
+            name: None,
+            by: me(),
+        };
+        call!(self.client, OpenChat(open)).map(|opened| opened.pane)
+    }
+
+    fn open(&mut self) -> PaneId {
+        self.try_open(ChatPlace::NewTab(self.workspace)).unwrap()
+    }
+
+    fn say(&mut self, pane: PaneId, text: &str) -> MessageId {
+        let id = MessageId::from_uuid(uuid::Uuid::new_v4());
+        let send = ChatSend {
+            pane,
+            id,
+            parts: vec![MessagePart::Text(text.into())],
+            steer: false,
+            by: me(),
+        };
+        call!(self.client, SendChatMessage(send)).unwrap();
+        id
+    }
+
+    fn wait(&mut self, pane: PaneId, id: MessageId) -> ChatWaited {
+        let wait = ChatWait {
+            pane,
+            id,
+            timeout_ms: 20_000,
+            caller: None,
+        };
+        call!(self.client, WaitForChatMessage(wait)).unwrap()
+    }
+
+    fn outcome(&mut self, pane: PaneId, id: MessageId) -> TurnOutcome {
+        match self.wait(pane, id) {
+            ChatWaited::Ended { turn, .. } => turn.outcome,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// What a Client that opens the Chat now is shown, which starts it.
+    fn shown(&self, pane: PaneId) -> ChatState {
+        let mut client = self.fixture.connect();
+        let request: Request = ChatRequest::WatchChat(ChatWatch {
+            pane,
+            position: None,
+        })
+        .into();
+        let Answer::WatchChat {
+            outcome: Ok(update),
+            ..
+        } = client.call(request).unwrap()
+        else {
+            panic!("the Chat");
+        };
+        *update.state.expect("the first update has it all")
+    }
+
+    fn until_phase(&self, pane: PaneId, wanted: impl Fn(&ChatPhase) -> bool) {
+        until(|| wanted(&self.shown(pane).phase));
+    }
+
+    /// The machine is awake for so long.
+    fn after(&self, seconds: u64) {
+        let mut state = self.fixture.handle.state.lock().unwrap();
+        state.skip_chat_time(Duration::from_secs(seconds));
+    }
+
+    fn lines(&self, file: &str) -> Vec<String> {
+        let text = std::fs::read_to_string(self.fixture.root.join(file)).unwrap_or_default();
+        text.lines().map(str::to_owned).collect()
+    }
+
+    /// The process that started last.
+    fn process(&self) -> ProcessIdentity {
+        until(|| !self.lines("pids").is_empty());
+        let pid = self.lines("pids").pop().unwrap().parse().unwrap();
+        ProcessIdentity::of(pid).expect("it runs")
+    }
+
+    fn agent_state(&self, pane: PaneId) -> AgentState {
+        let info = self.fixture.handle.state.lock().unwrap().agent_info(pane);
+        info.expect("its Agent").agent.state
+    }
+
+    fn close(&mut self, pane: PaneId) {
+        let close = LayoutCommand::ClosePane { pane_id: pane };
+        self.client.layout(close).unwrap().unwrap();
+    }
+}
+
+fn me() -> Caller {
+    Caller::app(Origin::Desktop)
+}
+
+fn until(ready: impl Fn() -> bool) {
+    for _ in 0..1000 {
+        if ready() {
+            return;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    panic!("it never got there");
+}
+
+fn is_gone(process: ProcessIdentity) -> bool {
+    ProcessIdentity::of(process.pid) != Some(process)
+}
+
+fn problem(phase: &ChatPhase, kind: ChatProblemKind) -> bool {
+    matches!(phase, ChatPhase::Problem(problem) if problem.kind == kind)
+}
+
+#[test]
+fn a_cli_that_never_shakes_hands_is_ended_once_the_machine_was_awake_for_long_enough() {
+    let mut chats = Chats::new("chat-deaf");
+    let deaf = chats.fixture.root.join("deaf");
+    std::fs::write(&deaf, "").unwrap();
+    let pane = chats.open();
+    let process = chats.process();
+    let id = chats.say(pane, "hello");
+    // Asleep for hours, which is no time at all.
+    {
+        let mut state = chats.fixture.handle.state.lock().unwrap();
+        state.tick_chats(Instant::now() + Duration::from_secs(9000));
+    }
+    assert_eq!(chats.shown(pane).phase, ChatPhase::Starting);
+    chats.after(30);
+    chats.until_phase(pane, |phase| problem(phase, ChatProblemKind::StartFailed));
+    until(|| is_gone(process));
+    assert_eq!(chats.agent_state(pane), AgentState::Error);
+
+    std::fs::remove_file(deaf).unwrap();
+    let actor = ChatActor { pane, by: me() };
+    call!(chats.client, ContinueChat(actor)).unwrap();
+    assert_eq!(chats.outcome(pane, id), TurnOutcome::Completed);
+}
+
+#[test]
+fn an_idle_process_ends_after_an_hour_and_the_next_message_starts_it_again() {
+    let mut chats = Chats::new("chat-idle");
+    let pane = chats.open();
+    let id = chats.say(pane, "hello");
+    assert_eq!(chats.outcome(pane, id), TurnOutcome::Completed);
+    let process = chats.process();
+    chats.after(3500);
+    thread::sleep(Duration::from_millis(1500));
+    assert!(!is_gone(process));
+    chats.after(200);
+    until(|| is_gone(process));
+    assert_eq!(chats.agent_state(pane), AgentState::Done, "nothing changed");
+    assert_eq!(chats.lines("pids").len(), 1);
+
+    let id = chats.say(pane, "again");
+    assert_eq!(chats.outcome(pane, id), TurnOutcome::Completed);
+    let mut hello = chats.lines("got").into_iter();
+    let hello = hello.rfind(|line| line.contains("hello")).unwrap();
+    assert!(
+        hello.contains(&format!(r#""resume":"{SESSION}""#)),
+        "{hello}"
+    );
+}
+
+#[test]
+fn an_interrupt_not_obeyed_ends_the_process() {
+    let mut chats = Chats::new("chat-stubborn");
+    let pane = chats.open();
+    let id = chats.say(pane, "stay");
+    until(|| chats.agent_state(pane) == AgentState::Working);
+    let began = Event::TurnStarted {
+        id: TurnId::new("t1"),
+        message: Some(id),
+        at: None,
+    };
+    chats.fake.disk.lock().unwrap().record.0.push(began);
+    let process = chats.process();
+    call!(chats.client, InterruptChat(ChatActor { pane, by: me() })).unwrap();
+    let next = chats.say(pane, "next");
+    let paused = ChatMessageRef {
+        pane,
+        id: next,
+        by: me(),
+    };
+    call!(chats.client, TakeBackChatMessage(paused)).unwrap();
+    chats.after(10);
+    assert_eq!(chats.outcome(pane, id), TurnOutcome::Interrupted);
+    until(|| is_gone(process));
+    assert_eq!(chats.agent_state(pane), AgentState::Idle);
+}
+
+#[test]
+fn a_chat_gives_way_to_a_terminal_with_its_conversation_until_that_leaves() {
+    let mut chats = Chats::new("chat-gives-way");
+    let pane = chats.open();
+    let id = chats.say(pane, "hello");
+    assert_eq!(chats.outcome(pane, id), TurnOutcome::Completed);
+    let process = chats.process();
+    let split = LayoutCommand::SplitPane {
+        pane_id: pane,
+        direction: SplitDirection::Horizontal,
+        focus: true,
+    };
+    let LayoutResult::PaneCreated { pane_id: terminal } =
+        chats.client.layout(split).unwrap().unwrap()
+    else {
+        panic!("a terminal");
+    };
+    let resume = AgentResume {
+        kind: AgentKind::Claude,
+        session_id: SESSION.into(),
+    };
+    {
+        let mut state = chats.fixture.handle.state.lock().unwrap();
+        state.record_agent_resume(terminal, Some(resume));
+    }
+    until(|| is_gone(process));
+    chats.until_phase(pane, |phase| {
+        matches!(phase, ChatPhase::Problem(problem)
+            if problem.kind == ChatProblemKind::HeldElsewhere && problem.pane == Some(terminal))
+    });
+    let id = chats.say(pane, "meanwhile");
+    assert_eq!(chats.lines("pids").len(), 1);
+
+    let reads = chats.fake.disk.lock().unwrap().reads;
+    chats.close(terminal);
+    assert_eq!(chats.outcome(pane, id), TurnOutcome::Completed);
+    let disk = chats.fake.disk.lock().unwrap();
+    assert!(disk.reads > reads, "what was said there is read");
+}
+
+#[test]
+fn a_conversation_someone_outside_condr_has_starts_nothing() {
+    let mut chats = Chats::new("chat-held");
+    let pane = chats.open();
+    let id = chats.say(pane, "hello");
+    assert_eq!(chats.outcome(pane, id), TurnOutcome::Completed);
+    chats.fake.disk.lock().unwrap().holder = Some(4242);
+    let process = chats.process();
+    chats.after(3600);
+    until(|| is_gone(process));
+    let id = chats.say(pane, "again");
+    chats.until_phase(pane, |phase| problem(phase, ChatProblemKind::HeldElsewhere));
+    assert_eq!(chats.lines("pids").len(), 1);
+    chats.fake.disk.lock().unwrap().holder = None;
+    call!(chats.client, ContinueChat(ChatActor { pane, by: me() })).unwrap();
+    assert_eq!(chats.outcome(pane, id), TurnOutcome::Completed);
+}
+
+#[test]
+fn a_chat_takes_the_place_of_an_idle_shell_alone() {
+    let mut chats = Chats::new("chat-instead");
+    let session = chats.fixture.session();
+    let workspace = session.workspace(chats.workspace).unwrap();
+    let pane = workspace.tabs()[0].focused_pane().unwrap().id();
+    let busy = TerminalCommand::Text("cat\r".into());
+    until(|| {
+        let state = chats.fixture.handle.state.lock().unwrap();
+        let (_, terminal) = state.terminals.running(pane).unwrap();
+        matches!(
+            terminal.launch_probe().readiness(),
+            ShellReadiness::Ready(_)
+        )
+    });
+    chats.client.send_input(pane, vec![busy]).unwrap().unwrap();
+    until(|| {
+        let state = chats.fixture.handle.state.lock().unwrap();
+        let (_, terminal) = state.terminals.running(pane).unwrap();
+        matches!(terminal.launch_probe().readiness(), ShellReadiness::Busy)
+    });
+    let refused = chats.try_open(ChatPlace::InsteadOf(pane)).unwrap_err();
+    assert!(refused.is(kind::PANE_BUSY), "{refused:?}");
+    let stop = TerminalCommand::Text("\u{4}".into());
+    chats.client.send_input(pane, vec![stop]).unwrap().unwrap();
+    until(|| {
+        let state = chats.fixture.handle.state.lock().unwrap();
+        let (_, terminal) = state.terminals.running(pane).unwrap();
+        matches!(
+            terminal.launch_probe().readiness(),
+            ShellReadiness::Ready(_)
+        )
+    });
+    assert_eq!(chats.try_open(ChatPlace::InsteadOf(pane)).unwrap(), pane);
+    let id = chats.say(pane, "hello");
+    assert_eq!(chats.outcome(pane, id), TurnOutcome::Completed);
+    let state = chats.fixture.handle.state.lock().unwrap();
+    assert!(state.terminals.running(pane).is_none());
+}
+
+#[test]
+fn a_request_too_large_for_a_frame_comes_in_parts_and_whole() {
+    let mut chats = Chats::new("chat-large");
+    let input = "x".repeat(3 * 1024 * 1024);
+    let asks = serde_json::json!({"type": "asks", "id": "r1", "input": input});
+    std::fs::write(chats.fixture.root.join("say"), format!("{asks}\n")).unwrap();
+    let pane = chats.open();
+    let id = chats.say(pane, "say");
+    let ChatWaited::Blocked { requests } = chats.wait(pane, id) else {
+        panic!("it asks");
+    };
+    assert!(requests[0].cut.is_some());
+    let query = ChatRequestQuery { pane: None };
+    assert_eq!(
+        call!(chats.client, ListChatRequests(query)).unwrap().len(),
+        1
+    );
+    let request = EntryId::new("r1");
+    let mut data = Vec::new();
+    loop {
+        let part = ChatRequestPartQuery {
+            pane,
+            request: request.clone(),
+            offset: data.len() as u64,
+        };
+        let part = call!(chats.client, GetChatRequest(part)).unwrap();
+        data.extend(part.data);
+        if data.len() as u64 == part.total {
+            break;
+        }
+    }
+    let whole: RequestContent = decode_chat_request(&data).unwrap();
+    let RequestKind::Permission { input: there, .. } = whole.kind else {
+        panic!("a permission");
+    };
+    assert_eq!(there.len(), input.len());
+    let answer = ChatAnswer {
+        pane,
+        request,
+        answer: RequestAnswer::Allow,
+        by: me(),
+    };
+    call!(chats.client, AnswerChatRequest(answer)).unwrap();
+    until(|| {
+        chats
+            .lines("got")
+            .iter()
+            .any(|line| line.contains(r#""answer":"allow""#))
+    });
+}
+
+/// However it falls: before its process starts, while that does, or with it there.
+#[test]
+fn a_chat_closed_as_it_opens_leaves_no_process() {
+    let mut chats = Chats::new("chat-closed");
+    // The Workspace stays by its shell.
+    for pause in [0, 5, 10, 20, 40, 80, 160] {
+        let pane = chats.open();
+        thread::sleep(Duration::from_millis(pause));
+        chats.close(pane);
+    }
+    thread::sleep(Duration::from_millis(500));
+    until(|| {
+        let pids = chats.lines("pids").into_iter();
+        let mut pids = pids.map(|pid| pid.parse::<u32>().unwrap());
+        pids.all(|pid| ProcessIdentity::of(pid).is_none())
+    });
+}
+
+#[test]
+fn removing_a_worktree_ends_the_chats_in_it_and_a_removal_that_fails_lets_them_go_on() {
+    let mut chats = Chats::new("chat-worktree");
+    let (repository, parent) = chats.fixture.repository(&mut chats.client);
+    let create = LayoutCommand::CreateWorktree {
+        parent_workspace_id: parent,
+        branch: "feature/chat".into(),
+        start: None,
+        setup: condr_core::WorktreeSetup::Skip,
+        folder: None,
+        copy_include: false,
+        chat: None,
+    };
+    let LayoutResult::WorkspaceCreated { workspace_id, .. } =
+        chats.client.layout(create).unwrap().unwrap()
+    else {
+        panic!("a worktree");
+    };
+    let root = chats.fixture.session();
+    let root = root
+        .workspace(workspace_id)
+        .unwrap()
+        .root_directory()
+        .to_owned();
+    let pane = chats.try_open(ChatPlace::NewTab(workspace_id)).unwrap();
+    let id = chats.say(pane, "hello");
+    assert_eq!(chats.outcome(pane, id), TurnOutcome::Completed);
+    let process = chats.process();
+    std::fs::write(root.join("unsaved"), "mine").unwrap();
+    let remove = |force| LayoutCommand::RemoveWorktree {
+        workspace_id,
+        force,
+        delete_branch: false,
+        teardown: condr_core::protocol::WorktreeTeardown::IfApproved,
+    };
+    chats.client.layout(remove(false)).unwrap().unwrap_err();
+    let id = chats.say(pane, "still here");
+    assert_eq!(chats.outcome(pane, id), TurnOutcome::Completed);
+
+    let process = if is_gone(process) {
+        chats.process()
+    } else {
+        process
+    };
+    chats.client.layout(remove(true)).unwrap().unwrap();
+    assert!(is_gone(process), "before the folder goes");
+    assert!(!root.exists() && Path::new(&repository).exists());
+    assert!(chats.fixture.session().pane(pane).is_none());
+}

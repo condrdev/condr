@@ -74,6 +74,7 @@ impl RemovalPlan {
             child,
             restart_specs: Vec::new(),
             stopped_terminals: Vec::new(),
+            held_chats: Vec::new(),
             force,
             delete_branch,
             approve,
@@ -102,6 +103,8 @@ pub(in crate::server) struct Removing {
     child: GitRepository,
     restart_specs: Vec<TerminalRestartSpec>,
     stopped_terminals: Vec<(PaneId, TerminalRuntime)>,
+    /// The Chats at work in it, which start nothing until it is decided (ADR 0115).
+    held_chats: Vec<(PaneId, Option<Arc<ChatProcess>>)>,
     force: bool,
     delete_branch: bool,
     /// A teardown that ran on the strength of this request, approved as it commits.
@@ -112,6 +115,7 @@ pub(in crate::server) struct Removing {
 pub(in crate::server) struct Removed {
     workspace_id: WorkspaceId,
     approve: Option<String>,
+    held_chats: Vec<PaneId>,
     /// Why the branch asked to go with it stays, which the requester hears.
     pub(super) kept_branch: Option<String>,
 }
@@ -123,6 +127,7 @@ pub(in crate::server) struct RemovalFailure {
     pub(in crate::server) restarted: Vec<(PaneId, TerminalRuntime, mpsc::Receiver<TerminalUpdate>)>,
     pub(in crate::server) exited: Vec<(PaneId, TerminalRuntime)>,
     pub(in crate::server) cwds: Vec<(PaneId, PathBuf)>,
+    pub(in crate::server) held_chats: Vec<PaneId>,
 }
 
 impl Removing {
@@ -164,6 +169,7 @@ impl Removing {
                 self.stopped_terminals.push((pane_id, runtime));
             }
         }
+        self.held_chats = state.hold_chats(self.workspace_id, &root);
         Ok(())
     }
 
@@ -176,6 +182,7 @@ impl Removing {
             child,
             restart_specs,
             mut stopped_terminals,
+            held_chats,
             force,
             delete_branch,
             approve,
@@ -192,11 +199,17 @@ impl Removing {
                 final_cwds.insert(*pane_id, cwd);
             }
         }
+        for (pane_id, process) in &held_chats {
+            if let Some(Err(error)) = process.as_ref().map(|process| process.end()) {
+                close_errors.push(format!("Pane {}: {error}", pane_id.as_u64()));
+            }
+        }
+        let held_chats = held_chats.into_iter().map(|(pane_id, _)| pane_id).collect();
         let removal = if close_errors.is_empty() {
             remove_worktree(&parent, &child, force).map_err(|error| error.to_string())
         } else {
             Err(format!(
-                "failed to close terminals before removing the worktree: {}",
+                "failed to end what runs in the worktree before removing it: {}",
                 close_errors.join(", ")
             ))
         };
@@ -208,6 +221,7 @@ impl Removing {
                 Ok(Removed {
                     workspace_id,
                     approve,
+                    held_chats,
                     kept_branch,
                 })
             }
@@ -266,6 +280,7 @@ impl Removing {
                     restarted,
                     exited,
                     cwds: final_cwds.into_iter().collect(),
+                    held_chats,
                 })
             }
         }
@@ -279,6 +294,7 @@ impl Removed {
         Self {
             workspace_id,
             approve: None,
+            held_chats: Vec::new(),
             kept_branch: None,
         }
     }
@@ -288,6 +304,8 @@ impl Removed {
         if let Some(key) = self.approve {
             state.approve(key);
         }
+        // One of another Workspace is not closed, and says that its folder is gone.
+        state.release_chats(&self.held_chats);
         let mut candidate = state.session.clone();
         candidate
             .workspace(self.workspace_id)
@@ -316,6 +334,7 @@ pub(in crate::server) fn restore_failed_removal(
         restarted,
         exited,
         cwds,
+        held_chats,
     } = failure;
     let mut started = Vec::new();
     let mut discarded = Vec::new();
@@ -328,6 +347,7 @@ pub(in crate::server) fn restore_failed_removal(
         drop(exited);
         return message;
     }
+    guard.release_chats(&held_chats);
     let mut cleared_agents = Vec::new();
     for (pane_id, runtime, updates) in restarted {
         if guard.session.pane(pane_id).is_none() || guard.terminals.get(pane_id).is_some() {

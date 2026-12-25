@@ -65,6 +65,7 @@ pub(super) enum Effect {
 }
 
 /// A row of the Server's store that changed; `None` is gone.
+#[cfg_attr(not(feature = "store"), allow(dead_code))]
 pub(super) enum Keep {
     Message(MessageId, Option<MessageRow>),
     Answer(EntryId, Option<Sender>),
@@ -126,8 +127,8 @@ enum Images {
 
 struct Sent {
     message: Queued,
-    /// The Turn it joined.
-    steered: Option<TurnId>,
+    /// The Turn it began or joined, which may still end without a trace of it in the Agent.
+    turn: Option<TurnId>,
     at: Duration,
     /// The process has said something since.
     heard: bool,
@@ -156,7 +157,8 @@ enum Found<'a> {
 /// A message its process may or may not have taken before it ended.
 struct Caught {
     message: Queued,
-    steered: Option<TurnId>,
+    /// As [`Sent::turn`].
+    turn: Option<TurnId>,
     outcome: TurnOutcome,
     detail: Option<String>,
 }
@@ -351,19 +353,20 @@ impl Chat {
                 MessageState::Unconfirmed => self.unconfirmed.push(message),
                 MessageState::Sent | MessageState::Delivered => {
                     self.actors.senders.insert(id, message.sender.clone());
+                    let turn = self.began(id);
                     if self.cut.is_none() {
                         self.cut_by_restart(TurnId::new(id.to_string()), Some(id));
                     }
                     self.caught.push(Caught {
                         message,
-                        steered: None,
+                        turn,
                         outcome: TurnOutcome::Lost,
                         detail: None,
                     });
                 }
             }
         }
-        if !self.queue.is_empty() || !self.caught.is_empty() {
+        if self.cut.is_some() || !self.queue.is_empty() {
             self.pause = Some(PauseReason::ServerRestarted);
         }
         for message in &self.unconfirmed {
@@ -388,6 +391,12 @@ impl Chat {
         });
         self.failure = Some("cut off by a restart of the Server".into());
         self.unfinished = true;
+    }
+
+    /// The Turn that was cut off, if the message began it.
+    fn began(&self, id: MessageId) -> Option<TurnId> {
+        let cut = self.cut.as_ref().filter(|cut| cut.message == Some(id))?;
+        Some(cut.turn.clone())
     }
 
     /// Its last process is one an earlier Server left behind, which has to end first.
@@ -428,6 +437,17 @@ impl Chat {
         self.problem.as_ref()
     }
 
+    /// Its process starts, and has neither shaken hands nor met a problem.
+    pub(super) fn is_coming(&self) -> bool {
+        self.phase() == ChatPhase::Starting
+    }
+
+    /// Whether what comes into the queue would wait there, unless it is a message of its own.
+    pub(super) fn is_paused(&self) -> bool {
+        self.pause.is_some()
+    }
+
+    /// Why the messages in the queue wait.
     pub(super) fn paused(&self) -> Option<PauseReason> {
         self.pause.filter(|_| !self.queue.is_empty())
     }
@@ -766,8 +786,7 @@ impl Chat {
             Event::Settings(settings) => self.reported(settings),
             Event::TurnStarted { id, message, at } => {
                 if let Some(index) = self.sent_index(message) {
-                    let sent = self.sent.remove(index);
-                    self.delivered(sent.message);
+                    self.sent[index].turn = Some(id.clone());
                 }
                 self.at_work();
                 let event = Event::TurnStarted { id, message, at };
@@ -875,6 +894,9 @@ impl Chat {
             .is_some_and(|turn| turn.outcome == TurnOutcome::Completed)
         {
             self.uncut();
+            if self.queue.is_empty() {
+                self.pause = None;
+            }
             return;
         }
         if let Some(open) = open {
@@ -930,12 +952,12 @@ impl Chat {
     }
 
     fn turn_over(&mut self, outcome: TurnOutcome, detail: Option<String>) {
-        // What joined the Turn went with it, or the adapter said that it did not.
-        let (steered, sent): (Vec<_>, Vec<_>) = std::mem::take(&mut self.sent)
+        // The Turn had them, or the adapter said that it did not.
+        let (had, sent): (Vec<_>, Vec<_>) = std::mem::take(&mut self.sent)
             .into_iter()
-            .partition(|sent| sent.steered.is_some());
+            .partition(|sent| sent.turn.is_some());
         self.sent = sent;
-        for sent in steered {
+        for sent in had {
             self.delivered(sent.message);
         }
         self.drop_staged();
@@ -1000,9 +1022,18 @@ impl Chat {
 
     fn back_to_queue(&mut self, mut message: Queued) {
         let epoch = self.next_epoch();
-        self.talk
-            .conversation
-            .remove(&message_entry(message.id), epoch);
+        let conversation = &mut self.talk.conversation;
+        conversation.remove(&message_entry(message.id), epoch);
+        // A Turn it began is not the one its sender waits for.
+        let began = |turn: &&Turn| turn.message == Some(message.id);
+        let began = conversation.turns().find(began).cloned();
+        if let Some(turn) = began {
+            conversation.put_turn(Turn {
+                message: None,
+                sender: None,
+                ..turn
+            });
+        }
         message.steer = false;
         self.keep(&message, MessageState::Queued);
         self.enqueue(message);
@@ -1075,7 +1106,7 @@ impl Chat {
         for sent in std::mem::take(&mut self.sent) {
             self.caught.push(Caught {
                 message: sent.message,
-                steered: sent.steered,
+                turn: sent.turn,
                 outcome,
                 detail: detail.clone(),
             });
@@ -1231,12 +1262,17 @@ impl Chat {
             let arrived = match found {
                 Found::Only(ids) => Some(ids.contains(&id)),
                 Found::Read => Some(self.has(id)),
-                Found::Unknown => None,
+                // Its own Turn is the best there is to go by.
+                Found::Unknown => {
+                    (caught.turn.is_some() && self.began(id) == caught.turn).then_some(true)
+                }
             };
             if arrived == Some(false) {
-                // Then it began no Turn that could have been cut off.
-                if self.cut.as_ref().is_some_and(|cut| cut.message == Some(id)) {
+                // Then it began no Turn to go on with, and none the restart cut off.
+                if let Some(cut) = self.cut.take_if(|cut| cut.message == Some(id)) {
+                    let failure = self.failure.take().filter(|_| !cut.restart);
                     self.uncut();
+                    self.failure = failure;
                 }
                 self.back_to_queue(caught.message);
                 continue;
@@ -1252,7 +1288,7 @@ impl Chat {
                 }
             }
             let begun = |turn: &Turn| turn.message == Some(id);
-            if caught.steered.is_none() && !self.talk.conversation.turns().any(begun) {
+            if caught.turn.is_none() && !self.talk.conversation.turns().any(begun) {
                 // The Turn it was for, which ended before it was told.
                 self.talk.conversation.put_turn(Turn {
                     id: TurnId::new(id.to_string()),
@@ -1878,12 +1914,15 @@ impl Chat {
         if let Some(turn) = self.done.iter().find(|turn| turn.message == Some(id)) {
             return ended(turn);
         }
-        let pending = self.queue.iter().any(|queued| queued.id == id)
-            || self.caught.iter().any(|caught| caught.message.id == id);
-        if pending {
+        let conversation = &self.talk.conversation;
+        // One caught in between may go back to the queue yet. Where only the next process can
+        // tell, its Turn is over as far as anyone knows, if it had one.
+        let asked = self.looking || matches!(self.process, Process::Ending);
+        let caught = self.caught.iter().any(|caught| caught.message.id == id)
+            && (asked || !conversation.turns().any(|turn| turn.message == Some(id)));
+        if caught || self.queue.iter().any(|queued| queued.id == id) {
             return None;
         }
-        let conversation = &self.talk.conversation;
         let mut turns = conversation.turns().rev();
         let turn = turns.find(|turn| turn.message == Some(id)).or_else(|| {
             let entry = conversation.entry(&message_entry(id))?;
@@ -1892,7 +1931,9 @@ impl Chat {
         match turn {
             Some(turn) if turn.outcome == TurnOutcome::Running => {
                 let requests = self.waiting_requests(&mut { REQUESTS_BYTES });
-                (!requests.is_empty()).then_some(Ok(ChatWaited::Blocked { requests }))
+                // One interrupted is about to end.
+                let blocked = self.interrupted.is_none() && !requests.is_empty();
+                blocked.then_some(Ok(ChatWaited::Blocked { requests }))
             }
             Some(turn) => ended(turn),
             None if self.sent_index(Some(id)).is_some() => None,
@@ -2119,7 +2160,7 @@ impl Chat {
         let (id, steer) = (message.id, steered.is_some());
         self.sent.push(Sent {
             message,
-            steered,
+            turn: steered,
             at: self.now.awake,
             heard: false,
         });
@@ -2159,13 +2200,16 @@ impl Chat {
         composed
     }
 
-    fn state(&self) -> ChatState {
-        let phase = match (&self.problem, &self.process) {
+    fn phase(&self) -> ChatPhase {
+        match (&self.problem, &self.process) {
             (Some(problem), _) => ChatPhase::Problem(problem.clone()),
             (None, Process::Running(running)) if running.ready => ChatPhase::Ready,
             (None, Process::Starting | Process::Running(_)) => ChatPhase::Starting,
             (None, Process::None | Process::Ending) => ChatPhase::Stopped,
-        };
+        }
+    }
+
+    fn state(&self) -> ChatState {
         let history = match &self.unreadable {
             Some(reason) => ChatHistory::Unreadable(reason.clone()),
             None if !self.loaded && self.talk.conversation.entries().next().is_none() => {
@@ -2180,7 +2224,7 @@ impl Chat {
             effort,
         } = self.talk.reported.clone();
         ChatState {
-            phase,
+            phase: self.phase(),
             empty: self.is_empty(),
             history,
             turn: self.talk.turn.clone(),

@@ -28,6 +28,10 @@ required-features = ["fake-agent"]
 name = "fake_agent"
 required-features = ["fake-agent"]
 
+[[test]]
+name = "chats"
+required-features = ["fake-agent"]
+
 [features]
 default = ["store"]
 # Builds the CLI the tests run in place of the real ones; in nothing that ships.
@@ -41,7 +45,7 @@ store = ["dep:rusqlite", "dep:refinery"]
 
 [dependencies]
 atomicwrites.workspace = true
-# The images in the CLIs' records (ADR 0115).
+# The images of a Chat's messages, as a CLI reads and records them (ADR 0115).
 base64.workspace = true
 clap.workspace = true
 interprocess.workspace = true

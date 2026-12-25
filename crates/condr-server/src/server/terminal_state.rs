@@ -357,9 +357,19 @@ fn running(state: &RuntimeState, pane_id: PaneId) -> Result<&TerminalRuntime, Fa
         None => Err(match state.terminals.phase(pane_id) {
             Some(TerminalPhase::Exited) => Failure::new(kind::UNAVAILABLE, "terminal has exited"),
             Some(_) => Failure::new(kind::UNAVAILABLE, "terminal is closing"),
-            None => Failure::new(kind::PANE_NOT_FOUND, "unknown Pane"),
+            None => no_terminal(state, pane_id),
         }),
     }
+}
+
+fn no_terminal(state: &RuntimeState, pane_id: PaneId) -> Failure {
+    if state.chats.contains(pane_id) {
+        return Failure::new(
+            kind::PANE_NOT_TERMINAL,
+            "the Pane is a Chat; use `condr agent read` and `condr agent prompt`",
+        );
+    }
+    Failure::new(kind::PANE_NOT_FOUND, "unknown Pane")
 }
 
 /// `PaneService` (ADR 0104).
@@ -379,7 +389,7 @@ fn read_pane(
 ) -> bool {
     let state = requester.state.lock().or_abort();
     let Some(terminal) = state.terminals.get(pane_id) else {
-        return respond.fail(Failure::new(kind::PANE_NOT_FOUND, "unknown Pane"));
+        return respond.fail(no_terminal(&state, pane_id));
     };
     let text = terminal.recent_text(lines as usize);
     drop(state);

@@ -55,7 +55,7 @@ pub(super) fn serve(requester: &Requester, call: InboundCall) -> bool {
         }
         Request::Team(request) => teams::serve(requester, request.into_call(responder)),
         Request::Agent(request) => agents::serve(requester, request.into_call(responder)),
-        Request::Chat(_) => responder.fail(Failure::unsupported()),
+        Request::Chat(request) => chats::serve(requester, request.into_call(responder)),
         Request::Layout(request) => layout::serve(requester, request.into_call(responder)),
         Request::Pane(request) => terminal_state::serve(requester, request.into_call(responder)),
     }
@@ -65,6 +65,9 @@ pub(super) fn serve(requester: &Requester, call: InboundCall) -> bool {
 pub(super) fn cancel(requester: &Requester, id: u64) -> bool {
     let mut state = requester.state.lock().or_abort();
     if let Some(watch) = state.take_team_log_watch(requester.client_id, id) {
+        return watch.end();
+    }
+    if let Some(watch) = state.take_chat_watch(requester.client_id, id) {
         return watch.end();
     }
     match state.take_task_watch(requester.client_id, id) {

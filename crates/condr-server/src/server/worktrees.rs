@@ -14,6 +14,7 @@ pub(in crate::server) use removal::Removed;
 pub(in crate::server) use removal::{RemovalFailure, removable, restore_failed_removal};
 pub(in crate::server) use setup::SetupRun;
 
+use super::chats::ChatProcess;
 use super::layout::{LayoutEffect, Refusal, validate_root_directory};
 use super::*;
 use condr_core::protocol::WorktreeCall;

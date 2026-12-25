@@ -1,4 +1,7 @@
 mod calls;
+// Its agent CLI is a shell script.
+#[cfg(unix)]
+mod chats;
 #[cfg(target_os = "linux")]
 mod clipboard_image;
 mod clones;

@@ -1,0 +1,415 @@
+//! Where a Chat, or a past conversation in a terminal, goes (ADR 0115): a Tab of its own, a
+//! split, a new Workspace, or the place of an idle shell.
+
+use super::super::*;
+use super::{conversations, stopping};
+use condr_core::chat::Origin;
+use condr_core::protocol::{ChatOpen, ChatOpened, ChatPlace, ConversationOpen, Failure, kind};
+use condr_core::{
+    AgentKind, AgentResume, ChatContent, ChatInterface, PaneContent, SplitDirection,
+    discover_repository, workspace_repositories,
+};
+use std::path::Path;
+
+/// What opens, and how.
+struct Opening {
+    place: Place,
+    content: PaneContent,
+    name: Option<String>,
+    /// The person trusts its folder.
+    consent: bool,
+    /// A split takes its Tab's focus.
+    focus: bool,
+}
+
+enum Place {
+    Tab(WorkspaceId),
+    Workspace {
+        root: PathBuf,
+        git: Vec<GitRepository>,
+    },
+    Beside(PaneId, SplitDirection),
+    /// In the place of this Pane's shell, which was idle in this instance of its terminal.
+    InsteadOf(PaneId, u64),
+}
+
+pub(super) fn no_chat(agent: AgentKind) -> Failure {
+    let why = match &agent.spec().chat {
+        ChatInterface::None(why) => *why,
+        ChatInterface::Protocol(_) => "this Server has none for it",
+    };
+    let message = format!("{} has no Chat: {why}", agent.label());
+    Failure::new(kind::CHAT_UNSUPPORTED, message)
+}
+
+fn missing(folder: &Path) -> Failure {
+    let message = format!("the folder is gone: {}", folder.display());
+    Failure::new(kind::FOLDER_MISSING, message)
+}
+
+pub(super) fn chat(
+    state: &Arc<Mutex<RuntimeState>>,
+    lifecycle: &Arc<ServerLifecycle>,
+    request: ChatOpen,
+) -> Result<ChatOpened, Failure> {
+    let ChatOpen {
+        place,
+        agent,
+        directory,
+        conversation,
+        here,
+        trust_folder,
+        name,
+        by,
+    } = request;
+    let protocol = {
+        let mut state = state.lock().or_abort();
+        if let Some(name) = &name {
+            state.agent_name_free(name)?;
+        }
+        state.chats.protocol(agent)
+    };
+    let protocol = protocol.ok_or_else(|| no_chat(agent))?;
+    launch::installation(state, agent)?;
+    let mut directory = match directory {
+        Some(directory) => directory,
+        None => directory_of(state, place)?,
+    };
+    if let Some(session) = &conversation {
+        let past = conversations::find(state, agent, session)?;
+        if !here {
+            directory = past.folder;
+        }
+    }
+    if !directory.is_dir() {
+        return Err(missing(&directory));
+    }
+    // An app asks in the Pane; a command has to be told now.
+    let asks = by.origin == Origin::Cli && !trust_folder;
+    if asks && !matches!(protocol.trusted(&directory), Ok(Some(true) | None)) {
+        let message = format!(
+            "{} was never told to trust {}, whose hooks and MCP servers would run",
+            agent.label(),
+            directory.display()
+        );
+        return Err(Failure::new(kind::FOLDER_NOT_TRUSTED, message));
+    }
+    let place = match place {
+        ChatPlace::NewTab(workspace) => Place::Tab(workspace),
+        ChatPlace::Beside { pane, direction } => Place::Beside(pane, direction),
+        ChatPlace::InsteadOf(pane) => Place::InsteadOf(pane, idle_shell(state, pane)?),
+    };
+    let content = ChatContent {
+        session_id: conversation,
+        ..ChatContent::new(agent, directory)
+    };
+    let opening = Opening {
+        place,
+        content: PaneContent::Chat(content),
+        name,
+        consent: trust_folder,
+        focus: by.origin != Origin::Cli,
+    };
+    open(state, lifecycle, opening)
+}
+
+pub(super) fn conversation(
+    state: &Arc<Mutex<RuntimeState>>,
+    lifecycle: &Arc<ServerLifecycle>,
+    request: ConversationOpen,
+) -> Result<ChatOpened, Failure> {
+    let ConversationOpen {
+        agent,
+        session_id,
+        folder,
+        workspace,
+        in_terminal,
+        here,
+        by: _,
+    } = request;
+    let shown = || {
+        let state = state.lock().or_abort();
+        let pane = state.conversation_pane(agent, &session_id, None)?;
+        state.opened(pane, true)
+    };
+    if let Some(opened) = shown() {
+        return Ok(opened);
+    }
+    if !in_terminal && state.lock().or_abort().chats.protocol(agent).is_none() {
+        return Err(no_chat(agent));
+    }
+    launch::installation(state, agent)?;
+    let (directory, place) = if here {
+        let workspace = workspace.ok_or_else(|| {
+            Failure::new(
+                kind::WORKSPACE_NOT_FOUND,
+                "no Workspace to go on in was named",
+            )
+        })?;
+        let root = request::workspace_root(state, workspace).map_err(request::unknown_workspace)?;
+        (root, Place::Tab(workspace))
+    } else if folder.is_dir() {
+        let place = home(state, &folder, workspace);
+        (folder, place)
+    } else {
+        return Err(missing(&folder));
+    };
+    let content = if in_terminal {
+        PaneContent::Terminal {
+            cwd: Some(directory),
+            agent_resume: Some(AgentResume {
+                kind: agent,
+                session_id: session_id.clone(),
+            }),
+        }
+    } else {
+        PaneContent::Chat(ChatContent {
+            session_id: Some(session_id.clone()),
+            ..ChatContent::new(agent, directory)
+        })
+    };
+    let opening = Opening {
+        place,
+        content,
+        name: None,
+        consent: false,
+        focus: true,
+    };
+    match open(state, lifecycle, opening) {
+        // Someone else opened it just now.
+        Err(failure) if failure.is(kind::CONVERSATION_OPEN) => shown().ok_or(failure),
+        opened => opened,
+    }
+}
+
+/// The Workspace of a conversation that started in `folder`: the one on screen when that
+/// holds it, else the one that does most closely, else a new one.
+fn home(state: &Mutex<RuntimeState>, folder: &Path, shown: Option<WorkspaceId>) -> Place {
+    let mut workspaces: Vec<(WorkspaceId, PathBuf)> = {
+        let state = state.lock().or_abort();
+        let workspaces = state.session.workspaces().iter();
+        let workspaces = workspaces.map(|w| (w.id(), w.root_directory().to_owned()));
+        workspaces.collect()
+    };
+    workspaces.retain(|(_, root)| conversations::holds(root, folder));
+    let closest = workspaces
+        .iter()
+        .max_by_key(|(id, root)| (Some(*id) == shown, root.components().count()));
+    if let Some((workspace, _)) = closest {
+        return Place::Tab(*workspace);
+    }
+    let root = match discover_repository(folder) {
+        Ok(Some(repository)) => repository.root().to_owned(),
+        _ => folder.to_owned(),
+    };
+    Place::Workspace {
+        git: workspace_repositories(&root).unwrap_or_default(),
+        root,
+    }
+}
+
+/// Where a Chat works that was not told: with the Pane it is opened at, else in the
+/// Workspace's Root Directory.
+fn directory_of(state: &Mutex<RuntimeState>, place: ChatPlace) -> Result<PathBuf, Failure> {
+    let pane = match place {
+        ChatPlace::NewTab(workspace) => {
+            return request::workspace_root(state, workspace).map_err(request::unknown_workspace);
+        }
+        ChatPlace::Beside { pane, .. } | ChatPlace::InsteadOf(pane) => pane,
+    };
+    let probe = state.lock().or_abort().terminal_cwd_probe(pane);
+    let observed = observe_terminal_cwds(probe.into_iter().collect());
+    let mut state = state.lock().or_abort();
+    state.record_terminal_cwd_observations(observed);
+    let workspace = state.session.workspace_for_pane(pane);
+    let root = workspace.ok_or_else(|| no_pane(pane))?.root_directory();
+    let directory = state.session.pane(pane).and_then(|pane| pane.cwd());
+    Ok(directory.unwrap_or(root).to_owned())
+}
+
+fn no_pane(pane: PaneId) -> Failure {
+    Failure::new(kind::PANE_NOT_FOUND, format!("no Pane {}", pane.as_u64()))
+}
+
+fn busy(why: &str) -> Failure {
+    Failure::new(kind::PANE_BUSY, why)
+}
+
+/// Waits for the Pane's shell to be at its prompt, and gives its terminal's instance.
+fn idle_shell(state: &Mutex<RuntimeState>, pane: PaneId) -> Result<u64, Failure> {
+    let deadline = Instant::now() + launch::SHELL_READY_TIMEOUT;
+    loop {
+        let (instance, probe) = {
+            let mut state = state.lock().or_abort();
+            state.takes_agent(pane)?;
+            let (instance, terminal) = state.terminals.running(pane).ok_or_else(|| {
+                let message = format!("Pane {} has no live Terminal", pane.as_u64());
+                Failure::new(kind::PANE_NOT_RUNNING, message)
+            })?;
+            (instance, terminal.launch_probe())
+        };
+        match probe.readiness() {
+            ShellReadiness::Ready(_) => return Ok(instance),
+            ShellReadiness::Busy => return Err(busy("the Pane's shell runs something")),
+            ShellReadiness::Starting if Instant::now() < deadline => {
+                thread::sleep(PROMPT_POLL_INTERVAL);
+            }
+            ShellReadiness::Starting => return Err(busy("the Pane's shell is not ready yet")),
+        }
+    }
+}
+
+fn open(
+    state: &Arc<Mutex<RuntimeState>>,
+    lifecycle: &Arc<ServerLifecycle>,
+    opening: Opening,
+) -> Result<ChatOpened, Failure> {
+    let consent = opening.consent;
+    let mut refused = None;
+    let committed = Layouts::own(state, lifecycle).commit(|state| {
+        state.put_opening(opening).map_err(|failure| {
+            let reason = failure.message.clone();
+            refused = Some(failure);
+            reason
+        })
+    });
+    let pane = match committed {
+        Ok(LayoutResult::PaneCreated { pane_id }) => pane_id,
+        Ok(_) => unreachable!("`put_opening` says which Pane"),
+        Err(_) if refused.is_some() => return Err(refused.expect("just seen")),
+        Err(_) if lifecycle.is_stopping() => return Err(stopping()),
+        Err(reason) => return Err(Failure::new(kind::REJECTED, reason)),
+    };
+    let mut state = state.lock().or_abort();
+    // After the Layout's event, so that no Client hears of an Agent in a Pane it lacks.
+    state.with_chat(pane, |chat| {
+        if consent {
+            chat.open_trusted();
+        } else {
+            chat.wake();
+        }
+    });
+    state.opened(pane, false).ok_or_else(|| no_pane(pane))
+}
+
+impl RuntimeState {
+    fn opened(&self, pane: PaneId, already_open: bool) -> Option<ChatOpened> {
+        Some(ChatOpened {
+            workspace: self.session.workspace_for_pane(pane)?.id(),
+            tab: self.session.tab_for_pane(pane)?.id(),
+            pane,
+            already_open,
+        })
+    }
+
+    /// Whether an Agent may take the Pane's shell now.
+    fn takes_agent(&mut self, pane: PaneId) -> Result<(), Failure> {
+        match self.session.pane(pane) {
+            None => return Err(no_pane(pane)),
+            Some(pane) if !pane.is_terminal() => {
+                return Err(Failure::new(
+                    kind::PANE_NOT_TERMINAL,
+                    "the Pane holds no terminal",
+                ));
+            }
+            Some(_) => {}
+        }
+        self.setup_allows_agent(pane)?;
+        if self.agent_holds(pane) {
+            return Err(busy("the Pane has an Agent, or one about to start"));
+        }
+        Ok(())
+    }
+
+    fn put_opening(&mut self, opening: Opening) -> Result<LayoutEffect, Failure> {
+        let Opening {
+            place,
+            content,
+            name,
+            consent: _,
+            focus,
+        } = opening;
+        let conversation = match &content {
+            PaneContent::Chat(chat) => (chat.session_id.as_deref()).map(|id| (chat.agent, id)),
+            PaneContent::Terminal { agent_resume, .. } => {
+                (agent_resume.as_ref()).map(|resume| (resume.kind, resume.session_id.as_str()))
+            }
+            _ => None,
+        };
+        if let Some((agent, session)) = conversation
+            && let Some(pane) = self.conversation_pane(agent, session, None)
+        {
+            let message = format!("the conversation is open in Pane {}", pane.as_u64());
+            let failure = Failure::new(kind::CONVERSATION_OPEN, message);
+            return Err(failure.with_detail("pane", pane.as_u64().to_string()));
+        }
+        if let Some(name) = &name {
+            self.agent_name_free(name)?;
+        }
+
+        let full = || Failure::new(kind::REJECTED, "the Session has no room for another Pane");
+        let mut candidate = self.session.clone();
+        let mut replaces = false;
+        let pane = match &place {
+            Place::Tab(workspace) => {
+                request::checked_workspace(self, *workspace).map_err(request::unknown_workspace)?;
+                let tab = candidate.create_tab(*workspace, None).ok_or_else(full)?;
+                candidate.tab(tab).and_then(|tab| tab.focused_pane())
+            }
+            Place::Workspace { root, .. } => {
+                let workspace = candidate.create_workspace(root.clone()).ok_or_else(full)?;
+                candidate
+                    .workspace(workspace)
+                    .and_then(|w| w.tabs()[0].focused_pane())
+            }
+            Place::Beside(pane, direction) => {
+                candidate.pane(*pane).ok_or_else(|| no_pane(*pane))?;
+                let pane = candidate
+                    .split_pane(*pane, *direction, 0.5)
+                    .ok_or_else(full)?;
+                if !focus {
+                    candidate.preserve_focus_from(&self.session);
+                }
+                candidate.pane(pane)
+            }
+            Place::InsteadOf(pane, instance) => {
+                self.takes_agent(*pane)?;
+                if !self.terminal_is_current(*pane, *instance) {
+                    return Err(busy("the Pane's terminal was replaced"));
+                }
+                replaces = true;
+                candidate.pane(*pane)
+            }
+        };
+        let pane = pane.expect("just made or found").id();
+        let is_chat = matches!(content, PaneContent::Chat(_));
+        if !candidate.set_pane_content(pane, content) {
+            return Err(Failure::new(
+                kind::CONVERSATION_NOT_FOUND,
+                "no agent CLI gives a conversation that id",
+            ));
+        }
+        let rejected = |reason| Failure::new(kind::REJECTED, reason);
+        let shell = (!is_chat).then(|| layout::start_shell(self, &candidate, pane));
+        let shell = shell.transpose().map_err(rejected)?;
+        let mut effect = commit_layout_candidate(self, candidate, None, shell).map_err(rejected)?;
+        if replaces {
+            self.clear_terminal_reports(pane);
+            effect
+                .removed_terminals
+                .extend(self.terminal_pane_closed(pane));
+            self.agent_pane_closed(pane);
+        }
+        if let Place::Workspace { git, .. } = place {
+            let workspace = self.session.workspace_for_pane(pane).expect("just made");
+            set_workspace_git(self, workspace.id(), git);
+        }
+        if is_chat {
+            self.install_chat(pane, name);
+        } else {
+            self.queue_agent_resume(pane);
+        }
+        effect.result = LayoutResult::PaneCreated { pane_id: pane };
+        Ok(effect)
+    }
+}

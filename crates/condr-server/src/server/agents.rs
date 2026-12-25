@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use condr_core::agent_hooks::HooksReport;
 use condr_core::agent_skill::SkillReport;
+use condr_core::chat::{MessageId, MessagePart, Origin, Sender};
 use condr_core::protocol::{
     AgentCall, AgentHooks, AgentInfo, AgentPrompt, AgentSkill, AgentStart, AgentWait, Failure,
     Respond, kind,
@@ -12,6 +13,8 @@ use super::pane_input::{End, InputKind, PendingInput, Step, Then};
 use super::*;
 
 const MAX_AGENT_TIMEOUT_MS: u64 = 300_000;
+/// What stands for a terminal's instance in a Chat, which has none; theirs begin at 1.
+const CHAT_INSTANCE: u64 = 0;
 
 #[derive(Default)]
 pub(super) struct AgentControl {
@@ -222,30 +225,35 @@ impl RuntimeState {
             .map(|(pane_id, _)| pane_id)
             .collect::<Vec<_>>()
         {
-            let Some(resume) = self
-                .session
-                .pane(pane_id)
-                .and_then(|pane| pane.agent_resume())
-            else {
-                continue;
-            };
-            let deadline = Instant::now() + Duration::from_secs(30);
-            self.agent_control.resumes.insert(
-                pane_id,
-                RestoringAgent {
-                    deadline,
-                    submitted: false,
-                },
-            );
-            self.terminals.queue_input(
-                pane_id,
-                Box::new(ResumeInput {
-                    resume: resume.clone(),
-                    deadline,
-                    next_check: Instant::now(),
-                }),
-            );
+            self.queue_agent_resume(pane_id);
         }
+    }
+
+    /// Goes on with the conversation the Session has for the Pane, once its shell is ready.
+    pub(super) fn queue_agent_resume(&mut self, pane_id: PaneId) {
+        let Some(resume) = self
+            .session
+            .pane(pane_id)
+            .and_then(|pane| pane.agent_resume())
+        else {
+            return;
+        };
+        let deadline = Instant::now() + Duration::from_secs(30);
+        self.agent_control.resumes.insert(
+            pane_id,
+            RestoringAgent {
+                deadline,
+                submitted: false,
+            },
+        );
+        self.terminals.queue_input(
+            pane_id,
+            Box::new(ResumeInput {
+                resume: resume.clone(),
+                deadline,
+                next_check: Instant::now(),
+            }),
+        );
     }
 
     /// Whether `pane_id` holds a resume reservation with no Agent running there yet.
@@ -287,7 +295,8 @@ impl RuntimeState {
             .pane(pane_id)
             .and_then(|pane| pane.agent_resume())
             .cloned();
-        if self.session.set_pane_agent_resume(pane_id, resume) {
+        if self.session.set_pane_agent_resume(pane_id, resume.clone()) {
+            self.conversation_changed(pane_id, resume.as_ref());
             let snapshot = self.session.snapshot();
             match validate_persistable_snapshot(&snapshot) {
                 Ok(()) => self.schedule_snapshot(snapshot),
@@ -339,6 +348,48 @@ impl RuntimeState {
             .collect()
     }
 
+    /// Whether a new Agent may be called `name`.
+    pub(super) fn agent_name_free(&mut self, name: &str) -> Result<(), Failure> {
+        check_name(name)?;
+        self.expire_agent_operations(Instant::now());
+        let mut names = self.agent_control.names.values();
+        if names.any(|agent| agent.name == name) {
+            return Err(Failure::new(
+                kind::AGENT_NAME_IN_USE,
+                format!("agent name {name} is already in use"),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Whether the Pane has an Agent, or one about to start.
+    pub(super) fn agent_holds(&self, pane_id: PaneId) -> bool {
+        self.agent_control.names.contains_key(&pane_id)
+            || self.agent_control.live.contains_key(&pane_id)
+            || self.agent_control.resumes.contains_key(&pane_id)
+    }
+
+    /// The Agent of the Chat in `pane_id`, which has its row whether its process runs or not
+    /// (ADR 0115). A name stays when only the kind changes.
+    pub(super) fn agent_in_chat(&mut self, pane_id: PaneId, kind: AgentKind, name: Option<String>) {
+        self.agent_control.live.insert(pane_id, kind);
+        if let Some(name) = name {
+            self.agent_control.names.insert(
+                pane_id,
+                ManagedAgent {
+                    name,
+                    kind,
+                    instance: CHAT_INSTANCE,
+                    deadline: None,
+                    pending: false,
+                    observed: true,
+                },
+            );
+        } else if let Some(managed) = self.agent_control.names.get_mut(&pane_id) {
+            managed.kind = kind;
+        }
+    }
+
     fn start_agent(
         &mut self,
         request: AgentStart,
@@ -353,12 +404,7 @@ impl RuntimeState {
             conversation: _,
             here: _,
         } = request;
-        if !valid_name(&name) {
-            return Err(Failure::new(
-                kind::INVALID_AGENT_NAME,
-                "agent name must match [a-z][a-z0-9_-]{0,31}",
-            ));
-        }
+        check_name(&name)?;
         let deadline = deadline(timeout_ms)?;
         if timeout_ms <= 3_000 {
             return Err(Failure::new(
@@ -374,24 +420,10 @@ impl RuntimeState {
                 "agent arguments exceed 128 KiB or contain control characters",
             ));
         }
-        self.expire_agent_operations(Instant::now());
-        if self
-            .agent_control
-            .names
-            .values()
-            .any(|agent| agent.name == name)
-        {
-            return Err(Failure::new(
-                kind::AGENT_NAME_IN_USE,
-                format!("agent name {name} is already in use"),
-            ));
-        }
+        self.agent_name_free(&name)?;
         self.setup_allows_agent(pane_id)?;
         let instance = self.agent_terminal_instance(pane_id)?;
-        if self.agent_control.names.contains_key(&pane_id)
-            || self.agent_control.live.contains_key(&pane_id)
-            || self.agent_control.resumes.contains_key(&pane_id)
-        {
+        if self.agent_holds(pane_id) {
             return Err(Failure::new(
                 kind::PANE_BUSY,
                 "Pane already contains an agent or a pending launch",
@@ -475,6 +507,9 @@ impl RuntimeState {
         if until.is_some() {
             reports_state(info.agent.kind)?;
         }
+        if info.chat.is_some() {
+            return self.prompt_chat(info, text, until, deadline);
+        }
         // An agent whose hooks are silent until its first turn is prompted blind
         // once; from then on its state is reported.
         let first_turn =
@@ -511,6 +546,35 @@ impl RuntimeState {
         }
     }
 
+    /// A `condr` from before Chats prompts one: its message queues when the Agent is busy
+    /// (ADR 0115).
+    fn prompt_chat(
+        &mut self,
+        info: AgentInfo,
+        text: String,
+        until: Option<Vec<AgentState>>,
+        deadline: Instant,
+    ) -> Result<Settled, Failure> {
+        let id = MessageId::from_uuid(uuid::Uuid::new_v4());
+        let sender = Sender::user(Origin::Cli);
+        let parts = vec![MessagePart::Text(text)];
+        self.send_to_chat(info.pane_id, id, parts, false, sender, None)?;
+        let Some(until) = until else {
+            let info = self.agent_info(info.pane_id);
+            return Ok(Settled::Ready(info.expect("it was just sent to")));
+        };
+        // Its Turn may have begun already.
+        let needs_change = self.agents.get(&info.pane_id) == Some(&info.agent);
+        Ok(Settled::Waiting(self.agent_waiter(
+            info.pane_id,
+            info.agent.kind,
+            until,
+            needs_change,
+            false,
+            deadline,
+        )?))
+    }
+
     fn wait_agent(&mut self, request: AgentWait) -> Result<Settled, Failure> {
         let AgentWait {
             target,
@@ -532,6 +596,9 @@ impl RuntimeState {
     }
 
     fn agent_terminal_instance(&self, pane_id: PaneId) -> Result<u64, Failure> {
+        if self.chats.contains(pane_id) {
+            return Ok(CHAT_INSTANCE);
+        }
         self.terminals
             .running(pane_id)
             .map(|(instance, _)| instance)
@@ -568,8 +635,9 @@ impl RuntimeState {
             pane_id,
             name: managed.map(|agent| agent.name.clone()),
             agent,
-            launch_pending: managed.is_some_and(|agent| agent.pending),
-            chat: None,
+            launch_pending: managed.is_some_and(|agent| agent.pending)
+                || self.chats.is_starting(pane_id),
+            chat: self.chats.listed(pane_id),
         })
     }
 
@@ -705,11 +773,13 @@ impl RuntimeState {
             )));
         }
         if !wait.needs_change && !info.launch_pending && wait.until.contains(&info.agent.state) {
-            if self
-                .terminals
-                .get(wait.pane_id)
-                .and_then(TerminalRuntime::running_agent)
-                != Some(wait.kind)
+            // A Chat's Agent is there without a process.
+            if info.chat.is_none()
+                && self
+                    .terminals
+                    .get(wait.pane_id)
+                    .and_then(TerminalRuntime::running_agent)
+                    != Some(wait.kind)
             {
                 return Some(Err(Failure::new(
                     kind::AGENT_NOT_RUNNING,
@@ -850,6 +920,16 @@ fn reports_state(agent: AgentKind) -> Result<(), Failure> {
     Err(Failure::new(
         kind::AGENT_REPORTS_NO_STATE,
         format!("{} is recognized only and reports no state", agent.label()),
+    ))
+}
+
+fn check_name(name: &str) -> Result<(), Failure> {
+    if valid_name(name) {
+        return Ok(());
+    }
+    Err(Failure::new(
+        kind::INVALID_AGENT_NAME,
+        "agent name must match [a-z][a-z0-9_-]{0,31}",
     ))
 }
 

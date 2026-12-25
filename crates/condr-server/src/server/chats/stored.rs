@@ -28,7 +28,7 @@ pub(crate) struct MessageRow {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum MessageState {
     Queued,
-    /// Given to the process, which has not said it has it.
+    /// Given to the process, its Turn not over yet.
     Sent,
     Delivered,
     Unconfirmed,

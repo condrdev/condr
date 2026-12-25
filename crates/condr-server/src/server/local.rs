@@ -32,6 +32,13 @@ pub(super) fn temporary_team_files(socket_path: &Path) -> PathBuf {
         .join(format!("{}-team-runs", server_log_stem(socket_path)))
 }
 
+/// Where a Server with no data directory keeps the images of its Chats' messages.
+pub(super) fn temporary_chat_images(socket_path: &Path) -> PathBuf {
+    condr_core::runtime_directory()
+        .unwrap_or_else(std::env::temp_dir)
+        .join(format!("{}-chat-images", server_log_stem(socket_path)))
+}
+
 pub(super) fn runtime_epoch() -> u128 {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)

@@ -112,7 +112,7 @@ impl RuntimeState {
             body: push_body([
                 agent.detail.as_deref(),
                 workspace,
-                self.terminals.title(pane_id),
+                (self.terminals.title(pane_id)).or_else(|| self.chats.title(pane_id)),
             ]),
             pane: pane_id.as_u64().to_string(),
             server_name: condr_host::device_name(),

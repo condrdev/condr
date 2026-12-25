@@ -202,7 +202,9 @@ impl RuntimeState {
         }
         if let Some(directory) = &data_directory {
             state.scripts_directory = directory.join("scripts");
+            state.chats.keep_images_in(directory.join("chat-images"));
         }
+        state.restore_chats(stored.unwrap_or_default());
         state.release_lost_task_workspaces();
         state.release_lost_team_panes();
         let workspace_roots = state

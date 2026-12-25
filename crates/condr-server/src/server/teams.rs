@@ -218,6 +218,14 @@ fn check_message(text: &str) -> Result<(), Failure> {
 }
 
 impl RuntimeState {
+    /// The name `pane` has as a Member of a run going on.
+    pub(super) fn team_member_name(&self, pane: PaneId) -> Option<String> {
+        let teams = self.teams.as_ref()?;
+        let members = &teams.runs.get(&teams.member_run(pane)?)?.members;
+        let member = members.iter().find(|member| member.pane == pane)?;
+        Some(member.name.clone())
+    }
+
     fn teams(&self) -> Result<&Teams, Failure> {
         self.teams
             .as_ref()

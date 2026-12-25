@@ -522,6 +522,7 @@ pub(super) fn handle_client(
 
     let mut state = state.lock().or_abort();
     state.agent_connection_closed(client_id);
+    state.chat_connection_closed(client_id);
     state.subscribers.remove(&client_id);
     state.watched_terminals.remove(&client_id);
     state.looking.remove(&client_id);

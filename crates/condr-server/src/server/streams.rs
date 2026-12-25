@@ -14,10 +14,11 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use super::RuntimeState;
 use super::images::IMAGES;
+use super::{RuntimeState, chats};
 use crate::poison::OrAbort as _;
-use condr_core::TerminalImageKey;
+use condr_core::chat::MAX_CHAT_IMAGE_BYTES;
+use condr_core::{PaneId, TerminalImageKey};
 use condr_host::EndpointStream;
 
 /// A loopback connect either answers or is refused at once; this only bounds a port
@@ -88,9 +89,15 @@ fn open(state: &Arc<Mutex<RuntimeState>>, stream: Stream, target: StreamTarget) 
             })
         }
         StreamTarget::Image(key) => Box::new(move |stream| image(stream, &key)),
-        StreamTarget::ChatImage { .. }
-        | StreamTarget::ChatImageUpload { .. }
-        | StreamTarget::Unknown => return stream.refuse(StreamError::Unsupported, ""),
+        StreamTarget::ChatImage { pane, id } => {
+            let state = Arc::clone(state);
+            Box::new(move |stream| chat_image(&state, stream, pane, &id))
+        }
+        StreamTarget::ChatImageUpload { pane, id } => {
+            let state = Arc::clone(state);
+            Box::new(move |stream| chat_image_upload(&state, stream, pane, &id))
+        }
+        StreamTarget::Unknown => return stream.refuse(StreamError::Unsupported, ""),
     };
     // Off the reader thread, which must never block on a consumer.
     let spawned = thread::Builder::new()
@@ -140,8 +147,12 @@ fn image(stream: &Arc<Stream>, key: &TerminalImageKey) {
     let Some(png) = IMAGES.png(key) else {
         return stream.refuse(StreamError::NotFound, "");
     };
-    stream.accept(Some(png.len() as u64));
-    for chunk in png.chunks(MAX_STREAM_CHUNK) {
+    send_whole(stream, &png);
+}
+
+fn send_whole(stream: &Arc<Stream>, image: &[u8]) {
+    stream.accept(Some(image.len() as u64));
+    for chunk in image.chunks(MAX_STREAM_CHUNK) {
         if stream.write(chunk).is_err() {
             return;
         }
@@ -149,6 +160,48 @@ fn image(stream: &Arc<Stream>, key: &TerminalImageKey) {
     stream.finish();
     // The Client finishes its side once it has the whole image; dropping sooner resets.
     while let Ok(Some(_)) = stream.read() {}
+}
+
+/// An image of a Chat (ADR 0115), one still kept here or from the CLI's record.
+fn chat_image(state: &Mutex<RuntimeState>, stream: &Arc<Stream>, pane: PaneId, id: &str) {
+    match chats::images::read(state, pane, id) {
+        Ok(Some((_, image))) => send_whole(stream, &image),
+        Ok(None) => stream.refuse(StreamError::NotFound, ""),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            stream.refuse(StreamError::NotFound, error.to_string());
+        }
+        Err(error) => stream.refuse(StreamError::Io, error.to_string()),
+    }
+}
+
+/// An image added to a message of a Chat (ADR 0115), refused now when it does not open: the
+/// CLI would take it and say nothing.
+fn chat_image_upload(state: &Mutex<RuntimeState>, stream: &Arc<Stream>, pane: PaneId, id: &str) {
+    let Some(directory) = state.lock().or_abort().chats.images_for(pane) else {
+        return stream.refuse(StreamError::NotFound, "no such Chat");
+    };
+    stream.accept(None);
+    let mut image = Vec::new();
+    loop {
+        match stream.read() {
+            Ok(Some(data)) => image.extend_from_slice(&data),
+            Ok(None) => break,
+            Err(_) => return,
+        }
+        if image.len() > MAX_CHAT_IMAGE_BYTES {
+            return stream.reset(StreamError::Other, "an image is at most 16 MiB");
+        }
+    }
+    match chats::images::keep(&directory, pane, id, &image) {
+        Ok(()) => stream.finish(),
+        Err(error) if error.kind() == io::ErrorKind::InvalidData => {
+            stream.reset(StreamError::Other, error.to_string());
+        }
+        Err(error) => {
+            tracing::warn!("an image of a Chat was not kept: {error}");
+            stream.reset(StreamError::Io, error.to_string());
+        }
+    }
 }
 
 /// An upload or a drop: `begin` starts it under the Workspace's root. A drop answers with

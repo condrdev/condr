@@ -2,8 +2,6 @@ mod admin;
 mod agents;
 mod bootstrap;
 mod calls;
-// Until the Server drives a Chat (ADR 0115).
-#[allow(dead_code)]
 mod chats;
 mod client;
 mod clipboard_image;
@@ -14,7 +12,6 @@ mod images;
 mod launch;
 mod layout;
 mod local;
-#[cfg_attr(not(test), expect(dead_code, reason = "a Chat's watch is the first"))]
 mod paced_watch;
 mod pairing;
 mod pane_input;
@@ -46,6 +43,7 @@ use crate::persistence::{SnapshotLoad, SnapshotPersistence};
 use crate::poison::OrAbort;
 use agents::AgentControl;
 use bootstrap::*;
+use chats::Chats;
 use client::*;
 use condr_client::{DeviceKey, TcpEndpoint};
 use condr_core::protocol::{
@@ -79,7 +77,10 @@ use config::{
 #[cfg(test)]
 use files::files_mutated;
 use layout::*;
-use local::{default_data_directory, runtime_epoch, temporary_task_files, temporary_team_files};
+use local::{
+    default_data_directory, runtime_epoch, temporary_chat_images, temporary_task_files,
+    temporary_team_files,
+};
 use recovery::{observe_terminal_cwds, shutdown_cwd};
 use relative_path::RelativePathBuf;
 use request::*;
@@ -244,18 +245,20 @@ impl BoundServer {
             }
         };
         let state = Arc::new(Mutex::new(state));
+        let lifecycle = Arc::new(ServerLifecycle::default());
         {
             let mut runtime = state.lock().or_abort();
             runtime.running_listen = tcp.as_ref().and(config.listen).map(|a| a.to_string());
             runtime.identity = Arc::clone(&identity);
             runtime.start_git_watcher(Arc::downgrade(&state));
+            runtime.bind_chats(Arc::downgrade(&state), &lifecycle);
         }
         Ok(Self {
             local,
             tcp,
             endpoint,
             stop: Arc::new(AtomicBool::new(false)),
-            lifecycle: Arc::new(ServerLifecycle::default()),
+            lifecycle,
             state,
             startup_terminals,
             p2p_enabled: config.p2p,
@@ -388,10 +391,10 @@ impl BoundServer {
         let mut agent_expiry_due = Instant::now();
         'accept: while !self.stop.load(Ordering::Acquire) {
             if Instant::now() >= agent_expiry_due {
-                self.state
-                    .lock()
-                    .or_abort()
-                    .expire_agent_operations(Instant::now());
+                let mut state = self.state.lock().or_abort();
+                state.expire_agent_operations(Instant::now());
+                state.tick_chats(Instant::now());
+                drop(state);
                 agent_expiry_due = Instant::now() + Duration::from_millis(50);
             }
             let mut accepted = false;
@@ -435,9 +438,10 @@ impl BoundServer {
         self.lifecycle.begin_stop();
         self.stop.store(true, Ordering::Release);
         self.lifecycle.wait_for_operations();
-        let (mut terminals, git_watcher) = {
+        let (mut terminals, chat_processes, git_watcher) = {
             let mut state = self.state.lock().or_abort();
             state.stop_agent_waits();
+            let chat_processes = state.stop_chats();
             clipboard_image::remove(
                 std::mem::take(&mut state.staged_images)
                     .into_values()
@@ -450,8 +454,9 @@ impl BoundServer {
             for runtime in terminals.values() {
                 runtime.prepare_agent_shutdown();
             }
-            (terminals, state.git_watcher.take())
+            (terminals, chat_processes, state.git_watcher.take())
         };
+        let ending_chats = chats::end_all(chat_processes);
         if let Some(watcher) = git_watcher {
             watcher.shutdown();
         }
@@ -480,8 +485,12 @@ impl BoundServer {
                 final_resumes.push((pane_id, resume));
             }
         }
+        for ending in ending_chats {
+            let _ = ending.join();
+        }
         let (mut persistence, mut tasks) = {
             let mut state = self.state.lock().or_abort();
+            state.chats_stopped();
             state.record_terminal_cwds(final_cwds);
             for (pane_id, resume) in final_resumes {
                 state.record_agent_resume(pane_id, resume);
@@ -593,6 +602,7 @@ struct RuntimeState {
     terminals: Terminals,
     agents: std::collections::HashMap<PaneId, AgentSnapshot>,
     agent_control: AgentControl,
+    chats: Chats,
     /// Each new worktree's setup, by its first Pane (ADR 0084).
     worktree_setups: std::collections::HashMap<PaneId, worktrees::SetupRun>,
     /// The repository commands the person approved, by key (ADR 0084).
@@ -846,6 +856,7 @@ impl RuntimeState {
             terminals: Terminals::new(),
             agents: std::collections::HashMap::new(),
             agent_control: AgentControl::default(),
+            chats: Chats::new(temporary_chat_images(socket_path)),
             worktree_setups: std::collections::HashMap::new(),
             approvals: std::collections::HashSet::new(),
             scripts_directory: std::env::temp_dir().join("condr-scripts"),

@@ -657,6 +657,75 @@ fn a_message_its_process_died_with_goes_back_is_delivered_or_is_unconfirmed() {
 }
 
 #[test]
+fn a_message_the_agent_has_no_trace_of_goes_back_though_its_turn_began() {
+    let id = MessageId::from_u128(1);
+    let undelivered = json!({"type": "undelivered", "message": id.to_string()});
+    let begun = || {
+        let mut rig = Rig::running();
+        rig.send(1, "one").unwrap();
+        rig.begin(1);
+        assert_eq!(rig.rows[&id].state, MessageState::Sent);
+        rig
+    };
+    let returned = |rig: &Rig| {
+        assert_eq!(rig.rows[&id].state, MessageState::Queued);
+        assert_eq!(rig.chat.queued(), 1);
+        assert_eq!(rig.given(), ["one"]);
+        assert!(rig.chat.waited(id).is_none(), "its Turn is still to come");
+        let conversation = &rig.chat.talk.conversation;
+        assert!(conversation.entry(&message_entry(id)).is_none());
+        assert_eq!(conversation.turns().next().unwrap().message, None);
+    };
+    let mut rig = begun();
+    rig.say(undelivered.clone());
+    rig.finish(1, "failed");
+    returned(&rig);
+    assert_eq!(rig.chat.paused(), Some(PauseReason::TurnFailed));
+
+    let mut rig = begun();
+    rig.chat.exited(rig.chat.generation(), "killed\n");
+    rig.chat.looked_up(&RecordRead::Whole, &HashSet::new());
+    rig.settle();
+    returned(&rig);
+    assert_eq!(rig.chat.paused(), Some(PauseReason::ProcessLost));
+    assert_eq!(rig.state(), (AgentState::Error, Some("killed".into())));
+
+    let mut rig = begun();
+    rig.chat.exited(rig.chat.generation(), "killed\n");
+    let unreadable = RecordRead::Unreadable("no".into());
+    rig.chat.looked_up(&unreadable, &HashSet::new());
+    rig.settle();
+    assert_eq!(rig.rows[&id].state, MessageState::Delivered);
+    assert_eq!(rig.turn(1).outcome, TurnOutcome::Lost);
+
+    // Only the next process can tell, and nothing starts one: whoever waits hears of the Turn.
+    let mut rig = begun();
+    rig.chat.exited(rig.chat.generation(), "killed\n");
+    rig.settle();
+    assert!(rig.chat.waited(id).is_none(), "it is being looked up");
+    rig.chat.looked_up(&RecordRead::AskProcess, &HashSet::new());
+    rig.settle();
+    let Some(Ok(ChatWaited::Ended { turn, .. })) = rig.chat.waited(id) else {
+        panic!("its Turn is over");
+    };
+    assert_eq!(turn.outcome, TurnOutcome::Lost);
+
+    // One refused fails a Turn of no message, and is not sent again for ever.
+    let mut rig = Rig::running();
+    rig.send(1, "one").unwrap();
+    let refused = vec![
+        undelivered,
+        json!({"type": "started", "turn": "t9"}),
+        json!({"type": "ended", "turn": "t9", "outcome": "failed", "detail": "no"}),
+    ];
+    rig.chat.receive(rig.chat.generation(), refused);
+    rig.settle();
+    returned(&rig);
+    assert_eq!(rig.chat.paused(), Some(PauseReason::TurnFailed));
+    assert_eq!(rig.state(), (AgentState::Error, Some("no".into())));
+}
+
+#[test]
 fn a_process_lost_between_turns_is_one_line_and_no_error() {
     let mut rig = Rig::running();
     rig.send(1, "one").unwrap();
@@ -734,7 +803,8 @@ fn a_turn_cut_by_a_restart_is_lost_and_nothing_goes_on_by_itself() {
 
 #[test]
 fn a_message_caught_by_a_restart_is_told_from_the_record() {
-    let restored = |record: Vec<Event>, read| {
+    let began = Some(("t1".to_owned(), Some(MessageId::from_u128(1))));
+    let restored_in = |turn: TurnRow, record: Vec<Event>, read| {
         let mut rig = Rig::new(Some("s1"));
         let row = MessageRow {
             state: MessageState::Sent,
@@ -744,17 +814,25 @@ fn a_message_caught_by_a_restart_is_told_from_the_record() {
             parts: Some(vec![MessagePart::Text("one".into())]),
         };
         rig.chat
-            .restore(None, vec![(MessageId::from_u128(1), row)], Vec::new());
+            .restore(turn, vec![(MessageId::from_u128(1), row)], Vec::new());
         rig.chat.wake();
         rig.start_with(record, read);
         rig.say(json!({"type": "ready"}));
         assert!(rig.given().is_empty());
         rig
     };
-    let rig = restored(Vec::new(), RecordRead::Whole);
-    assert_eq!(rig.chat.paused(), Some(PauseReason::ServerRestarted));
-    assert_eq!(rig.chat.queued(), 1);
-    assert_eq!(rig.state(), (AgentState::Idle, None), "no Turn was cut off");
+    let restored = |record, read| restored_in(None, record, read);
+    for turn in [None, began.clone()] {
+        let rig = restored_in(turn, Vec::new(), RecordRead::Whole);
+        assert_eq!(rig.chat.paused(), Some(PauseReason::ServerRestarted));
+        assert_eq!(rig.chat.queued(), 1);
+        assert_eq!(rig.state(), (AgentState::Idle, None), "no Turn was cut off");
+    }
+    // What began a Turn was delivered, whatever cannot be read.
+    let rig = restored_in(began, Vec::new(), RecordRead::Unreadable("newer".into()));
+    let row = &rig.rows[&MessageId::from_u128(1)];
+    assert_eq!(row.state, MessageState::Delivered);
+    assert_eq!(rig.turn(1).outcome, TurnOutcome::Lost);
 
     let rig = restored(Vec::new(), RecordRead::Unreadable("newer".into()));
     assert_eq!(rig.chat.queued(), 0);
@@ -932,6 +1010,8 @@ fn a_chat_that_gives_way_stops_and_reads_again_what_was_said_elsewhere() {
     rig.settle();
     assert_eq!(rig.ends, 1);
     rig.chat.ended(rig.chat.generation());
+    let had = HashSet::from([MessageId::from_u128(1)]);
+    rig.chat.looked_up(&RecordRead::Whole, &had);
     rig.send(2, "two").unwrap();
     assert!(rig.jobs.is_empty(), "the other Pane has it");
     rig.chat.take_again();

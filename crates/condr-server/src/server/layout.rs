@@ -673,31 +673,38 @@ pub(super) fn apply_layout_command(
     if preserve_focus {
         candidate.preserve_focus_from(&state.session);
     }
-    let started = if let Some(pane_id) = new_pane {
-        let cwd = candidate
-            .pane(pane_id)
-            .and_then(|pane| pane.cwd())
-            .ok_or_else(|| "new Pane has no working directory".to_string())?;
-        let launch = state.shell_launch();
-        let roots = super::workspace_roots(candidate.workspace_for_pane(pane_id));
-        let mut runtime = TerminalRuntime::spawn_shell(
-            cwd,
-            TerminalSize::new(24, 80),
-            launch.shell(),
-            Some(&launch.pane_environment(pane_id, roots)),
-        )
-        .map_err(|error| format!("failed to start terminal: {error}"))?;
-        let updates = runtime
-            .take_updates()
-            .expect("new Terminal update receiver exists");
-        Some((pane_id, runtime, updates))
-    } else {
-        None
-    };
+    let started = new_pane
+        .map(|pane_id| start_shell(state, &candidate, pane_id))
+        .transpose()?;
 
     let mut effect = commit_layout_candidate(state, candidate, closed, started)?;
     effect.result = result;
     Ok(effect)
+}
+
+/// A shell for `candidate`'s new terminal Pane, started where that Pane is.
+pub(super) fn start_shell(
+    state: &RuntimeState,
+    candidate: &Session,
+    pane_id: PaneId,
+) -> Result<(PaneId, TerminalRuntime, mpsc::Receiver<TerminalUpdate>), String> {
+    let cwd = candidate
+        .pane(pane_id)
+        .and_then(|pane| pane.cwd())
+        .ok_or_else(|| "new Pane has no working directory".to_string())?;
+    let launch = state.shell_launch();
+    let roots = super::workspace_roots(candidate.workspace_for_pane(pane_id));
+    let mut runtime = TerminalRuntime::spawn_shell(
+        cwd,
+        TerminalSize::new(24, 80),
+        launch.shell(),
+        Some(&launch.pane_environment(pane_id, roots)),
+    )
+    .map_err(|error| format!("failed to start terminal: {error}"))?;
+    let updates = runtime
+        .take_updates()
+        .expect("new Terminal update receiver exists");
+    Ok((pane_id, runtime, updates))
 }
 
 /// The Pane a new Pane of `command` takes its cwd from (ADR 0005), with the Workspace that
@@ -764,6 +771,7 @@ pub(super) fn commit_layout_candidate(
         for pane_id in closed.panes() {
             removed_terminals.extend(state.terminal_pane_closed(*pane_id));
             state.agent_pane_closed(*pane_id);
+            state.chat_pane_closed(*pane_id);
             state.team_pane_closed(*pane_id);
         }
         state.team_workspaces_closed();

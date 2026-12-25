@@ -77,21 +77,22 @@ pub(super) struct TestHooks {
     pub(super) shell_ready_timeout: Option<Duration>,
 }
 
-/// The Agent's installation on this Device's PATH, or a test's stand-in.
-pub(super) fn installation(
-    state: &Arc<Mutex<RuntimeState>>,
-    agent: AgentKind,
-) -> Result<AgentInstallation, LaunchFailure> {
+/// The Agents on this Device's PATH, or a test's stand-ins.
+pub(super) fn installed(state: &Mutex<RuntimeState>) -> Vec<AgentInstallation> {
     #[cfg(test)]
     if let Some(agents) = state.lock().or_abort().launch_hooks.agents.clone() {
-        return agents
-            .into_iter()
-            .find(|installation| installation.kind == agent)
-            .ok_or(LaunchFailure::Unavailable(agent));
+        return agents;
     }
     #[cfg(not(test))]
     let _ = state;
     condr_core::agent_discovery::discover()
+}
+
+pub(super) fn installation(
+    state: &Mutex<RuntimeState>,
+    agent: AgentKind,
+) -> Result<AgentInstallation, LaunchFailure> {
+    installed(state)
         .into_iter()
         .find(|installation| installation.kind == agent)
         .ok_or(LaunchFailure::Unavailable(agent))
