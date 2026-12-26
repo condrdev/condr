@@ -12,9 +12,9 @@ description: 用对话界面代替终端使用 Agent，回答请求、排队消�
 | Claude Code | 2.1.296 | 支持 |
 | Codex | 0.165 | 支持 |
 | OpenCode | 2.6.7 | 不支持 |
-| Grok Build | 1.0.116 | 不支持 |
+| Grok Build | 1.0.116 | 支持 |
 | Oh My Pi | 19.8.14 | 不支持 |
-| Antigravity CLI | 1.6.4 | 不支持 |
+| Antigravity CLI | 1.6.4 | 支持 |
 
 OpenCode 2 需通过其[官方安装脚本](https://opencode.ai/v2/install)安装；npm 上的 `opencode-ai` 仍为 1.x，不支持对话。
 

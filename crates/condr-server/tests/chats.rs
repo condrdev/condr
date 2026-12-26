@@ -297,7 +297,12 @@ impl Drop for Server {
         let _ = self.child.kill();
         let _ = self.child.wait();
         if thread::panicking() {
-            eprintln!("the CLIs said: {:#?}", self.log());
+            // Without the environment, which may hold the person's keys.
+            let mut said = self.log();
+            for line in &mut said {
+                line.as_object_mut().map(|line| line.remove("env"));
+            }
+            eprintln!("the CLIs said: {said:#?}");
         }
         let _ = std::fs::remove_dir_all(&self.root);
     }

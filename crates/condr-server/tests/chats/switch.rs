@@ -94,6 +94,10 @@ impl Server {
         std::fs::write(self.root.join("claude/.claude.json"), claude.to_string()).unwrap();
         let codex = format!("[projects.'{work}']\ntrust_level = 'trusted'\n");
         std::fs::write(self.root.join("codex/config.toml"), codex).unwrap();
+        let antigravity = self.root.join(".gemini/antigravity-cli");
+        std::fs::create_dir_all(&antigravity).unwrap();
+        let trusted = json!({ "trustedWorkspaces": [work] }).to_string();
+        std::fs::write(antigravity.join("settings.json"), trusted).unwrap();
         self.workspace(client, &self.work);
         let panes = &self.run(&["pane", "list"])["panes"];
         PaneId::from_u64(panes[0]["pane_id"].as_u64().unwrap())
@@ -179,6 +183,12 @@ fn idle(client: &mut ClientConnection) {
     });
 }
 
+/// Whether the CLI's record keeps a message under the id Condr gave it, by which its sender is
+/// known again. ACP has no place for one.
+fn has_ids(agent: AgentKind) -> bool {
+    !on_acp(agent.chat().unwrap())
+}
+
 /// How a Pane is listed, apart from what it holds.
 fn place(server: &Server, pane: PaneId) -> Value {
     let panes = server.run(&["pane", "list"])["panes"].take();
@@ -195,7 +205,8 @@ fn place(server: &Server, pane: PaneId) -> Value {
 
 #[test]
 fn a_conversation_goes_from_a_terminal_to_a_chat_and_back_and_loses_nothing() {
-    for agent_kind in [AgentKind::Claude, AgentKind::Codex] {
+    let switches = |agent: &AgentKind| agent.chat().is_some_and(|chat| chat.switches);
+    for agent_kind in AgentKind::ALL.into_iter().filter(switches) {
         eprintln!("with {}", agent_kind.label());
         // Each CLI has started a process of its own, in a session of its own.
         let server = Server::with(agent_kind, |command| {
@@ -250,10 +261,12 @@ fn a_conversation_goes_from_a_terminal_to_a_chat_and_back_and_loses_nothing() {
         );
         // Who said what in the Chat is known again; of the terminal's no one can tell.
         let senders: Vec<_> = model.turns().iter().map(|turn| &turn.sender).collect();
-        assert!(
-            matches!(senders[..], [None, Some(sender), None] if sender.is_user_in_app()),
-            "{senders:?}"
-        );
+        let known = match senders[..] {
+            [None, Some(sender), None] => sender.is_user_in_app(),
+            [None, None, None] => !has_ids(agent_kind),
+            _ => false,
+        };
+        assert!(known, "{senders:?}");
     }
 }
 
@@ -523,10 +536,12 @@ fn what_a_chat_knew_is_kept_over_a_restart_while_its_conversation_is_in_a_termin
         let mut view = View::open(&server, pane);
         let model = view.until_turns(2);
         let senders: Vec<_> = model.turns().iter().map(|turn| &turn.sender).collect();
-        assert!(
-            matches!(senders[..], [None, Some(sender)] if sender.is_user_in_app()),
-            "{senders:?}"
-        );
+        let known = match senders[..] {
+            [None, Some(sender)] => sender.is_user_in_app(),
+            [None, None] => !has_ids(server.agent),
+            _ => false,
+        };
+        assert!(known, "{senders:?}");
     });
 }
 
@@ -537,13 +552,16 @@ fn what_was_set_in_a_chat_goes_along_to_the_terminal() {
         let pane = server.terminal(&mut client, "worker");
         switch(&server, pane, true);
         let (mode, expected) = match server.agent {
-            AgentKind::Claude => ("acceptEdits", ["--permission-mode", "acceptEdits"]),
-            _ => ("read-only", ["-s", "read-only"]),
+            AgentKind::Claude => (Some("acceptEdits"), ["--permission-mode", "acceptEdits"]),
+            AgentKind::Codex => (Some("read-only"), ["-s", "read-only"]),
+            AgentKind::Antigravity => (Some("plan"), ["--mode", "plan"]),
+            // Grok Build tells of no modes.
+            _ => (None, ["--model", "a model; exit"]),
         };
         let change = ChatChange {
             pane,
             agent: None,
-            mode: Some(mode.into()),
+            mode: mode.map(str::to_owned),
             // What a shell would run, unquoted.
             model: Some("a model; exit".into()),
             effort: None,

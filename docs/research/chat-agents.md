@@ -67,7 +67,7 @@ Copilot、Kimi Code、Qwen Code、Goose、Vibe、Kilo、CodeBuddy、MiniMax 在�
 
 `chat_e2e.py switch` 走完整份清单：终端里一轮、Chat 里一轮、换模型、回终端，两个方向各失败一次再回来，一共六轮，每一轮都检查模型收到了前面的全部内容，每次切换都检查旧的进程和它起的 MCP 服务器都没了。
 
-- **Grok Build、Antigravity**：全部通过，在 Chat 里选的模型也带到了终端。ADR 0115 要求再过一遍 Windows，还没有做，所以 `switches` 是 `false`。
+- **Grok Build、Antigravity**：全部通过，在 Chat 里选的模型也带到了终端。2026-12-26 起 `switches` 是 `true`；ADR 0115 还要求在 Windows 上过一遍，放在合并前的手动检查里，不通过就再关掉。
 - **OpenCode**：有两处不通过。Condr 的插件写在 `tui.json` 里，2.x 的终端改用 `cli.json`，不加载它，所以不报会话 ID，从终端切不过来。另外 2.x 的终端都连到一个后台服务（`opencode serve --service`），对话和 MCP 服务器都在那里跑，终端退出后它还在；加 `--standalone` 启动就没有。对话本身两边都看得到，也记得住。
 - **Oh My Pi**：终端把 MCP 服务器放在一个后台进程（`__omp_worker_daemon`）里跑，终端退出后还要留一分钟左右。其余都通过。
 

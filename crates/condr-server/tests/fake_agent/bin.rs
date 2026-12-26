@@ -20,8 +20,8 @@
 //!   command in a session of its own, which outlives it), `unknown-frame`, `unknown-request`
 //!   and `not-json`.
 //!
-//! Without `stream-json` or `app-server` Claude Code and Codex are the CLI in a terminal, in
-//! which a line is a message.
+//! Without what makes it speak a protocol it is the CLI in a terminal, in which a line is a
+//! message.
 //!
 //! `CONDR_FAKE_AGENT` is how the whole process misbehaves, words with commas between:
 //! `no-handshake` (answers nothing), `signed-out` (as recorded), `refuse` (says so and ends),
@@ -71,6 +71,14 @@ impl Cli {
             Self::Grok => "grok",
             Self::Omp => "omp",
             Self::Antigravity => "agy",
+        }
+    }
+
+    /// As Condr names it.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Antigravity => "antigravity",
+            _ => self.name(),
         }
     }
 
@@ -272,9 +280,6 @@ fn main() {
     let in_terminal = !args
         .iter()
         .any(|arg| ["stream-json", "app-server", "acp", "stdio"].contains(&&**arg));
-    if in_terminal && !matches!(cli, Cli::Claude | Cli::Codex) {
-        fail("one on ACP only plays a Chat");
-    }
     if is("refuse") {
         eprintln!("Not logged in · Please run {} login", cli.name());
         leave(1);

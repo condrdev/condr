@@ -12,9 +12,9 @@ A Chat shows an Agent as a conversation instead of a terminal: messages, answers
 | Claude Code | 2.1.296 | Yes |
 | Codex | 0.165 | Yes |
 | OpenCode | 2.6.7 | No |
-| Grok Build | 1.0.116 | No |
+| Grok Build | 1.0.116 | Yes |
 | Oh My Pi | 19.8.14 | No |
-| Antigravity CLI | 1.6.4 | No |
+| Antigravity CLI | 1.6.4 | Yes |
 
 OpenCode 2 comes from its [own installer](https://opencode.ai/v2/install); the npm package `opencode-ai` is still 1.x, which a Chat does not support.
 

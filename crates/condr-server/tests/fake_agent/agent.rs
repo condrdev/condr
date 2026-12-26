@@ -85,7 +85,7 @@ impl Agent {
                 .and_then(|at| args.get(at + 1))
                 .cloned()
         };
-        let resumed = after("--resume");
+        let resumed = after("--resume").or(after("--conversation"));
         let mut agent = Self {
             cli,
             version,
@@ -139,8 +139,12 @@ impl Agent {
         match self.cli {
             Cli::Claude => !self.gone,
             Cli::Codex => self.threads.has(&self.conversation),
-            _ => unreachable!("one on ACP only plays a Chat"),
+            _ => self.sessions.has(&self.conversation),
         }
+    }
+
+    pub fn trust(&self) {
+        self.sessions.trust(&self.cwd);
     }
 
     /// Starts what has the conversation too and goes on with it for a while, as the server
