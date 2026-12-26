@@ -40,7 +40,7 @@ pub(super) const SPEC: AgentSpec = AgentSpec {
             "summarized",
         ],
         // From which a background subagent's permission requests arrive.
-        oldest: [2, 1, 285],
+        oldest: [2, 1, 296],
         switches: true,
     }),
     support: AgentSupport::Full(HookSpec {

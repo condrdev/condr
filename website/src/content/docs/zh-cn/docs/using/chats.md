@@ -9,7 +9,7 @@ description: 用对话界面代替终端使用 Agent，回答请求、排队消�
 
 | Agent | 最低版本 | 与终端互相切换 |
 | :--- | :--- | :--- |
-| Claude Code | 2.1.285 | 支持 |
+| Claude Code | 2.1.296 | 支持 |
 | Codex | 0.165 | 支持 |
 | OpenCode | 2.6.7 | 不支持 |
 | Grok Build | 1.0.116 | 不支持 |

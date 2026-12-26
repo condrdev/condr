@@ -9,7 +9,7 @@ A Chat shows an Agent as a conversation instead of a terminal: messages, answers
 
 | Agent | Oldest version | Switching to and from a terminal |
 | :--- | :--- | :--- |
-| Claude Code | 2.1.285 | Yes |
+| Claude Code | 2.1.296 | Yes |
 | Codex | 0.165 | Yes |
 | OpenCode | 2.6.7 | No |
 | Grok Build | 1.0.116 | No |

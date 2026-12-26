@@ -800,21 +800,28 @@ fn a_new_conversation_is_titled_once() {
 
 #[test]
 fn a_version_too_old_says_which_is_needed() {
-    let old = |answer: &mut Value| answer["claude_code_version"] = "2.1.284".into();
+    let old = |answer: &mut Value| answer["claude_code_version"] = "2.1.295".into();
     let mut live = Live::ready_with(Settings::default(), old);
     assert!(!live.chat.ready);
     let problem = live.chat.problem.clone().expect("a problem");
     assert_eq!(problem.kind, ChatProblemKind::TooOld);
-    assert_eq!(problem.needed.as_deref(), Some("2.1.285"));
-    assert_eq!(problem.found.as_deref(), Some("2.1.284"));
+    assert_eq!(problem.needed.as_deref(), Some("2.1.296"));
+    assert_eq!(problem.found.as_deref(), Some("2.1.295"));
     assert_eq!(live.adapter.ended(""), Some(problem));
-    for enough in ["2.1.285", "2.2.0", "3.0.0-beta.1"] {
+    for enough in ["2.1.296", "2.2.0", "3.0.0-beta.1"] {
         let version = |answer: &mut Value| answer["claude_code_version"] = enough.into();
         assert!(
             Live::ready_with(Settings::default(), version).chat.ready,
             "{enough}"
         );
     }
+    // Those before the floor do not name themselves in the handshake.
+    let unnamed = |answer: &mut Value| answer["claude_code_version"] = Value::Null;
+    let live = Live::ready_with(Settings::default(), unnamed);
+    assert!(!live.chat.ready);
+    let problem = live.chat.problem.clone().expect("a problem");
+    assert_eq!(problem.kind, ChatProblemKind::TooOld);
+    assert_eq!(problem.found, None);
 }
 
 #[test]
@@ -845,7 +852,7 @@ fn why_a_process_ended() {
     assert_eq!(held.kind, ChatProblemKind::HeldElsewhere);
     let old = ended("error: unknown option '--permission-prompt-tool'\n");
     assert_eq!(old.kind, ChatProblemKind::TooOld);
-    assert_eq!(old.needed.as_deref(), Some("2.1.285"));
+    assert_eq!(old.needed.as_deref(), Some("2.1.296"));
     assert_eq!(old.found, None);
     let broken = ended("dyld: missing symbol\n");
     assert_eq!(broken.kind, ChatProblemKind::StartFailed);

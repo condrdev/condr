@@ -8,8 +8,8 @@
 
 | Agent | 协议 | 测过的版本 | 最低版本 | 开放清单 | 切换清单 |
 | --- | --- | --- | --- | --- | --- |
-| Claude Code | `stream-json` | 2.1.358 | 2.1.285 | 通过 | macOS 通过 |
-| Codex | `app-server` | 0.177.4 | 0.165 | 通过 | macOS 通过 |
+| Claude Code | `stream-json` | 2.1.296、2.1.358 | 2.1.296 | 通过 | macOS 通过 |
+| Codex | `app-server` | 0.165.0、0.177.4 | 0.165 | 通过 | macOS 通过 |
 | OpenCode | ACP v1 | 2.6.7 | 2.6.7 | 通过 | 不通过：终端不报会话 ID，后台服务留着 |
 | Grok Build | ACP v1 | 1.0.116、1.0.120 | 1.0.116 | 通过 | macOS 通过，Windows 没测，所以没开 |
 | Oh My Pi | ACP v1 | 19.8.14 | 19.8.14 | 通过 | 不通过：终端退出后 MCP 服务器还在 |
@@ -27,6 +27,8 @@ Copilot、Kimi Code、Qwen Code、Goose、Vibe、Kilo、CodeBuddy、MiniMax 在�
 
 ## 最低版本为什么是这些
 
+- **Claude Code**：2.1.296 起握手的回答里才有 `claude_code_version`，更早的认不出版本；2.1.285 的记录里也没有权限请求的回答，重新载入后就看不到了。用 2.1.296 重录全部剧本再跑适配器的测试，差别只在措辞、模型名、时间和编号，切换清单也通过。那时 npm 的 `stable` 是 2.1.352。
+- **Codex**：0.165 起有 `--no-daemon`。用 0.165.0 重录后同样只差措辞、顺序和默认的推理强度，切换清单通过；有两个剧本录不出来：它只在 Plan 模式里提问，`by-itself` 会停不下来。
 - **OpenCode**：npm 上的 `opencode-ai` 还是 1.19.6，它从不把 subagent 的权限请求发出来，那一轮就永远停在那里。2.4.0 过不了 `check`。2.x 不在 npm 上，要用官网的安装脚本。所以从 npm 装的人会看到“版本太旧”。
 - **Grok Build**：1.0.116 和 1.0.120 都过了，更早的没试。
 - **Oh My Pi**：19.0.0 过不了 `check`。

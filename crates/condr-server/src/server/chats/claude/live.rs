@@ -233,11 +233,11 @@ impl Live {
         out.event(Event::Ready);
     }
 
-    fn new_enough(&mut self, frame: &Value, out: &mut Output) -> bool {
-        let Some(found) = frame["claude_code_version"].as_str() else {
-            return true;
-        };
+    fn new_enough(&mut self, answer: &Value, out: &mut Output) -> bool {
+        // One too old to name itself here is older than any that is supported.
+        let found = answer["claude_code_version"].as_str();
         let mut parts = found
+            .unwrap_or_default()
             .split(['.', '-'])
             .map(|part| part.parse().unwrap_or(0));
         let version = [(); 3].map(|()| parts.next().unwrap_or(0_u32));
@@ -246,7 +246,7 @@ impl Live {
         }
         let problem = ChatProblem {
             needed: Some(self.needed()),
-            found: Some(found.to_owned()),
+            found: found.map(str::to_owned),
             ..ChatProblem::new(ChatProblemKind::TooOld, "")
         };
         self.set_problem(problem, out);
@@ -407,9 +407,6 @@ impl Live {
 
     /// `system/init`, which comes with every Turn.
     fn begun(&mut self, frame: &Value, out: &mut Output) {
-        if !self.new_enough(frame, out) {
-            return;
-        }
         let session = text(frame, "session_id");
         if !session.is_empty() && self.session.as_deref() != Some(session) {
             self.session = Some(session.to_owned());
