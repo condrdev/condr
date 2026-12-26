@@ -96,6 +96,8 @@ pub(in crate::app) struct ChatView {
     window: AnyWindowHandle,
     _focus: [Subscription; 2],
     pub(super) focus_handle: FocusHandle,
+    /// [`Self::shows_page`], as it was drawn last.
+    on_page: bool,
     /// Draws the time a Turn has run each second.
     clock: Option<Task<()>>,
     /// The rows built since the last look, for the tests that count them.
@@ -112,7 +114,7 @@ impl Focusable for ChatView {
     /// What the keyboard goes to: the question in the composer's place, the composer, or the
     /// Pane itself while neither is there.
     fn focus_handle(&self, cx: &App) -> FocusHandle {
-        if self.model.problem_page().is_some() || !self.model.can_write() {
+        if self.shows_page() {
             return self.focus_handle.clone();
         }
         match &self.questions {
@@ -182,6 +184,7 @@ impl ChatView {
             width: px(0.),
             window: window.window_handle(),
             _focus: watch_focus(&focus_handle, window, cx),
+            on_page: false,
             focus_handle,
             clock: None,
             #[cfg(feature = "test-support")]
@@ -201,6 +204,24 @@ impl ChatView {
             self.questions = None;
             self._focus = watch_focus(&self.focus_handle, window, cx);
             cx.notify();
+        }
+    }
+
+    /// A page has the composer's place, or nothing can be written in it.
+    fn shows_page(&self) -> bool {
+        self.model.problem_page().is_some() || !self.model.can_write()
+    }
+
+    /// The keyboard goes on from the composer to a page in its place, and back.
+    fn sync_page_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let page = self.shows_page();
+        if std::mem::replace(&mut self.on_page, page) == page {
+            return;
+        }
+        let input = self.composer.input.focus_handle(cx);
+        if self.has_focus(window, cx) || input.is_focused(window) {
+            let focus = self.focus_handle(cx);
+            window.defer(cx, move |window, cx| focus.focus(window, cx));
         }
     }
 
@@ -808,6 +829,7 @@ impl Render for ChatView {
         }
         self.hold_selection(window, cx);
         self.settle_composer(window, cx);
+        self.sync_page_focus(window, cx);
         self.sync_questions(window, cx);
         let body = if let Some(page) = self.render_page(cx) {
             page
