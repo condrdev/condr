@@ -80,7 +80,11 @@ pub(super) fn chat_gui(
     (view, window, server, sent)
 }
 
-fn installed(window: &mut VisualTestContext, view: &Entity<Condr>, agents: &[AgentKind]) {
+pub(super) fn installed(
+    window: &mut VisualTestContext,
+    view: &Entity<Condr>,
+    agents: &[AgentKind],
+) {
     let agents = agents.to_vec();
     window.update(|_, cx| {
         view.update(cx, |this, cx| {
@@ -104,12 +108,12 @@ pub(super) fn presented(
 
 /// What opens something among what was sent.
 #[derive(Debug, PartialEq)]
-enum Opens {
+pub(super) enum Opens {
     Terminal,
     Chat(ChatPlace, AgentKind),
 }
 
-fn opens(sent: &Receiver<ClientMessage>) -> Vec<Opens> {
+pub(super) fn opens(sent: &Receiver<ClientMessage>) -> Vec<Opens> {
     calls(sent)
         .into_iter()
         .filter_map(|call| match call.request {
@@ -218,8 +222,8 @@ fn a_pane_menu_opens_a_chat_beside_it_and_an_opened_chat_is_shown() {
         window,
         leaked_selector(format!("terminal-pane-menu-{}", pane.as_u64())),
     );
-    // Find, Split Right and Split Down come first.
-    press(window, "down down down down enter");
+    // Switch to Chat, Find, Split Right and Split Down come first.
+    press(window, "down down down down down enter");
     let place = ChatPlace::Beside {
         pane,
         direction: SplitDirection::Horizontal,

@@ -3,7 +3,7 @@
 //! and menu as a terminal's does.
 
 use super::dock::{DraggedPane, PANE_RADIUS};
-use super::handover::handover_button;
+use super::switch::switch_button;
 use super::terminal_panel::{INNER_RADIUS, pane_menu, split_button, zoom_button};
 use super::*;
 use crate::widgets::icons::agent_mark;
@@ -230,9 +230,9 @@ impl Condr {
         let owner = cx.weak_entity();
         // As a terminal's in Tasks mode's area (see `TerminalPanel`).
         let in_tasks_mode = self.in_tasks_mode(self.window_view(window));
-        let handover_button = self
-            .handover_offer(key, pane_id, cx)
-            .map(|offer| handover_button(&owner, key, pane_id, &offer, can_mutate));
+        let switch_button = self
+            .switch_offer(key, pane_id)
+            .map(|offer| switch_button(&owner, key, pane_id, offer, can_mutate));
         let handover = self.render_handover(key, pane_id, &owner, cx);
         let is_live_chat = self.chat_view(key, pane_id).is_some() && can_mutate;
         let menu = pane_menu(&owner, key, pane_id, can_mutate, false);
@@ -278,7 +278,7 @@ impl Condr {
                     h_flex()
                         .flex_none()
                         .gap_1()
-                        .children(handover_button)
+                        .children(switch_button)
                         // A Chat is as much a Pane to work in as a terminal, and has its
                         // buttons.
                         .when(is_live_chat, |this| {

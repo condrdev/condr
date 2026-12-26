@@ -365,11 +365,15 @@ impl Condr {
                 | LayoutCommand::CloseWorkspace { .. }
         )
         .then(|| command.clone());
+        let new_shell = super::switch::opens_shell(&command);
         let request_id = connection
             .outbox
             .call(condr_core::protocol::LayoutRequest::ApplyLayout(command))?;
         if let Some(command) = targeted {
             connection.targeted.insert(request_id, command);
+        }
+        if new_shell {
+            connection.switches.asked(request_id);
         }
         #[cfg(feature = "test-support")]
         {
@@ -396,6 +400,9 @@ impl Condr {
         if matches!(&command, TerminalCommand::Focus(_))
             || (connection.can_mutate() && !connection.model.exited().contains(&pane_id))
         {
+            if command.is_typed() {
+                connection.switches.used(pane_id);
+            }
             connection.outbox.send(ClientMessage::Terminal {
                 server_id,
                 session_id,

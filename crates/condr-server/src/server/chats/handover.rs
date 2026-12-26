@@ -353,7 +353,14 @@ impl HandingOver {
             self.tell(HandoverProgress::Starting);
             return self.agent_appears();
         }
-        let agent = self.locked().chat_in(self.pane)?.agent();
+        let (agent, gives_way) = {
+            let state = self.locked();
+            let chat = state.chat_in(self.pane)?;
+            (chat.agent(), chat.gives_way())
+        };
+        if gives_way {
+            return self.commit(|state| Ok(state.put_shell(self.pane)?));
+        }
         launch::installation(&self.state, agent).map_err(Failure::from)?;
         let (resuming, process) = {
             let mut state = self.locked();
@@ -609,17 +616,7 @@ impl RuntimeState {
             settings,
         } = resuming;
         let name = self.name_to_keep(pane);
-        let mut candidate = self.session.clone();
-        let content = PaneContent::Terminal {
-            cwd: Some(directory),
-            agent_resume: Some(resume.clone()),
-        };
-        if !candidate.set_pane_content(pane, content) {
-            return Err(open::no_pane(pane));
-        }
-        let shell = layout::start_shell(self, &candidate, pane).map_err(rejected)?;
-        let effect =
-            commit_layout_candidate(self, candidate, None, Some(shell)).map_err(rejected)?;
+        let effect = self.start_new_shell(pane, directory, Some(resume.clone()))?;
         self.forget_agent(pane);
         if self.chats.contains(pane) {
             self.park_chat(pane, name.clone());
@@ -629,6 +626,37 @@ impl RuntimeState {
         self.handed_over(pane);
         self.queue_resume(pane, resume, settings);
         Ok(effect)
+    }
+
+    /// Nothing was said in the Pane's Chat, and a new shell takes its place in its directory.
+    fn put_shell(&mut self, pane: PaneId) -> Result<LayoutEffect, Failure> {
+        let chat = self.chat_in(pane)?;
+        if !chat.gives_way() {
+            return Err(busy("the Chat has got a message"));
+        }
+        let effect = self.start_new_shell(pane, chat.directory().to_owned(), None)?;
+        self.chat_pane_closed(pane);
+        self.forget_agent(pane);
+        self.forget_agent_control(pane);
+        Ok(effect)
+    }
+
+    fn start_new_shell(
+        &mut self,
+        pane: PaneId,
+        directory: PathBuf,
+        agent_resume: Option<AgentResume>,
+    ) -> Result<LayoutEffect, Failure> {
+        let mut candidate = self.session.clone();
+        let content = PaneContent::Terminal {
+            cwd: Some(directory),
+            agent_resume,
+        };
+        if !candidate.set_pane_content(pane, content) {
+            return Err(open::no_pane(pane));
+        }
+        let shell = layout::start_shell(self, &candidate, pane).map_err(rejected)?;
+        commit_layout_candidate(self, candidate, None, Some(shell)).map_err(rejected)
     }
 
     /// The name `agent start` gave the Pane's Agent, also once that did not come up.

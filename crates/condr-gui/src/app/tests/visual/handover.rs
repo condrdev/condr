@@ -1,5 +1,5 @@
-//! Moving a Pane's conversation between a terminal and a Chat (ADR 0115): what the header's
-//! button and the menu send, and what a handover under way, refused or half done shows.
+//! Moving a Pane's conversation between a terminal and a Chat (ADR 0115): what the Pane's
+//! menu sends, and what a handover under way, refused or half done shows.
 
 use super::layout::agent_changed;
 use super::new_chat::{calls, chat_gui, click, draw, presented, press};
@@ -12,21 +12,30 @@ use condr_core::protocol::{
 };
 use condr_core::{AgentState, ChatContent, PaneContent};
 use gpui_kit::Focusable as _;
-use std::cell::Cell;
-use std::rc::Rc;
 use std::sync::mpsc::Receiver;
 
-fn button(pane: PaneId) -> &'static str {
-    leaked_selector(format!("pane-handover-{}", pane.as_u64()))
+/// Whether the Pane's menu offers the handover and it can go now; `None` where it does not.
+fn offered(window: &VisualTestContext, view: &Entity<Condr>, pane: PaneId) -> Option<bool> {
+    window.read(|app| {
+        let offer = view.read(app).handover_offer(1, pane, app);
+        offer.map(|offer| offer.is_open())
+    })
 }
 
-fn shows(window: &mut VisualTestContext, selector: &'static str) -> bool {
+/// The first of the Pane's menu.
+pub(super) fn go_on(window: &mut VisualTestContext, pane: PaneId) {
+    let menu = leaked_selector(format!("terminal-pane-menu-{}", pane.as_u64()));
+    click(window, menu);
+    press(window, "down enter");
+}
+
+pub(super) fn shows(window: &mut VisualTestContext, selector: &'static str) -> bool {
     draw(window);
     window.debug_bounds(selector).is_some()
 }
 
 /// The handovers sent, each with its Call's id.
-fn handovers(sent: &Receiver<ClientMessage>) -> Vec<(u64, Handover)> {
+pub(super) fn handovers(sent: &Receiver<ClientMessage>) -> Vec<(u64, Handover)> {
     calls(sent)
         .into_iter()
         .filter_map(|call| match call.request {
@@ -36,7 +45,11 @@ fn handovers(sent: &Receiver<ClientMessage>) -> Vec<(u64, Handover)> {
         .collect()
 }
 
-fn one_handover(sent: &Receiver<ClientMessage>, to_chat: bool, end_others: bool) -> HandoverCall {
+pub(super) fn one_handover(
+    sent: &Receiver<ClientMessage>,
+    to_chat: bool,
+    end_others: bool,
+) -> HandoverCall {
     let sent = handovers(sent);
     let [(id, request)] = sent.as_slice() else {
         panic!("one handover, not {sent:?}");
@@ -45,10 +58,10 @@ fn one_handover(sent: &Receiver<ClientMessage>, to_chat: bool, end_others: bool)
     HandoverCall(*id, *request)
 }
 
-struct HandoverCall(u64, Handover);
+pub(super) struct HandoverCall(u64, Handover);
 
 impl HandoverCall {
-    fn answer(
+    pub(super) fn answer(
         &self,
         window: &mut VisualTestContext,
         view: &Entity<Condr>,
@@ -64,7 +77,11 @@ impl HandoverCall {
     }
 }
 
-fn agent(kind: AgentKind, state: AgentState, session: Option<&str>) -> Option<AgentSnapshot> {
+pub(super) fn agent(
+    kind: AgentKind,
+    state: AgentState,
+    session: Option<&str>,
+) -> Option<AgentSnapshot> {
     Some(AgentSnapshot {
         session_id: session.map(str::to_owned),
         kind,
@@ -79,7 +96,12 @@ fn idle() -> Option<AgentSnapshot> {
 
 /// The Session's next layout, with `content` in `pane`, taken as `ClientIo` takes what
 /// the Server sends.
-fn put(window: &mut VisualTestContext, view: &Entity<Condr>, pane: PaneId, content: PaneContent) {
+pub(super) fn put(
+    window: &mut VisualTestContext,
+    view: &Entity<Condr>,
+    pane: PaneId,
+    content: PaneContent,
+) {
     window.update(|window, cx| {
         view.update(cx, |this, cx| {
             let connection = this.connection(1).unwrap();
@@ -113,14 +135,18 @@ fn chat() -> PaneContent {
     PaneContent::Chat(chat)
 }
 
-fn terminal(window: &mut VisualTestContext, view: &Entity<Condr>, pane: PaneId) -> PaneContent {
+pub(super) fn terminal(
+    window: &mut VisualTestContext,
+    view: &Entity<Condr>,
+    pane: PaneId,
+) -> PaneContent {
     window.read(|app| {
         let session = view.read(app).active_session().unwrap();
         session.pane(pane).unwrap().content().clone()
     })
 }
 
-fn focused(window: &mut VisualTestContext, view: &Entity<Condr>, pane: PaneId) -> bool {
+pub(super) fn focused(window: &mut VisualTestContext, view: &Entity<Condr>, pane: PaneId) -> bool {
     window.run_until_parked();
     draw(window);
     window.update(|window, cx| {
@@ -134,21 +160,21 @@ fn focused(window: &mut VisualTestContext, view: &Entity<Condr>, pane: PaneId) -
 }
 
 /// ADR 0115, "Handing over": only an idle Agent whose conversation is known, and only one that
-/// has passed the list; the reason otherwise is on the button and in the menu.
+/// has passed the list.
 #[test]
 fn a_pane_is_handed_over_only_while_its_agent_can_be() {
     let _serial_guard = acquire_visual_test_lock();
     let mut cx = TestAppContext::single();
     let (view, window, _server, sent) = chat_gui(&mut cx);
     let (_, pane) = presented(window, &view);
-    assert!(!shows(window, button(pane)), "a shell has no Agent");
+    assert_eq!(offered(window, &view, pane), None, "a shell has no Agent");
 
     for (kind, state) in [
         (AgentKind::OpenCode, AgentState::Idle),
         (AgentKind::Pi, AgentState::Idle),
     ] {
         agent_changed(window, &view, pane, agent(kind, state, Some("s")));
-        assert!(!shows(window, button(pane)), "{kind:?} is not handed over");
+        assert_eq!(offered(window, &view, pane), None, "{kind:?}");
     }
     for (state, session) in [
         (AgentState::Unknown, None),
@@ -162,16 +188,14 @@ fn a_pane_is_handed_over_only_while_its_agent_can_be() {
             pane,
             agent(AgentKind::Claude, state, session),
         );
-        assert!(shows(window, button(pane)));
-        click(window, button(pane));
-        assert_eq!(handovers(&sent), [], "{state:?} {session:?}");
+        let now = offered(window, &view, pane);
+        assert_eq!(now, Some(false), "{state:?} {session:?}");
     }
 
     agent_changed(window, &view, pane, idle());
-    click(window, button(pane));
+    go_on(window, pane);
     let first = one_handover(&sent, true, false);
-    click(window, button(pane));
-    assert_eq!(handovers(&sent), [], "it is under way");
+    assert_eq!(offered(window, &view, pane), Some(false), "it is under way");
     first.answer(
         window,
         &view,
@@ -182,11 +206,7 @@ fn a_pane_is_handed_over_only_while_its_agent_can_be() {
     );
     assert!(window.read(|app| view.read(app).last_error.is_some()));
 
-    click(
-        window,
-        leaked_selector(format!("terminal-pane-menu-{}", pane.as_u64())),
-    );
-    press(window, "down enter");
+    go_on(window, pane);
     one_handover(&sent, true, false);
 }
 
@@ -203,7 +223,7 @@ fn the_other_side_takes_the_pane_and_its_keyboard() {
     click(window, terminal_selector(pane));
     assert!(focused(window, &view, pane));
 
-    click(window, button(pane));
+    go_on(window, pane);
     let to_chat = one_handover(&sent, true, false);
     to_chat.answer(window, &view, Ok(HandoverProgress::Ending));
     agent_changed(window, &view, pane, None);
@@ -227,7 +247,7 @@ fn the_other_side_takes_the_pane_and_its_keyboard() {
             chats.drafts.insert(pane, draft.clone());
         })
     });
-    click(window, button(pane));
+    go_on(window, pane);
     let to_terminal = one_handover(&sent, false, false);
     put(window, &view, pane, shell);
     assert!(shows(window, terminal_selector(pane)) && !shows(window, "chat"));
@@ -253,13 +273,13 @@ fn what_would_end_with_the_old_side_is_asked_about() {
         if !to_chat {
             put(window, &view, pane, chat());
         }
-        click(window, button(pane));
+        go_on(window, pane);
         one_handover(&sent, to_chat, false).answer(window, &view, others());
         assert!(window.update(|window, cx| window.has_active_dialog(cx)));
         press(window, "escape");
         assert_eq!(handovers(&sent), [], "it stays as it is");
 
-        click(window, button(pane));
+        go_on(window, pane);
         one_handover(&sent, to_chat, false).answer(window, &view, others());
         press(window, "enter");
         one_handover(&sent, to_chat, true).answer(window, &view, Ok(HandoverProgress::Done));
@@ -277,7 +297,7 @@ fn a_handover_can_be_cancelled_and_one_half_done_goes_either_way() {
     let shell = terminal(window, &view, pane);
     let codex = || agent(AgentKind::Codex, AgentState::Idle, Some("0f3a9c1e"));
     agent_changed(window, &view, pane, codex());
-    click(window, button(pane));
+    go_on(window, pane);
     let waits = one_handover(&sent, true, false);
     waits.answer(window, &view, Ok(HandoverProgress::Ending));
     assert!(!shows(window, "handover-waiting"));
@@ -298,7 +318,7 @@ fn a_handover_can_be_cancelled_and_one_half_done_goes_either_way() {
     put(window, &view, pane, chat());
     agent_changed(window, &view, pane, idle());
     let failed = || Err(Failure::new(kind::HANDOVER_FAILED, "claude: not found"));
-    click(window, button(pane));
+    go_on(window, pane);
     let to_terminal = one_handover(&sent, false, false);
     agent_changed(window, &view, pane, None);
     let terminal_again = shell.clone();
@@ -312,7 +332,7 @@ fn a_handover_can_be_cancelled_and_one_half_done_goes_either_way() {
 
     put(window, &view, pane, chat());
     agent_changed(window, &view, pane, idle());
-    click(window, button(pane));
+    go_on(window, pane);
     let to_terminal = one_handover(&sent, false, false);
     agent_changed(window, &view, pane, None);
     put(window, &view, pane, terminal_again);
@@ -328,7 +348,7 @@ fn a_handover_can_be_cancelled_and_one_half_done_goes_either_way() {
 }
 
 /// ADR 0115, "Handing over": what Codex asks without waiting for it keeps nobody from
-/// going on elsewhere, and the menu hears of it from the Chat; a permission does.
+/// going on elsewhere; a permission does.
 #[test]
 fn a_question_that_holds_nothing_up_leaves_the_handover_open() {
     let _serial_guard = acquire_visual_test_lock();
@@ -349,15 +369,6 @@ fn a_question_that_holds_nothing_up_leaves_the_handover_open() {
             _ => None,
         })
         .expect("the Chat is watched");
-    let told = Rc::new(Cell::new(0));
-    window.update({
-        let told = told.clone();
-        |_, cx| {
-            cx.observe(&view, move |_, _| told.set(told.get() + 1))
-                .detach()
-        }
-    });
-    let mut was_open = false;
     for (outcome, blocking, open) in [
         (TurnOutcome::Completed, false, true),
         (TurnOutcome::Completed, true, false),
@@ -376,27 +387,9 @@ fn a_question_that_holds_nothing_up_leaves_the_handover_open() {
             request: watch.1,
             outcome: Ok(sample.update()),
         };
-        // As `ClientIo` hands it on, which draws nothing by itself.
-        told.set(0);
-        window.update(|_, cx| {
-            view.update(cx, |this, cx| {
-                let generation = this.connection(1).unwrap().connect_generation;
-                this.handle_incoming(1, generation, Incoming::Answer(update), cx);
-            })
-        });
-        assert_eq!(
-            told.get() > 0,
-            open != was_open,
-            "the header is drawn again"
-        );
-        was_open = open;
-        click(window, button(pane));
-        let went = handovers(&sent);
-        assert_eq!(went.len(), usize::from(open), "{outcome:?} {blocking}");
-        for (id, request) in went {
-            let refused = Err(Failure::new(kind::REJECTED, "not now"));
-            HandoverCall(id, request).answer(window, &view, refused);
-        }
+        answered(window, &view, update);
+        let now = offered(window, &view, pane);
+        assert_eq!(now, Some(open), "{outcome:?} {blocking}");
     }
 }
 
@@ -424,6 +417,6 @@ fn tasks_mode_shows_the_side_the_pane_is_on() {
         put(window, &view, pane, content);
         assert_eq!(shows(window, "chat"), is_chat);
         assert_eq!(shows(window, terminal_selector(pane)), !is_chat);
-        assert!(!shows(window, button(pane)) && !shows(window, menu));
+        assert!(!shows(window, menu));
     }
 }

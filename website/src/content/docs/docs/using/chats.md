@@ -24,6 +24,7 @@ The CLI must be installed and signed in on the Device; Condr installs no CLI and
 
 - **New Tab menu**: click **⌄** beside **+** and choose **Chat**, or press `Cmd + Shift + T` on macOS and `Alt + Shift + T` on Windows and Linux. **Search** has **New chat**.
 - **Beside a Pane**: **Open Chat to the Right** in a Pane's menu starts the Chat in that Pane's directory. Everywhere else a Chat starts in the Workspace's Root Directory.
+- **In a new terminal's place**: a terminal just opened has **Switch to Chat** in its Pane's header until something is typed in it. A Chat without a message has **Switch to Terminal**.
 - **By default**: under **Settings › Terminal**, set **New tab opens** to **Chat** for **+**, its shortcut and the first Pane of a new Workspace or worktree.
 - **Worktrees and Tasks**: **Create Worktree** and a Task's **Start** section offer **Terminal** or **Chat**. A Chat started on a Task receives the title and description as its first message.
 
@@ -63,7 +64,7 @@ Model, effort and mode are below the text field; the model's menu has a slider f
 
 ## Continuing in a terminal or a Chat
 
-For the Agents that support it, the button in the Pane's header continues the same conversation in a terminal, or a terminal's conversation in a Chat. The Pane keeps its place, name and pin.
+For the Agents that support it, **Continue in Terminal** in the Pane's menu carries a Chat's conversation on in a terminal, and **Continue in Chat** a terminal's in a Chat. The Pane keeps its place, name and pin.
 
 - It is available while the Agent is idle and no request holds it up. A question or a plan that Codex leaves at the end of a turn does not prevent it.
 - A Chat with queued messages stays a Chat until they are sent or taken back, since a terminal has no queue.

@@ -14,7 +14,7 @@ use std::sync::mpsc::Receiver;
 /// `⌄` beside `+`, with one Tab open.
 const NEW_TAB_MENU: Point<Pixels> = point(px(383.), px(17.));
 /// The Pane header's menu, beside the right sidebar.
-const PANE_MENU: Point<Pixels> = point(px(893.), px(58.));
+pub(super) const PANE_MENU: Point<Pixels> = point(px(893.), px(58.));
 
 pub(super) fn run(
     cx: &mut VisualTestAppContext,

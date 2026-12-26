@@ -315,6 +315,9 @@ impl Condr {
         cx: &mut Context<Self>,
     ) {
         if running {
+            if let Some(connection) = self.connection_mut(key) {
+                connection.switches.used(pane_id);
+            }
             self.run_seen(key, pane_id, cx);
         } else if let Some(connection) = self.connection_mut(key) {
             connection.runs.command_ended(pane_id);

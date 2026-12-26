@@ -1,6 +1,7 @@
 //! A terminal Pane as a GPUI Dock panel.
 
-use super::handover::{handover_button, handover_item};
+use super::handover::handover_item;
+use super::switch::{switch_button, switch_item};
 use super::*;
 use crate::terminal_element::TerminalScrollbar;
 use condr_core::{TerminalProgress, TerminalProgressState, TerminalScroll};
@@ -438,7 +439,7 @@ impl Render for TerminalPanel {
             .owner
             .read_with(cx, |app, cx| {
                 (
-                    app.handover_offer(key, pane_id, cx),
+                    app.switch_offer(key, pane_id),
                     app.render_handover(key, pane_id, &self.owner, cx),
                 )
             })
@@ -452,9 +453,7 @@ impl Render for TerminalPanel {
                 .gap_1()
                 .pr_1()
                 .children(
-                    offer
-                        .as_ref()
-                        .map(|offer| handover_button(&self.owner, key, pane_id, offer, can_mutate)),
+                    offer.map(|offer| switch_button(&self.owner, key, pane_id, offer, can_mutate)),
                 )
                 .child(split_button(
                     &self.owner,
@@ -761,15 +760,22 @@ pub(super) fn pane_menu(
                 .ok()
                 .flatten();
             let (chat_owner, move_owner) = (menu_owner.clone(), menu_owner.clone());
-            let offer = menu_owner
-                .read_with(cx, |app, cx| app.handover_offer(key, pane_id, cx))
-                .ok()
-                .flatten();
-            let menu = match offer {
-                Some(offer) => {
+            let (switch, handover) = menu_owner
+                .read_with(cx, |app, cx| {
+                    (
+                        app.switch_offer(key, pane_id),
+                        app.handover_offer(key, pane_id, cx),
+                    )
+                })
+                .unwrap_or_default();
+            let menu = match (switch, handover) {
+                (Some(offer), _) => {
+                    menu.item(switch_item(&menu_owner, key, pane_id, offer, can_mutate))
+                }
+                (None, Some(offer)) => {
                     menu.item(handover_item(&menu_owner, key, pane_id, &offer, can_mutate))
                 }
-                None => menu,
+                (None, None) => menu,
             };
             let menu = if is_terminal {
                 menu.menu_with_enable(t!("terminal.pane_menu.find"), Box::new(Find), can_mutate)

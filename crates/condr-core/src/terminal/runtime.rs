@@ -407,14 +407,7 @@ impl TerminalRuntime {
     }
 
     pub fn execute(&self, command: TerminalCommand) -> io::Result<()> {
-        let typed = match &command {
-            TerminalCommand::Key { kind, .. } => *kind != TerminalKeyEventKind::Release,
-            TerminalCommand::Text(_) | TerminalCommand::Paste(_) | TerminalCommand::Submit(_) => {
-                true
-            }
-            _ => false,
-        };
-        if typed {
+        if command.is_typed() {
             self.typed.store(true, Ordering::Relaxed);
         }
         match command {

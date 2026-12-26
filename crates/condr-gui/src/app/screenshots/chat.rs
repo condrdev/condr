@@ -1,6 +1,7 @@
 //! A Chat's Pane (ADR 0115) in each of its states: the Agent's side is made up, and put
 //! straight into the Client's view; no Server and no CLI has any of it.
 
+use super::chat_start::PANE_MENU;
 use super::*;
 use crate::app::chat::sample::{Sample, permission};
 use condr_client::chat::Received;
@@ -1038,8 +1039,9 @@ pub(super) fn chats(
     settle(cx, window);
 }
 
-/// The terminal side of a handover: the button, the wait for a CLI that holds the
-/// conversation, and an Agent that did not start.
+/// A new terminal, which can be switched to a Chat; then the terminal side of a handover: the
+/// menu's item, the wait for a CLI that holds the conversation, and an Agent that did not
+/// start.
 fn handovers(stage: &Stage<'_>, cx: &mut VisualTestAppContext) {
     let (window, view, pane) = (stage.window, stage.view, stage.pane);
     let agent = |kind| AgentSnapshot {
@@ -1048,15 +1050,38 @@ fn handovers(stage: &Stage<'_>, cx: &mut VisualTestAppContext) {
         state: AgentState::Idle,
         detail: None,
     };
+    let menu = |cx: &mut VisualTestAppContext| {
+        cx.simulate_click(window, PANE_MENU, Modifiers::default());
+        settle(cx, window);
+    };
     let codex = AgentKind::Codex;
-    stage.tell(cx, Some("Preview Pane flashes".into()), Some(agent(codex)));
-    update(cx, window, view, |this, _, cx| {
-        this.connection_mut(1).unwrap().chats.supported = true;
+    stage.tell(cx, None, None);
+    update(cx, window, view, move |this, _, cx| {
+        let connection = this.connection_mut(1).unwrap();
+        connection.chats.supported = true;
+        connection.agents.on_path = Some(vec![codex]);
+        connection.switches.begins(pane);
+        connection.switches.over(pane, true);
         cx.notify();
     });
     settle(cx, window);
-    stage.shot(cx, "52-continue-in-chat");
-    stage.light(cx, "52-continue-in-chat-light");
+    stage.shot(cx, "52-new-terminal");
+    stage.light(cx, "52-new-terminal-light");
+    menu(cx);
+    stage.shot(cx, "52a-switch-to-chat");
+    cx.simulate_keystrokes(window, "escape");
+    // Afresh: a menu keeps the words it opened with.
+    in_chinese(cx, window, view, |cx| {
+        menu(cx);
+        stage.shot(cx, "52a-switch-to-chat-zh");
+        cx.simulate_keystrokes(window, "escape");
+    });
+    stage.tell(cx, Some("Preview Pane flashes".into()), Some(agent(codex)));
+    settle(cx, window);
+    menu(cx);
+    stage.shot(cx, "52a-continue-in-chat");
+    stage.light(cx, "52a-continue-in-chat-light");
+    cx.simulate_keystrokes(window, "escape");
     update(cx, window, view, move |this, _, cx| {
         let handovers = &mut this.connection_mut(1).unwrap().handovers;
         handovers.put_waiting(pane, codex);

@@ -154,6 +154,9 @@ impl Condr {
         cx: &mut Context<Self>,
     ) -> IncomingEffect {
         let gone = self.connections[index].target_gone(request_id);
+        self.connections[index]
+            .switches
+            .layout_answered(request_id, &outcome);
         self.new_workspace_answered(self.connections[index].key, request_id, &outcome);
         match outcome {
             Ok(LayoutApplied { sequence, result }) => {

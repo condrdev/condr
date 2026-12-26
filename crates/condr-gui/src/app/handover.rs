@@ -1,5 +1,4 @@
-//! A Pane's conversation from a terminal to a Chat and back (ADR 0115): the header's button
-//! and the menu's item, the wait for a CLI that still holds the conversation, and what to do
+//! A Pane's conversation from a terminal to a Chat and back (ADR 0115): the menu's item, the wait for a CLI that still holds the conversation, and what to do
 //! about a terminal whose Agent did not start. A Chat says that itself.
 
 use super::new_chat::{OpensAs, item_with_reason};
@@ -120,7 +119,7 @@ impl DeviceHandovers {
         }
     }
 
-    fn is_under_way(&self, pane: PaneId) -> bool {
+    pub(super) fn is_under_way(&self, pane: PaneId) -> bool {
         self.panes
             .get(&pane)
             .is_some_and(|handing| matches!(handing.state, HandoverState::UnderWay { .. }))
@@ -186,7 +185,8 @@ impl HandoverOffer {
 }
 
 impl Condr {
-    /// `None` for a Pane without an Agent, or with one that is not handed over.
+    /// `None` for a Pane without an Agent, or with one that is not handed over, and for a Chat
+    /// nothing was said in, which is switched instead.
     pub(super) fn handover_offer(
         &self,
         key: ConnectionKey,
@@ -197,11 +197,8 @@ impl Condr {
         let content = connection.session()?.pane(pane)?;
         let running = connection.model.agents().get(&pane);
         let (to, agent, said) = match content.chat() {
-            Some(chat) => (
-                OpensAs::Terminal,
-                chat.agent,
-                connection.chat_begun(pane, chat),
-            ),
+            Some(chat) if connection.chat_unused(pane, chat) => return None,
+            Some(chat) => (OpensAs::Terminal, chat.agent, true),
             None => {
                 let running = running?;
                 (OpensAs::Chat, running.kind, running.session_id.is_some())
@@ -225,8 +222,7 @@ impl Condr {
             Some(AgentState::Unknown) if to_chat => Some(t!("handover.needs_hooks")),
             _ if busy => Some(t!("handover.busy", agent = agent.label())),
             // Before its first prompt, or its hooks are not there to say it.
-            _ if !said && to_chat => Some(t!("handover.not_reported")),
-            _ if !said => Some(t!("handover.nothing_said")),
+            _ if !said => Some(t!("handover.not_reported")),
             _ => None,
         };
         Some(HandoverOffer {
@@ -280,6 +276,13 @@ impl Condr {
         let Some(connection) = self.connection_mut(key) else {
             return;
         };
+        if !request.to_chat {
+            match &outcome {
+                Ok(HandoverProgress::Done) => connection.switches.over(request.pane, true),
+                Ok(_) => {}
+                Err(_) => connection.switches.over(request.pane, false),
+            }
+        }
         match connection.handovers.answered(id, request, outcome) {
             Answered::Stale => return,
             Answered::Shown => {}
@@ -409,33 +412,6 @@ impl Condr {
                 .into_any_element(),
         )
     }
-}
-
-/// The header's button, at the same place on both sides.
-pub(super) fn handover_button(
-    owner: &WeakEntity<Condr>,
-    key: ConnectionKey,
-    pane_id: PaneId,
-    offer: &HandoverOffer,
-    can_mutate: bool,
-) -> Button {
-    let (owner, to, label) = (owner.clone(), offer.to, offer.label());
-    Button::new(format!("pane-handover-{key}-{}", pane_id.as_u64()))
-        .icon(to.icon())
-        .xsmall()
-        .ghost()
-        .tab_stop(false)
-        .tooltip(offer.reason.clone().unwrap_or_else(|| label.clone()))
-        .accessibility_label(label)
-        .debug_selector(move || format!("pane-handover-{}", pane_id.as_u64()))
-        .loading(offer.under_way)
-        .disabled(!can_mutate || offer.reason.is_some())
-        .on_click(move |_, _, cx| {
-            let _ = owner.update(cx, |app, cx| {
-                app.set_target_pane(key, pane_id, cx);
-                app.hand_over(key, pane_id, to, cx);
-            });
-        })
 }
 
 pub(super) fn handover_item(

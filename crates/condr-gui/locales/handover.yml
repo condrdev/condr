@@ -25,11 +25,6 @@ handover:
     zh-CN: "%{agent} 正在工作"
     zh-TW: "%{agent} 正在工作"
     ja: "%{agent}が作業中です"
-  nothing_said:
-    en: Nothing said yet
-    zh-CN: 还没有开始对话
-    zh-TW: 尚未開始對話
-    ja: まだ会話がありません
   not_reported:
     en: No conversation reported yet
     zh-CN: 还没有报告会话

@@ -144,13 +144,16 @@ impl Condr {
     }
 
     /// Opens a Chat at `place`, which starts in the directory the Server finds there.
-    fn open_chat(&mut self, key: ConnectionKey, place: ChatPlace) {
+    pub(super) fn open_chat(&mut self, key: ConnectionKey, place: ChatPlace) {
         let Ok(agent) = self.new_chat_agent(key) else {
             return;
         };
         if let Some(connection) = self.connection_mut(key)
             && connection.can_mutate()
         {
+            if let ChatPlace::InsteadOf(pane) = place {
+                connection.switches.begins(pane);
+            }
             connection
                 .outbox
                 .call(ChatRequest::OpenChat(ChatOpen::new(place, agent, BY)));
@@ -164,8 +167,13 @@ impl Condr {
         outcome: Result<ChatOpened, Failure>,
         cx: &mut Context<Self>,
     ) {
+        if let ChatPlace::InsteadOf(pane) = place
+            && let Some(connection) = self.connection_mut(key)
+        {
+            connection.switches.over(pane, outcome.is_err());
+        }
         match outcome {
-            // A new Workspace was shown when it was made, and the user may be elsewhere.
+            // It was shown when it was made, and the user may be elsewhere.
             Ok(_) if matches!(place, ChatPlace::InsteadOf(_)) => {}
             Ok(opened) => self.show_opened(key, opened, cx),
             Err(failure) => self.report_error(failure.message, cx),

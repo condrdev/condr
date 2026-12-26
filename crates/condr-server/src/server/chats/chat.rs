@@ -492,6 +492,11 @@ impl Chat {
             && self.talk.conversation.turns().next().is_none()
     }
 
+    /// Whether a new shell may take its place: nothing was said in it, and its folder stays.
+    pub(super) fn gives_way(&self) -> bool {
+        self.is_empty() && !self.held
+    }
+
     pub(super) fn settings(&self) -> Settings {
         Settings {
             mode: self.mode.value.clone(),

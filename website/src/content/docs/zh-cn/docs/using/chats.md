@@ -24,6 +24,7 @@ CLI 需要已在该设备上安装并登录；Condr 不安装 CLI，也不处理
 
 - **新建 Tab 菜单**：点击 **+** 旁的 **⌄** 并选择 **对话**（Chat），或按 `Cmd + Shift + T`（macOS）、`Alt + Shift + T`（Windows 与 Linux）。**搜索**（Search）中也有 **新建对话**（New chat）。
 - **在 Pane 旁边**：Pane 菜单中的 **在右侧打开对话**（Open Chat to the Right）在该 Pane 的目录中开始对话。其他入口均从 Workspace 的根目录开始。
+- **替换新终端**：刚打开的终端在输入内容之前，Pane 标题栏中有 **切换到对话**（Switch to Chat）按钮，可将其换成新对话；还没有消息的对话则有 **切换到终端**（Switch to Terminal）。
 - **设为默认**：在 **设置 › 终端**（Settings › Terminal）中将 **新建 Tab 时打开**（New tab opens）设为 **对话**，对 **+**、其快捷键以及新 Workspace 或新 Worktree 的首个 Pane 生效。
 - **Worktree 与 Task**：**新建 Worktree**（Create Worktree）与 Task 的 **开始**（Start）区域可选择 **终端**（Terminal）或 **对话**。从 Task 开始的对话会以标题与描述作为第一条消息。
 
@@ -63,7 +64,7 @@ Agent 在操作前询问时，对话会完整显示请求内容：
 
 ## 使用终端或对话继续会话
 
-对于支持此功能的 Agent，Pane 标题栏中的按钮可以在终端中继续同一段会话，或在对话中继续终端里的会话。Pane 的位置、名称与置顶状态保持不变。
+对于支持此功能的 Agent，Pane 菜单中的 **使用终端继续会话**（Continue in Terminal）可在终端中继续对话里的会话，**使用对话继续会话**（Continue in Chat）可在对话中继续终端里的会话。Pane 的位置、名称与置顶状态保持不变。
 
 - 仅在 Agent 空闲且没有请求使其停下等待时可用。Codex 在一轮结束时留下的问题或计划不影响使用。
 - 对话中还有排队的消息时不可用，需先发送或撤回；终端没有队列可存放这些消息。

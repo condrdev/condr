@@ -128,6 +128,17 @@ pub enum TerminalCommand {
     SearchStep(TerminalSearchStep),
 }
 
+impl TerminalCommand {
+    /// Whether someone types: a key, text or a paste.
+    pub fn is_typed(&self) -> bool {
+        match self {
+            Self::Key { kind, .. } => *kind != TerminalKeyEventKind::Release,
+            Self::Text(_) | Self::Paste(_) | Self::Submit(_) => true,
+            _ => false,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum TerminalSearchStep {
     /// Up from the prompt, into the history.

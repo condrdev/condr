@@ -1,0 +1,12 @@
+_version: 2
+switch:
+  to_chat:
+    en: Switch to Chat
+    zh-CN: 切换到对话
+    zh-TW: 切換到聊天
+    ja: チャットに切り替え
+  to_terminal:
+    en: Switch to Terminal
+    zh-CN: 切换到终端
+    zh-TW: 切換到終端機
+    ja: ターミナルに切り替え

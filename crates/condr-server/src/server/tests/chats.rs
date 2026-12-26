@@ -974,15 +974,8 @@ fn what_an_agent_left_running_ends_with_its_chat_once_someone_said_so() {
     until(|| is_gone(process) && !chats.is_chat(pane));
 }
 
-/// Its Chat goes on, and no terminal has the conversation as well.
-#[test]
-fn a_handover_whose_old_process_does_not_end_changes_nothing() {
-    let mut chats = Chats::new("chat-stays");
-    let pane = chats.open();
-    let id = chats.say(pane, "hello");
-    assert_eq!(chats.outcome(pane, id), TurnOutcome::Completed);
-    let state = Arc::clone(&chats.fixture.handle.state);
-    state.lock().unwrap().chat_never_ends(pane);
+/// Has the Pane go on in a terminal, and says why it did not.
+fn to_terminal(chats: &mut Chats, pane: PaneId) -> Result<(), Failure> {
     let handover = Handover {
         pane,
         to_chat: false,
@@ -997,13 +990,56 @@ fn a_handover_whose_old_process_does_not_end_changes_nothing() {
         request: ChatRequest::HandOver(handover).into(),
     };
     condr_core::protocol::write_message(&mut stream, &ClientMessage::Call(call)).unwrap();
-    let failure = loop {
-        if let ServerMessage::Reply(reply) = read_server(&mut stream)
-            && let Err(failure) = reply.outcome
-        {
-            break failure;
+    loop {
+        if let ServerMessage::Reply(reply) = read_server(&mut stream) {
+            match reply.outcome {
+                Err(failure) => return Err(failure),
+                Ok(_) if !reply.more => return Ok(()),
+                Ok(_) => {}
+            }
         }
+    }
+}
+
+/// There is no conversation to go on with, so nothing of the Chat stays: a new shell, in the
+/// Chat's directory, that a Chat can take the place of again.
+#[test]
+fn a_chat_nothing_was_said_in_gives_its_place_to_a_new_shell() {
+    let mut chats = Chats::new("chat-switch");
+    let pane = chats.open();
+    chats.until_phase(pane, |phase| *phase == ChatPhase::Ready);
+    let process = chats.process();
+    let folder = |chats: &Chats| {
+        let session = chats.fixture.session();
+        session.pane(pane).unwrap().cwd().unwrap().to_owned()
     };
+    let before = folder(&chats);
+    assert_eq!(to_terminal(&mut chats, pane), Ok(()));
+    assert!(!chats.is_chat(pane));
+    assert_eq!(folder(&chats), before);
+    until(|| is_gone(process));
+    {
+        let state = chats.fixture.handle.state.lock().unwrap();
+        assert!(state.terminals.running(pane).is_some());
+        assert!(state.agent_info(pane).is_none());
+        let content = state.session.pane(pane).unwrap();
+        assert!(content.agent_resume().is_none());
+    }
+    assert_eq!(chats.try_open(ChatPlace::InsteadOf(pane)).unwrap(), pane);
+    let id = chats.say(pane, "hello");
+    assert_eq!(chats.outcome(pane, id), TurnOutcome::Completed);
+}
+
+/// Its Chat goes on, and no terminal has the conversation as well.
+#[test]
+fn a_handover_whose_old_process_does_not_end_changes_nothing() {
+    let mut chats = Chats::new("chat-stays");
+    let pane = chats.open();
+    let id = chats.say(pane, "hello");
+    assert_eq!(chats.outcome(pane, id), TurnOutcome::Completed);
+    let state = Arc::clone(&chats.fixture.handle.state);
+    state.lock().unwrap().chat_never_ends(pane);
+    let failure = to_terminal(&mut chats, pane).unwrap_err();
     assert!(failure.is(kind::REJECTED), "{failure:?}");
     assert!(failure.message.contains("still runs"), "{failure:?}");
     assert!(chats.is_chat(pane));

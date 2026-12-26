@@ -49,6 +49,7 @@ mod server_management;
 mod settings;
 mod sidebar_motion;
 mod startup;
+mod switch;
 mod syntax;
 mod tasks;
 mod team_log;

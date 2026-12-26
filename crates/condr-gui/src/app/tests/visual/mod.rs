@@ -22,6 +22,7 @@ mod search;
 mod session_model;
 mod settings;
 mod stand_in;
+mod switch;
 mod tasks;
 mod terminal;
 mod transfers;

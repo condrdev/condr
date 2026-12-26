@@ -1,6 +1,7 @@
 //! Starting Chats on a Server that opens them (ADR 0115, "Tests"): `claude` and `codex` are
 //! `fake-agent`, the stand-in that says what they were recorded saying.
 
+use super::handover::{focused, shows};
 use super::new_chat::{NEW_CHAT, click, draw, new_tabs_open, presented, press};
 use super::tasks::{create_task, open_form};
 use super::*;
@@ -162,7 +163,7 @@ fn a_chat_opens_in_a_tab_beside_a_pane_and_as_a_new_workspaces_first() {
             window,
             leaked_selector(format!("terminal-pane-menu-{}", terminal.as_u64())),
         );
-        press(window, "down down down down enter");
+        press(window, "down down down down down enter");
         wait_for_panes(window, &view, |panes| {
             matches!(panes, [shell, chat]
                 if shell.id() == terminal && is_chat_in(chat, AgentKind::Claude, &work))
@@ -193,6 +194,49 @@ fn a_chat_opens_in_a_tab_beside_a_pane_and_as_a_new_workspaces_first() {
             |panes| matches!(panes, [chat] if is_chat_in(chat, AgentKind::Codex, &elsewhere)),
         );
         assert_eq!(tabs(window, &view), 1);
+        assert!(window.read(|app| view.read(app).last_error.is_none()));
+    });
+}
+
+/// ADR 0115, "Starting one": the Pane, its folder and the keyboard stay, whichever is there.
+#[test]
+fn a_new_terminal_and_an_empty_chat_take_each_others_place() {
+    let name = "a_new_terminal_and_an_empty_chat_take_each_others_place";
+    with_stand_in(module_path!(), name, |root| {
+        let _serial_guard = acquire_visual_test_lock();
+        let mut cx = TestAppContext::single();
+        let (server, endpoint) = start_server();
+        let (view, window, _server) = gui(&mut cx, server, endpoint);
+        let work = root.join("work");
+        new_workspace(window, &view, &work);
+        wait_for_panes(
+            window,
+            &view,
+            |panes| matches!(panes, [pane] if pane.is_terminal()),
+        );
+        settle_sidebars(window, &view);
+        let (_, pane) = presented(window, &view);
+        let button = leaked_selector(format!("pane-switch-{}", pane.as_u64()));
+        for to_chat in [true, false, true] {
+            assert!(wait_until(window, |window| {
+                let offer = window.read(|app| view.read(app).switch_offer(1, pane));
+                offer.is_some_and(|offer| !offer.under_way)
+            }));
+            draw(window);
+            click(window, button);
+            wait_for_panes(window, &view, |panes| {
+                let [shown] = panes else { return false };
+                let same = shown.id() == pane && shown.cwd() == Some(&work);
+                same && shown.is_terminal() != to_chat
+            });
+            if to_chat {
+                assert!(wait_until(window, |window| shows(window, "chat-trust-yes")));
+            } else {
+                assert!(focused(window, &view, pane));
+            }
+        }
+        click(window, "chat-trust-yes");
+        assert!(wait_until(window, |window| focused(window, &view, pane)));
         assert!(window.read(|app| view.read(app).last_error.is_none()));
     });
 }

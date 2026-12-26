@@ -97,6 +97,7 @@ pub(super) struct ServerConnection {
     pub(super) new_chats: super::new_chat::DeviceNewChats,
     /// The Panes this Client hands over between a terminal and a Chat (ADR 0115).
     pub(super) handovers: super::handover::DeviceHandovers,
+    pub(super) switches: super::switch::DeviceSwitches,
     /// What this Client asked about the Device's Tasks and Agents, and what came back
     /// beyond the Session model (ADR 0068).
     pub(super) device_tasks: super::tasks::DeviceTasks,
@@ -258,6 +259,7 @@ impl ServerConnection {
             agents: Default::default(),
             new_chats: Default::default(),
             handovers: Default::default(),
+            switches: Default::default(),
             device_tasks: Default::default(),
             tasks_watch: None,
             device_teams: Default::default(),
@@ -297,6 +299,7 @@ impl ServerConnection {
         self.agents.connection_closed();
         self.new_chats.connection_closed();
         self.handovers.connection_closed();
+        self.switches.connection_closed();
         self.chats.connection_closed();
         // An answer lost with the connection never comes.
         self.admin.abandon_requests();
@@ -404,6 +407,14 @@ impl ServerConnection {
             Some(agent) => agent.session_id.is_some(),
             None => chat.session_id.is_some(),
         }
+    }
+
+    /// Whether nobody has used `pane`'s Chat: it has no conversation, and no message on its
+    /// way to begin one.
+    pub(super) fn chat_unused(&self, pane: PaneId, chat: &condr_core::ChatContent) -> bool {
+        let at_work = (self.model.agents().get(&pane))
+            .is_some_and(|agent| agent.state == condr_core::AgentState::Working);
+        !at_work && !self.chat_begun(pane, chat)
     }
 
     /// What a Pane is called: the title its program or its conversation has, else its

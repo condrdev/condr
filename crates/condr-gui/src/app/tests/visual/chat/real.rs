@@ -1,6 +1,7 @@
 //! The Pane against a Server in this process, whose Agents are the stand-in that says what
 //! the real ones were recorded saying.
 
+use super::super::handover::go_on;
 use super::super::new_chat::{NEW_CHAT, presented, press};
 use super::super::stand_in::{gui, new_workspace, wait_for_panes, with_stand_in};
 use super::*;
@@ -263,7 +264,6 @@ fn a_chat_goes_to_a_terminal_and_back() {
         say(window, &chat, "Tell me, scenario answer");
         ended(window, &chat, &[TurnOutcome::Completed]);
 
-        let button = leaked_selector(format!("pane-handover-{}", pane.as_u64()));
         let over = |window: &mut VisualTestContext| {
             window.read(|app| {
                 let this = view.read(app);
@@ -273,12 +273,12 @@ fn a_chat_goes_to_a_terminal_and_back() {
             })
         };
         assert!(wait_until(window, over));
-        click(window, button);
+        go_on(window, pane);
         assert!(wait_until(window, |window| shows(
             window,
             terminal_selector(pane)
         ) && over(window)));
-        click(window, button);
+        go_on(window, pane);
         assert!(wait_until(window, |window| shows(window, "chat-answer")
             && over(window)));
     });

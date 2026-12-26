@@ -161,6 +161,7 @@ impl Condr {
         }
         connection.chats.retain(&open, &panes);
         connection.handovers.retain(&panes);
+        connection.switches.retain(&panes);
         self.chats
             .views
             .retain(|(connection, pane), _| *connection != key || open.contains(pane));
@@ -174,6 +175,7 @@ impl Condr {
         if let Some(connection) = self.connection_mut(key) {
             connection.chats.retain(&HashSet::new(), &HashSet::new());
             connection.handovers.retain(&HashSet::new());
+            connection.switches.retain(&HashSet::new());
         }
     }
 
@@ -195,21 +197,13 @@ impl Condr {
         let Some(view) = view.filter(|_| connection.chats.is_watch(pane, id)) else {
             return;
         };
-        let ((received, position), changed) = view.update(cx, |view, cx| {
-            let before = view.asks_without_waiting();
-            let received = view.received(outcome, cx);
-            (received, view.asks_without_waiting() != before)
-        });
+        let (received, position) = view.update(cx, |view, cx| view.received(outcome, cx));
         let chats = &mut connection.chats;
         chats.stands_at(pane, position);
         match received {
             Received::Applied(_) => {}
             Received::Reopen => chats.watch_again(&mut connection.outbox, pane),
             Received::Ended(_) => chats.watch_ended(&connection.outbox, pane),
-        }
-        // Whether the menu offers a handover hangs on it, which is not the view's to draw.
-        if changed {
-            cx.notify();
         }
     }
 

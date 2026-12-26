@@ -180,6 +180,10 @@ _Avoid_: Thread, Session, Conversation
 The same Agent Conversation going on in its Pane's other form, from a Terminal to a Chat or from a Chat to a Terminal, only while the Agent is idle and never in both at once (ADR 0115). The interface calls it Continue in Chat and Continue in Terminal.
 _Avoid_: switch
 
+**Switch**:
+Putting a new Chat in the place of a new Terminal nobody has used, or a new Terminal in the place of a Chat nothing was said in; nothing is carried over (ADR 0115). An Agent Conversation that goes on in the other form is a Handover.
+_Avoid_: convert, Handover
+
 **Entry**:
 One item of a Chat: a message, an answer, a thought, a tool call, a plan, a Request, a marker of what happened between them (compacted, interrupted, model changed), or one this build does not know, which is shown by a line of plain text and never dropped (ADR 0115).
 _Avoid_: event, block
@@ -318,6 +322,7 @@ Condr's interface, on the desktop and the phone, keeps its own concepts in Engli
 | Turn | 一轮 | 一輪 | ターン |
 | Permission request, Allow, Deny | 权限请求、允许、拒绝 | 權限請求、允許、拒絕 | 許可リクエスト、許可、拒否 |
 | Plan review | 计划确认 | 計畫確認 | プランの確認 |
+| Switch to Chat, Switch to Terminal (a Switch) | 切换到对话、切换到终端 | 切換到聊天、切換到終端機 | チャットに切り替え、ターミナルに切り替え |
 | Continue in Chat, Continue in Terminal (a Handover) | 使用对话继续会话、使用终端继续会话 | 使用聊天繼續對話、使用終端機繼續對話 | チャットで会話を続ける、ターミナルで会話を続ける |
 | Past conversations | 以前的会话 | 過去的對話 | 過去の会話 |
 | Session Snapshot | Session 快照 | Session 快照 | Sessionスナップショット |

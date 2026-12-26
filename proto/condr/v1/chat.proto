@@ -52,7 +52,9 @@ service ChatService {
   // Moves the Pane's conversation between a terminal and a Chat. DONE comes in the final
   // Reply. Cancelled, it stops where that still leaves the Pane as it was, and otherwise
   // goes on without telling. It fails with `handover_failed` when the new side did not start,
-  // which the Pane then is, and with any other kind when it stays as it was.
+  // which the Pane then is, and with any other kind when it stays as it was. To a terminal, a
+  // Chat nothing was said in has no conversation to move, and a new shell in its directory
+  // takes its place.
   rpc HandOver(Handover) returns (stream HandoverProgress);
   // The Workspace's files and folders whose path fits `query`, best first.
   rpc SearchChatFiles(ChatFileQuery) returns (ChatFiles);

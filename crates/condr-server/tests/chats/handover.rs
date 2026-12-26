@@ -365,7 +365,6 @@ fn a_chat_that_cannot_go_on_in_a_terminal_is_left_alone() {
         view.until("it is there", |model| {
             model.state().phase == ChatPhase::Ready
         });
-        refused(&server, pane, false, kind::NO_CONVERSATION);
 
         let asks = say(&mut client, pane, "scenario permission-allow");
         wait(&mut client, pane, asks);
