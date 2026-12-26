@@ -5,8 +5,8 @@ use super::adapter::{Event, Settings};
 use super::conversation::Conversation;
 use condr_core::chat::{
     ContextUse, Entry, EntryContent, EntryId, EntryStatus, MAX_CHAT_BYTES, MAX_CHAT_IMAGE_BYTES,
-    MessageId, RequestState, RunningSubagent, Sender, TodoItem, ToolCategory, Turn, TurnId,
-    TurnOutcome,
+    MessageId, RequestContent, RequestState, RunningSubagent, Sender, TodoItem, ToolCategory, Turn,
+    TurnId, TurnOutcome,
 };
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
@@ -157,8 +157,50 @@ impl Talk {
         self.forget_closed();
     }
 
+    /// Nothing `which` picks of the Requests that wait does any longer.
+    pub(super) fn withdraw(
+        &mut self,
+        which: impl Fn(&EntryId, &RequestContent) -> bool,
+        at: Option<u64>,
+    ) {
+        for id in &self.requests {
+            let request = self.conversation.entry(id).and_then(Entry::request);
+            if !request.is_some_and(|request| which(id, request)) {
+                continue;
+            }
+            self.conversation.edit(id, |entry| {
+                if let EntryContent::Request(request) = &mut entry.content {
+                    request.state = RequestState::Withdrawn;
+                }
+                if entry.status == EntryStatus::Running {
+                    entry.status = EntryStatus::Interrupted;
+                    entry.ended_at = at;
+                }
+            });
+        }
+        self.forget_closed();
+    }
+
+    /// The Request has its answer, as `state` says.
+    pub(super) fn answered(&mut self, request: &EntryId, state: RequestState, at: Option<u64>) {
+        self.conversation.edit(request, |entry| {
+            if let EntryContent::Request(request) = &mut entry.content {
+                request.state = state;
+            }
+            entry.status = EntryStatus::Completed;
+            entry.ended_at = at;
+        });
+        self.forget_closed();
+    }
+
+    /// Nothing is under way any longer, in a Turn or after it.
+    pub(super) fn close_all(&mut self, status: EntryStatus, at: Option<u64>) {
+        self.conversation.close(|_| true, status, at);
+        self.forget_closed();
+    }
+
     /// Lets go of the Requests that no longer wait and the subagents that no longer run.
-    pub(super) fn forget_closed(&mut self) {
+    fn forget_closed(&mut self) {
         let conversation = &self.conversation;
         self.requests.retain(|id| {
             let request = conversation.entry(id).and_then(Entry::request);
@@ -260,6 +302,51 @@ pub(super) fn message_entry(id: MessageId) -> EntryId {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use condr_core::chat::{RequestKind, RequestOutcome};
+
+    #[test]
+    fn a_request_leaves_the_list_as_it_is_withdrawn_answered_or_closed() {
+        let mut talk = Talk::new(1);
+        for (id, blocking) in [("passed", false), ("allowed", true), ("cut", true)] {
+            let entry = Entry {
+                id: EntryId::new(id.to_owned()),
+                order: 0,
+                turn: None,
+                parent: None,
+                at: None,
+                ended_at: None,
+                status: EntryStatus::Running,
+                summary: String::new(),
+                cut: None,
+                content: EntryContent::Request(RequestContent {
+                    kind: RequestKind::PlanReview {
+                        plan: "Do it".to_owned(),
+                    },
+                    options: Vec::new(),
+                    blocking,
+                    state: RequestState::Waiting,
+                }),
+            };
+            talk.apply(Event::Put(Box::new(entry)), &Actors::default(), None);
+        }
+        let waiting = |talk: &Talk| {
+            let ids = talk.requests.iter().map(ToString::to_string);
+            ids.collect::<Vec<_>>()
+        };
+        assert_eq!(waiting(&talk), ["passed", "allowed", "cut"]);
+
+        talk.withdraw(|_, request| !request.blocking, Some(1));
+        assert_eq!(waiting(&talk), ["allowed", "cut"]);
+        let answered = RequestState::Answered {
+            outcome: RequestOutcome::Allowed,
+            by: None,
+            text: String::new(),
+        };
+        talk.answered(&EntryId::new("allowed".to_owned()), answered, Some(2));
+        assert_eq!(waiting(&talk), ["cut"]);
+        talk.close_all(EntryStatus::Interrupted, Some(3));
+        assert!(waiting(&talk).is_empty());
+    }
 
     #[test]
     fn the_newest_images_are_kept_and_none_that_is_too_large() {

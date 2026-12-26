@@ -957,15 +957,13 @@ impl Chat {
         }
         // Answered, which no process was told yet, nor so its record.
         for (request, _) in &self.unanswered {
-            if let Some(answered) = old.conversation.entry(request) {
-                self.talk.conversation.edit(request, |entry| {
-                    entry.content.clone_from(&answered.content);
-                    entry.status = answered.status;
-                    entry.ended_at = answered.ended_at;
-                });
+            if let Some(entry) = old.conversation.entry(request)
+                && let Some(answered) = entry.request()
+            {
+                let state = answered.state.clone();
+                self.talk.answered(request, state, entry.ended_at);
             }
         }
-        self.talk.forget_closed();
         if self.talk.conversation.offer() == &Default::default() {
             let offer = old.conversation.offer().clone();
             self.talk.conversation.set_offer(offer);
@@ -1014,15 +1012,11 @@ impl Chat {
     /// Nothing in a conversation just read is under way, whatever the record says. What it
     /// asked without waiting still stands, unless it was answered with no word to it.
     fn close_the_past(&mut self) {
-        for request in self.talk.requests.clone() {
-            let asked = self.talk.conversation.entry(&request);
-            if asked.and_then(Entry::request).is_some_and(|r| r.blocking)
-                || self.actors.answers.contains_key(&request)
-            {
-                self.withdraw(&request);
-            }
-        }
-        self.talk.forget_closed();
+        let answers = &self.actors.answers;
+        self.talk.withdraw(
+            |id, request| request.blocking || answers.contains_key(id),
+            Some(self.now.clock),
+        );
         let open = self.talk.turn.clone();
         let Some(cut) = &self.cut else {
             if let Some(open) = open {
@@ -1112,19 +1106,6 @@ impl Chat {
         self.cut = None;
         self.failure = None;
         self.unfinished = false;
-    }
-
-    fn withdraw(&mut self, request: &EntryId) {
-        let now = self.now.clock;
-        self.talk.conversation.edit(request, |entry| {
-            if let EntryContent::Request(content) = &mut entry.content {
-                content.state = RequestState::Withdrawn;
-            }
-            if entry.status == EntryStatus::Running {
-                entry.status = EntryStatus::Interrupted;
-                entry.ended_at = Some(now);
-            }
-        });
     }
 
     /// The Agent began on something: what the last Turn came to is past.
@@ -1498,11 +1479,8 @@ impl Chat {
     fn gone(&mut self) {
         self.process = Process::None;
         // What a subagent had open after its Turn.
-        let now = Some(self.now.clock);
         self.talk
-            .conversation
-            .close(|_| true, EntryStatus::Failed, now);
-        self.talk.forget_closed();
+            .close_all(EntryStatus::Failed, Some(self.now.clock));
         self.background.clear();
         self.loud = true;
         if !self.caught.is_empty() && self.loaded {
@@ -1642,10 +1620,8 @@ impl Chat {
         {
             // The queue is as the interrupt left it, or a message since.
             self.cut_off(TurnOutcome::Interrupted, None, PauseReason::Interrupted);
-            let now = Some(self.now.clock);
-            let conversation = &mut self.talk.conversation;
-            conversation.close(|_| true, EntryStatus::Interrupted, now);
-            self.talk.forget_closed();
+            self.talk
+                .close_all(EntryStatus::Interrupted, Some(self.now.clock));
             self.end();
         } else if self
             .sent
@@ -2149,21 +2125,13 @@ impl Chat {
             ));
         }
         let (outcome, text) = requests::check(content, &answer)?;
-        let now = self.now.clock;
-        let sender = by.clone();
-        self.talk.conversation.edit(request, |entry| {
-            if let EntryContent::Request(content) = &mut entry.content {
-                content.state = RequestState::Answered {
-                    outcome,
-                    by: Some(sender),
-                    text,
-                };
-            }
-            entry.status = EntryStatus::Completed;
-            entry.ended_at = Some(now);
-        });
+        let state = RequestState::Answered {
+            outcome,
+            by: Some(by.clone()),
+            text,
+        };
+        self.talk.answered(request, state, Some(self.now.clock));
         self.actors.answers.insert(request.clone(), by);
-        self.talk.forget_closed();
         self.loud = true;
         if matches!(&self.process, Process::Running(running) if running.ready) {
             self.tell_answer(request, &answer);
@@ -2414,13 +2382,8 @@ impl Chat {
         let message = self.queue.take(id).expect("it is due");
         self.loud = true;
         // A message passes over what does not hold the Agent.
-        for request in self.talk.requests.clone() {
-            let entry = self.talk.conversation.entry(&request);
-            if entry.and_then(Entry::request).is_some_and(|r| !r.blocking) {
-                self.withdraw(&request);
-            }
-        }
-        self.talk.forget_closed();
+        let now = Some(self.now.clock);
+        self.talk.withdraw(|_, request| !request.blocking, now);
 
         let steered = self.talk.turn.clone().filter(|_| message.steer);
         let mut entry = user_entry(&message, steered.is_some(), self.now.clock);
