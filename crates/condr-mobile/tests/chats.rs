@@ -680,7 +680,9 @@ fn a_chat_is_called_by_its_title_now_or_else_by_its_agent() {
         let workspaces = app.companion.workspaces(app.address.clone());
         workspaces[0].panes[0].title.clone().unwrap()
     };
+    let empty = |app: &App| app.companion.workspaces(app.address.clone())[0].panes[0].empty;
     assert_eq!(title(&app), "Fix the build");
+    assert!(!empty(&app));
     let pane_id = device.chat;
     let titled = |title: Option<&str>| SessionEvent::TerminalTitleChanged {
         pane_id,
@@ -706,6 +708,7 @@ fn a_chat_is_called_by_its_title_now_or_else_by_its_agent() {
     app.until("another Agent", |app| {
         title(app) == AgentKind::Claude.label()
     });
+    assert!(empty(&app), "nobody has written in it");
 }
 
 #[test]

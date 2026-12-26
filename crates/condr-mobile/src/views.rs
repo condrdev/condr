@@ -99,6 +99,9 @@ pub struct PaneView {
     /// It holds a Chat, not a terminal (ADR 0115).
     #[uniffi(default = false)]
     pub chat: bool,
+    /// It holds a Chat with no message yet, which closes without asking.
+    #[uniffi(default = false)]
+    pub empty: bool,
     /// Where a Chat's Agent works, when that is not the Workspace's root.
     #[uniffi(default = None)]
     pub directory: Option<String>,

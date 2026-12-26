@@ -508,6 +508,20 @@ impl SessionModel {
         })
     }
 
+    /// Whether a Pane holds a Chat with no message yet, which can close without asking
+    /// (ADR 0115). One that waits, as for its folder to be trusted, may have some queued.
+    pub fn chat_is_empty(&self, pane_id: PaneId) -> bool {
+        let pane = self.session.as_ref().and_then(|s| s.pane(pane_id));
+        let unnamed = pane
+            .and_then(|pane| pane.chat())
+            .is_some_and(|chat| chat.session_id.is_none() && chat.title.is_none());
+        unnamed
+            && self
+                .agents
+                .get(&pane_id)
+                .is_none_or(|agent| agent.session_id.is_none() && agent.state == AgentState::Idle)
+    }
+
     /// The "Needs you" entries of this connection (ADR 0024, ADR 0044): every Agent that
     /// needs the person, Blocked on an answer or halted on an Error, with the Workspace
     /// it runs in, in Session order.

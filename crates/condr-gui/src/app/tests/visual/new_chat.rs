@@ -312,6 +312,59 @@ fn a_tab_that_shows_a_chat_has_its_icon() {
     assert!(window.debug_bounds(icon).is_some());
 }
 
+/// As a terminal without an Agent does; one with a conversation asks.
+#[test]
+fn a_chat_with_no_message_closes_without_asking() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    let (view, window, _server, sent) = chat_gui(&mut cx);
+    let (_, pane) = presented(window, &view);
+    let agent = |state| SessionEvent::AgentChanged {
+        pane_id: pane,
+        agent: Some(AgentSnapshot {
+            session_id: None,
+            kind: AgentKind::Claude,
+            state,
+            detail: None,
+        }),
+    };
+    window.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            let connection = this.connection_mut(1).unwrap();
+            let mut session = connection.session().unwrap().clone();
+            let split = session.split_pane(pane, SplitDirection::Horizontal, 0.5);
+            assert!(split.is_some());
+            let chat = ChatContent::new(AgentKind::Claude, empty_root());
+            assert!(session.set_pane_content(pane, PaneContent::Chat(chat)));
+            connection
+                .put_event(SessionEvent::LayoutChanged {
+                    snapshot: session.snapshot(),
+                    zoomed_panes: Vec::new(),
+                })
+                .unwrap();
+            connection.put_event(agent(AgentState::Idle)).unwrap();
+            cx.notify();
+        })
+    });
+    let close = |window: &mut VisualTestContext| {
+        calls(&sent);
+        window.update(|window, cx| {
+            view.update(cx, |this, cx| this.close_pane_on(1, pane, window, cx));
+        });
+        window.run_until_parked();
+        let asks = window.update(|window, cx| window.has_active_dialog(cx));
+        (asks, calls(&sent).len())
+    };
+    assert_eq!(close(window), (false, 1));
+    window.update(|_, cx| {
+        view.update(cx, |this, _| {
+            let connection = this.connection_mut(1).unwrap();
+            connection.put_event(agent(AgentState::Working)).unwrap();
+        });
+    });
+    assert_eq!(close(window), (true, 0));
+}
+
 #[test]
 fn search_opens_a_chat_and_the_past_conversations() {
     let _serial_guard = acquire_visual_test_lock();

@@ -681,6 +681,7 @@ impl Companion {
                                 None => model.pane_title(pane_id),
                             },
                             chat: chat.is_some(),
+                            empty: model.chat_is_empty(pane_id),
                             directory: chat
                                 .filter(|chat| chat.directory != workspace.root_directory())
                                 .map(|chat| chat.directory.display().to_string()),

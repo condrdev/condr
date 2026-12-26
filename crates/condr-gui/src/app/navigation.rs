@@ -804,6 +804,7 @@ impl Condr {
         };
         let agents: Vec<_> = panes
             .iter()
+            .filter(|pane_id| !connection.model.chat_is_empty(**pane_id))
             .filter_map(|pane_id| connection.model.agents().get(pane_id))
             .collect();
         let description = match (agents.as_slice(), pane) {
