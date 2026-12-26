@@ -2,8 +2,8 @@ import CondrKit
 import SwiftUI
 
 /// New Workspace, as on the desktop: a folder that is there, a clone, a new folder, or a
-/// worktree of a repository that is open (ADR 0059, ADR 0112). Then its terminal opens,
-/// where the first message is typed.
+/// worktree of a repository that is open (ADR 0059, ADR 0112). Then its Chat or its terminal
+/// opens, where the first message is typed.
 struct NewWorkspaceSheet: View {
     enum Way { case open, clone, folder, worktree }
 
@@ -24,6 +24,7 @@ struct NewWorkspaceSheet: View {
     @State private var name = ""
     @State private var worktree = WorktreeDraft()
     @State private var agent: String?
+    @State private var chat = false
 
     var body: some View {
         NavigationStack {
@@ -64,14 +65,15 @@ struct NewWorkspaceSheet: View {
                         draft: $worktree)
                 }
                 // A clone runs in the Workspace's first terminal, so no Agent can.
-                if way != .clone { AgentPicker(address: address, agent: $agent) }
+                if way != .clone { AgentPicker(address: address, agent: $agent, chat: $chat) }
             }
             .navigationTitle(only == nil ? "New Workspace" : "New Worktree")
             .navigationSubtitle(only?.name ?? session.device(address)?.label ?? "")
             .asks(asking, confirm: confirm, ready: ready) {
                 guard let place else { return }
                 let ref = try await session.createWorkspace(
-                    address, place, agent: way == .clone ? nil : agent?.nonEmpty)
+                    address, place, agent: way == .clone ? nil : agent?.nonEmpty,
+                    chat: way != .clone && chat)
                 if way != .clone { preferences.lastAgent = agent }
                 guard !Task.isCancelled else { return }
                 dismiss()

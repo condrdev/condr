@@ -12,6 +12,7 @@ nonisolated enum DemoScene: String {
     case terminalError = "terminal-error"
     case crowd, many
     case crowdDevice = "crowd-device"
+    case chat
 
     /// The scene the app was launched into, if any.
     static var launched: DemoScene? {
@@ -34,6 +35,8 @@ nonisolated enum DemoWorld {
     static let studio = "tcp://K8pL2mQ5rT9wX3zB6cF1gH4jN7sV0yA3dE6iU9oR2tW@studio.local:7417"
     static let buildbox = "p2p://k9m2c4x7v1b8n3q6w5e0r2t9y4u7i1o3"
     static let gpu = "p2p://g4p8u1x6c3n9m2v7b5z0q4w8e1r6t3y9"
+    /// The Pane with the sample Chat.
+    static let chat: UInt64 = 5
     static let fingerprint = "q3Zr8wX0bH4nT1sVd9cK2mLp7fYg5jQe6uRa0iWo-Lk"
 
     static func agent(_ kind: String, _ status: AgentStatus, _ detail: String? = nil)
@@ -49,7 +52,10 @@ nonisolated enum DemoWorld {
     }
 
     static let devices: [DeviceView] = [
-        DeviceView(address: macmini, deviceId: "macmini", label: "macmini", status: .connected),
+        DeviceView(
+            address: macmini, deviceId: "macmini", label: "macmini", status: .connected,
+            chats: true),
+        // One whose Condr has no Chats yet.
         DeviceView(address: jpdev, deviceId: "jpdev", label: "jpdev", status: .connected),
         DeviceView(
             address: studio, deviceId: "studio", label: "studio",
@@ -65,6 +71,11 @@ nonisolated enum DemoWorld {
                         1, "Implement statistics page",
                         agent("claude", .blocked, "Bash: cargo test -p condr-client")),
                     pane(2, "Fix sidebar flicker", agent("codex", .working)),
+                    PaneView(
+                        id: chat, title: "Preview Pane flickers",
+                        agent: agent(
+                            "claude", .blocked, "Bash: git push origin preview-reconnect"),
+                        attention: false, exited: false, chat: true),
                     pane(3, "condr"),
                 ]),
             WorkspaceView(
@@ -363,6 +374,8 @@ nonisolated final class DemoClient: CompanionProtocol {
         var selection: (pane: UInt64, cells: ClosedRange<Int>)?
         var changes: [Change] = []
         var events: [Event] = []
+        /// The sample Chat once it was opened, which goes on from there.
+        var chat: DemoChat?
     }
 
     /// The default scheme's selection, as the library colours it.
@@ -370,8 +383,14 @@ nonisolated final class DemoClient: CompanionProtocol {
     private static let selectionText: UInt32 = 0x0d1117
 
     private let state: Mutex<State>
+    private let listener: any Listener
+    private let chat: DemoChatState
 
-    init(scene: DemoScene) {
+    init(
+        scene: DemoScene, chat: DemoChatState = .asks, listener: any Listener = SessionListener()
+    ) {
+        self.chat = chat
+        self.listener = listener
         let world = DemoWorld.world(for: scene)
         state = Mutex(State(devices: world.devices, workspaces: world.workspaces))
     }
@@ -539,8 +558,9 @@ nonisolated final class DemoClient: CompanionProtocol {
 
     func agentsToStart(address: String) throws -> [AgentChoice] {
         [
-            AgentChoice(kind: "claude", label: "Claude"),
-            AgentChoice(kind: "codex", label: "Codex"),
+            AgentChoice(kind: "claude", label: "Claude", chat: true),
+            AgentChoice(kind: "codex", label: "Codex", chat: true),
+            AgentChoice(kind: "opencode", label: "OpenCode"),
         ]
     }
 
@@ -577,7 +597,28 @@ nonisolated final class DemoClient: CompanionProtocol {
     }
 
     func openChat(address: String, pane: UInt64) throws -> Chat {
-        throw MobileError.Refused(message: Self.refusal)
+        if let opened = state.withLock({ $0.chat }) { return opened }
+        let opened = DemoChat(chat) { [weak self] status in
+            self?.chatChanged(address, pane, status)
+        }
+        state.withLock { $0.chat = opened }
+        chatChanged(address, pane, opened.status)
+        return opened
+    }
+
+    private func chatChanged(_ address: String, _ pane: UInt64, _ status: AgentStatus) {
+        state.withLock { state in
+            for (at, workspace) in (state.workspaces[address] ?? []).enumerated() {
+                guard let index = workspace.panes.firstIndex(where: { $0.id == pane }) else {
+                    continue
+                }
+                state.workspaces[address]?[at].panes[index].agent?.status = status
+            }
+            state.changes += [
+                .chat(address: address, pane: pane), .device(address: address), .needsYou,
+            ]
+        }
+        listener.changed()
     }
     func createChat(address: String, workspace: UInt64, agent: String) throws -> UInt64 {
         throw MobileError.Refused(message: Self.refusal)
@@ -585,12 +626,34 @@ nonisolated final class DemoClient: CompanionProtocol {
     func pastConversations(address: String, workspace: UInt64?, search: String, after: String?)
         throws -> PastConversations
     {
-        throw MobileError.Refused(message: Self.refusal)
+        let (claude, codex) = (
+            AgentChoice(kind: "claude", label: "Claude", chat: true),
+            AgentChoice(kind: "codex", label: "Codex", chat: true)
+        )
+        let now = UInt64(Date.now.timeIntervalSince1970 * 1000)
+        let all: [(AgentChoice, String, String, String?, UInt64, UInt64?)] = [
+            (claude, "Preview Pane flickers", "condr", "main", 1, DemoWorld.chat),
+            (codex, "Release notes for 0.3.6", "condr", "main", 3, nil),
+            (claude, "Summarize today's CI results", "condr", nil, 26, nil),
+            (codex, "Update the interface library", "condr-kit", "kit-1.1", 32, nil),
+            (claude, "Double pinyin schema", "rime-config", "main", 170, nil),
+        ]
+        return PastConversations(
+            conversations: all.filter {
+                (workspace == nil || $0.2.hasPrefix("condr"))
+                    && (search.isEmpty || $0.1.localizedCaseInsensitiveContains(search))
+            }.map { agent, title, folder, branch, hours, pane in
+                PastConversation(
+                    agent: agent, session: title, title: title, folder: "~/project/\(folder)",
+                    folderName: folder, folderMissing: folder == "condr-kit", branch: branch,
+                    updatedAt: now - hours * 3_600_000, pane: pane)
+            }, next: nil, failures: [])
     }
     func openConversation(
         address: String, conversation: PastConversation, workspace: UInt64?, inTerminal: Bool,
         here: Bool
     ) throws -> UInt64 {
+        if let pane = conversation.pane { return pane }
         throw MobileError.Refused(message: Self.refusal)
     }
     func switchAgent(address: String, pane: UInt64, toChat: Bool, endOthers: Bool) throws {

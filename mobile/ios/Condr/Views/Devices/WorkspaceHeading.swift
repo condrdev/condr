@@ -6,6 +6,7 @@ enum WorkspaceSheet: Hashable, Identifiable {
     case newWorkspace
     case newWorktree(WorkspaceView)
     case newTerminal(WorkspaceView)
+    case pastConversations(WorkspaceView)
     case removeWorktree(WorkspaceView)
 
     var id: Self { self }
@@ -18,6 +19,10 @@ struct WorkspaceHeading: View {
     let workspace: WorkspaceView
     let present: (WorkspaceSheet) -> Void
     @Environment(Session.self) private var session
+    @Environment(Router.self) private var router
+    @Environment(Preferences.self) private var preferences
+    @Environment(Alerts.self) private var alerts
+    @State private var opening = false
     @State private var renaming = false
     @State private var newName = ""
     @State private var closing = false
@@ -68,15 +73,44 @@ struct WorkspaceHeading: View {
         .textCase(nil)
     }
 
+    private func newChat() {
+        opening = true
+        Task {
+            do {
+                router.push(
+                    try await session.createChat(
+                        address, workspace.id, preferring: preferences.lastAgent))
+            } catch { alerts.report(error.words) }
+            opening = false
+        }
+    }
+
     @ViewBuilder
     private var actions: some View {
+        // A Device whose Condr has no Chats says so where they would be opened.
+        let device = session.device(address)
+        let old = device?.chats == true ? nil : device?.label
         Section {
+            Button {
+                newChat()
+            } label: {
+                Label("New Chat", systemImage: "bubble")
+                if let old { Text("Update Condr on \(old) first") }
+            }
+            .disabled(old != nil || opening)
             Button("New Terminal", systemImage: "terminal") { present(.newTerminal(workspace)) }
             if workspace.takesWorktrees {
                 Button("New Worktree", systemImage: "arrow.triangle.branch") {
                     present(.newWorktree(workspace))
                 }
             }
+            Button {
+                present(.pastConversations(workspace))
+            } label: {
+                Label("Past Conversations", systemImage: "clock.arrow.circlepath")
+                if let old { Text("Update Condr on \(old) first") }
+            }
+            .disabled(old != nil)
         }
         Section {
             Button("Rename", systemImage: "pencil") {
@@ -143,8 +177,8 @@ extension View {
 }
 
 extension PaneView {
-    /// Closing it stops an Agent.
-    var runsAgent: Bool { agent != nil && !exited }
+    /// Closing it stops an Agent. A Chat with no message yet loses nothing.
+    var runsAgent: Bool { agent != nil && !exited && !empty }
 }
 
 private struct ClosingTerminal: ViewModifier {
@@ -157,7 +191,9 @@ private struct ClosingTerminal: ViewModifier {
         content.confirmationDialog(
             "Close \(pane.name)?", isPresented: $asking, titleVisibility: .visible
         ) {
-            Button("Close Terminal", role: .destructive) { session.closeTerminal(ref) }
+            Button(pane.chat ? "Close Chat" : "Close Terminal", role: .destructive) {
+                session.closeTerminal(ref)
+            }
         } message: {
             if let agent = pane.agent {
                 Text("\(agent.label) will be stopped.")

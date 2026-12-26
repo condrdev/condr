@@ -66,7 +66,7 @@ targets:
         # INFOPLIST_KEY_ setting, so App Store Connect stops asking it for every build.
         INFOPLIST_FILE: Condr/Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: Condr
-        INFOPLIST_KEY_NSCameraUsageDescription: Condr scans the pairing code your computer shows.
+        INFOPLIST_KEY_NSCameraUsageDescription: Condr scans the pairing code your computer shows and takes photos you send in a chat.
         INFOPLIST_KEY_NSFaceIDUsageDescription: Condr locks with Face ID so only you can reach your computers.
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: On the same Wi-Fi, Condr connects to your computer directly, faster and without the relay.
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES

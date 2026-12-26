@@ -43,7 +43,7 @@ struct AgentsView: View {
                     DeviceScreen(address: address)
                         .navigationTransition(.zoom(sourceID: address, in: zoom))
                 case .pane(let ref):
-                    TerminalPage(ref: ref)
+                    PanePage(ref: ref)
                         .navigationTransition(.zoom(sourceID: ref, in: zoom))
                 }
             }
@@ -180,7 +180,7 @@ struct NeedsYouCard: View {
         )
         .contentShape(.rect(cornerRadius: 26))
         .accessibilityElement(children: .combine)
-        .accessibilityHint("Opens the terminal")
+        .accessibilityHint(item.pane.chat ? "Opens the chat" : "Opens the terminal")
     }
 }
 

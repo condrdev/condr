@@ -49,7 +49,9 @@ struct BannerView: View {
                     }
                 )
                 .transition(.move(edge: .top).combined(with: .opacity))
-                .accessibilityHint("Opens its terminal")
+                .accessibilityHint(
+                    session.pane(banner.ref)?.chat == true ? "Opens the chat" : "Opens its terminal"
+                )
             }
         }
         .animation(.spring(duration: 0.5, bounce: 0.25), value: alerts.banner)

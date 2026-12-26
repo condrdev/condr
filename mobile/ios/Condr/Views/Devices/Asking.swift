@@ -87,6 +87,9 @@ private struct AskingChrome: ViewModifier {
 struct AgentPicker: View {
     let address: String
     @Binding var agent: String?
+    /// Whether it opens as a Chat, where that is asked too; it is no Chat where the Agent or
+    /// the Device has none.
+    var chat: Binding<Bool>?
     @Environment(Session.self) private var session
     @Environment(Preferences.self) private var preferences
     @State private var choices: [AgentChoice]?
@@ -99,12 +102,20 @@ struct AgentPicker: View {
                     Text("None").tag(Optional(""))
                     ForEach(choices, id: \.kind) { Text($0.label).tag(Optional($0.kind)) }
                 }
+                if chat != nil, choices.contains(where: { $0.kind == agent && $0.chat }) {
+                    opensAs
+                }
             } else {
                 LabeledContent("Agent") { ProgressView() }
             }
         } footer: {
-            if let problem { Text(problem).foregroundStyle(.red) }
+            if let problem {
+                Text(problem).foregroundStyle(.red)
+            } else if chat != nil, let device = session.device(address), !device.chats {
+                Text("Update Condr on \(device.label) first")
+            }
         }
+        .onChange(of: opensChat, initial: true) { chat?.wrappedValue = opensChat }
         .task {
             guard choices == nil else { return }
             var offered: [AgentChoice] = []
@@ -119,6 +130,27 @@ struct AgentPicker: View {
             agent =
                 last == "" || offered.contains { $0.kind == last }
                 ? last : offered.first?.kind ?? ""
+        }
+    }
+
+    private var takesChats: Bool { session.device(address)?.chats == true }
+
+    private var opensChat: Bool {
+        takesChats && preferences.opensChat
+            && choices?.contains { $0.kind == agent && $0.chat } == true
+    }
+
+    private var opensAs: some View {
+        @Bindable var preferences = preferences
+        return LabeledContent("Opens as") {
+            Picker("Opens as", selection: takesChats ? $preferences.opensChat : .constant(false)) {
+                Text("Chat").tag(true)
+                Text("Terminal").tag(false)
+            }
+            .pickerStyle(.segmented)
+            .fixedSize()
+            .disabled(!takesChats)
+            .accessibilityIdentifier("opensAs")
         }
     }
 }

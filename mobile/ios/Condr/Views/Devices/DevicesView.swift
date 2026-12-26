@@ -30,7 +30,7 @@ struct DevicesView: View {
             .navigationDestination(for: DeviceRoute.self) { route in
                 switch route {
                 case .device(let address): DeviceScreen(address: address)
-                case .pane(let ref): TerminalPage(ref: ref)
+                case .pane(let ref): PanePage(ref: ref)
                 }
             }
         }
@@ -137,6 +137,8 @@ struct DeviceScreen: View {
                     NewWorkspaceSheet(address: address, only: repository)
                 case .newTerminal(let workspace):
                     NewTerminalSheet(address: address, workspace: workspace)
+                case .pastConversations(let workspace):
+                    PastConversationsSheet(address: address, workspace: workspace)
                 case .removeWorktree(let workspace):
                     RemoveWorktreeSheet(address: address, workspace: workspace)
                 }
@@ -282,7 +284,7 @@ struct Gone: View {
     }
 }
 
-/// A terminal, which a tap opens and a long press can close.
+/// A terminal or a Chat, which a tap opens and a long press can close.
 struct PaneRow: View {
     let ref: PaneRef
     let pane: PaneView
@@ -292,7 +294,10 @@ struct PaneRow: View {
     var body: some View {
         NavigationLink(value: DeviceRoute.pane(ref)) { label }
             .contextMenu {
-                Button("Close Terminal", systemImage: "xmark", role: .destructive) {
+                Button(
+                    pane.chat ? "Close Chat" : "Close Terminal", systemImage: "xmark",
+                    role: .destructive
+                ) {
                     if pane.runsAgent { closing = true } else { session.closeTerminal(ref) }
                 }
             }

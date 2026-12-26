@@ -144,9 +144,14 @@ struct Stores {
         // finds them.
         let alerts = Alerts(bannerLifetime: nil, noticeLifetime: nil)
         let saved = SavedDeviceStore(defaults: defaults)
+        let listener = SessionListener()
         let session = Session(
-            client: DemoClient(scene: scene), fingerprint: DemoWorld.fingerprint, saved: saved,
-            alerts: alerts, router: router, findDevice: { _ in DemoWorld.jpdev })
+            client: DemoClient(
+                scene: scene, chat: scene == .chat ? .launched : .asks, listener: listener),
+            fingerprint: DemoWorld.fingerprint, saved: saved,
+            alerts: alerts, router: router, drafts: ChatDrafts(defaults: defaults),
+            findDevice: { _ in DemoWorld.jpdev })
+        listener.bind { Task { @MainActor [weak session] in session?.refresh() } }
         // The lock scene shows the lock, which is off until the owner turns it on.
         if scene == .lock { defaults.set(true, forKey: "lock.enabled") }
         let lock = AppLock(
@@ -169,6 +174,8 @@ struct Stores {
                 "Couldn't send to macmini: the connection closed. Your reply is still in the field."
             )
         case .question: router.agentsPath = [.pane(PaneRef(address: DemoWorld.jpdev, pane: 11))]
+        case .chat:
+            router.agentsPath = [.pane(PaneRef(address: DemoWorld.macmini, pane: DemoWorld.chat))]
         case .codex: router.agentsPath = [.pane(PaneRef(address: DemoWorld.macmini, pane: 2))]
         case .computer: router.agentsPath = [.device(DemoWorld.macmini)]
         case .crowdDevice: router.agentsPath = [.device(DemoWorld.buildbox)]

@@ -33,6 +33,11 @@ final class Session {
     private(set) var shown: PaneRef?
     /// The shown Pane's screen, once its first full frame arrived.
     private(set) var screen: TerminalScreen?
+    /// The Chat on screen, when that is what the shown Pane holds (ADR 0115).
+    private(set) var chat: ChatRoom?
+    private(set) var switches: [PaneRef: PaneSwitch] = [:]
+    /// What is written in each Chat and not sent.
+    let drafts: ChatDrafts
     /// This phone's key, as a Device's Pair device page shows it.
     let fingerprint: String
 
@@ -47,7 +52,7 @@ final class Session {
 
     init(
         client: any CompanionProtocol, fingerprint: String, saved: SavedDeviceStore,
-        alerts: Alerts, router: Router,
+        alerts: Alerts, router: Router, drafts: ChatDrafts = ChatDrafts(defaults: .standard),
         findDevice: @escaping @Sendable (String) async throws -> String = {
             try await PairingLookup.device(slot: $0)
         }
@@ -57,6 +62,7 @@ final class Session {
         self.saved = saved
         self.alerts = alerts
         self.router = router
+        self.drafts = drafts
         self.findDevice = findDevice
         devices = client.devices()
         for device in devices {
@@ -87,13 +93,13 @@ final class Session {
                 needsYou = client.needsYou()
             case .device(let address):
                 workspaces[address] = client.workspaces(address: address)
+                forgetDrafts(address)
             case .terminal(let address, let pane):
                 if shown == PaneRef(address: address, pane: pane) {
                     screen = client.terminal(address: address, pane: pane)
                 }
-            case .chat:
-                // The page of a Chat takes its own changes (ADR 0115).
-                break
+            case .chat(let address, let pane):
+                if chat?.ref == PaneRef(address: address, pane: pane) { chat?.refresh() }
             }
         }
         for event in client.takeEvents() {
@@ -212,9 +218,11 @@ final class Session {
         if shown?.address == address {
             shown = nil
             screen = nil
+            chat = nil
         }
         client.forget(address: address)
         saved.remove(address)
+        drafts.keep([], of: address)
         devices = client.devices()
         workspaces[address] = nil
         needsYou = client.needsYou()
@@ -272,16 +280,89 @@ final class Session {
         try await ask { try $0.browse(address: address, path: path) }
     }
 
+    /// Opens a new Chat in the Workspace with the Agent last started here, or with the first
+    /// that has one.
+    func createChat(_ address: String, _ workspace: UInt64, preferring last: String?) async throws
+        -> PaneRef
+    {
+        let pane = try await ask { client in
+            let agents = try client.agentsToStart(address: address).filter(\.chat)
+            guard let agent = agents.first(where: { $0.kind == last }) ?? agents.first else {
+                throw MobileError.Refused(message: localized("No supported Agent installed"))
+            }
+            return try client.createChat(
+                address: address, workspace: workspace, agent: agent.kind)
+        }
+        return PaneRef(address: address, pane: pane)
+    }
+
+    func pastConversations(
+        _ address: String, _ workspace: UInt64?, search: String, after: String?
+    ) async throws -> PastConversations {
+        try await ask {
+            try $0.pastConversations(
+                address: address, workspace: workspace, search: search, after: after)
+        }
+    }
+
+    /// Goes on with a past conversation, or goes to the Pane that has it open. `here` puts it
+    /// in the Workspace when its own folder is gone.
+    func openConversation(
+        _ address: String, _ conversation: PastConversation, _ workspace: UInt64?,
+        inTerminal: Bool, here: Bool
+    ) async throws -> PaneRef {
+        let pane = try await ask {
+            try $0.openConversation(
+                address: address, conversation: conversation, workspace: workspace,
+                inTerminal: inTerminal, here: here)
+        }
+        return PaneRef(address: address, pane: pane)
+    }
+
+    /// Moves the Pane's conversation into a Chat, or into a terminal. `endOthers` once the
+    /// person has seen what else that ends.
+    func change(_ ref: PaneRef, toChat: Bool, endOthers: Bool = false) {
+        let agent = pane(ref)?.agent?.label ?? switches[ref]?.agent ?? ""
+        switches[ref] = PaneSwitch(toChat: toChat, agent: agent)
+        Task {
+            do {
+                try await ask {
+                    try $0.switchAgent(
+                        address: ref.address, pane: ref.pane, toChat: toChat, endOthers: endOthers)
+                }
+            } catch MobileError.OtherProcesses(let running) {
+                switches[ref]?.stop = .others(running)
+            } catch MobileError.Interrupted {
+                // Given up here, or cut off: the Pane shows which it is.
+            } catch {
+                refresh()
+                if pane(ref)?.chat != toChat {
+                    alerts.report(error.words)
+                } else if !toChat {
+                    switches[ref]?.stop = .failed(error.words)
+                }  // A Chat says itself what went wrong with it.
+            }
+        }
+    }
+
+    /// The person has read why the switch stopped.
+    func readStop(_ ref: PaneRef) { switches[ref]?.stop = nil }
+
+    func cancelChange(_ ref: PaneRef) {
+        client.cancelSwitch(address: ref.address, pane: ref.pane)
+        refresh()
+    }
+
     func worktreeOptions(_ address: String, _ workspace: UInt64) async throws -> WorktreeOptions {
         try await ask { try $0.worktreeOptions(address: address, workspace: workspace) }
     }
 
-    /// Makes the Workspace and returns its terminal, where `agent` starts.
-    func createWorkspace(_ address: String, _ place: NewWorkspace, agent: String?) async throws
-        -> PaneRef
-    {
+    /// Makes the Workspace and returns its Pane, where `agent` starts, in a Chat if `chat`.
+    func createWorkspace(
+        _ address: String, _ place: NewWorkspace, agent: String?, chat: Bool = false
+    ) async throws -> PaneRef {
         let pane = try await ask {
-            try $0.createWorkspace(address: address, place: place, agent: agent, chat: false)
+            try $0.createWorkspace(address: address, place: place, agent: agent, chat: chat)
         }
         return PaneRef(address: address, pane: pane)
     }
@@ -373,7 +454,10 @@ final class Session {
     func show(
         _ ref: PaneRef, rows: UInt16, columns: UInt16, cellWidth: UInt16, cellHeight: UInt16
     ) {
-        if shown != ref {
+        // The Pane may have been a Chat a moment ago.
+        if shown != ref || chat != nil {
+            chat?.leave()
+            chat = nil
             shown = ref
             screen = client.terminal(address: ref.address, pane: ref.pane)
             alerts.dismissBanner(for: ref)
@@ -385,11 +469,56 @@ final class Session {
 
     /// The Pane left the screen or the app went inactive: focus and sizing go back.
     func hide(_ ref: PaneRef) {
-        guard shown == ref else { return }
+        guard shown == ref, chat == nil else { return }
+        hideTerminal(ref)
+        shown = nil
+    }
+
+    private func hideTerminal(_ ref: PaneRef) {
         client.showPane(
             address: nil, pane: ref.pane, rows: 0, columns: 0, cellWidth: 0, cellHeight: 0)
-        shown = nil
         screen = nil
+    }
+
+    // MARK: The Chat on screen (ADR 0115)
+
+    /// The Chat in `ref` is now on screen: its watch begins, and it is seen.
+    @discardableResult
+    func enter(_ ref: PaneRef) -> ChatRoom? {
+        if let chat, chat.ref == ref { return chat }
+        if let shown, chat == nil { hideTerminal(shown) }
+        chat?.leave()
+        chat = nil
+        do {
+            let opened = try client.openChat(address: ref.address, pane: ref.pane)
+            chat = ChatRoom(ref, chat: opened, alerts: alerts)
+            shown = ref
+            alerts.dismissBanner(for: ref)
+        } catch {
+            alerts.report(error.words)
+        }
+        return chat
+    }
+
+    /// Watches it anew, after its Server stopped showing it.
+    func enterAgain(_ ref: PaneRef) {
+        leave(ref)
+        enter(ref)
+    }
+
+    func leave(_ ref: PaneRef) {
+        guard let chat, chat.ref == ref else { return }
+        chat.leave()
+        self.chat = nil
+        shown = nil
+    }
+
+    /// A Chat that closed takes what was written to it along.
+    private func forgetDrafts(_ address: String) {
+        guard device(address)?.connected == true, let workspaces = workspaces[address],
+            !workspaces.isEmpty
+        else { return }
+        drafts.keep(workspaces.flatMap(\.panes).map(\.id), of: address)
     }
 
     /// A terminal image's PNG once the library fetched it (ADR 0065).

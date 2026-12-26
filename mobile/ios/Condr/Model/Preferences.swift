@@ -25,12 +25,19 @@ final class Preferences {
         didSet { defaults.set(lastAgent, forKey: Keys.lastAgent) }
     }
 
+    /// Whether a new Workspace's Agent opens as a Chat: at first it does, since a terminal on a
+    /// phone is resized for the desktop too (ADR 0115), and then as it was last chosen.
+    var opensChat: Bool {
+        didSet { defaults.set(opensChat, forKey: Keys.opensChat) }
+    }
+
     private let defaults: UserDefaults
 
     private enum Keys {
         static let fontSize = "terminal.fontSize"
         static let phoneName = "phone.name"
         static let lastAgent = "agent.last"
+        static let opensChat = "agent.opensChat"
     }
 
     init(defaults: UserDefaults = .standard) {
@@ -38,5 +45,6 @@ final class Preferences {
         fontSize = defaults.object(forKey: Keys.fontSize) as? Double ?? 12.5
         phoneName = defaults.string(forKey: Keys.phoneName) ?? "iPhone"
         lastAgent = defaults.string(forKey: Keys.lastAgent)
+        opensChat = defaults.object(forKey: Keys.opensChat) as? Bool ?? true
     }
 }

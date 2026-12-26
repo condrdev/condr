@@ -1,0 +1,367 @@
+import CondrKit
+import Observation
+import UIKit
+
+/// A row SwiftUI draws: one of the conversation's, or one the app adds to it.
+nonisolated enum ChatLine: Hashable, Sendable {
+    case row(ChatRowContent)
+    /// Copy and the time, under the last answer of a Turn that ended.
+    case foot(answer: String, at: UInt64?)
+    /// What there is before the first row.
+    case earlier(ChatEarlier)
+    /// Why that did not come.
+    case notLoaded(String)
+    /// A line of the app's own.
+    case note(String)
+    case step(ChatStep)
+    case todo(ChatTodo)
+    case images([ChatImage])
+
+    /// What its height hangs on: rows of one line are all as tall.
+    var sizing: AnyHashable {
+        switch self {
+        case .foot: "foot"
+        case .row(.steps): "steps"
+        case .step: "step"
+        default: self
+        }
+    }
+}
+
+/// What changed in a Chat, with its text laid out.
+nonisolated struct ChatReading: Sendable {
+    var items: [ChatItem]
+    var changes: ChatChanges
+}
+
+/// Takes a Chat's changes and lays its text out, one change after the other and never on the
+/// main thread (ADR 0115).
+actor ChatReader {
+    private let chat: Chat
+    private var type: ChatType?
+    private var order: [String] = []
+    private var rows: [String: ChatRowContent] = [:]
+    private var texts: [String: LaidText] = [:]
+    private var now: ChatNow?
+
+    init(_ chat: Chat) { self.chat = chat }
+
+    func read(_ style: ChatStyle, notLoaded: String?) -> ChatReading {
+        let changes = chat.take()
+        take(changes, style)
+        return ChatReading(
+            items: conversation(order, rows, texts: texts, now: now, notLoaded: notLoaded),
+            changes: changes)
+    }
+
+    private func take(_ changes: ChatChanges, _ style: ChatStyle) {
+        if type?.style != style {
+            type = ChatType(style: style)
+            texts = [:]
+        }
+        let type = type ?? ChatType(style: style)
+        for row in changes.rows { rows[row.id] = row.content }
+        for growth in changes.grown {
+            guard case .answer(let blocks, _, _) = rows[growth.id] else { continue }
+            let grown = Array(blocks.prefix(Int(growth.keep))) + growth.blocks
+            rows[growth.id] = .answer(blocks: grown, running: growth.running, cut: growth.cut)
+            if let was = texts[growth.id] {
+                texts[growth.id] = type.lay(
+                    grown, keep: Int(growth.keep), row: growth.id, was: was)
+            }
+        }
+        for row in changes.rows {
+            guard case .answer(let blocks, _, _) = row.content else { continue }
+            texts[row.id] = type.lay(blocks, row: row.id, was: texts[row.id] ?? LaidText())
+        }
+        if let order = changes.order {
+            self.order = order
+            let kept = Set(order)
+            rows = rows.filter { kept.contains($0.key) }
+            texts = texts.filter { kept.contains($0.key) }
+        }
+        for case (let id, .answer(let blocks, _, _)) in rows where texts[id] == nil {
+            texts[id] = type.lay(blocks, row: id)
+        }
+        now = changes.now ?? now
+    }
+}
+
+/// The conversation as the list shows it, first to last.
+nonisolated func conversation(
+    _ order: [String], _ rows: [String: ChatRowContent], texts: [String: LaidText], now: ChatNow?,
+    notLoaded: String? = nil
+) -> [ChatItem] {
+    var items: [ChatItem] = []
+    if let earlier = now?.earlier, earlier != .nothing, !order.isEmpty {
+        let line = notLoaded.map(ChatLine.notLoaded) ?? .earlier(earlier)
+        items.append(ChatItem(ChatItem.ID(row: "earlier"), gap: 8, line))
+    }
+    var ended: UInt64?
+    // Who interrupted a Turn is said in place of its end.
+    var interruptedBy = false
+    // An answer's foot stands below the files its Turn changed.
+    var foot: ChatLine?
+    var footed = ""
+    func close() {
+        guard let line = foot else { return }
+        items.append(ChatItem(ChatItem.ID(row: footed, block: .max), gap: 8, line))
+        foot = nil
+    }
+    for id in order {
+        guard let content = rows[id] else { continue }
+        switch content {
+        case .answer(_, let running, let cut):
+            let first = items.count
+            items += texts[id]?.items ?? []
+            if first < items.count { items[first].gap = 14 }
+            if let cut {
+                items.append(
+                    ChatItem(
+                        ChatItem.ID(row: id, block: .max, part: 1), gap: 10,
+                        .note(restNotShown(cut))))
+            }
+            foot = running ? nil : .foot(answer: id, at: ended)
+            footed = id
+            continue
+        case .files: break
+        // What its Turn still had to do makes an answer before it no last one.
+        case .message(_, _, _, _, true, _): foot = nil
+        case .steps(_, _, _, let endedAt):
+            foot = nil
+            ended = endedAt
+        case .outcome(.interrupted, _, _, _) where interruptedBy: continue
+        default:
+            close()
+            ended = nil
+        }
+        interruptedBy = if case .marker(.interrupted, _, _?) = content { true } else { false }
+        var gap: CGFloat = 16
+        if case .message = content { gap = 26 }
+        items.append(ChatItem(ChatItem.ID(row: id), gap: gap, .row(content)))
+    }
+    // The Turn under way may still say more.
+    if now?.turn == nil { close() }
+    if !items.isEmpty { items[0].gap = 8 }
+    return items
+}
+
+/// Why a text ends where it does.
+nonisolated func restNotShown(_ bytes: UInt64) -> String {
+    let size = Int64(clamping: bytes).formatted(.byteCount(style: .file))
+    return localized("The rest is not shown (\(size) in all)")
+}
+
+/// The Chat on screen: what the library says of it, and what the person does there.
+@Observable
+@MainActor
+final class ChatRoom {
+    let ref: PaneRef
+    private(set) var items: [ChatItem] = []
+    /// Nothing is there to read. Apart from the items, which change as text arrives: a view
+    /// that asked them would be drawn again each time.
+    private(set) var isEmpty = true
+    /// None until the first reading.
+    private(set) var now: ChatNow?
+    private(set) var queue = ChatQueue(messages: [], paused: nil, goesOn: false)
+    private(set) var requests: [ChatRequest] = []
+    private(set) var offer: ChatOffer?
+    /// Counts the changes to each Turn's steps, for a page that shows them.
+    private(set) var steps: [String: Int] = [:]
+    /// The Requests the Server was asked to take an answer to, until it did.
+    private(set) var answering: Set<String> = []
+    /// Why the whole of a Request did not come.
+    private(set) var unread: [String: String] = [:]
+    /// Bumped to bring the conversation to its end.
+    private(set) var follow = 0
+    var following = true
+    /// Images as they were decoded, by id.
+    private(set) var images: [String: UIImage] = [:]
+
+    @ObservationIgnored let chat: Chat
+    @ObservationIgnored private let reader: ChatReader
+    @ObservationIgnored private let alerts: Alerts
+    @ObservationIgnored private var style: ChatStyle?
+    @ObservationIgnored private var reading = false
+    @ObservationIgnored private var stale = false
+    @ObservationIgnored private var fetching: Set<String> = []
+    @ObservationIgnored private var left = false
+    @ObservationIgnored private var loadsEarlier = false
+    /// Why the page before the first row did not come, which is not asked for again by itself.
+    @ObservationIgnored private var notLoaded: String?
+
+    init(_ ref: PaneRef, chat: Chat, alerts: Alerts) {
+        self.ref = ref
+        self.chat = chat
+        self.alerts = alerts
+        reader = ChatReader(chat)
+    }
+
+    // MARK: Reading
+
+    /// The page is this wide and its text this large.
+    func lay(_ style: ChatStyle) {
+        guard style != self.style else { return }
+        self.style = style
+        refresh()
+    }
+
+    /// The library said something changed. What changes while text is being laid out is read
+    /// together afterwards, so nothing piles up.
+    func refresh() {
+        guard !reading else {
+            stale = true
+            return
+        }
+        guard style != nil else { return }
+        reading = true
+        Task {
+            repeat {
+                stale = false
+                guard let style else { break }
+                take(await reader.read(style, notLoaded: notLoaded))
+            } while stale
+            reading = false
+        }
+    }
+
+    private func take(_ reading: ChatReading) {
+        items = reading.items
+        if isEmpty != items.isEmpty { isEmpty = items.isEmpty }
+        let changes = reading.changes
+        if let now = changes.now {
+            self.now = now
+            // Connected again, it may come.
+            if now.updating { notLoaded = nil }
+        }
+        if let queue = changes.queue { self.queue = queue }
+        if let offer = changes.offer { self.offer = offer }
+        if let requests = changes.requests {
+            self.requests = requests
+            let waiting = Set(requests.map(\.id))
+            answering.formIntersection(waiting)
+            unread = unread.filter { waiting.contains($0.key) }
+            for request in requests where !request.whole { fetchWhole(request.id) }
+        }
+        for turn in changes.steps { steps[turn, default: 0] += 1 }
+    }
+
+    /// Brings the conversation to its end, and keeps it there.
+    func toEnd() { follow += 1 }
+
+    func loadEarlier(again: Bool = false) {
+        guard now?.earlier == .more, now?.updating == false, !loadsEarlier,
+            again || notLoaded == nil
+        else { return }
+        loadsEarlier = true
+        Task {
+            if again { say(nil) }
+            do {
+                try await ask { try $0.loadEarlier() }
+            } catch {
+                say(error.words)
+            }
+            loadsEarlier = false
+        }
+        func say(_ why: String?) {
+            notLoaded = why
+            refresh()
+        }
+    }
+
+    // MARK: Asking
+
+    func leave() {
+        left = true
+        chat.leave()
+    }
+
+    /// Waits until the phone, connected again, has the Chat as it is now; false when it was
+    /// left first. The connection that dropped may be news to the Chat yet.
+    func caughtUp() async -> Bool {
+        repeat { try? await Task.sleep(for: .seconds(1)) } while !left && now?.updating != false
+        return !left
+    }
+
+    /// A Call the library waits on, off the main thread.
+    func ask<Answer: Sendable>(_ call: @escaping @Sendable (Chat) throws -> Answer) async throws
+        -> Answer
+    {
+        let chat = chat
+        return try await Task.detached { try call(chat) }.value
+    }
+
+    /// One whose failure is said and nothing more.
+    func act(_ call: @escaping @Sendable (Chat) throws -> Void) {
+        Task {
+            do { try await ask(call) } catch { alerts.report(error.words) }
+        }
+    }
+
+    // MARK: Requests
+
+    /// Nothing of a Request can be allowed before all of it is here.
+    func fetchWhole(_ request: String) {
+        guard fetching.insert(request).inserted else { return }
+        unread[request] = nil
+        Task {
+            do { try await ask { try $0.wholeRequest(request: request) } } catch {
+                unread[request] = error.words
+            }
+            fetching.remove(request)
+        }
+    }
+
+    func answer(_ request: String, _ answer: ChatAnswer) {
+        guard answering.insert(request).inserted else { return }
+        Task {
+            do { try await ask { try $0.answer(request: request, answer: answer) } } catch {
+                answering.remove(request)
+                // Answered elsewhere first: it is gone from here in a moment.
+                if case .RequestClosed? = error as? MobileError { return }
+                alerts.report(error.words)
+            }
+        }
+    }
+
+    // MARK: Images
+
+    /// An image of the conversation, fetched once.
+    func image(_ image: ChatImage) async -> UIImage? {
+        if let known = images[image.id] { return known }
+        // As large as a row shows it, not as it came: a conversation may have many.
+        let small = try? await ask { chat -> UIImage? in
+            let whole = UIImage(data: try chat.image(id: image.id))
+            return whole?.preparingThumbnail(of: fitting(whole?.size ?? .zero, within: 700))
+        }
+        guard let small else { return nil }
+        images[image.id] = small
+        return small
+    }
+
+    /// An image as it came, in a file for the system's viewer.
+    func file(of image: ChatImage) async -> URL? {
+        do {
+            return try await ask { chat in
+                let folder = URL.temporaryDirectory.appending(path: "chat-images/\(image.id.hash)")
+                try FileManager.default.createDirectory(
+                    at: folder, withIntermediateDirectories: true)
+                let kind = image.mime.split(separator: "/").last.map(String.init) ?? "png"
+                let file = folder.appending(path: "\(localized("Image")).\(kind)")
+                try chat.image(id: image.id).write(to: file)
+                return file
+            }
+        } catch {
+            alerts.report(localized("The image could not be opened: \(error.words)"))
+            return nil
+        }
+    }
+
+    func keep(_ image: UIImage, as id: String) { images[id] = image }
+}
+
+/// `size` made to fit in a square of `side`, its shape kept; one that fits stays as it is.
+nonisolated func fitting(_ size: CGSize, within side: CGFloat) -> CGSize {
+    let scale = min(1, side / max(size.width, size.height, 1))
+    return CGSize(width: size.width * scale, height: size.height * scale)
+}

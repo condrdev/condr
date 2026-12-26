@@ -7,25 +7,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Condr scans the pairing code your computer shows."
+            "value" : "Condr scans the pairing code your computer shows and takes photos you send in a chat."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "PCに表示されたペアリングコードをスキャンするためにカメラを使用します。"
+            "value" : "PCに表示されたペアリングコードのスキャンと、チャットで送る写真の撮影にカメラを使用します。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Condr 需要使用相机扫描电脑上显示的配对码。"
+            "value" : "Condr 需要使用相机扫描电脑上显示的配对码，以及拍摄你在对话中发送的照片。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Condr 需要使用相機掃描電腦上顯示的配對碼。"
+            "value" : "Condr 需要使用相機掃描電腦上顯示的配對碼，以及拍攝你在聊天中傳送的照片。"
           }
         }
       }

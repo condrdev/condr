@@ -38,6 +38,9 @@ nonisolated final class FakeClient: CompanionProtocol {
         var pushes: [Bool] = []
         /// What was asked of the Workspaces, in words.
         var asked: [String] = []
+        /// The Chats that can be opened, and each Pane one was opened for.
+        var chat: Chat?
+        var opened: [UInt64] = []
         /// What the next request that is waited on throws, if anything.
         var askFails: MobileError?
     }
@@ -199,7 +202,11 @@ nonisolated final class FakeClient: CompanionProtocol {
     }
 
     func agentsToStart(address: String) throws -> [AgentChoice] {
-        [AgentChoice(kind: "claude", label: "Claude")]
+        [
+            AgentChoice(kind: "grok", label: "Grok"),
+            AgentChoice(kind: "claude", label: "Claude", chat: true),
+            AgentChoice(kind: "codex", label: "Codex", chat: true),
+        ]
     }
     func places(address: String) -> [Folder] { [] }
     func browse(address: String, path: String) throws -> FolderListing {
@@ -229,10 +236,15 @@ nonisolated final class FakeClient: CompanionProtocol {
         return 9
     }
     func openChat(address: String, pane: UInt64) throws -> Chat {
-        throw MobileError.ChatsUnsupported(message: "none")
+        try state.withLock { state in
+            guard let chat = state.chat else { throw MobileError.ChatsUnsupported(message: "none") }
+            state.opened.append(pane)
+            return chat
+        }
     }
     func createChat(address: String, workspace: UInt64, agent: String) throws -> UInt64 {
-        throw MobileError.ChatsUnsupported(message: "none")
+        try ask("chat \(workspace) \(agent)")
+        return 9
     }
     func pastConversations(address: String, workspace: UInt64?, search: String, after: String?)
         throws -> PastConversations
@@ -246,7 +258,7 @@ nonisolated final class FakeClient: CompanionProtocol {
         throw MobileError.ChatsUnsupported(message: "none")
     }
     func switchAgent(address: String, pane: UInt64, toChat: Bool, endOthers: Bool) throws {
-        throw MobileError.ChatsUnsupported(message: "none")
+        try ask("switch \(pane) \(toChat ? "chat" : "terminal")\(endOthers ? " alone" : "")")
     }
     func cancelSwitch(address: String, pane: UInt64) {}
     func worktreeRemoval(address: String, workspace: UInt64) throws -> WorktreeRemoval {

@@ -49,6 +49,8 @@ TEST_RUNNER_CONDR_INVITE='tcp://…@127.0.0.1:7418' TEST_RUNNER_CONDR_DEVICE_NAM
   xcodebuild test … -only-testing:CondrUITests/LivePairingUITests
 ```
 
+`LiveChatUITests` 用替身 CLI（`cargo build -p condr-server --features fake-agent` 的 `fake-agent`，以 `claude` 为名放在 Server 的 PATH 最前）跑真实 Server 的 Chat：步骤、每种 Request、打断与排队、图片与文件、与终端来回切换、过去的对话。要准备什么写在它的开头。
+
 ### 结构
 
 - `Condr/App`：入口、各 store 的组装（`Stores`）、生命周期、锁与遮罩的窗口、横幅与提示
@@ -56,6 +58,7 @@ TEST_RUNNER_CONDR_INVITE='tcp://…@127.0.0.1:7418' TEST_RUNNER_CONDR_DEVICE_NAM
 - `Condr/Persistence`：Keychain 里的 Device 密钥、app group 里的配对列表
 - `Condr/Views`：Agents 首页与 Score、Devices、Settings、配对流程
 - `Condr/Terminal`：`ScreenEncoder` 把 Server 的帧按行差分编成 ANSI，`TerminalHost` 喂给 SwiftTerm，`KeyRow` 和 `TerminalPage`
+- `Condr/Chat`：Chat（ADR 0115）。`ChatPage` 是整页和占满整页的状态，`ChatRoom` 是打开着的那一个，`ChatWriter` 与 `ChatDraft` 是没发出去的消息；`ChatComposer`、`ChatDock`、`ChatRequests` 是对话下面的输入框、正在做的那一行与排队的消息、要回答的 Request；`ChatSheets` 与 `AgentSheet` 是从下面出来的步骤、文件和 Agent 的设置；`Switching` 是与终端之间的切换。正文不用 `Text`：`ChatType` 在主线程外用 CoreText 把块排成小段，`ChatList` 的 cell 只画，原因见[手机上的 Chat](../docs/research/chat-phone-text-layout.md)
 - `Condr/Theme`：颜色、Bars、标与头像、Logo、主按钮
 
 ### 文案与语言
@@ -66,7 +69,7 @@ TEST_RUNNER_CONDR_INVITE='tcp://…@127.0.0.1:7418' TEST_RUNNER_CONDR_DEVICE_NAM
 
 首次配对的二维码说明页在 **Scan Code**、**Paste a Link Instead** 下方提供 **No computer to pair? Try Demo** 入口；已配对用户从 Devices 页添加电脑时不显示。点击演示入口后可浏览示例 Agents、Devices 和终端，顶部始终注明示例数据并提供 **Exit Demo**；退出或点击 **Pair a Computer** 会关闭演示，回到真实配对页。演示独立保存临时偏好，不连接真实设备，也不修改已有配对。当前沿用设计评审的静态场景，终端输入不执行命令，不代表完整的联网审核流程。
 
-`-scene <name>` 启动参数让 App 跑在一个静止的演示世界上，供设计评审与 UI 测试：`welcome` `pair` `scan` `name` `connecting` `paired` `agents` `lock` `devices` `device` `offline` `terminal` `terminal-error` `question` `codex` `shell` `settings` `empty` `banner` `error` `computer`，以及一台电脑跑 15 个 Agent 的 `crowd` `crowd-device` 和五台电脑的 `many`。`-focus YES` 打开终端后聚焦回复框，`-offset <pt>` 让首页一开始就滚过一段，`-scrub "<设备序号>:<条序号>"` 定住一次 Score 的滑动。
+`-scene <name>` 启动参数让 App 跑在一个静止的演示世界上，供设计评审与 UI 测试：`welcome` `pair` `scan` `name` `connecting` `paired` `agents` `lock` `devices` `device` `offline` `terminal` `terminal-error` `question` `codex` `shell` `settings` `empty` `banner` `error` `computer`，以及一台电脑跑 15 个 Agent 的 `crowd` `crowd-device` 和五台电脑的 `many`。`chat` 是示例 Chat，`-chat <state>` 选它的状态，名字见 `DemoChatState`；里面的 Request 能回答，消息能写，哪里都不会发去。`-focus YES` 打开终端后聚焦回复框，`-offset <pt>` 让首页一开始就滚过一段，`-scrub "<设备序号>:<条序号>"` 定住一次 Score 的滑动。
 
 ### 真机
 

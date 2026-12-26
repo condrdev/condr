@@ -53,6 +53,9 @@ struct TerminalPage: View {
             }
             .overlay(alignment: .bottomTrailing) { newest }
             .overlay { veil(device) }
+            .overlay { SwitchVeil(ref: ref, step: pane.switching) }
+            .overlay(alignment: .bottom) { SwitchFailure(ref: ref) }
+            .onChange(of: pane.agent != nil) { _, runs in if runs { session.readStop(ref) } }
             .safeAreaBar(edge: .bottom) { inputBar(pane) }
             .simultaneousGesture(pinch)
             .navigationBarTitleDisplayMode(.inline)
@@ -130,6 +133,11 @@ struct TerminalPage: View {
                         Button("Larger", systemImage: "textformat.size.larger") { resize(by: 1) }
                     }
                 }
+                if pane.becomesChat {
+                    Button("Switch to Chat", systemImage: "bubble") {
+                        session.change(ref, toChat: true)
+                    }
+                }
                 Button("Close Terminal", systemImage: "xmark", role: .destructive) {
                     if pane.runsAgent { closing = true } else { session.closeTerminal(ref) }
                 }
@@ -137,6 +145,7 @@ struct TerminalPage: View {
                 Image(systemName: "ellipsis")
             }
             .asksToClose(ref, pane, asking: $closing)
+            .asksToSwitch(ref)
         }
     }
 
