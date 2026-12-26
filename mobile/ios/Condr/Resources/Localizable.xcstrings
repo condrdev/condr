@@ -35,28 +35,6 @@
         }
       }
     },
-    "%@ asked for something Condr does not know. It was answered “not supported”" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@からCondrが対応していないリクエストが届き、「非対応」と回答しました"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 发来一个 Condr 不认识的请求，已回答“不支持”"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 傳來 Condr 無法辨識的請求，已回答「不支援」"
-          }
-        }
-      }
-    },
     "%@ asked for something that needs a newer Condr" : {
       "localizations" : {
         "ja" : {
@@ -75,6 +53,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ 傳來的請求需要更新版本的 Condr"
+          }
+        }
+      }
+    },
+    "%@ asked for something that needs a newer Condr. It was answered “not supported”" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@からのリクエストには新しいバージョンのCondrが必要なため、「非対応」と回答しました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 发来的请求需要更新版本的 Condr，已回答“不支持”"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 傳來的請求需要更新版本的 Condr，已回答「不支援」"
           }
         }
       }
@@ -1025,6 +1025,35 @@
         }
       }
     },
+    "chat.previous_question" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Back"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "戻る"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上一题"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上一題"
+          }
+        }
+      }
+    },
     "chat.working" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -1709,7 +1738,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このフォルダーを信頼しました"
+            "value" : "このフォルダを信頼しました"
           }
         },
         "zh-Hans" : {
@@ -1731,7 +1760,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@がこのフォルダーを信頼しました"
+            "value" : "%@がこのフォルダを信頼しました"
           }
         },
         "zh-Hans" : {
@@ -1832,28 +1861,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "進行中"
-          }
-        }
-      }
-    },
-    "in terminals too" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ターミナルでも有効"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在终端里也有效"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在終端機中也有效"
           }
         }
       }
@@ -1979,7 +1986,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このフォルダーのHookとMCPサーバーは確認なしで実行されます。"
+            "value" : "このフォルダのHookとMCPサーバーは確認なしで実行されます。"
           }
         },
         "zh-Hans" : {
@@ -2018,68 +2025,134 @@
         }
       }
     },
-    "Kept for every folder" : {
+    "Kept for every folder · in terminals too" : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "すべてのフォルダーで有効"
+            "value" : "すべてのフォルダで有効 · ターミナルでも有効"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "对所有文件夹有效"
+            "value" : "对所有文件夹有效 · 在终端里也有效"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "對所有資料夾有效"
+            "value" : "對所有資料夾有效 · 在終端機中也有效"
           }
         }
       }
     },
-    "Kept in this folder, for you" : {
+    "Kept for every folder · not in terminals" : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このフォルダーに保存（自分のみ）"
+            "value" : "すべてのフォルダで有効 · ターミナルでは無効"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "保存在这个文件夹，仅对你有效"
+            "value" : "对所有文件夹有效 · 在终端里无效"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "儲存在這個資料夾，僅對你有效"
+            "value" : "對所有資料夾有效 · 在終端機中無效"
           }
         }
       }
     },
-    "Kept in this folder, shared with others" : {
+    "Kept in this folder, for you · in terminals too" : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このフォルダーに保存（他の人と共有）"
+            "value" : "このフォルダに保存（自分のみ） · ターミナルでも有効"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "保存在这个文件夹，和其他人共用"
+            "value" : "保存在这个文件夹，仅对你有效 · 在终端里也有效"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "儲存在這個資料夾，與其他人共用"
+            "value" : "儲存在這個資料夾，僅對你有效 · 在終端機中也有效"
+          }
+        }
+      }
+    },
+    "Kept in this folder, for you · not in terminals" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このフォルダに保存（自分のみ） · ターミナルでは無効"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存在这个文件夹，仅对你有效 · 在终端里无效"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "儲存在這個資料夾，僅對你有效 · 在終端機中無效"
+          }
+        }
+      }
+    },
+    "Kept in this folder, shared with others · in terminals too" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このフォルダに保存（他の人と共有） · ターミナルでも有効"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存在这个文件夹，和其他人共用 · 在终端里也有效"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "儲存在這個資料夾，與其他人共用 · 在終端機中也有效"
+          }
+        }
+      }
+    },
+    "Kept in this folder, shared with others · not in terminals" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このフォルダに保存（他の人と共有） · ターミナルでは無効"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存在这个文件夹，和其他人共用 · 在终端里无效"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "儲存在這個資料夾，與其他人共用 · 在終端機中無效"
           }
         }
       }
@@ -2400,28 +2473,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "未安裝支援的 Agent"
-          }
-        }
-      }
-    },
-    "not in terminals" : {
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ターミナルでは無効"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在终端里无效"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在終端機中無效"
           }
         }
       }
@@ -3812,24 +3863,46 @@
         }
       }
     },
-    "This conversation only" : {
+    "This conversation only · in terminals too" : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "この会話のみ"
+            "value" : "この会話のみ · ターミナルでも有効"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "仅这段会话"
+            "value" : "仅这段会话 · 在终端里也有效"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "僅限這段對話"
+            "value" : "僅限這段對話 · 在終端機中也有效"
+          }
+        }
+      }
+    },
+    "This conversation only · not in terminals" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この会話のみ · ターミナルでは無効"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅这段会话 · 在终端里无效"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "僅限這段對話 · 在終端機中無效"
           }
         }
       }
@@ -4037,7 +4110,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このフォルダーを信頼しますか？"
+            "value" : "このフォルダを信頼しますか？"
           }
         },
         "zh-Hans" : {

@@ -184,32 +184,9 @@ struct ChatPage: View {
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .principal) {
-            HStack(spacing: 9) {
-                AgentMark(kind: agent.kind).frame(width: 17, height: 17)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(pane.name).font(.subheadline.weight(.semibold)).lineLimit(1)
-                    HStack(spacing: 5) {
-                        if session.chat?.ref == ref, session.chat?.now?.updating == true {
-                            ProgressView().controlSize(.mini)
-                            Text("Updating…")
-                        } else {
-                            StatusGlyph(status: agent.status, size: 6, ripple: true)
-                            if agent.status.needsYou {
-                                Text(agent.status.title).fontWeight(.semibold)
-                                    .foregroundStyle(agent.status.tint)
-                            } else {
-                                Text(agent.status.title)
-                            }
-                            Text("·").foregroundStyle(.tertiary)
-                            Text(place(workspace.name, device.label))
-                        }
-                    }
-                    .foregroundStyle(.secondary)
-                    .font(.caption2.weight(.medium))
-                    .lineLimit(1)
-                }
-            }
-            .accessibilityElement(children: .combine)
+            PaneTitle(
+                pane: pane, agent: agent, workspace: workspace, device: device,
+                updating: session.chat?.ref == ref && session.chat?.now?.updating == true)
         }
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
@@ -444,7 +421,7 @@ struct TroublePage: View {
                 }
                 VStack(spacing: 10) {
                     PrimaryButton(actions.title) { actions.perform() }
-                        .disabled(room.now?.updating == true)
+                        .disabled(room.updating)
                     if trouble.kind == .trust {
                         Button("Don’t Trust") { session.closeTerminal(ref) }
                     } else if actions.terminal {

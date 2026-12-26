@@ -1,6 +1,21 @@
 import CondrKit
 import SwiftUI
 
+/// How long a Turn has run by now, each second.
+struct RunningTime: View {
+    let from: UInt64
+    var text: (String) -> Text = { Text(verbatim: $0) }
+
+    var body: some View {
+        let start = Date(timeIntervalSince1970: Double(from) / 1000)
+        TimelineView(.periodic(from: start, by: 1)) { time in
+            // The Device's clock may be ahead of this one.
+            let seconds = max(0, time.date.timeIntervalSince(start).rounded())
+            text(duration(UInt64(seconds) * 1000))
+        }
+    }
+}
+
 /// The step under way on one line, with how far the to-do list is; it opens the drawer of
 /// all of them.
 struct PresentStep: View {

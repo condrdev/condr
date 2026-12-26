@@ -34,6 +34,7 @@ nonisolated extension LocalizedStringResource {
     static var dismissQuestion: Self {
         Self("chat.dismiss_question", defaultValue: "Dismiss")
     }
+    static var previousQuestion: Self { Self("chat.previous_question", defaultValue: "Back") }
 }
 
 extension ChatSender {
@@ -168,7 +169,8 @@ extension ChatRequest {
     }
 
     /// What it asks, `agent` being the one that does.
-    func title(_ agent: String) -> String {
+    /// `at`: the question that is shown, of several.
+    func title(_ agent: String, at: Int = 0) -> String {
         switch content {
         case .permission(let kind, let tool, _, _, _, _, _):
             switch kind {
@@ -181,7 +183,8 @@ extension ChatRequest {
             default: localized("Allow \(tool)?")
             }
         case .question(_, let questions):
-            questions.first.map { $0.header.flatMap(\.nonEmpty) ?? $0.text } ?? ""
+            questions.dropFirst(at).first.map { $0.header.flatMap(\.nonEmpty) ?? $0.text }
+                ?? localized("\(agent) needs you")
         case .plan: localized("Plan review")
         case .unknown: localized("\(agent) asked for something that needs a newer Condr")
         }
@@ -233,15 +236,18 @@ extension ChatOption {
 extension ChatRule {
     /// Where it is kept and whether a terminal follows it too.
     var place: String {
-        let kept =
-            switch reach {
-            case .conversation: localized("This conversation only")
-            case .folder: localized("Kept in this folder, for you")
-            case .sharedFolder: localized("Kept in this folder, shared with others")
-            case .everywhere: localized("Kept for every folder")
-            }
-        return kept + " · "
-            + (inTerminal ? localized("in terminals too") : localized("not in terminals"))
+        switch (reach, inTerminal) {
+        case (.conversation, true): localized("This conversation only · in terminals too")
+        case (.conversation, false): localized("This conversation only · not in terminals")
+        case (.folder, true): localized("Kept in this folder, for you · in terminals too")
+        case (.folder, false): localized("Kept in this folder, for you · not in terminals")
+        case (.sharedFolder, true):
+            localized("Kept in this folder, shared with others · in terminals too")
+        case (.sharedFolder, false):
+            localized("Kept in this folder, shared with others · not in terminals")
+        case (.everywhere, true): localized("Kept for every folder · in terminals too")
+        case (.everywhere, false): localized("Kept for every folder · not in terminals")
+        }
     }
 }
 

@@ -98,32 +98,7 @@ struct TerminalPage: View {
         -> some ToolbarContent
     {
         ToolbarItem(placement: .principal) {
-            HStack(spacing: 9) {
-                AgentMark(kind: pane.agent?.kind)
-                    .frame(width: 17, height: 17)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(pane.name)
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(1)
-                    HStack(spacing: 5) {
-                        if let agent = pane.agent {
-                            StatusGlyph(status: agent.status, size: 6, ripple: true)
-                            if agent.status.needsYou {
-                                Text(agent.status.title).fontWeight(.semibold)
-                                    .foregroundStyle(agent.status.tint)
-                            } else {
-                                Text(agent.status.title)
-                            }
-                            Text("·").foregroundStyle(.tertiary)
-                        }
-                        Text(place(workspace.name, device.label))
-                    }
-                    .foregroundStyle(.secondary)
-                    .font(.caption2.weight(.medium))
-                    .lineLimit(1)
-                }
-            }
-            .accessibilityElement(children: .combine)
+            PaneTitle(pane: pane, agent: pane.agent, workspace: workspace, device: device)
         }
         ToolbarItem(placement: .topBarTrailing) {
             Menu {

@@ -105,16 +105,25 @@ nonisolated func conversation(
     var footed = ""
     func close() {
         guard let line = foot else { return }
-        items.append(ChatItem(ChatItem.ID(row: footed, block: .max), gap: 8, line))
+        // Its marks have room of their own around them.
+        items.append(ChatItem(ChatItem.ID(row: footed, block: .max), gap: 0, line))
         foot = nil
+    }
+    /// What the row above leaves free below it, being as tall as a finger needs.
+    func spare() -> CGFloat {
+        switch items.last?.body {
+        case .line(.foot), .line(.row(.steps)): 8
+        default: 0
+        }
     }
     for id in order {
         guard let content = rows[id] else { continue }
         switch content {
         case .answer(_, let running, let cut):
             let first = items.count
+            let gap = 14 - spare()
             items += texts[id]?.items ?? []
-            if first < items.count { items[first].gap = 14 }
+            if first < items.count { items[first].gap = gap }
             if let cut {
                 items.append(
                     ChatItem(
@@ -138,6 +147,8 @@ nonisolated func conversation(
         interruptedBy = if case .marker(.interrupted, _, _?) = content { true } else { false }
         var gap: CGFloat = 16
         if case .message = content { gap = 26 }
+        if case .steps = content { gap = 8 }
+        gap -= spare()
         items.append(ChatItem(ChatItem.ID(row: id), gap: gap, .row(content)))
     }
     // The Turn under way may still say more.
@@ -163,6 +174,9 @@ final class ChatRoom {
     private(set) var isEmpty = true
     /// None until the first reading.
     private(set) var now: ChatNow?
+    /// The phone does not have all there is, so nothing can be sent; as until the first
+    /// reading. Apart from `now`, which changes with each step.
+    private(set) var updating = true
     private(set) var queue = ChatQueue(messages: [], paused: nil, goesOn: false)
     private(set) var requests: [ChatRequest] = []
     private(set) var offer: ChatOffer?
@@ -233,6 +247,7 @@ final class ChatRoom {
             self.now = now
             // Connected again, it may come.
             if now.updating { notLoaded = nil }
+            if updating != now.updating { updating = now.updating }
         }
         if let queue = changes.queue { self.queue = queue }
         if let offer = changes.offer { self.offer = offer }
@@ -250,7 +265,7 @@ final class ChatRoom {
     func toEnd() { follow += 1 }
 
     func loadEarlier(again: Bool = false) {
-        guard now?.earlier == .more, now?.updating == false, !loadsEarlier,
+        guard now?.earlier == .more, !updating, !loadsEarlier,
             again || notLoaded == nil
         else { return }
         loadsEarlier = true
@@ -339,11 +354,17 @@ final class ChatRoom {
         return small
     }
 
-    /// An image as it came, in a file for the system's viewer.
+    /// Where they are while the system's viewer shows them.
+    nonisolated private static let opened = URL.temporaryDirectory.appending(path: "chat-images")
+
+    /// Removes those an app that ended meanwhile left there.
+    nonisolated static func sweep() { try? FileManager.default.removeItem(at: opened) }
+
+    /// An image as it came, in a file of its own for the system's viewer.
     func file(of image: ChatImage) async -> URL? {
         do {
             return try await ask { chat in
-                let folder = URL.temporaryDirectory.appending(path: "chat-images/\(image.id.hash)")
+                let folder = Self.opened.appending(path: UUID().uuidString)
                 try FileManager.default.createDirectory(
                     at: folder, withIntermediateDirectories: true)
                 let kind = image.mime.split(separator: "/").last.map(String.init) ?? "png"

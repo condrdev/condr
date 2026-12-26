@@ -95,6 +95,13 @@ struct ErrorToast: View {
     }
 }
 
+extension View {
+    /// A sheet hides the page's toast, so it has one itself.
+    func saysErrors() -> some View {
+        safeAreaBar(edge: .bottom) { ErrorToast().padding(.bottom, 6) }
+    }
+}
+
 /// A passing word, such as "Copied to clipboard".
 struct NoticeToast: View {
     @Environment(Alerts.self) private var alerts

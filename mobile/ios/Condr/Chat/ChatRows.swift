@@ -51,7 +51,7 @@ struct ChatLineView: View {
                 }
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-                .frame(minHeight: 28)
+                .frame(minHeight: 44)
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
@@ -69,7 +69,7 @@ struct ChatLineView: View {
         case .unsupported(let summary):
             Notice(
                 title: localized(
-                    "\(agent) asked for something Condr does not know. It was answered “not supported”"
+                    "\(agent) asked for something that needs a newer Condr. It was answered “not supported”"
                 ), detail: summary, tint: .orange)
         case .unknown(let summary):
             Notice(
@@ -81,18 +81,19 @@ struct ChatLineView: View {
     // MARK: Its parts
 
     private func foot(_ answer: String, _ at: UInt64?) -> some View {
-        HStack(spacing: 18) {
+        HStack(spacing: 0) {
             CopyButton { room?.chat.text(row: answer) }
+                .buttonStyle(FootStyle())
             Menu {
                 Button("Copy", systemImage: "doc.on.doc") { room?.copy(answer) }
                 Button("Select Text", systemImage: "text.cursor") { open(.text(answer)) }
             } label: {
-                Image(systemName: "ellipsis").frame(width: 24, height: 28).contentShape(.rect)
+                Image(systemName: "ellipsis").modifier(FootMark())
             }
+            .buttonStyle(.plain)
             .accessibilityLabel("More")
             if let at { Text(moment(at)).font(.caption) }
         }
-        .buttonStyle(.plain)
         .font(.footnote)
         .foregroundStyle(.secondary)
     }
@@ -163,6 +164,26 @@ struct ChatLineView: View {
     }
 }
 
+/// A button under an answer: its mark where the text begins, and room for a finger.
+private struct FootMark: ViewModifier {
+    func body(content: Content) -> some View {
+        content.frame(width: 44, height: 44, alignment: .leading).contentShape(.rect)
+    }
+}
+
+private struct FootStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.modifier(FootMark()).opacity(configuration.isPressed ? 0.5 : 1)
+    }
+}
+
+extension View {
+    /// Takes taps as far around it as a finger needs, in no more room than it shows in.
+    func reaches(_ far: CGFloat = 12) -> some View {
+        contentShape(Rectangle().inset(by: -far))
+    }
+}
+
 /// "3m 12s · 7 steps", or as much of it as there is.
 func stepsTitle(count: UInt32, took: String?) -> Text {
     switch (took, count) {
@@ -223,7 +244,8 @@ private struct MessageRow: View {
                     let shown = beginning(of: text)
                     Text(verbatim: shown ?? text)
                     if shown != nil {
-                        Button("Show All", action: all).font(.subheadline.weight(.medium))
+                        Button(action: all) { Text("Show All").reaches() }
+                            .font(.subheadline.weight(.medium))
                     }
                 }
                 .padding(.horizontal, 14)
@@ -233,7 +255,10 @@ private struct MessageRow: View {
             if unconfirmed {
                 HStack(spacing: 6) {
                     Text("Unconfirmed").foregroundStyle(.secondary)
-                    if let again { Button("Send again", action: again).fontWeight(.semibold) }
+                    if let again {
+                        Button(action: again) { Text("Send again").reaches() }
+                            .fontWeight(.semibold)
+                    }
                 }
                 .font(.footnote)
                 .padding(.trailing, 4)
@@ -278,6 +303,9 @@ struct Pictures: View {
             }
         }
         .quickLookPreview($shown)
+        .onChange(of: shown) { was, _ in
+            if let was { try? FileManager.default.removeItem(at: was.deletingLastPathComponent()) }
+        }
     }
 }
 
@@ -302,7 +330,11 @@ struct Picture: View {
                 }
             }
             .clipShape(.rect(cornerRadius: 14, style: .continuous))
-            .task { failed = await room.image(image) == nil }
+            // Again once the phone has caught up: it may have been offline.
+            .task(id: room.updating) {
+                failed = false
+                failed = await room.image(image) == nil
+            }
     }
 }
 
@@ -316,14 +348,6 @@ struct FilesCard: View {
     let deleted: UInt32
     let all: () -> Void
     let each: (ChangedFile) -> Void
-
-    init(
-        files: [ChangedFile], added: UInt32, deleted: UInt32, all: @escaping () -> Void,
-        each: @escaping (ChangedFile) -> Void
-    ) {
-        (self.files, self.added, self.deleted) = (files, added, deleted)
-        (self.all, self.each) = (all, each)
-    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -428,14 +452,14 @@ struct Notice: View {
                         .lineLimit(6)
                 }
                 if let (title, go) = back {
-                    Button(title, action: go)
+                    Button(action: go) { Text(title).reaches() }
                         .font(.subheadline.weight(.semibold))
                         .padding(.top, 6)
                 }
             }
             Spacer(minLength: 0)
             if let action {
-                Button(action, action: perform)
+                Button(action: perform) { Text(action).reaches() }
                     .font(.subheadline.weight(.semibold))
             }
         }
@@ -487,8 +511,6 @@ struct CopyButton: View {
         } label: {
             Image(systemName: copied ? "checkmark" : "doc.on.doc")
                 .contentTransition(.symbolEffect(.replace))
-                .frame(width: 24, height: 28)
-                .contentShape(.rect)
         }
         .accessibilityLabel("Copy")
         .task(id: copied) {

@@ -110,6 +110,7 @@ struct Stores {
             AppLanguage.shared.chosen = nil
             return demo(scene)
         }
+        ChatRoom.sweep()
         let preferences = Preferences()
         let router = Router()
         let alerts = Alerts()

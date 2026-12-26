@@ -266,6 +266,48 @@ struct AgentAvatar: View {
     }
 }
 
+/// The title of a Pane's page, a terminal's or a Chat's: its Agent's mark, its name, and below
+/// it how the Agent is and where.
+struct PaneTitle: View {
+    let pane: PaneView
+    let agent: AgentView?
+    let workspace: WorkspaceView
+    let device: DeviceView
+    /// The phone does not have all there is.
+    var updating = false
+
+    var body: some View {
+        HStack(spacing: 9) {
+            AgentMark(kind: agent?.kind).frame(width: 17, height: 17)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(pane.name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                HStack(spacing: 5) {
+                    if updating {
+                        ProgressView().controlSize(.mini)
+                        Text("Updating…")
+                    } else {
+                        if let agent {
+                            StatusGlyph(status: agent.status, size: 6, ripple: true)
+                            if agent.status.needsYou {
+                                Text(agent.status.title).fontWeight(.semibold)
+                                    .foregroundStyle(agent.status.tint)
+                            } else {
+                                Text(agent.status.title)
+                            }
+                            Text("·").foregroundStyle(.tertiary)
+                        }
+                        Text(place(workspace.name, device.label))
+                    }
+                }
+                .foregroundStyle(.secondary)
+                .font(.caption2.weight(.medium))
+                .lineLimit(1)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 /// The desktop's Workspace avatar, the first letter, on a neutral tile where the desktop
 /// gives it an identity colour: on the phone colour means state alone.
 struct WorkspaceAvatar: View {

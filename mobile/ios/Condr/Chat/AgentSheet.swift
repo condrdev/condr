@@ -63,7 +63,7 @@ struct AgentSheet: View {
                     }
                 }
             }
-            .disabled(room.now?.updating != false)
+            .disabled(room.updating)
             .navigationTitle(agent.label)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -72,6 +72,7 @@ struct AgentSheet: View {
                 }
             }
         }
+        .saysErrors()
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .inAppLanguage()
@@ -134,6 +135,7 @@ struct AgentMenu: View {
     let room: ChatRoom
     let agent: AgentView
     @Environment(Session.self) private var session
+    @Environment(Preferences.self) private var preferences
     @State private var choices: [AgentChoice] = []
 
     var body: some View {
@@ -141,6 +143,7 @@ struct AgentMenu: View {
             ForEach(choices, id: \.kind) { choice in
                 Button {
                     guard choice.kind != agent.kind else { return }
+                    preferences.lastAgent = choice.kind
                     room.act { try $0.setAgent(agent: choice.kind) }
                 } label: {
                     if choice.kind == agent.kind {

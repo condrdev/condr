@@ -40,6 +40,7 @@ struct ChatSheetView: View {
                     }
                 }
         }
+        .saysErrors()
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .inAppLanguage()
@@ -102,6 +103,15 @@ private struct StepsPage: View {
         .environment(\.defaultMinListRowHeight, 40)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let steps, steps.running, let from = steps.startedAt {
+                ToolbarItem(placement: .principal) {
+                    RunningTime(from: from) { stepsTitle(count: steps.count, took: $0) }
+                        .font(.headline)
+                        .monospacedDigit()
+                }
+            }
+        }
         .task(id: room.steps[turn]) {
             steps = try? await room.ask { [turn] in $0.steps(turn: turn) }
         }
@@ -170,7 +180,7 @@ private struct StepPage: View {
         parts += content.diffs.map { .diff($0, titled: true) }
         parts += content.todo.map { .line(.todo($0)) }
         if let output = content.output.nonEmpty {
-            parts.append(.code(withoutEscapes(output)))
+            parts.append(.output(output))
         }
         if !content.images.isEmpty { parts.append(.line(.images(content.images))) }
         parts += content.steps.map { .line(.step($0)) }
@@ -283,8 +293,10 @@ private struct SelectableText: UIViewRepresentable {
 nonisolated enum ChatPiece: Hashable, Sendable {
     case blocks([ChatBlock])
     case text(String)
-    /// A command, its arguments or what it wrote.
+    /// A command or its arguments.
     case code(String)
+    /// What a program wrote, which may colour it.
+    case output(String)
     case diff(ChatDiff, titled: Bool)
     case line(ChatLine)
 }
@@ -311,9 +323,10 @@ actor PieceSetter {
                 if !items.isEmpty { items[0].gap = gap }
                 return (part, items, text)
             case .text(let text): return (part, type.text(text, row: row, gap: gap), LaidText())
-            case .code(let text):
+            case .code(let text), .output(let text):
+                let plain = if case .output = part { withoutEscapes(text) } else { text }
                 let items = type.code(
-                    text, wrap: true, row: row, gap: gap, was: old?.items ?? [])
+                    plain, wrap: true, row: row, gap: gap, was: old?.items ?? [])
                 return (part, items, LaidText())
             case .diff(let diff, let titled):
                 return (
