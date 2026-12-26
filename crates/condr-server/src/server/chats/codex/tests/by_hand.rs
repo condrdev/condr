@@ -432,6 +432,21 @@ fn a_turn_its_subagents_hold_open_ends_with_the_next() {
     assert_eq!(outcomes(&chat), [TurnOutcome::Completed; 2]);
 }
 
+/// Codex refuses one then, since for it that Turn is over.
+#[test]
+fn a_turn_only_its_subagents_hold_open_takes_no_message() {
+    let mut chat = with_a_subagent();
+    assert!(!chat.offer.abilities.steer);
+    // Codex goes on by itself.
+    let begun = json!({ "threadId": THREAD, "turn": { "id": "t2" } });
+    chat.tell("turn/started", begun);
+    assert!(chat.offer.abilities.steer);
+    chat.completes("t2", "completed");
+    assert!(!chat.offer.abilities.steer);
+    chat.status(SUBAGENT, "idle");
+    assert!(chat.offer.abilities.steer);
+}
+
 #[test]
 fn a_subagent_at_work_outside_any_turn_is_a_turn() {
     let mut chat = with_a_subagent();

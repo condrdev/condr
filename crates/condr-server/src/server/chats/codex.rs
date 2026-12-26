@@ -171,6 +171,8 @@ struct AppServer {
     pursuing: bool,
     /// What it said last that it left running.
     background: Vec<String>,
+    /// What it said last of [`Transcript::steers`].
+    steers: bool,
 }
 
 impl AppServer {
@@ -203,6 +205,7 @@ impl AppServer {
             reported: None,
             pursuing: false,
             background: Vec::new(),
+            steers: true,
         }
     }
 
@@ -481,7 +484,7 @@ impl AppServer {
 
     fn offer(&mut self, out: &mut Output) {
         if self.thread.is_some()
-            && let Some(offer) = self.in_use.offer(self.switches)
+            && let Some(offer) = self.in_use.offer(self.steers, self.switches)
         {
             out.event(Event::Offer(offer));
         }
@@ -825,6 +828,10 @@ impl Adapter for AppServer {
         if background != self.background {
             self.background.clone_from(&background);
             out.event(Event::Background(background));
+        }
+        let steers = self.transcript.steers();
+        if std::mem::replace(&mut self.steers, steers) != steers {
+            self.offer(out);
         }
     }
 

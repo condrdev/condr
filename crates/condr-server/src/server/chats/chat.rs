@@ -22,6 +22,7 @@ use condr_core::protocol::{ChatSent, ChatWaited, Failure, encode_chat_request, k
 use condr_core::{AgentKind, AgentSnapshot, AgentState, ChatContent};
 use queue::{Images, Place, Queue, Queued};
 use std::collections::{HashSet, VecDeque};
+use std::ffi::OsStr;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -128,7 +129,7 @@ struct Cut {
     turn: TurnId,
     message: Option<MessageId>,
     /// What that message says, to find it by where the CLI keeps no ids.
-    text: Option<String>,
+    said: Option<Vec<MessagePart>>,
     outcome: TurnOutcome,
     detail: Option<String>,
     /// The Server stopped, not the process alone.
@@ -362,7 +363,7 @@ impl Chat {
             self.cut_by_restart(TurnId::new(id.to_string()), Some(id));
         }
         if let Some(cut) = self.cut.as_mut().filter(|cut| cut.message == Some(id)) {
-            cut.text = Some(plain_text(&message.parts));
+            cut.said = Some(message.parts.clone());
         }
         self.caught.push(Caught {
             message,
@@ -376,7 +377,7 @@ impl Chat {
         self.cut = Some(Cut {
             turn,
             message,
-            text: None,
+            said: None,
             outcome: TurnOutcome::Lost,
             detail: None,
             restart: true,
@@ -855,6 +856,10 @@ impl Chat {
             Event::Put(entry) if self.said(&entry) => {}
             event => self.talk.apply(event, &self.actors, now),
         }
+        // The last subagent has stopped, or the Agent never had the message.
+        if !self.is_working() {
+            self.interrupted = None;
+        }
     }
 
     fn sent_index(&self, message: Option<MessageId>) -> Option<usize> {
@@ -915,6 +920,17 @@ impl Chat {
         for said in last_said(&old).into_iter().chain(unsaid) {
             self.talk.conversation.put(said);
         }
+        // Answered, which no process was told yet, nor so its record.
+        for (request, _) in &self.unanswered {
+            if let Some(answered) = old.conversation.entry(request) {
+                self.talk.conversation.edit(request, |entry| {
+                    entry.content.clone_from(&answered.content);
+                    entry.status = answered.status;
+                    entry.ended_at = answered.ended_at;
+                });
+            }
+        }
+        self.talk.forget_closed();
         if self.talk.conversation.offer() == &Default::default() {
             let offer = old.conversation.offer().clone();
             self.talk.conversation.set_offer(offer);
@@ -934,10 +950,11 @@ impl Chat {
             None => {}
         }
         // Where the record has no ids, its last message is all there is to go by.
-        let reads_the_same = |next: &&Queued| {
-            !self.keeps_ids() && self.last_message() == Some(plain_text(&next.parts))
+        let was_sent = |next: &&Queued| {
+            let last = self.last_message().filter(|_| !self.keeps_ids());
+            last.is_some_and(|last| may_be_told_as(&next.parts, last))
         };
-        let next = self.queue.iter().next().filter(reads_the_same);
+        let next = self.queue.iter().next().filter(was_sent);
         let next = next.map(|next| next.id);
         let restored = self.queue.iter().filter(|queued| queued.restored);
         let restored = restored.map(|queued| queued.id);
@@ -976,7 +993,9 @@ impl Chat {
         let keeps_ids = self.keeps_ids();
         // Without one, nobody has gone on since.
         let reads_the_same = |turn: &&Turn| {
-            !keeps_ids && (cut.text.is_none() || self.begun_with(&turn.id) == cut.text)
+            let begun = || self.begun_with(&turn.id);
+            let said = |said| begun().is_some_and(|told| may_be_told_as(said, told));
+            !keeps_ids && cut.said.as_deref().is_none_or(said)
         };
         let turns = || self.talk.conversation.turns().rev();
         let found = turns()
@@ -1020,24 +1039,22 @@ impl Chat {
         self.talk.conversation.put_turn(turn);
     }
 
-    /// The text of the message a Turn began with.
-    fn begun_with(&self, turn: &TurnId) -> Option<String> {
+    /// The message a Turn began with.
+    fn begun_with(&self, turn: &TurnId) -> Option<&[MessagePart]> {
         let mut entries = self.talk.conversation.entries();
         entries.find_map(|entry| match &entry.content {
             EntryContent::User(message) if entry.turn.as_ref() == Some(turn) => {
-                Some(plain_text(&message.parts))
+                Some(&*message.parts)
             }
             _ => None,
         })
     }
 
-    /// The text of the last message the Agent was sent.
-    fn last_message(&self) -> Option<String> {
+    /// The last message the Agent was sent.
+    fn last_message(&self) -> Option<&[MessagePart]> {
         let mut entries = self.talk.conversation.entries().rev();
         entries.find_map(|entry| match &entry.content {
-            EntryContent::User(message) if entry.parent.is_none() => {
-                Some(plain_text(&message.parts))
-            }
+            EntryContent::User(message) if entry.parent.is_none() => Some(&*message.parts),
             _ => None,
         })
     }
@@ -1131,9 +1148,6 @@ impl Chat {
         if let Some(index) = self.sent_index(Some(id)) {
             let sent = self.sent.remove(index);
             self.back_to_queue(sent.message);
-            if self.sent.is_empty() && self.talk.turn.is_none() {
-                self.interrupted = None;
-            }
         }
     }
 
@@ -1191,6 +1205,7 @@ impl Chat {
     /// The process is gone, or about to be: the Turn under way ends as `outcome`, and what
     /// the process may not have taken yet is looked up once it has gone.
     fn cut_off(&mut self, outcome: TurnOutcome, detail: Option<String>, reason: PauseReason) {
+        self.interrupted = None;
         let turn = self.talk.turn.clone();
         if turn.is_none() && self.sent.is_empty() {
             return;
@@ -1205,7 +1220,7 @@ impl Chat {
                     .conversation
                     .turn(turn)
                     .and_then(|turn| turn.message),
-                text: self.begun_with(turn),
+                said: self.begun_with(turn).map(<[_]>::to_vec),
                 outcome,
                 detail: detail.clone(),
                 restart: false,
@@ -1221,7 +1236,6 @@ impl Chat {
             });
         }
         self.drop_staged();
-        self.interrupted = None;
         self.completed = false;
         self.loud = true;
         // The one who interrupted paused the queue then.
@@ -1568,6 +1582,10 @@ impl Chat {
         {
             // The queue is as the interrupt left it, or a message since.
             self.cut_off(TurnOutcome::Interrupted, None, PauseReason::Interrupted);
+            let now = Some(self.now.clock);
+            let conversation = &mut self.talk.conversation;
+            conversation.close(|_| true, EntryStatus::Interrupted, now);
+            self.talk.forget_closed();
             self.end();
         } else if self
             .sent
@@ -1848,12 +1866,14 @@ impl Chat {
         Ok(new)
     }
 
-    /// Stops the Turn under way. The queue waits for a new message, or for Continue.
+    /// Stops the Turn under way, or the subagents that go on after it. The queue waits for a
+    /// new message, or for Continue.
     pub(super) fn interrupt(&mut self, by: Sender) {
-        if self.interrupted.is_some() || self.talk.turn.is_none() && self.sent.is_empty() {
+        if self.interrupted.is_some() || !self.is_working() {
             return;
         }
         self.interrupted = Some(self.now.awake);
+        self.completed = false;
         self.queue.pause(PauseReason::Interrupted);
         self.loud = true;
         self.say(MarkerKind::Interrupted, "", by);
@@ -2239,7 +2259,7 @@ impl Chat {
                 return Some(id);
             }
             let own = next.command.clone().filter(|c| *c != Command::Agent);
-            if self.talk.turn.is_some() || !self.sent.is_empty() {
+            if self.talk.turn.is_some() || !self.sent.is_empty() || self.interrupted.is_some() {
                 return None;
             }
             if own == Some(Command::Clear) && self.is_gone() {
@@ -2510,6 +2530,32 @@ fn steer_into(talk: &mut Talk, message: MessageId, turn: Option<&TurnId>) {
             message.steered = turn.is_some();
         }
     });
+}
+
+/// Whether a CLI that keeps no ids may tell the message `said` as `told`. One with files it
+/// tells in an order and a form of its own, so each of its texts is looked for, or the files'
+/// names where it has none.
+fn may_be_told_as(said: &[MessagePart], told: &[MessagePart]) -> bool {
+    let told = plain_text(told);
+    let mut texts = Vec::new();
+    let mut names = Vec::new();
+    for part in said {
+        match part {
+            MessagePart::Text(text) => texts.push(text.trim()),
+            MessagePart::Reference { path, .. } => names.push(path.file_name().unwrap_or_default()),
+            MessagePart::File(path) => {
+                let name = Path::new(path).file_name().and_then(OsStr::to_str);
+                names.push(name.unwrap_or_default());
+            }
+            MessagePart::Image(_) => {}
+        }
+    }
+    if names.is_empty() {
+        return told.trim() == plain_text(said).trim();
+    }
+    texts.retain(|text| !text.is_empty());
+    let sought = if texts.is_empty() { names } else { texts };
+    sought.iter().all(|part| told.contains(part))
 }
 
 fn images(parts: &[MessagePart]) -> impl Iterator<Item = &ChatImage> {

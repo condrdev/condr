@@ -143,6 +143,12 @@ impl Transcript {
         self.turn.as_ref().map(|turn| turn.id.as_str())
     }
 
+    /// Whether Codex takes a message into the Turn under way: not into one that only its
+    /// subagents hold open, which for Codex is over.
+    pub(super) fn steers(&self) -> bool {
+        !self.turn.as_ref().is_some_and(|turn| turn.idle) || self.at_work().next().is_none()
+    }
+
     /// The commands that run on while no Turn is under way.
     pub(super) fn left_running(&self) -> Vec<String> {
         let commands = self.commands.iter().filter(|_| self.turn.is_none());

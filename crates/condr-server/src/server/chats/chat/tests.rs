@@ -764,6 +764,34 @@ fn an_answer_to_what_an_earlier_process_asked_goes_to_the_next() {
     assert_eq!(rig.told[1..], [takes_on, answer]);
 }
 
+/// The process that asked was lost with its Turn, so the next tells the conversation again.
+#[test]
+fn an_answer_no_process_was_told_yet_stands_when_the_conversation_is_read_again() {
+    let mut rig = Rig::running();
+    rig.send(1, "one").unwrap();
+    rig.begin(1);
+    let asks = json!({"type": "asks", "id": "r1", "input": "ls", "blocking": false});
+    rig.say(asks.clone());
+    rig.chat.exited(rig.chat.generation(), "killed");
+    rig.settle();
+    rig.chat.looked_up(&RecordRead::AskProcess, &HashSet::new());
+    let r1 = EntryId::new("r1");
+    rig.chat.answer(&r1, RequestAnswer::Allow, user()).unwrap();
+    rig.start_with(Vec::new(), RecordRead::AskProcess);
+    rig.told.clear();
+    rig.say(asks);
+    rig.say(json!({"type": "ready"}));
+    let answer = json!({"type": "answer", "id": "r1", "answer": "allow"});
+    assert_eq!(rig.told, [answer]);
+    let request = rig.chat.request(&r1).unwrap();
+    assert!(matches!(request.state, RequestState::Answered { .. }));
+    assert!(
+        rig.chat
+            .waiting_requests(&mut { REQUESTS_BYTES })
+            .is_empty()
+    );
+}
+
 #[test]
 fn an_idle_process_ends_after_an_hour_and_the_next_message_starts_it_again() {
     let mut rig = Rig::running();
@@ -1329,16 +1357,17 @@ fn a_message_no_record_names_is_delivered_once_its_turn_began_and_unconfirmed_be
 #[test]
 fn a_queued_message_no_record_names_is_unconfirmed_when_the_last_turn_reads_the_same() {
     let id = MessageId::from_u128;
-    let restored = |last: &str| {
+    let text = |text: &str| MessagePart::Text(text.into());
+    let restored = |first: Vec<MessagePart>, last: &str| {
         let mut rig = Rig::of(AgentKind::OpenCode, Some("s1"));
-        let row = |position, text: &str| MessageRow {
+        let row = |position, parts| MessageRow {
             state: MessageState::Queued,
             position,
             queued_at: 5,
             sender: user(),
-            parts: Some(vec![MessagePart::Text(text.into())]),
+            parts: Some(parts),
         };
-        let rows = vec![(id(1), row(0, "one")), (id(2), row(1, "two"))];
+        let rows = vec![(id(1), row(0, first)), (id(2), row(1, vec![text("two")]))];
         rig.chat.restore(None, rows, Vec::new(), false);
         rig.chat.left_behind();
         rig.chat.wake();
@@ -1355,10 +1384,56 @@ fn a_queued_message_no_record_names_is_unconfirmed_when_the_last_turn_reads_the_
         assert!(rig.given().is_empty());
         rig
     };
-    let rig = restored("one");
-    assert_eq!(rig.chat.queued(), 1);
-    assert_eq!(rig.rows[&id(1)].state, MessageState::Unconfirmed);
-    assert_eq!(restored("before").chat.queued(), 2);
+    let had = |first: &[MessagePart], last| {
+        let rig = restored(first.to_vec(), last);
+        let row = rig.rows.get(&id(1));
+        let had = row.is_some_and(|row| row.state == MessageState::Unconfirmed);
+        assert_eq!(rig.chat.queued(), if had { 1 } else { 2 });
+        had
+    };
+    let one = [text("one")];
+    assert!(had(&one, "one"));
+    assert!(!had(&one, "one more"));
+
+    // Files come back in a form and an order of the Agent's own.
+    let reference = MessagePart::Reference {
+        path: "notes/a b.md".into(),
+        folder: false,
+    };
+    let file = MessagePart::File("/work/.condr/drops/log.txt".into());
+    let both = [text("read "), reference.clone(), text(" now"), file.clone()];
+    assert!(had(&both, "a b.md//read //now//log.txt"));
+    assert!(!had(&both, "a b.md//read//log.txt"));
+    let files = [reference, text(" "), file];
+    assert!(had(&files, "/work/notes/a b.md /work/.condr/drops/log.txt"));
+    assert!(!had(&files, "/work/notes/a b.md"));
+}
+
+/// Its Turn, cut off by a restart, is found again by the same.
+#[test]
+fn a_turn_a_message_with_a_file_began_is_found_where_no_record_names_it() {
+    let id = MessageId::from_u128(1);
+    let mut rig = Rig::of(AgentKind::OpenCode, Some("s1"));
+    let row = MessageRow {
+        state: MessageState::Sent,
+        position: 0,
+        queued_at: 5,
+        sender: user(),
+        parts: Some(vec![
+            MessagePart::Text("read ".into()),
+            MessagePart::File("/work/log.txt".into()),
+        ]),
+    };
+    let turn = Some((id.to_string(), Some(id)));
+    rig.chat.restore(turn, vec![(id, row)], Vec::new(), false);
+    rig.chat.wake();
+    rig.start_with(Vec::new(), RecordRead::AskProcess);
+    rig.say(json!({"type": "started", "turn": "load:1"}));
+    rig.say(json!({"type": "hears", "id": "u", "turn": "load:1", "text": "log.txt read"}));
+    rig.say(json!({"type": "ended", "turn": "load:1", "outcome": "completed"}));
+    rig.say(json!({"type": "ready"}));
+    assert_eq!(rig.turn(1).id, TurnId::new("load:1"));
+    assert_eq!(rig.chat.talk.conversation.turns().count(), 1);
 }
 
 #[test]
@@ -1625,6 +1700,59 @@ fn a_subagent_at_work_after_its_turn_keeps_the_chat_working() {
     assert_eq!(rig.state(), (AgentState::Done, None));
     let entry = rig.chat.talk.conversation.entry(&EntryId::new("s"));
     assert_eq!(entry.unwrap().status, EntryStatus::Failed);
+}
+
+#[test]
+fn an_interrupt_stops_a_subagent_at_work_after_its_turn() {
+    let interrupted = || {
+        let mut rig = Rig::running();
+        rig.send(1, "one").unwrap();
+        rig.begin(1);
+        rig.say(json!({"type": "subagent", "id": "s", "turn": "t1"}));
+        rig.finish(1, "completed");
+        rig.say(json!({"type": "subagent", "id": "s", "turn": "t1"}));
+        rig.told.clear();
+        rig.chat.interrupt(user());
+        rig.settle();
+        assert_eq!(rig.told, [json!({"type": "interrupt"})]);
+        assert_eq!(rig.state(), (AgentState::Working, None));
+        rig.send(2, "two").unwrap();
+        assert!(rig.given().is_empty(), "it waits for that to be over");
+        rig
+    };
+    let mut rig = interrupted();
+    rig.say(json!({"type": "subagent", "id": "s", "turn": "t1", "over": true}));
+    assert_eq!(rig.given(), ["two"]);
+    rig.begin(2);
+    rig.after(10);
+    assert_eq!(rig.ends, 0);
+
+    // One that does not obey ends with its process, and the message goes to the next.
+    let mut rig = interrupted();
+    rig.after(10);
+    assert_eq!(rig.ends, 1);
+    let entry = rig.chat.talk.conversation.entry(&EntryId::new("s"));
+    assert_eq!(entry.unwrap().status, EntryStatus::Interrupted);
+    rig.chat.ended(rig.chat.generation());
+    rig.start();
+    rig.told.clear();
+    rig.say(json!({"type": "ready"}));
+    assert_eq!(rig.given(), ["two"]);
+}
+
+/// Someone stopped it, so it is no news that it is over.
+#[test]
+fn a_chat_whose_subagent_was_interrupted_is_idle() {
+    let mut rig = Rig::running();
+    rig.send(1, "one").unwrap();
+    rig.begin(1);
+    let works = json!({"type": "subagent", "id": "s", "turn": "t1"});
+    rig.say(works.clone());
+    rig.finish(1, "completed");
+    rig.say(works);
+    rig.chat.interrupt(user());
+    rig.say(json!({"type": "subagent", "id": "s", "turn": "t1", "over": true}));
+    assert_eq!(rig.state(), (AgentState::Idle, None));
 }
 
 #[test]
