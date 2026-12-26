@@ -4,7 +4,7 @@
 //! here, since its form takes the composer's place.
 
 use super::device::BY;
-use super::entries::{chevron, sender_name};
+use super::entries::{chevron, cut_note, sender_name};
 use super::rows::Fold;
 use super::steps::{diff_box, output_box};
 use super::texts::{TextKey, markdown_view};
@@ -12,8 +12,8 @@ use super::view::ChatView;
 use crate::widgets::problem_box::{Tone, problem_box};
 use crate::widgets::spinner::spinner;
 use condr_core::chat::{
-    AllowRule, EntryId, OptionMeaning, RequestAnswer, RequestContent, RequestKind, RequestOption,
-    RequestOutcome, RequestState, RuleReach, Sender, ToolCategory,
+    AllowRule, Entry, EntryId, OptionMeaning, RequestAnswer, RequestContent, RequestKind,
+    RequestOption, RequestOutcome, RequestState, RuleReach, Sender, ToolCategory,
 };
 use condr_core::protocol::{ChatAnswer, ChatRequest};
 use gpui_kit::assets::IconName as Glyph;
@@ -48,24 +48,24 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let Some(entry) = self.model.entry(id) else {
+        let Some(entry) = self.model.entry(id).cloned() else {
             return div().into_any_element();
         };
         let Some(request) = entry.request() else {
             return div().into_any_element();
         };
-        let (request, summary) = (request.clone(), entry.summary.clone());
+        let summary = || entry.summary.clone();
         match &request.state {
-            RequestState::Unsupported => self.render_unsupported(id, false, summary, cx),
+            RequestState::Unsupported => self.render_unsupported(id, false, summary(), cx),
             RequestState::Waiting => match &request.kind {
-                RequestKind::Unknown => self.render_unsupported(id, true, summary, cx),
+                RequestKind::Unknown => self.render_unsupported(id, true, summary(), cx),
                 RequestKind::Question { questions, .. } => self.render_asks(questions.len(), cx),
                 RequestKind::Permission { .. } | RequestKind::PlanReview { .. } => {
-                    self.render_card(id, request, window, cx)
+                    self.render_card(id, request.clone(), window, cx)
                 }
             },
             RequestState::Answered { .. } | RequestState::Withdrawn => {
-                self.render_answered(id, &request, summary, open, window, cx)
+                self.render_answered(&entry, request, open, window, cx)
             }
         }
     }
@@ -144,7 +144,7 @@ impl ChatView {
         let body = self.request_body(id, &request.kind, window, cx);
         let plan = matches!(request.kind, RequestKind::PlanReview { .. });
         let busy = self.answering.contains(id);
-        // What cannot be read whole cannot be allowed.
+        // What cannot be read whole can only be denied.
         let unread = whole != Ok(true);
         let mut primary = true;
         let mut main = Vec::new();
@@ -171,7 +171,7 @@ impl ChatView {
             let button = Button::new(name.clone())
                 .debug_selector(move || name.to_string())
                 .label(label)
-                .disabled(busy || (unread && option.meaning.allows()))
+                .disabled(busy || (unread && !option.meaning.denies()))
                 .on_click(choose);
             if for_good(option) {
                 apart.push(always_row(button.outline(), option.rule.as_ref(), cx));
@@ -331,9 +331,8 @@ impl ChatView {
     /// How a Request ended, which opens on what it asked.
     fn render_answered(
         &mut self,
-        id: &EntryId,
+        entry: &Entry,
         request: &RequestContent,
-        summary: String,
         open: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -357,12 +356,13 @@ impl ChatView {
             }
             _ => (Glyph::Undo2, t!("chat.answered.withdrawn"), String::new()),
         };
+        let id = &entry.id;
         let fold = Fold::Step(id.clone());
-        let body = if open {
-            self.request_body(id, &request.kind, window, cx)
-        } else {
-            Vec::new()
-        };
+        let mut body = Vec::new();
+        if open {
+            body = self.request_body(id, &request.kind, window, cx);
+            body.extend(entry.cut.map(|cut| cut_note(cut, cx)));
+        }
         let theme = cx.theme();
         let hover = theme.foreground;
         let row = h_flex()
@@ -380,7 +380,7 @@ impl ChatView {
             .child(Icon::new(icon).size_3p5().flex_none())
             .child(div().flex_none().child(line))
             .child(div().min_w_0().truncate().child(if said.trim().is_empty() {
-                summary
+                entry.summary.clone()
             } else {
                 said
             }))

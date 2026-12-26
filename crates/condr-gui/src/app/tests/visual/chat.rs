@@ -14,15 +14,15 @@ use crate::app::window_view::WindowScope;
 use condr_core::ChatContent;
 use condr_core::GitChangeStatus;
 use condr_core::chat::{
-    ChatHistory, ChatPhase, ChatPosition, ChatProblem, ChatProblemKind, ChatUpdate, EntryChange,
-    EntryContent, EntryId, EntryStatus, MAX_PASTED_TEXT_BYTES, MessageId, MessagePart, Origin,
-    PauseReason, Question, QuestionFormat, QueuedMessage, RequestAnswer, RequestKind, Sender,
-    SenderKind, TodoItem, TodoStatus, ToolCategory, ToolDiff, TurnOutcome, diff_stat,
-    parse_unified_diff,
+    ChatHistory, ChatImage, ChatPhase, ChatPosition, ChatProblem, ChatProblemKind, ChatUpdate,
+    EntryChange, EntryContent, EntryId, EntryStatus, MAX_PASTED_TEXT_BYTES, MessageId, MessagePart,
+    OptionMeaning, Origin, PauseReason, Question, QuestionFormat, QueuedMessage, RequestAnswer,
+    RequestKind, RequestOption, Sender, SenderKind, TodoItem, TodoStatus, ToolCategory, ToolDiff,
+    TurnOutcome, diff_stat, parse_unified_diff,
 };
 use condr_core::protocol::{
-    Answer, Call, ChatAnswer, ChatRequest, ChatRequestPart, ChatRequestPartQuery, Failure, Request,
-    encode_chat_request,
+    Answer, Call, ChatAnswer, ChatDraft, ChatMessageRef, ChatRequest, ChatRequestPart,
+    ChatRequestPartQuery, Failure, Request, encode_chat_request,
 };
 use gpui_kit::base::TextSelection;
 use gpui_kit::{ExternalPaths, FileDropEvent, Focusable as _, KeyDownEvent, KeyUpEvent, Keystroke};
@@ -600,6 +600,15 @@ fn a_request_that_came_cut_is_allowed_only_once_it_is_whole() {
     sample.turn(TurnOutcome::Running, 5);
     let request = sample.request(permission("rm", "rm -r buil", None));
     request.cut = Some(100_000);
+    let EntryContent::Request(content) = &mut request.content else {
+        unreachable!()
+    };
+    content.options.push(RequestOption {
+        id: "other".into(),
+        meaning: OptionMeaning::Other,
+        label: Some("In a sandbox".into()),
+        rule: None,
+    });
     let id = request.id.clone();
     show(window, &view, pane, &sample);
     assert!(
@@ -610,6 +619,7 @@ fn a_request_that_came_cut_is_allowed_only_once_it_is_whole() {
     );
 
     click(window, "chat-option-e1-allow");
+    click(window, "chat-option-e1-other");
     assert_eq!(answers(&received), []);
 
     let EntryContent::Request(mut whole) = sample.entries[0].content.clone() else {
@@ -908,6 +918,56 @@ fn text_answers_the_request_that_waits() {
             "{asked:?}"
         );
     }
+}
+
+/// An image cannot be part of the reason, so it follows into the Turn.
+#[test]
+fn an_image_follows_the_refusal_it_was_sent_with() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let pane = workspace_with_a_pane(window, &view);
+    let received = capture_outgoing(window, &view);
+    let mut sample = Sample::new();
+    sample.turn(TurnOutcome::Running, 5);
+    sample.request(permission("rm", "rm -r build", None));
+    let image = MessagePart::Image(ChatImage {
+        id: "i".into(),
+        mime: "image/png".into(),
+        name: Some("shot.png".into()),
+        bytes: 3,
+    });
+    show(window, &view, pane, &sample);
+    let message = ChatMessageRef {
+        pane,
+        id: MessageId::from_u128(1),
+    };
+    let taken_back = Answer::TakeBackChatMessage {
+        id: 0,
+        request: message,
+        outcome: Ok(ChatDraft { parts: vec![image] }),
+    };
+    answered(window, &view, taken_back);
+    window.simulate_input("like this");
+    asked(&received);
+    window.simulate_keystrokes("enter");
+    let sent = asked(&received);
+    assert!(
+        matches!(
+            &sent[..],
+            [
+                ChatRequest::AnswerChatRequest(ChatAnswer {
+                    answer: RequestAnswer::Deny { reason: Some(reason) },
+                    ..
+                }),
+                ChatRequest::SendChatMessage(message),
+            ] if reason == "like this"
+                && matches!(message.parts[..], [MessagePart::Image(_)])
+                && message.steer
+        ),
+        "{sent:?}"
+    );
 }
 
 /// ADR 0115, "Messages": an image dropped on a Chat goes into its message and any other file

@@ -116,6 +116,10 @@ impl OptionMeaning {
             Self::AllowOnce | Self::AllowAlways | Self::AllowWithEdits
         )
     }
+
+    pub const fn denies(self) -> bool {
+        matches!(self, Self::DenyOnce | Self::DenyAlways)
+    }
 }
 
 /// The rule "always allow" writes, as the CLI gives it.

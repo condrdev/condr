@@ -378,24 +378,26 @@ impl ChatView {
         self.draft_changed(cx);
         if let Some((id, kind)) = self.refused_by_text() {
             let (id, plan) = (id.clone(), matches!(kind, RequestKind::PlanReview { .. }));
-            // Neither an image nor, where the CLI takes no reason, the text goes with the
-            // answer; there the refusal goes first and the message after it.
-            let with_reason = (plan || self.model.offer().abilities.deny_reason)
-                && !parts
-                    .iter()
-                    .any(|part| matches!(part, MessagePart::Image(_)));
-            let reason = with_reason.then_some(text);
+            // An image cannot be a reason, nor can the text where the CLI takes none: what
+            // the refusal leaves behind follows it into the Turn.
+            let takes_reason = plan || self.model.offer().abilities.deny_reason;
+            let reason = Some(text).filter(|text| takes_reason && !text.trim().is_empty());
+            let mut follows = parts;
+            if reason.is_some() {
+                follows.retain(|part| matches!(part, MessagePart::Image(_)));
+            }
             self.answer(id, RequestAnswer::Deny { reason }, cx);
-            if !with_reason {
-                self.send(parts, false, cx);
+            if !follows.is_empty() {
+                self.send(follows, self.can_steer(), cx);
             }
             return;
         }
-        let steer = steer
-            && self.running_turn().is_some()
-            && self.model.offer().abilities.steer
-            && !self.is_command(&text);
+        let steer = steer && self.can_steer() && !self.is_command(&text);
         self.send(parts, steer, cx);
+    }
+
+    fn can_steer(&self) -> bool {
+        self.running_turn().is_some() && self.model.offer().abilities.steer
     }
 
     fn interrupt(&mut self, cx: &mut Context<Self>) {
