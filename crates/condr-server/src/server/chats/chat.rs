@@ -16,7 +16,8 @@ use condr_core::chat::{
     CLEAR_COMMAND, ChatHistory, ChatImage, ChatPhase, ChatProblem, ChatProblemKind, ChatState,
     EFFORT_COMMAND, Entry, EntryContent, EntryId, EntryStatus, MODEL_COMMAND, Marker, MarkerKind,
     MessageId, MessagePart, Origin, PauseReason, RequestAnswer, RequestContent, RequestState,
-    Sender, SenderKind, Turn, TurnId, TurnOutcome, UserMessage, cut_text, plain_text, summary_line,
+    Sender, SenderKind, Turn, TurnId, TurnOutcome, UserMessage, cut_text, goes_on, plain_text,
+    summary_line,
 };
 use condr_core::protocol::{ChatSent, ChatWaited, Failure, encode_chat_request, kind};
 use condr_core::{AgentKind, AgentSnapshot, AgentState, ChatContent};
@@ -79,7 +80,7 @@ pub(super) enum Effect {
 pub(super) enum Keep {
     Message(MessageId, Option<MessageRow>),
     Answer(EntryId, Option<Sender>),
-    /// [`Chat::turn_row`].
+    /// [`Chat::turn_row`] or [`Chat::failure_row`].
     Turn,
 }
 
@@ -223,6 +224,8 @@ pub(super) struct Chat {
     process: Process,
     generation: u64,
     problem: Option<ChatProblem>,
+    /// Its conversation came from a terminal, and no process has gone on with it yet.
+    arriving: bool,
     /// Start again once the process that ends has ended.
     again: bool,
     queue: Queue,
@@ -287,6 +290,7 @@ impl Chat {
             // Unlike that of any Chat before it in the Pane, whose threads may still come back.
             generation: now.clock,
             problem: None,
+            arriving: false,
             again: false,
             queue: Queue::default(),
             sent: Vec::new(),
@@ -312,6 +316,12 @@ impl Chat {
         };
         chat.talk.reported = chat.settings();
         chat
+    }
+
+    /// The store kept why the last Turn failed.
+    pub(super) fn had_failed(&mut self, why: String) {
+        self.failure = Some(why);
+        self.unfinished = true;
     }
 
     /// Takes back what the store kept of it across a restart: nothing goes on by itself.
@@ -423,8 +433,19 @@ impl Chat {
         self.session.as_deref()
     }
 
-    pub(super) fn title(&self) -> Option<&str> {
-        self.title.as_deref()
+    /// The CLI's, else the opening of its first message, one that still waits too.
+    pub(super) fn title(&self) -> Option<String> {
+        let own = |command: &Command| *command != Command::Agent;
+        let mut waiting = self.queue.iter();
+        self.title.clone().or_else(|| {
+            let first = waiting.find(|queued| !queued.command.as_ref().is_some_and(own))?;
+            let opening = summary_line(&plain_text(&first.parts));
+            Some(if opening.is_empty() {
+                "Image".into()
+            } else {
+                opening
+            })
+        })
     }
 
     pub(super) fn is_loaded(&self) -> bool {
@@ -487,7 +508,7 @@ impl Chat {
             agent: self.agent,
             directory: self.directory.clone(),
             session_id: self.session.clone(),
-            title: self.title.clone(),
+            title: self.title(),
             mode,
             model,
             effort,
@@ -500,6 +521,13 @@ impl Chat {
         }
         let turn = self.talk.conversation.turn(self.talk.turn.as_ref()?)?;
         Some((turn.id.to_string(), turn.message))
+    }
+
+    /// Why the last Turn failed, while nothing has gone on with it. One cut off by a restart
+    /// is still in [`Self::turn_row`].
+    pub(super) fn failure_row(&self) -> Option<String> {
+        let cut = self.cut.as_ref().is_some_and(|cut| cut.restart);
+        self.failure.clone().filter(|_| self.unfinished && !cut)
     }
 
     /// Its Agent as every list of Agents shows it, whether a process runs or not.
@@ -515,24 +543,17 @@ impl Chat {
 
     fn agent_state(&self) -> (AgentState, Option<String>) {
         if let Some(problem) = &self.problem {
-            let detail = match (problem.message.is_empty(), problem.kind) {
-                (false, _) => problem.message.clone(),
-                (true, ChatProblemKind::FolderNotTrusted) => "folder not trusted".into(),
-                (true, ChatProblemKind::NotInstalled) => "not installed".into(),
-                (true, ChatProblemKind::NotSignedIn) => "not signed in".into(),
-                (true, ChatProblemKind::TooOld) => "too old".into(),
-                (true, ChatProblemKind::HeldElsewhere) => "open elsewhere".into(),
-                (true, ChatProblemKind::ConversationGone) => "the conversation is gone".into(),
-                (true, ChatProblemKind::StartFailed | ChatProblemKind::SwitchFailed) => {
-                    "did not start".into()
+            return match problem.kind {
+                // It waits for the person, as for an answer.
+                ChatProblemKind::FolderNotTrusted => {
+                    (AgentState::Blocked, Some(problem_line(problem)))
                 }
+                // Another of Condr's Panes tells how that conversation goes.
+                ChatProblemKind::HeldElsewhere if problem.pane.is_some() => {
+                    (AgentState::Idle, None)
+                }
+                _ => (AgentState::Error, Some(problem_line(problem))),
             };
-            // It waits for the person, as for an answer.
-            let state = match problem.kind {
-                ChatProblemKind::FolderNotTrusted => AgentState::Blocked,
-                _ => AgentState::Error,
-            };
-            return (state, Some(detail));
         }
         let oldest = self.talk.requests.first();
         if let Some(entry) = oldest.and_then(|id| self.talk.conversation.entry(id)) {
@@ -663,8 +684,7 @@ impl Chat {
     pub(super) fn start_failed(&mut self, generation: u64, problem: ChatProblem) {
         if self.is_starting(generation) {
             self.process = Process::None;
-            self.problem = Some(problem);
-            self.loud = true;
+            self.stands(problem);
         }
     }
 
@@ -777,6 +797,11 @@ impl Chat {
             }
             self.event(event);
         }
+        // The last subagent has stopped, or the Agent never had the message. Not before the
+        // last event: a Turn ends first, and what goes on after it is told next.
+        if !self.is_working() {
+            self.interrupted = None;
+        }
         if done.is_err() {
             self.fail(ChatProblem::new(
                 ChatProblemKind::StartFailed,
@@ -834,6 +859,10 @@ impl Chat {
             }
             Event::Settings(settings) => self.reported(settings),
             Event::TurnStarted { id, message, at } => {
+                // The Agent's own, after the one that was interrupted.
+                if self.sent.is_empty() {
+                    self.interrupted = None;
+                }
                 if self.sent_index(message).is_some() {
                     for sent in self.sent.iter_mut().filter(|sent| sent.turn.is_none()) {
                         sent.turn = Some(id.clone());
@@ -863,10 +892,6 @@ impl Chat {
             Event::Put(entry) if self.said(&entry) => {}
             event => self.talk.apply(event, &self.actors, now),
         }
-        // The last subagent has stopped, or the Agent never had the message.
-        if !self.is_working() {
-            self.interrupted = None;
-        }
     }
 
     fn sent_index(&self, message: Option<MessageId>) -> Option<usize> {
@@ -880,6 +905,7 @@ impl Chat {
         };
         running.ready = true;
         self.problem = None;
+        self.arriving = false;
         self.busy = self.now.awake;
         let unsent_settings = std::mem::take(&mut self.unsent_settings);
         if unsent_settings != Settings::default() {
@@ -972,6 +998,14 @@ impl Chat {
         }
         self.resolve(found);
         self.close_the_past();
+        // Nobody went on with it here, nor in a terminal, and nothing is about to.
+        let conversation = &self.talk.conversation;
+        if self.queued() == 0
+            && self.sent.is_empty()
+            && goes_on(conversation.turns(), conversation.entries()).is_some()
+        {
+            self.unfinished = true;
+        }
         self.queue.show_again();
     }
 
@@ -1109,7 +1143,7 @@ impl Chat {
         }
         self.drop_staged();
         self.effects.push(Effect::Keep(Keep::Turn));
-        let asked = self.interrupted.take().is_some();
+        let asked = self.interrupted.is_some();
         self.completed = outcome == TurnOutcome::Completed;
         match outcome {
             TurnOutcome::Completed => {}
@@ -1201,7 +1235,7 @@ impl Chat {
             return;
         }
         let detail = problem.message.clone();
-        self.problem = Some(problem);
+        self.stands(problem);
         if !waits {
             let detail = Some(detail).filter(|detail| !detail.is_empty());
             self.cut_off(TurnOutcome::Lost, detail, PauseReason::ProcessLost);
@@ -1341,13 +1375,27 @@ impl Chat {
 
     /// The process that was to go on with a terminal's conversation did not start. Says why.
     pub(super) fn switch_failed(&mut self) -> String {
-        let why = self.agent_state().1.unwrap_or_default();
-        if let Some(problem) = &mut self.problem {
-            problem.kind = ChatProblemKind::SwitchFailed;
-            problem.message.clone_from(&why);
-            self.loud = true;
-        }
+        let Some(problem) = self.problem.take() else {
+            return String::new();
+        };
+        let why = problem_line(&problem);
+        self.arriving = true;
+        self.stands(problem);
         why
+    }
+
+    /// What keeps the Chat from going on. While none of its processes has begun since the
+    /// switch from a terminal, that is still what failed, and the way back stays; whether to
+    /// trust the folder is asked all the same.
+    fn stands(&mut self, problem: ChatProblem) {
+        self.loud = true;
+        self.problem = Some(match problem.kind {
+            ChatProblemKind::FolderNotTrusted => problem,
+            _ if self.arriving => {
+                ChatProblem::new(ChatProblemKind::SwitchFailed, problem_line(&problem))
+            }
+            _ => problem,
+        });
     }
 
     /// The process [`Self::end`] ended is gone.
@@ -1381,8 +1429,8 @@ impl Chat {
             let said = "The Agent's process ended.";
             self.put_marker(MarkerKind::ProcessLost, "", said, None);
         }
-        if problem.is_some() {
-            self.problem = problem;
+        if let Some(problem) = problem {
+            self.stands(problem);
         }
         self.cut_off(TurnOutcome::Lost, last, PauseReason::ProcessLost);
         self.gone();
@@ -1533,6 +1581,7 @@ impl Chat {
                     cut_by_restart: false,
                 });
                 self.unfinished = caught.outcome != TurnOutcome::Interrupted;
+                self.effects.push(Effect::Keep(Keep::Turn));
             }
         }
         self.drop_staged();
@@ -1917,6 +1966,7 @@ impl Chat {
             let message = Queued::new(id, sender, parts, None, self.now.clock);
             self.enqueue(message, Place::First)?;
             self.unfinished = false;
+            self.effects.push(Effect::Keep(Keep::Turn));
             self.problem = None;
         } else if self.paused().is_some() {
             self.queue.run();
@@ -2036,6 +2086,7 @@ impl Chat {
         self.unreadable = None;
         self.unsaid.clear();
         self.problem = None;
+        self.arriving = false;
         self.unsent_settings = Settings::default();
         self.queue.show_again();
         self.loud = true;
@@ -2567,6 +2618,23 @@ fn may_be_told_as(said: &[MessagePart], told: &[MessagePart]) -> bool {
     texts.retain(|text| !text.is_empty());
     let sought = if texts.is_empty() { names } else { texts };
     sought.iter().all(|part| told.contains(part))
+}
+
+/// What a list of Agents says of the problem.
+fn problem_line(problem: &ChatProblem) -> String {
+    if !problem.message.is_empty() {
+        return problem.message.clone();
+    }
+    match problem.kind {
+        ChatProblemKind::FolderNotTrusted => "folder not trusted",
+        ChatProblemKind::NotInstalled => "not installed",
+        ChatProblemKind::NotSignedIn => "not signed in",
+        ChatProblemKind::TooOld => "too old",
+        ChatProblemKind::HeldElsewhere => "open elsewhere",
+        ChatProblemKind::ConversationGone => "the conversation is gone",
+        ChatProblemKind::StartFailed | ChatProblemKind::SwitchFailed => "did not start",
+    }
+    .into()
 }
 
 fn images(parts: &[MessagePart]) -> impl Iterator<Item = &ChatImage> {

@@ -1,11 +1,13 @@
 -- ADR 0115: what a Chat needs across a restart and no agent CLI records. A row per open
--- Chat: its process, which a Server that crashed left behind, and the Turn under way.
+-- Chat: its process, which a Server that crashed left behind, the Turn under way, and why
+-- the last one failed.
 CREATE TABLE chats (
     pane INTEGER PRIMARY KEY,
     pid INTEGER,
     started_at INTEGER,
     turn TEXT,
-    turn_message BLOB
+    turn_message BLOB,
+    failure TEXT
 );
 -- Its messages: whole, a protobuf record, until they are delivered, afterwards only who
 -- sent each.

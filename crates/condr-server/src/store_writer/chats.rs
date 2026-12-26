@@ -19,14 +19,15 @@ const STATES: [(MessageState, &str); 4] = [
 pub(super) fn write(connection: &Connection, pane: PaneId, row: &ChatRow) -> rusqlite::Result<()> {
     let (turn, message) = row.turn.clone().unzip();
     connection.execute(
-        "INSERT OR REPLACE INTO chats (pane, pid, started_at, turn, turn_message) \
-         VALUES (?1, ?2, ?3, ?4, ?5)",
+        "INSERT OR REPLACE INTO chats (pane, pid, started_at, turn, turn_message, failure) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         params![
             pane.as_u64() as i64,
             row.process.map(|process| process.pid),
             row.process.map(|process| process.started_at as i64),
             turn,
             message.flatten().map(|id| *id.as_bytes()),
+            row.failure,
         ],
     )?;
     Ok(())
@@ -100,8 +101,8 @@ pub(super) fn read(connection: &Connection) -> rusqlite::Result<BTreeMap<PaneId,
     let mut chats: BTreeMap<PaneId, StoredChat> = BTreeMap::new();
     let pane = |id: i64| PaneId::from_u64(id as u64);
 
-    let mut statement =
-        connection.prepare("SELECT pane, pid, started_at, turn, turn_message FROM chats")?;
+    let mut statement = connection
+        .prepare("SELECT pane, pid, started_at, turn, turn_message, failure FROM chats")?;
     let mut rows = statement.query([])?;
     while let Some(row) = rows.next()? {
         let pid: Option<u32> = row.get(1)?;
@@ -116,6 +117,7 @@ pub(super) fn read(connection: &Connection) -> rusqlite::Result<BTreeMap<PaneId,
                     started_at: started_at as u64,
                 }),
             turn: turn.map(|turn| (turn, message.map(MessageId::from_bytes))),
+            failure: row.get(5)?,
         };
     }
 

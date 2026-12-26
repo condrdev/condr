@@ -16,6 +16,8 @@ struct Rig {
     rows: std::collections::HashMap<MessageId, MessageRow>,
     /// The Requests the store says were answered.
     answers: Vec<EntryId>,
+    /// Why the last Turn failed, as the store has it.
+    failure: Option<String>,
     dropped: Vec<String>,
     asked: Vec<MessageId>,
     store: bool,
@@ -51,6 +53,7 @@ impl Rig {
             look_ups: 0,
             rows: Default::default(),
             answers: Vec::new(),
+            failure: None,
             dropped: Vec::new(),
             asked: Vec::new(),
             store: true,
@@ -98,6 +101,7 @@ impl Rig {
                         self.rows.remove(&id);
                     }
                     Effect::Keep(Keep::Answer(id, Some(_))) => self.answers.push(id),
+                    Effect::Keep(Keep::Turn) => self.failure = self.chat.failure_row(),
                     Effect::Keep(_) => {}
                     Effect::DropImages(images) => self.dropped.extend(images),
                 }
@@ -1084,6 +1088,120 @@ fn a_turn_cut_by_a_restart_is_lost_and_nothing_goes_on_by_itself() {
 }
 
 #[test]
+fn a_failed_turn_goes_on_after_a_restart_and_in_a_past_conversation() {
+    let mut rig = Rig::running();
+    rig.send(1, "one").unwrap();
+    rig.begin(1);
+    let ended = json!({
+        "type": "ended", "turn": "t1", "outcome": "failed", "detail": "the quota is used up",
+    });
+    rig.say(ended);
+    let why = rig.failure.clone().expect("the store has it");
+    assert_eq!(rig.state(), (AgentState::Error, Some(why.clone())));
+
+    let continues = |rig: &mut Rig| {
+        rig.chat.go_on(Origin::Desktop).unwrap();
+        assert!(rig.chat.go_on(Origin::Desktop).is_err(), "once");
+    };
+    let mut restored = Rig::new(Some("s1"));
+    restored.chat.had_failed(why.clone());
+    restored.chat.restore(None, Vec::new(), Vec::new(), false);
+    assert_eq!(restored.state(), (AgentState::Error, Some(why)));
+    continues(&mut restored);
+
+    // One opened from Past Conversations failed long ago, which is no news.
+    let record = |outcome, since: &[Event]| {
+        let turn = TurnId::new("t1");
+        let mut record = vec![
+            Event::TurnStarted {
+                id: turn.clone(),
+                message: None,
+                at: None,
+            },
+            Event::TurnEnded {
+                id: turn,
+                outcome,
+                detail: None,
+                at: None,
+            },
+        ];
+        record.extend_from_slice(since);
+        let mut rig = Rig::new(Some("s1"));
+        rig.chat.wake();
+        rig.start_with(record, RecordRead::Whole);
+        rig.say(json!({"type": "ready"}));
+        assert_eq!(rig.state(), (AgentState::Idle, None));
+        rig
+    };
+    let mut past = record(TurnOutcome::Failed, &[]);
+    continues(&mut past);
+    past.settle();
+    assert_eq!(past.given(), ["Continue from where you left off."]);
+    let message = Queued::new(
+        MessageId::from_u128(2),
+        user(),
+        vec![MessagePart::Text("two".into())],
+        None,
+        0,
+    );
+    let written = Event::Put(Box::new(user_entry(&message, false, 0)));
+    for (outcome, since) in [
+        (TurnOutcome::Completed, &[][..]),
+        (TurnOutcome::Interrupted, &[][..]),
+        (TurnOutcome::Failed, &[written][..]),
+    ] {
+        let refused = record(outcome, since).chat.go_on(Origin::Desktop);
+        assert_eq!(kind_of(refused), kind::NOTHING_TO_CONTINUE);
+    }
+}
+
+#[test]
+fn a_chat_is_named_by_the_message_that_waits() {
+    let mut rig = Rig::new(None);
+    assert_eq!(rig.chat.title(), None);
+    rig.send(1, "/model opus").unwrap();
+    rig.send_parts(2, vec![image("i")], false).unwrap();
+    assert_eq!(rig.chat.title().as_deref(), Some("Image"));
+    rig.chat.take_back(MessageId::from_u128(2)).unwrap();
+    assert_eq!(rig.chat.title(), None);
+    rig.send(3, "fix the\ntests").unwrap();
+    assert_eq!(rig.chat.content().title.as_deref(), Some("fix the"));
+}
+
+#[test]
+fn a_switch_that_failed_stays_one_until_a_process_begins() {
+    use ChatProblemKind::{FolderNotTrusted, NotSignedIn, StartFailed, SwitchFailed};
+    let mut rig = Rig::new(Some("s1"));
+    let fails = |rig: &mut Rig, kind| {
+        rig.chat.wake();
+        rig.settle();
+        let job = rig.jobs.pop().unwrap();
+        rig.chat
+            .start_failed(job.generation, ChatProblem::new(kind, ""));
+        rig.settle();
+    };
+    let problem = |rig: &Rig| rig.chat.problem().unwrap().clone();
+    fails(&mut rig, StartFailed);
+    assert_eq!(rig.chat.switch_failed(), "did not start");
+    rig.chat.go_on(Origin::Desktop).unwrap();
+    fails(&mut rig, NotSignedIn);
+    assert_eq!(problem(&rig).kind, SwitchFailed);
+    assert_eq!(problem(&rig).message, "not signed in");
+    rig.chat.go_on(Origin::Desktop).unwrap();
+    fails(&mut rig, FolderNotTrusted);
+    assert_eq!(
+        problem(&rig).kind,
+        FolderNotTrusted,
+        "someone can answer it"
+    );
+    rig.chat.trust(user()).unwrap();
+    rig.start();
+    rig.say(json!({"type": "ready"}));
+    rig.say(json!({"type": "signed_out"}));
+    assert_eq!(problem(&rig).kind, NotSignedIn);
+}
+
+#[test]
 fn a_chat_a_team_waits_for_is_stopped_by_a_restart_until_someone_sends() {
     let id = MessageId::from_u128(1);
     let turn = Some(("t1".to_owned(), Some(id)));
@@ -1698,6 +1816,7 @@ fn a_chat_that_gives_way_stops_and_reads_again_what_was_said_elsewhere() {
     };
     rig.chat.give_way(problem);
     rig.settle();
+    assert_eq!(rig.state(), (AgentState::Idle, None), "the other tells");
     assert_eq!(rig.ends, 1);
     rig.chat.ended(rig.chat.generation());
     let had = HashSet::from([MessageId::from_u128(1)]);
@@ -1773,6 +1892,32 @@ fn an_interrupt_stops_a_subagent_at_work_after_its_turn() {
     rig.told.clear();
     rig.say(json!({"type": "ready"}));
     assert_eq!(rig.given(), ["two"]);
+}
+
+/// Over ACP the Turn ends at once, and its subagents are told of again in the same breath.
+#[test]
+fn an_interrupt_holds_for_what_goes_on_after_its_turn() {
+    let interrupted = || {
+        let mut rig = Rig::running();
+        rig.send(1, "one").unwrap();
+        rig.begin(1);
+        let works = json!({"type": "subagent", "id": "s", "turn": "t1"});
+        rig.say(works.clone());
+        rig.chat.interrupt(user());
+        let ended = json!({"type": "ended", "turn": "t1", "outcome": "interrupted"});
+        rig.say(json!({"at_once": [ended, works]}));
+        assert_eq!(rig.state(), (AgentState::Working, None));
+        rig
+    };
+    let mut rig = interrupted();
+    rig.after(10);
+    assert_eq!(rig.ends, 1);
+
+    // What the Agent begins after that was not interrupted.
+    let mut rig = interrupted();
+    rig.say(json!({"type": "started", "turn": "t2"}));
+    rig.after(10);
+    assert_eq!(rig.ends, 0);
 }
 
 /// Someone stopped it, so it is no news that it is over.

@@ -10,6 +10,8 @@ pub(crate) struct ChatRow {
     /// Its process, which a Server that crashes leaves behind.
     pub(crate) process: Option<ProcessIdentity>,
     pub(crate) turn: TurnRow,
+    /// Why the last Turn failed, while nothing has gone on with it.
+    pub(crate) failure: Option<String>,
 }
 
 /// The Turn under way, and the message that began it.

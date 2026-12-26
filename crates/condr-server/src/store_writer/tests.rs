@@ -292,6 +292,7 @@ fn a_chats_rows_come_back_and_go_with_it() {
             started_at: 9,
         }),
         turn: Some(("t1".into(), Some(id(1)))),
+        failure: Some("the quota is used up".into()),
     };
     let chat = StoredChat {
         row: row.clone(),

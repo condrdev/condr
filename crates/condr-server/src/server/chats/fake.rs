@@ -135,6 +135,11 @@ impl Adapter for FakeAdapter {
     }
 
     fn receive(&mut self, line: Value, out: &mut Output) {
+        if let Some(lines) = line["at_once"].as_array() {
+            return lines
+                .iter()
+                .for_each(|line| self.receive(line.clone(), out));
+        }
         let text = |key: &str| line[key].as_str().unwrap_or_default().to_owned();
         let message = || line["message"].as_str().and_then(|id| id.parse().ok());
         let turn = || TurnId::new(text("turn"));

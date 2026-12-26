@@ -342,7 +342,6 @@ fn a_chat_with_no_message_closes_without_asking() {
                     zoomed_panes: Vec::new(),
                 })
                 .unwrap();
-            connection.put_event(agent(AgentState::Idle)).unwrap();
             cx.notify();
         })
     });
@@ -355,14 +354,20 @@ fn a_chat_with_no_message_closes_without_asking() {
         let asks = window.update(|window, cx| window.has_active_dialog(cx));
         (asks, calls(&sent).len())
     };
-    assert_eq!(close(window), (false, 1));
-    window.update(|_, cx| {
-        view.update(cx, |this, _| {
-            let connection = this.connection_mut(1).unwrap();
-            connection.put_event(agent(AgentState::Working)).unwrap();
+    // Nor does one that waits for its folder to be trusted.
+    for (state, asks) in [
+        (AgentState::Idle, false),
+        (AgentState::Blocked, false),
+        (AgentState::Working, true),
+    ] {
+        window.update(|_, cx| {
+            view.update(cx, |this, _| {
+                let connection = this.connection_mut(1).unwrap();
+                connection.put_event(agent(state)).unwrap();
+            });
         });
-    });
-    assert_eq!(close(window), (true, 0));
+        assert_eq!(close(window), (asks, usize::from(!asks)), "{state:?}");
+    }
 }
 
 #[test]

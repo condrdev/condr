@@ -257,6 +257,43 @@ fn a_conversation_goes_from_a_terminal_to_a_chat_and_back_and_loses_nothing() {
     }
 }
 
+/// It is the Member it was, and hears its Team as any Chat hears a sender.
+#[test]
+fn a_teams_message_reaches_a_member_that_became_a_chat() {
+    let server = Server::new();
+    let mut client = server.connect();
+    server.shell(&mut client);
+    let workspace = client.session().unwrap().workspaces()[0].id().as_u64();
+    let workspace = workspace.to_string();
+    let team = server.root.join("solo.json");
+    let role = json!({ "name": "lead", "agent": "claude", "prompt": "Lead.", "leader": true });
+    let solo = json!({ "name": "solo", "max_members": 1, "roles": [role] });
+    std::fs::write(&team, solo.to_string()).unwrap();
+    server.run(&["team", "set", "--file", team.to_str().unwrap()]);
+    let started = server.run(&["team", "start", "solo", "--workspace", &workspace]);
+    let pane = PaneId::from_u64(started["member"]["pane"].as_u64().unwrap());
+    idle(&mut client);
+    server.prompt(pane, "scenario short");
+
+    switch(&server, pane, true);
+    let send = ["team", "send", "leader", "scenario answer", "--workspace"];
+    server.run(&[&send[..], &[&workspace]].concat());
+    let mut view = View::open(&server, pane);
+    view.until("it has answered", |model| {
+        let last = model.turns().last();
+        model.turns().len() == 2 && last.unwrap().outcome == TurnOutcome::Completed
+    });
+    let turns = view.model.turns();
+    let sender = turns[1].sender.as_ref().unwrap();
+    assert_eq!(sender.origin, Origin::Server);
+    let said = conversation(&view.model);
+    let message = said.iter().find(|text| text.contains("scenario answer"));
+    assert!(
+        message.unwrap().starts_with("[team · from the user]"),
+        "{said:?}"
+    );
+}
+
 #[test]
 fn a_terminal_that_cannot_go_on_in_a_chat_is_left_alone() {
     with_each(|server| {

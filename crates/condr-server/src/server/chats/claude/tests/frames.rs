@@ -843,6 +843,10 @@ fn why_a_process_ended() {
     assert_eq!(gone.kind, ChatProblemKind::ConversationGone);
     let held = ended(&format!("Error: Session ID {SESSION} is already in use.\n"));
     assert_eq!(held.kind, ChatProblemKind::HeldElsewhere);
+    let old = ended("error: unknown option '--permission-prompt-tool'\n");
+    assert_eq!(old.kind, ChatProblemKind::TooOld);
+    assert_eq!(old.needed.as_deref(), Some("2.1.285"));
+    assert_eq!(old.found, None);
     let broken = ended("dyld: missing symbol\n");
     assert_eq!(broken.kind, ChatProblemKind::StartFailed);
     assert_eq!(broken.message, "dyld: missing symbol");

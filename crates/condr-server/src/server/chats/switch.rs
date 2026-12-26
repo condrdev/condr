@@ -578,7 +578,7 @@ impl RuntimeState {
         let session = Some(resume.session_id.clone());
         let parked = self.chats.parked.get(&pane);
         let parked = parked.filter(|parked| parked.has(resume.kind, session.as_deref()));
-        let title = parked.and_then(|parked| parked.chat.title().map(str::to_owned));
+        let title = parked.and_then(|parked| parked.chat.title());
         let content = ChatContent {
             session_id: session,
             title,

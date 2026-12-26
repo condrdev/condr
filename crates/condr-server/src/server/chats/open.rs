@@ -316,14 +316,17 @@ pub(in crate::server) fn resume_in_shell(
 }
 
 /// Waits for the Pane's shell to be at its prompt, and gives its terminal's instance. What it
-/// runs is waited for too when it `ends` soon, a prompt's own hook after a setup.
+/// runs is waited for too when it `ends` soon, a prompt's own hook after a setup, or may be
+/// its startup files'.
 fn idle_shell(state: &Mutex<RuntimeState>, pane: PaneId, ends: bool) -> Result<u64, Failure> {
     let deadline = Instant::now() + launch::SHELL_READY_TIMEOUT;
     loop {
         let (instance, probe) = state.lock().or_abort().running_shell(pane)?;
         match probe.readiness() {
             ShellReadiness::Ready(_) => return Ok(instance),
-            ShellReadiness::Busy if ends && Instant::now() < deadline => {
+            ShellReadiness::Busy
+                if (ends || probe.may_be_starting()) && Instant::now() < deadline =>
+            {
                 thread::sleep(PROMPT_POLL_INTERVAL);
             }
             ShellReadiness::Busy => return Err(busy("the Pane's shell runs something")),

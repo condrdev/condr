@@ -453,6 +453,30 @@ fn a_chat_takes_the_place_of_an_idle_shell_alone() {
     assert!(state.terminals.running(pane).is_none());
 }
 
+/// The first Pane of a new Workspace, whose shell has no integration to say that it is
+/// through with its startup files.
+#[test]
+fn a_chat_waits_for_what_a_new_shell_begins_with() {
+    let mut chats = Chats::new("chat-startup");
+    {
+        let mut state = chats.fixture.handle.state.lock().unwrap();
+        state.settings.shell_integration = false;
+    }
+    let pane = chats.shell();
+    let startup = TerminalCommand::Text("sleep 1\r".into());
+    chats
+        .client
+        .send_input(pane, vec![startup])
+        .unwrap()
+        .unwrap();
+    until(|| {
+        let state = chats.fixture.handle.state.lock().unwrap();
+        let (_, terminal) = state.terminals.running(pane).unwrap();
+        matches!(terminal.launch_probe().readiness(), ShellReadiness::Busy)
+    });
+    assert_eq!(chats.try_open(ChatPlace::InsteadOf(pane)).unwrap(), pane);
+}
+
 /// The CLI could give it again only by a second process on the conversation.
 #[test]
 fn an_image_the_process_told_is_not_asked_for_again() {
@@ -765,6 +789,38 @@ fn a_past_conversation_goes_on_in_a_terminal_in_its_own_folder() {
     let open = refused(&chats, pane, SESSION);
     assert!(open.is(kind::CONVERSATION_OPEN), "{open:?}");
     assert_eq!(open.details["pane"], chat.as_u64().to_string());
+}
+
+/// ADR 0115, "Compatibility": a Client from before Chats hears of the Agent as of one in a
+/// terminal, and nothing it did not ask for.
+#[test]
+fn a_client_that_knows_no_chat_stays_and_sees_its_agent() {
+    let mut chats = Chats::new("chat-old-client");
+    let old = chats.fixture.connect();
+    let bootstrap = old.bootstrap().unwrap();
+    let (session, sequence) = (bootstrap.session_id, bootstrap.sequence);
+    let mut old = old.into_stream();
+    old.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    subscribe(&mut old, session, sequence);
+    let pane = chats.open();
+    let id = chats.say(pane, "hello");
+    assert_eq!(chats.outcome(pane, id), TurnOutcome::Completed);
+    let mut states = Vec::new();
+    while states.last() != Some(&AgentState::Done) {
+        match read_server(&mut old) {
+            ServerMessage::Event {
+                event: SessionEvent::AgentChanged { pane_id, agent },
+                ..
+            } => {
+                assert_eq!(pane_id, pane);
+                states.extend(agent.map(|agent| agent.state));
+            }
+            ServerMessage::Reply(reply) => panic!("it asked for nothing: {reply:?}"),
+            _ => {}
+        }
+    }
+    states.dedup();
+    assert!(states.contains(&AgentState::Working), "{states:?}");
 }
 
 /// ADR 0082's delivery, through the Chat's own way in.

@@ -229,6 +229,20 @@ pub struct Turn {
     pub cut_by_restart: bool,
 }
 
+/// The last of `turns`, when it did not come to its end and Retry or Continue would take it
+/// further: a message in `entries` since does that by itself, a mode changed or a notice does
+/// not. Both are oldest first.
+pub fn goes_on<'a>(
+    mut turns: impl DoubleEndedIterator<Item = &'a Turn>,
+    entries: impl DoubleEndedIterator<Item = &'a Entry>,
+) -> Option<&'a Turn> {
+    let turn = turns.next_back()?;
+    let cut = matches!(turn.outcome, TurnOutcome::Failed | TurnOutcome::Lost);
+    // An Entry of another Turn came before.
+    let mut since = entries.rev().take_while(|entry| entry.turn.is_none());
+    (cut && !since.any(|entry| matches!(entry.content, EntryContent::User(_)))).then_some(turn)
+}
+
 /// Unknown values decode to `Unknown`, which is never shown as success.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]

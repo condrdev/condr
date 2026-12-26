@@ -245,12 +245,16 @@ impl Live {
             return true;
         }
         let problem = ChatProblem {
-            needed: Some(self.oldest.map(|part| part.to_string()).join(".")),
+            needed: Some(self.needed()),
             found: Some(found.to_owned()),
             ..ChatProblem::new(ChatProblemKind::TooOld, "")
         };
         self.set_problem(problem, out);
         false
+    }
+
+    fn needed(&self) -> String {
+        self.oldest.map(|part| part.to_string()).join(".")
     }
 
     fn ask_context(&mut self, out: &mut Output) {
@@ -841,6 +845,13 @@ impl Adapter for Live {
             return self.problem.take();
         }
         let said = stderr.trim();
+        // It has not come as far as saying its version.
+        if said.contains("unknown option") {
+            return Some(ChatProblem {
+                needed: Some(self.needed()),
+                ..ChatProblem::new(ChatProblemKind::TooOld, said)
+            });
+        }
         Some(ChatProblem::new(startup_problem("", said), said))
     }
 }

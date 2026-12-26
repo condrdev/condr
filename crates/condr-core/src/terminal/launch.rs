@@ -6,6 +6,8 @@ const ANNOUNCE_GRACE: Duration = Duration::from_secs(2);
 /// How long after its first prompt mark a line editor has to turn on bracketed paste,
 /// which it does once it reads; the person's own prompt hooks still run after the mark.
 const PASTE_GRACE: Duration = Duration::from_secs(1);
+/// How long what runs in a new shell may be its startup files' doing, where nothing says.
+const STARTUP_GRACE: Duration = Duration::from_secs(5);
 
 #[derive(Clone)]
 pub struct TerminalLaunchProbe {
@@ -87,6 +89,13 @@ impl TerminalLaunchProbe {
     fn announced(&self, notices: &TerminalNotices) -> bool {
         notices.shell_announced
             || (self.announces && self.prompt_reports_cwd && notices.first_prompt.is_some())
+    }
+
+    /// Whether what the shell runs may be its startup files' doing: one without Condr's
+    /// integration never says that it is through with them.
+    pub fn may_be_starting(&self) -> bool {
+        let told = self.commands_ended().2;
+        !told && self.started.elapsed() < STARTUP_GRACE
     }
 
     /// What the Pane's shell runs with `agent` in front of it, or without one; `None` when

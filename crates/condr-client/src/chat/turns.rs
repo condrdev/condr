@@ -4,7 +4,7 @@
 use super::ChatModel;
 use condr_core::chat::{
     Entry, EntryContent, EntryId, EntryStatus, Marker, MarkerKind, RequestContent, RequestKind,
-    RequestOutcome, RequestState, Sender, ToolDiff, Turn, TurnId, TurnOutcome,
+    RequestOutcome, RequestState, Sender, ToolDiff, Turn, TurnId, TurnOutcome, goes_on,
 };
 use condr_core::{GitChangeStatus, GitDiffStat};
 use std::collections::{HashMap, HashSet};
@@ -101,20 +101,9 @@ impl ChatModel {
         ByTurn { groups, children }
     }
 
-    /// The last Turn, when it did not come to its end and Retry or Continue would take it
-    /// further: a message since does that by itself, a mode changed or a notice does not.
+    /// The last Turn, when Retry or Continue would take it further.
     pub fn goes_on(&self) -> Option<&Turn> {
-        let turn = self.turns().last()?;
-        let cut = matches!(turn.outcome, TurnOutcome::Failed | TurnOutcome::Lost);
-        // Of another Turn, it came before.
-        let written_since = || {
-            self.entries()
-                .iter()
-                .rev()
-                .take_while(|entry| entry.turn.is_none())
-                .any(|entry| matches!(entry.content, EntryContent::User(_)))
-        };
-        (cut && !written_since()).then_some(turn)
+        goes_on(self.turns().iter(), self.entries().iter())
     }
 
     /// Whether a Request holds the Agent up until it is answered, as far as this build knows.

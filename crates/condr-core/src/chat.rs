@@ -12,7 +12,7 @@ mod update;
 pub use diff::{diff_stat, parse_unified_diff};
 pub use entry::{
     Entry, EntryContent, EntryId, EntryStatus, Marker, MarkerKind, TodoItem, TodoStatus, ToolCall,
-    ToolCategory, ToolDiff, Turn, TurnId, TurnOutcome,
+    ToolCategory, ToolDiff, Turn, TurnId, TurnOutcome, goes_on,
 };
 pub use message::{
     ChatImage, MessageId, MessagePart, Origin, QueuedMessage, Sender, SenderKind, UserMessage,

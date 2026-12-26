@@ -101,6 +101,8 @@ impl RuntimeState {
             .session
             .workspace_for_pane(pane_id)
             .map(|workspace| workspace.name());
+        let title = (self.terminals.title(pane_id).map(str::to_owned))
+            .or_else(|| self.chats.title(pane_id));
         let _ = pushes.queue.send(Push {
             to,
             title_loc_key: match alert {
@@ -109,11 +111,7 @@ impl RuntimeState {
                 AgentAlert::NeedsInput { .. } => "push_blocked",
             },
             title_loc_args: [agent.kind.label()],
-            body: push_body([
-                agent.detail.as_deref(),
-                workspace,
-                (self.terminals.title(pane_id)).or_else(|| self.chats.title(pane_id)),
-            ]),
+            body: push_body([agent.detail.as_deref(), workspace, title.as_deref()]),
             pane: pane_id.as_u64().to_string(),
             server_name: condr_host::device_name(),
         });

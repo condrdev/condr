@@ -110,6 +110,7 @@ impl Slot {
         ChatRow {
             process: self.identity,
             turn: self.chat.turn_row(),
+            failure: self.chat.failure_row(),
         }
     }
 }
@@ -162,7 +163,7 @@ impl Chats {
         self.slots.contains_key(&pane)
     }
 
-    pub(super) fn title(&self, pane: PaneId) -> Option<&str> {
+    pub(super) fn title(&self, pane: PaneId) -> Option<String> {
         self.chat(pane)?.title()
     }
 
@@ -480,6 +481,9 @@ impl RuntimeState {
             self.install_chat(pane, None);
             let team_waits = self.team_messages_wait(pane);
             self.with_slot(pane, |slot| {
+                if let Some(why) = row.failure {
+                    slot.chat.had_failed(why);
+                }
                 slot.chat.restore(row.turn, messages, answers, team_waits);
                 if let Some(process) = row.process {
                     slot.chat.left_behind();
