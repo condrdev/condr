@@ -234,7 +234,6 @@
         <item quantity="other">%1$d 个子 Agent</item>
     </plurals>
     <string name="request_newer">%1$s 发来的请求需要更新版本的 Condr</string>
-    <string name="request_unsupported">%1$s 发来一个 Condr 不认识的请求，已回答“不支持”</string>
     <string name="request_loading">正在载入完整内容</string>
     <string name="request_not_whole">完整内容没有载入</string>
     <string name="request_read">允许读取文件？</string>
@@ -258,12 +257,14 @@
     <string name="deny_reason">原因（可选）</string>
     <string name="fold_request">稍后回答</string>
     <string name="plan_comment">对计划提出意见</string>
-    <string name="rule_conversation">仅这段会话</string>
-    <string name="rule_folder">保存在这个文件夹，仅对你有效</string>
-    <string name="rule_shared_folder">保存在这个文件夹，和其他人共用</string>
-    <string name="rule_everywhere">对所有文件夹有效</string>
-    <string name="rule_in_terminal">在终端里也有效</string>
-    <string name="rule_not_in_terminal">在终端里无效</string>
+    <string name="rule_conversation_in_terminal">仅这段会话 · 在终端里也有效</string>
+    <string name="rule_conversation_not_in_terminal">仅这段会话 · 在终端里无效</string>
+    <string name="rule_folder_in_terminal">保存在这个文件夹，仅对你有效 · 在终端里也有效</string>
+    <string name="rule_folder_not_in_terminal">保存在这个文件夹，仅对你有效 · 在终端里无效</string>
+    <string name="rule_shared_folder_in_terminal">保存在这个文件夹，和其他人共用 · 在终端里也有效</string>
+    <string name="rule_shared_folder_not_in_terminal">保存在这个文件夹，和其他人共用 · 在终端里无效</string>
+    <string name="rule_everywhere_in_terminal">对所有文件夹有效 · 在终端里也有效</string>
+    <string name="rule_everywhere_not_in_terminal">对所有文件夹有效 · 在终端里无效</string>
     <string name="answered_withdrawn">已撤销</string>
     <string name="answered_approved">计划已批准</string>
     <string name="answered_approved_by">计划由 %1$s 批准</string>

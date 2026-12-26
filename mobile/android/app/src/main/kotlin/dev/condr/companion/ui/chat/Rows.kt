@@ -107,7 +107,7 @@ fun RowView(line: RowLine, chat: OpenChat, agent: String, actions: RowActions) {
     is ChatRowContent.Outcome -> OutcomeRow(content, chat)
     is ChatRowContent.Marker -> MarkerRow(markerText(content, agent, chat.offer))
     is ChatRowContent.Unsupported ->
-      Problem(stringResource(R.string.request_unsupported, agent), content.summary)
+      Problem(stringResource(R.string.request_newer, agent), content.summary)
     is ChatRowContent.Unknown ->
       Problem(stringResource(R.string.chat_unknown), content.summary, failed = false)
     is ChatRowContent.Answer -> {}

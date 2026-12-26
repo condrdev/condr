@@ -293,18 +293,16 @@ fun optionLabel(option: ChatOption, plan: Boolean): String? {
 /** Where a rule is kept, and whether a terminal follows it too. */
 @Composable
 fun ruleText(rule: ChatRule): String {
-  val reach =
-    stringResource(
-      when (rule.reach) {
-        ChatRuleReach.CONVERSATION -> R.string.rule_conversation
-        ChatRuleReach.FOLDER -> R.string.rule_folder
-        ChatRuleReach.SHARED_FOLDER -> R.string.rule_shared_folder
-        ChatRuleReach.EVERYWHERE -> R.string.rule_everywhere
-      },
-    )
-  val terminal =
-    stringResource(
-      if (rule.inTerminal) R.string.rule_in_terminal else R.string.rule_not_in_terminal,
-    )
-  return "$reach · $terminal"
+  val (inTerminal, notInTerminal) =
+    when (rule.reach) {
+      ChatRuleReach.CONVERSATION ->
+        R.string.rule_conversation_in_terminal to R.string.rule_conversation_not_in_terminal
+      ChatRuleReach.FOLDER ->
+        R.string.rule_folder_in_terminal to R.string.rule_folder_not_in_terminal
+      ChatRuleReach.SHARED_FOLDER ->
+        R.string.rule_shared_folder_in_terminal to R.string.rule_shared_folder_not_in_terminal
+      ChatRuleReach.EVERYWHERE ->
+        R.string.rule_everywhere_in_terminal to R.string.rule_everywhere_not_in_terminal
+    }
+  return stringResource(if (rule.inTerminal) inTerminal else notInTerminal)
 }

@@ -234,7 +234,6 @@
         <item quantity="other">%1$d 個子 Agent</item>
     </plurals>
     <string name="request_newer">%1$s 傳來的請求需要更新版本的 Condr</string>
-    <string name="request_unsupported">%1$s 傳來 Condr 無法辨識的請求，已回答「不支援」</string>
     <string name="request_loading">正在載入完整內容</string>
     <string name="request_not_whole">無法載入完整內容</string>
     <string name="request_read">允許讀取檔案？</string>
@@ -258,12 +257,14 @@
     <string name="deny_reason">原因（選填）</string>
     <string name="fold_request">稍後回答</string>
     <string name="plan_comment">對計畫提出意見</string>
-    <string name="rule_conversation">僅限這段對話</string>
-    <string name="rule_folder">儲存在這個資料夾，僅對你有效</string>
-    <string name="rule_shared_folder">儲存在這個資料夾，與其他人共用</string>
-    <string name="rule_everywhere">對所有資料夾有效</string>
-    <string name="rule_in_terminal">在終端機中也有效</string>
-    <string name="rule_not_in_terminal">在終端機中無效</string>
+    <string name="rule_conversation_in_terminal">僅限這段對話 · 在終端機中也有效</string>
+    <string name="rule_conversation_not_in_terminal">僅限這段對話 · 在終端機中無效</string>
+    <string name="rule_folder_in_terminal">儲存在這個資料夾，僅對你有效 · 在終端機中也有效</string>
+    <string name="rule_folder_not_in_terminal">儲存在這個資料夾，僅對你有效 · 在終端機中無效</string>
+    <string name="rule_shared_folder_in_terminal">儲存在這個資料夾，與其他人共用 · 在終端機中也有效</string>
+    <string name="rule_shared_folder_not_in_terminal">儲存在這個資料夾，與其他人共用 · 在終端機中無效</string>
+    <string name="rule_everywhere_in_terminal">對所有資料夾有效 · 在終端機中也有效</string>
+    <string name="rule_everywhere_not_in_terminal">對所有資料夾有效 · 在終端機中無效</string>
     <string name="answered_withdrawn">已撤銷</string>
     <string name="answered_approved">計畫已核准</string>
     <string name="answered_approved_by">計畫由 %1$s 核准</string>

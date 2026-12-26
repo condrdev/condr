@@ -259,7 +259,6 @@
         <item quantity="other">%1$d subagents</item>
     </plurals>
     <string name="request_newer">%1$s asked for something that needs a newer Condr</string>
-    <string name="request_unsupported">%1$s asked for something Condr does not know. It was answered “not supported”</string>
     <string name="request_loading">Loading the whole request</string>
     <string name="request_not_whole">The whole request could not be loaded</string>
     <string name="request_read">Allow reading a file?</string>
@@ -284,12 +283,14 @@
     <string name="deny_reason">Reason (optional)</string>
     <string name="fold_request">Answer later</string>
     <string name="plan_comment">Comment on the plan</string>
-    <string name="rule_conversation">This conversation only</string>
-    <string name="rule_folder">Kept in this folder, for you</string>
-    <string name="rule_shared_folder">Kept in this folder, shared with others</string>
-    <string name="rule_everywhere">Kept for every folder</string>
-    <string name="rule_in_terminal">in terminals too</string>
-    <string name="rule_not_in_terminal">not in terminals</string>
+    <string name="rule_conversation_in_terminal">This conversation only · in terminals too</string>
+    <string name="rule_conversation_not_in_terminal">This conversation only · not in terminals</string>
+    <string name="rule_folder_in_terminal">Kept in this folder, for you · in terminals too</string>
+    <string name="rule_folder_not_in_terminal">Kept in this folder, for you · not in terminals</string>
+    <string name="rule_shared_folder_in_terminal">Kept in this folder, shared with others · in terminals too</string>
+    <string name="rule_shared_folder_not_in_terminal">Kept in this folder, shared with others · not in terminals</string>
+    <string name="rule_everywhere_in_terminal">Kept for every folder · in terminals too</string>
+    <string name="rule_everywhere_not_in_terminal">Kept for every folder · not in terminals</string>
     <string name="answered_withdrawn">Withdrawn</string>
     <string name="answered_approved">Plan approved</string>
     <string name="answered_approved_by">Plan approved by %1$s</string>

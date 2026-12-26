@@ -188,8 +188,8 @@
     <string name="marker_mode_by">%2$sがモードを%1$sに変更</string>
     <string name="marker_effort">思考の深さを%1$sに変更</string>
     <string name="marker_effort_by">%2$sが思考の深さを%1$sに変更</string>
-    <string name="marker_trusted">このフォルダーを信頼しました</string>
-    <string name="marker_trusted_by">%1$sがこのフォルダーを信頼しました</string>
+    <string name="marker_trusted">このフォルダを信頼しました</string>
+    <string name="marker_trusted_by">%1$sがこのフォルダを信頼しました</string>
     <string name="marker_compacted">会話を圧縮しました</string>
     <string name="marker_interrupted">中断しました</string>
     <string name="marker_interrupted_by">%1$sが中断しました</string>
@@ -234,7 +234,6 @@
         <item quantity="other">サブAgent %1$d件</item>
     </plurals>
     <string name="request_newer">%1$sからのリクエストには新しいバージョンのCondrが必要です</string>
-    <string name="request_unsupported">%1$sからCondrが対応していないリクエストが届き、「非対応」と回答しました</string>
     <string name="request_loading">全体を読み込み中</string>
     <string name="request_not_whole">全体を読み込めませんでした</string>
     <string name="request_read">ファイルの読み取りを許可しますか？</string>
@@ -258,12 +257,14 @@
     <string name="deny_reason">理由（任意）</string>
     <string name="fold_request">あとで回答</string>
     <string name="plan_comment">プランにコメントする</string>
-    <string name="rule_conversation">この会話のみ</string>
-    <string name="rule_folder">このフォルダーに保存（自分のみ）</string>
-    <string name="rule_shared_folder">このフォルダーに保存（他の人と共有）</string>
-    <string name="rule_everywhere">すべてのフォルダーで有効</string>
-    <string name="rule_in_terminal">ターミナルでも有効</string>
-    <string name="rule_not_in_terminal">ターミナルでは無効</string>
+    <string name="rule_conversation_in_terminal">この会話のみ · ターミナルでも有効</string>
+    <string name="rule_conversation_not_in_terminal">この会話のみ · ターミナルでは無効</string>
+    <string name="rule_folder_in_terminal">このフォルダに保存（自分のみ） · ターミナルでも有効</string>
+    <string name="rule_folder_not_in_terminal">このフォルダに保存（自分のみ） · ターミナルでは無効</string>
+    <string name="rule_shared_folder_in_terminal">このフォルダに保存（他の人と共有） · ターミナルでも有効</string>
+    <string name="rule_shared_folder_not_in_terminal">このフォルダに保存（他の人と共有） · ターミナルでは無効</string>
+    <string name="rule_everywhere_in_terminal">すべてのフォルダで有効 · ターミナルでも有効</string>
+    <string name="rule_everywhere_not_in_terminal">すべてのフォルダで有効 · ターミナルでは無効</string>
     <string name="answered_withdrawn">取り下げられました</string>
     <string name="answered_approved">プランを承認しました</string>
     <string name="answered_approved_by">%1$sがプランを承認しました</string>
@@ -322,8 +323,8 @@
     <string name="queue_turn_failed">キューを一時停止中: ターンが失敗しました</string>
     <string name="queue_process_lost">キューを一時停止中: %1$sが終了しました</string>
     <string name="queue_server_restarted">キューを一時停止中: Condr Serverが再起動しました</string>
-    <string name="trust_title">このフォルダーを信頼しますか？</string>
-    <string name="trust_hooks">このフォルダーのHookとMCPサーバーは確認なしで実行されます。</string>
+    <string name="trust_title">このフォルダを信頼しますか？</string>
+    <string name="trust_hooks">このフォルダのHookとMCPサーバーは確認なしで実行されます。</string>
     <string name="trust_refuse">信頼しない</string>
     <string name="trust_accept">信頼する</string>
     <string name="not_installed">%1$sがインストールされていません</string>
