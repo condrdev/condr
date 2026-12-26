@@ -108,7 +108,8 @@ class Stores(
         DemoScene.SETTINGS -> router.tab = AppTab.SETTINGS
         DemoScene.ERROR ->
           alerts.report("Couldn't reach macmini: the connection closed while opening the Pane.")
-        DemoScene.TERMINAL -> router.agentsPath.add(DeviceRoute.Pane(macmini1))
+        DemoScene.TERMINAL,
+        DemoScene.DROPPED -> router.agentsPath.add(DeviceRoute.Pane(macmini1))
         DemoScene.TERMINAL_ERROR -> {
           router.agentsPath.add(DeviceRoute.Pane(macmini1))
           alerts.report(

@@ -238,7 +238,6 @@ fun DeviceScreen(address: String) {
   val stores = LocalStores.current
   val session = stores.session
   val router = stores.router
-  val context = LocalContext.current
   // Forgotten while this screen was up: the stack is about to drop it.
   val device = session.device(address) ?: return
   val path = router.path
@@ -315,7 +314,7 @@ fun DeviceScreen(address: String) {
     },
   ) { insets ->
     Box(Modifier.fillMaxSize().padding(insets)) {
-      when (val status = device.status) {
+      when (device.status) {
         is DeviceStatus.Connected ->
           if (reordering) WorkspaceOrder(address) else Workspaces(device, path)
         is DeviceStatus.Connecting,
@@ -332,31 +331,8 @@ fun DeviceScreen(address: String) {
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
           }
-        is DeviceStatus.Failed ->
-          Gone(
-            title = stringResource(R.string.cannot_reach, device.label),
-            description = status.reason,
-          ) {
-            Button(onClick = { session.resume() }) { Text(stringResource(R.string.try_again)) }
-            TextButton(
-              onClick = {
-                context
-                  .getSystemService(ClipboardManager::class.java)
-                  .setPrimaryClip(ClipData.newPlainText("Condr", status.reason))
-              },
-            ) {
-              Text(stringResource(R.string.copy_error))
-            }
-          }
-        is DeviceStatus.Revoked ->
-          Gone(
-            title = stringResource(R.string.unknown_here_title, device.label),
-            description = stringResource(R.string.unknown_here_text, device.label),
-          ) {
-            Button(onClick = { router.pairingAnother = true }) {
-              Text(stringResource(R.string.pair_again))
-            }
-          }
+        is DeviceStatus.Failed,
+        is DeviceStatus.Revoked -> Lost(device)
       }
     }
   }
@@ -463,6 +439,40 @@ private fun Workspaces(device: DeviceView, path: MutableList<DeviceRoute>) {
   }
 }
 
+/** A computer the phone gave up on, or that no longer knows it: why, and what to do. */
+@Composable
+fun Lost(device: DeviceView) {
+  val stores = LocalStores.current
+  val context = LocalContext.current
+  val status = device.status
+  if (status is DeviceStatus.Failed) {
+    Gone(
+      title = stringResource(R.string.cannot_reach, device.label),
+      description = status.reason,
+    ) {
+      Button(onClick = { stores.session.resume() }) { Text(stringResource(R.string.try_again)) }
+      TextButton(
+        onClick = {
+          context
+            .getSystemService(ClipboardManager::class.java)
+            .setPrimaryClip(ClipData.newPlainText("Condr", status.reason))
+        },
+      ) {
+        Text(stringResource(R.string.copy_error))
+      }
+    }
+  } else {
+    Gone(
+      title = stringResource(R.string.unknown_here_title, device.label),
+      description = stringResource(R.string.unknown_here_text, device.label),
+    ) {
+      Button(onClick = { stores.router.pairingAnother = true }) {
+        Text(stringResource(R.string.pair_again))
+      }
+    }
+  }
+}
+
 /** The head of a computer it can't reach: the score's fallen bars over what went wrong. */
 @Composable
 private fun Gone(title: String, description: String, actions: @Composable () -> Unit) {
@@ -476,6 +486,7 @@ private fun Gone(title: String, description: String, actions: @Composable () -> 
     Text(
       title,
       style = MaterialTheme.typography.headlineSmall,
+      color = MaterialTheme.colorScheme.onSurface,
       fontWeight = FontWeight.Bold,
       textAlign = TextAlign.Center,
     )

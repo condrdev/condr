@@ -8,7 +8,7 @@ nonisolated enum DemoScene: String {
     case welcome, pair, scan, name, connecting, paired
     case agents
     case lock, devices, device, offline, settings, empty, banner, error, computer
-    case terminal, question, codex, shell
+    case terminal, dropped, question, codex, shell
     case terminalError = "terminal-error"
     case crowd, many
     case crowdDevice = "crowd-device"
@@ -209,7 +209,9 @@ nonisolated enum DemoWorld {
                 "claude", .blocked, "Bash: pnpm prisma migrate dev --name passkeys")
             workspaces[jpdev] = list
         }
-        _ = devices
+        if scene == .dropped {
+            devices[0].status = .failed(reason: "No answer from macmini. Is Condr running there?")
+        }
         return (devices, workspaces)
     }
 }

@@ -77,6 +77,10 @@ final class ScenesUITests: XCTestCase {
         assertLandmark("offline") { $0.buttons["Try Again"] }
     }
 
+    @MainActor func testATerminalThePhoneGaveUpOnOffersARetry() {
+        assertLandmark("dropped") { $0.buttons["Try Again"] }
+    }
+
     @MainActor func testTheLockAsksToUnlock() {
         assertLandmark("lock") { $0.staticTexts["Condr is locked"] }
     }

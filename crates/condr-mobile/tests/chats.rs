@@ -308,7 +308,6 @@ fn reconnecting_keeps_what_is_there_and_brings_what_was_missed_once() {
         Err(MobileError::Connection(_))
     ));
 
-    app.companion.resume();
     let connection = device.accept();
     let mut watch = opened(&connection, Some(at(4)));
     // What came meanwhile, in two parts, of which the first is not all.
@@ -396,18 +395,10 @@ fn a_message_cut_off_from_its_answer_goes_again_as_the_same_once_caught_up() {
     let ChatCall::SendChatMessage(first, _unanswered) = connection.call() else {
         panic!("only the message is sent");
     };
-    // The next connection ends as well, before anything came over it.
+    // The phone connects again by itself; the next connection ends as well, before anything
+    // came over it.
     connection.cut();
-    app.until("the end of the connection", |app| !app.is_connected());
-    app.companion.resume();
     device.accept().cut();
-    app.until("the end of the next", |app| {
-        matches!(
-            app.companion.devices()[0].status,
-            DeviceStatus::Failed { .. }
-        )
-    });
-    app.companion.resume();
     let connection = device.accept();
     let mut watch = opened(&connection, Some(at(4)));
     assert!(matches!(connection.next(), Said::Looking(_)));

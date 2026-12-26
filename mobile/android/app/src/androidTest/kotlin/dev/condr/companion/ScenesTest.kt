@@ -123,6 +123,14 @@ class ScenesTest {
   }
 
   @Test
+  fun aTerminalThePhoneGaveUpOnSaysWhy() {
+    open("dropped").use {
+      shows("Can't reach macmini")
+      shows("Try again")
+    }
+  }
+
+  @Test
   fun terminalShowsThePaneAndItsKeys() {
     open("terminal").use {
       shows("Implement statistics page")
