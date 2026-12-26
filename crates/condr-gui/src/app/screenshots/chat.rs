@@ -600,6 +600,12 @@ fn unknown() -> Sample {
         tool.exit_code = Some(0)
     });
     run.ended_at = run.at.map(|at| at + 3_400);
+    // Steps that share a row, which says that one of them failed.
+    sample.tool(ToolCategory::Read, "crates/xtask/src/main.rs", |_| {});
+    sample
+        .tool(ToolCategory::Read, "crates/xtask/licences.md", |_| {})
+        .status = EntryStatus::Failed;
+    sample.answer("The licences are up to date.");
     sample
 }
 
@@ -870,6 +876,13 @@ pub(super) fn chats(
     ] {
         let mut sample = begun(false);
         problem(&mut sample, kind, message);
+        if kind == ChatProblemKind::HeldElsewhere {
+            queued(
+                &mut sample,
+                &[("Commit once the tests pass.", DESKTOP)],
+                None,
+            );
+        }
         stage.show(cx, &sample);
         stage.shot(cx, name);
         if kind == ChatProblemKind::HeldElsewhere {
@@ -887,6 +900,21 @@ pub(super) fn chats(
     sample.turns.remove(0);
     stage.show(cx, &sample);
     stage.shot(cx, "49e-chat-earlier-dropped");
+    sample.state.history = ChatHistory::Unreadable("line 214 is no JSON".into());
+    stage.show(cx, &sample);
+    stage.shot(cx, "49g-chat-record-unreadable");
+    sample.state.history = ChatHistory::Whole;
+    // The Server behind the window has no such Chat, and says so when the page is asked for.
+    sample.earlier = true;
+    stage.show(cx, &sample);
+    let pane = stage.pane;
+    wait(cx, "the earlier page is refused", |app| {
+        let chat = view.read(app).chat_view(1, pane);
+        chat.is_some_and(|chat| chat.read(app).earlier_failed.is_some())
+    });
+    settle(cx, window);
+    stage.shot(cx, "49h-chat-earlier-failed");
+    stage.light(cx, "49h-chat-earlier-failed-light");
 
     // The composer: what `/` and `@` list, its menus, and what is written with an image and
     // a file.

@@ -84,7 +84,7 @@ pub(in crate::app) struct ChatView {
     /// The first Entry here when an earlier page was asked for.
     loading: Option<i64>,
     /// Why the earlier page did not come, until it is asked for again.
-    pub(super) earlier_failed: Option<SharedString>,
+    pub(in crate::app) earlier_failed: Option<SharedString>,
     pub(super) sending: Vec<Sending>,
     /// The Requests answered here, until the Server says so.
     pub(super) answering: HashSet<EntryId>,

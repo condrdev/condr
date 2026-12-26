@@ -346,7 +346,7 @@ fn an_earlier_page_that_does_not_come_says_why_and_is_asked_for_once() {
         draw(window);
         match &asked(&received)[..] {
             [] => None,
-            [ChatRequest::GetChatEntries(page)] => Some(page.clone()),
+            [ChatRequest::GetChatEntries(page)] => Some(*page),
             other => panic!("one page, not {other:?}"),
         }
     };

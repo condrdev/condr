@@ -377,7 +377,7 @@ fn a_question_that_holds_nothing_up_leaves_the_switch_open() {
         request.blocking = blocking;
         let update = Answer::WatchChat {
             id: watch.0,
-            request: watch.1.clone(),
+            request: watch.1,
             outcome: Ok(sample.update()),
         };
         // As `ClientIo` hands it on, which draws nothing by itself.

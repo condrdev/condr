@@ -76,7 +76,7 @@ impl ChatView {
             .paused
             .filter(|_| !queue.messages.is_empty())
             .map(|reason| self.render_paused(reason, cx));
-        let messages: Vec<AnyElement> = queue
+        let messages: Vec<Div> = queue
             .messages
             .iter()
             .map(|message| self.render_queued(message, cx))
@@ -87,8 +87,8 @@ impl ChatView {
                 .opacity(0.6)
                 .child(Icon::new(Glyph::CornerDownRight).size_3p5().flex_none())
                 .child(one_line(text))
-                .into_any_element()
         });
+        let rows = paused.into_iter().chain(messages).chain(sending);
         Some(
             v_flex()
                 .id("chat-queue")
@@ -107,16 +107,17 @@ impl ChatView {
                 })
                 .bg(theme.muted.opacity(0.5))
                 .text_size(rems(0.8125))
-                .children(paused)
-                .children(messages)
-                .children(sending)
+                .children(
+                    rows.enumerate()
+                        .map(|(ix, row)| row.when(ix > 0, |row| row.border_t_1())),
+                )
                 .into_any_element(),
         )
     }
 
     /// Why the queue does not go on, and Continue, unless the last Turn has its own or the
     /// problem above has the way on.
-    fn render_paused(&self, reason: PauseReason, cx: &mut Context<Self>) -> AnyElement {
+    fn render_paused(&self, reason: PauseReason, cx: &mut Context<Self>) -> Div {
         let text = match reason {
             PauseReason::Interrupted => t!("chat.queue.paused.interrupted"),
             PauseReason::TurnFailed => t!("chat.queue.paused.turn_failed"),
@@ -145,10 +146,9 @@ impl ChatView {
                         })),
                 )
             })
-            .into_any_element()
     }
 
-    fn render_queued(&self, message: &QueuedMessage, cx: &mut Context<Self>) -> AnyElement {
+    fn render_queued(&self, message: &QueuedMessage, cx: &mut Context<Self>) -> Div {
         let id = message.id;
         let sender = (!message.sender.is_user_in_app()).then(|| sender_name(&message.sender));
         let steers =
@@ -212,7 +212,6 @@ impl ChatView {
                     }),
                 ),
             )
-            .into_any_element()
     }
 }
 
@@ -224,7 +223,6 @@ fn queue_row(cx: &App) -> Div {
         .min_h(rems(2.))
         .px_2p5()
         .gap_2()
-        .border_b_1()
         .border_color(cx.theme().border)
 }
 
