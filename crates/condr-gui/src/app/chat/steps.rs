@@ -111,7 +111,7 @@ impl ChatView {
             .gap_2()
             .text_size(rems(0.8125))
             .text_color(theme.muted_foreground)
-            .child(self.step_icon(entry, line.icon, waits, cx))
+            .child(self.step_icon(entry.status, line.icon, waits, cx))
             .child(div().flex_none().child(line.verb))
             .when(!line.target.is_empty(), |this| {
                 this.child(if line.path {
@@ -179,7 +179,7 @@ impl ChatView {
         })
     }
 
-    fn step_icon(&self, entry: &Entry, icon: Glyph, waits: bool, cx: &App) -> AnyElement {
+    fn step_icon(&self, status: EntryStatus, icon: Glyph, waits: bool, cx: &App) -> AnyElement {
         let theme = cx.theme();
         if waits {
             return Icon::new(Glyph::CircleAlert)
@@ -188,7 +188,7 @@ impl ChatView {
                 .text_color(theme.danger)
                 .into_any_element();
         }
-        let icon = match entry.status {
+        let icon = match status {
             EntryStatus::Running => return spinner(theme.warning).size_3p5().into_any_element(),
             EntryStatus::Completed | EntryStatus::Failed => icon,
             EntryStatus::Interrupted => Glyph::Square,
@@ -198,26 +198,35 @@ impl ChatView {
         Icon::new(icon).size_3p5().flex_none().into_any_element()
     }
 
-    /// `Thought, read 2 files, searched once`.
+    /// `Thought · Read 2 files · Searched once`, and how many of them failed.
     fn group_line(&self, entries: &[Entry], cx: &App) -> Div {
-        let running = entries
+        let waits = entries.iter().any(|entry| self.waits(entry));
+        let failed = entries
             .iter()
-            .any(|entry| entry.status == EntryStatus::Running);
+            .filter(|entry| entry.status == EntryStatus::Failed)
+            .count();
+        let icon = step_text(&entries[0]).icon;
         let theme = cx.theme();
         h_flex()
             .min_w_0()
             .gap_2()
             .text_size(rems(0.8125))
             .text_color(theme.muted_foreground)
-            .child(if running {
-                spinner(theme.warning).size_3p5().into_any_element()
-            } else {
-                Icon::new(step_text(&entries[0]).icon)
-                    .size_3p5()
-                    .flex_none()
-                    .into_any_element()
-            })
+            .child(self.step_icon(group_status(entries), icon, waits, cx))
             .child(div().min_w_0().truncate().child(group_text(entries)))
+            .when(failed > 0, |this| {
+                this.child(
+                    div()
+                        .debug_selector(|| "chat-group-failed".into())
+                        .flex_none()
+                        .text_color(theme.danger)
+                        .child(if failed == 1 {
+                            t!("chat.group.failed.one", count = 1)
+                        } else {
+                            t!("chat.group.failed.other", count = failed)
+                        }),
+                )
+            })
     }
 
     /// Each step of a shared row on a line of its own, a thought in full.
@@ -526,6 +535,19 @@ fn step_text(entry: &Entry) -> StepLine {
     }
 }
 
+/// What the icon of a shared row says: what most wants a look among its steps. A failed one
+/// is counted beside it, since the Agent went on.
+fn group_status(entries: &[Entry]) -> EntryStatus {
+    [
+        EntryStatus::Running,
+        EntryStatus::Unknown,
+        EntryStatus::Interrupted,
+    ]
+    .into_iter()
+    .find(|status| entries.iter().any(|entry| entry.status == *status))
+    .unwrap_or(EntryStatus::Completed)
+}
+
 /// What the steps of a shared row were, each sort once, in the order they came.
 fn group_text(entries: &[Entry]) -> String {
     #[derive(PartialEq)]
@@ -563,17 +585,7 @@ fn group_text(entries: &[Entry]) -> String {
         (Sort::Fetch, 1) => t!("chat.group.fetch.one", count = 1),
         (Sort::Fetch, count) => t!("chat.group.fetch.other", count = count),
     });
-    let joined = texts
-        .reduce(|first, next| {
-            Cow::Owned(t!("chat.group.join", first = first, next = next).into_owned())
-        })
-        .unwrap_or_default();
-    // Each part is written to follow another; the first begins the line.
-    let mut letters = joined.chars();
-    letters
-        .next()
-        .map(|first| first.to_uppercase().chain(letters).collect())
-        .unwrap_or_default()
+    texts.collect::<Vec<_>>().join(" · ")
 }
 
 /// `2 / 5`.
@@ -659,7 +671,7 @@ fn without_escapes(text: &str) -> Cow<'_, str> {
 #[cfg(test)]
 mod tests {
     // Not `super::*`: GPUI's own `test` attribute would shadow the standard one.
-    use super::{group_text, without_escapes};
+    use super::{group_status, group_text, without_escapes};
     use condr_core::chat::{Entry, EntryContent, EntryId, EntryStatus, ToolCall, ToolCategory};
 
     fn entry(content: EntryContent) -> Entry {
@@ -703,8 +715,24 @@ mod tests {
                 tool(ToolCategory::Read),
                 tool(ToolCategory::Search),
             ]),
-            "Thought, read 2 files, searched once"
+            "Thought · Read 2 files · Searched once"
         );
+    }
+
+    #[test]
+    fn a_shared_row_says_of_its_steps_what_most_wants_a_look() {
+        let steps = |statuses: &[EntryStatus]| -> Vec<Entry> {
+            let step = |status: &EntryStatus| Entry {
+                status: *status,
+                ..tool(ToolCategory::Read)
+            };
+            statuses.iter().map(step).collect()
+        };
+        use EntryStatus::{Completed, Failed, Interrupted, Running, Unknown};
+        assert_eq!(group_status(&steps(&[Completed, Failed])), Completed);
+        assert_eq!(group_status(&steps(&[Completed, Interrupted])), Interrupted);
+        assert_eq!(group_status(&steps(&[Interrupted, Unknown])), Unknown);
+        assert_eq!(group_status(&steps(&[Unknown, Running])), Running);
     }
 
     #[test]

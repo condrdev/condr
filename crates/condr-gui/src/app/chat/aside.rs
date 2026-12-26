@@ -16,9 +16,15 @@ use rust_i18n::t;
 
 /// The narrowest Pane with the card.
 const WIDE: Pixels = px(1040.);
-const CARD_WIDTH: Pixels = px(250.);
+/// In rems, since it holds text.
+const CARD_WIDTH: f32 = 15.625;
+/// From the card to the Pane's edge.
+const INSET: Pixels = px(16.);
+
 /// What the conversation leaves free at the right for the card.
-pub(super) const MARGIN: Pixels = px(286.);
+pub(super) fn margin(window: &Window) -> Pixels {
+    window.rem_size() * CARD_WIDTH + INSET + px(20.)
+}
 
 impl ChatView {
     /// Whether the card is there: the Pane is wide and there is something to put in it.
@@ -47,8 +53,8 @@ impl ChatView {
                 .occlude()
                 .absolute()
                 .top(px(14.))
-                .right(px(16.))
-                .w(CARD_WIDTH)
+                .right(INSET)
+                .w(rems(CARD_WIDTH))
                 .max_h(relative(0.6))
                 .border_1()
                 .border_color(theme.border)
@@ -138,7 +144,7 @@ impl ChatView {
 
 fn tag_list(list: AnyElement) -> impl IntoElement {
     div()
-        .w(CARD_WIDTH)
+        .w(rems(CARD_WIDTH))
         .max_h(rems(20.))
         .child(list)
         .overflow_y_scrollbar()

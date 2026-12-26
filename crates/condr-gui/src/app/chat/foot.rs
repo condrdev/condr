@@ -39,11 +39,12 @@ impl ChatView {
             .min_w_0()
             .when_some(problem, |this, problem| {
                 this.child(div().w_full().pb_2().child(problem))
-            });
+            })
+            .children(self.render_tags())
+            .children(self.render_queue(cx));
         if !self.can_write() {
             return column;
         }
-        let queue = self.render_queue(cx);
         let written = match self.render_questions(window, cx) {
             Some(form) => form,
             None => {
@@ -56,13 +57,10 @@ impl ChatView {
                     .into_any_element()
             }
         };
-        column
-            .children(self.render_tags())
-            .children(queue)
-            .child(written)
+        column.child(written)
     }
 
-    /// The messages that wait, front first, on top of the composer.
+    /// The messages that wait, front first, on top of the composer or in its place.
     fn render_queue(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let queue = self.model.queue();
         let sending: Vec<(MessageId, String)> = self
@@ -99,9 +97,14 @@ impl ChatView {
                 .max_h(rems(QUEUE_MAX_HEIGHT))
                 .overflow_y_scroll()
                 .border_1()
-                .border_b_0()
                 .border_color(theme.border)
-                .rounded_t(px(9.))
+                .map(|this| {
+                    if self.can_write() {
+                        this.border_b_0().rounded_t(px(9.))
+                    } else {
+                        this.rounded(px(9.))
+                    }
+                })
                 .bg(theme.muted.opacity(0.5))
                 .text_size(rems(0.8125))
                 .children(paused)
@@ -111,7 +114,8 @@ impl ChatView {
         )
     }
 
-    /// Why the queue does not go on, and Continue, unless the last Turn has its own.
+    /// Why the queue does not go on, and Continue, unless the last Turn has its own or the
+    /// problem above has the way on.
     fn render_paused(&self, reason: PauseReason, cx: &mut Context<Self>) -> AnyElement {
         let text = match reason {
             PauseReason::Interrupted => t!("chat.queue.paused.interrupted"),
@@ -128,7 +132,7 @@ impl ChatView {
             .debug_selector(|| "chat-queue-paused".into())
             .child(Icon::new(Glyph::Pause).size_3p5().flex_none())
             .child(one_line(text.into_owned()))
-            .when(!self.turn_goes_on(), |this| {
+            .when(self.can_write() && !self.turn_goes_on(), |this| {
                 this.child(
                     Button::new("chat-queue-continue")
                         .debug_selector(|| "chat-queue-continue".into())

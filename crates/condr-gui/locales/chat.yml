@@ -309,53 +309,59 @@ chat:
       ja: サブAgent
   group:
     thought:
-      en: thought
+      en: Thought
       zh-CN: 思考
       zh-TW: 思考
       ja: 思考
     todo:
-      en: updated the to-dos
+      en: Updated the to-dos
       zh-CN: 更新待办
       zh-TW: 更新待辦
       ja: To-doを更新
     read:
       one:
-        en: "read %{count} file"
+        en: "Read %{count} file"
         zh-CN: "读取 %{count} 个文件"
         zh-TW: "讀取 %{count} 個檔案"
         ja: "%{count}個のファイルを読み取り"
       other:
-        en: "read %{count} files"
+        en: "Read %{count} files"
         zh-CN: "读取 %{count} 个文件"
         zh-TW: "讀取 %{count} 個檔案"
         ja: "%{count}個のファイルを読み取り"
     search:
       one:
-        en: searched once
+        en: Searched once
         zh-CN: 搜索 1 次
         zh-TW: 搜尋 1 次
         ja: 1回検索
       other:
-        en: "searched %{count} times"
+        en: "Searched %{count} times"
         zh-CN: "搜索 %{count} 次"
         zh-TW: "搜尋 %{count} 次"
         ja: "%{count}回検索"
     fetch:
       one:
-        en: "fetched %{count} page"
+        en: "Fetched %{count} page"
         zh-CN: "获取 %{count} 个网页"
         zh-TW: "擷取 %{count} 個網頁"
         ja: "%{count}件のページを取得"
       other:
-        en: "fetched %{count} pages"
+        en: "Fetched %{count} pages"
         zh-CN: "获取 %{count} 个网页"
         zh-TW: "擷取 %{count} 個網頁"
         ja: "%{count}件のページを取得"
-    join:
-      en: "%{first}, %{next}"
-      zh-CN: "%{first}，%{next}"
-      zh-TW: "%{first}，%{next}"
-      ja: "%{first}、%{next}"
+    failed:
+      one:
+        en: "%{count} failed"
+        zh-CN: "%{count} 步失败"
+        zh-TW: "%{count} 步失敗"
+        ja: "%{count}件失敗"
+      other:
+        en: "%{count} failed"
+        zh-CN: "%{count} 步失败"
+        zh-TW: "%{count} 步失敗"
+        ja: "%{count}件失敗"
   request:
     newer:
       en: "%{agent} asked for something that needs a newer Condr"
@@ -470,35 +476,49 @@ chat:
       ja: 常に拒否
   rule:
     conversation:
-      en: This conversation only
-      zh-CN: 仅这段会话
-      zh-TW: 僅限這段對話
-      ja: この会話のみ
+      in_terminal:
+        en: This conversation only · in terminals too
+        zh-CN: 仅这段会话 · 在终端里也有效
+        zh-TW: 僅限這段對話 · 在終端機中也有效
+        ja: この会話のみ · ターミナルでも有効
+      not_in_terminal:
+        en: This conversation only · not in terminals
+        zh-CN: 仅这段会话 · 在终端里无效
+        zh-TW: 僅限這段對話 · 在終端機中無效
+        ja: この会話のみ · ターミナルでは無効
     folder:
-      en: Kept in this folder, for you
-      zh-CN: 保存在这个文件夹，仅对你有效
-      zh-TW: 儲存在這個資料夾，僅對你有效
-      ja: このフォルダーに保存（自分のみ）
+      in_terminal:
+        en: Kept in this folder, for you · in terminals too
+        zh-CN: 保存在这个文件夹，仅对你有效 · 在终端里也有效
+        zh-TW: 儲存在這個資料夾，僅對你有效 · 在終端機中也有效
+        ja: このフォルダーに保存（自分のみ） · ターミナルでも有効
+      not_in_terminal:
+        en: Kept in this folder, for you · not in terminals
+        zh-CN: 保存在这个文件夹，仅对你有效 · 在终端里无效
+        zh-TW: 儲存在這個資料夾，僅對你有效 · 在終端機中無效
+        ja: このフォルダーに保存（自分のみ） · ターミナルでは無効
     shared_folder:
-      en: Kept in this folder, shared with others
-      zh-CN: 保存在这个文件夹，和其他人共用
-      zh-TW: 儲存在這個資料夾，與其他人共用
-      ja: このフォルダーに保存（他の人と共有）
+      in_terminal:
+        en: Kept in this folder, shared with others · in terminals too
+        zh-CN: 保存在这个文件夹，和其他人共用 · 在终端里也有效
+        zh-TW: 儲存在這個資料夾，與其他人共用 · 在終端機中也有效
+        ja: このフォルダーに保存（他の人と共有） · ターミナルでも有効
+      not_in_terminal:
+        en: Kept in this folder, shared with others · not in terminals
+        zh-CN: 保存在这个文件夹，和其他人共用 · 在终端里无效
+        zh-TW: 儲存在這個資料夾，與其他人共用 · 在終端機中無效
+        ja: このフォルダーに保存（他の人と共有） · ターミナルでは無効
     everywhere:
-      en: Kept for every folder
-      zh-CN: 对所有文件夹有效
-      zh-TW: 對所有資料夾有效
-      ja: すべてのフォルダーで有効
-    in_terminal:
-      en: in terminals too
-      zh-CN: 在终端里也有效
-      zh-TW: 在終端機中也有效
-      ja: ターミナルでも有効
-    not_in_terminal:
-      en: not in terminals
-      zh-CN: 在终端里无效
-      zh-TW: 在終端機中無效
-      ja: ターミナルでは無効
+      in_terminal:
+        en: Kept for every folder · in terminals too
+        zh-CN: 对所有文件夹有效 · 在终端里也有效
+        zh-TW: 對所有資料夾有效 · 在終端機中也有效
+        ja: すべてのフォルダーで有効 · ターミナルでも有効
+      not_in_terminal:
+        en: Kept for every folder · not in terminals
+        zh-CN: 对所有文件夹有效 · 在终端里无效
+        zh-TW: 對所有資料夾有效 · 在終端機中無效
+        ja: すべてのフォルダーで有効 · ターミナルでは無効
   answered:
     withdrawn:
       en: Withdrawn

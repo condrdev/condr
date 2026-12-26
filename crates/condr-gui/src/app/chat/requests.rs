@@ -443,16 +443,15 @@ fn always_row(button: Button, rule: Option<&AllowRule>, cx: &App) -> Div {
         .gap_y_1()
         .child(button)
         .when_some(rule, |this, rule| {
-            let reach = match rule.reach {
-                RuleReach::Conversation => t!("chat.rule.conversation"),
-                RuleReach::Folder => t!("chat.rule.folder"),
-                RuleReach::SharedFolder => t!("chat.rule.shared_folder"),
-                RuleReach::Everywhere => t!("chat.rule.everywhere"),
-            };
-            let terminal = if rule.in_terminal {
-                t!("chat.rule.in_terminal")
-            } else {
-                t!("chat.rule.not_in_terminal")
+            let kept = match (rule.reach, rule.in_terminal) {
+                (RuleReach::Conversation, true) => t!("chat.rule.conversation.in_terminal"),
+                (RuleReach::Conversation, false) => t!("chat.rule.conversation.not_in_terminal"),
+                (RuleReach::Folder, true) => t!("chat.rule.folder.in_terminal"),
+                (RuleReach::Folder, false) => t!("chat.rule.folder.not_in_terminal"),
+                (RuleReach::SharedFolder, true) => t!("chat.rule.shared_folder.in_terminal"),
+                (RuleReach::SharedFolder, false) => t!("chat.rule.shared_folder.not_in_terminal"),
+                (RuleReach::Everywhere, true) => t!("chat.rule.everywhere.in_terminal"),
+                (RuleReach::Everywhere, false) => t!("chat.rule.everywhere.not_in_terminal"),
             };
             this.child(
                 v_flex()
@@ -463,11 +462,7 @@ fn always_row(button: Button, rule: Option<&AllowRule>, cx: &App) -> Div {
                             .font_family(theme.mono_font_family.clone())
                             .child(rule.text.clone()),
                     )
-                    .child(
-                        div()
-                            .text_color(theme.muted_foreground)
-                            .child(format!("{reach} · {terminal}")),
-                    ),
+                    .child(div().text_color(theme.muted_foreground).child(kept)),
             )
         })
 }

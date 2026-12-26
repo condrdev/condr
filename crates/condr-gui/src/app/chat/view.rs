@@ -624,7 +624,7 @@ impl ChatView {
     fn aside_margin(&self, window: &Window) -> Option<Pixels> {
         self.has_aside().then(|| {
             // Centred as without it; it only moves left as far as the card needs.
-            super::aside::MARGIN.max((self.width - window.rem_size() * COLUMN) / 2.)
+            super::aside::margin(window).max((self.width - window.rem_size() * COLUMN) / 2.)
         })
     }
 

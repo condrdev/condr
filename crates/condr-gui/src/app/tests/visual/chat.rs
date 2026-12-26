@@ -14,9 +14,11 @@ use crate::app::window_view::WindowScope;
 use condr_core::ChatContent;
 use condr_core::GitChangeStatus;
 use condr_core::chat::{
-    ChatHistory, ChatPosition, ChatUpdate, EntryChange, EntryContent, EntryId, EntryStatus,
-    MAX_PASTED_TEXT_BYTES, MessagePart, Question, QuestionFormat, RequestAnswer, RequestKind,
-    ToolCategory, ToolDiff, TurnOutcome, diff_stat, parse_unified_diff,
+    ChatHistory, ChatPhase, ChatPosition, ChatProblem, ChatProblemKind, ChatUpdate, EntryChange,
+    EntryContent, EntryId, EntryStatus, MAX_PASTED_TEXT_BYTES, MessageId, MessagePart, Origin,
+    PauseReason, Question, QuestionFormat, QueuedMessage, RequestAnswer, RequestKind, Sender,
+    SenderKind, TodoItem, TodoStatus, ToolCategory, ToolDiff, TurnOutcome, diff_stat,
+    parse_unified_diff,
 };
 use condr_core::protocol::{
     Answer, Call, ChatAnswer, ChatRequest, ChatRequestPart, ChatRequestPartQuery, Failure, Request,
@@ -352,6 +354,101 @@ fn an_empty_chat_says_where_it_is() {
         assert!(shows(window, "chat-empty"));
         assert_eq!(shows(window, "chat-folder"), says, "{directory:?}");
     }
+}
+
+/// ADR 0115, "Nothing unknown passes silently": a shared row does not pass a step that failed for one that
+/// went well.
+#[test]
+fn a_shared_row_says_that_a_step_in_it_failed() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let pane = workspace_with_a_pane(window, &view);
+    let mut sample = Sample::new();
+    sample.turn(TurnOutcome::Running, 5);
+    sample.tool(ToolCategory::Read, "a.rs", |_| {});
+    sample.tool(ToolCategory::Read, "b.rs", |_| {});
+    show(window, &view, pane, &sample);
+    assert!(!shows(window, "chat-group-failed"));
+    sample.entries[0].status = EntryStatus::Failed;
+    show(window, &view, pane, &sample);
+    assert!(shows(window, "chat-group-failed"));
+}
+
+/// ADR 0115, "One way in": where nothing can be sent, what waits is still there to take back.
+#[test]
+fn the_queue_stays_in_sight_where_nothing_can_be_written() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let pane = workspace_with_a_pane(window, &view);
+    let received = capture_outgoing(window, &view);
+    for kind in [
+        ChatProblemKind::HeldElsewhere,
+        ChatProblemKind::ConversationGone,
+        ChatProblemKind::SwitchFailed,
+    ] {
+        let mut sample = Sample::new();
+        sample.turn(TurnOutcome::Interrupted, 5);
+        sample.user("Look");
+        sample.queue.paused = Some(PauseReason::Interrupted);
+        sample.queue.messages = vec![QueuedMessage {
+            id: MessageId::from_u128(9),
+            sender: Sender {
+                kind: SenderKind::User,
+                name: None,
+                origin: Origin::Desktop,
+            },
+            parts: text("and then"),
+            cut: false,
+            queued_at: 0,
+            command: false,
+        }];
+        sample.state.phase = ChatPhase::Problem(ChatProblem::new(kind, ""));
+        show(window, &view, pane, &sample);
+        assert!(!shows(window, "chat-composer"));
+        assert!(!shows(window, "chat-queue-continue"));
+        let _ = asked(&received);
+        click(window, "chat-take-back");
+        assert!(
+            matches!(&asked(&received)[..], [ChatRequest::TakeBackChatMessage(_)]),
+            "{kind:?}"
+        );
+    }
+}
+
+/// The card of to-dos grows with the interface font, and the conversation keeps clear of it.
+#[test]
+fn the_conversation_keeps_clear_of_the_card_at_any_font_size() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let pane = workspace_with_a_pane(window, &view);
+    let mut sample = Sample::new();
+    sample.turn(TurnOutcome::Running, 5);
+    sample.user("Look");
+    sample.state.todo = vec![TodoItem {
+        text: "Look again".into(),
+        status: TodoStatus::Pending,
+    }];
+    window.simulate_resize(size(px(1800.), px(900.)));
+    show(window, &view, pane, &sample);
+    let mut widths = Vec::new();
+    for font_size in [16., 26.] {
+        window.update(|window, cx| {
+            gpui_kit::component::Theme::global_mut(cx).font_size = px(font_size);
+            window.refresh();
+        });
+        assert!(shows(window, "chat-aside"));
+        let card = window.debug_bounds("chat-aside").unwrap();
+        let composer = window.debug_bounds("chat-composer").unwrap();
+        assert!(composer.right() < card.left(), "{composer:?} {card:?}");
+        widths.push(card.size.width);
+    }
+    assert!(widths[1] > widths[0]);
 }
 
 /// A record that cannot be read says why, in the words of who could not.
