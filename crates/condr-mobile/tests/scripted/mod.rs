@@ -7,8 +7,8 @@ use condr_client::{
 use condr_core::protocol::{
     BootstrapBatch, BootstrapHeader, BootstrapRecord, ChatCall, ClientHandshake, ClientMessage,
     LayoutCall, PaneAgentSnapshot, ReplySink, Request, RuntimeEpoch, ServerId, ServerMessage,
-    ServerSettings, SessionId, StreamTarget, Welcome, Written, encode_bootstrap_record,
-    read_message, write_message,
+    ServerSettings, SessionEvent, SessionId, StreamTarget, Welcome, Written,
+    encode_bootstrap_record, read_message, write_message,
 };
 use condr_core::{
     AgentKind, AgentSnapshot, AgentState, ChatContent, PaneContent, PaneId, Session, WorkspaceId,
@@ -61,6 +61,7 @@ pub struct Device {
 /// One connection of the phone's, from its Welcome on.
 pub struct Connection {
     said: mpsc::Receiver<Said>,
+    subscribed: mpsc::Receiver<()>,
     writer: Arc<Writer>,
     socket: TcpStream,
     bootstrap: Vec<ServerMessage>,
@@ -213,6 +214,7 @@ impl Device {
 impl Connection {
     fn start(stream: NoiseStream, socket: TcpStream, bootstrap: Vec<ServerMessage>) -> Self {
         let (says, said) = mpsc::channel();
+        let (subscribes, subscribed) = mpsc::channel();
         let mut reader = stream.try_clone().unwrap();
         let writer = Arc::new(Writer(Mutex::new(stream)));
         let answers = Arc::clone(&writer);
@@ -232,6 +234,7 @@ impl Connection {
                             session_id,
                             sequence: 0,
                         });
+                        let _ = subscribes.send(());
                         continue;
                     }
                     ClientMessage::Call(call) => {
@@ -260,6 +263,7 @@ impl Connection {
         });
         Self {
             said,
+            subscribed,
             writer,
             socket,
             bootstrap,
@@ -291,6 +295,19 @@ impl Connection {
         for message in self.bootstrap.clone() {
             self.writer.send(message);
         }
+    }
+
+    /// The Session's `sequence`th change since the Bootstrap, once the phone follows them.
+    pub fn event(&self, sequence: u64, event: SessionEvent) {
+        if sequence == 1 {
+            self.subscribed.recv_timeout(PATIENCE).unwrap();
+        }
+        self.writer.send(ServerMessage::Event {
+            server_id: SERVER,
+            session_id: SESSION,
+            sequence,
+            event,
+        });
     }
 
     /// The path is gone, as when a phone goes to the background.

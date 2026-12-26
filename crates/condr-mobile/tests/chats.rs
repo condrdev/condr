@@ -10,9 +10,9 @@ use condr_core::chat::{
 use condr_core::protocol::{
     AgentSwitchProgress, ChatCall, ChatPage, ChatPlace, ChatRequestPart, ChatWatch, Conversations,
     Failure, LayoutApplied, LayoutCall, LayoutCommand, LayoutResult, PastConversation,
-    StreamTarget, Watch, encode_chat_request, kind,
+    SessionEvent, StreamTarget, Watch, encode_chat_request, kind,
 };
-use condr_core::{AgentKind, ChatInterface, PaneId};
+use condr_core::{AgentKind, AgentSnapshot, AgentState, ChatInterface, PaneId};
 use condr_mobile::{
     Change, Chat, ChatAnswer, ChatEarlier, ChatImage, ChatNow, ChatPart, ChatRequest,
     ChatRowContent, ChatSent, Companion, DeviceStatus, Event, Listener, MobileError, NewWorkspace,
@@ -649,6 +649,43 @@ fn images_and_files_go_over_the_stream_connection() {
     // Where the Device has it, in the Device's own spelling.
     let path = path.replace('\\', "/");
     assert!(path.ends_with("/code/.condr/drops/boom.log"), "{path}");
+}
+
+/// Whether or not the Chat is open: the lists name it, too.
+#[test]
+fn a_chat_is_called_by_its_title_now_or_else_by_its_agent() {
+    let device = Device::with_chats();
+    let (mut app, connection) = App::start(&device);
+    let title = |app: &App| {
+        let workspaces = app.companion.workspaces(app.address.clone());
+        workspaces[0].panes[0].title.clone().unwrap()
+    };
+    assert_eq!(title(&app), "Fix the build");
+    let pane_id = device.chat;
+    let titled = |title: Option<&str>| SessionEvent::TerminalTitleChanged {
+        pane_id,
+        title: title.map(str::to_owned),
+    };
+    connection.event(1, titled(Some("Fix the tests")));
+    app.until("the new title", |app| title(app) == "Fix the tests");
+    connection.event(2, titled(None));
+    app.until("no title", |app| title(app) == "Codex");
+    let agent = AgentSnapshot {
+        session_id: None,
+        kind: AgentKind::Claude,
+        state: AgentState::Idle,
+        detail: None,
+    };
+    connection.event(
+        3,
+        SessionEvent::AgentChanged {
+            pane_id,
+            agent: Some(agent),
+        },
+    );
+    app.until("another Agent", |app| {
+        title(app) == AgentKind::Claude.label()
+    });
 }
 
 #[test]

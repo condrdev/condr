@@ -670,7 +670,10 @@ impl Companion {
                             id: pane_id.as_u64(),
                             title: match chat {
                                 Some(chat) => {
-                                    let label = || chat.agent.label().to_owned();
+                                    // An empty Chat can go to another Agent.
+                                    let agent = model.agents().get(&pane_id);
+                                    let kind = agent.map_or(chat.agent, |agent| agent.kind);
+                                    let label = || kind.label().to_owned();
                                     Some(chat.title.clone().unwrap_or_else(label))
                                 }
                                 None => model.pane_title(pane_id),

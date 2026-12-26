@@ -16,8 +16,9 @@ use condr_core::protocol::{
     SessionId, TaskUpdate, TerminalFrameBatch, WorkspaceGitSnapshot,
 };
 use condr_core::{
-    AgentDisplayState, AgentSnapshot, AgentState, PaneId, Session, SessionSnapshot, Task, TaskId,
-    TerminalHyperlinkBudget, TerminalProgress, TerminalViewFrame, Workspace, WorkspaceId,
+    AgentDisplayState, AgentSnapshot, AgentState, ChatContent, PaneContent, PaneId, Session,
+    SessionSnapshot, Task, TaskId, TerminalHyperlinkBudget, TerminalProgress, TerminalViewFrame,
+    Workspace, WorkspaceId,
 };
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
@@ -366,6 +367,17 @@ impl SessionModel {
             self.running_commands.insert(pane_id);
         } else {
             self.running_commands.remove(&pane_id);
+        }
+    }
+
+    /// A Chat's title comes as a terminal's does, and the Session names it too (ADR 0115).
+    fn apply_chat_title(&mut self, pane_id: PaneId, title: Option<String>) {
+        let Some(session) = &mut self.session else {
+            return;
+        };
+        let chat = session.pane(pane_id).and_then(|pane| pane.chat());
+        if let Some(chat) = chat.cloned() {
+            session.set_pane_content(pane_id, PaneContent::Chat(ChatContent { title, ..chat }));
         }
     }
 

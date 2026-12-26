@@ -106,6 +106,7 @@ impl SessionModel {
                 AppliedEvent::Exited { pane_id }
             }
             SessionEvent::TerminalTitleChanged { pane_id, title } => {
+                self.apply_chat_title(pane_id, title.clone());
                 match title {
                     Some(title) => self.terminal_titles.insert(pane_id, title),
                     None => self.terminal_titles.remove(&pane_id),
