@@ -170,6 +170,70 @@ final class ChatUITests: XCTestCase {
         becomes(text, "value CONTAINS %@", "no longer flickers")
     }
 
+    @MainActor private func hold(_ words: String, _ item: String, in app: XCUIApplication) {
+        let message = said(words, in: app)
+        XCTAssertTrue(message.waitForExistence(timeout: 15))
+        message.press(forDuration: 1)
+        let item = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", item)).firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 5))
+        if item.isEnabled { tap(item) }
+    }
+
+    /// A Request gives the composer its place while a message is edited. What the Agent left
+    /// running is asked about before the message goes.
+    @MainActor func testAMessageIsEditedAndSentInItsPlace() {
+        let app = launch("asks")
+        hold("Do the first", "Edit", in: app)
+        let field = app.descendants(matching: .any)["message"]
+        becomes(field, "value CONTAINS %@", "Do the first")
+        XCTAssertFalse(app.buttons["allow"].exists)
+        tap(app.buttons["cancelEdit"])
+        XCTAssertTrue(app.buttons["allow"].waitForExistence(timeout: 5), "as if nothing happened")
+
+        hold("Do the first", "Edit", in: app)
+        becomes(field, "hasKeyboardFocus == true")
+        field.typeText(" Now.")
+        tap(app.buttons["send"])
+        XCTAssertTrue(app.staticTexts["Send the edited message?"].waitForExistence(timeout: 5))
+        becomes(field, "value CONTAINS %@", "a test while you are at it. Now.")
+        tap(
+            app.buttons.matching(NSPredicate(format: "label == 'Send' AND identifier != 'send'"))
+                .firstMatch)
+        XCTAssertTrue(said("nothing was sent", in: app).waitForExistence(timeout: 5))
+        XCTAssertTrue(said("Now.", in: app).exists)
+        XCTAssertFalse(said("The old content now stays", in: app).exists, "what came after is gone")
+        XCTAssertFalse(app.buttons["cancelEdit"].exists)
+    }
+
+    @MainActor func testAnEditedMessageThatWaitsIsEditedAgain() {
+        let app = launch("paused")
+        tap(app.buttons.matching(identifier: "takeBack").firstMatch)
+        XCTAssertTrue(app.buttons["cancelEdit"].waitForExistence(timeout: 5))
+        becomes(
+            app.descendants(matching: .any)["message"], "value == %@", "Show a placeholder instead")
+    }
+
+    /// An Agent cannot go back past what it shortened, but another Chat can begin there.
+    @MainActor func testAMessageFromBeforeACompactionIsNotEdited() {
+        let app = launch("marks")
+        app.descendants(matching: .any)["conversation"].swipeDown()
+        hold("The Preview Pane flickers", "Edit", in: app)
+        let edit = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Edit'")).firstMatch
+        XCTAssertFalse(edit.isEnabled)
+        XCTAssertTrue(
+            app.descendants(matching: .any).matching(
+                NSPredicate(format: "label CONTAINS 'Fork it instead'")
+            ).firstMatch.exists)
+    }
+
+    @MainActor func testAnAnswerIsForked() {
+        let app = launch("editing")
+        XCTAssertTrue(app.buttons["cancelEdit"].waitForExistence(timeout: 15))
+        app.buttons["cancelEdit"].tap()
+        hold("no longer flickers", "Fork from Here", in: app)
+        XCTAssertTrue(app.staticTexts["Pair a computer first."].waitForExistence(timeout: 5))
+    }
+
     /// `/` lists the commands, and Condr's own opens what it chooses.
     @MainActor func testACommandIsChosenFromTheList() {
         let app = launch("done")

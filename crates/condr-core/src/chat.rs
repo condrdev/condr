@@ -2,6 +2,7 @@
 //! messages sent to it, and how a watch of it moves. No agent CLI is named here: an adapter
 //! in the Server turns each one's protocol into these, and every Client reads only these.
 
+mod back;
 mod diff;
 mod entry;
 mod message;
@@ -9,10 +10,12 @@ mod request;
 mod state;
 mod update;
 
+pub use crate::session::{TurnId, Until};
+pub use back::{Editing, editing, last_compaction};
 pub use diff::{diff_stat, parse_unified_diff};
 pub use entry::{
     Entry, EntryContent, EntryId, EntryStatus, Marker, MarkerKind, TodoItem, TodoStatus, ToolCall,
-    ToolCategory, ToolDiff, Turn, TurnId, TurnOutcome, goes_on,
+    ToolCategory, ToolDiff, Turn, TurnOutcome, goes_on,
 };
 pub use message::{
     ChatImage, MessageId, MessagePart, Origin, QueuedMessage, Sender, SenderKind, UserMessage,

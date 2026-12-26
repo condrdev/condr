@@ -1,6 +1,6 @@
 ---
 title: Chats
-description: Using an Agent through a conversation interface instead of its terminal, answering its requests, queuing messages, continuing in the terminal and back, and past conversations
+description: Using an Agent through a conversation interface instead of its terminal, answering its requests, queuing and editing messages, forking a conversation, continuing in the terminal and back, and past conversations
 ---
 
 A Chat shows an Agent as a conversation instead of a terminal: messages, answers, commands with their output, and diffs, drawn by Condr. It starts the same official CLI through the structured protocol that CLI provides, so the conversation loop, tools, sign-in, models and conversation history stay with the CLI. The terminal remains the default, and a conversation can move from one to the other.
@@ -61,6 +61,23 @@ A waiting Agent is Blocked and appears in **Needs you**, with a notification, li
 - **Images and attachments**: paste, drop or add them with **+**. An image can be up to 16 MiB. Any other file is passed to the Agent as a path; on a remote Device it is first uploaded to `.condr/drops/`, as in a [file drop](/docs/using/terminal/#file-drop).
 
 Model, effort and mode are below the text field; the model's menu has a slider for the effort, which `←` and `→` move too. A new Chat follows the CLI's own settings, and a change applies to that Chat alone. The ring shows how much of the context is used; click it for the numbers and **Compact**.
+
+### Editing a message
+
+Hover over a message and click **Edit** to change it and send it again. Its text and images move to the text field, and everything from that message on is dimmed. `Esc` or **✕** cancels and brings back the draft that was there. `Esc` twice in an empty text field edits the last message; while the Agent works, the first `Esc` interrupts it.
+
+Nothing changes until the edited message is sent. The Agent is then interrupted if it is working, and the conversation continues from the point before the original message; what followed is removed and cannot be brought back. To keep both versions, fork the conversation first.
+
+- **Files are not restored.** Changes the Agent made after that message stay; the text field says so when there are any. Use Git to undo them.
+- **Queued messages** stay and are sent after the edited one.
+- **Running commands**: when the Agent left commands running after its turn, Condr lists them and asks before ending them.
+- **Not editable**: commands such as `/compact`, and messages sent into a turn that was already running. In Claude Code, messages from before the last compaction cannot be edited either, but the conversation can be forked there.
+
+### Forking a conversation
+
+**Fork from here**, beside **Copy** under the last answer of a turn, opens a new Chat that begins with the conversation up to and including that answer. The original is not changed and can continue to work. The new Chat opens in a Tab of the same Workspace and works in the same folder; no worktree is created.
+
+Editing and forking are available for Claude Code and Codex.
 
 ## Continuing in a terminal or a Chat
 

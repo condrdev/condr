@@ -2,7 +2,7 @@
 //! store keeps it.
 
 use condr_core::ProcessIdentity;
-use condr_core::chat::{EntryId, MessageId, MessagePart, Sender};
+use condr_core::chat::{EntryId, MessageId, MessagePart, Sender, Until};
 
 /// A Chat's own row.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -25,6 +25,17 @@ pub(crate) struct MessageRow {
     pub(crate) sender: Sender,
     /// `None` once it is delivered.
     pub(crate) parts: Option<Vec<MessagePart>>,
+    /// Until then too.
+    pub(crate) replaces: Option<Replaces>,
+}
+
+/// The message whose place another takes.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Replaces {
+    pub(crate) entry: EntryId,
+    /// What stays of the conversation, whose `next` that message began; `None` where nothing
+    /// does.
+    pub(crate) until: Option<Until>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

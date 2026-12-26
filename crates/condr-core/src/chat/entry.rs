@@ -1,44 +1,15 @@
 //! A Chat's Entries, and the Turns they belong to.
 
-use super::{ChatImage, MessageId, RequestContent, Sender, UserMessage};
+use super::{ChatImage, MessageId, RequestContent, Sender, TurnId, UserMessage};
+use crate::session::text_id;
 use crate::{DiffHunk, GitChangeStatus, GitDiffStat};
 use serde::Serialize;
-
-macro_rules! text_id {
-    ($(#[$doc:meta])* $name:ident) => {
-        $(#[$doc])*
-        #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-        pub struct $name(String);
-
-        impl $name {
-            pub fn new(id: impl Into<String>) -> Self {
-                Self(id.into())
-            }
-
-            pub fn as_str(&self) -> &str {
-                &self.0
-            }
-        }
-
-        impl std::fmt::Display for $name {
-            fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                formatter.write_str(&self.0)
-            }
-        }
-    };
-}
 
 text_id!(
     /// An Entry's id: the CLI's own for that item where it has one, else its adapter's, so an
     /// Entry read again from the record keeps it. A Request is answered by its Entry's id.
     EntryId
 );
-text_id!(
-    /// A Turn's id: the CLI's own, else the id of the message that began it, else its
-    /// adapter's.
-    TurnId
-);
-
 /// One item of a Chat. `summary` says it in a line of plain text, which is all a Client that
 /// does not know the content's kind can show.
 #[derive(Clone, Debug, PartialEq)]

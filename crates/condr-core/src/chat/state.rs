@@ -1,7 +1,7 @@
 //! What a Chat is now, apart from its Entries.
 
 use super::{EntryId, QueuedMessage, TodoItem, TurnId};
-use crate::PaneId;
+use crate::{ChatProtocol, ChatSpec, PaneId};
 use serde::Serialize;
 
 /// The part that changes often.
@@ -181,6 +181,28 @@ pub struct ChatAbilities {
     pub compact: bool,
     /// The conversation can go on in a terminal.
     pub hand_over: bool,
+    /// It can go back to before a message, which is then sent anew.
+    pub edit: bool,
+    /// One from before the conversation was compacted too.
+    pub edit_compacted: bool,
+    /// Another conversation can branch off from it.
+    pub fork: bool,
+}
+
+impl ChatAbilities {
+    /// What `chat` can do whatever its CLI says; its adapter adds the rest.
+    pub const fn of(chat: &ChatSpec) -> Self {
+        let goes_back = !matches!(chat.protocol, ChatProtocol::Acp(_));
+        Self {
+            steer: false,
+            compact: false,
+            hand_over: chat.hands_over,
+            edit: goes_back,
+            // Claude Code reads only what follows the last compaction when it starts again.
+            edit_compacted: matches!(chat.protocol, ChatProtocol::AppServer),
+            fork: goes_back,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

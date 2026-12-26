@@ -631,6 +631,7 @@ fn encode_queue(queue: &ChatQueue) -> super::ChatQueue {
                 cut: message.cut,
                 queued_at: message.queued_at,
                 command: message.command,
+                replaces: message.replaces.as_ref().map(ToString::to_string),
             })
             .collect(),
         paused: encode_paused(queue.paused),
@@ -658,6 +659,7 @@ fn decode_queue(queue: super::ChatQueue) -> WireResult<ChatQueue> {
                 cut: message.cut,
                 queued_at: message.queued_at,
                 command: message.command,
+                replaces: message.replaces.map(EntryId::new),
             })
         })?,
         paused: decode_paused(queue.paused)?,
@@ -685,6 +687,9 @@ fn encode_offer(offer: &ChatOffer) -> super::ChatOffer {
         steer: offer.abilities.steer,
         compact: offer.abilities.compact,
         hand_over: offer.abilities.hand_over,
+        edit: offer.abilities.edit,
+        edit_compacted: offer.abilities.edit_compacted,
+        fork: offer.abilities.fork,
         modes: offer.modes.iter().map(encode_choice).collect(),
         models: offer
             .models
@@ -715,6 +720,9 @@ fn decode_offer(offer: super::ChatOffer) -> WireResult<ChatOffer> {
             steer: offer.steer,
             compact: offer.compact,
             hand_over: offer.hand_over,
+            edit: offer.edit,
+            edit_compacted: offer.edit_compacted,
+            fork: offer.fork,
         },
         modes: every(offer.modes, "modes", decode_choice)?,
         models: every(offer.models, "models", |model| {
@@ -905,6 +913,20 @@ payload!(domain::ChatOpened => ChatOpened,
     },
 );
 
+payload!(domain::ChatFork => ChatFork,
+    |fork| ChatFork {
+        pane_id: fork.pane.as_u64(),
+        turn: fork.turn.as_ref().map(ToString::to_string),
+        caller: fork.by.pane.map(PaneId::as_u64),
+        origin: encode_origin(fork.by.origin),
+    },
+    |fork| Self {
+        pane: pane(fork.pane_id),
+        turn: fork.turn.map(TurnId::new),
+        by: caller(fork.caller, fork.origin)?,
+    },
+);
+
 payload!(domain::ConversationOpen => ConversationOpen,
     |open| ConversationOpen {
         agent: AgentKind::from(open.agent) as i32,
@@ -1036,12 +1058,16 @@ payload!(domain::ChatSend => ChatSend,
         steer: send.steer,
         caller: send.by.pane.map(PaneId::as_u64),
         origin: encode_origin(send.by.origin),
+        replaces: send.replaces.as_ref().map(ToString::to_string),
+        end_others: send.end_others,
     },
     |send| Self {
         pane: pane(send.pane_id),
         id: message_id(send.id)?,
         parts: every(send.parts, "message parts", decode_part)?,
         steer: send.steer,
+        replaces: send.replaces.map(EntryId::new),
+        end_others: send.end_others,
         by: caller(send.caller, send.origin)?,
     },
 );
@@ -1588,6 +1614,7 @@ mod tests {
                     cut: true,
                     queued_at: 5,
                     command: true,
+                    replaces: Some(EntryId::new("entry-2")),
                 }],
                 paused: Some(PauseReason::ServerRestarted),
             }),
@@ -1596,6 +1623,9 @@ mod tests {
                     steer: true,
                     compact: false,
                     hand_over: false,
+                    edit: true,
+                    edit_compacted: false,
+                    fork: true,
                 },
                 modes: vec![ChatChoice {
                     id: "plan".into(),
@@ -1765,6 +1795,13 @@ mod tests {
             id: MessageId::from_u128(9),
             parts: parts(),
             steer: true,
+            replaces: Some(EntryId::new("entry-2")),
+            end_others: true,
+            by,
+        });
+        round_trip(domain::ChatFork {
+            pane,
+            turn: Some(TurnId::new("turn-1")),
             by,
         });
         round_trip(domain::ChatMessageRef {
@@ -1854,6 +1891,8 @@ mod tests {
             steer: false,
             caller: None,
             origin: ChatOrigin::Cli as i32,
+            replaces: None,
+            end_others: false,
         };
         assert_eq!(domain::ChatSend::from_wire(send), Err(WireError::Unknown));
         let mut wire = encode_entry(&entries()[0]);

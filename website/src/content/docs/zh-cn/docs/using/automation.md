@@ -86,7 +86,7 @@ condr agent requests reviewer                                  # 查看其等待
 condr agent answer reviewer <请求 id> --allow
 ```
 
-Agent 工作期间发出的消息会排队。消息、回答与中断无论来自用户、脚本还是其他 Agent，效果相同，对话中会注明发送者。
+Agent 工作期间发出的消息会排队。消息、回答与中断无论来自用户、脚本还是其他 Agent，效果相同，对话中会注明发送者。`agent prompt --replace` 可[编辑](/zh-cn/docs/using/chats/#编辑消息)以前的消息，`agent fork` 可从同一段会话打开另一个对话。
 
 ### 独立 Worktree
 

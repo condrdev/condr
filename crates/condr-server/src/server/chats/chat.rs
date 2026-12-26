@@ -3,6 +3,7 @@
 //! takes one thing that happened and leaves what is to be done in `effects`, so the rules
 //! are tested without either.
 
+mod back;
 mod queue;
 
 use super::adapter::{
@@ -10,8 +11,9 @@ use super::adapter::{
 };
 use super::entries::marker_summary;
 use super::requests;
-use super::stored::{MessageRow, MessageState, TurnRow};
+use super::stored::{MessageRow, MessageState, Replaces, TurnRow};
 use super::talk::{Actors, Talk, merge, message_entry};
+pub(super) use back::fork_title;
 use condr_core::chat::{
     CLEAR_COMMAND, ChatHistory, ChatImage, ChatPhase, ChatProblem, ChatProblemKind, ChatState,
     EFFORT_COMMAND, Entry, EntryContent, EntryId, EntryStatus, MODEL_COMMAND, Marker, MarkerKind,
@@ -20,7 +22,7 @@ use condr_core::chat::{
     summary_line,
 };
 use condr_core::protocol::{ChatSent, ChatWaited, Failure, encode_chat_request, kind};
-use condr_core::{AgentKind, AgentSnapshot, AgentState, ChatContent};
+use condr_core::{AgentKind, AgentSnapshot, AgentState, ChatContent, ForkPoint};
 use queue::{Images, Place, Queue, Queued};
 use std::collections::{HashSet, VecDeque};
 use std::ffi::OsStr;
@@ -208,6 +210,8 @@ pub(super) struct Chat {
     taken: VecDeque<MessageId>,
     /// The conversation that goes on with the next process; none before the first message.
     session: Option<String>,
+    /// What it begins as, until the CLI has it.
+    fork_of: Option<ForkPoint>,
     /// The CLI's, else the first message's opening.
     title: Option<String>,
     mode: Changed,
@@ -222,6 +226,10 @@ pub(super) struct Chat {
     /// Why earlier messages cannot be shown.
     unreadable: Option<String>,
     process: Process,
+    /// The message whose place in the conversation the process starts at, until that goes.
+    at_place_of: Option<MessageId>,
+    /// That message never arrived, so the process has to go from there.
+    goes_from_place: bool,
     generation: u64,
     problem: Option<ChatProblem>,
     /// Its conversation came from a terminal, and no process has gone on with it yet.
@@ -280,15 +288,18 @@ impl Chat {
             actors: Actors::default(),
             taken: VecDeque::new(),
             session: content.session_id.clone(),
+            fork_of: content.fork_of.clone(),
             title: content.title.clone(),
             mode: changed(&content.mode),
             model: changed(&content.model),
             effort: changed(&content.effort),
             unsent_settings: Settings::default(),
-            loaded: content.session_id.is_none(),
+            loaded: content.session_id.is_none() && content.fork_of.is_none(),
             loading: None,
             unreadable: None,
             process: Process::None,
+            at_place_of: None,
+            goes_from_place: false,
             // Unlike that of any Chat before it in the Pane, whose threads may still come back.
             generation: now.clock,
             problem: None,
@@ -350,6 +361,7 @@ impl Chat {
                 position: row.position,
                 written: true,
                 restored: true,
+                replaces: row.replaces,
                 ..Queued::new(id, row.sender, parts, command, row.queued_at)
             };
             match row.state {
@@ -485,7 +497,7 @@ impl Chat {
 
     /// No message was sent yet.
     pub(super) fn is_empty(&self) -> bool {
-        self.session.is_none()
+        self.recorded_in().is_none()
             && self.queued() == 0
             && self.sent.is_empty()
             && self.caught.is_empty()
@@ -520,6 +532,7 @@ impl Chat {
             mode,
             model,
             effort,
+            fork_of: self.fork_of.clone(),
         }
     }
 
@@ -571,7 +584,8 @@ impl Chat {
             }
             return (AgentState::Blocked, Some(detail));
         }
-        if self.is_working() {
+        // Or is about to be, once its process is where the next message goes.
+        if self.is_working() || self.has_process() && self.queue.is_due() {
             return (AgentState::Working, None);
         }
         match &self.failure {
@@ -619,9 +633,20 @@ impl Chat {
         self.unsent_settings = Settings::default();
         self.busy = self.now.awake;
         self.consented = consent;
-        let conversation = match &self.session {
-            Some(session) => StartFrom::Resume(session.clone()),
-            None => StartFrom::New(uuid::Uuid::new_v4().to_string()),
+        let place = run.then(|| self.next_place()).flatten();
+        self.at_place_of = place.as_ref().map(|(message, _)| *message);
+        let until = place.map(|(_, until)| until);
+        let id = uuid::Uuid::new_v4().to_string();
+        let (conversation, until) = match (&self.session, &self.fork_of, until) {
+            // Nothing stays.
+            (.., Some(None)) | (None, None, _) => (StartFrom::New(id), None),
+            (Some(session), _, until) => (StartFrom::Resume(session.clone()), until.flatten()),
+            (None, Some(fork), until) => {
+                let from = fork.session_id.clone();
+                let title = self.title.clone();
+                let until = until.flatten().unwrap_or_else(|| fork.until.clone());
+                (StartFrom::Fork { from, id, title }, Some(until))
+            }
         };
         for changed in [&mut self.mode, &mut self.model, &mut self.effort] {
             changed.taken = false;
@@ -633,6 +658,7 @@ impl Chat {
             start: Start {
                 directory: self.directory.clone(),
                 conversation,
+                until,
                 load: !self.loaded,
                 settings: self.settings(),
             },
@@ -669,7 +695,7 @@ impl Chat {
             }
             RecordRead::Gone => {
                 self.adopt(talk, Found::Read);
-                if self.session.is_some() {
+                if self.recorded_in().is_some() {
                     self.start_failed(
                         generation,
                         ChatProblem::new(ChatProblemKind::ConversationGone, ""),
@@ -692,6 +718,7 @@ impl Chat {
     pub(super) fn start_failed(&mut self, generation: u64, problem: ChatProblem) {
         if self.is_starting(generation) {
             self.process = Process::None;
+            self.at_place_of = None;
             self.stands(problem);
         }
     }
@@ -805,6 +832,9 @@ impl Chat {
             }
             self.event(event);
         }
+        if std::mem::take(&mut self.goes_from_place) {
+            self.read_again();
+        }
         // The last subagent has stopped, or the Agent never had the message. Not before the
         // last event: a Turn ends first, and what goes on after it is told next.
         if !self.is_working() {
@@ -856,6 +886,7 @@ impl Chat {
                     !self.sent.is_empty() || self.talk.conversation.turns().next().is_some();
                 if begun || self.session.is_some() {
                     self.session = Some(id.clone());
+                    self.fork_of = None;
                 }
                 self.talk.session = Some(id);
             }
@@ -918,6 +949,13 @@ impl Chat {
         if unsent_settings != Settings::default() {
             self.drive(|adapter, out| adapter.change(&unsent_settings, out));
         }
+        // Where it is to go back, first what it goes back from.
+        if self.at_place_of.is_none() {
+            self.tell_answers();
+        }
+    }
+
+    fn tell_answers(&mut self) {
         for (request, answer) in std::mem::take(&mut self.unanswered) {
             self.tell_answer(&request, &answer);
         }
@@ -928,8 +966,11 @@ impl Chat {
     fn tell_answer(&mut self, request: &EntryId, answer: &RequestAnswer) {
         self.drive(|adapter, out| adapter.answer(request, answer, out));
         let by = self.actors.answers.get(request).cloned();
-        self.effects
-            .push(Effect::Keep(Keep::Answer(request.clone(), by)));
+        self.keep_answer(request.clone(), by);
+    }
+
+    fn keep_answer(&mut self, request: EntryId, by: Option<Sender>) {
+        self.effects.push(Effect::Keep(Keep::Answer(request, by)));
     }
 
     fn reported(&mut self, settings: Settings) {
@@ -1174,6 +1215,9 @@ impl Chat {
     fn undelivered(&mut self, id: MessageId) {
         if let Some(index) = self.sent_index(Some(id)) {
             let sent = self.sent.remove(index);
+            let replaces = sent.message.replaces.as_ref();
+            // A new conversation has nothing that comes after.
+            self.goes_from_place = replaces.is_some_and(|replaces| replaces.until.is_some());
             self.back_to_queue(sent.message);
         }
     }
@@ -1336,19 +1380,27 @@ impl Chat {
             "the Agent is not idle".into()
         } else if self.looking || !self.caught.is_empty() {
             "it is not known yet whether the last message arrived".into()
-        } else if !end_others && !self.background.is_empty() {
-            let all = self.background.join(", ");
-            let mut others = cut_text(&all, DETAIL_BYTES).to_owned();
-            if others != all {
-                others.push('…');
-            }
-            let message = format!("the Agent also runs {others}, which would end");
-            let failure = Failure::new(kind::OTHER_PROCESSES, message);
-            return Err(failure.with_detail("processes", others));
+        } else if !end_others && let Some(failure) = self.others_run() {
+            return Err(failure);
         } else {
             return Ok(session);
         };
         Err(Failure::new(kind::AGENT_BUSY, why))
+    }
+
+    /// Why its process may not be ended without a word: what the Agent left running.
+    fn others_run(&self) -> Option<Failure> {
+        if self.background.is_empty() {
+            return None;
+        }
+        let all = self.background.join(", ");
+        let mut others = cut_text(&all, DETAIL_BYTES).to_owned();
+        if others != all {
+            others.push('…');
+        }
+        let message = format!("the Agent also runs {others}, which would end");
+        let failure = Failure::new(kind::OTHER_PROCESSES, message);
+        Some(failure.with_detail("processes", others))
     }
 
     /// The conversation comes back from a terminal: what was said and set there is the CLI's
@@ -1483,6 +1535,7 @@ impl Chat {
 
     fn gone(&mut self) {
         self.process = Process::None;
+        self.leave_place();
         // What a subagent had open after its Turn.
         self.talk
             .close_all(EntryStatus::Failed, Some(self.now.clock));
@@ -1529,6 +1582,7 @@ impl Chat {
 
     /// Settles each message caught in between.
     fn resolve(&mut self, found: Found) {
+        let mut again = false;
         for caught in std::mem::take(&mut self.caught) {
             let id = caught.message.id;
             let arrived = match found {
@@ -1546,6 +1600,7 @@ impl Chat {
                     self.uncut();
                     self.failure = failure;
                 }
+                again |= caught.message.replaces.is_some() && !matches!(found, Found::Read);
                 self.back_to_queue(caught.message);
                 continue;
             }
@@ -1555,24 +1610,34 @@ impl Chat {
             } else {
                 self.delivered(caught.message);
             }
-            let begun = |turn: &Turn| turn.message == Some(id);
-            if caught.turn.is_none() && !self.talk.conversation.turns().any(begun) {
-                // The Turn it was for, which ended before it was told.
-                self.talk.conversation.put_turn(Turn {
-                    id: TurnId::new(id.to_string()),
-                    message: Some(id),
-                    sender: self.actors.senders.get(&id).cloned(),
-                    started_at: None,
-                    ended_at: Some(self.now.clock),
-                    outcome: caught.outcome,
-                    detail: caught.detail,
-                    cut_by_restart: false,
-                });
+            if caught.turn.is_none() && self.never_told(id, caught.outcome, caught.detail) {
                 self.unfinished = caught.outcome != TurnOutcome::Interrupted;
             }
         }
         self.drop_staged();
         self.show_unconfirmed();
+        if again {
+            self.read_again();
+        }
+    }
+
+    /// Puts the Turn the message was for, which ended before it was told, unless one began.
+    fn never_told(&mut self, id: MessageId, outcome: TurnOutcome, detail: Option<String>) -> bool {
+        let conversation = &mut self.talk.conversation;
+        if conversation.turns().any(|turn| turn.message == Some(id)) {
+            return false;
+        }
+        conversation.put_turn(Turn {
+            id: TurnId::new(id.to_string()),
+            message: Some(id),
+            sender: self.actors.senders.get(&id).cloned(),
+            started_at: None,
+            ended_at: Some(self.now.clock),
+            outcome,
+            detail,
+            cut_by_restart: false,
+        });
+        true
     }
 
     /// Whether the conversation has the message.
@@ -1702,6 +1767,17 @@ impl Chat {
         if self.knows(id) {
             return Ok(());
         }
+        self.accept(id, parts, steer, None, sender)
+    }
+
+    fn accept(
+        &mut self,
+        id: MessageId,
+        parts: Vec<MessagePart>,
+        steer: bool,
+        replaces: Option<Replaces>,
+        sender: Sender,
+    ) -> Result<(), Failure> {
         let text = plain_text(&parts);
         if text.trim().is_empty() && image_ids(&parts).is_empty() {
             return Err(Failure::new(kind::INVALID_MESSAGE, "the message is empty"));
@@ -1714,13 +1790,19 @@ impl Chat {
                 format!("{} needs a value", text.trim()),
             ));
         }
+        if replaces.is_some() && !matches!(command, None | Some(Command::Agent)) {
+            let why = "a command of Condr's cannot take a message's place";
+            return Err(Failure::new(kind::INVALID_MESSAGE, why));
+        }
         // A conversation that is gone takes nothing else, so this does not wait behind it.
         let place = match &command {
             Some(Command::Clear) if self.is_gone() => Place::First,
+            _ if replaces.is_some() => Place::First,
             _ => Place::Last,
         };
         let message = Queued {
             steer: steer && command.is_none(),
+            replaces,
             ..Queued::new(id, sender, parts, command, self.now.clock)
         };
         self.enqueue(message, place)?;
@@ -1847,7 +1929,16 @@ impl Chat {
     }
 
     pub(super) fn take_back(&mut self, id: MessageId) -> Result<Vec<MessagePart>, Failure> {
+        // The Agent may be where it takes another's place already.
+        let at_place = self.at_place_of == Some(id);
+        if at_place && self.is_coming() {
+            return Err(not_queued());
+        }
         let message = self.queue.take(id).ok_or_else(not_queued)?;
+        if at_place {
+            // Nothing else may go there.
+            self.end();
+        }
         self.actors.senders.remove(&id);
         self.taken.retain(|taken| *taken != id);
         self.effects.push(Effect::Keep(Keep::Message(id, None)));
@@ -1860,8 +1951,8 @@ impl Chat {
         let can_steer = self.can_steer();
         let message = self.queue.get_mut(id).ok_or_else(not_queued)?;
         let refuse = |reason: &str| Err(Failure::new(kind::CANNOT_STEER, reason));
-        if message.command.is_some() {
-            return refuse("a command waits for the Turn to end");
+        if message.command.is_some() || message.replaces.is_some() {
+            return refuse("a command, or what takes another's place, does not join a Turn");
         }
         if !can_steer {
             return refuse("no Turn is under way that a message can join");
@@ -1891,6 +1982,10 @@ impl Chat {
                 "no such message is unconfirmed",
             ));
         };
+        if self.queue.iter().any(|queued| queued.replaces.is_some()) {
+            let why = "a message is about to take the place of one before it";
+            return Err(Failure::new(kind::AGENT_BUSY, why));
+        }
         let old = &self.unconfirmed[index];
         let (sender, parts) = (old.sender.clone(), old.parts.clone());
         let new = MessageId::from_uuid(uuid::Uuid::new_v4());
@@ -1938,7 +2033,11 @@ impl Chat {
                 _ => {}
             }
         }
-        if self.unfinished && self.talk.turn.is_none() && self.sent.is_empty() {
+        // One that takes a message's place goes on by itself.
+        let first = self.queue.iter().next();
+        let replaced = first.is_some_and(|first| first.replaces.is_some());
+        let idle = self.talk.turn.is_none() && self.sent.is_empty();
+        if self.unfinished && idle && !replaced {
             let id = MessageId::from_uuid(uuid::Uuid::new_v4());
             let sender = Sender {
                 kind: SenderKind::Condr,
@@ -2064,6 +2163,7 @@ impl Chat {
         }
         self.talk = talk;
         self.session = None;
+        self.fork_of = None;
         self.title = None;
         self.loaded = true;
         self.loading = None;
@@ -2157,7 +2257,7 @@ impl Chat {
     /// That Pane let go of it. What was said there is read again.
     pub(super) fn take_again(&mut self) {
         self.problem = None;
-        self.loaded = self.session.is_none();
+        self.loaded = self.recorded_in().is_none();
         self.loud = true;
     }
 
@@ -2302,6 +2402,9 @@ impl Chat {
                 return Some(id);
             }
             let own = next.command.clone().filter(|c| *c != Command::Agent);
+            if next.replaces.is_some() && !self.goes_back(id) {
+                return None;
+            }
             if self.talk.turn.is_some() || !self.sent.is_empty() || self.interrupted.is_some() {
                 return None;
             }
@@ -2386,6 +2489,9 @@ impl Chat {
     fn deliver(&mut self, id: MessageId) {
         let message = self.queue.take(id).expect("it is due");
         self.loud = true;
+        if let Some(replaces) = &message.replaces {
+            self.go_back(replaces);
+        }
         // A message passes over what does not hold the Agent.
         let now = Some(self.now.clock);
         self.talk.withdraw(|_, request| !request.blocking, now);
@@ -2513,6 +2619,7 @@ fn kept(message: &Queued, state: MessageState) -> Effect {
         queued_at: message.queued_at,
         sender: message.sender.clone(),
         parts: (state != MessageState::Delivered).then(|| message.parts.clone()),
+        replaces: (message.replaces.clone()).filter(|_| state != MessageState::Delivered),
     };
     Effect::Keep(Keep::Message(message.id, Some(row)))
 }

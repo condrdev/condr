@@ -232,7 +232,11 @@ impl HandingOver {
         let directory = self.locked().chat_directory(self.pane, &leaving, directory);
         let session = &leaving.resume.session_id;
         // Claude Code names a conversation as it starts, and has none before a message.
-        if leaving.protocol.record(&directory, session, &mut |_| {}) == RecordRead::Gone {
+        if leaving
+            .protocol
+            .record(&directory, session, None, &mut |_| {})
+            == RecordRead::Gone
+        {
             let message = format!("nothing was said to {} yet", agent.label());
             return Err(Failure::new(kind::NO_CONVERSATION, message).into());
         }

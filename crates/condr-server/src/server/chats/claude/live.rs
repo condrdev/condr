@@ -23,8 +23,10 @@ const FAST: &str = "fast";
 
 pub(super) struct Live {
     oldest: [u32; 3],
-    hands_over: bool,
+    abilities: ChatAbilities,
     start: Start,
+    /// The row of the record it goes on from, unless that is the last.
+    place: Option<String>,
     content: Content,
     /// The handshake is over.
     ready: bool,
@@ -87,14 +89,16 @@ enum Title {
 }
 
 impl Live {
-    pub(super) fn new(chat: &ChatSpec, start: Start, tasks: Tasks) -> Self {
+    pub(super) fn new(chat: &ChatSpec, start: Start, place: Option<String>, tasks: Tasks) -> Self {
         let (id, session, title) = match &start.conversation {
             StartFrom::New(id) => (id, None, Title::Missing(String::new())),
             StartFrom::Resume(id) => (id, Some(id.clone()), Title::Known),
+            StartFrom::Fork { id, .. } => (id, None, Title::Known),
         };
         Self {
             oldest: chat.oldest,
-            hands_over: chat.hands_over,
+            abilities: ChatAbilities::of(chat),
+            place,
             content: Content::new(&start.directory, id.clone(), tasks),
             ready: false,
             problem: None,
@@ -345,7 +349,7 @@ impl Live {
             abilities: ChatAbilities {
                 steer: true,
                 compact: true,
-                hand_over: self.hands_over,
+                ..self.abilities
             },
             modes: modes
                 .into_iter()
@@ -699,11 +703,18 @@ impl Live {
 
 impl Adapter for Live {
     fn command(&self) -> (Vec<String>, Vec<(String, String)>) {
-        let (flag, id) = match &self.start.conversation {
-            StartFrom::New(id) => ("--session-id", id),
-            StartFrom::Resume(id) => ("--resume", id),
+        let mut arguments = match &self.start.conversation {
+            StartFrom::New(id) => vec!["--session-id".to_owned(), id.clone()],
+            StartFrom::Resume(id) => vec!["--resume".to_owned(), id.clone()],
+            StartFrom::Fork { from, id, title } => {
+                let fork = ["--resume", from, "--fork-session", "--session-id", id];
+                let name = title.iter().map(|title| format!("--name={title}"));
+                fork.map(str::to_owned).into_iter().chain(name).collect()
+            }
         };
-        let mut arguments = vec![flag.to_owned(), id.clone()];
+        if let Some(place) = &self.place {
+            arguments.extend(["--resume-session-at".to_owned(), place.clone()]);
+        }
         let settings = &self.start.settings;
         for (flag, value) in [("--model", &settings.model), ("--effort", &settings.effort)] {
             if let Some(value) = value {

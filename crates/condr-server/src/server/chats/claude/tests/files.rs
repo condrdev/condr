@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::server::chats::adapter::Past;
+use condr_core::chat::{TurnId, Until};
 use std::process::Command;
 
 fn git(folder: &Path, arguments: &[&str]) {
@@ -278,6 +279,78 @@ fn a_branch_left_by_a_rewind_is_not_shown() {
 }
 
 #[test]
+fn a_conversation_goes_on_from_the_last_thing_said_before_a_turn() {
+    let folder = Folder::new();
+    let rows = [
+        user("1", None, "first"),
+        reply("2", "1", "a", says("One.")),
+        user("3", Some("2"), "left behind"),
+        reply("4", "3", "b", says("Lost.")),
+        user("5", Some("2"), "second"),
+        reply("6", "5", "c", says("Two.")),
+        row(
+            "7",
+            Some("6"),
+            json!({"type": "system", "subtype": "turn_duration"}),
+        ),
+        user("8", Some("7"), "third"),
+    ];
+    folder.rows(SESSION, &rows);
+    let claude = folder.claude();
+    let starts = |conversation, last: &str, next: Option<&str>| {
+        let start = Start {
+            directory: "/work".into(),
+            conversation,
+            until: Some(Until {
+                last: TurnId::new(last),
+                next: next.map(TurnId::new),
+            }),
+            load: false,
+            settings: Settings::default(),
+        };
+        let adapter = claude.adapter(AgentKind::Claude.chat().unwrap(), start);
+        adapter.map(|adapter| adapter.command().0.join(" "))
+    };
+    let resumed = || adapter::StartFrom::Resume(SESSION.into());
+    let back = |last, next| starts(resumed(), last, next);
+    let at = |row: &str| format!("--resume {SESSION} --resume-session-at {row}");
+    assert_eq!(back("1", Some("5")).unwrap(), at("2"));
+    assert_eq!(back("5", Some("8")).unwrap(), at("6"));
+    // One the Agent began by itself has another id in the record.
+    assert_eq!(back("itself", Some("8")).unwrap(), at("6"));
+    assert_eq!(back("8", None).unwrap(), format!("--resume {SESSION}"));
+    assert!(back("3", Some("9")).is_err());
+
+    let forked = |last, next| {
+        let fork = adapter::StartFrom::Fork {
+            from: SESSION.into(),
+            id: "new".into(),
+            title: Some("Rows (2)".into()),
+        };
+        starts(fork, last, next)
+    };
+    let new = format!("--resume {SESSION} --fork-session --session-id new --name=Rows (2)");
+    let at = |row: &str| format!("{new} --resume-session-at {row}");
+    assert_eq!(forked("1", Some("5")).unwrap(), at("2"));
+    assert_eq!(forked("8", None).unwrap(), new);
+    // What it branches off from has been left behind since.
+    assert_eq!(forked("3", None).unwrap(), at("4"));
+    assert_eq!(forked("3", Some("9")).unwrap(), at("4"));
+    assert_eq!(forked("itself", Some("3")).unwrap(), at("2"));
+    let part = Until {
+        last: TurnId::new("3"),
+        next: None,
+    };
+    let mut said = Vec::new();
+    claude.record(Path::new("/"), SESSION, Some(&part), &mut |event| {
+        if let Event::TurnStarted { id, .. } = event {
+            said.push(id.to_string());
+        }
+    });
+    assert_eq!(said, ["1", "3"]);
+}
+
+#[test]
 fn tools_called_at_once_are_all_shown() {
     let folder = Folder::new();
     let shown = |rows: &[Value]| {
@@ -420,7 +493,7 @@ fn a_conversation_is_found_in_any_folder_and_only_there() {
     folder.rows(SESSION, &[user("1", None, "hello")]);
     assert_eq!(read(&claude, SESSION).shown()[0], "> hello");
     for name in ["", "../config", "a/b"] {
-        let read = claude.record(Path::new("/"), name, &mut |_| {});
+        let read = claude.record(Path::new("/"), name, None, &mut |_| {});
         assert_eq!(read, RecordRead::Gone, "{name}");
     }
 }

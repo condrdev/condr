@@ -106,7 +106,7 @@ pub(in crate::server) fn read(
             None => Some(id),
         };
         let path = staged.and_then(|id| file(&state.chats.images, pane, id));
-        let session = chat.session().map(str::to_owned);
+        let session = chat.recorded_in().map(str::to_owned);
         let recorded = session.zip(entry).map(|(session, (entry, index))| {
             let protocol = state.chats.protocol(chat.agent());
             (protocol, chat.directory().to_owned(), session, entry, index)

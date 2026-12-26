@@ -177,7 +177,11 @@ struct Stores {
             )
         case .question: router.agentsPath = [.pane(PaneRef(address: DemoWorld.jpdev, pane: 11))]
         case .chat:
-            router.agentsPath = [.pane(PaneRef(address: DemoWorld.macmini, pane: DemoWorld.chat))]
+            let ref = PaneRef(address: DemoWorld.macmini, pane: DemoWorld.chat)
+            router.agentsPath = [.pane(ref)]
+            if DemoChatState.launched == .editing {
+                session.enter(ref)?.writer.edit(DemoChat.second, DemoChat.secondParts)
+            }
         case .codex: router.agentsPath = [.pane(PaneRef(address: DemoWorld.macmini, pane: 2))]
         case .computer: router.agentsPath = [.device(DemoWorld.macmini)]
         case .crowdDevice: router.agentsPath = [.device(DemoWorld.buildbox)]

@@ -83,6 +83,12 @@ nonisolated struct ChatDraft: Codable, Equatable, Sendable {
         return !next.isInPath
     }
 
+    /// Puts what came of an upload in its place, or takes that away.
+    mutating func settle(_ upload: UUID, as part: Attached?) {
+        guard let at = attached.firstIndex(of: .coming(upload)) else { return }
+        attached.replaceSubrange(at...at, with: [part].compactMap(\.self))
+    }
+
     /// `parts` given back, before what was written meanwhile.
     func after(_ parts: [ChatPart]) -> ChatDraft {
         var draft = ChatDraft()

@@ -1,24 +1,30 @@
 package dev.condr.companion
 
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import dev.condr.companion.model.Attachment
 import dev.condr.companion.model.Draft
 import dev.condr.companion.model.OpenChat
 import dev.condr.companion.model.PaneRef
 import dev.condr.companion.model.Writing
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import uniffi.condr_mobile.ChatAnswer
 import uniffi.condr_mobile.ChatPart
+import uniffi.condr_mobile.ChatQueued
 import uniffi.condr_mobile.ChatRequest
 import uniffi.condr_mobile.ChatRequestContent
 import uniffi.condr_mobile.MobileException
@@ -137,9 +143,199 @@ class OpenChatTest {
   fun aQueuedMessageTakenBackIsWrittenBeforeTheRest() {
     val chat = open()
     library.takenBack = listOf(ChatPart.Text("queued"))
-    chat.takeBack("m1")
+    chat.takeBack(queued(edits = null))
     settle()
     assertEquals("queued\nhello", chat.writing.typed.text)
+  }
+
+  // Editing and forking
+
+  private fun queued(edits: String?) =
+    ChatQueued("m1", emptyList(), cut = false, sender = null, command = false, edits)
+
+  private fun edit(chat: OpenChat, row: String = "u1", text: String = "Fix it") =
+    chat.writing.edit(row, listOf(ChatPart.Text(text)))
+
+  @Test
+  fun whatIsWrittenIsPutAsideForAMessageThatIsEditedAndComesBack() {
+    val chat = open()
+    val going = picture()
+    writing.attach(going)
+    writing.type(TextFieldValue("hello", TextRange(2)))
+    writing.edit("u1", listOf(ChatPart.File("/a.txt"), ChatPart.Text("Fix it")))
+    writing.set("Fix it all")
+    assertEquals(listOf("a.txt"), writing.attached.map { it.name })
+    // It is what the phone keeps, and it alone.
+    assertEquals(Draft("hello"), kept)
+
+    // Another message takes the first one's place, and nothing else's.
+    edit(chat, "u2", "And that")
+    assertEquals("u2" to "And that", writing.edit?.row to writing.typed.text)
+    writing.leaveEdit()
+    assertNull(writing.edit)
+    assertEquals(TextFieldValue("hello", TextRange(2)), writing.typed)
+    assertEquals(listOf(going), writing.attached.toList())
+    assertEquals(Draft("hello"), kept)
+    assertTrue(library.asked.isEmpty())
+  }
+
+  @Test
+  fun anAttachmentThatWasPutAsideStillGoesUp() {
+    val chat = open()
+    val photo = picture()
+    chat.attach(photo)
+    edit(chat)
+    library.says(NOTHING_NEW.copy(now = now()))
+    chat.changed()
+    settle()
+    assertEquals("i1", photo.part?.id)
+    assertEquals(listOf("i1"), kept.attached.map { it.id })
+    writing.leaveEdit()
+    assertTrue(writing.isWhole)
+  }
+
+  @Test
+  fun anEditedMessageGoesToItsPlaceAndWhatWasPutAsideIsBackAtOnce() {
+    val waiting = StandardTestDispatcher(TestCoroutineScheduler())
+    val chat = open(waiting)
+    edit(chat)
+    writing.set("Fix it all")
+    assertTrue(chat.goesBack)
+    // It never steers.
+    chat.send(steer = true)
+    assertEquals("hello", writing.typed.text)
+    assertNull(writing.edit)
+    // The library shows it, and until it does the Agent asks nothing that matters.
+    assertTrue(writing.sending.isEmpty())
+    assertTrue(chat.goesBack)
+    assertEquals(1, chat.sendings)
+    settle()
+    waiting.scheduler.runCurrent()
+    library.says(
+      NOTHING_NEW.copy(
+        order = listOf("m1"),
+        rows = listOf(message("m1", "Fix it", sending = true)),
+      ),
+    )
+    settle()
+    assertEquals(listOf("edit u1"), library.asked)
+    assertEquals(listOf(ChatPart.Text("Fix it all")), library.sent.single())
+    // From here the library holds back what the Agent asks.
+    assertFalse(chat.goesBack)
+    library.says(NOTHING_NEW.copy(order = listOf("u3"), rows = listOf(message("u3", "Fix it"))))
+    chat.changed()
+    settle()
+    assertEquals(Draft("hello"), kept)
+  }
+
+  @Test
+  fun whatWouldEndWithAnEditedMessageIsAskedAbout() {
+    val chat = open()
+    edit(chat)
+    library.refusal = MobileException.OtherProcesses("pnpm dev")
+    chat.send(steer = false)
+    settle()
+    assertEquals("u1" to "Fix it", writing.edit?.row to writing.typed.text)
+    assertEquals("pnpm dev", writing.edit?.ends)
+    assertTrue(reports.isEmpty())
+
+    library.refusal = null
+    chat.sendEdited(endOthers = true)
+    assertEquals("hello", writing.typed.text)
+    settle()
+    assertEquals(listOf("edit u1", "edit u1 and end the others"), library.asked)
+    assertNull(writing.edit)
+  }
+
+  @Test
+  fun anEditedMessageWithNoPlaceAnyMoreIsWrittenBeforeTheRest() {
+    val chat = open()
+    edit(chat)
+    library.refusal = MobileException.MessageGone("gone")
+    chat.send(steer = false)
+    settle()
+    assertNull(writing.edit)
+    assertEquals("Fix it\nhello", writing.typed.text)
+    assertEquals("Fix it\nhello", kept.text)
+    assertEquals(listOf("gone"), reports)
+  }
+
+  @Test
+  fun anEditedMessageThatDidNotGoIsEditedAgain() {
+    val chat = open()
+    edit(chat)
+    library.refusal = MobileException.Connection("offline")
+    chat.send(steer = false)
+    writing.set("hello again")
+    settle()
+    assertEquals("u1" to "Fix it", writing.edit?.row to writing.typed.text)
+    assertNull(writing.edit?.ends)
+    assertEquals(listOf("offline"), reports)
+    writing.leaveEdit()
+    assertEquals("hello again", writing.typed.text)
+  }
+
+  @Test
+  fun anotherThatIsEditedByNowIsNotWrittenOver() {
+    val chat = open()
+    edit(chat)
+    library.refusal = MobileException.Connection("offline")
+    chat.send(steer = false)
+    edit(chat, "u0", "Look")
+    settle()
+    assertEquals("u0" to "Look", writing.edit?.row to writing.typed.text)
+    assertEquals("Fix it\nhello", kept.text)
+  }
+
+  /** Written into the edited one, it would be lost with that. */
+  @Test
+  fun aMessageGivenBackMeanwhileGoesToWhatWasPutAside() {
+    val chat = open()
+    library.refusal = MobileException.Connection("offline")
+    chat.send(steer = false)
+    writing.set("next")
+    edit(chat)
+    settle()
+    assertEquals("Fix it", writing.typed.text)
+    assertEquals("hello\nnext", kept.text)
+    writing.leaveEdit()
+    assertEquals("hello\nnext", writing.typed.text)
+  }
+
+  @Test
+  fun aQueuedEditTakenBackIsEditedAgainInItsPlace() {
+    val chat = open()
+    library.takenBack = listOf(ChatPart.Text("queued"))
+    chat.takeBack(queued(edits = "u1"))
+    settle()
+    assertEquals("u1" to "queued", writing.edit?.row to writing.typed.text)
+    writing.leaveEdit()
+    assertEquals("hello", writing.typed.text)
+  }
+
+  @Test
+  fun aChatIsForkedOnceHoweverOftenItIsTapped() {
+    val waiting = StandardTestDispatcher(TestCoroutineScheduler())
+    val chat = open(waiting)
+    val forked = ArrayList<PaneRef?>()
+    fun fork() = CoroutineScope(dispatcher).launch { forked += chat.fork("a1") }
+    fun answered() {
+      settle()
+      waiting.scheduler.runCurrent()
+      settle()
+    }
+    fork()
+    fork()
+    answered()
+    assertEquals(listOf("fork a1"), library.asked)
+    assertEquals(listOf(null, PaneRef("desk", 7u)), forked)
+
+    library.refusal = MobileException.Refused("too old")
+    fork()
+    answered()
+    assertNull(forked.last())
+    assertEquals(listOf("too old"), reports)
+    assertFalse(chat.forking)
   }
 
   @Test

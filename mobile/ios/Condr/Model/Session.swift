@@ -36,6 +36,7 @@ final class Session {
     /// The Chat on screen, when that is what the shown Pane holds (ADR 0115).
     private(set) var chat: ChatRoom?
     private(set) var handovers: [PaneRef: PaneHandover] = [:]
+    @ObservationIgnored private var forking = false
     /// What is written in each Chat and not sent, as it is stored and as it is at hand.
     private let drafts: ChatDrafts
     private var writers: [PaneRef: ChatWriter] = [:]
@@ -517,6 +518,20 @@ final class Session {
         chat.leave()
         self.chat = nil
         shown = nil
+    }
+
+    /// Opens another Chat that begins as the one on screen, up to the answer in `row`.
+    func fork(_ row: String) {
+        guard let chat, !forking else { return }
+        forking = true
+        Task {
+            do {
+                let pane = try await chat.ask { try $0.fork(row: row) }
+                refresh()
+                router.push(PaneRef(address: chat.ref.address, pane: pane))
+            } catch { alerts.report(error.words) }
+            forking = false
+        }
     }
 
     /// A Chat that closed takes what was written to it along.

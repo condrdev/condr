@@ -1,6 +1,7 @@
 //! The Session Snapshot, and the agent, Git and file types Session messages carry.
 
 use super::*;
+use crate::chat::{TurnId, Until};
 use crate::session::{
     LayoutNodeSnapshot, LayoutSnapshot, MAX_SNAPSHOT_BYTES, MAX_SNAPSHOT_LAYOUT_NODES,
     MAX_SNAPSHOT_PANES, MAX_SNAPSHOT_TABS, MAX_SNAPSHOT_WORKSPACES, PaneSnapshot, TabSnapshot,
@@ -9,8 +10,8 @@ use crate::session::{
 use crate::{
     AgentKind, AgentResume, AgentSnapshot, AgentState, ChatContent, CommitDetails, CommitPerson,
     CommitSummary, DiffHunk, DiffLine, DiffLineKind, DirectoryEntry, DirectoryListing, FileContent,
-    FileDiff, FileDiffContent, FileKind, GitChangeEntry, GitChangeStatus, GitChanges, GitDiffStat,
-    GitLog, GitRef, GitUpstream, PaneContent, PaneDirection, PaneId, SessionSnapshot,
+    FileDiff, FileDiffContent, FileKind, ForkPoint, GitChangeEntry, GitChangeStatus, GitChanges,
+    GitDiffStat, GitLog, GitRef, GitUpstream, PaneContent, PaneDirection, PaneId, SessionSnapshot,
     SplitDirection, TabId, Viewer, WorkspaceId, WorktreeAssociation,
     agent::discovery::AgentInstallation,
     agent_hooks::{HooksAction, HooksReport, HooksState},
@@ -229,6 +230,11 @@ impl TryFrom<&PaneSnapshot> for super::PaneSnapshot {
                     mode: chat.mode.clone(),
                     model: chat.model.clone(),
                     effort: chat.effort.clone(),
+                    fork_of: chat.fork_of.as_ref().map(|fork| super::ChatForkPoint {
+                        session_id: fork.session_id.clone(),
+                        last: fork.until.last.to_string(),
+                        next: fork.until.next.as_ref().map(ToString::to_string),
+                    }),
                 })),
             ),
             // Unset, as it arrived.
@@ -277,6 +283,13 @@ impl TryFrom<super::PaneSnapshot> for PaneSnapshot {
                 mode: chat.mode,
                 model: chat.model,
                 effort: chat.effort,
+                fork_of: chat.fork_of.map(|fork| ForkPoint {
+                    session_id: fork.session_id,
+                    until: Until {
+                        last: TurnId::new(fork.last),
+                        next: fork.next.map(TurnId::new),
+                    },
+                }),
             }),
             (true, None) => PaneContent::Unsupported,
         };

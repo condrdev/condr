@@ -80,6 +80,7 @@ fn adapter(conversation: Which, load: bool) -> AppServer {
             conversation,
             load,
             settings: Settings::default(),
+            until: None,
         },
     )
 }

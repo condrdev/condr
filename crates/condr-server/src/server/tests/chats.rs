@@ -4,19 +4,19 @@
 
 use super::launch::Fixture;
 use super::*;
-use crate::server::chats::adapter::Event;
+use crate::server::chats::adapter::{Event, RecordRead};
 use crate::server::chats::fake::Fake;
 use condr_core::agent_discovery::AgentInstallation;
 use condr_core::chat::{
-    ChatPhase, ChatProblemKind, ChatState, EntryId, MessageId, MessagePart, Origin, RequestAnswer,
-    RequestContent, RequestKind, SenderKind, TurnId, TurnOutcome,
+    ChatPhase, ChatProblemKind, ChatState, EntryContent, EntryId, MessageId, MessagePart, Origin,
+    RequestAnswer, RequestContent, RequestKind, SenderKind, TurnId, TurnOutcome, plain_text,
 };
 use condr_core::protocol::{
-    AgentRequest, AgentStart, Answer, Call, Caller, ChatActor, ChatAnswer, ChatMessageRef,
-    ChatOpen, ChatPlace, ChatRead, ChatRequest, ChatRequestPartQuery, ChatRequestQuery, ChatSend,
-    ChatWait, ChatWaited, ChatWatch, ConversationQuery, Failure, Handover, HandoverProgress,
-    PastConversation, Request, TaskCreate, TaskRequest, TaskResponse, TaskStart, TaskStarted,
-    TeamRunRequest, decode_chat_request, kind,
+    AgentRequest, AgentStart, Answer, Call, Caller, ChatActor, ChatAnswer, ChatFork,
+    ChatMessageRef, ChatOpen, ChatPlace, ChatRead, ChatRequest, ChatRequestPartQuery,
+    ChatRequestQuery, ChatSend, ChatWait, ChatWaited, ChatWatch, ConversationQuery, Failure,
+    Handover, HandoverProgress, PastConversation, Request, TaskCreate, TaskRequest, TaskResponse,
+    TaskStart, TaskStarted, TeamRunRequest, decode_chat_request, kind,
 };
 use condr_core::{
     AgentKind, AgentResume, AgentState, MemberRecord, ProcessIdentity, RunAction, RunTarget,
@@ -120,6 +120,8 @@ done
             parts: vec![MessagePart::Text(text.into())],
             steer: false,
             by: me(),
+            replaces: None,
+            end_others: false,
         };
         call!(self.client, SendChatMessage(send)).unwrap();
         id
@@ -972,6 +974,133 @@ fn what_an_agent_left_running_ends_with_its_chat_once_someone_said_so() {
     let step = call!(chats.client, HandOver(handover));
     assert_eq!(step, Ok(HandoverProgress::Ending));
     until(|| is_gone(process) && !chats.is_chat(pane));
+}
+
+/// A Chat in which three messages were answered.
+fn talked(chats: &mut Chats) -> (PaneId, [MessageId; 3]) {
+    let pane = chats.open();
+    let ids = ["one", "two", "three"].map(|text| {
+        let id = chats.say(pane, text);
+        assert_eq!(chats.outcome(pane, id), TurnOutcome::Completed);
+        id
+    });
+    (pane, ids)
+}
+
+/// The messages and answers in a Chat.
+fn said(chats: &Chats, pane: PaneId) -> Vec<String> {
+    let mut client = chats.fixture.connect();
+    let read = ChatRead { pane, turns: 9 };
+    let turns = call!(client, GetChatTurns(read)).unwrap().turns;
+    let entries = turns.into_iter().flat_map(|(_, entries)| entries);
+    let texts = entries.filter_map(|entry| match entry.content {
+        EntryContent::User(message) => Some(plain_text(&message.parts)),
+        EntryContent::Answer { text } => Some(text),
+        _ => None,
+    });
+    texts.collect()
+}
+
+fn last_hello(chats: &Chats) -> String {
+    let mut lines = chats.lines("got").into_iter();
+    lines.rfind(|line| line.contains("hello")).unwrap()
+}
+
+#[test]
+fn an_edited_message_goes_again_and_a_waiter_on_what_it_cut_hears_so() {
+    let mut chats = Chats::new("chat-edit");
+    let (pane, [one, two, _]) = talked(&mut chats);
+    let old = chats.process();
+    let cut = chats.say(pane, "stay");
+    let waits = std::thread::scope(|scope| {
+        let mut client = chats.fixture.connect();
+        let waits = scope.spawn(move || {
+            let wait = ChatWait {
+                pane,
+                id: cut,
+                timeout_ms: 20_000,
+                caller: None,
+            };
+            call!(client, WaitForChatMessage(wait)).unwrap()
+        });
+        until(|| chats.agent_state(pane) == AgentState::Working);
+        let id = MessageId::from_uuid(uuid::Uuid::new_v4());
+        let edited = ChatSend {
+            replaces: Some(EntryId::new(two.to_string())),
+            ..ChatSend::new(pane, id, vec![MessagePart::Text("2".into())], me())
+        };
+        call!(chats.client, SendChatMessage(edited)).unwrap();
+        assert_eq!(chats.outcome(pane, id), TurnOutcome::Completed);
+        waits.join().unwrap()
+    });
+    let ChatWaited::Ended { turn, .. } = waits else {
+        panic!("{waits:?}");
+    };
+    assert_eq!(turn.outcome, TurnOutcome::Interrupted);
+    assert_eq!(said(&chats, pane), ["one", "done", "2", "done"]);
+    until(|| is_gone(old));
+    let hello = last_hello(&chats);
+    assert!(hello.contains(&format!(r#""until":"t-{one}""#)), "{hello}");
+}
+
+#[test]
+fn an_edit_that_waits_for_the_conversation_holds_up_no_stop() {
+    let mut chats = Chats::new("chat-edit-stop");
+    let (pane, [one, ..]) = talked(&mut chats);
+    let old = chats.process();
+    // Only a process can tell it, and that says nothing.
+    chats.fake.disk.lock().unwrap().record.1 = RecordRead::AskProcess;
+    std::fs::write(chats.fixture.root.join("deaf"), "").unwrap();
+    chats.after(3700);
+    until(|| is_gone(old));
+    let state = &chats.fixture.handle.state;
+    until(|| !state.lock().unwrap().has_conversation(pane));
+    std::thread::scope(|scope| {
+        let mut client = chats.fixture.connect();
+        let edits = scope.spawn(move || {
+            let id = MessageId::from_u128(9);
+            let edited = ChatSend {
+                replaces: Some(EntryId::new(one.to_string())),
+                ..ChatSend::new(pane, id, vec![MessagePart::Text("1".into())], me())
+            };
+            call!(client, SendChatMessage(edited))
+        });
+        until(|| chats.lines("pids").len() == 2);
+        chats.fixture.handle.stop();
+        let refused = edits.join().unwrap().unwrap_err();
+        assert!(refused.is(kind::SERVER_STOPPING), "{refused:?}");
+    });
+}
+
+#[test]
+fn a_fork_is_a_chat_in_a_tab_of_its_own() {
+    let mut chats = Chats::new("chat-fork");
+    let (pane, [_, two, three]) = talked(&mut chats);
+    let fork = |turn: Option<MessageId>| ChatFork {
+        pane,
+        turn: turn.map(|id| TurnId::new(format!("t-{id}"))),
+        by: me(),
+    };
+    let opened = call!(chats.client, ForkChat(fork(Some(two)))).unwrap();
+    assert_eq!(opened.workspace, chats.workspace);
+    assert_ne!(opened.pane, pane);
+    let content = |pane| {
+        let session = chats.fixture.session();
+        session.pane(pane).unwrap().chat().unwrap().clone()
+    };
+    let point = content(opened.pane).fork_of.unwrap();
+    assert_eq!(point.session_id, SESSION);
+    assert_eq!(point.until.last, TurnId::new(format!("t-{two}")));
+    let next = point.until.next.unwrap();
+    assert_eq!(next, TurnId::new(format!("t-{three}")));
+    assert_eq!(said(&chats, pane).len(), 6, "nothing changed there");
+
+    let last = call!(chats.client, ForkChat(fork(None))).unwrap();
+    let point = content(last.pane).fork_of.unwrap();
+    assert_eq!(point.until.last, TurnId::new(format!("t-{three}")));
+    let gone = fork(Some(MessageId::from_u128(7)));
+    let refused = call!(chats.client, ForkChat(gone)).unwrap_err();
+    assert!(refused.is(kind::NO_CONVERSATION), "{refused:?}");
 }
 
 /// Has the Pane go on in a terminal, and says why it did not.

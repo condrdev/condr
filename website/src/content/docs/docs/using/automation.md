@@ -86,7 +86,7 @@ condr agent requests reviewer                                            # what 
 condr agent answer reviewer <request id> --allow
 ```
 
-A message sent while the Agent works is queued. Messages, answers and interrupts have the same effect whether they come from a person, a script or another Agent, and the conversation shows who sent them.
+A message sent while the Agent works is queued. Messages, answers and interrupts have the same effect whether they come from a person, a script or another Agent, and the conversation shows who sent them. `agent prompt --replace` [edits](/docs/using/chats/#editing-a-message) an earlier message, and `agent fork` opens a second Chat from the same conversation.
 
 ### Isolated Worktrees
 

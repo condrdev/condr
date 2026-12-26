@@ -18,6 +18,7 @@ struct ChatComposer: View {
         VStack(spacing: 8) {
             if let completion = writer.completion { listed(completion) }
             VStack(spacing: 0) {
+                if let edit = writer.editing { editing(edit) }
                 if !writer.draft.attached.isEmpty { attachments }
                 ComposerLayout {
                     add
@@ -30,9 +31,43 @@ struct ChatComposer: View {
             .glassEffect(.regular, in: .rect(cornerRadius: 24, style: .continuous))
         }
         .sensoryFeedback(.impact(weight: .light, intensity: 0.6), trigger: sends)
+        .onChange(of: writer.editing?.id, initial: true) { _, edit in
+            guard edit != nil else { return }
+            Task {
+                // SwiftUI puts the cursor of a field that comes with its text after one letter.
+                writer.selection = TextSelection(insertionPoint: writer.draft.text.endIndex)
+                field.wrappedValue = .message
+            }
+        }
     }
 
     // MARK: Its parts
+
+    /// Says that a message is being edited, and the way out.
+    private func editing(_ edit: ChatWriter.Edit) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "pencil").imageScale(.small)
+            Text(
+                verbatim: edit.filesStay
+                    ? "\(localized("Edit message")) · \(localized("File changes stay"))"
+                    : localized("Edit message")
+            )
+            .padding(.vertical, 8)
+            Spacer(minLength: 0)
+            Button {
+                writer.stopEditing()
+            } label: {
+                Image(systemName: "xmark").fontWeight(.semibold)
+                    .frame(width: 48, height: 44).contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Cancel")
+            .accessibilityIdentifier("cancelEdit")
+        }
+        .font(.subheadline)
+        .foregroundStyle(.secondary)
+        .padding(.leading, 16)
+    }
 
     private var add: some View {
         Menu {
@@ -80,7 +115,8 @@ struct ChatComposer: View {
     }
 
     private var prompt: LocalizedStringKey {
-        room.queuesMessages ? "Queue a message" : "Message \(agent.label)"
+        room.queuesMessages && writer.editing == nil
+            ? "Queue a message" : "Message \(agent.label)"
     }
 
     private var settings: some View {
@@ -100,9 +136,26 @@ struct ChatComposer: View {
         .accessibilityIdentifier("agentSettings")
     }
 
-    @ViewBuilder
     private var send: some View {
-        if room.now?.working == true, writer.draft.isEmpty {
+        sendButton
+            .confirmationDialog(
+                "Send the edited message?",
+                isPresented: Binding(
+                    get: { writer.editing?.others != nil },
+                    set: { if !$0 { writer.editing?.others = nil } }),
+                titleVisibility: .visible, presenting: writer.editing?.others
+            ) { _ in
+                Button("Send", role: .destructive) { writer.sendEdited(endOthers: true) }
+            } message: { running in
+                Text("What the agent left running will end: \(running).")
+            }
+    }
+
+    @ViewBuilder
+    private var sendButton: some View {
+        // What the Agent is at goes on until an edited message is sent.
+        let editing = writer.editing != nil
+        if room.now?.working == true, writer.draft.isEmpty, !editing {
             Button {
                 sends += 1
                 writer.interrupt()
@@ -113,7 +166,7 @@ struct ChatComposer: View {
             .disabled(room.updating)
             .accessibilityLabel("Interrupt")
             .accessibilityIdentifier("interrupt")
-        } else if room.now?.steers == true, writer.isReady {
+        } else if room.now?.steers == true, writer.isReady, !editing {
             Menu {
                 Button("Queue", systemImage: "clock") { submit() }
                 Button("Steer", systemImage: "bolt") { submit(steer: true) }

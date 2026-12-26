@@ -268,13 +268,7 @@ fn converse(client: &mut ClientConnection, root: &Path, folder: PathBuf, says: &
     };
     let pane = outcome.unwrap().pane;
     let id = MessageId::from_u128(workspace_id.as_u64().into());
-    let message = ChatSend {
-        pane,
-        id,
-        parts: vec![MessagePart::Text(says.into())],
-        steer: false,
-        by,
-    };
+    let message = ChatSend::new(pane, id, vec![MessagePart::Text(says.into())], by);
     client.call(ChatRequest::SendChatMessage(message)).unwrap();
     let wait = ChatWait {
         pane,

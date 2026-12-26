@@ -171,7 +171,8 @@ struct QueueCard: View {
 
     private func row(_ message: ChatQueued) -> some View {
         HStack(spacing: 4) {
-            Image(systemName: "clock").imageScale(.small).foregroundStyle(.secondary)
+            Image(systemName: message.edits == nil ? "clock" : "pencil")
+                .imageScale(.small).foregroundStyle(.secondary)
                 .frame(width: 22)
             VStack(alignment: .leading, spacing: 1) {
                 if let sender = message.sender {
@@ -181,8 +182,8 @@ struct QueueCard: View {
             }
             .accessibilityElement(children: .combine)
             Spacer(minLength: 4)
-            // A command never joins a Turn.
-            if room.now?.steers == true, !message.command {
+            // Neither a command nor an edited message joins a Turn.
+            if room.now?.steers == true, !message.command, message.edits == nil {
                 Button {
                     room.act { try $0.sendNow(message: message.id) }
                 } label: {
@@ -192,7 +193,7 @@ struct QueueCard: View {
                 .accessibilityIdentifier("sendNow")
             }
             Button {
-                writer.takeBack(message.id)
+                writer.takeBack(message)
             } label: {
                 Image(systemName: "arrow.uturn.backward").frame(width: 44, height: 44)
                     .contentShape(.rect)

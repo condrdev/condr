@@ -581,32 +581,14 @@ fn what_was_set_in_a_chat_goes_along_to_the_terminal() {
 #[test]
 #[ignore = "script/chat-e2e/chat_e2e.py handover runs it"]
 fn a_real_cli_passes_the_list() {
-    let about = std::env::var("CONDR_REAL_CLI").expect("the script names a file");
-    let about: Value = serde_json::from_slice(&std::fs::read(about).unwrap()).unwrap();
-    let agent_kind = AgentKind::parse_label(about["agent"].as_str().unwrap()).unwrap();
-    let environment = about["environment"].as_object().unwrap().iter();
-    let environment = environment.map(|(key, value)| (key, value.as_str().unwrap()));
-    let mut server = Server::with(agent_kind, |command| {
-        let own: Vec<_> = command
-            .get_envs()
-            .filter_map(|(key, value)| Some((key.to_owned(), value?.to_owned())))
-            .filter(|(key, _)| key == "PATH" || key.to_string_lossy().starts_with("CONDR_"))
-            .collect();
-        command.env_clear().envs(own).envs(environment.clone());
-    });
-    server.work = about["work"].as_str().unwrap().into();
-    for (name, program) in about["programs"].as_object().unwrap() {
-        let link = server.root.join("bin").join(name);
-        let _ = std::fs::remove_file(&link);
-        std::os::unix::fs::symlink(program.as_str().unwrap(), link).unwrap();
-    }
-
+    let (server, environment) = super::real_cli();
+    let agent_kind = server.agent;
     let mut client = server.connect();
     let pane = server.shell(&mut client);
     let shown = pane.as_u64().to_string();
     // This one writes by itself, so it must be told of the private home as well.
     let mut install = server.condr(None, &["agent", "hooks", "install", agent_kind.id()]);
-    printed(install.envs(environment.clone()).output().unwrap()).unwrap();
+    printed(install.envs(environment).output().unwrap()).unwrap();
     // What one asks at its first start: Codex whether it may run the hooks, Grok Build about
     // the folder.
     let asks = match agent_kind {

@@ -16,7 +16,10 @@ class Conversation(val rows: List<ChatRow> = emptyList()) {
       val answer = known[growth.id]?.content as? ChatRowContent.Answer ?: continue
       val blocks: List<ChatBlock> = answer.blocks.take(growth.keep.toInt()) + growth.blocks
       known[growth.id] =
-        ChatRow(growth.id, ChatRowContent.Answer(blocks, growth.running, growth.cut))
+        ChatRow(
+          growth.id,
+          ChatRowContent.Answer(blocks, growth.running, growth.cut, growth.forks),
+        )
     }
     return Conversation((changes.order ?: rows.map { it.id }).mapNotNull(known::get))
   }

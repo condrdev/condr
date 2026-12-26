@@ -6,6 +6,7 @@ import uniffi.condr_mobile.ChatBlockContent
 import uniffi.condr_mobile.ChatChanges
 import uniffi.condr_mobile.ChatDiff
 import uniffi.condr_mobile.ChatEarlier
+import uniffi.condr_mobile.ChatEditing
 import uniffi.condr_mobile.ChatFile
 import uniffi.condr_mobile.ChatImage
 import uniffi.condr_mobile.ChatInterface
@@ -45,7 +46,22 @@ fun paragraph(id: UInt, text: String) =
   ChatBlock(id, emptyList(), null, ChatBlockContent.Paragraph(RichText(text, emptyList())))
 
 fun answer(id: String, vararg blocks: ChatBlock, running: Boolean = false) =
-  ChatRow(id, ChatRowContent.Answer(blocks.toList(), running, cut = null))
+  ChatRow(id, ChatRowContent.Answer(blocks.toList(), running, cut = null, forks = false))
+
+fun message(id: String, text: String, sending: Boolean = false) =
+  ChatRow(
+    id,
+    ChatRowContent.Message(
+      id,
+      listOf(ChatPart.Text(text)),
+      sender = null,
+      at = null,
+      steered = false,
+      unconfirmed = false,
+      sending,
+      ChatEditing.POSSIBLE,
+    ),
+  )
 
 /** A Chat of the library's that writes down what it is asked and refuses with [refusal]. */
 class FakeChat : ChatInterface {
@@ -68,6 +84,19 @@ class FakeChat : ChatInterface {
     ask(if (steer) "steer" else "send")
     sent.add(parts)
     return ChatSent.Delivered
+  }
+
+  override fun sendEdited(row: String, parts: List<ChatPart>, endOthers: Boolean): ChatSent {
+    ask(if (endOthers) "edit $row and end the others" else "edit $row")
+    sent.add(parts)
+    return ChatSent.Delivered
+  }
+
+  override fun filesStay(row: String): Boolean = false
+
+  override fun fork(row: String): ULong {
+    ask("fork $row")
+    return 7u
   }
 
   override fun takeBack(message: String): List<ChatPart> {

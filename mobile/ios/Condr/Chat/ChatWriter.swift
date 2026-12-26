@@ -36,7 +36,25 @@ final class ChatWriter {
         fileprivate(set) var late = false
     }
 
+    /// A message of the conversation that is written anew, to be sent in its own place.
+    struct Edit {
+        let id = UUID()
+        let row: String
+        /// What was being written before, which comes back.
+        fileprivate(set) var aside: ChatDraft
+        /// The Agent changed files after the message, and those stay as they are.
+        fileprivate(set) var filesStay = false
+        /// What the Agent left running, which ends if the person says so.
+        var others: String?
+    }
+
     var draft: ChatDraft { didSet { if draft != oldValue { keep() } } }
+    /// While there is one, the draft is that message.
+    var editing: Edit? { didSet { keep() } }
+    /// An edited message is on its way.
+    private var replacing = false
+    /// The Agent goes back once what is edited is sent, past all that it asks.
+    var goesBack: Bool { editing != nil || replacing }
     var selection: TextSelection?
     private(set) var sending: [Sending] = []
     /// By the place they have in the draft.
@@ -62,9 +80,10 @@ final class ChatWriter {
     }
 
     /// Stores what the next launch begins with: a message counts as unsent until it is
-    /// answered, and what is not on the Device is nothing to store.
+    /// answered, and what is not on the Device is nothing to store. An edited message has its
+    /// place in the conversation.
     private func keep() {
-        var kept = sending.reversed().reduce(draft) { $0.after($1.parts) }
+        var kept = sending.reversed().reduce(editing?.aside ?? draft) { $0.after($1.parts) }
         kept.attached.removeAll(where: \.isComing)
         drafts?[ref] = kept
     }
@@ -97,6 +116,9 @@ final class ChatWriter {
 
     /// Sends what is written, which leaves the field at once and comes back if it did not go.
     func send(steer: Bool = false) {
+        // After an edited message the field has what was put aside, not meant for a second tap.
+        guard !justSent else { return }
+        if editing != nil { return sendEdited() }
         let message = Sending(parts: draft.parts)
         guard let room, !message.parts.isEmpty else { return }
         sentAt = .now
@@ -111,7 +133,7 @@ final class ChatWriter {
                 keep()
             } catch {
                 sending.removeAll { $0.id == message.id }
-                draft = draft.after(message.parts)
+                giveBack(message.parts)
                 alerts.report(error.words)
             }
         }
@@ -125,22 +147,102 @@ final class ChatWriter {
     /// Ends the Turn. Its button takes the place of Send, so the second tap of a double tap on
     /// that lands on it.
     func interrupt() {
-        if let sentAt, sentAt.duration(to: .now) < .milliseconds(500) { return }
+        if justSent { return }
         room?.act { try $0.interrupt() }
     }
 
-    /// A queued message goes back into the field, before what is there.
-    func takeBack(_ message: String) {
+    private var justSent: Bool {
+        sentAt.map { $0.duration(to: .now) < .milliseconds(500) } == true
+    }
+
+    /// Puts a message before what is written, or was before one was edited.
+    private func giveBack(_ parts: [ChatPart]) {
+        if let aside = editing?.aside {
+            editing?.aside = aside.after(parts)
+        } else {
+            draft = draft.after(parts)
+        }
+    }
+
+    /// A queued message goes back into the field, before what is there; one that was to take
+    /// another's place is edited again.
+    func takeBack(_ message: ChatQueued) {
         guard let room else { return }
         Task {
             do {
-                draft = draft.after(try await room.ask { try $0.takeBack(message: message) })
+                let parts = try await room.ask { try $0.takeBack(message: message.id) }
+                if let row = message.edits { edit(row, parts) } else { giveBack(parts) }
             } catch {
                 // It was delivered first, and shows in the conversation.
                 if case .MessageGone? = error as? MobileError { return }
                 alerts.report(error.words)
             }
         }
+    }
+
+    // MARK: Editing
+
+    /// Has the message in `row` written anew, from `parts`. What was being written is put
+    /// aside, unless that was another edited message.
+    func edit(_ row: String, _ parts: [ChatPart]) {
+        editing = Edit(row: row, aside: editing?.aside ?? draft)
+        lookAgain()
+        write(ChatDraft().after(parts))
+    }
+
+    /// Goes on with what was being written before, as if nothing had been edited.
+    func stopEditing() {
+        guard let aside = editing?.aside else { return }
+        write(aside)
+        editing = nil
+    }
+
+    /// What came after the edited message may have changed.
+    func lookAgain() {
+        guard let edit = editing, let room else { return }
+        let stay = room.chat.filesStay(row: edit.row)
+        if stay != edit.filesStay { editing?.filesStay = stay }
+    }
+
+    /// Sends what is written in the edited message's place, where the conversation has it at
+    /// once. `endOthers` once the person has seen what that ends.
+    func sendEdited(endOthers: Bool = false) {
+        let parts = draft.parts
+        guard let room, let row = editing?.row, !parts.isEmpty else { return }
+        sentAt = .now
+        replacing = true
+        stopEditing()
+        room.toEnd()
+        Task {
+            defer { replacing = false }
+            do {
+                _ = try await room.ask {
+                    try $0.sendEdited(row: row, parts: parts, endOthers: endOthers)
+                }
+            } catch {
+                let gone = if case .MessageGone? = error as? MobileError { true } else { false }
+                // Another that is edited by now is not written over.
+                guard !gone, editing == nil else {
+                    giveBack(parts)
+                    return alerts.report(error.words)
+                }
+                edit(row, parts)
+                if case .OtherProcesses(let running)? = error as? MobileError {
+                    editing?.others = running
+                } else {
+                    alerts.report(error.words)
+                }
+            }
+        }
+    }
+
+    /// Has `next` in the field and nothing else.
+    private func write(_ next: ChatDraft) {
+        draft = next
+        completion = nil
+        selection = nil
+        let kept = Set(next.attached + (editing?.aside.attached ?? []))
+        uploads = uploads.filter { kept.contains(.coming($0.key)) }
     }
 
     // MARK: Attaching
@@ -196,14 +298,9 @@ final class ChatWriter {
         Task {
             do {
                 let part = try await put(id, upload.source)
-                // Taken away meanwhile, it has no place.
-                guard uploads.removeValue(forKey: id) != nil,
-                    let at = draft.attached.firstIndex(of: .coming(id)),
-                    let attached = ChatDraft.Attached(part)
-                else { return }
-                draft.attached[at] = attached
+                settle(id, as: ChatDraft.Attached(part))
             } catch MobileError.Invalid(let why) {
-                drop(.coming(id))
+                settle(id, as: nil)
                 alerts.report(why)
             } catch MobileError.Connection(let why) {
                 await dropped(id, why)
@@ -211,6 +308,13 @@ final class ChatWriter {
                 failed(id, error.words)
             }
         }
+    }
+
+    /// Taken away meanwhile, it has no place.
+    private func settle(_ id: UUID, as attached: ChatDraft.Attached?) {
+        uploads[id] = nil
+        draft.settle(id, as: attached)
+        editing?.aside.settle(id, as: attached)
     }
 
     /// It goes again once the phone has caught up; at once where it has, but not for ever.

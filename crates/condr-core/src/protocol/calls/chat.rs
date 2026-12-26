@@ -1,7 +1,7 @@
 //! `ChatService`'s requests and responses (ADR 0115).
 
 use crate::chat::{
-    ChatPosition, Entry, EntryId, MessageId, MessagePart, Origin, RequestAnswer, Turn,
+    ChatPosition, Entry, EntryId, MessageId, MessagePart, Origin, RequestAnswer, Turn, TurnId,
 };
 use crate::{AgentKind, PaneId, SplitDirection, TabId, WorkspaceId};
 use relative_path::RelativePathBuf;
@@ -69,6 +69,15 @@ pub enum ChatPlace {
     },
     /// In the place of this Pane's idle shell, keeping the Pane.
     InsteadOf(PaneId),
+}
+
+/// Another conversation that begins as this one, in a Tab of its own.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ChatFork {
+    pub pane: PaneId,
+    /// The last Turn it has; `None`: the last that is over.
+    pub turn: Option<TurnId>,
+    pub by: Caller,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -159,7 +168,27 @@ pub struct ChatSend {
     pub parts: Vec<MessagePart>,
     /// Into the Turn under way, else it queues.
     pub steer: bool,
+    /// In the place of this message, by its Entry: the Agent is interrupted, and that message
+    /// and all after it go. It passes the queue.
+    pub replaces: Option<EntryId>,
+    /// With `replaces`: end what the Agent left running.
+    pub end_others: bool,
     pub by: Caller,
+}
+
+impl ChatSend {
+    /// A message for the end of the queue.
+    pub const fn new(pane: PaneId, id: MessageId, parts: Vec<MessagePart>, by: Caller) -> Self {
+        Self {
+            pane,
+            id,
+            parts,
+            steer: false,
+            replaces: None,
+            end_others: false,
+            by,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

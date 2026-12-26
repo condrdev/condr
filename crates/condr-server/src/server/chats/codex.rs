@@ -24,8 +24,8 @@ use super::adapter::{
 };
 use super::one_off::Runs;
 use condr_core::chat::{
-    ChatProblem, ChatProblemKind, ContextUse, Entry, EntryId, MarkerKind, MessageId, RequestAnswer,
-    RequestState, TodoItem, TodoStatus,
+    ChatAbilities, ChatProblem, ChatProblemKind, ContextUse, Entry, EntryId, MarkerKind, MessageId,
+    RequestAnswer, RequestState, TodoItem, TodoStatus, Until,
 };
 use condr_core::{ChatSpec, discover_repository, real_path};
 use serde_json::{Value, json};
@@ -60,6 +60,7 @@ impl Protocol for Codex {
         &self,
         _directory: &Path,
         _session_id: &str,
+        _part: Option<&Until>,
         _each: &mut dyn FnMut(Event),
     ) -> RecordRead {
         RecordRead::AskProcess
@@ -79,8 +80,8 @@ impl Protocol for Codex {
         past::image(self, session_id, entry, index)
     }
 
-    fn adapter(&self, chat: &ChatSpec, start: Start) -> Box<dyn Adapter> {
-        Box::new(AppServer::new(chat, start))
+    fn adapter(&self, chat: &ChatSpec, start: Start) -> io::Result<Box<dyn Adapter>> {
+        Ok(Box::new(AppServer::new(chat, start)))
     }
 
     fn still_held(&self, session_id: &str) -> bool {
@@ -126,7 +127,11 @@ enum Awaited {
     Models(Vec<wire::Model>),
     Skills,
     History,
+    /// With what the new conversation is called.
+    Fork(Option<String>),
     Open,
+    /// What comes after [`Start::until`] is let go of.
+    Revert,
     /// A message that begins a Turn, a review's or not, and whether it came from the Chat.
     Begin {
         message: MessageId,
@@ -146,7 +151,7 @@ enum Awaited {
 /// One `codex app-server`, with one thread.
 struct AppServer {
     oldest: [u32; 3],
-    hands_over: bool,
+    abilities: ChatAbilities,
     start: Start,
     /// The names Codex may know the folder's trust by, in the order it looks; the last is the
     /// one it records.
@@ -183,7 +188,7 @@ impl AppServer {
         }
         Self {
             oldest: chat.oldest,
-            hands_over: chat.hands_over,
+            abilities: ChatAbilities::of(chat),
             trust_names: trust_names(&start.directory),
             start,
             last_id: 0,
@@ -297,6 +302,30 @@ impl AppServer {
                     }
                 }
             }
+            Awaited::Fork(title) => match answer {
+                Ok(answer) => {
+                    let opened: wire::Opened = wire::read(answer);
+                    let thread = opened.thread.id;
+                    if let Some(title) = title {
+                        let params = json!({ "threadId": thread, "name": title });
+                        self.call("thread/name/set", params, Awaited::Nothing, out);
+                    }
+                    self.start.conversation = StartFrom::Resume(thread);
+                    self.start.until = None;
+                    self.open(out);
+                }
+                Err(error) => {
+                    let problem = gone(&error)
+                        .unwrap_or_else(|| ChatProblem::new(ChatProblemKind::StartFailed, error));
+                    self.stop(problem, out);
+                }
+            },
+            Awaited::Revert => match answer {
+                Ok(_) => self.go_on(out),
+                Err(error) => {
+                    self.stop(ChatProblem::new(ChatProblemKind::StartFailed, error), out);
+                }
+            },
             Awaited::Open => match answer {
                 Ok(answer) => self.opened(wire::read(answer), out),
                 Err(error) => {
@@ -434,6 +463,13 @@ impl AppServer {
                 let params = json!({ "threadId": thread, "excludeTurns": true });
                 self.call("thread/resume", params, Awaited::Open, out);
             }
+            StartFrom::Fork { from, title, .. } => {
+                let last = self.start.until.as_ref().map(|until| until.last.as_str());
+                let params = json!({
+                    "threadId": from, "lastTurnId": last, "excludeTurns": true,
+                });
+                self.call("thread/fork", params, Awaited::Fork(title), out);
+            }
             StartFrom::New(_) => {
                 let params = json!({ "cwd": self.start.directory.to_string_lossy() });
                 self.call("thread/start", params, Awaited::Open, out);
@@ -455,6 +491,17 @@ impl AppServer {
             out.event(Event::Title(name));
         }
         self.report(out);
+        match self.start.until.take().and_then(|until| until.next) {
+            Some(next) => {
+                let params = json!({ "threadId": self.thread, "beforeTurnId": next.as_str() });
+                self.call("thread/revert", params, Awaited::Revert, out);
+            }
+            None => self.go_on(out),
+        }
+    }
+
+    /// The thread is as it should be.
+    fn go_on(&mut self, out: &mut Output) {
         let settings = std::mem::take(&mut self.start.settings);
         self.change(&settings, out);
         self.offer(out);
@@ -470,9 +517,11 @@ impl AppServer {
         }
     }
 
-    /// A message can go once there is a thread, and its Skills are known by name.
+    /// A message can go once there is a thread as it should be, and its Skills are known by name.
     fn ready(&mut self, out: &mut Output) {
-        if self.thread.is_some() && self.in_use.skills.is_some() && !self.ready {
+        let reverts = |awaited: &Awaited| matches!(awaited, Awaited::Revert);
+        let waits = self.stopped || self.awaited.values().any(reverts);
+        if self.thread.is_some() && self.in_use.skills.is_some() && !waits && !self.ready {
             self.ready = true;
             out.event(Event::Ready);
         }
@@ -480,7 +529,11 @@ impl AppServer {
 
     fn offer(&mut self, out: &mut Output) {
         if self.thread.is_some()
-            && let Some(offer) = self.in_use.offer(self.steers, self.hands_over)
+            && let Some(offer) = self.in_use.offer(ChatAbilities {
+                steer: self.steers,
+                compact: true,
+                ..self.abilities
+            })
         {
             out.event(Event::Offer(offer));
         }

@@ -269,9 +269,9 @@ fn teams_and_their_runs_survive_a_restart() {
 
 #[test]
 fn a_chats_rows_come_back_and_go_with_it() {
-    use crate::server::stored_chats::MessageState;
+    use crate::server::stored_chats::{MessageState, Replaces};
     use condr_core::ProcessIdentity;
-    use condr_core::chat::{MessagePart, Origin, SenderKind};
+    use condr_core::chat::{MessagePart, Origin, SenderKind, TurnId, Until};
     let directory = TestDirectory::new();
     let sender = Sender {
         kind: SenderKind::Agent,
@@ -284,6 +284,7 @@ fn a_chats_rows_come_back_and_go_with_it() {
         queued_at: 7,
         sender: sender.clone(),
         parts: text.map(|text| vec![MessagePart::Text(text.into())]),
+        replaces: None,
     };
     let id = MessageId::from_u128;
     let row = ChatRow {
@@ -294,10 +295,18 @@ fn a_chats_rows_come_back_and_go_with_it() {
         turn: Some(("t1".into(), Some(id(1)))),
         failure: Some("the quota is used up".into()),
     };
+    let mut replacing = message(MessageState::Queued, -1, Some("first"));
+    replacing.replaces = Some(Replaces {
+        entry: EntryId::new("m2"),
+        until: Some(Until {
+            last: TurnId::new("t1"),
+            next: Some(TurnId::new("t2")),
+        }),
+    });
     let chat = StoredChat {
         row: row.clone(),
         messages: vec![
-            (id(3), message(MessageState::Queued, -1, Some("first"))),
+            (id(3), replacing),
             (id(1), message(MessageState::Delivered, 0, None)),
             (id(2), message(MessageState::Sent, 1, Some("sent"))),
         ],

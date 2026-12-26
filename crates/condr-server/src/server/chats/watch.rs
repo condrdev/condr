@@ -12,8 +12,8 @@ use condr_core::protocol::{
 };
 use std::collections::HashMap;
 
-/// How long a conversation may take to be read for one who asks for its Turns.
-const READ_WAIT: Duration = Duration::from_secs(60);
+/// How long a conversation may take to be read for one who asks what is in it.
+pub(super) const READ_WAIT: Duration = Duration::from_secs(60);
 
 #[derive(Default)]
 pub(super) struct Watches {

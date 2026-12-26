@@ -19,6 +19,9 @@ service ChatService {
   rpc OpenChat(ChatOpen) returns (ChatOpened);
   // A past conversation, as a Chat or in a terminal; goes to the Pane that has it open.
   rpc OpenConversation(ConversationOpen) returns (ChatOpened);
+  // Another conversation that begins as this one, up to a Turn that is over, in a Tab of its
+  // own. This one stays as it is.
+  rpc ForkChat(ChatFork) returns (ChatOpened);
   // What the agent CLIs have recorded, newest first.
   rpc ListConversations(ConversationQuery) returns (Conversations);
   // One Chat on screen: whole first, or from the position the Client has seen, then each
@@ -119,6 +122,14 @@ message ChatOpen {
 message ChatBeside {
   uint64 pane_id = 1;
   SplitDirection direction = 2;
+}
+
+message ChatFork {
+  uint64 pane_id = 1;
+  // The last Turn the new conversation has; absent, the last that is over.
+  optional string turn = 2;
+  optional uint64 caller = 3;
+  ChatOrigin origin = 4;
 }
 
 message ChatOpened {
@@ -326,6 +337,8 @@ message ChatQueuedMessage {
   bool cut = 4;
   uint64 queued_at = 5;
   bool command = 6;
+  // The message whose place it takes, by its Entry: that and all after it go with it.
+  optional string replaces = 7;
 }
 
 message ChatOffer {
@@ -335,6 +348,11 @@ message ChatOffer {
   repeated ChatChoice modes = 4;
   repeated ChatModel models = 5;
   repeated ChatCommand commands = 6;
+  // It can go back to before a message, which is then sent anew.
+  bool edit = 7;
+  // One from before the conversation was compacted too.
+  bool edit_compacted = 8;
+  bool fork = 9;
 }
 
 message ChatChoice {
@@ -637,6 +655,13 @@ message ChatSend {
   bool steer = 4;
   optional uint64 caller = 5;
   ChatOrigin origin = 6;
+  // In the place of this message, by its Entry: the Agent is interrupted, and that message
+  // and all after it go. Files stay as they are. It passes the queue, and fails with
+  // `cannot_edit` for a message that cannot be gone back to.
+  optional string replaces = 7;
+  // With `replaces`: end what the Agent left running, for which it otherwise fails with
+  // `other_processes`.
+  bool end_others = 8;
 }
 
 message ChatSent {

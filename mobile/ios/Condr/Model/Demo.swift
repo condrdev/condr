@@ -552,7 +552,7 @@ nonisolated final class DemoClient: CompanionProtocol {
 
     // The forms open on a sample; what would change a computer says there is none.
 
-    private static let refusal = "Pair a computer first."
+    static let refusal = "Pair a computer first."
 
     private func refuse(_ address: String) {
         state.withLock { $0.events.append(.error(address: address, message: Self.refusal)) }

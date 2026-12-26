@@ -8,6 +8,8 @@ struct ChatList: UIViewRepresentable {
     let style: ChatStyle
     /// What the bars above and below cover, and the phone's edge beside it.
     var insets = EdgeInsets()
+    /// The row from which on everything is dimmed.
+    var dimmed: String?
     /// Set to bring the list to its end and keep it there.
     var follow: Int?
     /// The end is in sight, so the list stays with it.
@@ -16,7 +18,7 @@ struct ChatList: UIViewRepresentable {
     var nearTop: () -> Void = {}
     /// How tall all the rows are together.
     var tall: (CGFloat) -> Void = { _ in }
-    /// Copy and Select Text for the row pressed.
+    /// What can be done with the row pressed.
     var menu: (ChatItem) -> UIMenu? = { _ in nil }
     var line: (ChatItem.ID, ChatLine) -> AnyView = { _, _ in AnyView(EmptyView()) }
 
@@ -79,6 +81,9 @@ extension ChatList {
             if asked { setFollowing(true) }
             let held = following ? nil : anchor()
             stack.sides = (next.insets.leading, next.insets.trailing)
+            stack.dimmed = next.dimmed.flatMap { row in
+                next.items.firstIndex { $0.id.row == row }
+            }
             show(next.items)
             let settle = { [self] in
                 // The layout would tell it only after the offset is set, and then what stands
@@ -292,6 +297,8 @@ final class ChatStack: UICollectionViewLayout {
     private(set) var height: CGFloat = 0
     /// What stays free beside the rows, from the next ones on.
     var sides: (left: CGFloat, right: CGFloat) = (0, 0)
+    /// The first of the dimmed rows, from the next ones on.
+    var dimmed: Int?
 
     func set(_ next: [(gap: CGFloat, height: CGFloat)]) {
         height = 0
@@ -333,6 +340,7 @@ final class ChatStack: UICollectionViewLayout {
             x: sides.left, y: rows[path.item].top,
             width: collectionViewContentSize.width - sides.left - sides.right,
             height: rows[path.item].height)
+        if let dimmed, path.item >= dimmed { attributes.alpha = 0.4 }
         return attributes
     }
 

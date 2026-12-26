@@ -111,6 +111,7 @@ fn live(agent: AgentKind, conversation: Which, load: bool) -> Live {
             conversation,
             load,
             settings: Settings::default(),
+            until: None,
         },
     )
 }

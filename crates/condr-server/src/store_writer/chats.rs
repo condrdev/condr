@@ -1,7 +1,7 @@
 //! The Chats' tables (ADR 0115).
 
-use crate::server::stored_chats::{ChatRow, MessageRow, MessageState, StoredChat};
-use condr_core::chat::{EntryId, MessageId, Sender};
+use crate::server::stored_chats::{ChatRow, MessageRow, MessageState, Replaces, StoredChat};
+use condr_core::chat::{EntryId, MessageId, Sender, TurnId, Until};
 use condr_core::protocol::{
     decode_chat_message, decode_chat_sender, encode_chat_message, encode_chat_sender,
 };
@@ -58,10 +58,13 @@ pub(super) fn write_message(
         return Ok(());
     };
     let state = STATES.iter().find(|(state, _)| *state == row.state);
+    let replaces = row.replaces.as_ref();
+    let until = replaces.and_then(|replaces| replaces.until.as_ref());
+    let next = until.and_then(|until| until.next.as_ref());
     connection.execute(
         "INSERT OR REPLACE INTO chat_messages \
-         (pane, id, state, position, queued_at, sender, parts) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+         (pane, id, state, position, queued_at, sender, parts, replaces, last_turn, next_turn) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         params![
             pane,
             id.as_bytes(),
@@ -70,6 +73,9 @@ pub(super) fn write_message(
             row.queued_at as i64,
             encode_chat_sender(&row.sender),
             row.parts.as_deref().map(encode_chat_message),
+            replaces.map(|replaces| replaces.entry.as_str()),
+            until.map(|until| until.last.as_str()),
+            next.map(TurnId::as_str),
         ],
     )?;
     Ok(())
@@ -122,8 +128,8 @@ pub(super) fn read(connection: &Connection) -> rusqlite::Result<BTreeMap<PaneId,
     }
 
     let mut statement = connection.prepare(
-        "SELECT pane, id, state, position, queued_at, sender, parts FROM chat_messages \
-         ORDER BY position",
+        "SELECT pane, id, state, position, queued_at, sender, parts, replaces, last_turn, \
+         next_turn FROM chat_messages ORDER BY position",
     )?;
     let mut rows = statement.query([])?;
     while let Some(row) = rows.next()? {
@@ -136,6 +142,9 @@ pub(super) fn read(connection: &Connection) -> rusqlite::Result<BTreeMap<PaneId,
             let (state, _) = state.ok_or("a state this build does not know")?;
             Ok((*state, sender, parts))
         });
+        let replaces: Option<String> = row.get(7)?;
+        let last: Option<String> = row.get(8)?;
+        let next: Option<String> = row.get(9)?;
         match decoded {
             Ok((state, sender, parts)) => {
                 let message = MessageRow {
@@ -144,6 +153,13 @@ pub(super) fn read(connection: &Connection) -> rusqlite::Result<BTreeMap<PaneId,
                     queued_at: row.get::<_, i64>(4)? as u64,
                     sender,
                     parts,
+                    replaces: replaces.map(|entry| Replaces {
+                        entry: EntryId::new(entry),
+                        until: last.map(|last| Until {
+                            last: TurnId::new(last),
+                            next: next.map(TurnId::new),
+                        }),
+                    }),
                 };
                 let messages = &mut chats.entry(pane(row.get(0)?)).or_default().messages;
                 messages.push((MessageId::from_bytes(row.get(1)?), message));

@@ -24,6 +24,7 @@ import uniffi.condr_mobile.ChatPart
 import uniffi.condr_mobile.ChatPhase
 import uniffi.condr_mobile.ChatQuestion
 import uniffi.condr_mobile.ChatQueue
+import uniffi.condr_mobile.ChatQueued
 import uniffi.condr_mobile.ChatRequest
 import uniffi.condr_mobile.ChatStepContent
 import uniffi.condr_mobile.ChatSteps
@@ -80,6 +81,17 @@ class OpenChat(
 
   /** Moves whenever the phone has caught up, for what could not be fetched before. */
   var catchUps by mutableIntStateOf(0)
+    private set
+
+  /** An edited message is on its way. */
+  private var replacing by mutableStateOf(false)
+
+  /** The Agent goes back once what is edited is sent, past all that it asks. */
+  val goesBack: Boolean
+    get() = writing.edit != null || replacing
+
+  /** Another Chat that begins as this one is on its way. */
+  var forking by mutableStateOf(false)
     private set
 
   /** Whether a message can go anywhere: not where the conversation is gone or held elsewhere. */
@@ -142,7 +154,35 @@ class OpenChat(
   // Messages
 
   /** Sends what is written; what did not go is given back. */
-  fun send(steer: Boolean) = send(writing.take(), steer)
+  fun send(steer: Boolean) =
+    if (writing.edit == null) send(writing.take(), steer) else sendEdited(endOthers = false)
+
+  /**
+   * Sends what is written in the place of the message that is edited, where the library shows it.
+   * `endOthers` ends what the Agent left running, which [Edit.ends] names.
+   */
+  fun sendEdited(endOthers: Boolean) {
+    val row = writing.edit?.row ?: return
+    val parts = writing.take()
+    sendings += 1
+    replacing = true
+    moving {
+      try {
+        ask { sendEdited(row, parts, endOthers) }
+      } catch (failure: MobileException) {
+        // Without its place it can only go at the end, and another edited by now stays.
+        if (failure is MobileException.MessageGone || writing.edit != null) {
+          writing.giveBack(parts)
+          throw failure
+        }
+        writing.edit(row, parts)
+        if (failure !is MobileException.OtherProcesses) throw failure
+        writing.edit?.ends = failure.message
+      } finally {
+        replacing = false
+      }
+    }
+  }
 
   /** One of Condr's own commands, as a message. */
   fun command(text: String) = send(listOf(ChatPart.Text(text)), steer = false)
@@ -178,8 +218,32 @@ class OpenChat(
 
   fun sendNow(message: String) = act { sendNow(message) }
 
-  /** Back from the queue into the composer. */
-  fun takeBack(message: String) = moving { writing.giveBack(ask { takeBack(message) }) }
+  /** Back from the queue into the composer, and to its place where it was to have one. */
+  fun takeBack(message: ChatQueued) = moving {
+    val parts = ask { takeBack(message.id) }
+    val row = message.edits
+    if (row == null) writing.giveBack(parts) else writing.edit(row, parts)
+  }
+
+  /** Whether the Agent changed files after the message in `row`, which stay if it is edited. */
+  suspend fun filesStay(row: String): Boolean = withContext(reading) { chat.filesStay(row) }
+
+  /**
+   * Opens another Chat that begins as this one up to the answer in `row`; none where that failed,
+   * or one is on its way.
+   */
+  suspend fun fork(row: String): PaneRef? {
+    if (forking) return null
+    forking = true
+    try {
+      return PaneRef(ref.address, ask { fork(row) })
+    } catch (failure: MobileException) {
+      failure.message?.let(report)
+      return null
+    } finally {
+      forking = false
+    }
+  }
 
   fun interrupt() = act { interrupt() }
 
@@ -291,7 +355,7 @@ class OpenChat(
 
   /** Choosing a photo leaves the app, whose connections end meanwhile (ADR 0040). */
   private fun uploadRest() =
-    writing.attached.filter { it.part == null && it.problem == null }.forEach(::upload)
+    writing.allAttached.filter { it.part == null && it.problem == null }.forEach(::upload)
 
   private fun upload(attachment: Attachment) {
     val source = attachment.source ?: return

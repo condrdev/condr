@@ -3,6 +3,7 @@
 //! rest of the app.
 
 mod aside;
+mod back;
 mod completion;
 mod composer;
 mod device;
@@ -32,8 +33,9 @@ use super::*;
 use condr_client::chat::Received;
 use condr_core::chat::{ChatUpdate, EntryId, MessagePart};
 use condr_core::protocol::{
-    ChatAnswer, ChatDraft, ChatFileQuery, ChatFiles, ChatPage, ChatPageRequest, ChatRequest,
-    ChatRequestPart, ChatRequestPartQuery, ChatSend, ChatSent, Failure,
+    ChatAnswer, ChatDraft, ChatFileQuery, ChatFiles, ChatMessageRef, ChatOpened, ChatPage,
+    ChatPageRequest, ChatRequest, ChatRequestPart, ChatRequestPartQuery, ChatSend, ChatSent,
+    Failure,
 };
 
 /// The Chats this Client has shown, one view for each.
@@ -233,26 +235,44 @@ impl Condr {
             connection.chats.sent(message.id);
         }
         let refused = outcome.err();
-        if let Some(view) = self.chat_view(key, message.pane) {
-            view.update(cx, |view, cx| match refused {
-                None => view.sent(message.id, cx),
-                Some(_) => view.unsent(message.id, cx),
-            });
-        }
+        let view = self.chat_view(key, message.pane);
+        let asks = view.is_some_and(|view| {
+            view.update(cx, |view, cx| match &refused {
+                None => {
+                    view.sent(message.id, cx);
+                    false
+                }
+                Some(failure) => view.unsent(message.id, failure, cx),
+            })
+        });
+        let refused = refused.filter(|_| !asks);
         self.chat_done(refused.map_or(Ok(()), Err), cx);
+    }
+
+    /// Another Chat begins as one did, in a Tab of its own.
+    pub(super) fn chat_forked(
+        &mut self,
+        key: ConnectionKey,
+        outcome: Result<ChatOpened, Failure>,
+        cx: &mut Context<Self>,
+    ) {
+        match outcome {
+            Ok(opened) => self.show_opened(key, opened, cx),
+            Err(failure) => self.report_error(failure.message, cx),
+        }
     }
 
     pub(super) fn chat_message_taken_back(
         &mut self,
         key: ConnectionKey,
-        pane: PaneId,
+        ChatMessageRef { pane, id }: ChatMessageRef,
         outcome: Result<ChatDraft, Failure>,
         cx: &mut Context<Self>,
     ) {
         match outcome {
             Ok(draft) => {
                 if let Some(view) = self.chat_view(key, pane) {
-                    view.update(cx, |view, cx| view.taken_back(draft.parts, cx));
+                    view.update(cx, |view, cx| view.taken_back(id, draft.parts, cx));
                 }
             }
             Err(failure) => self.report_error(failure.message, cx),

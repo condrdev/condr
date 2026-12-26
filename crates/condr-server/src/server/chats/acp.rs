@@ -24,8 +24,9 @@ use super::adapter::{
 use super::entries::{said, text};
 use super::one_off::Runs;
 use condr_core::chat::{
-    ChatProblem, ChatProblemKind, ContextUse, EntryContent, EntryId, EntryStatus, MarkerKind,
-    MessageId, MessagePart, RequestAnswer, TurnOutcome, UserMessage, summary_line,
+    ChatAbilities, ChatProblem, ChatProblemKind, ContextUse, EntryContent, EntryId, EntryStatus,
+    MarkerKind, MessageId, MessagePart, RequestAnswer, TurnOutcome, Until, UserMessage,
+    summary_line,
 };
 use condr_core::{AcpSpec, ChatSpec, parse_version};
 use serde_json::{Value, json};
@@ -65,6 +66,7 @@ impl Protocol for AcpSpec {
         &self,
         _directory: &Path,
         _session_id: &str,
+        _part: Option<&Until>,
         _each: &mut dyn FnMut(Event),
     ) -> RecordRead {
         RecordRead::AskProcess
@@ -86,8 +88,8 @@ impl Protocol for AcpSpec {
         Ok(None)
     }
 
-    fn adapter(&self, chat: &ChatSpec, start: Start) -> Box<dyn Adapter> {
-        Box::new(Live::new(*self, chat, start))
+    fn adapter(&self, chat: &ChatSpec, start: Start) -> io::Result<Box<dyn Adapter>> {
+        Ok(Box::new(Live::new(*self, chat, start)))
     }
 
     fn in_terminal(&self, settings: &Settings) -> Vec<String> {
@@ -136,7 +138,7 @@ enum Awaited {
 struct Live {
     spec: AcpSpec,
     oldest: [u32; 3],
-    hands_over: bool,
+    abilities: ChatAbilities,
     start: Start,
     last_id: u64,
     awaited: HashMap<u64, Awaited>,
@@ -169,7 +171,7 @@ impl Live {
         Self {
             spec,
             oldest: chat.oldest,
-            hands_over: chat.hands_over,
+            abilities: ChatAbilities::of(chat),
             transcript: Transcript::new(spec, &start.directory),
             start,
             last_id: 0,
@@ -279,7 +281,8 @@ impl Live {
             "mcpServers": [],
         });
         let method = match self.start.conversation.clone() {
-            StartFrom::New(_) => "session/new",
+            // It offers no fork.
+            StartFrom::New(_) | StartFrom::Fork { .. } => "session/new",
             StartFrom::Resume(session) => {
                 params["sessionId"] = session.clone().into();
                 self.transcript.session = Some(session);
@@ -336,7 +339,7 @@ impl Live {
         if !self.opened {
             return;
         }
-        let offer = self.in_use.offer(self.hands_over);
+        let offer = self.in_use.offer(self.abilities);
         if self.offered.as_ref() != Some(&offer) {
             self.offered = Some(offer.clone());
             out.event(Event::Offer(offer));

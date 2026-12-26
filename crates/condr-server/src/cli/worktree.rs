@@ -223,6 +223,8 @@ fn worktree(
                             target,
                             text,
                             steer: false,
+                            replace: None,
+                            end_processes: false,
                             wait: false,
                             until: Vec::new(),
                             timeout: None,

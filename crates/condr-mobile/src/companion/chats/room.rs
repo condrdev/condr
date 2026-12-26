@@ -7,7 +7,8 @@ use super::views::*;
 use condr_client::chat::{self, ChatModel};
 use condr_core::PaneId;
 use condr_core::chat::{
-    ChatUpdate, Entry, EntryChange, EntryContent, EntryId, EntryStatus, RequestContent,
+    ChatUpdate, Entry, EntryChange, EntryContent, EntryId, EntryStatus, QueuedMessage,
+    RequestContent,
 };
 use condr_core::protocol::Failure;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -28,6 +29,10 @@ pub(super) struct Content {
     pub(super) watch: Option<u64>,
     pub(super) ended: Option<ChatEnded>,
     left: bool,
+    /// A message sent from here in another's place, until the Server says what came of it.
+    edited: Option<QueuedMessage>,
+    /// The Agent is to go back to before a message, and lets go of what it asks.
+    goes_back: bool,
     /// The conversation as it is now, and the answers in it.
     pub(super) rows: Vec<Row>,
     answers: HashMap<EntryId, Markdown>,
@@ -138,7 +143,11 @@ impl Content {
         // How far back each text goes on from; one put whole goes on from nothing.
         let mut from: HashMap<EntryId, u64> = HashMap::new();
         let mut regroup = outcome.as_ref().is_ok_and(|update| {
-            update.replace || update.state.is_some() || !update.turns.is_empty()
+            update.replace
+                || update.state.is_some()
+                || update.queue.is_some()
+                || update.offer.is_some()
+                || !update.turns.is_empty()
         });
         for change in outcome.iter().flat_map(|update| &update.changes) {
             match change {
@@ -200,12 +209,29 @@ impl Content {
         Received::Applied
     }
 
+    /// Shows a message in another's place while it is on its way there, or no longer.
+    pub(super) fn put_edited(&mut self, message: Option<QueuedMessage>) {
+        self.edited = message;
+        self.regroup();
+    }
+
     pub(super) fn regroup(&mut self) {
-        self.rows = rows::rows(&self.model);
+        // Once the Server has it, it is in the queue, or the conversation begins anew there.
+        self.edited.take_if(|edited| {
+            let mut queued = self.model.queue().messages.iter();
+            let of = edited.replaces.as_ref();
+            queued.any(|message| message.id == edited.id)
+                || of.is_none_or(|of| self.model.entry(of).is_none())
+        });
+        let edited = self.edited.as_ref().or(self.model.replacing());
+        self.rows = rows::rows(&self.model, edited);
         self.changed.rows = true;
+        let goes_back = edited.is_some();
+        self.changed.requests |= self.goes_back != goes_back;
+        self.goes_back = goes_back;
         let mut answers = std::mem::take(&mut self.answers);
         for row in &self.rows {
-            if let RowContent::Entry(id) = &row.content
+            if let RowContent::Entry { id, .. } = &row.content
                 && let Some(EntryContent::Answer { text }) =
                     self.model.entry(id).map(|entry| &entry.content)
             {
@@ -239,13 +265,14 @@ impl Content {
                 Some(told) => told.get(row.id.as_str()).copied(),
                 None => Some(&row.content),
             };
-            let changed = matches!(&row.content, RowContent::Entry(id) if entries.contains(id));
+            let changed =
+                matches!(&row.content, RowContent::Entry { id, .. } if entries.contains(id));
             if before == Some(&row.content) && !changed {
                 continue;
             }
             let content = match &row.content {
-                RowContent::Turn(content) => content.clone(),
-                RowContent::Entry(id) => {
+                RowContent::Made(content) => content.clone(),
+                RowContent::Entry { id, editing, forks } => {
                     let Some(entry) = self.model.entry(id) else {
                         continue;
                     };
@@ -259,6 +286,7 @@ impl Content {
                                 blocks,
                                 running,
                                 cut: entry.cut,
+                                forks: *forks,
                             });
                             continue;
                         }
@@ -266,8 +294,9 @@ impl Content {
                             blocks: answer.take_all(),
                             running,
                             cut: entry.cut,
+                            forks: *forks,
                         },
-                        None => rows::entry_row(entry),
+                        None => rows::entry_row(entry, *editing),
                     }
                 }
             };
@@ -334,14 +363,21 @@ impl Content {
 
     fn queue(&self) -> ChatQueue {
         let queue = self.model.queue();
+        // One about to take another's place is there already.
+        let replacing = self.model.replacing().map(|message| message.id);
+        let messages = queue.messages.iter();
+        let messages = messages.filter(|message| Some(message.id) != replacing);
         ChatQueue {
-            messages: queue.messages.iter().map(Into::into).collect(),
+            messages: messages.map(Into::into).collect(),
             paused: queue.paused.map(Into::into),
             goes_on: self.model.queue_goes_on(),
         }
     }
 
     fn requests(&self) -> Vec<ChatRequest> {
+        if self.goes_back {
+            return Vec::new();
+        }
         let requests = self.model.state().requests.iter();
         requests
             .filter_map(|id| self.request(self.model.entry(id)?))

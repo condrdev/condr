@@ -87,7 +87,9 @@ class RowActions(
 @Composable
 fun RowView(line: RowLine, chat: OpenChat, agent: String, actions: RowActions) {
   when (val content = line.row.content) {
-    is ChatRowContent.Message -> MessageRow(line, content, chat, actions)
+    is ChatRowContent.Message ->
+      if (content.sending) SendingRow(content.parts, chat)
+      else MessageRow(line, content, chat, actions)
     is ChatRowContent.Steps ->
       Box(Modifier.padding(start = 4.dp, top = 12.dp)) {
         TextButton(onClick = { actions.steps(content.turn) }) {
@@ -196,7 +198,7 @@ private fun MessageColumn(modifier: Modifier, content: @Composable ColumnScope.(
 @Composable
 private fun MessageParts(parts: List<ChatPart>, chat: OpenChat, modifier: Modifier = Modifier) {
   for (part in parts.filterIsInstance<ChatPart.Image>()) {
-    Picture(part.image, chat, 176.dp, Modifier.widthIn(max = 240.dp))
+    Picture(part.image, chat, 176.dp, modifier.widthIn(max = 240.dp))
   }
   val text = messageText(parts, MaterialTheme.colorScheme.primary)
   if (text.isNotBlank()) MessageText(text, textModifier = modifier)

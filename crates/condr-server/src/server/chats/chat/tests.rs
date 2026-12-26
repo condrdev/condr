@@ -1,3 +1,5 @@
+mod back;
+
 use super::super::adapter::StartFrom as Which;
 use super::super::fake::FakeAdapter;
 use super::*;
@@ -32,6 +34,7 @@ fn content(agent: AgentKind, session: Option<&str>) -> ChatContent {
         mode: None,
         model: None,
         effort: None,
+        fork_of: None,
     }
 }
 
@@ -591,6 +594,7 @@ fn what_the_server_sends_itself_is_never_a_command() {
         queued_at: 5,
         sender: task(),
         parts: Some(parts("/compact")),
+        replaces: None,
     };
     let mut rig = Rig::new(Some("s1"));
     rig.chat.restore(None, vec![(id, row)], Vec::new(), false);
@@ -1040,6 +1044,7 @@ fn a_turn_cut_by_a_restart_is_lost_and_nothing_goes_on_by_itself() {
         queued_at: 5,
         sender: agent("dev-1"),
         parts: Some(vec![MessagePart::Text(text.into())]),
+        replaces: None,
     };
     let mut rig = Rig::new(Some("s1"));
     let turn = Some(("t1".to_owned(), Some(id)));
@@ -1264,6 +1269,7 @@ fn a_message_caught_by_a_restart_is_told_from_the_record() {
             queued_at: 5,
             sender: user(),
             parts: Some(vec![MessagePart::Text("one".into())]),
+            replaces: None,
         };
         rig.chat.restore(
             turn,
@@ -1321,6 +1327,7 @@ fn a_queued_message_the_agent_had_before_a_crash_is_not_sent_again() {
         queued_at: 5,
         sender: agent("dev-1"),
         parts: Some(vec![MessagePart::Text(text.into())]),
+        replaces: None,
     };
     let id = MessageId::from_u128;
     let started = Event::TurnStarted {
@@ -1386,6 +1393,7 @@ fn a_request_that_holds_nothing_waits_on_after_a_restart_unless_it_was_answered(
         conversation: Which::Resume("s1".into()),
         load: true,
         settings: Settings::default(),
+        until: None,
     });
     for line in [asks("r1", true), asks("r2", false), asks("r3", false)] {
         cli.receive(line, &mut record);
@@ -1418,6 +1426,7 @@ fn a_message_of_a_conversation_the_server_never_learned_of_is_unconfirmed() {
         queued_at: 5,
         sender: user(),
         parts: Some(vec![MessagePart::Text("one".into())]),
+        replaces: None,
     };
     let id = MessageId::from_u128(1);
     rig.chat.restore(None, vec![(id, row)], Vec::new(), false);
@@ -1491,6 +1500,7 @@ fn a_message_no_record_names_is_delivered_once_its_turn_began_and_unconfirmed_be
         queued_at: 5,
         sender: agent("dev-1"),
         parts: Some(vec![MessagePart::Text("one".into())]),
+        replaces: None,
     };
     let turn = Some((id.to_string(), Some(id)));
     rig.chat.restore(turn, vec![(id, row)], Vec::new(), false);
@@ -1528,6 +1538,7 @@ fn a_queued_message_no_record_names_is_unconfirmed_when_the_last_turn_reads_the_
             queued_at: 5,
             sender: user(),
             parts: Some(parts),
+            replaces: None,
         };
         let rows = vec![(id(1), row(0, first)), (id(2), row(1, vec![text("two")]))];
         rig.chat.restore(None, rows, Vec::new(), false);
@@ -1585,6 +1596,7 @@ fn a_turn_a_message_with_a_file_began_is_found_where_no_record_names_it() {
             MessagePart::Text("read ".into()),
             MessagePart::File("/work/log.txt".into()),
         ]),
+        replaces: None,
     };
     let turn = Some((id.to_string(), Some(id)));
     rig.chat.restore(turn, vec![(id, row)], Vec::new(), false);

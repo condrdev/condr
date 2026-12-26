@@ -6,7 +6,7 @@ use super::conversation::Conversation;
 use condr_core::chat::{
     ContextUse, Entry, EntryContent, EntryId, EntryStatus, MAX_CHAT_BYTES, MAX_CHAT_IMAGE_BYTES,
     MessageId, RequestContent, RequestState, RunningSubagent, Sender, TodoItem, ToolCategory, Turn,
-    TurnId, TurnOutcome,
+    TurnId, TurnOutcome, Until,
 };
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
@@ -266,6 +266,32 @@ impl Talk {
         }
         self.conversation.put(entry);
         self.forget_closed();
+    }
+
+    /// Lets go of the Turn `from` and all that came after it, or of everything, as if it had
+    /// never been, and gives what went.
+    pub(super) fn forget(&mut self, from: Option<&TurnId>, epoch: u64) -> Vec<Entry> {
+        let gone = self.conversation.forget(from, epoch);
+        self.turn = None;
+        self.todo = (self.conversation.entries().rev())
+            .find_map(|entry| match &entry.content {
+                EntryContent::Todo(items) => Some(items.clone()),
+                _ => None,
+            })
+            .unwrap_or_default();
+        self.forget_closed();
+        gone
+    }
+
+    /// Makes what was read of a conversation the beginning of another.
+    pub(super) fn branch_off(&mut self, until: Option<&Until>, epoch: u64) {
+        let turns: Vec<TurnId> = self.conversation.turns().map(|t| t.id.clone()).collect();
+        let turns: Vec<&TurnId> = turns.iter().collect();
+        if let Some(Some(next)) = until.and_then(|until| until.after(&turns)) {
+            self.forget(Some(next), epoch);
+        }
+        // It has one of its own.
+        self.title = None;
     }
 
     /// The last thing the Agent said in the Turn.

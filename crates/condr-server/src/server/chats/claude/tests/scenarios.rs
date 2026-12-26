@@ -624,6 +624,8 @@ fn a_conversation_that_is_gone() {
     assert!(problem.message.contains("No conversation found"));
     let read = Folder::new()
         .claude()
-        .record(Path::new("/"), SESSION, &mut |event| panic!("{event:?}"));
+        .record(Path::new("/"), SESSION, None, &mut |event| {
+            panic!("{event:?}")
+        });
     assert_eq!(read, RecordRead::Gone);
 }

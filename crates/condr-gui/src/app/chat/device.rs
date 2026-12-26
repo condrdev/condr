@@ -321,12 +321,9 @@ mod tests {
     fn a_message_without_an_answer_is_sent_again_once_the_connection_is_back() {
         let (mut outbox, outgoing) = Outbox::connected();
         let mut chats = DeviceChats::default();
-        let message = |id: u128| ChatSend {
-            pane: PaneId::from_u64(4),
-            id: MessageId::from_u128(id),
-            parts: vec![MessagePart::Text("go on".into())],
-            steer: false,
-            by: BY,
+        let message = |id: u128| {
+            let parts = vec![MessagePart::Text("go on".into())];
+            ChatSend::new(PaneId::from_u64(4), MessageId::from_u128(id), parts, BY)
         };
         chats.send(&mut outbox, message(1));
         chats.send(&mut outbox, message(2));

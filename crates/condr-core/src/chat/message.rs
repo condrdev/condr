@@ -1,5 +1,6 @@
 //! The messages sent to a Chat, and who sent them.
 
+use super::EntryId;
 use relative_path::RelativePathBuf;
 use serde::Serialize;
 
@@ -161,4 +162,6 @@ pub struct QueuedMessage {
     pub queued_at: u64,
     /// One the Server carries out or the Agent runs as a command, which never steers.
     pub command: bool,
+    /// The message whose place it takes, by its Entry: that and all after it go with it.
+    pub replaces: Option<EntryId>,
 }

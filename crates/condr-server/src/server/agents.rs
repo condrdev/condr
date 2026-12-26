@@ -4,8 +4,8 @@ use condr_core::agent_hooks::HooksReport;
 use condr_core::agent_skill::SkillReport;
 use condr_core::chat::{MessageId, MessagePart, Origin, Sender};
 use condr_core::protocol::{
-    AgentCall, AgentHooks, AgentInfo, AgentPrompt, AgentSkill, AgentStart, AgentWait, Failure,
-    MAX_AGENT_WAIT_MS, Respond, kind,
+    AgentCall, AgentHooks, AgentInfo, AgentPrompt, AgentSkill, AgentStart, AgentWait, Caller,
+    ChatSend, Failure, MAX_AGENT_WAIT_MS, Respond, kind,
 };
 use condr_core::{AgentKind, AgentState};
 
@@ -657,9 +657,9 @@ impl RuntimeState {
         deadline: Instant,
     ) -> Result<Settled, Failure> {
         let id = MessageId::from_uuid(uuid::Uuid::new_v4());
-        let sender = Sender::user(Origin::Cli);
-        let parts = vec![MessagePart::Text(text)];
-        self.send_to_chat(info.pane_id, id, parts, false, sender, None)?;
+        let by = Caller::app(Origin::Cli);
+        let message = ChatSend::new(info.pane_id, id, vec![MessagePart::Text(text)], by);
+        self.send_to_chat(message, Sender::user(Origin::Cli), None)?;
         let Some(until) = until else {
             let info = self.agent_info(info.pane_id);
             return Ok(Settled::Ready(info.expect("it was just sent to")));

@@ -307,6 +307,12 @@
     <string name="queue">キューに追加</string>
     <string name="steer">割り込む</string>
     <string name="select_text">テキストを選択</string>
+    <string name="edit">編集</string>
+    <string name="edit_message">メッセージを編集</string>
+    <string name="file_changes_stay">ファイルの変更は残ります</string>
+    <string name="edit_compacted">このメッセージの後に会話が圧縮されました。代わりに分岐できます</string>
+    <string name="fork">ここから分岐</string>
+    <string name="edit_send_title">編集したメッセージを送信しますか？</string>
     <string name="open_link">%1$sを開く</string>
     <string name="command_clear">新しい会話を始める</string>
     <string name="command_model">モデルを選択</string>

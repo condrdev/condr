@@ -31,7 +31,10 @@ pub(super) fn conversations(codex: &Codex, folder: Option<&Path>) -> Result<Vec<
         let folder = PathBuf::from(&thread.cwd);
         let title = thread.name.filter(|name| !name.trim().is_empty());
         let title = title.unwrap_or_else(|| summary_line(&thread.preview));
+        // One that went back is listed once for each time, the last first.
+        let again = |(past, _): &(PastConversation, String)| past.session_id == thread.id;
         if wanted(&folder)
+            && !found.iter().any(again)
             && !thread.ephemeral
             && thread.parent_thread_id.is_none()
             && !title.is_empty()

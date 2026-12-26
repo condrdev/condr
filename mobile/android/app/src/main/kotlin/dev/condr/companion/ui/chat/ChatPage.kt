@@ -77,6 +77,7 @@ import dev.condr.companion.ui.PaneTitle
 import dev.condr.companion.ui.agents.AgentMarks
 import dev.condr.companion.ui.devices.ClosePaneDialog
 import dev.condr.companion.ui.devices.ClosePaneItem
+import dev.condr.companion.ui.devices.ConfirmDialog
 import dev.condr.companion.ui.devices.runsAgent
 import dev.condr.companion.ui.rememberHandover
 import dev.condr.companion.ui.theme.phrased
@@ -266,6 +267,18 @@ private fun ColumnScope.ChatBody(
       }
     null -> {}
   }
+  chat.writing.edit?.let { edit ->
+    edit.ends?.let { running ->
+      ConfirmDialog(
+        title = stringResource(R.string.edit_send_title),
+        text = stringResource(R.string.handover_ends_chat, running),
+        confirm = stringResource(R.string.send),
+        dismiss = { edit.ends = null },
+      ) {
+        chat.sendEdited(endOthers = true)
+      }
+    }
+  }
 
   val problem = now?.phase as? ChatPhase.Problem
   if (problem != null && problem.fillsPage) {
@@ -325,7 +338,8 @@ private fun ColumnScope.ChatBody(
       }
   }
   Column(Modifier.onFocusChanged { typing = it.hasFocus }) {
-    if (request != null && !folded) {
+    // What is edited goes before what the Agent asks, which it takes along.
+    if (request != null && !folded && !chat.goesBack) {
       if (!squeezed) Column(Modifier.padding(horizontal = 12.dp)) { problems() }
       RequestDock(request, more, chat, label) { folded = true }
       return@Column
@@ -340,7 +354,7 @@ private fun ColumnScope.ChatBody(
       if (!squeezed && now != null && (now.turn != null || now.subagents.isNotEmpty()))
         NowLine(now) { sheet = Sheet.Steps(now.turn?.id) }
       if (!squeezed) QueueBox(chat, label)
-      if (request != null)
+      if (request != null && !chat.goesBack)
         RequestBar(request, more, label) {
           focusManager.clearFocus()
           folded = false

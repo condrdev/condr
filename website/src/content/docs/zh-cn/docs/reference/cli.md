@@ -315,6 +315,13 @@ condr agent start <名称> --kind <种类> --pane <id> --resume <会话 id> [--h
 # .outcome（completed、interrupted、failed、lost、unknown、blocked 或 timeout）、.answer 与 .requests
 condr agent prompt <目标> <内容> [--steer] [--wait] [--timeout <毫秒>]
 
+# 编辑一条消息，用它在 `agent read` 中的 .id 指定：会话回到这条消息之前，文件不还原。
+# --end-processes 结束 Agent 留下的命令，不加时返回 other_processes 错误
+condr agent prompt <目标> <内容> --replace <消息 id> [--end-processes] [--wait] [--timeout <毫秒>]
+
+# 打开一个新对话，包含到 --through 为止的各轮（默认到最近结束的一轮）；返回 .pane_id
+condr agent fork <目标> [--through <一轮的 id>]
+
 # 读取最近几轮的消息、回答、工具调用与请求
 condr agent read <目标> [--turns <n>]
 
@@ -503,6 +510,11 @@ condr device list
 | `folder_missing` | `--resume` 指定的会话所在的文件夹已不存在；传入 `--here` 可在 Pane 的目录中继续 |
 | `conversation_not_found` | Agent 没有 `--resume` 所指定 ID 的会话 |
 | `conversation_open` | 该会话已在其他 Pane 中打开，`message` 会说明位置 |
+| `message_not_found` | 对话中没有 `--replace` 指定的消息，可能已被编辑 |
+| `cannot_edit` | 该消息不可编辑，`message` 会说明原因 |
+| `cannot_fork` | 该 Agent 不能分叉会话 |
+| `no_conversation` | 对尚无消息的对话使用了 `agent fork`，或指定的一轮不存在 |
+| `other_processes` | Agent 留有命令在运行，`message` 会列出；加 `--end-processes` 将其结束 |
 | `queue_full` | 该对话已有 100 条排队的消息 |
 | `waits_for_itself` | Agent 对自己所在的对话使用了 `--wait` |
 | `nothing_to_continue` | `agent continue` 没有找到被打断的一轮或暂停的队列 |

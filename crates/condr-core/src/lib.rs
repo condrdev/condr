@@ -88,9 +88,9 @@ pub use protocol::RunConfiguration;
 #[cfg(feature = "runtime")]
 pub use repository_commands::{COMMANDS_FILE, RepositoryCommands, commands_root};
 pub use session::{
-    ChatContent, CloseOutcome, Pane, PaneContent, PaneDirection, PaneId, PaneLayout, PaneRect,
-    Session, SessionSnapshot, SnapshotError, SplitDirection, Tab, TabId, Viewer, ViewerKind,
-    Workspace, WorkspaceId, WorktreeAssociation, valid_diff_path,
+    ChatContent, CloseOutcome, ForkPoint, Pane, PaneContent, PaneDirection, PaneId, PaneLayout,
+    PaneRect, Session, SessionSnapshot, SnapshotError, SplitDirection, Tab, TabId, Viewer,
+    ViewerKind, Workspace, WorkspaceId, WorktreeAssociation, valid_diff_path,
 };
 #[cfg(feature = "runtime")]
 pub use task::default_task_branch;

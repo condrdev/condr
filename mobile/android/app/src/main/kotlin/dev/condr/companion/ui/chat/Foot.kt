@@ -153,8 +153,9 @@ fun QueueBox(chat: OpenChat, agent: String) {
         items(queue.messages, key = { it.id }) { message ->
           QueuedRow(
             message,
-            // It joins the Turn under way, which there has to be, and a command never does.
-            sendsNow = now?.steers == true && !message.command,
+            // It joins the Turn under way, which there has to be, and a command never does, nor
+            // what is to take another's place.
+            sendsNow = now?.steers == true && !message.command && message.edits == null,
             chat,
           )
         }
@@ -174,6 +175,8 @@ private fun QueueRow(
   sender: ChatSender?,
   parts: List<ChatPart>,
   modifier: Modifier = Modifier,
+  /** It is to take another's place. */
+  edits: Boolean = false,
   actions: @Composable () -> Unit = {},
 ) {
   Row(
@@ -181,8 +184,8 @@ private fun QueueRow(
     modifier = modifier.heightIn(min = 48.dp).padding(start = 14.dp, end = 4.dp),
   ) {
     Icon(
-      painterResource(R.drawable.ic_clock),
-      contentDescription = null,
+      painterResource(if (edits) R.drawable.ic_edit else R.drawable.ic_clock),
+      contentDescription = if (edits) stringResource(R.string.edit_message) else null,
       tint = MaterialTheme.colorScheme.onSurfaceVariant,
       modifier = Modifier.size(18.dp),
     )
@@ -208,7 +211,7 @@ private fun QueueRow(
 
 @Composable
 private fun QueuedRow(message: ChatQueued, sendsNow: Boolean, chat: OpenChat) {
-  QueueRow(message.sender, message.parts) {
+  QueueRow(message.sender, message.parts, edits = message.edits != null) {
     if (sendsNow)
       IconButton(onClick = { chat.sendNow(message.id) }) {
         Icon(
@@ -217,7 +220,7 @@ private fun QueuedRow(message: ChatQueued, sendsNow: Boolean, chat: OpenChat) {
           modifier = Modifier.size(20.dp),
         )
       }
-    IconButton(onClick = { chat.takeBack(message.id) }) {
+    IconButton(onClick = { chat.takeBack(message) }) {
       Icon(
         painterResource(R.drawable.ic_undo),
         contentDescription = stringResource(R.string.take_back),

@@ -5,10 +5,10 @@
 
 use super::config::Home;
 use super::content::{self, Content, Said, Tasks, inside};
-use crate::server::chats::adapter::{Event, RecordRead, parse_line};
+use crate::server::chats::adapter::{Event, RecordRead, StartFrom, parse_line};
 use crate::server::chats::entries::{Place, text, time};
 use condr_core::chat::{
-    Entry, EntryId, MarkerKind, MessageId, TurnId, TurnOutcome, UserMessage, plain_text,
+    Entry, EntryId, MarkerKind, MessageId, TurnId, TurnOutcome, Until, UserMessage, plain_text,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -22,6 +22,7 @@ pub(super) fn read(
     home: &Home,
     directory: &Path,
     session: &str,
+    part: Option<&Until>,
     tasks: &Tasks,
     each: &mut dyn FnMut(Event),
 ) -> RecordRead {
@@ -29,7 +30,10 @@ pub(super) fn read(
         let Some(file) = find(home, session)? else {
             return Ok(false);
         };
-        let index = Index::read(&file)?;
+        let mut index = Index::read(&file)?;
+        if let Some(part) = part {
+            index.turn_to(part);
+        }
         let shown = index.shown();
         if let Some(title) = index.title() {
             each(Event::Title(title.to_owned()));
@@ -69,6 +73,50 @@ pub(super) fn read(
         Ok(false) => RecordRead::Gone,
         Err(error) => RecordRead::Unreadable(error.to_string()),
     }
+}
+
+/// The row a conversation goes on from to have what `until` says and no more, or `None` where
+/// that is all of it. Claude Code goes on from what the person or the Agent said.
+pub(super) fn place(
+    home: &Home,
+    directory: &Path,
+    from: &StartFrom,
+    until: &Until,
+) -> io::Result<Option<String>> {
+    let Some(session) = from.recorded() else {
+        return Ok(None);
+    };
+    let part = matches!(from, StartFrom::Fork { .. }).then_some(until);
+    let mut turns = Vec::new();
+    let read = read(
+        home,
+        directory,
+        session,
+        part,
+        &Tasks::default(),
+        &mut |event| {
+            if let Event::TurnStarted { id, .. } = event {
+                turns.push(id);
+            }
+        },
+    );
+    if let RecordRead::Unreadable(why) = read {
+        return Err(io::Error::other(why));
+    }
+    let turns: Vec<_> = turns.iter().collect();
+    let gone = || io::Error::other("Claude Code's record does not have that place");
+    let next = until.after(&turns).ok_or_else(gone)?;
+    if next.is_none() && part.is_none() {
+        return Ok(None);
+    }
+    let file = find(home, session)?.ok_or_else(gone)?;
+    let mut index = Index::read(&file)?;
+    let place = match next {
+        Some(next) => index.before(next.as_str()).map(str::to_owned),
+        None if index.turn_to(until) => index.leaf.map(|(leaf, _)| leaf),
+        None => return Ok(None),
+    };
+    place.map(Some).ok_or_else(gone)
 }
 
 /// The conversation's file, wherever it was started: one that goes on in another folder
@@ -164,6 +212,8 @@ struct Node {
     source: Option<String>,
     /// The reply an `assistant` row is part of.
     reply: Option<String>,
+    /// What the person or the Agent said, or a tool's result.
+    said: bool,
     system: bool,
     compaction: bool,
 }
@@ -197,7 +247,8 @@ impl Index {
         if self.at.contains_key(&uuid) {
             return;
         }
-        if matches!(&*row.kind, "user" | "assistant") {
+        let said = matches!(&*row.kind, "user" | "assistant");
+        if said {
             self.leaf = Some((uuid.clone(), false));
         }
         self.at.insert(uuid.clone(), self.nodes.len());
@@ -209,9 +260,46 @@ impl Index {
                 .message
                 .filter(|_| row.kind == "assistant")
                 .and_then(|message| own(message.id)),
+            said,
             system: row.kind == "system",
             compaction: row.subtype.as_deref() == Some("compact_boundary"),
         });
+    }
+
+    /// Makes the branch that has `part` the present one, as far as it went, if the
+    /// conversation has gone back from it. Says whether it had.
+    fn turn_to(&mut self, part: &Until) -> bool {
+        let turns = [Some(&part.last), part.next.as_ref()].into_iter().flatten();
+        let mut turns = turns.filter_map(|turn| self.at.get(turn.as_str()).copied());
+        let Some(turn) = turns.next() else {
+            return false;
+        };
+        if self.shown().contains(self.nodes[turn].uuid.as_str()) {
+            return false;
+        }
+        let (mut on, mut leaf) = (HashSet::from([turn]), turn);
+        for (at, node) in self.nodes.iter().enumerate().skip(turn) {
+            let parent = node.parent.as_ref().and_then(|parent| self.at.get(parent));
+            if parent.is_some_and(|parent| on.contains(parent)) {
+                on.insert(at);
+                leaf = if node.said { at } else { leaf };
+            }
+        }
+        self.leaf = Some((self.nodes[leaf].uuid.clone(), true));
+        true
+    }
+
+    /// The last thing said that led to the row `uuid`.
+    fn before(&self, uuid: &str) -> Option<&str> {
+        let mut node = &self.nodes[*self.at.get(uuid)?];
+        // As many steps as there are rows, should they go round.
+        for _ in 0..self.nodes.len() {
+            node = &self.nodes[*self.at.get(node.parent.as_ref()?)?];
+            if node.said {
+                return Some(&node.uuid);
+            }
+        }
+        None
     }
 
     /// A name the person gave, else the one the CLI made.

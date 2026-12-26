@@ -1495,6 +1495,13 @@ fn a_viewer_pane_of_a_newer_kind_is_unsupported_and_never_a_terminal() {
         mode: Some("plan".into()),
         model: Some("opus".into()),
         effort: Some("high".into()),
+        fork_of: Some(crate::ForkPoint {
+            session_id: "0198f0c0-0".into(),
+            until: crate::chat::Until {
+                last: crate::chat::TurnId::new("turn-1"),
+                next: Some(crate::chat::TurnId::new("turn-2")),
+            },
+        }),
         ..crate::ChatContent::new(crate::AgentKind::Claude, "/work/a".into())
     };
     let terminal = chats.workspaces()[0].tabs()[0].panes()[0].id();

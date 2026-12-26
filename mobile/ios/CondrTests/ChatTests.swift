@@ -188,7 +188,7 @@ struct ConversationTests {
         let known = Dictionary(uniqueKeysWithValues: zip(order, rows))
         let type = ChatType(style: ChatStyle(width: 402))
         var texts: [String: LaidText] = [:]
-        for case (let id, .answer(let blocks, _, _)) in known {
+        for case (let id, .answer(let blocks, _, _, _)) in known {
             texts[id] = type.lay(blocks, row: id)
         }
         let turn = working ? ChatTurn(id: "t", startedAt: 0, steps: 0, doing: .working) : nil
@@ -202,7 +202,7 @@ struct ConversationTests {
             case .line(.foot(let answer, let at)): "foot \(answer) \(at ?? 0)"
             case .line(.earlier): "earlier"
             case .line(.note): "note"
-            case .line(.row(.message(_, let parts, _, _, _, _))): parts.text
+            case .line(.row(.message(_, let parts, _, _, _, _, _, _))): parts.text
             case .line(.row(.steps)): "steps"
             case .line(.row(.files)): "files"
             case .line(.row(.outcome)): "outcome"
@@ -214,12 +214,12 @@ struct ConversationTests {
 
     private func answer(_ text: String, running: Bool = false, cut: UInt64? = nil) -> ChatRowContent
     {
-        .answer(blocks: [paragraph(0, text)], running: running, cut: cut)
+        .answer(blocks: [paragraph(0, text)], running: running, cut: cut, forks: false)
     }
     private func message(_ text: String, steered: Bool = false) -> ChatRowContent {
         .message(
             message: nil, parts: [.text(text: text)], sender: nil, at: nil, steered: steered,
-            unconfirmed: false)
+            unconfirmed: false, sending: false, editing: .no)
     }
     private let steps = ChatRowContent.steps(turn: "t", count: 2, startedAt: 1, endedAt: 7)
     private let files = ChatRowContent.files(turn: "t", files: [], added: 0, deleted: 0)
@@ -263,8 +263,8 @@ struct ChatListTests {
         return laid[0]
     }
 
-    private func list(_ items: [ChatItem], follow: Int = 0) -> ChatList {
-        ChatList(items: items, style: ChatStyle(width: 402), follow: follow)
+    private func list(_ items: [ChatItem], dimmed: String? = nil, follow: Int = 0) -> ChatList {
+        ChatList(items: items, style: ChatStyle(width: 402), dimmed: dimmed, follow: follow)
     }
 
     private func coordinator(_ items: [ChatItem]) -> ChatList.Coordinator {
@@ -277,6 +277,24 @@ struct ChatListTests {
 
     private func end(_ view: UICollectionView) -> CGFloat {
         view.collectionViewLayout.collectionViewContentSize.height - view.bounds.height
+    }
+
+    /// What an edited message takes with it, whether it was in sight or comes there.
+    @Test func whatIsAfterAnEditedMessageIsDimmed() {
+        let items = (0..<20).map { item($0) }
+        let made = coordinator(items)
+        let dimmed = { (index: Int) -> Bool? in
+            made.view.layoutIfNeeded()
+            let cell = made.view.cellForItem(at: IndexPath(item: index, section: 0))
+            return cell.map { $0.alpha < 1 }
+        }
+        #expect(dimmed(19) == false)
+        made.update(list(items, dimmed: "18"), animated: false)
+        #expect([17, 18, 19].map(dimmed) == [false, true, true])
+        made.update(list(items + [item(20)], dimmed: "18"), animated: false)
+        #expect(dimmed(20) == true)
+        made.update(list(items), animated: false)
+        #expect([18, 19].map(dimmed) == [false, false])
     }
 
     private let earlier = ChatItem(ChatItem.ID(row: "earlier"), gap: 8, .earlier(.more))
@@ -576,6 +594,14 @@ nonisolated private final class ScriptedChat: Chat, @unchecked Sendable {
         var fails: [MobileError?] = []
         var left = 0
         var interrupted = 0
+        /// What was sent in another message's place, and for which of them ending the rest.
+        var edited: [(row: String, parts: [ChatPart])] = []
+        var ended: [String] = []
+        var sent: [[ChatPart]] = []
+        var filesStay = false
+        /// What is taken out of the queue.
+        var queued: [ChatPart] = []
+        var forked = 0
     }
     let state = Mutex(State())
     /// Holds what is sent and what goes up until it is let go.
@@ -598,13 +624,32 @@ nonisolated private final class ScriptedChat: Chat, @unchecked Sendable {
     override func take() -> ChatChanges {
         state.withLock {
             ChatChanges(
-                order: nil, rows: [], grown: [], now: $0.now, queue: nil, requests: $0.requests,
+                order: [], rows: [], grown: [], now: $0.now, queue: nil, requests: $0.requests,
                 offer: $0.offer, steps: [])
         }
     }
     override func send(parts: [ChatPart], steer: Bool) throws -> ChatSent {
+        state.withLock { $0.sent.append(parts) }
         try call()
         return .delivered
+    }
+    override func sendEdited(row: String, parts: [ChatPart], endOthers: Bool) throws -> ChatSent {
+        state.withLock {
+            $0.edited.append((row, parts))
+            if endOthers { $0.ended.append(row) }
+        }
+        try call()
+        return .delivered
+    }
+    override func filesStay(row: String) -> Bool { state.withLock { $0.filesStay } }
+    override func takeBack(message: String) throws -> [ChatPart] {
+        try call()
+        return state.withLock { $0.queued }
+    }
+    override func fork(row: String) throws -> UInt64 {
+        state.withLock { $0.forked += 1 }
+        try call()
+        return 9
     }
     override func answer(request: String, answer: ChatAnswer) throws {
         try call()
@@ -635,7 +680,10 @@ nonisolated private final class ShortChat: Chat, @unchecked Sendable {
     override func take() -> ChatChanges {
         ChatChanges(
             order: ["a"],
-            rows: [ChatRow(id: "a", content: .answer(blocks: [], running: false, cut: nil))],
+            rows: [
+                ChatRow(
+                    id: "a", content: .answer(blocks: [], running: false, cut: nil, forks: true))
+            ],
             grown: [], now: current(earlier: .more), queue: nil, requests: nil, offer: nil,
             steps: [])
     }
@@ -666,10 +714,17 @@ nonisolated private final class GrowingChat: Chat, @unchecked Sendable {
         return ChatChanges(
             order: count == 1 ? ["a"] : nil,
             rows: count == 1
-                ? [ChatRow(id: "a", content: .answer(blocks: blocks, running: true, cut: nil))]
-                : [],
+                ? [
+                    ChatRow(
+                        id: "a",
+                        content: .answer(blocks: blocks, running: true, cut: nil, forks: false))
+                ] : [],
             grown: count == 1
-                ? [] : [ChatGrowth(id: "a", keep: 0, blocks: blocks, running: true, cut: nil)],
+                ? []
+                : [
+                    ChatGrowth(
+                        id: "a", keep: 0, blocks: blocks, running: true, cut: nil, forks: true)
+                ],
             now: nil, queue: nil, requests: nil, offer: nil, steps: [])
     }
 }
@@ -1010,6 +1065,183 @@ struct ChatSessionTests {
         #expect(drafts[Fixture.ref].isEmpty)
     }
 
+    // MARK: Editing and forking
+
+    /// A message of the conversation, and what it is written with.
+    private let message: [ChatPart] = [
+        .file(path: "/tmp/log.txt"), .text(text: "Look at "),
+        .reference(path: "src/main.rs", folder: false),
+    ]
+
+    /// With "later" written, and then the message in `row` edited to say "Read it" too.
+    private func edit(_ writer: ChatWriter, _ row: String = "entry:1") {
+        writer.draft.text = "later"
+        writer.edit(row, message)
+        writer.draft.text += "\nRead it"
+    }
+
+    private var edited: [ChatPart] { message + [.text(text: "\nRead it")] }
+
+    @Test func whatIsWrittenComesBackWhenAnEditIsLeft() async throws {
+        let drafts = ChatDrafts(defaults: Fixture.defaults())
+        let (session, _, _) = session(ScriptedChat(), drafts: drafts)
+        let writer = try await open(session).writer
+        edit(writer)
+        #expect(writer.editing?.row == "entry:1")
+        #expect(writer.draft.parts == edited)
+        #expect(drafts[Fixture.ref].text == "later", "the edited text is no draft")
+        writer.edit("entry:2", [.text(text: "Another")])
+        #expect(writer.editing?.row == "entry:2")
+        #expect(writer.draft.text == "Another")
+        writer.stopEditing()
+        #expect(writer.editing == nil)
+        #expect(writer.draft.text == "later")
+        #expect(writer.draft.attached.isEmpty)
+        #expect(drafts[Fixture.ref].text == "later")
+    }
+
+    /// The field has what was put aside at once, which the second tap of a double tap is not for.
+    @Test func anEditedMessageIsSentInItsPlace() async throws {
+        let chat = ScriptedChat(held: true)
+        let (session, _, alerts) = session(chat)
+        let writer = try await open(session).writer
+        edit(writer)
+        writer.send()
+        #expect(writer.editing == nil)
+        #expect(writer.goesBack, "what the Agent asks is not to be answered")
+        #expect(writer.draft.text == "later")
+        #expect(writer.sending.isEmpty, "the conversation shows it")
+        writer.send()
+        chat.gate.signal()
+        try await until { chat.state.withLock { $0.edited.count } == 1 }
+        try await Task.sleep(for: .milliseconds(50))
+        let state = chat.state.withLock { $0 }
+        #expect(state.edited.first?.row == "entry:1")
+        #expect(state.edited.first?.parts == edited)
+        #expect(state.ended.isEmpty && state.sent.isEmpty)
+        #expect(!writer.goesBack)
+        #expect(writer.draft.text == "later")
+        #expect(alerts.error == nil)
+    }
+
+    @Test func whatAnEditWouldEndIsAskedAbout() async throws {
+        let chat = ScriptedChat()
+        chat.state.withLock { $0.fails = [.OtherProcesses(message: "vite")] }
+        let (session, _, alerts) = session(chat)
+        let writer = try await open(session).writer
+        edit(writer)
+        writer.send()
+        try await until { writer.editing?.others == "vite" }
+        #expect(writer.draft.parts == edited, "it is edited meanwhile")
+        #expect(alerts.error == nil)
+        writer.sendEdited(endOthers: true)
+        try await until { chat.state.withLock { $0.ended } == ["entry:1"] }
+        #expect(chat.state.withLock { $0.edited.last?.parts } == edited)
+        #expect(writer.draft.text == "later")
+    }
+
+    /// Its place may be gone, and then it can only go at the end.
+    @Test(arguments: [true, false])
+    func anEditedMessageThatDidNotGoIsBack(gone: Bool) async throws {
+        let chat = ScriptedChat()
+        chat.state.withLock {
+            $0.fails = [gone ? .MessageGone(message: "no") : .Refused(message: "no")]
+        }
+        let drafts = ChatDrafts(defaults: Fixture.defaults())
+        let (session, _, alerts) = session(chat, drafts: drafts)
+        let writer = try await open(session).writer
+        edit(writer)
+        writer.send()
+        try await until { alerts.error == "no" }
+        #expect((writer.editing == nil) == gone)
+        if gone {
+            #expect(writer.draft.text == "Look at @src/main.rs\nRead it\nlater")
+        } else {
+            #expect(writer.draft.parts == edited)
+            #expect(writer.editing?.others == nil)
+            #expect(drafts[Fixture.ref].text == "later")
+            writer.stopEditing()
+            #expect(writer.draft.text == "later")
+        }
+    }
+
+    /// What comes back while a message is edited is none of that message.
+    @Test func nothingIsLostToAnEdit() async throws {
+        let chat = ScriptedChat(held: true)
+        chat.state.withLock { $0.fails = [.Refused(message: "no")] }
+        let (session, _, alerts) = session(chat)
+        let writer = try await open(session).writer
+        writer.draft.text = "sent"
+        writer.send()
+        writer.attach(photo: "aside") { [photo] in photo }
+        edit(writer)
+        writer.attach(photo: "of the edit") { [photo] in photo }
+        #expect(writer.uploads.count == 2)
+        chat.gate.signal()
+        try await until { alerts.error == "no" }
+        #expect(writer.draft.text.hasPrefix("Look at"))
+        for _ in 0..<2 { chat.gate.signal() }
+        try await until { writer.uploads.isEmpty }
+        #expect(writer.draft.parts.images.map(\.name) == ["of the edit"])
+
+        writer.attach(photo: "on its way") { [photo] in photo }
+        writer.stopEditing()
+        #expect(writer.uploads.isEmpty, "it goes with the edit")
+        #expect(writer.draft.text == "sent\nlater")
+        #expect(writer.draft.parts.images.map(\.name) == ["aside"])
+        chat.gate.signal()
+    }
+
+    @Test func anEditThatWaitsIsTakenBackAsOne() async throws {
+        let chat = ScriptedChat()
+        chat.state.withLock { $0.queued = self.message }
+        let (session, _, _) = session(chat)
+        let writer = try await open(session).writer
+        writer.draft.text = "later"
+        let queued = { (edits: String?) in
+            ChatQueued(id: "q", parts: [], cut: false, sender: nil, command: false, edits: edits)
+        }
+        writer.takeBack(queued("entry:1"))
+        try await until { writer.editing?.row == "entry:1" }
+        #expect(writer.draft.parts == message)
+        writer.stopEditing()
+        writer.takeBack(queued(nil))
+        try await until { writer.draft.text == "Look at @src/main.rs\nlater" }
+        #expect(writer.editing == nil)
+    }
+
+    /// The Agent works on while the message is edited.
+    @Test func whetherFilesStayIsAskedAgain() async throws {
+        let chat = ScriptedChat()
+        let (session, _, _) = session(chat)
+        let room = try await open(session)
+        edit(room.writer)
+        #expect(room.writer.editing?.filesStay == false)
+        chat.state.withLock { $0.filesStay = true }
+        room.refresh()
+        try await until { room.writer.editing?.filesStay == true }
+    }
+
+    @Test func aForkIsOpenedOnce() async throws {
+        let chat = ScriptedChat(held: true)
+        chat.state.withLock { $0.fails = [nil, .Refused(message: "no")] }
+        var world = Fixture.world(.idle)
+        world.chat = chat
+        let (session, router, alerts, _) = Fixture.session(FakeClient(world))
+        _ = try await open(session)
+        session.fork("entry:2")
+        session.fork("entry:2")
+        chat.gate.signal()
+        let fork = PaneRef(address: Fixture.address, pane: 9)
+        try await until { router.agentsPath == [.pane(fork)] }
+        #expect(chat.state.withLock { $0.forked } == 1)
+        try await Task.sleep(for: .milliseconds(20))
+        session.fork("entry:2")
+        chat.gate.signal()
+        try await until { alerts.error == "no" }
+        #expect(router.agentsPath.count == 1)
+    }
+
     // MARK: Requests
 
     @Test func whatHoldsTheAgentComesFirst() async throws {
@@ -1122,6 +1354,7 @@ struct ChatSessionTests {
         room.refresh()
         try await until { shown() == "word word" }
         #expect(redrawn.withLock { $0 } == 0)
+        #expect(room.forks == ["a"], "it says so as it grows")
     }
 
     /// The sample Chat through what the page reads: the Request, its answer and what follows.

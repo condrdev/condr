@@ -13,7 +13,7 @@ use condr_core::chat::{
     RunningSubagent, Sender, SenderKind, TodoItem, TodoStatus, ToolCategory, ToolDiff, Turn,
     TurnOutcome, diff_stat, parse_unified_diff,
 };
-use condr_core::protocol::ChatFile;
+use condr_core::protocol::{ChatFile, Failure, kind};
 use condr_core::{AgentState, ChatContent, GitChangeStatus};
 
 struct Stage<'a> {
@@ -374,6 +374,7 @@ fn queued(sample: &mut Sample, messages: &[(&str, Sender)], paused: Option<Pause
                 cut: false,
                 queued_at: 0,
                 command: false,
+                replaces: None,
             })
             .collect(),
         paused,
@@ -857,6 +858,44 @@ pub(super) fn chats(
     stage.show(cx, &done(true));
     in_chinese(cx, window, view, |cx| stage.shot(cx, "43c-chat-done-zh"));
 
+    // A message under the pointer, and written anew.
+    stage.show(cx, &done(false));
+    let on_message = point(px(1014.), px(320.));
+    cx.simulate_mouse_move(window, on_message, None, Modifiers::default());
+    settle(cx, window);
+    stage.shot(cx, "43d-chat-message-actions");
+    cx.simulate_keystrokes(window, "escape escape");
+    settle(cx, window);
+    stage.shot(cx, "43e-chat-editing");
+    stage.light(cx, "43e-chat-editing-light");
+    stage.show(cx, &done(true));
+    cx.simulate_keystrokes(window, "escape escape");
+    in_chinese(cx, window, view, |cx| stage.shot(cx, "43e-chat-editing-zh"));
+    let edited = MessageId::from_u128(77);
+    let mut failure = Failure::new(kind::OTHER_PROCESSES, "");
+    let processes = ("processes".to_owned(), "pnpm dev, cargo watch".to_owned());
+    failure.details.extend([processes]);
+    in_chinese(cx, window, view, |cx| {
+        stage.chat(cx, |chat, cx| {
+            chat.refuse_for_picture(edited, &failure, cx);
+        });
+        settle(cx, window);
+        stage.shot(cx, "43f-chat-edit-ends-zh");
+    });
+    cx.simulate_keystrokes(window, "escape");
+    settle(cx, window);
+    // One that something keeps from its place.
+    let mut kept = done(false);
+    let reason = Some(PauseReason::Interrupted);
+    queued(
+        &mut kept,
+        &[("Do the second instead.", DESKTOP), ("Commit it", DESKTOP)],
+        reason,
+    );
+    kept.queue.messages[0].replaces = Some(kept.entries[0].id.clone());
+    stage.show(cx, &kept);
+    stage.shot(cx, "43g-chat-edit-kept");
+
     // Requests: a command, an edit, a plan and questions.
     stage.show(cx, &pushing());
     stage.shot(cx, "44-chat-permission");
@@ -1024,7 +1063,7 @@ pub(super) fn chats(
     cx.simulate_keystrokes(window, "enter");
     cx.simulate_input(window, "and compare it\nwith the Diff Pane");
     stage.chat(cx, |chat, cx| {
-        chat.taken_back(vec![picture()], cx);
+        chat.taken_back(MessageId::from_u128(900), vec![picture()], cx);
         chat.insert_files(&["/Users/you/Desktop/reconnect log.txt".to_owned()], cx);
     });
     settle(cx, window);

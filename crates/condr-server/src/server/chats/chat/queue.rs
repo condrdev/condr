@@ -2,6 +2,7 @@
 //! order, how many there may be, and the pause. When the Agent can take one is the Chat's to
 //! say.
 
+use super::super::stored::Replaces;
 use super::Command;
 use condr_core::chat::{
     ChatQueue, MAX_QUEUED_MESSAGES, MessageId, MessagePart, PauseReason, QueuedMessage,
@@ -25,6 +26,7 @@ pub(super) struct Queued {
     /// By that row alone, which the Server may have had no time to change once it was sent.
     pub(super) restored: bool,
     pub(super) images: Images,
+    pub(super) replaces: Option<Replaces>,
 }
 
 pub(super) enum Images {
@@ -55,7 +57,13 @@ impl Queued {
             written: false,
             restored: false,
             images: Images::Named,
+            replaces: None,
         }
+    }
+
+    /// Its images are read.
+    pub(super) fn is_read(&self) -> bool {
+        matches!(self.images, Images::Read(_))
     }
 
     /// As Clients see it, its text cut.
@@ -81,6 +89,7 @@ impl Queued {
             cut,
             queued_at: self.queued_at,
             command: self.command.is_some(),
+            replaces: self.replaces.as_ref().map(|it| it.entry.clone()),
         }
     }
 }
@@ -154,8 +163,13 @@ impl Queue {
             // Into that Turn or none.
             self.messages[index].steer = false;
         }
-        let first = self.messages.front()?;
-        (first.written && !self.is_paused()).then_some(first)
+        self.is_due().then(|| &self.messages[0])
+    }
+
+    /// Whether the first waits for nothing but the Agent.
+    pub(super) fn is_due(&self) -> bool {
+        let first = self.messages.front();
+        first.is_some_and(|first| first.written) && !self.is_paused()
     }
 
     /// Takes a message out, to go or to go back to whoever wrote it.

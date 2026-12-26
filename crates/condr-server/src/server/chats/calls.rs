@@ -4,13 +4,16 @@
 use super::super::*;
 use super::adapter::Settings;
 use super::chat::{Chat, REQUESTS_BYTES};
+use super::watch::READ_WAIT;
 use super::{conversations, files, handover, images, open, requests, stopping};
 use condr_core::PaneId;
 use condr_core::protocol::{
     ChatAnswer, ChatCall, ChatChange, ChatDraft, ChatMessageRef, ChatPage, ChatPageRequest,
-    ChatRequestPart, ChatRequestPartQuery, ChatRequests, ChatSend, Failure, encode_chat_request,
+    ChatRequestPart, ChatRequestPartQuery, ChatRequests, Failure, encode_chat_request, kind,
 };
+use std::sync::MutexGuard;
 
+const READ_POLL: Duration = Duration::from_millis(20);
 /// A part of a Request too large for one answer.
 const PART_BYTES: usize = 512 * 1024;
 
@@ -40,18 +43,29 @@ pub(in crate::server) fn serve(requester: &Requester, call: ChatCall) -> bool {
         }
         ChatCall::WatchChat(request, watch) => locked().watch_chat(state, client, request, watch),
         ChatCall::GetChatEntries(request, respond) => respond.answer(locked().chat_page(request)),
+        ChatCall::SendChatMessage(request, respond) if request.replaces.is_some() => {
+            let state = Arc::clone(state);
+            requester.off_loop_respond(Shutdown::Waits, respond, move |respond| {
+                match once_read(&state, request.pane) {
+                    Ok(mut state) => {
+                        let sender = state.chat_sender(request.by);
+                        let _ = state.send_to_chat(request, sender, Some(respond));
+                    }
+                    Err(failure) => _ = respond.fail(failure),
+                }
+            })
+        }
         ChatCall::SendChatMessage(request, respond) => {
-            let ChatSend {
-                pane,
-                id,
-                parts,
-                steer,
-                by,
-            } = request;
             let mut state = locked();
-            let sender = state.chat_sender(by);
-            let _ = state.send_to_chat(pane, id, parts, steer, sender, Some(respond));
+            let sender = state.chat_sender(request.by);
+            let _ = state.send_to_chat(request, sender, Some(respond));
             false
+        }
+        ChatCall::ForkChat(request, respond) => {
+            let (state, lifecycle) = (Arc::clone(state), Arc::clone(&requester.lifecycle));
+            requester.off_loop_call(Shutdown::Abandons, respond, move || {
+                open::fork(&state, &lifecycle, request)
+            })
         }
         ChatCall::TakeBackChatMessage(request, respond) => {
             let state = Arc::clone(state);
@@ -115,6 +129,39 @@ pub(in crate::server) fn serve(requester: &Requester, call: ChatCall) -> bool {
                 files::search(&state, &request)
             })
         }
+    }
+}
+
+/// Waits for the conversation of the Chat in `pane` to be here, which nobody may have looked
+/// at lately, and gives the state while it is.
+pub(super) fn once_read(
+    state: &Mutex<RuntimeState>,
+    pane: PaneId,
+) -> Result<MutexGuard<'_, RuntimeState>, Failure> {
+    let deadline = Instant::now() + READ_WAIT;
+    loop {
+        let mut state = state.lock().or_abort();
+        let chat = state.chat_in(pane)?;
+        if chat.is_loaded() {
+            return Ok(state);
+        }
+        // Nothing starts any more that would tell it, and the stop waits for this.
+        if state.chats.is_stopping() {
+            return Err(stopping());
+        }
+        let why = match chat.problem() {
+            Some(problem) if !chat.has_process() => {
+                format!("the conversation cannot be read: {}", problem.message)
+            }
+            _ if Instant::now() >= deadline => "the conversation is still being read".into(),
+            _ => {
+                state.with_chat(pane, Chat::load);
+                drop(state);
+                thread::sleep(READ_POLL);
+                continue;
+            }
+        };
+        return Err(Failure::new(kind::UNAVAILABLE, why));
     }
 }
 

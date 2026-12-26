@@ -92,6 +92,7 @@ pub(super) fn run(
             mode: None,
             model: None,
             effort: None,
+            fork_of: None,
         };
         assert!(session.set_pane_content(pane_id, PaneContent::Chat(chat)));
         for event in [

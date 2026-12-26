@@ -2,7 +2,9 @@ package dev.condr.companion
 
 import android.content.Intent
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
@@ -15,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -23,6 +26,8 @@ import dev.condr.companion.demo.DemoScene
 import org.junit.Rule
 import org.junit.Test
 import uniffi.condr_mobile.ChatAnswer
+
+private const val LAST_MESSAGE = "Do the first, and add a test while you are at it."
 
 /** Every demo scene opens on what it is for, as the iOS app's UI tests check (ADR 0048). */
 class ScenesTest {
@@ -313,6 +318,71 @@ class ScenesTest {
       shows("Copy")
       compose.onNodeWithText("Select text").performClick()
       compose.onNodeWithTag("whole text").assertIsDisplayed()
+    }
+  }
+
+  @Test
+  fun aMessageIsEditedUntilThatIsLeft() {
+    chat("editing") {
+      shows("Edit message · File changes stay")
+      compose.onNodeWithTag("message").assertTextEquals(LAST_MESSAGE)
+      compose.onNodeWithContentDescription("Cancel").performClick()
+      compose.onNodeWithTag("editing").assertDoesNotExist()
+      shows("Message Claude")
+      compose.onNodeWithText("All tests and clippy pass", substring = true).assertIsDisplayed()
+    }
+  }
+
+  /** What the Agent asks makes room, and is gone with what the edit lets go of. */
+  @Test
+  fun aMessageIsEditedInPlaceOfWhatTheAgentAsks() {
+    chat("asks") {
+      fun edit() {
+        compose.onNodeWithText(LAST_MESSAGE).performTouchInput { longClick() }
+        compose.onNodeWithText("Edit").performClick()
+        compose.onNodeWithTag("message").assertIsFocused().assertTextEquals(LAST_MESSAGE)
+        compose.onNodeWithTag("request").assertDoesNotExist()
+        compose.onNodeWithTag("request bar").assertDoesNotExist()
+      }
+      edit()
+      compose.onNodeWithContentDescription("Cancel").performClick()
+      compose.onNodeWithTag("request").assertIsDisplayed()
+      edit()
+      compose.onNodeWithTag("message").performTextReplacement("Do the second")
+      compose.onNodeWithContentDescription("Send").performClick()
+      shows("What the agent left running will end: vite.")
+      compose.onNodeWithTag("message").assertTextEquals("Do the second")
+      compose.onNodeWithText("Send").performClick()
+      shows("This is sample data", substring = true)
+      compose.onNodeWithText("Do the second").assertIsDisplayed()
+      compose.onNodeWithText(LAST_MESSAGE).assertDoesNotExist()
+      compose.onNodeWithTag("request").assertDoesNotExist()
+      shows("Message Claude")
+    }
+  }
+
+  @Test
+  fun aMessageBeforeACompactionSaysWhyItCannotBeEdited() {
+    chat("marks") {
+      compose.onNodeWithTag("conversation").performScrollToNode(hasText(LAST_MESSAGE))
+      compose.onNodeWithText(LAST_MESSAGE).performTouchInput { longClick() }
+      compose
+        .onNodeWithText("The conversation was compacted after this message. Fork it instead.")
+        .assertIsNotEnabled()
+    }
+  }
+
+  /** The demo computer refuses it. */
+  @Test
+  fun anAnswerForks() {
+    chat("done") {
+      compose.onNodeWithText("All tests and clippy pass", substring = true).performTouchInput {
+        longClick()
+      }
+      compose.onNodeWithText("Edit").assertDoesNotExist()
+      compose.onNodeWithText("Fork from here").performClick()
+      shows("Pair a computer first.")
+      compose.onNodeWithText("Fork from here").assertDoesNotExist()
     }
   }
 

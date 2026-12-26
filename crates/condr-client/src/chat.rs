@@ -1,6 +1,7 @@
 //! A Chat as a Client reads it (ADR 0115): what the updates of its watch add up to, for the
 //! GUI and the phones alike.
 
+mod back;
 mod now;
 mod turns;
 

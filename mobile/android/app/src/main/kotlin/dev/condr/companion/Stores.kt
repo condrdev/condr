@@ -4,6 +4,7 @@ import android.content.Context
 import dev.condr.companion.demo.DemoChatState
 import dev.condr.companion.demo.DemoClient
 import dev.condr.companion.demo.DemoScene
+import dev.condr.companion.demo.DemoTalk
 import dev.condr.companion.demo.DemoWorld
 import dev.condr.companion.model.Alerts
 import dev.condr.companion.model.AppLock
@@ -21,6 +22,7 @@ import dev.condr.companion.model.SessionListener
 import dev.condr.companion.persistence.DeviceKey
 import dev.condr.companion.persistence.SavedDeviceStore
 import uniffi.condr_mobile.AgentStatus
+import uniffi.condr_mobile.ChatRowContent
 import uniffi.condr_mobile.Companion
 import uniffi.condr_mobile.CompanionInterface
 import uniffi.condr_mobile.fingerprint
@@ -118,8 +120,15 @@ class Stores(
         }
         DemoScene.QUESTION -> router.agentsPath.add(DeviceRoute.Pane(PaneRef(DemoWorld.JPDEV, 11u)))
         DemoScene.CODEX -> router.agentsPath.add(DeviceRoute.Pane(PaneRef(DemoWorld.MACMINI, 2u)))
-        DemoScene.CHAT ->
-          router.agentsPath.add(DeviceRoute.Pane(PaneRef(DemoWorld.MACMINI, DemoWorld.CHAT)))
+        DemoScene.CHAT -> {
+          val ref = PaneRef(DemoWorld.MACMINI, DemoWorld.CHAT)
+          router.agentsPath.add(DeviceRoute.Pane(ref))
+          if (chat == DemoChatState.EDITING) {
+            session.showChat(ref)
+            val (row, content) = DemoTalk.edited
+            session.chat?.writing?.edit(row, (content as ChatRowContent.Message).parts)
+          }
+        }
         DemoScene.COMPUTER -> router.agentsPath.add(DeviceRoute.Device(DemoWorld.MACMINI))
         DemoScene.CROWD_DEVICE -> router.agentsPath.add(DeviceRoute.Device(DemoWorld.BUILDBOX))
         DemoScene.SHELL -> {

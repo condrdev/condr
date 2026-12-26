@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import dev.condr.companion.R
 import dev.condr.companion.model.Attachment
 import dev.condr.companion.model.Completing
+import dev.condr.companion.model.Edit
 import dev.condr.companion.model.OpenChat
 import dev.condr.companion.model.completing
 import dev.condr.companion.model.fileName
@@ -102,8 +103,11 @@ class ComposerActions(
 fun Composer(chat: OpenChat, agent: AgentView?, actions: ComposerActions, focus: FocusRequester) {
   val writing = chat.writing
   val now = chat.now
-  val running = now?.turn != null
+  val edit = writing.edit
+  // An edited message does not wait for it.
+  val running = now?.turn != null && edit == null
   val name = agent?.label.orEmpty()
+  LaunchedEffect(edit) { if (edit != null) focus.requestFocus() }
   Column(Modifier.fillMaxWidth()) {
     val asked = completing(writing.typed.text, writing.typed.selection.end)
     if (asked != null && writing.typed.selection.collapsed) Completions(chat, asked, actions)
@@ -114,57 +118,98 @@ fun Composer(chat: OpenChat, agent: AgentView?, actions: ComposerActions, focus:
       color = MaterialTheme.colorScheme.surfaceContainerHigh,
       modifier = Modifier.fillMaxWidth(),
     ) {
-      Capsule(
-        attached = { if (writing.attached.isNotEmpty()) Attached(chat) },
-        field = {
-          BasicTextField(
-            value = writing.typed,
-            onValueChange = { value ->
-              val pasted = pasted(writing.typed.text, value)
-              if (pasted == null) writing.type(value) else actions.attachText(pasted)
-            },
-            maxLines = 8,
-            textStyle =
-              MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
-            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-            keyboardOptions =
-              KeyboardOptions(
-                capitalization = KeyboardCapitalization.Sentences,
-                autoCorrectEnabled = true,
-              ),
-            modifier = Modifier.fillMaxWidth().testTag("message").focusRequester(focus),
-            decorationBox = { inner ->
-              Box(Modifier.padding(vertical = 14.dp)) {
-                if (writing.typed.text.isEmpty()) {
-                  Text(
-                    if (running) stringResource(R.string.queue_message)
-                    else stringResource(R.string.message_agent, name),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                  )
+      Column {
+        if (edit != null) EditBar(edit, chat)
+        Capsule(
+          attached = { if (writing.attached.isNotEmpty()) Attached(chat) },
+          field = {
+            BasicTextField(
+              value = writing.typed,
+              onValueChange = { value ->
+                val pasted = pasted(writing.typed.text, value)
+                if (pasted == null) writing.type(value) else actions.attachText(pasted)
+              },
+              maxLines = 8,
+              textStyle =
+                MaterialTheme.typography.bodyLarge.copy(
+                  color = MaterialTheme.colorScheme.onSurface,
+                ),
+              cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+              keyboardOptions =
+                KeyboardOptions(
+                  capitalization = KeyboardCapitalization.Sentences,
+                  autoCorrectEnabled = true,
+                ),
+              modifier = Modifier.fillMaxWidth().testTag("message").focusRequester(focus),
+              decorationBox = { inner ->
+                Box(Modifier.padding(vertical = 14.dp)) {
+                  if (writing.typed.text.isEmpty()) {
+                    Text(
+                      if (running) stringResource(R.string.queue_message)
+                      else stringResource(R.string.message_agent, name),
+                      style = MaterialTheme.typography.bodyLarge,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                  }
+                  inner()
                 }
-                inner()
-              }
-            },
-          )
-        },
-        plus = {
-          IconButton(onClick = actions.add, modifier = Modifier.padding(4.dp).size(48.dp)) {
-            Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.add))
-          }
-        },
-        end = {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(4.dp).height(48.dp),
-          ) {
-            RunsWithButton(chat, agent) { actions.runsWith(null) }
-            SendButton(chat, enabled = !refusesImages, actions.runsWith)
-          }
-        },
-        lines = writing.typed.text.count { it == '\n' } + 1,
+              },
+            )
+          },
+          plus = {
+            IconButton(onClick = actions.add, modifier = Modifier.padding(4.dp).size(48.dp)) {
+              Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.add))
+            }
+          },
+          end = {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              modifier = Modifier.padding(4.dp).height(48.dp),
+            ) {
+              RunsWithButton(chat, agent) { actions.runsWith(null) }
+              SendButton(chat, enabled = !refusesImages, actions.runsWith)
+            }
+          },
+          lines = writing.typed.text.count { it == '\n' } + 1,
+        )
+      }
+    }
+  }
+}
+
+/** Says that a message is being edited, and is the way out. */
+@Composable
+private fun EditBar(edit: Edit, chat: OpenChat) {
+  val filesStay by produceState(false, edit, chat.conversation) { value = chat.filesStay(edit.row) }
+  Row(
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(10.dp),
+    modifier = Modifier.padding(start = 18.dp, end = 4.dp).testTag("editing"),
+  ) {
+    Icon(
+      painterResource(R.drawable.ic_edit),
+      contentDescription = null,
+      tint = MaterialTheme.colorScheme.onSurfaceVariant,
+      modifier = Modifier.size(18.dp),
+    )
+    Text(
+      listOfNotNull(
+          stringResource(R.string.edit_message),
+          if (filesStay) stringResource(R.string.file_changes_stay) else null,
+        )
+        .joinToString(" · "),
+      style = MaterialTheme.typography.labelLarge,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      modifier = Modifier.weight(1f),
+    )
+    IconButton(onClick = chat.writing::leaveEdit, Modifier.size(48.dp)) {
+      Icon(
+        painterResource(R.drawable.ic_close),
+        contentDescription = stringResource(R.string.cancel),
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.size(18.dp),
       )
     }
   }
@@ -293,14 +338,15 @@ private fun SendButton(chat: OpenChat, enabled: Boolean, runsWith: (RunsWith) ->
   val haptics = LocalHapticFeedback.current
   val writing = chat.writing
   val now = chat.now
-  val interrupts = now?.working == true && writing.isEmpty
+  val editing = writing.edit != null
+  val interrupts = now?.working == true && writing.isEmpty && !editing
   val ready = now != null && !now.updating && now.ended == null
   val sends = enabled && ready && !writing.isEmpty && writing.isWhole
   val works = if (interrupts) ready else sends
   var menu by remember { mutableStateOf(false) }
   var sentAt by remember { mutableLongStateOf(0) }
   val label = stringResource(if (interrupts) R.string.interrupt else R.string.send)
-  val steers = sends && now.steers
+  val steers = sends && now.steers && !editing
 
   fun send(steer: Boolean) {
     menu = false
@@ -329,9 +375,10 @@ private fun SendButton(chat: OpenChat, enabled: Boolean, runsWith: (RunsWith) ->
             }
           } else null,
         onClick = {
-          if (!interrupts) send(steer = false)
-          // The second tap of a double tap on Send lands here.
-          else if (SystemClock.uptimeMillis() - sentAt > SETTLES) chat.interrupt()
+          // The second tap of a double tap on Send lands on Stop, or on what was put aside.
+          if (SystemClock.uptimeMillis() - sentAt > SETTLES) {
+            if (interrupts) chat.interrupt() else send(steer = false)
+          }
         },
       )
       .testTag("send")

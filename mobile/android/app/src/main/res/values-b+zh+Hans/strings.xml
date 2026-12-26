@@ -307,6 +307,12 @@
     <string name="queue">排队</string>
     <string name="steer">插话</string>
     <string name="select_text">选择文字</string>
+    <string name="edit">编辑</string>
+    <string name="edit_message">编辑消息</string>
+    <string name="file_changes_stay">文件改动会保留</string>
+    <string name="edit_compacted">这条消息之后压缩过对话，可以改用分叉</string>
+    <string name="fork">从这里分叉</string>
+    <string name="edit_send_title">发送编辑后的消息？</string>
     <string name="open_link">打开 %1$s</string>
     <string name="command_clear">开始新的会话</string>
     <string name="command_model">选择模型</string>

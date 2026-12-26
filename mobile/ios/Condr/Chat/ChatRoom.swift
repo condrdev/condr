@@ -31,6 +31,8 @@ nonisolated enum ChatLine: Hashable, Sendable {
 /// What changed in a Chat, with its text laid out.
 nonisolated struct ChatReading: Sendable {
     var items: [ChatItem]
+    /// The answers another Chat can begin with.
+    var forks: Set<String>
     var changes: ChatChanges
 }
 
@@ -51,7 +53,10 @@ actor ChatReader {
         take(changes, style)
         return ChatReading(
             items: conversation(order, rows, texts: texts, now: now, notLoaded: notLoaded),
-            changes: changes)
+            forks: Set(
+                rows.compactMap { id, content in
+                    if case .answer(_, _, _, true) = content { id } else { nil }
+                }), changes: changes)
     }
 
     private func take(_ changes: ChatChanges, _ style: ChatStyle) {
@@ -62,16 +67,17 @@ actor ChatReader {
         let type = type ?? ChatType(style: style)
         for row in changes.rows { rows[row.id] = row.content }
         for growth in changes.grown {
-            guard case .answer(let blocks, _, _) = rows[growth.id] else { continue }
+            guard case .answer(let blocks, _, _, _) = rows[growth.id] else { continue }
             let grown = Array(blocks.prefix(Int(growth.keep))) + growth.blocks
-            rows[growth.id] = .answer(blocks: grown, running: growth.running, cut: growth.cut)
+            rows[growth.id] = .answer(
+                blocks: grown, running: growth.running, cut: growth.cut, forks: growth.forks)
             if let was = texts[growth.id] {
                 texts[growth.id] = type.lay(
                     grown, keep: Int(growth.keep), row: growth.id, was: was)
             }
         }
         for row in changes.rows {
-            guard case .answer(let blocks, _, _) = row.content else { continue }
+            guard case .answer(let blocks, _, _, _) = row.content else { continue }
             texts[row.id] = type.lay(blocks, row: row.id, was: texts[row.id] ?? LaidText())
         }
         if let order = changes.order {
@@ -80,7 +86,7 @@ actor ChatReader {
             rows = rows.filter { kept.contains($0.key) }
             texts = texts.filter { kept.contains($0.key) }
         }
-        for case (let id, .answer(let blocks, _, _)) in rows where texts[id] == nil {
+        for case (let id, .answer(let blocks, _, _, _)) in rows where texts[id] == nil {
             texts[id] = type.lay(blocks, row: id)
         }
         now = changes.now ?? now
@@ -119,7 +125,7 @@ nonisolated func conversation(
     for id in order {
         guard let content = rows[id] else { continue }
         switch content {
-        case .answer(_, let running, let cut):
+        case .answer(_, let running, let cut, _):
             let first = items.count
             let gap = 14 - spare()
             items += texts[id]?.items ?? []
@@ -135,7 +141,7 @@ nonisolated func conversation(
             continue
         case .files: break
         // What its Turn still had to do makes an answer before it no last one.
-        case .message(_, _, _, _, true, _): foot = nil
+        case .message(_, _, _, _, true, _, _, _): foot = nil
         case .steps(_, _, _, let endedAt):
             foot = nil
             ended = endedAt
@@ -183,6 +189,8 @@ final class ChatRoom {
     /// Nothing is there to read. Apart from the items, which change as text arrives: a view
     /// that asked them would be drawn again each time.
     private(set) var isEmpty = true
+    /// The answers another Chat can begin with.
+    private(set) var forks: Set<String> = []
     /// None until the first reading.
     private(set) var now: ChatNow?
     /// The phone does not have all there is, so nothing can be sent; as until the first
@@ -271,6 +279,7 @@ final class ChatRoom {
     private func take(_ reading: ChatReading) {
         items = reading.items
         if isEmpty != items.isEmpty { isEmpty = items.isEmpty }
+        if forks != reading.forks { forks = reading.forks }
         let changes = reading.changes
         if let now = changes.now {
             self.now = now
@@ -293,6 +302,10 @@ final class ChatRoom {
             for request in requests where !request.whole { fetchWhole(request.id) }
         }
         for turn in changes.steps { steps[turn, default: 0] += 1 }
+        // Not for text that grows.
+        if changes.order != nil || !changes.rows.isEmpty || !changes.steps.isEmpty {
+            writer.lookAgain()
+        }
     }
 
     /// The first is on show. One that comes there under a hand that types waits on its bar,

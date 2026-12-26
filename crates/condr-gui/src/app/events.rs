@@ -348,6 +348,10 @@ impl Condr {
                 self.chat_opened(key, request.place, outcome, cx);
                 IncomingEffect::default()
             }
+            Answer::ForkChat { outcome, .. } => {
+                self.chat_forked(key, outcome, cx);
+                IncomingEffect::default()
+            }
             Answer::OpenConversation { outcome, .. } => {
                 self.conversation_opened(key, outcome, cx);
                 IncomingEffect::default()
@@ -380,7 +384,7 @@ impl Condr {
             Answer::TakeBackChatMessage {
                 request, outcome, ..
             } => {
-                self.chat_message_taken_back(key, request.pane, outcome, cx);
+                self.chat_message_taken_back(key, request, outcome, cx);
                 IncomingEffect::default()
             }
             Answer::GetChatRequest {

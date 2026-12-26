@@ -253,10 +253,13 @@ impl Live {
             conversation,
             load: false,
             settings,
+            until: None,
         };
         let mut live = Self {
             chat: Chat(Kept::new()),
-            adapter: claude.adapter(AgentKind::Claude.chat().unwrap(), start),
+            adapter: claude
+                .adapter(AgentKind::Claude.chat().unwrap(), start)
+                .unwrap(),
             written: Vec::new(),
             events: Vec::new(),
         };
@@ -598,7 +601,7 @@ fn recorded(scenario: &str, session: &str) -> Chat {
 fn read(claude: &Claude, session: &str) -> Chat {
     let mut chat = Chat(Kept::new());
     let directory = Path::new("/condr-chat/work");
-    let read = claude.record(directory, session, &mut |event| chat.keep(event));
+    let read = claude.record(directory, session, None, &mut |event| chat.keep(event));
     assert_eq!(read, RecordRead::Whole);
     assert!(!chat.loaded, "the record tells the conversation");
     chat

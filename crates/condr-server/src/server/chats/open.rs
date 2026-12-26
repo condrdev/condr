@@ -2,10 +2,11 @@
 //! split, a new Workspace, or the place of an idle shell.
 
 use super::super::*;
-use super::{conversations, stopping};
+use super::chat::fork_title;
+use super::{calls, conversations, stopping};
 use condr_core::chat::{Origin, Sender};
 use condr_core::protocol::{
-    AgentStart, ChatOpen, ChatOpened, ChatPlace, ConversationOpen, Failure, kind,
+    AgentStart, ChatFork, ChatOpen, ChatOpened, ChatPlace, ConversationOpen, Failure, kind,
 };
 use condr_core::{
     AgentKind, AgentResume, ChatContent, ChatInterface, PaneContent, SplitDirection,
@@ -172,6 +173,41 @@ pub(super) fn conversation(
         Err(failure) if failure.is(kind::CONVERSATION_OPEN) => shown().ok_or(failure),
         opened => opened,
     }
+}
+
+/// Another conversation that begins as the one in the Pane, in a Tab of its own.
+pub(super) fn fork(
+    state: &Arc<Mutex<RuntimeState>>,
+    lifecycle: &Arc<ServerLifecycle>,
+    request: ChatFork,
+) -> Result<ChatOpened, Failure> {
+    let ChatFork { pane, turn, by } = request;
+    let (workspace, content) = {
+        let state = calls::once_read(state, pane)?;
+        let mut content = state.chat_in(pane)?.forked(turn.as_ref())?;
+        let titles = || {
+            state
+                .chats
+                .slots
+                .values()
+                .filter_map(|slot| slot.chat.title())
+        };
+        let taken = |title: &str| titles().any(|it| it == title);
+        content.title = content.title.map(|title| fork_title(&title, taken));
+        let workspace = state.session.workspace_for_pane(pane);
+        (workspace.ok_or_else(|| no_pane(pane))?.id(), content)
+    };
+    if !content.directory.is_dir() {
+        return Err(missing(&content.directory));
+    }
+    let opening = Opening {
+        place: Place::Tab(workspace),
+        content: PaneContent::Chat(content),
+        name: None,
+        consent: None,
+        focus: by.origin != Origin::Cli,
+    };
+    open(state, lifecycle, opening)
 }
 
 /// The Workspace of a conversation that started in `folder`: the one on screen when that

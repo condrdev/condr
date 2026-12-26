@@ -34,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
@@ -43,9 +44,11 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import dev.condr.companion.R
 import dev.condr.companion.model.Conversation
+import dev.condr.companion.model.DeviceRoute
 import dev.condr.companion.model.OpenChat
 import dev.condr.companion.model.Outgoing
 import dev.condr.companion.ui.LocalStores
+import dev.condr.companion.ui.devices.ItemText
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.conflate
@@ -53,9 +56,14 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uniffi.condr_mobile.ChatEarlier
+import uniffi.condr_mobile.ChatEditing
+import uniffi.condr_mobile.ChatRowContent
 
 /** How many rows from the first one on the page before it is asked for. */
 private const val NEAR_THE_TOP = 12
+
+/** How opaque what an edit lets go of is until then. */
+private const val LEAVING = 0.4f
 
 private val LazyListState.atEnd: Boolean
   get() = firstVisibleItemIndex == 0 && firstVisibleItemScrollOffset == 0
@@ -89,6 +97,8 @@ fun ConversationList(
 ) {
   val list = rememberLazyListState()
   val scope = rememberCoroutineScope()
+  val session = LocalStores.current.session
+  val router = LocalStores.current.router
   var following by rememberSaveable { mutableStateOf(true) }
   var held by remember { mutableStateOf<Held?>(null) }
   val sideways = remember(chat) { Sideways() }
@@ -129,6 +139,12 @@ fun ConversationList(
       onDispose {}
     }
     val shown = drawn.lines
+    // From the message that is edited on, all goes once it is sent.
+    val edited = chat.writing.edit?.row
+    val leaving =
+      remember(shown, edited) {
+        if (edited == null) -1 else shown.indexOfFirst { it.key == edited }
+      }
     val sending = drawn.sending
     val earlier = chat.now?.earlier ?: ChatEarlier.Nothing
     LaunchedEffect(chat, list) {
@@ -152,6 +168,21 @@ fun ConversationList(
         .distinctUntilChanged()
         .collect { (wanted, _) -> if (wanted) chat.loadEarlier() }
     }
+    val fork: (String) -> Unit =
+      remember(chat, router, session) {
+        { row ->
+          // The page's and not the menu's, which may be closed meanwhile.
+          scope.launch {
+            val forked = chat.fork(row)
+            held = null
+            if (forked != null) {
+              // Its page closes if the Pane is not known yet.
+              session.refresh()
+              router.path.add(DeviceRoute.Pane(forked))
+            }
+          }
+        }
+      }
     val actions =
       remember(chat, steps, file) {
         RowActions(steps, file, hold = { key, row, at -> held = Held(key, row, at) })
@@ -163,7 +194,9 @@ fun ConversationList(
       modifier = Modifier.fillMaxSize().testTag("conversation"),
     ) {
       items(count = sending.size, key = { "sending ${sending.lastIndex - it}" }) {
-        SendingRow(sending[sending.lastIndex - it].parts, chat)
+        Box(Modifier.alpha(if (leaving >= 0) LEAVING else 1f)) {
+          SendingRow(sending[sending.lastIndex - it].parts, chat)
+        }
       }
       items(
         count = shown.size,
@@ -171,7 +204,7 @@ fun ConversationList(
         contentType = { shown[shown.lastIndex - it]::class },
       ) { index ->
         val line = shown[shown.lastIndex - index]
-        Box {
+        Box(Modifier.alpha(if (leaving in 0..shown.lastIndex - index) LEAVING else 1f)) {
           when (line) {
             is Piece ->
               PieceRow(
@@ -183,7 +216,9 @@ fun ConversationList(
             is RowLine -> RowView(line, chat, agent, actions)
             is AnswerEnd -> AnswerEndRow(line, chat)
           }
-          held?.takeIf { it.key == line.key }?.let { RowMenu(it, chat, select) { held = null } }
+          held
+            ?.takeIf { it.key == line.key }
+            ?.let { RowMenu(it, chat, select, fork) { held = null } }
         }
       }
       if (earlier !is ChatEarlier.Nothing) item(key = "earlier") { Earlier(earlier, chat) }
@@ -205,9 +240,18 @@ fun ConversationList(
   }
 }
 
-/** Copy, and Select text on a page of its own: a row that grows cannot be selected from. */
+/**
+ * Copy, and Select text on a page of its own: a row that grows cannot be selected from. A message
+ * can be edited too, and another Chat begin with an answer.
+ */
 @Composable
-private fun RowMenu(held: Held, chat: OpenChat, select: (String) -> Unit, dismiss: () -> Unit) {
+private fun RowMenu(
+  held: Held,
+  chat: OpenChat,
+  select: (String) -> Unit,
+  fork: (String) -> Unit,
+  dismiss: () -> Unit,
+) {
   val session = LocalStores.current.session
   val scope = rememberCoroutineScope()
   Box(Modifier.offset { IntOffset(held.at.x.roundToInt(), held.at.y.roundToInt()) }.size(1.dp)) {
@@ -230,6 +274,37 @@ private fun RowMenu(held: Held, chat: OpenChat, select: (String) -> Unit, dismis
           select(held.row)
         },
       )
+      when (val content = chat.conversation.rows.firstOrNull { it.id == held.row }?.content) {
+        is ChatRowContent.Message ->
+          if (chat.canWrite && content.editing != ChatEditing.NO) {
+            val compacted = content.editing == ChatEditing.COMPACTED
+            DropdownMenuItem(
+              text = {
+                val reason = stringResource(R.string.edit_compacted).takeIf { compacted }
+                ItemText(stringResource(R.string.edit), reason)
+              },
+              leadingIcon = { Icon(painterResource(R.drawable.ic_edit), null) },
+              enabled = !compacted,
+              onClick = {
+                dismiss()
+                chat.writing.edit(held.row, content.parts)
+              },
+            )
+          }
+        is ChatRowContent.Answer ->
+          if (content.forks)
+            DropdownMenuItem(
+              text = { Text(stringResource(R.string.fork)) },
+              leadingIcon = { Icon(painterResource(R.drawable.ic_branch), null) },
+              trailingIcon = {
+                if (chat.forking)
+                  CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+              },
+              enabled = !chat.forking,
+              onClick = { fork(held.row) },
+            )
+        else -> {}
+      }
     }
   }
 }

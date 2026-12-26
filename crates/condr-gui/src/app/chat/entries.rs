@@ -280,7 +280,10 @@ impl ChatView {
             .as_ref()
             .filter(|sender| !sender.is_user_in_app());
         let pane = self.pane;
+        let group = SharedString::from(format!("chat-message-{id}"));
+        let actions = self.render_message_actions(id, group.clone(), cx);
         self.message(id.as_str(), &user.parts, sender, cx)
+            .group(group)
             .when_some(cut, |this, cut| this.child(cut_note(cut, cx)))
             .when(user.unconfirmed, |this| {
                 this.child(
@@ -314,16 +317,22 @@ impl ChatView {
                         }),
                 )
             })
+            .children(actions)
             .into_any_element()
     }
 
-    /// A message the Server has not answered yet.
+    /// A message the Server has not answered yet, or whose place in the conversation the
+    /// Agent is on its way to.
     pub(super) fn render_sending(&mut self, id: MessageId, cx: &mut Context<Self>) -> AnyElement {
-        let Some(sending) = self.sending.iter().find(|sending| sending.id == id) else {
-            return div().into_any_element();
+        let sending = self.sending.iter().find(|sending| sending.id == id);
+        let replacing = self.model.replacing().filter(|message| message.id == id);
+        let (parts, sender) = match (sending, replacing) {
+            (Some(sending), _) => (sending.parts.clone(), None),
+            (_, Some(message)) => (message.parts.clone(), Some(message.sender.clone())),
+            _ => return div().into_any_element(),
         };
-        let parts = sending.parts.clone();
-        self.message(&id.to_string(), &parts, None, cx)
+        let sender = sender.filter(|sender| !sender.is_user_in_app());
+        self.message(&id.to_string(), &parts, sender.as_ref(), cx)
             .opacity(0.6)
             .into_any_element()
     }
@@ -413,12 +422,15 @@ impl ChatView {
         let Some(Entry {
             content: EntryContent::Answer { text },
             cut,
+            turn,
             ..
         }) = self.model.entry(id)
         else {
             return div().into_any_element();
         };
         let cut = *cut;
+        let fork = turn.clone().filter(|_| last);
+        let fork = fork.and_then(|turn| self.render_fork(&turn, cx));
         let state = self.texts.markdown(TextKey::of(id), text, cx);
         let view = markdown_view(&state, &self.facts.places, self.facts.code_font_size, cx);
         let copy = Clipboard::new(SharedString::from(format!("chat-copy-{id}")))
@@ -447,7 +459,7 @@ impl ChatView {
             .children(cut.map(|cut| cut_note(cut, cx)))
             .map(|this| {
                 if last {
-                    this.child(h_flex().pt_1().child(copy))
+                    this.child(h_flex().pt_1().gap_0p5().child(copy).children(fork))
                 } else {
                     // One on the way to the answer has it while the pointer is on it.
                     this.child(

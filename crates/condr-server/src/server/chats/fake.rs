@@ -8,7 +8,7 @@ use condr_core::ChatSpec;
 use condr_core::chat::{
     ChatAbilities, ChatCommand, ChatOffer, ChatProblem, ChatProblemKind, Entry, EntryContent,
     EntryId, EntryStatus, MessagePart, OptionMeaning, RequestAnswer, RequestContent, RequestKind,
-    RequestOption, RequestState, ToolCall, ToolCategory, TurnId, TurnOutcome, UserMessage,
+    RequestOption, RequestState, ToolCall, ToolCategory, TurnId, TurnOutcome, Until, UserMessage,
 };
 use serde_json::{Value, json};
 use std::io;
@@ -68,7 +68,13 @@ impl Protocol for Fake {
         self.disk.lock().unwrap().holder
     }
 
-    fn record(&self, _: &Path, _: &str, each: &mut dyn FnMut(Event)) -> RecordRead {
+    fn record(
+        &self,
+        _: &Path,
+        _: &str,
+        _: Option<&Until>,
+        each: &mut dyn FnMut(Event),
+    ) -> RecordRead {
         let mut disk = self.disk.lock().unwrap();
         disk.reads += 1;
         disk.record.0.iter().cloned().for_each(each);
@@ -91,8 +97,8 @@ impl Protocol for Fake {
         Ok(self.disk.lock().unwrap().image.clone())
     }
 
-    fn adapter(&self, _: &ChatSpec, start: Start) -> Box<dyn Adapter> {
-        Box::new(FakeAdapter::new(start))
+    fn adapter(&self, _: &ChatSpec, start: Start) -> io::Result<Box<dyn Adapter>> {
+        Ok(Box::new(FakeAdapter::new(start)))
     }
 
     fn in_terminal(&self, settings: &Settings) -> Vec<String> {
@@ -126,8 +132,15 @@ impl Adapter for FakeAdapter {
         let conversation = match &self.start.conversation {
             StartFrom::New(id) => json!({"new": id}),
             StartFrom::Resume(id) => json!({"resume": id}),
+            StartFrom::Fork { from, title, .. } => json!({"fork": from, "title": title}),
         };
-        out.line(&json!({"type": "hello", "conversation": conversation, "load": self.start.load}));
+        let until = self.start.until.as_ref().map(|until| until.last.as_str());
+        out.line(&json!({
+            "type": "hello",
+            "conversation": conversation,
+            "until": until,
+            "load": self.start.load,
+        }));
         if !self.asked.is_empty() {
             let asked: Vec<_> = self.asked.iter().map(EntryId::as_str).collect();
             out.line(&json!({"type": "takes_on", "ids": asked}));

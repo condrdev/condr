@@ -46,7 +46,12 @@ impl ChatView {
         if !self.model.can_write() {
             return column;
         }
-        let written = match self.render_questions(window, cx) {
+        // A message that is edited goes before what the Agent asks, which it takes along.
+        let form = match self.composer.edit {
+            Some(_) => None,
+            None => self.render_questions(window, cx),
+        };
+        let written = match form {
             Some(form) => form,
             None => {
                 let composer = self.render_composer(window, cx);
@@ -70,16 +75,20 @@ impl ChatView {
             .filter(|sending| sending.queued)
             .map(|sending| (sending.id, plain_text(&sending.parts)))
             .collect();
-        if queue.messages.is_empty() && sending.is_empty() {
+        // One about to take another's place is there already.
+        let replacing = self.model.replacing().map(|message| message.id);
+        let messages: Vec<&QueuedMessage> = (queue.messages.iter())
+            .filter(|message| Some(message.id) != replacing)
+            .collect();
+        if messages.is_empty() && sending.is_empty() {
             return None;
         }
         let paused = queue
             .paused
             .filter(|_| !queue.messages.is_empty())
             .map(|reason| self.render_paused(reason, cx));
-        let messages: Vec<Div> = queue
-            .messages
-            .iter()
+        let messages: Vec<Div> = messages
+            .into_iter()
             .map(|message| self.render_queued(message, cx))
             .collect();
         let theme = cx.theme();
@@ -153,7 +162,8 @@ impl ChatView {
     fn render_queued(&self, message: &QueuedMessage, cx: &mut Context<Self>) -> Div {
         let id = message.id;
         let sender = (!message.sender.is_user_in_app()).then(|| sender_name(&message.sender));
-        let steers = self.model.steers() && !message.command;
+        let edited = message.replaces.is_some();
+        let steers = self.model.steers() && !message.command && !edited;
         let act = |name: &str, icon: Glyph, label: SharedString| {
             Button::new(SharedString::from(format!("chat-{name}-{id}")))
                 .debug_selector({
@@ -178,11 +188,11 @@ impl ChatView {
         queue_row(cx)
             .debug_selector(|| "chat-queued".into())
             .child(
-                Icon::new(
-                    sender
-                        .as_ref()
-                        .map_or(Glyph::CornerDownRight, |(icon, _)| *icon),
-                )
+                Icon::new(match &sender {
+                    Some((icon, _)) => *icon,
+                    None if edited => Glyph::Pencil,
+                    None => Glyph::CornerDownRight,
+                })
                 .size_3p5()
                 .flex_none(),
             )
@@ -206,11 +216,8 @@ impl ChatView {
                 )
             })
             .child(
-                act("take-back", Glyph::Undo2, t!("chat.queue.take_back").into()).on_click(
-                    cx.listener(move |this, _, _, cx| {
-                        this.ask(ChatRequest::TakeBackChatMessage(message_ref), cx);
-                    }),
-                ),
+                act("take-back", Glyph::Undo2, t!("chat.queue.take_back").into())
+                    .on_click(cx.listener(move |this, _, _, cx| _ = this.take_back(id, cx))),
             )
     }
 }

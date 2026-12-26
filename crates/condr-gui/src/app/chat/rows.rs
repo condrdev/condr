@@ -92,8 +92,13 @@ impl Row {
     }
 }
 
-/// The rows of `model`, with the messages `sending` at the end.
-pub(super) fn rows(model: &ChatModel, folds: &Folds, sending: &[MessageId]) -> Vec<Row> {
+/// The rows of `model` up to the message `replaced`, with the messages `sending` at the end.
+pub(super) fn rows(
+    model: &ChatModel,
+    folds: &Folds,
+    replaced: Option<&EntryId>,
+    sending: &[MessageId],
+) -> Vec<Row> {
     let mut rows = Vec::new();
     if model.has_earlier() || model.state().history == ChatHistory::Loading {
         rows.push(Row::Earlier);
@@ -104,7 +109,10 @@ pub(super) fn rows(model: &ChatModel, folds: &Folds, sending: &[MessageId]) -> V
         rows.push(Row::HistoryNote);
     }
 
-    let conversation = model.by_turn();
+    let mut conversation = model.by_turn();
+    if let Some(message) = replaced {
+        conversation = conversation.before(message);
+    }
     let mut waiting = Vec::new();
     for group in &conversation.groups {
         turn_rows(&mut rows, &mut waiting, group, &conversation, folds);
@@ -358,7 +366,7 @@ mod tests {
 
     /// The rows in short: a letter for what each is, and the Entries it stands for.
     fn shape(sample: &Sample, folds: &Folds) -> Vec<String> {
-        rows(&model(sample), folds, &[])
+        rows(&model(sample), folds, None, &[])
             .iter()
             .map(|row| {
                 let ids: Vec<&str> = row.entries().iter().map(EntryId::as_str).collect();
@@ -495,7 +503,7 @@ mod tests {
                 tool.diffs = vec![change("c.rs", 9)]
             })
             .status = EntryStatus::Failed;
-        let rows = rows(&model(&sample), &Folds::default(), &[]);
+        let rows = rows(&model(&sample), &Folds::default(), None, &[]);
         let Some(Row::Files { files, .. }) = rows.last() else {
             panic!("the files are last, not {:?}", rows.last());
         };
@@ -531,12 +539,27 @@ mod tests {
                 .any(|row| matches!(row, Row::Outcome { goes_on: true, .. }))
         };
         let sending = [MessageId::from_u128(9)];
-        assert!(!goes_on(rows(&model(&sample), &Folds::default(), &sending)));
+        assert!(!goes_on(rows(
+            &model(&sample),
+            &Folds::default(),
+            None,
+            &sending
+        )));
         // One its Agent has not begun a Turn on yet.
         sample.user("go on").turn = None;
-        assert!(!goes_on(rows(&model(&sample), &Folds::default(), &[])));
+        assert!(!goes_on(rows(
+            &model(&sample),
+            &Folds::default(),
+            None,
+            &[]
+        )));
         sample.turn(TurnOutcome::Running, 0);
-        assert!(!goes_on(rows(&model(&sample), &Folds::default(), &[])));
+        assert!(!goes_on(rows(
+            &model(&sample),
+            &Folds::default(),
+            None,
+            &[]
+        )));
     }
 
     /// A mode an Agent loosened stays in sight once the steps around it are folded away.
@@ -648,10 +671,10 @@ mod tests {
     #[test]
     fn only_the_rows_that_differ_are_replaced() {
         let mut sample = work(TurnOutcome::Running);
-        let old = rows(&model(&sample), &Folds::default(), &[]);
+        let old = rows(&model(&sample), &Folds::default(), None, &[]);
         assert_eq!(difference(&old, &old), None);
         sample.tool(ToolCategory::Run, "ls", |_| {});
-        let new = rows(&model(&sample), &Folds::default(), &[]);
+        let new = rows(&model(&sample), &Folds::default(), None, &[]);
         // The new step joins the one that was at work.
         assert_eq!(difference(&old, &new), Some((3..4, 1)));
     }

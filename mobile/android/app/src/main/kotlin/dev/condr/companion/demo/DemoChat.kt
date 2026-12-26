@@ -25,6 +25,7 @@ import uniffi.condr_mobile.ChatDiffLine
 import uniffi.condr_mobile.ChatDiffLineKind
 import uniffi.condr_mobile.ChatDoing
 import uniffi.condr_mobile.ChatEarlier
+import uniffi.condr_mobile.ChatEditing
 import uniffi.condr_mobile.ChatFile
 import uniffi.condr_mobile.ChatImage
 import uniffi.condr_mobile.ChatInset
@@ -63,6 +64,7 @@ import uniffi.condr_mobile.ChatTodo
 import uniffi.condr_mobile.ChatTodoStatus
 import uniffi.condr_mobile.ChatTurn
 import uniffi.condr_mobile.FileChange
+import uniffi.condr_mobile.MobileException
 import uniffi.condr_mobile.NoHandle
 import uniffi.condr_mobile.RichText
 import uniffi.condr_mobile.TextSpan
@@ -86,6 +88,7 @@ enum class DemoChatState(val id: String) {
   QUEUED("queued"),
   PAUSED("paused"),
   DONE("done"),
+  EDITING("editing"),
   TEXT("text"),
   FAILED("failed"),
   LOST("lost"),
@@ -236,13 +239,32 @@ class DemoChat(shown: DemoChatState, private val changed: (AgentStatus) -> Unit)
       queue =
         queue.copy(
           messages =
-            queue.messages + ChatQueued("queued$count", parts, cut = false, null, command = false),
+            queue.messages +
+              ChatQueued("queued$count", parts, cut = false, null, command = false, edits = null),
         )
       return@change ChatSent.Queued((queue.messages.size - 1).toUInt())
     }
     receive(parts)
     ChatSent.Delivered
   }
+
+  /** What is under way has left something running, which is asked about. */
+  override fun sendEdited(row: String, parts: List<ChatPart>, endOthers: Boolean): ChatSent {
+    if (!endOthers && synchronized(lock) { state.now.turn != null })
+      throw MobileException.OtherProcesses("vite")
+    return change {
+      goBack(row)
+      receive(parts)
+      ChatSent.Delivered
+    }
+  }
+
+  override fun filesStay(row: String): Boolean =
+    synchronized(lock) {
+      state.rows.dropWhile { it.id != row }.any { it.content is ChatRowContent.Files }
+    }
+
+  override fun fork(row: String): ULong = throw MobileException.Refused(DemoClient.REFUSAL)
 
   override fun takeBack(message: String): List<ChatPart> = change {
     unqueue(message)?.parts ?: emptyList()
@@ -263,9 +285,7 @@ class DemoChat(shown: DemoChatState, private val changed: (AgentStatus) -> Unit)
   }
 
   override fun interrupt() = change {
-    now = now.copy(turn = null, working = false, steers = false, handsOver = true)
-    requests = emptyList()
-    next = emptyList()
+    rest()
     add(ChatRowContent.Outcome(TurnOutcome.INTERRUPTED, null, false, false))
     if (queue.messages.isNotEmpty())
       queue = queue.copy(paused = ChatPause.INTERRUPTED, goesOn = true)
@@ -280,7 +300,10 @@ class DemoChat(shown: DemoChatState, private val changed: (AgentStatus) -> Unit)
     }
     val waiting = queue.messages
     queue = ChatQueue(emptyList(), null, false)
-    waiting.forEach { receive(it.parts) }
+    for (message in waiting) {
+      message.edits?.let(::goBack)
+      receive(message.parts)
+    }
   }
 
   override fun trustFolder() = change { now = now.copy(phase = ChatPhase.Ready) }
@@ -366,9 +389,23 @@ internal object DemoTalk {
       )
     }
 
+    /** It does nothing and asks nothing any more. */
+    fun rest() {
+      now = now.copy(turn = null, working = false, steers = false, handsOver = true)
+      requests = emptyList()
+      next = emptyList()
+    }
+
+    /** Lets go of a message and of all that came after it. */
+    fun goBack(row: String) {
+      rest()
+      val at = rows.indexOfFirst { it.id == row }
+      if (at >= 0) rows.subList(at, rows.size).clear()
+    }
+
     /** What it was doing is done. */
     fun finish() {
-      now = now.copy(turn = null, working = false, steers = false, handsOver = true)
+      rest()
       add(took)
       add(result)
       add(changes)
@@ -618,14 +655,24 @@ internal object DemoTalk {
     depth: Int = 1,
   ) = block(id, ChatBlockContent.Paragraph(rich(words)), List(depth) { ChatInset.LIST }, marker)
 
-  private fun answer(vararg blocks: ChatBlock, cut: ULong? = null) =
-    ChatRowContent.Answer(blocks.toList(), false, cut)
+  private fun answer(vararg blocks: ChatBlock, cut: ULong? = null, forks: Boolean = true) =
+    ChatRowContent.Answer(blocks.toList(), running = false, cut, forks)
 
   fun message(
     parts: List<ChatPart>,
     sender: ChatSender? = null,
     unconfirmed: Boolean = false,
-  ) = ChatRowContent.Message("message", parts, sender, start, false, unconfirmed)
+  ) =
+    ChatRowContent.Message(
+      "message",
+      parts,
+      sender,
+      start,
+      steered = false,
+      unconfirmed,
+      sending = false,
+      if (unconfirmed) ChatEditing.NO else ChatEditing.POSSIBLE,
+    )
 
   private val took: ChatRowContent =
     ChatRowContent.Steps("then", past.size.toUInt(), start, start + 192_000u)
@@ -827,6 +874,7 @@ internal object DemoTalk {
         text(
           "The old content now stays until the new one is here. I am writing the test, and have a subagent look at the other viewers.",
         ),
+        forks = false,
       ),
     )
     state.now =
@@ -906,15 +954,19 @@ internal object DemoTalk {
 
   private fun queued(paused: Boolean): State {
     val state = if (paused) ended(outcome(TurnOutcome.INTERRUPTED)) else working()
+    val instead = listOf(ChatPart.Text("Show a placeholder instead"))
+    val kept = ChatQueued("c", instead, false, null, false, edited.id).takeIf { paused }
     state.queue =
       ChatQueue(
-        listOf(
+        listOfNotNull(
+          kept,
           ChatQueued(
             "a",
             listOf(ChatPart.Text("Once the tests pass, commit it with a clear message")),
             false,
             null,
             false,
+            null,
           ),
           ChatQueued(
             "b",
@@ -922,6 +974,7 @@ internal object DemoTalk {
             false,
             ChatSender(ChatSenderKind.AGENT, "reviewer", ChatOrigin.CLI),
             false,
+            null,
           ),
         ),
         if (paused) ChatPause.INTERRUPTED else null,
@@ -929,6 +982,10 @@ internal object DemoTalk {
       )
     return state
   }
+
+  /** The message that [DemoChatState.EDITING] edits. */
+  val edited: ChatRow
+    get() = state(DemoChatState.EDITING).rows.last { it.content is ChatRowContent.Message }
 
   fun state(shown: DemoChatState): State =
     when (shown) {
@@ -953,6 +1010,7 @@ internal object DemoTalk {
       DemoChatState.PAUSED -> queued(paused = true)
       DemoChatState.DONE ->
         ended(took, result, changes).also { it.now = it.now.copy(earlier = ChatEarlier.Dropped) }
+      DemoChatState.EDITING -> ended(took, result, changes)
       DemoChatState.TEXT -> ended(everyText)
       DemoChatState.FAILED ->
         ended(took, outcome(TurnOutcome.FAILED, "API Error: 529 Overloaded", goesOn = true))
@@ -961,21 +1019,30 @@ internal object DemoTalk {
         ended(message(listOf(ChatPart.Text("And check the Diff Pane too")), unconfirmed = true))
       DemoChatState.MARKS ->
         ended(
-          marker(ChatMarker.COMPACTED),
-          marker(
-            ChatMarker.MODE_CHANGED,
-            "plan",
-            ChatSender(ChatSenderKind.USER, null, ChatOrigin.CLI),
-          ),
-          message(
-            listOf(ChatPart.Text("The tests on Linux pass now.")),
-            ChatSender(ChatSenderKind.AGENT, "tester", ChatOrigin.CLI),
-          ),
-          marker(ChatMarker.MODEL_CHANGED, "Small"),
-          marker(ChatMarker.PROCESS_LOST),
-          ChatRowContent.Unknown("holographic_note"),
-          ChatRowContent.Unsupported("mcp/elicit: choose a colour"),
-        )
+            marker(ChatMarker.COMPACTED),
+            marker(
+              ChatMarker.MODE_CHANGED,
+              "plan",
+              ChatSender(ChatSenderKind.USER, null, ChatOrigin.CLI),
+            ),
+            message(
+              listOf(ChatPart.Text("The tests on Linux pass now.")),
+              ChatSender(ChatSenderKind.AGENT, "tester", ChatOrigin.CLI),
+            ),
+            marker(ChatMarker.MODEL_CHANGED, "Small"),
+            marker(ChatMarker.PROCESS_LOST),
+            ChatRowContent.Unknown("holographic_note"),
+            ChatRowContent.Unsupported("mcp/elicit: choose a colour"),
+          )
+          .also { state ->
+            state.rows.replaceAll { row ->
+              val content = row.content
+              // The person's own come before that.
+              if (content is ChatRowContent.Message && content.sender == null)
+                row.copy(content = content.copy(editing = ChatEditing.COMPACTED))
+              else row
+            }
+          }
       DemoChatState.EMPTY -> empty(ChatPhase.Ready)
       DemoChatState.TRUST -> empty(trouble(ChatProblem.FOLDER_NOT_TRUSTED))
       DemoChatState.MISSING -> empty(trouble(ChatProblem.NOT_INSTALLED))

@@ -835,7 +835,7 @@ class DemoClient(
     /** The default scheme's selection, as the library colours it. */
     private const val SELECTION_BACKGROUND = 0xe6edf3u
     private const val SELECTION_TEXT = 0x0d1117u
-    private const val REFUSAL = "Pair a computer first."
+    const val REFUSAL = "Pair a computer first."
     private val CLAUDE = AgentChoice("claude", "Claude", chat = true)
     private val CODEX = AgentChoice("codex", "Codex", chat = true)
   }

@@ -10,7 +10,8 @@ CREATE TABLE chats (
     failure TEXT
 );
 -- Its messages: whole, a protobuf record, until they are delivered, afterwards only who
--- sent each.
+-- sent each. One that takes the place of another names that by its Entry, and the Turns the
+-- conversation is cut between.
 CREATE TABLE chat_messages (
     pane INTEGER NOT NULL,
     id BLOB NOT NULL,
@@ -19,6 +20,9 @@ CREATE TABLE chat_messages (
     queued_at INTEGER NOT NULL,
     sender BLOB NOT NULL,
     parts BLOB,
+    replaces TEXT,
+    last_turn TEXT,
+    next_turn TEXT,
     PRIMARY KEY (pane, id)
 ) WITHOUT ROWID;
 -- Who answered each of its Requests; never what the answer was.

@@ -86,6 +86,16 @@ message ChatContent {
   optional string mode = 5;
   optional string model = 6;
   optional string effort = 7;
+  // The conversation it branches off from, until its CLI has the new one.
+  ChatForkPoint fork_of = 8;
+}
+
+// A conversation up to the end of its Turn `last`.
+message ChatForkPoint {
+  string session_id = 1;
+  string last = 2;
+  // The Turn after that one.
+  optional string next = 3;
 }
 
 // The split tree as a flat arena of nodes that name their children by index.

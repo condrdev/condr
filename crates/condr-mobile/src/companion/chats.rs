@@ -7,10 +7,10 @@ use super::*;
 use condr_client::chat::RequestParts;
 use condr_core::chat::{
     ChatUpdate, Entry, EntryContent, EntryId, MAX_CHAT_IMAGE_BYTES, MAX_PASTED_TEXT_BYTES,
-    MessageId, Origin, RequestAnswer, plain_text,
+    MessageId, Origin, QueuedMessage, RequestAnswer, Sender, plain_text,
 };
 use condr_core::protocol::{
-    Caller, ChatActor, ChatChange, ChatFileQuery, ChatMessageRef, ChatOpen, ChatPlace,
+    Caller, ChatActor, ChatChange, ChatFileQuery, ChatFork, ChatMessageRef, ChatOpen, ChatPlace,
     ChatRequest as Ask, ChatSend, ChatWatch, ConversationOpen, ConversationQuery, Failure,
     Handover, HandoverProgress,
 };
@@ -30,7 +30,6 @@ pub use views::*;
 
 use room::Received;
 pub(super) use room::Room;
-use rows::RowContent;
 
 pub(super) const BY: Caller = Caller::app(Origin::Phone);
 
@@ -235,11 +234,7 @@ impl Chat {
     /// A row's text, for Copy and Select Text: an answer's as its Agent wrote it.
     pub fn text(&self, row: String) -> Option<String> {
         let content = self.room.lock();
-        let entry = content.rows.iter().find(|own| own.id == row)?;
-        let RowContent::Entry(id) = &entry.content else {
-            return None;
-        };
-        match &content.model.entry(id)?.content {
+        match &content.model.entry(&rows::entry_of(&row)?)?.content {
             EntryContent::User(message) => Some(plain_text(&message.parts)),
             EntryContent::Answer { text } => Some(text.clone()),
             _ => None,
@@ -251,23 +246,66 @@ impl Chat {
     /// nothing. If the connection ends before the answer it is sent once more after the
     /// phone has caught up, and the Server takes it once.
     pub fn send(&self, parts: Vec<ChatPart>, steer: bool) -> Result<ChatSent, MobileError> {
-        let parts: Vec<_> = parts.into_iter().map(Into::into).collect();
-        let id = MessageId::from_uuid(uuid::Uuid::now_v7());
-        let mut cut_off = None;
-        loop {
-            let steer = steer && !self.room.lock().model.is_held();
-            match self.ask_to_send(id, &parts, steer) {
-                Err(error @ MobileError::Interrupted(_)) => cut_off = Some(error),
-                // The connection that came after it has ended too.
-                Err(MobileError::Connection(_)) if cut_off.is_some() => {}
-                sent => return sent,
-            }
-            if !self.room.wait_caught_up()
-                && let Some(error) = cut_off.take()
-            {
-                return Err(error);
-            }
+        self.send_message(ChatSend {
+            steer,
+            ..self.new_message(parts)
+        })
+    }
+
+    /// Sends a message in the place of `row`'s, whose [`ChatEditing`] says it can be: the
+    /// Agent is interrupted and goes back, and what came after is gone. The conversation shows
+    /// it there at once, and as it was if this fails. `end_others` ends what the Agent left
+    /// running, which the person has seen ([`MobileError::OtherProcesses`]).
+    /// [`MobileError::MessageGone`] says that the row's message has no place any more.
+    pub fn send_edited(
+        &self,
+        row: String,
+        parts: Vec<ChatPart>,
+        end_others: bool,
+    ) -> Result<ChatSent, MobileError> {
+        let message = ChatSend {
+            replaces: Some(entry_of(&row)?),
+            end_others,
+            ..self.new_message(parts)
+        };
+        self.room.lock().put_edited(Some(QueuedMessage {
+            id: message.id,
+            sender: Sender::user(Origin::Phone),
+            parts: message.parts.clone(),
+            cut: false,
+            queued_at: 0,
+            command: false,
+            replaces: message.replaces.clone(),
+        }));
+        self.changed();
+        let sent = self.send_message(message);
+        if sent.is_err() {
+            self.room.lock().put_edited(None);
+            self.changed();
         }
+        sent
+    }
+
+    /// Whether the Agent changed files after `row`'s message, which stay when it is edited.
+    pub fn files_stay(&self, row: String) -> bool {
+        let content = self.room.lock();
+        rows::entry_of(&row).is_some_and(|id| content.model.changed_files_since(&id))
+    }
+
+    /// Opens another Chat, in a Tab of its own, that begins as this one up to `row`'s answer,
+    /// and returns its Pane.
+    pub fn fork(&self, row: String) -> Result<u64, MobileError> {
+        let answer = entry_of(&row)?;
+        let turn = {
+            let content = self.room.lock();
+            let entry = content.model.entry(&answer);
+            entry.and_then(|entry| entry.turn.clone())
+        };
+        let turn = Some(turn.ok_or_else(|| MobileError::Invalid(format!("no Turn of {row}")))?);
+        let pane = self.room.pane;
+        let fork = ChatFork { pane, turn, by: BY };
+        let opened = ask!(self.shared, &self.address, Ask::ForkChat(fork))?;
+        Ok(opened.pane.as_u64())
     }
 
     /// Takes a message out of the queue and gives it back whole.
@@ -546,24 +584,36 @@ impl Chat {
         })
     }
 
-    fn ask_to_send(
-        &self,
-        id: MessageId,
-        parts: &[condr_core::chat::MessagePart],
-        steer: bool,
-    ) -> Result<ChatSent, MobileError> {
-        ask!(
-            self.shared,
-            &self.address,
-            Ask::SendChatMessage(ChatSend {
-                pane: self.room.pane,
-                id,
-                parts: parts.to_vec(),
-                steer,
-                by: BY,
-            })
-        )
-        .map(Into::into)
+    fn new_message(&self, parts: Vec<ChatPart>) -> ChatSend {
+        let id = MessageId::from_uuid(uuid::Uuid::now_v7());
+        let parts = parts.into_iter().map(Into::into).collect();
+        ChatSend::new(self.room.pane, id, parts, BY)
+    }
+
+    fn ask_to_send(&self, message: ChatSend) -> Result<ChatSent, MobileError> {
+        ask!(self.shared, &self.address, Ask::SendChatMessage(message)).map(Into::into)
+    }
+
+    /// Sends it, once more if the connection ends before the answer.
+    fn send_message(&self, message: ChatSend) -> Result<ChatSent, MobileError> {
+        let mut cut_off = None;
+        loop {
+            let message = ChatSend {
+                steer: message.steer && !self.room.lock().model.is_held(),
+                ..message.clone()
+            };
+            match self.ask_to_send(message) {
+                Err(error @ MobileError::Interrupted(_)) => cut_off = Some(error),
+                // The connection that came after it has ended too.
+                Err(MobileError::Connection(_)) if cut_off.is_some() => {}
+                sent => return sent,
+            }
+            if !self.room.wait_caught_up()
+                && let Some(error) = cut_off.take()
+            {
+                return Err(error);
+            }
+        }
     }
 
     fn nothing_changed(&self) -> ChatChange {
@@ -595,6 +645,10 @@ impl Chat {
 #[uniffi::export]
 pub fn chat_text_is_file(text: String) -> bool {
     text.len() > MAX_PASTED_TEXT_BYTES
+}
+
+fn entry_of(row: &str) -> Result<EntryId, MobileError> {
+    rows::entry_of(row).ok_or_else(|| MobileError::Invalid(format!("no message {row}")))
 }
 
 pub(super) const NO_CHATS: &str = "This Device's Condr is too old for chats.";

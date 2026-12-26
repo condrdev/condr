@@ -21,6 +21,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -35,6 +36,7 @@ import dev.condr.companion.model.Writing
 import dev.condr.companion.ui.LocalStores
 import dev.condr.companion.ui.chat.ConversationList
 import dev.condr.companion.ui.chat.PieceRow
+import dev.condr.companion.ui.chat.QueueBox
 import dev.condr.companion.ui.chat.Sideways
 import dev.condr.companion.ui.chat.rememberPieces
 import dev.condr.companion.ui.theme.CondrTheme
@@ -48,9 +50,12 @@ import uniffi.condr_mobile.ChatBlockContent
 import uniffi.condr_mobile.ChatChanges
 import uniffi.condr_mobile.ChatColumn
 import uniffi.condr_mobile.ChatEarlier
+import uniffi.condr_mobile.ChatEditing
 import uniffi.condr_mobile.ChatNow
 import uniffi.condr_mobile.ChatPart
 import uniffi.condr_mobile.ChatPhase
+import uniffi.condr_mobile.ChatQueue
+import uniffi.condr_mobile.ChatQueued
 import uniffi.condr_mobile.ChatRow
 import uniffi.condr_mobile.ChatRowContent
 import uniffi.condr_mobile.ChatSent
@@ -65,7 +70,11 @@ class ChatRowsTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
   /** A Chat whose earlier pages hold nothing that shows, the last of them `pages` pages away. */
-  private class Library(private var pages: Int, rows: Int = 1) : Chat(NoHandle) {
+  private class Library(
+    private var pages: Int,
+    rows: Int = 1,
+    private val queue: ChatQueue? = null,
+  ) : Chat(NoHandle) {
     @Volatile var asked = 0
     @Volatile var refusal: MobileException? = null
     val answers = CountDownLatch(1)
@@ -78,7 +87,7 @@ class ChatRowsTest {
         (rows - told.toSet()).also { told = rows },
         emptyList(),
         now(if (pages == 0) ChatEarlier.Nothing else ChatEarlier.More),
-        null,
+        queue,
         null,
         null,
         emptyList(),
@@ -101,7 +110,16 @@ class ChatRowsTest {
     private fun message(id: String, text: String) =
       ChatRow(
         id,
-        ChatRowContent.Message(id, listOf(ChatPart.Text(text)), null, 0u, false, false),
+        ChatRowContent.Message(
+          id,
+          listOf(ChatPart.Text(text)),
+          null,
+          0u,
+          false,
+          false,
+          false,
+          ChatEditing.NO,
+        ),
       )
 
     private fun now(earlier: ChatEarlier) =
@@ -118,8 +136,8 @@ class ChatRowsTest {
         model = null,
         effort = null,
         context = null,
-        working = false,
-        steers = false,
+        working = queue != null,
+        steers = queue != null,
         handsOver = false,
         takesImages = true,
       )
@@ -136,10 +154,15 @@ class ChatRowsTest {
     }
   }
 
-  private fun open(library: Library): OpenChat {
+  private fun open(
+    library: Library,
+    content: @Composable (OpenChat) -> Unit = {
+      ConversationList(it, "Claude", {}, { _, _ -> }, {}, Modifier.fillMaxSize())
+    },
+  ): OpenChat {
     lateinit var chat: OpenChat
     compose.runOnUiThread { chat = OpenChat(PaneRef("desk", 1u), library, Writing(Draft()) {}, {}) }
-    show { ConversationList(chat, "Claude", {}, { _, _ -> }, {}, Modifier.fillMaxSize()) }
+    show { content(chat) }
     return chat
   }
 
@@ -196,6 +219,21 @@ class ChatRowsTest {
     compose.waitUntil(5_000) { compose.onAllNodes(sending).fetchSemanticsNodes().isEmpty() }
     compose.onAllNodesWithText("Fix it").assertCountEquals(1)
     compose.onNodeWithText("Fix it").assertIsDisplayed()
+  }
+
+  /** What is to take another's place never joins the Turn under way. */
+  @Test
+  fun aQueuedEditIsMarkedAndNotSentNow() {
+    fun queued(text: String, edits: String?) =
+      ChatQueued(text, listOf(ChatPart.Text(text)), false, null, false, edits)
+    val queue = ChatQueue(listOf(queued("Then commit", null), queued("Fix it", "0")), null, false)
+    open(Library(pages = 0, queue = queue)) { QueueBox(it, "Claude") }
+    shows("Fix it")
+    fun count(id: Int, count: Int) =
+      compose.onAllNodesWithContentDescription(string(id)).assertCountEquals(count)
+    count(R.string.edit_message, 1)
+    count(R.string.send_now, 1)
+    count(R.string.take_back, 2)
   }
 
   /** A table with a link, as the preview of something to choose. */

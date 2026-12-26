@@ -283,6 +283,27 @@ impl Conversation {
         true
     }
 
+    /// Lets go of the Turn `from` and all that came after it, or of everything, and gives the
+    /// Entries that went. As for [`Self::remove`], every position is void with them.
+    pub(super) fn forget(&mut self, from: Option<&TurnId>, epoch: u64) -> Vec<Entry> {
+        // One older than what is here has all of that after it.
+        let turn = from.and_then(|from| self.turns().position(|turn| turn.id == *from));
+        let order = turn.map_or(i64::MIN, |_| {
+            let mut entries = self.entries();
+            let first = entries.find(|entry| entry.turn.as_ref() == from);
+            first.map_or(i64::MAX, |first| first.order)
+        });
+        self.turns.truncate(turn.unwrap_or(0));
+        let gone = self.entries.split_off(&order);
+        for held in gone.values() {
+            self.orders.remove(&held.entry.id);
+            self.bytes -= held.bytes;
+        }
+        self.epoch = epoch;
+        self.next();
+        gone.into_values().map(|held| held.entry).collect()
+    }
+
     /// Adds to the Entry's growing text; what goes beyond its limit is only counted.
     pub(super) fn append(&mut self, id: &EntryId, text: &str) {
         let Some(order) = self.orders.get(id).copied() else {

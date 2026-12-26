@@ -333,6 +333,12 @@
     <string name="queue">Queue</string>
     <string name="steer">Steer</string>
     <string name="select_text">Select text</string>
+    <string name="edit">Edit</string>
+    <string name="edit_message">Edit message</string>
+    <string name="file_changes_stay">File changes stay</string>
+    <string name="edit_compacted">The conversation was compacted after this message. Fork it instead.</string>
+    <string name="fork">Fork from here</string>
+    <string name="edit_send_title">Send the edited message?</string>
     <string name="open_link">Open %1$s</string>
     <string name="command_clear">Start a new conversation</string>
     <string name="command_model">Choose the model</string>

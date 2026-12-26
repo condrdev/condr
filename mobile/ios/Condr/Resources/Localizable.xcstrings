@@ -1595,6 +1595,28 @@
         }
       }
     },
+    "Edit message" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メッセージを編集"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑消息"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "編輯訊息"
+          }
+        }
+      }
+    },
     "Effort" : {
       "localizations" : {
         "ja" : {
@@ -1755,6 +1777,28 @@
         }
       }
     },
+    "File changes stay" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ファイルの変更は残ります"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文件改动会保留"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "檔案變更會保留"
+          }
+        }
+      }
+    },
     "Files" : {
       "localizations" : {
         "ja" : {
@@ -1839,6 +1883,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "由 %@ 信任這個資料夾"
+          }
+        }
+      }
+    },
+    "Fork from Here" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ここから分岐"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从这里分叉"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "從這裡分叉"
           }
         }
       }
@@ -3269,6 +3335,28 @@
         }
       }
     },
+    "Send the edited message?" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "編集したメッセージを送信しますか？"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "发送编辑后的消息？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "傳送編輯後的訊息？"
+          }
+        }
+      }
+    },
     "Sent back to planning by %@" : {
       "localizations" : {
         "ja" : {
@@ -3639,6 +3727,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Condr Server 重新啟動了"
+          }
+        }
+      }
+    },
+    "The conversation was compacted after this message. Fork it instead." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このメッセージの後に会話が圧縮されました。代わりに分岐できます"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这条消息之后压缩过对话，可以改用分叉"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這則訊息之後壓縮過對話，可以改用分叉"
           }
         }
       }

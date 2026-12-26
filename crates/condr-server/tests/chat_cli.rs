@@ -328,6 +328,11 @@ fn a_prompt_to_a_chat_is_a_message_from_the_calling_pane() {
     // Only a Chat's Turn can be steered.
     let played = ask(&["agent", "prompt", "worker", "Now", "--steer"], none);
     assert_eq!(played.error(), "agent_not_chat");
+    let played = ask(
+        &["agent", "prompt", "worker", "Now", "--replace", "m1"],
+        none,
+    );
+    assert_eq!(played.error(), "agent_not_chat");
     // An Agent in a terminal is prompted as before.
     let played = ask(&["agent", "prompt", "worker", "Go", "--wait"], none);
     assert_eq!(played.printed["agent"]["chat"], Value::Null);
@@ -338,6 +343,50 @@ fn a_prompt_to_a_chat_is_a_message_from_the_calling_pane() {
         (prompt.target.as_str(), prompt.timeout_ms),
         ("worker", 120_000)
     );
+}
+
+#[test]
+fn a_message_takes_anothers_place_and_a_chat_is_forked() {
+    let args = ["agent", "prompt", "dev", "Now", "--replace", "m1"];
+    let sent = |args: &[&str]| {
+        let played = ask(args, |call| {
+            let ChatCall::SendChatMessage(_, respond) = call else {
+                unreachable!()
+            };
+            respond.ok(ChatSent::Queued { ahead: 0 });
+        });
+        let [ChatRequest::SendChatMessage(send)] = played.chat()[..] else {
+            panic!("{:?}", played.asked);
+        };
+        (send.replaces.clone(), send.end_others)
+    };
+    let replaced = Some(EntryId::new("m1"));
+    assert_eq!(sent(&args), (replaced.clone(), false));
+    let ends = [&args[..], &["--end-processes"]].concat();
+    assert_eq!(sent(&ends), (replaced, true));
+
+    let forked = |args: &[&str]| {
+        let played = ask(args, |call| {
+            let ChatCall::ForkChat(_, respond) = call else {
+                unreachable!()
+            };
+            respond.ok(condr_core::protocol::ChatOpened {
+                workspace: condr_core::WorkspaceId::from_u64(1),
+                tab: condr_core::TabId::from_u64(2),
+                pane: PaneId::from_u64(9),
+                already_open: false,
+            });
+        });
+        assert_eq!(played.printed, json!({ "pane_id": 9 }));
+        let [ChatRequest::ForkChat(fork)] = played.chat()[..] else {
+            panic!("{:?}", played.asked);
+        };
+        assert_eq!((fork.pane, fork.by), (CHAT, by()));
+        fork.turn.as_ref().map(|turn| turn.as_str().to_owned())
+    };
+    assert_eq!(forked(&["agent", "fork", "dev"]), None);
+    let through = ["agent", "fork", "dev", "--through", "t1"];
+    assert_eq!(forked(&through).as_deref(), Some("t1"));
 }
 
 /// The Server refuses such a wait only once the message has gone.
@@ -752,8 +801,9 @@ fn past_conversations_are_listed_to_the_last_one() {
 }
 
 /// The commands only a Chat takes, on `target`.
-fn only_chats(target: &str) -> [Vec<&str>; 7] {
+fn only_chats(target: &str) -> [Vec<&str>; 8] {
     [
+        vec!["agent", "fork", target],
         vec!["agent", "read", target],
         vec!["agent", "requests", target],
         vec!["agent", "answer", target, "r1", "--allow"],
@@ -796,6 +846,7 @@ fn a_server_without_chats_is_never_asked_for_one() {
         vec!["agent", "requests"],
         vec!["agent", "sessions", "--all"],
         vec!["agent", "prompt", "worker", "Go", "--steer"],
+        vec!["agent", "prompt", "worker", "Go", "--replace", "m1"],
         [&start[..], &["--chat"]].concat(),
         [&start[..], &["--resume", "abc"]].concat(),
         vec![

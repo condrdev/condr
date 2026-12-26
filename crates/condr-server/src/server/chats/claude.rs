@@ -15,7 +15,7 @@ mod tools;
 
 use super::adapter::{Adapter, Event, Past, Protocol, RecordRead, Settings, Start};
 use condr_core::ChatSpec;
-use condr_core::chat::EntryId;
+use condr_core::chat::{EntryId, Until};
 use config::Home;
 use content::Tasks;
 use std::io;
@@ -55,10 +55,11 @@ impl Protocol for Claude {
         &self,
         directory: &Path,
         session_id: &str,
+        part: Option<&Until>,
         each: &mut dyn FnMut(Event),
     ) -> RecordRead {
         match self.home() {
-            Ok(home) => record::read(&home, directory, session_id, &self.tasks, each),
+            Ok(home) => record::read(&home, directory, session_id, part, &self.tasks, each),
             Err(error) => RecordRead::Unreadable(error.to_string()),
         }
     }
@@ -79,8 +80,15 @@ impl Protocol for Claude {
         record::image(&self.home()?, session_id, entry.as_str(), index)
     }
 
-    fn adapter(&self, chat: &ChatSpec, start: Start) -> Box<dyn Adapter> {
-        Box::new(live::Live::new(chat, start, self.tasks.clone()))
+    fn adapter(&self, chat: &ChatSpec, start: Start) -> io::Result<Box<dyn Adapter>> {
+        let place = match &start.until {
+            Some(until) => {
+                record::place(&self.home()?, &start.directory, &start.conversation, until)?
+            }
+            None => None,
+        };
+        let live = live::Live::new(chat, start, place, self.tasks.clone());
+        Ok(Box::new(live))
     }
 
     fn in_terminal(&self, settings: &Settings) -> Vec<String> {

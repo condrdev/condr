@@ -28,8 +28,8 @@ All commands below start with `condr`.
 | `pane send-text`, `pane send-keys`, `pane run` | Type without Enter, send keys, or submit a shell command. |
 | `agent available`, `agent list` | Find supported agents on the Server's PATH; list running ones and pending launches, with names, Pane IDs, native `session_id`, and `chat` (`null` in a terminal). |
 | `agent start` | Start a named agent in an idle shell and await readiness. Requires `--kind` and `--pane`; `--chat` puts a Chat in the shell's place; native arguments follow `--`. |
-| `agent prompt` | Prompt an idle agent, or a Chat, which queues it while busy. `--wait` awaits the next settled state, or in a Chat that message's outcome and answer. |
-| `agent read`, `requests`, `answer`, `interrupt`, `continue`, `set`, `sessions` | For Chats: read Turns, see and answer what the agent asks, stop its Turn, let a paused queue run, change mode, model or effort, find past conversations. |
+| `agent prompt` | Prompt an idle agent, or a Chat, which queues while busy; `--replace` edits a message. `--wait` awaits its settled state, or a Chat message's answer. |
+| `agent read`, `requests`, `answer`, `interrupt`, `continue`, `fork`, `set`, `sessions` | For Chats: read Turns, answer what the agent asks, stop its Turn, resume its queue, fork, set mode, model, effort, past conversations. |
 | `agent wait` | Await a state without sending input. |
 | `agent hooks` | `install`, `uninstall` or `status` the hooks that report an agent's state; states stay `unknown` until installed. |
 | `task` | Written work an Agent starts on: `list`/`get` inspect (`get` adds the description); `create`/`edit` write one (`--description-file -` reads stdin); `start --kind <agent> [--chat]` starts the Agent where the GUI would (or `--workspace <id>`, `--worktree [<branch>] [--from <ref>] [--trust]`, `--continue`; `--trust` as `worktree create`'s) and returns `.workspace`, `.tab`, `.pane`; `archive` closes the Workspace or removes the worktree only with `--close-workspace`/`--remove-worktree`; `restore`, `delete`. |

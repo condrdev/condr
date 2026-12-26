@@ -75,6 +75,8 @@ fn past_conversations_are_those_a_person_began_below_the_folder() {
             thread("c", real.clone(), "First line\nsecond"),
             thread("d", real.clone(), ""),
             thread("e", beside, "Elsewhere"),
+            // As it was before it went back, by the same id.
+            thread("c", real.clone(), "Before that"),
         ] }),
     ];
     home.answer("thread.list", &pages[0]);

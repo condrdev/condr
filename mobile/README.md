@@ -123,7 +123,7 @@ adb shell am start -n dev.condr.companion/.MainActivity -e scene terminal -e foc
 adb shell am start -n dev.condr.companion/.MainActivity -e scene chat -e chat plan     # 示例 Chat 的一种状态
 ```
 
-`chat` 的状态：`asks`（默认）`edit` `question` `several` `together` `form` `secret` `plan` `long` `working` `answering` `queued` `paused` `done` `text` `failed` `lost` `unconfirmed` `marks` `empty` `trust` `missing` `signin` `old` `held` `gone` `stuck` `failedstart` `updating`。里面的 Request 能回答，消息能写，哪里都不会发去。
+`chat` 的状态：`asks`（默认）`edit` `question` `several` `together` `form` `secret` `plan` `long` `working` `answering` `queued` `paused` `done` `text` `failed` `lost` `unconfirmed` `marks` `empty` `trust` `missing` `signin` `old` `held` `gone` `stuck` `failedstart` `updating` `editing`。里面的 Request 能回答，消息能写，哪里都不会发去。
 
 `scan` 在 Android 上只到配对页：扫码是 Google Play services 的系统界面，没有 Play services 的手机只能粘贴链接。
 

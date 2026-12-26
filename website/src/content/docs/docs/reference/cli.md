@@ -318,6 +318,14 @@ condr agent start <name> --kind <kind> --pane <id> --resume <session id> [--here
 # .outcome (completed, interrupted, failed, lost, unknown, blocked or timeout), .answer and .requests
 condr agent prompt <target> <text> [--steer] [--wait] [--timeout <ms>]
 
+# Edit a message, by its .id in `agent read`: the conversation goes back to before it, files are not restored.
+# --end-processes ends the commands the Agent left running, without which they are an other_processes error
+condr agent prompt <target> <text> --replace <message id> [--end-processes] [--wait] [--timeout <ms>]
+
+# Open another Chat that begins with this one's turns up to --through (default: the last one that is over).
+# Returns .pane_id
+condr agent fork <target> [--through <turn id>]
+
 # Read the last turns: messages, answers, tool calls and requests
 condr agent read <target> [--turns <n>]
 
@@ -507,6 +515,11 @@ Scripts can branch on `error.code`. Error codes from the Server match the `Failu
 | `folder_missing` | The folder of the conversation passed to `--resume` no longer exists; pass `--here` to continue in the Pane's directory |
 | `conversation_not_found` | The Agent has no conversation with the ID passed to `--resume` |
 | `conversation_open` | The conversation is already open in another Pane; `message` says which |
+| `message_not_found` | The Chat has no message with the ID passed to `--replace`; it may have been edited already |
+| `cannot_edit` | The message cannot be edited; `message` provides the reason |
+| `cannot_fork` | The Agent cannot fork a conversation |
+| `no_conversation` | `agent fork` was used on a Chat without a message, or with an unknown turn |
+| `other_processes` | The Agent left commands running, which `message` lists; pass `--end-processes` to end them |
 | `queue_full` | The Chat already holds 100 queued messages |
 | `waits_for_itself` | An Agent used `--wait` on its own Chat |
 | `nothing_to_continue` | `agent continue` found no turn that was cut off and no paused queue |

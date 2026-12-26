@@ -52,6 +52,14 @@ pub(crate) enum AgentCommand {
         /// Send it into the turn under way instead of queueing it (Chats only)
         #[arg(long)]
         steer: bool,
+        /// Send it in the place of a message, by its `.id` in `agent read`: the conversation
+        /// goes back to before that one, and the files stay as they are (Chats only)
+        #[arg(long, value_name = "MESSAGE", conflicts_with = "steer")]
+        replace: Option<String>,
+        /// With --replace: end the commands the agent left running, without which it is
+        /// refused as `other_processes`
+        #[arg(long, requires = "replace")]
+        end_processes: bool,
         #[arg(long)]
         wait: bool,
         /// The states to wait for (terminals only)
@@ -71,6 +79,13 @@ pub(crate) enum AgentCommand {
         /// Milliseconds, at most 300000
         #[arg(long, default_value_t = DEFAULT_AGENT_WAIT_MS)]
         timeout: u64,
+    },
+    /// Open another Chat that begins as this one, in a tab of its own; this one stays as it is
+    Fork {
+        target: String,
+        /// The last turn to keep, by its `.id` in `agent read` [default: the last that is over]
+        #[arg(long, value_name = "TURN")]
+        through: Option<String>,
     },
     /// Read a Chat: its last turns, each with its messages, answers, tool calls and requests
     Read {
@@ -330,12 +345,14 @@ pub(super) fn agent(
             target,
             text,
             steer,
+            replace,
+            end_processes,
             wait,
             until,
             timeout,
         } => {
             let timeout_ms = timeout.unwrap_or(DEFAULT_AGENT_WAIT_MS);
-            if steer {
+            if steer || replace.is_some() {
                 chat::takes_chats(client)?;
             }
             // One that is not there, or only an older Server's, is the Server's to refuse.
@@ -347,13 +364,19 @@ pub(super) fn agent(
                         "in a Chat, --wait ends with the message's own turn; leave out --until",
                     ));
                 }
-                let wait = wait.then_some(timeout_ms);
-                return chat::prompt(client, device, found, text, steer, wait);
+                let prompt = chat::Prompt {
+                    text,
+                    steer,
+                    replaces: replace,
+                    end_others: end_processes,
+                    wait: wait.then_some(timeout_ms),
+                };
+                return chat::prompt(client, device, found, prompt);
             }
-            if steer {
+            if steer || replace.is_some() {
                 return Err(CliError::new(
                     kind::AGENT_NOT_CHAT,
-                    "only an agent in a Chat can be steered",
+                    "--steer and --replace are for an agent in a Chat",
                 ));
             }
             Request::PromptAgent(AgentPrompt {
@@ -376,6 +399,9 @@ pub(super) fn agent(
                 until: parse_until(&until)?,
                 timeout_ms: timeout,
             })
+        }
+        AgentCommand::Fork { target, through } => {
+            return chat::fork(client, device, &target, through);
         }
         AgentCommand::Read { target, turns } => return chat::read(client, &target, turns),
         AgentCommand::Requests { target } => return chat::requests(client, target.as_deref()),

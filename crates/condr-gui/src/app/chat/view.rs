@@ -17,7 +17,7 @@ use condr_core::chat::{
     ChatHistory, ChatPosition, ChatUpdate, EntryChange, EntryContent, EntryId, MessageId,
     MessagePart, RequestContent, RequestKind, Turn, TurnId, TurnOutcome,
 };
-use condr_core::protocol::{ChatPage, ChatPageRequest, ChatRequest, ChatSend, Failure};
+use condr_core::protocol::{ChatPage, ChatPageRequest, ChatRequest, ChatSend, Failure, kind};
 use condr_core::{AgentKind, PaneId, WorkspaceId};
 use gpui_kit::base::TextSelection;
 use gpui_kit::component::button::Button;
@@ -62,10 +62,12 @@ pub(in crate::app) struct ChatFacts {
 pub(super) struct Sending {
     pub(super) id: MessageId,
     pub(super) parts: Vec<MessagePart>,
+    /// The message whose place it takes.
+    pub(super) replaces: Option<EntryId>,
     /// It goes to the queue, since a Turn runs, rather than into the conversation.
     pub(super) queued: bool,
     /// The Server has it; the watch shows it next.
-    answered: bool,
+    pub(super) answered: bool,
 }
 
 pub(in crate::app) struct ChatView {
@@ -86,6 +88,8 @@ pub(in crate::app) struct ChatView {
     /// Why the earlier page did not come, until it is asked for again.
     pub(in crate::app) earlier_failed: Option<SharedString>,
     pub(super) sending: Vec<Sending>,
+    /// The queued messages asked for back that were to take the place of others, with those.
+    pub(super) taking_back: HashMap<MessageId, EntryId>,
     /// The Requests answered here, until the Server says so.
     pub(super) answering: HashSet<EntryId>,
     /// The Requests that came cut, as fetched, or why they cannot be.
@@ -95,7 +99,7 @@ pub(in crate::app) struct ChatView {
     pub(super) composer: Composer,
     pub(super) questions: Option<Questions>,
     pub(super) width: Pixels,
-    window: AnyWindowHandle,
+    pub(super) window: AnyWindowHandle,
     _focus: [Subscription; 2],
     pub(super) focus_handle: FocusHandle,
     /// [`Self::shows_page`], as it was drawn last.
@@ -119,7 +123,11 @@ impl Focusable for ChatView {
         if self.shows_page() {
             return self.focus_handle.clone();
         }
-        match &self.questions {
+        match self
+            .questions
+            .as_ref()
+            .filter(|_| self.composer.edit.is_none())
+        {
             Some(questions) => questions.focus_handle(cx),
             None => self.composer.input.focus_handle(cx),
         }
@@ -179,6 +187,7 @@ impl ChatView {
             loading: None,
             earlier_failed: None,
             sending: Vec::new(),
+            taking_back: HashMap::new(),
             answering: HashSet::new(),
             whole: HashMap::new(),
             watch_failed: None,
@@ -242,7 +251,11 @@ impl ChatView {
             let mut changes = update.changes.iter();
             changes.any(|change| matches!(change, EntryChange::Put(_)))
         });
-        let before = (self.model.state().history.clone(), self.sending.len());
+        let before = (
+            self.model.state().history.clone(),
+            self.replaced().cloned(),
+            self.sending.len(),
+        );
         let ran = self.running_turn().map(|turn| turn.id.clone());
         let received = self.model.receive(outcome);
         match &received {
@@ -267,7 +280,7 @@ impl ChatView {
         &mut self,
         changes: &ChatChanges,
         puts: bool,
-        (history, sending): (ChatHistory, usize),
+        (history, replaced, sending): (ChatHistory, Option<EntryId>, usize),
         completed: Option<TurnId>,
         cx: &mut Context<Self>,
     ) {
@@ -296,9 +309,13 @@ impl ChatView {
             || puts
             || !changes.turns.is_empty()
             || self.model.state().history != history
+            || self.replaced() != replaced.as_ref()
             || self.sending.len() != sending
         {
             self.sync_rows();
+        }
+        if puts || changes.replaced {
+            self.sync_edit();
         }
         if changes.replaced {
             self.list.remeasure_items(0..self.rows.len());
@@ -338,8 +355,10 @@ impl ChatView {
 
     pub(super) fn make_rows(&self) -> Vec<Row> {
         let shown = self.sending.iter().filter(|sending| !sending.queued);
-        let sending: Vec<MessageId> = shown.map(|sending| sending.id).collect();
-        rows(&self.model, &self.folds, &sending)
+        let replacing = self.model.replacing().map(|message| message.id);
+        let sending = shown.map(|sending| sending.id).chain(replacing);
+        let sending: Vec<MessageId> = sending.collect();
+        rows(&self.model, &self.folds, self.replaced(), &sending)
     }
 
     /// Makes the rows again and hands the list where they differ.
@@ -452,23 +471,25 @@ impl ChatView {
 
     /// Sends `parts` as a message, shown at once.
     pub(super) fn send(&mut self, parts: Vec<MessagePart>, steer: bool, cx: &mut Context<Self>) {
+        let id = MessageId::from_uuid(uuid::Uuid::now_v7());
+        let message = ChatSend {
+            steer,
+            ..ChatSend::new(self.pane, id, parts, BY)
+        };
+        self.send_message(message, cx);
+    }
+
+    pub(super) fn send_message(&mut self, message: ChatSend, cx: &mut Context<Self>) {
         // The first message fixes the Agent, which a new Chat gets from now on.
         let fixed = self.is_empty().then_some(self.facts.agent);
-        let id = MessageId::from_uuid(uuid::Uuid::now_v7());
         let busy = self.model.state().working || !self.model.queue().messages.is_empty();
         self.sending.push(Sending {
-            id,
-            parts: parts.clone(),
-            queued: busy && !steer,
+            id: message.id,
+            parts: message.parts.clone(),
+            replaces: message.replaces.clone(),
+            queued: busy && !message.steer && message.replaces.is_none(),
             answered: false,
         });
-        let message = ChatSend {
-            pane: self.pane,
-            id,
-            parts,
-            steer,
-            by: BY,
-        };
         let key = self.key;
         let _ = self.owner.update(cx, |app, cx| {
             if fixed.is_some() && app.remembered.chat_agent != fixed {
@@ -497,19 +518,52 @@ impl ChatView {
         }
     }
 
-    /// The Server refused the message `id`, which goes back to the composer.
-    pub(super) fn unsent(&mut self, id: MessageId, cx: &mut Context<Self>) {
-        if let Some(ix) = self.sending.iter().position(|sending| sending.id == id) {
-            let sending = self.sending.remove(ix);
-            self.composer.give_back(sending.parts);
-            self.draft_changed(cx);
-            self.sync_rows();
+    /// The Server refused the message `id`, which goes back to the composer. Says whether the
+    /// person is asked about it.
+    pub(super) fn unsent(
+        &mut self,
+        id: MessageId,
+        failure: &Failure,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(ix) = self.sending.iter().position(|sending| sending.id == id) else {
+            return false;
+        };
+        let sending = self.sending.remove(ix);
+        // One whose place is gone can only go at the end, and another that is edited by now
+        // is not written over.
+        let goes_back = !failure.is(kind::MESSAGE_NOT_FOUND) && !self.composer.edits();
+        let place = sending.replaces.filter(|_| goes_back);
+        let asks = place.is_some() && failure.is(kind::OTHER_PROCESSES);
+        self.back_to_composer(place, sending.parts, cx);
+        if asks {
+            let others = failure.details.get("processes").cloned();
+            self.confirm_edit(others.unwrap_or_default(), cx);
         }
-        cx.notify();
+        self.sync_rows();
+        asks
     }
 
     /// A queued message the person took back.
-    pub(in crate::app) fn taken_back(&mut self, parts: Vec<MessagePart>, cx: &mut Context<Self>) {
+    pub(in crate::app) fn taken_back(
+        &mut self,
+        id: MessageId,
+        parts: Vec<MessagePart>,
+        cx: &mut Context<Self>,
+    ) {
+        let place = self.taking_back.remove(&id);
+        self.back_to_composer(place, parts, cx);
+    }
+
+    fn back_to_composer(
+        &mut self,
+        place: Option<EntryId>,
+        parts: Vec<MessagePart>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(message) = place {
+            return self.edit(message, parts, cx);
+        }
         self.composer.give_back(parts);
         self.draft_changed(cx);
         cx.notify();
@@ -671,7 +725,8 @@ impl ChatView {
         let row = self
             .column(row, window)
             .pt(rems(gap))
-            .when(last, |this| this.pb(rems(1.5)));
+            .when(last, |this| this.pb(rems(1.5)))
+            .when(self.is_left_behind(ix), |this| this.opacity(0.4));
         match shown {
             Some(shown) => {
                 let id = SharedString::from(format!("chat-row-{}", self.rows[ix].key()));
@@ -844,6 +899,8 @@ fn gap(before: Option<&Row>, row: &Row) -> f32 {
         (Some(Row::Fold { .. }), Row::Step { .. }) => 0.5,
         (Some(before), row) if step(before) && step(row) => 0.375,
         (_, Row::User(_) | Row::Sending(_)) => 1.625,
+        // What can be done with the message stands between.
+        (Some(Row::User(_)), _) => 0.25,
         _ => 0.875,
     }
 }

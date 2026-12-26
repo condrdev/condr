@@ -4,7 +4,7 @@
 
 use condr_core::chat::{
     ChatOffer, ChatProblem, ContextUse, Entry, EntryId, MessageId, RequestAnswer, TodoItem, TurnId,
-    TurnOutcome,
+    TurnOutcome, Until,
 };
 use condr_core::protocol::PastConversation;
 use condr_core::{ChatProtocol, ChatSpec};
@@ -26,9 +26,15 @@ pub(in crate::server) trait Protocol: Send + Sync {
     /// files tell. What cannot be read counts as nobody.
     fn holder(&self, session_id: &str) -> Option<u32>;
 
-    /// Reads the conversation where the CLI records it, oldest first, into `each`.
-    fn record(&self, directory: &Path, session_id: &str, each: &mut dyn FnMut(Event))
-    -> RecordRead;
+    /// Reads the conversation where the CLI records it, oldest first, into `each`: as it is
+    /// now, or as it was while it had `part`, which it may have gone back from since.
+    fn record(
+        &self,
+        directory: &Path,
+        session_id: &str,
+        part: Option<&Until>,
+        each: &mut dyn FnMut(Event),
+    ) -> RecordRead;
 
     /// Every conversation the CLI recorded that started in `folder` or below it, or on the
     /// whole machine, latest first. `pane` and `folder_missing` are the caller's to fill.
@@ -44,8 +50,8 @@ pub(in crate::server) trait Protocol: Send + Sync {
         index: usize,
     ) -> io::Result<Option<(String, Vec<u8>)>>;
 
-    /// An adapter for one process.
-    fn adapter(&self, chat: &ChatSpec, start: Start) -> Box<dyn Adapter>;
+    /// An adapter for one process, or why none can start there.
+    fn adapter(&self, chat: &ChatSpec, start: Start) -> io::Result<Box<dyn Adapter>>;
 
     /// Whether something the CLI started still has the conversation once its terminal has
     /// ended, so that a new process would be refused.
@@ -84,6 +90,9 @@ pub(in crate::server) enum RecordRead {
 pub(in crate::server) struct Start {
     pub directory: PathBuf,
     pub conversation: StartFrom,
+    /// Without what came after this part of it, which its CLI lets go of now or with the next
+    /// message; `None` is all of it.
+    pub until: Option<Until>,
     /// The Server has not read the conversation, so an adapter whose [`Protocol::record`]
     /// says `AskProcess` emits it.
     pub load: bool,
@@ -97,6 +106,23 @@ pub(in crate::server) enum StartFrom {
     /// A new one. The id is one Condr made, for a CLI that takes it.
     New(String),
     Resume(String),
+    /// A new one that begins as `from`, which stays as it is, up to [`Start::until`].
+    Fork {
+        from: String,
+        /// As [`Self::New`] has it.
+        id: String,
+        title: Option<String>,
+    },
+}
+
+impl StartFrom {
+    /// The conversation that says what was said before.
+    pub fn recorded(&self) -> Option<&str> {
+        match self {
+            Self::New(_) => None,
+            Self::Resume(id) | Self::Fork { from: id, .. } => Some(id),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]

@@ -138,6 +138,7 @@ gpui_kit::assets::icon_assets!(
         AtSign,
         Box,
         Brain,
+        GitFork,
         Circle,
         CircleQuestionMark,
         CornerDownRight,

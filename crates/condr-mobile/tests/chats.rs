@@ -8,11 +8,11 @@ use condr_core::chat::{
     Sender, ToolCategory, Turn, TurnId, TurnOutcome, UserMessage,
 };
 use condr_core::protocol::{
-    ChatCall, ChatPage, ChatPlace, ChatRequestPart, ChatWatch, Conversations, Failure,
+    ChatCall, ChatOpened, ChatPage, ChatPlace, ChatRequestPart, ChatWatch, Conversations, Failure,
     HandoverProgress, LayoutApplied, LayoutCall, LayoutCommand, LayoutResult, PastConversation,
     SessionEvent, StreamError, StreamTarget, Watch, encode_chat_request, kind,
 };
-use condr_core::{AgentKind, AgentSnapshot, AgentState, ChatInterface, PaneId};
+use condr_core::{AgentKind, AgentSnapshot, AgentState, ChatInterface, PaneId, TabId, WorkspaceId};
 use condr_mobile::{
     Change, Chat, ChatAnswer, ChatEarlier, ChatImage, ChatNow, ChatPart, ChatRequest,
     ChatRowContent, ChatSent, Companion, DeviceStatus, Event, HandoverStep, Listener, MobileError,
@@ -382,6 +382,68 @@ fn a_message_sent_past_a_waiting_request_queues_and_refuses_nothing() {
     assert!(send.steer);
     answer.ok(condr_core::protocol::ChatSent::Delivered);
     assert_eq!(result(&sent).unwrap(), ChatSent::Delivered);
+}
+
+/// What was sent in another's place is there at once; what the Server says against it is told,
+/// and the conversation is as it was.
+#[test]
+fn an_edited_message_says_what_would_end_and_takes_its_place_once_that_is_fine() {
+    let device = Device::with_chats();
+    let (mut app, connection, mut watch) = App::with_chat(&device);
+    watch.send(conversation(4, "One.", Vec::new()));
+    app.shows("One.");
+    let edit = |app: &App, end_others| {
+        let chat = app.chat();
+        aside(move || chat.send_edited("entry:ask".into(), text("Stop"), end_others))
+    };
+    let sent = edit(&app, false);
+    let ChatCall::SendChatMessage(send, answer) = connection.call() else {
+        panic!("only the message is sent");
+    };
+    assert_eq!(send.replaces, Some(EntryId::new("ask")));
+    assert!(!send.end_others && !send.steer);
+    app.until("the edited message", |app| app.order.len() == 1);
+    let mut failure = Failure::new(kind::OTHER_PROCESSES, "They run");
+    let processes = ("processes".to_owned(), "pnpm dev".to_owned());
+    failure.details.extend([processes]);
+    answer.fail(failure);
+    assert!(matches!(
+        result(&sent),
+        Err(MobileError::OtherProcesses(processes)) if processes == "pnpm dev"
+    ));
+    app.until("the conversation as it was", |app| {
+        app.order == ["entry:ask", "entry:answer"]
+    });
+
+    let sent = edit(&app, true);
+    let ChatCall::SendChatMessage(send, answer) = connection.call() else {
+        panic!("only the message is sent");
+    };
+    assert!(send.end_others);
+    answer.ok(condr_core::protocol::ChatSent::Delivered);
+    assert_eq!(result(&sent).unwrap(), ChatSent::Delivered);
+}
+
+#[test]
+fn a_fork_is_of_the_turn_its_answer_is_of() {
+    let device = Device::with_chats();
+    let (mut app, connection, mut watch) = App::with_chat(&device);
+    watch.send(conversation(4, "One.", Vec::new()));
+    app.shows("One.");
+    let chat = app.chat();
+    let forked = aside(move || chat.fork("entry:answer".into()));
+    let ChatCall::ForkChat(fork, answer) = connection.call() else {
+        panic!("only the fork is asked for");
+    };
+    assert_eq!(fork.turn, Some(TurnId::new("t")));
+    assert_eq!(fork.by.origin, Origin::Phone);
+    answer.ok(ChatOpened {
+        workspace: WorkspaceId::from_u64(1),
+        tab: TabId::from_u64(76),
+        pane: PaneId::from_u64(77),
+        already_open: false,
+    });
+    assert_eq!(result(&forked).unwrap(), 77);
 }
 
 #[test]

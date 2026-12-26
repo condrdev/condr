@@ -40,6 +40,8 @@ pub struct ChatGrowth {
     pub running: bool,
     /// How many bytes the answer had before it was cut.
     pub cut: Option<u64>,
+    /// As an answer's own.
+    pub forks: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
@@ -54,11 +56,16 @@ pub enum ChatRowContent {
         steered: bool,
         /// Whether it reached the Agent cannot be told; it can be sent again.
         unconfirmed: bool,
+        /// It is on its way into the place of another, which the conversation ended with.
+        sending: bool,
+        editing: ChatEditing,
     },
     Answer {
         blocks: Vec<ChatBlock>,
         running: bool,
         cut: Option<u64>,
+        /// Whether [`super::Chat::fork`] begins another Chat as this one up to here.
+        forks: bool,
     },
     /// An ended Turn's steps, which [`super::Chat::steps`] lists.
     Steps {
@@ -97,6 +104,25 @@ pub enum ChatRowContent {
     Unsupported { summary: String },
     /// Of a kind this build does not know.
     Unknown { summary: String },
+}
+
+/// Whether [`super::Chat::send_edited`] takes a message's row.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, uniffi::Enum)]
+pub enum ChatEditing {
+    Possible,
+    /// The conversation was compacted since, which its Agent cannot go back past; a fork can.
+    Compacted,
+    No,
+}
+
+impl From<chat::Editing> for ChatEditing {
+    fn from(editing: chat::Editing) -> Self {
+        match editing {
+            chat::Editing::Possible => Self::Possible,
+            chat::Editing::Compacted => Self::Compacted,
+            chat::Editing::No => Self::No,
+        }
+    }
 }
 
 /// A piece of a message, as it is written and as it is shown.
@@ -489,6 +515,9 @@ pub struct ChatQueued {
     pub sender: Option<ChatSender>,
     /// A command, which never joins a Turn.
     pub command: bool,
+    /// The row of the message whose place it was to take, which it is written in again once
+    /// it is taken back. It never joins a Turn.
+    pub edits: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, uniffi::Enum)]
@@ -1070,6 +1099,7 @@ impl From<&chat::QueuedMessage> for ChatQueued {
             cut: message.cut,
             sender: sender(Some(&message.sender)),
             command: message.command,
+            edits: message.replaces.as_ref().map(super::rows::row_of),
         }
     }
 }

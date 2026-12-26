@@ -8,12 +8,12 @@ use super::*;
 use condr_client::chat::RequestParts;
 use condr_core::chat::{
     Entry, EntryContent, EntryId, MessageId, MessagePart, Origin, RequestAnswer, RequestContent,
-    RequestKind, RequestState, Sender, ToolDiff, Turn, plain_text,
+    RequestKind, RequestState, Sender, ToolDiff, Turn, TurnId, plain_text,
 };
 use condr_core::protocol::{
     AgentInfo, AgentRequest, AgentResponse, AgentWait, Answer, Caller, ChatActor, ChatAnswer,
-    ChatChange, ChatOpen, ChatPlace, ChatRead, ChatRequest, ChatRequestQuery, ChatSend, ChatSent,
-    ChatWait, ChatWaited, ConversationQuery, PastConversation, kind,
+    ChatChange, ChatFork, ChatOpen, ChatPlace, ChatRead, ChatRequest, ChatRequestQuery, ChatSend,
+    ChatSent, ChatWait, ChatWaited, ConversationQuery, PastConversation, kind,
 };
 use condr_core::{DiffHunk, DiffLineKind};
 use std::collections::BTreeMap;
@@ -159,16 +159,22 @@ pub(super) fn start(
     Ok(json!({ "agent": super::agent::agent_info(agent) }))
 }
 
-/// Sends `text` to the Chat of `agent` and, with `wait`, waits that long for the message's
-/// own Turn.
+pub(super) struct Prompt {
+    pub text: String,
+    pub steer: bool,
+    pub replaces: Option<String>,
+    pub end_others: bool,
+    /// How long to wait for the message's own Turn.
+    pub wait: Option<u64>,
+}
+
 pub(super) fn prompt(
     client: &mut ClientConnection,
     device: Option<&str>,
     agent: AgentInfo,
-    text: String,
-    steer: bool,
-    wait: Option<u64>,
+    prompt: Prompt,
 ) -> Result<Value, CliError> {
+    let wait = prompt.wait;
     let pane = agent.pane_id;
     let by = caller(device);
     if wait.is_some() {
@@ -178,11 +184,10 @@ pub(super) fn prompt(
     let sent = ask!(
         client,
         SendChatMessage(ChatSend {
-            pane,
-            id,
-            parts: vec![MessagePart::Text(text)],
-            steer,
-            by,
+            steer: prompt.steer,
+            replaces: prompt.replaces.map(EntryId::new),
+            end_others: prompt.end_others,
+            ..ChatSend::new(pane, id, vec![MessagePart::Text(prompt.text)], by)
         })
     );
     let mut result = match (wait, sent) {
@@ -224,6 +229,19 @@ pub(super) fn prompt(
     let agent = find_agent(client, &pane.as_u64().to_string())?.unwrap_or(agent);
     result["agent"] = super::agent::agent_info(agent);
     Ok(result)
+}
+
+pub(super) fn fork(
+    client: &mut ClientConnection,
+    device: Option<&str>,
+    target: &str,
+    through: Option<String>,
+) -> Result<Value, CliError> {
+    let pane = chat_pane(client, target)?;
+    let turn = through.map(TurnId::new);
+    let by = caller(device);
+    let opened = ask!(client, ForkChat(ChatFork { pane, turn, by }));
+    Ok(json!({ "pane_id": opened.pane.as_u64() }))
 }
 
 /// An Agent's own Turn cannot end while it waits for that.

@@ -5,6 +5,37 @@ chat:
     zh-CN: 复制
     zh-TW: 複製
     ja: コピー
+  fork:
+    en: Fork from here
+    zh-CN: 从这里分叉
+    zh-TW: 從這裡分叉
+    ja: ここから分岐
+  edit:
+    action:
+      en: Edit
+      zh-CN: 编辑
+      zh-TW: 編輯
+      ja: 編集
+    title:
+      en: Edit message
+      zh-CN: 编辑消息
+      zh-TW: 編輯訊息
+      ja: メッセージを編集
+    files_stay:
+      en: File changes stay
+      zh-CN: 文件改动会保留
+      zh-TW: 檔案變更會保留
+      ja: ファイルの変更は残ります
+    compacted:
+      en: The conversation was compacted after this message. Fork it instead.
+      zh-CN: 这条消息之后压缩过对话，可以改用分叉
+      zh-TW: 這則訊息之後壓縮過對話，可以改用分叉
+      ja: このメッセージの後に会話が圧縮されました。代わりに分岐できます
+    confirm:
+      en: Send the edited message?
+      zh-CN: 发送编辑后的消息？
+      zh-TW: 傳送編輯後的訊息？
+      ja: 編集したメッセージを送信しますか？
   retry:
     en: Retry
     zh-CN: 重试

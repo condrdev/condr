@@ -55,18 +55,19 @@ fn run(
     let protocol = state.lock().or_abort().chats.protocol(agent);
     let protocol = protocol.ok_or_else(no_chat)?;
 
-    let session = match &start.conversation {
-        StartFrom::Resume(session) => Some(session.clone()),
-        StartFrom::New(_) => None,
-    };
     let mut asks_process = false;
     if start.load
-        && let Some(session) = &session
+        && let Some(session) = start.conversation.recorded()
     {
         let mut talk = Talk::new(epoch);
-        let read = protocol.record(&start.directory, session, &mut |event| {
+        let branches_off = matches!(start.conversation, StartFrom::Fork { .. });
+        let part = start.until.as_ref().filter(|_| branches_off);
+        let read = protocol.record(&start.directory, session, part, &mut |event| {
             talk.apply(event, &actors, None);
         });
+        if branches_off {
+            talk.branch_off(part, epoch);
+        }
         asks_process = read == RecordRead::AskProcess;
         let mut state = state.lock().or_abort();
         let goes_on = state.with_chat(pane, |chat| chat.read(generation, talk, read));
@@ -90,7 +91,7 @@ fn run(
         let mut state = state.lock().or_abort();
         state.with_chat(pane, |chat| chat.trusted(generation));
     }
-    if let Some(session) = &session {
+    if let StartFrom::Resume(session) = &start.conversation {
         only_writer(state, protocol, pane, agent, session)?;
     }
 
@@ -104,7 +105,9 @@ fn run(
         state.shell_launch().pane_environment(pane, roots)
     };
     let directory = start.directory.clone();
-    let adapter = protocol.adapter(chat_spec, start);
+    let adapter = protocol
+        .adapter(chat_spec, start)
+        .map_err(|error| problem(ChatProblemKind::StartFailed, error.to_string()))?;
     let (args, variables) = adapter.command();
     let mut command = environment.command(&installation.executable, &directory);
     command.args(chat_spec.args).args(args).envs(variables);
@@ -203,7 +206,7 @@ pub(super) fn look_up(state: &Arc<Mutex<RuntimeState>>, pane: PaneId, session: &
     let mut ids: HashSet<MessageId> = HashSet::new();
     let read = answer_or_fail(
         || {
-            protocol.record(&directory, session, &mut |event| match event {
+            protocol.record(&directory, session, None, &mut |event| match event {
                 Event::TurnStarted { message, .. } => ids.extend(message),
                 Event::Put(entry) => {
                     if let EntryContent::User(message) = &entry.content {

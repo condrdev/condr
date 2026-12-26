@@ -27,6 +27,7 @@ impl App {
                 blocks,
                 running,
                 cut,
+                forks,
             }) = self.rows.get_mut(&growth.id)
             else {
                 panic!("{} grew, and is no answer the app has", growth.id);
@@ -34,6 +35,7 @@ impl App {
             blocks.truncate(growth.keep as usize);
             blocks.extend(growth.blocks);
             (*running, *cut) = (growth.running, growth.cut);
+            *forks = growth.forks;
         }
         if let Some(order) = &taken.order {
             self.order.clone_from(order);
@@ -340,6 +342,7 @@ fn a_turn_that_was_cut_says_so_and_offers_to_go_on_in_one_place() {
         cut: false,
         queued_at: 1,
         command: false,
+        replaces: None,
     };
     let failed = ChatUpdate {
         queue: Some(Queue {
@@ -541,4 +544,174 @@ fn a_newer_servers_update_is_asked_for_again_whole_once() {
         room.lock().take().now.unwrap().ended,
         Some(ChatEnded::Failed(UNREADABLE.to_owned()))
     );
+}
+
+/// Two Turns that are over, of an Agent that goes back and forks.
+fn two_turns() -> ChatUpdate {
+    let abilities = ChatAbilities {
+        edit: true,
+        fork: true,
+        ..ChatAbilities::default()
+    };
+    ChatUpdate {
+        offer: Some(Box::new(Offer {
+            abilities,
+            ..Offer::default()
+        })),
+        ..whole(
+            vec![turn("one", Ended::Completed), turn("two", Ended::Completed)],
+            None,
+            vec![
+                user(0, "first", Some("one"), "Look"),
+                answer(1, "seen", "one", "Fine."),
+                user(2, "second", Some("two"), "Fix it"),
+                edit(3, "edit", "two", "a.rs", 2),
+                answer(4, "fixed", "two", "Done."),
+            ],
+        )
+    }
+}
+
+fn editing(app: &App, row: &str) -> ChatEditing {
+    match app.row(row) {
+        ChatRowContent::Message { editing, .. } => *editing,
+        other => panic!("{row} is no message: {other:?}"),
+    }
+}
+
+fn forks(app: &App, row: &str) -> bool {
+    matches!(app.row(row), ChatRowContent::Answer { forks: true, .. })
+}
+
+#[test]
+fn a_row_says_what_can_be_done_with_it_as_that_changes() {
+    let (mut content, mut app) = open(ChatUpdate {
+        offer: None,
+        ..two_turns()
+    });
+    assert_eq!(editing(&app, "entry:second"), ChatEditing::No);
+    assert!(!forks(&app, "entry:fixed"));
+
+    // What the Agent can do may come after its conversation.
+    let offer = ChatUpdate {
+        caught_up: true,
+        offer: two_turns().offer,
+        ..ChatUpdate::default()
+    };
+    assert!(takes(&mut content, offer));
+    app.take(&mut content);
+    assert_eq!(editing(&app, "entry:first"), ChatEditing::Possible);
+    assert_eq!(editing(&app, "entry:second"), ChatEditing::Possible);
+    assert!(forks(&app, "entry:seen") && forks(&app, "entry:fixed"));
+
+    // Nothing before a compaction can be gone back to, nor is a Turn under way to be kept.
+    let compacted = Marker {
+        kind: MarkerKind::Compacted,
+        text: String::new(),
+        by: None,
+    };
+    let goes_on = ChatUpdate {
+        caught_up: true,
+        state: state(Some("three"), &[]),
+        turns: vec![turn("three", Ended::Running)],
+        changes: puts([
+            entry(5, "compacted", None, EntryContent::Marker(compacted)),
+            user(6, "third", Some("three"), "Go on"),
+            running(answer(7, "so-far", "three", "Well")),
+        ]),
+        ..ChatUpdate::default()
+    };
+    assert!(takes(&mut content, goes_on));
+    app.take(&mut content);
+    assert_eq!(editing(&app, "entry:second"), ChatEditing::Compacted);
+    assert_eq!(editing(&app, "entry:third"), ChatEditing::Possible);
+    assert!(forks(&app, "entry:fixed") && !forks(&app, "entry:so-far"));
+
+    // The answer the app has says so once its Turn is over.
+    let over = ChatUpdate {
+        caught_up: true,
+        state: state(None, &[]),
+        turns: vec![turn("three", Ended::Completed)],
+        ..ChatUpdate::default()
+    };
+    assert!(takes(&mut content, over));
+    app.take(&mut content);
+    assert!(forks(&app, "entry:so-far"));
+}
+
+#[test]
+fn an_edited_message_stands_in_the_others_place_until_something_keeps_it() {
+    let mut asks = two_turns();
+    asks.state = state(None, &["may I"]);
+    let asked = request(5, "may I", "two", RequestState::Waiting);
+    asks.changes.extend(puts([asked]));
+    let (mut content, mut app) = open(asks);
+    let edited = condr_core::chat::QueuedMessage {
+        id: MessageId::from_u128(9),
+        sender: Sender::user(Origin::Phone),
+        parts: vec![MessagePart::Text("Fix the lexer".into())],
+        cut: false,
+        queued_at: 0,
+        command: false,
+        replaces: Some(EntryId::new("second")),
+    };
+    let row = format!("message:{}", edited.id);
+    let in_place = ["entry:first", "entry:seen", &row];
+    let whole = [
+        "entry:first",
+        "entry:seen",
+        "entry:second",
+        "steps:two",
+        "entry:fixed",
+        "files:two",
+    ];
+
+    // From the moment it is sent, and as it was if it did not go.
+    content.put_edited(Some(edited.clone()));
+    let taken = app.take(&mut content);
+    assert_eq!(app.order, in_place);
+    assert_eq!(taken.requests, Some(Vec::new()), "nobody is to answer it");
+    assert!(matches!(
+        app.row(&row),
+        ChatRowContent::Message { sending: true, .. }
+    ));
+    content.put_edited(None);
+    let taken = app.take(&mut content);
+    assert_eq!(app.order, whole);
+    assert_eq!(taken.requests.unwrap().len(), 1);
+
+    // The Server has it, and the Agent is on its way back.
+    content.put_edited(Some(edited.clone()));
+    let queue = |paused| ChatUpdate {
+        caught_up: true,
+        queue: Some(Queue {
+            messages: vec![edited.clone()],
+            paused,
+        }),
+        ..ChatUpdate::default()
+    };
+    assert!(takes(&mut content, queue(None)));
+    let taken = app.take(&mut content);
+    assert_eq!(app.order, in_place);
+    assert!(taken.queue.is_none(), "it is no queued one to the person");
+
+    // Something keeps it from there, so it waits, and says where it was to go.
+    assert!(takes(
+        &mut content,
+        queue(Some(PauseReason::ServerRestarted))
+    ));
+    let taken = app.take(&mut content);
+    assert_eq!(app.order, whole);
+    let waits = &taken.queue.unwrap().messages[0];
+    assert_eq!(waits.edits.as_deref(), Some("entry:second"));
+
+    // The conversation begins anew there.
+    content.put_edited(Some(edited.clone()));
+    let mut anew = two_turns();
+    anew.turns.pop();
+    anew.changes.truncate(2);
+    anew.queue = Some(Queue::default());
+    assert!(takes(&mut content, anew));
+    app.take(&mut content);
+    assert_eq!(app.order, ["entry:first", "entry:seen"]);
 }

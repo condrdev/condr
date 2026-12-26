@@ -24,14 +24,17 @@ class ConversationTest {
     val grown =
       conversation.after(
         NOTHING_NEW.copy(
-          grown = listOf(ChatGrowth("a2", 1u, listOf(paragraph(1u, "four")), false, null)),
+          grown =
+            listOf(
+              ChatGrowth("a2", 1u, listOf(paragraph(1u, "four")), false, null, forks = true),
+            ),
         ),
       )
     assertSame(first, grown.rows[0])
     val content = grown.rows[1].content as ChatRowContent.Answer
     assertEquals(2, content.blocks.size)
     assertSame((second.content as ChatRowContent.Answer).blocks[0], content.blocks[0])
-    assertEquals(false, content.running)
+    assertEquals(false to true, content.running to content.forks)
   }
 
   @Test

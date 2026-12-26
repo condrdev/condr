@@ -9,6 +9,7 @@ struct ChatLineView: View {
     let agent: String
     let room: ChatRoom?
     var open: (ChatPageSheet) -> Void = { _ in }
+    var fork: (String) -> Void = { _ in }
 
     var body: some View {
         Group {
@@ -36,9 +37,10 @@ struct ChatLineView: View {
     @ViewBuilder
     private func row(_ content: ChatRowContent) -> some View {
         switch content {
-        case .message(let message, let parts, let sender, _, _, let unconfirmed):
+        case .message(let message, let parts, let sender, _, _, let unconfirmed, let sending, _):
             MessageRow(
-                parts: parts, sender: sender, unconfirmed: unconfirmed, room: room,
+                parts: parts, sender: sender, unconfirmed: unconfirmed, sending: sending,
+                room: room,
                 again: message.map { id in { room?.sendAgain(id) } }, all: { open(.text(id)) })
         case .answer: EmptyView()
         case .steps(let turn, let count, let startedAt, let endedAt):
@@ -87,6 +89,9 @@ struct ChatLineView: View {
             Menu {
                 Button("Copy", systemImage: "doc.on.doc") { room?.copy(answer) }
                 Button("Select Text", systemImage: "text.cursor") { open(.text(answer)) }
+                if room?.forks.contains(answer) == true {
+                    Button("Fork from Here", systemImage: "arrow.triangle.branch") { fork(answer) }
+                }
             } label: {
                 Image(systemName: "ellipsis").modifier(FootMark())
             }
@@ -216,6 +221,8 @@ private struct MessageRow: View {
     let parts: [ChatPart]
     let sender: ChatSender?
     let unconfirmed: Bool
+    /// It is on its way.
+    let sending: Bool
     let room: ChatRoom?
     let again: (() -> Void)?
     let all: () -> Void
@@ -262,6 +269,13 @@ private struct MessageRow: View {
                 }
                 .font(.footnote)
                 .padding(.trailing, 4)
+            }
+        }
+        .foregroundStyle(sending ? .secondary : .primary)
+        .overlay(alignment: .bottomLeading) {
+            if sending {
+                // Beside it, in the room every message leaves there.
+                ProgressView().controlSize(.mini).frame(width: 22, height: 38).offset(x: -26)
             }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)

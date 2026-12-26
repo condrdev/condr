@@ -2,7 +2,7 @@
 //! a rare setting brings.
 
 use super::*;
-use condr_core::chat::{ChatProblemKind, QuestionFormat};
+use condr_core::chat::{ChatProblemKind, QuestionFormat, TurnId, Until};
 use std::collections::BTreeMap;
 
 const THREAD: &str = "00000000-0000-7000-8000-c0de00000002";
@@ -1178,6 +1178,58 @@ fn a_conversation_that_is_gone_is_said_before_it_is_read() {
     let problem = chat.problem.as_ref().unwrap();
     assert_eq!(problem.kind, ChatProblemKind::ConversationGone);
     assert!(chat.lines.is_empty() && !chat.loaded);
+}
+
+fn at_place(conversation: Which) -> AppServer {
+    let mut adapter = adapter(conversation, false);
+    adapter.start.until = Some(Until {
+        last: TurnId::new("t1"),
+        next: Some(TurnId::new("t2")),
+    });
+    adapter
+}
+
+#[test]
+fn a_conversation_goes_back_before_anything_is_sent() {
+    let mut chat = Chat::open(at_place(Which::Resume(THREAD.into())));
+    chat.reply("thread/resume", answer_to("answer.jsonl", "thread/start"));
+    assert!(!chat.ready);
+    let asked = chat.lines.front().unwrap();
+    assert_eq!(asked["params"]["beforeTurnId"], "t2");
+    let thread = asked["params"]["threadId"].clone();
+    chat.reply("thread/revert", json!({ "thread": { "id": thread } }));
+    assert!(chat.ready && chat.lines.is_empty());
+
+    let mut chat = Chat::open(at_place(Which::Resume(THREAD.into())));
+    chat.reply("thread/resume", answer_to("answer.jsonl", "thread/start"));
+    chat.refuse("thread/revert", "turn not found: t2");
+    let problem = chat.problem.as_ref().unwrap();
+    assert_eq!(problem.kind, ChatProblemKind::StartFailed);
+    assert!(!chat.ready);
+}
+
+#[test]
+fn a_fork_is_a_thread_of_its_own_with_a_name_before_it_is_read() {
+    let mut chat = Chat::new({
+        let mut adapter = at_place(Which::Fork {
+            from: THREAD.into(),
+            id: "ours".into(),
+            title: Some("Rows (2)".into()),
+        });
+        adapter.start.load = true;
+        adapter
+    });
+    chat.shake_hands();
+    let params = chat.lines.front().unwrap()["params"].clone();
+    assert_eq!(params["threadId"], THREAD);
+    assert_eq!(params["lastTurnId"], "t1");
+    chat.reply("thread/fork", json!({ "thread": { "id": "forked" } }));
+    let named = json!({ "threadId": "forked", "name": "Rows (2)" });
+    assert_eq!(chat.lines.front().unwrap()["params"], named);
+    chat.reply("thread/name/set", json!({}));
+    let read = chat.lines.front().unwrap();
+    assert_eq!(read["method"], "thread/turns/list");
+    assert_eq!(read["params"]["threadId"], "forked");
 }
 
 #[test]

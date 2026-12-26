@@ -3,16 +3,17 @@
 //! button interrupts while a Turn runs, and while a permission request or a plan waits what
 //! is sent answers that. Sending takes only what was sent.
 
+use super::back::Edit;
 use super::completion::Completion;
 use super::device::actor;
 use super::images::{Refused, prepare};
 use super::pickers::Menu;
 use super::view::ChatView;
 use condr_core::chat::{
-    ChatImage, EntryContent, MAX_PASTED_TEXT_BYTES, MessagePart, RequestAnswer, RequestKind,
-    Sender, plain_text,
+    ChatImage, EntryContent, EntryId, MAX_PASTED_TEXT_BYTES, MessagePart, RequestAnswer,
+    RequestKind, Sender, plain_text,
 };
-use condr_core::protocol::{ChatMessageRef, ChatRequest};
+use condr_core::protocol::ChatRequest;
 use gpui_kit::assets::IconName as Glyph;
 use gpui_kit::component::attachment::{Attachment, AttachmentMedia, AttachmentStatus};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -26,6 +27,7 @@ use gpui_kit::*;
 use rust_i18n::t;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Instant;
 
 /// Half the height of one line in its frame, whose ends are round then.
 pub(super) const FRAME_RADIUS: Rems = rems(1.4375);
@@ -42,6 +44,12 @@ pub(super) struct Composer {
     pasting: usize,
     /// Messages to put back, once a window is at hand.
     back: Vec<Vec<MessagePart>>,
+    /// A message to write anew, as well.
+    pub(super) to_edit: Option<(EntryId, Vec<MessagePart>)>,
+    /// The message being written anew.
+    pub(super) edit: Option<Edit>,
+    /// When `Esc` was last pressed with nothing else for it to do.
+    pub(super) escaped: Option<Instant>,
     /// Files to name where the cursor is, as well.
     files: Vec<String>,
     placeholder: SharedString,
@@ -50,6 +58,22 @@ pub(super) struct Composer {
     /// The earlier message `Up` has put here, counted from the last, until it is changed.
     recalled: Option<usize>,
     _input: Subscription,
+}
+
+/// All that was written, its images as far as they have got.
+pub(super) struct Written {
+    text: InputContent,
+    images: Vec<Attached>,
+}
+
+impl Written {
+    /// As it would be sent, images first.
+    fn parts(&self) -> Vec<MessagePart> {
+        let read = |attached: &&Attached| !matches!(attached.state, Upload::Reading);
+        let images = self.images.iter().filter(read);
+        let images = images.map(|attached| MessagePart::Image(attached.image.clone()));
+        images.chain(parts(&self.text)).collect()
+    }
 }
 
 /// An image chosen for the message.
@@ -90,6 +114,9 @@ impl Composer {
             } else {
                 vec![draft]
             },
+            to_edit: None,
+            edit: None,
+            escaped: None,
             files: Vec::new(),
             placeholder: SharedString::default(),
             completion: None,
@@ -123,15 +150,36 @@ impl Composer {
             .map(|attached| MessagePart::Image(attached.image.clone()));
         let written = parts(&self.input.read(cx).content());
         images
-            .chain(self.back.iter().flatten().cloned())
-            .chain(written)
+            .chain(match self.edit {
+                Some(_) => written,
+                None => self.after_back(written),
+            })
             .collect()
+    }
+
+    /// `written` once what is to be put back is, which waits until no message is edited.
+    fn after_back(&self, written: Vec<MessagePart>) -> Vec<MessagePart> {
+        let back = self.back.iter().cloned();
+        back.fold(written, |written, message| after(message, written))
+    }
+
+    /// A message is being written anew, or about to be.
+    pub(super) fn edits(&self) -> bool {
+        self.edit.is_some() || self.to_edit.is_some()
     }
 
     pub(super) fn is_empty(&self, cx: &App) -> bool {
         self.images.is_empty()
-            && self.back.is_empty()
+            && (self.edit.is_some() || self.back.is_empty())
             && self.input.read(cx).value().trim().is_empty()
+    }
+
+    fn remove_image(&mut self, id: &str) {
+        let other = |attached: &Attached| attached.image.id != id;
+        self.images.retain(other);
+        if let Some(edit) = &mut self.edit {
+            edit.aside.images.retain(other);
+        }
     }
 
     /// Puts a message back that was not sent, or was taken back, before what is written.
@@ -148,6 +196,32 @@ impl Composer {
                 .all(|attached| matches!(attached.state, Upload::There))
     }
 
+    /// Leaves nothing in the composer.
+    pub(super) fn take(&mut self, window: &mut Window, cx: &mut Context<ChatView>) -> Written {
+        let written = Written {
+            text: self.input.read(cx).content(),
+            images: std::mem::take(&mut self.images),
+        };
+        self.clear(window, cx);
+        written
+    }
+
+    /// Has `written` in the composer, and nothing else.
+    pub(super) fn restore(
+        &mut self,
+        written: Written,
+        window: &mut Window,
+        cx: &mut Context<ChatView>,
+    ) {
+        self.clear(window, cx);
+        self.images = written.images;
+        let end = written.text.text().len();
+        self.input.update(cx, |input, cx| {
+            input.set_value(written.text, window, cx);
+            input.set_selected_range(end..end, cx);
+        });
+    }
+
     fn clear(&mut self, window: &mut Window, cx: &mut Context<ChatView>) {
         self.images.clear();
         self.completion = None;
@@ -156,7 +230,12 @@ impl Composer {
             .update(cx, |input, cx| input.set_value("", window, cx));
     }
 
-    fn put(&mut self, message: Vec<MessagePart>, window: &mut Window, cx: &mut Context<ChatView>) {
+    pub(super) fn put(
+        &mut self,
+        message: Vec<MessagePart>,
+        window: &mut Window,
+        cx: &mut Context<ChatView>,
+    ) {
         for part in &message {
             if let MessagePart::Image(image) = part
                 && !self.images.iter().any(|here| here.image.id == image.id)
@@ -168,21 +247,25 @@ impl Composer {
             }
         }
         self.input.update(cx, |input, cx| {
-            let mut all: Vec<MessagePart> = message
+            let message = message
                 .into_iter()
                 .filter(|part| !matches!(part, MessagePart::Image(_)))
                 .collect();
-            let written = parts(&input.content());
-            if !written.is_empty() && !all.is_empty() {
-                all.push(MessagePart::Text("\n".into()));
-            }
-            all.extend(written);
-            let content = content(&all);
+            let content = content(&after(message, parts(&input.content())));
             let end = content.text().len();
             input.set_value(content, window, cx);
             input.set_selected_range(end..end, cx);
         });
     }
+}
+
+/// What is `written`, on a line of its own after `message`.
+fn after(mut message: Vec<MessagePart>, written: Vec<MessagePart>) -> Vec<MessagePart> {
+    if !written.is_empty() && !message.is_empty() {
+        message.push(MessagePart::Text("\n".into()));
+    }
+    message.extend(written);
+    message
 }
 
 fn new_input(
@@ -289,9 +372,9 @@ impl ChatView {
     /// Does what needs a window: puts back what came back, names dropped files and sends
     /// images that waited for the connection.
     pub(super) fn settle_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let back = std::mem::take(&mut self.composer.back);
-        if !back.is_empty() {
-            for message in back {
+        self.settle_edit(window, cx);
+        if self.composer.edit.is_none() && !self.composer.back.is_empty() {
+            for message in std::mem::take(&mut self.composer.back) {
                 self.composer.put(message, window, cx);
             }
             self.draft_changed(cx);
@@ -323,7 +406,8 @@ impl ChatView {
             self.upload(id, cx);
         }
         let agent = self.facts.agent.label();
-        let placeholder: SharedString = match self.refused_by_text() {
+        let refused = self.refused_by_text();
+        let placeholder: SharedString = match refused.filter(|_| self.composer.edit.is_none()) {
             Some((_, RequestKind::PlanReview { .. })) => t!("chat.composer.plan"),
             Some(_) => t!("chat.composer.deny", agent = agent),
             None if self.model.state().working => t!("chat.composer.queue"),
@@ -338,10 +422,13 @@ impl ChatView {
         }
     }
 
-    /// Has the draft kept.
+    /// Has the draft kept; what is written anew in a message's place is none.
     pub(super) fn draft_changed(&self, cx: &mut Context<Self>) {
         let (owner, key, pane) = (self.owner.clone(), self.key, self.pane);
-        let draft = self.composer.draft(cx);
+        let draft = match &self.composer.edit {
+            Some(edit) => self.composer.after_back(edit.aside.parts()),
+            None => self.composer.draft(cx),
+        };
         // Condr may be what is updating this view.
         cx.defer(move |cx| {
             let _ = owner.update(cx, |app, cx| app.keep_chat_draft(key, pane, draft, cx));
@@ -373,6 +460,9 @@ impl ChatView {
             self.composer.clear(window, cx);
             self.draft_changed(cx);
             return;
+        }
+        if self.composer.edit.is_some() {
+            return self.send_edited(false, window, cx);
         }
         self.composer.clear(window, cx);
         self.draft_changed(cx);
@@ -412,14 +502,7 @@ impl ChatView {
             .rev()
             .find(|message| mine(Some(&message.sender)));
         if let (true, None, Some(queued)) = (back, self.composer.recalled, queued) {
-            let id = queued.id;
-            return self.ask(
-                ChatRequest::TakeBackChatMessage(ChatMessageRef {
-                    pane: self.pane,
-                    id,
-                }),
-                cx,
-            );
+            return self.take_back(queued.id, cx);
         }
         let at = match (self.composer.recalled, back) {
             (None, true) => 0,
@@ -600,28 +683,21 @@ impl ChatView {
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                let Some(at) = this
-                    .composer
-                    .images
-                    .iter()
-                    .position(|attached| attached.image.id == id)
-                else {
+                let Some(attached) = this.attached(&id) else {
                     return;
                 };
                 match prepared {
                     Ok(prepared) => {
                         let file = Arc::new(prepared.file);
-                        this.images
-                            .put(id.clone(), Arc::clone(&file), prepared.thumb);
-                        let attached = &mut this.composer.images[at];
                         attached.image.mime = prepared.mime.into();
                         attached.image.bytes = file.len() as u64;
-                        attached.state = Upload::Waiting(file);
+                        attached.state = Upload::Waiting(Arc::clone(&file));
+                        this.images.put(id.clone(), file, prepared.thumb);
                         this.upload(id, cx);
                         this.draft_changed(cx);
                     }
                     Err(refused) => {
-                        this.composer.images.remove(at);
+                        this.composer.remove_image(&id);
                         let name = name.unwrap_or_else(|| t!("chat.image.unnamed").into_owned());
                         let error = match refused {
                             Refused::Unreadable => t!("chat.image.unreadable", name = name),
@@ -636,11 +712,12 @@ impl ChatView {
         .detach();
     }
 
+    /// An image of the message, or of what was put aside for one that is edited.
     fn attached(&mut self, id: &str) -> Option<&mut Attached> {
-        self.composer
-            .images
-            .iter_mut()
-            .find(|attached| attached.image.id == id)
+        let Composer { images, edit, .. } = &mut self.composer;
+        let aside = edit.iter_mut().flat_map(|edit| &mut edit.aside.images);
+        let mut all = images.iter_mut().chain(aside);
+        all.find(|attached| attached.image.id == id)
     }
 
     /// Sends an image to the Device, which its message will name by `id`.
@@ -731,9 +808,7 @@ impl ChatView {
                         }))
                     })
                     .on_remove(cx.listener(move |this, _, _, cx| {
-                        this.composer
-                            .images
-                            .retain(|attached| attached.image.id != remove);
+                        this.composer.remove_image(&remove);
                         this.draft_changed(cx);
                         cx.notify();
                     }))
@@ -768,6 +843,7 @@ impl ChatView {
     ) -> AnyElement {
         let running = self.model.state().working;
         let ready = self.can_send(cx);
+        let edit = self.render_edit(cx);
         let attached = self.render_attached(cx);
         let completion = self.render_completion(cx);
         let add = self.render_add(cx);
@@ -775,7 +851,8 @@ impl ChatView {
         let focused = input.focus_handle(cx).is_focused(window);
         let theme = cx.theme();
         let view = cx.weak_entity();
-        let button = if running {
+        // What the Agent is at goes on until the edited message is sent.
+        let button = if running && self.composer.edit.is_none() {
             Button::new("chat-interrupt")
                 .debug_selector(|| "chat-interrupt".into())
                 .child(div().size(px(10.)).rounded(px(2.)).bg(theme.foreground))
@@ -828,16 +905,20 @@ impl ChatView {
                     cx.stop_propagation();
                 }
             }))
-            .capture_action(cx.listener(|this, _: &Escape, _, cx| {
+            .capture_action(cx.listener(|this, _: &Escape, window, cx| {
                 if this.composer.completion.take().is_some() {
-                    cx.stop_propagation();
                     cx.notify();
-                } else if this.model.state().working && !this.composer.input.read(cx).is_composing()
-                {
-                    cx.stop_propagation();
+                } else if this.composer.input.read(cx).is_composing() {
+                    return;
+                } else if this.leave_edit(window, cx) || this.edit_last(cx) {
+                } else if this.model.state().working {
                     this.interrupt(cx);
+                } else {
+                    return;
                 }
+                cx.stop_propagation();
             }))
+            .children(edit)
             .children(attached)
             .child(
                 h_flex()

@@ -1,6 +1,7 @@
 //! A Chat's Pane (ADR 0115), fed with what a watch brings; `real` has it against a Server
 //! and the stand-in CLI.
 
+mod back;
 mod real;
 mod steps;
 
@@ -555,6 +556,7 @@ fn the_queue_stays_in_sight_where_nothing_can_be_written() {
             cut: false,
             queued_at: 0,
             command: false,
+            replaces: None,
         }];
         sample.state.phase = ChatPhase::Problem(ChatProblem::new(kind, ""));
         show(window, &view, pane, &sample);

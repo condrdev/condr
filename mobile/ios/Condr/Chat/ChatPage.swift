@@ -60,7 +60,7 @@ struct ChatPage: View {
             } else {
                 // The list is there from the start: when it came with the first message, the
                 // keyboard went.
-                Conversation(room: room, agent: agent.label) { sheet = $0 }
+                Conversation(room: room, writer: room.writer, agent: agent.label) { sheet = $0 }
                     .overlay {
                         if room.now == nil {
                             ProgressView()
@@ -131,7 +131,8 @@ struct ChatPage: View {
 
     @ViewBuilder
     private func dock(_ room: ChatRoom, most: CGFloat) -> some View {
-        let request = room.requests.first
+        // A message that is edited goes before what the Agent asks, which it takes along.
+        let request = room.writer.goesBack ? nil : room.requests.first
         let folded = request.map { room.folded.contains($0.id) } == true
         let asked = request != nil && !folded
         let queued =
@@ -206,8 +207,10 @@ struct ChatPage: View {
 /// The list alone reads what changes as text arrives, so nothing else is drawn again for it.
 private struct Conversation: View {
     let room: ChatRoom
+    let writer: ChatWriter
     let agent: String
     let open: (ChatPageSheet) -> Void
+    @Environment(Session.self) private var session
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -220,12 +223,15 @@ private struct Conversation: View {
                     top: place.safeAreaInsets.top, leading: place.safeAreaInsets.leading,
                     bottom: place.safeAreaInsets.bottom + 12,
                     trailing: place.safeAreaInsets.trailing),
-                follow: room.follow, following: { room.following = $0 },
+                dimmed: writer.editing?.row, follow: room.follow,
+                following: { room.following = $0 },
                 nearTop: { room.loadEarlier() },
                 menu: menu,
-                line: { [room, agent, open] id, line in
+                line: { [room, agent, open, session] id, line in
                     AnyView(
-                        ChatLineView(id: id.row, line: line, agent: agent, room: room, open: open))
+                        ChatLineView(
+                            id: id.row, line: line, agent: agent, room: room, open: open,
+                            fork: { session.fork($0) }))
                 }
             )
             .ignoresSafeArea()
@@ -251,21 +257,43 @@ private struct Conversation: View {
         .animation(.snappy, value: room.following)
     }
 
-    /// Copy and Select Text, for what someone wrote.
+    /// For what someone wrote, unless it is on its way.
     private func menu(_ item: ChatItem) -> UIMenu? {
         let row = item.id.row
+        let more: UIAction?
         switch item.body {
-        case .text, .card, .line(.row(.message)): break
+        case .text, .card: more = room.forks.contains(row) ? fork(row) : nil
+        case .line(.row(.message(_, let parts, _, _, _, _, false, let editing))):
+            more = editing != .no && room.takesMessages ? edit(row, parts, editing) : nil
         case .line: return nil
         }
-        return UIMenu(children: [
+        let always = [
             UIAction(title: localized("Copy"), image: UIImage(systemName: "doc.on.doc")) { _ in
                 room.copy(row)
             },
             UIAction(title: localized("Select Text"), image: UIImage(systemName: "text.cursor")) {
                 _ in open(.text(row))
             },
-        ])
+        ]
+        return UIMenu(children: always + [more].compactMap(\.self))
+    }
+
+    private func edit(_ row: String, _ parts: [ChatPart], _ editing: ChatEditing) -> UIAction {
+        let compacted = editing == .compacted
+        return UIAction(
+            title: localized("Edit"),
+            subtitle: compacted
+                ? localized("The conversation was compacted after this message. Fork it instead.")
+                : nil,
+            image: UIImage(systemName: "pencil"), attributes: compacted ? .disabled : []
+        ) { _ in writer.edit(row, parts) }
+    }
+
+    private func fork(_ row: String) -> UIAction {
+        UIAction(
+            title: localized("Fork from Here"),
+            image: UIImage(systemName: "arrow.triangle.branch")
+        ) { _ in session.fork(row) }
     }
 }
 

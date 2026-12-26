@@ -22,6 +22,7 @@ import org.junit.Test
 import uniffi.condr_mobile.ChatBlock
 import uniffi.condr_mobile.ChatBlockContent
 import uniffi.condr_mobile.ChatColumn
+import uniffi.condr_mobile.ChatEditing
 import uniffi.condr_mobile.ChatMarker
 import uniffi.condr_mobile.ChatOrigin
 import uniffi.condr_mobile.ChatPart
@@ -59,7 +60,7 @@ class ChatLayoutTest {
     ChatBlock(id, emptyList(), null, content)
 
   private fun answer(id: String, vararg blocks: ChatBlock, running: Boolean = false) =
-    ChatRow(id, ChatRowContent.Answer(blocks.toList(), running, null))
+    ChatRow(id, ChatRowContent.Answer(blocks.toList(), running, null, false))
 
   private val words = "The old content stays until the new one is here. ".repeat(200)
 
@@ -163,7 +164,16 @@ class ChatLayoutTest {
   private fun message(id: String) =
     ChatRow(
       id,
-      ChatRowContent.Message(null, listOf(ChatPart.Text("hi")), null, null, false, false),
+      ChatRowContent.Message(
+        null,
+        listOf(ChatPart.Text("hi")),
+        null,
+        null,
+        false,
+        false,
+        false,
+        ChatEditing.NO,
+      ),
     )
 
   @Test

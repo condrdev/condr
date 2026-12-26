@@ -29,6 +29,10 @@ class Writing(draft: Draft, private val keepDraft: (Draft) -> Unit) {
   var typed by mutableStateOf(at(draft.text))
     private set
 
+  /** The message whose place this takes once it is sent; none for one that goes at the end. */
+  var edit: Edit? by mutableStateOf(null)
+    private set
+
   /** Files and images that go before the text. */
   val attached = mutableStateListOf<Attachment>()
   private var named: List<DraftPart> = draft.named
@@ -43,9 +47,16 @@ class Writing(draft: Draft, private val keepDraft: (Draft) -> Unit) {
     draft.attached.mapTo(attached) { Attachment(it) }
   }
 
+  private val written: Written
+    get() = Written(typed, named, attached.toList())
+
   /** As it stands, without what has not gone up yet. */
   val draft: Draft
-    get() = Draft(typed.text, named, attached.mapNotNull { it.part })
+    get() = written.draft
+
+  /** What goes with it, and with what was put aside. */
+  val allAttached: List<Attachment>
+    get() = attached + edit?.aside?.attached.orEmpty()
 
   val isEmpty: Boolean
     get() = typed.text.isBlank() && attached.isEmpty()
@@ -95,11 +106,27 @@ class Writing(draft: Draft, private val keepDraft: (Draft) -> Unit) {
     keep()
   }
 
-  /** What is written, as a message that is about to be sent. */
+  /** What is written, as a message that is about to be sent; what was put aside is back. */
   fun take(): List<ChatPart> {
     val parts = draft.parts()
-    become(Draft())
+    if (edit == null) become(Written(Draft())) else leaveEdit()
     return parts
+  }
+
+  /** Has the message in `row` written anew, from `parts`; what is written is put aside. */
+  fun edit(row: String, parts: List<ChatPart>) {
+    val aside = edit?.aside ?: written
+    if (edit != null) dropCopies()
+    edit = Edit(row, aside)
+    become(Written(Draft.of(parts)))
+  }
+
+  /** Goes on with what was put aside, as if nothing had been edited. */
+  fun leaveEdit() {
+    val aside = edit?.aside ?: return
+    dropCopies()
+    edit = null
+    become(aside)
   }
 
   /** `parts` are on their way, and kept until they are there. */
@@ -127,38 +154,81 @@ class Writing(draft: Draft, private val keepDraft: (Draft) -> Unit) {
     giveBack(message.parts)
   }
 
-  /** A message that was not sent, or was taken back, before what is written. */
+  /**
+   * A message that was not sent, or was taken back, before what is written: not the one that is
+   * edited, with which it would be thrown away.
+   */
   fun giveBack(parts: List<ChatPart>) {
-    val going = attached.filter { it.part == null }
-    become(draft.with(parts))
-    attached.addAll(going)
+    val edit = edit
+    if (edit == null) become(written.with(parts)) else edit.aside = edit.aside.with(parts)
     keep()
   }
 
   /** Its Device is no longer paired here. */
   fun forget() {
     scope.cancel()
-    CoroutineScope(Dispatchers.IO).launch { attached.toList().forEach { it.dropCopy() } }
+    CoroutineScope(Dispatchers.IO).launch { allAttached.forEach { it.dropCopy() } }
   }
 
-  /** What is on its way is written again if the app ends before it is there. */
+  /**
+   * What is on its way is written again if the app ends before it is there. A message that is
+   * edited stands in the conversation, so what was put aside is all there is to keep.
+   */
   private fun keep() =
     keepDraft(
       sending
         .filterNot { it.isThere }
-        .foldRight(draft) { message, rest -> rest.with(message.parts) },
+        .foldRight(edit?.aside?.draft ?: draft) { message, rest -> rest.with(message.parts) },
     )
 
-  private fun become(draft: Draft) {
-    named = draft.named
+  private fun become(written: Written) {
+    named = written.named
     attached.clear()
-    draft.attached.mapTo(attached) { Attachment(it) }
-    typed = at(draft.text)
+    attached.addAll(written.attached)
+    // The keyboard composes nothing in it yet.
+    typed = written.typed.copy(composition = null)
   }
 
-  private companion object {
-    fun at(text: String) = TextFieldValue(text, TextRange(text.length))
+  /** What went with the message that is edited goes with nothing any more. */
+  private fun dropCopies() {
+    val gone = attached.toList()
+    scope.launch(Dispatchers.IO) { gone.forEach { it.dropCopy() } }
   }
+}
+
+private fun at(text: String) = TextFieldValue(text, TextRange(text.length))
+
+/** All there is of a message being written, its attachments as far as they have got. */
+class Written(
+  val typed: TextFieldValue,
+  /** What `@` in the text stands for. */
+  val named: List<DraftPart>,
+  val attached: List<Attachment>,
+) {
+  constructor(
+    draft: Draft,
+  ) : this(at(draft.text), draft.named, draft.attached.map { Attachment(it) })
+
+  /** Without what has not gone up yet. */
+  val draft: Draft
+    get() = Draft(typed.text, named, attached.mapNotNull { it.part })
+
+  /** A message given back, before what is written already. */
+  fun with(back: List<ChatPart>): Written {
+    val whole = Written(draft.with(back))
+    return Written(whole.typed, whole.named, whole.attached + attached.filter { it.part == null })
+  }
+}
+
+/** A message that is written anew in its own place (ADR 0115). */
+class Edit(
+  /** Its row in the conversation. */
+  val row: String,
+  /** What was being written before. */
+  var aside: Written,
+) {
+  /** What the Agent left running, which ends once this is sent; none until the Device said so. */
+  var ends: String? by mutableStateOf(null)
 }
 
 /** A message on its way to the Device. */

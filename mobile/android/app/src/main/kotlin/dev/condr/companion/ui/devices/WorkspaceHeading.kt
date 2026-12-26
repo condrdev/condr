@@ -286,8 +286,9 @@ private fun ChatItems(
   )
 }
 
+/** What a menu's item does, and why it is not to be had now. */
 @Composable
-private fun ItemText(text: String, reason: String?) {
+fun ItemText(text: String, reason: String?) {
   Column {
     Text(text)
     if (reason != null) Text(reason, style = MaterialTheme.typography.bodySmall)

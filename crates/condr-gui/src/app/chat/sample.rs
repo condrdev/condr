@@ -2,7 +2,11 @@
 
 #[cfg(target_os = "macos")]
 use super::folds::Fold;
+#[cfg(test)]
+use super::rows::Row;
 use super::view::ChatView;
+#[cfg(target_os = "macos")]
+use super::view::Sending;
 use crate::app::{Condr, ConnectionKey};
 use condr_core::chat::{
     ChatAbilities, ChatChoice, ChatCommand, ChatModel, ChatOffer, ChatPosition, ChatQueue,
@@ -10,6 +14,8 @@ use condr_core::chat::{
     MessageId, MessagePart, OptionMeaning, RequestContent, RequestKind, RequestOption,
     RequestState, ToolCall, ToolCategory, Turn, TurnId, TurnOutcome, UserMessage,
 };
+#[cfg(target_os = "macos")]
+use condr_core::protocol::Failure;
 use condr_core::protocol::SessionEvent;
 use condr_core::{ChatContent, PaneContent, PaneId};
 use gpui_kit::*;
@@ -64,6 +70,9 @@ impl Sample {
                     steer: true,
                     compact: true,
                     hand_over: true,
+                    edit: true,
+                    fork: true,
+                    ..ChatAbilities::default()
                 },
                 modes: vec![
                     choice("default", "Ask before edits"),
@@ -263,6 +272,36 @@ impl ChatView {
     #[cfg(test)]
     pub(in crate::app) fn model(&self) -> &condr_client::chat::ChatModel {
         &self.model
+    }
+
+    /// Has the Server refuse to send what is written in a message's place.
+    #[cfg(target_os = "macos")]
+    pub(in crate::app) fn refuse_for_picture(
+        &mut self,
+        id: MessageId,
+        failure: &Failure,
+        cx: &mut Context<Self>,
+    ) {
+        self.sending.push(Sending {
+            id,
+            parts: self.composer.draft(cx),
+            replaces: self.model.last_editable().map(|entry| entry.id.clone()),
+            queued: false,
+            answered: false,
+        });
+        self.unsent(id, failure, cx);
+    }
+
+    #[cfg(test)]
+    pub(in crate::app) fn composer_text(&self, cx: &App) -> String {
+        self.composer.input.read(cx).value().to_string()
+    }
+
+    /// How many messages the conversation shows, one that is sent among them.
+    #[cfg(test)]
+    pub(in crate::app) fn shown_messages(&self) -> usize {
+        let message = |row: &&Row| matches!(row, Row::User(_) | Row::Sending(_));
+        self.rows.iter().filter(message).count()
     }
 
     /// How often a text was taken in, a new one or a grown one.

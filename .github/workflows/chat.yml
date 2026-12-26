@@ -3,7 +3,7 @@ name: Chat
 # Whether today's Agent CLIs still speak as a Chat expects (ADR 0115, "Tests"): the newest of
 # each runs scripted conversations with a fake model, with no account and no cost, and what it
 # says is compared with the recordings; and a conversation of Claude Code's and Codex's goes
-# from a terminal to a Chat and back. A vendor's change is no fault of the commit it is found
+# from a terminal to a Chat and back, goes back to an earlier message and is forked. A vendor's change is no fault of the commit it is found
 # on, so it warns and blocks nothing.
 on:
   push:
@@ -84,18 +84,20 @@ jobs:
             cat failed.txt
             echo "::warning title=Chat on ${{ runner.os }}::$versions: $(tail -n 1 failed.txt)"
           }
-      # A Server of this checkout moves a conversation from a terminal to a Chat and back. Its
-      # test is not for Windows yet, and the others are not handed over yet.
+      # A Server of this checkout moves a conversation from a terminal to a Chat and back, and
+      # edits and forks one. Its tests are not for Windows yet, nor for the others.
       - if: runner.os != 'Windows' && matrix.clis == 'claude codex'
         uses: ./.github/actions/zig
       - if: runner.os != 'Windows' && matrix.clis == 'claude codex'
         uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Hand over between a terminal and a Chat
+      - name: Hand over between a terminal and a Chat, edit and fork
         if: runner.os != 'Windows' && matrix.clis == 'claude codex'
         run: |
-          python script/chat-e2e/chat_e2e.py handover 2> failed.txt || {
-            cat failed.txt
-            echo "::warning title=Handover on ${{ runner.os }}::$(claude --version), $(codex --version): $(tail -n 1 failed.txt)"
-          }
+          for mode in handover back; do
+            python script/chat-e2e/chat_e2e.py "$mode" 2> failed.txt || {
+              cat failed.txt
+              echo "::warning title=Chat, $mode, on ${{ runner.os }}::$(claude --version), $(codex --version): $(tail -n 1 failed.txt)"
+            }
+          done

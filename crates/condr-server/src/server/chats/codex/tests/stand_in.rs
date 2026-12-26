@@ -58,6 +58,7 @@ impl Home {
             directory: work,
             load: matches!(conversation, Which::Resume(_)),
             conversation,
+            until: None,
             settings,
         };
         let mut chat = Chat::new(AppServer::new(AgentKind::Codex.chat().unwrap(), start));

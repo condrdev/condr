@@ -28,11 +28,11 @@ pub use admin::{
 };
 pub use agent::{AgentHooks, AgentPrompt, AgentSkill, AgentStart, AgentWait};
 pub use chat::{
-    Caller, ChatActor, ChatAnswer, ChatChange, ChatDraft, ChatFile, ChatFileQuery, ChatMessageRef,
-    ChatOpen, ChatOpened, ChatPage, ChatPageRequest, ChatPlace, ChatRead, ChatRequestPart,
-    ChatRequestPartQuery, ChatRequestQuery, ChatSend, ChatSent, ChatTurns, ChatWait, ChatWaited,
-    ChatWatch, ConversationOpen, ConversationQuery, Conversations, Handover, HandoverProgress,
-    PastConversation,
+    Caller, ChatActor, ChatAnswer, ChatChange, ChatDraft, ChatFile, ChatFileQuery, ChatFork,
+    ChatMessageRef, ChatOpen, ChatOpened, ChatPage, ChatPageRequest, ChatPlace, ChatRead,
+    ChatRequestPart, ChatRequestPartQuery, ChatRequestQuery, ChatSend, ChatSent, ChatTurns,
+    ChatWait, ChatWaited, ChatWatch, ConversationOpen, ConversationQuery, Conversations, Handover,
+    HandoverProgress, PastConversation,
 };
 pub use files::{
     BrowseDirectory, FileMutationDone, FileMutationRequest, PathRequest, RefreshWorkspace,
@@ -237,6 +237,10 @@ pub mod kind {
     pub const MESSAGE_NOT_FOUND: &str = "message_not_found";
     /// No Turn is under way, the Agent cannot be steered, or the message is a command.
     pub const CANNOT_STEER: &str = "cannot_steer";
+    /// The message is not one its conversation can go back to before.
+    pub const CANNOT_EDIT: &str = "cannot_edit";
+    /// No other conversation can branch off there.
+    pub const CANNOT_FORK: &str = "cannot_fork";
     pub const REQUEST_NOT_FOUND: &str = "request_not_found";
     /// Someone answered it first, or its Turn ended.
     pub const REQUEST_CLOSED: &str = "request_closed";

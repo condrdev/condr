@@ -37,6 +37,9 @@ macro_rules! call {
 
 // Its terminals run `sh`, and the stand-in in one was only tried on Unix.
 #[cfg(unix)]
+#[path = "chats/back.rs"]
+mod back;
+#[cfg(unix)]
 #[path = "chats/handover.rs"]
 mod handover;
 
@@ -335,13 +338,36 @@ fn me() -> Caller {
 }
 
 fn message(pane: PaneId, parts: Vec<MessagePart>) -> ChatSend {
-    ChatSend {
-        pane,
-        id: MessageId::from_uuid(uuid::Uuid::now_v7()),
-        parts,
-        steer: false,
-        by: me(),
+    let id = MessageId::from_uuid(uuid::Uuid::now_v7());
+    ChatSend::new(pane, id, parts, me())
+}
+
+/// A Server with the installed CLI `script/chat-e2e/chat_e2e.py` names, in a home it made and
+/// with a model it plays: no account. The CLI's environment, too.
+#[cfg(unix)]
+fn real_cli() -> (Server, Vec<(String, String)>) {
+    let about = std::env::var("CONDR_REAL_CLI").expect("the script names a file");
+    let about: Value = serde_json::from_slice(&std::fs::read(about).unwrap()).unwrap();
+    let agent = AgentKind::parse_label(about["agent"].as_str().unwrap()).unwrap();
+    let environment = about["environment"].as_object().unwrap().iter();
+    let environment: Vec<_> = environment
+        .map(|(key, value)| (key.clone(), value.as_str().unwrap().to_owned()))
+        .collect();
+    let mut server = Server::with(agent, |command| {
+        let own: Vec<_> = command
+            .get_envs()
+            .filter_map(|(key, value)| Some((key.to_owned(), value?.to_owned())))
+            .filter(|(key, _)| key == "PATH" || key.to_string_lossy().starts_with("CONDR_"))
+            .collect();
+        command.env_clear().envs(own).envs(environment.clone());
+    });
+    server.work = about["work"].as_str().unwrap().into();
+    for (name, program) in about["programs"].as_object().unwrap() {
+        let link = server.root.join("bin").join(name);
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(program.as_str().unwrap(), link).unwrap();
     }
+    (server, environment)
 }
 
 fn say(client: &mut ClientConnection, pane: PaneId, text: &str) -> MessageId {

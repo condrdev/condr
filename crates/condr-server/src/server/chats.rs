@@ -39,7 +39,7 @@ pub(super) use adapter::Protocol;
 pub(super) use calls::serve;
 use chat::{Chat, Effect, Keep, Now};
 use condr_core::chat::{ChatProblem, ChatProblemKind, MessageId, MessagePart, Sender, SenderKind};
-use condr_core::protocol::{AgentChat, Caller, ChatSent, Failure, Respond, kind};
+use condr_core::protocol::{AgentChat, Caller, ChatSend, ChatSent, Failure, Respond, kind};
 use condr_core::{AgentKind, ChatContent, PaneContent, ProcessIdentity};
 use conversation::Cursor;
 pub(super) use open::{instead_of_shell, resume_in_shell};
@@ -195,6 +195,12 @@ impl Chats {
             return Some(fake);
         }
         Some(adapter::protocol(spec.protocol))
+    }
+
+    /// The Server is about to stop, or does.
+    fn is_stopping(&self) -> bool {
+        let server = self.server.as_ref();
+        self.stopping || server.is_some_and(|(_, lifecycle)| lifecycle.is_stopping())
     }
 
     /// Runs `work` off the Server's lock, which the caller holds. A panic in it drops only
@@ -684,18 +690,27 @@ impl RuntimeState {
     /// `sent` is answered; the same id again changes nothing.
     pub(super) fn send_to_chat(
         &mut self,
-        pane: PaneId,
-        id: MessageId,
-        parts: Vec<MessagePart>,
-        steer: bool,
+        message: ChatSend,
         sender: Sender,
         sent: Option<Respond<ChatSent>>,
     ) -> Result<(), Failure> {
+        let ChatSend {
+            pane,
+            id,
+            parts,
+            steer,
+            replaces,
+            end_others,
+            by: _,
+        } = message;
         let refused = self
             .chat_that_stays(pane)
             .and_then(|_| self.chats.has_images(pane, &parts))
             .and_then(|()| {
-                let sent = self.with_chat(pane, |chat| chat.send(id, parts, steer, sender));
+                let sent = self.with_chat(pane, |chat| match &replaces {
+                    Some(entry) => chat.send_instead(id, parts, entry, end_others, sender),
+                    None => chat.send(id, parts, steer, sender),
+                });
                 sent.unwrap_or_else(|| Err(stopping()))
             });
         match (refused, sent) {
@@ -719,7 +734,9 @@ impl RuntimeState {
         sender: Sender,
     ) -> Result<(), Failure> {
         let id = MessageId::from_uuid(uuid::Uuid::new_v4());
-        self.send_to_chat(pane, id, vec![MessagePart::Text(text)], false, sender, None)
+        let by = Caller::app(sender.origin);
+        let message = ChatSend::new(pane, id, vec![MessagePart::Text(text)], by);
+        self.send_to_chat(message, sender, None)
     }
 
     /// Tells `respond` what became of the message, now or once the store has it.
@@ -902,6 +919,11 @@ impl RuntimeState {
     #[cfg(all(test, unix))]
     pub(super) fn skip_chat_time(&mut self, by: Duration) {
         self.chats.awake += by;
+    }
+
+    #[cfg(all(test, unix))]
+    pub(super) fn has_conversation(&self, pane: PaneId) -> bool {
+        self.chats.slots[&pane].chat.is_loaded()
     }
 
     #[cfg(all(test, unix))]

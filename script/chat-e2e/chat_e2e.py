@@ -5,6 +5,7 @@ nothing of the user's read or written.
     python3 script/chat-e2e/chat_e2e.py record [claude|codex|opencode|grok|omp|agy] [scenario…]   # write the recordings again
     python3 script/chat-e2e/chat_e2e.py check  [claude|codex|opencode|grok|omp|agy] [scenario…]   # does today's CLI still behave?
     python3 script/chat-e2e/chat_e2e.py handover [claude|codex|opencode|grok|omp|agy]               # from a terminal to a Chat and back
+    python3 script/chat-e2e/chat_e2e.py back     [claude|codex]                                     # edit a message, fork a conversation
 
 `check` compares the kinds of frames, their order and their fields with the recordings in
 crates/condr-server/tests/chat_recordings/, whose README.md says how to read them. Anything
@@ -14,6 +15,9 @@ that is gone or in another order fails; anything new is only listed.
 others are named, with a Server of its own, which `cargo test` builds: the test
 `handover::a_real_cli_passes_the_list` drives it, and here is checked that the model was told
 each time what had been said on the other side.
+
+`back` does the same with the test `back::a_real_cli_goes_back_and_branches_off`, and checks
+that the model was told nothing of what an edit let go of.
 """
 import base64
 import datetime
@@ -1343,8 +1347,38 @@ def save(cli, log, record):
     return True
 
 
-def handover(name, model):
-    """The list a CLI passes before its spec says `hands_over`, as a person meets it: hooks installed, a real terminal."""
+TURN = "turn {} scenario short"
+
+
+def handover(model):
+    """Each Turn's request holds the whole conversation, whichever side the Turns before were on."""
+    turns, used = [TURN.format(count) for count in range(1, 7)], []
+    for count, turn in enumerate(turns, 1):
+        told = [body for body in model.requests if turn in json.dumps(body)]
+        told = [body for body in told if all(before in json.dumps(body) for before in turns[:count])]
+        assert told, f"at {turn!r} the model was not told all that was said before"
+        used.append(told[0]["model"])
+    assert used[1] != used[2], f"the model chosen in the Chat did not go along: {used}"
+
+
+def back(model):
+    """Each Turn's request holds what is still before it, and no more."""
+    told = [re.findall(TURN.format(r"(\d)"), json.dumps(body)) for body in model.requests]
+    for whole in ("14", "15", "146", "7", "1468"):
+        at = ["".join(turns) for turns in told if turns and turns[-1] == whole[-1]]
+        assert at and set(at) == {whole}, f"at turn {whole[-1]} the model was told {set(at)}, not {whole}"
+
+
+# The test that drives a Server through each, and what the model has to have been told.
+DRIVEN = {
+    "handover": ("handover::a_real_cli_passes_the_list", handover),
+    "back": ("back::a_real_cli_goes_back_and_branches_off", back),
+}
+
+
+def drive(mode, name, model):
+    """Runs a test of the Server's with a real CLI, as a person meets it: hooks installed, a real terminal."""
+    driver, told = DRIVEN[mode]
     cli = CLIS[name](model, "short")
     try:
         (cli.home / "beside.py").write_text(MCP)
@@ -1359,16 +1393,9 @@ def handover(name, model):
         (cli.root / "about.json").write_text(json.dumps(about))
         model.requests.clear()
         test = ["cargo", "test", "-p", "condr-server", "--features", "fake-agent", "--test", "chats", "--"]
-        test += ["handover::a_real_cli_passes_the_list", "--exact", "--ignored", "--nocapture"]
+        test += [driver, "--exact", "--ignored", "--nocapture"]
         subprocess.run(test, env=os.environ | {"CONDR_REAL_CLI": str(cli.root / "about.json")}, check=True)
-        # Each Turn's request holds the whole conversation, whichever side the Turns before were on.
-        turns, used = [f"turn {count} scenario short" for count in range(1, 7)], []
-        for count, turn in enumerate(turns, 1):
-            told = [body for body in model.requests if turn in json.dumps(body)]
-            told = [body for body in told if all(before in json.dumps(body) for before in turns[:count])]
-            assert told, f"at {turn!r} the model was not told all that was said before"
-            used.append(told[0]["model"])
-        assert used[1] != used[2], f"the model chosen in the Chat did not go along: {used}"
+        told(model)
         print("    passed; went to no other host" if not model.refused else f"    passed; refused {set(model.refused)}")
         return True
     except (AssertionError, subprocess.CalledProcessError) as error:
@@ -1380,11 +1407,11 @@ def handover(name, model):
 
 def main():
     mode, *rest = sys.argv[1:] or [""]
-    if mode not in ("record", "check", "handover"):
+    if mode not in ("record", "check", *DRIVEN):
         sys.exit(__doc__)
-    if mode == "handover":
+    if mode in DRIVEN:
         model = fake_model.serve()
-        failed = [name for name in rest or ["claude", "codex"] if not handover(name, model)]
+        failed = [name for name in rest or ["claude", "codex"] if not drive(mode, name, model)]
         sys.exit(f"failed: {', '.join(failed)}" if failed else 0)
     names = [name for name in rest if name in SCENARIOS] or list(SCENARIOS)
     chosen = [scenario for scenario in rest if scenario not in SCENARIOS]

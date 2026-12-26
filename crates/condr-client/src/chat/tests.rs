@@ -1,8 +1,8 @@
 use super::*;
 use condr_core::chat::{
-    ChatPhase, ChatProblem, ChatProblemKind, EntryContent, EntryStatus, Marker, MarkerKind,
-    MessageId, MessagePart, Origin, PauseReason, QueuedMessage, RequestKind, RequestState, Sender,
-    ToolCall, ToolCategory, ToolDiff, TurnOutcome, UserMessage,
+    ChatAbilities, ChatPhase, ChatProblem, ChatProblemKind, Editing, EntryContent, EntryStatus,
+    Marker, MarkerKind, MessageId, MessagePart, Origin, PauseReason, QueuedMessage, RequestKind,
+    RequestState, Sender, ToolCall, ToolCategory, ToolDiff, TurnOutcome, UserMessage,
 };
 use condr_core::protocol::encode_chat_request;
 use condr_core::{GitChangeStatus, GitDiffStat};
@@ -420,6 +420,7 @@ fn the_paused_queue_goes_on_unless_the_last_turn_does() {
         cut: false,
         queued_at: 0,
         command: false,
+        replaces: None,
     };
     let mut model = paused(TurnOutcome::Interrupted);
     assert!(!model.queue_goes_on(), "nothing waits");
@@ -456,4 +457,87 @@ fn a_request_in_parts_is_whole_only_with_the_last() {
         data: vec![0],
     };
     assert!(RequestParts::default().take(endless).is_err());
+}
+
+#[test]
+fn an_edit_lets_go_of_what_came_after_and_says_whether_files_changed() {
+    let edit = |file| {
+        tool(
+            ToolCategory::Edit,
+            &[(file, GitChangeStatus::Modified, 1, 0)],
+        )
+    };
+    let mut model = Told::default()
+        .turn("t1", TurnOutcome::Completed)
+        .entry("m1", Some("t1"), user())
+        .entry("e1", Some("t1"), edit("a.rs"))
+        .turn("t2", TurnOutcome::Completed)
+        .entry("m2", Some("t2"), user())
+        .entry("c", Some("t2"), marker(MarkerKind::Compacted))
+        .turn("t3", TurnOutcome::Running)
+        .entry("m3", Some("t3"), user())
+        .model();
+    let id = EntryId::new;
+    let shown = |model: &ChatModel, m| model.by_turn().before(&id(m)).groups.len();
+    assert_eq!((shown(&model, "m2"), shown(&model, "gone")), (1, 3));
+    let changed = ["m1", "m2", "m3"].map(|m| model.changed_files_since(&id(m)));
+    assert_eq!(changed, [true, false, false]);
+
+    let editing =
+        |model: &ChatModel| ["m1", "m2", "m3"].map(|m| model.editing(model.entry(&id(m)).unwrap()));
+    assert_eq!(editing(&model), [Editing::No; 3]);
+    assert_eq!(model.last_editable(), None);
+    model.offer.abilities = ChatAbilities {
+        edit: true,
+        fork: true,
+        ..ChatAbilities::default()
+    };
+    let (no, yes) = (Editing::Compacted, Editing::Possible);
+    assert_eq!(editing(&model), [no, no, yes]);
+    assert_eq!(model.last_editable().unwrap().id, id("m3"));
+    let forks: Vec<_> = model.turns().iter().map(|turn| model.forks(turn)).collect();
+    assert_eq!(forks, [true, true, false]);
+
+    // One sent since, on which nothing has begun yet, is the last, and cannot be edited yet.
+    let sent = |unconfirmed| {
+        let EntryContent::User(message) = user() else {
+            unreachable!("a message");
+        };
+        let sent = EntryContent::User(UserMessage {
+            unconfirmed,
+            ..message
+        });
+        let told = Told::default().turn("t1", TurnOutcome::Completed);
+        let told = told.entry("m1", Some("t1"), user());
+        let mut then = told.entry("m2", None, sent).model();
+        then.offer.abilities.edit = true;
+        then.last_editable().map(|entry| entry.id.clone())
+    };
+    assert_eq!(sent(false), None);
+    assert_eq!(sent(true), Some(id("m1")));
+}
+
+#[test]
+fn a_message_that_takes_anothers_place_waits_like_any_other_once_something_keeps_it() {
+    let mut model = Told::default().model();
+    let queued = |replaces: Option<&str>| QueuedMessage {
+        id: MessageId::from_u128(1),
+        sender: Sender::user(Origin::Desktop),
+        parts: Vec::new(),
+        cut: false,
+        queued_at: 1,
+        command: false,
+        replaces: replaces.map(EntryId::new),
+    };
+    model.queue.messages = vec![queued(None)];
+    assert_eq!(model.replacing(), None);
+    model.queue.messages.push(queued(Some("m1")));
+    let replaces = |model: &ChatModel| model.replacing().and_then(|it| it.replaces.clone());
+    assert_eq!(replaces(&model), Some(EntryId::new("m1")));
+    model.queue.paused = Some(PauseReason::ServerRestarted);
+    assert_eq!(replaces(&model), None);
+    model.queue.paused = None;
+    let problem = ChatProblem::new(ChatProblemKind::StartFailed, "");
+    model.state.phase = ChatPhase::Problem(problem);
+    assert_eq!(replaces(&model), None);
 }
