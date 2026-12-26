@@ -274,44 +274,6 @@ fn a_pane_menu_opens_a_chat_beside_it_and_an_opened_chat_is_shown() {
     assert!(window.read(|app| view.read(app).last_error.is_some()));
 }
 
-#[test]
-fn a_tab_that_shows_a_chat_has_its_icon() {
-    let _serial_guard = acquire_visual_test_lock();
-    let mut cx = TestAppContext::single();
-    let (view, window, _server, _sent) = chat_gui(&mut cx);
-    let (_, pane) = presented(window, &view);
-    let tab = window.read(|app| view.read(app).presented().unwrap().3);
-    let icon = leaked_selector(format!("tab-chat-{}", tab.as_u64()));
-    assert!(window.debug_bounds(icon).is_none());
-    window.update(|_, cx| {
-        view.update(cx, |this, cx| {
-            let connection = this.connection_mut(1).unwrap();
-            let mut session = connection.session().unwrap().clone();
-            assert!(session.set_pane_content(
-                pane,
-                PaneContent::Chat(ChatContent {
-                    agent: AgentKind::Claude,
-                    directory: empty_root(),
-                    session_id: None,
-                    title: None,
-                    mode: None,
-                    model: None,
-                    effort: None,
-                }),
-            ));
-            connection
-                .put_event(SessionEvent::LayoutChanged {
-                    snapshot: session.snapshot(),
-                    zoomed_panes: Vec::new(),
-                })
-                .unwrap();
-            cx.notify();
-        })
-    });
-    draw(window);
-    assert!(window.debug_bounds(icon).is_some());
-}
-
 /// As a terminal without an Agent does; one with a conversation asks.
 #[test]
 fn a_chat_with_no_message_closes_without_asking() {

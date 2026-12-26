@@ -27,6 +27,9 @@ use rust_i18n::t;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+/// Half the height of one line in its frame, whose ends are round then.
+pub(super) const FRAME_RADIUS: Rems = rems(1.4375);
+
 /// The most lines the composer grows to before it scrolls.
 const MAX_LINES: usize = 12;
 /// A file past this is not read to see whether it is an image that can be sent.
@@ -801,7 +804,7 @@ impl ChatView {
             .min_w_0()
             .border_1()
             .border_color(if focused { theme.ring } else { theme.border })
-            .rounded(px(10.))
+            .rounded(FRAME_RADIUS)
             .bg(theme.background)
             .capture_action(cx.listener(|this, _: &MoveUp, window, cx| {
                 if this.move_completion(false, cx) || this.recall(true, window, cx) {
@@ -842,8 +845,11 @@ impl ChatView {
                     .min_w_0()
                     .items_end()
                     .gap_1()
-                    .p_1()
-                    .child(add)
+                    // A round button stands around one centre with the frame's end, and beside
+                    // the middle of a line, which is a little taller.
+                    .py_1()
+                    .px(px(6.))
+                    .child(div().flex_none().py(px(2.)).child(add))
                     .child(
                         div().flex_1().min_w_0().child(
                             Textarea::new(input)
@@ -856,7 +862,7 @@ impl ChatView {
                                 }),
                         ),
                     )
-                    .child(button.flex_none()),
+                    .child(div().flex_none().py(px(2.)).child(button.rounded(px(999.)))),
             )
             .children(completion)
             .into_any_element()

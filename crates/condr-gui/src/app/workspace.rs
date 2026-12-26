@@ -311,13 +311,6 @@ impl Condr {
             // What the Tab shows, which its rename starts from.
             let tab_name = pane_title.clone().unwrap_or_else(|| tab.name().to_owned());
             let tab_status = tab_statuses.next().flatten();
-            // The Pane that names the Tab is a Chat (ADR 0115).
-            let chat = tab.focused_pane().and_then(|pane| pane.chat()).map(|_| {
-                div()
-                    .debug_selector(move || format!("tab-chat-{}", tab_id.as_u64()))
-                    .flex_shrink_0()
-                    .child(Icon::new(Glyph::MessageSquare).size_3p5().text_color(muted))
-            });
             let tab_label = match &pane_title {
                 Some(title) => format!("{}  {title}", tab_index + 1),
                 None => tab_label(tab_index, &tab_name),
@@ -421,24 +414,18 @@ impl Condr {
                         .min_w(TAB_MIN_WIDTH)
                         .max_w(TAB_MAX_WIDTH)
                         .selected(tab_id == active_tab)
-                        .child(
-                            h_flex()
-                                .min_w_0()
-                                .gap_2()
-                                .children(tab_status)
-                                .children(chat)
-                                .map(|row| match pane_title {
-                                    Some(title) => row
-                                        .child(
-                                            div()
-                                                .text_color(muted)
-                                                .child(format!("{}", tab_index + 1)),
-                                        )
-                                        .child(div().min_w_0().truncate().child(title)),
-                                    None => row
-                                        .child(div().min_w_0().truncate().child(tab_label.clone())),
-                                }),
-                        )
+                        .child(h_flex().min_w_0().gap_2().children(tab_status).map(|row| {
+                            match pane_title {
+                                Some(title) => row
+                                    .child(
+                                        div().text_color(muted).child(format!("{}", tab_index + 1)),
+                                    )
+                                    .child(div().min_w_0().truncate().child(title)),
+                                None => {
+                                    row.child(div().min_w_0().truncate().child(tab_label.clone()))
+                                }
+                            }
+                        }))
                         .tooltip_with_action(
                             tab_label,
                             &ActivateTab { index: tab_index },

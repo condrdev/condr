@@ -5,12 +5,12 @@ use super::*;
 use crate::app::chat::sample::{Sample, permission};
 use condr_client::chat::Received;
 use condr_core::chat::{
-    AllowRule, ChatHistory, ChatImage, ChatPhase, ChatProblem, ChatProblemKind, ChatQueue,
-    EntryContent, EntryStatus, Marker, MarkerKind, MessageId, MessagePart, OptionMeaning, Origin,
-    PauseReason, Question, QuestionFormat, QuestionOption, QueuedMessage, RequestContent,
-    RequestKind, RequestOption, RequestOutcome, RequestState, RuleReach, RunningSubagent, Sender,
-    SenderKind, TodoItem, TodoStatus, ToolCategory, ToolDiff, Turn, TurnOutcome, diff_stat,
-    parse_unified_diff,
+    AllowRule, ChatHistory, ChatImage, ChatModel, ChatPhase, ChatProblem, ChatProblemKind,
+    ChatQueue, EntryContent, EntryStatus, Marker, MarkerKind, MessageId, MessagePart,
+    OptionMeaning, Origin, PauseReason, Question, QuestionFormat, QuestionOption, QueuedMessage,
+    RequestContent, RequestKind, RequestOption, RequestOutcome, RequestState, RuleReach,
+    RunningSubagent, Sender, SenderKind, TodoItem, TodoStatus, ToolCategory, ToolDiff, Turn,
+    TurnOutcome, diff_stat, parse_unified_diff,
 };
 use condr_core::protocol::ChatFile;
 use condr_core::{AgentState, ChatContent, GitChangeStatus};
@@ -954,12 +954,32 @@ pub(super) fn chats(
     stage.shot(cx, "50c-chat-written");
     stage.light(cx, "50c-chat-written-light");
     stage.show(cx, &begun(false));
-    cx.simulate_input(window, "/model");
+    cx.simulate_input(window, "/effort");
     cx.simulate_keystrokes(window, "enter");
     settle(cx, window);
     stage.shot(cx, "50d-chat-model-menu");
     stage.light(cx, "50d-chat-model-menu-light");
     cx.simulate_keystrokes(window, "escape");
+    let mut many = begun(false);
+    let first = many.offer.models[0].clone();
+    many.offer.models.extend((1..=40).map(|at| ChatModel {
+        id: format!("model-{at}"),
+        label: format!("provider/model-{at}"),
+        ..first.clone()
+    }));
+    stage.show(cx, &many);
+    cx.simulate_input(window, "/effort");
+    cx.simulate_keystrokes(window, "enter");
+    settle(cx, window);
+    cx.simulate_mouse_move(
+        window,
+        point(px(563.), px(650.)),
+        None,
+        Modifiers::default(),
+    );
+    settle(cx, window);
+    stage.shot(cx, "50e-chat-many-models");
+    cx.simulate_keystrokes(window, "escape escape");
 
     // Narrow, beside a terminal and the right sidebar.
     let LayoutResult::PaneCreated { pane_id: split } = admin

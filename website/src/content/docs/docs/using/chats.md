@@ -55,11 +55,11 @@ A waiting Agent is Blocked and appears in **Needs you**, with a notification, li
 - **Queuing**: while the Agent works, `Enter` queues the message for the next turn, and `Cmd + Enter` on macOS or `Ctrl + Enter` on Windows and Linux sends it into the current one. Only Claude Code and Codex take a message in the middle of a turn; with the others it waits in the queue. Queued messages are listed above the text field, each with **Send now** and **Take back**. `↑` in an empty field takes back the last queued message, or recalls earlier ones.
 - **Interrupting**: while the Agent works, press `Esc` in the text field, as in the CLI's own terminal, or click **Interrupt**, which replaces the send button.
 - **Paused queue**: an interrupt, a failed turn or a Server restart pauses the queue without losing messages. **Continue** or a new message resumes it.
-- **Commands**: type `/` to list the Agent's commands and Skills. `/clear` starts a new conversation in the same Pane, and `/model` and `/effort` open their menus.
+- **Commands**: type `/` to list the Agent's commands and Skills. `/clear` starts a new conversation in the same Pane, and `/model` and `/effort` open the list of models and the effort's slider.
 - **Files**: type `@` to refer to a file or folder of the Workspace. Files that Git ignores are not listed.
 - **Images and attachments**: paste, drop or add them with **+**. An image can be up to 16 MiB. Any other file is passed to the Agent as a path; on a remote Device it is first uploaded to `.condr/drops/`, as in a [file drop](/docs/using/terminal/#file-drop).
 
-Mode, model and effort are below the text field. A new Chat follows the CLI's own settings, and a change applies to that Chat alone. The ring shows how much of the context is used; click it for the numbers and **Compact**.
+Mode, model and effort are below the text field; the model's menu has a slider for the effort, which `←` and `→` move too. A new Chat follows the CLI's own settings, and a change applies to that Chat alone. The ring shows how much of the context is used; click it for the numbers and **Compact**.
 
 ## Switching between a Chat and a terminal
 

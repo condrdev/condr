@@ -756,7 +756,8 @@ impl ChatView {
     pub(super) fn is_empty(&self) -> bool {
         self.sending.is_empty()
             && match self.model.position() {
-                Some(_) => self.model.state().empty && self.rows.is_empty(),
+                // What its Agent said by itself as it started is no conversation yet.
+                Some(_) => self.model.state().empty,
                 None => !self.facts.started,
             }
     }

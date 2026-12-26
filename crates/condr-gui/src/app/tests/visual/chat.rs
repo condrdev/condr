@@ -16,10 +16,10 @@ use condr_core::ChatContent;
 use condr_core::GitChangeStatus;
 use condr_core::chat::{
     ChatHistory, ChatImage, ChatPhase, ChatPosition, ChatProblem, ChatProblemKind, ChatUpdate,
-    EntryChange, EntryContent, EntryId, EntryStatus, MAX_PASTED_TEXT_BYTES, MessageId, MessagePart,
-    OptionMeaning, Origin, PauseReason, Question, QuestionFormat, QueuedMessage, RequestAnswer,
-    RequestKind, RequestOption, Sender, SenderKind, TodoItem, TodoStatus, ToolCategory, ToolDiff,
-    TurnOutcome, diff_stat, parse_unified_diff,
+    EntryChange, EntryContent, EntryId, EntryStatus, MAX_PASTED_TEXT_BYTES, Marker, MarkerKind,
+    MessageId, MessagePart, OptionMeaning, Origin, PauseReason, Question, QuestionFormat,
+    QueuedMessage, RequestAnswer, RequestKind, RequestOption, Sender, SenderKind, TodoItem,
+    TodoStatus, ToolCategory, ToolDiff, TurnOutcome, diff_stat, parse_unified_diff,
 };
 use condr_core::protocol::{
     Answer, Call, ChatAnswer, ChatDraft, ChatMessageRef, ChatRequest, ChatRequestPart,
@@ -393,6 +393,111 @@ fn an_empty_chat_says_where_it_is() {
         assert!(shows(window, "chat-empty"));
         assert_eq!(shows(window, "chat-folder"), says, "{directory:?}");
     }
+}
+
+/// What an Agent says by itself as it starts, as Codex does of its configuration, leaves the
+/// Chat empty, and its Agent to be chosen.
+#[test]
+fn an_empty_chat_keeps_its_agent_to_choose_whatever_the_agent_said() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let pane = workspace_with_a_pane(window, &view);
+    let mut sample = Sample::new();
+    sample.push(EntryContent::Marker(Marker {
+        kind: MarkerKind::Notice,
+        text: "Bad key in config.toml".into(),
+        by: None,
+    }));
+    sample.state.empty = true;
+    show(window, &view, pane, &sample);
+    assert!(shows(window, "chat-empty") && shows(window, "chat-agent"));
+    sample.state.empty = false;
+    show(window, &view, pane, &sample);
+    assert!(!shows(window, "chat-empty") && !shows(window, "chat-agent"));
+}
+
+/// ADR 0115, "The composer": the effort is a slider under the model, moved with the pointer or
+/// the keys, and asks once it rests; the models are a list one step further in.
+#[test]
+fn the_effort_is_a_slider_under_the_model() {
+    let _serial_guard = acquire_visual_test_lock();
+    let mut cx = TestAppContext::single();
+    cx.update(gpui_kit::init);
+    let (view, window, _server) = connected_condr(&mut cx);
+    let pane = workspace_with_a_pane(window, &view);
+    let received = capture_outgoing(window, &view);
+    let mut sample = Sample::new();
+    show(window, &view, pane, &sample);
+    let changes = |received: &Receiver<ClientMessage>| {
+        let mut changes = Vec::new();
+        for request in asked(received) {
+            if let ChatRequest::SetChat(change) = request {
+                changes.extend(change.model.or(change.effort));
+            }
+        }
+        changes
+    };
+    // From High, its third of five.
+    click(window, "chat-model");
+    window.simulate_keystrokes("right right");
+    assert_eq!(changes(&received), ["xhigh", "max"]);
+    window.simulate_keystrokes("right");
+    assert_eq!(changes(&received), [""; 0], "there is no more");
+    window.simulate_keystrokes("left left left");
+    let asked = changes(&received);
+    assert_eq!(asked, ["xhigh", "medium"], "High is what it has");
+    let slider = window.debug_bounds("chat-effort").unwrap();
+    let track = |share: f32| {
+        let x = slider.left() + slider.size.width * share;
+        point(x, slider.center().y)
+    };
+    window.simulate_mouse_down(track(0.05), MouseButton::Left, Modifiers::default());
+    window.simulate_mouse_move(track(0.5), MouseButton::Left, Modifiers::default());
+    window.simulate_mouse_move(track(0.95), MouseButton::Left, Modifiers::default());
+    assert_eq!(changes(&received), [""; 0], "it is still held");
+    window.simulate_mouse_up(track(0.95), MouseButton::Left, Modifiers::default());
+    assert_eq!(changes(&received), ["max"]);
+    assert!(shows(window, "chat-effort"));
+    // The models stand one step further in, for the keys and the pointer.
+    window.simulate_keystrokes("down right down enter");
+    assert_eq!(changes(&received), ["haiku"]);
+    assert!(!shows(window, "chat-effort"));
+    click(window, "chat-model");
+    let slider = window.debug_bounds("chat-effort").unwrap();
+    let row = point(slider.center().x, slider.top() - px(24.));
+    window.simulate_mouse_move(row, None, Modifiers::default());
+    draw(window);
+    let within = point(slider.right() + px(60.), row.y);
+    window.simulate_mouse_move(within, None, Modifiers::default());
+    window.simulate_click(within, Modifiers::default());
+    draw(window);
+    let asked = changes(&received);
+    assert!(matches!(&asked[..], [model] if model == "opus" || model == "haiku"));
+    assert!(!shows(window, "chat-effort"));
+
+    // The keys are the menu's where a command opened it, too, `/model` with the list alone.
+    window.simulate_input("/effort");
+    window.simulate_keystrokes("enter");
+    assert!(shows(window, "chat-effort"));
+    window.simulate_keystrokes("right escape");
+    assert_eq!(changes(&received), ["xhigh"]);
+    window.simulate_input("/model");
+    window.simulate_keystrokes("enter");
+    assert!(!shows(window, "chat-effort"));
+    window.simulate_keystrokes("down down enter");
+    assert_eq!(changes(&received), ["haiku"]);
+
+    // One level leaves nothing to slide.
+    for model in &mut sample.offer.models {
+        model.efforts.truncate(1);
+    }
+    show(window, &view, pane, &sample);
+    click(window, "chat-model");
+    assert!(!shows(window, "chat-effort"));
+    window.simulate_keystrokes("down down enter");
+    assert_eq!(changes(&received), ["haiku"]);
 }
 
 /// ADR 0115, "Nothing unknown passes silently": a shared row does not pass a step that failed for one that

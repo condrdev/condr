@@ -1,6 +1,6 @@
 //! The menus around the composer (ADR 0115): what can be added at its left, and under it the
-//! Agent of an empty Chat, the mode, the model with its effort, and how much of the context
-//! is used.
+//! Agent of an empty Chat, the mode, the model with its effort, a slider, and how much of the
+//! context is used.
 
 use super::device::BY;
 use super::view::ChatView;
@@ -10,11 +10,15 @@ use condr_core::AgentKind;
 use condr_core::chat::{ChatChoice, ChatModel, ContextUse, MessagePart};
 use condr_core::protocol::{ChatChange, ChatRequest};
 use gpui_kit::assets::IconName as Glyph;
+use gpui_kit::base::actions::{SelectLeft, SelectRight};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::progress::ProgressCircle;
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex};
+use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex, v_flex,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rust_i18n::t;
@@ -23,10 +27,12 @@ use rust_i18n::t;
 const CONTEXT_WARNS: f32 = 70.;
 const CONTEXT_ALARMS: f32 = 90.;
 
-/// The open menu of models and efforts, which a click or `/model` opens.
+/// The open menu of the model and its effort, or of the models alone.
 pub(super) struct Menu {
     popup: Entity<PopupMenu>,
-    _dismissed: Subscription,
+    /// Stands on the effort's place among those of the model.
+    effort: Option<Entity<SliderState>>,
+    _subscriptions: Vec<Subscription>,
 }
 
 /// What a menu changes of the Chat.
@@ -77,11 +83,13 @@ impl ChatView {
         if !matches!(text, "/model" | "/effort") || self.model.offer().models.is_empty() {
             return false;
         }
-        self.open_model_menu(window, cx);
+        self.open_model_menu(text == "/effort", window, cx);
         true
     }
 
-    fn open_model_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// The effort `with_effort` as a slider, where there is any to choose, and the models one
+    /// step further in; else the models themselves.
+    fn open_model_menu(&mut self, with_effort: bool, window: &mut Window, cx: &mut Context<Self>) {
         let offer = self.model.offer();
         let state = self.model.state();
         let models: Vec<ChatChoice> = offer
@@ -97,16 +105,33 @@ impl ChatView {
             .current_model()
             .map(|model| model.efforts.clone())
             .unwrap_or_default();
-        let (model, effort) = (state.model.clone(), state.effort.clone());
+        let current = state.model.clone();
+        let name = self.current_model().map(|model| model.label.clone());
+        let name = name.unwrap_or_else(|| t!("chat.picker.model").into());
+        let effort = (with_effort && efforts.len() > 1).then(|| {
+            let chosen = |choice: &ChatChoice| Some(&choice.id) == state.effort.as_ref();
+            let at = efforts.iter().position(chosen).unwrap_or(0);
+            let last = efforts.len() - 1;
+            cx.new(|_| SliderState::new().max(last as f32).default_value(at as f32))
+        });
         let view = cx.weak_entity();
-        let popup = PopupMenu::build(window, cx, move |menu, _, _| {
-            let menu = menu.label(t!("chat.picker.model"));
-            let menu = choices(menu, &models, model.as_deref(), &view, Change::Model);
-            if efforts.is_empty() {
-                return menu;
-            }
-            let menu = menu.separator().label(t!("chat.picker.effort"));
-            choices(menu, &efforts, effort.as_deref(), &view, Change::Effort)
+        let (slider, stops) = (effort.clone(), efforts.clone());
+        let popup = PopupMenu::build(window, cx, move |menu, window, cx| {
+            let list = move |menu: PopupMenu| {
+                choices(menu, &models, current.as_deref(), &view, Change::Model)
+            };
+            let Some(slider) = slider else {
+                return list(menu.label(t!("chat.picker.model")));
+            };
+            let menu = menu.min_w(rems(16.).to_pixels(window.rem_size())).submenu(
+                name.clone(),
+                window,
+                cx,
+                move |menu, _, _| list(menu),
+            );
+            // It is no item to choose, though it stands among them.
+            let effort = PopupMenuItem::element(move |_, cx| effort_slider(&stops, &slider, cx));
+            menu.separator().item(effort.disabled(true))
         });
         popup.focus_handle(cx).focus(window, cx);
         let dismissed = cx.subscribe_in(&popup, window, |this, _, _: &DismissEvent, window, cx| {
@@ -114,11 +139,39 @@ impl ChatView {
             this.composer.input.focus_handle(cx).focus(window, cx);
             cx.notify();
         });
+        // Only where it comes to rest: a drag passes over the others.
+        let rested = effort.as_ref().map(|slider| {
+            cx.subscribe(slider, move |this, _, event: &SliderEvent, cx| {
+                let SliderEvent::Release(at) = event else {
+                    return;
+                };
+                let chosen = &efforts[at.end() as usize].id;
+                if Some(chosen) != this.model.state().effort.as_ref() {
+                    this.change(Change::Effort(chosen.clone()), cx);
+                }
+            })
+        });
         self.composer.menu = Some(Menu {
             popup,
-            _dismissed: dismissed,
+            effort,
+            _subscriptions: [dismissed].into_iter().chain(rested).collect(),
         });
         cx.notify();
+    }
+
+    /// Moves the effort by one with `Left` and `Right`, which a menu of models has no use for.
+    fn step_effort(&mut self, by: f32, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(slider) = self.composer.menu.as_ref().and_then(|m| m.effort.as_ref()) else {
+            return;
+        };
+        slider.update(cx, |slider, cx| {
+            let had = slider.value().end();
+            let to = (had + by).clamp(slider.min_value(), slider.max_value());
+            if to != had {
+                slider.set_value(to, window, cx);
+                cx.emit(SliderEvent::Release(to.into()));
+            }
+        });
     }
 
     /// What can be added to the message.
@@ -127,8 +180,8 @@ impl ChatView {
         let empty = self.composer.is_empty(cx);
         Button::new("chat-add")
             .debug_selector(|| "chat-add".into())
-            .flex_none()
             .ghost()
+            .rounded(px(999.))
             .icon(IconName::Plus)
             .tooltip(t!("chat.composer.add"))
             .accessibility_label(t!("chat.composer.add"))
@@ -264,24 +317,40 @@ impl ChatView {
 
     fn model_popover(&self, button: Button, cx: &mut Context<Self>) -> Popover {
         let popup = self.composer.menu.as_ref().map(|menu| menu.popup.clone());
-        let view = cx.weak_entity();
+        let (view, content) = (cx.weak_entity(), cx.weak_entity());
         Popover::new("chat-model-menu")
             .appearance(false)
             .overlay_closable(false)
             .anchor(Anchor::BottomLeft)
             .trigger(button)
             .open(popup.is_some())
+            // Opened by a command it takes the keyboard on its next frame, for the menu.
+            .when_some(popup.as_ref(), |this, popup| {
+                this.track_focus(&popup.focus_handle(cx))
+            })
             .on_open_change(move |open, window, cx| {
                 let _ = view.update(cx, |this, cx| {
                     if *open {
-                        this.open_model_menu(window, cx);
+                        this.open_model_menu(true, window, cx);
                     } else {
                         this.composer.menu = None;
                         cx.notify();
                     }
                 });
             })
-            .content(move |_, _, _| div().children(popup.clone()))
+            .content(move |_, _, _| {
+                let step = |by: f32| {
+                    let view = content.clone();
+                    move |window: &mut Window, cx: &mut App| {
+                        let _ = view.update(cx, |this, cx| this.step_effort(by, window, cx));
+                    }
+                };
+                let (less, more) = (step(-1.), step(1.));
+                div()
+                    .on_action(move |_: &SelectLeft, window, cx| less(window, cx))
+                    .on_action(move |_: &SelectRight, window, cx| more(window, cx))
+                    .children(popup.clone())
+            })
     }
 
     /// Which Agent an empty Chat is for; its first message fixes it.
@@ -393,6 +462,58 @@ fn choices(
                 }),
         )
     })
+}
+
+/// The effort by its name, over a slider with a stop for each of `efforts`.
+fn effort_slider(efforts: &[ChatChoice], slider: &Entity<SliderState>, cx: &App) -> Div {
+    let theme = cx.theme();
+    let last = efforts.len() - 1;
+    let name = efforts[slider.read(cx).value().end() as usize]
+        .label
+        .clone();
+    // Between the ends, which show by themselves.
+    let stop = |at: usize| {
+        div()
+            .absolute()
+            .left(relative(at as f32 / last as f32))
+            .ml(rems(-0.125))
+            .size(rems(0.25))
+            .rounded_full()
+            .bg(theme.muted_foreground)
+    };
+    v_flex()
+        .debug_selector(|| "chat-effort".into())
+        .w_full()
+        .py_1()
+        .gap_1()
+        .child(
+            h_flex()
+                .justify_between()
+                .gap_2()
+                .child(t!("chat.picker.effort"))
+                .child(
+                    div()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(theme.popover_foreground)
+                        .child(name),
+                ),
+        )
+        .child(
+            // Room at both ends for half of the thumb.
+            div().px(rems(0.5)).child(
+                h_flex()
+                    .relative()
+                    .children((1..last).map(stop))
+                    .child(Slider::new(slider).accessibility_label(t!("chat.picker.effort"))),
+            ),
+        )
+        .child(
+            h_flex()
+                .justify_between()
+                .text_xs()
+                .child(t!("chat.picker.faster"))
+                .child(t!("chat.picker.smarter")),
+        )
 }
 
 fn context_share(context: ContextUse) -> f32 {

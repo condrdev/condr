@@ -1,6 +1,7 @@
 //! What stands below the conversation (ADR 0115): a problem of the whole Chat, the messages
 //! that wait in the queue, and the composer, or a question's form in its place.
 
+use super::composer::FRAME_RADIUS;
 use super::device::actor;
 use super::entries::sender_name;
 use super::view::ChatView;
@@ -93,7 +94,8 @@ impl ChatView {
             v_flex()
                 .id("chat-queue")
                 .debug_selector(|| "chat-queue".into())
-                .mx(px(10.))
+                // Where the frame it stands on is straight.
+                .mx(FRAME_RADIUS)
                 .max_h(rems(QUEUE_MAX_HEIGHT))
                 .overflow_y_scroll()
                 .border_1()

@@ -770,6 +770,16 @@ chat:
       zh-CN: 思考强度
       zh-TW: 思考強度
       ja: 思考の深さ
+    faster:
+      en: Faster
+      zh-CN: 更快
+      zh-TW: 更快
+      ja: 速い
+    smarter:
+      en: Smarter
+      zh-CN: 更聪明
+      zh-TW: 更聰明
+      ja: 賢い
     mode:
       en: Mode
       zh-CN: 模式

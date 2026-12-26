@@ -35,8 +35,10 @@ impl Sample {
             label: label.into(),
             description: None,
             efforts: vec![
+                choice("low", "Low"),
                 choice("medium", "Medium"),
                 choice("high", "High"),
+                choice("xhigh", "Extra high"),
                 choice("max", "Max"),
             ],
             takes_images,
