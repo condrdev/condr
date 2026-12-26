@@ -1077,7 +1077,7 @@ fn point_in_row(
     )
 }
 
-fn double_click(window: &mut VisualTestContext, position: Point<Pixels>) {
+pub(super) fn double_click(window: &mut VisualTestContext, position: Point<Pixels>) {
     window.simulate_event(MouseDownEvent {
         button: MouseButton::Left,
         position,

@@ -825,7 +825,12 @@ fn text_typed_after_sending_is_kept() {
     ));
     assert_eq!(written(window, &view, pane), []);
 
-    // The button interrupts while a Turn runs.
+    // The button interrupts while a Turn runs, but not by the second click of a double
+    // click, whose first was on Send.
+    let button = window.debug_bounds("chat-interrupt").unwrap().center();
+    super::terminal::double_click(window, button);
+    window.run_until_parked();
+    assert_eq!(asked(&received).len(), 0);
     click(window, "chat-interrupt");
     assert!(matches!(
         asked(&received)[..],

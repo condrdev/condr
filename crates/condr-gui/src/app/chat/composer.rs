@@ -787,7 +787,12 @@ impl ChatView {
                 .child(div().size(px(10.)).rounded(px(2.)).bg(theme.foreground))
                 .tooltip(t!("chat.composer.interrupt"))
                 .accessibility_label(t!("chat.composer.interrupt"))
-                .on_click(cx.listener(|this, _, _, cx| this.interrupt(cx)))
+                .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
+                    // The second click of a double click on Send lands here.
+                    if event.click_count() == 1 {
+                        this.interrupt(cx);
+                    }
+                }))
         } else {
             Button::new("chat-send")
                 .debug_selector(|| "chat-send".into())
