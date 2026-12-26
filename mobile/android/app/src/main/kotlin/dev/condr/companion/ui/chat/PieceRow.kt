@@ -8,8 +8,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollableState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.scrollable
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,7 +35,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,6 +63,7 @@ import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -66,6 +72,7 @@ import dev.condr.companion.R
 import dev.condr.companion.ui.LocalStores
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.withContext
 import uniffi.condr_mobile.ChatBlock
 import uniffi.condr_mobile.ChatColumn
@@ -91,10 +98,14 @@ fun rememberPaper(width: Int): Paper {
 @Composable
 fun rememberPieces(blocks: List<ChatBlock>, width: Int): List<Piece>? {
   val paper = rememberPaper(width)
-  val layouts = remember(paper) { Layouts(paper) }
+  val latest by rememberUpdatedState(blocks)
   var pieces by remember { mutableStateOf<List<Piece>?>(null) }
-  LaunchedEffect(layouts, blocks) {
-    pieces = withContext(Dispatchers.Default) { layouts.pieces("", blocks) }
+  LaunchedEffect(paper) {
+    // One text after the other: the layouts are not for two threads at once.
+    val layouts = Layouts(paper)
+    snapshotFlow { latest }
+      .conflate()
+      .collect { pieces = withContext(Dispatchers.Default) { layouts.pieces("", it) } }
   }
   return pieces
 }
@@ -178,40 +189,12 @@ fun PieceRow(piece: Piece, sideways: Sideways, hold: ((Offset) -> Unit)? = null)
 
 @Composable
 private fun TextRow(piece: Piece.Text, hold: ((Offset) -> Unit)?) {
-  val context = LocalContext.current
   val density = LocalDensity.current
   val origin = Offset(piece.side.text.toFloat(), piece.above.toFloat())
-  val links =
-    remember(piece) {
-      piece.text.getStringAnnotations(LINK, 0, piece.text.length).map { link ->
-        link.item to piece.text.text.substring(link.start, link.end)
-      }
-    }
-  val open = links.map { (target, name) -> target to stringResource(R.string.open_link, name) }
-  val select = stringResource(R.string.actions)
   Canvas(
     Modifier.fillMaxSize()
-      .pointerInput(piece, hold) {
-        detectTapGestures(
-          onLongPress = hold,
-          onTap = { at -> piece.linkAt(at - origin)?.let { openLink(context, it) } },
-        )
-      }
-      .semantics {
-        text = AnnotatedString(piece.said)
-        if (piece.style.fontSize.value > 16f) heading()
-        customActions = open.map { (target, label) ->
-          CustomAccessibilityAction(label) {
-            openLink(context, target)
-            true
-          }
-        }
-        if (hold != null)
-          onLongClick(select) {
-            hold(origin)
-            true
-          }
-      },
+      .held(piece, piece.said, hold, listOf(piece.laid)) { piece.laid.linkAt(it - origin) }
+      .then(if (piece.heading) Modifier.semantics { heading() } else Modifier),
   ) {
     piece.marker?.let { drawText(it, topLeft = piece.markerAt(density)) }
     drawText(piece.laid, topLeft = origin)
@@ -219,12 +202,12 @@ private fun TextRow(piece: Piece.Text, hold: ((Offset) -> Unit)?) {
 }
 
 /** The link under `at`, which is in the text's own coordinates. */
-private fun Piece.Text.linkAt(at: Offset): String? {
-  if (at.y < 0 || at.y > laid.size.height) return null
-  val line = laid.getLineForVerticalPosition(at.y)
-  if (at.x < laid.getLineLeft(line) || at.x > laid.getLineRight(line)) return null
-  val offset = laid.getOffsetForPosition(at)
-  return text.getStringAnnotations(LINK, offset, offset).firstOrNull()?.item
+private fun TextLayoutResult.linkAt(at: Offset): String? {
+  if (at.y < 0 || at.y > size.height) return null
+  val line = getLineForVerticalPosition(at.y)
+  if (at.x < getLineLeft(line) || at.x > getLineRight(line)) return null
+  val offset = getOffsetForPosition(at)
+  return layoutInput.text.getStringAnnotations(LINK, offset, offset).firstOrNull()?.item
 }
 
 /** Opens a web or mail address; one no app takes does nothing. */
@@ -302,40 +285,91 @@ private fun TableRow(piece: Piece.Table, sideways: Sideways, hold: ((Offset) -> 
     with(density) {
       Modifier.padding(start = piece.side.text.toDp(), end = MARGIN, top = piece.above.toDp())
     }
-  Canvas(
-    Modifier.fillMaxSize()
-      .then(place)
-      .across(across, wide)
-      .held(piece, piece.cells.joinToString { it.text }, hold),
-  ) {
-    var x = -across.at
-    piece.columns.forEachIndexed { column, width ->
-      piece.laid.getOrNull(column)?.let { cell ->
-        val spare = width - 2 * inside - cell.size.width
+  /** Where each cell's text stands in the row. */
+  val origins =
+    remember(piece, inside, top) {
+      var x = 0f
+      piece.laid.mapIndexed { column, cell ->
+        val spare = piece.columns[column] - 2 * inside - cell.size.width
         val shift =
           when (piece.align.getOrNull(column)) {
             ChatColumn.TRAILING -> spare
             ChatColumn.CENTER -> spare / 2
             else -> 0f
           }
-        drawText(cell, topLeft = Offset(x + inside + shift, top))
+        Offset(x + inside + shift, top).also { x += piece.columns[column] }
       }
-      x += width
+    }
+  Canvas(
+    Modifier.fillMaxSize().then(place).across(across, wide).held(
+      piece,
+      piece.cells.joinToString { it.text },
+      hold,
+      piece.laid,
+    ) { at ->
+      val inRow = at + Offset(across.at, 0f)
+      piece.laid.zip(origins).firstNotNullOfOrNull { (cell, origin) -> cell.linkAt(inRow - origin) }
+    },
+  ) {
+    for ((cell, origin) in piece.laid.zip(origins)) {
+      drawText(cell, topLeft = origin - Offset(across.at, 0f))
     }
     val bottom = size.height - 0.5.dp.toPx()
-    drawLine(line, Offset(0f, bottom), Offset(x, bottom), 1.dp.toPx())
+    drawLine(line, Offset(0f, bottom), Offset(wide - across.at, bottom), 1.dp.toPx())
   }
 }
 
 private fun Modifier.across(across: Across, wide: Float): Modifier =
   with(across) { dragged() }.onSizeChanged { across.reaches((wide - it.width).roundToInt()) }
 
+/** What a finger and TalkBack do with a row: `hold`, and the links of `texts`, found by `link`. */
 @Composable
-private fun Modifier.held(piece: Piece, said: String, hold: ((Offset) -> Unit)?): Modifier {
+private fun Modifier.held(
+  piece: Piece,
+  said: String,
+  hold: ((Offset) -> Unit)?,
+  texts: List<TextLayoutResult> = emptyList(),
+  link: (Offset) -> String? = { null },
+): Modifier {
+  val context = LocalContext.current
   val label = stringResource(R.string.actions)
-  return pointerInput(piece, hold) { if (hold != null) detectTapGestures(onLongPress = hold) }
+  val links =
+    remember(piece) {
+      texts
+        .map { it.layoutInput.text }
+        .flatMap { text ->
+          text.getStringAnnotations(LINK, 0, text.length).map {
+            it.item to text.text.substring(it.start, it.end)
+          }
+        }
+    }
+  val open = links.map { (target, name) ->
+    CustomAccessibilityAction(stringResource(R.string.open_link, name)) {
+      openLink(context, target)
+      true
+    }
+  }
+  return pointerInput(piece, hold) {
+      if (hold != null)
+        detectTapGestures(
+          onLongPress = hold,
+          onTap = { at -> link(at)?.let { openLink(context, it) } },
+        )
+      else
+        awaitEachGesture {
+          val down = awaitFirstDown()
+          // A tap elsewhere is for what the row stands in, such as an answer to choose.
+          val target = link(down.position) ?: return@awaitEachGesture
+          down.consume()
+          waitForUpOrCancellation()?.let { up ->
+            up.consume()
+            openLink(context, target)
+          }
+        }
+    }
     .semantics {
       text = AnnotatedString(said)
+      customActions = open
       if (hold != null)
         onLongClick(label) {
           hold(Offset.Zero)

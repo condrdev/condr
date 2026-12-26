@@ -93,6 +93,7 @@ sealed class Piece : Line {
     /** The list item's mark, and how far left of the text it stands. */
     val marker: TextLayoutResult?,
     val said: String,
+    val heading: Boolean,
   ) : Piece()
 
   /** What stands over a code block, whose whole text it copies. */
@@ -334,6 +335,7 @@ class Layouts(private val paper: Paper) {
           laid,
           mark?.let { measure(AnnotatedString(it), body.copy(color = paper.muted), indent * 4) },
           (mark?.let { "$it " } ?: "") + text.text.substring(start, end),
+          heading = style != body,
         )
       start = end
     } while (start < text.length)
