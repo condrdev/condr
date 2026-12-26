@@ -1195,7 +1195,13 @@ impl Chat {
     fn back_to_queue(&mut self, mut message: Queued) {
         let epoch = self.next_epoch();
         let conversation = &mut self.talk.conversation;
-        conversation.remove(&message_entry(message.id), epoch);
+        let entry = message_entry(message.id);
+        let said = conversation.entry(&entry).map(|entry| &entry.summary);
+        // A Chat called after it is not while it waits, as it may be taken back.
+        if said.is_some() && said == self.title.as_ref() {
+            self.title = None;
+        }
+        conversation.remove(&entry, epoch);
         // A Turn it began is not the one its sender waits for.
         let began = |turn: &&Turn| turn.message == Some(message.id);
         let began = conversation.turns().find(began).cloned();

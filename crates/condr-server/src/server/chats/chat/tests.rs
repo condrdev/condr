@@ -967,6 +967,10 @@ fn a_message_the_agent_has_no_trace_of_goes_back_though_its_turn_began() {
     rig.finish(1, "failed");
     returned(&rig);
     assert_eq!(rig.chat.paused(), Some(PauseReason::TurnFailed));
+    // Taken back, it was never said, so the Chat is not called after it.
+    assert_eq!(rig.chat.title().as_deref(), Some("one"));
+    rig.chat.take_back(id).unwrap();
+    assert_eq!(rig.chat.title(), None);
 
     let mut rig = begun();
     rig.chat.exited(rig.chat.generation(), "killed\n");
