@@ -43,7 +43,7 @@ nonisolated final class Piece: @unchecked Sendable {
     let fills: [(rect: CGRect, shade: Shade)]
     /// A to-do's box, by its symbol.
     let boxes: [(rect: CGRect, symbol: String)]
-    let links: [(rect: CGRect, url: URL)]
+    let links: [(rect: CGRect, url: URL, words: String)]
     let size: CGSize
     /// What a screen reader says.
     let spoken: String
@@ -65,7 +65,7 @@ nonisolated final class Piece: @unchecked Sendable {
         var lines: [Line] = []
         var fills: [(rect: CGRect, shade: Shade)] = []
         var boxes: [(rect: CGRect, symbol: String)] = []
-        var links: [(rect: CGRect, url: URL)] = []
+        var links: [(rect: CGRect, url: URL, words: String)] = []
         var y: CGFloat = 0
         var width: CGFloat = 0
 
@@ -111,7 +111,9 @@ nonisolated final class Piece: @unchecked Sendable {
                                 height: 1), .strike(tone)
                         ))
                 }
-                if let url = attributes[ChatType.link] as? URL { links.append((rect, url)) }
+                if let url = attributes[ChatType.link] as? URL {
+                    links.append((rect, url, attributes[ChatType.words] as? String ?? ""))
+                }
             }
             lines.append(Line(line: line, runs: plain ? [] : runs, origin: origin))
             width = max(
@@ -139,14 +141,31 @@ nonisolated struct ChatItem: Sendable {
         var wide: CGFloat
         /// What its Copy button takes.
         var copies: String?
-
-        static let head: CGFloat = 38
+        /// How tall its title is.
+        var head: CGFloat
     }
 
     enum Body: Sendable {
         case text(Piece)
         case card(Piece, Card)
         case line(ChatLine)
+    }
+
+    /// Which kind of cell draws it.
+    var kind: String {
+        switch body {
+        case .text: "text"
+        case .card: "card"
+        case .line: "line"
+        }
+    }
+
+    /// It stands for what is before the conversation's first row.
+    var isEarlier: Bool {
+        switch body {
+        case .line(.earlier), .line(.notLoaded): true
+        default: false
+        }
     }
 
     let id: ID
@@ -165,7 +184,7 @@ nonisolated struct ChatItem: Sendable {
     }
 
     init(_ id: ID, gap: CGFloat, _ piece: Piece, _ card: Card) {
-        let head = card.first ? (card.title == nil ? ChatStyle.padding : Card.head) : 0
+        let head = card.first ? (card.title == nil ? ChatStyle.padding : card.head) : 0
         (self.id, self.gap, body) = (id, gap, .card(piece, card))
         height = head + piece.size.height + (card.last ? ChatStyle.padding : 0)
     }
@@ -185,6 +204,8 @@ nonisolated struct ChatType: Sendable {
     static let code = NSAttributedString.Key("condr.code")
     static let strike = NSAttributedString.Key("condr.strike")
     static let link = NSAttributedString.Key("condr.link")
+    /// What a link says, all of it.
+    static let words = NSAttributedString.Key("condr.words")
     /// The most lines in a piece.
     static let most = 16
     /// Code that scrolls sideways still wraps here, since a piece is one image in memory.
@@ -251,7 +272,8 @@ nonisolated struct ChatType: Sendable {
         let bounds = Set(text.spans.flatMap { [min(Int($0.start), end), min(Int($0.end), end)] })
             .sorted()
         for (from, to) in zip(bounds, bounds.dropFirst()) {
-            let styles = text.spans.filter { $0.start <= from && $0.end >= to }.map(\.style)
+            let spans = text.spans.filter { $0.start <= from && $0.end >= to }
+            let styles = spans.map(\.style)
             guard !styles.isEmpty else { continue }
             let range = NSRange(location: from, length: to - from)
             let mono = styles.contains(.code)
@@ -272,11 +294,18 @@ nonisolated struct ChatType: Sendable {
             if styles.contains(.strikethrough) {
                 string.addAttribute(Self.strike, value: true, range: range)
             }
-            for case .link(let target) in styles {
+            for span in spans {
                 // A path on the Device is nothing this phone could open.
-                guard let url = webLink(target) else { continue }
+                guard case .link(let target) = span.style, let url = webLink(target) else {
+                    continue
+                }
+                let all = NSRange(
+                    location: Int(span.start), length: min(Int(span.end), end) - Int(span.start))
                 string.addAttributes(
-                    [Self.link: url, Self.tone: Piece.Tone.link.rawValue], range: range)
+                    [
+                        Self.link: url, Self.tone: Piece.Tone.link.rawValue,
+                        Self.words: string.attributedSubstring(from: all).string,
+                    ], range: range)
             }
         }
         return string
@@ -300,7 +329,8 @@ nonisolated struct ChatType: Sendable {
     /// that differs is laid out again, off its own first character.
     private func pieces(
         _ string: NSAttributedString, _ face: Face, x: CGFloat, wide: CGFloat, old: [Piece],
-        heading: Bool = false, dress: (inout Piece.Draft, Bool) -> Void = { _, _ in }
+        heading: Bool = false, mark: String? = nil,
+        dress: (inout Piece.Draft, Bool) -> Void = { _, _ in }
     ) -> [Piece] {
         var pieces: [Piece] = []
         var start = 0
@@ -340,11 +370,12 @@ nonisolated struct ChatType: Sendable {
             }
             if count == 0 { draft.y = face.pitch }
             dress(&draft, pieces.isEmpty)
+            let source = rest.attributedSubstring(
+                from: NSRange(location: from, length: at - from))
             pieces.append(
                 Piece(
-                    draft,
-                    source: rest.attributedSubstring(
-                        from: NSRange(location: from, length: at - from)),
+                    draft, source: source,
+                    spoken: pieces.isEmpty ? mark.map { "\($0) \(source.string)" } : nil,
                     heading: heading))
         } while at < rest.length
         return pieces
@@ -403,12 +434,13 @@ nonisolated struct ChatType: Sendable {
         _ pieces: [Piece], _ ids: [ChatItem.ID], gap: CGFloat, title: String?, copies: String?
     ) -> [ChatItem] {
         let wide = pieces.reduce(0) { max($0, $1.size.width) }
+        let head = max(38, (style.scaled(13, .footnote) * 1.3 + 21).rounded(.up))
         return zip(pieces, ids).enumerated().map { index, item in
             ChatItem(
                 item.1, gap: index == 0 ? gap : 0, item.0,
                 ChatItem.Card(
                     title: title, first: index == 0, last: index == pieces.count - 1, wide: wide,
-                    copies: index == 0 ? copies : nil))
+                    copies: index == 0 ? copies : nil, head: head))
         }
     }
 
@@ -430,12 +462,12 @@ nonisolated struct ChatType: Sendable {
         case .paragraph(let text):
             return pieces(
                 attributed(text, body, tone: quoted ? .secondary : .text), body, x: left,
-                wide: style.column - left, old: old, dress: dress)
+                wide: style.column - left, old: old, mark: block.marker?.spoken, dress: dress)
         case .heading(let level, let text):
             let face = heading(level)
             return pieces(
                 attributed(text, face), face, x: left, wide: style.column - left, old: old,
-                heading: true, dress: dress)
+                heading: true, mark: block.marker?.spoken, dress: dress)
         case .code(_, let text):
             return code(text, old: old)
         case .table(let columns, let header, let rows):
@@ -635,6 +667,17 @@ nonisolated struct ChatType: Sendable {
         return cards(
             pieces, pieces.indices.map { ChatItem.ID(row: row, part: $0) }, gap: gap,
             title: titled ? diff.file.path : nil, copies: nil)
+    }
+}
+
+nonisolated extension ChatListMarker {
+    /// What stands before the item, for who hears it.
+    fileprivate var spoken: String {
+        switch self {
+        case .bullet: "•"
+        case .number(let number): "\(number)."
+        case .task(let done): (done ? localized("Done") : localized("Pending")) + ","
+        }
     }
 }
 

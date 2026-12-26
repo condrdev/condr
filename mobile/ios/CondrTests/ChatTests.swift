@@ -49,6 +49,57 @@ struct ChatTypeTests {
         #expect(now.map(\.size) == whole.map(\.size))
     }
 
+    /// The marks are drawn, so a screen reader is told them.
+    @Test func aListIsHeardWithItsMarks() {
+        let item = { (marker: ChatListMarker) in
+            ChatBlock(
+                id: 0, insets: [.list], marker: marker,
+                content: .paragraph(text: RichText(text: "it", spans: [])))
+        }
+        let heard = { (marker: ChatListMarker) in
+            pieces(type.lay([item(marker)], row: "a").items).map(\.spoken)
+        }
+        #expect(heard(.number(number: 3)) == ["3. it"])
+        #expect(heard(.task(done: true)) == ["Done, it"])
+        #expect(heard(.task(done: false)) == ["Pending, it"])
+    }
+
+    @Test func linksToOneSiteAreToldApart() {
+        let link = { (start: UInt32, end: UInt32, path: String) in
+            TextSpan(start: start, end: end, style: .link(target: "https://condr.dev/\(path)"))
+        }
+        let view = PieceView(left: 0)
+        view.piece =
+            pieces(
+                type.lay(
+                    [
+                        paragraph(
+                            0, "Docs and notes, here or here",
+                            [
+                                link(0, 4, "docs"), link(9, 14, "notes"), link(16, 20, "a"),
+                                link(24, 28, "b"),
+                            ])
+                    ], row: "a"
+                ).items
+            ).first
+        #expect(
+            view.accessibilityCustomActions?.map(\.name) == [
+                "Open Docs", "Open notes", "Open https://condr.dev/a", "Open https://condr.dev/b",
+            ])
+    }
+
+    /// Its title is as tall as the text's size makes it.
+    @Test func aCardsTitleGrowsWithTheText() {
+        let head = { (category: UIContentSizeCategory) -> CGFloat in
+            let type = ChatType(style: ChatStyle(width: 402, category: category))
+            let items = type.code("x", wrap: true, title: "swift", row: "a", gap: 0)
+            guard case .card(_, let card)? = items.first?.body else { return 0 }
+            return card.head
+        }
+        #expect(head(.large) == 38)
+        #expect(head(.accessibilityExtraExtraExtraLarge) > 60)
+    }
+
     @Test func blocksKnownToBeTheSameAreNotLookedAtAgain() {
         let laid = type.lay([paragraph(0, "One"), paragraph(1, "Tw")], row: "a")
         // What `keep` covers is not even compared, so the wrong text in it goes unseen.
@@ -226,6 +277,73 @@ struct ChatListTests {
 
     private func end(_ view: UICollectionView) -> CGFloat {
         view.collectionViewLayout.collectionViewContentSize.height - view.bounds.height
+    }
+
+    private let earlier = ChatItem(ChatItem.ID(row: "earlier"), gap: 8, .earlier(.more))
+
+    /// At the very top, what stands for the earlier page stays first as the page comes below it.
+    @Test func anEarlierPageLeavesTheTopWhereItIs() throws {
+        let made = coordinator([earlier] + (0..<20).map { item($0) })
+        final class Hand: UIScrollView {
+            override var isTracking: Bool { true }
+        }
+        made.view.contentOffset.y = 0
+        made.scrollViewDidScroll(Hand())
+        #expect(!made.following)
+        let top = { (index: Int) -> CGFloat in
+            let path = IndexPath(item: index, section: 0)
+            let frame = made.view.layoutAttributesForItem(at: path)?.frame ?? .zero
+            return frame.minY - made.view.contentOffset.y
+        }
+        let was = top(1)
+        made.update(list([earlier] + (-10..<20).map { item($0) }), animated: false)
+        #expect(abs(top(11) - was) < 1)
+    }
+
+    /// Turned sideways, a paragraph has fewer pieces, and the one in sight may be gone.
+    @Test func turningThePhoneKeepsThePlaceInALongText() throws {
+        let long = { (width: CGFloat) -> [ChatItem] in
+            let type = ChatType(style: ChatStyle(width: width))
+            return (0..<4).flatMap { row in
+                type.lay([paragraph(0, words(1200))], row: "\(row)").items
+            }
+        }
+        let made = coordinator(long(402))
+        final class Hand: UIScrollView {
+            override var isTracking: Bool { true }
+        }
+        let narrow = long(402)
+        let last = try #require(narrow.lastIndex { $0.id.row == "2" })
+        let place = try #require(
+            made.view.layoutAttributesForItem(at: IndexPath(item: last, section: 0)))
+        made.view.contentOffset.y = place.frame.minY
+        made.scrollViewDidScroll(Hand())
+        let wide = long(874)
+        #expect(wide.count < narrow.count)
+        made.update(
+            ChatList(items: wide, style: ChatStyle(width: 874), follow: 0), animated: false)
+        let sight = try #require(
+            made.view.collectionViewLayout.layoutAttributesForElements(
+                in: CGRect(
+                    x: 0, y: made.view.contentOffset.y + 1, width: 1, height: 1))?.first)
+        #expect(wide[sight.indexPath.item].id.row == "2")
+    }
+
+    /// Text that streams is a paragraph until its next line makes it a table.
+    @Test func aRowDrawnAnotherWayGetsAnotherCell() throws {
+        let type = ChatType(style: ChatStyle(width: 402))
+        let text = type.lay([paragraph(0, "| a | b |")], row: "t").items
+        let cell = RichText(text: "a", spans: [])
+        let table = type.lay(
+            [block(0, .table(columns: [.leading], header: [cell], rows: []))], row: "t"
+        ).items
+        #expect(text.map(\.id) == table.map(\.id))
+        let made = coordinator(text)
+        let path = IndexPath(item: 0, section: 0)
+        #expect(made.view.cellForItem(at: path) is TextCell)
+        made.update(list(table), animated: false)
+        made.view.layoutIfNeeded()
+        #expect(made.view.cellForItem(at: path) is CardCell)
     }
 
     @Test func itStaysAtTheEndAsRowsCome() {

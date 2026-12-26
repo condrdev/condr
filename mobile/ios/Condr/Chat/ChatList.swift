@@ -114,25 +114,40 @@ extension ChatList {
                 stack.height + view.contentInset.bottom - view.bounds.height)
         }
 
-        /// The first row in sight and where it stands, to put it back there after rows came
-        /// or went above it.
+        /// The first row of the conversation in sight and where it stands, to put it back there
+        /// after rows came or went above it. What stands for an earlier page stays the first
+        /// row, whatever comes below it.
         private func anchor() -> (id: ChatItem.ID, top: CGFloat)? {
             let top = view.contentOffset.y + view.contentInset.top
-            guard let index = stack.first(below: top), index < items.count else { return nil }
+            guard let first = stack.first(below: top), first < items.count,
+                let index = items[first...].firstIndex(where: { !$0.isEarlier })
+            else { return nil }
             return (items[index].id, stack.top(index) - view.contentOffset.y)
         }
 
         private func hold(_ held: (id: ChatItem.ID, top: CGFloat)) {
-            guard let index = items.firstIndex(where: { $0.id == held.id }) else { return }
+            // Laid out for another width, a text may have fewer pieces.
+            guard
+                let index = items.firstIndex(where: { $0.id == held.id })
+                    ?? items.lastIndex(where: {
+                        $0.id.row == held.id.row && $0.id.block == held.id.block
+                            && $0.id.part < held.id.part
+                    })
+                    ?? items.firstIndex(where: { $0.id.row == held.id.row })
+            else { return }
             let offset = stack.top(index) - held.top
             if abs(offset - view.contentOffset.y) > 0.5 { view.contentOffset.y = offset }
         }
 
         private func show(_ next: [ChatItem]) {
             let was = items
-            let front = zip(was, next).prefix { $0.id == $1.id }.count
+            // One that is drawn another way now needs another cell.
+            let same = { (one: ChatItem, other: ChatItem) in
+                one.id == other.id && one.kind == other.kind
+            }
+            let front = zip(was, next).prefix(while: same).count
             let back = min(
-                zip(was.reversed(), next.reversed()).prefix { $0.id == $1.id }.count,
+                zip(was.reversed(), next.reversed()).prefix(while: same).count,
                 min(was.count, next.count) - front)
             let rows = next.map { (gap: $0.gap, height: height(of: $0)) }
             UIView.performWithoutAnimation {
@@ -194,13 +209,7 @@ extension ChatList {
             -> UICollectionViewCell
         {
             let item = items[path.item]
-            let kind =
-                switch item.body {
-                case .text: "text"
-                case .card: "card"
-                case .line: "line"
-                }
-            let cell = view.dequeueReusableCell(withReuseIdentifier: kind, for: path)
+            let cell = view.dequeueReusableCell(withReuseIdentifier: item.kind, for: path)
             dress(cell, item)
             return cell
         }
@@ -410,10 +419,12 @@ final class PieceView: UIView {
         accessibilityLabel = piece?.spoken
         accessibilityTraits = piece?.heading == true ? .header : .staticText
         var seen = Set<URL>()
-        accessibilityCustomActions = piece?.links.filter { seen.insert($0.url).inserted }.map {
-            link in
-            UIAccessibilityCustomAction(
-                name: localized("Open \(link.url.host() ?? link.url.absoluteString)")
+        let links = piece?.links.filter { seen.insert($0.url).inserted } ?? []
+        accessibilityCustomActions = links.map { link in
+            // By its words, unless another has the same.
+            let alone = links.count { $0.words == link.words } == 1
+            return UIAccessibilityCustomAction(
+                name: localized("Open \(alone ? link.words : link.url.absoluteString)")
             ) { _ in
                 UIApplication.shared.open(link.url)
                 return true
@@ -471,7 +482,7 @@ final class CardCell: UICollectionViewCell, UIScrollViewDelegate {
     private let scroll = UIScrollView()
     private let title = UILabel()
     private let copy = UIButton(type: .system)
-    private var card = ChatItem.Card(title: nil, first: true, last: true, wide: 0)
+    private var card = ChatItem.Card(title: nil, first: true, last: true, wide: 0, head: 0)
     private var moved: (CGFloat) -> Void = { _ in }
 
     override init(frame: CGRect) {
@@ -486,11 +497,9 @@ final class CardCell: UICollectionViewCell, UIScrollViewDelegate {
         title.lineBreakMode = .byTruncatingMiddle
         title.adjustsFontForContentSizeCategory = true
         plate.addSubview(title)
-        copy.setImage(
-            UIImage(
-                systemName: "doc.on.doc",
-                withConfiguration: UIImage.SymbolConfiguration(
-                    textStyle: .footnote)), for: .normal)
+        copy.setPreferredSymbolConfiguration(
+            UIImage.SymbolConfiguration(textStyle: .footnote), forImageIn: .normal)
+        copy.setImage(UIImage(systemName: "doc.on.doc"), for: .normal)
         copy.tintColor = .secondaryLabel
         copy.accessibilityLabel = localized("Copy")
         copy.addAction(
@@ -509,6 +518,7 @@ final class CardCell: UICollectionViewCell, UIScrollViewDelegate {
         let same =
             drawn.piece === piece && self.card.first == card.first && self.card.last == card.last
             && self.card.wide == card.wide && self.card.title == card.title
+            && self.card.head == card.head
         self.card = card
         self.moved = moved
         guard !same else { return }
@@ -547,9 +557,9 @@ final class CardCell: UICollectionViewCell, UIScrollViewDelegate {
         ]
         let wide = plate.bounds.width
         let titled = card.first && card.title != nil
-        let head = card.first ? (titled ? ChatItem.Card.head : ChatStyle.padding) : 0
+        let head = card.first ? (titled ? card.head : ChatStyle.padding) : 0
         title.frame = CGRect(x: ChatStyle.padding, y: 0, width: wide - 12 - 48, height: head)
-        copy.frame = CGRect(x: wide - 44, y: 0, width: 44, height: ChatItem.Card.head)
+        copy.frame = CGRect(x: wide - 44, y: 0, width: 44, height: card.head)
         let tall = drawn.piece?.size.height ?? 0
         scroll.frame = CGRect(x: 0, y: head, width: wide, height: tall)
         let inner = max(wide, card.wide + ChatStyle.padding * 2)
