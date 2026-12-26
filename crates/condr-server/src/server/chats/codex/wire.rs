@@ -158,7 +158,7 @@ wire! {
         mode: String,
         message: String,
         url: String,
-        requested_schema: Form,
+        requested_schema: Value,
         #[serde(rename = "_meta")] meta: AskMeta,
     }
     Network { host: String, protocol: String, }
@@ -180,18 +180,6 @@ wire! {
         #[serde(rename = "tool_description")] tool_description: Option<String>,
         #[serde(rename = "tool_params")] tool_params: Option<Value>,
     }
-    Form { properties: serde_json::Map<String, Value>, required: Vec<String>, }
-    Field {
-        #[serde(rename = "type")] kind: String,
-        title: Option<String>,
-        description: Option<String>,
-        #[serde(rename = "enum")] values: Option<Vec<String>>,
-        enum_names: Option<Vec<String>>,
-        one_of: Option<Vec<Choice>>,
-        any_of: Option<Vec<Choice>>,
-        items: Option<Box<Field>>,
-    }
-    Choice { #[serde(rename = "const")] value: String, title: Option<String>, }
 
     UserItem { client_id: Option<String>, content: Vec<Input>, }
     Input {

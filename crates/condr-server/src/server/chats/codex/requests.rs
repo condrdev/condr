@@ -2,7 +2,8 @@
 
 use super::items::{self, script};
 use super::transcript::entry;
-use super::wire::{AnswerItem, Ask, Choice, Field};
+use super::wire::{AnswerItem, Ask};
+use crate::server::chats::forms::{question, typed};
 use condr_core::chat::{
     AllowRule, Entry, EntryContent, EntryId, EntryStatus, MessagePart, OptionMeaning, Question,
     QuestionFormat, QuestionOption, RequestAnswer, RequestContent, RequestKind, RequestOption,
@@ -24,8 +25,8 @@ pub(super) enum Answers {
     Options(Vec<(String, OptionMeaning, Value)>, Value),
     /// `request_user_input`'s questions.
     Questions,
-    /// An MCP server's form, by its fields' types.
-    Form(BTreeMap<String, String>),
+    /// An MCP server's form, by its schema.
+    Form(Value),
 }
 
 impl Asked {
@@ -60,25 +61,12 @@ impl Asked {
             (Answers::Questions, RequestAnswer::Deny { reason }) => {
                 Some((json!({ "answers": {} }), said(reason)))
             }
-            (Answers::Form(fields), RequestAnswer::Answers(answers)) => {
+            (Answers::Form(schema), RequestAnswer::Answers(answers)) => {
+                let fields = &schema["properties"];
                 let content: serde_json::Map<_, _> = answers
                     .iter()
-                    .filter_map(|(id, chosen)| {
-                        let first = chosen.first()?;
-                        let value = match fields.get(id).map(String::as_str) {
-                            Some("array") => json!(chosen),
-                            Some("boolean") => json!(first == "true"),
-                            Some("integer") => first
-                                .trim()
-                                .parse::<i64>()
-                                .map_or(json!(first), Value::from),
-                            Some("number") => first
-                                .trim()
-                                .parse::<f64>()
-                                .map_or(json!(first), Value::from),
-                            _ => json!(first),
-                        };
-                        Some((id.clone(), value))
+                    .filter_map(|(name, chosen)| {
+                        Some((name.clone(), typed(&fields[name], chosen)?))
                     })
                     .collect();
                 Some((json!({ "action": "accept", "content": content }), None))
@@ -453,87 +441,22 @@ fn elicitation(id: String, ask: Ask) -> Option<(Entry, Answers)> {
     if ask.mode == "form" && ask.meta.approval_kind.as_deref() == Some("mcp_tool_call") {
         return Some(mcp_tool(id, ask));
     }
-    let (message, fields) = match ask.mode.as_str() {
+    let (message, schema) = match ask.mode.as_str() {
         "form" => (ask.message, ask.requested_schema),
-        "url" => (format!("{}\n{}", ask.message, ask.url), Default::default()),
+        "url" => (format!("{}\n{}", ask.message, ask.url), Value::Null),
         _ => return None,
     };
-    let mut types = BTreeMap::new();
-    let mut questions = Vec::new();
-    for (name, field) in fields.properties {
-        let field: Field = super::wire::read(field);
-        types.insert(name.clone(), field.kind.clone());
-        questions.push(form_question(fields.required.contains(&name), name, field));
-    }
+    let fields = schema["properties"].as_object().into_iter().flatten();
+    let questions = fields
+        .map(|(name, field)| question(name, field, &schema))
+        .collect();
     let summary = summary_line(&format!("{}: {message}", ask.server_name));
     let kind = RequestKind::Question {
         message: Some(message),
         questions,
     };
-    Some((request(id, kind, Vec::new(), summary), Answers::Form(types)))
-}
-
-fn form_question(required: bool, name: String, field: Field) -> Question {
-    let choices = |choices: Vec<Choice>| -> Vec<(String, String)> {
-        choices
-            .into_iter()
-            .map(|choice| {
-                let label = choice.title.unwrap_or_else(|| choice.value.clone());
-                (choice.value, label)
-            })
-            .collect()
-    };
-    let multiple = field.kind == "array";
-    // What may be chosen is the array's items', or the field's own.
-    let source = match field.items {
-        Some(items) if multiple => *items,
-        _ => Field {
-            title: None,
-            description: None,
-            items: None,
-            ..field
-        },
-    };
-    let options: Vec<(String, String)> = if source.kind == "boolean" {
-        vec![
-            ("true".to_owned(), "Yes".to_owned()),
-            ("false".to_owned(), "No".to_owned()),
-        ]
-    } else if let Some(values) = source.values {
-        let mut names = source.enum_names.unwrap_or_default().into_iter();
-        values
-            .into_iter()
-            .map(|value| {
-                let name = names.next().unwrap_or_else(|| value.clone());
-                (value, name)
-            })
-            .collect()
-    } else {
-        choices(source.one_of.or(source.any_of).unwrap_or_default())
-    };
-    Question {
-        id: name.clone(),
-        header: field.title,
-        text: field.description.unwrap_or(name),
-        multiple,
-        own_words: options.is_empty(),
-        options: options
-            .into_iter()
-            .map(|(id, label)| QuestionOption {
-                id,
-                label,
-                description: None,
-                preview: None,
-            })
-            .collect(),
-        format: match source.kind.as_str() {
-            "integer" => QuestionFormat::Integer,
-            "number" => QuestionFormat::Number,
-            _ => QuestionFormat::Text,
-        },
-        secret: false,
-        required,
-    }
+    let entry = request(id, kind, Vec::new(), summary);
+    Some((entry, Answers::Form(schema)))
 }
 
 /// Codex asks whether an MCP server's tool may run in the form of a question from the server.

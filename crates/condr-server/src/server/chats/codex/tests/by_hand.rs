@@ -848,7 +848,7 @@ fn an_mcp_servers_form_is_questions() {
                 ] } },
                 "size": { "type": "string", "enum": ["s", "l"], "enumNames": ["Small", "Large"] },
                 "title": { "type": "string", "title": "Title", "description": "Say it in short" },
-                "urgent": { "type": "boolean" },
+                "urgent": { "type": "boolean", "title": "Is it urgent?" },
             } },
         }),
     );
@@ -865,6 +865,7 @@ fn an_mcp_servers_form_is_questions() {
     assert_eq!(questions[0].format, QuestionFormat::Integer);
     assert!(questions[1].multiple && questions[3].required && !questions[0].required);
     assert_eq!(questions[2].options[1].label, "Large");
+    assert_eq!(questions[4].text, "Is it urgent?");
     assert!(questions[3].own_words && !questions[2].own_words);
 
     chat.answer(answers(&[

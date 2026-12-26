@@ -317,12 +317,6 @@ fn codex_schema_has_what_is_read() {
     schema.reads::<wire::Network>(&["NetworkApprovalContext"]);
     schema.reads::<wire::AskedQuestion>(&["ToolRequestUserInputQuestion"]);
     schema.reads::<wire::AskedOption>(&["ToolRequestUserInputOption"]);
-    schema.reads::<wire::Form>(&["McpElicitationSchema"]);
-    schema.reads::<wire::Field>(&[
-        "McpElicitationPrimitiveSchema",
-        "McpElicitationTitledEnumItems",
-    ]);
-    schema.reads::<wire::Choice>(&["McpElicitationConstOption"]);
 
     schema.reads::<wire::UserItem>(&["ThreadItem:userMessage"]);
     schema.reads::<wire::Input>(&["UserInput"]);
