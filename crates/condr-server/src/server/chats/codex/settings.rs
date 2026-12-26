@@ -301,7 +301,6 @@ impl InUse {
             abilities: ChatAbilities {
                 steer,
                 compact: true,
-                deny_reason: true,
                 switch,
             },
             modes,

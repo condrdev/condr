@@ -136,7 +136,7 @@ fn what_an_agent_offers_and_uses() {
             context,
             ..
         } = played(agent, "settings").kept;
-        assert!(offer.abilities.compact && offer.abilities.deny_reason && !offer.abilities.steer);
+        assert!(offer.abilities.compact && !offer.abilities.steer);
         assert!(offer.models.iter().all(|model| model.takes_images));
         let ids = |choices: &[ChatChoice]| {
             let ids = choices.iter().map(|choice| choice.id.as_str());

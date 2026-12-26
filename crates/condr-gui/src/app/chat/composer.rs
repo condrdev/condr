@@ -373,16 +373,12 @@ impl ChatView {
         }
         self.composer.clear(window, cx);
         self.draft_changed(cx);
-        if let Some((id, kind)) = self.refused_by_text() {
-            let (id, plan) = (id.clone(), matches!(kind, RequestKind::PlanReview { .. }));
-            // An image cannot be a reason, nor can the text where the CLI takes none: what
-            // the refusal leaves behind follows it into the Turn.
-            let takes_reason = plan || self.model.offer().abilities.deny_reason;
-            let reason = Some(text).filter(|text| takes_reason && !text.trim().is_empty());
+        if let Some((id, _)) = self.refused_by_text() {
+            let id = id.clone();
+            let reason = Some(text).filter(|text| !text.trim().is_empty());
+            // An image cannot be a reason, and follows the refusal into the Turn.
             let mut follows = parts;
-            if reason.is_some() {
-                follows.retain(|part| matches!(part, MessagePart::Image(_)));
-            }
+            follows.retain(|part| matches!(part, MessagePart::Image(_)));
             self.answer(id, RequestAnswer::Deny { reason }, cx);
             if !follows.is_empty() {
                 self.send(follows, self.model.steers(), cx);

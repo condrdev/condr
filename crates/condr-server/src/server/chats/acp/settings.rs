@@ -166,7 +166,6 @@ impl InUse {
                 steer: false,
                 compact: self.compacts,
                 // The adapter sends it on, once the Turn is over.
-                deny_reason: true,
                 switch: switches,
             },
             modes,

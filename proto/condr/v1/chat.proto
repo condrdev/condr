@@ -329,11 +329,10 @@ message ChatQueuedMessage {
 message ChatOffer {
   bool steer = 1;
   bool compact = 2;
-  bool deny_reason = 3;
-  bool switch = 4;
-  repeated ChatChoice modes = 5;
-  repeated ChatModel models = 6;
-  repeated ChatCommand commands = 7;
+  bool switch = 3;
+  repeated ChatChoice modes = 4;
+  repeated ChatModel models = 5;
+  repeated ChatCommand commands = 6;
 }
 
 message ChatChoice {

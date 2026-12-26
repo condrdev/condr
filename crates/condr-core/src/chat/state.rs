@@ -179,8 +179,6 @@ pub struct ChatAbilities {
     pub steer: bool,
     /// The conversation can be compacted on request.
     pub compact: bool,
-    /// A denied permission can carry a reason.
-    pub deny_reason: bool,
     /// The conversation can go on in a terminal.
     pub switch: bool,
 }

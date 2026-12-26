@@ -345,7 +345,6 @@ impl Live {
             abilities: ChatAbilities {
                 steer: true,
                 compact: true,
-                deny_reason: true,
                 switch: self.switches,
             },
             modes: modes

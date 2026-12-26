@@ -470,10 +470,9 @@ fn a_request_that_came_cut_is_fetched_whole_before_it_can_be_allowed() {
 }
 
 #[test]
-fn a_reason_the_agent_cannot_take_follows_the_refusal_as_a_message() {
+fn a_refusal_carries_its_reason_and_needs_nothing_whole() {
     let device = Device::with_chats();
     let (mut app, connection, mut watch) = App::with_chat(&device);
-    // Refusing needs nothing whole.
     watch.send(conversation(4, "One.", vec![permission(Some(90_000))]));
     app.until("the Request", |app| !app.requests.is_empty());
     let chat = app.chat();
@@ -484,13 +483,9 @@ fn a_reason_the_agent_cannot_take_follows_the_refusal_as_a_message() {
     let ChatCall::AnswerChatRequest(given, answer) = connection.call() else {
         panic!("the Request is answered");
     };
-    assert_eq!(given.answer, RequestAnswer::Deny { reason: None });
+    let reason = Some("Use ninja".into());
+    assert_eq!(given.answer, RequestAnswer::Deny { reason });
     answer.ok(());
-    let ChatCall::SendChatMessage(send, answer) = connection.call() else {
-        panic!("the reason follows");
-    };
-    assert_eq!(send.parts, [MessagePart::Text("Use ninja".into())]);
-    answer.ok(condr_core::protocol::ChatSent::Delivered);
     result(&refused).unwrap();
 }
 

@@ -684,7 +684,6 @@ fn encode_offer(offer: &ChatOffer) -> super::ChatOffer {
     super::ChatOffer {
         steer: offer.abilities.steer,
         compact: offer.abilities.compact,
-        deny_reason: offer.abilities.deny_reason,
         switch: offer.abilities.switch,
         modes: offer.modes.iter().map(encode_choice).collect(),
         models: offer
@@ -715,7 +714,6 @@ fn decode_offer(offer: super::ChatOffer) -> WireResult<ChatOffer> {
         abilities: ChatAbilities {
             steer: offer.steer,
             compact: offer.compact,
-            deny_reason: offer.deny_reason,
             switch: offer.switch,
         },
         modes: every(offer.modes, "modes", decode_choice)?,
@@ -1597,7 +1595,6 @@ mod tests {
                 abilities: ChatAbilities {
                     steer: true,
                     compact: false,
-                    deny_reason: true,
                     switch: false,
                 },
                 modes: vec![ChatChoice {

@@ -59,7 +59,6 @@ impl Sample {
                 abilities: ChatAbilities {
                     steer: true,
                     compact: true,
-                    deny_reason: true,
                     switch: true,
                 },
                 modes: vec![

@@ -312,11 +312,9 @@ impl Chat {
         )
     }
 
-    /// Answers a Request. All but a refusal needs the whole of it to have been here. A
-    /// reason its Agent cannot take follows as the next message.
+    /// Answers a Request. All but a refusal needs the whole of it to have been here.
     pub fn answer(&self, request: String, answer: ChatAnswer) -> Result<(), MobileError> {
         let request = EntryId::new(request);
-        let mut follows = None;
         let (answer, refuses) = {
             let content = self.room.lock();
             match answer {
@@ -329,10 +327,7 @@ impl Chat {
                     (RequestAnswer::Option { id, reason: None }, refuses)
                 }
                 ChatAnswer::Deny { reason } => {
-                    let mut reason = reason.filter(|reason| !reason.trim().is_empty());
-                    if !content.model.offer().abilities.deny_reason {
-                        follows = reason.take();
-                    }
+                    let reason = reason.filter(|reason| !reason.trim().is_empty());
                     (RequestAnswer::Deny { reason }, true)
                 }
                 ChatAnswer::Answers { answers } => {
@@ -362,11 +357,7 @@ impl Chat {
                 answer,
                 by: BY,
             })
-        )?;
-        match follows {
-            Some(text) => self.send(vec![ChatPart::Text { text }], false).map(drop),
-            None => Ok(()),
-        }
+        )
     }
 
     /// Fetches a Request that came cut; it then comes whole among
