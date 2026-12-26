@@ -689,7 +689,7 @@ impl AppServer {
             "configWarning" => {
                 let details = notice.details.map(|details| format!("\n{details}"));
                 let text = notice.summary + details.as_deref().unwrap_or_default();
-                self.transcript.say(MarkerKind::Notice, text, out);
+                self.transcript.say_once(MarkerKind::Notice, text, out);
             }
             "model/rerouted" if own => {
                 self.transcript

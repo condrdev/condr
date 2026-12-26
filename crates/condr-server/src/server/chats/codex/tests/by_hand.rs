@@ -1064,10 +1064,13 @@ fn what_codex_says_beside_the_conversation_is_one_line_each() {
         "warning",
         json!({ "threadId": THREAD, "message": "Almost full." }),
     );
-    chat.tell(
-        "configWarning",
-        json!({ "summary": "Bad key", "details": "in config.toml" }),
-    );
+    // Once as it starts, and again for the conversation.
+    for _ in 0..2 {
+        chat.tell(
+            "configWarning",
+            json!({ "summary": "Bad key", "details": "in config.toml" }),
+        );
+    }
     let rerouted = json!({ "threadId": THREAD, "turnId": "t1", "fromModel": "a", "toModel": "b" });
     chat.tell("model/rerouted", rerouted);
     chat.tell(

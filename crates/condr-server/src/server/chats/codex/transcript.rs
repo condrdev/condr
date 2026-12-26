@@ -11,6 +11,7 @@ use condr_core::chat::{
     TurnOutcome, summary_line,
 };
 use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 
 /// How the approval of a plan reads in the conversation, as the CLI's own does.
 pub(super) const CARRY_OUT: &str = "Implement the plan.";
@@ -627,8 +628,19 @@ impl Transcript {
 
     /// One line of the adapter's own, or of Codex's outside the conversation.
     pub(super) fn say(&self, kind: MarkerKind, text: String, out: &mut Output) {
+        self.say_as(uuid::Uuid::now_v7().to_string(), kind, text, out);
+    }
+
+    /// What Codex tells as it starts and again for each conversation it opens: the same words
+    /// stay one Entry.
+    pub(super) fn say_once(&self, kind: MarkerKind, text: String, out: &mut Output) {
+        let mut hasher = DefaultHasher::new();
+        text.hash(&mut hasher);
+        self.say_as(format!("said-{:x}", hasher.finish()), kind, text, out);
+    }
+
+    fn say_as(&self, id: String, kind: MarkerKind, text: String, out: &mut Output) {
         let summary = summary_line(&text);
-        let id = uuid::Uuid::now_v7().to_string();
         out.event(Event::Put(Box::new(Entry {
             turn: self.turn().map(TurnId::new),
             ..entry(
